@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	"golang.org/x/sync/errgroup"
 )
 
 // Writer writes frames to one clock and the channels it times, or to several such
@@ -144,60 +145,49 @@ func (w *Writer) Sync(ctx context.Context) error {
 	if err := w.check(); err != nil {
 		return err
 	}
-	var ended, failed error
-	for _, err := range w.syncGroups(ctx) {
-		if waitEnded(err) {
-			ended = errors.Join(ended, err)
-		} else {
-			failed = errors.Join(failed, err)
+	var ended, failed, err error
+	syncAll := func(groups []*groupWriter) error {
+		// A group that fails does not keep another from turning durable.
+		for _, g := range groups {
+			if w.closed {
+				break
+			}
+			if err := g.sync(ctx); waitEnded(err) {
+				ended = errors.Join(ended, err)
+			} else {
+				failed = errors.Join(failed, err)
+			}
 		}
+		return failed
 	}
-	if failed != nil {
+	if groups := w.groups; len(groups) == 1 {
+		err = syncAll(groups)
+	} else {
+		w.lock.release(func() {
+			var beside errgroup.Group
+			beside.SetLimit(syncWidth)
+			for len(groups) > 0 {
+				// A group that a move made is behind the group that its keys left, and
+				// syncs after it, since the log must hold their older samples first.
+				end := 1
+				for end < len(groups) && groups[end].moved() {
+					end++
+				}
+				chain := groups[:end]
+				groups = groups[end:]
+				beside.Go(func() error {
+					w.lock.Lock()
+					defer w.lock.Unlock()
+					return syncAll(chain)
+				})
+			}
+			err = beside.Wait()
+		})
+	}
+	if err != nil {
 		return w.fail(errors.Join(failed, ended))
 	}
 	return ended
-}
-
-// syncGroups syncs each group, up to syncWidth at once, and returns the error of each.
-// A group that a move made syncs after the group that its keys left, since the log must
-// hold their older samples first. A group that fails keeps no other from its sync. The
-// caller holds the lock, which syncGroups releases meanwhile.
-func (w *Writer) syncGroups(ctx context.Context) []error {
-	var (
-		// A move inserts its group behind the group that its keys left.
-		groups = w.groups
-		errs   = make([]error, len(groups))
-		// next is the first group that no goroutine took. The lock guards it.
-		next int
-	)
-	work := func() {
-		for next < len(groups) && !w.closed {
-			i := next
-			next++
-			for next < len(groups) && groups[next].moved() {
-				next++
-			}
-			for end := next; i < end && !w.closed; i++ {
-				errs[i] = groups[i].sync(ctx)
-			}
-		}
-	}
-	if len(groups) == 1 {
-		work()
-		return errs
-	}
-	w.lock.release(func() {
-		var wg sync.WaitGroup
-		for range min(syncWidth, len(groups)) {
-			wg.Go(func() {
-				w.lock.Lock()
-				defer w.lock.Unlock()
-				work()
-			})
-		}
-		wg.Wait()
-	})
-	return errs
 }
 
 // SyncClock makes the commits of the writer on clock durable, as Sync does for every

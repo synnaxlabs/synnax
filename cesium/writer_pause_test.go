@@ -1677,6 +1677,53 @@ var _ = Describe("Pause moves", func() {
 			Expect(handled.list()).To(BeEmpty())
 		}, SpecTimeout(time.Minute))
 
+		It("Should make no sample of a moved key durable before those that it left "+
+			"behind", func(ctx SpecContext) {
+			calls := fstestutil.Intercept(disk)
+			fs = calls
+			start(ctx)
+			create()
+			w := open(ctx, cesium.WriterConfig{}, d1, d2)
+			step(ctx, w, d1, d2)
+			pause(ctx, w, 63, keys(d1), d2)
+			step(ctx, w, d2)
+			mustCommit(ctx, w)
+			left := all(ctx, d1)
+			moved := clockOf(step(ctx, w, d1, d2), d1)
+			Expect(moved).To(Equal(firstLeased + 1))
+			mustCommit(ctx, w)
+			var (
+				once  sync.Once
+				image *fault.FS
+				begun = make(chan struct{})
+			)
+			// The sync of the old clock gives that of the move time to go first.
+			calls.Add(syncsIn(d2), func(_ *fstestutil.Call, next func() error) error {
+				select {
+				case <-begun:
+				case <-time.After(200 * time.Millisecond):
+				}
+				return next()
+			})
+			calls.Add(
+				syncsIn(moved),
+				func(_ *fstestutil.Call, next func() error) error {
+					defer GinkgoRecover()
+					once.Do(func() {
+						image = MustSucceed(disk.Crash(fault.CrashConfig{}))
+						close(begun)
+					})
+					return next()
+				},
+			)
+			Expect(w.Sync(ctx)).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(image).ToNot(BeNil())
+			fs = image
+			start(ctx)
+			Expect(all(ctx, d1)).To(Equal(left))
+		})
+
 		It("Should lose at open the directory of a move that a crash left before the "+
 			"log named a segment in it", func(ctx SpecContext) {
 			hook := &atomic.Pointer[func()]{}
