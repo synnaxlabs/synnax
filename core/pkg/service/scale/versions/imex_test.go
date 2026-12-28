@@ -19,9 +19,20 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/scale/versions"
 	"github.com/synnaxlabs/x/curve"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var _ = Describe("NewFile", func() {
+	It("Should write each date as a day and leave out one that is absent", func() {
+		s := versions.Scale{
+			Name: "PT-104", Calibrated: new(telem.TimeStamp(20760 * telem.Day)),
+		}
+		Expect(versions.NewFile(s)).
+			To(Equal(versions.File{Scale: s, Calibrated: "2026-11-03"}))
+	})
+})
 
 var _ = Describe("DecodeImExEnvelope", func() {
 	const line = `"curve":{"type":"linear","slope":125}`
@@ -38,14 +49,35 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		ctx SpecContext,
 	) {
 		got := MustSucceed(versions.DecodeImExEnvelope(ctx, read(
-			0, `"key":"`+uuid.New().String()+`","input_unit":"V",`+line,
+			0,
+			`"key":"`+uuid.New().String()+`","input_unit":"V","due":"2026-11-03",`+line,
 		)))
 		Expect(got).To(Equal(versions.Scale{
 			Name:      "PT-104",
 			InputUnit: "V",
 			Curve:     curve.Curve{Variant: curve.LinearCurve{Slope: 125}},
+			Due:       new(telem.TimeStamp(20760 * telem.Day)),
 		}))
 	})
+
+	DescribeTable("Should refuse a date",
+		func(ctx SpecContext, field, value string) {
+			Expect(versions.DecodeImExEnvelope(
+				ctx, read(0, `"`+field+`":`+value+`,`+line),
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(
+					field+": must be a day, such as 2026-11-03: validation error",
+				),
+			))
+		},
+		Entry("with a time of day", "calibrated", `"2026-11-03T05:00:00Z"`),
+		Entry("that is a number", "due", `1793664000000000000`),
+		Entry("that no month has", "due", `"2026-02-30"`),
+		Entry("with one digit for the day", "calibrated", `"2026-11-3"`),
+		Entry("that no time stamp holds", "due", `"2300-01-01"`),
+		Entry("that is empty", "due", `""`),
+	)
 
 	It("Should refuse a version that it does not know", func(ctx SpecContext) {
 		Expect(versions.DecodeImExEnvelope(ctx, read(99, line))).Error().

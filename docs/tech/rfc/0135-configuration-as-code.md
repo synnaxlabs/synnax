@@ -89,6 +89,7 @@ colors/status/colors.json
 devices/site/plc.json
 enumerations/valve_state.json
 projects/stand_3/project.json
+projects/stand_3/scales/pt-104.json
 projects/stand_3/channels/pressure/channels.json
 projects/stand_3/devices/mod1.json
 projects/stand_3/tasks/daq_analog_read.json
@@ -126,8 +127,9 @@ projects/stand_3/panels/operations.json
   gives a key to a part that a person writes with none, and a missing key alone is never
   a change.
 - **Format**: JSON in one fixed form: snake_case fields, a fixed field order, and
-  defaults written out. The same records always give the same bytes, so Git shows only
-  real changes. Oracle generates a JSON Schema for editors. `synnax.json` holds the
+  defaults written out. A date that is a day, such as the next calibration of a scale,
+  is text: `"2026-11-03"`. The same records always give the same bytes, so Git shows
+  only real changes. Oracle generates a JSON Schema for editors. `synnax.json` holds the
   format version.
 - **Type**: Each file carries the `type` of its record, as an export does today
   (`core/pkg/service/imex/imex.go:119`). A device file needs it most, since `devices/`

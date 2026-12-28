@@ -103,7 +103,7 @@ Scale struct {
         records the calibration of the sensor.
     """
     @go entry
-    @go imex       body
+    @go imex       hand
     @go marshal
     @go migrate
     @resource type "scale"

@@ -96,6 +96,14 @@ var _ = Describe("Schema", Ordered, func() {
 		Expect(wrong).To(BeEmpty())
 	})
 
+	It("Should name the form of the dates of a scale", func() {
+		defs := MustSucceed(session.Schema(c.ImEx)).Defs
+		Expect(defs["file.scale"].Properties).To(SatisfyAll(
+			HaveKeyWithValue("calibrated", HaveField("Format", "date")),
+			HaveKeyWithValue("due", HaveField("Format", "date")),
+		))
+	})
+
 	It("Should hold each type but the ones that no tree holds", func() {
 		formats := c.ImEx.Formats()
 		// The entry of a channel holds its calculation.
@@ -129,6 +137,8 @@ var _ = Describe("Schema", Ordered, func() {
 				`"variant":"off_page_reference","page":{"type":"schematic",`+
 				`"key":"Supply","project":"Stand 3"}}}]`),
 		Entry("a built-in record", "enumeration", `"name":"Pump","builtin":"Pump"`),
+		Entry("a date that is a day", "scale",
+			`"name":"PT-104","curve":{"type":"linear"},"due":"2026-11-03"`),
 		Entry("a channel with a calculation", "channel",
 			`"calculation_version":0,"channels":[{"name":"double",`+
 				`"data_type":"float32","virtual":true,"calculation":{`+
@@ -151,6 +161,9 @@ var _ = Describe("Schema", Ordered, func() {
 		),
 		Entry("a field that no file holds", "log", `"name":"Events","chanels":[]`,
 			"additional properties 'chanels' not allowed"),
+		Entry("a date that is a time stamp", "scale",
+			`"name":"PT-104","curve":{"type":"linear"},"due":1793664000000000000`,
+			"/due': got number, want string"),
 		Entry("the key of the record", "log", `"name":"Events","key":"a"`,
 			"additional properties 'key' not allowed"),
 		Entry("a value of the wrong type", "log", `"name":"Events","channels":{}`,

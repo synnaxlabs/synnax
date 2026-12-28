@@ -74,8 +74,7 @@ var _ = Describe("ImEx", func() {
 	const pt104 = `{"version":0,"type":"scale","name":"PT-104","input_unit":"V",
 		"output_unit":"psi","curve":{"type":"map",
 			"pre_scaled":{"lower":0.5,"upper":4.5},"scaled":{"lower":0,"upper":500}},
-		"serial_number":"88213","calibrated":1767225600000000000,
-		"due":1798761600000000000}`
+		"serial_number":"88213","calibrated":"2026-01-01","due":"2027-01-01"}`
 
 	It("Should report the form of its files", func() {
 		Expect(svc.Type()).To(Equal(resource.TypeScale))
@@ -110,6 +109,29 @@ var _ = Describe("ImEx", func() {
 		expected := retrieve(ctx, first)
 		expected.Key, expected.Name = MustSucceed(uuid.Parse(id.Key)), "PT-104 (1)"
 		Expect(retrieve(ctx, id)).To(Equal(expected))
+	})
+
+	It("Should leave out a date that the scale does not have", func(ctx SpecContext) {
+		const text = `{"version":0,"type":"scale","name":"TC-12","input_unit":"",
+			"output_unit":"K","curve":{"type":"linear","slope":1,"offset":273.15},
+			"serial_number":""}`
+		id := MustSucceed(importOne(ctx, read(text), imex.ImportOptions{}))
+		Expect(retrieve(ctx, id)).To(SatisfyAll(
+			HaveField("Calibrated", BeNil()), HaveField("Due", BeNil()),
+		))
+		Expect(json.Marshal(MustSucceed(svc.Export(ctx, tx, id)))).To(MatchJSON(text))
+	})
+
+	It("Should lift a file to the form that an export writes", func(ctx SpecContext) {
+		env := MustSucceed(svc.Lift(ctx, read(pt104)))
+		Expect(json.Marshal(env)).To(MatchJSON(pt104))
+	})
+
+	It("Should refuse to export a scale that the Core does not hold", func(
+		ctx SpecContext,
+	) {
+		Expect(svc.Export(ctx, tx, scale.ResourceID(uuid.New()))).Error().
+			To(MatchError(query.ErrNotFound))
 	})
 
 	DescribeTable("Should place the scale of a file",
@@ -178,8 +200,8 @@ var _ = Describe("ImEx", func() {
 			`{"version":99,"type":"scale","name":"PT-104","curve":{"type":"linear"}}`,
 			"scale version 99"),
 		Entry("with a date that is not a day",
-			`{"version":0,"type":"scale","name":"PT-104","due":1000000000,
+			`{"version":0,"type":"scale","name":"PT-104","due":"2026-02-30",
 				"curve":{"type":"linear","slope":1}}`,
-			"due: must be midnight UTC of a day"),
+			"due: must be a day"),
 	)
 })

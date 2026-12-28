@@ -46,6 +46,7 @@ import (
 	"github.com/synnaxlabs/x/curve"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -530,7 +531,7 @@ var _ = Describe("Tree", func() {
 			"version":0,"type":"scale","name":"PT-104",
 			"input_unit":"V","output_unit":"psi",
 			"curve":{"type":"linear","slope":125,"offset":0},
-			"serial_number":"88213","calibrated":1767225600000000000
+			"serial_number":"88213","calibrated":"2026-01-01"
 		}`))
 		Expect(wide["symbols/valves/ball valve.json"]).
 			To(ContainSubstring(`"enumeration":"Vent"`))
@@ -680,6 +681,57 @@ var _ = Describe("Tree", func() {
 		Expect(
 			c.files(ctx, resource.ID{}, nil, resource.TypeRole, resource.TypePolicy),
 		).To(BeEmpty())
+	})
+
+	It("Should have a folder for each type of record that has an owner", func(
+		ctx SpecContext,
+	) {
+		owned := make(set.Set[resource.Type])
+		for _, table := range c.db.ReferencedTables() {
+			for _, ref := range c.db.References(table) {
+				t := resource.Type(ref.ID.Table)
+				if ref.Owner && c.Resource.Provides(t) {
+					owned.Add(t)
+				}
+			}
+		}
+		tree := session.NewTree(
+			ctx, c.ImEx, c.Channel, c.Resource, c.db, nil, resource.ID{},
+		)
+		without := lo.Filter(owned.Slice(), func(t resource.Type, _ int) bool {
+			_, err := tree.Files(t)
+			if err == nil {
+				return false
+			}
+			Expect(err).To(MatchError(ContainSubstring("a tree has no folder")))
+			return true
+		})
+		Expect(without).To(ConsistOf(
+			// The file of a channel holds its calculation, a directory is a folder of
+			// the Arc files, and Git holds the commits.
+			resource.TypeCalculation,
+			resource.TypeArcDirectory,
+			resource.TypeCommit,
+			// No file holds a device yet.
+			resource.TypeCANBus,
+			resource.TypeEtherCATMaster,
+			resource.TypeEtherCATSlave,
+			resource.TypeHTTPServer,
+			resource.TypeKafkaCluster,
+			resource.TypeLabjackDevice,
+			resource.TypeLogixController,
+			resource.TypeModbusServer,
+			resource.TypeMqttBroker,
+			resource.TypeNIChassis,
+			resource.TypeNIDevice,
+			resource.TypeOPCUAServer,
+			resource.TypeRTSPCamera,
+			resource.TypeSerialPort,
+			resource.TypeSiftEnvironment,
+			resource.TypeTCPServer,
+			resource.TypeUDPSocket,
+			resource.TypeWebsocketServer,
+		))
 	})
 
 	It("Should refuse a type that has no folder", func(ctx SpecContext) {

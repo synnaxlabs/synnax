@@ -14102,10 +14102,6 @@
           "type": "string",
           "default": ""
         },
-        "project": {
-          "description": "project is the project that holds the scale. Absent when global.",
-          "type": "string"
-        },
         "serial_number": {
           "description": "serial_number is the serial number of the sensor. Empty when it has none.",
           "type": "string",

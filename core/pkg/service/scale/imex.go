@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/scale/versions"
+	"github.com/synnaxlabs/x/jsonschema"
 )
 
 var _ imex.ImportExporter = (*Service)(nil)
@@ -32,12 +33,68 @@ func (*Service) RequiresLinks() bool { return false }
 
 // Format implements imex.Importer.
 func (*Service) Format(string) imex.Format {
+	day := func(description string) *jsonschema.Schema {
+		return &jsonschema.Schema{
+			Description: description,
+			Types:       jsonschema.Types{jsonschema.TypeString},
+			Format:      "date",
+		}
+	}
 	return imex.Format{
 		Type:       resource.TypeScale,
 		Version:    versions.Latest,
 		Definition: versions.Definition,
-		Links:      versions.Links,
+		Absent:     []string{"calibrated", "due"},
+		Added: map[string]*jsonschema.Schema{
+			"calibrated": day("calibrated is the day of the last calibration."),
+			"due":        day("due is the day when the next calibration is due."),
+		},
+		Links: versions.Links,
 	}
+}
+
+// Export retrieves the scale identified by id from snap and serializes it with each of
+// its dates as a day (versions.File), stamping versions.Latest. The file leaves out the
+// project. It returns query.ErrNotFound if no scale has id.Key.
+func (s *Service) Export(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	id resource.ID,
+) (imex.Envelope, error) {
+	key, err := resource.ParseUUIDKey(id)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	var v Scale
+	if err := s.NewRetrieve().
+		Where(MatchKeys(key)).
+		Entry(&v).
+		Exec(ctx, snap); err != nil {
+		return imex.Envelope{}, err
+	}
+	return s.envelopeOf(v)
+}
+
+// Lift implements imex.Importer.
+func (s *Service) Lift(
+	ctx context.Context,
+	env imex.Envelope,
+) (imex.Envelope, error) {
+	v, err := versions.DecodeImExEnvelope(ctx, env)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	return s.envelopeOf(v)
+}
+
+func (s *Service) envelopeOf(v Scale) (imex.Envelope, error) {
+	env := imex.Envelope{
+		Version: versions.Latest, Type: string(s.Type()), Name: v.Name,
+	}
+	if err := env.Encode(versions.NewFile(v), "project"); err != nil {
+		return imex.Envelope{}, err
+	}
+	return env, nil
 }
 
 // Decode decodes env into a Scale that its Write persists, in the project of a file of

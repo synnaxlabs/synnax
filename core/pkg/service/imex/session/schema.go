@@ -121,7 +121,7 @@ func (b *schemaBuilder) file(
 }
 
 // checkFields returns an error when format takes away a field that def, the schema of
-// its record, does not hold, or adds one that def holds.
+// its record, does not hold, or adds one that def holds and format does not take away.
 func (b *schemaBuilder) checkFields(
 	format imex.Format,
 	def *jsonschema.Schema,
@@ -138,7 +138,7 @@ func (b *schemaBuilder) checkFields(
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(format.Added)) {
-		if held.Contains(name) {
+		if held.Contains(name) && !slices.Contains(format.Absent, name) {
 			return errors.Newf("%s has the added field %q", format.Definition, name)
 		}
 	}

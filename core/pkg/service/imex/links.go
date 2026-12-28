@@ -71,7 +71,8 @@ type Format struct {
 	// Absent are the top-level fields of Definition that no file holds.
 	Absent []string
 	// Added are the schemas of the top-level fields of the file that Definition does
-	// not hold, by their names.
+	// not hold, by their names. A field that is also in Absent takes the place of the
+	// one in Definition.
 	Added map[string]*jsonschema.Schema
 	// Links are the fields of the file that name other records.
 	Links []Link

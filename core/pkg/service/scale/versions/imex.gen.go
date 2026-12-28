@@ -13,39 +13,34 @@ package versions
 
 import (
 	"context"
-	"encoding/json/v2"
 
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 )
 
-// Latest is the portable schema version stamped on exported bodies of every type in
-// this package and the highest version import accepts. It equals the current schema
-// version.
+// Latest is the portable schema version stamped on exported Scale envelopes and the
+// highest version import accepts. It equals the resource's current schema version.
 const Latest = v0.Version
 
-// ScaleLadder decodes Scale bodies stamped at any exported version and
-// migrates them to the current shape.
-var ScaleLadder = imex.Ladder[Scale]{
-	First:      v0.Version,
-	Latest:     Latest,
-	Definition: "scale.Scale",
-	Links: []imex.Link{
-		{Path: "project", Type: "project"},
-	},
-	Decode: decodeScale,
+// Definition names the generated JSON Schema of Scale.
+const Definition = "scale.Scale"
+
+// Links are the fields of an exported Scale that name other records.
+var Links = []imex.Link{}
+
+// autoDecodeEnvelope decodes a server-exported envelope as its version's Scale
+// shape and lifts it through the per-version migration chain to the current shape. A
+// version the ladder does not cover is rejected with a path-scoped validation error.
+func autoDecodeEnvelope(ctx context.Context, env imex.Envelope) (Scale, error) {
+	switch env.Version {
+	case v0.Version:
+		return env.Decode[Scale]()
+	}
+	return Scale{}, imex.NewErrUnsupportedVersion(env.Type, env.Version, Latest)
 }
 
-func decodeScale(
-	ctx context.Context,
-	version imex.Version,
-	data msgpack.EncodedJSON,
-	opts ...json.Options,
-) (Scale, error) {
-	switch version {
-	case v0.Version:
-		return imex.DecodeBlob[Scale](data, "scale.Scale", version, opts...)
-	}
-	return Scale{}, imex.NewErrUnsupportedVersion("scale.Scale", version, Latest)
+// liftFirst lifts the first exported Scale shape to the current shape. A decoder
+// of an older shape builds the first exported shape and enters the ladder here.
+func liftFirst(ctx context.Context, t0 v0.Scale) (Scale, error) {
+	return t0, nil
 }
