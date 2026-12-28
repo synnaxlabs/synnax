@@ -38,12 +38,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	xcolor "github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/x/curve"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -53,6 +56,7 @@ import (
 var sharedTypes = []resource.Type{
 	resource.TypeColor,
 	resource.TypeEnumeration,
+	resource.TypeScale,
 	resource.TypeLabel,
 	resource.TypeSchematicSymbol,
 	resource.TypeICD,
@@ -143,6 +147,7 @@ func (c core) stored(ctx SpecContext) map[resource.Type]any {
 	var (
 		colors       []color.Named
 		enumerations []enumeration.Enumeration
+		scales       []scale.Scale
 		labels       []label.Label
 		symbols      []symbol.Symbol
 		icds         []icd.ICD
@@ -154,6 +159,7 @@ func (c core) stored(ctx SpecContext) map[resource.Type]any {
 	Expect(c.Color.NewRetrieve().Entries(&colors).Exec(ctx, c.db)).To(Succeed())
 	Expect(c.Enumeration.NewRetrieve().Entries(&enumerations).Exec(ctx, c.db)).
 		To(Succeed())
+	Expect(c.Scale.NewRetrieve().Entries(&scales).Exec(ctx, c.db)).To(Succeed())
 	Expect(c.Label.NewRetrieve().Entries(&labels).Exec(ctx, c.db)).To(Succeed())
 	Expect(c.Schematic.Symbol.NewRetrieve().Entries(&symbols).Exec(ctx, c.db)).
 		To(Succeed())
@@ -167,6 +173,7 @@ func (c core) stored(ctx SpecContext) map[resource.Type]any {
 	return map[resource.Type]any{
 		resource.TypeColor:           colors,
 		resource.TypeEnumeration:     enumerations,
+		resource.TypeScale:           scales,
 		resource.TypeLabel:           labels,
 		resource.TypeSchematicSymbol: symbols,
 		resource.TypeICD:             icds,
@@ -350,6 +357,26 @@ var _ = Describe("Tree", func() {
 			if err := c.Enumeration.NewWriter(tx).CreateMany(ctx, pair); err != nil {
 				return err
 			}
+			if err := c.Scale.NewWriter(tx).CreateMany(ctx, []scale.Scale{
+				{
+					Name:       "TC-12",
+					OutputUnit: "K",
+					Curve: curve.Curve{Variant: curve.PolynomialCurve{
+						Coeffs: []curve.Coefficient{273.15, 1},
+					}},
+				},
+				{
+					Name:         "PT-104",
+					InputUnit:    "V",
+					OutputUnit:   "psi",
+					Curve:        curve.Curve{Variant: curve.LinearCurve{Slope: 125}},
+					SerialNumber: "88213",
+					Calibrated:   new(telem.TimeStamp(20454 * telem.Day)),
+					Project:      &proj.Key,
+				},
+			}); err != nil {
+				return err
+			}
 			if err := c.Label.NewWriter(tx).Create(ctx, &label.Label{
 				Name:  "Critical",
 				Color: color.Ref{Variant: color.NamedRef{Key: open.Key}},
@@ -460,6 +487,7 @@ var _ = Describe("Tree", func() {
 			"labels/critical.json",
 			"policies/edit pumps.json",
 			"roles/shift lead.json",
+			"scales/tc-12.json",
 			"secrets/client key.json",
 			"secrets/plant private key.json",
 			"secrets/plc password.json",
@@ -473,6 +501,7 @@ var _ = Describe("Tree", func() {
 				"projects/fridge/colors/alarms/folder.json",
 				"projects/fridge/enumerations/chiller.json",
 				"projects/fridge/icds/pump controller.json",
+				"projects/fridge/scales/pt-104.json",
 			}))
 	})
 
@@ -496,6 +525,12 @@ var _ = Describe("Tree", func() {
 				{"type":"project","key":"Fridge"}
 			],
 			"actions":["retrieve"]
+		}`))
+		Expect(own["projects/fridge/scales/pt-104.json"]).To(MatchJSON(`{
+			"version":0,"type":"scale","name":"PT-104",
+			"input_unit":"V","output_unit":"psi",
+			"curve":{"type":"linear","slope":125,"offset":0},
+			"serial_number":"88213","calibrated":1767225600000000000
 		}`))
 		Expect(wide["symbols/valves/ball valve.json"]).
 			To(ContainSubstring(`"enumeration":"Vent"`))

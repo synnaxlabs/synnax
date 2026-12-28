@@ -99,6 +99,7 @@ var uniqueTypes = set.New(
 	resource.TypePanel,
 	resource.TypePolicy,
 	resource.TypeRole,
+	resource.TypeScale,
 	resource.TypeSecret,
 	resource.TypeTask,
 )

@@ -190,6 +190,7 @@ var _ = Describe("Planned deletes of records", Ordered, func() {
 		Entry(nil, resource.TypePanel),
 		Entry(nil, resource.TypePolicy),
 		Entry(nil, resource.TypeRole),
+		Entry(nil, resource.TypeScale),
 		Entry(nil, resource.TypeSchematic),
 		Entry(nil, resource.TypeSchematicSymbol),
 		Entry(nil, resource.TypeSecret),

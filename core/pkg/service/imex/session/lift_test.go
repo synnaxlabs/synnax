@@ -154,8 +154,8 @@ var _ = Describe("Files of an older version", func() {
 		BeforeEach(func() {
 			registry := imex.NewService()
 			for _, ie := range []imex.ImportExporter{
-				c.Label, c.Color, c.Enumeration, c.ICD, c.RBAC.Role, c.RBAC.Policy,
-				c.Secret, c.Certificate, c.Schematic, c.Schematic.Symbol, c.Log,
+				c.Label, c.Color, c.Enumeration, c.Scale, c.ICD, c.RBAC.Role,
+				c.RBAC.Policy, c.Secret, c.Certificate, c.Schematic, c.Schematic.Symbol, c.Log,
 				c.Table, c.Video, c.Panel, c.Arc, c.Channel, c.Calculation,
 				nextPlots{c.LinePlot},
 			} {
