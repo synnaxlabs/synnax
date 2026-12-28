@@ -1572,8 +1572,14 @@ func (r *switchRequest) run(s *State) {
 		total int
 	)
 	now := s.cfg.Now()
+	// The walk of the map has no order, so the break picks its segments first.
+	skip := make(map[*segEntry]bool)
+	for _, seg := range s.core.segments {
+		skip[seg] = broken("switch-first-only") && s.twin(seg, false) || broken("switch-last-only") && s.twin(seg, true)
+	}
 	for _, seg := range s.core.segments {
 		switch {
+		case skip[seg]:
 		case seg.dur.created && s.core.intents.Contains(seg.key):
 		case seg.sealDue:
 			seg.sealDue = false
@@ -1583,8 +1589,6 @@ func (r *switchRequest) run(s *State) {
 				TailCRC: seg.vis.TailCRC,
 			})
 		case seg.holder != nil || seg.vis.Sealed:
-		case broken("switch-first-only") && s.twin(seg, false):
-		case broken("switch-last-only") && s.twin(seg, true):
 		case !seg.dur.created && !broken("switch-seal"):
 			s.discard(seg)
 			s.core.channels[seg.key].publish()

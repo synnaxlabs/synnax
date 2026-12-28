@@ -1,0 +1,16 @@
+package state_test
+
+import (
+	"fmt"
+	"os"
+
+	. "github.com/onsi/gomega"
+)
+
+func zzImages(name string, runKey uint64, n int) {
+	f, err := os.OpenFile(os.Getenv("ZZ_IMG"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	Expect(err).To(Succeed())
+	_, err = fmt.Fprintln(f, name, runKey, n)
+	Expect(err).To(Succeed())
+	Expect(f.Close()).To(Succeed())
+}
