@@ -40,6 +40,7 @@ apiinstallation
 apikey
 apikv
 apilabel
+apilink
 apilicense
 apilineplot
 apilog
