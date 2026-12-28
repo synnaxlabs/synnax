@@ -9,7 +9,7 @@
 
 import { type channel, DataType, schematic } from "@synnaxlabs/client";
 import { createRequestHold, createTestClient } from "@synnaxlabs/client/testutil";
-import { box, type location, scale as xScale, uuid, xy } from "@synnaxlabs/x";
+import { box, type location, scale, uuid, xy } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { assert, beforeAll, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -37,6 +37,15 @@ import { diagram } from "@/vis/diagram/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { value } from "@/vis/value/aether";
 
+const createChannel = async (): Promise<channel.Key> => {
+  const { key } = await client.channels.create({
+    name: `control_${uuid.create()}`,
+    dataType: DataType.FLOAT32,
+    virtual: true,
+  });
+  return key;
+};
+
 describe("Schematic editing", () => {
   beforeAll(async () => {
     // A menu here draws each item 75 px tall, so the page is tall enough for it.
@@ -44,15 +53,6 @@ describe("Schematic editing", () => {
   });
 
   describe("live values", () => {
-    const createChannel = async (): Promise<channel.Key> => {
-      const { key } = await client.channels.create({
-        name: `live_${uuid.create().replaceAll("-", "_")}`,
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
-      return key;
-    };
-
     interface Drawn {
       texts: Record<string, xy.XY>;
       rects: box.Box[];
@@ -235,14 +235,6 @@ describe("Schematic editing", () => {
   });
 
   describe("control icon", () => {
-    const createChannel = async (): Promise<channel.Key> => {
-      const { key } = await client.channels.create({
-        name: `control_icon_${uuid.create()}`,
-        dataType: DataType.FLOAT64,
-        virtual: true,
-      });
-      return key;
-    };
     const boxIn = (node: string, selector: string): box.Box =>
       box.construct(query(`.react-flow__node[data-id="${node}"] ${selector}`));
 
@@ -449,7 +441,7 @@ describe("Schematic editing", () => {
                   region: box.ZERO,
                   canvases: ["upper2d"],
                   pointer: null,
-                  viewportScale: xScale.XY.IDENTITY,
+                  viewportScale: scale.XY.IDENTITY,
                 }),
               ),
             );
@@ -602,10 +594,13 @@ describe("Schematic editing", () => {
       });
     });
 
-    it("should keep clear of a placed icon that a person shows again", async () => {
+    /**
+     * Renders a held pump a and a setpoint b whose hidden icon draws over the clear
+     * spot below a. Resolves once the icon of a floats, with the box it floats in.
+     */
+    const renderHiddenIcon = async (editable?: boolean) => {
       const [a, b] = [await createChannel(), await createChannel()];
       const control = createControl();
-      // The icon of a setpoint draws over the clear spot below a.
       const { key } = await renderSchematic(
         [
           pump("a", { x: 300, y: 200 }, a),
@@ -626,12 +621,17 @@ describe("Schematic editing", () => {
         ],
         [],
         [],
-        { control },
+        { control, editable },
       );
       await control.hold({ channel: a, key: "purge" }, { channel: b, key: "purge" });
       await waitFor(() => expect(query(FLOATING)).toBeTruthy());
       await settle();
       const before = boxIn("a", FLOATING);
+      return { key, before };
+    };
+
+    it("should keep clear of a placed icon that a person shows again", async () => {
+      const { key, before } = await renderHiddenIcon();
       await act(async () => {
         await client.schematics.dispatch(
           key,
@@ -648,35 +648,7 @@ describe("Schematic editing", () => {
     });
 
     it("should hold still when the hidden icon of another symbol shows", async () => {
-      const [a, b] = [await createChannel(), await createChannel()];
-      const control = createControl();
-      // The hidden icon draws over the clear spot below a.
-      await renderSchematic(
-        [
-          pump("a", { x: 300, y: 200 }, a),
-          {
-            key: "b",
-            position: { x: 240, y: 297 },
-            config: {
-              variant: "setpoint",
-              commandChannel: b,
-              label: { hidden: true },
-              control: { hidden: true },
-              places: {
-                items: [{ item: "control", side: "top", nudge: xy.ZERO }],
-                sides: [],
-              },
-            },
-          },
-        ],
-        [],
-        [],
-        { control, editable: false },
-      );
-      await control.hold({ channel: a, key: "purge" }, { channel: b, key: "purge" });
-      await waitFor(() => expect(query(FLOATING)).toBeTruthy());
-      await settle();
-      const before = boxIn("a", FLOATING);
+      const { before } = await renderHiddenIcon(false);
       const input = query('.react-flow__node[data-id="b"] input');
       await act(async () => {
         fireEvent.change(input, { target: { value: "42" } });

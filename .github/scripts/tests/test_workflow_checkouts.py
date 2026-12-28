@@ -139,3 +139,48 @@ class TestSparseCheckoutRetries:
                     f"steps.{tries[n - 1]['id']}.outcome == 'failure'"
                 }
                 assert theirs == {t for t in conditions(first) if STATUS.search(t)}
+
+
+def gate_workflows() -> list[str]:
+    """Finds ci.yaml, codeql.yaml, check.classify.yaml, and each workflow that they
+    call, directly or through another."""
+    found = ["ci.yaml", "codeql.yaml", "check.classify.yaml"]
+    for name in found:
+        workflow = yaml.safe_load((WORKFLOWS / name).read_text())
+        for spec in workflow["jobs"].values():
+            uses = str(spec.get("uses", ""))
+            called = uses.removeprefix("./.github/workflows/")
+            if called != uses and called not in found:
+                found.append(called)
+    return found
+
+
+def jobs_with_full_checkouts() -> list[tuple[str, str]]:
+    found = []
+    for name in gate_workflows():
+        workflow = yaml.safe_load((WORKFLOWS / name).read_text())
+        for job, spec in workflow["jobs"].items():
+            if any(
+                is_checkout(step)
+                and not (step.get("with") or {}).get("sparse-checkout")
+                for step in spec.get("steps") or []
+            ):
+                found.append((name, job))
+    return found
+
+
+class TestFullCheckoutTime:
+    """Some runners get a slow connection to GitHub: a full checkout then takes up to 10
+    minutes, and a new attempt on the same runner is slow too. The job needs the time to
+    wait for it and still do its work."""
+
+    @pytest.mark.parametrize(("workflow", "job"), jobs_with_full_checkouts())
+    def test_should_leave_the_job_time_for_a_slow_checkout(
+        self, workflow: str, job: str
+    ) -> None:
+        spec = yaml.safe_load((WORKFLOWS / workflow).read_text())["jobs"][job]
+        limit = spec["timeout-minutes"]
+        # An expression picks a limit from the inputs, so its smallest number counts.
+        if isinstance(limit, str):
+            limit = min(int(n) for n in re.findall(r"(?:&&|\|\|) (\d+)\b", limit))
+        assert limit >= 20

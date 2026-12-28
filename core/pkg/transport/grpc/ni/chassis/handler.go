@@ -73,9 +73,9 @@ func (createRequestTranslator) Backward(
 ) (chassis.CreateRequest, error) {
 	list, err := chassispb.ChassisListFromPB(req.Chassis)
 	if err != nil {
-		return chassis.CreateRequest{}, err
+		return chassis.CreateRequest{}, common.Invalid(err, "chassis")
 	}
-	return chassis.CreateRequest{Chassis: list}, nil
+	return chassis.CreateRequest{Chassis: list, RenameIfTaken: req.RenameIfTaken}, nil
 }
 
 func (createResponseTranslator) Forward(
@@ -97,7 +97,7 @@ func (deleteRequestTranslator) Backward(
 		return uuid.Parse(k)
 	})
 	if err != nil {
-		return chassis.DeleteRequest{}, err
+		return chassis.DeleteRequest{}, common.Invalid(err, "keys")
 	}
 	return chassis.DeleteRequest{Keys: keys}, nil
 }

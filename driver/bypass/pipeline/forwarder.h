@@ -251,15 +251,14 @@ using ReadStored = std::function<
         const std::shared_ptr<freighter::Canceler> &canceler
     )>;
 
-/// @brief reads the times of the samples that the Core stores on a channel of type type
-/// within bounds, in order. A cancel of canceler ends the read with an error.
-using ReadTimes = std::function<
-    std::pair<std::vector<x::telem::Timestamp>, x::errors::Error>(
-        std::uint32_t channel,
-        const x::telem::DataType &type,
-        x::telem::TimeRange bounds,
-        const std::shared_ptr<freighter::Canceler> &canceler
-    )>;
+/// @brief reads the times of the samples that the Core stores on each channel of
+/// bounds, within its range. types holds the data type of each one. A cancel of
+/// canceler ends the read with an error.
+using ReadTimes = std::function<std::pair<spool::StoredTimes, x::errors::Error>(
+    const spool::ChannelBounds &bounds,
+    const std::unordered_map<std::uint32_t, x::telem::DataType> &types,
+    const std::shared_ptr<freighter::Canceler> &canceler
+)>;
 
 /// @brief configures a Forwarder.
 struct ForwarderConfig {
@@ -586,8 +585,8 @@ class Forwarder {
     bool slow_commit = false;
     /// @brief when the live writer last committed, or opened.
     std::chrono::steady_clock::time_point confirmed_at;
-    /// @brief cleared frames that went to the Core, which writes reuse. Only the task
-    /// thread touches it.
+    /// @brief frames that went to the Core, which writes reuse. Only the task thread
+    /// touches it.
     std::vector<x::telem::Frame> reusable;
 
     std::mutex mu;
@@ -2283,21 +2282,19 @@ class Forwarder {
         }
         auto [held, err] = spool::HeldTimes::read(
             times,
-            [this, types = spool::types_of(header)](
-                const std::uint32_t channel,
-                const x::telem::TimeRange bounds
-            ) { return this->read_held(channel, types.at(channel), bounds); }
+            [this, &header](const spool::ChannelBounds &bounds) {
+                return this->read_held(bounds, spool::types_of(header));
+            }
         );
         if (err) return {std::nullopt, err};
         return {std::move(held), x::errors::NIL};
     }
 
-    /// @returns the times that the Core stores on channel, of type type, within bounds,
-    /// or SPILL_UNREAD past the drain deadline or when the read fails.
-    std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> read_held(
-        const std::uint32_t channel,
-        const x::telem::DataType &type,
-        const x::telem::TimeRange bounds
+    /// @returns the times that the Core stores on each channel of bounds, within its
+    /// range, or SPILL_UNREAD past the drain deadline or when the read fails.
+    std::pair<spool::StoredTimes, x::errors::Error> read_held(
+        const spool::ChannelBounds &bounds,
+        const std::unordered_map<std::uint32_t, x::telem::DataType> &types
     ) {
         if (this->expired())
             return {
@@ -2314,7 +2311,7 @@ class Forwarder {
             if (this->closing && this->expired()) canceler->cancel();
             this->opening = canceler;
         }
-        auto [times, err] = this->read_times(channel, type, bounds, canceler);
+        auto [times, err] = this->read_times(bounds, types, canceler);
         {
             std::lock_guard lock(this->mu);
             this->opening = nullptr;
@@ -3906,6 +3903,14 @@ class Forwarder {
     /// @returns a cleared frame that went to the Core, or an empty frame when none is
     /// left.
     x::telem::Frame reuse() {
+        auto fr = this->take_spent();
+        fr.clear();
+        return fr;
+    }
+
+    /// @returns a frame that went to the Core, with its old series but no groups and no
+    /// writer, or an empty frame when none is left.
+    x::telem::Frame take_spent() {
         if (this->reusable.empty()) {
             if (!this->has_spent.load(std::memory_order_relaxed)) return {};
             {
@@ -3922,7 +3927,6 @@ class Forwarder {
         if (this->reusable.empty()) return {};
         auto fr = std::move(this->reusable.back());
         this->reusable.pop_back();
-        fr.clear();
         // A frame with groups gives each emplaced series no group, so a frame filled
         // again by emplace would lose the time of its groups.
         fr.groups.reset();
@@ -4138,22 +4142,23 @@ public:
         return this->err;
     }
 
-    /// @brief queues fr for the Core. When it keeps fr, it gives fr the cleared vectors
-    /// of a frame that went to the Core, if it has one, so the caller can refill them
-    /// with no allocation. When the budget is full, fr and the frames after it go to
-    /// the spool until the forwarder thread reaches them. The spill thread writes them
-    /// to disk, and the task waits only while spill_size bytes of them wait for the
-    /// disk. Without a spool, it waits for space while a Core writer is open, and
-    /// drops and counts fr while none is. While the spool refuses frames, it also waits
-    /// while a Core writer is open. interrupt() ends either wait. A frame larger
-    /// than the whole budget goes through when the queue of this forwarder is empty.
+    /// @brief queues fr for the Core. When it keeps fr, it gives fr a frame that went
+    /// to the Core, if it has one, with its old series. The caller must clear fr before
+    /// it fills it again. The refill then needs no new vectors. When the budget is
+    /// full, fr and the frames after it go to the spool until the forwarder thread
+    /// reaches them. The spill thread writes them to disk, and the task waits only
+    /// while spill_size bytes of them wait for the disk. Without a spool, it waits for
+    /// space while a Core writer is open, and drops and counts fr while none is. While
+    /// the spool refuses frames, it also waits while a Core writer is open. interrupt()
+    /// ends either wait. A frame larger than the whole budget goes through when the
+    /// queue of this forwarder is empty.
     /// @param routed tells which channels of fr the task held at the write, when the
     /// control state could tell. The spool then keeps those instead of filtering fr.
     /// @returns the Core error that stopped the forwarder, if any. fr is unchanged
     /// then.
     x::errors::Error write(x::telem::Frame &fr, control::Routed routed = {}) {
         if (auto err = this->write_frame(fr, std::move(routed))) return err;
-        if (fr.channels == nullptr) fr = this->reuse();
+        if (fr.channels == nullptr) fr = this->take_spent();
         return x::errors::NIL;
     }
 

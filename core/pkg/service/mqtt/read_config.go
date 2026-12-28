@@ -14,9 +14,9 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
@@ -24,6 +24,7 @@ import (
 	icdv1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v3"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/content"
 )
@@ -121,8 +122,9 @@ func (r readResolver) resolve(
 }
 
 // hash writes to h the payload of each ICD message that an enabled plain entry of cfg
-// reads, and the data type of each channel that it binds, so an edit to the format of
-// one or a change to the data type of a channel changes the config hash of the task.
+// reads, the data type of each channel that it binds, and what each scale of a
+// Sparkplug B entry does to a reading, so an edit to any of them changes the config
+// hash of the task.
 func (r readResolver) hash(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -133,12 +135,16 @@ func (r readResolver) hash(
 	if err := r.reads.Hash(ctx, snap, h, reads); err != nil {
 		return err
 	}
-	return r.reads.HashChannels(ctx, snap, h, reads)
+	if err := r.reads.HashChannels(ctx, snap, h, reads); err != nil {
+		return err
+	}
+	return r.icds.Scales().Hash(ctx, snap, h, tagScalesOf(cfg)...)
 }
 
 // checkReferences checks each enabled entry of cfg against its ICD and its channels,
 // read through snap, as resolve does for a config that lifts nothing. It also checks
-// that each message of the entry binds a field.
+// that each message of the entry binds a field, and that each scale takes the unit of
+// its field.
 func (r readResolver) checkReferences(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -147,7 +153,7 @@ func (r readResolver) checkReferences(
 	if _, err := check(ctx, snap, r.reads, cfg, nil, nil, nil); err != nil {
 		return err
 	}
-	return r.reads.CheckBound(ctx, snap, readsOf(cfg))
+	return r.reads.CheckStart(ctx, snap, readsOf(cfg))
 }
 
 // detachReferences removes from the plain entries of cfg each binding of a field that
@@ -206,13 +212,7 @@ func check(
 			}
 		case SparkplugReadEntry:
 			if !entry.Disabled && entry.Channel != 0 {
-				path := []string{"entries", strconv.Itoa(i), "channel"}
-				if err = c.Tag(
-					entry.Channel,
-					path,
-					takesTags,
-				); keep != nil &&
-					keep(err) {
+				if err = c.Tag(tagOf(i, entry), takesTags); keep != nil && keep(err) {
 					err = nil
 				}
 			}
@@ -235,16 +235,32 @@ func readsOf(cfg *ReadConfig) []read.Read {
 	return reads
 }
 
-// tagsOf returns the channel of each enabled Sparkplug B entry of cfg.
-func tagsOf(cfg *ReadConfig) []channel.Key {
-	var tags []channel.Key
-	for _, e := range cfg.Entries {
-		if entry, ok := e.Variant.(SparkplugReadEntry); ok && !entry.Disabled &&
-			entry.Channel != 0 {
-			tags = append(tags, entry.Channel)
+// tagsOf returns the tag of each enabled Sparkplug B entry of cfg.
+func tagsOf(cfg *ReadConfig) []read.Tag {
+	var tags []read.Tag
+	for i, e := range cfg.Entries {
+		if entry, ok := e.Variant.(SparkplugReadEntry); ok && !entry.Disabled {
+			tags = append(tags, tagOf(i, entry))
 		}
 	}
 	return tags
+}
+
+// tagOf returns the tag of e, the Sparkplug B entry at i of a config.
+func tagOf(i int, e SparkplugReadEntry) read.Tag {
+	return read.Tag{
+		Path:    []string{"entries", strconv.Itoa(i)},
+		Channel: e.Channel,
+		Scale:   e.Scale,
+		Raw:     e.Raw,
+	}
+}
+
+// tagScalesOf returns the scale of each enabled Sparkplug B entry of cfg that uses one.
+func tagScalesOf(cfg *ReadConfig) []scale.Key {
+	return lo.FilterMap(tagsOf(cfg), func(t read.Tag, _ int) (scale.Key, bool) {
+		return lo.FromPtr(t.Scale), t.Scale != nil
+	})
 }
 
 // readOf returns the read of e, the plain entry at i of a config.

@@ -107,7 +107,7 @@ func storeV062(
 			Virtual: true,
 		}
 	}
-	keys := MustSucceed(n.Channel.Allocate(ctx, alloc))
+	keys := MustSucceed(n.CreateChannels(ctx, alloc))
 	stored := make([]channelv1.Channel, len(keys))
 	for i, k := range keys {
 		stored[i] = channelv1.Channel{

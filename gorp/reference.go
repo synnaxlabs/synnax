@@ -101,8 +101,6 @@ type Reference[K Key, E Entry[K]] interface {
 	// bind registers the reference at position in the references of the table named
 	// owner.
 	bind(owner string, position int)
-	// targets returns the targets that e holds.
-	targets(e E) []Target
 	// detachTarget removes target from e. It reports false when the reference has no
 	// Detach.
 	detachTarget(e E, target Target) bool
@@ -128,13 +126,23 @@ type Reference[K Key, E Entry[K]] interface {
 	// checkRelations checks that e holds no target that another entry holds through a
 	// unique reference, and no cycle through an acyclic one.
 	checkRelations(ctx context.Context, tx Tx, t *Table[K, E], e E) error
+	entryLinks[K, E]
+	registeredReference
+}
+
+// entryLinks is the part of a Reference that reads what one entry holds.
+type entryLinks[K Key, E Entry[K]] interface {
+	// targets returns the targets that e holds.
+	targets(e E) []Target
 	// links appends the links that e holds to out.
 	links(out []Link, e E) []Link
 	// indexedLinks appends to out the links that the index holds for the entry with key
 	// k, with the changes of tx applied. It reports false when the index has not
 	// loaded.
 	indexedLinks(out []Link, tx Tx, k K) ([]Link, bool)
-	registeredReference
+	// heldBy returns the targets that the index holds for the entry with key k, with
+	// the changes of tx applied. It waits for the index to load.
+	heldBy(ctx context.Context, tx Tx, k K) ([]Target, error)
 }
 
 // referenceSpec is the part of a reference that does not depend on its target type.
@@ -143,9 +151,11 @@ type referenceSpec struct {
 	tables   []string
 	onDelete OnDelete
 	kind     LinkKind
-	unique   bool
-	acyclic  bool
-	tag      uint8
+	// isOwner is true when the target owns the entry.
+	isOwner bool
+	unique  bool
+	acyclic bool
+	tag     uint8
 	// textKeys is true when a target names its key as caller-provided text, which a
 	// write must check against the text form of its table's keys.
 	textKeys bool
@@ -176,6 +186,12 @@ func (s *referenceSpec) validate(table string, targets bool) error {
 		"must be Restrict, Cascade, Detach, Inline, or Weak",
 	)
 	v.Ternary("kind", s.kind < Place || s.kind > Use, "must be Place or Use")
+	v.Ternary("owner", s.isOwner && s.kind != Place, "requires kind Place")
+	v.Ternary(
+		"owner",
+		s.isOwner && slices.Contains(s.tables, table),
+		"cannot point at its own table",
+	)
 	v.Ternary(
 		"detach",
 		s.onDelete == Detach && !s.detachable,
@@ -283,6 +299,14 @@ type KeyReferenceConfig[K Key, E Entry[K], T Key] struct {
 	//
 	// [REQUIRED]
 	Kind LinkKind
+	// Owner is true when the target owns e. An entry that belongs to an owner may hold,
+	// through each Use reference of its table, only entries of the same owner and
+	// entries with none, and an entry with no owner may hold only entries with none.
+	// Gorp checks each link when a write adds it, and the links that a change of owner
+	// affects when the transaction commits. A failed check returns an OwnerError. An
+	// owner can have an owner itself: the last one of the chain counts. A table has at
+	// most one Owner reference, which holds at most one target and has kind Place.
+	Owner bool
 	// Unique allows at most one entry to hold each target.
 	Unique bool
 	// Acyclic rejects a write that makes a chain of references within the table return
@@ -315,6 +339,7 @@ func NewKeyReference[K Key, E Entry[K], T Key](
 		tablesField: "table",
 		onDelete:    cfg.OnDelete,
 		kind:        cfg.Kind,
+		isOwner:     cfg.Owner,
 		unique:      cfg.Unique,
 		acyclic:     cfg.Acyclic,
 		tag:         cfg.Tag,
@@ -496,6 +521,21 @@ func (r *reference[K, E, T]) indexedLinks(out []Link, tx Tx, k K) ([]Link, bool)
 		out = append(out, Link{Target: r.format(t), Kind: r.kind, Tag: r.tag})
 	}
 	return out, true
+}
+
+func (r *reference[K, E, T]) heldBy(ctx context.Context, tx Tx, k K) ([]Target, error) {
+	if err := r.store.Wait(ctx); err != nil {
+		return nil, err
+	}
+	held, _ := r.store.Held(scopeOf(tx), k)
+	if len(held) == 0 {
+		return nil, nil
+	}
+	out := make([]Target, len(held))
+	for i, t := range held {
+		out[i] = r.format(t)
+	}
+	return out, nil
 }
 
 func (r *reference[K, E, T]) detachTarget(e E, target Target) bool {
@@ -845,6 +885,7 @@ func (r *reference[K, E, T]) index() int               { return r.position }
 func (r *reference[K, E, T]) onDeletePolicy() OnDelete { return r.onDelete }
 func (r *reference[K, E, T]) linkKind() LinkKind       { return r.kind }
 func (r *reference[K, E, T]) referenceTag() uint8      { return r.tag }
+func (r *reference[K, E, T]) ownerReference() bool     { return r.isOwner }
 func (r *reference[K, E, T]) targetTables() []string   { return r.tables }
 
 // check implements Reference.
@@ -856,8 +897,19 @@ func (r *reference[K, E, T]) check(
 	relations bool,
 ) (bool, error) {
 	k, held := e.GorpKey(), r.targetsOf(e)
+	state := tx.txIdentity()
+	checksOwner := r.kind == Use && !t.anyOwner && !state.migrating
+	movesOwner := r.isOwner && !state.migrating
+	if movesOwner || checksOwner {
+		// Until the index loads, a stored target looks like one that this write adds.
+		// After a failed load it still does, so the write checks each target.
+		if err := r.store.Wait(ctx); err != nil && ctx.Err() != nil {
+			return false, err
+		}
+	}
 	stored, known := r.store.Held(scopeOf(tx), k)
 	current := r.store.Current(scopeOf(tx), k, held)
+	var added []T
 	for i, v := range held {
 		if current || (known && indexedAt(stored, i, v)) {
 			continue
@@ -865,16 +917,18 @@ func (r *reference[K, E, T]) check(
 		if err := r.checkExists(ctx, tx, t, e, v); err != nil {
 			return false, err
 		}
-	}
-	if r.checkTarget != nil {
-		for _, v := range held {
-			if err := r.checkTarget(ctx, tx, e, v); err != nil {
-				if _, pathed := errors.AsType[validate.PathError](err); pathed {
-					return false, err
-				}
-				return false, r.atTarget(e, v, err)
-			}
+		if checksOwner {
+			added = append(added, v)
 		}
+	}
+	if err := r.checkOwners(ctx, tx, t, e, added); err != nil {
+		return false, err
+	}
+	if movesOwner && r.changesOwner(scopeOf(tx), k, stored, held) {
+		state.moved = append(state.moved, NewTarget(t.name, k))
+	}
+	if err := r.checkTargets(ctx, tx, e, held); err != nil {
+		return false, err
 	}
 	if relations {
 		if err := r.checkRelations(ctx, tx, t, e); err != nil {
@@ -882,6 +936,27 @@ func (r *reference[K, E, T]) check(
 		}
 	}
 	return current, nil
+}
+
+// checkTargets runs KeyReferenceConfig.Check on each of held, the targets of e.
+func (r *reference[K, E, T]) checkTargets(
+	ctx context.Context,
+	tx Tx,
+	e E,
+	held []T,
+) error {
+	if r.checkTarget == nil {
+		return nil
+	}
+	for _, v := range held {
+		if err := r.checkTarget(ctx, tx, e, v); err != nil {
+			if _, pathed := errors.AsType[validate.PathError](err); pathed {
+				return err
+			}
+			return r.atTarget(e, v, err)
+		}
+	}
+	return nil
 }
 
 // checkExists returns an error when the target v of e is not a key that a table of

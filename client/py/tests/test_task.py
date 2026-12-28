@@ -22,6 +22,7 @@ from synnax import task
 from tests.channel import create_stored
 from tests.conftest import HOST, PORT
 from tests.driver import Driver, read_command, read_commands, set_reply
+from tests.rack import create_silent_racks
 from tests.user import create_user
 from x import filter, net
 from x.strings import random_name
@@ -41,7 +42,7 @@ def _tcp_server(client: sy.Synnax, rack: sy.rack.Key) -> sy.tcp.server.Server:
 def _ni_device(client: sy.Synnax, rack: sy.rack.Key) -> sy.ni.device.Device:
     return client.ni.devices.create(
         sy.ni.device.Device(
-            rack=rack, name="NI 9205", resource_name=str(uuid4()), model="9205"
+            rack=rack, name=random_name(), resource_name=str(uuid4()), model="9205"
         )
     )
 
@@ -94,23 +95,6 @@ def _reply_to_next_command(
 ) -> None:
     """Answers the next task command with one status, as a driver does."""
     set_reply(client, read_command(client, ready), variant, message, description)
-
-
-@pytest.fixture(scope="module")
-def silent_rack(client: sy.Synnax) -> sy.Rack:
-    """A rack that no Driver serves, whose outage the Core has already reported. The
-    outage comes 5 to 10 seconds after the create, and it ends any command wait it
-    lands in."""
-    r = client.racks.create(name=random_name())
-    owner = sy.rack.resource_id(r.key)
-    [created] = client.statuses.retrieve(owners=[owner])
-
-    def outage_reported() -> None:
-        [current] = client.statuses.retrieve(owners=[owner])
-        assert current.time != created.time
-
-    assert_eventually(outage_reported, timeout=15)
-    return r
 
 
 class _ManualTimer:
@@ -196,6 +180,18 @@ class TestTaskClient:
         )
         assert task.internal
         assert client.tasks.retrieve(key=task.key).internal
+
+    def test_ignore_tares(self, client: sy.Synnax) -> None:
+        """Should create a task with no tares, since only its Driver writes them."""
+        ch = create_stored(client, sy.DataType.FLOAT64)
+        tare = sy.task.Tare(
+            channel=ch.key, offset=0.4, input="in", time=sy.TimeStamp.now()
+        )
+        task = client.tasks.create(
+            sy.Task(name=f"test {uuid4()}", type="pagerduty_alert", tares=[tare])
+        )
+        assert task.tares == []
+        assert client.tasks.retrieve(key=task.key).tares == []
 
     def test_rename(
         self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
@@ -515,7 +511,7 @@ class TestTaskClient:
 
         assert_eventually(check)
 
-    def test_execute_command_sync(self, client: sy.Synnax) -> None:
+    def test_execute_command_sync(self, client: sy.Synnax, rack: sy.Rack) -> None:
         t = Driver(
             _reply_to_next_command,
             client,
@@ -523,16 +519,20 @@ class TestTaskClient:
             "Command executed.",
             "",
         )
-        tsk = client.tasks.create(name=f"test {uuid4()}", type="pagerduty_alert")
-        tsk.execute_command_sync("test", args={"key": "value"})
+        tsk = client.tasks.create(
+            name=f"test {uuid4()}", type="pagerduty_alert", rack=rack.key
+        )
+        status = tsk.execute_command_sync("test", args={"key": "value"})
+        assert status.variant == sy.status.VARIANT_SUCCESS
+        assert status.message == "Command executed."
         t.join()
 
     def test_execute_command_sync_timeout_is_a_deadline(
-        self, client: sy.Synnax, rack: sy.Rack
+        self, client: sy.Synnax, silent_rack: sy.Rack
     ) -> None:
         """A status answering nothing must not renew the wait for an answer."""
         tsk = client.tasks.create(
-            name=f"test {uuid4()}", type="pagerduty_alert", rack=rack.key
+            name=f"test {uuid4()}", type="pagerduty_alert", rack=silent_rack.key
         )
         stop = threading.Event()
 
@@ -559,12 +559,11 @@ class TestTaskClient:
             t.join()
 
     def test_execute_command_sync_ends_when_the_driver_goes_down(
-        self, client: sy.Synnax
+        self, client: sy.Synnax, silent_rack: sy.Rack
     ) -> None:
         """A down Driver never replies, so the status of its rack ends the wait."""
-        rack = client.racks.create(name=f"dying-{uuid4()}")
         tsk = client.tasks.create(
-            name=f"test {uuid4()}", type="pagerduty_alert", rack=rack.key
+            name=f"test {uuid4()}", type="pagerduty_alert", rack=silent_rack.key
         )
 
         def driver(ready: threading.Event) -> None:
@@ -575,7 +574,7 @@ class TestTaskClient:
                     message="Driver not running",
                     description="The Core has not heard from the Driver.",
                     details=sy.rack.StatusDetails(),
-                    owner=sy.rack.resource_id(rack.key),
+                    owner=sy.rack.resource_id(silent_rack.key),
                 )
             )
 
@@ -589,30 +588,32 @@ class TestTaskClient:
         assert timer.elapsed() < 10 * sy.TimeSpan.SECOND
         t.join()
 
-    @pytest.mark.parametrize(
-        "variant",
-        [sy.status.VARIANT_SUCCESS, sy.status.VARIANT_WARNING, sy.status.VARIANT_ERROR],
-    )
     def test_execute_command_sync_waits_through_a_live_rack(
-        self, client: sy.Synnax, variant: sy.status.Variant
+        self, client: sy.Synnax
     ) -> None:
         """A rack status from a running Driver, a warning or an error included, does
         not end the wait."""
-        rack = client.racks.create(name=f"alive-{uuid4()}")
+        [rack] = create_silent_racks(client, 1)
         tsk = client.tasks.create(
             name=f"test {uuid4()}", type="pagerduty_alert", rack=rack.key
         )
 
         def driver(ready: threading.Event) -> None:
             cmd = read_command(client, ready)
-            client.statuses.set(
-                sy.rack.Status(
-                    variant=variant,
-                    message="Driver is running",
-                    details=sy.rack.StatusDetails(running=True),
-                    owner=sy.rack.resource_id(rack.key),
+            variants: list[sy.status.Variant] = [
+                sy.status.VARIANT_SUCCESS,
+                sy.status.VARIANT_WARNING,
+                sy.status.VARIANT_ERROR,
+            ]
+            for variant in variants:
+                client.statuses.set(
+                    sy.rack.Status(
+                        variant=variant,
+                        message="Driver is running",
+                        details=sy.rack.StatusDetails(running=True),
+                        owner=sy.rack.resource_id(rack.key),
+                    )
                 )
-            )
             set_reply(client, cmd, sy.status.VARIANT_SUCCESS, "Command executed.")
 
         t = Driver(driver)
@@ -621,12 +622,12 @@ class TestTaskClient:
         t.join()
 
     def test_execute_command_sync_waits_past_the_timeout_after_a_loading_reply(
-        self, client: sy.Synnax, rack: sy.Rack
+        self, client: sy.Synnax, silent_rack: sy.Rack
     ) -> None:
         """A loading reply acknowledges the command, so the wait goes on until the
         final status even after the timeout."""
         tsk = client.tasks.create(
-            name=f"test {uuid4()}", type="pagerduty_alert", rack=rack.key
+            name=f"test {uuid4()}", type="pagerduty_alert", rack=silent_rack.key
         )
 
         def driver(ready: threading.Event) -> None:
@@ -643,12 +644,12 @@ class TestTaskClient:
         t.join()
 
     def test_start_raises_when_the_driver_fails_the_start(
-        self, client: sy.Synnax, rack: sy.Rack
+        self, client: sy.Synnax, silent_rack: sy.Rack
     ) -> None:
         """start() raises the error status that the driver sends."""
         tsk = sy.pagerduty.AlertTask(
             client.tasks.create(
-                name=f"test {uuid4()}", type="pagerduty_alert", rack=rack.key
+                name=f"test {uuid4()}", type="pagerduty_alert", rack=silent_rack.key
             )
         )
         t = Driver(
@@ -664,12 +665,14 @@ class TestTaskClient:
         t.join()
 
     def test_stop_returns_when_the_stop_status_carries_an_error(
-        self, client: sy.Synnax
+        self, client: sy.Synnax, rack: sy.Rack
     ) -> None:
         """stop() returns on an error status, which carries an earlier error of the
         task."""
         tsk = sy.pagerduty.AlertTask(
-            client.tasks.create(name=f"test {uuid4()}", type="pagerduty_alert")
+            client.tasks.create(
+                name=f"test {uuid4()}", type="pagerduty_alert", rack=rack.key
+            )
         )
         t = Driver(
             _reply_to_next_command,
@@ -683,12 +686,12 @@ class TestTaskClient:
 
     @pytest.mark.parametrize("command", ["start", "stop"])
     def test_start_and_stop_return_when_the_driver_runs_the_command(
-        self, client: sy.Synnax, rack: sy.Rack, command: str
+        self, client: sy.Synnax, silent_rack: sy.Rack, command: str
     ) -> None:
         """start() and stop() return when the driver sends a success status."""
         tsk = sy.pagerduty.AlertTask(
             client.tasks.create(
-                name=f"test {uuid4()}", type="pagerduty_alert", rack=rack.key
+                name=f"test {uuid4()}", type="pagerduty_alert", rack=silent_rack.key
             )
         )
         t = Driver(
@@ -750,12 +753,12 @@ class TestTaskClient:
         t.join()
 
     def test_execute_commands_sync_one_task(
-        self, client: sy.Synnax, rack: sy.Rack
+        self, client: sy.Synnax, silent_rack: sy.Rack
     ) -> None:
         """Should return the final status of a command to one task, and send the
         command pinned to the config hash of the stored task."""
         tsk = client.tasks.create(
-            name=f"test {uuid4()}", type="pagerduty_alert", rack=rack.key
+            name=f"test {uuid4()}", type="pagerduty_alert", rack=silent_rack.key
         )
         stored = client.tasks.retrieve(key=tsk.key)
 
@@ -774,13 +777,13 @@ class TestTaskClient:
         t.join()
 
     def test_execute_commands_sync_many_tasks(
-        self, client: sy.Synnax, rack: sy.Rack
+        self, client: sy.Synnax, silent_rack: sy.Rack
     ) -> None:
         """Should return the final status of each command in the order of the
         commands, whatever order the replies come in."""
         tasks = [
             client.tasks.create(
-                name=f"t{i} {uuid4()}", type="pagerduty_alert", rack=rack.key
+                name=f"t{i} {uuid4()}", type="pagerduty_alert", rack=silent_rack.key
             )
             for i in range(3)
         ]
@@ -801,15 +804,15 @@ class TestTaskClient:
         t.join()
 
     def test_execute_commands_sync_returns_the_error_of_a_task(
-        self, client: sy.Synnax, rack: sy.Rack
+        self, client: sy.Synnax, silent_rack: sy.Rack
     ) -> None:
         """Should return the error status of a task that fails its command beside the
         statuses of the other tasks."""
         ok = client.tasks.create(
-            name=f"ok {uuid4()}", type="pagerduty_alert", rack=rack.key
+            name=f"ok {uuid4()}", type="pagerduty_alert", rack=silent_rack.key
         )
         bad = client.tasks.create(
-            name=f"bad {uuid4()}", type="pagerduty_alert", rack=rack.key
+            name=f"bad {uuid4()}", type="pagerduty_alert", rack=silent_rack.key
         )
 
         def driver(ready: threading.Event) -> None:
@@ -898,13 +901,13 @@ class TestTaskClient:
         t.join()
 
     def test_execute_commands_sync_ends_when_the_driver_of_one_task_goes_down(
-        self, client: sy.Synnax, rack: sy.Rack
+        self, client: sy.Synnax, silent_racks: list[sy.Rack]
     ) -> None:
         """Should raise the status of a rack whose Driver goes down, even when the
         task on the other rack answers."""
-        dying = client.racks.create(name=f"dying-{uuid4()}")
+        [living, dying] = silent_racks
         alive = client.tasks.create(
-            name=f"a {uuid4()}", type="pagerduty_alert", rack=rack.key
+            name=f"a {uuid4()}", type="pagerduty_alert", rack=living.key
         )
         dead = client.tasks.create(
             name=f"d {uuid4()}", type="pagerduty_alert", rack=dying.key
@@ -952,12 +955,12 @@ class TestTaskClient:
             )
 
     def test_execute_commands_sync_without_read_access(
-        self, client: sy.Synnax, rack: sy.Rack
+        self, client: sy.Synnax, silent_rack: sy.Rack
     ) -> None:
         """Should send the commands with no stored config hash when the caller cannot
         retrieve the tasks, as a command needs no read access to its task."""
         tsk = client.tasks.create(
-            name=f"test {uuid4()}", type="pagerduty_alert", rack=rack.key
+            name=f"test {uuid4()}", type="pagerduty_alert", rack=silent_rack.key
         )
         user_client = _commanding_client(client)
         with pytest.raises(sy.AccessDenied):

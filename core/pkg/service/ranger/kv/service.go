@@ -28,8 +28,17 @@ import (
 
 // ServiceConfig is the configuration for opening the kv.Service.
 type ServiceConfig struct {
-	DB      *gorp.DB
+	// DB is the database that stores the key-value pairs.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
+	// Signals publishes changes to the key-value pairs.
+	//
+	// [OPTIONAL]
 	Signals *signals.Provider
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 

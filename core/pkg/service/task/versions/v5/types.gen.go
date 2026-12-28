@@ -12,11 +12,15 @@
 package v5
 
 import (
+	"strconv"
+
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -53,6 +57,28 @@ func (s StatusDetails) Validate() error {
 // task-specific data.
 type Status = status.Status[StatusDetails]
 
+// Tare is an offset that a task subtracts from each value of a channel, so that the
+// value at one time reads zero.
+type Tare struct {
+	// Channel is the channel whose values the offset is subtracted from.
+	Channel channel.Key `json:"channel" msgpack:"channel"`
+	// Offset is what the task subtracts from each value, in its unit.
+	Offset float64 `json:"offset" msgpack:"offset"`
+	// Input is the hash of all that makes the value of the channel before the tare: the
+	// settings of its input and its scale. A task drops a tare whose input changed.
+	Input string `json:"input" msgpack:"input"`
+	// Time is when the tare was taken.
+	Time telem.TimeStamp `json:"time" msgpack:"time"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (t Tare) Validate() error {
+	v := validate.New()
+	v.Finite("offset", t.Offset)
+	return v.Error()
+}
+
 // Task is an executable unit of work in the Driver system. Tasks represent specific
 // hardware operations such as reading sensor data, writing control signals, or scanning
 // for devices.
@@ -74,6 +100,10 @@ type Task struct {
 	// ignored on writes from clients. Compare against a status's config_hash to detect
 	// drift.
 	ConfigHash string `json:"config_hash" msgpack:"config_hash"`
+	// Tares are the tares of the channels that the task writes, at most one for each.
+	// The Core changes them only through the tare commands of the task, and ignores
+	// them on every other write.
+	Tares []Tare `json:"tares" msgpack:"tares"`
 	// Internal is true if this is an internal system task.
 	Internal bool `json:"internal" msgpack:"internal"`
 	// Status is the current execution status of the task.
@@ -90,6 +120,9 @@ func (t Task) Validate() error {
 		v.GreaterThanEq("rack", *t.Rack, 1)
 	}
 	v.NotEmptyString("name", t.Name)
+	for i := range t.Tares {
+		v.Exec(func() error { return validate.PathedError(t.Tares[i].Validate(), "tares", strconv.Itoa(i)) })
+	}
 	return v.Error()
 }
 
@@ -110,45 +143,3 @@ type ReadConfig = v4.ReadConfig
 
 // ScanConfig carries the fields shared by every scan task configuration.
 type ScanConfig = v4.ScanConfig
-
-// Scale determines how the raw values of a hardware read channel are transformed to
-// engineering units.
-type Scale = v4.Scale
-
-// ScaleVariant is implemented by every Scale variant.
-type ScaleVariant = v4.ScaleVariant
-
-// ScaleType is the "type" value that selects a variant of Scale.
-type ScaleType = v4.ScaleType
-
-const (
-	// LinearScaleType maps raw values to engineering units with a slope and offset.
-	LinearScaleType ScaleType = v4.LinearScaleType
-	// MapScaleType maps a raw range linearly onto a scaled range.
-	MapScaleType ScaleType = v4.MapScaleType
-	// PolynomialScaleType maps raw values to engineering units with a polynomial.
-	PolynomialScaleType ScaleType = v4.PolynomialScaleType
-	// TableScaleType maps raw values to engineering units by linear interpolation
-	// between the breakpoints, and clips raw values outside the table to its first or
-	// last scaled value.
-	TableScaleType ScaleType = v4.TableScaleType
-	// NoneScaleType applies no scaling; the raw value is used directly.
-	NoneScaleType ScaleType = v4.NoneScaleType
-)
-
-// LinearScale maps raw values to engineering units with a slope and offset.
-type LinearScale = v4.LinearScale
-
-// MapScale maps a raw range linearly onto a scaled range.
-type MapScale = v4.MapScale
-
-// PolynomialScale maps raw values to engineering units with a polynomial.
-type PolynomialScale = v4.PolynomialScale
-
-// TableScale maps raw values to engineering units by linear interpolation between the
-// breakpoints, and clips raw values outside the table to its first or last scaled
-// value.
-type TableScale = v4.TableScale
-
-// NoneScale applies no scaling; the raw value is used directly.
-type NoneScale = v4.NoneScale

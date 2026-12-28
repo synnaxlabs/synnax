@@ -13,17 +13,21 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/scale/testutil/testutil.h"
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/curve/curve.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/loop/loop.h"
 #include "x/cpp/loop/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/common/testutil.h"
 #include "driver/labjack/device/mock.h"
 #include "driver/labjack/read_task.h"
 #include "driver/labjack/testutil.h"
@@ -35,6 +39,9 @@ const auto UNREACHABLE = x::errors::Error(
     ljm::UNREACHABLE_MESSAGE
 );
 
+/// @brief the key of a scale that a channel names.
+const std::string SCALE_KEY = "f1b9a4d2-6c0e-4d3b-9a57-2e8c1d0b7a64";
+
 /// @brief it should parse analog input channel configuration.
 TEST(TestReadChannelParse, testAIChan) {
     const x::json::json cfg{
@@ -44,7 +51,7 @@ TEST(TestReadChannelParse, testAIChan) {
         {"channel", 1},
         {"type", "analog"},
         {"range", 5},
-        {"scale", {{"type", "linear"}, {"slope", 1}, {"offset", 2}}}
+        {"scale", SCALE_KEY}
     };
     auto p = x::json::Parser(cfg);
     const auto chan = parse_input_chan(p);
@@ -55,6 +62,7 @@ TEST(TestReadChannelParse, testAIChan) {
     ASSERT_EQ(ai_chan->enabled, true);
     ASSERT_EQ(ai_chan->synnax_key, 1);
     ASSERT_EQ(ai_chan->range, 5);
+    ASSERT_EQ(ai_chan->scale.value().to_string(), SCALE_KEY);
 }
 
 /// @brief it should parse digital input channel configuration.
@@ -85,7 +93,7 @@ TEST(TestReadChannelParse, testTCChan) {
         {"channel", 0},
         {"type", "thermocouple"},
         {"range", 0},
-        {"scale", {{"type", "linear"}, {"slope", 1}, {"offset", 2}}},
+        {"scale", SCALE_KEY},
         {"thermocouple_type", "K"},
         {"units", "K"},
         {"cjc_source", "TEMPERATURE_DEVICE_K"},
@@ -107,6 +115,7 @@ TEST(TestReadChannelParse, testTCChan) {
     ASSERT_EQ(tc_chan->cjc_source, DEVICE_CJC_SOURCE);
     ASSERT_EQ(tc_chan->cjc_slope, 1);
     ASSERT_EQ(tc_chan->cjc_offset, 0);
+    ASSERT_EQ(tc_chan->scale.value().to_string(), SCALE_KEY);
 }
 
 /// @brief parses a K-type thermocouple channel on the port.
@@ -178,43 +187,6 @@ TEST(TestReadChannelParse, testAIChanZeroRange) {
     ASSERT_EQ(p.errors->size(), 1);
     EXPECT_EQ(p.errors->at(0)["path"], "range");
     EXPECT_EQ(p.errors->at(0)["message"], "must be greater than 0");
-}
-
-/// @brief it should reject an analog channel with an invalid scale.
-TEST(TestReadChannelParse, testAIChanInvalidScale) {
-    const x::json::json cfg{
-        {"port", "AIN0"},
-        {"channel", 1},
-        {"type", "analog"},
-        {"range", 10},
-        {"scale", {{"type", "polynomial"}, {"coeffs", x::json::json::array()}}},
-    };
-    auto p = x::json::Parser(cfg);
-    parse_input_chan(p);
-    ASSERT_EQ(p.errors->size(), 1);
-    EXPECT_EQ(p.errors->at(0)["path"], "scale.coeffs");
-}
-
-/// @brief it should reject a thermocouple channel with an invalid scale.
-TEST(TestReadChannelParse, testTCChanInvalidScale) {
-    const x::json::json cfg{
-        {"port", "AIN0"},
-        {"channel", 1},
-        {"type", "thermocouple"},
-        {"thermocouple_type", "K"},
-        {"neg_chan", 1},
-        {"units", "C"},
-        {"cjc_source", "TEMPERATURE_DEVICE_K"},
-        {"cjc_slope", 1},
-        {"cjc_offset", 0},
-        {"scale",
-         {{"type", "table"}, {"pre_scaled_vals", {0, 1}}, {"scaled_vals", {0}}}},
-    };
-    auto p = x::json::Parser(cfg);
-    parse_input_chan(p);
-    ASSERT_EQ(p.errors->size(), 2);
-    EXPECT_EQ(p.errors->at(0)["path"], "scale.pre_scaled_vals");
-    EXPECT_EQ(p.errors->at(1)["path"], "scale.scaled_vals");
 }
 
 /// @brief it should read an AIN CJC source on its own port, on every model.
@@ -439,8 +411,7 @@ TEST(TestReadChannelParse, testInvalidChannelType) {
         {"key", "ain0"},
         {"channel", 1},
         {"type", "INVALID_TYPE"}, // Invalid channel type
-        {"range", 5},
-        {"scale", {{"type", "linear"}, {"slope", 1}, {"offset", 2}}}
+        {"range", 5}
     };
     auto p = x::json::Parser(cfg);
     const auto chan = parse_input_chan(p);
@@ -489,7 +460,6 @@ x::json::json basic_read_task_config(const std::string &device) {
                {"channel", 0},
                {"type", "thermocouple"},
                {"range", 0},
-               {"scale", {{"type", "linear"}, {"slope", 1}, {"offset", 2}}},
                {"thermocouple_type", "K"},
                {"units", "K"},
                {"cjc_source", "TEMPERATURE_DEVICE_K"},
@@ -505,8 +475,7 @@ x::json::json basic_read_task_config(const std::string &device) {
                {"key", "ain6"},
                {"channel", 0},
                {"type", "analog"},
-               {"range", 10},
-               {"scale", {{"type", "none"}}}}}
+               {"range", 10}}}
          )}
     };
 }
@@ -577,6 +546,42 @@ TEST(TestReadTaskConfigParse, testBasicReadTaskConfigParse) {
     ASSERT_EQ(ai_chan->range, 10);
 }
 
+/// @brief it should end the tare of a channel when a setting that changes its readings
+/// changes, and keep it for a new name.
+TEST(TestReadTaskConfigParse, testTareEndsWithTheSettings) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
+    const auto dev = create_task_device(*client, rack.key);
+    const auto other = create_task_device(*client, rack.key);
+    const auto ch = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("tared"),
+        x::telem::FLOAT64_T,
+        true
+    ));
+    auto config = basic_read_task_config(dev.key.to_string());
+    config["channels"].erase(1);
+    config["channels"].erase(1);
+    config["channels"][0]["channel"] = ch.key;
+    common::expect_tare_ends(
+        config,
+        [&](const x::json::json &j) {
+            x::json::Parser parser(j);
+            const ReadTaskConfig cfg(client, parser);
+            EXPECT_NIL(parser.error());
+            return cfg.inputs.at(0);
+        },
+        {
+            {"/channels/0/port", "AIN2"},
+            {"/channels/0/units", "C"},
+            {"/channels/0/cjc_offset", 1},
+            {"/device", other.key.to_string()},
+        },
+        {{"/channels/0/key", "other"},
+         {"/channels/0/name", "PT-1"},
+         {"/sample_rate", 20}}
+    );
+}
+
 /// @brief it should reject invalid channel type in read task configuration.
 TEST(TestReadTaskConfigParse, testInvalidChannelTypeInConfig) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
@@ -626,8 +631,7 @@ TEST(TestReadTaskConfigParse, testLabJackDriverSetsAutoCommitTrue) {
           {"key", "ain0"},
           {"channel", ch.key},
           {"type", "analog"},
-          {"range", 5},
-          {"scale", {{"type", "none"}}}}}
+          {"range", 5}}}
     );
 
     auto p = x::json::Parser(j);
@@ -667,7 +671,6 @@ protected:
                   {"channel", ch.key},
                   {"type", "thermocouple"},
                   {"range", 0},
-                  {"scale", {{"type", "none"}}},
                   {"thermocouple_type", "K"},
                   {"units", "K"},
                   {"cjc_source", "TEMPERATURE_DEVICE_K"},
@@ -681,8 +684,7 @@ protected:
                   {"key", "ain0"},
                   {"channel", ch.key},
                   {"type", "analog"},
-                  {"range", 5},
-                  {"scale", {{"type", "none"}}}}}
+                  {"range", 5}}}
             );
         auto p = x::json::Parser(j);
         this->cfg = std::make_unique<ReadTaskConfig>(client, p);
@@ -1246,7 +1248,6 @@ protected:
             {"port", port},
             {"channel", ch.key},
             {"type", "thermocouple"},
-            {"scale", {{"type", "none"}}},
             {"thermocouple_type", "K"},
             {"units", "K"},
             {"cjc_source", cjc_source},
@@ -1267,7 +1268,6 @@ protected:
             {"channel", ch.key},
             {"type", "analog"},
             {"range", 10},
-            {"scale", {{"type", "none"}}},
         };
     }
 
@@ -1394,6 +1394,70 @@ TEST_F(ReadTaskTest, testUnarySourceConverts) {
     EXPECT_DOUBLE_EQ(s.at<double>(0), 325);
     EXPECT_DOUBLE_EQ(s.at<double>(1), 325);
     ASSERT_NIL(source.stop());
+}
+
+/// @brief it should read a scaled channel as float64 and give its curve and the channel
+/// of its raw readings to the task, for a channel of any number type.
+TEST_F(ReadTaskTest, testUnarySourceReadsScaledChannels) {
+    const auto scale = synnax::scale::testutil::line(100);
+    this->client->scales = synnax::scale::testutil::client({scale});
+    auto ai = this->analog("AIN1");
+    ai["channel"] = create_virtual_channel(*this->client, x::telem::INT16_T).key;
+    ai["scale"] = scale.key.to_string();
+    auto tc = this->thermocouple("AIN0");
+    tc["scale"] = scale.key.to_string();
+    const auto raw = create_virtual_channel(*this->client, x::telem::FLOAT64_T);
+    const auto raw_tc = create_virtual_channel(*this->client, x::telem::FLOAT64_T);
+    ai["raw"] = {{"channel", raw.key}};
+    tc["raw"] = {{"channel", raw_tc.key}};
+    auto cfg = ASSERT_NIL_P(this->parse(T7, x::json::json::array({tc, ai})));
+    this->dev
+        ->read_values = {{"AIN0", 0.001}, {"AIN1", 2.5}, {"TEMPERATURE_DEVICE_K", 300}};
+    UnarySource source(this->devs, std::move(cfg));
+    for (const auto &input: source.inputs())
+        EXPECT_EQ(std::get<x::curve::LinearCurve>(input.curve.value()).slope, 100);
+    EXPECT_EQ(source.inputs().at(0).raw_ch.value().key, raw_tc.key);
+    EXPECT_EQ(source.inputs().at(1).raw_ch.value().key, raw.key);
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    x::telem::Frame fr(0);
+    ASSERT_NIL(read_once(source, fr).error);
+    ASSERT_EQ(fr.size(), 2);
+    EXPECT_DOUBLE_EQ(fr.series->at(0).at<double>(0), 325);
+    ASSERT_EQ(fr.series->at(1).data_type(), x::telem::FLOAT64_T);
+    EXPECT_DOUBLE_EQ(fr.series->at(1).at<double>(0), 2.5);
+    ASSERT_NIL(source.stop());
+}
+
+/// @brief it should stream a scaled channel as float64.
+TEST_F(ReadTaskTest, testStreamSourceReadsScaledChannels) {
+    const auto scale = synnax::scale::testutil::line(100);
+    this->client->scales = synnax::scale::testutil::client({scale});
+    auto ai = this->analog("AIN1");
+    ai["channel"] = create_virtual_channel(*this->client, x::telem::INT16_T).key;
+    ai["scale"] = scale.key.to_string();
+    auto cfg = ASSERT_NIL_P(this->parse(T8, x::json::json::array({ai})));
+    this->dev->stream_data = {2.5, 3.5};
+    StreamSource source(this->devs, std::move(cfg));
+    EXPECT_TRUE(source.inputs().at(0).curve.has_value());
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    x::telem::Frame fr(0);
+    ASSERT_NIL(read_once(source, fr).error);
+    ASSERT_EQ(fr.size(), 1);
+    const auto &s = fr.series->at(0);
+    ASSERT_EQ(s.data_type(), x::telem::FLOAT64_T);
+    EXPECT_EQ(s.values<double>(), (std::vector{2.5, 3.5}));
+    ASSERT_NIL(source.stop());
+}
+
+/// @brief it should refuse a channel whose scale the Core does not hold.
+TEST_F(ReadTaskTest, testRefusesMissingScale) {
+    this->client->scales = synnax::scale::testutil::client({});
+    auto ai = this->analog("AIN1");
+    ai["scale"] = SCALE_KEY;
+    auto p = this->parser(T7, x::json::json::array({ai}));
+    ReadTaskConfig cfg(this->client, p);
+    ASSERT_EQ(p.errors->size(), 1);
+    EXPECT_EQ(p.errors->at(0)["path"], "channels");
 }
 
 /// @brief it should write NaN and warn for a thermocouple out of range.

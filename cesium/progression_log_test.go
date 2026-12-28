@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -46,7 +47,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 		opts := []cesium.Option{
 			cesium.WithFS(fs),
 			heldIdentity(fs),
-			cesium.WithGCConfig(cesium.GCConfig{Rate: rate}),
+			cesium.WithGCConfig(rewrite.GCConfig{Rate: rate}),
 			errs.handler(),
 		}
 		if checked {

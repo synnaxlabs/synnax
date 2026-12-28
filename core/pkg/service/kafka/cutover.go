@@ -77,14 +77,20 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 			if err != nil {
 				return err
 			}
+			var renames device.Renames
 			for _, d := range rows {
-				m := move{svc: s, tx: tx, ins: ins, d: d, reads: reads}
+				m := move{
+					svc: s, tx: tx, ins: ins, d: d, reads: reads, renames: &renames,
+				}
 				if err := m.run(ctx); err != nil {
 					return err
 				}
 				if err := legacy.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
+			}
+			if err := renames.Report(ctx, tx, ins, s.cfg.Status); err != nil {
+				return err
 			}
 			if err := clearMissingClusters(
 				ctx, tx, s.Clusters, ins, func(c *ReadConfig) **cluster.Key {
@@ -109,6 +115,7 @@ type move struct {
 	d       device.Device
 	reads   map[cluster.Key][]cluster.Read
 	secrets []secret.Key
+	renames *device.Renames
 	certs   []certificate.Key
 }
 
@@ -141,23 +148,22 @@ func (m *move) run(ctx context.Context) error {
 	}
 	if next.Transport, err = m.transport(ctx, p); err == nil {
 		if next.Auth, err = m.auth(ctx, p.Sasl); err == nil {
-			err = m.svc.Clusters.NewWriter(m.tx).Create(ctx, &next)
+			err = m.svc.Clusters.NewWriter(m.tx).
+				WithRenameIfTaken(true).
+				Create(ctx, &next)
 		}
 	}
 	if err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
 			return err
 		}
-		if dErr := m.svc.cfg.Certificate.NewWriter(m.tx).
-			Delete(ctx, m.certs...); dErr != nil {
-			return dErr
-		}
-		if dErr := m.svc.cfg.Secret.NewWriter(m.tx).
-			Delete(ctx, m.secrets...); dErr != nil {
+		if dErr := m.deleteCredentials(ctx); dErr != nil {
 			return dErr
 		}
 		return m.dropDevice(ctx, err)
 	}
+	m.renames.Add(next.ResourceID(), m.d.Name, next.Name)
+	m.d.Name = next.Name
 	if len(left) > 0 {
 		if err = device.Report(
 			ctx, m.tx, m.svc.cfg.Status, m.d, "Removed brokers in the update",
@@ -173,6 +179,15 @@ func (m *move) run(ctx context.Context) error {
 	return device.CarryStatus[cluster.StatusDetails](
 		ctx, m.tx, m.svc.cfg.Status, m.d.Key, next.ResourceID(),
 	)
+}
+
+// deleteCredentials deletes the certificates and the secrets that m created.
+func (m *move) deleteCredentials(ctx context.Context) error {
+	if err := m.svc.cfg.Certificate.NewWriter(m.tx).
+		Delete(ctx, m.certs...); err != nil {
+		return err
+	}
+	return m.svc.cfg.Secret.NewWriter(m.tx).Delete(ctx, m.secrets...)
 }
 
 func (m *move) dropDevice(ctx context.Context, reason error) error {

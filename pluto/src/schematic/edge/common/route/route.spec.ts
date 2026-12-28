@@ -344,6 +344,32 @@ describe("Route.route", () => {
     expect(clear).toBe(true);
   });
 
+  it("should keep clear of a symbol far off when a tall one sends it around", () => {
+    const a = request("a", 0);
+    const tall = box.construct({ x: 200, y: -400 }, { width: 40, height: 1200 });
+    const above = box.construct({ x: 100, y: -440 }, { width: 240, height: 20 });
+    const points = Route.route({
+      requests: [a],
+      obstacles: [
+        { key: "source", box: a.sourceBox },
+        { key: "target", box: a.targetBox },
+        { key: "tall", box: tall },
+        { key: "above", box: above },
+      ],
+    }).get("a")!;
+    const { margin } = Route.DEFAULT_OPTIONS;
+    const crosses = points.slice(1).some((q, i) => {
+      const p = points[i];
+      return (
+        Math.max(p.x, q.x) > box.left(above) - margin &&
+        Math.min(p.x, q.x) < box.right(above) + margin &&
+        Math.max(p.y, q.y) > box.top(above) - margin &&
+        Math.min(p.y, q.y) < box.bottom(above) + margin
+      );
+    });
+    expect(crosses).toBe(false);
+  });
+
   it("should keep lines that run side by side a gap apart", () => {
     const paths = Route.route({
       requests: [request("a", 0, 200), request("b", 0, 260)],

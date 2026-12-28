@@ -18,7 +18,7 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Channel as PChannel, Synnax } from "@synnaxlabs/pluto";
+import { Access, Channel, Synnax } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 
 import { Broker } from "@/feature/mqtt/broker";
@@ -63,8 +63,8 @@ const AUTHORITY_INPUT_PROPS = {
   integer: true,
 } as const;
 
-const SelectChannel = (p: PChannel.SelectSingleProps) => (
-  <PChannel.SelectSingle {...p} location="bottom" />
+const SelectChannel = (p: Channel.SelectSingleProps) => (
+  <Channel.SelectSingle {...p} location="bottom" />
 );
 
 const renderSelectChannel = Component.renderProp(SelectChannel);

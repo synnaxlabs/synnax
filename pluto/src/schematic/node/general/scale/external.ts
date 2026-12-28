@@ -9,7 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import { Scale as BaseScale } from "@/schematic/node/common/scale";
+import { Scale } from "@/schematic/node/common/scale";
 import { ScaleForm } from "@/schematic/node/general/scale/Form";
 import { Preview, Symbol } from "@/schematic/node/general/scale/Symbol";
 import type { Spec } from "@/schematic/node/spec";
@@ -22,5 +22,5 @@ export const spec: Spec<"scale", schematic.ScaleNodeConfig> = {
   Preview,
   zIndex: 4,
   needsPosition: true,
-  colorFallbacks: BaseScale.colorFallbacks,
+  colorFallbacks: Scale.colorFallbacks,
 };

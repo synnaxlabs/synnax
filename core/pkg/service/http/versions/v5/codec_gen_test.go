@@ -21,6 +21,7 @@ import (
 	server "github.com/synnaxlabs/synnax/pkg/service/http/server/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
@@ -71,6 +72,8 @@ var _ = Describe("Codec", func() {
 										Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
 										Channel:  channel.Key(22),
 										DataType: new(telem.DataType("test_22")),
+										Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
+										Raw:      new(scale.RawReadings{}),
 									},
 								},
 							},
@@ -139,6 +142,8 @@ var _ = Describe("Codec", func() {
 								Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"),
 								Channel:  channel.Key(16),
 								DataType: new(telem.DataType("test_16")),
+								Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
+								Raw:      new(scale.RawReadings{Channel: channel.Key(20)}),
 							},
 						},
 					},
@@ -287,6 +292,8 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 								Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
 								Channel:  channel.Key(22),
 								DataType: new(telem.DataType("test_22")),
+								Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
+								Raw:      new(scale.RawReadings{}),
 							},
 						},
 					},
@@ -336,6 +343,8 @@ func BenchmarkEncodeDecodeReadEndpoint(b *testing.B) {
 						Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"),
 						Channel:  channel.Key(16),
 						DataType: new(telem.DataType("test_16")),
+						Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
+						Raw:      new(scale.RawReadings{Channel: channel.Key(20)}),
 					},
 				},
 			},
@@ -463,6 +472,8 @@ func FuzzDecodeReadConfig(f *testing.F) {
 									Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
 									Channel:  channel.Key(22),
 									DataType: new(telem.DataType("test_22")),
+									Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
+									Raw:      new(scale.RawReadings{}),
 								},
 							},
 						},
@@ -558,6 +569,8 @@ func FuzzDecodeReadEndpoint(f *testing.F) {
 							Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"),
 							Channel:  channel.Key(16),
 							DataType: new(telem.DataType("test_16")),
+							Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
+							Raw:      new(scale.RawReadings{Channel: channel.Key(20)}),
 						},
 					},
 				},

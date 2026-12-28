@@ -22,18 +22,29 @@
 #include "driver/bypass/pipeline/factory.h"
 #include "driver/common/common.h"
 #include "driver/common/data_types.h"
+#include "driver/common/input.h"
+#include "driver/common/raw.h"
 #include "driver/common/sample_clock.h"
+#include "driver/common/scaler.h"
 #include "driver/common/status.h"
+#include "driver/common/tare.h"
 #include "driver/control/state.h"
 #include "driver/errors/errors.h"
 #include "driver/pipeline/acquisition.h"
 #include "driver/task/task.h"
-#include "driver/transform/transform.h"
 
 namespace driver::common {
 /// @brief the most samples a read task reads at once, summed across its channels. It
 /// bounds the size of the buffers that the task allocates for each read.
 constexpr std::size_t MAX_SAMPLES_PER_READ = 100'000'000;
+
+/// @brief the command that tares channels of a read task. Its argument "keys" names
+/// the channels, or is empty for all of them.
+constexpr const char *TARE_CMD_TYPE = "tare";
+
+/// @brief the command that removes the tares of channels of a read task, with the
+/// argument of TARE_CMD_TYPE.
+constexpr const char *CLEAR_TARE_CMD_TYPE = "clear_tare";
 
 /// @brief returns a * b, or std::nullopt when the product does not fit in a size_t.
 inline std::optional<std::size_t>
@@ -122,7 +133,10 @@ struct Source {
     /// @brief the configuration used to open a writer for the source.
     [[nodiscard]] virtual synnax::framer::WriterConfig writer_config() const = 0;
 
-    [[nodiscard]] virtual std::vector<synnax::channel::Channel> channels() const = 0;
+    /// @brief the inputs that the source reads, each once. The source fills the series
+    /// of an input in its Input::read_type. The task saves the readings, scales them,
+    /// and converts them to the data type of the channel.
+    [[nodiscard]] virtual std::vector<Input> inputs() const = 0;
 
     /// @brief an optional function called to start the source.
     /// @param cmd_key the key of the start command, or driver::task::NO_COMMAND for an
@@ -154,14 +168,19 @@ struct Source {
 
 /// @brief a read task that can pull from both analog and digital channels.
 class ReadTask final : public driver::task::Task {
-    /// @brief tare middleware used for taring values.
-    driver::transform::Tare tare;
+    /// @brief saves the readings of the inputs that have a channel for them.
+    RawCopier raw;
+    /// @brief scales the readings of the inputs that have a curve.
+    Scaler scaler;
     /// @brief orders a start against a stop, so a stop never stops the hardware of a
     /// start that came after it. Never held while the command thread starts or stops
     /// the pipeline, since either can wait for the pipeline thread, which takes it.
     std::mutex run_mu;
     /// @brief handles communicating the task state back to the cluster.
     StatusHandler state;
+    /// @brief tares the scaled values. After state, since its thread answers through
+    /// it.
+    Tare tare;
     /// @brief how long the task retries a Core error before it shows a warning.
     x::telem::TimeSpan core_warning_delay;
 
@@ -196,6 +215,24 @@ class ReadTask final : public driver::task::Task {
             this->wait.reset();
             this->waiting_warned = false;
             this->p.state.set_background_warning(common::Background::CoreWait, {});
+            this->p.scaler.reset();
+            this->show_scaling();
+        }
+
+        /// @brief shows the warning of the scaler in the status.
+        void show_scaling() {
+            this->p.state.set_background_warning(
+                common::Background::Scaling,
+                this->p.scaler.warning()
+            );
+        }
+
+        /// @brief turns the readings in fr into the values that the channels store.
+        void process(x::telem::Frame &fr) {
+            this->p.raw.copy(fr);
+            this->p.scaler.scale(fr);
+            this->p.tare.transform(fr);
+            if (this->p.scaler.convert(fr)) this->show_scaling();
         }
 
         void writer_opened() override {
@@ -250,8 +287,7 @@ class ReadTask final : public driver::task::Task {
                     LOG(WARNING)
                         << this->p.name() << ": [" << err.type() << "] " << description;
                     this->p.state.send_warning("Failed to read data", description);
-                    if (const auto tare_err = this->p.tare.transform(fr))
-                        return tare_err;
+                    this->process(fr);
                 } else if (!err.matches(errors::NOMINAL_SHUTDOWN_ERROR))
                     LOG(ERROR) << this->p.name() << ": " << err.message();
                 return err;
@@ -266,12 +302,15 @@ class ReadTask final : public driver::task::Task {
                 this->forget_warning();
                 this->p.state.clear_warning();
             }
-            return this->p.tare.transform(fr);
+            this->process(fr);
+            return x::errors::NIL;
         }
 
         [[nodiscard]] synnax::framer::WriterConfig writer_config() const {
             auto cfg = this->internal->writer_config();
-            name_data_types(cfg, this->internal->channels());
+            const auto inputs = this->internal->inputs();
+            name_data_types(cfg, channels_of(inputs));
+            add_raw_channels(cfg, inputs);
             cfg.subject.source = control::task_source(this->p.state.task.key);
             if (cfg.subject.name.empty()) cfg.subject.name = this->p.name();
             return cfg;
@@ -291,6 +330,7 @@ class ReadTask final : public driver::task::Task {
         const std::string &cmd_key,
         const bool propagate_state
     ) {
+        this->tare.end_run();
         if (stopped)
             this->state.error(this->source->internal->stop(), "Failed to stop task");
         if (propagate_state) this->state.send_stop(cmd_key);
@@ -307,8 +347,10 @@ public:
         std::unique_ptr<Source> source,
         const std::shared_ptr<driver::pipeline::WriterFactory> &factory
     ):
-        tare(driver::transform::Tare(source->channels())),
+        raw(source->inputs()),
+        scaler(source->inputs()),
         state(ctx, task),
+        tare(ctx, source->inputs(), state),
         core_warning_delay(ctx->core_warning_delay()),
         source(std::make_shared<InternalSource>(*this, std::move(source))),
         pipe(
@@ -350,13 +392,22 @@ public:
             this->start(cmd.key, cancel);
         else if (cmd.type == synnax::task::STOP_CMD_TYPE)
             this->stop(cmd.key, true);
-        else if (cmd.type == "tare")
-            this->tare.tare(cmd.args);
+        else if (cmd.type == TARE_CMD_TYPE)
+            this->tare.tare(cmd.key, cmd.args);
+        else if (cmd.type == CLEAR_TARE_CMD_TYPE)
+            this->tare.clear(cmd.key, cmd.args);
     }
+
+    /// @brief implements driver::task::Task.
+    void installed(const bool replaced) override { this->tare.installed(replaced); }
 
     /// @brief stops the task.
     void stop(const bool will_reconfigure) override {
-        if (will_reconfigure) this->state.close();
+        if (will_reconfigure) {
+            // A closed state sends no answers.
+            this->tare.end_run();
+            this->state.close();
+        }
         this->stop("", !will_reconfigure);
     }
 
@@ -389,8 +440,10 @@ public:
             // first.
             this->state.send_start(cmd_key);
         }
-        if (start_ok) this->pipe.start();
-        return start_ok;
+        if (!start_ok) return false;
+        this->tare.begin_run();
+        this->pipe.start();
+        return true;
     }
 
     /// @brief implements driver::task::Task.

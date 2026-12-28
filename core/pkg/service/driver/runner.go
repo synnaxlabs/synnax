@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
@@ -41,6 +42,9 @@ type RunnerConfig struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// Task is the stored task this instance runs.
 	//
@@ -465,6 +469,24 @@ func (r *Runner) Report(ctx context.Context, message string, err error) {
 	if sErr != nil {
 		r.cfg.L.Error("failed to write task health status", zap.Error(sErr))
 	}
+}
+
+// SetBackground sets the background warning of source to w, which shows while the task
+// runs with no warning or error of its own and no source before it has one. An empty w
+// clears it, and so does a stop. Any goroutine of a run can call it.
+func (r *Runner) SetBackground(ctx context.Context, source Background, w Warning) {
+	if err := r.status.SetBackground(ctx, source, w); err != nil {
+		r.cfg.L.Error("failed to write task background warning", zap.Error(err))
+	}
+}
+
+// ShowScaling sets the background warning of the values that scaler converted. Any
+// goroutine of a run can call it.
+func (r *Runner) ShowScaling(ctx context.Context, scaler *scale.Scaler) {
+	message, description := scaler.Warning()
+	r.SetBackground(
+		ctx, BackgroundScaling, Warning{Message: message, Description: description},
+	)
 }
 
 // describe returns the text of err for a status: the description of a Failure, or err

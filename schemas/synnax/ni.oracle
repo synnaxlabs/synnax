@@ -9,6 +9,7 @@
 
 import "schemas/synnax/channel"
 import "schemas/synnax/ni_device"
+import "schemas/synnax/scale"
 import "schemas/synnax/task"
 import "schemas/x/spatial"
 import "schemas/x/telem"
@@ -17,95 +18,6 @@ import "schemas/x/telem"
 @go output  "core/pkg/service/ni"
 @py output  "client/py/synnax/ni"
 @ts output  "client/ts/src/ni"
-
-Units enum {
-    volts                     = "Volts" {
-        @doc value "is volts."
-    }
-    amps                      = "Amps" {
-        @doc value "is amperes."
-    }
-    deg_f                     = "DegF" {
-        @doc value "is degrees Fahrenheit."
-    }
-    deg_c                     = "DegC" {
-        @doc value "is degrees Celsius."
-    }
-    deg_r                     = "DegR" {
-        @doc value "is degrees Rankine."
-    }
-    kelvins                   = "Kelvins" {
-        @doc value "is kelvins."
-    }
-    strain                    = "Strain" {
-        @doc value "is strain."
-    }
-    ohms                      = "Ohms" {
-        @doc value "is ohms."
-    }
-    hz                        = "Hz" {
-        @doc value "is hertz."
-    }
-    seconds                   = "Seconds" {
-        @doc value "is seconds."
-    }
-    meters                    = "Meters" {
-        @doc value "is meters."
-    }
-    inches                    = "Inches" {
-        @doc value "is inches."
-    }
-    degrees                   = "Degrees" {
-        @doc value "is degrees."
-    }
-    radians                   = "Radians" {
-        @doc value "is radians."
-    }
-    g                         = "g" {
-        @doc value "is acceleration in g."
-    }
-    meters_per_second_squared = "MetersPerSecondSquared" {
-        @doc value "is meters per second squared."
-    }
-    newtons                   = "Newtons" {
-        @doc value "is newtons."
-    }
-    pounds                    = "Pounds" {
-        @doc value "is pounds."
-    }
-    kilogram_force            = "KilogramForce" {
-        @doc value "is kilograms of force."
-    }
-    pounds_per_square_inch    = "PoundsPerSquareInch" {
-        @doc value "is pounds per square inch."
-    }
-    bar                       = "Bar" {
-        @doc value "is bar."
-    }
-    pascals                   = "Pascals" {
-        @doc value "is pascals."
-    }
-    volts_per_volt            = "VoltsPerVolt" {
-        @doc value "is volts per volt."
-    }
-    m_volts_per_volt          = "mVoltsPerVolt" {
-        @doc value "is millivolts per volt."
-    }
-    newton_meters             = "NewtonMeters" {
-        @doc value "is newton meters."
-    }
-    inch_pounds               = "InchPounds" {
-        @doc value "is inch-pounds."
-    }
-    inch_ounces               = "InchOunces" {
-        @doc value "is inch-ounces."
-    }
-    foot_pounds               = "FootPounds" {
-        @doc value "is foot-pounds."
-    }
-
-    @doc value "enumerates the engineering units for NI analog channel values."
-}
 
 AccelSensitivityUnits enum {
     m_volts_per_g = "mVoltsPerG" {
@@ -210,37 +122,6 @@ ForceSensitivityUnits enum {
     }
 
     @doc value "are the units of a force IEPE sensor's sensitivity rating."
-}
-
-PressureUnits enum {
-    pounds_per_square_inch = "PoundsPerSquareInch" {
-        @doc value "is pounds per square inch."
-    }
-    pascals                = "Pascals" {
-        @doc value "is pascals."
-    }
-    bar                    = "Bar" {
-        @doc value "is bar."
-    }
-
-    @doc value "are the engineering units for a pressure measurement."
-}
-
-TorqueUnits enum {
-    newton_meters = "NewtonMeters" {
-        @doc value "is newton meters."
-    }
-    inch_ounces   = "InchOunces" {
-        @doc value "is inch-ounces."
-    }
-    inch_pounds   = "InchPounds" {
-        @doc value "is inch-pounds."
-    }
-    foot_pounds   = "FootPounds" {
-        @doc value "is foot-pounds."
-    }
-
-    @doc value "are the engineering units for a torque measurement."
 }
 
 ResistanceConfig enum {
@@ -411,95 +292,15 @@ ChargeUnits enum {
     @doc value "are the units of a charge measurement."
 }
 
-Scale union on type {
-    linear {
-        slope            float64 = 1 {
-            @doc value "is the multiplier applied to the raw value."
-        }
-        y_intercept      float64 = 0 {
-            @doc value "is the offset added after scaling."
-        }
-        pre_scaled_units Units = volts {
-            @doc value "are the units of the raw value before scaling."
-        }
-        scaled_units     string = "Volts" {
-            @doc value "are the units of the value after scaling."
-        }
-
-        @doc value "maps raw values to engineering units with a slope and intercept."
-    }
-    map {
-        pre_scaled_min   float64 = 0 {
-            @default group "pre_scaled"
-            @doc value     "is the lower bound of the raw input range."
-        }
-        pre_scaled_max   float64 = 1 {
-            @default group "pre_scaled"
-            @doc value     "is the upper bound of the raw input range."
-        }
-        scaled_min       float64 = 0 {
-            @default group "scaled"
-            @doc value     "is the lower bound of the scaled output range."
-        }
-        scaled_max       float64 = 1 {
-            @default group "scaled"
-            @doc value     "is the upper bound of the scaled output range."
-        }
-        pre_scaled_units Units = volts {
-            @doc value "are the units of the raw value before scaling."
-        }
-        scaled_units     string = "Volts" {
-            @doc value "are the units of the value after scaling."
-        }
-
-        @doc value "maps a raw range linearly onto a scaled range."
-    }
-    table {
-        pre_scaled_vals  float64[] = [] {
-            @doc value "are the raw breakpoints, monotonically increasing."
-        }
-        scaled_vals      float64[] = [] {
-            @doc value "are the engineering-unit values at each breakpoint."
-        }
-        pre_scaled_units Units = volts {
-            @doc value "are the units of the raw values before scaling."
-        }
-        scaled_units     string = "Volts" {
-            @doc value "are the units of the values after scaling."
-        }
-
-        @doc value "maps raw values to engineering units via a lookup table."
-    }
-    polynomial {
-        forward_coeffs   float64[] = [] {
-            @doc value "are the coefficients mapping pre-scaled to scaled values."
-        }
-        reverse_coeffs   float64[] = [] {
-            @doc value "are the coefficients mapping scaled to pre-scaled values."
-        }
-        pre_scaled_units Units = volts {
-            @doc value "are the units of the raw value before scaling."
-        }
-        scaled_units     string = "Volts" {
-            @doc value "are the units of the value after scaling."
-        }
-
-        @doc value "maps raw values to engineering units with a polynomial."
-    }
-    none {
-        @doc value "applies no scaling; the raw value is used directly."
-    }
-
-    @doc value  "determines how raw sensor values are transformed to engineering units."
-    @go marshal
-}
-
 MinMaxVal struct {
     range spatial.ClosedBounds = { lower = 0, upper = 1 } {
-        @doc value "is the expected signal range, in scaled units."
+        @doc value """
+            is the expected range of the signal, in the unit of the port, such as volts.
+            The scale of the channel does not change it.
+        """
     }
 
-    @doc value  "bounds the expected signal range in scaled units."
+    @doc value  "bounds the expected signal range."
     @go marshal
     @py hand
     @py include "client/py/synnax/ni/range"
@@ -561,21 +362,6 @@ Bridge struct {
     @go marshal
 }
 
-BridgePolynomial struct {
-    forward_coeffs   float64[] = [] {
-        @doc value "are the coefficients mapping electrical to physical values."
-    }
-    reverse_coeffs   float64[] = [] {
-        @doc value "are the coefficients mapping physical to electrical values."
-    }
-    electrical_units ElectricalUnits = m_volts_per_volt {
-        @doc value "are the electrical output units of the bridge."
-    }
-
-    @doc value  "scales bridge electrical output to physical units with a polynomial."
-    @go marshal
-}
-
 Resistance struct {
     resistance_config ResistanceConfig = wire_2 {
         @doc value "selects the number of wires used for the resistance measurement."
@@ -585,61 +371,7 @@ Resistance struct {
     @go marshal
 }
 
-Table struct {
-    electrical_vals  float64[] = [] {
-        @doc value "are the electrical breakpoints of the calibration table."
-    }
-    electrical_units ElectricalUnits = m_volts_per_volt {
-        @doc value "are the units of the electrical breakpoints."
-    }
-    physical_vals    float64[] = [] {
-        @doc value """
-            are the physical values corresponding to each electrical breakpoint.
-        """
-    }
-
-    @doc value  "scales bridge electrical output to physical units with a lookup table."
-    @go marshal
-}
-
-TwoPointLin struct {
-    first_electrical_val  float64 = 0 {
-        @default group "electrical"
-        @doc value     "is the first electrical calibration point."
-    }
-    second_electrical_val float64 = 1 {
-        @default group "electrical"
-        @doc value     "is the second electrical calibration point."
-    }
-    electrical_units      ElectricalUnits = m_volts_per_volt {
-        @doc value "are the units of the electrical calibration points."
-    }
-    first_physical_val    float64 = 0 {
-        @default group "physical"
-        @doc value     "is the physical value at the first electrical point."
-    }
-    second_physical_val   float64 = 1 {
-        @default group "physical"
-        @doc value     "is the physical value at the second electrical point."
-    }
-
-    @doc value  """
-        scales bridge electrical output to physical units between two calibration
-        points.
-    """
-    @go marshal
-}
-
-CustomScale struct {
-    custom_scale Scale = none {
-        @doc value "is the scale applied to the raw measurement."
-    }
-
-    @doc value  "applies a user-defined scale to the raw measurement."
-    @go marshal
-}
-
-BaseAIChannel struct {
+BaseAIChannel struct extends ScaledInput {
     key      string = create {
         @doc value "uniquely identifies the channel within the task."
         @key
@@ -670,10 +402,10 @@ BaseAIChannel struct {
 }
 
 AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
-    ai_voltage extends MinMaxVal, Terminal, CustomScale {
+    ai_voltage extends MinMaxVal, Terminal {
         @doc value "reads a voltage."
     }
-    ai_accel extends MinMaxVal, Terminal, Sensitivity, CurrentExcitation, CustomScale {
+    ai_accel extends MinMaxVal, Terminal, Sensitivity, CurrentExcitation {
         units             AccelUnits = g {
             @doc value "are the units of the acceleration measurement."
         }
@@ -683,14 +415,14 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads acceleration from an accelerometer."
     }
-    ai_bridge extends MinMaxVal, Bridge, VoltageExcitation, CustomScale {
+    ai_bridge extends MinMaxVal, Bridge, VoltageExcitation {
         units ElectricalUnits = m_volts_per_volt {
             @doc value "are the electrical output units of the bridge."
         }
 
         @doc value "reads a generic bridge-based sensor."
     }
-    ai_current extends MinMaxVal, Terminal, CustomScale {
+    ai_current extends MinMaxVal, Terminal {
         shunt_resistor_loc     ShuntResistorLocation = default {
             @doc value "selects where the shunt resistor is located."
         }
@@ -700,27 +432,7 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads a current."
     }
-    ai_force_bridge_table extends MinMaxVal, Bridge, VoltageExcitation, Table, CustomScale {
-        units          ForceUnits = newtons {
-            @doc value "are the units of the force measurement."
-        }
-        physical_units ForceUnits = newtons {
-            @doc value "are the physical units of the calibration table."
-        }
-
-        @doc value "reads force from a bridge with a calibration table."
-    }
-    ai_force_bridge_two_point_lin extends MinMaxVal, Bridge, VoltageExcitation, TwoPointLin, CustomScale {
-        units          ForceUnits = newtons {
-            @doc value "are the units of the force measurement."
-        }
-        physical_units ForceUnits = newtons {
-            @doc value "are the physical units of the two-point calibration."
-        }
-
-        @doc value "reads force from a bridge with two-point linear calibration."
-    }
-    ai_force_iepe extends MinMaxVal, Terminal, Sensitivity, CurrentExcitation, CustomScale {
+    ai_force_iepe extends MinMaxVal, Terminal, Sensitivity, CurrentExcitation {
         units             ForceUnits = newtons {
             @doc value "are the units of the force measurement."
         }
@@ -730,7 +442,7 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads force from an IEPE sensor."
     }
-    ai_microphone extends Terminal, CurrentExcitation, CustomScale {
+    ai_microphone extends Terminal, CurrentExcitation {
         mic_sensitivity     float64 = 0 {
             @doc value "is the microphone sensitivity, in mV/Pa."
         }
@@ -740,27 +452,7 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads sound pressure from a microphone."
     }
-    ai_pressure_bridge_table extends MinMaxVal, Bridge, VoltageExcitation, Table, CustomScale {
-        units          PressureUnits = pounds_per_square_inch {
-            @doc value "are the units of the pressure measurement."
-        }
-        physical_units PressureUnits = pounds_per_square_inch {
-            @doc value "are the physical units of the calibration table."
-        }
-
-        @doc value "reads pressure from a bridge with a calibration table."
-    }
-    ai_pressure_bridge_two_point_lin extends MinMaxVal, Bridge, VoltageExcitation, TwoPointLin, CustomScale {
-        units          PressureUnits = pounds_per_square_inch {
-            @doc value "are the units of the pressure measurement."
-        }
-        physical_units PressureUnits = pounds_per_square_inch {
-            @doc value "are the physical units of the two-point calibration."
-        }
-
-        @doc value "reads pressure from a bridge with two-point linear calibration."
-    }
-    ai_resistance extends MinMaxVal, Resistance, CurrentExcitation, CustomScale {
+    ai_resistance extends MinMaxVal, Resistance, CurrentExcitation {
         @doc value "reads a resistance."
     }
     ai_rtd extends MinMaxVal, Resistance, CurrentExcitation {
@@ -776,7 +468,7 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads temperature from an RTD."
     }
-    ai_strain_gauge extends MinMaxVal, VoltageExcitation, CustomScale {
+    ai_strain_gauge extends MinMaxVal, VoltageExcitation {
         strain_config           StrainConfig = full_bridge_i {
             @doc value "selects the strain-gauge bridge configuration."
         }
@@ -819,27 +511,7 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads temperature from a thermocouple."
     }
-    ai_torque_bridge_table extends MinMaxVal, Bridge, VoltageExcitation, Table, CustomScale {
-        units          TorqueUnits = newton_meters {
-            @doc value "are the units of the torque measurement."
-        }
-        physical_units TorqueUnits = newton_meters {
-            @doc value "are the physical units of the calibration table."
-        }
-
-        @doc value "reads torque from a bridge with a calibration table."
-    }
-    ai_torque_bridge_two_point_lin extends MinMaxVal, Bridge, VoltageExcitation, TwoPointLin, CustomScale {
-        units          TorqueUnits = newton_meters {
-            @doc value "are the units of the torque measurement."
-        }
-        physical_units TorqueUnits = newton_meters {
-            @doc value "are the physical units of the two-point calibration."
-        }
-
-        @doc value "reads torque from a bridge with two-point linear calibration."
-    }
-    ai_velocity_iepe extends MinMaxVal, Terminal, Sensitivity, CurrentExcitation, CustomScale {
+    ai_velocity_iepe extends MinMaxVal, Terminal, Sensitivity, CurrentExcitation {
         units             VelocityUnits = meters_per_second {
             @doc value "are the units of the velocity measurement."
         }
@@ -849,7 +521,7 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads velocity from an IEPE sensor."
     }
-    ai_accel_4_wire_dc_voltage extends MinMaxVal, Terminal, Sensitivity, VoltageExcitation, CustomScale {
+    ai_accel_4_wire_dc_voltage extends MinMaxVal, Terminal, Sensitivity, VoltageExcitation {
         units                AccelUnits = g {
             @doc value "are the units of the acceleration measurement."
         }
@@ -864,7 +536,7 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads acceleration from a 4-wire DC-voltage accelerometer."
     }
-    ai_accel_charge extends MinMaxVal, Terminal, Sensitivity, CustomScale {
+    ai_accel_charge extends MinMaxVal, Terminal, Sensitivity {
         units             AccelUnits = g {
             @doc value "are the units of the acceleration measurement."
         }
@@ -874,14 +546,14 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads acceleration from a charge-mode accelerometer."
     }
-    ai_charge extends MinMaxVal, Terminal, CustomScale {
+    ai_charge extends MinMaxVal, Terminal {
         units ChargeUnits = coulombs {
             @doc value "are the units of the charge measurement."
         }
 
         @doc value "reads a raw charge."
     }
-    ai_current_rms extends MinMaxVal, Terminal, CustomScale {
+    ai_current_rms extends MinMaxVal, Terminal {
         shunt_resistor_loc     ShuntResistorLocation = default {
             @doc value "selects where the shunt resistor is located."
         }
@@ -891,17 +563,7 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads RMS current."
     }
-    ai_force_bridge_polynomial extends MinMaxVal, Bridge, VoltageExcitation, BridgePolynomial, CustomScale {
-        units          ForceUnits = newtons {
-            @doc value "are the units of the force measurement."
-        }
-        physical_units ForceUnits = newtons {
-            @doc value "are the physical units of the polynomial calibration."
-        }
-
-        @doc value "reads force from a bridge with polynomial calibration."
-    }
-    ai_freq_voltage extends MinMaxVal, CustomScale {
+    ai_freq_voltage extends MinMaxVal {
         threshold_level float64 = 0 {
             @doc value "is the voltage level at which a cycle is counted."
         }
@@ -910,16 +572,6 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
         }
 
         @doc value "reads frequency from a voltage signal."
-    }
-    ai_pressure_bridge_polynomial extends MinMaxVal, Bridge, VoltageExcitation, BridgePolynomial, CustomScale {
-        units          PressureUnits = pounds_per_square_inch {
-            @doc value "are the units of the pressure measurement."
-        }
-        physical_units PressureUnits = pounds_per_square_inch {
-            @doc value "are the physical units of the polynomial calibration."
-        }
-
-        @doc value "reads pressure from a bridge with polynomial calibration."
     }
     ai_thermistor_iex extends MinMaxVal, Resistance, CurrentExcitation {
         units TemperatureUnits = deg_c {
@@ -956,20 +608,10 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads temperature from a voltage-excited thermistor."
     }
-    ai_torque_bridge_polynomial extends MinMaxVal, Bridge, VoltageExcitation, BridgePolynomial, CustomScale {
-        units          TorqueUnits = newton_meters {
-            @doc value "are the units of the torque measurement."
-        }
-        physical_units TorqueUnits = newton_meters {
-            @doc value "are the physical units of the polynomial calibration."
-        }
-
-        @doc value "reads torque from a bridge with polynomial calibration."
-    }
-    ai_voltage_rms extends MinMaxVal, Terminal, CustomScale {
+    ai_voltage_rms extends MinMaxVal, Terminal {
         @doc value "reads RMS voltage."
     }
-    ai_voltage_with_excit extends MinMaxVal, Terminal, VoltageExcitation, CustomScale {
+    ai_voltage_with_excit extends MinMaxVal, Terminal, VoltageExcitation {
         bridge_config        BridgeConfig = full_bridge {
             @doc value "selects the physical bridge wiring."
         }
@@ -1162,7 +804,7 @@ ZIndex struct {
     @go marshal
 }
 
-BaseCIChannel struct {
+BaseCIChannel struct extends ScaledInput {
     key      string = create {
         @doc value "uniquely identifies the channel within the task."
         @key
@@ -1193,7 +835,7 @@ BaseCIChannel struct {
 }
 
 CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
-    ci_frequency extends CustomScale, MinMaxVal {
+    ci_frequency extends MinMaxVal {
         units       CIFreqUnits = hz {
             @doc value "are the units of the frequency measurement."
         }
@@ -1235,7 +877,7 @@ CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
 
         @doc value "counts signal edges."
     }
-    ci_period extends CustomScale, MinMaxVal {
+    ci_period extends MinMaxVal {
         units         CITimeUnits = seconds {
             @doc value "are the units of the period measurement."
         }
@@ -1261,7 +903,7 @@ CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
 
         @doc value "measures signal period."
     }
-    ci_pulse_width extends CustomScale, MinMaxVal {
+    ci_pulse_width extends MinMaxVal {
         units         CITimeUnits = seconds {
             @doc value "are the units of the pulse-width measurement."
         }
@@ -1277,7 +919,7 @@ CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
 
         @doc value "measures pulse width."
     }
-    ci_semi_period extends CustomScale, MinMaxVal {
+    ci_semi_period extends MinMaxVal {
         units    CITimeUnits = seconds {
             @doc value "are the units of the semi-period measurement."
         }
@@ -1290,7 +932,7 @@ CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
 
         @doc value "measures semi-period."
     }
-    ci_two_edge_sep extends CustomScale, MinMaxVal {
+    ci_two_edge_sep extends MinMaxVal {
         units           CITimeUnits = seconds {
             @doc value "are the units of the two-edge-separation measurement."
         }
@@ -1312,7 +954,7 @@ CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
 
         @doc value "measures the separation between two edges."
     }
-    ci_velocity_linear extends CustomScale, MinMaxVal {
+    ci_velocity_linear extends MinMaxVal {
         units          CILinearVelocityUnits = m_per_s {
             @doc value "are the units of the velocity measurement."
         }
@@ -1334,7 +976,7 @@ CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
 
         @doc value "measures linear velocity from an encoder."
     }
-    ci_velocity_angular extends CustomScale, MinMaxVal {
+    ci_velocity_angular extends MinMaxVal {
         units          CIAngularVelocityUnits = rpm {
             @doc value "are the units of the velocity measurement."
         }
@@ -1356,7 +998,7 @@ CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
 
         @doc value "measures angular velocity from an encoder."
     }
-    ci_position_linear extends CustomScale, ZIndex {
+    ci_position_linear extends ZIndex {
         units          CILinearPositionUnits = meters {
             @doc value "are the units of the position measurement."
         }
@@ -1378,7 +1020,7 @@ CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
 
         @doc value "measures linear position from an encoder."
     }
-    ci_position_angular extends CustomScale, ZIndex {
+    ci_position_angular extends ZIndex {
         units          CIAngularPositionUnits = degrees {
             @doc value "are the units of the position measurement."
         }
@@ -1400,7 +1042,7 @@ CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
 
         @doc value "measures angular position from an encoder."
     }
-    ci_duty_cycle extends CustomScale, MinMaxVal {
+    ci_duty_cycle extends MinMaxVal {
         active_edge CIEdge = rising {
             @doc value "selects the edge the counter responds to."
         }
@@ -1460,7 +1102,7 @@ BaseAOChannel struct {
 }
 
 AOChannel union on type ni_device.AOChannelType extends BaseAOChannel {
-    ao_current extends MinMaxVal, CustomScale, CommandedAOChannel {
+    ao_current extends MinMaxVal, CommandedAOChannel {
         @doc value "drives a current output."
     }
     ao_func_gen {
@@ -1481,7 +1123,7 @@ AOChannel union on type ni_device.AOChannelType extends BaseAOChannel {
             generates a waveform from task start to task stop, with no commands.
         """
     }
-    ao_voltage extends MinMaxVal, CustomScale, CommandedAOChannel {
+    ao_voltage extends MinMaxVal, CommandedAOChannel {
         @doc value "drives a voltage output."
     }
 
@@ -1568,8 +1210,18 @@ DOChannel struct {
 }
 
 AnalogReadConfig struct extends task.ReadConfig {
-    channels AIChannel[] {
+    channels AIChannel[]       {
         @doc value "are the analog input channels the task acquires."
+    }
+    inline   scale.InlineList? {
+        @cpp omit
+        @doc value  """
+            holds the scales of a config from before scales were records. A write makes
+            a scale for each, and clears them.
+        """
+        @go marshal omit
+        @py omit
+        @ts omit
     }
 
     @doc value           """
@@ -1584,8 +1236,18 @@ AnalogReadConfig struct extends task.ReadConfig {
 }
 
 CounterReadConfig struct extends task.ReadConfig {
-    channels CIChannel[] {
+    channels CIChannel[]       {
         @doc value "are the counter input channels the task acquires."
+    }
+    inline   scale.InlineList? {
+        @cpp omit
+        @doc value  """
+            holds the scales of a config from before scales were records. A write makes
+            a scale for each, and clears them.
+        """
+        @go marshal omit
+        @py omit
+        @ts omit
     }
 
     @doc value           """
@@ -1617,8 +1279,18 @@ WriteConfig struct extends task.PersistConfig {
 }
 
 AnalogWriteConfig struct extends WriteConfig {
-    channels AOChannel[] {
+    channels AOChannel[]       {
         @doc value "are the analog output channels the task drives."
+    }
+    inline   scale.InlineList? {
+        @cpp omit
+        @doc value  """
+            holds the scales of a config from before scales were records. A write makes
+            a scale for each, and clears them.
+        """
+        @go marshal omit
+        @py omit
+        @ts omit
     }
 
     @doc value           "configures an NI analog write task."
@@ -1681,7 +1353,7 @@ AccelChargeSensitivityUnits enum {
     @doc value "are the units of a charge-mode accelerometer's sensitivity rating."
 }
 
-CommandedAOChannel struct {
+CommandedAOChannel struct extends Scaled {
     cmd_channel        channel.Key = 0 {
         @doc value     "is the Synnax channel commands are read from."
         @ref direction read
@@ -1702,5 +1374,30 @@ CommandedAOChannel struct {
     }
 
     @doc value  "carries the command and state channels of a commanded analog output."
+    @go marshal
+}
+
+Scaled struct {
+    scale scale.Key? {
+        @doc value     """
+            is the key of the scale that turns the value of the port into the value of
+            the channel, if any. An output uses it backwards.
+        """
+        @ref kind      use
+        @ref on_delete restrict
+    }
+
+    @doc value  "holds the scale of a port."
+    @go marshal
+    @py hand
+    @py include "client/py/synnax/ni/scaled"
+}
+
+ScaledInput struct extends Scaled {
+    raw scale.RawReadings? {
+        @doc value "says where the task saves the readings, if it does."
+    }
+
+    @doc value  "holds the scale of an input and where its readings are saved."
     @go marshal
 }

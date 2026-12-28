@@ -17,6 +17,7 @@ export * from "@/compare";
 export * from "@/control";
 export * from "@/crdt";
 export * from "@/csv";
+export * from "@/curve";
 export * from "@/deep";
 export * from "@/destructor";
 export * from "@/disposable";
