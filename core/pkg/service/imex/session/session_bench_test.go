@@ -202,7 +202,7 @@ func createBenchTasks(
 		for i, k := range keys {
 			at := fmt.Sprintf("nsu=urn:plc;i=%d", i+1)
 			srv.Reads = append(srv.Reads, opcua.Read{
-				Key: strconv.Itoa(i), Node: at, Channel: k,
+				Key: k.String(), Node: at, Channel: k,
 			})
 			channels[i%benchTasks] = append(channels[i%benchTasks], map[string]any{
 				"key": strconv.Itoa(i), "node_id": at, "channel": k,
