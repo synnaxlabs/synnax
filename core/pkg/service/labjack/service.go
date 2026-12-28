@@ -62,8 +62,11 @@ type ServiceConfig struct {
 	Legacy *legacydevice.Service
 	// Channel checks that the channels of each legacy device still exist.
 	//
-	// [REQUIRED when Legacy is set]
+	// [REQUIRED] when Legacy is set.
 	Channel *channel.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 

@@ -243,6 +243,8 @@ type ServiceConfig[T any, E entry[T]] struct {
 	DetachReferences func(ctx context.Context, snap gorp.Snapshot, e E) (bool, error)
 	// Migrations is the stored-shape migration chain for the record type. Empty for a
 	// type whose stored shape has never changed.
+	//
+	// [OPTIONAL]
 	Migrations []gorp.Migration
 	// References are the references the records hold, besides the one to their task.
 	// Opening the service drops each target that does not exist from stored entries.
@@ -257,9 +259,13 @@ type ServiceConfig[T any, E entry[T]] struct {
 	// LegacyVersion is the newest version released Cores stamped on a shape that needs
 	// Legacy. Blobs at or below it, or below Ladder's First version, decode through
 	// Legacy and enter Ladder at First.
+	//
+	// [OPTIONAL]
 	LegacyVersion imex.Version
 	// Legacy is the rewrite that converts the type's legacy config shapes. Nil
 	// applies era normalization alone.
+	//
+	// [OPTIONAL]
 	Legacy *legacy.Rewrite
 	// ResolveEntry fills fields of a decoded entry from other resources, read through
 	// snap, before the entry is validated. name is the name of the task that owns the
@@ -338,6 +344,9 @@ type ServiceConfig[T any, E entry[T]] struct {
 	//
 	// [OPTIONAL] - nil when the entry holds no channel that belongs to a place.
 	Points func(E) []Point
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 

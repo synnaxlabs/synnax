@@ -64,6 +64,9 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED] when Legacy is set.
 	Channel *channel.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 

@@ -172,10 +172,11 @@ type LayerConfig struct {
 	// [OPTIONAL]
 	RootCredentials auth.Credentials
 	// RootPasswordFile is the file that gets the root password that the layer
-	// generates. Only the OS user of the Core can read it.
+	// generates. Only the OS user of the Core can read it. RootPasswordFile or
+	// ReportRootPassword is required when RootCredentials has a username and no
+	// password.
 	//
-	// [OPTIONAL] - RootPasswordFile or ReportRootPassword is required when
-	// RootCredentials has a username and no password.
+	// [OPTIONAL]
 	RootPasswordFile string
 	// ReportRootPassword gets the root password that the layer generates. The layer
 	// calls it only when RootPasswordFile is empty, and fails to open when it returns

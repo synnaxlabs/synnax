@@ -89,6 +89,9 @@ type ReadTaskConfig struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// Channels are the keys of every channel the source writes to.
 	//

@@ -58,6 +58,9 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Legacy *device.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
