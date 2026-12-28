@@ -271,10 +271,10 @@ deploy, a copy, and a config file do not carry it, and it never marks a task as 
   input, such as its port, type, and units, the ICD field that it reads, the requests
   that ask for it, and its curve. The names, the raw channel, the rate of a request, and
   the settings of other inputs are not in it. When a deploy or a restart finds another
-  hash, the offset has no meaning. The new instance does not apply the entry, and its
-  first start removes it from the Core, so a build that fails removes nothing. The task
-  warns which channels lost their tare. An upgrade that adds a setting to an input can
-  do this too.
+  hash, the offset has no meaning. The new instance does not apply the entry, and
+  removes it once it is in place (`installed` in `driver/task/task.h`), so a build that
+  fails removes nothing. While the task runs, it warns which channels lost their tare.
+  An upgrade that adds a setting to an input can do this too.
 - `clear_tare` removes entries, also while the task is stopped. A second tare replaces
   the first.
 - The input shows the offset, its time, and **Clear** for as long as the entry exists. A

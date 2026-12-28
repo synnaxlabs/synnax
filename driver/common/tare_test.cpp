@@ -84,6 +84,7 @@ protected:
         synnax::task::Task t{.key = x::uuid::create(), .name = "Read", .tares = tares};
         this->store = std::make_shared<synnax::task::testutil::Store>(t);
         this->deploy(inputs);
+        this->tare->installed(false);
         this->tare->begin_run();
     }
 
@@ -425,7 +426,7 @@ TEST_F(TestTare, testRestoresATareOfTheInstanceBefore) {
     ASSERT_EVENTUALLY_EQ(this->answered("tare_cmd"), synnax::status::VARIANT_SUCCESS);
     StatusHandler next_state(this->ctx, before);
     Tare next(this->ctx, {input(1)}, next_state);
-    next.reload();
+    next.installed(true);
     const auto fr = frame<double>(1, {15});
     next.transform(fr);
     EXPECT_EQ(fr.at<double>(1, 0), 10);
@@ -438,7 +439,7 @@ TEST_F(TestTare, testWarnsWhenItCannotReadTheTaresAgain) {
     this->open({in}, {stored(in, 5)});
     this->deploy({in});
     this->store->fail(x::errors::Error(freighter::UNREACHABLE, "no route to the Core"));
-    this->tare->reload();
+    this->tare->installed(true);
     this->tare->begin_run();
     EXPECT_EQ(this->after(1, 15), 10);
     this->state->send_start("start_cmd");
@@ -498,6 +499,17 @@ TEST_F(TestTare, testDropsTheTareOfAChangedInput) {
     );
 }
 
+/// @brief it should remove the tare of a changed input when the task stays stopped, but
+/// not before the task is installed, because its build can still fail.
+TEST_F(TestTare, testDropsATareWhileTheTaskIsStopped) {
+    this->open({input(1)}, {stored(input(1), 6)});
+    this->tare->end_run();
+    this->deploy({input(1, x::telem::FLOAT64_T, {{"port", "AIN7"}})});
+    EXPECT_EQ(this->store->requests(), 0);
+    this->tare->installed(true);
+    ASSERT_EVENTUALLY_TRUE(this->store->tares().empty());
+}
+
 /// @brief it should run with no error when the Core does not remove the tare of a
 /// changed input.
 TEST_F(TestTare, testRunsWhenTheCoreKeepsAnOldTare) {
@@ -508,6 +520,7 @@ TEST_F(TestTare, testRunsWhenTheCoreKeepsAnOldTare) {
     synnax::task::Task t{.key = x::uuid::create(), .name = "Read", .tares = {old}};
     StatusHandler next_state(this->ctx, t);
     Tare next(this->ctx, {input(1)}, next_state);
+    next.installed(false);
     next.begin_run();
     ASSERT_EVENTUALLY_EQ(this->store->requests(), 1);
     next.clear("clear_cmd", {});

@@ -921,14 +921,14 @@ void Manager::execute_op(
                 operation
             );
             if (driver_task != nullptr) {
-                const bool replaces = entry->instance != nullptr;
-                if (replaces) entry->instance->stop(silent);
+                const bool replaced = entry->instance != nullptr;
+                if (replaced) entry->instance->stop(silent);
                 entry->instance = std::move(driver_task);
                 {
                     std::lock_guard entry_lock{entry->mu};
                     entry->deployed_hash = tsk.config_hash;
                 }
-                if (replaces) entry->instance->replaced();
+                entry->instance->installed(replaced);
                 if (!op.cmd.type.empty()) {
                     auto cmd = op.cmd;
                     LOG(INFO) << "executing command " << cmd << " on task "

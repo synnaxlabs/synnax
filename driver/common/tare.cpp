@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <tuple>
 #include <utility>
 
 #include "absl/log/log.h"
@@ -296,11 +297,17 @@ x::errors::Error Tare::send(
     );
 }
 
-void Tare::reload() {
-    const auto [tsk, err] = this->ctx->client->tasks.retrieve(this->state.task.key);
+void Tare::installed(const bool replaced) {
+    synnax::task::Task stored;
+    x::errors::Error err;
+    if (replaced)
+        std::tie(stored, err) = this->ctx->client->tasks.retrieve(this->state.task.key);
     std::lock_guard lock(this->mu);
-    this->read_err = err;
-    if (!err) this->load(tsk.tares);
+    if (replaced) {
+        this->read_err = err;
+        if (!err) this->load(stored.tares);
+    }
+    if (!this->stale.empty()) this->push({.cleared = std::exchange(this->stale, {})});
 }
 
 void Tare::show_warning() {
@@ -332,8 +339,6 @@ void Tare::begin_run() {
     {
         std::lock_guard lock(this->mu);
         this->running = true;
-        if (!this->stale.empty())
-            this->push({.cleared = std::exchange(this->stale, {})});
     }
     this->show_warning();
 }

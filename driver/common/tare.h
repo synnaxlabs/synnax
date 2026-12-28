@@ -99,8 +99,8 @@ class Tare {
     std::list<Request> requests;
     /// @brief names the channels that lost their tare in the last deploy.
     std::set<std::string> lost;
-    /// @brief the channels of the stored tares that no longer apply. The first run
-    /// removes them from the Core.
+    /// @brief the channels of the stored tares that no longer apply. The Core removes
+    /// them once the task is installed.
     std::vector<synnax::channel::Key> stale;
     /// @brief why the task could not read its tares again after a deploy.
     x::errors::Error read_err;
@@ -175,13 +175,14 @@ public:
     /// Answers cmd_key once the Core removed them.
     void clear(const std::string &cmd_key, const x::json::json::object_t &args);
 
-    /// @brief reads the tares of the task again, because the instance that this one
-    /// replaced can have changed them. Call before the first run.
-    void reload();
+    /// @brief removes the stored tares that no longer apply from the Core. Call once
+    /// the task is installed, because a build that fails must remove nothing.
+    /// @param replaced whether the task replaced a live instance. That one can have
+    /// changed the tares, so this reads them again first.
+    void installed(bool replaced);
 
     /// @brief starts to take tares, and shows which channels lost theirs in the last
-    /// deploy. The first run removes those from the Core. Call before the first
-    /// transform of a run.
+    /// deploy. Call before the first transform of a run.
     void begin_run();
 
     /// @brief answers each command that waits for a value with an error, because the

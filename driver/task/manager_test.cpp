@@ -252,13 +252,15 @@ struct TrackingTaskState {
     std::mutex cmd_order_mu;
     std::atomic<bool> stopped{false};
     std::atomic<bool> stop_will_reconfigure{false};
-    /// @brief the number of replaced calls.
-    std::atomic<int> replaced_count{0};
-    /// @brief the number of commands that the instance ran before its last replaced
+    /// @brief the number of installed calls.
+    std::atomic<int> installed_count{0};
+    /// @brief whether the last installed call said that a live instance was replaced.
+    std::atomic<bool> replaced{false};
+    /// @brief the number of commands that the instance ran before its last installed
     /// call.
-    std::atomic<int> execs_at_replaced{0};
-    /// @brief the number of instances that were not stopped at the last replaced call.
-    std::atomic<size_t> live_at_replaced{0};
+    std::atomic<int> execs_at_installed{0};
+    /// @brief the number of instances that were not stopped at the last installed call.
+    std::atomic<size_t> live_at_installed{0};
     /// @brief the number of instances that were not stopped when this one started.
     std::atomic<size_t> live_at_start{0};
     /// @brief the context of the instance.
@@ -1798,10 +1800,11 @@ class RunningTaskFactory final : public Factory {
             );
         }
 
-        void replaced() override {
-            this->state->live_at_replaced = this->live->load();
-            this->state->execs_at_replaced = this->state->exec_count.load();
-            ++this->state->replaced_count;
+        void installed(const bool replaced) override {
+            this->state->replaced = replaced;
+            this->state->live_at_installed = this->live->load();
+            this->state->execs_at_installed = this->state->exec_count.load();
+            ++this->state->installed_count;
         }
 
         void exec(synnax::task::Command &cmd, x::breaker::Breaker &) override {
@@ -2204,10 +2207,12 @@ TEST_F(TaskManagerTest, StartOfAChangedTaskBuildsBeforeItStopsTheLiveInstance) {
     ASSERT_EQ(states.size(), 2);
     EXPECT_EQ(states[1]->exec_count.load(), 1);
     EXPECT_EQ(states[1]->live_at_start.load(), 1);
-    EXPECT_EQ(states[0]->replaced_count.load(), 0);
-    EXPECT_EQ(states[1]->live_at_replaced.load(), 1);
-    EXPECT_EQ(states[1]->execs_at_replaced.load(), 0);
-    EXPECT_EQ(states[1]->replaced_count.load(), 1);
+    EXPECT_EQ(states[0]->installed_count.load(), 1);
+    EXPECT_FALSE(states[0]->replaced.load());
+    EXPECT_EQ(states[1]->installed_count.load(), 1);
+    EXPECT_TRUE(states[1]->replaced.load());
+    EXPECT_EQ(states[1]->live_at_installed.load(), 1);
+    EXPECT_EQ(states[1]->execs_at_installed.load(), 0);
     EXPECT_TRUE(states[0]->stopped.load());
     EXPECT_TRUE(states[0]->stop_will_reconfigure.load());
     const auto replacement = builds(*f).at(1);
@@ -2217,7 +2222,7 @@ TEST_F(TaskManagerTest, StartOfAChangedTaskBuildsBeforeItStopsTheLiveInstance) {
 
 /// @brief it should keep a running task running on its last deployed config when a
 /// start with a changed config fails to build, so a start of that config runs it again,
-/// and not count as a replacement.
+/// and install nothing.
 TEST_F(TaskManagerTest, StartWhoseBuildFailsKeepsTheLiveInstance) {
     auto *f = start_manager_with<RunningTaskFactory>();
     synnax::task::Task task;
@@ -2251,7 +2256,7 @@ TEST_F(TaskManagerTest, StartWhoseBuildFailsKeepsTheLiveInstance) {
     });
     EXPECT_EQ(state->exec_count.load(), 2);
     EXPECT_FALSE(state->stopped.load());
-    EXPECT_EQ(state->replaced_count.load(), 0);
+    EXPECT_EQ(state->installed_count.load(), 1);
     EXPECT_EQ(built(*f).size(), 1);
     const auto got = builds(*f);
     ASSERT_EQ(got.size(), 2);
