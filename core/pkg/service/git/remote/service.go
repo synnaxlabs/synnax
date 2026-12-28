@@ -35,6 +35,9 @@ import (
 
 // ServiceConfig is the configuration for opening a Service.
 type ServiceConfig struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// DB stores the remote.
 	//

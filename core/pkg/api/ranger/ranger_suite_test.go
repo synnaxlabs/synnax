@@ -63,6 +63,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	svc = MustOpenContext(layer.Open(ctx, node))
 	grant = apitestutil.NewGrant(db, svc)
 	apiSvc = MustSucceed(apiranger.NewService(apiranger.ServiceConfig{
+		DB:            db,
 		Ranger:        svc.Ranger,
 		Configuration: svc.RangeConfiguration,
 		RBAC:          svc.RBAC,
@@ -71,7 +72,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	del = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
-	attach = bind.WriteUnchecked(node.DB, apiSvc.AttachConfiguration)
+	attach = bind.WriteUncheckedPrepared(
+		node.DB, apiSvc.PrepareAttachConfiguration, apiSvc.AttachConfiguration,
+	)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })
 
