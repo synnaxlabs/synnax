@@ -103,6 +103,9 @@ Link struct {
             other one.
         """
         @patch
+        @ref kind          use
+        @ref on_delete     restrict
+        @ref same          rack
         @validate required
     }
     status Status?    {

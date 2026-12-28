@@ -145,6 +145,25 @@ var _ = Describe("Provision", func() {
 			resource.TypeEnumeration,
 			[]access.Action{access.ActionRetrieve},
 		),
+		Entry("Owner scales", "Owner", resource.TypeScale, access.AllActions),
+		Entry(
+			"Engineer scales",
+			"Engineer Edit Access",
+			resource.TypeScale,
+			access.AllActions,
+		),
+		Entry(
+			"Operator scales",
+			"Operator View Access",
+			resource.TypeScale,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry(
+			"Viewer scales",
+			"Viewer",
+			resource.TypeScale,
+			[]access.Action{access.ActionRetrieve},
+		),
 		Entry("Owner commits", "Owner", resource.TypeCommit, access.AllActions),
 		Entry(
 			"Engineer commits",
@@ -168,6 +187,12 @@ var _ = Describe("Provision", func() {
 			"Driver enumerations",
 			"Driver Enumeration View Access",
 			resource.TypeEnumeration,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry(
+			"Driver scales",
+			"Driver Scale View Access",
+			resource.TypeScale,
 			[]access.Action{access.ActionRetrieve},
 		),
 		Entry(

@@ -27,7 +27,8 @@ import (
 var (
 	// ErrDiskFull is the error of a write that found no room for telemetry. The write
 	// stored and streamed nothing. LayerConfig.ErrorHandler gets it in a DiskFullError
-	// when saving stops, and LayerConfig.ClearHandler when saving starts again.
+	// when saving stops, and LayerConfig.ClearHandler when saving starts again. It is
+	// also the error of a backup that the disk has no room for.
 	ErrDiskFull = errors.New("the disk is full: no space left on device")
 	// ErrDiskLow marks a disk that fills soon. LayerConfig.ErrorHandler gets it in a
 	// DiskLowError, and LayerConfig.ClearHandler when the disk has room again.
@@ -59,6 +60,21 @@ func (e DiskLowError) Error() string {
 }
 
 func (DiskLowError) Unwrap() error { return ErrDiskLow }
+
+// backupRoomError reports that the disk has no room for a backup. It wraps ErrDiskFull,
+// but the disk can still have room for telemetry.
+type backupRoomError struct{ needed, available uint64 }
+
+func (e backupRoomError) Error() string {
+	const megabyte = uint64(telem.Megabyte)
+	return fmt.Sprintf(
+		"a backup needs %d MB of free space, and the disk of the Core has %d MB",
+		(e.needed+megabyte-1)/megabyte,
+		e.available/megabyte,
+	)
+}
+
+func (backupRoomError) Unwrap() error { return ErrDiskFull }
 
 const diskFullType = "sy.storage.full"
 

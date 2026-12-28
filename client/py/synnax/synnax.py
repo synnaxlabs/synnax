@@ -63,6 +63,7 @@ from synnax import (
     ranger,
     resource,
     rtsp as rtsp_,
+    scale,
     schematic,
     secret,
     serial as serial_,
@@ -520,8 +521,8 @@ class Synnax(framer.Client):
 
     @_Lazy
     def core(self) -> core_.Client:
-        """The client of the name of the Core."""
-        return core_.Client(self._transport.unary)
+        """The client of the name and the backup of the Core."""
+        return core_.Client(self._transport.unary, self._transport.file_transport)
 
     @_Lazy
     def license(self) -> license_.Client:
@@ -550,6 +551,10 @@ class Synnax(framer.Client):
     @_Lazy
     def enumerations(self) -> enumeration.Client:
         return enumeration.Client(self._transport.unary)
+
+    @_Lazy
+    def scales(self) -> scale.Client:
+        return scale.Client(self._transport.unary)
 
     @_Lazy
     def calculations(self) -> calculation.Client:

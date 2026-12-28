@@ -41,12 +41,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/service/video"
 	xcolor "github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/x/curve"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -158,6 +160,20 @@ var _ = Describe("Change channels", func() {
 	newEnumeration := func() enumeration.Enumeration {
 		key := uuid.New()
 		return enumeration.Enumeration{Key: key, Name: key.String()}
+	}
+	createScales := func(ctx SpecContext, scales ...scale.Scale) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Scale.NewWriter(tx).CreateMany(ctx, scales)
+		})).To(Succeed())
+	}
+	newScale := func() scale.Scale {
+		key := uuid.New()
+		return scale.Scale{
+			Key:   key,
+			Name:  key.String(),
+			Curve: curve.Curve{Variant: curve.LinearCurve{Slope: 1}},
+		}
 	}
 	newRange := func(ctx SpecContext) ranger.Range {
 		GinkgoHelper()
@@ -346,6 +362,49 @@ var _ = Describe("Change channels", func() {
 					GinkgoHelper()
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.Enumeration.NewWriter(tx).Delete(
+							ctx,
+							readable.Key,
+							denied.Key,
+						)
+					})).To(Succeed())
+				}
+			},
+		),
+		Entry(
+			"a scale set",
+			"sy_scale_set",
+			func(SpecContext) (resource.ID, change) {
+				GinkgoHelper()
+				readable, denied := newScale(), newScale()
+				return scale.ResourceID(readable.Key), func(ctx SpecContext) {
+					GinkgoHelper()
+					createScales(ctx, readable, denied)
+				}
+			},
+		),
+		Entry(
+			"a scale action",
+			"sy_scale_action_set",
+			func(SpecContext) (resource.ID, change) {
+				GinkgoHelper()
+				readable, denied := newScale(), newScale()
+				return scale.ResourceID(readable.Key), func(ctx SpecContext) {
+					GinkgoHelper()
+					createScales(ctx, readable, denied)
+				}
+			},
+		),
+		Entry(
+			"a scale delete",
+			"sy_scale_delete",
+			func(ctx SpecContext) (resource.ID, change) {
+				GinkgoHelper()
+				readable, denied := newScale(), newScale()
+				createScales(ctx, readable, denied)
+				return scale.ResourceID(readable.Key), func(ctx SpecContext) {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.Scale.NewWriter(tx).Delete(
 							ctx,
 							readable.Key,
 							denied.Key,

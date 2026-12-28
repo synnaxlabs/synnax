@@ -37,6 +37,7 @@ import (
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	apilicense "github.com/synnaxlabs/synnax/pkg/api/license"
 	apirack "github.com/synnaxlabs/synnax/pkg/api/rack"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -59,9 +60,10 @@ import (
 func openLicensed(
 	ctx SpecContext,
 	creds auth.Credentials,
+	cfgs ...distribution.LayerConfig,
 ) (*api.Layer, *service.Layer) {
 	GinkgoHelper()
-	node := testutil.NewNode(ctx)
+	node := testutil.NewNode(ctx, cfgs...)
 	signer := svctestutil.NewSigner()
 	lic := svctestutil.NewLicense()
 	key := append([]byte("license/"), lic.Jti.String()...)
@@ -85,9 +87,11 @@ func openLicensed(
 	})), svc
 }
 
-func bindRouter(layer *api.Layer) *fhttp.Router {
+func bindRouter(layer *api.Layer, cfgs ...fhttp.RouterConfig) *fhttp.Router {
 	GinkgoHelper()
-	router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{Errors: layer.Errors()}))
+	router := MustSucceed(fhttp.NewRouter(
+		append([]fhttp.RouterConfig{{Errors: layer.Errors()}}, cfgs...)...,
+	))
 	thttp.Bind(layer, router)
 	return router
 }

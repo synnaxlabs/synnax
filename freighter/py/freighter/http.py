@@ -64,6 +64,7 @@ _FILE_CONTENT_TYPES: dict[str, str] = {
     "csv": "text/csv",
     "tdms": "application/x-tdms",
     "zip": "application/zip",
+    "tar": "application/x-tar",
 }
 
 

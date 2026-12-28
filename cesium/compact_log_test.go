@@ -966,7 +966,12 @@ var _ = Describe("Compaction on the pointer log", func() {
 					MatchError(syscall.ENOSPC),
 					MatchError(ContainSubstring("rewrite of segment")),
 				)))
-				Expect(files(data)).To(SatisfyAll(HaveLen(2), HaveKey(old)))
+				// The removal of the old clock file can start another pass, whose copy
+				// stays until the clock advances and the log refuses it too.
+				Eventually(func() map[string]int64 {
+					failed()
+					return files(data)
+				}).Should(SatisfyAll(HaveLen(2), HaveKey(old)))
 				faults.logFull.Store(false)
 				deleteRange(ctx, data, n/3, n/2)
 				Eventually(func() bool {

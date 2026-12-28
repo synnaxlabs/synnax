@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
@@ -184,7 +185,9 @@ var _ = Describe("Service", func() {
 			nameless := services.cfg
 			nameless.DB = racktestutil.OpenServices(ctx).DB
 			nameless.Core = MustOpen(core.OpenService(ctx, core.ServiceConfig{
-				DB: nameless.DB, Key: uuid.New(),
+				DB:      nameless.DB,
+				Storage: DeferClose(storagetestutil.OpenLayer(ctx)).Layer,
+				Key:     uuid.New(),
 			}))
 			nameless.Secret, nameless.Certificate = services.secrets, services.certs
 			other := MustOpen(link.OpenService(ctx, nameless))
