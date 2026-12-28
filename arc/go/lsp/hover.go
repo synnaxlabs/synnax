@@ -94,7 +94,7 @@ func (s *Server) Hover(
 
 	operator := s.getOperatorAtPosition(d.Content, params.Position)
 	if operator != "" {
-		contents := s.getOperatorHoverContents(operator)
+		contents := operatorDocs[operator]
 		if contents != "" {
 			return markdownHover(contents), nil
 		}
@@ -149,10 +149,10 @@ func (s *Server) wordHover(
 	)
 	var contents string
 	if qualifiedWord != word {
-		contents = s.getHoverContents(qualifiedWord)
+		contents = keywordDocs[qualifiedWord]
 	}
 	if contents == "" {
-		contents = s.getHoverContents(word)
+		contents = keywordDocs[word]
 	}
 	if contents == "" {
 		at := d.toRunes(position)
@@ -460,14 +460,6 @@ func (s *Server) getOperatorAtPosition(content string, pos protocol.Position) st
 		}
 	}
 	return ""
-}
-
-func (s *Server) getOperatorHoverContents(op string) string {
-	return operatorDocs[op]
-}
-
-func (s *Server) getHoverContents(word string) string {
-	return keywordDocs[word]
 }
 
 // extractDocComment returns the comments directly above the definition of sym, read
