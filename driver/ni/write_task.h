@@ -30,6 +30,7 @@
 #include "x/cpp/thread/rt/rt.h"
 
 #include "driver/common/common.h"
+#include "driver/common/output.h"
 #include "driver/common/write_task.h"
 #include "driver/ni/channel/channels.h"
 #include "driver/ni/hardware/hardware.h"
@@ -129,14 +130,22 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
             cfg.field_err("channels", "failed to retrieve channels: " + ch_err.data());
             return;
         }
+        std::vector<common::ScaledOutput> scaled;
         for (const auto &c: remote) {
             if (const auto it = state_to_cmd.find(c.key); it != state_to_cmd.end()) {
                 auto &ch = this->channels[it->second];
                 ch->bind_remote_info(c, ch->dev_loc);
             }
-            if (const auto it = this->channels.find(c.key); it != this->channels.end())
-                it->second->cmd_ch_name = c.name;
+            const auto it = this->channels.find(c.key);
+            if (it == this->channels.end()) continue;
+            it->second->cmd_ch_name = c.name;
+            if (const auto &scale = it->second->scale; scale.has_value())
+                scaled.push_back({c, *scale, it->second->range()});
         }
+        auto [inverses, scale_err] = common::invert_scales(client->scales, scaled);
+        if (scale_err) cfg.field_err("channels", scale_err.data());
+        for (auto &[key, inverse]: inverses)
+            this->channels.at(key)->inverse = std::move(inverse);
     }
 
     /// @brief returns the command and state channel of each output.
@@ -310,6 +319,7 @@ public:
         buf(this->cfg.channels.size() + this->cfg.generators.size()),
         written(this->buf.size()),
         active(this->buf.size()),
+        signals(this->buf.size()),
         staged(this->buf.size()) {
         // DAQmx takes a value for every output in each write, and refuses the write
         // when one is out of range, so an output with no command needs a valid value.
@@ -344,15 +354,18 @@ private:
     /// @brief the underlying DAQmx hardware we write data to. Populated on start
     /// and released on stop.
     std::unique_ptr<Hardware> hw_writer;
-    /// @brief the latest commanded values. DAQmx reads one value for each channel of
-    /// the task, so generators hold unused slots at the end. Guarded by mu in a
-    /// clocked sink.
+    /// @brief the latest commanded values, in the units of their channels. DAQmx reads
+    /// one value for each channel of the task, so generators hold unused slots at the
+    /// end. Guarded by mu in a clocked sink.
     std::vector<T> buf;
     /// @brief the values of the last write that the hardware accepted. Owned by the
     /// loop thread of a clocked sink while it runs.
     std::vector<T> written;
     /// @brief the values the loop thread writes. Owned by the loop thread.
     std::vector<T> active;
+    /// @brief the values of the current write as the hardware takes them, such as
+    /// volts. Owned by the thread that writes.
+    std::vector<T> signals;
     /// @brief marks each output of buf that a command set after the loop thread
     /// copied buf to active. A failed write keeps these outputs. Guarded by mu.
     std::vector<bool> staged;
@@ -462,7 +475,7 @@ private:
     x::errors::Error write(x::telem::Frame &frame) override {
         if (this->cfg.clocked()) return this->stage(frame);
         if (!this->copy_commands(frame)) return x::errors::NIL;
-        if (const auto err = this->hw_writer->write(buf)) {
+        if (const auto err = this->write_signals(this->buf)) {
             if (err.matches(daqmx::ANALOG_WRITE_OUT_OF_BOUNDS))
                 return this->write_in_range();
             this->buf = this->written;
@@ -471,6 +484,22 @@ private:
         this->written = this->buf;
         this->set_state();
         return x::errors::NIL;
+    }
+
+    /// @brief writes values to the hardware. The value of an output with a scale goes
+    /// backwards through the scale first.
+    /// @returns ANALOG_WRITE_OUT_OF_BOUNDS, as DAQmx does, when no signal in the range
+    /// of an output gives its value.
+    x::errors::Error write_signals(const std::vector<T> &values) {
+        std::ranges::copy(values, this->signals.begin());
+        for (const auto &[key, i]: this->cfg.buf_indexes) {
+            const auto &inverse = this->cfg.channels.at(key)->inverse;
+            if (!inverse.has_value()) continue;
+            const auto signal = inverse->evaluate(static_cast<double>(values[i]));
+            if (!signal.has_value()) return daqmx::ANALOG_WRITE_OUT_OF_BOUNDS;
+            this->signals[i] = static_cast<T>(*signal);
+        }
+        return this->hw_writer->write(this->signals);
     }
 
     /// @brief writes each changed output of buf alone after DAQmx refused buf as out
@@ -484,7 +513,7 @@ private:
             for (const auto i: tried) {
                 auto next = this->written;
                 next[i] = this->buf[i];
-                err = this->hw_writer->write(next);
+                err = this->write_signals(next);
                 if (!err) {
                     this->written[i] = this->buf[i];
                     continue;
@@ -502,17 +531,6 @@ private:
         if (err) return translate_error(err);
         this->warn(with_invalid(this->take_warning(), warning));
         return x::errors::NIL;
-    }
-
-    /// @returns refused with the warning about the commands of the same write that
-    /// did not convert, so that the task shows both.
-    static common::Warning
-    with_invalid(const common::Warning &invalid, common::Warning refused) {
-        if (invalid.empty()) return refused;
-        return {
-            .message = "Skipped invalid and out-of-range commands",
-            .description = invalid.description + " " + refused.description,
-        };
     }
 
     /// @returns the positions of the commanded outputs whose value in values differs
@@ -536,8 +554,13 @@ private:
             for (const auto &[key, pos]: this->cfg.buf_indexes) {
                 if (pos != i) continue;
                 if (commands.tellp() > 0) commands << ", ";
+                const auto &out = *this->cfg.channels.at(key);
                 commands << static_cast<double>(values[i]) << " for channel "
-                         << this->cfg.channels.at(key)->cmd_ch_name;
+                         << out.cmd_ch_name;
+                if (!out.inverse.has_value()) continue;
+                const auto [lower, upper] = out.inverse->values();
+                commands << ", which takes " << lower << " to " << upper
+                         << " through its scale";
             }
         if (commands.tellp() == 0) commands << "a command";
         return {
@@ -635,7 +658,7 @@ private:
                 this->pending = false;
             }
             bool flagged = false;
-            auto err = this->hw_writer->write(this->active);
+            auto err = this->write_signals(this->active);
             // After a wait that reports two writes in one tick, DAQmx reports them
             // again on the next write, and still applies that write at its own tick.
             if (err.matches(daqmx::WRITE_LATE) ||

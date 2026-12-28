@@ -16,7 +16,6 @@ cc_library(
     ],
     hdrs = [
         "channels.h",
-        "scale.h",
         "units.h",
         "verify.h",
     ],
@@ -27,8 +26,10 @@ cc_library(
         "//client/cpp/ni/device",
         "//client/cpp/scale",
         "//driver/ni/daqmx",
+        "//x/cpp/curve",
         "//x/cpp/errors",
         "//x/cpp/json",
+        "//x/cpp/spatial",
         "//x/cpp/strings",
     ],
 )
@@ -37,7 +38,6 @@ cc_test(
     name = "channels_test",
     srcs = [
         "channels_test.cpp",
-        "scale_test.cpp",
         "verify_test.cpp",
     ],
     deps = [

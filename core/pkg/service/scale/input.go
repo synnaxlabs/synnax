@@ -52,20 +52,20 @@ func (s *Service) Hash(
 	return nil
 }
 
-// Input is an input of a task that uses a scale.
+// Input is an input of a task that uses a scale, or an output, which uses it backwards.
 type Input struct {
-	// Name names the input in an error, such as port AIN0.
+	// Name names the input or the output in an error, such as port AIN0.
 	Name string
-	// Unit is the unit that the input reads in, or empty when it is not known.
+	// Unit is the unit of the port, or empty when it is not known.
 	Unit string
 	// Scale is the key of the scale.
 	Scale Key
 }
 
 // CheckUnits returns an error wrapping validate.ErrValidation when an input of inputs
-// reads in another unit than its scale, read through snap, takes. An empty unit, and
-// text that is not the name of a unit, pass. So does a scale that does not exist, which
-// the reference check of a write reports.
+// is in another unit than its scale, read through snap, takes. An empty unit, and text
+// that is not the name of a unit, pass. So does a scale that does not exist, which the
+// reference check of a write reports.
 func (s *Service) CheckUnits(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -80,7 +80,7 @@ func (s *Service) CheckUnits(
 	for _, in := range inputs {
 		if sc := scales[in.Scale]; differ(in.Unit, sc.InputUnit) {
 			return validate.Errorf(
-				"%s reads in %s, but its scale %q takes %s",
+				"%s is in %s, but its scale %q takes %s",
 				in.Name, in.Unit, sc.Name, sc.InputUnit,
 			)
 		}

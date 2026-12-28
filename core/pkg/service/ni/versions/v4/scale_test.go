@@ -11,6 +11,8 @@ package v4_test
 
 import (
 	"context"
+	"math"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -233,4 +235,163 @@ var _ = Describe("Custom scales", func() {
 			Expect(duty.Inline.Scales).To(HaveExactElements(HaveField("Channel", "ci")))
 		},
 	)
+
+	Describe("Outputs", func() {
+		output := func(custom v3.ScaleVariant, lower, upper float64) v3.AOChannel {
+			return v3.AOChannel{Variant: v3.AOVoltageChannel{
+				Key:    "ao",
+				MinVal: lower, MaxVal: upper,
+				CustomScale: v3.CustomScale{CustomScale: v3.Scale{Variant: custom}},
+			}}
+		}
+		migrateOutput := func(
+			ctx context.Context,
+			ch v3.AOChannel,
+		) v4.AnalogWriteConfig {
+			GinkgoHelper()
+			return MustSucceed(v4.MigrateAnalogWriteConfig(ctx, v3.AnalogWriteConfig{
+				Channels: []v3.AOChannel{ch},
+			}))
+		}
+		reverse := func(coeffs ...float64) v3.PolynomialScale {
+			return v3.PolynomialScale{
+				// Nothing on 0.62.1 checked that the two lists agree.
+				ForwardCoeffs: []float64{7, 3}, ReverseCoeffs: coeffs,
+				PreScaledUnits: v3.UnitsVolts, ScaledUnits: "psi",
+			}
+		}
+
+		DescribeTable("Should keep the volts of each command",
+			func(
+				ctx SpecContext,
+				custom v3.ScaleVariant,
+				expected curve.CurveVariant,
+				readings spatial.ClosedBounds,
+			) {
+				cfg := migrateOutput(ctx, output(custom, 0, 500))
+				Expect(cfg.Inline).To(HaveValue(Equal(
+					scale.InlineList{Scales: []scale.Inline{{
+						Channel:    "ao",
+						Curve:      &curve.Curve{Variant: expected},
+						InputUnit:  "Volts",
+						OutputUnit: "psi",
+					}}},
+				)))
+				Expect(cfg.Channels[0].Variant).
+					To(HaveField("MinMaxVal.Range", readings))
+			},
+			Entry("a line",
+				v3.LinearScale{
+					Slope: 100, YIntercept: -50,
+					PreScaledUnits: v3.UnitsVolts, ScaledUnits: "psi",
+				},
+				curve.LinearCurve{Slope: 100, Offset: -50},
+				spatial.ClosedBounds{Lower: 0.5, Upper: 5.5},
+			),
+			Entry("a map that falls",
+				v3.MapScale{
+					PreScaledMin: 1, PreScaledMax: 5, ScaledMin: 500, ScaledMax: 0,
+					PreScaledUnits: v3.UnitsVolts, ScaledUnits: "psi",
+				},
+				curve.MapCurve{
+					PreScaled: spatial.ClosedBounds{Lower: 1, Upper: 5},
+					Scaled:    spatial.Endpoints{Lower: 500, Upper: 0},
+				},
+				spatial.ClosedBounds{Lower: 1, Upper: 5},
+			),
+			Entry("a table",
+				v3.TableScale{
+					PreScaledVals: []float64{
+						0,
+						5,
+						10,
+					},
+					ScaledVals:     []float64{0, 100, 500},
+					PreScaledUnits: v3.UnitsVolts,
+					ScaledUnits:    "psi",
+				},
+				curve.TableCurve{Breakpoints: []curve.Breakpoint{
+					{PreScaled: 0, Scaled: 0},
+					{PreScaled: 5, Scaled: 100},
+					{PreScaled: 10, Scaled: 500},
+				}},
+				spatial.ClosedBounds{Lower: 0, Upper: 10},
+			),
+			Entry("a polynomial, from its reverse coefficients alone",
+				reverse(0.5, 0.0078125),
+				curve.LinearCurve{Slope: 128, Offset: -64},
+				spatial.ClosedBounds{Lower: 0.5, Upper: 4.40625},
+			),
+			Entry("a polynomial whose last reverse coefficients are 0",
+				reverse(5, -0.0078125, 0, 0),
+				curve.LinearCurve{Slope: -128, Offset: 640},
+				spatial.ClosedBounds{Lower: 1.09375, Upper: 5},
+			),
+		)
+
+		DescribeTable("Should make a table of a curved polynomial",
+			func(
+				ctx SpecContext,
+				custom v3.PolynomialScale,
+				readings spatial.ClosedBounds,
+			) {
+				cfg := migrateOutput(ctx, output(custom, 0, 500))
+				Expect(cfg.Channels[0].Variant).
+					To(HaveField("MinMaxVal.Range", readings))
+				c := *cfg.Inline.Scales[0].Curve
+				Expect(c.Validate()).To(Succeed())
+				Expect(MustBeOK(typed[curve.TableCurve](c.Variant)).Breakpoints).
+					To(HaveLen(1000))
+				By("Giving the volts of 0.62.1 for each command in the range")
+				commands := []float64{0, 1, 123.4, 250, 499, 500}
+				volts := slices.Clone(commands)
+				curve.Evaluate(curve.Curve{Variant: curve.PolynomialCurve{
+					Coeffs: custom.ReverseCoeffs,
+				}}, volts)
+				curve.Evaluate(c, volts)
+				for i, command := range commands {
+					Expect(volts[i]).To(BeNumerically("~", command, 1e-3))
+				}
+			},
+			Entry("one that rises", reverse(1, 0.004, 0.000008),
+				spatial.ClosedBounds{Lower: 1, Upper: 5}),
+			Entry("one that falls", reverse(5, -0.004, -0.000004),
+				spatial.ClosedBounds{Lower: 2, Upper: 5}),
+		)
+
+		DescribeTable("Should hold no curve for a scale that gave no volts",
+			func(ctx SpecContext, custom v3.ScaleVariant) {
+				var def v4.AOVoltageChannel
+				def.SetDefaults()
+				cfg := migrateOutput(ctx, output(custom, 0, 500))
+				Expect(cfg.Inline.Scales).
+					To(HaveExactElements(HaveField("Curve", BeNil())))
+				Expect(cfg.Channels[0].Variant).
+					To(HaveField("MinMaxVal.Range", def.Range))
+			},
+			Entry("a table with no points", v3.TableScale{}),
+			Entry("a polynomial with no reverse coefficients", reverse()),
+			Entry("a polynomial with one volt for each command", reverse(2)),
+			Entry("a polynomial whose reverse line is flat", reverse(2, 0)),
+			Entry("a polynomial that turns in the range", reverse(0, 0.02, -0.00004)),
+			Entry("a polynomial that is not finite", reverse(0, 1, math.Inf(1))),
+		)
+
+		It("Should keep no scale for an output without one", func(ctx SpecContext) {
+			cfg := migrateOutput(ctx, output(v3.NoneScale{}, -5, 5))
+			Expect(cfg.Inline).To(BeNil())
+			Expect(cfg.Channels[0].Variant).To(HaveField(
+				"MinMaxVal.Range", spatial.ClosedBounds{Lower: -5, Upper: 5},
+			))
+			Expect(migrateOutput(ctx, v3.AOChannel{
+				Variant: v3.AOFuncGenChannel{Frequency: 1},
+			}).Inline).To(BeNil())
+		})
+	})
 })
+
+// typed returns v as a T, or false when it is not one.
+func typed[T any](v any) (T, bool) {
+	t, ok := v.(T)
+	return t, ok
+}
