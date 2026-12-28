@@ -769,7 +769,8 @@ func (p *pacer) next(
 		p.prevStart = p.bounds.End
 		return false, nil
 	}
-	if !p.onSample && span != AutoSpan {
+	start := p.cursor
+	if !p.onSample {
 		first, found, err := p.leadChunks(
 			ctx,
 			telem.TimeRange{Start: p.cursor, End: p.bounds.End},
@@ -779,9 +780,11 @@ func (p *pacer) next(
 		if err != nil || !found {
 			return false, err
 		}
-		p.cursor = first.Start
+		if start = first.Start; span != AutoSpan {
+			p.cursor = start
+		}
 	}
-	p.onSample, p.prevStart = true, p.cursor
+	p.onSample, p.prevStart = true, start
 	if !p.pass.open {
 		if err := p.openPass(ctx, p.cursor, p.bounds.End); err != nil {
 			return false, err

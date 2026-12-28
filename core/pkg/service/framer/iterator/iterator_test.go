@@ -595,7 +595,9 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				func(ctx SpecContext, back, forward telem.TimeSpan) {
 					calculation := MustSucceed(
 						creator.Create(ctx, calctestutil.Calculation{
-							Name:       "rewound_output_" + strconv.Itoa(int(back)),
+							Name: fmt.Sprintf(
+								"rewound_output_%d_%d", back, forward,
+							),
 							DataType:   telem.Float32T,
 							Expression: "return sensor_1",
 						}),
@@ -617,6 +619,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				},
 				Entry("auto span", iterator.AutoSpan, iterator.AutoSpan),
 				Entry("fixed span", 30*telem.Second, 2*telem.Second),
+				Entry("auto Prev and fixed Next", iterator.AutoSpan, 2*telem.Second),
 			)
 
 			DescribeTable(
@@ -624,12 +627,13 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				func(
 					ctx SpecContext,
 					start telem.TimeStamp,
-					forward, back telem.TimeSpan,
+					forward, back, again telem.TimeSpan,
 				) {
 					calculation := MustSucceed(
 						creator.Create(ctx, calctestutil.Calculation{
 							Name: fmt.Sprintf(
-								"reread_output_%d_%d_%d", start, forward, back,
+								"reread_output_%d_%d_%d_%d",
+								start, forward, back, again,
 							),
 							DataType:   telem.Float32T,
 							Expression: "return sensor_1",
@@ -645,7 +649,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					Expect(iter.SeekFirst()).To(BeTrue())
 					Expect(iter.Next(forward)).To(BeTrue())
 					Expect(iter.Prev(back)).To(BeFalse())
-					Expect(iter.Next(forward)).To(BeTrue())
+					Expect(iter.Next(again)).To(BeTrue())
 					stored := iter.Value().Get(dataCh1.Key())
 					Expect(stored.Series).ToNot(BeEmpty())
 					Expect(stored.Series[0].ValueAt[float32](0)).To(Equal(float32(1)))
@@ -657,18 +661,26 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				Entry(
 					"auto span",
 					telem.SecondTS, iterator.AutoSpan, iterator.AutoSpan,
+					iterator.AutoSpan,
 				),
 				Entry(
 					"fixed span",
-					telem.SecondTS, 2*telem.Second, 2*telem.Second,
+					telem.SecondTS, 2*telem.Second, 2*telem.Second, 2*telem.Second,
 				),
 				Entry(
 					"auto span with no sample at the start",
 					telem.TimeStamp(0), iterator.AutoSpan, iterator.AutoSpan,
+					iterator.AutoSpan,
 				),
 				Entry(
 					"fixed Next and auto Prev with no sample at the start",
 					telem.TimeStamp(0), 2*telem.Second, iterator.AutoSpan,
+					2*telem.Second,
+				),
+				Entry(
+					"auto Next and fixed Next with no sample at the start",
+					telem.TimeStamp(0), iterator.AutoSpan, iterator.AutoSpan,
+					2*telem.Second,
 				),
 			)
 
