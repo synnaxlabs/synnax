@@ -20,11 +20,20 @@
 
 set -euo pipefail
 
+fetch() {
+    # A fetch that stops after its transfer leaves a complete repository, and Git refuses
+    # to unshallow one.
+    if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+        set -- --unshallow
+    fi
+    timeout -k 10 120 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch \
+        --quiet --no-tags --no-recurse-submodules --filter=blob:none "$@" origin \
+        '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'
+}
+
 attempts=3
 attempt=1
-until timeout -k 10 120 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch \
-    --quiet --no-tags --no-recurse-submodules --filter=blob:none --unshallow origin \
-    '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'; do
+until fetch; do
     if [ "$attempt" -eq "$attempts" ]; then
         echo "::error::git fetch of the history failed $attempts times"
         exit 1
