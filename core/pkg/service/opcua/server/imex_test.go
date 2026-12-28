@@ -35,9 +35,9 @@ var _ = Describe("Imports", func() {
 		Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 		return s
 	}
-	// importOver imports the bindings of the file of a server that holds unresolved
-	// over
-	// a server that holds stored, and returns the result.
+	// importOver imports the file of a server that holds unresolved over a server that
+	// holds stored, and returns the result. As an apply does, it keeps the fields that
+	// the file leaves out, such as the rack.
 	importOver := func(
 		ctx SpecContext, unresolved server.Unresolved, stored server.Server,
 	) server.Server {
@@ -48,6 +48,8 @@ var _ = Describe("Imports", func() {
 		to := create(ctx, "Boiler PLC", stored)
 		file := WireRoundTrip(MustSucceed(e.svc.Export(ctx, tx, from.ResourceID())))
 		file.Name = to.Name
+		held := MustSucceed(e.svc.Export(ctx, tx, to.ResourceID()))
+		file = MustSucceed(file.Keep(held, nil, nil))
 		write := MustSucceed(e.svc.Decode(ctx, file))
 		Expect(write(ctx, tx, imex.ImportOptions{
 			Tree: true, Record: new(to.ResourceID()),
