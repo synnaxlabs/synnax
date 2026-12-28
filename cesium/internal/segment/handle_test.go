@@ -123,6 +123,19 @@ var _ = Describe("Handle", func() {
 				Expect(first.Close()).To(Succeed())
 			})
 
+			It("Should open a file in the place of a closed handle", func() {
+				first := MustSucceed(newBudget(1).Create(fs, "1.seg"))
+				Expect(first.Close()).To(Succeed())
+				created := make(chan *segment.Handle, 1)
+				go func() {
+					defer GinkgoRecover()
+					created <- MustSucceed(b.Create(fs, "2.seg"))
+				}()
+				var second *segment.Handle
+				Eventually(created).WithTimeout(syncTimeout).Should(Receive(&second))
+				Expect(second.Close()).To(Succeed())
+			})
+
 			It("Should close a synced handle with no second sync", func() {
 				newBudget(1)
 				first := MustSucceed(b.Create(fs, "1.seg"))
