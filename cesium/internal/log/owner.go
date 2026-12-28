@@ -267,7 +267,11 @@ func Start(cfg Config) (*Log, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = l.open(cfg.Generation); err != nil {
+	file, size, err := l.openFile(cfg.Generation)
+	if err != nil {
+		return nil, err
+	}
+	if err = l.begin(file, size, cfg.Generation); err != nil {
 		return nil, err
 	}
 	return l, nil
@@ -342,14 +346,10 @@ func (l *Log) openFile(generation uint64) (xfs.File, int64, error) {
 	return file, size, nil
 }
 
-// open opens the prepared file of the log of generation, writes and syncs both copies
-// of its header, and makes it the file that frames go to. A failed sync of the header
-// returns an error that wraps ErrSyncFailed.
-func (l *Log) open(generation uint64) error {
-	file, size, err := l.openFile(generation)
-	if err != nil {
-		return err
-	}
+// begin writes and syncs both copies of the header of the log of generation to file, of
+// size bytes, and makes it the file that frames go to. On an error, it closes file. A
+// failed sync of the header returns an error that wraps ErrSyncFailed.
+func (l *Log) begin(file xfs.File, size int64, generation uint64) error {
 	h := Header{
 		DB:         l.cfg.DB,
 		Generation: generation,
@@ -357,7 +357,8 @@ func (l *Log) open(generation uint64) error {
 		Size:       uint64(size),
 		PrevCRC:    l.tail.prevCRC,
 	}
-	if err = WriteHeader(file, h); err == nil {
+	err := WriteHeader(file, h)
+	if err == nil {
 		if err = file.Sync(); err != nil {
 			err = errors.Join(ErrSyncFailed, err)
 		}

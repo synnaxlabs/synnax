@@ -366,7 +366,7 @@ func renameAside(fs xfs.FS, name, suffix string) (string, error) {
 		}
 		to = name + suffix + "." + strconv.Itoa(k)
 	}
-	return to, fs.Rename(name, to)
+	return to, xfs.Replace(fs, name, to)
 }
 
 // restartFrame writes one frame of a Restart entry at the start of the frames of the

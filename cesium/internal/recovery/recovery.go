@@ -178,7 +178,7 @@ func (r *Recovery) PickHead() (*state.Snapshot, error) {
 			incomplete = nil
 		}
 		for _, gen := range incomplete {
-			if err := r.FS.Remove(checkpoint.Name(gen)); err != nil {
+			if err := xfs.Remove(r.FS, checkpoint.Name(gen)); err != nil {
 				return nil, err
 			}
 		}
@@ -1321,12 +1321,12 @@ func StateConfig(cfg *RootConfig) state.Config {
 // and draws the identity of a new database.
 func (r *Recovery) Create(cfg *RootConfig) error {
 	for _, g := range r.Heads {
-		if err := cfg.FS.Remove(checkpoint.Name(g)); err != nil {
+		if err := xfs.Remove(cfg.FS, checkpoint.Name(g)); err != nil {
 			return err
 		}
 	}
 	for _, g := range r.logs {
-		if err := cfg.FS.Remove(log.Name(g)); err != nil {
+		if err := xfs.Remove(cfg.FS, log.Name(g)); err != nil {
 			return err
 		}
 	}

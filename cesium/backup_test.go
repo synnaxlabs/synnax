@@ -36,6 +36,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/json"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -698,6 +699,62 @@ var _ = Describe("Meta backup", func() {
 				Expect(db.Close(ctx)).To(Succeed())
 				expectBytes(fs, first)
 			},
+		)
+
+		DescribeTable(
+			"Should finish at the next restore after a rename or a removal fails",
+			func(ctx SpecContext, prepare func(ctx SpecContext, fs xfs.FS)) {
+				writeOld(fs)
+				// The backup does not know this channel, so a restore moves it.
+				writeOldChannels(fs, metaAddedCh)
+				// The delete of this one has not finished, so a restore removes it.
+				deleted := testutil.Channel{
+					Key:      4,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				}
+				writeOldChannels(fs, deleted)
+				prepare(ctx, fs)
+				writeOldDeletes(fs, deleted.Key)
+				// restore copies fs and fails the call at of a restore there, or none
+				// when at is 0. It returns the copy.
+				restore := func(at int) (xfs.FS, error) {
+					GinkgoHelper()
+					image := xfs.NewMem()
+					Expect(xfs.CopyDir(fs, image, "")).To(Succeed())
+					disk := fstestutil.Intercept(image)
+					var calls int
+					disk.Add(
+						fstestutil.On(fstestutil.OpRename, fstestutil.OpRemove),
+						func(_ *fstestutil.Call, next func() error) error {
+							if calls++; calls == at {
+								return syscall.EACCES
+							}
+							return next()
+						},
+					)
+					return image, cesium.RestoreMeta(disk, backup, "orphans")
+				}
+				want := filesOf(MustSucceed(restore(0)))
+				Expect(want).To(HaveKey(HavePrefix("orphans/3/")))
+				for at := 1; ; at++ {
+					image, err := restore(at)
+					if err == nil {
+						Expect(at).To(BeNumerically(">", 3))
+						return
+					}
+					Expect(err).To(MatchError(syscall.EACCES))
+					Expect(cesium.RestoreMeta(image, backup, "orphans")).To(Succeed())
+					Expect(filesOf(image)).To(Equal(want), "call %d", at)
+				}
+			},
+			Entry("of a database converted to the pointer log", func(
+				ctx SpecContext,
+				fs xfs.FS,
+			) {
+				writePointerLog(ctx, fs, rand.NewPCG(1, 2), 10)
+			}),
+			Entry("of the old layout", func(SpecContext, xfs.FS) {}),
 		)
 
 		DescribeTable("Should rename again with the same identity at the next restore "+

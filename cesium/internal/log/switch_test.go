@@ -644,6 +644,38 @@ var _ = Describe("Switch", func() {
 				Expect(h.PrevCRC).To(Equal(old[len(old)-1].CRC))
 			})
 
+			It("Should go on in the live log while the next file does not open, keep "+
+				"the file, and switch once it opens", func() {
+				done := make(chan uint64, 4)
+				open(func(next uint64) {
+					ready(next)
+					done <- next
+				})
+				Eventually(done, zeroFill).
+					Should(Receive(Equal(uint64(generation + 1))))
+				half()
+				// Another program holds the file, so it does not go away either.
+				next := log.Name(generation + 1)
+				faulty.SetOptions(
+					fstestutil.WithFailOpen(next),
+					fstestutil.WithFailRemove(next),
+				)
+				Expect(l.Append(deleteEntry(logSize / 4)).Wait()).To(Equal(uint64(7)))
+				clock.Advance(retry)
+				Expect(l.Append(of(&log.Drop{Key: 1})).Wait()).To(Equal(uint64(8)))
+				Eventually(done).Should(Receive(Equal(uint64(generation + 1))))
+				Expect(l.Append(of(&log.Drop{Key: 2})).Wait()).To(Equal(uint64(9)))
+				Expect(fs.Exists(next)).To(BeTrue())
+				Expect(switchedTo()).To(BeEmpty())
+				faulty.SetOptions()
+				clock.Advance(retry)
+				Expect(l.Append(of(&log.Drop{Key: 3})).Wait()).To(Equal(uint64(10)))
+				Eventually(done, zeroFill).
+					Should(Receive(Equal(uint64(generation + 1))))
+				Expect(l.Append(of(&log.Drop{Key: 4})).Wait()).To(Equal(uint64(11)))
+				Expect(switchedTo()).To(Equal([]uint64{4}))
+			})
+
 			It(
 				"Should write every entry ahead of a failed next header once, and those "+
 					"after it in the live log",
