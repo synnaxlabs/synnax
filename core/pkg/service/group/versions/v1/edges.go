@@ -282,6 +282,7 @@ func (g *groupGraph) placeGroup(grp *Group, ins alamos.Instrumentation) {
 		resource.TypeOPCUAServer, resource.TypeArcDirectory, resource.TypeSecret,
 		resource.TypeCertificate, resource.TypeColor, resource.TypeICD,
 		resource.TypeCommit, resource.TypeCoreLink, resource.TypeSiftEnvironment,
+		resource.TypeGitRemote, resource.TypeCleanupRule,
 		resource.TypeEnumeration,
 		resource.TypeScale,
 		resource.TypeMqttBroker,

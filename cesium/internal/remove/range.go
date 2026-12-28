@@ -29,12 +29,13 @@ import (
 
 // DeleteTimeRanges deletes as DB.DeleteTimeRange does, an entry at a time, from the
 // newest of times to the oldest. After each entry, it gives notify the history changes
-// of each key that the entry removed data from. It refuses a time that starts after it
-// ends.
+// of each key that the entry removed data from, with kind as their kind. It refuses a
+// time that starts after it ends.
 func DeleteTimeRanges(
 	ctx context.Context,
 	e *store.Engine,
 	notify func(context.Context, store.HistoryChange),
+	kind store.HistoryKind,
 	keys, clocks []channel.Key,
 	times []telem.TimeRange,
 ) error {
@@ -51,7 +52,7 @@ func DeleteTimeRanges(
 	// This merges the times that touch and leaves out the empty ones.
 	times = telem.SubtractTimeRanges(times, nil)
 	for {
-		changes, older, err := deleteNewest(ctx, e, keys, clocks, times)
+		changes, older, err := deleteNewest(ctx, e, kind, keys, clocks, times)
 		for _, c := range changes {
 			notify(ctx, c)
 		}
@@ -71,6 +72,7 @@ func DeleteTimeRanges(
 func deleteNewest(
 	ctx context.Context,
 	e *store.Engine,
+	kind store.HistoryKind,
 	keys, clocks []channel.Key,
 	times []telem.TimeRange,
 ) (deleted []store.HistoryChange, older []telem.TimeRange, _ error) {
@@ -96,7 +98,7 @@ func deleteNewest(
 		return nil, nil, nil
 	}
 	first := max(0, len(times)-timesInEntry(e, n))
-	deleted, ended, err := deleteTimes(e, keys, clocks, drops, times[first:])
+	deleted, ended, err := deleteTimes(e, kind, keys, clocks, drops, times[first:])
 	if err != nil {
 		return nil, nil, err
 	}
@@ -364,6 +366,7 @@ func endClocks(e *store.Engine, clocks []channel.Key) {
 // took one of keys, and ErrDBClosed once the engine starts to close.
 func deleteTimes(
 	e *store.Engine,
+	kind store.HistoryKind,
 	keys []channel.Key,
 	clocks []channel.Key,
 	drops uint64,
@@ -392,7 +395,7 @@ func deleteTimes(
 		return nil, nil, errors.Join(err, d.Release())
 	}
 	c := &cutter{e: e, rd: rd, found: make(map[cutSearch]foundCut)}
-	ts, deleted, err := c.addKeys(d, order)
+	ts, deleted, err := c.addKeys(d, order, kind)
 	if err != nil {
 		return nil, nil, errors.Join(err, d.Release())
 	}
@@ -455,10 +458,11 @@ type foundCut struct {
 }
 
 // addKeys returns the Tombstones of the keys of d in the order of order, and the change
-// of each key and time range that one takes samples from.
+// of each key and time range that one takes samples from, with kind as its kind.
 func (c *cutter) addKeys(
 	d *state.Delete,
 	order []channel.Key,
+	kind store.HistoryKind,
 ) ([]*log.Tombstone, []store.HistoryChange, error) {
 	byKey := lo.GroupBy(d.Ends, func(ends state.Ends) channel.Key { return ends.Key })
 	ts := make([]*log.Tombstone, 0, len(d.Ends)+len(d.Free))
@@ -474,7 +478,7 @@ func (c *cutter) addKeys(
 				deleted = append(deleted, store.HistoryChange{
 					Key:       key,
 					TimeRange: ends.TimeRange,
-					Kind:      store.HistoryDeleted,
+					Kind:      kind,
 				})
 			}
 		}

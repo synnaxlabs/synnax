@@ -77,6 +77,7 @@ const (
 	HistoryAdded                   = framer.HistoryAdded
 	HistoryDeleted                 = framer.HistoryDeleted
 	HistoryLost                    = framer.HistoryLost
+	HistoryExpired                 = framer.HistoryExpired
 	WriterCommandOpen              = writer.CommandOpen
 	WriterCommandWrite             = writer.CommandWrite
 	WriterCommandCommit            = writer.CommandCommit
@@ -298,16 +299,43 @@ func (s *Service) NewStreamer(
 // It deletes the times between keep in as few steps as storage can, from the newest to
 // the oldest. A step deletes all of its times or none, and a step that fails ends the
 // call. The same call again deletes the rest.
+//
+// A caller that deletes samples because of their age calls ExpireTimeRange instead, so
+// that OnHistoryChange reports the delete as HistoryExpired.
 func (s *Service) DeleteTimeRange(
 	ctx context.Context,
 	keys channel.Keys,
 	tr telem.TimeRange,
 	keep ...telem.TimeRange,
 ) error {
+	return s.deleteTimeRange(ctx, s.cfg.Framer.DeleteTimeRange, keys, tr, keep)
+}
+
+// ExpireTimeRange deletes as DeleteTimeRange does, for a caller that keeps samples only
+// for a time, once that time ends. OnHistoryChange reports the delete as
+// HistoryExpired.
+func (s *Service) ExpireTimeRange(
+	ctx context.Context,
+	keys channel.Keys,
+	tr telem.TimeRange,
+	keep ...telem.TimeRange,
+) error {
+	return s.deleteTimeRange(ctx, s.cfg.Framer.ExpireTimeRange, keys, tr, keep)
+}
+
+// deleteTimeRange deletes the times of tr outside keep in keys with del, a delete of
+// the distribution layer.
+func (s *Service) deleteTimeRange(
+	ctx context.Context,
+	del func(context.Context, channel.Keys, ...telem.TimeRange) error,
+	keys channel.Keys,
+	tr telem.TimeRange,
+	keep []telem.TimeRange,
+) error {
 	if err := s.cfg.Channel.CheckOwedTimes(keys...); err != nil {
 		return err
 	}
-	return s.cfg.Framer.DeleteTimeRange(ctx, keys, deleted(tr, keep)...)
+	return del(ctx, keys, deleted(tr, keep)...)
 }
 
 // PreviewDelete returns what a DeleteTimeRange of keys over tr that keeps each of keep

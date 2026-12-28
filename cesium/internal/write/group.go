@@ -74,16 +74,6 @@ type groupWriter struct {
 	plan   stampPlan
 	// adapt is the state of an adaptive group, and nil for every other group.
 	adapt *adaptive
-	// clockKey is the key of the clock while w does not write it. It joins keys at the
-	// first write that holds a series of the clock.
-	clockKey *groupKey
-	// against counts the oldest Commits of logged that w committed against the stored
-	// stamps of its clock before it took the clock. The next sync waits for their
-	// stamps.
-	against int
-	// pinned is true from the switch to the clock until the first sync that succeeds,
-	// which releases the pin of the clock.
-	pinned bool
 	// wanted holds the keys of the running Write that w does not claim and that its
 	// skip does not skip.
 	wanted []channel.Key
@@ -186,9 +176,8 @@ type groupFrame struct {
 	// times is the series of the clock, or of the times of a writer with a source, that
 	// the frame holds.
 	times telem.Series
-	// taking is true when the writer takes its clock, and held is true when skip holds
-	// the clock.
-	taking, held bool
+	// held is true when skip holds the clock.
+	held bool
 }
 
 // groupRecord is a commit record in progress.
@@ -362,17 +351,11 @@ func (ws *Writers) openGroups(
 	return nil
 }
 
-// namedClock returns the clock channel that cfg names, and an error when it is not of
-// type timestamp or holds samples that another clock times.
-func namedClock(e *store.Engine, cfg WriterConfig) (channel.Channel, error) {
-	clock := channel.Channel{
-		Key:      cfg.Clock,
-		DataType: cfg.Types[cfg.Clock],
-		IsIndex:  true,
-		Index:    cfg.Clock,
-	}
-	if clock.DataType != telem.TimestampT {
-		return channel.Channel{}, channel.Wrap(cfg.Clock, errors.Wrap(
+// checkClock checks that the clock that cfg names is of type timestamp and holds no
+// samples that another clock times.
+func checkClock(e *store.Engine, cfg WriterConfig) error {
+	if cfg.Types[cfg.Clock] != telem.TimestampT {
+		return channel.Wrap(cfg.Clock, errors.Wrap(
 			validate.ErrValidation,
 			"writer clock must be of type timestamp",
 		))
@@ -380,15 +363,15 @@ func namedClock(e *store.Engine, cfg WriterConfig) (channel.Channel, error) {
 	known, own, err := read.StoresOwnStamps(e, cfg.Clock)
 	data, err := partFault(e, known && !own, err)
 	if err != nil {
-		return channel.Channel{}, err
+		return err
 	}
 	if data {
-		return channel.Channel{}, channel.Wrap(cfg.Clock, errors.Wrap(
+		return channel.Wrap(cfg.Clock, errors.Wrap(
 			validate.ErrValidation,
 			"writer clock has samples that another clock times",
 		))
 	}
-	return clock, nil
+	return nil
 }
 
 // newOpening returns the group at index i of an open, whose writer writes the clock
@@ -438,10 +421,8 @@ func readChannels(
 	if err := checkWriterKeys(e, cfg, picked || timed); err != nil {
 		return state.WriterConfig{}, err
 	}
-	var clock channel.Channel
 	if !picked && !timed {
-		var err error
-		if clock, err = namedClock(e, cfg); err != nil {
+		if err := checkClock(e, cfg); err != nil {
 			return state.WriterConfig{}, err
 		}
 	}
@@ -465,7 +446,7 @@ func readChannels(
 		keys = append(keys, state.WriterKey{Key: key, DataType: uint8(lk.code)})
 	}
 	if _, ok := w.byKey[w.clock]; !ok && !picked {
-		w.placeOnClock(clock, cfg.Start, source)
+		w.placeOnClock(cfg.Start, source)
 	}
 	slices.SortStableFunc(w.keys, func(a, b *groupKey) int {
 		return boolOrder(b.ch.Key == w.clock) - boolOrder(a.ch.Key == w.clock)
@@ -530,12 +511,8 @@ func checkDataKey(
 }
 
 // placeOnClock makes w place its samples from start on its clock, which is not one of
-// its keys: clock, or that of the channel source when it is not zero.
-func (w *groupWriter) placeOnClock(
-	clock channel.Channel,
-	start telem.TimeStamp,
-	source channel.Key,
-) {
+// its keys. source is the channel that has that clock, or zero.
+func (w *groupWriter) placeOnClock(start telem.TimeStamp, source channel.Key) {
 	w.stamps = &placer{
 		e:      w.e,
 		clock:  w.clock,
@@ -549,12 +526,6 @@ func (w *groupWriter) placeOnClock(
 			DataType: telem.TimestampT,
 			IsIndex:  true,
 		}}
-		return
-	}
-	w.clockKey = &groupKey{
-		ch:     clock,
-		code:   telem.CodeOf(clock.DataType),
-		newDir: !w.e.State.HasSegments(w.clock),
 	}
 }
 
@@ -574,10 +545,7 @@ func checkWriterKeys(e *store.Engine, cfg WriterConfig, noClock bool) error {
 				"the writer gives no data type for the channel",
 			)), "types")
 		}
-		if err := e.Usable(key); err != nil {
-			return err
-		}
-		return nil
+		return e.Usable(key)
 	}
 	if !noClock {
 		if err := check(cfg.Clock); err != nil {
@@ -812,7 +780,7 @@ func boolOrder(b bool) int {
 }
 
 // check checks the series of fr for the keys of w before a write changes anything, and
-// keeps what it read for settle, claim, and write. A skipped clock skips every key.
+// keeps what it read for claim and write. A skipped clock skips every key.
 func (w *groupWriter) check(fr channel.Frame) error {
 	w.excluded = w.excluded[:0]
 	w.frames++
@@ -822,10 +790,9 @@ func (w *groupWriter) check(fr channel.Frame) error {
 		return err
 	}
 	in.n, in.times = n, clock
-	in.taking = n > 0 && w.clockKey != nil && w.clockKey.frame == w.frames
-	if n > 0 && (w.stamps == nil || in.taking) {
+	if n > 0 && w.stamps == nil {
 		if w.skips.holds(w, w.clock) {
-			in.held, in.taking = true, false
+			in.held = true
 		} else if in.first, in.last, in.step, err = w.checkOrder(clock); err != nil {
 			return err
 		}
@@ -834,28 +801,11 @@ func (w *groupWriter) check(fr channel.Frame) error {
 	return nil
 }
 
-// settle commits the samples that w wrote against the stored stamps of its clock, with
-// no skip, when the checked frame takes the clock. A write settles every writer of its
-// frame before one of them claims.
-func (w *groupWriter) settle(ctx context.Context) error {
-	if !w.in.taking {
-		return nil
-	}
-	_, _, err := w.commit(ctx, nil)
-	return err
-}
-
-// claim takes the clock that the checked frame takes, starts the claims of a writer
-// with no start, and moves the claims of a writer of its clock back to a first write
-// before its start.
+// claim starts the claims of a writer with no start, and moves the claims of a writer
+// of its clock back to a first write before its start.
 func (w *groupWriter) claim(ctx context.Context) error {
 	if w.in.n == 0 || w.in.held {
 		return nil
-	}
-	if w.in.taking {
-		if err := w.takeClock(ctx, w.in.first); err != nil {
-			return err
-		}
 	}
 	if w.skipsLate && !w.unstored && w.st != nil && w.stamps == nil {
 		return w.claimRoom(ctx)
@@ -984,41 +934,11 @@ func (w *groupWriter) writeKeys(
 // excludeHeld returns fr without the keys of w, which a held write leaves out.
 func (w *groupWriter) excludeHeld(fr channel.Frame) channel.Frame {
 	for _, k := range fr.RawKeys() {
-		if _, ok := w.byKey[k]; ok || k == w.clock {
+		if _, ok := w.byKey[k]; ok {
 			w.excluded = append(w.excluded, k)
 		}
 	}
 	return fr.ExcludeKeys(w.excluded)
-}
-
-// takeClock makes w, a writer of data against the stored stamps of its clock, a writer
-// of its clock from first, the first stamp of the current write. The take ends the
-// writes of w against the stored stamps, so settle runs first. It claims the clock as
-// an open at first does, and returns the error of that open. The pin of the clock stays
-// until a sync makes the commits before first durable, and that sync waits for their
-// stamps. With no such commit pending, the pin goes at once.
-func (w *groupWriter) takeClock(ctx context.Context, first telem.TimeStamp) error {
-	lk := w.clockKey
-	if !w.unstored {
-		if err := w.st.TakeClock(ctx, first, uint8(lk.code)); err != nil {
-			return err
-		}
-	}
-	w.keys = slices.Insert(w.keys, 0, lk)
-	w.byKey[w.clock] = lk
-	w.against = len(w.logged)
-	w.stamps, w.clockKey = nil, nil
-	if w.unstored {
-		return nil
-	}
-	if err := w.takeOver([]*groupKey{lk}, first); err != nil {
-		return err
-	}
-	if w.against == 0 {
-		return w.st.Unpin()
-	}
-	w.pinned = true
-	return nil
 }
 
 // smallerStep returns the smaller of two steps, of which zero is an unknown one.
@@ -1104,9 +1024,9 @@ func (w *groupWriter) follow(
 }
 
 // validate checks the series of fr for the keys of w: exactly one per key, of the key's
-// type, and all of one length. A series of the clock of a writer that does not write
-// its clock counts as a key of w, and so does the series of times of a writer with a
-// source, which each frame needs. It returns the clock series and the length, or zero
+// type, and all of one length. The series of times of a writer with a source, which
+// each frame needs, counts as a key of w. A writer of data on its clock with no source
+// refuses a series of the clock. It returns the clock series and the length, or zero
 // when fr holds no series of w.
 func (w *groupWriter) validate(fr channel.Frame) (telem.Series, int64, error) {
 	var (
@@ -1114,8 +1034,8 @@ func (w *groupWriter) validate(fr channel.Frame) (telem.Series, int64, error) {
 		n     int64 = -1
 		count int
 	)
-	times := w.clockKey
-	if w.stamps != nil && w.stamps.source != 0 {
+	var times *groupKey
+	if w.stamps != nil {
 		times = w.stamps.times
 	}
 	for i, k := range fr.RawKeys() {
@@ -1123,8 +1043,14 @@ func (w *groupWriter) validate(fr channel.Frame) (telem.Series, int64, error) {
 		if !ok && times != nil && k == times.ch.Key {
 			lk, ok = times, true
 		}
-		if !ok || fr.ShouldExcludeRaw(i) {
+		if (!ok && (times != nil || k != w.clock)) || fr.ShouldExcludeRaw(i) {
 			continue
+		}
+		if !ok {
+			return clock, 0, channel.Wrap(k, errors.Wrap(
+				validate.ErrValidation,
+				"the writer places its samples on this clock and does not write it",
+			))
 		}
 		s := fr.RawSeriesAt(i)
 		// The clock takes int64 stamps too.
@@ -1156,7 +1082,7 @@ func (w *groupWriter) validate(fr channel.Frame) (telem.Series, int64, error) {
 		return w.adapt.present(w, clock, n, count)
 	}
 	want := len(w.keys)
-	if times != nil && (times != w.clockKey || times.frame == w.frames) {
+	if times != nil {
 		want++
 	}
 	if count != want {
@@ -1673,7 +1599,6 @@ func (w *groupWriter) resetEntry() {
 	w.queued = w.queued[:0]
 	clear(w.logged)
 	w.logged = w.logged[:0]
-	w.against = 0
 }
 
 // record returns the index of the record in progress of r, which it starts when none of
@@ -1945,9 +1870,11 @@ func (w *groupWriter) movable(to *groupWriter, keys []channel.Key) []*groupKey {
 // state.ErrStampsNotDurable, and syncs nothing, while the stamps that its commits need
 // are not durable.
 func (w *groupWriter) syncStored(ctx context.Context) error {
-	err := w.st.StampsDurable(w.clock, w.needStamps()...)
-	if errors.Is(err, state.ErrStampsNotDurable) {
-		return err
+	if w.stamps != nil {
+		err := w.st.StampsDurable(w.clock, w.logged...)
+		if errors.Is(err, state.ErrStampsNotDurable) {
+			return err
+		}
 	}
 	return w.syncIn(ctx, false, false)
 }
@@ -1967,18 +1894,12 @@ func (w *groupWriter) unclaimed(k channel.Key) error {
 // another writer claims and that the write does not skip, the clock included. It asks
 // skip once for each key that w does not claim.
 func (w *groupWriter) claimWanted(ctx context.Context, fr channel.Frame) error {
-	if w.clockKey == nil && (w.st == nil || w.st.ClaimsAll()) {
+	if w.st == nil || w.st.ClaimsAll() {
 		return nil
 	}
 	w.wanted = w.wanted[:0]
 	for i, k := range fr.RawKeys() {
 		if fr.ShouldExcludeRaw(i) {
-			continue
-		}
-		if k == w.clock && w.clockKey != nil {
-			if err := w.checkClockFree(fr.RawSeriesAt(i)); err != nil {
-				return err
-			}
 			continue
 		}
 		if w.unclaimed(k) != nil && !w.skips.asked(w, k) {
@@ -1989,18 +1910,6 @@ func (w *groupWriter) claimWanted(ctx context.Context, fr channel.Frame) error {
 		return nil
 	}
 	return w.claimFree(ctx)
-}
-
-// checkClockFree returns the refusal of a take of the clock, with the stamps of s,
-// while another writer claims the clock, unless the write skips the clock.
-func (w *groupWriter) checkClockFree(s telem.Series) error {
-	// The check of the frame refuses a bad series.
-	valid := w.clockKey.ch.ValidateSeries(s) == nil
-	if w.unstored || !valid || s.Len() == 0 || w.skips.asked(w, w.clock) {
-		return nil
-	}
-	held, err := w.st.ClockHeld(s.ValueAt[telem.TimeStamp](0))
-	return errors.Join(err, held)
 }
 
 // claimFree claims each of wanted that no other writer claims, and goes on with its
@@ -2047,16 +1956,6 @@ func (w *groupWriter) dropKept() error {
 	return err
 }
 
-// needStamps returns the logged Commits that need the stored stamps of the clock: each
-// one of a writer that does not write its clock, and those before the clock's first
-// write of a writer that took its clock.
-func (w *groupWriter) needStamps() []*log.Commit {
-	if w.stamps != nil {
-		return w.logged
-	}
-	return w.logged[:w.against]
-}
-
 // waitStamps returns nil once the stamps that the logged commits of w need are durable,
 // and waits for them when wait is true. When they are not durable yet, it first calls
 // syncClock, and an error it returns then keeps the error of syncClock. It fails at
@@ -2065,13 +1964,15 @@ func (w *groupWriter) needStamps() []*log.Commit {
 // sync while it waits for w. A takeover can then take keys of w, so it reads what it
 // needs again under the lock.
 func (w *groupWriter) waitStamps(ctx context.Context, wait bool) error {
+	if w.stamps == nil {
+		return nil
+	}
 	var syncErr error
 	for asked := false; ; asked = true {
-		needs := w.needStamps()
-		if len(needs) == 0 {
+		if len(w.logged) == 0 {
 			return nil
 		}
-		err := w.st.StampsDurable(w.clock, needs...)
+		err := w.st.StampsDurable(w.clock, w.logged...)
 		if err == nil {
 			return nil
 		}
@@ -2082,9 +1983,9 @@ func (w *groupWriter) waitStamps(ctx context.Context, wait bool) error {
 		if !errors.Is(err, state.ErrStampsNotDurable) || (hook == nil && !wait) {
 			return errors.Join(err, syncErr)
 		}
-		// Once the lock is released, a take back can clear logged, which needs shares,
-		// and w can move to another clock.
-		clock, commits := w.clock, slices.Clone(needs)
+		// Once the lock is released, a take back can clear logged, and w can move to
+		// another clock.
+		clock, commits := w.clock, slices.Clone(w.logged)
 		err = nil
 		w.lock.release(func() {
 			if hook != nil {
@@ -2163,8 +2064,7 @@ func (w *groupWriter) syncIn(ctx context.Context, wait, release bool) error {
 // syncWith syncs as sync does. When wait is false, it does not wait for those stamps:
 // when they are still not durable after syncClock, it takes back the commits that no
 // sync made durable. When release is false, it keeps the lock of w through the syncs,
-// for a caller that cannot let other calls of w run. The first sync that succeeds after
-// a switch to the clock releases the pin of the clock.
+// for a caller that cannot let other calls of w run.
 func (w *groupWriter) syncWith(ctx context.Context, wait, release bool) error {
 	taken := w.takeBacks
 	err := w.awaitStamps(ctx, wait)
@@ -2228,7 +2128,6 @@ type flight struct {
 	// handles holds the files to sync, and sealed the files of the sealed segments,
 	// which the land closes.
 	handles, sealed []keyedHandle
-	pinned          bool
 	// syncErr is the error of the segment syncs and logErr that of the log.
 	syncErr, logErr error
 	// done closes once the flight lands.
@@ -2241,11 +2140,10 @@ func (w *groupWriter) begin() *flight {
 	f := &flight{
 		entries: append(w.queued, w.entry),
 		sealed:  w.sealed,
-		pinned:  w.pinned,
 		done:    make(chan struct{}),
 	}
 	w.queued, w.entry, w.spare = nil, w.spare, log.Entry{}
-	w.logged, w.sealed, w.pinned, w.against = nil, nil, false, 0
+	w.logged, w.sealed = nil, nil
 	f.handles = slices.Clone(f.sealed)
 	for lk := range w.segments() {
 		if lk.dirty && lk.h != nil {
@@ -2282,9 +2180,6 @@ func (w *groupWriter) land(ctx context.Context, f *flight) (err error) {
 	last := &f.entries[len(f.entries)-1]
 	last.Reset()
 	w.spare = *last
-	if f.syncErr != nil || f.logErr != nil {
-		w.pinned = w.pinned || f.pinned
-	}
 	switch {
 	case f.syncErr != nil:
 		for lk := range w.segments() {
@@ -2305,8 +2200,6 @@ func (w *groupWriter) land(ctx context.Context, f *flight) (err error) {
 	case f.logErr != nil:
 		// The log took none of the entries from the refused one on.
 		err = w.takeBackAll(ctx, f.logErr, true)
-	case f.pinned:
-		err = w.st.Unpin()
 	}
 	return errors.Join(err, closeAll(f.sealed))
 }

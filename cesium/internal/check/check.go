@@ -315,17 +315,11 @@ func (c *Checker) read(ctx context.Context, t target) (state.Segment, bool, erro
 	if err != nil || !found {
 		return state.Segment{}, err != nil, err
 	}
-	var seg state.Segment
-	ok := false
-	for _, s := range segs {
-		if s.ID == t.seg {
-			seg, ok = s, true
-			break
-		}
+	i := slices.IndexFunc(segs, func(s state.Segment) bool { return s.ID == t.seg })
+	if i < 0 {
+		return state.Segment{}, false, nil
 	}
-	if !ok {
-		return seg, false, nil
-	}
+	seg := segs[i]
 	from := int64(seg.Pointers.At(0).Offset) / segment.BlockSize
 	c.sg = pass{
 		key:  t.key,

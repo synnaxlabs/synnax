@@ -257,14 +257,24 @@ var _ = Describe("History", func() {
 		},
 	)
 
-	It("Should publish a delete", func(ctx SpecContext) {
+	type deleteFunc = func(
+		svc *framer.Service,
+		ctx context.Context,
+		keys channel.Keys,
+		tr telem.TimeRange,
+		keep ...telem.TimeRange,
+	) error
+	DescribeTable("Should publish a delete", func(ctx SpecContext, del deleteFunc) {
 		key := createChannel(ctx)
 		next := openStreamer(ctx, key, clock)
 		write(ctx, key, 10, 11, 12, 13)
 		tr := (11 * telem.SecondTS).Range(13 * telem.SecondTS)
-		Expect(framerSvc.DeleteTimeRange(ctx, channel.Keys{key}, tr)).To(Succeed())
+		Expect(del(framerSvc, ctx, channel.Keys{key}, tr)).To(Succeed())
 		Expect(next()).To(Equal(distframer.HistoryChange{Key: key, TimeRange: tr}))
-	})
+	},
+		Entry("that a client asked for", (*framer.Service).DeleteTimeRange),
+		Entry("of expired samples", (*framer.Service).ExpireTimeRange),
+	)
 
 	Describe("Calculations", func() {
 		var (

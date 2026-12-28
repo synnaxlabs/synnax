@@ -104,7 +104,7 @@ func (createRequestTranslator) Backward(
 ) (rack.CreateRequest, error) {
 	racks, err := rackpb.RacksFromPB(req.Racks)
 	if err != nil {
-		return rack.CreateRequest{}, err
+		return rack.CreateRequest{}, common.Invalid(err, "racks")
 	}
 	return rack.CreateRequest{Racks: racks}, nil
 }

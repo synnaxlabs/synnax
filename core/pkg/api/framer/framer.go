@@ -315,16 +315,9 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 			bounds telem.TimeRange,
 			contiguous bool,
 		) (*framer.Iterator, error) {
-			var untimed channel.Keys
-			read := keys.Lookup(len(req.UntimedKeys))
-			for _, key := range req.UntimedKeys {
-				if read.Contains(key) {
-					untimed = append(untimed, key)
-				}
-			}
 			return s.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
 				Keys:        keys,
-				UntimedKeys: untimed.Unique(),
+				UntimedKeys: untimedIn(keys, req.UntimedKeys),
 				Bounds:      bounds,
 				Reduction:   req.Reduction,
 				ChunkSize:   int64(max(req.Latest, req.Earliest)),
@@ -335,20 +328,42 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 			ctx context.Context,
 			key channel.Key,
 		) ([]telem.DataType, error) {
-			var types []telem.DataType
-			for _, tr := range ranges {
-				stored, err := s.cfg.Channel.DataTypes(ctx, key, tr)
-				if err != nil {
-					return nil, err
-				}
-				types = append(types, stored...)
-			}
-			return types, nil
+			return s.storedTypes(ctx, key, ranges)
 		},
 		Name: func(ctx context.Context, err error) error {
 			return s.cfg.Namer.Name(ctx, subject, err)
 		},
 	}, nil
+}
+
+// untimedIn returns the distinct keys of untimed that keys holds.
+func untimedIn(keys, untimed channel.Keys) channel.Keys {
+	var in channel.Keys
+	read := keys.Lookup(len(untimed))
+	for _, key := range untimed {
+		if read.Contains(key) {
+			in = append(in, key)
+		}
+	}
+	return in.Unique()
+}
+
+// storedTypes returns the data types of the stored samples of the channel with key in
+// ranges, maybe with repeats.
+func (s *Service) storedTypes(
+	ctx context.Context,
+	key channel.Key,
+	ranges []telem.TimeRange,
+) ([]telem.DataType, error) {
+	var types []telem.DataType
+	for _, tr := range ranges {
+		stored, err := s.cfg.Channel.DataTypes(ctx, key, tr)
+		if err != nil {
+			return nil, err
+		}
+		types = append(types, stored...)
+	}
+	return types, nil
 }
 
 // validateRead checks the options in req against each other and returns its merged
@@ -897,32 +912,8 @@ func (s *Service) openWriter(
 		return nil, nil, validate.PathedError(err, "control_subject", "source")
 	}
 
-	var channels []channel.Channel
-	if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		enforcer := s.cfg.RBAC.NewEnforcer(snap)
-		if err = enforcer.Enforce(ctx, access.Request{
-			Subject: subject,
-			Action:  access.ActionCreate,
-			Objects: framer.ResourceIDs(req.Config.Keys),
-		}); err != nil {
-			return err
-		}
-		if err = s.cfg.Channel.NewRetrieve().
-			Entries(&channels).
-			Where(channel.MatchKeys(req.Config.Keys...)).
-			Exec(ctx, snap); err != nil {
-			return err
-		}
-		if req.Config.TimeOf == 0 {
-			return nil
-		}
-		// The writer copies the stamps of the source, so its subject must read it.
-		return enforcer.Enforce(ctx, access.Request{
-			Subject: subject,
-			Action:  access.ActionRetrieve,
-			Objects: framer.ResourceIDs(channel.Keys{req.Config.TimeOf}),
-		})
-	}); err != nil {
+	channels, err := s.retrieveWritten(ctx, subject, req.Config)
+	if err != nil {
 		return nil, nil, err
 	}
 	controller, err := s.controlSubject(ctx, session, req.Config.ControlSubject)
@@ -930,26 +921,7 @@ func (s *Service) openWriter(
 		return nil, nil, err
 	}
 
-	authorities := make([]control.Authority, len(req.Config.Authorities))
-	for i, a := range req.Config.Authorities {
-		authorities[i] = control.Authority(a)
-	}
-
-	cfg := framer.WriterConfig{
-		ControlSubject:           controller,
-		Start:                    req.Config.Start,
-		Keys:                     req.Config.Keys,
-		Authorities:              authorities,
-		Mode:                     req.Config.Mode,
-		ErrOnUnauthorized:        new(req.Config.ErrOnUnauthorized),
-		EnableAutoCommit:         new(req.Config.EnableAutoCommit),
-		AutoIndexPersistInterval: req.Config.AutoIndexPersistInterval,
-		TimeGroups:               req.Config.TimeGroups,
-		TimeOf:                   req.Config.TimeOf,
-		ArrivalTimed:             new(req.Config.ArrivalTimed),
-		DataTypes:                req.Config.DataTypes,
-		SkipsLate:                new(req.Config.SkipsLate),
-	}
+	cfg := req.Config.framerConfig(controller)
 	w, opened, err := s.cfg.Framer.NewTimedStreamWriter(ctx, cfg)
 	if err != nil {
 		// The errors of the time that an open declares name channels as frame errors
@@ -980,6 +952,67 @@ func (s *Service) openWriter(
 		return nil, nil, errors.Combine(err, release(w))
 	}
 	return w, endActivity, nil
+}
+
+// retrieveWritten checks that subject may write the channels of cfg, and read the one
+// that cfg takes its time of, and returns the channels that cfg writes.
+func (s *Service) retrieveWritten(
+	ctx context.Context,
+	subject access.Subject,
+	cfg WriterConfig,
+) ([]channel.Channel, error) {
+	var channels []channel.Channel
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+		enforcer := s.cfg.RBAC.NewEnforcer(snap)
+		if err = enforcer.Enforce(ctx, access.Request{
+			Subject: subject,
+			Action:  access.ActionCreate,
+			Objects: framer.ResourceIDs(cfg.Keys),
+		}); err != nil {
+			return err
+		}
+		if err = s.cfg.Channel.NewRetrieve().
+			Entries(&channels).
+			Where(channel.MatchKeys(cfg.Keys...)).
+			Exec(ctx, snap); err != nil {
+			return err
+		}
+		if cfg.TimeOf == 0 {
+			return nil
+		}
+		// The writer copies the stamps of the source, so its subject must read it.
+		return enforcer.Enforce(ctx, access.Request{
+			Subject: subject,
+			Action:  access.ActionRetrieve,
+			Objects: framer.ResourceIDs(channel.Keys{cfg.TimeOf}),
+		})
+	}); err != nil {
+		return nil, err
+	}
+	return channels, nil
+}
+
+// framerConfig returns the config of the writer that c opens as subject.
+func (c WriterConfig) framerConfig(subject control.Subject) framer.WriterConfig {
+	authorities := make([]control.Authority, len(c.Authorities))
+	for i, a := range c.Authorities {
+		authorities[i] = control.Authority(a)
+	}
+	return framer.WriterConfig{
+		ControlSubject:           subject,
+		Start:                    c.Start,
+		Keys:                     c.Keys,
+		Authorities:              authorities,
+		Mode:                     c.Mode,
+		ErrOnUnauthorized:        new(c.ErrOnUnauthorized),
+		EnableAutoCommit:         new(c.EnableAutoCommit),
+		AutoIndexPersistInterval: c.AutoIndexPersistInterval,
+		TimeGroups:               c.TimeGroups,
+		TimeOf:                   c.TimeOf,
+		ArrivalTimed:             new(c.ArrivalTimed),
+		DataTypes:                c.DataTypes,
+		SkipsLate:                new(c.SkipsLate),
+	}
 }
 
 // release frees what an opened segment owns when the segment will never join a

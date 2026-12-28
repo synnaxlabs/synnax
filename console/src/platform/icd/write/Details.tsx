@@ -231,9 +231,8 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   const put = (next: icd.WriteBinding) =>
     setBindings(bound ? bindings.with(i, next) : [...bindings, next]);
   const handleMode = (mode: Mode) => {
-    const others = bindings.filter((b) => b.field !== key);
     if (mode === "default") {
-      setBindings(others);
+      setBindings(bindings.filter((b) => b.field !== key));
       return;
     }
     put(

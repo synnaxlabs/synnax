@@ -1324,11 +1324,8 @@ func (p *printer) needsSpaceBeforeParen(tok antlr.Token) bool {
 	case parser.ArcLexerIDENTIFIER:
 		// A gap before `(` is an error that only the user can resolve, so it is kept.
 		return !p.tokensAdjacent(p.prevToken, tok)
-	case parser.ArcLexerIF, parser.ArcLexerAUTHORITY, parser.ArcLexerIMPORT:
-		return true
-	case parser.ArcLexerRBRACE:
-		return true
-	case parser.ArcLexerRPAREN:
+	case parser.ArcLexerIF, parser.ArcLexerAUTHORITY, parser.ArcLexerIMPORT,
+		parser.ArcLexerRBRACE, parser.ArcLexerRPAREN:
 		return true
 	}
 	return false

@@ -483,6 +483,8 @@ func (sre *SparkplugReadEntry) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&sre.DataType, c.Next(), func(def *SparkplugReadEntry) {
 			sre.DataType = def.DataType
 		})
+	case "scale":
+		return patch.OptionalValue(&sre.Scale, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -498,6 +500,12 @@ func (sre *SparkplugReadEntry) HashContent(h *content.Hash) {
 	h.Uint(uint64(sre.Channel))
 	h.String(sre.Name)
 	h.String(string(sre.DataType))
+	if sre.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*sre.Scale)[:])
+	}
 }
 
 // Patch applies the path action at c, which is not done, to the value.

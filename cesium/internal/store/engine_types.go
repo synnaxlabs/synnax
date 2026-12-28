@@ -50,12 +50,16 @@ type HistoryKind uint8
 const (
 	// HistoryAdded is a write of samples before the newest data of the channel.
 	HistoryAdded HistoryKind = iota + 1
-	// HistoryDeleted is a delete that a caller of the DB asked for.
+	// HistoryDeleted is a delete that a caller of the DB asked for, for any reason but
+	// the one of HistoryExpired.
 	HistoryDeleted
 	// HistoryLost is a loss of samples that no caller asked for: a failed sync took
 	// committed samples out of view, or the check of converted data took out samples
 	// whose stamps do not rise.
 	HistoryLost
+	// HistoryExpired is a delete that a caller asked for because it keeps samples only
+	// for a time, and that time ended. The samples were right.
+	HistoryExpired
 )
 
 // HistoryChange names a time range of a channel's stored data that changed.

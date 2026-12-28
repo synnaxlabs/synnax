@@ -30,8 +30,8 @@ The work is seven pull requests.
   date. A new calibration means a search through the tasks that use the sensor.
 - **The reading is lost**: Synnax stores only the scaled value. A wrong scale that
   clips, or that gives one value for two readings, cannot be undone later.
-- **A tare is lost**: The Driver holds it in memory (`driver/transform/transform.h`), so
-  a deploy or a restart of the Driver removes it with no word.
+- **A tare is lost**: The Driver holds it in memory (`driver/common/tare.h`), so a
+  deploy or a restart of the Driver removes it with no word.
 
 ## 2 Principles
 
@@ -171,15 +171,15 @@ it counts as a deploy.
 
 The **Scaling** section of an input holds a scale picker, and under it the fields of the
 scale that is picked. These fields edit the record, as the ICD fields of a task do. The
-section shows "Used by N tasks" when others use it, and the live reading and value when
-the channels of the task carry them. It is in every read form. The reference is the
-channel list of HBK's test software, which shows the sensor and the zero value beside
-each reading.
+section says how many other inputs and tasks share the scale, and shows the live reading
+and value when the channels of the task carry them. It is in every read form. The
+reference is the channel list of HBK's test software, which shows the sensor and the
+zero value beside each reading.
 
 - **New scale** makes a record in place, named after the channel. The form saves as the
-  user types, so the input uses the record at once, and a closed form leaves no stray
-  one. When the input stops using a scale that nobody edited, because the user picks
-  another, turns scaling off, or removes the input, the Console deletes it.
+  user types, so the input uses the record at once. When the user picks another scale or
+  none before an edit to the new one, the Console deletes it. A new scale stays in the
+  Library when its input is removed.
 - The Library lists scales with their unit, serial number, and due date. Search finds a
   scale by its serial number.
 - A date past due shows a warning in the Library and in the form. It never blocks a
@@ -287,22 +287,23 @@ records. `config.StagedMigration` does this for ICDs today
 too.
 
 - **One record for each scaled input**: It takes the name of the input's channel, or of
-  the task when the input has no channel, with a number when the name is taken. It takes
-  the project of the task. Two inputs with equal numbers get two records, because
-  nothing says that they share a sensor.
+  the task when the input has no channel, with a number when the name is taken. It is in
+  no project, as each task of 0.62 is. Two inputs with equal numbers get two records,
+  because nothing says that they share a sensor.
 - **Units**: `input_unit` is the unit that the input reads in. An NI scale names that
   unit again, and DAQmx uses the one of the scale. So the input takes it, and the curve
   keeps the numbers that the user typed.
 - **Ranges**: Each NI bound goes back through the curve, for inputs in phase 3 and for
   outputs in phase 5. A curve that falls swaps the two bounds, so the step sorts them.
-  NI polynomials use their reverse coefficients, as DAQmx does. A curve with no inverse
-  gives the widest range that the device lists. With no list, a voltage input takes ±10
-  V, since its default of 0 to 1 V would cut the signal, and any other input takes the
-  default of its type.
+  NI polynomials use their reverse coefficients, as DAQmx does. With a curve that has no
+  inverse, a voltage input takes ±10 V (0 to 10 V for an RMS voltage, ±1 V/V for one
+  that is divided by its excitation), since its default of 0 to 1 V would cut the
+  signal, and any other input takes the default of its type.
 - **Bridge types**: The calibration becomes the curve. A bridge type can give its value
   in another unit than its calibration, such as lb from N, so that factor goes into the
   curve too. It can also have a custom scale. The two become one curve. This is exact
-  when one of them is a line, and else a table of 1,000 points across the range.
+  when one of them is a line, and else a table of 1,000 points across the points of the
+  calibration, or across the range when the calibration is a polynomial.
 - **Outputs**: DAQmx turns a command into volts with the reverse coefficients of a
   polynomial alone, and nothing checks them against the forward ones. So the curve of an
   output comes from the reverse coefficients: a line when they are one, and else a table
@@ -356,4 +357,4 @@ scale would not clear a tare.
 | 4     | Read NI bridge sensors as a bridge and scale | `schemas/synnax`, `driver/ni`, `core/pkg/service/ni`, `client`, `console/src/feature/ni`, `site/docs`                                                                                                                                                  | 3          |
 | 5     | Scale NI and LabJack analog outputs          | `schemas/synnax`, `x/cpp/curve`, `driver/ni`, `driver/labjack`, `core/pkg/service`, `client`, `console/src/feature`, `site/docs`                                                                                                                       | 3          |
 | 6     | Save the raw reading of an input             | `schemas/synnax`, `driver/common`, `core/pkg/service`, `client`, `console/src/platform/scale`, `console/src/feature`, `site/docs`                                                                                                                      | 3          |
-| 7     | Keep a tare after a deploy or a restart      | `schemas/synnax`, `core/pkg/service/task`, `core/pkg/api/task`, `core/pkg/transport`, `client`, `driver/transform`, `driver/common`, `console/src/platform/task`, `site/docs`                                                                          | 3          |
+| 7     | Keep a tare after a deploy or a restart      | `schemas/synnax`, `core/pkg/service/task`, `core/pkg/api/task`, `core/pkg/transport`, `client`, `driver/common`, `console/src/platform/task`, `site/docs`                                                                                              | 3          |

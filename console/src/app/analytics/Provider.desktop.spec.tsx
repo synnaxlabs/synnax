@@ -10,7 +10,7 @@
 import { Drift } from "@synnaxlabs/drift";
 import { scheduler } from "@synnaxlabs/x";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -120,7 +120,11 @@ describe("Analytics.Provider", () => {
     mockIPC((cmd) => (cmd === "install_info" ? INSTALL : undefined));
   });
 
-  afterEach(() => clearMocks());
+  // Unmount first, so that a late effect does not call the cleared mock.
+  afterEach(() => {
+    cleanup();
+    clearMocks();
+  });
 
   it("should load posthog only once the user allows usage data", async () => {
     const { store, sink } = await renderProvider({ link: LINK });

@@ -14,7 +14,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Arc, Calculation, Resource, Task } from "@synnaxlabs/pluto";
 import type { ReactElement, ReactNode } from "react";
 
-import type { Source as SourceRecord } from "@/feature/channel/sources";
+import type { Source } from "@/feature/channel/sources";
 import { Channel } from "@/platform/channel";
 import { Code } from "@/platform/code";
 import { CSS } from "@/platform/css";
@@ -95,7 +95,7 @@ const Entry = ({
   );
 };
 
-const TaskEntry = ({ id, points }: SourceRecord): ReactElement | null => {
+const TaskEntry = ({ id, points }: Source): ReactElement | null => {
   const { getIcon } = PlatformTask.useRegistry();
   const record = useRecord(id);
   const tsk = Task.useResult({ key: id.key }).data;
@@ -119,7 +119,7 @@ const TaskEntry = ({ id, points }: SourceRecord): ReactElement | null => {
   );
 };
 
-const RecordEntry = ({ id }: SourceRecord): ReactElement | null => {
+const RecordEntry = ({ id }: Source): ReactElement | null => {
   const Item = Tree.useItems()[id.type] ?? Tree.DefaultItem;
   const record = useRecord(id);
   if (record == null) return null;
@@ -135,7 +135,7 @@ const RecordEntry = ({ id }: SourceRecord): ReactElement | null => {
 interface RecordsProps {
   title: string;
   icon: Icon.ReactElement;
-  records: SourceRecord[];
+  records: Source[];
 }
 
 /** The tasks and other records at one end of a channel. */

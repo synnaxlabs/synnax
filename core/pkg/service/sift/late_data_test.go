@@ -161,8 +161,9 @@ var _ = Describe("Late data", func() {
 		Consistently(description).WithTimeout(200 * time.Millisecond).Should(want)
 	}
 
-	fill := func(key channel.Key, first, last int) sift.Fill {
-		return sift.Fill{Channel: key, TimeRange: at(first).Range(at(last) + 1)}
+	// lateFill is the fill of the late samples at 5, 6, and 7 ms.
+	lateFill := func() sift.Fill {
+		return sift.Fill{Channel: ch.Key(), TimeRange: at(5).Range(at(7) + 1)}
 	}
 
 	BeforeEach(func(ctx SpecContext) {
@@ -243,7 +244,7 @@ var _ = Describe("Late data", func() {
 			Expect(dt.Stop(ctx)).To(Succeed())
 			store(ctx, 5, 6, 7)
 			Eventually(fillsOf).WithArguments(ctx).WithTimeout(5 * time.Second).
-				Should(HaveExactElements(fill(ch.Key(), 5, 7)))
+				Should(HaveExactElements(lateFill()))
 			Expect(progressOf(ctx)).To(HaveField("Message", "Sent to Sift"))
 		})
 
@@ -253,11 +254,92 @@ var _ = Describe("Late data", func() {
 			Expect(dt.Stop(ctx)).To(Succeed())
 			store(ctx, 5, 6, 7)
 			Expect(f.Close()).To(Succeed())
-			Expect(fillsOf(ctx)).To(HaveExactElements(fill(ch.Key(), 5, 7)))
+			Expect(fillsOf(ctx)).To(HaveExactElements(lateFill()))
 			f = openFactory(factoryConfig())
 			start(ctx)
 			expectOnce(5.0, 6.0, 7.0, 10.0, 11.0)
 		})
+
+	Describe("Unsent", func() {
+		// sent waits until the saved position is after the live samples.
+		sent := func(ctx context.Context) {
+			GinkgoHelper()
+			Eventually(progressOf).WithArguments(ctx).Should(HaveField(
+				"Details.Positions",
+				HaveExactElements(HaveField("Time", at(11)+1)),
+			))
+		}
+		unsent := func(tr telem.TimeRange) sift.Unsent {
+			return sift.Unsent{Task: t.Name, Channel: ch.Key(), TimeRange: tr}
+		}
+		tail := func() sift.Unsent {
+			return unsent((at(11) + 1).Range(telem.TimeStampMax))
+		}
+
+		It("Should return the time after the samples that Sift confirmed",
+			func(ctx SpecContext) {
+				startLive(ctx)
+				sent(ctx)
+				Expect(f.Unsent(ctx)).To(HaveExactElements(tail()))
+				Expect(dt.Stop(ctx)).To(Succeed())
+				Expect(f.Unsent(ctx)).To(HaveExactElements(tail()))
+			})
+
+		It("Should return at once the late data of a stopped task",
+			func(ctx SpecContext) {
+				startLive(ctx)
+				sent(ctx)
+				Expect(dt.Stop(ctx)).To(Succeed())
+				store(ctx, 5, 6, 7)
+				Eventually(f.Unsent).WithArguments(ctx).Should(HaveExactElements(
+					tail(), unsent(lateFill().TimeRange),
+				))
+			})
+
+		It("Should return nothing for a task that never started",
+			func(ctx SpecContext) {
+				store(ctx, 5, 6, 7)
+				Expect(f.Unsent(ctx)).To(BeEmpty())
+			})
+
+		It("Should return nothing for a channel that the config leaves out",
+			func(ctx SpecContext) {
+				startLive(ctx)
+				sent(ctx)
+				Expect(dt.Stop(ctx)).To(Succeed())
+				t.Config = toJSON(map[string]any{
+					"device":   dev.Key,
+					"asset":    "stand",
+					"channels": channel.Keys{createData(ctx).Key()},
+				})
+				Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&t).Exec(ctx, db)).
+					To(Succeed())
+				Expect(f.Unsent(ctx)).To(BeEmpty())
+			})
+
+		It("Should return nothing once a person deletes the task",
+			func(ctx SpecContext) {
+				startLive(ctx)
+				sent(ctx)
+				Expect(dt.Stop(ctx)).To(Succeed())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return taskSvc.NewWriter(tx).Delete(ctx, t.Key, false)
+				})).To(Succeed())
+				Expect(f.Unsent(ctx)).To(BeEmpty())
+			})
+
+		It("Should return nothing once a person deletes the saved progress",
+			func(ctx SpecContext) {
+				startLive(ctx)
+				sent(ctx)
+				Expect(dt.Stop(ctx)).To(Succeed())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return statusSvc.NewWriter(tx).
+						Delete(ctx, sift.ProgressKey(t.Key))
+				})).To(Succeed())
+				Expect(f.Unsent(ctx)).To(BeEmpty())
+			})
+	})
 
 	It("Should send the samples stored between the saved position and the live one",
 		func(ctx SpecContext) {
@@ -295,7 +377,7 @@ var _ = Describe("Late data", func() {
 				Should(HaveField("Message", "Failed to send data to Sift"))
 			Expect(dt.Stop(ctx)).To(Succeed())
 			Eventually(fillsOf).WithArguments(ctx).WithTimeout(5 * time.Second).
-				Should(HaveExactElements(fill(ch.Key(), 5, 7)))
+				Should(HaveExactElements(lateFill()))
 			start(ctx)
 			Eventually(values).WithTimeout(5 * time.Second).
 				Should(ConsistOf(5.0, 6.0, 7.0, 10.0, 11.0))
@@ -340,18 +422,32 @@ var _ = Describe("Late data", func() {
 			expectSent(ctx, 4+len(otherPoints()))
 		})
 
-	It("Should send nothing for a delete behind its position", func(ctx SpecContext) {
+	type deleteFunc = func(
+		svc *framer.Service,
+		ctx context.Context,
+		keys channel.Keys,
+		tr telem.TimeRange,
+		keep ...telem.TimeRange,
+	) error
+	DescribeTable("Should send nothing for a delete behind its position", func(
+		ctx SpecContext,
+		del deleteFunc,
+	) {
 		startLive(ctx)
 		store(ctx, 5, 6, 7)
 		expectOnce(5.0, 6.0, 7.0, 10.0, 11.0)
-		Expect(framerSvc.DeleteTimeRange(
+		Expect(del(
+			framerSvc,
 			ctx,
 			channel.Keys{ch.Key()},
 			at(6).Range(at(7)),
 		)).To(Succeed())
 		expectOnce(5.0, 6.0, 7.0, 10.0, 11.0)
 		Eventually(fillsOf).WithArguments(ctx).Should(BeEmpty())
-	})
+	},
+		Entry("that a client asked for", (*framer.Service).DeleteTimeRange),
+		Entry("of expired samples", (*framer.Service).ExpireTimeRange),
+	)
 
 	It("Should leave out a channel whose late data has a type that Sift cannot take",
 		func(ctx SpecContext) {

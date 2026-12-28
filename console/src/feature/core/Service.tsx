@@ -30,7 +30,7 @@ import { CoreLog } from "@/platform/core-log";
 import { CSS } from "@/platform/css";
 import { Page } from "@/platform/page";
 import { Runtime } from "@/platform/runtime";
-import { Settings as PlatformSettings } from "@/platform/settings";
+import { Settings } from "@/platform/settings";
 import { Version } from "@/platform/version";
 
 const PHASES: Record<installation.Phase, string> = {
@@ -116,7 +116,7 @@ const RestartEntry = (): ReactElement => {
       await client.installation.restart();
     }, "Failed to restart the Core");
   return (
-    <PlatformSettings.Entry
+    <Settings.Entry
       label="Restart"
       description="Recording stops while the Core restarts."
     >
@@ -124,7 +124,7 @@ const RestartEntry = (): ReactElement => {
         <Icon.Refresh />
         Restart
       </Button.Button>
-    </PlatformSettings.Entry>
+    </Settings.Entry>
   );
 };
 
@@ -139,7 +139,7 @@ const Facts = ({ info, refresh }: FactsProps): ReactElement => {
   const diskFull = Core.useConnected() && state.diskFull;
   return (
     <Page.Card>
-      <PlatformSettings.Entry
+      <Settings.Entry
         label="Status"
         description={
           diskFull && (
@@ -150,37 +150,37 @@ const Facts = ({ info, refresh }: FactsProps): ReactElement => {
         }
       >
         <State state={state} />
-      </PlatformSettings.Entry>
+      </Settings.Entry>
       {state.addresses.length > 0 && (
-        <PlatformSettings.Entry label="Address">
+        <Settings.Entry label="Address">
           <Flex.Box y gap="tiny">
             {state.addresses.map(({ host, networkHost, port }) => {
               const address = url.formatAddress(networkHost ?? host, port);
               return <Address key={address}>{address}</Address>;
             })}
           </Flex.Box>
-        </PlatformSettings.Entry>
+        </Settings.Entry>
       )}
-      <PlatformSettings.Entry label="Version">
+      <Settings.Entry label="Version">
         <Text.Text color={10} className={CSS.BE("core-settings", "value")}>
           {Version.format(state.version)}
         </Text.Text>
-      </PlatformSettings.Entry>
+      </Settings.Entry>
       <Update info={info} refresh={refresh} />
-      <PlatformSettings.Entry label="Last backup">
+      <Settings.Entry label="Last backup">
         <Text.Text color={lastBackup == null ? 9 : 10}>
           {lastBackup == null ? "None" : formatBackup(lastBackup)}
         </Text.Text>
-      </PlatformSettings.Entry>
+      </Settings.Entry>
       {freeSpace != null && (
-        <PlatformSettings.Entry label="Free disk space">
+        <Settings.Entry label="Free disk space">
           <Text.Text
             color={diskFull ? undefined : 10}
             status={diskFull ? "error" : undefined}
           >
             {freeSpace.gigabytes.toFixed(1)} GB
           </Text.Text>
-        </PlatformSettings.Entry>
+        </Settings.Entry>
       )}
       <RestartEntry />
     </Page.Card>
@@ -202,7 +202,7 @@ const SupportFileEntry = (): ReactElement => {
       });
     }, "Failed to save the support file");
   return (
-    <PlatformSettings.Entry
+    <Settings.Entry
       label="Support file"
       description="Holds the log, the versions, and the settings of the Core. The secrets in the settings are removed, and nothing is sent."
     >
@@ -210,7 +210,7 @@ const SupportFileEntry = (): ReactElement => {
         <Icon.Export />
         Save support file
       </Button.Button>
-    </PlatformSettings.Entry>
+    </Settings.Entry>
   );
 };
 

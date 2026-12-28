@@ -312,10 +312,7 @@ func (rp *repairer) search(
 	keys set.Set[channel.Key],
 	segs map[uint64]held,
 ) (placement, string, error) {
-	clocks := set.New[uint32]()
-	for k := range keys {
-		clocks.Add(k)
-	}
+	clocks := keys.Copy()
 	for _, h := range segs {
 		if h.key == o.key {
 			clocks.Add(h.seg.Clock)
