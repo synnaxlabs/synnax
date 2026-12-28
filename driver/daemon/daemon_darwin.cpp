@@ -75,13 +75,19 @@ std::pair<fs::path, x::errors::Error> executable_path() {
     _NSGetExecutablePath(nullptr, &size);
     std::vector<char> buf(size);
     if (_NSGetExecutablePath(buf.data(), &size) != 0)
-        return {{}, x::errors::Error("failed to get current executable path")};
+        return {
+            {},
+            x::errors::Error(INSTALL_ERROR, "failed to get current executable path")
+        };
     std::error_code ec;
     auto path = fs::canonical(buf.data(), ec);
     if (ec)
         return {
             {},
-            x::errors::Error("failed to get current executable path: " + ec.message())
+            x::errors::Error(
+                INSTALL_ERROR,
+                "failed to get current executable path: " + ec.message()
+            )
         };
     return {path, x::errors::NIL};
 }
