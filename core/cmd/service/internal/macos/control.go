@@ -155,14 +155,14 @@ const (
 	answerTimeout  = 30 * time.Second
 )
 
-// Actions are what Answer does for an administrator.
+// Actions are what Answer does with the service.
 type Actions struct {
+	// Restart restarts the Core for any user. It fails under a hold.
+	Restart func() error
 	// StartHeld ends a hold and starts the Core.
 	StartHeld func() error
 	// Stop stops the Core and holds it for the administrator with the given name.
 	Stop func(administrator string) error
-	// Restart restarts the Core.
-	Restart func() error
 	// Set changes a setting of the Core. It checks both values, which come from the
 	// request.
 	Set func(setting, value string) error
@@ -206,11 +206,13 @@ func change(f func() error) func() ([]byte, error) {
 // user of the computer, so it does only what a request names from a fixed list, and
 // repeats nothing of the request.
 //
-// A request is one line. The line "start" starts the Core for any user, and fails under
-// a hold. Four lines work only for root, which is the Core: "update-resume-when-idle",
+// A request is one line. The lines "start" and "restart" start the Core for any user,
+// and fail under a hold. Four lines work only for root, which is the Core:
+// "update-resume-when-idle",
 // "core-update" or "core-update-when-idle" with a version, and "core-update-resume".
-// Each other line needs an administrator: "start-held", "stop", "restart", "set" with a
-// setting and a value, "log", "support-file", "update" or "update-when-idle" with a
+// Each other line needs an administrator: "start-held", "stop", "set" with a setting
+// and
+// a value, "log", "support-file", "update" or "update-when-idle" with a
 // version, "update-file", "update-file-when-idle", "update-resume", "update-cancel",
 // "update-retry", "undo", "setup", and "uninstall". After such a line comes the
 // external form of a macOS authorization, which must give the right controlRight. After
@@ -306,7 +308,7 @@ func (h Host) parse(conn net.Conn, line string, actions Actions) (request, bool)
 			return actions.Stop(name)
 		}), administrator: true}, true
 	case verbRestart:
-		return request{do: change(actions.Restart), administrator: true}, true
+		return request{do: change(actions.Restart)}, true
 	case verbLog:
 		return request{do: actions.Log, administrator: true}, true
 	case verbSupport:

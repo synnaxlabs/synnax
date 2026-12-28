@@ -97,13 +97,17 @@ var _ = Describe("Authorization", func() {
 		return string(answer), err
 	}
 
+	It("Should restart the Core with no authorization", func() {
+		Expect(ask("restart\n")).To(Equal("ok\n"))
+		Expect(calls).To(Equal([]string{"restart"}))
+	})
+
 	DescribeTable("Should do what an administrator asks for",
 		func(line, call string) {
 			Expect(ask(line + "\n" + approved)).To(Equal("ok\n"))
 			Expect(calls).To(Equal([]string{call}))
 		},
 		Entry("start under a hold", "start-held", "start-held"),
-		Entry("restart", "restart", "restart"),
 		Entry("change the port", "set port 9091", "set port to 9091"),
 		Entry("encrypt", "set encryption on", "set encryption to on"),
 	)
@@ -208,7 +212,6 @@ var _ = Describe("Authorization", func() {
 		},
 		Entry("start under a hold", "start-held"),
 		Entry("stop", "stop"),
-		Entry("restart", "restart"),
 		Entry("change the port", "set port 9091"),
 		Entry("read the log", "log"),
 		Entry("read the support file", "support-file"),
@@ -241,7 +244,7 @@ var _ = Describe("Authorization", func() {
 
 	It("Should tell why an action failed, in one line", func() {
 		actions.Restart = func() error { return errors.New("the Core\ndid not stop") }
-		Expect(ask("restart\n" + approved)).To(Equal("the Core did not stop\n"))
+		Expect(ask("restart\n")).To(Equal("the Core did not stop\n"))
 	})
 
 	Describe("Rule", func() {

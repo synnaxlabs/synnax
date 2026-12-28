@@ -99,7 +99,7 @@ pub fn process_start(process: u32) -> std::io::Result<Option<i64>> {
 pub fn change(change: Change, held: bool, input: Input) -> Answer {
     let line = line(change, held);
     let timeout = answer_timeout(change);
-    if change == Change::Start && !held {
+    if change == Change::Restart || (change == Change::Start && !held) {
         return request(&line, &[], None, timeout);
     }
     let content = open_content(change, input)?;

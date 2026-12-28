@@ -230,7 +230,7 @@ func restartFromCore() error {
 		return errors.Wrap(err, "the account of the Core service cannot restart it")
 	}
 	// The new process refuses too, but the client then gets no error.
-	if err := launch.CheckStart(installation.StateDir(), core()); err != nil {
+	if err := launch.CheckRestart(installation.StateDir(), core()); err != nil {
 		return err
 	}
 	exe, err := os.Executable()

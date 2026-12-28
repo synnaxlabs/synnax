@@ -122,7 +122,7 @@ func Launch(ctx context.Context, w io.Writer, cfg Config) error {
 }
 
 // Restart stops the Core with stop, then starts it and waits until it serves, as Launch
-// does. While the start is off, it changes nothing and returns the error of CheckStart.
+// does. When CheckRestart refuses, it changes nothing and returns that error.
 //
 // A Restart that fails leaves no hold. When stop fails, Restart does not start the
 // Core. When the start fails, the Core is stopped and any user can start it.
@@ -132,7 +132,7 @@ func Restart(
 	stop func() error,
 	cfg Config,
 ) error {
-	if err := CheckStart(cfg.Dir, cfg.Gate); err != nil {
+	if err := CheckRestart(cfg.Dir, cfg.Gate); err != nil {
 		return err
 	}
 	if err := stop(); err != nil {

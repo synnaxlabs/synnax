@@ -111,7 +111,7 @@ func changeSetting(ctx context.Context, w io.Writer, key, value string) error {
 		return err
 	}
 	if change.Restarts() {
-		if err = launch.CheckStart(StateDir(), core()); err != nil {
+		if err = launch.CheckRestart(StateDir(), core()); err != nil {
 			return err
 		}
 	}

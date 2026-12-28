@@ -245,6 +245,17 @@ func (s *Service) checkWaiting() error {
 	return errors.Combine(update.checkEnded(), errNotWaiting)
 }
 
+// CheckUpdate returns an error while an updater changes the version of the Core with
+// the
+// state folder dir. An update that waits does not count.
+func CheckUpdate(dir string) error {
+	update, err := ReadUpdate(dir)
+	if err != nil || update == nil {
+		return err
+	}
+	return update.checkEnded()
+}
+
 // checkEnded returns an error while the updater of u works.
 func (u Update) checkEnded() error {
 	if u.Phase != UpdatePhaseRunning {
