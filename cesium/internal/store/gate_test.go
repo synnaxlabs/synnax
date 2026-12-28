@@ -11,16 +11,11 @@ package store_test
 
 import (
 	"context"
-	"math/rand/v2"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/log"
-	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/internal/store"
 	xfs "github.com/synnaxlabs/x/io/fs"
-	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
 )
 
@@ -31,29 +26,9 @@ var _ = Describe("AppendGate", func() {
 		stop func()
 	)
 	BeforeEach(func() {
-		e, _ := MustSucceed2(store.OpenEngine(
-			&store.EngineConfig{
-				FS:               xfs.NewMem(),
-				Clock:            xtime.Real,
-				Random:           rand.NewPCG(1, 2),
-				Executor:         func(f func()) { go f() },
-				IdentityStore:    func(uint64) error { return nil },
-				LogFileSize:      log.MinFileSizeAt(log.MinDeleteReserve),
-				LogDeleteReserve: log.MinDeleteReserve,
-				ErrorHandler:     func(error) {},
-				ClearHandler:     func(error) {},
-			},
-			nil,
-		))
+		var e *store.Engine
+		e, stop = openEngine(xfs.NewMem(), xtime.Real)
 		gate = e.Appends
-		stop = StartRun(func(ctx context.Context) error {
-			return e.Run(ctx, store.Background{
-				Segment:       func(channel.Key, state.Segment) {},
-				Start:         func(context.Context) func() { return func() {} },
-				RemoveDeleted: func(context.Context) {},
-			})
-		})
-		Eventually(e.Ready).Should(BeClosed())
 	})
 
 	Describe("Bind", func() {
