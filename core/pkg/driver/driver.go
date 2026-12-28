@@ -880,8 +880,7 @@ func (d *Driver) resolveKey(ctx context.Context) error {
 	if d.cfg.KeyDirname == "" {
 		return nil
 	}
-	err = os.Remove(filepath.Join(d.cfg.KeyDirname, legacyKeyFilename))
-	return errors.Skip(err, fs.ErrNotExist)
+	return xfs.RemoveFile(filepath.Join(d.cfg.KeyDirname, legacyKeyFilename))
 }
 
 // replaceKey creates an API key for the Driver's rack and deletes the rack's other
@@ -1146,7 +1145,7 @@ func writeBinary(binFS xfs.FS, name string, data []byte) error {
 			err = nil
 		}
 	}
-	return errors.Combine(err, binFS.Remove(tmp))
+	return errors.Combine(err, xfs.Remove(binFS, tmp))
 }
 
 // removeOldBinaries removes the Driver binaries in binFS other than keep. It leaves

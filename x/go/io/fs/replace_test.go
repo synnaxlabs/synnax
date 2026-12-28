@@ -111,3 +111,49 @@ var _ = Describe("Replace", func() {
 		Expect(tries).To(Equal(1))
 	})
 })
+
+var _ = Describe("Remove", func() {
+	It("Should remove a file, a folder that is not empty, and nothing", func() {
+		disk := xfs.NewMem()
+		Expect(xfs.WriteFile(disk, "file", []byte("old"))).To(Succeed())
+		Expect(xfs.WriteFile(MustSucceed(disk.Sub("dir")), "file", nil)).To(Succeed())
+		for _, name := range []string{"file", "dir", "none"} {
+			Expect(xfs.Remove(disk, name)).To(Succeed())
+			Expect(disk.Exists(name)).To(BeFalse())
+		}
+	})
+
+	It("Should try once when no program has the file open", func() {
+		disk, tries := Intercept(xfs.NewMem()), 0
+		broken := errors.New("broken")
+		disk.Add(On(OpRemove),
+			func(*Call, func() error) error {
+				tries++
+				return broken
+			},
+		)
+		Expect(xfs.Remove(disk, "file")).To(MatchError(broken))
+		Expect(tries).To(Equal(1))
+	})
+})
+
+var _ = Describe("RemoveFile", func() {
+	var path string
+	BeforeEach(func() { path = filepath.Join(GinkgoT().TempDir(), "file") })
+
+	It("Should remove a file", func() {
+		Expect(os.WriteFile(path, []byte("old"), xfs.UserRW)).To(Succeed())
+		Expect(xfs.RemoveFile(path)).To(Succeed())
+		Expect(path).ToNot(BeAnExistingFile())
+	})
+
+	It("Should do nothing when there is no file", func() {
+		Expect(xfs.RemoveFile(path)).To(Succeed())
+	})
+
+	It("Should keep a folder that is not empty", func() {
+		Expect(os.MkdirAll(filepath.Join(path, "x"), xfs.UserRWX)).To(Succeed())
+		Expect(xfs.RemoveFile(path)).To(MatchError(HavePrefix("remove " + path + ": ")))
+		Expect(filepath.Join(path, "x")).To(BeADirectory())
+	})
+})

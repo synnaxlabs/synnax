@@ -14,8 +14,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// isHeld reports whether err is the error of a rename of a file, or over a file, that
-// another program has open.
+// isHeld reports whether err is the error of a rename of a file, a rename over it, or a
+// removal of it while another program has it open.
 func isHeld(err error) bool {
 	return errors.IsAny(
 		err,

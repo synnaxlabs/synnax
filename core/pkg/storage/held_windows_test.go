@@ -12,9 +12,8 @@
 package storage_test
 
 import (
-	"path"
 	"path/filepath"
-	"strings"
+	"regexp"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -25,21 +24,20 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// holdFirst returns the disk, on which another program has the first new file in the
-// folder newDir open until the first try to move it fails.
-func holdFirst(newDir, suffix string) xfs.FS {
+// holdFirst returns the disk, on which another program has the first file that op
+// changes and whose path matches pattern open until the first try fails.
+func holdFirst(op fstestutil.Op, pattern string) xfs.FS {
 	GinkgoHelper()
 	disk, held := fstestutil.Intercept(xfs.Default), false
+	paths := regexp.MustCompile(pattern)
 	disk.Add(
 		func(c *fstestutil.Call) bool {
-			return c.Op == fstestutil.OpRename &&
-				path.Base(path.Dir(c.Path)) == filepath.Base(newDir) &&
-				strings.HasSuffix(c.Path, suffix)
+			return c.Op == op && paths.MatchString(c.Path)
 		},
 		func(c *fstestutil.Call, next func() error) error {
 			if !held {
 				held = true
-				defer fstestutil.Hold(filepath.Join(newDir, path.Base(c.Path)))()
+				defer fstestutil.Hold(c.Path)()
 			}
 			return next()
 		},
@@ -47,37 +45,45 @@ func holdFirst(newDir, suffix string) xfs.FS {
 	return disk
 }
 
-var _ = Describe("A new file that another program has open", func() {
+var _ = Describe("A data file that another program has open", func() {
 	var dir string
 	BeforeEach(func(ctx SpecContext) {
 		dir = newDataDir()
 		openAt(ctx, dir, "0.59.0")
 	})
 
-	It("Should go into a backup once the program closes it", func(ctx SpecContext) {
-		l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname:     dir,
-			Version:     "0.60.0",
-			LogFileSize: LogFileSize,
-			TSFS:        holdFirst(filepath.Join(dir, "backups"), ".partial"),
-		}))
-		Expect(l.Update.Commit()).To(Succeed())
-		Expect(l.Close(ctx)).To(Succeed())
-		Expect(entries(filepath.Join(dir, "backups"))).
-			To(ConsistOf(onlyBackup(dir) + ".tar"))
-		Expect(recordedVersion(dir)).To(Equal("0.60.0"))
-	})
+	DescribeTable("Should delay an update only until the program closes it",
+		func(ctx SpecContext, op fstestutil.Op, pattern string) {
+			l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.60.0",
+				LogFileSize: LogFileSize,
+				TSFS:        holdFirst(op, pattern),
+			}))
+			Expect(l.Update.Commit()).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
+			Expect(entries(filepath.Join(dir, "backups"))).
+				To(ConsistOf(onlyBackup(dir) + ".tar"))
+			Expect(filepath.Join(dir, updateMarkerFile)).ToNot(BeAnExistingFile())
+			Expect(recordedVersion(dir)).To(Equal("0.60.0"))
+		},
+		Entry("when it is the new backup", fstestutil.OpRename, "[.]partial$"),
+		Entry("when it is the update marker", fstestutil.OpRemove, "/UPDATING$"),
+	)
 
-	It("Should be restored once the program closes it", func(ctx SpecContext) {
-		openAt(ctx, dir, "0.60.0")
-		staged := filepath.Join(dir, "kv", stagedDir)
-		b := MustSucceed(storage.NewBackups(storage.BackupsConfig{
-			Dirname: dir,
-			FS:      holdFirst(staged, ""),
-		}))
-		MustSucceed(b.Restore(onlyBackup(dir)))
-		Expect(staged).ToNot(BeADirectory())
-		Expect(recordedVersion(dir)).To(Equal("0.59.0"))
-		openAt(ctx, dir, "0.59.0")
-	})
+	DescribeTable("Should delay a restore only until the program closes it",
+		func(ctx SpecContext, op fstestutil.Op, pattern string) {
+			openAt(ctx, dir, "0.60.0")
+			b := MustSucceed(storage.NewBackups(storage.BackupsConfig{
+				Dirname: dir,
+				FS:      holdFirst(op, pattern),
+			}))
+			MustSucceed(b.Restore(onlyBackup(dir)))
+			Expect(filepath.Join(dir, "kv", stagedDir)).ToNot(BeADirectory())
+			Expect(recordedVersion(dir)).To(Equal("0.59.0"))
+			openAt(ctx, dir, "0.59.0")
+		},
+		Entry("when it is an old file", fstestutil.OpRemove, "/kv/[^/]+$"),
+		Entry("when it is a new file", fstestutil.OpRename, "/"+stagedDir+"/[^/]+$"),
+	)
 })

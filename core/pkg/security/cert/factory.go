@@ -395,10 +395,10 @@ func (f *Factory) replacePair(
 	write func(certPath, keyPath string) error,
 ) error {
 	nextCert, nextKey := certPath+nextSuffix, keyPath+nextSuffix
-	if err := f.cfg.FS.Remove(nextCert); err != nil {
+	if err := xfs.Remove(f.cfg.FS, nextCert); err != nil {
 		return err
 	}
-	if err := f.cfg.FS.Remove(nextKey); err != nil {
+	if err := xfs.Remove(f.cfg.FS, nextKey); err != nil {
 		return err
 	}
 	if err := write(nextCert, nextKey); err != nil {
@@ -558,7 +558,7 @@ func (f *Factory) writePEM(p string, multi bool, blocks ...*pem.Block) error {
 // the blocks p already holds.
 func (f *Factory) replacePEM(p string, blocks []*pem.Block) error {
 	next := p + nextSuffix
-	if err := f.cfg.FS.Remove(next); err != nil {
+	if err := xfs.Remove(f.cfg.FS, next); err != nil {
 		return err
 	}
 	if err := f.withFile(next, f.writeFlag(), func(file xfs.File) error {

@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -47,6 +48,24 @@ var _ = Describe("A file that another program has open", func() {
 		},
 		Entry("when it is the file to replace", ""),
 		Entry("when it is the new file", ".tmp"),
+	)
+
+	It("Should delay Remove only until the program closes it", func() {
+		disk.After(On(OpRemove), Hold(path))
+		Expect(xfs.Remove(disk, "file")).To(Succeed())
+		Expect(path).ToNot(BeAnExistingFile())
+	})
+
+	DescribeTable("Should stay while the program keeps it open",
+		func(remove func() error) {
+			Hold(path)
+			begin := time.Now()
+			Expect(remove()).To(MatchError(windows.ERROR_SHARING_VIOLATION))
+			Expect(time.Since(begin)).To(BeNumerically(">", 40*time.Millisecond))
+			Expect(path).To(BeAnExistingFile())
+		},
+		Entry("with Remove", func() error { return xfs.Remove(disk, "file") }),
+		Entry("with RemoveFile", func() error { return xfs.RemoveFile(path) }),
 	)
 
 	DescribeTable("Should stay as it is while the program keeps it open",

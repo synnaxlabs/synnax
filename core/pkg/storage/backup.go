@@ -265,7 +265,7 @@ func (b *Backups) removePartial() error {
 	}
 	for _, info := range infos {
 		if strings.HasSuffix(info.Name(), partialSuffix) {
-			if err = b.fs.Remove(path.Join(backupsDir, info.Name())); err != nil {
+			if err = xfs.Remove(b.fs, path.Join(backupsDir, info.Name())); err != nil {
 				return err
 			}
 		}
@@ -280,7 +280,8 @@ func (b *Backups) prune() error {
 		return err
 	}
 	for _, old := range backups[:max(len(backups)-keptBackups, 0)] {
-		if err = b.fs.Remove(path.Join(backupsDir, old.Name+archiveExt)); err != nil {
+		archive := path.Join(backupsDir, old.Name+archiveExt)
+		if err = xfs.Remove(b.fs, archive); err != nil {
 			return err
 		}
 	}
