@@ -812,6 +812,35 @@ var _ = Describe("Literal Parser", func() {
 			Expect(parseSigned("129", true, types.I8())).
 				Error().To(MatchError(ContainSubstring("out of range for i8")))
 		})
+
+		DescribeTable("Should reject a series, channel, or string target",
+			func(text string, target types.Type, message string) {
+				Expect(parseSigned(text, false, target)).
+					Error().To(MatchError(ContainSubstring(message)))
+			},
+			Entry("integer into a series", "5", types.Series(types.I64()),
+				"cannot assign integer to series i64"),
+			Entry("float into a series", "1.5", types.Series(types.F64()),
+				"cannot assign float to series f64"),
+			Entry("integer with a unit into a series", "5ms", types.Series(types.I64()),
+				"cannot assign integer to series i64"),
+			Entry("integer into a channel", "5", types.Chan(types.I64()),
+				"cannot assign integer to chan i64"),
+			Entry("integer into a string", "5", types.String(),
+				"cannot assign integer to str"),
+			Entry("float into a string", "1.5", types.String(),
+				"cannot assign float to str"),
+		)
+
+		DescribeTable("Should accept a target that can hold a number",
+			func(target types.Type) {
+				Expect(MustSucceed(parseSigned("5", false, target)).Value).
+					To(Equal(int64(5)))
+			},
+			Entry("no target", types.Type{}),
+			Entry("a type variable", types.Variable("T", nil)),
+			Entry("a bool", types.Bool()),
+		)
 	})
 
 	Describe("IsExactInteger", func() {
