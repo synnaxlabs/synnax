@@ -604,6 +604,7 @@ nestif
 nethttp
 netsh
 networkidle
+newermt
 nichassis
 nichassisversions
 nico
