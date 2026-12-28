@@ -200,7 +200,10 @@ var _ = Describe("Engine", func() {
 		return MustSucceed(from.Framer.OpenWriter(
 			context.WithoutCancel(ctx),
 			svcframer.WriterConfig{
-				Keys: keys, TimeGroups: []channel.Keys{keys}, Mode: mode,
+				Keys:           keys,
+				TimeGroups:     []channel.Keys{keys},
+				ControlSubject: control.Subject{Name: "Recorder"},
+				Mode:           mode,
 			},
 		))
 	}
@@ -375,6 +378,7 @@ var _ = Describe("Engine", func() {
 			svcframer.WriterConfig{
 				Keys:             keys,
 				TimeGroups:       []channel.Keys{keys},
+				ControlSubject:   control.Subject{Name: "Recorder"},
 				EnableAutoCommit: new(false),
 			},
 		))
