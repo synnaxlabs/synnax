@@ -230,6 +230,30 @@ var _ = Describe("WriteLog", func() {
 		))
 		Expect(received.Entries).To(Equal(entries))
 	})
+
+	It("Should take a level that only a newer Driver knows as info", func(
+		ctx SpecContext,
+	) {
+		var received rack.WriteLogRequest
+		transport.RackWriteLog.BindHandler(func(
+			_ context.Context,
+			req rack.WriteLogRequest,
+		) (struct{}, error) {
+			received = req
+			return struct{}{}, nil
+		})
+		MustSucceed(grpcrack.NewRackWriteLogServiceClient(conn).Exec(
+			ctx,
+			&grpcrack.WriteLogRequest{Entries: []*installationpb.LogEntry{
+				{Level: 99, Message: "new"},
+				{Level: installationpb.LogLevel_LOG_LEVEL_ERROR, Message: "old"},
+			}},
+		))
+		Expect(received.Entries).To(HaveExactElements(
+			HaveField("Level", installation.LogLevelInfo),
+			HaveField("Level", installation.LogLevelError),
+		))
+	})
 })
 
 var _ = Describe("CheckUpdate", func() {

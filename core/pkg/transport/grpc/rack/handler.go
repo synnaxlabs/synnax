@@ -279,6 +279,12 @@ func (writeLogRequestTranslator) Backward(
 	_ context.Context,
 	req *WriteLogRequest,
 ) (rack.WriteLogRequest, error) {
+	// One line of a newer Driver must not make the Core refuse the lines with it.
+	for _, entry := range req.Entries {
+		if _, known := installationpb.LogLevel_name[int32(entry.Level)]; !known {
+			entry.Level = installationpb.LogLevel_LOG_LEVEL_INFO
+		}
+	}
 	entries, err := installationpb.LogEntriesFromPB(req.Entries)
 	if err != nil {
 		return rack.WriteLogRequest{}, err
