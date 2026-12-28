@@ -81,6 +81,9 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	ICD *icd.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// QueueSize is the count of messages that the queue of one read task holds
 	// before it drops the oldest.
