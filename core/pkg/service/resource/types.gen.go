@@ -111,6 +111,8 @@ const (
 	TypeLogixController Type = versions.TypeLogixController
 	// TypeCommit identifies the commit that a unit last applied.
 	TypeCommit Type = versions.TypeCommit
+	// TypeScale identifies a scale.
+	TypeScale Type = versions.TypeScale
 	// TypeGitRemote identifies the Git repository that the Core reads.
 	TypeGitRemote Type = versions.TypeGitRemote
 )

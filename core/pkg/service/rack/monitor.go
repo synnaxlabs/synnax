@@ -345,6 +345,7 @@ func (m *monitor) handleChange(
 			resource.TypeCertificate, resource.TypeColor, resource.TypeICD,
 			resource.TypeCommit, resource.TypeSiftEnvironment, resource.TypeGitRemote,
 			resource.TypeEnumeration,
+			resource.TypeScale,
 			resource.TypeMqttBroker,
 			resource.TypeKafkaCluster,
 			resource.TypeTCPServer,

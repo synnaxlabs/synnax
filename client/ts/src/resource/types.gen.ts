@@ -62,6 +62,7 @@ export const TYPES = [
   "video",
   "logix_controller",
   "commit",
+  "scale",
   "git_remote",
 ] as const;
 const typeZSchema = z.enum(TYPES);

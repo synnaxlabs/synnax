@@ -17,8 +17,8 @@
   connection, and Disconnect. The copy button of the address shows on hover or focus.
 - The left bar holds toolbars only. Settings and the Library are tabs, not toolbars, so
   their buttons never go in the left bar.
-- The Library holds what users make to use again: labels, colors, enumerations, and
-  ICDs. Settings holds who gets in and with what: preferences, users, secrets,
+- The Library holds what users make to use again: labels, colors, enumerations, scales,
+  and ICDs. Settings holds who gets in and with what: preferences, users, secrets,
   certificates, and the license.
 - A pre-workspace surface, such as login or the project splash, has one island in the
   look of the top bar: the theme toggle, the Settings gear on the project splash, then

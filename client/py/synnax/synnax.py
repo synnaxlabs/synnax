@@ -62,6 +62,7 @@ from synnax import (
     ranger,
     resource,
     rtsp as rtsp_,
+    scale,
     schematic,
     secret,
     serial as serial_,
@@ -544,6 +545,10 @@ class Synnax(framer.Client):
     @_Lazy
     def enumerations(self) -> enumeration.Client:
         return enumeration.Client(self._transport.unary)
+
+    @_Lazy
+    def scales(self) -> scale.Client:
+        return scale.Client(self._transport.unary)
 
     @_Lazy
     def calculations(self) -> calculation.Client:
