@@ -24,6 +24,11 @@ import { formPath } from "@/scale/queries";
 
 const CLASS = "scale-fields";
 
+interface CurveProps {
+  /** Gives each number its own line, for the stacked sections of another form. */
+  stacked?: boolean;
+}
+
 interface Point {
   reading: number;
   value: number;
@@ -40,7 +45,7 @@ const same = (a: Point[], b: Point[]): boolean =>
 const sorted = (points: Point[]): Point[] =>
   points.toSorted((a, b) => a.reading - b.reading);
 
-const TwoPoints = (): ReactElement => {
+const TwoPoints = ({ stacked = false }: CurveProps): ReactElement => {
   const { set } = Form.useContext();
   const path = deep.variant(formPath.curve, "type", "map");
   const { value, status, preview } = Form.useField(path);
@@ -69,9 +74,13 @@ const TwoPoints = (): ReactElement => {
       status={failed || status.variant === "error" ? "error" : undefined}
       helpText={failed ? "The two points must have different readings" : undefined}
     >
-      <Flex.Box y gap="small">
+      <Flex.Box
+        y
+        gap="small"
+        className={CSS.cls(stacked && CSS.BEM(CLASS, "points", "stacked"))}
+      >
         {points.map((point, i) => (
-          <Flex.Box key={i} x align="center" gap="small">
+          <Flex.Box key={i} x align="center" gap="small" wrap={stacked}>
             <Input.Numeric
               aria-label={`Reading at point ${i + 1}`}
               value={point.reading}
@@ -100,7 +109,7 @@ const TwoPoints = (): ReactElement => {
   );
 };
 
-const Linear = (): ReactElement => {
+const Linear = ({ stacked = false }: CurveProps): ReactElement => {
   const path = deep.variant(formPath.curve, "type", "linear");
   const inputUnit = Form.useFieldValue(formPath.inputUnit);
   const outputUnit = Form.useFieldValue(formPath.outputUnit);
@@ -108,8 +117,8 @@ const Linear = (): ReactElement => {
     inputUnit === "" || outputUnit === ""
       ? undefined
       : `${outputUnit} per ${inputUnit}`;
-  return (
-    <Flex.Box x gap="large">
+  const fields = (
+    <>
       <Form.NumericField
         path={path.slope}
         label="Slope"
@@ -117,7 +126,7 @@ const Linear = (): ReactElement => {
         inputProps={{
           endContent: perUnit,
           showDragHandle: false,
-          className: CSS.BE(CLASS, "slope"),
+          className: CSS.BE(CLASS, stacked ? "wide" : "slope"),
         }}
       />
       <Form.NumericField
@@ -127,9 +136,15 @@ const Linear = (): ReactElement => {
         inputProps={{
           endContent: outputUnit,
           showDragHandle: false,
-          className: CSS.BE(CLASS, "number"),
+          className: CSS.BE(CLASS, stacked ? "wide" : "number"),
         }}
       />
+    </>
+  );
+  if (stacked) return fields;
+  return (
+    <Flex.Box x gap="large">
+      {fields}
     </Flex.Box>
   );
 };
@@ -212,14 +227,41 @@ const Polynomial = (): ReactElement => {
   );
 };
 
-const CURVES: Record<curve.Type, () => ReactElement> = {
+const CURVES: Record<curve.Type, (props: CurveProps) => ReactElement> = {
   map: TwoPoints,
   linear: Linear,
   table: Table,
   polynomial: Polynomial,
 };
 
-const SelectKind = (): ReactElement => {
+const KINDS = (
+  <>
+    <Select.Item<curve.Type> itemKey="map" textValue="Two points">
+      <Icon.Linear />
+      Two points
+    </Select.Item>
+    <Select.Item<curve.Type> itemKey="linear" textValue="Linear">
+      <Icon.Angle />
+      Linear
+    </Select.Item>
+    <Select.Item<curve.Type> itemKey="table" textValue="Table">
+      <Icon.Table />
+      Table
+    </Select.Item>
+    <Select.Item<curve.Type> itemKey="polynomial" textValue="Polynomial">
+      <Icon.Function />
+      Polynomial
+    </Select.Item>
+  </>
+);
+
+interface UseKindReturn {
+  kind: curve.Type;
+  preview?: boolean;
+  onChange: (kind: curve.Type) => void;
+}
+
+const useKind = (): UseKindReturn => {
   const { value, onChange, preview } = Form.useField(formPath.curve);
   // Each kind comes from the last curve that the user edited, not from the one before
   // it, so a look at another kind loses no point of a table.
@@ -230,30 +272,58 @@ const SelectKind = (): ReactElement => {
     setLast({ edited: from, shown: next });
     onChange(next);
   };
+  return { kind: value.type, preview, onChange: handleChange };
+};
+
+const SelectKind = (): ReactElement => {
+  const { kind, preview, onChange } = useKind();
   return (
     <Input.Item label="Scale by" padHelpText={false}>
-      <Select.Buttons<curve.Type>
-        value={value.type}
-        onChange={handleChange}
-        preview={preview}
-      >
-        <Select.Item<curve.Type> itemKey="map">
-          <Icon.Linear />
-          Two points
-        </Select.Item>
-        <Select.Item<curve.Type> itemKey="linear">
-          <Icon.Angle />
-          Linear
-        </Select.Item>
-        <Select.Item<curve.Type> itemKey="table">
-          <Icon.Table />
-          Table
-        </Select.Item>
-        <Select.Item<curve.Type> itemKey="polynomial">
-          <Icon.Function />
-          Polynomial
-        </Select.Item>
+      <Select.Buttons<curve.Type> value={kind} onChange={onChange} preview={preview}>
+        {KINDS}
       </Select.Buttons>
+    </Input.Item>
+  );
+};
+
+export interface InlineFieldsProps {
+  /** Focuses the unit first, for a scale that the user just created. */
+  autoFocus?: boolean;
+}
+
+/** The kind of curve and the unit it gives, on one line: "Two points to psi". */
+const KindAndUnit = ({ autoFocus }: InlineFieldsProps): ReactElement => {
+  const { kind, preview, onChange } = useKind();
+  return (
+    <Input.Item label="Scale by" padHelpText={false}>
+      <Flex.Box x align="center" gap="small" className={CSS.BE(CLASS, "kind")}>
+        <Select.Simple<curve.Type>
+          resourceName="scale by"
+          searchHidden
+          value={kind}
+          onChange={onChange}
+          preview={preview}
+          allowNone={false}
+          grow
+        >
+          {KINDS}
+        </Select.Simple>
+        <Text.Text color={9} className={CSS.BE(CLASS, "joiner")}>
+          to
+        </Text.Text>
+        <Form.TextField
+          path={formPath.outputUnit}
+          showLabel={false}
+          showHelpText={false}
+          grow={false}
+          inputProps={{
+            "aria-label": "Unit of the value",
+            placeholder: "Unit",
+            autoFocus,
+            className: CSS.BE(CLASS, "unit"),
+          }}
+        />
+      </Flex.Box>
     </Input.Item>
   );
 };
@@ -338,5 +408,22 @@ export const Fields = (): ReactElement => {
         <DateField path={formPath.due} label="Due" />
       </Flex.Box>
     </Flex.Box>
+  );
+};
+
+/**
+ * The fields that turn a reading into a value, one on each line of the stacked sections
+ * around them: the unit of the value and the curve. The input gives the other unit.
+ */
+export const InlineFields = ({
+  autoFocus = false,
+}: InlineFieldsProps): ReactElement => {
+  const { type } = Form.useFieldValue(formPath.curve);
+  const Params = CURVES[type];
+  return (
+    <>
+      <KindAndUnit autoFocus={autoFocus} />
+      <Params stacked />
+    </>
   );
 };

@@ -36,3 +36,51 @@
 .pluto-scale-fields__table {
     max-width: 72rem;
 }
+
+/* The kind and the unit line up with the two numbers of a point, once the names of the
+   kinds fit. */
+.pluto-scale-fields__kind {
+    contain: inline-size;
+    align-self: stretch;
+    width: 100%;
+
+    & > :first-child {
+        flex: 1 1 0;
+        min-width: 22rem;
+    }
+
+    & > :last-child {
+        flex: 1 1 0;
+        min-width: 0;
+    }
+}
+
+.pluto-scale-fields__unit {
+    width: 100%;
+}
+
+/* A slope can have many digits, and a number never clips. */
+.pluto-scale-fields__wide,
+:has(> .pluto-scale-fields__wide) {
+    width: 100%;
+}
+
+/* The points take the width that the form gives them, and share it. */
+.pluto-scale-fields__points--stacked {
+    contain: inline-size;
+    align-self: stretch;
+    width: 100%;
+
+    /* The box around a number is the item of the line, not the number itself. The value
+       goes under its reading before either number is cut off. */
+    & :has(> .pluto-scale-fields__number) {
+        flex: 1 1 18rem;
+        min-width: 0;
+    }
+
+    & .pluto-scale-fields__number {
+        flex: 1 1 0;
+        width: 0;
+        min-width: 0;
+    }
+}
