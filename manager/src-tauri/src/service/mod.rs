@@ -21,8 +21,8 @@ pub use macos::{
 };
 #[cfg(windows)]
 pub use windows::{
-    change, is_file_vault_on, is_firewall_open, is_taskbar_light, observe, process_start,
-    reveal, show, show_settings, state_dir,
+    change, is_file_vault_on, is_firewall_open, is_taskbar_light, observe, process_start, reveal,
+    show, show_settings, state_dir,
 };
 
 use std::fs::File;
