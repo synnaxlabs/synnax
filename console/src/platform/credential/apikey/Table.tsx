@@ -101,7 +101,9 @@ const useKeyActions = (subject: resource.ID): KeyActions => {
   const { data: currentKey } = User.useResultKey({});
   // The Core checks permissions only for another subject's keys.
   const own = currentKey === subject.key;
-  const canCreate = Access.useUpdateGranted(subject) || own;
+  const createGranted = Access.useCreateGranted(subject);
+  const updateGranted = Access.useUpdateGranted(subject);
+  const canCreate = (createGranted && updateGranted) || own;
   const canDelete = Access.useDeleteGranted(subject) || own;
   const query = { subject };
   const refreshKeys = Credential.APIKey.useRefresh();
