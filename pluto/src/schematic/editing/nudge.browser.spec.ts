@@ -10,11 +10,10 @@
 import { xy } from "@synnaxlabs/x";
 import { act, waitFor } from "@testing-library/react";
 import { beforeAll, describe, expect, it } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { page, userEvent, type UserEventClickOptions } from "vitest/browser";
 
 import { Schematic } from "@/schematic";
 import {
-  drag,
   frame,
   type NewNode,
   pipe,
@@ -51,14 +50,35 @@ describe("Schematic editing", () => {
     const FIRST = { x: 200, y: 118 };
     const MIDDLE = { x: 300, y: 160 };
 
+    /** inCanvas returns where a point of the diagram sits in the canvas element. */
+    const inCanvas = (at: xy.XY): xy.XY => {
+      const { left, top } = query(".react-flow").getBoundingClientRect();
+      return xy.sub(toScreen(at), { x: left, y: top });
+    };
+
     /** clickAt clicks a point of the diagram with the real pointer, so the browser
      * moves the focus. */
-    const clickAt = async (at: xy.XY): Promise<void> => {
+    const clickAt = async (
+      at: xy.XY,
+      options: UserEventClickOptions = {},
+    ): Promise<void> => {
+      const position = inCanvas(at);
+      await userEvent.click(query(".react-flow"), {
+        position,
+        force: true,
+        ...options,
+      });
+      await act(frame);
+    };
+
+    /** dragTo drags with the real pointer from one point of the diagram to another. */
+    const dragTo = async (from: xy.XY, to: xy.XY): Promise<void> => {
       const el = query(".react-flow");
-      const { left, top } = el.getBoundingClientRect();
-      const { x, y } = toScreen(at);
-      const position = { x: x - left, y: y - top };
-      await userEvent.click(el, { position, force: true });
+      await userEvent.dragAndDrop(el, el, {
+        sourcePosition: inCanvas(from),
+        targetPosition: inCanvas(to),
+        force: true,
+      });
       await act(frame);
     };
 
@@ -178,13 +198,13 @@ describe("Schematic editing", () => {
       await expectBends(s, steppedAt(114, 306));
     });
 
-    it("should come apart again after it joins the part beside it", async () => {
+    it("should join the part beside it and come apart again", async () => {
       const bends = [
         { x: 240, y: 118 },
         { x: 240, y: 200 },
         { x: 300, y: 200 },
-        { x: 300, y: 212 },
-        { x: 360, y: 212 },
+        { x: 300, y: 210 },
+        { x: 360, y: 210 },
         { x: 360, y: 318 },
       ];
       const low = (y: number): xy.XY[] => {
@@ -196,13 +216,19 @@ describe("Schematic editing", () => {
         ]);
         return bends.map((b) => ({ ...b, y: level.get(b.y) ?? b.y }));
       };
+      const joined = (): xy.XY[] => low(210).filter(({ x }) => x !== 300);
       const s = await render(bends);
       await clickAt({ x: 255, y: 200 });
       await press("{ArrowDown}");
       await expectBends(s, low(204));
-      await press("{ArrowDown}{ArrowDown}");
+      await press("{ArrowDown}");
+      await expectBends(s, joined());
+      expect(filled()).toEqual([`${PART} 2`]);
+      await press("{ArrowDown}");
       await expectBends(s, low(216));
-      await press("{ArrowUp}{ArrowUp}");
+      await press("{ArrowUp}");
+      await expectBends(s, joined());
+      await press("{ArrowUp}");
       await expectBends(s, low(204));
     });
 
@@ -217,13 +243,11 @@ describe("Schematic editing", () => {
 
     it("should go on from a drag of the part", async () => {
       const s = await render();
-      const from = toScreen(MIDDLE);
-      await drag(from, xy.translate(from, { x: 33, y: 0 }));
+      await dragTo(MIDDLE, xy.translate(MIDDLE, { x: 33, y: 0 }));
       await waitFor(() => expect(selectedKeys()).toEqual(["e"]));
       expect(filled()).toEqual([`${PART} 1`]);
       const dropped = (await s.stored()).edges[0].config.bends[0].x;
       expect(dropped).toBeGreaterThan(320);
-      (query('.react-flow__edge[data-id="e"]') as HTMLElement).focus();
       await press("{Shift>}{ArrowRight}{/Shift}");
       await expectBends(s, middleAt(dropped + 1));
     });
@@ -237,6 +261,25 @@ describe("Schematic editing", () => {
       await expectBends(s, BENDS);
       await press("{ArrowRight}");
       await expectBends(s, middleAt(306));
+    });
+
+    it("should keep the picked part on a right-click of another part", async () => {
+      await render();
+      await clickAt(MIDDLE);
+      await clickAt(FIRST, { button: "right" });
+      expect(filled()).toEqual([`${PART} 1`]);
+    });
+
+    it("should move only the symbol once a symbol joins the selection", async () => {
+      const s = await render();
+      await clickAt(MIDDLE);
+      await clickAt({ x: 435, y: 318 }, { modifiers: ["Shift"] });
+      await waitFor(() => expect(selectedKeys()).toEqual(["b", "e"]));
+      await press("{ArrowRight}");
+      await waitFor(async () =>
+        expect((await s.stored()).nodes[1].position.x).toBeGreaterThan(400),
+      );
+      await expectBends(s, BENDS);
     });
 
     it("should move nothing once the line is not selected", async () => {

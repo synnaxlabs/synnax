@@ -210,6 +210,98 @@ describe("Pen", () => {
     });
   });
 
+  describe("nudge", () => {
+    const bent = [at(0, 0), at(50, 0), at(50, 100), at(100, 100)];
+
+    const nudge = (
+      points: xy.XY[],
+      index: number,
+      by: xy.XY,
+      corner = false,
+    ): xy.XY[] | null => Pen.nudge(points, { index, corner, by, stub: 14 });
+
+    const expectPath = (path: xy.XY[] | null, expected: xy.XY[]): void => {
+      expect(path).toHaveLength(expected.length);
+      expected.forEach((p, i) => {
+        expect(path?.[i].x).toBeCloseTo(p.x);
+        expect(path?.[i].y).toBeCloseTo(p.y);
+      });
+    };
+
+    it("should move a part sideways only", () => {
+      const moved = [at(0, 0), at(56, 0), at(56, 100), at(100, 100)];
+      expectPath(nudge(bent, 1, at(6, 0)), moved);
+      expectPath(nudge(bent, 1, at(6, 9)), moved);
+      expectPath(nudge(bent, 1, at(0, 9)), bent);
+    });
+
+    it("should move a corner on both axes", () => {
+      expectPath(nudge(bent, 1, at(6, 9), true), [
+        at(0, 0),
+        at(14, 0),
+        at(14, 9),
+        at(56, 9),
+        at(56, 100),
+        at(100, 100),
+      ]);
+    });
+
+    it("should move a 45° part by the whole step along the axis of the key", () => {
+      const slanted = [at(0, 0), at(50, 0), at(100, 50), at(150, 50)];
+      expectPath(nudge(slanted, 1, at(6, 0)), [
+        at(0, 0),
+        at(56, 0),
+        at(106, 50),
+        at(150, 50),
+      ]);
+    });
+
+    it("should join the part beside it from half a pixel away, and no further", () => {
+      const step = (y: number): xy.XY[] => [
+        at(0, 0),
+        at(20, 0),
+        at(20, 50),
+        at(60, 50),
+        at(60, y),
+        at(100, y),
+        at(100, 120),
+        at(140, 120),
+      ];
+      expectPath(nudge(step(60.4), 2, at(0, 10)), [
+        at(0, 0),
+        at(20, 0),
+        at(20, 60.4),
+        at(100, 60.4),
+        at(100, 120),
+        at(140, 120),
+      ]);
+      expect(nudge(step(60.6), 2, at(0, 10))).toHaveLength(8);
+    });
+
+    it("should stop a part a stub from either handle", () => {
+      expect(nudge(bent, 1, at(-36, 0))).not.toBeNull();
+      expect(nudge(bent, 1, at(-37, 0))).toBeNull();
+      expect(nudge(bent, 1, at(36, 0))).not.toBeNull();
+      expect(nudge(bent, 1, at(37, 0))).toBeNull();
+    });
+
+    it("should let a part that sits closer than a stub move only away", () => {
+      const near = [at(0, 0), at(10, 0), at(10, 100), at(100, 100)];
+      expect(nudge(near, 1, at(-1, 0))).toBeNull();
+      expectPath(nudge(near, 1, at(1, 0)), [
+        at(0, 0),
+        at(11, 0),
+        at(11, 100),
+        at(100, 100),
+      ]);
+    });
+
+    it("should keep a straight line with no room for a stub at each handle", () => {
+      expect(nudge([at(0, 0), at(28, 0)], 0, at(0, 6))).toBeNull();
+      expect(nudge([at(0, 0), at(29, 0)], 0, at(0, 6))).toHaveLength(6);
+    });
+  });
+
   describe("toggleCorner", () => {
     const square = [at(0, 0), at(100, 0), at(100, 100), at(200, 100)];
     const cut = [at(0, 0), at(76, 0), at(100, 24), at(100, 100), at(200, 100)];

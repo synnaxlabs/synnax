@@ -451,6 +451,7 @@ export const Edge = ({
   const { points } = line;
   // A press picks what the arrow keys move, and a drag moves it.
   const handleGrab = (e: PointerEvent): void => {
+    if (e.button !== 0) return;
     const grabbed = grabbedBy(xy.construct(e), e.currentTarget);
     if (grabbed != null) setPicked(pick(points, grabbed));
     dragStart(e);

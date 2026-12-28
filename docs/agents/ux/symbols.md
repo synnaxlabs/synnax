@@ -1049,9 +1049,9 @@
   snap is off. A control stays shown while its menu is open.
 - The canvas menu of the empty canvas has Zoom to fit, and Zoom to 100% in edit mode.
 - A drag on a line slides the part under the pointer and selects the line on release. A
-  click only selects. ⌥-drag on a line draws a branch, as ⌥-drag on a symbol pulls a
-  copy.
-- A press on a part or a corner of a line picks it, and its handle fills. The arrow keys
+  click selects the line and moves nothing. ⌥-drag on a line draws a branch, as ⌥-drag
+  on a symbol pulls a copy.
+- A click on a part or a corner of a line picks it, and its handle fills. The arrow keys
   then move it in the steps that move a symbol: a part sideways, a corner in each
   direction. A dragged part stays picked. A part that lines up with the part beside it
   joins it, and the opposite key takes them apart. A part stops a stub from a connection
