@@ -10,6 +10,7 @@
 package storage_test
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"testing/iotest"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
@@ -178,10 +180,19 @@ var _ = Describe("WriteBackup", func() {
 		expectNoCheckpoint()
 	})
 
-	It("Should hold no version when no Core recorded one", func(ctx SpecContext) {
+	It("Should hold the unknown version when no Core recorded one", func(
+		ctx SpecContext,
+	) {
 		l := OpenLayer(ctx)
 		DeferCleanup(l.Close)
-		Expect(archiveEntries(backUp(ctx, l.Layer))).To(HaveEach(HavePrefix("kv/")))
+		file := backUp(ctx, l.Layer)
+		entries := readArchive(file)
+		last := entries[len(entries)-1]
+		Expect(last.header.Name).To(Equal("VERSION"))
+		Expect(string(last.data)).To(Equal(storage.UnknownVersion))
+		dir := unpack(file)
+		openAt(ctx, dir, version)
+		Expect(recordedVersion(dir)).To(Equal(version))
 	})
 
 	It("Should leave the store as it was when the disk has no room for the copy", func(
@@ -247,5 +258,130 @@ var _ = Describe("WriteBackup", func() {
 			KVFS:        keepingFS{FS: vfs.Default},
 			LogFileSize: LogFileSize,
 		})))
+	})
+})
+
+var _ = Describe("CheckBackup", func() {
+	// archive returns a tar archive of entries. An entry with no type is a file.
+	archive := func(entries ...archiveEntry) []byte {
+		GinkgoHelper()
+		var b bytes.Buffer
+		w := tar.NewWriter(&b)
+		for _, e := range entries {
+			header := *e.header
+			if header.Typeflag == 0 {
+				header.Typeflag = tar.TypeReg
+			}
+			header.Mode = 0o600
+			header.Size = int64(len(e.data))
+			Expect(w.WriteHeader(&header)).To(Succeed())
+			MustSucceed(w.Write(e.data))
+		}
+		Expect(w.Close()).To(Succeed())
+		return b.Bytes()
+	}
+	file := func(name, data string) archiveEntry {
+		return archiveEntry{header: &tar.Header{Name: name}, data: []byte(data)}
+	}
+	table := file("kv/000001.sst", strings.Repeat("a", 2000))
+	version := file("VERSION", "0.63.0\n")
+
+	DescribeTable("a backup that WriteBackup made", func(
+		ctx SpecContext,
+		opened, expected string,
+	) {
+		l := DeferCloseContext(openLayer(ctx, newDataDir(), opened))
+		Expect(l.KV.Set(ctx, []byte("key"), []byte("value"))).To(Succeed())
+		var b bytes.Buffer
+		Expect(l.WriteBackup(ctx, &b)).To(Succeed())
+		half := bytes.NewReader(b.Bytes()[:b.Len()/2])
+		Expect(storage.CheckBackup(half)).Error().
+			To(MatchError(storage.ErrInvalidBackup))
+		Expect(storage.CheckBackup(&b)).To(Equal(expected))
+	},
+		Entry("of a release", "0.63.0", "0.63.0"),
+		Entry("of a candidate", "0.63.0-rc.1", "0.63.0-rc.1"),
+		Entry("of a dev Core", "0.0.0", storage.UnknownVersion),
+	)
+
+	It("Should refuse a backup that is cut off at any byte of its entries", func() {
+		whole := archive(table, version)
+		// The last byte of the version comes before its padding and the two empty
+		// blocks that end an archive.
+		entries := bytes.LastIndexByte(whole, '\n') + 1
+		for end := range entries {
+			Expect(storage.CheckBackup(bytes.NewReader(whole[:end]))).Error().
+				To(MatchError(storage.ErrInvalidBackup), "cut off at %d", end)
+		}
+		Expect(storage.CheckBackup(bytes.NewReader(whole[:entries]))).
+			To(Equal("0.63.0"))
+		Expect(storage.CheckBackup(bytes.NewReader(whole))).To(Equal("0.63.0"))
+	})
+
+	DescribeTable("a file that is not a whole backup", func(
+		message string,
+		entries ...archiveEntry,
+	) {
+		Expect(storage.CheckBackup(bytes.NewReader(archive(entries...)))).Error().
+			To(SatisfyAll(
+				MatchError(storage.ErrInvalidBackup),
+				MatchError(ContainSubstring(message)),
+			))
+	},
+		Entry("with no entry", "no VERSION at the end"),
+		Entry("with no version", "no VERSION at the end", table),
+		Entry("with an entry after the version", "no VERSION at the end",
+			version, table),
+		Entry("with no store", "no files in kv", version),
+		Entry("with an empty store", "no files in kv",
+			archiveEntry{header: &tar.Header{Name: "kv/", Typeflag: tar.TypeDir}},
+			version),
+		Entry("with an invalid version", `invalid version "newest" in VERSION`,
+			table, file("VERSION", "newest")),
+		Entry("with an empty version", `invalid version "" in VERSION`,
+			table, file("VERSION", "")),
+		Entry("with a version that has no end", "in VERSION",
+			table, file("VERSION", strings.Repeat("0", 1<<20))),
+		Entry("with an entry above the folder",
+			`archive entry "../escape" is not a local path`,
+			table, file("../escape", ""), version),
+		Entry("with an absolute path",
+			`archive entry "/etc/escape" is not a local path`,
+			table, file("/etc/escape", ""), version),
+		Entry("with a path that leaves the store",
+			`archive entry "kv/../secrets.key" is not a local path`,
+			table, file("kv/../secrets.key", ""), version),
+		Entry("with a link",
+			`archive entry "kv/link" is not a directory or a file`,
+			table,
+			archiveEntry{header: &tar.Header{
+				Name:     "kv/link",
+				Typeflag: tar.TypeSymlink,
+				Linkname: "/etc",
+			}},
+			version),
+	)
+
+	It("Should refuse a file that is not an archive", func() {
+		Expect(storage.CheckBackup(strings.NewReader(strings.Repeat("text", 1000)))).
+			Error().To(MatchError(storage.ErrInvalidBackup))
+	})
+
+	It("Should take a backup of a newer Core that holds more files", func() {
+		Expect(storage.CheckBackup(bytes.NewReader(archive(
+			table, file("settings.json", "{}"), file("VERSION", "9.0.0"),
+		)))).To(Equal("9.0.0"))
+	})
+
+	It("Should return the error of the reader", func() {
+		broken := errors.New("broken")
+		whole := archive(table, version)
+		Expect(storage.CheckBackup(io.MultiReader(
+			bytes.NewReader(whole[:1024]),
+			iotest.ErrReader(broken),
+		))).Error().To(SatisfyAll(
+			MatchError(broken),
+			Not(MatchError(storage.ErrInvalidBackup)),
+		))
 	})
 })

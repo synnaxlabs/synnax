@@ -111,8 +111,7 @@ func archiveHolds(fsys xfs.FS, name, dir string) (held bool, err error) {
 }
 
 // extractArchive writes each entry of the tar archive at name in fsys that keep accepts
-// to dst. It returns an error for such an entry that is not a directory or a file, and
-// for any entry whose name is not a local path.
+// to dst. It returns an error for an entry that entryPath refuses.
 func extractArchive(
 	fsys xfs.FS,
 	name string,
@@ -133,25 +132,38 @@ func extractArchive(
 		if err != nil {
 			return err
 		}
-		entry := strings.TrimSuffix(hdr.Name, "/")
-		if !filepath.IsLocal(entry) {
-			return errors.Newf("archive entry %q is not a local path", hdr.Name)
+		entry, err := entryPath(hdr)
+		if err != nil {
+			return err
 		}
 		if !keep(entry) {
 			continue
 		}
-		switch hdr.Typeflag {
-		case tar.TypeDir:
+		if hdr.Typeflag == tar.TypeDir {
 			_, err = dst.Sub(entry)
-		case tar.TypeReg:
+		} else {
 			err = extractFile(tr, dst, entry)
-		default:
-			err = errors.Newf("archive entry %q is not a directory or a file", hdr.Name)
 		}
 		if err != nil {
 			return err
 		}
 	}
+}
+
+// entryPath returns the path of the archive entry hdr. It returns an error for an entry
+// that is not a directory or a file, and for a path that can leave its directory.
+func entryPath(hdr *tar.Header) (string, error) {
+	entry := strings.TrimSuffix(hdr.Name, "/")
+	if !filepath.IsLocal(entry) || path.Clean(entry) != entry {
+		return "", errors.Newf("archive entry %q is not a local path", hdr.Name)
+	}
+	if hdr.Typeflag != tar.TypeDir && hdr.Typeflag != tar.TypeReg {
+		return "", errors.Newf(
+			"archive entry %q is not a directory or a file",
+			hdr.Name,
+		)
+	}
+	return entry, nil
 }
 
 func extractFile(r io.Reader, dst xfs.FS, name string) (err error) {
