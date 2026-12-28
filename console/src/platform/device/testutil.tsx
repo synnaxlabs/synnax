@@ -10,7 +10,7 @@
 import { ni, rack, resource, status, type Synnax, task } from "@synnaxlabs/client";
 import { waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
-import { Menu as PMenu } from "@synnaxlabs/lyra/menu";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Access, Errors, Flux } from "@synnaxlabs/pluto";
 import { deep, id, TimeSpan, verbs } from "@synnaxlabs/x";
@@ -380,7 +380,7 @@ export const renderMenuItem = async (
     rendered = render(
       <>
         <Errors.SuspenseBoundary loading={null}>
-          <PMenu.Menu>{node}</PMenu.Menu>
+          <Menu.Menu>{node}</Menu.Menu>
         </Errors.SuspenseBoundary>
         <Modals.Stack />
         <ModalStoreProbe />

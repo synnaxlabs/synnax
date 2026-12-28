@@ -101,6 +101,8 @@ const entryReadChannelZSchema = baseReadChannelZ.extend({
    * if any.
    */
   scale: zod.nullToUndefined(scale.keyZ),
+  /** raw says where the task saves the readings, if it does. */
+  raw: zod.nullToUndefined(scale.rawReadingsZ),
 });
 type EntryReadChannelZSchema = typeof entryReadChannelZSchema;
 export interface EntryReadChannelZ extends EntryReadChannelZSchema {}

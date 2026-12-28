@@ -9,7 +9,7 @@
 
 import { resource } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Menu as PMenu } from "@synnaxlabs/lyra/menu";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { TimeStamp } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -23,12 +23,12 @@ import { createConsoleWrapper, renderSuspended, renderWithConsole } from "@/test
 const client = createTestClient();
 
 const createItem = (target: Tree.Resource, properties: unknown): ReactElement => (
-  <PMenu.Menu>
+  <Menu.Menu>
     <Tree.CopyJSONContextMenuItem
       resource={target}
       retrieve={async () => await Promise.resolve(properties)}
     />
-  </PMenu.Menu>
+  </Menu.Menu>
 );
 
 const renderCopyItem = async (

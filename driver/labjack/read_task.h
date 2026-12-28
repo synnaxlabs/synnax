@@ -134,6 +134,10 @@ struct InputChan {
     const synnax::channel::Key synnax_key;
     /// @brief the scale of the readings, if any.
     std::optional<synnax::scale::Key> scale;
+    /// @brief where the task saves the readings, if it does.
+    std::optional<synnax::scale::RawReadings> raw;
+    /// @brief the settings that change the readings.
+    x::json::json settings;
 
     explicit InputChan(const ::synnax::labjack::BaseReadChannel &cfg):
         enabled(!cfg.disabled), port(cfg.port), synnax_key(cfg.channel) {}
@@ -201,6 +205,7 @@ struct ThermocoupleChan final : InputChan {
                                       "NaN until the voltage is in range.",
         } {
         this->scale = cfg.scale;
+        this->raw = cfg.raw;
     }
 
     /// @brief returns the register that reads the CJC on the model. A T8 has a
@@ -288,6 +293,7 @@ struct AIChan final : InputChan {
     explicit AIChan(const ::synnax::labjack::AnalogReadChannel &cfg):
         InputChan(cfg), range(cfg.range), neg_chan(cfg.neg_chan.value_or(LJM_GND)) {
         this->scale = cfg.scale;
+        this->raw = cfg.raw;
     }
 
     x::errors::Error apply(
@@ -440,6 +446,10 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             ) mutable -> std::pair<std::unique_ptr<InputChan>, bool> {
                 auto ch = parse_input_chan(ch_cfg);
                 if (ch == nullptr) return {nullptr, false};
+                ch->settings = common::reading_settings(
+                    ch_cfg.get_json(),
+                    this->device.has_value() ? this->device->to_string() : ""
+                );
                 if (ch->enabled && !keys.insert(ch->synnax_key).second) {
                     ch_cfg.field_err(
                         "channel",
@@ -492,9 +502,16 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         this->inputs.reserve(this->channels.size());
         for (size_t i = 0; i < this->channels.size(); ++i)
             this->inputs.push_back(
-                {.ch = std::move(sy_channels[i]), .scale = this->channels[i]->scale}
+                {.ch = std::move(sy_channels[i]),
+                 .scale = this->channels[i]->scale,
+                 .raw = this->channels[i]->raw,
+                 .settings = this->channels[i]->settings}
             );
-        if (const auto scale_err = common::bind_curves(client->scales, this->inputs)) {
+        if (const auto scale_err = common::bind_inputs(
+                client->channels,
+                client->scales,
+                this->inputs
+            )) {
             parser.field_err("channels", scale_err.data());
             return;
         }

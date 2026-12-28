@@ -219,6 +219,7 @@ describe("createReadChannel", () => {
     const last = {
       ...EtherCAT.Task.createEntryReadChannel(DEV, STATUS_ENTRY),
       channel: 42,
+      raw: { channel: 43 },
       name: "copied",
     };
     const ch = EtherCAT.Task.createReadChannel([last]);
@@ -226,6 +227,7 @@ describe("createReadChannel", () => {
       type: "entry",
       device: DEV,
       channel: 0,
+      raw: { channel: 0 },
       name: "",
       index: 0,
       subIndex: 0,

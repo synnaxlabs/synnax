@@ -28,6 +28,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/spatial/types.gen.h"
 
+#include "driver/common/input.h"
 #include "driver/ni/channel/units.h"
 #include "driver/ni/channel/verify.h"
 #include "driver/ni/daqmx/sugared.h"
@@ -1357,6 +1358,10 @@ struct Input {
     /// @brief the key of the scale that turns a reading into a value of the Synnax
     /// channel, or nullopt when the channel holds the readings.
     std::optional<synnax::scale::Key> scale;
+    /// @brief where the task saves the readings, or nullopt when it does not.
+    std::optional<synnax::scale::RawReadings> raw;
+    /// @brief the settings that change the readings.
+    x::json::json settings;
 
     void bind_remote_info(const synnax::channel::Channel &c, const std::string &loc) {
         this->ch = c;
@@ -1486,9 +1491,11 @@ parse_input(x::json::Parser &cfg, const std::string &task_type) {
             out->synnax_key = v.channel;
             out->dev_key = v.device;
             if constexpr (requires { v.scale; }) out->scale = v.scale;
+            if constexpr (requires { v.raw; }) out->raw = v.raw;
         },
         out->channel
     );
+    out->settings = common::reading_settings(cfg.get_json());
     return out;
 }
 
