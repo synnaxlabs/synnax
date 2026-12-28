@@ -161,6 +161,12 @@ class TestSeries:
         assert s.data_type == telem.DataType.FLOAT64
         assert list(s) == [1.0, 2.0]
 
+    def test_construction_from_multi_series_with_two_series(self) -> None:
+        """Should raise a ValueError for a MultiSeries with more than one series"""
+        ms = telem.MultiSeries([telem.Series([1]), telem.Series([2])])
+        with pytest.raises(ValueError, match="more than one series"):
+            telem.Series(ms)
+
     def test_construction_from_series_with_invalid_data_type(self) -> None:
         """Should raise a TypeError when a Series cannot convert to the data type"""
         with pytest.raises(TypeError, match="Cannot convert"):
