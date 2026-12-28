@@ -932,20 +932,6 @@ var _ = Describe("Crash adapter on the channel services", func() {
 	})
 })
 
-// commitSamples writes two samples of key, 1s and 2s, on a clock that no channel has.
-func commitSamples(
-	ctx context.Context,
-	db *cesium.DB,
-	key channel.Key,
-	samples telem.Series,
-) error {
-	clock := cesium.ChannelKey(distchannel.NewKey(key.Lease(), 60_000))
-	return commitFrame(ctx, db, clock, telem.SecondTS, telem.MultiFrame(
-		[]cesium.ChannelKey{clock, cesium.ChannelKey(key)},
-		[]telem.Series{telem.NewSeriesSecondsTSV(1, 2), samples},
-	))
-}
-
 // deleteCases counts the crash images that a recovery finds in each state of a delete
 // of a channel. The Core removes the record and saves a pending drop in one commit.
 // Cesium logs a delete intent, the Core clears the pending drop, and Cesium removes the
