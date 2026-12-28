@@ -50,6 +50,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -475,8 +476,7 @@ var _ = Describe("Applier", func() {
 				Path: "arc/interlock.json", Rack: new(rack.Key(9)),
 			}}})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("arc/interlock.json")),
-				MatchError(ContainSubstring("cannot use rack 9")),
+				MatchError(ContainSubstring("arc/interlock.json: cannot use rack 9")),
 			))
 			Expect(apply(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -1314,16 +1314,29 @@ var _ = Describe("Applier", func() {
 			double = c.createChannel(ctx, "pt_1_double", telem.Float32T, feed, &p.Key,
 				&calculation.Calculation{Expression: "return feed.pt_1 * 2"})
 		})
+		// calculations returns the expression of each calculation in a project, by its
+		// channel. The Core has calculations of its own in Global.
 		calculations := func(ctx SpecContext) map[channel.Key]string {
 			GinkgoHelper()
+			var channels []channel.Channel
+			Expect(c.Channel.NewRetrieve().Entries(&channels).Exec(ctx, c.db)).
+				To(Succeed())
+			inProject := set.New[channel.Key]()
+			for _, ch := range channels {
+				if ch.Project != nil {
+					inProject.Add(ch.Key())
+				}
+			}
 			var all []calculation.Calculation
 			Expect(c.Calculation.NewRetrieve().Entries(&all).Exec(ctx, c.db)).
 				To(Succeed())
-			return lo.SliceToMap(all, func(
-				c calculation.Calculation,
-			) (channel.Key, string) {
-				return c.Output, c.Expression
-			})
+			out := make(map[channel.Key]string)
+			for _, calc := range all {
+				if inProject.Contains(calc.Output) {
+					out[calc.Output] = calc.Expression
+				}
+			}
+			return out
 		}
 		named := func(ctx SpecContext, name string) []channel.Channel {
 			GinkgoHelper()
@@ -1356,6 +1369,7 @@ var _ = Describe("Applier", func() {
 			w := DeferClose(MustSucceed(c.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Keys:           channel.Keys{ch.Key()},
 				Start:          telem.Now(),
+				ArrivalTimed:   new(true),
 				ControlSubject: control.Subject{Name: "stand"},
 			})))
 			Expect(w.Write(frame.NewUnary(
@@ -1448,11 +1462,13 @@ var _ = Describe("Applier", func() {
 		It("Should keep a renamed channel and what the files link to it", func(
 			ctx SpecContext,
 		) {
-			l := log.Log{
-				Name:     "Events",
-				Project:  &p.Key,
-				Channels: []log.ChannelEntry{{Channel: pt.Key()}},
-			}
+			l := defaults.Fill(log.Log{
+				Name:    "Events",
+				Project: &p.Key,
+				Channels: []log.ChannelEntry{
+					defaults.Fill(log.ChannelEntry{Channel: pt.Key()}),
+				},
+			})
 			c.write(ctx, func(tx gorp.Tx) error {
 				return c.Log.NewWriter(tx).Create(ctx, &l)
 			})
@@ -1754,11 +1770,13 @@ var _ = Describe("Applier", func() {
 		) {
 			c.createChannel(ctx, "spare", telem.Float32T, feed, &p.Key, nil)
 			spare := named(ctx, "spare")[0]
-			l := log.Log{
-				Name:     "Events",
-				Project:  &p.Key,
-				Channels: []log.ChannelEntry{{Channel: spare.Key()}},
-			}
+			l := defaults.Fill(log.Log{
+				Name:    "Events",
+				Project: &p.Key,
+				Channels: []log.ChannelEntry{
+					defaults.Fill(log.ChannelEntry{Channel: spare.Key()}),
+				},
+			})
 			c.write(ctx, func(tx gorp.Tx) error {
 				return c.Log.NewWriter(tx).Create(ctx, &l)
 			})
@@ -1804,11 +1822,13 @@ var _ = Describe("Applier", func() {
 			remove(unit.Files, "channels/site/channels.json", "spare")
 			seen := MustSucceed(plan(ctx, unit, session.UnitOptions{}))
 			c.write(ctx, func(tx gorp.Tx) error {
-				return c.Log.NewWriter(tx).Create(ctx, &log.Log{
-					Name:     "Events",
-					Project:  &p.Key,
-					Channels: []log.ChannelEntry{{Channel: spare.Key()}},
-				})
+				return c.Log.NewWriter(tx).Create(ctx, new(defaults.Fill(log.Log{
+					Name:    "Events",
+					Project: &p.Key,
+					Channels: []log.ChannelEntry{
+						defaults.Fill(log.ChannelEntry{Channel: spare.Key()}),
+					},
+				})))
 			})
 			Expect(apply(ctx, unit, session.UnitOptions{Token: seen.Token})).
 				Error().To(BeAssignableToTypeOf(impact.PlanChangedError{}))
@@ -1828,17 +1848,13 @@ var _ = Describe("Applier", func() {
 				}
 				unit.Files[standFolder+"/arc/interlock.arc"] = "feed.spare -> feed.pt_1\n"
 				remove(unit.Files, file, "spare")
-				opts := session.UnitOptions{Picks: []impact.UnitPick{{
-					Path: "arc/interlock.json", Rack: new(embeddedRack),
-				}}}
-				seen := MustSucceed(plan(ctx, unit, opts))
+				seen := MustSucceed(plan(ctx, unit, session.UnitOptions{}))
 				Expect(line(seen, "arc/interlock.json").Change).
 					To(Equal(impact.UnitChangeCreate))
 				Expect(line(seen, entry+"spare").Change).
 					To(Equal(impact.UnitChangeDelete))
 				Expect(seen.Holders.Entries).To(BeEmpty())
-				opts.Token = seen.Token
-				MustSucceed(apply(ctx, unit, opts))
+				MustSucceed(apply(ctx, unit, session.UnitOptions{Token: seen.Token}))
 			},
 		)
 
