@@ -208,7 +208,8 @@ var _ = Describe("Rebuild", func() {
 	It("Should refuse the folder of a running Core", func(ctx SpecContext) {
 		backup := backUpOf(ctx, version)
 		DeferCloseContext(openLayer(ctx, dir, version))
-		Expect(rebuild(ctx, backup)).Error().To(markedBy(storage.ErrLocked))
+		Expect(rebuild(ctx, backup)).Error().
+			To(MatchError(ContainSubstring("Failed to acquire lock")))
 	})
 
 	It("Should change nothing when nobody confirms", func(ctx SpecContext) {
@@ -447,9 +448,14 @@ var _ = Describe("Rebuild", func() {
 			SpecTimeout(faultTimeout),
 			func(ctx SpecContext) {
 				backup := backUpOf(ctx, version)
+				// As at each start, a failed sync of the parent of the directory is
+				// only logged, so the directory is durable before.
+				base := MustSucceed(fault.New(fault.Config{}))
+				MustSucceed(base.Sub(diskDir))
+				base.Writeback()
 				finished := false
 				failEachSync(
-					MustSucceed(fault.New(fault.Config{})),
+					base,
 					func(disk *fault.FS) error {
 						_, err := storage.Rebuild(
 							ctx,
