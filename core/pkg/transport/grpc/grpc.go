@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/color"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
+	"github.com/synnaxlabs/synnax/pkg/api/git/remote"
 	"github.com/synnaxlabs/synnax/pkg/api/group"
 	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
@@ -352,6 +353,18 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		apistatus.DispatchRequest,
 		apistatus.DispatchResponse,
 	]{}
+
+	// GIT REMOTE
+	t.GitRemoteCreate = noop.UnaryServer[
+		remote.CreateRequest,
+		remote.CreateResponse,
+	]{}
+	t.GitRemoteRetrieve = noop.UnaryServer[
+		remote.RetrieveRequest,
+		remote.RetrieveResponse,
+	]{}
+	t.GitRemoteDispatch = noop.UnaryServer[remote.DispatchRequest, struct{}]{}
+	t.GitRemoteDelete = noop.UnaryServer[remote.DeleteRequest, struct{}]{}
 
 	// SIFT ENVIRONMENT
 	t.SiftEnvironmentCreate = noop.UnaryServer[

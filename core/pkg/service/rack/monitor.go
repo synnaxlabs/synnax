@@ -343,7 +343,7 @@ func (m *monitor) handleChange(
 			resource.TypeModbusServer, resource.TypeNIChassis, resource.TypeNIDevice,
 			resource.TypeOPCUAServer, resource.TypeArcDirectory, resource.TypeSecret,
 			resource.TypeCertificate, resource.TypeColor, resource.TypeICD,
-			resource.TypeCommit, resource.TypeSiftEnvironment,
+			resource.TypeCommit, resource.TypeSiftEnvironment, resource.TypeGitRemote,
 			resource.TypeEnumeration,
 			resource.TypeScale,
 			resource.TypeMqttBroker,
