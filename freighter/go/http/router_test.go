@@ -154,6 +154,14 @@ var _ = Describe("Router", func() {
 				),
 			)
 
+			It("should fill and keep ResponseWriteDeadline", func() {
+				set := fhttp.RouterConfig{ResponseWriteDeadline: 50 * time.Millisecond}
+				Expect(fhttp.RouterConfig{}.Override(set).ResponseWriteDeadline).
+					To(Equal(50 * time.Millisecond))
+				Expect(set.Override(fhttp.RouterConfig{}).ResponseWriteDeadline).
+					To(Equal(50 * time.Millisecond))
+			})
+
 			It("should let a non-zero override win over a non-zero receiver", func() {
 				base := fhttp.RouterConfig{StreamWriteDeadline: 5 * time.Millisecond}
 				override := fhttp.RouterConfig{
@@ -1006,6 +1014,25 @@ var _ = Describe("ConnContext", func() {
 			func(l net.Listener) net.Listener { return netConnListener{Listener: l} },
 		),
 	)
+})
+
+var _ = Describe("TLSConn", func() {
+	var plain net.Conn
+	BeforeEach(func() {
+		plain, _ = net.Pipe()
+		DeferCleanup(plain.Close)
+	})
+	It("should find the TLS connection under a wrapped connection", func() {
+		want := tls.Server(plain, &tls.Config{})
+		Expect(MustBeOK(fhttp.TLSConn(want))).To(BeIdenticalTo(want))
+		wrapped := netConn{Conn: &cmux.MuxConn{Conn: netConn{Conn: want}}}
+		Expect(MustBeOK(fhttp.TLSConn(wrapped))).To(BeIdenticalTo(want))
+	})
+	It("should find none under a plain connection", func() {
+		got, ok := fhttp.TLSConn(netConn{Conn: plain})
+		Expect(ok).To(BeFalse())
+		Expect(got).To(BeNil())
+	})
 })
 
 var _ = Describe("Router.Run", func() {

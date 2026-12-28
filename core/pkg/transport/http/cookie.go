@@ -58,7 +58,6 @@ func unary[RQ, RS freighter.Payload](
 	opts ...http.UnaryServerOption,
 ) freighter.UnaryServer[RQ, RS] {
 	s := router.NewUnaryServer[RQ, RS](path, opts...)
-	s.Use(sessionCookieMiddleware())
 	return &route[RQ, RS]{UnaryServer: s, path: strings.TrimPrefix(path, apiBase)}
 }
 
@@ -67,9 +66,7 @@ func stream[RQ, RS freighter.Payload](
 	path string,
 	opts ...http.StreamServerOption,
 ) freighter.StreamServer[RQ, RS] {
-	s := router.NewStreamServer[RQ, RS](path, opts...)
-	s.Use(sessionCookieMiddleware())
-	return s
+	return router.NewStreamServer[RQ, RS](path, opts...)
 }
 
 // sessionCookieMiddleware refreshes or clears the cookie only for a client that sent
@@ -141,9 +138,25 @@ func sessionCookieMiddleware() freighter.Middleware {
 }
 
 // checkCookieOrigin returns [svcauth.ErrAccessDenied] when a page on an origin other
-// than host sent the request of ctx.
+// than host sent the request of ctx, or when a page could have sent it and nothing says
+// which. Browsers send Origin on every WebSocket upgrade and POST, but they can leave
+// it out of a GET, which only a raw call can be. Sec-Fetch-Site then tells, but only a
+// Core with TLS or on localhost gets it, so a page of any other Core makes a raw call
+// as a POST.
 func checkCookieOrigin(ctx freighter.Context, host string) error {
 	origin, _ := ctx.GetDefault("Origin", "").(string)
+	if origin == "" {
+		site, _ := ctx.GetDefault("Sec-Fetch-Site", "").(string)
+		// The value none is a person who opens the address, not a page.
+		if site == "same-origin" || site == "none" ||
+			(site == "" && ctx.Protocol != http.RawProtocol) {
+			return nil
+		}
+		return errors.Wrap(
+			svcauth.ErrAccessDenied,
+			"session cookie sent with no sign that a page of this Core sent it",
+		)
+	}
 	if !sameOrigin(origin, host) {
 		return errors.Wrapf(
 			svcauth.ErrAccessDenied,
@@ -156,15 +169,11 @@ func checkCookieOrigin(ctx freighter.Context, host string) error {
 	return nil
 }
 
-// sameOrigin reports whether a request came from a page on the Core's own host and
-// port, or from no page at all. Browsers send Origin on every WebSocket upgrade and
-// POST. The origin's scheme gives the default port for a side that omits one. The
-// Core's own scheme is not compared, so a proxy that ends TLS keeps working. A proxy
-// must forward the Host header the browser sent.
+// sameOrigin reports whether origin is the Core's own host and port. The origin's
+// scheme gives the default port for a side that omits one. The Core's own scheme is not
+// compared, so a proxy that ends TLS keeps working. A proxy must forward the Host
+// header the browser sent.
 func sameOrigin(origin, host string) bool {
-	if origin == "" {
-		return true
-	}
 	u, err := url.Parse(origin)
 	if err != nil || u.Host == "" {
 		return false

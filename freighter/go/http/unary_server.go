@@ -18,6 +18,7 @@ import (
 	nethttp "net/http"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
@@ -68,6 +69,9 @@ func WithResponseEncoders(encoders ...Encoder) UnaryServerOption {
 // error response. Once it writes, the status is committed, so the encoder owns the
 // in-band failure contract. Only use it for responses too large to buffer.
 //
+// The ResponseWriteDeadline of the router bounds each write, so a client that stops
+// reading fails the encoder. The response as a whole has no limit.
+//
 // Bodies from the given encoders are gzipped when the request accepts that encoding;
 // every other body is written as is. Name only encoders whose output compression
 // meaningfully shrinks, since a body that does not compress pays CPU on both ends for
@@ -100,6 +104,8 @@ type unaryServer[RQ, RS freighter.Payload] struct {
 	handle freighter.UnaryHandler[RQ, RS]
 	freighter.MiddlewareCollector
 	bodyLimit int64
+	// writeDeadline bounds each write of a streamed response.
+	writeDeadline time.Duration
 	// responseTypes holds the content type of each response encoder, in order.
 	responseTypes []string
 	// contentTypeHeaders holds the Content-Type header value of each response encoder,
@@ -148,13 +154,13 @@ func (s *unaryServer[RQ, RS]) resolveRequestDecoder(
 func (s *unaryServer[RQ, RS]) ServeHTTP(w nethttp.ResponseWriter, r *nethttp.Request) {
 	decoder, ok := s.resolveRequestDecoder(r.Header.Get(headerContentType))
 	if !ok {
-		s.discardBody(r, false)
+		discardBody(s.Instrumentation, r, false)
 		w.WriteHeader(nethttp.StatusUnsupportedMediaType)
 		return
 	}
 	i, ok := s.negotiateEncoder(r.Header.Values(headerAccept))
 	if !ok {
-		s.discardBody(r, false)
+		discardBody(s.Instrumentation, r, false)
 		w.WriteHeader(nethttp.StatusNotAcceptable)
 		return
 	}
@@ -164,7 +170,7 @@ func (s *unaryServer[RQ, RS]) ServeHTTP(w nethttp.ResponseWriter, r *nethttp.Req
 	oCtx, err := s.Exec(fCtx, call)
 	res := call.res
 	if err != nil {
-		s.discardBody(r, call.reading)
+		discardBody(s.Instrumentation, r, call.reading)
 		if s.writeCallError(w, r, err, res, call.handled) {
 			return
 		}
@@ -264,7 +270,7 @@ const maxDiscardedBody = 64 << 20
 // it while the client still sends. Windows then drops the response before the client
 // reads it. The read deadline of the net/http server bounds the time this takes.
 // reading reports whether the server already read from the body.
-func (s *unaryServer[RQ, RS]) discardBody(r *nethttp.Request, reading bool) {
+func discardBody(ins alamos.Instrumentation, r *nethttp.Request, reading bool) {
 	// HTTP/2 ends only the stream. A client that expects a 100 Continue holds its body
 	// back until the first read, which sends the 100 Continue.
 	if r.ProtoMajor != 1 ||
@@ -274,7 +280,7 @@ func (s *unaryServer[RQ, RS]) discardBody(r *nethttp.Request, reading bool) {
 	}
 	_, err := io.CopyN(io.Discard, r.Body, maxDiscardedBody)
 	if err != nil && !errors.Is(err, io.EOF) {
-		s.L.Debug("failed to discard request body", zap.Error(err))
+		ins.L.Debug("failed to discard request body", zap.Error(err))
 	}
 }
 
@@ -295,7 +301,7 @@ func (s *unaryServer[RQ, RS]) write(
 		bufferPool.Put(buf)
 	}()
 	if err := encoder.EncodeStream(r.Context(), buf, v); err != nil {
-		s.writeHTTPError(w, s.errs.Encode(err, false))
+		writeHTTPError(s.Instrumentation, w, s.errs.Encode(err, false))
 		return
 	}
 	// net/http sets the length of a body that fits its write buffer.
@@ -315,15 +321,16 @@ var bufferPool = sync.Pool{New: func() any { return new(bytes.Buffer) }}
 // stream writes v as a chunked body, gzipping it when the route names encoder as
 // compressed and the request accepts gzip. An encoder that fails before it writes gets
 // a 400. One that fails after aborts the response, so the client sees the body cut
-// short instead of complete.
+// short instead of complete. So does a client that stops reading, which ends the
+// encoder.
 func (s *unaryServer[RQ, RS]) stream(
 	w nethttp.ResponseWriter,
 	r *nethttp.Request,
 	encoder Encoder,
 	v any,
 ) {
-	sw := &firstWriteWriter{Writer: w}
-	bw := bufio.NewWriter(sw)
+	bounded := &boundedWriter{ResponseWriter: w, deadline: s.writeDeadline}
+	bw := bufio.NewWriter(bounded)
 	var (
 		dst io.Writer = bw
 		gz  *gzip.Writer
@@ -333,7 +340,7 @@ func (s *unaryServer[RQ, RS]) stream(
 		// streaming, so take the fastest level over the smallest output.
 		var err error
 		if gz, err = gzip.NewWriterLevel(bw, gzip.BestSpeed); err != nil {
-			s.writeHTTPError(w, s.errs.Encode(err, false))
+			writeHTTPError(s.Instrumentation, w, s.errs.Encode(err, false))
 			return
 		}
 		w.Header().Set(headerContentEncoding, gzipEncoding)
@@ -347,44 +354,57 @@ func (s *unaryServer[RQ, RS]) stream(
 		err = bw.Flush()
 	}
 	if err == nil {
+		err = bounded.finish()
+	}
+	if err == nil {
 		return
 	}
-	if !sw.written {
-		w.Header().Del(headerContentEncoding)
-		s.writeHTTPError(w, s.errs.Encode(err, false))
+	if !bounded.started {
+		writeHTTPError(s.Instrumentation, w, s.errs.Encode(err, false))
 		return
 	}
 	s.L.Error("failed to write streamed response", zap.Error(err))
 	panic(nethttp.ErrAbortHandler)
 }
 
-// firstWriteWriter records whether a write carried bytes, after which net/http has
-// sent the status.
-type firstWriteWriter struct {
-	io.Writer
-	written bool
-}
-
-// Write implements io.Writer.
-func (w *firstWriteWriter) Write(p []byte) (int, error) {
-	if len(p) > 0 {
-		w.written = true
-	}
-	return w.Writer.Write(p)
-}
-
 // writeHTTPError answers the request with fErr as a 400 in JSON. Errors skip the
 // route's response encoders, which may carry only one payload shape.
-func (s *unaryServer[RQ, RS]) writeHTTPError(
+func writeHTTPError(
+	ins alamos.Instrumentation,
 	w nethttp.ResponseWriter,
 	fErr errors.Payload,
 ) {
 	w.Header().Set(headerContentType, json.Codec.ContentType())
 	w.Header().Del(headerContentLength)
+	w.Header().Del(headerContentEncoding)
 	w.WriteHeader(nethttp.StatusBadRequest)
 	if err := json.Codec.EncodeStream(w, fErr); err != nil {
-		s.L.Debug("failed to write error response", zap.Error(err))
+		ins.L.Debug("failed to write error response", zap.Error(err))
 	}
+}
+
+// writeError writes the response to the call of r that failed with err. It returns
+// false when err encodes as no error, so the call succeeds.
+func writeError(
+	ins alamos.Instrumentation,
+	errs *errors.Codec,
+	w nethttp.ResponseWriter,
+	r *nethttp.Request,
+	err error,
+) bool {
+	if errors.Is(err, context.Canceled) && r.Context().Err() != nil {
+		err = freighter.ErrInterrupted
+	}
+	if _, ok := errors.AsType[*nethttp.MaxBytesError](err); ok {
+		w.WriteHeader(nethttp.StatusRequestEntityTooLarge)
+		return true
+	}
+	fErr := errs.Encode(err, false)
+	if fErr.Type == errors.TypeNil {
+		return false
+	}
+	writeHTTPError(ins, w, fErr)
+	return true
 }
 
 // negotiateEncoder returns the index of the response encoder that accept picks.
@@ -407,24 +427,12 @@ func (s *unaryServer[RQ, RS]) writeCallError(
 	res RS,
 	handled bool,
 ) bool {
-	if errors.Is(err, context.Canceled) && r.Context().Err() != nil {
-		err = freighter.ErrInterrupted
-	}
 	// A middleware can fail after the handler succeeds. No encoder then receives res,
 	// so nothing else releases what it holds.
 	if closer, ok := any(res).(io.Closer); ok && handled {
 		err = errors.Combine(err, closer.Close())
 	}
-	if _, ok := errors.AsType[*nethttp.MaxBytesError](err); ok {
-		w.WriteHeader(nethttp.StatusRequestEntityTooLarge)
-		return true
-	}
-	fErr := s.errs.Encode(err, false)
-	if fErr.Type == errors.TypeNil {
-		return false
-	}
-	s.writeHTTPError(w, fErr)
-	return true
+	return writeError(s.Instrumentation, s.errs, w, r, err)
 }
 
 const gzipEncoding = "gzip"
