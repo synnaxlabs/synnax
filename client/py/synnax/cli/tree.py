@@ -21,7 +21,7 @@ from synnax.cli.prompt import Prompt
 from synnax.exceptions import ValidationError
 from x.exceptions import Error
 
-CHANGES = 3
+_CHANGES = 3
 """The exit code of a plan with changes. The code 2 is that of a wrong command line."""
 
 
@@ -59,7 +59,7 @@ def add_commands(
         action="store_true",
         help="Delete each file whose record the Core does not have.",
     )
-    export.set_defaults(run=_with_client(run_export))
+    export.set_defaults(run=_with_client(_run_export))
     schema = commands.add_parser(
         "schema",
         allow_abbrev=False,
@@ -73,7 +73,7 @@ def add_commands(
     schema.add_argument(
         "file", help="The file to write, such as .vscode/synnax.schema.json."
     )
-    schema.set_defaults(run=_with_client(run_schema))
+    schema.set_defaults(run=_with_client(_run_schema))
     plan = commands.add_parser(
         "plan",
         allow_abbrev=False,
@@ -81,11 +81,11 @@ def add_commands(
         description=(
             "Shows what `sy apply` does with the files of one project, or with the "
             "records in no project. Exits with 0 when the Core matches the files, and "
-            f"with {CHANGES} when it does not."
+            f"with {_CHANGES} when it does not."
         ),
     )
     _add_plan_options(plan)
-    plan.set_defaults(run=_with_client(run_plan))
+    plan.set_defaults(run=_with_client(_run_plan))
     apply = commands.add_parser(
         "apply",
         allow_abbrev=False,
@@ -105,7 +105,7 @@ def add_commands(
             "name of a record, and neither --rename nor --take names the file."
         ),
     )
-    apply.set_defaults(run=_with_client(run_apply))
+    apply.set_defaults(run=_with_client(_run_apply))
 
 
 def _add_plan_options(command: argparse.ArgumentParser) -> None:
@@ -213,7 +213,7 @@ def _with_client(run: _Command) -> Callable[[argparse.Namespace], bool]:
     return start
 
 
-def run_export(client: Synnax, prompt: Prompt, args: argparse.Namespace) -> bool:
+def _run_export(client: Synnax, prompt: Prompt, args: argparse.Namespace) -> bool:
     """Writes the records of the Core to the files at args.root."""
     gone = client.tree.export(
         args.root,
@@ -232,7 +232,7 @@ def run_export(client: Synnax, prompt: Prompt, args: argparse.Namespace) -> bool
     return True
 
 
-def run_schema(client: Synnax, prompt: Prompt, args: argparse.Namespace) -> bool:
+def _run_schema(client: Synnax, prompt: Prompt, args: argparse.Namespace) -> bool:
     """Writes the JSON Schema of the files of a tree to args.file."""
     file = Path(args.file)
     file.parent.mkdir(parents=True, exist_ok=True)
@@ -241,18 +241,18 @@ def run_schema(client: Synnax, prompt: Prompt, args: argparse.Namespace) -> bool
     return True
 
 
-def run_plan(client: Synnax, prompt: Prompt, args: argparse.Namespace) -> bool:
-    """Prints the plan of the files at args.path. Exits with CHANGES when it has a
+def _run_plan(client: Synnax, prompt: Prompt, args: argparse.Namespace) -> bool:
+    """Prints the plan of the files at args.path. Exits with _CHANGES when it has a
     line.
     """
     plan = _plan(client, args)
     _show(client, prompt, args, plan)
     if len(plan.lines) > 0:
-        sys.exit(CHANGES)
+        sys.exit(_CHANGES)
     return True
 
 
-def run_apply(client: Synnax, prompt: Prompt, args: argparse.Namespace) -> bool:
+def _run_apply(client: Synnax, prompt: Prompt, args: argparse.Namespace) -> bool:
     """Prints the plan of the files at args.path, asks, and applies it."""
     plan = _plan(client, args)
     _show(client, prompt, args, plan)
