@@ -76,13 +76,15 @@ type Report struct {
 	// Lost holds the records of the bad frames, as far as they decode. A repair never
 	// applies them.
 	Lost []RepairRecord
-	// Refused is true when a record before the first bad frame breaks a rule. The root
-	// does not open, and the repair skips each record that breaks one.
+	// Refused is true when a record with no damage before it breaks a rule: no bad
+	// frame, no bad part, and a head that passes its checks. The root does not open,
+	// and
+	// the repair skips each record that breaks one.
 	Refused bool
-	// Skipped holds each record of a valid frame after a bad frame, or of any frame
-	// when Refused is true, that breaks a rule, which the repair skips. Reason names
-	// the rule. A repair skips only the channels of a Commit that break a rule, unless
-	// the rule covers the whole Commit. Unplaced lists the samples that it skips.
+	// Skipped holds each record of a valid frame that breaks a rule, which the repair
+	// skips. Reason names the rule. A repair skips only the channels of a Commit that
+	// break a rule, unless the rule covers the whole Commit. Unplaced lists the samples
+	// that it skips.
 	Skipped []RepairRecord
 	// Repaired is true when the repair committed.
 	Repaired bool

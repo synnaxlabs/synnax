@@ -186,7 +186,8 @@ func (c *core) record(r log.Record) error {
 	case *log.Intent:
 		return c.intent(r)
 	case *log.Tombstone:
-		// ReplayEach comes here with a Tombstone that breaks a rule in its group.
+		// ReplayEach comes here with a Tombstone that has no other of its key next to
+		// it, or that breaks a rule with them.
 		return c.tombstones([]*log.Tombstone{r})
 	case *log.Check:
 		return c.check(r)

@@ -56,6 +56,7 @@ var _ = Describe("AppendRecord", func() {
 		Expect(db.Close(ctx)).To(Succeed())
 		testutil.AppendRecord(
 			fs,
+			1,
 			&log.Create{Segment: 1, Key: 1, Clock: 1, Version: 99},
 		)
 		Expect(cesium.Open(ctx, "", cesium.WithFS(fs), id)).Error().
