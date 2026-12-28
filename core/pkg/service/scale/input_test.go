@@ -104,7 +104,7 @@ var _ = Describe("Input", func() {
 			func(ctx SpecContext, unit string) {
 				Expect(check(ctx, unit)).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(`port AIN0 reads in `+unit+
+					MatchError(`port AIN0 is in `+unit+
 						`, but its scale "PT-104" takes V`),
 				))
 			},

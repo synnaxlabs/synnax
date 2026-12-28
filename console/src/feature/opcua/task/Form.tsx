@@ -133,7 +133,7 @@ const ChannelListItem = <C extends Channel>({
       {scaling && scalePath != null && (
         <Scale.Drawer
           path={scalePath}
-          inputs={channels}
+          channels={channels}
           channel={channelKey}
           defaultName={deployName(item)}
         />

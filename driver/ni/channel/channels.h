@@ -23,10 +23,11 @@
 #include "client/cpp/ni/json.gen.h"
 #include "client/cpp/ni/types.gen.h"
 #include "client/cpp/scale/scale.h"
+#include "x/cpp/curve/inverse.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/spatial/types.gen.h"
 
-#include "driver/ni/channel/scale.h"
 #include "driver/ni/channel/units.h"
 #include "driver/ni/channel/verify.h"
 #include "driver/ni/daqmx/sugared.h"
@@ -236,13 +237,6 @@ struct ApplyContext {
     std::string daqmx_name;
 };
 
-/// @brief the context of an output, which NI-DAQmx scales.
-struct OutputContext : ApplyContext {
-    /// @brief the custom scale of the output, kept across applies so that each
-    /// apply names the scale that the first one created in NI-DAQmx.
-    std::unique_ptr<Scale> &scale;
-};
-
 /// @brief sets the terminal attribute of the channel to terminal. An empty terminal
 /// keeps the DAQmx default.
 inline x::errors::Error set_terminal(
@@ -273,43 +267,6 @@ inline x::errors::Error set_terminals(
         if (const auto err = set_terminal(dmx, task_handle, ctx, attribute, terminal))
             return err;
     return x::errors::NIL;
-}
-
-/// @brief the units and DAQmx scale key an output with a custom scale is created with.
-struct ScaledUnits {
-    /// @brief the DAQmx units constant, or the custom scale marker.
-    int32_t units = 0;
-    /// @brief the name of the registered custom scale, empty when there is none.
-    std::string key;
-
-    /// @brief the scale name to pass to DAQmx, or nullptr when there is none.
-    [[nodiscard]] const char *scale_key() const {
-        return this->key.empty() ? nullptr : this->key.c_str();
-    }
-};
-
-/// @brief registers the custom scale of the output with DAQmx.
-/// @param ch the output with the custom scale to resolve.
-/// @param ctx the context that keeps the scale of the output.
-/// @param dmx the DAQmx API to register the scale with.
-/// @param units the DAQmx units constant to use when the output has no custom scale.
-/// @returns the units and scale key to create the output with.
-template<typename Channel>
-std::pair<ScaledUnits, x::errors::Error> resolve_scaled_units(
-    const Channel &ch,
-    const OutputContext &ctx,
-    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
-    int32_t units
-) {
-    if (ctx.scale == nullptr) {
-        auto [scale, err] = make_scale(ch.custom_scale);
-        if (err) return {{}, err};
-        ctx.scale = std::move(scale);
-    }
-    if (!ctx.scale->is_none()) units = DAQmx_Val_FromCustomScale;
-    auto [key, err] = ctx.scale->apply(dmx);
-    if (err) return {{}, err};
-    return {{units, std::move(key)}, x::errors::NIL};
 }
 
 /// @brief a SugaredAPI method that creates a current excited sensor channel with a
@@ -874,23 +831,21 @@ inline x::errors::Error apply(
 
 inline x::errors::Error apply(
     const ::synnax::ni::AOCurrentChannel &ch,
-    const OutputContext &ctx,
+    const ApplyContext &ctx,
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
     const auto loc = ctx.dev_loc + "/ao" + std::to_string(ch.port);
     const auto max_val = ch.range.upper;
     const auto min_val = ch.range.lower;
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx, DAQmx_Val_Amps);
-    if (scaled_err) return scaled_err;
     return dmx->CreateAOCurrentChan(
         task_handle,
         loc.c_str(),
         ctx.daqmx_name.c_str(),
         min_val,
         max_val,
-        scaled.units,
-        scaled.scale_key()
+        DAQmx_Val_Amps,
+        nullptr
     );
 }
 
@@ -918,23 +873,21 @@ inline x::errors::Error apply(
 
 inline x::errors::Error apply(
     const ::synnax::ni::AOVoltageChannel &ch,
-    const OutputContext &ctx,
+    const ApplyContext &ctx,
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
     TaskHandle task_handle
 ) {
     const auto loc = ctx.dev_loc + "/ao" + std::to_string(ch.port);
     const auto max_val = ch.range.upper;
     const auto min_val = ch.range.lower;
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx, DAQmx_Val_Volts);
-    if (scaled_err) return scaled_err;
     return dmx->CreateAOVoltageChan(
         task_handle,
         loc.c_str(),
         ctx.daqmx_name.c_str(),
         min_val,
         max_val,
-        scaled.units,
-        scaled.scale_key()
+        DAQmx_Val_Volts,
+        nullptr
     );
 }
 
@@ -1457,8 +1410,12 @@ struct Output {
     std::string dev_loc;
     /// @brief the parsed wire configuration.
     OutputUnion channel;
-    /// @brief the custom scale of the channel, made on the first apply.
-    mutable std::unique_ptr<Scale> scale;
+    /// @brief the key of the scale that turns the signal of the output into the unit of
+    /// its commands, or nullopt when a command is the signal.
+    std::optional<synnax::scale::Key> scale;
+    /// @brief the inverse of scale over the range of the output, bound by the owning
+    /// task.
+    std::optional<x::curve::Inverse> inverse;
 
     void bind_remote_info(const synnax::channel::Channel &c, const std::string &loc) {
         this->state_ch = c;
@@ -1467,7 +1424,7 @@ struct Output {
 
     [[nodiscard]] x::errors::Error
     apply(const std::shared_ptr<daqmx::SugaredAPI> &dmx, TaskHandle task_handle) const {
-        const OutputContext ctx{{this->dev_loc, this->daqmx_name}, this->scale};
+        const ApplyContext ctx{this->dev_loc, this->daqmx_name};
         const auto err = visit_leaf(
             [&](const auto &v) { return channel::apply(v, ctx, dmx, task_handle); },
             this->channel
@@ -1483,21 +1440,26 @@ struct Output {
         );
     }
 
-    /// @returns the value inside the range of the output that is nearest to 0. A
-    /// write gives an output this value until the output gets a command.
-    [[nodiscard]] double initial_value() const {
+    /// @returns the range of the signal of the output, such as 0 to 5 volts. An output
+    /// with no range gives 0 to 0.
+    [[nodiscard]] x::spatial::ClosedBounds range() const {
         return visit_leaf(
-            [](const auto &cfg) -> double {
-                if constexpr (requires { cfg.range.lower; })
-                    return std::min(
-                        std::max(0.0, static_cast<double>(cfg.range.lower)),
-                        static_cast<double>(cfg.range.upper)
-                    );
+            [](const auto &cfg) -> x::spatial::ClosedBounds {
+                if constexpr (requires { cfg.range; })
+                    return cfg.range;
                 else
-                    return 0;
+                    return {};
             },
             this->channel
         );
+    }
+
+    /// @returns the command nearest to 0 that the output takes. A write gives an output
+    /// this value until the output gets a command.
+    [[nodiscard]] double initial_value() const {
+        const auto [lower, upper] = this->inverse.has_value() ? this->inverse->values()
+                                                              : this->range();
+        return std::clamp(0.0, lower, upper);
     }
 };
 
@@ -1549,6 +1511,7 @@ parse_output(x::json::Parser &cfg, const std::string &task_type) {
         [&](const auto &v) {
             out->enabled = !v.disabled;
             out->dev_key = v.device;
+            if constexpr (requires { v.scale; }) out->scale = v.scale;
             if constexpr (requires { v.cmd_channel; }) {
                 out->cmd_ch_key = v.cmd_channel;
                 out->state_ch_key = v.state_channel;

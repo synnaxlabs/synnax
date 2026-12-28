@@ -523,7 +523,7 @@ describe("ICD.Entries", () => {
     entry.messages[0].bindings[0].scale = s.key;
     await renderEntries({ entries: [entry] });
     fireEvent.click(await screen.findByRole("treeitem", { name: /^pressure/ }));
-    await screen.findByText(`${s.name} takes V, but this input reads bar`);
+    await screen.findByText(`${s.name} takes V, but this signal is in bar`);
   });
 
   it("should offer no scale for a text field", async () => {

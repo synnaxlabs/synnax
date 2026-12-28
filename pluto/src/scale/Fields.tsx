@@ -16,7 +16,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { type curve, deep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, type ReactNode, useState } from "react";
 
 import { CSS } from "@/css";
 import { convert } from "@/scale/curve";
@@ -27,6 +27,8 @@ const CLASS = "scale-fields";
 interface CurveProps {
   /** Gives each number its own line, for the stacked sections of another form. */
   stacked?: boolean;
+  /** Shown over the points of a table, such as a button that loads them. */
+  tableActions?: ReactNode;
 }
 
 interface Point {
@@ -157,7 +159,7 @@ const nextPoint = (rows: Input.TableCell[][]): Input.TableCell[] => {
 const heading = (name: string, unit: string): string =>
   unit === "" ? name : `${name} (${unit})`;
 
-const Table = (): ReactElement => {
+const Table = ({ tableActions }: CurveProps): ReactElement => {
   const path = deep.variant(formPath.curve, "type", "table");
   const { value, onChange, preview } = Form.useField(path.breakpoints);
   const inputUnit = Form.useFieldValue(formPath.inputUnit);
@@ -177,28 +179,31 @@ const Table = (): ReactElement => {
       status={reason == null ? undefined : "error"}
       className={CSS.BE(CLASS, "table")}
     >
-      <div className={CSS.BE(CLASS, "grid")}>
-        <Input.Table
-          value={value.map(({ preScaled, scaled }) => [preScaled, scaled])}
-          onChange={(rows) =>
-            onChange(
-              rows.map(([r, v]) => ({ preScaled: Number(r), scaled: Number(v) })),
-            )
-          }
-          createRow={nextPoint}
-          rowLabel={(i) => (i + 1).toString()}
-          cellStatus={({ x, y }) =>
-            x === 0 && y === outOfOrder && reason != null
-              ? { variant: "error", message: reason }
-              : undefined
-          }
-          resourceName="point"
-          preview={preview}
-        >
-          <Input.TableColumn name={heading("Reading", inputUnit)} />
-          <Input.TableColumn name={heading("Value", outputUnit)} />
-        </Input.Table>
-      </div>
+      <Flex.Box y gap="small">
+        {preview !== true && tableActions}
+        <div className={CSS.BE(CLASS, "grid")}>
+          <Input.Table
+            value={value.map(({ preScaled, scaled }) => [preScaled, scaled])}
+            onChange={(rows) =>
+              onChange(
+                rows.map(([r, v]) => ({ preScaled: Number(r), scaled: Number(v) })),
+              )
+            }
+            createRow={nextPoint}
+            rowLabel={(i) => (i + 1).toString()}
+            cellStatus={({ x, y }) =>
+              x === 0 && y === outOfOrder && reason != null
+                ? { variant: "error", message: reason }
+                : undefined
+            }
+            resourceName="point"
+            preview={preview}
+          >
+            <Input.TableColumn name={heading("Reading", inputUnit)} />
+            <Input.TableColumn name={heading("Value", outputUnit)} />
+          </Input.Table>
+        </div>
+      </Flex.Box>
     </Input.Item>
   );
 };
@@ -292,13 +297,17 @@ const SelectKind = (): ReactElement => {
   );
 };
 
-export interface InlineFieldsProps {
+export interface FieldsProps extends Pick<CurveProps, "tableActions"> {}
+
+export interface InlineFieldsProps extends FieldsProps {
   /** Focuses the unit first, for a scale that the user just created. */
   autoFocus?: boolean;
 }
 
 /** The kind of curve and the unit it gives, on one line: "Two points to psi". */
-const KindAndUnit = ({ autoFocus }: InlineFieldsProps): ReactElement => {
+const KindAndUnit = ({
+  autoFocus,
+}: Pick<InlineFieldsProps, "autoFocus">): ReactElement => {
   const { kind, preview, onChange } = useKind();
   return (
     <Input.Item label="Scale by" padHelpText={false}>
@@ -367,7 +376,7 @@ const DateField = ({ path, label }: DateFieldProps): ReactElement => {
  * The fields of a scale, over the form around them: its units, its curve, and the facts
  * from the calibration sheet of the sensor.
  */
-export const Fields = (): ReactElement => {
+export const Fields = ({ tableActions }: FieldsProps): ReactElement => {
   const { type } = Form.useFieldValue(formPath.curve);
   const Params = CURVES[type];
   return (
@@ -402,7 +411,7 @@ export const Fields = (): ReactElement => {
         </Flex.Box>
       </Input.Item>
       <SelectKind />
-      <Params />
+      <Params tableActions={tableActions} />
       <Flex.Box x gap="large" wrap>
         <Form.TextField
           path={formPath.serialNumber}
@@ -423,13 +432,14 @@ export const Fields = (): ReactElement => {
  */
 export const InlineFields = ({
   autoFocus = false,
+  tableActions,
 }: InlineFieldsProps): ReactElement => {
   const { type } = Form.useFieldValue(formPath.curve);
   const Params = CURVES[type];
   return (
     <>
       <KindAndUnit autoFocus={autoFocus} />
-      <Params stacked />
+      <Params stacked tableActions={tableActions} />
     </>
   );
 };

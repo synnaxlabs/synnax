@@ -330,7 +330,6 @@ class TestNITask:
                     "port": 0,
                     "range": {"lower": -10.0, "upper": 10.0},
                     "units": "Volts",
-                    "custom_scale": {"type": "none"},
                 }
             ],
             "data_saving_disabled": False,
@@ -726,21 +725,19 @@ class TestScaled:
             sy.ni.AIVoltageChannel,
             sy.ni.AIMicrophoneChannel,
             sy.ni.CIPositionLinearChannel,
+            sy.ni.AOVoltageChannel,
         ],
     )
-    @pytest.mark.parametrize(
-        "custom",
-        [sy.ni.LinearScale(slope=2, y_intercept=1), {"type": "linear", "slope": 2}],
-    )
-    def test_refuses_custom_scale(self, channel: type[BaseModel], custom: Any) -> None:
-        """Should refuse the removed keyword, not drop it, on an input."""
+    def test_refuses_custom_scale(self, channel: type[BaseModel]) -> None:
+        """Should refuse the removed keyword, not drop it."""
         with pytest.raises(ValidationError, match="custom_scale is removed"):
-            channel.model_validate({"port": 0, "channel": 1, "custom_scale": custom})
+            channel.model_validate(
+                {"port": 0, "custom_scale": {"type": "linear", "slope": 2}}
+            )
 
-    @pytest.mark.parametrize("custom", [sy.ni.NoneScale(type="none"), {"type": "none"}])
-    def test_takes_a_custom_scale_of_type_none(self, custom: Any) -> None:
+    def test_takes_a_custom_scale_of_type_none(self) -> None:
         """Should take the keyword when it asked for no scale."""
         ch = sy.ni.AIVoltageChannel.model_validate(
-            {"port": 0, "channel": 1, "custom_scale": custom}
+            {"port": 0, "channel": 1, "custom_scale": {"type": "none"}}
         )
         assert ch.scale is None

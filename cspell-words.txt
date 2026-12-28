@@ -25,6 +25,7 @@ apibus
 apicalculation
 apicertificate
 apichannel
+apicleanup
 apicolor
 apicontrol
 apicontroller
@@ -168,6 +169,7 @@ ches
 choco
 cigps
 ckpt
+cleanupruntime
 clks
 closability
 closables
@@ -186,6 +188,7 @@ colortestutil
 colorv
 configdc
 configlegacy
+configmarker
 confluencetestutil
 controllerpb
 copyrightignore
@@ -380,6 +383,7 @@ golines
 gomega
 gomegatypes
 gomod
+gopls
 goprimitives
 goproxy
 gopsutil
@@ -603,6 +607,7 @@ nestif
 nethttp
 netsh
 networkidle
+newermt
 nichassis
 nichassisversions
 nico
@@ -898,6 +903,7 @@ suspendable
 svcarc
 svcauth
 svcchannel
+svccleanup
 svccontroller
 svcdevice
 svcframer

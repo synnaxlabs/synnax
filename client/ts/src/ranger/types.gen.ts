@@ -14,6 +14,7 @@ import * as z from "zod";
 
 import { color } from "@/color";
 import { label } from "@/label";
+import { project } from "@/project";
 import { resource } from "@/resource";
 
 export const STAGES = ["to_do", "in_progress", "completed"] as const;
@@ -29,6 +30,33 @@ type OrderFieldZSchema = typeof orderFieldZSchema;
 export interface OrderFieldZ extends OrderFieldZSchema {}
 export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
+const unitCommitZSchema = z.object({
+  /**
+   * project is the project that is the unit. Absent for the Global tier. A project that
+   * is deleted later keeps its place.
+   */
+  project: project.keyZ
+    .refine(
+      (v) => v !== "00000000-0000-0000-0000-000000000000",
+      "Project must not be the nil UUID",
+    )
+    .optional(),
+  /** hash is the hash of the commit. */
+  hash: z
+    .string()
+    .regex(/^([0-9a-f]{40}|[0-9a-f]{64})$/u, "must be a full commit hash"),
+  /**
+   * path is the folder of the unit at that commit, from the root of the repository.
+   * Empty for the root. It starts at the root of the tree when the Core followed no
+   * repository.
+   */
+  path: z.string(),
+});
+type UnitCommitZSchema = typeof unitCommitZSchema;
+export interface UnitCommitZ extends UnitCommitZSchema {}
+/** UnitCommit is the commit that a unit had applied when a range recorded it. */
+export const unitCommitZ: UnitCommitZ = unitCommitZSchema;
+export interface UnitCommit extends z.infer<typeof unitCommitZ> {}
 const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 type OrderZSchema = typeof orderZSchema;
 export interface OrderZ extends OrderZSchema {}
@@ -38,42 +66,58 @@ export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
-const payloadZSchema = z.object({
-  /** key is the unique identifier for this range. */
-  key: keyZ,
-  /** name is a human-readable name for the range. */
-  name: z.string().min(1, "Name is required"),
-  /**
-   * hasChildren is true when a range is nested in the range, derived on read and not
-   * persisted.
-   */
-  hasChildren: z.boolean().default(false),
-  /**
-   * timeRange is the temporal extent of the range, defining its start and end
-   * timestamps.
-   */
-  timeRange: telem.timeRangeBoundedZ,
-  /**
-   * color is an optional display color for visual identification of the range in user
-   * interfaces, a named color or a fixed color.
-   */
-  color: zod.nullToUndefined(color.refZ),
-  /** labels are the keys of the labels attached to the range. */
-  labels: label.keyZ.array().default(() => []),
-  /**
-   * parent is the key of the range this range is nested in. Empty for a top-level
-   * range.
-   */
-  parent: zod.nullToUndefined(keyZ),
+
+const noCommitAttachWarningZSchema = z.object({
+  type: z.literal("no_commit"),
+  /** project is the project that is the unit. Absent for the Global tier. */
+  project: project.keyZ.optional(),
 });
-type PayloadZSchema = typeof payloadZSchema;
-export interface PayloadZ extends PayloadZSchema {}
+type NoCommitAttachWarningZSchema = typeof noCommitAttachWarningZSchema;
+export interface NoCommitAttachWarningZ extends NoCommitAttachWarningZSchema {}
 /**
- * Payload is a user-defined region of time in the Synnax cluster. Ranges act as a
- * method for labeling and categorizing telemetry data within specific time periods.
+ * NoCommitAttachWarning means that a unit has applied no commit, so the range does not
+ * record it.
  */
-export const payloadZ: PayloadZ = payloadZSchema;
-export interface Payload extends z.infer<typeof payloadZ> {}
+export const noCommitAttachWarningZ: NoCommitAttachWarningZ =
+  noCommitAttachWarningZSchema;
+export interface NoCommitAttachWarning extends z.infer<typeof noCommitAttachWarningZ> {}
+
+export const ATTACH_WARNING_TYPES = ["no_commit"] as const;
+const attachWarningTypeZSchema = z.enum(ATTACH_WARNING_TYPES);
+type AttachWarningTypeZSchema = typeof attachWarningTypeZSchema;
+export interface AttachWarningTypeZ extends AttachWarningTypeZSchema {}
+export const attachWarningTypeZ: AttachWarningTypeZ = attachWarningTypeZSchema;
+export type AttachWarningType = z.infer<typeof attachWarningTypeZ>;
+
+const attachWarningZSchema = z.discriminatedUnion("type", [noCommitAttachWarningZ]);
+type AttachWarningZSchema = typeof attachWarningZSchema;
+export interface AttachWarningZ extends AttachWarningZSchema {}
+/** AttachWarning is a part of the configuration that an attach could not record. */
+export const attachWarningZ: AttachWarningZ = attachWarningZSchema;
+export type AttachWarning = NoCommitAttachWarning;
+
+export const ATTACH_WARNING_SCHEMAS: {
+  [K in AttachWarningType]: z.ZodType<Extract<AttachWarning, { type: K }>>;
+} = {
+  no_commit: noCommitAttachWarningZ,
+};
+const configurationZSchema = z.object({
+  /** time is when a person attached the configuration. */
+  time: telem.timeStampZ,
+  /**
+   * commits are the commits that the units of the Core had applied at that time. A unit
+   * that had applied none is not in the list.
+   */
+  commits: unitCommitZ.array().default(() => []),
+});
+type ConfigurationZSchema = typeof configurationZSchema;
+export interface ConfigurationZ extends ConfigurationZSchema {}
+/**
+ * Configuration is the configuration of the Core at one time: the commit of each unit.
+ * A unit is one project, or the Global tier.
+ */
+export const configurationZ: ConfigurationZ = configurationZSchema;
+export interface Configuration extends z.infer<typeof configurationZ> {}
 
 /** Where is a filter that selects ranges. */
 export type Where = {
@@ -201,21 +245,47 @@ export const REF_SCHEMAS: {
   key: keyRefZ,
   window: windowRefZ,
 };
-
-const newZSchema = payloadZ.omit({ hasChildren: true }).partial({ key: true });
-type NewZSchema = typeof newZSchema;
-export interface NewZ extends NewZSchema {}
-export const newZ: NewZ = newZSchema;
-export interface New extends z.input<typeof newZ> {}
-const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
-  /** ranges are the ranges the request selects. */
-  ranges: payloadZ.array().default(() => []),
+const payloadZSchema = z.object({
+  /** key is the unique identifier for this range. */
+  key: keyZ,
+  /** name is a human-readable name for the range. */
+  name: z.string().min(1, "Name is required"),
+  /**
+   * hasChildren is true when a range is nested in the range, derived on read and not
+   * persisted.
+   */
+  hasChildren: z.boolean().default(false),
+  /**
+   * timeRange is the temporal extent of the range, defining its start and end
+   * timestamps.
+   */
+  timeRange: telem.timeRangeBoundedZ,
+  /**
+   * color is an optional display color for visual identification of the range in user
+   * interfaces, a named color or a fixed color.
+   */
+  color: zod.nullToUndefined(color.refZ),
+  /** labels are the keys of the labels attached to the range. */
+  labels: label.keyZ.array().default(() => []),
+  /**
+   * parent is the key of the range this range is nested in. Empty for a top-level
+   * range.
+   */
+  parent: zod.nullToUndefined(keyZ),
+  /**
+   * configuration is the configuration that the range used. Absent until a person
+   * attaches it.
+   */
+  configuration: configurationZ.optional(),
 });
-type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
-export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
-/** RetrieveResponse holds the ranges a RetrieveRequest selects. */
-export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
-export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
+type PayloadZSchema = typeof payloadZSchema;
+export interface PayloadZ extends PayloadZSchema {}
+/**
+ * Payload is a user-defined region of time in the Synnax cluster. Ranges act as a
+ * method for labeling and categorizing telemetry data within specific time periods.
+ */
+export const payloadZ: PayloadZ = payloadZSchema;
+export interface Payload extends z.infer<typeof payloadZ> {}
 const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the ranges that match the term, closest match first. */
   searchTerm: z.string().optional(),
@@ -229,6 +299,23 @@ export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
 /** RetrieveRequest is a request to retrieve ranges. */
 export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
+
+const newZSchema = payloadZ
+  .omit({ hasChildren: true, configuration: true })
+  .partial({ key: true });
+type NewZSchema = typeof newZSchema;
+export interface NewZ extends NewZSchema {}
+export const newZ: NewZ = newZSchema;
+export interface New extends z.input<typeof newZ> {}
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
+  /** ranges are the ranges the request selects. */
+  ranges: payloadZ.array().default(() => []),
+});
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the ranges a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
+export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("range");
 export const TYPE_RESOURCE_ID = resourceID("");

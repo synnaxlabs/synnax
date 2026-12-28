@@ -12,7 +12,7 @@ import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { direction, location, map, xy } from "@synnaxlabs/x";
 import {
   type Node as RFNode,
-  type NodeChange as RFNodeChange,
+  type NodeChange,
   useReactFlow,
   useReactFlowStoreApi,
   ViewportPortal,
@@ -27,12 +27,12 @@ import { resolveEndpoint, snapHandlesOf } from "@/vis/diagram/util";
 
 const NO_GUIDES: snap.Guide[] = [];
 
-type Move = Extract<RFNodeChange, { type: "position" }> & { position: xy.XY };
+type Move = Extract<NodeChange, { type: "position" }> & { position: xy.XY };
 
-const isMove = (c: RFNodeChange): c is Move =>
+const isMove = (c: NodeChange): c is Move =>
   c.type === "position" && c.position != null;
 
-const shift = (changes: RFNodeChange[], delta: xy.XY): RFNodeChange[] =>
+const shift = (changes: NodeChange[], delta: xy.XY): NodeChange[] =>
   changes.map((c) =>
     isMove(c) ? { ...c, position: xy.translate(c.position, delta) } : c,
   );
@@ -52,7 +52,7 @@ export interface UseSnapProps {
 
 export interface UseSnapReturn {
   /** Snaps the position changes of a drag or of an arrow key press. */
-  apply: (changes: Iterable<RFNodeChange>) => RFNodeChange[];
+  apply: (changes: Iterable<NodeChange>) => NodeChange[];
   /** Records the node and the point that a drag grabs. */
   onDragStart: (e: MouseEvent | TouchEvent, node: RFNode) => void;
   /**
@@ -199,10 +199,10 @@ export const useSnap = ({
   // React Flow moves the selection a fixed step per arrow key press. Only the sign of
   // that step counts: each node moves from its stored position.
   const nudge = (
-    changes: RFNodeChange[],
+    changes: NodeChange[],
     moves: Move[],
     shiftKey: boolean,
-  ): RFNodeChange[] => {
+  ): NodeChange[] => {
     const stored = new Map(
       nodesRef.current.map(({ key, position }) => [key, position]),
     );
@@ -225,7 +225,7 @@ export const useSnap = ({
     );
   };
 
-  const apply = (changeset: Iterable<RFNodeChange>): RFNodeChange[] => {
+  const apply = (changeset: Iterable<NodeChange>): NodeChange[] => {
     const changes = [...changeset];
     const moves = changes.filter(isMove);
     if (moves.length === 0) return changes;

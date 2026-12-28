@@ -16,7 +16,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Theming } from "@synnaxlabs/lyra/theming";
-import { Tooltip as Base } from "@synnaxlabs/lyra/tooltip";
+import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { type destructor, primitive, strings, TimeSpan } from "@synnaxlabs/x";
 import {
   createContext,
@@ -81,7 +81,7 @@ export interface PanelProps {
   config: Node.Config;
 }
 
-const LOCATION: Base.FrameProps["location"] = { x: "center", y: "bottom" };
+const LOCATION: Tooltip.FrameProps["location"] = { x: "center", y: "bottom" };
 const LIST_CLASS = CSS.BE("schematic-tooltip", "list");
 
 type KeysOf<C> = C extends object ? keyof C : never;
@@ -174,7 +174,7 @@ const SampleAge = ({ channel }: SampleAgeProps): ReactElement | null => {
 
 /** Shows a symbol's configuration beside its element. */
 export const Panel = ({ anchor, config }: PanelProps): ReactElement | null => {
-  const { delay, isWarm, markClosed } = Base.useConfig();
+  const { delay, isWarm, markClosed } = Tooltip.useConfig();
   const [visible, setVisible] = useState(false);
   useEffect(() => {
     if (isWarm()) return setVisible(true);
@@ -261,7 +261,7 @@ export const Panel = ({ anchor, config }: PanelProps): ReactElement | null => {
   });
   if (channels.length + fields.length === 0) return null;
   return (
-    <Base.Frame
+    <Tooltip.Frame
       anchor={anchor}
       location={LOCATION}
       className={CSS.B("schematic-tooltip")}
@@ -278,6 +278,6 @@ export const Panel = ({ anchor, config }: PanelProps): ReactElement | null => {
         </Description.List>
       )}
       {followed != null && <SampleAge key={followed.key} channel={followed.key} />}
-    </Base.Frame>
+    </Tooltip.Frame>
   );
 };

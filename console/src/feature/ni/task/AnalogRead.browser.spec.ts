@@ -235,7 +235,7 @@ describe("AnalogRead", () => {
     fireEvent.click(await findDialogTriggerByText("Voltage"));
     fireEvent.click(await screen.findByText("Thermocouple"));
     expect(
-      await screen.findByText(`${psi.name} takes V, but this input reads °C`),
+      await screen.findByText(`${psi.name} takes V, but this signal is in °C`),
     ).toBeTruthy();
   });
 

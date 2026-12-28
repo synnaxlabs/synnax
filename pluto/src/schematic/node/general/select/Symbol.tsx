@@ -19,7 +19,7 @@ import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
 import { control } from "@/telem/control/aether";
 import { Options } from "@/vis/options";
-import { Setpoint as BaseSetpoint } from "@/vis/setpoint";
+import { Setpoint } from "@/vis/setpoint";
 import { StateIndicator } from "@/vis/stateIndicator";
 
 export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactElement => {
@@ -41,7 +41,7 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
   const { states: options } = Options.use(enumeration);
   const sink = control.setChannelValue({ channel: commandChannel });
   const source = telem.streamChannelValue({ channel: commandChannel });
-  const { set, value } = BaseSetpoint.use({ aetherKey: nodeKey, sink, source });
+  const { set, value } = Setpoint.use({ aetherKey: nodeKey, sink, source });
   const { key: readbackKey, stale } = StateIndicator.use({
     aetherKey: `${nodeKey}-readback`,
     source: telem.streamChannelValue({ channel: stateChannel }),

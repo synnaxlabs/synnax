@@ -2971,6 +2971,106 @@ func analogWriteConfigReferences() []gorp.Reference[uuid.UUID, *AnalogWriteConfi
 				return nil
 			},
 		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *AnalogWriteConfig, scale.Key]{
+			Name:     "channels.scale",
+			Table:    "scale",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *AnalogWriteConfig) []scale.Key {
+				var targets []scale.Key
+				for _, v1 := range e.Channels {
+					switch v2 := v1.Variant.(type) {
+					case AOCurrentChannel:
+						if v2.Scale != nil {
+							if targets == nil {
+								targets = make([]scale.Key, 0, len(e.Channels))
+							}
+							targets = append(targets, *v2.Scale)
+						}
+					case AOVoltageChannel:
+						if v2.Scale != nil {
+							if targets == nil {
+								targets = make([]scale.Key, 0, len(e.Channels))
+							}
+							targets = append(targets, *v2.Scale)
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *AnalogWriteConfig, t scale.Key) []string {
+				for i7, v8 := range e.Channels {
+					switch v9 := v8.Variant.(type) {
+					case AOCurrentChannel:
+						if v9.Scale != nil && *v9.Scale == t {
+							return []string{"channels", strconv.Itoa(i7), "scale"}
+						}
+					case AOVoltageChannel:
+						if v9.Scale != nil && *v9.Scale == t {
+							return []string{"channels", strconv.Itoa(i7), "scale"}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *AnalogWriteConfig, t scale.Key) {
+				for i3 := range e.Channels {
+					switch v4 := e.Channels[i3].Variant.(type) {
+					case AOCurrentChannel:
+						if v4.Scale != nil && *v4.Scale == t {
+							v4.Scale = nil
+						}
+						e.Channels[i3].Variant = v4
+					case AOVoltageChannel:
+						if v4.Scale != nil && *v4.Scale == t {
+							v4.Scale = nil
+						}
+						e.Channels[i3].Variant = v4
+					}
+				}
+			},
+			Drop: func(e *AnalogWriteConfig, t scale.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 AOChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case AOCurrentChannel:
+						if v11.Scale != nil && *v11.Scale == t {
+							return true
+						}
+					case AOVoltageChannel:
+						if v11.Scale != nil && *v11.Scale == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *AnalogWriteConfig,
+				to map[scale.Key]scale.Key,
+			) error {
+				for i5 := range e.Channels {
+					switch v6 := e.Channels[i5].Variant.(type) {
+					case AOCurrentChannel:
+						if v6.Scale != nil {
+							if t, ok := to[*v6.Scale]; ok {
+								*v6.Scale = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case AOVoltageChannel:
+						if v6.Scale != nil {
+							if t, ok := to[*v6.Scale]; ok {
+								*v6.Scale = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					}
+				}
+				return nil
+			},
+		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *AnalogWriteConfig, channel.Key]{
 			Name:     "channels.cmd_channel",
 			Table:    "channel",
