@@ -264,6 +264,13 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/core/rename",
 		),
+		CoreBackup: unary[struct{}, core.BackupResponse](
+			router,
+			"/api/v1/core/backup",
+			http.WithResponseEncoders(backupEncoder{}),
+			// The files of the store are compressed already.
+			http.WithStreamingResponse(),
+		),
 
 		// LICENSE
 		LicenseRetrieve: unary[license.RetrieveRequest, license.RetrieveResponse](

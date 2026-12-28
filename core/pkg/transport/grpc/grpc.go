@@ -197,6 +197,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 
 	// CORE
 	t.CoreRename = noop.UnaryServer[core.RenameRequest, struct{}]{}
+	t.CoreBackup = noop.UnaryServer[struct{}, core.BackupResponse]{}
 
 	// LICENSE
 	t.LicenseRetrieve = noop.UnaryServer[license.RetrieveRequest, license.RetrieveResponse]{}

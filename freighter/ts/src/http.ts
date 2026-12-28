@@ -51,6 +51,7 @@ export const FREIGHTER_METADATA_PREFIX = "freighterctx";
 const ENCODING_CONTENT_TYPES: Record<FileEncoding, string> = {
   JSON: "application/json",
   ZIP: "application/zip",
+  TAR: "application/x-tar",
   CSV: "text/csv",
   TDMS: "application/x-tdms",
 };
