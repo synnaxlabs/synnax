@@ -24,10 +24,7 @@ export interface ChooserFieldProps {
 }
 
 /** Binds a {@link Chooser} to a form field. It fills the box that holds it. */
-export const ChooserField = ({
-  path,
-  query,
-}: ChooserFieldProps): ReactElement | null => {
+export const ChooserField = ({ path, query }: ChooserFieldProps): ReactElement => {
   const choices = useChoices(query);
   return (
     <Form.Field<channel.Key[]>

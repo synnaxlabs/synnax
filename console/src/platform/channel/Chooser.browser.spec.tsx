@@ -275,7 +275,7 @@ describe("Channel.Chooser", () => {
     expect(await findCheck("Select All channels")).toBeTruthy();
   });
 
-  it("should name the chosen channels that are not in the list, and take them out", async () => {
+  it("should count the chosen channels that are not in the list, and take them out", async () => {
     const { pressure, valve } = await createStand();
     await renderChooser({
       of: valve.channels,
@@ -298,6 +298,24 @@ describe("Channel.Chooser", () => {
     fireEvent.click(line);
     fireEvent.keyDown(search(first.name), { key: "Enter", code: "Enter" });
     await expectChosen([first]);
+  });
+
+  it("should say so when a preview has no chosen channels", async () => {
+    const { all } = await createStand();
+    await renderChooser({ of: all, preview: true });
+    expect(screen.getByText("No channels selected")).toBeTruthy();
+  });
+
+  it("should only count the chosen channels that a preview does not list", async () => {
+    const { pressure, valve } = await createStand();
+    await renderChooser({
+      of: valve.channels,
+      initial: [pressure.channels[0]],
+      preview: true,
+    });
+    expect(screen.getByText("1 selected channel is not in this list")).toBeTruthy();
+    expect(screen.queryByText("No channels selected")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
   });
 
   it("should fill the box of its form field", async () => {

@@ -304,8 +304,8 @@ const Loaded = ({
   const searching = !search.isBlank(term);
   const filtered = searching || only != null;
   const { branch, missing } = show(root, term, only);
-  const choosable = new Set(keysOf(root));
-  const unlisted = value.filter((key) => !choosable.has(key));
+  const offered = new Set(keysOf(root));
+  const unlisted = value.filter((key) => !offered.has(key));
   const lines = toLines(branch, selected, sizes ?? undefined);
   const all = lines.get(ROOT)!;
   lines.set(ROOT, { ...all, name: nameRoot(all, searching, only != null) });
@@ -486,7 +486,7 @@ const Loaded = ({
               else tree.toggle(clicked);
             }}
             itemHeight={LINE_HEIGHT}
-            emptyContent={preview && !searching ? NOTHING_SELECTED : NO_MATCH}
+            emptyContent={preview && value.length === 0 ? NOTHING_SELECTED : NO_MATCH}
             aria-label="Channels"
           >
             {lineItem}
