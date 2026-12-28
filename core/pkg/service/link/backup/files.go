@@ -120,8 +120,7 @@ func (s *Service) listOf(key link.Key) ([]Backup, error) {
 			return nil, err
 		}
 		backups = append(backups, Backup{
-			Link:    key,
-			Time:    telem.NewTimeStamp(time.Unix(seconds, 0)),
+			Key:     Key{Link: key, Time: telem.NewTimeStamp(time.Unix(seconds, 0))},
 			Version: match[2],
 			Name:    match[3],
 			Size:    telem.Size(info.Size()),
@@ -222,7 +221,9 @@ func (s *Service) store(
 	if err != nil {
 		return Backup{}, err
 	}
-	b = Backup{Link: l.Key, Time: at, Version: version, Name: l.Name, Size: size}
+	b = Backup{
+		Key: Key{Link: l.Key, Time: at}, Version: version, Name: l.Name, Size: size,
+	}
 	file, err := b.file()
 	if err != nil {
 		return Backup{}, markHere(err)
@@ -274,7 +275,7 @@ func (s *Service) prune(b Backup, keep uint32) error {
 		if old.Time == b.Time {
 			continue
 		}
-		if err = s.Delete(Key{Link: old.Link, Time: old.Time}); err != nil {
+		if err = s.Delete(old.Key); err != nil {
 			return err
 		}
 		over--
