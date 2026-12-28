@@ -2755,7 +2755,8 @@ var _ = Describe("Writer Behavior", func() {
 						refused := SatisfyAll(
 							MatchError(validate.ErrValidation),
 							MatchError(ContainSubstring(
-								"channel <%d>: the writer does not write its clock",
+								"channel <%d>: the writer places its samples on this "+
+									"clock and does not write it",
 								stored,
 							)),
 						)

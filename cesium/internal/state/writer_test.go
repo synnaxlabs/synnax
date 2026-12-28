@@ -2375,6 +2375,19 @@ var _ = Describe("Writer", func() {
 				Expect(ok).To(BeFalse())
 			})
 
+		It("Should keep the start of a claim that a move gave it after a commit in a "+
+			"stretch that began before", func(ctx SpecContext) {
+			first := committed(false, 5)
+			w := next(50, 9, 5)
+			clk, m := MustSucceed(w.NewSegment(9)), MustSucceed(w.NewAlignment())
+			Expect(w.Commit(nil, commit(1, m, 0, 50, 50, slot(clk, 8)))).Error().
+				To(Succeed())
+			Expect(first.MoveTo(ctx, w, []uint32{5})).To(BeTrue())
+			Expect(w.Commit(nil, commit(1, m, 1, 140, 140, slot(clk, 16)))).Error().
+				To(Succeed())
+			expectClaimFrom(ctx, s, 5, 111)
+		})
+
 		It("Should forget the refusal of a moved key, and of no other", func(
 			ctx SpecContext,
 		) {

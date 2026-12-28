@@ -937,7 +937,7 @@ func (w *groupWriter) writeKeys(
 // excludeHeld returns fr without the keys of w, which a held write leaves out.
 func (w *groupWriter) excludeHeld(fr channel.Frame) channel.Frame {
 	for _, k := range fr.RawKeys() {
-		if _, ok := w.byKey[k]; ok || k == w.clock {
+		if _, ok := w.byKey[k]; ok {
 			w.excluded = append(w.excluded, k)
 		}
 	}
@@ -1046,17 +1046,14 @@ func (w *groupWriter) validate(fr channel.Frame) (telem.Series, int64, error) {
 		if !ok && times != nil && k == times.ch.Key {
 			lk, ok = times, true
 		}
-		if fr.ShouldExcludeRaw(i) {
+		if (!ok && (times != nil || k != w.clock)) || fr.ShouldExcludeRaw(i) {
 			continue
 		}
 		if !ok {
-			if w.stamps != nil && times == nil && k == w.clock {
-				return clock, 0, channel.Wrap(k, errors.Wrap(
-					validate.ErrValidation,
-					"the writer does not write its clock",
-				))
-			}
-			continue
+			return clock, 0, channel.Wrap(k, errors.Wrap(
+				validate.ErrValidation,
+				"the writer places its samples on this clock and does not write it",
+			))
 		}
 		s := fr.RawSeriesAt(i)
 		// The clock takes int64 stamps too.

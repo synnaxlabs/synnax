@@ -240,18 +240,11 @@ func (w *Writer) Close(ctx context.Context) error {
 // claim's HeldError, writes nothing, and leaves the writer open. DB.Takeover moves the
 // channel to the writer. Write claims such a channel itself once its holder closed, and
 // goes on with the open segment that the holder left. Write asks skip once for a
-// channel that another writer claims. A writer of channels without their clock takes
-// its clock at the first write that holds a series of it, unless skip returns true for
-// the clock. The take commits the samples that the writer wrote before, of every
-// channel and with no skip, then claims the clock. It fails where that commit fails, or
-// where an open of the clock at the write's first stamp fails. The writer took its
-// clock when Write returns no error and a frame that holds a series of the clock,
-// except for a Streamed writer that has not taken it: its frame holds the stored stamps
-// of its samples as series of the clock. Skip refused the take when Write returns true
-// and a frame that holds no series of the channels of the writer. A call to skip with
-// no lock held that returns true skips at once. Otherwise, Write calls skip again under
-// the lock of the channel's claim. A nil skip skips nothing. A frame that one group
-// refuses stores no sample in any group.
+// channel that another writer claims. A writer of channels without their clock fails at
+// a frame that holds a series of the clock, also when skip returns true for the clock.
+// A call to skip with no lock held that returns true skips at once. Otherwise, Write
+// calls skip again under the lock of the channel's claim. A nil skip skips nothing. A
+// frame that one group refuses stores no sample in any group.
 //
 // A group with TimeOf finds the stored sample of its source at each time of the frame.
 // When the source holds none at one of them, or when the times do not go forward, Write
