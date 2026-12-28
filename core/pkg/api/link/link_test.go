@@ -175,7 +175,7 @@ var _ = Describe("Service", func() {
 			Expect(
 				res.Links[0].Status.Message,
 			).To(Equal("Connected"))
-			Expect(res.Links[0].Status.Details.Connected).To(BeTrue())
+			Expect(res.Links[0].Status.Details.State).To(Equal(link.StateConnected))
 		})
 
 		It("Should find a link by its name", func(ctx SpecContext) {
