@@ -30,7 +30,7 @@ from pydantic_core import to_jsonable_python
 
 from alamos import NOOP, Instrumentation
 from freighter import Empty, UnaryClient
-from synnax import framer, project as project_, rack as rack_
+from synnax import framer, project as project_, rack as rack_, status as status_
 from synnax.exceptions import AccessDenied, NotFoundError
 from synnax.resource import ID
 from synnax.status import VARIANT_ERROR, VARIANT_LOADING
@@ -98,6 +98,7 @@ class Task:
     config_hash: str
     status: Status | None
     _cached_frame_client: framer.Client | None
+    _status_client: status_.Client | None
 
     def __init__(
         self,
@@ -112,6 +113,7 @@ class Task:
         status: Status | None = None,
         internal: bool = False,
         _frame_client: framer.Client | None = None,
+        _status_client: status_.Client | None = None,
     ):
         self.key = uuid4() if key is None else key
         self.rack = rack
@@ -123,6 +125,7 @@ class Task:
         self.internal = internal
         self.status = status
         self._cached_frame_client = _frame_client
+        self._status_client = _status_client
 
     @property
     def _frame_client(self) -> framer.Client:
@@ -153,6 +156,7 @@ class Task:
         self.config = task.config
         self.config_hash = task.config_hash
         self._cached_frame_client = task._cached_frame_client
+        self._status_client = task._status_client
 
     @property
     def resource_id(self) -> ID:
@@ -204,12 +208,14 @@ class Task:
         :raises TimeoutError: If the Driver does not acknowledge the command or send
         its final status in time.
         :raises RuntimeError: If the rack of the task reports that its Driver is down
-        while the command waits.
+        while the command waits, or if that Driver is starting. While it starts, nothing
+        is sent.
         """
         rack_ids = [rack_.resource_id(self.rack)] if self.rack is not None else []
         [status] = _execute_commands_sync(
             self._frame_client,
             [self._command(type_, args)],
+            status_client=self._status_client,
             rack_ids=rack_ids,
             timeout=timeout,
             timer=timer,
@@ -277,13 +283,15 @@ def _execute_commands_sync(
     client: framer.Client,
     commands: Sequence[Command],
     *,
+    status_client: status_.Client | None,
     rack_ids: Sequence[ID],
     timeout: CrudeTimeSpan,
     timer: timer_.Start,
 ) -> list[Status]:
     """Sends the commands and waits for the final status of each one, in the order of
     the commands. Once the Driver acknowledges every command, each loading status
-    restarts the wait for the final statuses.
+    restarts the wait for the final statuses. Sends nothing when the Driver of one of
+    the racks is starting.
     """
     if not commands:
         return []
@@ -293,6 +301,8 @@ def _execute_commands_sync(
     acknowledged: set[str] = set()
     replies: dict[str, Status] = {}
     with client.open_streamer([_TASK_STATE_CHANNEL]) as s:
+        if status_client is not None:
+            _raise_if_rack_starting(status_client, rack_ids)
         _write_commands(client, commands)
         wait = timer(span)
         while len(replies) < len(keys):
@@ -346,6 +356,18 @@ def _config_devices(config: Mapping[str, Any]) -> list[str]:
     if isinstance(channels, list):
         named.extend(ch.get("device") for ch in channels if isinstance(ch, dict))
     return list(dict.fromkeys(d for d in named if isinstance(d, str) and d))
+
+
+def _raise_if_rack_starting(client: status_.Client, rack_ids: Sequence[ID]) -> None:
+    """Raises the status of one of the racks as an error when its Driver is starting. A
+    Driver that starts loses the commands sent to it.
+    """
+    if not rack_ids:
+        return
+    # The Core leaves out a status that the caller cannot read, and denies nothing.
+    for status in client.retrieve(owners=[*rack_ids]):
+        if status.variant == VARIANT_LOADING:
+            raise _status_error(status.message, status.description)
 
 
 def _raise_if_rack_down(sample: object, rack_ids: Sequence[ID]) -> None:
@@ -408,8 +430,8 @@ class StarterStopperMixin:
             lasts two minutes or the timeout, whichever is longer.
         :raises TimeoutError: If the Driver does not acknowledge the start or send its
             final status in time.
-        :raises RuntimeError: If the Driver fails to start the task, or if the Driver
-            goes down during the wait.
+        :raises RuntimeError: If the Driver fails to start the task, if the Driver goes
+            down during the wait, or if the Driver itself is starting.
         """
         _raise_if_failed(self._internal.execute_command_sync("start", timeout=timeout))
 
@@ -423,9 +445,9 @@ class StarterStopperMixin:
             lasts two minutes or the timeout, whichever is longer.
         :raises TimeoutError: If the Driver does not acknowledge the stop or send its
             final status in time.
-        :raises RuntimeError: If the Driver of the task goes down during the wait. An
-            error status does not raise, because the stop status carries the last error
-            of the task.
+        :raises RuntimeError: If the Driver of the task goes down during the wait, or is
+            starting. An error status does not raise, because the stop status carries
+            the last error of the task.
         """
         self._internal.execute_command_sync("stop", timeout=timeout)
 
@@ -486,6 +508,7 @@ class Client:
     _client: UnaryClient
     _frame_client: framer.Client
     _racks: rack_.Client
+    _statuses: status_.Client
     instrumentation: Instrumentation = NOOP
 
     def __init__(
@@ -494,11 +517,13 @@ class Client:
         client: UnaryClient,
         frame_client: framer.Client,
         rack_client: rack_.Client,
+        status_client: status_.Client,
         instrumentation: Instrumentation = NOOP,
     ) -> None:
         self._client = client
         self._frame_client = frame_client
         self._racks = rack_client
+        self._statuses = status_client
         self.instrumentation = instrumentation
 
     @overload
@@ -682,7 +707,8 @@ class Client:
         :raises TimeoutError: If the Driver does not acknowledge every command or send
             every final status in time.
         :raises RuntimeError: If the rack of one of the tasks reports that its Driver
-            is down while the commands wait.
+            is down while the commands wait, or if one of those Drivers is starting.
+            While it starts, nothing is sent.
         """
         if not commands:
             return []
@@ -702,6 +728,7 @@ class Client:
         return _execute_commands_sync(
             self._frame_client,
             [c._keyed() for c in _fill_config_hashes(commands, stored)],
+            status_client=self._statuses,
             rack_ids=rack_ids,
             timeout=timeout,
             timer=timer,
@@ -933,6 +960,7 @@ class Client:
                 internal=t.internal,
                 status=t.status,
                 _frame_client=self._frame_client,
+                _status_client=self._statuses,
             )
             for t in tasks
         ]

@@ -54,9 +54,24 @@ def _ai_channel(
     return sy.ni.AIVoltageChannel(port=port, channel=ch.key, device=device)
 
 
-def _commanding_client(client: sy.Synnax) -> sy.Synnax:
-    """Returns the client of a new user that can send task commands and stream
-    statuses, but cannot retrieve any task."""
+def _set_starting(client: sy.Synnax, rack: sy.rack.Key) -> None:
+    """Writes the status of a rack whose Driver is starting."""
+    client.statuses.set(
+        sy.rack.Status(
+            variant=sy.status.VARIANT_LOADING,
+            message="Driver is starting",
+            details=sy.rack.StatusDetails(),
+            owner=sy.rack.resource_id(rack),
+        )
+    )
+
+
+def _commanding_client(
+    client: sy.Synnax,
+    readable: sy.resource.ID = sy.status.TYPE_RESOURCE_ID,
+) -> sy.Synnax:
+    """Returns the client of a new user that can send task commands and open a stream of
+    statuses, and can retrieve only the resources that readable covers."""
     channels = client.channels.retrieve(["sy_task_cmd", "sy_status_set"])
     role = client.access.roles.create(sy.Role(name=f"command_{random_name()}"))
     client.access.policies.create(
@@ -73,8 +88,8 @@ def _commanding_client(client: sy.Synnax) -> sy.Synnax:
     # A streamer drops each status that its subject cannot retrieve.
     client.access.policies.create(
         sy.Policy(
-            name=f"statuses {uuid4()}",
-            objects=[sy.status.TYPE_RESOURCE_ID],
+            name=f"readable {uuid4()}",
+            objects=[readable],
             actions=["retrieve"],
             role=role.key,
         )
@@ -575,6 +590,57 @@ class TestTaskClient:
         )
         assert timer.elapsed() < 10 * sy.TimeSpan.SECOND
         t.join()
+
+    @pytest.mark.parametrize("call", ["task", "start", "stop", "batch"])
+    def test_execute_command_sync_sends_nothing_while_the_driver_starts(
+        self, client: sy.Synnax, call: str
+    ) -> None:
+        """A Driver that starts loses a command, so its status raises at once."""
+        rack = client.racks.create(name=random_name())
+        tsk = client.tasks.create(
+            name=f"test {uuid4()}", type="pagerduty_alert", rack=rack.key
+        )
+        alert = sy.pagerduty.AlertTask(tsk)
+        calls: dict[str, Callable[[], object]] = {
+            "task": lambda: tsk.execute_command_sync("test", timeout=1),
+            "start": lambda: alert.start(timeout=1),
+            "stop": lambda: alert.stop(timeout=1),
+            "batch": lambda: client.tasks.execute_commands_sync(
+                [sy.task.NewCommand(task=tsk.key, type="test")], timeout=1
+            ),
+        }
+        _set_starting(client, rack.key)
+        with client.open_streamer("sy_task_cmd") as s:
+            with pytest.raises(RuntimeError, match="Driver is starting"):
+                calls[call]()
+            # Any command of the call would come before this one.
+            last = tsk.execute_command("last")
+            keys: list[str] = []
+            while last not in keys:
+                f = s.read(timeout=5)
+                assert f is not None
+                cmds = [sy.task.Command.model_validate(c) for c in f["sy_task_cmd"]]
+                keys.extend(c.key for c in cmds if c.task == tsk.key)
+        assert keys == [last]
+
+    def test_execute_command_sync_sends_without_read_access_to_statuses(
+        self, client: sy.Synnax, silent_rack: sy.Rack
+    ) -> None:
+        """A command needs no read access to statuses. The Core withholds the reply from
+        such a caller, so the wait ends in its timeout."""
+        tsk = client.tasks.create(
+            name=f"test {uuid4()}", type="pagerduty_alert", rack=silent_rack.key
+        )
+        restricted = _commanding_client(client, sy.task.TYPE_RESOURCE_ID)
+        owner = sy.rack.resource_id(silent_rack.key)
+        assert restricted.statuses.retrieve(owners=[owner]) == []
+        sent = restricted.tasks.retrieve(key=tsk.key)
+        with client.open_streamer("sy_task_cmd") as s:
+            with pytest.raises(TimeoutError):
+                sent.execute_command_sync("test", timeout=1)
+            f = s.read(timeout=5)
+        assert f is not None
+        assert sy.task.Command.model_validate(f["sy_task_cmd"][0]).task == tsk.key
 
     def test_execute_command_sync_waits_through_a_live_rack(
         self, client: sy.Synnax
