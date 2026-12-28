@@ -81,9 +81,6 @@ def option_text(value: float) -> str:
     return repr(value).removesuffix(".0")
 
 
-""" Symbol Box helpers """
-
-
 def box_left(box: FloatRect) -> float:
     return box["x"]
 
@@ -98,14 +95,6 @@ def box_top(box: FloatRect) -> float:
 
 def box_bottom(box: FloatRect) -> float:
     return box["y"] + box["height"]
-
-
-def _box_center_x(box: FloatRect) -> float:
-    return box["x"] + box["width"] / 2
-
-
-def _box_center_y(box: FloatRect) -> float:
-    return box["y"] + box["height"] / 2
 
 
 class Symbol(ABC):
@@ -272,8 +261,7 @@ class Symbol(ABC):
     def hold(self) -> Iterator[None]:
         """Press and hold the symbol, releasing on exit."""
         self._disable_edit_mode()
-        pos = self.position
-        self.page.mouse.move(_box_center_x(pos), _box_center_y(pos))
+        self.page.mouse.move(*self.center)
         self.page.mouse.down()
         try:
             yield
@@ -287,9 +275,7 @@ class Symbol(ABC):
 
     def move(self, *, delta_x: int, delta_y: int) -> None:
         """Move the symbol by the specified number of pixels using drag"""
-        pos = self.position
-        start_x = _box_center_x(pos)
-        start_y = _box_center_y(pos)
+        start_x, start_y = self.center
         target_x = start_x + delta_x
         target_y = start_y + delta_y
 
@@ -316,7 +302,7 @@ class Symbol(ABC):
     def center(self) -> tuple[float, float]:
         """The x and y of the center of the symbol's bounding box."""
         box = self.position
-        return _box_center_x(box), _box_center_y(box)
+        return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
 
     @property
     def stale_indicator(self) -> Locator:

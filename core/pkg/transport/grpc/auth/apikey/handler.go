@@ -22,6 +22,7 @@ import (
 	svcapikey "github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	grpcauth "github.com/synnaxlabs/synnax/pkg/transport/grpc/auth"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -143,7 +144,7 @@ func (deleteRequestTranslator) Backward(
 	for _, k := range r.Keys {
 		key, err := uuid.Parse(k)
 		if err != nil {
-			return apikey.DeleteRequest{}, err
+			return apikey.DeleteRequest{}, common.Invalid(err, "keys")
 		}
 		keys = append(keys, key)
 	}

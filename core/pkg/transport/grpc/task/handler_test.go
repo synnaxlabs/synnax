@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/task/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	svctask "github.com/synnaxlabs/synnax/pkg/service/task"
+	taskpb "github.com/synnaxlabs/synnax/pkg/service/task/pb"
 	grpctask "github.com/synnaxlabs/synnax/pkg/transport/grpc/task"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/patch"
@@ -166,5 +167,46 @@ var _ = Describe("Dispatch", func() {
 		}
 		Expect(translator.Backward(ctx, MustSucceed(translator.Forward(ctx, req)))).
 			To(Equal(req))
+	})
+})
+
+var _ = Describe("Invalid keys", func() {
+	It("Should reject a created task with a bad key", func(ctx SpecContext) {
+		transport.TaskCreate.BindHandler(func(
+			context.Context,
+			task.CreateRequest,
+		) (task.CreateResponse, error) {
+			return task.CreateResponse{}, nil
+		})
+		Expect(grpctask.NewTaskCreateServiceClient(conn).Exec(
+			ctx,
+			&grpctask.CreateRequest{Tasks: []*taskpb.Task{{Key: "bad"}}},
+		)).Error().To(MatchError(ContainSubstring(`"path":["tasks"`)))
+	})
+
+	It("Should reject a delete with a bad key", func(ctx SpecContext) {
+		transport.TaskDelete.BindHandler(func(
+			context.Context,
+			task.DeleteRequest,
+		) (struct{}, error) {
+			return struct{}{}, nil
+		})
+		Expect(grpctask.NewTaskDeleteServiceClient(conn).Exec(
+			ctx,
+			&grpctask.DeleteRequest{Keys: []string{"bad"}},
+		)).Error().To(MatchError(ContainSubstring(`"path":["keys"`)))
+	})
+
+	It("Should reject a dispatch with a bad key", func(ctx SpecContext) {
+		transport.TaskDispatch.BindHandler(func(
+			context.Context,
+			task.DispatchRequest,
+		) (task.DispatchResponse, error) {
+			return task.DispatchResponse{}, nil
+		})
+		Expect(grpctask.NewTaskDispatchServiceClient(conn).Exec(
+			ctx,
+			&grpctask.DispatchRequest{Key: "bad"},
+		)).Error().To(MatchError(ContainSubstring(`"path":["key"`)))
 	})
 })

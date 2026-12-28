@@ -12,8 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Channel } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import type { ReactElement } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { Group } from "@/platform/group";
 import { Tree } from "@/platform/tree";
@@ -21,6 +20,7 @@ import {
   countHiddenTrees,
   createGroupItem,
   createSearchTree,
+  createSpiedGroupItems,
   findTreeRow,
   itemName,
   renderLiveTree,
@@ -262,14 +262,7 @@ describe("Group search selection", () => {
       parent: group.resourceID(right.key),
       name: `${tok} b`,
     });
-    const menuSpy = vi.fn();
-    const TreeContextMenu = (props: Tree.ContextMenuProps): ReactElement => {
-      menuSpy(props);
-      return <span>group service menu</span>;
-    };
-    const items: Tree.Items = {
-      group: createGroupItem({ ContextMenu: TreeContextMenu }),
-    };
+    const { items, menuSpy } = createSpiedGroupItems();
     await renderLiveTree({ client, root: rootID, items, search: useGroupSearch });
     searchTree(tok);
     fireEvent.click(await findTreeRow(itemName(a.name)));
