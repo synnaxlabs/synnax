@@ -60,6 +60,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			return resource.ID{}, hardware.NewNotFoundError(
 				m.Name,
 				resource.TypeEtherCATMaster,
+				opts,
 			)
 		}
 		m.Group = opts.Group

@@ -26,16 +26,24 @@ import (
 
 var _ = Describe("Imports", func() {
 	Describe("NewNotFoundError", func() {
-		It("Should name the device and say how to make it", func() {
-			Expect(hardware.NewNotFoundError("T7", resource.TypeLabjackDevice)).
-				To(SatisfyAll(
+		DescribeTable("Should name the device and the place that must hold it",
+			func(opts imex.ImportOptions, place string) {
+				err := hardware.NewNotFoundError("T7", resource.TypeLabjackDevice, opts)
+				Expect(err).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
-						`name: no LabJack device has the name "T7": a scan must find `+
-							"the device first, and the device must then get this name",
+						`name: no LabJack device named "T7" is in `+place+
+							": a scan must find the device first, and the device "+
+							"must then be in "+place+" with this name",
 					)),
 				))
-		})
+			},
+			Entry("a project",
+				imex.ImportOptions{Parent: project.ResourceID(uuid.New())},
+				"the project",
+			),
+			Entry("Global", imex.ImportOptions{}, "Global"),
+		)
 	})
 
 	Describe("OwnersOf", func() {

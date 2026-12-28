@@ -60,6 +60,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			return resource.ID{}, hardware.NewNotFoundError(
 				d.Name,
 				resource.TypeLabjackDevice,
+				opts,
 			)
 		}
 		if _, err := s.table.DropDangling(ctx, tx, &d); err != nil {
