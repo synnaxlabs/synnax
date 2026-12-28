@@ -237,6 +237,23 @@ describe("Link", () => {
       await expect(client.channels.retrieve(after)).rejects.toThrow(NotFoundError);
     });
 
+    /**
+     * Sends headers with each WebSocket that opens until the test ends. A browser sends
+     * the cookie and the origin of a page on its own, and Node sends neither.
+     */
+    const sendOnHandshake = (headers: Record<string, string>): void => {
+      type Args = [url: string, options?: { headers?: Record<string, string> }];
+      const construct = (Base: typeof WebSocket, [url, options]: Args): WebSocket =>
+        Reflect.construct(Base, [
+          url,
+          { ...options, headers: { ...options?.headers, ...headers } },
+        ]);
+      vi.stubGlobal("WebSocket", new Proxy(WebSocket, { construct }));
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+      });
+    };
+
     const persons: {
       login: string;
       resume: () => Promise<Partial<SynnaxParams>>;
@@ -253,15 +270,18 @@ describe("Link", () => {
       {
         login: "a cookie",
         resume: async () => {
-          const cookie = `synnax-session-${target.port}=${await logIn()}`;
+          const headers = {
+            Cookie: `synnax-session-${target.port}=${await logIn()}`,
+            Origin: `http://${target.host}:${target.port}`,
+          };
+          sendOnHandshake(headers);
           return {
             username: undefined,
             password: undefined,
             sessionCookie: true,
-            // Node keeps no cookies.
             middleware: [
               async (ctx, next) => {
-                ctx.params.Cookie = cookie;
+                if (ctx.protocol === "http") Object.assign(ctx.params, headers);
                 return await next(ctx);
               },
             ],
