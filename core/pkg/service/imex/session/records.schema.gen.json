@@ -1331,8 +1331,8 @@
           "default": ""
         },
         "scale": {
-          "$ref": "#/$defs/task.Scale",
-          "description": "scale is the scale applied to raw samples after acquisition. A scaled channel writes to a float Synnax channel."
+          "description": "scale is the key of the scale that turns the reading into the value of the channel, if any.",
+          "type": "string"
         },
         "sub_index": {
           "description": "sub_index is the CoE object dictionary sub-index of the PDO entry.",
@@ -3989,6 +3989,10 @@
           "description": "field is the key of the message field to read.",
           "type": "string",
           "format": "uuid"
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the reading into the value of the channel, if any.",
+          "type": "string"
         }
       },
       "additionalProperties": false
@@ -5289,8 +5293,8 @@
           "exclusiveMinimum": 0
         },
         "scale": {
-          "$ref": "#/$defs/task.Scale",
-          "description": "scale is the scale applied to raw samples after acquisition."
+          "description": "scale is the key of the scale that turns the reading into the value of the channel, if any.",
+          "type": "string"
         },
         "type": {
           "const": "analog"
@@ -5392,8 +5396,8 @@
           "default": ""
         },
         "scale": {
-          "$ref": "#/$defs/task.Scale",
-          "description": "scale is the scale applied to raw samples after acquisition."
+          "description": "scale is the key of the scale that turns the reading into the value of the channel, if any.",
+          "type": "string"
         },
         "thermocouple_type": {
           "$ref": "#/$defs/thermocouple.Type",
@@ -5579,6 +5583,10 @@
           "description": "port is the physical port the channel writes to (e.g. 'DAC0', 'DIO4').",
           "type": "string",
           "default": ""
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the volts of the port into the unit of the command, if any. The task uses it backwards.",
+          "type": "string"
         },
         "state_channel": {
           "description": "state_channel is the Synnax channel the output state is written to.",
@@ -6306,6 +6314,10 @@
           "type": "string",
           "default": ""
         },
+        "scale": {
+          "description": "scale is the key of the scale that turns the reading into the value of the channel, if any.",
+          "type": "string"
+        },
         "tag": {
           "description": "tag is the name of the tag as Studio 5000 shows it: a controller tag, or Program:<name>.<tag> for a program tag. Members follow a dot, array indexes go in brackets, and a bit number comes last, as in Flags.4.",
           "type": "string",
@@ -6707,6 +6719,10 @@
           "type": "string",
           "default": ""
         },
+        "scale": {
+          "description": "scale is the key of the scale that turns the reading into the value of the channel, if any.",
+          "type": "string"
+        },
         "type": {
           "const": "holding_register"
         },
@@ -6859,6 +6875,10 @@
           "description": "name is the human-readable channel name.",
           "type": "string",
           "default": ""
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the reading into the value of the channel, if any.",
+          "type": "string"
         },
         "type": {
           "const": "input_register"
@@ -7632,6 +7652,10 @@
           "type": "string",
           "default": ""
         },
+        "scale": {
+          "description": "scale is the key of the scale that turns the reading into the value of the channel, if any.",
+          "type": "string"
+        },
         "tag": {
           "description": "tag is the name of the tag.",
           "type": "string",
@@ -7975,30 +7999,21 @@
             "ai_accel",
             "ai_bridge",
             "ai_current",
-            "ai_force_bridge_table",
-            "ai_force_bridge_two_point_lin",
             "ai_force_iepe",
             "ai_microphone",
-            "ai_pressure_bridge_table",
-            "ai_pressure_bridge_two_point_lin",
             "ai_resistance",
             "ai_rtd",
             "ai_strain_gauge",
             "ai_temp_builtin",
             "ai_thermocouple",
-            "ai_torque_bridge_table",
-            "ai_torque_bridge_two_point_lin",
             "ai_velocity_iepe",
             "ai_accel_4_wire_dc_voltage",
             "ai_accel_charge",
             "ai_charge",
             "ai_current_rms",
-            "ai_force_bridge_polynomial",
             "ai_freq_voltage",
-            "ai_pressure_bridge_polynomial",
             "ai_thermistor_iex",
             "ai_thermistor_vex",
-            "ai_torque_bridge_polynomial",
             "ai_voltage_rms",
             "ai_voltage_with_excit"
           ]
@@ -8072,36 +8087,6 @@
           "if": {
             "properties": {
               "type": {
-                "const": "ai_force_bridge_table"
-              }
-            },
-            "required": [
-              "type"
-            ]
-          },
-          "then": {
-            "$ref": "#/$defs/ni.AIChannel.ai_force_bridge_table"
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "type": {
-                "const": "ai_force_bridge_two_point_lin"
-              }
-            },
-            "required": [
-              "type"
-            ]
-          },
-          "then": {
-            "$ref": "#/$defs/ni.AIChannel.ai_force_bridge_two_point_lin"
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "type": {
                 "const": "ai_force_iepe"
               }
             },
@@ -8126,36 +8111,6 @@
           },
           "then": {
             "$ref": "#/$defs/ni.AIChannel.ai_microphone"
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "type": {
-                "const": "ai_pressure_bridge_table"
-              }
-            },
-            "required": [
-              "type"
-            ]
-          },
-          "then": {
-            "$ref": "#/$defs/ni.AIChannel.ai_pressure_bridge_table"
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "type": {
-                "const": "ai_pressure_bridge_two_point_lin"
-              }
-            },
-            "required": [
-              "type"
-            ]
-          },
-          "then": {
-            "$ref": "#/$defs/ni.AIChannel.ai_pressure_bridge_two_point_lin"
           }
         },
         {
@@ -8237,36 +8192,6 @@
           "if": {
             "properties": {
               "type": {
-                "const": "ai_torque_bridge_table"
-              }
-            },
-            "required": [
-              "type"
-            ]
-          },
-          "then": {
-            "$ref": "#/$defs/ni.AIChannel.ai_torque_bridge_table"
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "type": {
-                "const": "ai_torque_bridge_two_point_lin"
-              }
-            },
-            "required": [
-              "type"
-            ]
-          },
-          "then": {
-            "$ref": "#/$defs/ni.AIChannel.ai_torque_bridge_two_point_lin"
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "type": {
                 "const": "ai_velocity_iepe"
               }
             },
@@ -8342,21 +8267,6 @@
           "if": {
             "properties": {
               "type": {
-                "const": "ai_force_bridge_polynomial"
-              }
-            },
-            "required": [
-              "type"
-            ]
-          },
-          "then": {
-            "$ref": "#/$defs/ni.AIChannel.ai_force_bridge_polynomial"
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "type": {
                 "const": "ai_freq_voltage"
               }
             },
@@ -8366,21 +8276,6 @@
           },
           "then": {
             "$ref": "#/$defs/ni.AIChannel.ai_freq_voltage"
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "type": {
-                "const": "ai_pressure_bridge_polynomial"
-              }
-            },
-            "required": [
-              "type"
-            ]
-          },
-          "then": {
-            "$ref": "#/$defs/ni.AIChannel.ai_pressure_bridge_polynomial"
           }
         },
         {
@@ -8411,21 +8306,6 @@
           },
           "then": {
             "$ref": "#/$defs/ni.AIChannel.ai_thermistor_vex"
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "type": {
-                "const": "ai_torque_bridge_polynomial"
-              }
-            },
-            "required": [
-              "type"
-            ]
-          },
-          "then": {
-            "$ref": "#/$defs/ni.AIChannel.ai_torque_bridge_polynomial"
           }
         },
         {
@@ -8481,10 +8361,6 @@
           "type": "number",
           "default": 0
         },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
         "device": {
           "description": "device is the key of the device the channel belongs to, if any.",
           "type": "string"
@@ -8512,7 +8388,11 @@
         },
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
+          "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "sensitivity": {
           "description": "sensitivity is the sensor's sensitivity rating.",
@@ -8554,10 +8434,6 @@
             "integer"
           ]
         },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
         "device": {
           "description": "device is the key of the device the channel belongs to, if any.",
           "type": "string"
@@ -8585,7 +8461,11 @@
         },
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
+          "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "scaled_by_excitation": {
           "description": "scaled_by_excitation is true when the excitation voltage is used to scale the reading.",
@@ -8642,10 +8522,6 @@
             "integer"
           ]
         },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
         "device": {
           "description": "device is the key of the device the channel belongs to, if any.",
           "type": "string"
@@ -8673,7 +8549,11 @@
         },
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
+          "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "sensitivity": {
           "description": "sensitivity is the sensor's sensitivity rating.",
@@ -8720,10 +8600,6 @@
             "integer"
           ]
         },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
         "device": {
           "description": "device is the key of the device the channel belongs to, if any.",
           "type": "string"
@@ -8756,7 +8632,11 @@
         },
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
+          "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "type": {
           "const": "ai_bridge"
@@ -8793,10 +8673,6 @@
             "integer"
           ]
         },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
         "device": {
           "description": "device is the key of the device the channel belongs to, if any.",
           "type": "string"
@@ -8824,7 +8700,11 @@
         },
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
+          "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "terminal_config": {
           "$ref": "#/$defs/ni_device.TerminalConfig",
@@ -8856,10 +8736,6 @@
             "integer"
           ]
         },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
         "device": {
           "description": "device is the key of the device the channel belongs to, if any.",
           "type": "string"
@@ -8892,7 +8768,11 @@
         },
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
+          "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "shunt_resistor_loc": {
           "$ref": "#/$defs/ni.ShuntResistorLocation",
@@ -8924,10 +8804,6 @@
             "integer"
           ]
         },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
         "device": {
           "description": "device is the key of the device the channel belongs to, if any.",
           "type": "string"
@@ -8960,7 +8836,11 @@
         },
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
+          "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "shunt_resistor_loc": {
           "$ref": "#/$defs/ni.ShuntResistorLocation",
@@ -8974,322 +8854,6 @@
         },
         "type": {
           "const": "ai_current_rms"
-        }
-      },
-      "required": [
-        "type"
-      ],
-      "additionalProperties": false
-    },
-    "ni.AIChannel.ai_force_bridge_polynomial": {
-      "description": "ai_force_bridge_polynomial reads force from a bridge with polynomial calibration.",
-      "type": "object",
-      "properties": {
-        "bridge_config": {
-          "$ref": "#/$defs/ni.BridgeConfig",
-          "description": "bridge_config selects the physical bridge wiring.",
-          "default": "FullBridge"
-        },
-        "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
-          "type": [
-            "string",
-            "integer"
-          ]
-        },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
-        "device": {
-          "description": "device is the key of the device the channel belongs to, if any.",
-          "type": "string"
-        },
-        "disabled": {
-          "description": "disabled is true when the channel is excluded from acquisition.",
-          "type": "boolean",
-          "default": false
-        },
-        "electrical_units": {
-          "$ref": "#/$defs/ni.ElectricalUnits",
-          "description": "electrical_units are the electrical output units of the bridge.",
-          "default": "mVoltsPerVolt"
-        },
-        "forward_coeffs": {
-          "description": "forward_coeffs are the coefficients mapping electrical to physical values.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "number"
-          }
-        },
-        "key": {
-          "description": "key uniquely identifies the channel within the task.",
-          "type": "string"
-        },
-        "name": {
-          "description": "name is the human-readable channel name.",
-          "type": "string",
-          "default": ""
-        },
-        "nominal_bridge_resistance": {
-          "description": "nominal_bridge_resistance is the nominal resistance of the bridge, in Ohms.",
-          "type": "number",
-          "default": 1
-        },
-        "physical_units": {
-          "$ref": "#/$defs/ni.ForceUnits",
-          "description": "physical_units are the physical units of the polynomial calibration.",
-          "default": "Newtons"
-        },
-        "port": {
-          "description": "port is the physical port the channel reads from.",
-          "type": "integer",
-          "default": 0,
-          "minimum": 0,
-          "maximum": 65535
-        },
-        "range": {
-          "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
-        },
-        "reverse_coeffs": {
-          "description": "reverse_coeffs are the coefficients mapping physical to electrical values.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "number"
-          }
-        },
-        "type": {
-          "const": "ai_force_bridge_polynomial"
-        },
-        "units": {
-          "$ref": "#/$defs/ni.ForceUnits",
-          "description": "units are the units of the force measurement.",
-          "default": "Newtons"
-        },
-        "voltage_excit_source": {
-          "$ref": "#/$defs/ni.ExcitationSource",
-          "description": "voltage_excit_source selects the source of the voltage excitation signal.",
-          "default": "Internal"
-        },
-        "voltage_excit_val": {
-          "description": "voltage_excit_val is the voltage excitation level, in Volts.",
-          "type": "number",
-          "default": 0
-        }
-      },
-      "required": [
-        "type"
-      ],
-      "additionalProperties": false
-    },
-    "ni.AIChannel.ai_force_bridge_table": {
-      "description": "ai_force_bridge_table reads force from a bridge with a calibration table.",
-      "type": "object",
-      "properties": {
-        "bridge_config": {
-          "$ref": "#/$defs/ni.BridgeConfig",
-          "description": "bridge_config selects the physical bridge wiring.",
-          "default": "FullBridge"
-        },
-        "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
-          "type": [
-            "string",
-            "integer"
-          ]
-        },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
-        "device": {
-          "description": "device is the key of the device the channel belongs to, if any.",
-          "type": "string"
-        },
-        "disabled": {
-          "description": "disabled is true when the channel is excluded from acquisition.",
-          "type": "boolean",
-          "default": false
-        },
-        "electrical_units": {
-          "$ref": "#/$defs/ni.ElectricalUnits",
-          "description": "electrical_units are the units of the electrical breakpoints.",
-          "default": "mVoltsPerVolt"
-        },
-        "electrical_vals": {
-          "description": "electrical_vals are the electrical breakpoints of the calibration table.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "number"
-          }
-        },
-        "key": {
-          "description": "key uniquely identifies the channel within the task.",
-          "type": "string"
-        },
-        "name": {
-          "description": "name is the human-readable channel name.",
-          "type": "string",
-          "default": ""
-        },
-        "nominal_bridge_resistance": {
-          "description": "nominal_bridge_resistance is the nominal resistance of the bridge, in Ohms.",
-          "type": "number",
-          "default": 1
-        },
-        "physical_units": {
-          "$ref": "#/$defs/ni.ForceUnits",
-          "description": "physical_units are the physical units of the calibration table.",
-          "default": "Newtons"
-        },
-        "physical_vals": {
-          "description": "physical_vals are the physical values corresponding to each electrical breakpoint.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "number"
-          }
-        },
-        "port": {
-          "description": "port is the physical port the channel reads from.",
-          "type": "integer",
-          "default": 0,
-          "minimum": 0,
-          "maximum": 65535
-        },
-        "range": {
-          "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
-        },
-        "type": {
-          "const": "ai_force_bridge_table"
-        },
-        "units": {
-          "$ref": "#/$defs/ni.ForceUnits",
-          "description": "units are the units of the force measurement.",
-          "default": "Newtons"
-        },
-        "voltage_excit_source": {
-          "$ref": "#/$defs/ni.ExcitationSource",
-          "description": "voltage_excit_source selects the source of the voltage excitation signal.",
-          "default": "Internal"
-        },
-        "voltage_excit_val": {
-          "description": "voltage_excit_val is the voltage excitation level, in Volts.",
-          "type": "number",
-          "default": 0
-        }
-      },
-      "required": [
-        "type"
-      ],
-      "additionalProperties": false
-    },
-    "ni.AIChannel.ai_force_bridge_two_point_lin": {
-      "description": "ai_force_bridge_two_point_lin reads force from a bridge with two-point linear calibration.",
-      "type": "object",
-      "properties": {
-        "bridge_config": {
-          "$ref": "#/$defs/ni.BridgeConfig",
-          "description": "bridge_config selects the physical bridge wiring.",
-          "default": "FullBridge"
-        },
-        "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
-          "type": [
-            "string",
-            "integer"
-          ]
-        },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
-        "device": {
-          "description": "device is the key of the device the channel belongs to, if any.",
-          "type": "string"
-        },
-        "disabled": {
-          "description": "disabled is true when the channel is excluded from acquisition.",
-          "type": "boolean",
-          "default": false
-        },
-        "electrical_units": {
-          "$ref": "#/$defs/ni.ElectricalUnits",
-          "description": "electrical_units are the units of the electrical calibration points.",
-          "default": "mVoltsPerVolt"
-        },
-        "first_electrical_val": {
-          "description": "first_electrical_val is the first electrical calibration point.",
-          "type": "number",
-          "default": 0
-        },
-        "first_physical_val": {
-          "description": "first_physical_val is the physical value at the first electrical point.",
-          "type": "number",
-          "default": 0
-        },
-        "key": {
-          "description": "key uniquely identifies the channel within the task.",
-          "type": "string"
-        },
-        "name": {
-          "description": "name is the human-readable channel name.",
-          "type": "string",
-          "default": ""
-        },
-        "nominal_bridge_resistance": {
-          "description": "nominal_bridge_resistance is the nominal resistance of the bridge, in Ohms.",
-          "type": "number",
-          "default": 1
-        },
-        "physical_units": {
-          "$ref": "#/$defs/ni.ForceUnits",
-          "description": "physical_units are the physical units of the two-point calibration.",
-          "default": "Newtons"
-        },
-        "port": {
-          "description": "port is the physical port the channel reads from.",
-          "type": "integer",
-          "default": 0,
-          "minimum": 0,
-          "maximum": 65535
-        },
-        "range": {
-          "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
-        },
-        "second_electrical_val": {
-          "description": "second_electrical_val is the second electrical calibration point.",
-          "type": "number",
-          "default": 1
-        },
-        "second_physical_val": {
-          "description": "second_physical_val is the physical value at the second electrical point.",
-          "type": "number",
-          "default": 1
-        },
-        "type": {
-          "const": "ai_force_bridge_two_point_lin"
-        },
-        "units": {
-          "$ref": "#/$defs/ni.ForceUnits",
-          "description": "units are the units of the force measurement.",
-          "default": "Newtons"
-        },
-        "voltage_excit_source": {
-          "$ref": "#/$defs/ni.ExcitationSource",
-          "description": "voltage_excit_source selects the source of the voltage excitation signal.",
-          "default": "Internal"
-        },
-        "voltage_excit_val": {
-          "description": "voltage_excit_val is the voltage excitation level, in Volts.",
-          "type": "number",
-          "default": 0
         }
       },
       "required": [
@@ -9318,10 +8882,6 @@
           "type": "number",
           "default": 0
         },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
         "device": {
           "description": "device is the key of the device the channel belongs to, if any.",
           "type": "string"
@@ -9349,7 +8909,11 @@
         },
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
+          "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "sensitivity": {
           "description": "sensitivity is the sensor's sensitivity rating.",
@@ -9391,10 +8955,6 @@
             "integer"
           ]
         },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
         "device": {
           "description": "device is the key of the device the channel belongs to, if any.",
           "type": "string"
@@ -9427,7 +8987,11 @@
         },
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
+          "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "threshold_level": {
           "description": "threshold_level is the voltage level at which a cycle is counted.",
@@ -9464,10 +9028,6 @@
           "type": "number",
           "default": 0
         },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
         "device": {
           "description": "device is the key of the device the channel belongs to, if any.",
           "type": "string"
@@ -9503,6 +9063,10 @@
           "minimum": 0,
           "maximum": 65535
         },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
+        },
         "terminal_config": {
           "$ref": "#/$defs/ni_device.TerminalConfig",
           "description": "terminal_config selects the terminal configuration (RSE, NRSE, Diff, ...).",
@@ -9510,322 +9074,6 @@
         },
         "type": {
           "const": "ai_microphone"
-        }
-      },
-      "required": [
-        "type"
-      ],
-      "additionalProperties": false
-    },
-    "ni.AIChannel.ai_pressure_bridge_polynomial": {
-      "description": "ai_pressure_bridge_polynomial reads pressure from a bridge with polynomial calibration.",
-      "type": "object",
-      "properties": {
-        "bridge_config": {
-          "$ref": "#/$defs/ni.BridgeConfig",
-          "description": "bridge_config selects the physical bridge wiring.",
-          "default": "FullBridge"
-        },
-        "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
-          "type": [
-            "string",
-            "integer"
-          ]
-        },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
-        "device": {
-          "description": "device is the key of the device the channel belongs to, if any.",
-          "type": "string"
-        },
-        "disabled": {
-          "description": "disabled is true when the channel is excluded from acquisition.",
-          "type": "boolean",
-          "default": false
-        },
-        "electrical_units": {
-          "$ref": "#/$defs/ni.ElectricalUnits",
-          "description": "electrical_units are the electrical output units of the bridge.",
-          "default": "mVoltsPerVolt"
-        },
-        "forward_coeffs": {
-          "description": "forward_coeffs are the coefficients mapping electrical to physical values.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "number"
-          }
-        },
-        "key": {
-          "description": "key uniquely identifies the channel within the task.",
-          "type": "string"
-        },
-        "name": {
-          "description": "name is the human-readable channel name.",
-          "type": "string",
-          "default": ""
-        },
-        "nominal_bridge_resistance": {
-          "description": "nominal_bridge_resistance is the nominal resistance of the bridge, in Ohms.",
-          "type": "number",
-          "default": 1
-        },
-        "physical_units": {
-          "$ref": "#/$defs/ni.PressureUnits",
-          "description": "physical_units are the physical units of the polynomial calibration.",
-          "default": "PoundsPerSquareInch"
-        },
-        "port": {
-          "description": "port is the physical port the channel reads from.",
-          "type": "integer",
-          "default": 0,
-          "minimum": 0,
-          "maximum": 65535
-        },
-        "range": {
-          "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
-        },
-        "reverse_coeffs": {
-          "description": "reverse_coeffs are the coefficients mapping physical to electrical values.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "number"
-          }
-        },
-        "type": {
-          "const": "ai_pressure_bridge_polynomial"
-        },
-        "units": {
-          "$ref": "#/$defs/ni.PressureUnits",
-          "description": "units are the units of the pressure measurement.",
-          "default": "PoundsPerSquareInch"
-        },
-        "voltage_excit_source": {
-          "$ref": "#/$defs/ni.ExcitationSource",
-          "description": "voltage_excit_source selects the source of the voltage excitation signal.",
-          "default": "Internal"
-        },
-        "voltage_excit_val": {
-          "description": "voltage_excit_val is the voltage excitation level, in Volts.",
-          "type": "number",
-          "default": 0
-        }
-      },
-      "required": [
-        "type"
-      ],
-      "additionalProperties": false
-    },
-    "ni.AIChannel.ai_pressure_bridge_table": {
-      "description": "ai_pressure_bridge_table reads pressure from a bridge with a calibration table.",
-      "type": "object",
-      "properties": {
-        "bridge_config": {
-          "$ref": "#/$defs/ni.BridgeConfig",
-          "description": "bridge_config selects the physical bridge wiring.",
-          "default": "FullBridge"
-        },
-        "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
-          "type": [
-            "string",
-            "integer"
-          ]
-        },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
-        "device": {
-          "description": "device is the key of the device the channel belongs to, if any.",
-          "type": "string"
-        },
-        "disabled": {
-          "description": "disabled is true when the channel is excluded from acquisition.",
-          "type": "boolean",
-          "default": false
-        },
-        "electrical_units": {
-          "$ref": "#/$defs/ni.ElectricalUnits",
-          "description": "electrical_units are the units of the electrical breakpoints.",
-          "default": "mVoltsPerVolt"
-        },
-        "electrical_vals": {
-          "description": "electrical_vals are the electrical breakpoints of the calibration table.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "number"
-          }
-        },
-        "key": {
-          "description": "key uniquely identifies the channel within the task.",
-          "type": "string"
-        },
-        "name": {
-          "description": "name is the human-readable channel name.",
-          "type": "string",
-          "default": ""
-        },
-        "nominal_bridge_resistance": {
-          "description": "nominal_bridge_resistance is the nominal resistance of the bridge, in Ohms.",
-          "type": "number",
-          "default": 1
-        },
-        "physical_units": {
-          "$ref": "#/$defs/ni.PressureUnits",
-          "description": "physical_units are the physical units of the calibration table.",
-          "default": "PoundsPerSquareInch"
-        },
-        "physical_vals": {
-          "description": "physical_vals are the physical values corresponding to each electrical breakpoint.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "number"
-          }
-        },
-        "port": {
-          "description": "port is the physical port the channel reads from.",
-          "type": "integer",
-          "default": 0,
-          "minimum": 0,
-          "maximum": 65535
-        },
-        "range": {
-          "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
-        },
-        "type": {
-          "const": "ai_pressure_bridge_table"
-        },
-        "units": {
-          "$ref": "#/$defs/ni.PressureUnits",
-          "description": "units are the units of the pressure measurement.",
-          "default": "PoundsPerSquareInch"
-        },
-        "voltage_excit_source": {
-          "$ref": "#/$defs/ni.ExcitationSource",
-          "description": "voltage_excit_source selects the source of the voltage excitation signal.",
-          "default": "Internal"
-        },
-        "voltage_excit_val": {
-          "description": "voltage_excit_val is the voltage excitation level, in Volts.",
-          "type": "number",
-          "default": 0
-        }
-      },
-      "required": [
-        "type"
-      ],
-      "additionalProperties": false
-    },
-    "ni.AIChannel.ai_pressure_bridge_two_point_lin": {
-      "description": "ai_pressure_bridge_two_point_lin reads pressure from a bridge with two-point linear calibration.",
-      "type": "object",
-      "properties": {
-        "bridge_config": {
-          "$ref": "#/$defs/ni.BridgeConfig",
-          "description": "bridge_config selects the physical bridge wiring.",
-          "default": "FullBridge"
-        },
-        "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
-          "type": [
-            "string",
-            "integer"
-          ]
-        },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
-        "device": {
-          "description": "device is the key of the device the channel belongs to, if any.",
-          "type": "string"
-        },
-        "disabled": {
-          "description": "disabled is true when the channel is excluded from acquisition.",
-          "type": "boolean",
-          "default": false
-        },
-        "electrical_units": {
-          "$ref": "#/$defs/ni.ElectricalUnits",
-          "description": "electrical_units are the units of the electrical calibration points.",
-          "default": "mVoltsPerVolt"
-        },
-        "first_electrical_val": {
-          "description": "first_electrical_val is the first electrical calibration point.",
-          "type": "number",
-          "default": 0
-        },
-        "first_physical_val": {
-          "description": "first_physical_val is the physical value at the first electrical point.",
-          "type": "number",
-          "default": 0
-        },
-        "key": {
-          "description": "key uniquely identifies the channel within the task.",
-          "type": "string"
-        },
-        "name": {
-          "description": "name is the human-readable channel name.",
-          "type": "string",
-          "default": ""
-        },
-        "nominal_bridge_resistance": {
-          "description": "nominal_bridge_resistance is the nominal resistance of the bridge, in Ohms.",
-          "type": "number",
-          "default": 1
-        },
-        "physical_units": {
-          "$ref": "#/$defs/ni.PressureUnits",
-          "description": "physical_units are the physical units of the two-point calibration.",
-          "default": "PoundsPerSquareInch"
-        },
-        "port": {
-          "description": "port is the physical port the channel reads from.",
-          "type": "integer",
-          "default": 0,
-          "minimum": 0,
-          "maximum": 65535
-        },
-        "range": {
-          "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
-        },
-        "second_electrical_val": {
-          "description": "second_electrical_val is the second electrical calibration point.",
-          "type": "number",
-          "default": 1
-        },
-        "second_physical_val": {
-          "description": "second_physical_val is the physical value at the second electrical point.",
-          "type": "number",
-          "default": 1
-        },
-        "type": {
-          "const": "ai_pressure_bridge_two_point_lin"
-        },
-        "units": {
-          "$ref": "#/$defs/ni.PressureUnits",
-          "description": "units are the units of the pressure measurement.",
-          "default": "PoundsPerSquareInch"
-        },
-        "voltage_excit_source": {
-          "$ref": "#/$defs/ni.ExcitationSource",
-          "description": "voltage_excit_source selects the source of the voltage excitation signal.",
-          "default": "Internal"
-        },
-        "voltage_excit_val": {
-          "description": "voltage_excit_val is the voltage excitation level, in Volts.",
-          "type": "number",
-          "default": 0
         }
       },
       "required": [
@@ -9854,10 +9102,6 @@
           "type": "number",
           "default": 0
         },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
         "device": {
           "description": "device is the key of the device the channel belongs to, if any.",
           "type": "string"
@@ -9885,12 +9129,16 @@
         },
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
+          "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
         },
         "resistance_config": {
           "$ref": "#/$defs/ni.ResistanceConfig",
           "description": "resistance_config selects the number of wires used for the resistance measurement.",
           "default": "2Wire"
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "type": {
           "const": "ai_resistance"
@@ -9954,7 +9202,7 @@
         },
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
+          "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
         },
         "resistance_config": {
           "$ref": "#/$defs/ni.ResistanceConfig",
@@ -9965,6 +9213,10 @@
           "$ref": "#/$defs/ni.RTDType",
           "description": "rtd_type selects the RTD resistance-temperature curve.",
           "default": "Pt3750"
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "type": {
           "const": "ai_rtd"
@@ -9990,10 +9242,6 @@
             "string",
             "integer"
           ]
-        },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
         },
         "device": {
           "description": "device is the key of the device the channel belongs to, if any.",
@@ -10047,7 +9295,11 @@
         },
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
+          "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "strain_config": {
           "$ref": "#/$defs/ni.StrainConfig",
@@ -10101,6 +9353,10 @@
           "description": "name is the human-readable channel name.",
           "type": "string",
           "default": ""
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "type": {
           "const": "ai_temp_builtin"
@@ -10179,12 +9435,16 @@
         },
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
+          "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
         },
         "resistance_config": {
           "$ref": "#/$defs/ni.ResistanceConfig",
           "description": "resistance_config selects the number of wires used for the resistance measurement.",
           "default": "2Wire"
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "type": {
           "const": "ai_thermistor_iex"
@@ -10258,12 +9518,16 @@
         },
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
+          "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
         },
         "resistance_config": {
           "$ref": "#/$defs/ni.ResistanceConfig",
           "description": "resistance_config selects the number of wires used for the resistance measurement.",
           "default": "2Wire"
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "type": {
           "const": "ai_thermistor_vex"
@@ -10331,7 +9595,11 @@
         },
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
+          "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "thermocouple_type": {
           "$ref": "#/$defs/ni.ThermocoupleType",
@@ -10345,322 +9613,6 @@
           "$ref": "#/$defs/ni.TemperatureUnits",
           "description": "units are the units of the temperature measurement.",
           "default": "DegC"
-        }
-      },
-      "required": [
-        "type"
-      ],
-      "additionalProperties": false
-    },
-    "ni.AIChannel.ai_torque_bridge_polynomial": {
-      "description": "ai_torque_bridge_polynomial reads torque from a bridge with polynomial calibration.",
-      "type": "object",
-      "properties": {
-        "bridge_config": {
-          "$ref": "#/$defs/ni.BridgeConfig",
-          "description": "bridge_config selects the physical bridge wiring.",
-          "default": "FullBridge"
-        },
-        "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
-          "type": [
-            "string",
-            "integer"
-          ]
-        },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
-        "device": {
-          "description": "device is the key of the device the channel belongs to, if any.",
-          "type": "string"
-        },
-        "disabled": {
-          "description": "disabled is true when the channel is excluded from acquisition.",
-          "type": "boolean",
-          "default": false
-        },
-        "electrical_units": {
-          "$ref": "#/$defs/ni.ElectricalUnits",
-          "description": "electrical_units are the electrical output units of the bridge.",
-          "default": "mVoltsPerVolt"
-        },
-        "forward_coeffs": {
-          "description": "forward_coeffs are the coefficients mapping electrical to physical values.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "number"
-          }
-        },
-        "key": {
-          "description": "key uniquely identifies the channel within the task.",
-          "type": "string"
-        },
-        "name": {
-          "description": "name is the human-readable channel name.",
-          "type": "string",
-          "default": ""
-        },
-        "nominal_bridge_resistance": {
-          "description": "nominal_bridge_resistance is the nominal resistance of the bridge, in Ohms.",
-          "type": "number",
-          "default": 1
-        },
-        "physical_units": {
-          "$ref": "#/$defs/ni.TorqueUnits",
-          "description": "physical_units are the physical units of the polynomial calibration.",
-          "default": "NewtonMeters"
-        },
-        "port": {
-          "description": "port is the physical port the channel reads from.",
-          "type": "integer",
-          "default": 0,
-          "minimum": 0,
-          "maximum": 65535
-        },
-        "range": {
-          "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
-        },
-        "reverse_coeffs": {
-          "description": "reverse_coeffs are the coefficients mapping physical to electrical values.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "number"
-          }
-        },
-        "type": {
-          "const": "ai_torque_bridge_polynomial"
-        },
-        "units": {
-          "$ref": "#/$defs/ni.TorqueUnits",
-          "description": "units are the units of the torque measurement.",
-          "default": "NewtonMeters"
-        },
-        "voltage_excit_source": {
-          "$ref": "#/$defs/ni.ExcitationSource",
-          "description": "voltage_excit_source selects the source of the voltage excitation signal.",
-          "default": "Internal"
-        },
-        "voltage_excit_val": {
-          "description": "voltage_excit_val is the voltage excitation level, in Volts.",
-          "type": "number",
-          "default": 0
-        }
-      },
-      "required": [
-        "type"
-      ],
-      "additionalProperties": false
-    },
-    "ni.AIChannel.ai_torque_bridge_table": {
-      "description": "ai_torque_bridge_table reads torque from a bridge with a calibration table.",
-      "type": "object",
-      "properties": {
-        "bridge_config": {
-          "$ref": "#/$defs/ni.BridgeConfig",
-          "description": "bridge_config selects the physical bridge wiring.",
-          "default": "FullBridge"
-        },
-        "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
-          "type": [
-            "string",
-            "integer"
-          ]
-        },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
-        "device": {
-          "description": "device is the key of the device the channel belongs to, if any.",
-          "type": "string"
-        },
-        "disabled": {
-          "description": "disabled is true when the channel is excluded from acquisition.",
-          "type": "boolean",
-          "default": false
-        },
-        "electrical_units": {
-          "$ref": "#/$defs/ni.ElectricalUnits",
-          "description": "electrical_units are the units of the electrical breakpoints.",
-          "default": "mVoltsPerVolt"
-        },
-        "electrical_vals": {
-          "description": "electrical_vals are the electrical breakpoints of the calibration table.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "number"
-          }
-        },
-        "key": {
-          "description": "key uniquely identifies the channel within the task.",
-          "type": "string"
-        },
-        "name": {
-          "description": "name is the human-readable channel name.",
-          "type": "string",
-          "default": ""
-        },
-        "nominal_bridge_resistance": {
-          "description": "nominal_bridge_resistance is the nominal resistance of the bridge, in Ohms.",
-          "type": "number",
-          "default": 1
-        },
-        "physical_units": {
-          "$ref": "#/$defs/ni.TorqueUnits",
-          "description": "physical_units are the physical units of the calibration table.",
-          "default": "NewtonMeters"
-        },
-        "physical_vals": {
-          "description": "physical_vals are the physical values corresponding to each electrical breakpoint.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "number"
-          }
-        },
-        "port": {
-          "description": "port is the physical port the channel reads from.",
-          "type": "integer",
-          "default": 0,
-          "minimum": 0,
-          "maximum": 65535
-        },
-        "range": {
-          "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
-        },
-        "type": {
-          "const": "ai_torque_bridge_table"
-        },
-        "units": {
-          "$ref": "#/$defs/ni.TorqueUnits",
-          "description": "units are the units of the torque measurement.",
-          "default": "NewtonMeters"
-        },
-        "voltage_excit_source": {
-          "$ref": "#/$defs/ni.ExcitationSource",
-          "description": "voltage_excit_source selects the source of the voltage excitation signal.",
-          "default": "Internal"
-        },
-        "voltage_excit_val": {
-          "description": "voltage_excit_val is the voltage excitation level, in Volts.",
-          "type": "number",
-          "default": 0
-        }
-      },
-      "required": [
-        "type"
-      ],
-      "additionalProperties": false
-    },
-    "ni.AIChannel.ai_torque_bridge_two_point_lin": {
-      "description": "ai_torque_bridge_two_point_lin reads torque from a bridge with two-point linear calibration.",
-      "type": "object",
-      "properties": {
-        "bridge_config": {
-          "$ref": "#/$defs/ni.BridgeConfig",
-          "description": "bridge_config selects the physical bridge wiring.",
-          "default": "FullBridge"
-        },
-        "channel": {
-          "description": "channel is the Synnax channel that raw samples are written to.",
-          "type": [
-            "string",
-            "integer"
-          ]
-        },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
-        "device": {
-          "description": "device is the key of the device the channel belongs to, if any.",
-          "type": "string"
-        },
-        "disabled": {
-          "description": "disabled is true when the channel is excluded from acquisition.",
-          "type": "boolean",
-          "default": false
-        },
-        "electrical_units": {
-          "$ref": "#/$defs/ni.ElectricalUnits",
-          "description": "electrical_units are the units of the electrical calibration points.",
-          "default": "mVoltsPerVolt"
-        },
-        "first_electrical_val": {
-          "description": "first_electrical_val is the first electrical calibration point.",
-          "type": "number",
-          "default": 0
-        },
-        "first_physical_val": {
-          "description": "first_physical_val is the physical value at the first electrical point.",
-          "type": "number",
-          "default": 0
-        },
-        "key": {
-          "description": "key uniquely identifies the channel within the task.",
-          "type": "string"
-        },
-        "name": {
-          "description": "name is the human-readable channel name.",
-          "type": "string",
-          "default": ""
-        },
-        "nominal_bridge_resistance": {
-          "description": "nominal_bridge_resistance is the nominal resistance of the bridge, in Ohms.",
-          "type": "number",
-          "default": 1
-        },
-        "physical_units": {
-          "$ref": "#/$defs/ni.TorqueUnits",
-          "description": "physical_units are the physical units of the two-point calibration.",
-          "default": "NewtonMeters"
-        },
-        "port": {
-          "description": "port is the physical port the channel reads from.",
-          "type": "integer",
-          "default": 0,
-          "minimum": 0,
-          "maximum": 65535
-        },
-        "range": {
-          "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
-        },
-        "second_electrical_val": {
-          "description": "second_electrical_val is the second electrical calibration point.",
-          "type": "number",
-          "default": 1
-        },
-        "second_physical_val": {
-          "description": "second_physical_val is the physical value at the second electrical point.",
-          "type": "number",
-          "default": 1
-        },
-        "type": {
-          "const": "ai_torque_bridge_two_point_lin"
-        },
-        "units": {
-          "$ref": "#/$defs/ni.TorqueUnits",
-          "description": "units are the units of the torque measurement.",
-          "default": "NewtonMeters"
-        },
-        "voltage_excit_source": {
-          "$ref": "#/$defs/ni.ExcitationSource",
-          "description": "voltage_excit_source selects the source of the voltage excitation signal.",
-          "default": "Internal"
-        },
-        "voltage_excit_val": {
-          "description": "voltage_excit_val is the voltage excitation level, in Volts.",
-          "type": "number",
-          "default": 0
         }
       },
       "required": [
@@ -10689,10 +9641,6 @@
           "type": "number",
           "default": 0
         },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
         "device": {
           "description": "device is the key of the device the channel belongs to, if any.",
           "type": "string"
@@ -10720,7 +9668,11 @@
         },
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
+          "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "sensitivity": {
           "description": "sensitivity is the sensor's sensitivity rating.",
@@ -10762,10 +9714,6 @@
             "integer"
           ]
         },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
         "device": {
           "description": "device is the key of the device the channel belongs to, if any.",
           "type": "string"
@@ -10793,7 +9741,11 @@
         },
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
+          "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "terminal_config": {
           "$ref": "#/$defs/ni_device.TerminalConfig",
@@ -10820,10 +9772,6 @@
             "integer"
           ]
         },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
         "device": {
           "description": "device is the key of the device the channel belongs to, if any.",
           "type": "string"
@@ -10851,7 +9799,11 @@
         },
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
+          "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "terminal_config": {
           "$ref": "#/$defs/ni_device.TerminalConfig",
@@ -10883,10 +9835,6 @@
             "integer"
           ]
         },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
         "device": {
           "description": "device is the key of the device the channel belongs to, if any.",
           "type": "string"
@@ -10914,7 +9862,11 @@
         },
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
+          "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "scaled_by_excitation": {
           "description": "scaled_by_excitation is true when the excitation voltage is used to scale the reading.",
@@ -11024,10 +9976,6 @@
           "type": "string",
           "default": ""
         },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
         "device": {
           "description": "device is the key of the device the channel belongs to, if any.",
           "type": "string"
@@ -11050,7 +9998,11 @@
         },
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
+          "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "state_channel": {
           "description": "state_channel is the Synnax channel the output state is written to.",
@@ -11142,10 +10094,6 @@
           "type": "string",
           "default": ""
         },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
         "device": {
           "description": "device is the key of the device the channel belongs to, if any.",
           "type": "string"
@@ -11168,7 +10116,11 @@
         },
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
-          "description": "range is the expected signal range, in scaled units."
+          "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "state_channel": {
           "description": "state_channel is the Synnax channel the output state is written to.",
@@ -11527,10 +10479,6 @@
             "integer"
           ]
         },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
         "device": {
           "description": "device is the key of the device the counter belongs to, if any.",
           "type": "string"
@@ -11559,6 +10507,10 @@
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected duty-cycle frequency range."
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "terminal": {
           "description": "terminal is the terminal the counter signal is wired to.",
@@ -11627,6 +10579,10 @@
           "minimum": 0,
           "maximum": 65535
         },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
+        },
         "terminal": {
           "description": "terminal is the terminal the counter signal is wired to.",
           "type": "string",
@@ -11651,10 +10607,6 @@
             "string",
             "integer"
           ]
-        },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
         },
         "device": {
           "description": "device is the key of the device the counter belongs to, if any.",
@@ -11712,6 +10664,10 @@
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected frequency range."
         },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
+        },
         "terminal": {
           "description": "terminal is the terminal the counter signal is wired to.",
           "type": "string",
@@ -11741,10 +10697,6 @@
             "string",
             "integer"
           ]
-        },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
         },
         "device": {
           "description": "device is the key of the device the counter belongs to, if any.",
@@ -11797,6 +10749,10 @@
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected period range, in the selected units."
         },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
+        },
         "starting_edge": {
           "$ref": "#/$defs/ni.CIEdge",
           "description": "starting_edge selects the edge that starts a period measurement.",
@@ -11831,10 +10787,6 @@
             "string",
             "integer"
           ]
-        },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
         },
         "decoding_type": {
           "$ref": "#/$defs/ni.CIDecodingType",
@@ -11877,6 +10829,10 @@
           "default": 24,
           "minimum": 1,
           "maximum": 4294967295
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "terminal_a": {
           "description": "terminal_a is the terminal for encoder channel A.",
@@ -11933,10 +10889,6 @@
             "integer"
           ]
         },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
         "decoding_type": {
           "$ref": "#/$defs/ni.CIDecodingType",
           "description": "decoding_type selects the encoder decoding type.",
@@ -11976,6 +10928,10 @@
           "default": 0,
           "minimum": 0,
           "maximum": 65535
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "terminal_a": {
           "description": "terminal_a is the terminal for encoder channel A.",
@@ -12032,10 +10988,6 @@
             "integer"
           ]
         },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
         "device": {
           "description": "device is the key of the device the counter belongs to, if any.",
           "type": "string"
@@ -12064,6 +11016,10 @@
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected pulse width range, in the selected units."
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "starting_edge": {
           "$ref": "#/$defs/ni.CIEdge",
@@ -12100,10 +11056,6 @@
             "integer"
           ]
         },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
-        },
         "device": {
           "description": "device is the key of the device the counter belongs to, if any.",
           "type": "string"
@@ -12132,6 +11084,10 @@
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected semi-period range, in the selected units."
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "terminal": {
           "description": "terminal is the terminal the counter signal is wired to.",
@@ -12162,10 +11118,6 @@
             "string",
             "integer"
           ]
-        },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
         },
         "device": {
           "description": "device is the key of the device the counter belongs to, if any.",
@@ -12206,6 +11158,10 @@
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected separation range, in the selected units."
         },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
+        },
         "second_edge": {
           "$ref": "#/$defs/ni.CIEdge",
           "description": "second_edge selects the edge that stops the measurement.",
@@ -12240,10 +11196,6 @@
             "string",
             "integer"
           ]
-        },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
         },
         "decoding_type": {
           "$ref": "#/$defs/ni.CIDecodingType",
@@ -12286,6 +11238,10 @@
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected velocity range."
         },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
+        },
         "terminal_a": {
           "description": "terminal_a is the terminal for encoder channel A.",
           "type": "string",
@@ -12320,10 +11276,6 @@
             "string",
             "integer"
           ]
-        },
-        "custom_scale": {
-          "$ref": "#/$defs/ni.Scale",
-          "description": "custom_scale is the scale applied to the raw measurement."
         },
         "decoding_type": {
           "$ref": "#/$defs/ni.CIDecodingType",
@@ -12363,6 +11315,10 @@
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected velocity range."
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
+          "type": "string"
         },
         "terminal_a": {
           "description": "terminal_a is the terminal for encoder channel A.",
@@ -12832,15 +11788,6 @@
         "KilogramForce"
       ]
     },
-    "ni.PressureUnits": {
-      "description": "PressureUnits are the engineering units for a pressure measurement.",
-      "type": "string",
-      "enum": [
-        "PoundsPerSquareInch",
-        "Pascals",
-        "Bar"
-      ]
-    },
     "ni.RTDType": {
       "description": "RTDType selects the resistance-temperature curve of an RTD sensor.",
       "type": "string",
@@ -12861,268 +11808,6 @@
         "3Wire",
         "4Wire"
       ]
-    },
-    "ni.Scale": {
-      "description": "Scale determines how raw sensor values are transformed to engineering units.",
-      "type": "object",
-      "properties": {
-        "type": {
-          "enum": [
-            "linear",
-            "map",
-            "table",
-            "polynomial",
-            "none"
-          ]
-        }
-      },
-      "required": [
-        "type"
-      ],
-      "allOf": [
-        {
-          "if": {
-            "properties": {
-              "type": {
-                "const": "linear"
-              }
-            },
-            "required": [
-              "type"
-            ]
-          },
-          "then": {
-            "$ref": "#/$defs/ni.Scale.linear"
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "type": {
-                "const": "map"
-              }
-            },
-            "required": [
-              "type"
-            ]
-          },
-          "then": {
-            "$ref": "#/$defs/ni.Scale.map"
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "type": {
-                "const": "table"
-              }
-            },
-            "required": [
-              "type"
-            ]
-          },
-          "then": {
-            "$ref": "#/$defs/ni.Scale.table"
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "type": {
-                "const": "polynomial"
-              }
-            },
-            "required": [
-              "type"
-            ]
-          },
-          "then": {
-            "$ref": "#/$defs/ni.Scale.polynomial"
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "type": {
-                "const": "none"
-              }
-            },
-            "required": [
-              "type"
-            ]
-          },
-          "then": {
-            "$ref": "#/$defs/ni.Scale.none"
-          }
-        }
-      ]
-    },
-    "ni.Scale.linear": {
-      "description": "linear maps raw values to engineering units with a slope and intercept.",
-      "type": "object",
-      "properties": {
-        "pre_scaled_units": {
-          "$ref": "#/$defs/ni.Units",
-          "description": "pre_scaled_units are the units of the raw value before scaling.",
-          "default": "Volts"
-        },
-        "scaled_units": {
-          "description": "scaled_units are the units of the value after scaling.",
-          "type": "string",
-          "default": "Volts"
-        },
-        "slope": {
-          "description": "slope is the multiplier applied to the raw value.",
-          "type": "number",
-          "default": 1
-        },
-        "type": {
-          "const": "linear"
-        },
-        "y_intercept": {
-          "description": "y_intercept is the offset added after scaling.",
-          "type": "number",
-          "default": 0
-        }
-      },
-      "required": [
-        "type"
-      ],
-      "additionalProperties": false
-    },
-    "ni.Scale.map": {
-      "description": "map maps a raw range linearly onto a scaled range.",
-      "type": "object",
-      "properties": {
-        "pre_scaled_max": {
-          "description": "pre_scaled_max is the upper bound of the raw input range.",
-          "type": "number",
-          "default": 1
-        },
-        "pre_scaled_min": {
-          "description": "pre_scaled_min is the lower bound of the raw input range.",
-          "type": "number",
-          "default": 0
-        },
-        "pre_scaled_units": {
-          "$ref": "#/$defs/ni.Units",
-          "description": "pre_scaled_units are the units of the raw value before scaling.",
-          "default": "Volts"
-        },
-        "scaled_max": {
-          "description": "scaled_max is the upper bound of the scaled output range.",
-          "type": "number",
-          "default": 1
-        },
-        "scaled_min": {
-          "description": "scaled_min is the lower bound of the scaled output range.",
-          "type": "number",
-          "default": 0
-        },
-        "scaled_units": {
-          "description": "scaled_units are the units of the value after scaling.",
-          "type": "string",
-          "default": "Volts"
-        },
-        "type": {
-          "const": "map"
-        }
-      },
-      "required": [
-        "type"
-      ],
-      "additionalProperties": false
-    },
-    "ni.Scale.none": {
-      "description": "none applies no scaling; the raw value is used directly.",
-      "type": "object",
-      "properties": {
-        "type": {
-          "const": "none"
-        }
-      },
-      "required": [
-        "type"
-      ],
-      "additionalProperties": false
-    },
-    "ni.Scale.polynomial": {
-      "description": "polynomial maps raw values to engineering units with a polynomial.",
-      "type": "object",
-      "properties": {
-        "forward_coeffs": {
-          "description": "forward_coeffs are the coefficients mapping pre-scaled to scaled values.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "number"
-          }
-        },
-        "pre_scaled_units": {
-          "$ref": "#/$defs/ni.Units",
-          "description": "pre_scaled_units are the units of the raw value before scaling.",
-          "default": "Volts"
-        },
-        "reverse_coeffs": {
-          "description": "reverse_coeffs are the coefficients mapping scaled to pre-scaled values.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "number"
-          }
-        },
-        "scaled_units": {
-          "description": "scaled_units are the units of the value after scaling.",
-          "type": "string",
-          "default": "Volts"
-        },
-        "type": {
-          "const": "polynomial"
-        }
-      },
-      "required": [
-        "type"
-      ],
-      "additionalProperties": false
-    },
-    "ni.Scale.table": {
-      "description": "table maps raw values to engineering units via a lookup table.",
-      "type": "object",
-      "properties": {
-        "pre_scaled_units": {
-          "$ref": "#/$defs/ni.Units",
-          "description": "pre_scaled_units are the units of the raw values before scaling.",
-          "default": "Volts"
-        },
-        "pre_scaled_vals": {
-          "description": "pre_scaled_vals are the raw breakpoints, monotonically increasing.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "number"
-          }
-        },
-        "scaled_units": {
-          "description": "scaled_units are the units of the values after scaling.",
-          "type": "string",
-          "default": "Volts"
-        },
-        "scaled_vals": {
-          "description": "scaled_vals are the engineering-unit values at each breakpoint.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "number"
-          }
-        },
-        "type": {
-          "const": "table"
-        }
-      },
-      "required": [
-        "type"
-      ],
-      "additionalProperties": false
     },
     "ni.ScanConfig": {
       "description": "ScanConfig configures the NI device scanner task.",
@@ -13187,50 +11872,6 @@
         "T",
         "B",
         "E"
-      ]
-    },
-    "ni.TorqueUnits": {
-      "description": "TorqueUnits are the engineering units for a torque measurement.",
-      "type": "string",
-      "enum": [
-        "NewtonMeters",
-        "InchOunces",
-        "InchPounds",
-        "FootPounds"
-      ]
-    },
-    "ni.Units": {
-      "description": "Units enumerates the engineering units for NI analog channel values.",
-      "type": "string",
-      "enum": [
-        "Volts",
-        "Amps",
-        "DegF",
-        "DegC",
-        "DegR",
-        "Kelvins",
-        "Strain",
-        "Ohms",
-        "Hz",
-        "Seconds",
-        "Meters",
-        "Inches",
-        "Degrees",
-        "Radians",
-        "g",
-        "MetersPerSecondSquared",
-        "Newtons",
-        "Pounds",
-        "KilogramForce",
-        "PoundsPerSquareInch",
-        "Bar",
-        "Pascals",
-        "VoltsPerVolt",
-        "mVoltsPerVolt",
-        "NewtonMeters",
-        "InchPounds",
-        "InchOunces",
-        "FootPounds"
       ]
     },
     "ni.VelocitySensitivityUnits": {
@@ -13333,6 +11974,10 @@
           "description": "node_name is the browse name of the OPC UA node.",
           "type": "string",
           "default": ""
+        },
+        "scale": {
+          "description": "scale is the key of the scale that turns the reading into the value of the channel, if any.",
+          "type": "string"
         }
       },
       "additionalProperties": false
@@ -13997,7 +12642,9 @@
         "video",
         "logix_controller",
         "commit",
-        "scale"
+        "scale",
+        "git_remote",
+        "cleanup_rule"
       ]
     },
     "role.Role": {
@@ -19499,220 +18146,6 @@
       },
       "required": [
         "name"
-      ],
-      "additionalProperties": false
-    },
-    "task.Scale": {
-      "description": "Scale determines how the raw values of a hardware read channel are transformed to engineering units.",
-      "type": "object",
-      "properties": {
-        "type": {
-          "enum": [
-            "linear",
-            "map",
-            "polynomial",
-            "table",
-            "none"
-          ]
-        }
-      },
-      "required": [
-        "type"
-      ],
-      "allOf": [
-        {
-          "if": {
-            "properties": {
-              "type": {
-                "const": "linear"
-              }
-            },
-            "required": [
-              "type"
-            ]
-          },
-          "then": {
-            "$ref": "#/$defs/task.Scale.linear"
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "type": {
-                "const": "map"
-              }
-            },
-            "required": [
-              "type"
-            ]
-          },
-          "then": {
-            "$ref": "#/$defs/task.Scale.map"
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "type": {
-                "const": "polynomial"
-              }
-            },
-            "required": [
-              "type"
-            ]
-          },
-          "then": {
-            "$ref": "#/$defs/task.Scale.polynomial"
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "type": {
-                "const": "table"
-              }
-            },
-            "required": [
-              "type"
-            ]
-          },
-          "then": {
-            "$ref": "#/$defs/task.Scale.table"
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "type": {
-                "const": "none"
-              }
-            },
-            "required": [
-              "type"
-            ]
-          },
-          "then": {
-            "$ref": "#/$defs/task.Scale.none"
-          }
-        }
-      ]
-    },
-    "task.Scale.linear": {
-      "description": "linear maps raw values to engineering units with a slope and offset.",
-      "type": "object",
-      "properties": {
-        "offset": {
-          "description": "offset is the offset added after scaling.",
-          "type": "number",
-          "default": 0
-        },
-        "slope": {
-          "description": "slope is the multiplier applied to the raw value.",
-          "type": "number",
-          "default": 1
-        },
-        "type": {
-          "const": "linear"
-        }
-      },
-      "required": [
-        "type"
-      ],
-      "additionalProperties": false
-    },
-    "task.Scale.map": {
-      "description": "map maps a raw range linearly onto a scaled range.",
-      "type": "object",
-      "properties": {
-        "pre_scaled_max": {
-          "description": "pre_scaled_max is the upper bound of the raw input range.",
-          "type": "number",
-          "default": 1
-        },
-        "pre_scaled_min": {
-          "description": "pre_scaled_min is the lower bound of the raw input range.",
-          "type": "number",
-          "default": 0
-        },
-        "scaled_max": {
-          "description": "scaled_max is the upper bound of the scaled output range.",
-          "type": "number",
-          "default": 1
-        },
-        "scaled_min": {
-          "description": "scaled_min is the lower bound of the scaled output range.",
-          "type": "number",
-          "default": 0
-        },
-        "type": {
-          "const": "map"
-        }
-      },
-      "required": [
-        "type"
-      ],
-      "additionalProperties": false
-    },
-    "task.Scale.none": {
-      "description": "none applies no scaling; the raw value is used directly.",
-      "type": "object",
-      "properties": {
-        "type": {
-          "const": "none"
-        }
-      },
-      "required": [
-        "type"
-      ],
-      "additionalProperties": false
-    },
-    "task.Scale.polynomial": {
-      "description": "polynomial maps raw values to engineering units with a polynomial.",
-      "type": "object",
-      "properties": {
-        "coeffs": {
-          "description": "coeffs are the coefficients from the constant term up, so that index i holds the coefficient of x^i.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "number"
-          }
-        },
-        "type": {
-          "const": "polynomial"
-        }
-      },
-      "required": [
-        "type"
-      ],
-      "additionalProperties": false
-    },
-    "task.Scale.table": {
-      "description": "table maps raw values to engineering units by linear interpolation between the breakpoints, and clips raw values outside the table to its first or last scaled value.",
-      "type": "object",
-      "properties": {
-        "pre_scaled_vals": {
-          "description": "pre_scaled_vals are the raw breakpoints, in increasing order.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "number"
-          }
-        },
-        "scaled_vals": {
-          "description": "scaled_vals are the engineering-unit values at each breakpoint.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "number"
-          }
-        },
-        "type": {
-          "const": "table"
-        }
-      },
-      "required": [
-        "type"
       ],
       "additionalProperties": false
     },
