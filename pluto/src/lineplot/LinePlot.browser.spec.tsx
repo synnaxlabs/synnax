@@ -103,7 +103,7 @@ describe("LinePlot legend", () => {
 
   const mount = async (position?: sticky.XY, lineCount = 1) => {
     const project = await client.projects.create({ name: `lineplot_${uuid.create()}` });
-    const { key } = await client.lineplots.create({
+    const { key } = await client.linePlots.create({
       project: project.key,
       name: "plot",
     });
