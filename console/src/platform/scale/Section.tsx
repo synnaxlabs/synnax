@@ -30,12 +30,12 @@ const DEFAULT_RANGE: closedBounds.ClosedBounds = { lower: 0, upper: 10 };
 
 interface FactsProps {
   scale: scale.Scale;
-  /** How many other inputs of the task use the scale. */
-  otherInputs: number;
+  /** How many other channels of the task use the scale. */
+  otherChannels: number;
 }
 
 /** Which sensor the scale is for, when its calibration is due, and what shares it. */
-const Facts = ({ scale: s, otherInputs }: FactsProps): ReactElement | null => {
+const Facts = ({ scale: s, otherChannels }: FactsProps): ReactElement | null => {
   const key = Task.useKey();
   const due = Scale.useDue(s);
   const self = key == null ? null : resource.idToString(task.resourceID(key));
@@ -43,7 +43,7 @@ const Facts = ({ scale: s, otherInputs }: FactsProps): ReactElement | null => {
     (use) => resource.idToString(use) !== self,
   ).length;
   const sharing = [
-    ...(otherInputs > 0 ? [strings.count(otherInputs, "other input")] : []),
+    ...(otherChannels > 0 ? [strings.count(otherChannels, "other channel")] : []),
     ...(otherTasks > 0 ? [strings.count(otherTasks, "other task")] : []),
   ];
   if (s.serialNumber === "" && due == null && sharing.length === 0) return null;
@@ -96,29 +96,33 @@ const Discard = ({ created, onDone }: DiscardProps): null => {
 };
 
 export interface SectionProps {
-  /** The scale of the input. */
+  /** The scale of the input or output. */
   path: deep.Target<scale.Key | undefined>;
-  /** The channel that the input writes, or 0 while it has none. */
+  /** The channel of the input, or the command channel of the output. 0 while none. */
   channel: channel.Key;
+  /** The channel that holds the state of an output. The header shows its value. */
+  stateChannel?: channel.Key;
   /** The name of the channel until it exists. A new scale takes the channel's name. */
   defaultName: string;
-  /** The unit that the input reads in, or empty when nobody knows it. */
+  /** The unit of the signal before the scale, or empty when nobody knows it. */
   unit?: string;
-  /** The readings that the input can give, for the two points of a new scale. */
+  /** The values that the signal can take, for the two points of a new scale. */
   range?: closedBounds.ClosedBounds;
-  /** The scale of each input of the task that has one. */
+  /** The scale of each channel of the task that has one. */
   scales: scale.Key[];
   /** Called when the user gives a scale to an input that had none. */
   onScaled?: () => void;
 }
 
 /**
- * How the reading of an input becomes the value of its channel. The fields of the scale
- * save to the scale itself. The header shows the newest value while the task runs.
+ * How the reading of an input becomes the value of its channel, or how a command becomes
+ * the signal of an output. The fields of the scale save to the scale itself. The header
+ * shows the newest value while the task runs.
  */
 export const Section = ({
   path,
   channel,
+  stateChannel = channel,
   defaultName,
   unit = "",
   range = DEFAULT_RANGE,
@@ -164,7 +168,7 @@ export const Section = ({
   else if (current != null && !Scale.fits(current, unit))
     problem = {
       status: "warning",
-      helpText: `${current.name} takes ${current.inputUnit}, but this input reads ${unit}`,
+      helpText: `${current.name} takes ${current.inputUnit}, but this signal is in ${unit}`,
     };
   // Until a redeploy, the value can come from another scale, in another unit.
   const valueUnit = isDrifted ? "" : (current?.outputUnit ?? unit);
@@ -173,7 +177,9 @@ export const Section = ({
       title="Scaling"
       actions={
         isRunning &&
-        channel !== 0 && <LiveValue key={channel} channel={channel} unit={valueUnit} />
+        stateChannel !== 0 && (
+          <LiveValue key={stateChannel} channel={stateChannel} unit={valueUnit} />
+        )
       }
     >
       <Input.Item label="Library scale" padHelpText={false} {...problem}>
@@ -190,7 +196,7 @@ export const Section = ({
         {current != null && (
           <Facts
             scale={current}
-            otherInputs={scales.filter((key) => key === picked).length - 1}
+            otherChannels={scales.filter((key) => key === picked).length - 1}
           />
         )}
       </Input.Item>

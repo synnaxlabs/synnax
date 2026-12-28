@@ -265,7 +265,7 @@ describe("Scale.Section", () => {
     const tsk = await createTask({ scale: s.key });
     await renderSection(tsk, { unit: "V" });
     expect(
-      await screen.findByText(`${s.name} takes mA, but this input reads V`),
+      await screen.findByText(`${s.name} takes mA, but this signal is in V`),
     ).toBeTruthy();
   });
 
@@ -274,7 +274,7 @@ describe("Scale.Section", () => {
     const tsk = await createTask({ scale: s.key });
     await renderSection(tsk);
     expect(await screen.findByText("Serial number 88213")).toBeTruthy();
-    expect(screen.queryByText(/but this input reads/)).toBeNull();
+    expect(screen.queryByText(/but this signal is in/)).toBeNull();
   });
 
   it("should show the calibration and what else uses the scale", async () => {
@@ -286,7 +286,7 @@ describe("Scale.Section", () => {
     expect(await screen.findByText("Serial number 88213")).toBeTruthy();
     expect(screen.getByText(/^Calibration was due/)).toBeTruthy();
     expect(
-      screen.getByText("Shared with 2 other inputs and 1 other task"),
+      screen.getByText("Shared with 2 other channels and 1 other task"),
     ).toBeTruthy();
   });
 

@@ -500,8 +500,9 @@ TEST(WriteTaskConfigTest, testInvertsTheScaleOfAnOutput) {
     ASSERT_NO_FATAL_FAILURE(out.parse(scale, scale.key));
     ASSERT_NIL(out.parser->error());
     const auto &inverse = out.cfg->channels.at(out.cmd.key)->inverse;
+    ASSERT_TRUE(inverse.has_value());
     EXPECT_EQ(inverse.value().values().upper, 500);
-    EXPECT_EQ(inverse.value().evaluate(250).value(), 2.5);
+    EXPECT_EQ(inverse.value().evaluate(250), 2.5);
 }
 
 /// @brief it should refuse an output whose scale does not exist, and name its channel.
@@ -1142,12 +1143,12 @@ TEST(WriteTaskSinkTest, testOutputWithNoCommandWritesValueInRange) {
 namespace {
 /// @returns the inverse of the line slope * x + offset over 0 to 5 V.
 x::curve::Inverse inverse_line(const double slope, const double offset = 0) {
-    auto [inverse, err] = x::curve::Inverse::make(
-        x::curve::LinearCurve{.slope = slope, .offset = offset},
-        {.lower = 0, .upper = 5}
+    return ASSERT_NIL_P(
+        x::curve::Inverse::make(
+            x::curve::LinearCurve{.slope = slope, .offset = offset},
+            {.lower = 0, .upper = 5}
+        )
     );
-    EXPECT_NIL(err);
-    return inverse;
 }
 }
 
