@@ -23,7 +23,6 @@ import (
 	"time"
 
 	"github.com/go-git/go-git/v5/plumbing"
-	"github.com/go-git/go-git/v5/plumbing/format/pktline"
 	"github.com/go-git/go-git/v5/plumbing/protocol/packp"
 	"github.com/go-git/go-git/v5/plumbing/protocol/packp/capability"
 	"github.com/go-git/go-git/v5/plumbing/protocol/packp/sideband"
@@ -162,9 +161,9 @@ func explain(ctx context.Context, err error) error {
 	if hidden, ok := errors.AsType[*plumbing.UnexpectedError](err); ok {
 		err = hidden.Err
 	}
-	if line, ok := errors.AsType[*pktline.ErrorLine](err); ok &&
-		strings.Contains(line.Text, "not our ref") {
-		return errors.Wrap(ErrCommit, line.Text)
+	// Over HTTPS, go-git keeps only the text of the answer.
+	if strings.Contains(err.Error(), "not our ref") {
+		return errors.Wrap(ErrCommit, err.Error())
 	}
 	switch {
 	case errors.Is(err, transport.ErrAuthenticationRequired),
