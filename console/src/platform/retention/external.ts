@@ -12,9 +12,6 @@ export { nameKeep } from "@/platform/retention/rule";
 export * from "@/platform/retention/RuleMenuItem";
 export {
   ALL_CHANNELS,
-  type AppliedRule,
-  CORE,
-  type Node,
   ruleOf,
   type Target,
   type Tree,

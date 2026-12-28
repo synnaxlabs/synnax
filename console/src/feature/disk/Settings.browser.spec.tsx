@@ -26,6 +26,7 @@ import {
   createTestClient,
   createTestClientWithPolicy,
   failRequests,
+  type TestPolicy,
 } from "@synnaxlabs/client/testutil";
 import { Size, TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -85,7 +86,7 @@ const POLICIES = [
     objects: [framer.TYPE_RESOURCE_ID, retention.TYPE_RESOURCE_ID],
     actions: ["delete"],
   },
-] satisfies access.policy.New[];
+] satisfies TestPolicy[];
 
 /**
  * Creates a user who can read the samples of only these channels. The Core holds the
@@ -96,8 +97,10 @@ const createReader = async (
   reads: resource.ID[] = READS,
 ): Promise<Synnax> => {
   // The Core sends each change to a record on a channel of its own.
-  const signals = await client.channels.retrieve({ where: { builtin: true } });
-  const samples = [...channels, ...signals].map(({ key }) => framer.resourceID(key));
+  const signals = await client.channels.retrieve({ where: { builtin: { eq: true } } });
+  const samples = [...channels, ...signals].map(({ key }) =>
+    framer.resourceID(key.toString()),
+  );
   return await createTestClientWithPolicy(client, [
     { name: "retrieve", objects: [...reads, ...samples], actions: ["retrieve"] },
     ...POLICIES,
@@ -119,7 +122,7 @@ const renderDisk = async (as: Synnax): Promise<void> => {
 };
 
 const createFolder = async (
-  init: Partial<group.New> = {},
+  init: { parent?: resource.ID } = {},
 ): Promise<{ key: group.Key; name: string }> =>
   await client.groups.create({ name: uniqueName("folder"), scope: "channel", ...init });
 

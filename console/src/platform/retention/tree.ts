@@ -32,7 +32,7 @@ export interface NamedRule {
 }
 
 /** The {@link hash} of the whole Core, which holds everything. */
-export const CORE = "core";
+const CORE = "core";
 
 export const hash = (id?: resource.ID | null): string =>
   id == null ? CORE : resource.idToString(id);
