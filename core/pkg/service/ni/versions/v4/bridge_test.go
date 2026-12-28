@@ -280,16 +280,16 @@ var _ = Describe("Bridge calibrations", func() {
 		),
 	)
 
-	It("Should join two tables in one of 1,000 points across the range", func(
+	It("Should join two tables in one of 1,000 points across the first", func(
 		ctx SpecContext,
 	) {
 		in, s := migrate(ctx, v3.AIForceBridgeTableChannel{
-			MinVal: 0, MaxVal: 4,
+			MinVal: 0, MaxVal: 0.8,
 			Table:         table,
 			CustomScale:   squared,
 			PhysicalUnits: v3.ForceUnitsNewtons,
 		})
-		Expect(in.Range).To(Equal(spatial.ClosedBounds{Upper: 2}))
+		Expect(in.Range).To(Equal(spatial.ClosedBounds{Upper: 1}))
 		joined, ok := s.Curve.Variant.(curve.TableCurve)
 		Expect(ok).To(BeTrue())
 		points := joined.Breakpoints
@@ -304,6 +304,24 @@ var _ = Describe("Bridge calibrations", func() {
 			BeNumerically("~", 0.8, 1e-3),
 			BeNumerically("~", 2.2, 1e-3),
 		))
+	})
+
+	It("Should join a polynomial and a table across the range", func(ctx SpecContext) {
+		in, s := migrate(ctx, v3.AIForceBridgePolynomialChannel{
+			MinVal: 0, MaxVal: 0.9,
+			ForwardCoeffs: []float64{0, 40, 5},
+			ReverseCoeffs: []float64{0, 1.0 / 45},
+			CustomScale:   squared,
+			PhysicalUnits: v3.ForceUnitsNewtons,
+		})
+		Expect(in.Range).To(Equal(spatial.ClosedBounds{Upper: 1}))
+		joined, ok := s.Curve.Variant.(curve.TableCurve)
+		Expect(ok).To(BeTrue())
+		points := joined.Breakpoints
+		Expect(points).To(HaveLen(1000))
+		Expect(points[0]).To(Equal(curve.Breakpoint{}))
+		Expect(points[999].PreScaled).To(Equal(1.0))
+		Expect(points[999].Scaled).To(BeNumerically("~", 0.9, 1e-12))
 	})
 
 	DescribeTable("Should give no curve for two that have no readings in the range",

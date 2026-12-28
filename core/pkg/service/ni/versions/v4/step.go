@@ -130,8 +130,8 @@ func readingsWithin(
 }
 
 // compose returns the curve that gives the same values as steps, or nil when one of
-// them was not finished. readings is the range over which it matches two steps that are
-// both not a line.
+// them was not finished. For two steps that are both not a line, it matches them across
+// the points of the first when that is a table, and else across readings.
 func compose(steps []step, readings spatial.ClosedBounds) *curve.Curve {
 	composed := steps[0].curve
 	for _, s := range steps[1:] {
@@ -237,9 +237,14 @@ func afterLine(line curve.LinearCurve, c curve.Curve) curve.Curve {
 // samplePoints is the number of points of the table that sample returns.
 const samplePoints = 1000
 
-// sample returns a table of the values of second for the values of first across
-// readings.
+// sample returns a table of the values of second for the values of first, across the
+// points of first when that is a table, and else across readings. It is not valid when
+// readings is not.
 func sample(first, second curve.Curve, readings spatial.ClosedBounds) curve.Curve {
+	if t, ok := first.Variant.(curve.TableCurve); ok && readings.Validate() == nil {
+		readings.Lower = t.Breakpoints[0].PreScaled
+		readings.Upper = t.Breakpoints[len(t.Breakpoints)-1].PreScaled
+	}
 	width := readings.Upper - readings.Lower
 	at := lo.Times(samplePoints, func(i int) float64 {
 		return readings.Lower + width*float64(i)/(samplePoints-1)
