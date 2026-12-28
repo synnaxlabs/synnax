@@ -29,6 +29,7 @@ export * from "@/platform/device/createUseConnectForm";
 export * from "@/platform/device/Empty";
 export * from "@/platform/device/Find";
 export * from "@/platform/device/integration";
+export * from "@/platform/device/listChannels";
 export * from "@/platform/device/LocationBadge";
 export * from "@/platform/device/RackField";
 export * from "@/platform/device/scan";
