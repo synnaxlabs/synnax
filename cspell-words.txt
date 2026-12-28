@@ -25,6 +25,7 @@ apibus
 apicalculation
 apicertificate
 apichannel
+apicleanup
 apicolor
 apicontrol
 apicontroller
@@ -168,6 +169,7 @@ ches
 choco
 cigps
 ckpt
+cleanupruntime
 clks
 closability
 closables
@@ -899,6 +901,7 @@ suspendable
 svcarc
 svcauth
 svcchannel
+svccleanup
 svccontroller
 svcdevice
 svcframer
