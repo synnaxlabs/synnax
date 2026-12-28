@@ -147,6 +147,7 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
           }
           channels={path.config.channels}
           tareable
+          skipped={ch.disabled}
         />
       )}
     </>

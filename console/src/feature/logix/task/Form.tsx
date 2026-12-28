@@ -196,6 +196,7 @@ export const createForm = <C extends Channel>({
               (primitive.isNonZero(channel.name) ? channel.name : (name ?? ""))
             }
             tareable={tareable}
+            skipped={channel.disabled}
             onScaled={handleScaled}
           />
         )}

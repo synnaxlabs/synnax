@@ -110,7 +110,7 @@ func inputScaleOf(variant any) (channelScale, bool) {
 		if calibrated {
 			steps = append(steps, conversion(cal.physicalUnits, custom.input))
 		} else {
-			s.InputUnit = custom.input
+			s.InputUnit = readingUnit(variant, custom.input)
 		}
 		steps = append(steps, custom.step)
 		s.OutputUnit = custom.output
@@ -126,6 +126,18 @@ func inputScaleOf(variant any) (channelScale, bool) {
 	}
 	s.Curve = compose(steps, s.readings)
 	return s, true
+}
+
+// readingUnit returns the unit of the readings of variant, a v3 input whose custom
+// scale
+// names the unit named. DAQmx takes a voltage that it divides by its excitation as
+// volts, but it is a ratio.
+func readingUnit(variant any, named string) string {
+	v, ok := variant.(v3.AIVoltageWithExcitChannel)
+	if ok && v.ScaledByExcitation && named == string(v3.UnitsVolts) {
+		return string(v3.UnitsVoltsPerVolt)
+	}
+	return named
 }
 
 // outputScaleOf returns the scale of variant, a v3 analog output, or false when the

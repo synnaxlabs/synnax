@@ -231,6 +231,23 @@ var _ = Describe("Custom scales", func() {
 		}).Channels[0].Variant).To(HaveField("Units", v4.ForceUnitsNewtons))
 	})
 
+	DescribeTable("Should name the unit of a voltage with excitation",
+		func(ctx SpecContext, ratio bool, unit string) {
+			cfg := migrate(ctx, v3.AIVoltageWithExcitChannel{
+				Key: "ai", ScaledByExcitation: ratio,
+				CustomScale: v3.CustomScale{CustomScale: v3.Scale{
+					Variant: v3.LinearScale{Slope: 1, PreScaledUnits: v3.UnitsVolts},
+				}},
+			})
+			Expect(cfg.Inline.Scales).To(HaveExactElements(
+				HaveField("InputUnit", unit),
+			))
+		},
+		Entry("in volts", false, "Volts"),
+		Entry("in volts per volt once DAQmx divides it, which a scale called volts",
+			true, "VoltsPerVolt"),
+	)
+
 	It("Should turn the range of a counter input into readings, except a duty cycle",
 		func(ctx SpecContext) {
 			custom := v3.CustomScale{

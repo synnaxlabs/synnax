@@ -306,6 +306,25 @@ TEST_F(TestTare, testMeasuresFiniteSamples) {
     EXPECT_EQ(floats.at<float>(2, 0), 1);
 }
 
+/// @brief it should subtract the whole offset from an integer, and write the closest
+/// value that the type holds.
+TEST_F(TestTare, testTaresIntegers) {
+    this->open({input(1, x::telem::INT16_T), input(2, x::telem::UINT16_T)});
+    this->tare->tare("tare_cmd", {});
+    this->tare->transform(frame<std::int16_t>(1, {10, 11}));
+    this->tare->transform(frame<std::uint16_t>(2, {10, 11}));
+    ASSERT_EVENTUALLY_EQ(this->answered("tare_cmd"), synnax::status::VARIANT_SUCCESS);
+    const auto ints = frame<std::int16_t>(1, {13, -20, -32768});
+    this->tare->transform(ints);
+    EXPECT_EQ(ints.at<std::int16_t>(1, 0), 2);
+    EXPECT_EQ(ints.at<std::int16_t>(1, 1), -30);
+    EXPECT_EQ(ints.at<std::int16_t>(1, 2), -32768);
+    const auto unsigned_ints = frame<std::uint16_t>(2, {13, 4});
+    this->tare->transform(unsigned_ints);
+    EXPECT_EQ(unsigned_ints.at<std::uint16_t>(2, 0), 2);
+    EXPECT_EQ(unsigned_ints.at<std::uint16_t>(2, 1), 0);
+}
+
 /// @brief it should tare all channels without the ones that hold no numbers.
 TEST_F(TestTare, testSkipsChannelsWithoutNumbers) {
     this->open({

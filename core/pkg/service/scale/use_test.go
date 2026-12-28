@@ -112,6 +112,30 @@ var _ = Describe("Use", func() {
 			Entry("of another kind", "K"),
 		)
 
+		DescribeTable("Should compare the units that only a port reads in",
+			func(ctx SpecContext, port, input string, same bool) {
+				sc := scale.Scale{Name: "LC-203", InputUnit: input, Curve: line}
+				Expect(createOne(ctx, w, &sc)).To(Succeed())
+				err := svc.CheckUnits(ctx, tx, []scale.Use{
+					{Name: "ai0", Unit: port, Scale: sc.Key},
+				})
+				if same {
+					Expect(err).ToNot(HaveOccurred())
+				} else {
+					Expect(err).To(MatchError(validate.ErrValidation))
+				}
+			},
+			Entry("one ratio", "mV/V", "mV/V", true),
+			Entry("two ratios", "mV/V", "V/V", false),
+			Entry("a ratio and a voltage", "V/V", "V", false),
+			Entry("two temperatures", "°C", "°F", false),
+			Entry("a temperature and kelvins", "°C", "K", false),
+			Entry("a resistance and a voltage", "Ω", "V", false),
+			Entry("two names of a degree", "°", "deg", true),
+			Entry("a degree and a radian", "°", "rad", false),
+			Entry("a unit and text that names no unit", "mV/V", "counts", true),
+		)
+
 		It("Should pass a scale that does not say its input unit", func(
 			ctx SpecContext,
 		) {

@@ -127,6 +127,7 @@ const Scaling = ({ path, identifier }: ScalingProps) => {
     defaultName: channelName(ch, identifier),
     scales,
     tareable: true,
+    skipped: ch.disabled,
   };
   switch (ch.type) {
     case "analog":

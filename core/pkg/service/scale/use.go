@@ -15,8 +15,10 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer/units"
+	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/content"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -66,8 +68,7 @@ type Use struct {
 
 // CheckUnits returns an error wrapping validate.ErrValidation when the port of a use is
 // in another unit than its scale, read through snap, takes. An empty unit, and text
-// that
-// is not the name of a unit, pass. So does a scale that does not exist, which the
+// that is not the name of a unit, pass. So does a scale that does not exist, which the
 // reference check of a write reports.
 func (s *Service) CheckUnits(
 	ctx context.Context,
@@ -91,14 +92,30 @@ func (s *Service) CheckUnits(
 	return nil
 }
 
+// portUnits holds the units of a port that package units does not know. No two of them
+// are the same unit.
+var portUnits = set.New(
+	"mV/V", "V/V", "Ω", "strain", "°C", "°F", "°R", "m/s²", "in/s²", "m/s", "in/s", "N",
+	"RPM", "rad/s", "°/s",
+)
+
 // differ reports whether a and b both name a unit, and not the same one.
 func differ(a, b string) bool {
-	ua, ok := units.Resolve(a)
-	if !ok {
-		return false
+	ua, resolvedA := resolve(a)
+	ub, resolvedB := resolve(b)
+	if resolvedA && resolvedB {
+		return ua.Dimensions != ub.Dimensions || ua.Scale != ub.Scale
 	}
-	ub, ok := units.Resolve(b)
-	return ok && (ua.Dimensions != ub.Dimensions || ua.Scale != ub.Scale)
+	return a != b &&
+		(resolvedA || portUnits.Contains(a)) &&
+		(resolvedB || portUnits.Contains(b))
+}
+
+func resolve(name string) (*types.Unit, bool) {
+	if name == "°" {
+		name = "deg"
+	}
+	return units.Resolve(name)
 }
 
 func (s *Service) byKey(

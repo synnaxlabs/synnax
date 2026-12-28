@@ -170,6 +170,8 @@ export interface SectionProps extends Paths {
   scales: scale.Key[];
   /** The task can tare its float channels. */
   tareable?: boolean;
+  /** The task skips the channel, so the user can clear its tare but not take one. */
+  skipped?: boolean;
   /** Called when the user gives a scale to a channel that had none. */
   onScaled?: () => void;
 }
@@ -190,6 +192,7 @@ export const Section = ({
   range = DEFAULT_RANGE,
   scales,
   tareable = false,
+  skipped = false,
   onScaled,
 }: SectionProps): ReactElement => {
   const client = Synnax.use();
@@ -302,7 +305,7 @@ export const Section = ({
         />
       )}
       {tareable && main?.dataType.isFloat === true && (
-        <Tare channel={main.key} tare={tare} unit={units.unit} />
+        <Tare channel={main.key} tare={tare} unit={units.unit} skipped={skipped} />
       )}
       {rawPath != null && (
         <RawReadings key={channel} rawPath={rawPath} name={channelName} />

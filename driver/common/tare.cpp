@@ -18,6 +18,7 @@
 #include "client/cpp/synnax.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/curve/json.gen.h"
+#include "x/cpp/telem/convert.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
 
@@ -51,6 +52,18 @@ std::optional<double> finite_avg(const x::telem::Series &series) {
     if (dt == x::telem::FLOAT64_T) return finite_avg(series.values<double>());
     if (dt == x::telem::FLOAT32_T) return finite_avg(series.values<float>());
     return series.avg<double>();
+}
+
+/// @brief subtracts offset from each sample of series. An integer sample becomes the
+/// closest value that its type holds, so an unsigned one does not wrap.
+/// @param series holds numbers.
+void subtract(x::telem::Series &series, const double offset) {
+    const auto dt = series.data_type();
+    if (dt == x::telem::FLOAT64_T || dt == x::telem::FLOAT32_T)
+        return series.sub_inplace(offset);
+    const auto values = x::telem::convert(series, x::telem::FLOAT64_T).first;
+    values.sub_inplace(offset);
+    series = x::telem::saturate(values, dt).first;
 }
 }
 
@@ -390,8 +403,9 @@ void Tare::transform(const x::telem::Frame &fr) {
     }
     if (measured) this->cv.notify_all();
     if (this->offsets.empty()) return;
-    for (const auto &[key, series]: fr)
-        if (const auto offset = this->offsets.find(key); offset != this->offsets.end())
-            series.sub_inplace(offset->second);
+    for (std::size_t i = 0; i < fr.size(); i++)
+        if (const auto offset = this->offsets.find(fr.channels->at(i));
+            offset != this->offsets.end())
+            subtract(fr.series->at(i), offset->second);
 }
 }
