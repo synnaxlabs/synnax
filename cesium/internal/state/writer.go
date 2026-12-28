@@ -867,12 +867,13 @@ func (r *refusedRequest) run(s *State) {
 			seg := s.core.segments[rec.Segment]
 			switch {
 			case seg == nil:
-			case seg.unused() && !seg.sealRetried && !s.core.intents.Contains(seg.key):
+			case seg.unused() && seg.atDurable() && !seg.sealRetried &&
+				!s.core.intents.Contains(seg.key):
 				seg.sealRetried = true
-				seal := *rec
+				seal := seg.logSeal()
 				e.AddDeleteSeal(&seal)
 			default:
-				seg.sealDue = true
+				seg.seal = sealHeld
 			}
 		}
 	}
@@ -893,7 +894,8 @@ func (r *refusedRequest) run(s *State) {
 // delete reserve, since it frees a file. The state logs any other refused Seal again
 // with a delete that empties its segment or leaves it worth a rewrite, or else in the
 // first entry of the next log. A refused Seal of a key with a live delete intent waits
-// for the Drop of the key. Refused returns at once.
+// for the Drop of the key. A refused Seal of a segment with samples that no durable
+// record covers waits for the take back of its writer. Refused returns at once.
 func (s *State) Refused(records []log.Record, err error) error {
 	return s.enqueue(&refusedRequest{records: records, err: err})
 }
@@ -1365,13 +1367,13 @@ type Taken struct {
 
 // TakeBack takes the samples that no durable record covers out of the visible view of
 // every segment that w holds, and of every segment that w sealed with a Seal that is
-// not durable yet, seals each at its durable length, and returns their Seals, which
-// the caller logs, and the samples it took, in key order. It returns no Seal that the
-// state holds after a refusal. It also takes such samples out of each segment of a
-// writer that pins the clock of w and needs the stamps that w took back, and returns
-// them with its own. A segment with no durable Create leaves the state for OnDead
-// instead. A writer calls it after a failed segment sync or a refused entry, with no
-// entry of its own in the log queue.
+// not durable yet, seals each at its durable length, and returns their Seals, which the
+// caller logs, and the samples it took, in key order. It returns no Seal that the state
+// holds after a refusal or logged itself. It also takes such samples out of each
+// segment of a writer that pins the clock of w and needs the stamps that w took back,
+// and returns them with its own. A segment with no durable Create leaves the state for
+// OnDead instead. A writer calls it after a failed segment sync or a refused entry,
+// with no entry of its own in the log queue.
 func (w *Writer) TakeBack() ([]log.Seal, []Taken, error) {
 	return w.takeBack(false)
 }
@@ -1489,9 +1491,9 @@ func (s *State) sealPending(seg *segEntry) bool {
 
 // takeBackSealed takes seg, which w sealed in view with a Seal that is not durable,
 // back to its durable view, keeps it sealed there, and appends its Seal at the durable
-// length to seals. It appends none when unknown is true or the state holds a refused
-// Seal of seg, which the state then logs at the new length. A segment with no durable
-// Create leaves the state instead, unless unknown is true.
+// length to seals. It appends none when unknown is true, or when the state holds a
+// refused Seal of seg or gave it to the log. A segment with no durable Create leaves
+// the state instead, unless unknown is true.
 func (s *State) takeBackSealed(
 	w *Writer,
 	seg *segEntry,
@@ -1505,7 +1507,7 @@ func (s *State) takeBackSealed(
 	} else {
 		ch.toDurable(seg)
 		resealDurable(w, ch, seg)
-		if !unknown && !seg.sealDue {
+		if !unknown && seg.seal == sealOfWriter {
 			seals = append(seals, log.Seal{
 				Segment: seg.vis.ID,
 				Length:  seg.vis.Length,
@@ -1566,13 +1568,10 @@ func (r *switchRequest) run(s *State) {
 	for _, seg := range s.core.segments {
 		switch {
 		case seg.dur.created && s.core.intents.Contains(seg.key):
-		case seg.sealDue:
-			seg.sealDue = false
-			seals = append(seals, log.Seal{
-				Segment: seg.vis.ID,
-				Length:  seg.vis.Length,
-				TailCRC: seg.vis.TailCRC,
-			})
+		case seg.seal == sealHeld:
+			if seg.atDurable() {
+				seals = append(seals, seg.logSeal())
+			}
 		case seg.holder != nil || seg.vis.Sealed:
 		case !seg.dur.created:
 			s.discard(seg)
@@ -1628,11 +1627,7 @@ func (s *State) sealUnheld(seg *segEntry) log.Seal {
 	ch := s.core.channels[seg.key]
 	ch.seal(seg)
 	ch.publish()
-	return log.Seal{
-		Segment: seg.vis.ID,
-		Length:  seg.vis.Length,
-		TailCRC: seg.vis.TailCRC,
-	}
+	return seg.logSeal()
 }
 
 // discard takes seg, which has no durable byte, out of the state, for the database to

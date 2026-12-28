@@ -1645,6 +1645,44 @@ var _ = Describe("Tombstone", func() {
 			return seal
 		}
 
+		empty := func() {
+			GinkgoHelper()
+			Expect(a.durable([]log.Record{
+				&log.Tombstone{Key: 6, Start: 0, End: 35},
+			})).To(Succeed())
+		}
+		DescribeTable("Should go to the log once when the state logs it before its "+
+			"writer takes back",
+			func(before, after func()) {
+				a = &appended{}
+				s = MustSucceed(state.Open(config(a), sample()))
+				a.s, a.seq = s, sample().Sequence
+				run(s)
+				w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+					Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+					Clock: 5,
+					Start: 40,
+				}))
+				before()
+				seal := MustSucceed(w.Seal(6))
+				Expect(s.Refused([]log.Record{&seal}, errors.New("log file is full"))).
+					To(Succeed())
+				after()
+				Expect(s.Settle()).To(Succeed())
+				Expect(a.seals()).To(HaveExactElements(seal))
+				Expect(w.TakeBack()).To(BeEmpty())
+				Expect(a.durable([]log.Record{&seal})).To(Succeed())
+				MustSucceed(s.Snapshot())
+				Expect(w.Close()).To(Succeed())
+				Expect(s.Err()).To(Succeed())
+			},
+			Entry("at once, for a segment that a delete emptied", empty, func() {}),
+			Entry("with the delete that empties its segment", func() {}, empty),
+			Entry("in the first entry of the next log", func() {}, func() {
+				Expect(s.Switch(4)).To(Succeed())
+			}),
+		)
+
 		It("Should go to the log with the delete that empties its segment", func() {
 			seal := sealRefused()
 			Expect(s.Durable(10, []log.Record{
