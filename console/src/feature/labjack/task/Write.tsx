@@ -12,7 +12,7 @@ import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { List } from "@synnaxlabs/lyra/list";
-import { type closedBounds, deep, errors, id, primitive } from "@synnaxlabs/x";
+import { deep, errors, id, primitive } from "@synnaxlabs/x";
 import { type FC, useState } from "react";
 
 import { Device } from "@/feature/labjack/device";
@@ -74,13 +74,6 @@ const COLUMNS: List.Column[] = [
   { name: "Port", width: "22rem", field: true },
   { name: "Scale", width: "22rem", field: true },
 ];
-
-/** The volts that a DAC port gives. */
-const DAC_RANGES: Record<Device.Model, closedBounds.ClosedBounds> = {
-  [Device.T4_MODEL]: { lower: 0, upper: 5 },
-  [Device.T7_MODEL]: { lower: 0, upper: 5 },
-  [Device.T8_MODEL]: { lower: 0, upper: 10 },
-};
 
 const ChannelListItem = ({ device, ...rest }: ChannelListItemProps) => {
   const { model } = device;
@@ -165,9 +158,9 @@ const ChannelListItem = ({ device, ...rest }: ChannelListItemProps) => {
           channel={cmdChannel}
           stateChannel={stateChannel}
           defaultName={defaultName}
-          inputs={path.config.channels}
+          channels={path.config.channels}
           unit="V"
-          range={DAC_RANGES[model]}
+          range={Device.DAC_RANGES[model]}
         />
       )}
     </>
@@ -180,16 +173,15 @@ const selectWriteChannelType = Component.renderProp(SelectWriteChannelType);
  * @returns the channel as one of the type on the port. It keeps each field that the
  * type has, so a digital output drops its scale.
  */
-const moveTo = (c: WriteChannel, type: WriteChannelType, port: string): WriteChannel =>
-  ({
-    ...deep.overrideValidItems(
-      createWriteChannel(type),
-      c,
-      WRITE_CHANNEL_SCHEMAS[type],
-    ),
-    type,
-    port,
-  });
+const moveTo = (
+  c: WriteChannel,
+  type: WriteChannelType,
+  port: string,
+): WriteChannel => ({
+  ...deep.overrideValidItems(createWriteChannel(type), c, WRITE_CHANNEL_SCHEMAS[type]),
+  type,
+  port,
+});
 
 /** Creates a channel on the port, of the type the port takes. */
 const createChannelOn = (port: Device.AOPort | Device.DOPort): WriteChannel => ({

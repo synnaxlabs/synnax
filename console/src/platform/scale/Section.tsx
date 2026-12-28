@@ -110,7 +110,7 @@ export interface SectionProps {
   range?: closedBounds.ClosedBounds;
   /** The scale of each channel of the task that has one. */
   scales: scale.Key[];
-  /** Called when the user gives a scale to an input that had none. */
+  /** Called when the user gives a scale to a channel that had none. */
   onScaled?: () => void;
 }
 

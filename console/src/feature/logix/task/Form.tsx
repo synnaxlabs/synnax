@@ -186,7 +186,7 @@ export const createForm = <C extends Channel>({
         {open && scalePath != null && (
           <Scale.Drawer
             path={scalePath}
-            inputs={path}
+            channels={path}
             channel={side.get(channel)}
             defaultName={planned ?? name ?? ""}
             onScaled={handleScaled}

@@ -138,7 +138,7 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
           path={scalePath}
           channel={ch.channel}
           defaultName={defaultName ?? ""}
-          inputs={path.config.channels}
+          channels={path.config.channels}
         />
       )}
     </>
