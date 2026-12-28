@@ -66,7 +66,9 @@ TEST(WriterTests, StoresALongText) {
     const auto client = new_test_client();
     const auto data = create_stored_channel(client, x::telem::STRING_T);
     const auto now = x::telem::Timestamp::now();
-    const std::string text(20'000'000, 'a');
+    // clang-tidy refuses a constructor with this length.
+    std::string text;
+    text.resize(20'000'000, 'a');
     auto writer = ASSERT_NIL_P(
         client.telem.open_writer(timed_writer_config({data.key}, now))
     );
