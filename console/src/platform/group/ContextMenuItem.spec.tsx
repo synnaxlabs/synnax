@@ -16,6 +16,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { Device } from "@/platform/device";
 import { Group } from "@/platform/group";
 import { createConsoleWrapper } from "@/testutil";
 
@@ -74,6 +75,10 @@ describe("Group.ContextMenuItem", () => {
 
   it("should hide the group item in a tree that holds no groups", async () => {
     await expectHidden({ rootID: access.role.TYPE_RESOURCE_ID });
+  });
+
+  it("should hide the group item for a type that the groups of the tree cannot hold", async () => {
+    await expectHidden({ rootID: Device.SCOPE_RESOURCE_ID });
   });
 
   it("should hide the group item when the selection is absent from the tree", async () => {

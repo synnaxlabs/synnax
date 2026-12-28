@@ -56,6 +56,13 @@ var _ = Describe("Strict retrieve check", func() {
 		Entry("no where", nil),
 	)
 
+	It("Should refuse a device match beside a key", func(ctx SpecContext) {
+		Expect(retrieve(ctx, &channel.Where{
+			Key:     &filter.Set[channel.Key]{Eq: new(channel.Key(1))},
+			Devices: []resource.ID{{Type: resource.TypeNIDevice, Key: "dev"}},
+		})).Error().To(refused)
+	})
+
 	It("Should refuse an or inside a branch of the or", func(ctx SpecContext) {
 		Expect(retrieve(ctx, &channel.Where{Or: []channel.Where{{
 			Name: &filter.String{In: []string{"x"}},

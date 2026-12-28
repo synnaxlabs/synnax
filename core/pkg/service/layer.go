@@ -54,8 +54,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelsignals "github.com/synnaxlabs/synnax/pkg/service/channel/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
-	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
-	cleanupruntime "github.com/synnaxlabs/synnax/pkg/service/cleanup/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/synnax/pkg/service/control"
@@ -99,6 +97,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/configuration"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/retention"
+	retentionruntime "github.com/synnaxlabs/synnax/pkg/service/retention/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
@@ -351,10 +351,11 @@ type Layer struct {
 	Git *git.Service
 	// GitRemote keeps which Git repository the Core follows, and fetches it.
 	GitRemote *remote.Service
-	// Cleanup is for working with the rules that say how long to keep telemetry.
-	Cleanup *cleanup.Service
-	// CleanupRuntime works out what the cleanup rules delete, and deletes it each hour.
-	CleanupRuntime *cleanupruntime.Service
+	// Retention is for working with the rules that say how long to keep telemetry.
+	Retention *retention.Service
+	// RetentionRuntime works out what the retention rules delete, and deletes it each
+	// hour.
+	RetentionRuntime *retentionruntime.Service
 	// GitUnit says how far each project, and the Global tier, is behind Git.
 	GitUnit *unit.Service
 	// Bundle exports and imports projects as bundles.
@@ -543,7 +544,7 @@ func (l *Layer) Run(ctx context.Context) error {
 	g.Go(func() error { return l.Framer.Run(ctx) })
 	g.Go(func() error { return l.Arc.Run(ctx) })
 	g.Go(func() error { return l.siftFactory.Run(ctx) })
-	g.Go(func() error { return l.CleanupRuntime.Run(ctx) })
+	g.Go(func() error { return l.RetentionRuntime.Run(ctx) })
 	g.Go(func() error { return l.GitRemote.Run(ctx) })
 	g.Go(func() error { return l.GitUnit.Run(ctx) })
 	return g.Wait()
@@ -677,7 +678,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		NameRules: map[resource.Type]group.NameRule{
 			resource.TypeChannel: channel.CheckFolderName,
 		},
-		// The channel and cleanup services open after the group service, so the hook
+		// The channel and retention services open after the group service, so the hook
 		// reads them when it runs.
 		DeleteMembers: map[resource.Type]group.DeleteMembers{
 			resource.TypeChannel: func(
@@ -685,7 +686,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				tx gorp.Tx,
 				groups []group.Key,
 			) error {
-				if err := l.Cleanup.NewWriter(tx).
+				if err := l.Retention.NewWriter(tx).
 					DeleteGroups(ctx, groups...); err != nil {
 					return err
 				}
@@ -747,6 +748,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	// The calculation graph changes data types on a goroutine of its own from the time
 	// it opens, which is before the line plot service opens.
 	var linePlots linePlotHandoff
+	var taskConfigs taskconfig.Registry
 	if l.Channel, err = channel.OpenService(ctx, channel.ServiceConfig{
 		Instrumentation: cfg.Child("channel"),
 		Channel:         cfg.Distribution.Channel,
@@ -778,6 +780,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		},
 		Outputs: func(ctx context.Context, snap gorp.Snapshot) (channel.Keys, error) {
 			return l.Calculation.Written(ctx, snap)
+		},
+		DeviceChannels: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			devices []resource.ID,
+		) (channel.Keys, error) {
+			return taskConfigs.DeviceChannels(ctx, cfg.Distribution.DB, snap, devices)
 		},
 	}); !ok(err, l.Channel) {
 		return nil, err
@@ -1324,27 +1333,27 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Git) {
 		return nil, err
 	}
-	if l.Cleanup, err = cleanup.OpenService(ctx, cleanup.ServiceConfig{
-		Instrumentation: cfg.Child("cleanup"),
+	if l.Retention, err = retention.OpenService(ctx, retention.ServiceConfig{
+		Instrumentation: cfg.Child("retention"),
 		DB:              cfg.Distribution.DB,
-	}); !ok(err, l.Cleanup) {
+	}); !ok(err, l.Retention) {
 		return nil, err
 	}
 	if err = l.Signals.PublishTable(
 		ctx,
-		signals.TableConfig[cleanup.Key, *cleanup.Rule]{
-			Changes:  l.Cleanup.Changes,
-			Resource: cleanup.ResourceID,
+		signals.TableConfig[retention.Key, *retention.Rule]{
+			Changes:  l.Retention.Changes,
+			Resource: retention.ResourceID,
 		},
 	); !ok(err, nil) {
 		return nil, err
 	}
 	if err = l.Signals.PublishActions(
 		ctx,
-		signals.ActionConfig[cleanup.Key, cleanup.Action]{
-			Name:     "sy_cleanup_rule_action_set",
-			Actions:  l.Cleanup.Actions(),
-			Resource: cleanup.ResourceID,
+		signals.ActionConfig[retention.Key, retention.Action]{
+			Name:     "sy_retention_rule_action_set",
+			Actions:  l.Retention.Actions(),
+			Resource: retention.ResourceID,
 		},
 	); !ok(err, nil) {
 		return nil, err
@@ -1519,6 +1528,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Git:             l.Git,
 		Remote:          l.GitRemote,
 		Commit:          l.Commit,
+		Project:         l.Project,
+		User:            l.User,
 	}); !ok(err, l.GitUnit) {
 		return nil, err
 	}
@@ -1764,8 +1775,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		l.File.Stores(), l.Serial.Stores(), l.TCP.Stores(), l.UDP.Stores(),
 		l.CAN.Stores(), l.WebSocket.Stores(), l.RTSP.Stores(), l.Logix.Stores(),
 	)
-	taskConfigs, err := taskconfig.NewRegistry(configStores...)
-	if !ok(err, nil) {
+	if taskConfigs, err = taskconfig.NewRegistry(configStores...); !ok(err, nil) {
 		return nil, err
 	}
 	l.TaskPoints = taskConfigs.Points
@@ -1850,7 +1860,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeCANBus:          l.CAN.Buses.Resources(),
 			resource.TypeCertificate:     l.Certificate.Resources(),
 			resource.TypeChannel:         l.Channel.Resources(),
-			resource.TypeCleanupRule:     l.Cleanup.Resources(),
+			resource.TypeRetentionRule:   l.Retention.Resources(),
 			resource.TypeColor:           l.Color.Resources(),
 			resource.TypeCommit:          l.Commit.Resources(),
 			resource.TypeEnumeration:     l.Enumeration.Resources(),
@@ -2130,26 +2140,31 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.siftFactory) {
 		return nil, err
 	}
-	if l.CleanupRuntime, err = cleanupruntime.NewService(cleanupruntime.ServiceConfig{
-		Instrumentation: cfg.Child("cleanup_runtime"),
-		DB:              cfg.Distribution.DB,
-		Cleanup:         l.Cleanup,
-		Channel:         l.Channel,
-		Ranger:          l.Ranger,
-		Framer:          l.Framer,
-		Status:          l.Status,
-		DiskFull:        cfg.Storage.DiskFull,
-		Needs: func(ctx context.Context) ([]cleanupruntime.Need, error) {
-			unsent, err := l.siftFactory.Unsent(ctx)
-			return lo.Map(unsent, func(u sift.Unsent, _ int) cleanupruntime.Need {
-				return cleanupruntime.Need{
-					By:        u.Task,
-					Channel:   u.Channel,
-					TimeRange: u.TimeRange,
-				}
-			}), err
+	if l.RetentionRuntime, err = retentionruntime.NewService(
+		retentionruntime.ServiceConfig{
+			Instrumentation: cfg.Child("retention_runtime"),
+			DB:              cfg.Distribution.DB,
+			Retention:       l.Retention,
+			Channel:         l.Channel,
+			Ranger:          l.Ranger,
+			Framer:          l.Framer,
+			Status:          l.Status,
+			DiskFull:        cfg.Storage.DiskFull,
+			Needs: func(ctx context.Context) ([]retentionruntime.Need, error) {
+				unsent, err := l.siftFactory.Unsent(ctx)
+				return lo.Map(unsent, func(u sift.Unsent, _ int) retentionruntime.Need {
+					return retentionruntime.Need{
+						By:        u.Task,
+						Channel:   u.Channel,
+						TimeRange: u.TimeRange,
+					}
+				}), err
+			},
 		},
-	}); !ok(err, nil) {
+	); !ok(
+		err,
+		nil,
+	) {
 		return nil, err
 	}
 	fileFactory, err := file.NewFactory(file.FactoryConfig{
@@ -2185,11 +2200,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	// Composition migrations rewrite text with no stamp, so the tree opens after them.
 	if l.Tree, err = tree.OpenService(ctx, tree.ServiceConfig{
-		Channel:  l.Channel,
-		Group:    l.Group,
-		Cleanup:  l.Cleanup,
-		RecordOf: l.TaskHolders.RecordOf,
-		DB:       cfg.Distribution.DB,
+		Channel:   l.Channel,
+		Group:     l.Group,
+		Retention: l.Retention,
+		RecordOf:  l.TaskHolders.RecordOf,
+		DB:        cfg.Distribution.DB,
 		TextHolders: map[resource.Type]tree.TextHolder{
 			resource.TypeArc:         arcText(l.Arc),
 			resource.TypeCalculation: calculationText(l.Calculation),
@@ -2318,11 +2333,11 @@ var typedDevices = []resource.Type{
 // and tables, the lists and read inputs of Arcs, and the reads, primary, and reset of
 // calculations move onto the channel that takes the path, while the command fields of
 // schematics and tables, the Arc inputs that can write, the records that holders names,
-// typed devices, Kafka clusters, the index, statuses, and calculation outputs keep the
-// deleted key. A command field and an Arc input that can write keep it because a heal
-// with no dialog, such as a create, must never send commands or Arc output to a channel
-// that no person picked. The lists of an Arc only cache the channels that its text or
-// functions name at each compile.
+// typed devices, Kafka clusters, the index, statuses, tares, and calculation outputs
+// keep the deleted key. A command field and an Arc input that can write keep it because
+// a heal with no dialog, such as a create, must never send commands or Arc output to a
+// channel that no person picked. The lists of an Arc only cache the channels that its
+// text or functions name at each compile.
 func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
 	return tree.Policies{
@@ -2347,7 +2362,8 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "arc", Name: "writes"}:                                   retarget,
 			{Table: "arc", Name: "write_inputs"}:                             keep,
 			{Table: "status", Name: "owner"}:                                 keep,
-			{Table: "cleanup_rule", Name: "target"}:                          keep,
+			{Table: "task", Name: "tares.channel"}:                           keep,
+			{Table: "retention_rule", Name: "target"}:                        keep,
 			{Table: "calculation", Name: "output"}:                           keep,
 			{Table: "calculation", Name: "reads"}:                            retarget,
 			{Table: "calculation", Name: "primary"}:                          retarget,

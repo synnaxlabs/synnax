@@ -30,7 +30,6 @@ import (
 	canbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/api/certificate"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
-	"github.com/synnaxlabs/synnax/pkg/api/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
 	"github.com/synnaxlabs/synnax/pkg/api/connectivity"
 	"github.com/synnaxlabs/synnax/pkg/api/control"
@@ -63,6 +62,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/ranger"
 	"github.com/synnaxlabs/synnax/pkg/api/ranger/kv"
 	apiresource "github.com/synnaxlabs/synnax/pkg/api/resource"
+	"github.com/synnaxlabs/synnax/pkg/api/retention"
 	rtspcamera "github.com/synnaxlabs/synnax/pkg/api/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/api/scale"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
@@ -79,7 +79,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
-	svccleanup "github.com/synnaxlabs/synnax/pkg/service/cleanup"
+	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
 	"github.com/synnaxlabs/x/encoding/zip"
 )
@@ -669,30 +669,30 @@ func Bind(layer *api.Layer, router *http.Router) {
 			"/api/v1/color/retrieve-builtins",
 		),
 
-		// CLEANUP RULE
-		CleanupRuleCreate: unary[cleanup.CreateRequest, cleanup.CreateResponse](
+		// RETENTION RULE
+		RetentionRuleCreate: unary[retention.CreateRequest, retention.CreateResponse](
 			router,
-			"/api/v1/cleanup/rule/create",
+			"/api/v1/retention/rule/create",
 		),
-		CleanupRuleRetrieve: unary[cleanup.RetrieveRequest, cleanup.RetrieveResponse](
+		RetentionRuleRetrieve: unary[retention.RetrieveRequest, retention.RetrieveResponse](
 			router,
-			"/api/v1/cleanup/rule/retrieve",
+			"/api/v1/retention/rule/retrieve",
 		),
-		CleanupRuleDelete: unary[cleanup.DeleteRequest, struct{}](
+		RetentionRuleDelete: unary[retention.DeleteRequest, struct{}](
 			router,
-			"/api/v1/cleanup/rule/delete",
+			"/api/v1/retention/rule/delete",
 		),
-		CleanupRuleDispatch: unary[cleanup.DispatchRequest, struct{}](
+		RetentionRuleDispatch: unary[retention.DispatchRequest, struct{}](
 			router,
-			"/api/v1"+api.PathCleanupRuleDispatch,
+			"/api/v1"+api.PathRetentionRuleDispatch,
 		),
-		CleanupRulePreview: unary[cleanup.PreviewRequest, svccleanup.Preview](
+		RetentionRulePreview: unary[retention.PreviewRequest, svcretention.Preview](
 			router,
-			"/api/v1/cleanup/rule/preview",
+			"/api/v1/retention/rule/preview",
 		),
-		CleanupRuleApplied: unary[cleanup.AppliedRequest, cleanup.AppliedResponse](
+		RetentionRuleApplied: unary[retention.AppliedRequest, retention.AppliedResponse](
 			router,
-			"/api/v1/cleanup/rule/applied",
+			"/api/v1/retention/rule/applied",
 		),
 
 		// CALCULATION
@@ -792,6 +792,8 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1"+api.PathTaskDispatch,
 		),
+		// The Driver alone stores tares, through gRPC.
+		TaskTare: noop.UnaryServer[task.TareRequest, struct{}]{},
 
 		// NI DEVICE
 		NIDeviceCreate: unary[nidevice.CreateRequest, nidevice.CreateResponse](
@@ -1009,6 +1011,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		GitUnitRetrieve: unary[unit.RetrieveRequest, unit.RetrieveResponse](
 			router,
 			"/api/v1/git/unit/retrieve",
+		),
+		GitPush: unary[unit.PushRequest, unit.PushResponse](
+			router,
+			"/api/v1/git/push",
 		),
 
 		// SIFT ENVIRONMENT
