@@ -436,6 +436,10 @@ TEST_F(RackTest, ReportsItsStartOnlyOnce) {
                 }
         }
     });
+    const x::defer::defer stop_reader([&] {
+        streamer.close_send();
+        reader.join();
+    });
     const auto beats = [&] {
         std::lock_guard lock{mu};
         return std::ranges::count_if(seen, [](const auto &s) {
@@ -458,8 +462,7 @@ TEST_F(RackTest, ReportsItsStartOnlyOnce) {
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(beats(), before + 2, TIMEOUT, INTERVAL);
     EXPECT_TRUE(scanner_running());
     ASSERT_NIL(r.stop());
-    streamer.close_send();
-    reader.join();
+    const std::lock_guard lock{mu};
     ASSERT_FALSE(seen.empty());
     EXPECT_EQ(seen[0].variant, synnax::status::VARIANT_LOADING);
     EXPECT_EQ(seen[0].message, STARTING_MSG);
