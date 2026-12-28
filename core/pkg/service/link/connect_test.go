@@ -606,6 +606,22 @@ var _ = Describe("Connections", func() {
 			Expect(a.logins.Load()).To(BeEquivalentTo(1))
 		})
 
+		It("Should log in with a file secret of the Core's own rack", func(
+			ctx SpecContext,
+		) {
+			a.apiKey = "file key"
+			l := link.Link{Name: "Core A", Route: link.Route{Variant: link.DialRoute{
+				Address:   addressOf(a.server),
+				Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
+			}}}
+			Expect(b.db.WithTx(ctx, func(tx gorp.Tx) error {
+				l.Secret = b.createFileSecret(ctx, tx, b.cfg.Rack)
+				return b.link.NewWriter(tx).Create(ctx, &l)
+			})).To(Succeed())
+			b.keep()
+			Eventually(b.statusOf).WithArguments(ctx, l.Key).Should(beConnected())
+		})
+
 		It("Should connect once it can read the links again", func(ctx SpecContext) {
 			key := b.dial(ctx, a, "Core A", false)
 			b.disk.failing.Store(true)
