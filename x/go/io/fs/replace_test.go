@@ -20,7 +20,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
-	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -99,10 +99,10 @@ var _ = Describe("Replace", func() {
 	})
 
 	It("Should try once when no program has a file open", func() {
-		disk, tries := fstestutil.Intercept(xfs.NewMem()), 0
+		disk, tries := Intercept(xfs.NewMem()), 0
 		broken := errors.New("broken")
-		disk.Add(fstestutil.On(fstestutil.OpRename),
-			func(*fstestutil.Call, func() error) error {
+		disk.Add(On(OpRename),
+			func(*Call, func() error) error {
 				tries++
 				return broken
 			},

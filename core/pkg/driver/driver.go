@@ -1138,7 +1138,7 @@ func writeBinary(binFS xfs.FS, name string, data []byte) error {
 	}
 	_, err = f.Write(data)
 	if err = errors.Combine(err, f.Close()); err == nil {
-		if err = binFS.Rename(tmp, name); err == nil {
+		if err = xfs.Replace(binFS, tmp, name); err == nil {
 			return nil
 		}
 		// On Windows, a rename onto a binary that another Core runs fails.

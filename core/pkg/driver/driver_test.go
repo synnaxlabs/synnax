@@ -859,6 +859,8 @@ var _ = Describe("Open", func() {
 			keyDir := GinkgoT().TempDir()
 			cfg := driver.Config{KeyDirname: keyDir}
 			Expect(openMockDriver(ctx, logger, cfg).Close()).To(Succeed())
+			Expect(MustSucceed(os.Stat(keptState(keyDir))).Mode().Perm()).
+				To(Equal(os.FileMode(0o600)))
 			Expect(os.Chmod(keptState(keyDir), 0o640)).To(Succeed())
 			Expect(os.Chmod(filepath.Dir(keptState(keyDir)), 0o750)).To(Succeed())
 			Expect(openMockDriver(ctx, logger, cfg).Close()).To(Succeed())
