@@ -43,6 +43,74 @@ TEST(ProdAPITest, testReturnsLibraryError) {
     EXPECT_EQ(err.data(), "Task specified is invalid.");
 }
 
+/// @brief it should reach the library through each function that times, reads, and
+/// writes, and return its error.
+TEST(ProdAPITest, testCallsTimingReadAndWriteFunctions) {
+    SugaredAPI dmx(ASSERT_NIL_P(ProdAPI::load(FAKE_LIBRARY)));
+    const auto expect_invalid = [](const x::errors::Error &err) {
+        ASSERT_OCCURRED_AS(err, CRITICAL_ERROR.sub("200088"));
+    };
+    TaskHandle task = nullptr;
+    uInt32 state = 0;
+    uInt64 acquired = 0;
+    float64 analog = 0;
+    uInt8 digital = 0;
+    int32 count = 0;
+    int32 bytes = 0;
+    bool32 late = 0;
+    expect_invalid(
+        dmx.CfgSampClkTiming(task, "", 10, DAQmx_Val_Rising, DAQmx_Val_ContSamps, 1)
+    );
+    expect_invalid(dmx.GetTaskAttributeUInt32(task, DAQmx_Task_NumChans, &state));
+    expect_invalid(dmx.GetTimingAttributeDouble(task, DAQmx_SampClk_MaxRate, &analog));
+    expect_invalid(dmx.GetReadTotalSampPerChanAcquired(task, &acquired));
+    expect_invalid(dmx.SetReadAttributeBool(task, DAQmx_Read_AutoStart, 1));
+    expect_invalid(dmx.SetReadOverWrite(task, DAQmx_Val_OverwriteUnreadSamps));
+    expect_invalid(dmx.WaitForNextSampleClock(task, 1, &late));
+    expect_invalid(dmx.ReadAnalogF64(
+        task,
+        1,
+        1,
+        DAQmx_Val_GroupByChannel,
+        &analog,
+        1,
+        &count,
+        nullptr
+    ));
+    expect_invalid(dmx.ReadCounterF64(task, 1, 1, &analog, 1, &count, nullptr));
+    expect_invalid(dmx.ReadDigitalLines(
+        task,
+        1,
+        1,
+        DAQmx_Val_GroupByChannel,
+        &digital,
+        1,
+        &count,
+        &bytes,
+        nullptr
+    ));
+    expect_invalid(dmx.WriteAnalogF64(
+        task,
+        1,
+        0,
+        1,
+        DAQmx_Val_GroupByChannel,
+        &analog,
+        &count,
+        nullptr
+    ));
+    expect_invalid(dmx.WriteDigitalLines(
+        task,
+        1,
+        0,
+        1,
+        DAQmx_Val_GroupByChannel,
+        &digital,
+        &count,
+        nullptr
+    ));
+}
+
 /// @brief it should return an error from a function that the library lacks.
 TEST(ProdAPITest, testMissingFunctionReturnsError) {
     SugaredAPI dmx(ASSERT_NIL_P(ProdAPI::load(FAKE_LIBRARY)));
