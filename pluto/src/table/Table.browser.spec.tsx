@@ -16,6 +16,7 @@ import { describe, expect, it } from "vitest";
 
 import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
+import { Indicator } from "@/table/indicator";
 import { ValueFactory } from "@/table/testutil";
 import { createAsyncSynnaxWrapper, renderResolved } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
@@ -26,6 +27,15 @@ import { value } from "@/vis/value/aether";
 const client = createTestClient();
 
 const COLUMN_COUNT = 30;
+const COLUMN_SIZE = 72;
+
+// The canvas x of the first column in view at a scroll offset. The row indicators take
+// the space before the first column.
+const firstX = (scroll: number): number => {
+  const x = Indicator.SIZE - scroll;
+  const hidden = Math.max(0, Math.floor(-x / COLUMN_SIZE));
+  return x + hidden * COLUMN_SIZE;
+};
 
 interface TabProps {
   tableKey: string;
@@ -76,7 +86,7 @@ describe("Table in a tab", () => {
           })),
         },
       ],
-      columns: Array.from({ length: COLUMN_COUNT }, () => ({ size: 72 })),
+      columns: Array.from({ length: COLUMN_COUNT }, () => ({ size: COLUMN_SIZE })),
     });
     await renderResolved(() => Table.useEnsure({ key }), wrapper);
     const { container, rerender } = render(<Tab tableKey={key} selected />, {
@@ -103,13 +113,13 @@ describe("Table in a tab", () => {
     };
 
     scroller.scrollTo({ left: 1500, behavior: "instant" });
-    await expect.poll(() => drawnXs()[0]).toBe(-1500);
+    await expect.poll(() => drawnXs()[0]).toBe(firstX(1500));
 
     await act(async () => rerender(<Tab tableKey={key} selected={false} />));
     await act(async () => rerender(<Tab tableKey={key} selected />));
 
     await expect.poll(() => drawnXs().length).toBeGreaterThan(0);
     // The canvas must draw at the offset that the page shows.
-    expect(drawnXs()[0]).toBe(-scroller.scrollLeft);
+    expect(drawnXs()[0]).toBe(firstX(scroller.scrollLeft));
   });
 });
