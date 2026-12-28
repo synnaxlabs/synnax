@@ -455,9 +455,9 @@ var _ = Describe("Repair", func() {
 		Expect(gotStamps).To(Equal(stamps))
 		Expect(gotValues).To(Equal(values))
 	}
-	// framesOf returns the offset and the end in log g of each frame, with the kinds of
-	// its records.
-	framesOf := func(g uint64) (offsets, ends []int64, kinds [][]string) {
+	// walkLog calls record with each record of log g, and frame with the offset and the
+	// end of each frame after its records.
+	walkLog := func(g uint64, record func(log.Record), frame func(off, end int64)) {
 		GinkgoHelper()
 		f := MustSucceed(fs.Open(log.Name(g), os.O_RDONLY))
 		defer func() { Expect(f.Close()).To(Succeed()) }()
@@ -480,7 +480,6 @@ var _ = Describe("Repair", func() {
 				off = next
 				continue
 			}
-			var names []string
 			for rest := fr.Entries; len(rest) > 0; {
 				n := MustSucceed(d.Reset(rest))
 				for {
@@ -488,15 +487,63 @@ var _ = Describe("Repair", func() {
 					if !more {
 						break
 					}
-					names = append(names, kindOf(r))
+					record(r)
 				}
 				rest = rest[n:]
 			}
-			offsets, kinds = append(offsets, off), append(kinds, names)
-			off += int64(fr.Size())
-			ends = append(ends, off)
+			end := off + int64(fr.Size())
+			frame(off, end)
+			off = end
 		}
+	}
+	// framesOf returns the offset and the end in log g of each frame, with the kinds of
+	// its records.
+	framesOf := func(g uint64) (offsets, ends []int64, kinds [][]string) {
+		GinkgoHelper()
+		var names []string
+		walkLog(
+			g,
+			func(r log.Record) { names = append(names, kindOf(r)) },
+			func(off, end int64) {
+				offsets, ends = append(offsets, off), append(ends, end)
+				kinds, names = append(kinds, names), nil
+			},
+		)
 		return offsets, ends, kinds
+	}
+	// segmentAt returns the segment of key that holds the sample at ts by the records
+	// of log logGen. A rewrite in the background can copy a sealed segment to one with
+	// a higher identity, so the order of segmentIDs does not tell which samples one
+	// holds.
+	segmentAt := func(key cesium.ChannelKey, ts telem.TimeStamp) uint64 {
+		GinkgoHelper()
+		var (
+			at   uint64
+			made = set.New[uint64]()
+		)
+		walkLog(logGen, func(r log.Record) {
+			switch r := r.(type) {
+			case *log.Create:
+				if r.Key == uint32(key) {
+					made.Add(r.Segment)
+				}
+			case *log.Commit:
+				if int64(ts) < r.First || int64(ts) > r.Last {
+					return
+				}
+				for _, slot := range r.Slots {
+					if made.Contains(slot.Segment) {
+						at = slot.Segment
+					}
+				}
+			case *log.Replace:
+				if r.Old == at {
+					at = r.New
+				}
+			}
+		}, func(int64, int64) {})
+		Expect(at).ToNot(BeZero(), "no segment of key %d holds %s", key, ts)
+		return at
 	}
 	// frames returns the frames of log logGen, as framesOf does.
 	frames := func() (offsets, ends []int64, kinds [][]string) {
@@ -2180,9 +2227,9 @@ var _ = Describe("Repair", func() {
 					// The samples with stamps start in the second block of the text.
 					const n = 16_400
 					lose(ctx, n)
-					Expect(
-						fs.Remove(segmentPath(idx, segmentIDs(idx)[0])),
-					).To(Succeed())
+					clock := segmentAt(idx, 10*telem.SecondTS)
+					Expect(clock).ToNot(Equal(segmentAt(idx, (10+n)*telem.SecondTS)))
+					Expect(fs.Remove(segmentPath(idx, clock))).To(Succeed())
 					texts := segmentIDs(text)
 					Expect(texts).To(HaveLen(1))
 					name := segmentPath(text, texts[0])
