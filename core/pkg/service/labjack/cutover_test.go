@@ -603,6 +603,22 @@ var _ = Describe("Cutover", func() {
 				To(Equal([][2]channel.Key{{0, 0}, {float[3], 0}}))
 		})
 
+		It("Should not give a channel that an output took along to another port", func(
+			ctx SpecContext,
+		) {
+			Expect(write(ctx, out("DAC1", float[1], float[2]), out("DAC0", 0, 0))).
+				To(Equal([][2]channel.Key{{float[1], float[2]}, {0, 0}}))
+		})
+
+		It("Should not give a channel that an input took along to another port", func(
+			ctx SpecContext,
+		) {
+			Expect(
+				read(ctx, serial, in("AIN3", float[0], false), in("AIN0", 0, false)),
+			).
+				To(Equal([]channel.Key{float[0], 0}))
+		})
+
 		It("Should leave out a state that does not exist", func(ctx SpecContext) {
 			Expect(write(ctx, out("DIO6", 0, 0))).
 				To(Equal([][2]channel.Key{{bit[2], 0}}))
