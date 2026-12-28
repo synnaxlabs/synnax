@@ -129,7 +129,7 @@ BaseAIChannel struct extends v3.BaseAIChannel {
     device ni_device.Key? {
         @doc value "is the key of the device the channel belongs to, if any."
     }
-    scale  scale.Key? {
+    scale  scale.Key?     {
         @doc value """
             is the key of the scale that turns the reading into the value of the
             channel, if any.
@@ -488,7 +488,7 @@ BaseCIChannel struct extends v3.BaseCIChannel {
     device ni_device.Key? {
         @doc value "is the key of the device the counter belongs to, if any."
     }
-    scale  scale.Key? {
+    scale  scale.Key?     {
         @doc value """
             is the key of the scale that turns the reading into the value of the
             channel, if any.
@@ -508,7 +508,7 @@ CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
             @doc value "selects the measurement method."
         }
         meas_time   telem.TimeSpan = 6us {
-            @doc value "is the averaging window for high-frequency measurement."
+            @doc value    "is the averaging window for high-frequency measurement."
             @validate max 9007199254740991ns
             @validate min 1ns
         }
@@ -552,7 +552,7 @@ CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
             @doc value "selects the measurement method."
         }
         meas_time     telem.TimeSpan = 1ms {
-            @doc value "is the averaging window for high-frequency measurement."
+            @doc value    "is the averaging window for high-frequency measurement."
             @validate max 9007199254740991ns
             @validate min 1ns
         }
