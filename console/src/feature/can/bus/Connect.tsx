@@ -28,7 +28,7 @@ import {
   useForm,
 } from "@/feature/can/bus/queries";
 import { INTEGRATION_KEY, MAKE } from "@/feature/can/bus/types";
-import { Device as PlatformDevice } from "@/platform/device";
+import { Device } from "@/platform/device";
 
 const beforeValidate = ({
   get,
@@ -81,7 +81,7 @@ const FDFields = (): ReactElement => {
   );
 };
 
-const useConnectForm = PlatformDevice.createUseConnectForm({
+const useConnectForm = Device.createUseConnectForm({
   useForm,
   integration: INTEGRATION_KEY,
   name: "CAN",
@@ -90,10 +90,10 @@ const useConnectForm = PlatformDevice.createUseConnectForm({
 });
 
 /** The connect form of a typed CAN bus. Closes with the key of the bus. */
-const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
+const Connect = (props: Device.ConnectProps): ReactElement => {
   const result = useConnectForm(props);
   return (
-    <PlatformDevice.ConnectForm
+    <Device.ConnectForm
       {...result}
       icon={<Icon.CAN />}
       header={HEADER}
@@ -106,7 +106,7 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
           <InterfaceField blocked={result.reason} />
           <BackendField path={formPath.adapter.backend} />
         </Flex.Box>
-        <PlatformDevice.RackField integration={INTEGRATION_KEY} />
+        <Device.RackField integration={INTEGRATION_KEY} />
       </Form.Section>
       <Form.Section title="Bus">
         <Flex.Box x>
@@ -124,20 +124,17 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
         </Flex.Box>
         <FDFields />
       </Form.Section>
-    </PlatformDevice.ConnectForm>
+    </Device.ConnectForm>
   );
 };
 
-export const useConnectModal = PlatformDevice.createConnectModal(
-  Connect,
-  INTEGRATION_KEY,
-);
+export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KEY);
 
 const HEADER = ["Device", "Connect", "CAN bus"];
 
 const BITRATE_INPUT_PROPS = { endContent: "bit/s" } as const;
 
-export const NETWORK: PlatformDevice.Network = {
+export const NETWORK: Device.Network = {
   key: INTEGRATION_KEY,
   name: "CAN",
   title: "CAN bus",

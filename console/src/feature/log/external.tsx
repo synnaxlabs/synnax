@@ -9,7 +9,7 @@
 
 import { log, query } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Log as Base } from "@synnaxlabs/pluto";
+import { Log } from "@synnaxlabs/pluto";
 
 import { Selectable } from "@/feature/log/Selectable";
 import { Panel } from "@/platform/panel";
@@ -34,23 +34,18 @@ const TAB = {
   iconKey: "log",
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Name: Panel.createEditableTabName(
-    { useEnsure: Base.useEnsure, useName: Base.useName, useRename: Base.useRename },
+    { useEnsure: Log.useEnsure, useName: Log.useName, useRename: Log.useRename },
     <Icon.Log />,
   ),
-  restore: async ({ client, project, resource }) => {
+  restore: async ({ client, resource }) => {
     const corpse = query.requireCorpse(client.logs.watch(resource.key).getCached());
-    // A restored record comes back in the project, as its group may be gone.
-    await client.logs.create(
-      {
-        ...corpse,
-        project,
-        group: undefined,
-      },
-      { renameIfTaken: true },
-    );
+    // A restored record comes back outside its group, which may be gone.
+    await client.logs.create({ ...corpse, group: undefined }, { renameIfTaken: true });
   },
+  retrieveProject: async ({ client, key }) =>
+    (await client.logs.retrieve({ key })).project,
   // Only these hooks, so the bundler can drop the rest of the namespace.
-  Guard: Panel.createGuard({ useTombstone: Base.useTombstone }),
+  Guard: Panel.createGuard({ useTombstone: Log.useTombstone }),
 } satisfies Panel.Tab;
 
 export const TABS = {

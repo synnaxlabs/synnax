@@ -7,9 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/versions/channel/v0"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v2"
 import "schemas/synnax/versions/status/v2"
+import "schemas/x/versions/telem/v0"
 
 Key = v2.Key
 
@@ -41,6 +43,32 @@ StatusDetails struct<Data? = record> {
 }
 
 Status<Data? = record> = status.Status<StatusDetails<Data>>
+
+Tare struct {
+    channel channel.Key     {
+        @doc value "is the channel whose values the offset is subtracted from."
+    }
+    offset  float64         {
+        @doc value       "is what the task subtracts from each value, in its unit."
+        @validate finite
+    }
+    input   string          {
+        @doc value """
+            is the hash of all that makes the value of the channel before the tare: the
+            settings of its input and its scale. A task drops a tare whose input
+            changed.
+        """
+    }
+    time    telem.TimeStamp {
+        @doc value "is when the tare was taken."
+    }
+
+    @doc value  """
+        is an offset that a task subtracts from each value of a channel, so that the
+        value at one time reads zero.
+    """
+    @go marshal
+}
 
 Task struct<
     Type extends string = string,
@@ -79,6 +107,13 @@ Task struct<
             writes from clients. Compare against a status's config_hash to detect drift.
         """
     }
+    tares       Tare[] = [] {
+        @doc value """
+            are the tares of the channels that the task writes, at most one for each.
+            The Core changes them only through the tare commands of the task, and
+            ignores them on every other write.
+        """
+    }
     internal    bool = false {
         @doc value "is true if this is an internal system task."
     }
@@ -114,5 +149,3 @@ PersistConfig = v2.PersistConfig
 ReadConfig = v2.ReadConfig
 
 ScanConfig = v2.ScanConfig
-
-Scale = v2.Scale

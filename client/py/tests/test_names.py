@@ -125,6 +125,9 @@ def creates(client: sy.Synnax) -> dict[str, Create]:
         "rtsp_camera": lambda name, **kw: client.rtsp.cameras.create(
             rtsp.camera.Camera(rack=rack.key, name=name, address=host), **kw
         ),
+        "scale": lambda name, **kw: client.scales.create(
+            name=name, curve=sy.curve.linear(), **kw
+        ),
         "schematic": lambda name, **kw: client.schematics.create(
             name=name, project=project, **kw
         ),
@@ -190,6 +193,7 @@ TYPES = [
     "project",
     "role",
     "rtsp_camera",
+    "scale",
     "schematic",
     "secret",
     "serial_port",

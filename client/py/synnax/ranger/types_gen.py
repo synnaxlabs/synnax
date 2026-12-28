@@ -14,11 +14,11 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
-from synnax import color as color_, label
+from synnax import color as color_, label, project as project_
 from synnax.resource import ID
-from x import filter, telem
+from x import filter, telem, validate
 from x.filter import shorthand
 
 STAGE_TO_DO: Literal["to_do"] = "to_do"
@@ -42,6 +42,25 @@ OrderField = Literal["name", "time_range_start", "time_range_end"]
 Key: TypeAlias = UUID
 
 
+class UnitCommit(BaseModel):
+    """Is the commit that a unit had applied when a range recorded it.
+
+    Attributes:
+        project: Is the project that is the unit. Absent for the Global tier. A project
+            that is deleted later keeps its place.
+        hash: Is the hash of the commit.
+        path: Is the folder of the unit at that commit, from the root of the repository.
+            Empty for the root. It starts at the root of the tree when the Core followed
+            no repository.
+    """
+
+    project: Annotated[project_.Key, AfterValidator(validate.non_nil_uuid)] | None = (
+        None
+    )
+    hash: str = Field(pattern="^([0-9a-f]{40}|[0-9a-f]{64})$")
+    path: str
+
+
 class Order(BaseModel):
     """Is a sort of ranges.
 
@@ -54,35 +73,29 @@ class Order(BaseModel):
     descending: bool = False
 
 
-class Payload(BaseModel):
-    """Is a user-defined region of time in the Synnax cluster. Ranges act as a method
-    for labeling and categorizing telemetry data within specific time periods.
+class NoCommitAttachWarning(BaseModel):
+    """Means that a unit has applied no commit, so the range does not record it."""
 
-    Attributes:
-        key: Is the unique identifier for this range.
-        name: Is a human-readable name for the range.
-        has_children: Is true when a range is nested in the range, derived on read and
-            not persisted.
-        time_range: Is the temporal extent of the range, defining its start and end
-            timestamps.
-        color: Is an optional display color for visual identification of the range in
-            user interfaces, a named color or a fixed color.
-        labels: Are the keys of the labels attached to the range.
-        parent: Is the key of the range this range is nested in. Empty for a top-level
-            range.
+    type: Literal["no_commit"] = "no_commit"
+    project: project_.Key | None = None
+
+
+class CommitMissingAttachWarning(BaseModel):
+    """Means that the range records the commit of a unit, but the Core does not hold it,
+    so nobody can open that version from the range.
     """
 
-    key: Key
-    name: str = Field(min_length=1)
-    has_children: bool = False
-    time_range: telem.TimeRange
-    color: color_.Ref | None = None
-    labels: list[label.Key] = Field(default_factory=list)
-    parent: Key | None = None
+    type: Literal["commit_missing"] = "commit_missing"
+    project: project_.Key | None = None
+    hash: str
+    reason: str
 
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
+
+# Is a part of the configuration that an attach could not record or keep.
+AttachWarning = Annotated[
+    NoCommitAttachWarning | CommitMissingAttachWarning,
+    Field(discriminator="type"),
+]
 
 
 class Where(BaseModel):
@@ -201,17 +214,18 @@ Ref = Annotated[
 ]
 
 
-class RetrieveResponse(BaseModel):
-    """Holds the ranges a RetrieveRequest selects.
+class Configuration(BaseModel):
+    """Is the configuration of the Core at one time: the commit of each unit. A unit is
+    one project, or the Global tier.
 
     Attributes:
-        ranges: Are the ranges the request selects.
-        seq: Is the number of the last commit that the retrieve reads. The response
-            holds each action batch with a seq at or below it.
+        time: Is when a person attached the configuration.
+        commits: Are the commits that the units of the Core had applied at that time. A
+            unit that had applied none is not in the list.
     """
 
-    ranges: list[Payload] = Field(default_factory=list)
-    seq: int = Field(default=0, ge=0, le=18446744073709551615)
+    time: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+    commits: list[UnitCommit] = Field(default_factory=list)
 
 
 class RetrieveRequest(BaseModel):
@@ -232,6 +246,53 @@ class RetrieveRequest(BaseModel):
     order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
+
+
+class Payload(BaseModel):
+    """Is a user-defined region of time in the Synnax cluster. Ranges act as a method
+    for labeling and categorizing telemetry data within specific time periods.
+
+    Attributes:
+        key: Is the unique identifier for this range.
+        name: Is a human-readable name for the range.
+        has_children: Is true when a range is nested in the range, derived on read and
+            not persisted.
+        time_range: Is the temporal extent of the range, defining its start and end
+            timestamps.
+        color: Is an optional display color for visual identification of the range in
+            user interfaces, a named color or a fixed color.
+        labels: Are the keys of the labels attached to the range.
+        parent: Is the key of the range this range is nested in. Empty for a top-level
+            range.
+        configuration: Is the configuration that the range used. Absent until a person
+            attaches it.
+    """
+
+    key: Key
+    name: str = Field(min_length=1)
+    has_children: bool = False
+    time_range: telem.TimeRange
+    color: color_.Ref | None = None
+    labels: list[label.Key] = Field(default_factory=list)
+    parent: Key | None = None
+    configuration: Configuration | None = None
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
+
+
+class RetrieveResponse(BaseModel):
+    """Holds the ranges a RetrieveRequest selects.
+
+    Attributes:
+        ranges: Are the ranges the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
+    """
+
+    ranges: list[Payload] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

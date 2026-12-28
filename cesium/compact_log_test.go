@@ -26,6 +26,7 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -41,7 +42,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 	var (
 		fs    xfs.FS
 		clock xtime.Clock
-		gc    cesium.GCConfig
+		gc    rewrite.GCConfig
 		db    *cesium.DB
 		stop  func()
 		// ended matches the error of the end of the run, and of the close after it.
@@ -89,7 +90,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 		Expect(db.Close(ctx)).To(ended)
 	}
 	BeforeEach(func() {
-		fs, clock, gc, fake = xfs.NewMem(), xtime.Real, cesium.GCConfig{}, nil
+		fs, clock, gc, fake = xfs.NewMem(), xtime.Real, rewrite.GCConfig{}, nil
 		errs = &errorLog{}
 		partSize = 0
 		ended = Succeed()
@@ -369,7 +370,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 	})
 
 	Context("Threshold at open", func() {
-		BeforeEach(func() { gc = cesium.GCConfig{Threshold: 0.9} })
+		BeforeEach(func() { gc = rewrite.GCConfig{Threshold: 0.9} })
 
 		It("Should rewrite a segment that passes the threshold of the next open",
 			func(ctx SpecContext) {
@@ -378,7 +379,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 				Consistently(func() map[string]int64 { return files(data) }).
 					Should(HaveKey(old))
 				closeDB(ctx)
-				gc = cesium.GCConfig{}
+				gc = rewrite.GCConfig{}
 				open(ctx)
 				Eventually(func() map[string]int64 { return files(data) }).
 					Should(SatisfyAll(Not(HaveKey(old)), HaveLen(2)))
@@ -392,7 +393,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 				old := slices.Collect(maps.Keys(files(data)))[0]
 				deleteRange(ctx, data, 2, cut)
 				closeDB(ctx)
-				gc = cesium.GCConfig{}
+				gc = rewrite.GCConfig{}
 				open(ctx)
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{idx, data},
@@ -479,7 +480,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 		It("Should make no candidate of a segment that a part holds at an open with "+
 			"a lower threshold", func(ctx SpecContext) {
 			closeDB(ctx)
-			gc = cesium.GCConfig{Threshold: 0.9}
+			gc = rewrite.GCConfig{Threshold: 0.9}
 			open(ctx)
 			old := sealed(ctx, data, telem.NewSeries(count(blocks)), last)
 			deleteRange(ctx, data, 2, cut)
@@ -487,7 +488,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 			switchHead()
 			Expect(files(data)).To(HaveKey(old))
 			closeDB(ctx)
-			gc = cesium.GCConfig{}
+			gc = rewrite.GCConfig{}
 			open(ctx)
 			Consistently(func() map[string]int64 { return files(data) }).
 				Should(HaveKey(old))
@@ -641,7 +642,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 		var base int
 		BeforeEach(func() {
 			fake = timetestutil.NewClock(time.Unix(1, 0))
-			clock, gc = fake, cesium.GCConfig{Rate: 1 << 20}
+			clock, gc = fake, rewrite.GCConfig{Rate: 1 << 20}
 		})
 		// paced waits until the compactor waits for the clock, then advances the clock
 		// by the time of one job at the rate.
@@ -925,7 +926,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 				ctx,
 				"",
 				cesium.WithFS(xfs.NewMem()),
-				cesium.WithGCConfig(cesium.GCConfig{Rate: -1}),
+				cesium.WithGCConfig(rewrite.GCConfig{Rate: -1}),
 			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("gc_rate")),
@@ -965,7 +966,12 @@ var _ = Describe("Compaction on the pointer log", func() {
 					MatchError(syscall.ENOSPC),
 					MatchError(ContainSubstring("rewrite of segment")),
 				)))
-				Expect(files(data)).To(SatisfyAll(HaveLen(2), HaveKey(old)))
+				// The removal of the old clock file can start another pass, whose copy
+				// stays until the clock advances and the log refuses it too.
+				Eventually(func() map[string]int64 {
+					failed()
+					return files(data)
+				}).Should(SatisfyAll(HaveLen(2), HaveKey(old)))
 				faults.logFull.Store(false)
 				deleteRange(ctx, data, n/3, n/2)
 				Eventually(func() bool {

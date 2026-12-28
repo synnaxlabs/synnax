@@ -464,19 +464,15 @@ func appendSeries(acc, source telem.Series) telem.Series {
 	if len(source.Data) == 0 {
 		return acc
 	}
-	if acc.DataType != source.DataType && len(acc.Data) > 0 {
+	if acc.DataType != source.DataType {
 		return source.DeepCopy()
 	}
 	if len(acc.Data) == 0 {
 		acc.TimeRange = source.TimeRange
 		acc.Alignment = source.Alignment
 	} else {
-		if source.TimeRange.Start < acc.TimeRange.Start {
-			acc.TimeRange.Start = source.TimeRange.Start
-		}
-		if source.TimeRange.End > acc.TimeRange.End {
-			acc.TimeRange.End = source.TimeRange.End
-		}
+		acc.TimeRange.Start = min(acc.TimeRange.Start, source.TimeRange.Start)
+		acc.TimeRange.End = max(acc.TimeRange.End, source.TimeRange.End)
 	}
 	acc.Data = append(acc.Data, source.Data...)
 	return acc

@@ -14,15 +14,14 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { NotFoundError, ValidationError } from "@/index";
 import { ni } from "@/ni";
 import { query } from "@/query";
-import { resource } from "@/resource";
 import {
   countRequests,
   createTestClient,
   expectGroupMove,
   expectLive,
   expectProjectMove,
+  expectSearchRename,
   RECONCILE_RETRY,
-  subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -460,18 +459,12 @@ describe("NI device", async () => {
     it("should rename a device in a subscribed search", async () => {
       const token = `nidev${Math.random().toString(36).slice(2)}`;
       const d = await create(token);
-      expect(
-        await client.resources.search({ searchTerm: token, types: ["ni_device"] }),
-      ).toHaveLength(1);
-      const list = await subscribeSearch(client, {
-        searchTerm: token,
-        types: ["ni_device"],
-      });
-      await client.ni.devices.dispatch(d.key, rename(`${token} renamed`));
-      const key = resource.idToString(ni.device.resourceID(d.key));
-      await expect
-        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
-        .toBe(`${token} renamed`);
+      await expectSearchRename(
+        client,
+        ni.device.resourceID(d.key),
+        token,
+        async (to) => await client.ni.devices.dispatch(d.key, rename(to)),
+      );
     });
   });
 

@@ -143,6 +143,9 @@ Tare sets the current value of a channel to zero. The task must be running.
    them, right-click, and select **Tare**.
 2. The values of those channels start from zero.
 
+The tare stays until you clear it, also after a restart. See
+[tares](/reference/hardware/scales#tare-an-input).
+
 <Divider.Divider x />
 
 ## Task options
@@ -162,8 +165,7 @@ Every channel has a `channel`, the Synnax channel that records the value, a `dev
 the key of the device, and a `port`, the counter number.
 
 The **Notes** column lists the values that code uses. The Console shows the same values
-in plain words. Every type except edge count also has a
-[`custom_scale`](#custom-scaling).
+in plain words. Every type also has a [`scale`](#scale).
 
 <Channel.Types>
 
@@ -246,7 +248,7 @@ Measures the width of a pulse.
 
 | Field           | Default             | Notes                                                                         |
 | --------------- | ------------------- | ----------------------------------------------------------------------------- |
-| `range`         | `0.000001` to `0.1` | In the scaled units.                                                          |
+| `range`         | `0.000001` to `0.1` | In `units`.                                                                   |
 | `starting_edge` | `"Rising"`          | `Rising`, `Falling`.                                                          |
 | `units`         | `"Seconds"`         | `Seconds`, `Ticks`.                                                           |
 | `terminal`      | `""`                | A PFI terminal of the device. Empty uses the default terminal of the counter. |
@@ -266,7 +268,7 @@ Measures the time between each edge of a digital signal and the next edge.
 
 | Field      | Default             | Notes                                                                         |
 | ---------- | ------------------- | ----------------------------------------------------------------------------- |
-| `range`    | `0.000001` to `0.1` | In the scaled units.                                                          |
+| `range`    | `0.000001` to `0.1` | In `units`.                                                                   |
 | `units`    | `"Seconds"`         | `Seconds`, `Ticks`.                                                           |
 | `terminal` | `""`                | A PFI terminal of the device. Empty uses the default terminal of the counter. |
 
@@ -285,7 +287,7 @@ Measures the time from an edge on one input to an edge on a second input.
 
 | Field             | Default           | Notes                             |
 | ----------------- | ----------------- | --------------------------------- |
-| `range`           | `0.000001` to `1` | In the scaled units.              |
+| `range`           | `0.000001` to `1` | In `units`.                       |
 | `units`           | `"Seconds"`       | `Seconds`, `Ticks`.               |
 | `first_edge`      | `"Rising"`        | `Rising`, `Falling`.              |
 | `second_edge`     | `"Falling"`       | `Rising`, `Falling`.              |
@@ -378,7 +380,7 @@ Measures linear velocity from an encoder.
 
 | Field            | Default    | Notes                                |
 | ---------------- | ---------- | ------------------------------------ |
-| `range`          | `0` to `1` | In the scaled units.                 |
+| `range`          | `0` to `1` | In `units`.                          |
 | `units`          | `"m/s"`    | `m/s`, `in/s`.                       |
 | `dist_per_pulse` | `0.001`    | The distance for each encoder pulse. |
 | `decoding_type`  | `"X4"`     | `X1`, `X2`, `X4`, `TwoPulse`.        |
@@ -400,7 +402,7 @@ Measures angular velocity from an encoder.
 
 | Field            | Default    | Notes                               |
 | ---------------- | ---------- | ----------------------------------- |
-| `range`          | `0` to `1` | In the scaled units.                |
+| `range`          | `0` to `1` | In `units`.                         |
 | `units`          | `"RPM"`    | `RPM`, `Radians/s`, `Degrees/s`.    |
 | `pulses_per_rev` | `24`       | Encoder pulses for each revolution. |
 | `decoding_type`  | `"X4"`     | `X1`, `X2`, `X4`, `TwoPulse`.       |
@@ -411,22 +413,14 @@ Measures angular velocity from an encoder.
 
 </Channel.Types>
 
-### Custom scaling
+### Scale
 
-Channels with **Custom scaling** convert the raw value before the Driver writes it. In
-the Console, the options are in the **Scale** section of the channel. In code, set
-`custom_scale` to one of these scales:
-
-| Type           | Python class      | Fields                                                                                                                |
-| -------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `"none"`       | `NoneScale`       | No scaling. This is the default.                                                                                      |
-| `"linear"`     | `LinearScale`     | `slope` (default `1`) and `y_intercept` (default `0`).                                                                |
-| `"map"`        | `MapScale`        | `pre_scaled_min` and `pre_scaled_max` (defaults `0` and `1`) to `scaled_min` and `scaled_max` (defaults `0` and `1`). |
-| `"polynomial"` | `PolynomialScale` | `forward_coeffs` and `reverse_coeffs` (default `[]`), from c0 up.                                                     |
-| `"table"`      | `TableScale`      | `pre_scaled_vals` and `scaled_vals` pairs (default `[]`). In the Console, a CSV file can fill them.                   |
-
-Every scale except `"none"` also has `pre_scaled_units` and `scaled_units`, both with
-the default `"Volts"`.
+A [scale](/reference/hardware/scales) turns the reading of a channel into a value, such
+as the frequency of a flow meter into liters per minute. In the Console, pick it in the
+**Scaling** section of the channel. In code, set `scale` to its key. The scale takes the
+reading in the `units` of the channel. Two types have no `units`: an **Edge count**
+channel reads a number of edges, and a **Duty cycle** channel reads from 0 to 1. A
+channel can also [save its raw readings](/reference/hardware/scales#save-raw-readings).
 
 <Divider.Divider x />
 

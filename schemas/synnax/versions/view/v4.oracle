@@ -17,7 +17,7 @@ Base = v3.Base
 
 Type = v3.Type
 
-ChannelLayout = v3.ChannelLayout
+ChannelGrouping = v3.ChannelGrouping
 
 RangeSort = v3.RangeSort
 

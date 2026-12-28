@@ -12,7 +12,7 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Channel as PChannel, Telem } from "@synnaxlabs/pluto";
+import { Channel, Telem } from "@synnaxlabs/pluto";
 import { type ReactElement, useState } from "react";
 
 import type { PartProps } from "@/feature/channel/overview/Header";
@@ -20,12 +20,6 @@ import { CSS } from "@/platform/css";
 import { RecordPage } from "@/platform/record-page";
 
 const VALUE_CLASS = CSS.BE("record-page", "field-value");
-
-/** @returns why the data type of the channel cannot change, or null when it can. */
-const dataTypeLock = (payload: channel.Payload): string | null => {
-  if (payload.calculated) return "The calculation sets the data type.";
-  return null;
-};
 
 /** @returns what the user must know about a change of the data type of the channel. */
 const retypeNote = ({ virtual }: channel.Payload): string => {
@@ -40,8 +34,8 @@ const DataType = ({ ch, canEdit }: PartProps): ReactElement => {
   const stored = ch.dataType.toString();
   const [picked, setPicked] = useState<string | null>(null);
   // A failed change keeps the pick, so the user can try again.
-  const { update, variant } = PChannel.useEdit({ afterSuccess: () => setPicked(null) });
-  const lock = dataTypeLock(ch.payload);
+  const { update, variant } = Channel.useEdit({ afterSuccess: () => setPicked(null) });
+  const lock = ch.payload.calculated ? "The calculation sets the data type." : null;
   const next = picked === stored ? null : picked;
   const note = next != null ? retypeNote(ch.payload) : lock;
   return (

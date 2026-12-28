@@ -25,6 +25,7 @@ cc_library(
     ],
     visibility = ["//visibility:public"],
     deps = [
+        "//client/cpp/channel",
         "//client/cpp/common",
         "//client/cpp/errors",
         "//client/cpp/rack:key",
@@ -63,6 +64,7 @@ cc_test(
         ":task",
         "//client/cpp:synnax",
         "//client/cpp/testutil",
+        "//freighter/cpp:freighter",
         "//x/cpp/json/testutil",
         "//x/cpp/pb",
         "//x/cpp/testutil",

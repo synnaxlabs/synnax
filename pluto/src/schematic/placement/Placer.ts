@@ -149,16 +149,14 @@ export const Placer = ({ onLand }: PlacerProps): null => {
             );
           }
         }
-        if (members.length > 0) {
-          const delta = xy.sub(position, node.position);
-          for (const m of members)
-            moves.push(
-              schematic.setNodePosition({
-                key: m.key,
-                position: xy.translate(m.position, delta),
-              }),
-            );
-        }
+        const delta = xy.sub(position, node.position);
+        for (const m of members)
+          moves.push(
+            schematic.setNodePosition({
+              key: m.key,
+              position: xy.translate(m.position, delta),
+            }),
+          );
         tx.add(moves);
         void tx.commit();
         landedRef.current = { key: nodeKey, position, row };

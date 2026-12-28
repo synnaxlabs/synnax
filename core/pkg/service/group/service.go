@@ -54,20 +54,34 @@ type NameRule func(name string) (string, error)
 type DeleteMembers func(ctx context.Context, tx gorp.Tx, groups []Key) error
 
 type ServiceConfig struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
+	// DB is the database that stores the groups.
+	//
+	// [REQUIRED]
 	DB *gorp.DB
 	// MoveMembers runs in each write that moves groups under a new top parent. Nil
 	// means no record belongs to the top parent of its group.
+	//
+	// [OPTIONAL]
 	MoveMembers MoveMembers
 	// NameRules holds the rule of the names of the groups of each scope that has one,
 	// and each namespaced scope needs one. Each create of a group of the scope runs it,
 	// and each change of its name.
+	//
+	// [REQUIRED] - For each namespaced scope.
 	NameRules map[resource.Type]NameRule
 	// DeleteMembers maps a scope to the hook that each delete of its groups runs first.
 	// A delete of a group whose scope has no hook removes only an empty group.
+	//
+	// [OPTIONAL]
 	DeleteMembers map[resource.Type]DeleteMembers
 	// Builtins holds the groups that the Core ships. Each one keeps its name in
 	// Service.NumberDuplicateNames.
+	//
+	// [OPTIONAL]
 	Builtins []Key
 }
 
@@ -531,8 +545,10 @@ func (w Writer) parentScope(
 		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
 		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
 		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
-		resource.TypeCommit, resource.TypeSiftEnvironment,
+		resource.TypeCommit, resource.TypeSiftEnvironment, resource.TypeGitRemote,
+		resource.TypeCleanupRule,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
+		resource.TypeScale,
 		resource.TypeMqttBroker,
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,

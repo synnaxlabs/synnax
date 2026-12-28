@@ -159,6 +159,8 @@ await task.start();
 | `tag`       |             | The [name of the tag](#tag-names).                                                                                                                                                                                    |
 | `data_type` | `"float32"` | The data type of the channel that the Console creates for the tag: `boolean`, `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, or `float64`. A channel that exists keeps its own. |
 | `channel`   |             | The key of the channel that records the value.                                                                                                                                                                        |
+| `scale`     |             | The key of a [scale](/reference/hardware/scales) for a number tag. Absent writes the value as it is.                                                                                                                  |
+| `raw`       |             | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.                                                                                                                           |
 | `disabled`  | `false`     | Leaves the channel out of the task.                                                                                                                                                                                   |
 
 <Divider.Divider x />
@@ -171,6 +173,9 @@ be running.
 1. In the channel list, click **Tare** on a float channel. To tare several channels,
    select them, right-click, and select **Tare**.
 2. The values of those channels start from zero.
+
+The tare stays until you clear it, also after a restart. See
+[tares](/reference/hardware/scales#tare-an-input).
 
 <Divider.Divider x />
 

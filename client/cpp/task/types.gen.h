@@ -16,9 +16,9 @@
 #include <string>
 #include <type_traits>
 #include <utility>
-#include <variant>
 #include <vector>
 
+#include "client/cpp/channel/types.gen.h"
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
 #include "client/cpp/status/types.gen.h"
@@ -28,6 +28,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/telem/rate.h"
+#include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace api::task::pb {
@@ -40,12 +41,14 @@ class RetrieveResponse;
 namespace service::task::pb {
 class Command;
 class StatusDetails;
+class Tare;
 class Task;
 class Where;
 }
 
 namespace synnax::task {
 
+struct Tare;
 struct KeyedConfig;
 struct Where;
 struct Command;
@@ -88,6 +91,30 @@ struct StatusDetails {
     from_proto(const ::service::task::pb::StatusDetails &pb);
 };
 
+/// @brief Tare is an offset that a task subtracts from each value of a channel, so that
+/// the value at one time reads zero.
+struct Tare {
+    /// @brief channel is the channel whose values the offset is subtracted from.
+    ::synnax::channel::Key channel = 0;
+    /// @brief offset is what the task subtracts from each value, in its unit.
+    double offset = 0;
+    /// @brief input is the hash of all that makes the value of the channel before the
+    /// tare: the settings of its input and its scale. A task drops a tare whose input
+    /// changed.
+    std::string input;
+    /// @brief time is when the tare was taken.
+    ::x::telem::Timestamp time = x::telem::Timestamp(0);
+
+    static Tare parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::task::pb::Tare;
+    [[nodiscard]] std::pair<::service::task::pb::Tare, x::errors::Error>
+    to_proto() const;
+    static std::pair<Tare, x::errors::Error>
+    from_proto(const ::service::task::pb::Tare &pb);
+};
+
 /// @brief KeyedConfig is the base for every stored task configuration record.
 struct KeyedConfig {
     /// @brief key is the unique identifier for the stored configuration record.
@@ -96,75 +123,6 @@ struct KeyedConfig {
     static KeyedConfig parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
-
-/// @brief LinearScale maps raw values to engineering units with a slope and offset.
-struct LinearScale {
-    std::string type = "linear";
-    /// @brief slope is the multiplier applied to the raw value.
-    double slope = 1;
-    /// @brief offset is the offset added after scaling.
-    double offset = 0;
-
-    static LinearScale parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief MapScale maps a raw range linearly onto a scaled range.
-struct MapScale {
-    std::string type = "map";
-    /// @brief pre_scaled_min is the lower bound of the raw input range.
-    double pre_scaled_min = 0;
-    /// @brief pre_scaled_max is the upper bound of the raw input range.
-    double pre_scaled_max = 1;
-    /// @brief scaled_min is the lower bound of the scaled output range.
-    double scaled_min = 0;
-    /// @brief scaled_max is the upper bound of the scaled output range.
-    double scaled_max = 1;
-
-    static MapScale parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief PolynomialScale maps raw values to engineering units with a polynomial.
-struct PolynomialScale {
-    std::string type = "polynomial";
-    /// @brief coeffs are the coefficients from the constant term up, so that index i
-    /// holds the coefficient of x^i.
-    std::vector<double> coeffs = {};
-
-    static PolynomialScale parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief TableScale maps raw values to engineering units by linear interpolation
-/// between the breakpoints, and clips raw values outside the table to its first or last
-/// scaled value.
-struct TableScale {
-    std::string type = "table";
-    /// @brief pre_scaled_vals are the raw breakpoints, in increasing order.
-    std::vector<double> pre_scaled_vals = {};
-    /// @brief scaled_vals are the engineering-unit values at each breakpoint.
-    std::vector<double> scaled_vals = {};
-
-    static TableScale parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief NoneScale applies no scaling; the raw value is used directly.
-struct NoneScale {
-    std::string type = "none";
-
-    static NoneScale parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief Scale determines how the raw values of a hardware read channel are
-/// transformed to engineering units.
-using Scale = std::
-    variant<LinearScale, MapScale, PolynomialScale, TableScale, NoneScale>;
-
-Scale parse_scale(x::json::Parser parser);
-[[nodiscard]] x::json::json to_json(const Scale &value);
 
 /// @brief Where is a filter that selects tasks.
 struct Where {
@@ -328,6 +286,10 @@ struct Task {
     /// and ignored on writes from clients. Compare against a status's config_hash to
     /// detect drift.
     std::string config_hash = "";
+    /// @brief tares are the tares of the channels that the task writes, at most one for
+    /// each. The Core changes them only through the tare commands of the task, and
+    /// ignores them on every other write.
+    std::vector<Tare> tares = {};
     /// @brief internal is true if this is an internal system task.
     bool internal = false;
     /// @brief status is the current execution status of the task.

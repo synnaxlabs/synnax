@@ -278,6 +278,9 @@ be running.
    select them, right-click, and select **Tare**.
 2. The values of those channels start from zero.
 
+The tare stays until you clear it, also after a restart. See
+[tares](/reference/hardware/scales#tare-an-input).
+
 <Divider.Divider x />
 
 ## Task options
@@ -301,15 +304,17 @@ server accepts in one request, the Driver splits each read into smaller requests
 
 ## Channel reference
 
-| Field       | Default     | Notes                                                                          |
-| ----------- | ----------- | ------------------------------------------------------------------------------ |
-| `name`      | `""`        | The name of the channel that the Console creates.                              |
-| `channel`   |             | The key of the channel that records the values.                                |
-| `node_id`   |             | See [node IDs](#node-ids).                                                     |
-| `field`     | `""`        | The field of a structure node. See [structure fields](#read-structure-fields). |
-| `node_name` | `""`        | The browse name, or the folder path. Names the channel when the name is empty. |
-| `data_type` | `"float32"` | The data type of the channel that the Console creates.                         |
-| `disabled`  | `false`     | **Enabled** in the Console. A disabled channel is not read.                    |
+| Field       | Default     | Notes                                                                                                 |
+| ----------- | ----------- | ----------------------------------------------------------------------------------------------------- |
+| `name`      | `""`        | The name of the channel that the Console creates.                                                     |
+| `channel`   |             | The key of the channel that records the values.                                                       |
+| `node_id`   |             | See [node IDs](#node-ids).                                                                            |
+| `field`     | `""`        | The field of a structure node. See [structure fields](#read-structure-fields).                        |
+| `node_name` | `""`        | The browse name, or the folder path. Names the channel when the name is empty.                        |
+| `data_type` | `"float32"` | The data type of the channel that the Console creates.                                                |
+| `scale`     |             | The key of a [scale](/reference/hardware/scales) for a number node. Absent writes the value as it is. |
+| `raw`       |             | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.           |
+| `disabled`  | `false`     | **Enabled** in the Console. A disabled channel is not read.                                           |
 
 ### Data types
 

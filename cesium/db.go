@@ -18,16 +18,25 @@ import (
 	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/check"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/internal/read"
+	"github.com/synnaxlabs/cesium/internal/recovery"
+	"github.com/synnaxlabs/cesium/internal/remove"
 	"github.com/synnaxlabs/cesium/internal/resource"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/internal/store"
+	"github.com/synnaxlabs/cesium/internal/upgrade"
+	"github.com/synnaxlabs/cesium/internal/write"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/observe"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -44,13 +53,13 @@ type (
 )
 
 var (
-	ErrDBClosed        = resource.NewClosedError("cesium.db")
+	ErrDBClosed        = store.ErrDBClosed
 	ErrChannelNotFound = channel.ErrNotFound
 	// ErrOpen is wrapped by the refusal of Close while Run runs.
 	ErrOpen = resource.ErrOpen
 	// ErrRemoveFailed marks an error of the error handler: a removal of the files of a
 	// deleted channel failed, and the next Open removes them.
-	ErrRemoveFailed = errors.New("failed to remove the files of a deleted channel")
+	ErrRemoveFailed = store.ErrRemoveFailed
 	// ErrCleanFailed marks an error of the error handler: storage failed to clean the
 	// files, or the ends of files, that no data needs, such as a segment file with no
 	// live data or an old log. The next Open tries again, and so does each later log
@@ -70,10 +79,10 @@ var (
 	// give its keys: when it failed, closed, or is bounded, or when the commit or the
 	// sync of the move breaks it. Takeover moved no key of the clock that failed. Once
 	// that writer closes, a write of the next writer claims its keys.
-	ErrTakeoverRefused = errors.New("refused the takeover of the writer")
+	ErrTakeoverRefused = write.ErrTakeoverRefused
 	// ErrDeletesDamaged marks an error of the error handler: Open found damaged records
 	// of deletes, and the channels that they deleted keep their data.
-	ErrDeletesDamaged = errors.New("damaged channel deletes")
+	ErrDeletesDamaged = upgrade.ErrDeletesDamaged
 	// ErrMetaInvalid marks an error of the error handler: Open skipped a channel
 	// directory whose metadata is missing or invalid. It also marks the error of a
 	// read, write, or time range delete that names the key of a skipped directory. The
@@ -86,7 +95,7 @@ var (
 	// ErrHeadsLost marks the ErrCorrupt of an Open on the pointer log of a root that
 	// holds a part or a segment file and no head or log of its database. Repair makes a
 	// new database in such a root and sets aside each segment file.
-	ErrHeadsLost = errors.New("the heads and logs of the database are lost")
+	ErrHeadsLost = recovery.ErrHeadsLost
 	// ErrLogSyncFailed marks an error of the error handler, and of each later Sync or
 	// Close of a writer: a sync of the pointer log failed, and no write is durable
 	// until the next Open.
@@ -95,13 +104,13 @@ var (
 	// that a failed Sync took out of view, which readers may have seen. The error names
 	// the channel and the time range, and wraps the error of the Sync. It also marks
 	// the error of that Sync where the call that ran it returns the error.
-	ErrSamplesTakenBack = errors.New("took back committed samples that a sync lost")
+	ErrSamplesTakenBack = write.ErrSamplesTakenBack
 	// ErrIdentity is the refusal of an Open on the pointer log of a root whose newest
 	// head names a database other than the one that WithIdentity states, or names one
 	// when WithIdentity states none. The Open changed no file. A lost or restored
 	// record of the identity causes it, and so does an undo that left the files of the
 	// pointer log in place.
-	ErrIdentity = errors.New("the root holds the files of another database")
+	ErrIdentity = recovery.ErrIdentity
 )
 
 // HeldError is the refusal of a writer open, a write, a commit, or a delete that
@@ -110,26 +119,20 @@ var (
 type HeldError = claim.HeldError
 
 type DB struct {
-	*options
+	opts           *options
 	historyChanges observe.Observer[HistoryChange]
-	// writers counts the writers that opened.
-	writers atomic.Uint64
-	closed  *atomic.Bool
+	// writers holds what the opens of the writers share.
+	writers *write.Writers
 	// guard catches a skip predicate of a writer that calls into the DB.
-	guard skipGuard
+	guard *write.SkipGuard
 	// engine holds the state and the files of the DB.
-	engine *engine
+	engine *store.Engine
 	// reads holds what the iterators share.
-	reads *reads
-	// scan holds a value while a call of eachRecord scans whole parts.
-	scan chan struct{}
+	reads *read.Reads
 	// compact rewrites the segments that pass the candidate test of the state.
-	compact *compactor
+	compact *rewrite.Compactor
 	// check gives each unchecked version 0 segment its check file and its checks.
-	check *checker
-	// deletes counts the channel deletes. It grows after the delete marks its channels
-	// in the keys of the engine, so a read can skip its check of them while it holds.
-	deletes atomic.Uint64
+	check *check.Checker
 	// run orders the start of Run against Close, and started is true once Run began.
 	run     lifetime.Guard
 	started atomic.Bool
@@ -138,37 +141,13 @@ type DB struct {
 }
 
 // Identity is the identity of a database, and what the Open that returned it did.
-type Identity struct {
-	// DB is the database identity, which the caller keeps and passes to WithIdentity at
-	// each later Open.
-	DB uint64
-	// Converted is true when the Open converted the old layout.
-	Converted bool
-	// Unread holds the old files and channel directories that the conversion left
-	// unread, in rising order of channel key, then of file number, with the index file
-	// of a key first.
-	Unread []UnreadFile
-}
+type Identity = store.Identity
 
-// UnreadFile is a file of the old layout with no two agreeing reads in three, or the
-// directory of a channel that does not convert. A conversion leaves it unread in place,
-// where an undo still finds it. It converts the channel of a file without the samples
-// of that file, and no sample of a directory.
-type UnreadFile struct {
-	// Channel is the key of the channel of the file.
-	Channel ChannelKey
-	// Name is the path of the file or directory from the root of the DB.
-	Name string
-	// Cause is why the channel of a directory does not convert. It is nil for a file.
-	Cause error
-	// TimeRange is the time range of the samples of the file. It is zero for the index
-	// file of a channel, whose time ranges are unread, so its channel converts with no
-	// samples, and for a directory.
-	TimeRange telem.TimeRange
-}
+// UnreadFile is a file or a directory of the old layout that a conversion left unread.
+type UnreadFile = store.UnreadFile
 
 // Identity returns the identity of the database, and what its Open did.
-func (db *DB) Identity() Identity { return db.engine.opened }
+func (db *DB) Identity() Identity { return db.engine.Opened }
 
 // Read reads from the database at the specified time range and outputs a frame.
 func (db *DB) Read(
@@ -176,11 +155,11 @@ func (db *DB) Read(
 	tr telem.TimeRange,
 	keys ...channel.Key,
 ) (frame Frame, err error) {
-	db.guard.check()
-	if db.closed.Load() {
+	db.guard.Check()
+	if db.engine.Keys.Closed.Load() {
 		return frame, ErrDBClosed
 	}
-	_, span := db.T.Bench(ctx, "read")
+	_, span := db.opts.T.Bench(ctx, "read")
 	defer func() { err = span.EndWith(err) }()
 	iter, err := db.OpenIterator(IteratorConfig{Channels: keys, Bounds: tr})
 	if err != nil {
@@ -196,12 +175,66 @@ func (db *DB) Read(
 	return frame, err
 }
 
+// OpenWriter opens a Writer of cfgs. EnableAutoCommit defaults to false. It returns
+// ErrDBClosed if db is closed. It refuses a writer that stores data while the recovery
+// entry of Open is pending, and returns the cause. When a group needs a new clock, it
+// returns the error of the function of WithClockKeys, or an error when db has none.
+func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (*Writer, error) {
+	db.guard.Check()
+	return db.writers.OpenWriter(ctx, cfgs...)
+}
+
+// SetRecordedClocks replaces the set of keys that can hold stamps and that the caller
+// records as channels, one that times no other key included. A writer open never picks
+// one of them as the clock of a group, and no delete of other keys takes their stamps.
+// An open that must pick a clock fails until the first call. Make each call with the
+// whole set, and make no two calls at once.
+func (db *DB) SetRecordedClocks(keys []ChannelKey) {
+	db.guard.Check()
+	db.engine.Keys.Lock()
+	defer db.engine.Keys.Unlock()
+	db.engine.Keys.Recorded = set.New(keys...)
+}
+
+// Takeover moves keys from the writer from to the writer to, which writes them on
+// another clock. Open to with Inheriting, so that the claims of from do not refuse its
+// open. Takeover first commits the samples of from on the clock of each key, with no
+// skip, and syncs them. It leaves out a key that from does not claim, or that to claims
+// or does not write.
+//
+// to claims each moved key from its start, after the newest stored sample of the key
+// when that is later, or from its first write when it opened with no start. to starts a
+// new segment of the key, in its own data type. A write of a moved key on from fails as
+// a write of a key that another writer claims, until a Takeover moves the key back.
+// Takeover waits for a time range delete of a moved key, and never fails for stored
+// data: each commit of to checks it.
+//
+// Each clock of from moves its keys as one event. After an error, the keys of an
+// earlier clock have moved, and those of the failed clock have not. An error that is
+// marked with ErrTakeoverRefused is one of from: the caller closes from, and the next
+// write of to claims the keys. Takeover fails with a validation error when one of the
+// writers stores no samples or when both write a key on one clock, and with an error
+// that wraps errors.ErrUnsupported when from is bounded, or when a group of either
+// writer that holds a key has TimeOf. Other sessions may use from during Takeover, and
+// to may not be in use.
+func (db *DB) Takeover(
+	ctx context.Context,
+	from, to *Writer,
+	keys ...ChannelKey,
+) error {
+	db.guard.Check()
+	if db.engine.Keys.Closed.Load() {
+		return ErrDBClosed
+	}
+	return write.MoveKeys(ctx, db.engine, from, to, keys)
+}
+
 // Run runs the engine until ctx ends. It then waits for it to stop and returns its
 // error. Call Run once, after Open and before Close. A second Run returns an error,
 // and a Run after Close returns ErrDBClosed.
 func (db *DB) Run(ctx context.Context) error {
-	db.guard.check()
-	if db.closed.Load() {
+	db.guard.Check()
+	if db.engine.Keys.Closed.Load() {
 		return ErrDBClosed
 	}
 	if err := db.run.Begin(); err != nil {
@@ -215,35 +248,32 @@ func (db *DB) Run(ctx context.Context) error {
 // runEngine runs the engine until ctx ends, and then wakes each WaitRemoved, as no
 // removal follows.
 func (db *DB) runEngine(ctx context.Context) error {
-	db.runErr = db.engine.run(ctx, background{
-		segment: func(key ChannelKey, seg state.Segment) {
-			db.check.add(key, seg)
-			db.compact.addOld(key, seg)
+	db.runErr = db.engine.Run(ctx, store.Background{
+		Segment: func(key ChannelKey, seg state.Segment) {
+			db.check.Add(key, seg)
+			db.compact.AddOld(key, seg)
 		},
-		start:         db.startWork,
-		removeDeleted: db.removeDeleted,
+		Start:         db.startWork,
+		RemoveDeleted: func(ctx context.Context) { remove.RemoveDeleted(ctx, db.engine) },
 	})
-	db.engine.keys.end()
+	db.engine.Keys.End()
 	return db.runErr
 }
 
-// startWork starts the check pass and the compactor. The returned stop stops the check
-// pass, and waits for it and for the compactor, which drops its rewrite when ctx ends.
-func (db *DB) startWork(ctx context.Context) (stop func()) {
+// startWork starts the check pass and the compactor, which end with ctx. The returned
+// wait waits for both.
+func (db *DB) startWork(ctx context.Context) (wait func()) {
 	var work sync.WaitGroup
-	work.Go(func() { db.compact.run(ctx) })
+	work.Go(func() { db.compact.Run(ctx) })
 	work.Go(func() {
 		// A failed state also fails each owner, so this only reports the error.
-		if err := db.check.run(ctx); err != nil && ctx.Err() == nil {
-			db.errorHandler(
+		if err := db.check.Run(ctx); err != nil && ctx.Err() == nil {
+			db.opts.ErrorHandler(
 				errors.Wrap(err, "the check of the converted segments stopped"),
 			)
 		}
 	})
-	return func() {
-		close(db.check.stop)
-		work.Wait()
-	}
+	return work.Wait
 }
 
 // Close closes the database. Call it only after Run returns: while Run runs, Close
@@ -259,14 +289,14 @@ func (db *DB) startWork(ctx context.Context) (stop func()) {
 // The end of ctx does not cut Close short. Close itself waits for a DB that never ran.
 // Run's return waits for the read calls in progress.
 func (db *DB) Close(ctx context.Context) error {
-	db.guard.check()
+	db.guard.Check()
 	first, err := db.run.Close()
 	if err != nil {
 		return errors.Wrap(resource.ErrOpen, err.Error())
 	}
-	db.engine.keys.Lock()
-	db.closed.Store(true)
-	db.engine.keys.Unlock()
+	db.engine.Keys.Lock()
+	db.engine.Keys.Closed.Store(true)
+	db.engine.Keys.Unlock()
 	if !first {
 		return nil
 	}
@@ -278,4 +308,17 @@ func (db *DB) Close(ctx context.Context) error {
 	done, cancel := context.WithCancel(ctx)
 	cancel()
 	return db.runEngine(done)
+}
+
+// HistoryChange names a time range of the stored data of a channel that changed.
+type HistoryChange = store.HistoryChange
+
+// OnHistoryChange registers handler to receive every HistoryChange. The DB calls
+// handlers after it releases its locks, so a handler may call the DB. The returned
+// function unregisters the handler.
+func (db *DB) OnHistoryChange(
+	handler func(context.Context, HistoryChange),
+) observe.Disconnect {
+	db.guard.Check()
+	return db.historyChanges.OnChange(handler)
 }

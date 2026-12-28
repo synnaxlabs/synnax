@@ -137,7 +137,7 @@ func (s *Service) Create(
 		WithDispatchKey(req.DispatchKey).
 		WithRenameIfTaken(req.RenameIfTaken)
 	for i := range req.Devices {
-		req.Devices[i] = withoutStatus(req.Devices[i])
+		req.Devices[i].Status = nil
 		if err := w.Create(ctx, &req.Devices[i]); err != nil {
 			return CreateResponse{}, err
 		}
@@ -184,12 +184,6 @@ func (s *Service) Retrieve(
 		res.Devices[i].Status = st
 	}
 	return res, nil
-}
-
-// withoutStatus drops a status the client sent, because the Core owns each status.
-func withoutStatus(d device.Device) device.Device {
-	d.Status = nil
-	return d
 }
 
 // DispatchRequest carries an action sequence to apply to one device.
