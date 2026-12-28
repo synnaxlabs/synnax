@@ -913,7 +913,7 @@ type logSource struct {
 var _ domain.Source = (*logSource)(nil)
 
 // OpenCursor implements domain.Source.
-func (s *logSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
+func (s *logSource) OpenCursor(bounds telem.TimeRange) domain.Cursor {
 	c, ok := s.view.Shared.cursors.Get().(*logCursor)
 	if !ok {
 		c = &logCursor{}
@@ -923,7 +923,8 @@ func (s *logSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
 		c.slot = len(s.view.cursors)
 		s.view.cursors = append(s.view.cursors, c)
 	}
-	return domain.NewCursor(c, cfg.Bounds)
+	c.SetBounds(bounds)
+	return c
 }
 
 // logCursor moves over the pointers of one key in time order. Each seek loads the
@@ -973,7 +974,7 @@ type logCursor struct {
 // noPosition is not beside any position that a seek finds.
 const noPosition = -3
 
-var _ domain.Ranges = (*logCursor)(nil)
+var _ domain.Cursor = (*logCursor)(nil)
 
 // live panics in a build with invariants when c went back to its pool.
 func (c *logCursor) live() {
@@ -1127,7 +1128,7 @@ func (c *logCursor) beside(r state.Range) bool {
 	return ok && next.Pointer.First == upper.Pointer.First
 }
 
-// SetBounds implements domain.Ranges.
+// SetBounds implements domain.Cursor.
 func (c *logCursor) SetBounds(bounds telem.TimeRange) {
 	c.live()
 	c.bounds, c.valid, c.parked, c.kept, c.err = bounds, false, false, false, nil
@@ -1136,7 +1137,17 @@ func (c *logCursor) SetBounds(bounds telem.TimeRange) {
 	}
 }
 
-// SeekLE implements domain.Ranges.
+// SeekFirst implements domain.Cursor.
+func (c *logCursor) SeekFirst(ctx context.Context) bool {
+	return c.SeekGE(ctx, c.bounds.Start)
+}
+
+// SeekLast implements domain.Cursor.
+func (c *logCursor) SeekLast(ctx context.Context) bool {
+	return c.SeekLE(ctx, c.bounds.End-1)
+}
+
+// SeekLE implements domain.Cursor.
 func (c *logCursor) SeekLE(_ context.Context, stamp telem.TimeStamp) bool {
 	c.live()
 	c.kept = false
@@ -1149,7 +1160,7 @@ func (c *logCursor) SeekLE(_ context.Context, stamp telem.TimeStamp) bool {
 	return c.seek(c.ch.SearchLE(stamp))
 }
 
-// SeekGE implements domain.Ranges.
+// SeekGE implements domain.Cursor.
 func (c *logCursor) SeekGE(_ context.Context, stamp telem.TimeStamp) bool {
 	c.live()
 	c.kept = false
@@ -1162,7 +1173,7 @@ func (c *logCursor) SeekGE(_ context.Context, stamp telem.TimeStamp) bool {
 	return c.seek(c.ch.SearchGE(stamp))
 }
 
-// Next implements domain.Ranges.
+// Next implements domain.Cursor.
 func (c *logCursor) Next() bool {
 	c.live()
 	c.resume()
@@ -1173,7 +1184,7 @@ func (c *logCursor) Next() bool {
 	return c.valid && c.at(c.pos+1)
 }
 
-// Prev implements domain.Ranges.
+// Prev implements domain.Cursor.
 func (c *logCursor) Prev() bool {
 	c.live()
 	c.resume()
@@ -1184,14 +1195,14 @@ func (c *logCursor) Prev() bool {
 	return c.valid && c.at(c.pos-1)
 }
 
-// Valid implements domain.Ranges.
+// Valid implements domain.Cursor.
 func (c *logCursor) Valid() bool {
 	c.live()
 	c.resume()
 	return c.valid
 }
 
-// Current implements domain.Ranges. The cursor is current while its key loads the
+// Current implements domain.Cursor. The cursor is current while its key loads the
 // Channel and Window that it steps in. A load of a newer one leaves it not valid until
 // its next seek.
 func (c *logCursor) Current() bool {
@@ -1206,25 +1217,25 @@ func (c *logCursor) Current() bool {
 	return c.valid
 }
 
-// TimeRange implements domain.Ranges.
+// TimeRange implements domain.Cursor.
 func (c *logCursor) TimeRange() telem.TimeRange {
 	c.live()
 	return c.cur.TimeRange()
 }
 
-// First implements domain.Ranges.
+// First implements domain.Cursor.
 func (c *logCursor) First() telem.TimeStamp {
 	c.live()
 	return c.cur.Pointer.First
 }
 
-// Alignment implements domain.Ranges.
+// Alignment implements domain.Cursor.
 func (c *logCursor) Alignment() telem.Alignment {
 	c.live()
 	return c.cur.Pointer.Alignment
 }
 
-// Clock implements domain.Ranges.
+// Clock implements domain.Cursor.
 func (c *logCursor) Clock() uint32 {
 	c.live()
 	if c.cur.Segment == nil {
@@ -1233,7 +1244,7 @@ func (c *logCursor) Clock() uint32 {
 	return c.cur.Segment.Clock
 }
 
-// DataType implements domain.Ranges.
+// DataType implements domain.Cursor.
 func (c *logCursor) DataType() telem.DataType {
 	c.live()
 	if c.cur.Segment == nil {
@@ -1242,25 +1253,25 @@ func (c *logCursor) DataType() telem.DataType {
 	return telem.DataTypeCode(c.cur.Segment.DataType).DataType()
 }
 
-// Samples implements domain.Ranges.
+// Samples implements domain.Cursor.
 func (c *logCursor) Samples() int64 {
 	c.live()
 	return int64(c.cur.Pointer.Samples)
 }
 
-// Seekable implements domain.Ranges. A version 0 segment has no trailers to search.
+// Seekable implements domain.Cursor. A version 0 segment has no trailers to search.
 func (c *logCursor) Seekable() bool {
 	c.live()
 	return c.cur.Segment != nil && c.cur.Segment.Version != 0
 }
 
-// Size implements domain.Ranges.
+// Size implements domain.Cursor.
 func (c *logCursor) Size() telem.Size {
 	c.live()
 	return telem.Size(c.cur.Pointer.Length)
 }
 
-// Location implements domain.Ranges.
+// Location implements domain.Cursor.
 func (c *logCursor) Location() domain.Location {
 	c.live()
 	return domain.Location{
@@ -1269,7 +1280,7 @@ func (c *logCursor) Location() domain.Location {
 	}
 }
 
-// OpenReader implements domain.Ranges.
+// OpenReader implements domain.Cursor.
 func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	c.live()
 	r, shared, key := c.cur, c.src.view.Shared, c.src.view.keys[c.src.nth]
@@ -1312,13 +1323,13 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	return lr, nil
 }
 
-// Error implements domain.Ranges.
+// Error implements domain.Cursor.
 func (c *logCursor) Error() error {
 	c.live()
 	return c.err
 }
 
-// Close implements domain.Ranges. Each range reader of c must close before it. The
+// Close implements domain.Cursor. Each range reader of c must close before it. The
 // Close of a data cursor releases its use of the view, and every use of the view after
 // the last data cursor of the view. It gives c back to its pool, so c must not be
 // used after it.

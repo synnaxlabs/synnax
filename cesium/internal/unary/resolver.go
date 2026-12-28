@@ -164,7 +164,7 @@ func newOffsetResolver(dt telem.DataType, ins alamos.Instrumentation) *offsetRes
 // end-of-domain byte offset.
 func (r *offsetResolver) byteOffset(
 	ctx context.Context,
-	iter *domain.Cursor,
+	iter domain.Cursor,
 	rd domain.RangeReader,
 	sampleIdx int64,
 ) (telem.Size, error) {
@@ -196,7 +196,7 @@ func (r *offsetResolver) byteOffset(
 // of iter's current domain.
 func (r *offsetResolver) countWithin(
 	ctx context.Context,
-	iter *domain.Cursor,
+	iter domain.Cursor,
 	rd domain.RangeReader,
 	from, size telem.Size,
 ) (int64, error) {
@@ -218,7 +218,7 @@ func (r *offsetResolver) countWithin(
 
 func (r *offsetResolver) domainSampleCount(
 	ctx context.Context,
-	iter *domain.Cursor,
+	iter domain.Cursor,
 ) (int64, error) {
 	if d := r.densityOf(iter); d != telem.UnknownDensity {
 		return d.SampleCount(iter.Size()), nil
@@ -235,7 +235,7 @@ func (r *offsetResolver) domainSampleCount(
 
 // densityOf returns the density of the samples of the range of iter: that of the type
 // the range names, else that of r. A variable type has UnknownDensity.
-func (r *offsetResolver) densityOf(iter *domain.Cursor) telem.Density {
+func (r *offsetResolver) densityOf(iter domain.Cursor) telem.Density {
 	if dt := iter.DataType(); dt != "" {
 		return dt.Density()
 	}
@@ -247,7 +247,7 @@ func (r *offsetResolver) densityOf(iter *domain.Cursor) telem.Density {
 // than the range stores.
 func (r *offsetResolver) tableFor(
 	ctx context.Context,
-	iter *domain.Cursor,
+	iter domain.Cursor,
 ) (offsetTable, error) {
 	e := r.cache.entry(iter.Location())
 	size := iter.Size()
@@ -271,7 +271,7 @@ func (r *offsetResolver) tableFor(
 func (e *locatedTable) grow(
 	ctx context.Context,
 	ins alamos.Instrumentation,
-	iter *domain.Cursor,
+	iter domain.Cursor,
 	size telem.Size,
 ) (t *offsetTable, err error) {
 	e.mu.Lock()

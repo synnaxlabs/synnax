@@ -68,7 +68,7 @@ func (i *Domain) distance(
 		err = span.EndWith(err, ErrDiscontinuous)
 	}()
 
-	iter := i.DB.OpenCursor(domain.IteratorConfig{Bounds: tr})
+	iter := i.DB.OpenCursor(tr)
 	defer func() { err = errors.Combine(err, iter.Close()) }()
 
 	if !iter.SeekFirst(ctx) {
@@ -110,12 +110,12 @@ func (i *Domain) distance(
 		return approx, err
 	}
 
-	startToDomain, found := seekEnd(&iter, tr.End, startApprox, sampleCount(r.Size()))
+	startToDomain, found := seekEnd(iter, tr.End, startApprox, sampleCount(r.Size()))
 	if !found {
 		approx.Approximation = startToDomain
 		return approx, nil
 	}
-	if r, err = reopenReader(ctx, &iter, r); err != nil {
+	if r, err = reopenReader(ctx, iter, r); err != nil {
 		return approx, err
 	}
 	approx.Approximation, approx.EndExact, err = i.searchEnd(tr.End, r, startToDomain)
@@ -145,7 +145,7 @@ func (i *Domain) searchEnd(
 // from that start to the start of the domain it stops on, and false if no domain holds
 // end or if a move failed, which the Close of iter reports.
 func seekEnd(
-	iter *domain.Cursor,
+	iter domain.Cursor,
 	end telem.TimeStamp,
 	startApprox Approximation[int64],
 	domainLen int64,
@@ -166,7 +166,7 @@ func seekEnd(
 // reader on failure, as r is closed either way.
 func reopenReader(
 	ctx context.Context,
-	iter *domain.Cursor,
+	iter domain.Cursor,
 	r domain.RangeReader,
 ) (domain.RangeReader, error) {
 	if err := r.Close(); err != nil {
@@ -191,7 +191,7 @@ type Segment struct {
 // continue that domain.
 func appendSegments(
 	dst []Segment,
-	iter *domain.Cursor,
+	iter domain.Cursor,
 	base, start, end int64,
 ) ([]Segment, error) {
 	for {
@@ -220,7 +220,7 @@ func appendSegments(
 // after ts.
 func (i *Domain) position(
 	ctx context.Context,
-	iter *domain.Cursor,
+	iter domain.Cursor,
 	ts telem.TimeStamp,
 ) (pos int64, err error) {
 	r, err := iter.OpenReader(ctx)
@@ -242,7 +242,7 @@ func (i *Domain) EndAfter(
 	ref telem.TimeStamp,
 	n int64,
 ) (end telem.TimeStamp, err error) {
-	iter := i.DB.OpenCursor(domain.IterRange(ref.SpanRange(telem.TimeSpanMax)))
+	iter := i.DB.OpenCursor(ref.SpanRange(telem.TimeSpanMax))
 	defer func() {
 		if err = errors.Combine(err, iter.Close()); err != nil {
 			end = 0
@@ -250,7 +250,7 @@ func (i *Domain) EndAfter(
 	}()
 	for ok := iter.SeekFirst(ctx); ok; ok = iter.Next() {
 		var found bool
-		if end, found, n, err = i.endInDomain(ctx, &iter, ref, n); err != nil || found {
+		if end, found, n, err = i.endInDomain(ctx, iter, ref, n); err != nil || found {
 			return end, err
 		}
 	}
@@ -262,7 +262,7 @@ func (i *Domain) EndAfter(
 // count still owed after the domain's samples.
 func (i *Domain) endInDomain(
 	ctx context.Context,
-	iter *domain.Cursor,
+	iter domain.Cursor,
 	ref telem.TimeStamp,
 	n int64,
 ) (end telem.TimeStamp, found bool, remaining int64, err error) {

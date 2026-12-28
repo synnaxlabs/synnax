@@ -43,13 +43,13 @@ func (i *Domain) countTo(
 	s Sample,
 	end telem.TimeStamp,
 ) (count int64, err error) {
-	iter := i.DB.OpenCursor(domain.IterRange(telem.TimeRangeMax))
+	iter := i.DB.OpenCursor(telem.TimeRangeMax)
 	defer func() {
 		if err = errors.Combine(err, iter.Close()); err != nil {
 			count = 0
 		}
 	}()
-	pos, err := seekSample(ctx, &iter, s)
+	pos, err := seekSample(ctx, iter, s)
 	if err != nil {
 		return 0, err
 	}
@@ -66,7 +66,7 @@ func (i *Domain) countTo(
 		}
 		base += n
 	}
-	if pos, err = i.position(ctx, &iter, end); err != nil {
+	if pos, err = i.position(ctx, iter, end); err != nil {
 		return 0, err
 	}
 	return max(base+pos, 0), nil
@@ -77,13 +77,13 @@ func (i *Domain) stampOf(
 	ctx context.Context,
 	s Sample,
 ) (stamp telem.TimeStamp, err error) {
-	iter := i.DB.OpenCursor(domain.IterRange(telem.TimeRangeMax))
+	iter := i.DB.OpenCursor(telem.TimeRangeMax)
 	defer func() {
 		if err = errors.Combine(err, iter.Close()); err != nil {
 			stamp = 0
 		}
 	}()
-	pos, err := seekSample(ctx, &iter, s)
+	pos, err := seekSample(ctx, iter, s)
 	if err != nil {
 		return 0, err
 	}
@@ -108,23 +108,23 @@ func (i *Domain) appendSegmentsFrom(
 	if n <= 0 {
 		return dst, nil
 	}
-	iter := i.DB.OpenCursor(domain.IterRange(telem.TimeRangeMax))
+	iter := i.DB.OpenCursor(telem.TimeRangeMax)
 	defer func() {
 		if err = errors.Combine(err, iter.Close()); err != nil {
 			segments = nil
 		}
 	}()
-	pos, err := seekSample(ctx, &iter, s)
+	pos, err := seekSample(ctx, iter, s)
 	if err != nil {
 		return nil, err
 	}
-	return appendSegments(dst, &iter, -pos, 0, n)
+	return appendSegments(dst, iter, -pos, 0, n)
 }
 
 // seekSample moves iter, whose bounds hold every domain, to the domain that holds s,
 // and returns the position of s in that domain. It returns ErrDiscontinuous when no
 // domain holds s, and the error of iter when a move of iter failed.
-func seekSample(ctx context.Context, iter *domain.Cursor, s Sample) (int64, error) {
+func seekSample(ctx context.Context, iter domain.Cursor, s Sample) (int64, error) {
 	if !iter.SeekGE(ctx, s.Near) && !iter.SeekLast(ctx) {
 		return 0, missingSample(iter, s)
 	}
@@ -148,7 +148,7 @@ func seekSample(ctx context.Context, iter *domain.Cursor, s Sample) (int64, erro
 
 // walkTo moves iter one way until a domain holds s, and returns the position of s in
 // that domain, or false when none does.
-func walkTo(iter *domain.Cursor, s Sample, forward bool) (int64, bool) {
+func walkTo(iter domain.Cursor, s Sample, forward bool) (int64, bool) {
 	step := iter.Prev
 	if forward {
 		step = iter.Next
@@ -163,7 +163,7 @@ func walkTo(iter *domain.Cursor, s Sample, forward bool) (int64, bool) {
 
 // positionOf returns the position of s in the current domain of iter, or false when
 // that domain does not hold s.
-func positionOf(iter *domain.Cursor, s Sample) (int64, bool) {
+func positionOf(iter domain.Cursor, s Sample) (int64, bool) {
 	first := iter.Alignment()
 	pos := int64(s.Alignment.SampleIndex()) - int64(first.SampleIndex())
 	return pos, first.DomainIndex() == s.Alignment.DomainIndex() &&
@@ -172,7 +172,7 @@ func positionOf(iter *domain.Cursor, s Sample) (int64, bool) {
 
 // missingSample returns the error of iter when a move of iter failed, and else the
 // error that no domain holds s.
-func missingSample(iter *domain.Cursor, s Sample) error {
+func missingSample(iter domain.Cursor, s Sample) error {
 	if err := iter.Error(); err != nil {
 		return err
 	}

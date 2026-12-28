@@ -182,7 +182,7 @@ func newIterator(
 		idx:             idx,
 		Channel:         ch,
 		resolver:        resolver,
-		internal:        src.OpenCursor(domain.IteratorConfig{Bounds: cfg.Bounds}),
+		internal:        src.OpenCursor(cfg.Bounds),
 		IteratorConfig:  cfg,
 	}
 	switch r := cfg.Reduction.Variant.(type) {
@@ -794,7 +794,7 @@ func (i *Iterator) position(ctx context.Context, ts telem.TimeStamp) (int64, err
 
 // sampleCount returns the number of samples in the current domain.
 func (i *Iterator) sampleCount(ctx context.Context) (int64, error) {
-	return i.resolver.domainSampleCount(ctx, &i.internal)
+	return i.resolver.domainSampleCount(ctx, i.internal)
 }
 
 // stampSample returns the timestamp of the sample at position n in the current domain.
@@ -1111,7 +1111,7 @@ func (i *Iterator) readSegment(
 ) (segmentRead, error) {
 	offset, err := i.resolver.byteOffset(
 		ctx,
-		&i.internal,
+		i.internal,
 		r,
 		start,
 	)
@@ -1120,7 +1120,7 @@ func (i *Iterator) readSegment(
 	}
 	endOffset, err := i.resolver.byteOffset(
 		ctx,
-		&i.internal,
+		i.internal,
 		r,
 		start+seg.Len,
 	)
@@ -1172,7 +1172,7 @@ func (i *Iterator) readStamps(
 		Alignment: seg.Alignment,
 		Clock:     idx.Channel.Key,
 	}
-	cursor := idx.DB.OpenCursor(domain.IterRange(seg.TimeRange))
+	cursor := idx.DB.OpenCursor(seg.TimeRange)
 	defer func() { err = errors.Combine(err, cursor.Close()) }()
 	noStamps := func() error {
 		return errors.Newf("has no stamps for the samples in %s", series.TimeRange)
@@ -1264,10 +1264,10 @@ func (i *Iterator) wholeGroups(
 	)
 	start = max(offset-first%groupSize, 0)
 	end = min(offset+seg.Len+groupSize-1-last%groupSize, size)
-	if start, err = searchStamps(r, start, offset, window.Start); err != nil {
+	if start, _, err = domain.FirstStamp(r, start, offset, window.Start); err != nil {
 		return 0, 0, err
 	}
-	end, err = searchStamps(r, offset+seg.Len, end, window.End)
+	end, _, err = domain.FirstStamp(r, offset+seg.Len, end, window.End)
 	return start, end, err
 }
 
@@ -1280,7 +1280,7 @@ func (i *Iterator) joinBefore(
 	from telem.TimeStamp,
 	window telem.TimeRange,
 ) (_ segmentRead, err error) {
-	cursor := idx.DB.OpenCursor(domain.IterRange(window.Start.Range(from)))
+	cursor := idx.DB.OpenCursor(window.Start.Range(from))
 	defer func() { err = errors.Combine(err, cursor.Close()) }()
 	start := res.head.Start()
 	var part segmentRead
@@ -1292,7 +1292,7 @@ func (i *Iterator) joinBefore(
 			break
 		}
 		lo := max(int64(start.SampleIndex())-int64(at.SampleIndex()), 0)
-		part, err = i.readPart(ctx, &cursor, res.series, lo, count, window)
+		part, err = i.readPart(ctx, cursor, res.series, lo, count, window)
 		if err != nil || part.series.Len() == 0 {
 			return res, err
 		}
@@ -1321,7 +1321,7 @@ func (i *Iterator) joinAfter(
 	from telem.TimeStamp,
 	window telem.TimeRange,
 ) (_ segmentRead, err error) {
-	cursor := idx.DB.OpenCursor(domain.IterRange(from.Range(window.End)))
+	cursor := idx.DB.OpenCursor(from.Range(window.End))
 	defer func() { err = errors.Combine(err, cursor.Close()) }()
 	end := res.tail.Start().AddSamples(i.groupSize)
 	var part segmentRead
@@ -1332,7 +1332,7 @@ func (i *Iterator) joinAfter(
 		}
 		count := telem.TimestampT.Density().SampleCount(cursor.Size())
 		hi := min(int64(end.SampleIndex())-int64(at.SampleIndex()), count)
-		part, err = i.readPart(ctx, &cursor, res.series, 0, hi, window)
+		part, err = i.readPart(ctx, cursor, res.series, 0, hi, window)
 		if err != nil || part.series.Len() == 0 {
 			return res, err
 		}
@@ -1354,7 +1354,7 @@ func (i *Iterator) joinAfter(
 // reduced, as a series of the clock and time range of like.
 func (i *Iterator) readPart(
 	ctx context.Context,
-	cursor *domain.Cursor,
+	cursor domain.Cursor,
 	like telem.Series,
 	lo, hi int64,
 	window telem.TimeRange,
@@ -1364,10 +1364,10 @@ func (i *Iterator) readPart(
 		return segmentRead{}, err
 	}
 	defer func() { err = errors.Combine(err, r.Close()) }()
-	if lo, err = searchStamps(r, lo, hi, window.Start); err != nil {
+	if lo, _, err = domain.FirstStamp(r, lo, hi, window.Start); err != nil {
 		return segmentRead{}, err
 	}
-	if hi, err = searchStamps(r, lo, hi, window.End); err != nil {
+	if hi, _, err = domain.FirstStamp(r, lo, hi, window.End); err != nil {
 		return segmentRead{}, err
 	}
 	density := telem.TimestampT.Density()
@@ -1377,28 +1377,6 @@ func (i *Iterator) readPart(
 		Alignment: cursor.Alignment().AddSamples(uint32(lo)),
 		Clock:     like.Clock,
 	}, density.Size(lo), density.Size(hi-lo))
-}
-
-// searchStamps returns the position of the first stamp of r in [lo, hi) at or after ts,
-// or hi when every stamp in [lo, hi) comes before ts.
-func searchStamps(r io.ReaderAt, lo, hi int64, ts telem.TimeStamp) (int64, error) {
-	if lo >= hi {
-		return lo, nil
-	}
-	density := telem.TimestampT.Density()
-	b := make([]byte, density)
-	for lo < hi {
-		mid := lo + (hi-lo)/2
-		if n, err := r.ReadAt(b, int64(density.Size(mid))); n < len(b) {
-			return 0, err
-		}
-		if telem.TimeStamp(telem.ByteOrder.Uint64(b)) >= ts {
-			hi = mid
-		} else {
-			lo = mid + 1
-		}
-	}
-	return lo, nil
 }
 
 // readSamples reads the slice [offset, offset+size) of r into series, reduced or

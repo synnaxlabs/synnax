@@ -227,7 +227,7 @@ class State {
         std::numeric_limits<std::int64_t>::min()
     );
 
-    /// @brief holds what flush_into wrote to the time of a group in earlier cycles:
+    /// @brief holds what flush_writes wrote to the time of a group in earlier cycles:
     /// next, 1ns after the last timestamp, and supplied, the last one that the program
     /// supplied. Each is NO_STAMP until the group has one.
     struct LastStamp {
@@ -257,7 +257,7 @@ class State {
         GroupState *group = nullptr;
         /// @brief the samples of the cycle, except those that body holds.
         Series samples;
-        /// @brief the body writes to a grouped channel, until flush_into stamps them.
+        /// @brief the body writes to a grouped channel, until flush_writes stamps them.
         Series body;
         /// @brief records where the body writes fall among the timestamped writes.
         std::vector<Position> positions;
@@ -452,9 +452,9 @@ public:
     write_value(types::ChannelKey key, const Series &data, const Series &time);
 
     /// @brief buffers data without timestamps, as a body write does, converted to the
-    /// data type of the channel. flush_into stamps it when the channel is in a group.
-    /// It drops data that does not convert, and take_write_error returns the error of
-    /// the first such write.
+    /// data type of the channel. flush_writes stamps it when the channel is in a
+    /// group. It drops data that does not convert, and take_write_error returns the
+    /// error of the first such write.
     void write_value(types::ChannelKey key, const Series &data);
 
     /// @brief returns and clears the error of the first body write that did not
@@ -495,28 +495,27 @@ public:
     }
 
     /// @brief sets the last timestamp that the clock of this cycle gave to a node, or
-    /// zero when it gave none. Call it after each scheduler cycle, before flush_into.
-    /// flush_into does not count the timestamps from now through last as supplied.
+    /// zero when it gave none. Call it after each scheduler cycle, before flush_writes,
+    /// which does not count the timestamps from now through last as supplied.
     void set_reserved(const x::telem::Timestamp last) { this->reserved = last; }
 
-    /// @brief flushes read and write state directly into the provided frame, avoiding
-    /// intermediate allocations. The time of each written group goes into the times of
-    /// the frame, by the position of the group. An output alone in its group gets
-    /// its samples in time order, and samples with equal timestamps keep the order the
-    /// program wrote them in. Its body writes take the later of now and 1ns after the
-    /// last timestamp of the group. Outputs that share a group are stamped from that
-    /// same time, and only when none of them supplied timestamps. A timestamp that is
-    /// not after the last one, in this cycle or a later one, moves to 1ns after it,
-    /// unless the program supplied it and it is below the last one that the program
-    /// supplied.
-    /// @returns the highest timestamp it synthesized, so the caller's clock can resume
-    /// above it. Zero when nothing was synthesized.
+    /// @brief clears the reads as clear_reads does, then flushes the writes of the
+    /// cycle as flush_writes does.
     x::telem::Timestamp flush_into(x::telem::Frame &out, x::telem::Timestamp now);
 
-    /// @brief flushes the writes of a cycle as flush_into does, and keeps every
-    /// buffered series, so that the next cycle can take the next series of each
-    /// channel. Call clear_reads after the last of those cycles.
-    /// @returns the highest timestamp it synthesized, or zero when it synthesized none.
+    /// @brief flushes the writes of a cycle into out. The time of each written group
+    /// goes into the times of the frame, by the position of the group. An output alone
+    /// in its group gets its samples in time order, and samples with equal timestamps
+    /// keep the order the program wrote them in. Its body writes take the later of now
+    /// and 1ns after the last timestamp of the group. Outputs that share a group are
+    /// stamped from that same time, and only when none of them supplied timestamps. A
+    /// timestamp that is not after the last one, in this cycle or a later one, moves to
+    /// 1ns after it, unless the program supplied it and it is below the last one that
+    /// the program supplied. It keeps every buffered series, so that the next cycle can
+    /// take the next series of each channel. Call clear_reads after the last of those
+    /// cycles.
+    /// @returns the highest timestamp it synthesized, so the caller's clock can resume
+    /// above it, or zero when it synthesized none.
     x::telem::Timestamp flush_writes(x::telem::Frame &out, x::telem::Timestamp now);
 
     /// @brief drops each buffered series but the newest of its channel, and those

@@ -132,7 +132,7 @@ class Node {
     /// with no edge-fed input.
     std::vector<Input> inputs;
     std::vector<size_t> output_idx;
-    /// @brief true when an edge feeds at least one data input. reset leaves the
+    /// @brief true when an edge feeds an input or gates the node. reset leaves the
     /// literals of such a node consumed, so only fresh edge data re-runs it.
     bool edge_fed = false;
     /// @brief params holds the node's input params with their configured values.
