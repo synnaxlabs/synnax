@@ -417,6 +417,213 @@ var _ = Describe("Cutover", func() {
 		})
 	}
 
+	// putWrite stores a config in the shape a 0.62 Core stored, as putRead does.
+	putWrite := func(ctx context.Context, cfg labjackv3.WriteConfig) {
+		GinkgoHelper()
+		inTx(ctx, func(tx gorp.Tx) error {
+			return gorp.NewCreate[uuid.UUID, *labjackv3.WriteConfig]().Entry(&cfg).
+				Exec(ctx, tx)
+		})
+	}
+
+	Describe("A port that only the map of the device names a channel for", func() {
+		const serial = "470010001"
+
+		var float, bit, gone channel.Keys
+		BeforeEach(func(ctx SpecContext) {
+			create := func(dt telem.DataType) channel.Keys {
+				chs := make([]channel.Channel, 4)
+				for i := range chs {
+					chs[i] = channel.Channel{
+						Name:     channeltestutil.UniqueChannelName(),
+						DataType: dt,
+						Virtual:  true,
+					}
+				}
+				inTx(ctx, func(tx gorp.Tx) error {
+					return channels.NewWriter(tx).CreateMany(ctx, &chs)
+				})
+				return channel.KeysFromChannels(chs)
+			}
+			float, bit = create(telem.Float32T), create(telem.Uint8T)
+			gone = channel.Keys{999998, 999999}
+			pair := func(cmd, state channel.Key) map[string]any {
+				return map[string]any{"command": cmd, "state": state}
+			}
+			createLegacy(ctx, legacy.Device{
+				Key: serial,
+				Properties: msgpack.EncodedJSON{
+					"identifier": "stand",
+					"AI": map[string]any{"channels": map[string]any{
+						"AIN0": float[0], "AIN1": gone[0], "AIN2": bit[0],
+					}},
+					"DI": map[string]any{"channels": map[string]any{
+						"DIO1": bit[0], "DIO9": bit[1],
+					}},
+					"AO": map[string]any{"channels": map[string]any{
+						"DAC0": pair(float[1], float[2]),
+					}},
+					"DO": map[string]any{"channels": map[string]any{
+						"DIO3": pair(bit[2], bit[3]),
+						"DIO5": pair(gone[0], bit[1]),
+						"DIO6": pair(bit[2], gone[1]),
+					}},
+				},
+			})
+		})
+
+		in := func(port string, ch channel.Key, disabled bool) labjackv3.ReadChannel {
+			b := labjackv3.BaseReadChannel{
+				Key: uuid.New().String(), Port: port, Channel: ch, Disabled: disabled,
+			}
+			if !strings.HasPrefix(port, "AIN") {
+				return labjackv3.ReadChannel{
+					Variant: labjackv3.DigitalReadChannel{BaseReadChannel: b},
+				}
+			}
+			return labjackv3.ReadChannel{Variant: labjackv3.AnalogReadChannel{
+				BaseReadChannel: b,
+				Range:           10,
+				Scale:           taskv2.Scale{Variant: taskv2.NoneScale{}},
+			}}
+		}
+		out := func(port string, cmd, state channel.Key) labjackv3.WriteChannel {
+			b := labjackv3.BaseWriteChannel{
+				Key: uuid.New().
+					String(),
+				Port:         port,
+				CmdChannel:   cmd,
+				StateChannel: state,
+			}
+			if strings.HasPrefix(port, "DAC") {
+				return labjackv3.WriteChannel{
+					Variant: labjackv3.AnalogWriteChannel{BaseWriteChannel: b},
+				}
+			}
+			return labjackv3.WriteChannel{
+				Variant: labjackv3.DigitalWriteChannel{BaseWriteChannel: b},
+			}
+		}
+		// read upgrades a read task on the device dev with chs, and returns the channel
+		// of each entry.
+		read := func(
+			ctx SpecContext,
+			dev legacy.Key,
+			chs ...labjackv3.ReadChannel,
+		) []channel.Key {
+			GinkgoHelper()
+			key := uuid.New()
+			putRead(ctx, labjackv3.ReadConfig{Key: key, Device: dev, Channels: chs})
+			openObserved(ctx)
+			var c labjack.ReadConfig
+			Expect(gorp.BindValue(
+				gorp.NewRetrieve[uuid.UUID, *labjack.ReadConfig]().
+					Where(gorp.MatchKeys[uuid.UUID, *labjack.ReadConfig](key)),
+				&c,
+			).Exec(ctx, node.DB)).To(Succeed())
+			return lo.Map(c.Channels, func(ch labjack.ReadChannel, _ int) channel.Key {
+				return ch.Base().Channel
+			})
+		}
+		// write upgrades a write task with chs, and returns the command and the state
+		// of
+		// each output.
+		write := func(
+			ctx SpecContext,
+			chs ...labjackv3.WriteChannel,
+		) [][2]channel.Key {
+			GinkgoHelper()
+			cfg := labjackv3.WriteConfig{Key: uuid.New(), Channels: chs}
+			cfg.Device = serial
+			putWrite(ctx, cfg)
+			openObserved(ctx)
+			var c labjack.WriteConfig
+			Expect(gorp.BindValue(
+				gorp.NewRetrieve[uuid.UUID, *labjack.WriteConfig]().
+					Where(gorp.MatchKeys[uuid.UUID, *labjack.WriteConfig](cfg.Key)),
+				&c,
+			).Exec(ctx, node.DB)).To(Succeed())
+			return lo.Map(c.Channels, func(
+				ch labjack.WriteChannel, _ int,
+			) [2]channel.Key {
+				return [2]channel.Key{ch.Base().CmdChannel, ch.Base().StateChannel}
+			})
+		}
+
+		It("Should give an input its channel", func(ctx SpecContext) {
+			Expect(read(ctx, serial, in("AIN0", 0, false), in("DIO1", 0, false))).
+				To(Equal([]channel.Key{float[0], bit[0]}))
+		})
+
+		It("Should find a digital line by the name of its terminal", func(
+			ctx SpecContext,
+		) {
+			Expect(read(ctx, serial, in("FIO1", 0, false), in("EIO1", 0, false))).
+				To(Equal([]channel.Key{bit[0], bit[1]}))
+		})
+
+		It("Should keep the channel that an input holds", func(ctx SpecContext) {
+			Expect(read(ctx, serial, in("AIN0", float[3], false))).
+				To(Equal([]channel.Key{float[3]}))
+		})
+
+		It("Should give no channel that does not exist or does not fit", func(
+			ctx SpecContext,
+		) {
+			Expect(read(
+				ctx, serial,
+				in("AIN1", 0, false), in("AIN2", 0, false), in("AIN3", 0, false),
+			)).To(Equal([]channel.Key{0, 0, 0}))
+		})
+
+		It("Should give a disabled input the channel of an enabled one", func(
+			ctx SpecContext,
+		) {
+			Expect(read(ctx, serial, in("AIN0", 0, true), in("AIN0", 0, false))).
+				To(Equal([]channel.Key{float[0], float[0]}))
+		})
+
+		It("Should give one channel to one enabled input only", func(ctx SpecContext) {
+			Expect(read(ctx, serial, in("AIN0", 0, false), in("AIN0", 0, false))).
+				To(Equal([]channel.Key{float[0], 0}))
+		})
+
+		It("Should give nothing to a task on another device", func(ctx SpecContext) {
+			Expect(read(ctx, "470010002", in("AIN0", 0, false))).
+				To(Equal([]channel.Key{0}))
+		})
+
+		It("Should give an output its command and its state", func(ctx SpecContext) {
+			Expect(write(ctx, out("DAC0", 0, 0), out("FIO3", 0, 0))).
+				To(Equal([][2]channel.Key{{float[1], float[2]}, {bit[2], bit[3]}}))
+		})
+
+		It("Should give no state without the command", func(ctx SpecContext) {
+			Expect(write(ctx, out("DIO5", 0, 0), out("DAC0", float[3], 0))).
+				To(Equal([][2]channel.Key{{0, 0}, {float[3], 0}}))
+		})
+
+		It("Should leave out a state that does not exist", func(ctx SpecContext) {
+			Expect(write(ctx, out("DIO6", 0, 0))).
+				To(Equal([][2]channel.Key{{bit[2], 0}}))
+		})
+
+		It("Should fill the tasks of a device that the cutover drops", func(
+			ctx SpecContext,
+		) {
+			createLegacy(ctx, legacy.Device{
+				Key:   "not_a_serial",
+				Name:  "T7-0002",
+				Model: "LJM_dtT7",
+				Properties: msgpack.EncodedJSON{"AI": map[string]any{
+					"channels": map[string]any{"AIN0": float[3]},
+				}},
+			})
+			Expect(read(ctx, "not_a_serial", in("AIN0", 0, false))).
+				To(Equal([]channel.Key{float[3]}))
+		})
+	})
+
 	Describe("A stored read config", func() {
 		const serial = "470010001"
 
@@ -765,15 +972,6 @@ var _ = Describe("Cutover", func() {
 				"enabled": true,
 				"range":   10,
 			}
-		}
-
-		// putWrite stores a config in the shape a 0.62 Core stored, as putRead does.
-		putWrite := func(ctx context.Context, cfg labjackv3.WriteConfig) {
-			GinkgoHelper()
-			inTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewCreate[uuid.UUID, *labjackv3.WriteConfig]().Entry(&cfg).
-					Exec(ctx, tx)
-			})
 		}
 
 		storeRead := func(

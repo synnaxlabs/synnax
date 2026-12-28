@@ -40,8 +40,11 @@ import (
 	"go.uber.org/zap"
 )
 
-// legacyMigration moves each LabJack device of the legacy device table into the device
-// table, under legacy.TypedKey of its key. Each moved device keeps its status. A device
+// legacyMigration first gives the entries of the stored tasks the channels that only
+// the
+// port maps of their devices hold. It then moves each LabJack device of the legacy
+// device table into the device table, under legacy.TypedKey of its key. Each moved
+// device keeps its status. A device
 // whose properties do not decode or whose typed row is invalid is dropped. Every
 // LabJack device leaves the legacy table.
 func (s *Service) legacyMigration(
@@ -63,6 +66,9 @@ func (s *Service) legacyMigration(
 					})),
 				&rows,
 			).Exec(ctx, tx); err != nil {
+				return err
+			}
+			if err := fillFromPorts(ctx, tx, channels, rows); err != nil {
 				return err
 			}
 			paired, err := pairedPorts(ctx, tx)
