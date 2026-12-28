@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { describe, expect, it } from "vitest";
+import * as z from "zod";
 
 import { json } from "@/json";
 
@@ -44,7 +45,9 @@ describe("shapeZ", () => {
   });
 
   it("should reject a field with a null type", () => {
-    expect(() => json.inferredFieldZ.parse({ ...field, type: "null" })).toThrow();
+    expect(() => json.inferredFieldZ.parse({ ...field, type: "null" })).toThrow(
+      z.ZodError,
+    );
   });
 
   it.each([true, false])("should keep whether a field is optional: %s", (optional) => {
@@ -53,7 +56,7 @@ describe("shapeZ", () => {
 
   it("should reject a field that does not say whether it is optional", () => {
     const { optional: _, ...rest } = field;
-    expect(() => json.inferredFieldZ.parse(rest)).toThrow();
+    expect(() => json.inferredFieldZ.parse(rest)).toThrow(z.ZodError);
   });
 });
 

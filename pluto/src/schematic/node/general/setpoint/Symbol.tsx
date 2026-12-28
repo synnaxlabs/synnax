@@ -23,8 +23,8 @@ import { Primitive } from "@/schematic/node/general/setpoint/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
 import { control } from "@/telem/control/aether";
-import { Setpoint as BaseSetpoint } from "@/vis/setpoint";
-import { Value as BaseValue } from "@/vis/value";
+import { Setpoint } from "@/vis/setpoint";
+import { Value } from "@/vis/value";
 
 // READOUT_INSET is the readout's margin, border, and padding.
 const READOUT_INSET = 10;
@@ -63,7 +63,7 @@ const useReadback = ({
     setCellWidth(el.offsetWidth),
   );
   const faded = Lens.useFaded(nodeKey);
-  const { stale, received } = BaseValue.use({
+  const { stale, received } = Value.use({
     aetherKey: `${nodeKey}-readback`,
     faded,
     level,
@@ -103,7 +103,7 @@ export const Symbol = (
   const resolve = Color.useResolve();
   const sink = control.setChannelValue({ channel: commandChannel });
   const source = telem.streamChannelValue({ channel: commandChannel });
-  const { set, value } = BaseSetpoint.use({ aetherKey: nodeKey, sink, source });
+  const { set, value } = Setpoint.use({ aetherKey: nodeKey, sink, source });
   const { stale, received, valueRef } = useReadback({
     nodeKey,
     position,

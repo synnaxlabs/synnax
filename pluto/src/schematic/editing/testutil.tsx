@@ -345,15 +345,27 @@ export const pointsOf = (edge: string): xy.XY[] =>
 
 export const midpoint = (edge: string): xy.XY => {
   const [a, b] = pointsOf(edge);
-  return xy.scale(xy.translate(a, b), 0.5);
+  return xy.average(a, b);
+};
+
+/** flowOf returns where the origin of the diagram sits on the screen, and its zoom. */
+const flowOf = (): { origin: xy.XY; zoom: number } => {
+  const viewport = query(".react-flow__viewport") as HTMLElement;
+  const m = new DOMMatrix(getComputedStyle(viewport).transform);
+  const r = viewport.parentElement!.getBoundingClientRect();
+  return { origin: { x: r.left + m.e, y: r.top + m.f }, zoom: m.a };
 };
 
 /** toFlow converts a point on the screen to the coordinates of the diagram. */
 export const toFlow = (p: xy.XY): xy.XY => {
-  const viewport = query(".react-flow__viewport") as HTMLElement;
-  const m = new DOMMatrix(getComputedStyle(viewport).transform);
-  const r = viewport.parentElement!.getBoundingClientRect();
-  return { x: (p.x - r.left - m.e) / m.a, y: (p.y - r.top - m.f) / m.a };
+  const { origin, zoom } = flowOf();
+  return xy.scale(xy.sub(p, origin), 1 / zoom);
+};
+
+/** toScreen converts a point of the diagram to where it sits on the screen. */
+export const toScreen = (p: xy.XY): xy.XY => {
+  const { origin, zoom } = flowOf();
+  return xy.translate(origin, xy.scale(p, zoom));
 };
 
 export const near = (a: xy.XY, b: xy.XY): boolean => xy.distance(a, b) < 1;

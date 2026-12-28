@@ -192,6 +192,8 @@ const parseCell = (text: string, column: TableColumnProps): TableCell | null => 
       return null;
     case "number":
     case undefined: {
+      // Number reads blank text as 0.
+      if (text.trim() === "") return null;
       const value = Number(text);
       return isFinite(value) ? value : null;
     }
@@ -205,12 +207,16 @@ interface PastedCell {
 }
 
 /**
- * A spreadsheet selection often carries a heading row: one with number or boolean
- * cells, none of which parse.
+ * A spreadsheet selection often carries a heading row: one with words in its number or
+ * boolean cells, and none that parse. Blank cells alone do not make a heading, since a
+ * data row can miss its values.
  */
 const isHeading = (row: PastedCell[], columns: TableColumnProps[]): boolean => {
   const typed = row.filter((_, j) => refusesWords(columns[j]));
-  return typed.length > 0 && typed.every(({ value }) => value === null);
+  return (
+    typed.some(({ text }) => text.trim() !== "") &&
+    typed.every(({ value }) => value === null)
+  );
 };
 
 /**
@@ -568,7 +574,10 @@ export const Table = ({
     const column = columns[at.x].name ?? "this column";
     return {
       variant: "error",
-      message: `"${rejection.text}" is not a valid value for ${column}`,
+      message:
+        rejection.text.trim() === ""
+          ? `A blank cell is not a valid value for ${column}`
+          : `"${rejection.text}" is not a valid value for ${column}`,
     };
   };
 

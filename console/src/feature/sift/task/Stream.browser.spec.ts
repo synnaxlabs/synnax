@@ -16,11 +16,12 @@ import {
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { assert, describe, expect, it } from "vitest";
 
 import { Sift } from "@/feature/sift";
 import { createRack, createSiftEnvironment } from "@/feature/sift/testutil";
+import { chooseChannel, searchChooser } from "@/platform/channel/testutil";
 import { createRunningRack } from "@/platform/device/testutil";
 import { createTestLabel } from "@/platform/label/testutil";
 import {
@@ -58,7 +59,7 @@ describe("Sift stream form", () => {
   it("should show the asset, channel, and label fields", async () => {
     await renderStream();
     expect(await screen.findByRole("button", { name: /New asset/ })).toBeTruthy();
-    expect(screen.getByText("Select channels to send")).toBeTruthy();
+    expect(await screen.findByPlaceholderText("Search channels...")).toBeTruthy();
     expect(
       screen.getByText("A range with one of these labels becomes a Sift run."),
     ).toBeTruthy();
@@ -263,6 +264,69 @@ describe("Sift stream form", () => {
     expect(deployed.config.labels).toEqual([hotfire.key]);
   });
 
+  it("should stack the channels and the runs in a narrow form, each whole", async () => {
+    const { container } = await renderStream();
+    const box = container.firstElementChild;
+    assert(box instanceof HTMLElement);
+    const channels = screen.getByRole("tree", { name: "Channels" });
+    const runs = screen.getByText("Runs");
+    const boundsOf = (el: HTMLElement) => el.getBoundingClientRect();
+    expect(boundsOf(runs).left).toBeGreaterThan(boundsOf(channels).right);
+    box.style.width = "600px";
+    box.style.height = "500px";
+    await waitFor(() =>
+      expect(boundsOf(runs).top).toBeGreaterThan(boundsOf(channels).bottom),
+    );
+    const details = runs.closest<HTMLElement>(".console-sift-stream__details")!;
+    expect(details.scrollHeight).toBe(details.clientHeight);
+  });
+
+  it("should save the channels that the user picks", async () => {
+    const dev = await createSiftEnvironment(client);
+    const data = await newStoredChannel(client);
+    const t = await client.tasks.create(
+      {
+        ...ZERO_DRAFT,
+        config: { ...ZERO_DRAFT.config, device: dev.key, asset: "Test stand 1" },
+      },
+      Sift.Task.STREAM_SCHEMAS,
+      { renameIfTaken: true },
+    );
+    const { container } = await renderStream({ taskKey: t.key });
+    await chooseChannel(data.name);
+    const deployed = await deployAndAwaitTask(
+      client,
+      container,
+      t.key,
+      Sift.Task.STREAM_SCHEMAS,
+    );
+    expect(deployed.config.channels).toEqual([data.key]);
+  });
+
+  it("should show only the channels of the task to a user who cannot edit", async () => {
+    const dev = await createSiftEnvironment(client);
+    const [data, other] = await Promise.all([
+      newStoredChannel(client),
+      newStoredChannel(client),
+    ]);
+    const t = await client.tasks.create(
+      {
+        ...ZERO_DRAFT,
+        config: { ...ZERO_DRAFT.config, device: dev.key, channels: [data.key] },
+      },
+      Sift.Task.STREAM_SCHEMAS,
+      { renameIfTaken: true },
+    );
+    await renderTaskFormTab(Sift.Task.FORMS[Sift.Task.STREAM_TYPE], {
+      client,
+      taskKey: t.key,
+      as: await createTaskReadOnlyClient(client),
+    });
+    expect(await screen.findByText(data.name)).toBeTruthy();
+    expect(screen.queryByText(other.name)).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
   it("should not list calculated channels or video, which Sift cannot store", async () => {
     const prefix = uniqueName("sift_stored");
     const [data, video] = await client.channels.create([
@@ -274,13 +338,11 @@ describe("Sift stream form", () => {
     ]);
     await newCalculatedChannel(client, `return ${data.name} * 2`, `${prefix}_calc`);
     await renderStream();
-    fireEvent.click(screen.getByText("Select channels to send"));
-    fireEvent.change(await screen.findByPlaceholderText("Search channels..."), {
-      target: { value: prefix },
-    });
-    expect(await screen.findByText(data.name)).toBeTruthy();
-    expect(screen.queryByText(`${prefix}_calc`)).toBeNull();
-    expect(screen.queryByText(video.name)).toBeNull();
+    await searchChooser(prefix);
+    const check = (name: string) => ({ name: `Select ${name}` });
+    expect(await screen.findByRole("checkbox", check(data.name))).toBeTruthy();
+    expect(screen.queryByRole("checkbox", check(`${prefix}_calc`))).toBeNull();
+    expect(screen.queryByRole("checkbox", check(video.name))).toBeNull();
   });
 
   it("should show the progress of the stream once the Core writes it", async () => {
