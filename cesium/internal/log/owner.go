@@ -161,10 +161,11 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	PrevCRC uint32
-	// DeleteReserve is the space at the end of the log file that only deletes and
-	// Restarts may use, a whole number of blocks from MinDeleteReserve to
-	// MaxDeleteReserve. Start and Resume refuse a log file smaller than MinFileSizeAt
-	// of it, so a live log smaller than that does not resume at a larger reserve.
+	// DeleteReserve is the space at the end of the log file that only deletes, the
+	// Seals of Entry.AddDeleteSeal, and Restarts may use, a whole number of blocks from
+	// MinDeleteReserve to MaxDeleteReserve. Start and Resume refuse a log file smaller
+	// than MinFileSizeAt of it, so a live log smaller than that does not resume at a
+	// larger reserve.
 	//
 	// [OPTIONAL] Default: DeleteReserve
 	DeleteReserve int64
@@ -383,11 +384,11 @@ func (a Ack) Wait() (uint64, error) {
 }
 
 // Append queues a copy of the bytes of e and its records, and returns at once. Entries
-// reach the log in the order of their Append calls. An entry of deletes and Restarts
-// alone may use the delete reserve at the end of the file. After a failed sync, every
-// entry fails with that error until a restart. After a refused entry that holds a
-// Commit, the caller must take back the segments of that Commit before it appends
-// another Commit of them.
+// reach the log in the order of their Append calls. An entry of only deletes, Seals of
+// AddDeleteSeal, and Restarts may use the delete reserve at the end of the file. After
+// a failed sync, every entry fails with that error until a restart. After a refused
+// entry that holds a Commit, the caller must take back the segments of that Commit
+// before it appends another Commit of them.
 func (l *Log) Append(e *Entry) Ack {
 	a := Ack{done: make(chan result, 1)}
 	l.mu.Lock()
