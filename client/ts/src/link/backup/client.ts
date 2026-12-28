@@ -57,7 +57,8 @@ export class Client {
 
   /**
    * Downloads a backup. It holds the password hashes and the encrypted secrets of the
-   * linked Core, so keep it as safe as that Core itself.
+   * linked Core, so keep it as safe as that Core itself. To use it again, a Core also
+   * needs the `secrets.key` file of the linked Core, which the backup does not hold.
    * @returns the backup as a stream of the bytes of a tar archive. The stream fails
    * when the archive is not complete.
    * @throws {AccessDeniedError} if the caller lacks permission to create a backup, or

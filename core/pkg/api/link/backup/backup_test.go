@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
-	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/backup"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -44,7 +43,7 @@ var _ = Describe("Service", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = CreateUser(ctx, db, svc)
-		key := link.Key(uuid.New())
+		key := uuid.New()
 		first = backup.Key{
 			Link: key, Time: telem.NewTimeStamp(time.Unix(1_700_000_000, 0)),
 		}
@@ -152,7 +151,7 @@ var _ = Describe("Service", func() {
 		) {
 			grant(ctx, access.ActionDelete)
 			MustSucceed(apiSvc.Delete(AuthedCtx(ctx, u), apibackup.DeleteRequest{
-				Backups: []backup.Key{first, {Link: link.Key(uuid.New()), Time: 1}},
+				Backups: []backup.Key{first, {Link: uuid.New(), Time: 1}},
 			}))
 			Expect(kept(first.Link)).To(Equal(1))
 			Expect(svc.LinkBackup.Open(first)).Error().

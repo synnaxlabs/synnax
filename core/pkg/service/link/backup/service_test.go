@@ -62,6 +62,16 @@ var _ = Describe("Service", func() {
 			))
 		})
 
+		It("Should list and delete a backup of a link named with only dots", func() {
+			// A file name cannot end in a dot, so nothing is left of the name.
+			b.writeFile(two, "1700000000_0.63.0_.tar", nil)
+			Expect(svc.List()).To(ContainElement(
+				backup.Backup{Key: at(two, early), Version: "0.63.0"},
+			))
+			Expect(svc.Delete(at(two, early))).To(Succeed())
+			Expect(b.files(two)).To(BeEmpty())
+		})
+
 		It("Should leave out every file that is no backup", func() {
 			b.writeFile(two, "1700000000.partial", nil)
 			b.writeFile(two, "notes_from_me.tar", nil)

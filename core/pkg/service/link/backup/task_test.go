@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 	"uuid"
 
@@ -31,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
@@ -124,9 +126,10 @@ var _ = Describe("Task", func() {
 	}
 	times := func() []time.Time {
 		GinkgoHelper()
-		var out []time.Time
-		for _, kept := range list() {
-			out = append(out, kept.Time.Time().UTC())
+		kept := list()
+		out := make([]time.Time, len(kept))
+		for i, k := range kept {
+			out[i] = k.Time.Time().UTC()
 		}
 		return out
 	}
@@ -223,7 +226,7 @@ var _ = Describe("Task", func() {
 			b.writeFile(
 				key,
 				fmt.Sprintf("%010d_0.63.0_Core A.tar", future.Unix()),
-				archiveOf("0.63.0"),
+				newArchive(),
 			)
 			cfg.Keep = 1
 			begin(ctx, true)
@@ -301,17 +304,25 @@ var _ = Describe("Task", func() {
 			Entry("when the download stops", func() {
 				a.set(func(w http.ResponseWriter, _ *http.Request) {
 					defer GinkgoRecover()
-					archive := archiveOf("0.63.0")
+					archive := newArchive()
 					// The server cuts an answer that is shorter than this.
 					w.Header().Set("Content-Length", strconv.Itoa(len(archive)))
 					MustSucceed(w.Write(archive[:700]))
 				})
 			}, status.VariantWarning, "Not backed up",
 				"The download from Core A was cut short."),
+			Entry("when the link ends before the download starts", func() {
+				a.set(func(w http.ResponseWriter, _ *http.Request) {
+					defer GinkgoRecover()
+					c, _ := MustSucceed2(http.NewResponseController(w).Hijack())
+					Expect(c.Close()).To(Succeed())
+				})
+			}, status.VariantWarning, "Not backed up",
+				"The download from Core A was cut short."),
 			Entry("when the archive is not whole", func() {
 				a.set(func(w http.ResponseWriter, _ *http.Request) {
 					defer GinkgoRecover()
-					MustSucceed(w.Write(archiveOf("0.63.0")[:1024]))
+					MustSucceed(w.Write(newArchive()[:1024]))
 				})
 			}, status.VariantError, "Failed to back up Core A",
 				"Core A sent a backup that is not whole."),
@@ -319,7 +330,7 @@ var _ = Describe("Task", func() {
 				b.disk.free.Store(0)
 				a.set(func(w http.ResponseWriter, _ *http.Request) {
 					defer GinkgoRecover()
-					MustSucceed(w.Write(archiveOf("0.63.0")))
+					MustSucceed(w.Write(newArchive()))
 				})
 			}, status.VariantError, "Failed to back up Core A",
 				"This Core has no room: a backup needs"),
@@ -347,6 +358,49 @@ var _ = Describe("Task", func() {
 			))
 		})
 
+		It("Should recover when it cannot read the backups that it holds",
+			func(ctx SpecContext) {
+				begin(ctx, true)
+				settle()
+				b.fs.SetOptions(fstestutil.WithFailList(key.String()))
+				pass(time.Minute)
+				Expect(statusOf(ctx)).To(haveStatus(
+					status.VariantError, "Failed to back up Core A",
+					"This Core cannot keep the backup: faulty file system", nil,
+				))
+				b.fs.SetOptions()
+				pass(2 * time.Minute)
+				Expect(times()).To(HaveExactElements(start))
+				Expect(statusOf(ctx)).To(haveStatus(
+					status.VariantSuccess, "Backed up Core A", "", &list()[0].Time,
+				))
+			},
+		)
+
+		It("Should say that it cannot delete an old backup until it can",
+			func(ctx SpecContext) {
+				cfg.Keep = 1
+				begin(ctx, true)
+				settle()
+				b.fs.SetOptions(fstestutil.WithFailWhere(
+					fstestutil.FaultOpRemove,
+					func(name string) bool {
+						return strings.HasPrefix(name, key.String())
+					},
+				))
+				pass(interval + 5*time.Minute)
+				Expect(times()).To(HaveExactElements(start, start.Add(interval)))
+				Expect(statusOf(ctx)).To(haveStatus(
+					status.VariantError, "Failed to delete an old backup of Core A",
+					"This Core made a new backup", &list()[1].Time,
+				))
+				b.fs.SetOptions()
+				pass(interval - 5*time.Minute)
+				Expect(times()).To(HaveExactElements(start.Add(2 * interval)))
+				Expect(statusOf(ctx).Variant).To(Equal(status.VariantSuccess))
+			},
+		)
+
 		It("Should wait one hour at most", func(ctx SpecContext) {
 			a.refuseWith(access.ErrDenied)
 			begin(ctx, true)
@@ -360,7 +414,7 @@ var _ = Describe("Task", func() {
 			reached := make(chan struct{})
 			a.set(func(w http.ResponseWriter, r *http.Request) {
 				defer GinkgoRecover()
-				MustSucceed(w.Write(archiveOf("0.63.0")[:700]))
+				MustSucceed(w.Write(newArchive()[:700]))
 				Expect(http.NewResponseController(w).Flush()).To(Succeed())
 				close(reached)
 				<-r.Context().Done()

@@ -48,6 +48,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	xnet "github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -80,14 +81,18 @@ type openCore struct {
 	db      *gorp.DB
 	storage storagetestutil.Layer
 	disk    *smallDisk
+	// fs holds the backups. A spec sets which of its operations fail.
+	fs *fstestutil.FaultyFS
 }
 
 func open(ctx SpecContext, name string) openCore {
 	GinkgoHelper()
-	c := openCore{disk: &smallDisk{FS: vfs.NewMem()}}
+	c := openCore{
+		disk: &smallDisk{FS: vfs.NewMem()}, fs: fstestutil.WrapFaultyFS(xfs.NewMem()),
+	}
 	c.disk.free.Store(uint64(telem.Terabyte))
 	c.storage = DeferClose(storagetestutil.OpenLayer(
-		GinkgoT().Context(), storage.LayerConfig{KVFS: c.disk},
+		GinkgoT().Context(), storage.LayerConfig{KVFS: c.disk, TSFS: c.fs},
 	))
 	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: c.storage.Layer})
 	c.db = node.DB
@@ -187,6 +192,7 @@ func (*coreA) check(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (a *coreA) logIn(w http.ResponseWriter, r *http.Request) {
+	GinkgoHelper()
 	defer GinkgoRecover()
 	var req struct {
 		Scope *auth.Scope `json:"scope"`
@@ -218,6 +224,7 @@ func (a *coreA) connect(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *coreA) backUp(w http.ResponseWriter, r *http.Request) {
+	GinkgoHelper()
 	defer GinkgoRecover()
 	a.asked.Add(1)
 	Expect(r.Header.Get("Authorization")).To(Equal("Bearer session"))
@@ -293,13 +300,13 @@ func (c openCore) files(key link.Key) []string {
 	return names
 }
 
-// archiveOf returns a small whole backup.
-func archiveOf(vsn string) []byte {
+// newArchive returns a small whole backup of a Core on release 0.63.0.
+func newArchive() []byte {
 	GinkgoHelper()
 	var buf bytes.Buffer
 	w := tar.NewWriter(&buf)
 	for _, f := range []struct{ name, body string }{
-		{name: "kv/000001.sst", body: "records"}, {name: "VERSION", body: vsn},
+		{name: "kv/000001.sst", body: "records"}, {name: "VERSION", body: "0.63.0"},
 	} {
 		Expect(w.WriteHeader(&tar.Header{
 			Name: f.name, Mode: 0o600, Size: int64(len(f.body)),

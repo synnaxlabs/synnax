@@ -500,7 +500,7 @@ func (r *Runner) describe(ctx context.Context, err error) string {
 }
 
 // ReportError writes an error status for a run that keeps running. The status stays
-// until the next start or stop: Report does not clear it.
+// until the next start, stop, or ReportState: Report does not clear it.
 func (r *Runner) ReportError(ctx context.Context, message, description string) {
 	if err := r.status.Send(
 		ctx, NoCommand, status.VariantError, true, message, description,

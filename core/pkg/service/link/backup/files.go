@@ -42,8 +42,9 @@ const (
 
 // archiveFile matches the file of a whole backup: the Unix seconds of its time, padded
 // so that names sort by time, then the version of the data and the name of the link. A
-// version holds no underscore.
-var archiveFile = regexp.MustCompile(`^(\d{10,})_([^_]+)_(.+)\.tar$`)
+// version holds no underscore. The name is empty for a link named with only dots and
+// spaces, which a file name cannot end in.
+var archiveFile = regexp.MustCompile(`^(\d{10,})_([^_]+)_(.*)\.tar$`)
 
 // errHere marks an error of the disk of this Core, not of the download.
 var errHere = errors.New("this Core cannot store the backup")
@@ -120,7 +121,8 @@ func (s *Service) listOf(key link.Key) ([]Backup, error) {
 			return nil, err
 		}
 		backups = append(backups, Backup{
-			Key:     Key{Link: key, Time: telem.NewTimeStamp(time.Unix(seconds, 0))},
+			Link:    key,
+			Time:    telem.NewTimeStamp(time.Unix(seconds, 0)),
 			Version: match[2],
 			Name:    match[3],
 			Size:    telem.Size(info.Size()),
@@ -221,9 +223,7 @@ func (s *Service) store(
 	if err != nil {
 		return Backup{}, err
 	}
-	b = Backup{
-		Key: Key{Link: l.Key, Time: at}, Version: version, Name: l.Name, Size: size,
-	}
+	b = Backup{Link: l.Key, Time: at, Version: version, Name: l.Name, Size: size}
 	file, err := b.file()
 	if err != nil {
 		return Backup{}, markHere(err)
@@ -311,9 +311,5 @@ func (w *archiveWriter) Write(p []byte) (int, error) {
 	return n, markHere(err)
 }
 
-func markHere(err error) error {
-	if err == nil {
-		return nil
-	}
-	return errors.Mark(err, errHere)
-}
+// markHere marks err with errHere. It returns nil for a nil err.
+func markHere(err error) error { return errors.Mark(err, errHere) }

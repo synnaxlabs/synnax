@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
@@ -90,7 +91,7 @@ type backupRun struct {
 	waits breaker.Breaker
 	// since is when the run began, or made its last backup.
 	since telem.TimeStamp
-	// shown is true once the run wrote a status.
+	// shown is true while the status tells of the newest backup.
 	shown bool
 }
 
@@ -118,18 +119,16 @@ func (r *backupRun) look(ctx context.Context) error {
 		return nil
 	}
 	var l link.Link
-	if err == nil {
-		err = r.factoryCfg.Link.NewRetrieve().
-			Where(link.MatchKeys(r.cfg.Link)).
-			Entry(&l).
-			Exec(ctx, r.factoryCfg.DB)
-	}
+	err = markHere(errors.Combine(err, r.factoryCfg.Link.NewRetrieve().
+		Where(link.MatchKeys(r.cfg.Link)).
+		Entry(&l).
+		Exec(ctx, r.factoryCfg.DB)))
 	if err == nil && due {
 		var made Backup
 		if made, err = r.backUp(ctx, l); err == nil {
 			newest = &made
 			r.since = made.Time
-			err = markHere(r.factoryCfg.Backup.prune(made, r.cfg.Keep))
+			err = r.prune(made)
 		}
 	}
 	if ctx.Err() != nil {
@@ -188,6 +187,20 @@ func (r *backupRun) backUp(ctx context.Context, l link.Link) (Backup, error) {
 	return made, err
 }
 
+// prune removes the oldest backups over the number to keep, now that this Core holds
+// made. After an error, the prune that follows the next backup removes them.
+func (r *backupRun) prune(made Backup) error {
+	err := r.factoryCfg.Backup.prune(made, r.cfg.Keep)
+	if err == nil {
+		return nil
+	}
+	return driver.Failure{
+		Message: "Failed to delete an old backup of " + made.Name,
+		Description: "This Core made a new backup, but it cannot delete an older one: " +
+			err.Error() + ". It tries again after the next backup.",
+	}
+}
+
 // show writes the status of the task: newest is the newest backup that this Core holds
 // of the Core with the given name, and err is why the next one failed, if it did.
 func (r *backupRun) show(
@@ -206,7 +219,7 @@ func (r *backupRun) show(
 	}
 	variant, message, description := describe(name, err)
 	r.ReportState(ctx, variant, message, description, data)
-	r.shown = true
+	r.shown = newest != nil
 }
 
 // describe returns the status of a task whose last backup of the Core with the given
@@ -222,8 +235,8 @@ func describe(name string, err error) (_ status.Variant, message, description st
 	switch {
 	case errors.Is(err, link.ErrDown):
 		return status.VariantWarning, "Not backed up", "The link to " + name +
-			" is down. This Core tries again each minute."
-	case errors.Is(err, errCut):
+			" is down. Its own status says why. This Core tries again each minute."
+	case errors.IsAny(err, errCut, freighter.ErrInterrupted):
 		return status.VariantWarning, "Not backed up", "The download from " + name +
 			" was cut short. This Core tries again soon."
 	case errors.Is(err, storage.ErrInvalidBackup):
@@ -232,7 +245,7 @@ func describe(name string, err error) (_ status.Variant, message, description st
 			err.Error() + "."
 	case errors.Is(err, errHere) && errors.Is(err, storage.ErrDiskFull):
 		return status.VariantError, failed, "This Core has no room: " + err.Error() +
-			". Free space on this Core, or keep fewer backups."
+			". Free space on this Core, or delete old backups."
 	case errors.Is(err, errHere):
 		return status.VariantError, failed, "This Core cannot keep the backup: " +
 			err.Error() + "."

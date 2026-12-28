@@ -49,7 +49,8 @@ class Client:
     def download(self, backup: Key, dest: FilePath) -> None:
         """Downloads a backup, and writes it to dest as a tar archive. It holds the
         password hashes and the encrypted secrets of the linked Core, so keep it as safe
-        as that Core itself.
+        as that Core itself. To use it again, a Core also needs the ``secrets.key`` file
+        of the linked Core, which the backup does not hold.
 
         :param backup: The backup to download, such as one that retrieve returns.
         :param dest: The path to write the archive to. It must have a ``.tar``
