@@ -53,14 +53,6 @@ var _ = Describe("Tombstone", func() {
 		s = MustSucceed(state.Open(config(a), sample()))
 	})
 
-	// Each of these empties, or seals, the open segment of its key in sample().
-	var (
-		emptyThree = &log.Tombstone{Key: 6, Start: 0, End: 100}
-		sealThree  = &log.Seal{Segment: 3, Length: 12, TailCRC: 3}
-		emptyFour  = &log.Tombstone{Key: 5, Start: 35, End: 60}
-		sealFour   = &log.Seal{Segment: 4, Length: 16, TailCRC: 2}
-	)
-
 	// pointersOf runs s and returns the visible pointers of the first segment of key.
 	pointersOf := func(key uint32) []state.Pointer {
 		GinkgoHelper()
@@ -758,6 +750,13 @@ var _ = Describe("Tombstone", func() {
 		Expect(a.takeDead(s)).To(HaveExactElements(deadSegment(2, 5, 10)))
 		Expect(a.takeDead(s)).To(BeEmpty())
 	})
+
+	// Each of these empties, or seals, the open segment of its key in sample().
+	var (
+		emptyThree = &log.Tombstone{Key: 6, Start: 0, End: 100}
+		emptyFour  = &log.Tombstone{Key: 5, Start: 35, End: 60}
+		sealFour   = &log.Seal{Segment: 4, Length: 16, TailCRC: 2}
+	)
 
 	DescribeTable(
 		"Should bury a segment that a Tombstone empties and a record seals, in "+

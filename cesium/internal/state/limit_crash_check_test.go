@@ -27,9 +27,6 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// logSize is the size of the log files of these specs.
-const logSize = 8 * log.DeleteReserve
-
 // noNextLog prepares no next log file, so every entry stays in log 1.
 func noNextLog(uint64) error { return errors.New("no next log") }
 
@@ -97,7 +94,7 @@ func replayInto(s *state.State, image xfs.FS, next uint64) (uint64, error) {
 				records = append(records, r)
 			}
 			if err := s.Replay(seq, records); err != nil {
-				return next, err
+				return 0, err
 			}
 			off, next = off+n, seq+1
 		}
