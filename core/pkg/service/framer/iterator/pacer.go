@@ -873,7 +873,7 @@ func (p *pacer) prev(
 		return false, nil
 	}
 	if p.prevStart <= p.bounds.Start {
-		p.cursor = p.bounds.Start
+		p.cursor, p.pass, p.pending = p.bounds.Start, pass{}, framer.Frame{}
 		return false, nil
 	}
 	if span == AutoSpan {
