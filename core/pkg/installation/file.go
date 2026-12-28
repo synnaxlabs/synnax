@@ -109,7 +109,7 @@ func readFile(path string) ([]byte, error) {
 }
 
 func remove(dir, name string) error {
-	return errors.Skip(os.Remove(filepath.Join(dir, name)), os.ErrNotExist)
+	return xfs.RemoveFile(filepath.Join(dir, name))
 }
 
 // secureAndWrite is write for a process that did not secure the folder dir before.

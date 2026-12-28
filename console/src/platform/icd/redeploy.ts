@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { icd, scale } from "@synnaxlabs/client";
-import { ICD as PICD } from "@synnaxlabs/pluto";
+import { ICD } from "@synnaxlabs/pluto";
 import { strings } from "@synnaxlabs/x";
 
 import { Scale } from "@/platform/scale";
@@ -34,7 +34,7 @@ export const useRedeployTooltip = (
   { deploysDevice = false, scales = NO_SCALES }: RedeployTooltipOptions = {},
 ): string | undefined => {
   // The client returns the ICDs in the order of keys, each once.
-  const { data } = PICD.useResultMultiple(keys.length === 0 ? null : { keys });
+  const { data } = ICD.useResultMultiple(keys.length === 0 ? null : { keys });
   const scaleParts = Scale.useRedeployParts(scales);
   const parts = deploysDevice ? ["its device"] : [];
   if (keys.length > 0) {
