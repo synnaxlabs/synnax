@@ -387,12 +387,13 @@ TEST_F(RackTest, ReportsThatItStopped) {
     EXPECT_LT(time_stop(r), STOP_LIMIT);
     const synnax::rack::RetrieveOptions opts{.include_status = true};
     const auto stopped = ASSERT_NIL_P(client.racks.retrieve(rack.key, opts));
-    if (!stopped.status.has_value()) FAIL() << "the rack has no status";
-    EXPECT_FALSE(stopped.status->details.running);
-    EXPECT_EQ(stopped.status->message, "Driver stopped");
-    EXPECT_EQ(stopped.status->name, rack.name);
+    ASSERT_TRUE(stopped.status.has_value());
+    const auto &status = stopped.status.value();
+    EXPECT_FALSE(status.details.running);
+    EXPECT_EQ(status.message, "Driver stopped");
+    EXPECT_EQ(status.name, rack.name);
     // The Console shows a notification for a warning or an error.
-    EXPECT_EQ(stopped.status->variant, synnax::status::VARIANT_INFO);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_INFO);
 }
 
 /// @brief it should keep running when the Core resets its streams.
