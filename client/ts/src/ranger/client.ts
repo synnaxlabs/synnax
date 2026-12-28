@@ -142,6 +142,8 @@ export class Range {
   readonly hasChildren: boolean;
   /** The configuration that a person attached to the range. */
   readonly configuration?: Configuration;
+  /** The cluster key of the Core that the range was copied from, if any. */
+  readonly origin?: string;
   private readonly frameClient: framer.Client;
   private readonly labelClient: label.Client;
   private readonly rangeClient: Client;
@@ -156,6 +158,7 @@ export class Range {
       labels,
       hasChildren,
       configuration,
+      origin,
     }: Payload,
     { frameClient, kv, labelClient, rangeClient }: RangeConstructionOptions,
   ) {
@@ -166,6 +169,7 @@ export class Range {
     this.labels = labels;
     this.hasChildren = hasChildren;
     this.configuration = configuration;
+    this.origin = origin;
     this.frameClient = frameClient;
     this.color = color_;
     this.kv = kv;
@@ -188,6 +192,7 @@ export class Range {
     };
     if (this.parent != null) r.parent = this.parent;
     if (this.configuration != null) r.configuration = this.configuration;
+    if (this.origin != null) r.origin = this.origin;
     return r;
   }
 

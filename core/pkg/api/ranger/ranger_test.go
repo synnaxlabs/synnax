@@ -68,6 +68,36 @@ var _ = Describe("Retrieve", func() {
 		Expect(res.Ranges).To(HaveExactElements(HaveField("Key", r.Key)))
 	})
 
+	It("Should return only the ranges that were copied from one Core", func(
+		ctx SpecContext,
+	) {
+		u, core := CreateUser(ctx, db, svc), uuid.New()
+		ranges := []ranger.Range{
+			{Name: "Copied", Origin: &core},
+			{Name: "From another Core", Origin: new(uuid.New())},
+			{Name: "Made here"},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Ranger.NewWriter(tx).CreateMany(ctx, &ranges)
+		})).To(Succeed())
+		grant(
+			ctx,
+			access.ActionRetrieve,
+			u.ResourceID(),
+			ranges[0].ResourceID(),
+			ranges[1].ResourceID(),
+			ranges[2].ResourceID(),
+		)
+		res := MustSucceed(retrieve(
+			AuthedCtx(ctx, u),
+			apiranger.RetrieveRequest{OriginCore: &core},
+		))
+		Expect(res.Ranges).To(HaveExactElements(SatisfyAll(
+			HaveField("Key", ranges[0].Key),
+			HaveField("Origin", HaveValue(Equal(core))),
+		)))
+	})
+
 	DescribeTable("Should keep a child range only when its parent passes", func(
 		ctx SpecContext,
 		parentGranted bool,

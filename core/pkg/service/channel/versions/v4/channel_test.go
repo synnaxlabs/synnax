@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package v3_test
+package v4_test
 
 import (
 	"uuid"
@@ -16,19 +16,19 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
-	v3 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
+	v4 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v4"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Channel", func() {
-	stored := v3.Channel{
+	stored := v4.Channel{
 		RawKey:   channel.NewKey(1, 7),
 		Name:     "pressure",
 		DataType: telem.Float32T,
 	}
-	virtual := v3.Channel{
+	virtual := v4.Channel{
 		RawKey:   channel.NewKey(node.KeyFree, 9),
 		Name:     "doubled",
 		DataType: telem.Float32T,
@@ -36,7 +36,7 @@ var _ = Describe("Channel", func() {
 	}
 
 	It("Should keep the stored name", func() {
-		Expect(types.Name[v3.Channel]()).To(Equal("Channel"))
+		Expect(types.Name[v4.Channel]()).To(Equal("Channel"))
 	})
 
 	It("Should return the key that it stores", func() {
@@ -45,13 +45,13 @@ var _ = Describe("Channel", func() {
 	})
 
 	DescribeTable("Should tell the policy for concurrent writes and if it is free",
-		func(ch v3.Channel, concurrency control.Concurrency, free bool) {
+		func(ch v4.Channel, concurrency control.Concurrency, free bool) {
 			Expect(ch.Concurrency()).To(Equal(concurrency))
 			Expect(ch.Free()).To(Equal(free))
 		},
 		Entry("a stored channel", stored, control.ConcurrencyExclusive, false),
 		Entry("a free virtual channel", virtual, control.ConcurrencyShared, true),
-		Entry("a leased virtual channel", v3.Channel{
+		Entry("a leased virtual channel", v4.Channel{
 			RawKey: channel.NewKey(1, 8), Virtual: true,
 		}, control.ConcurrencyShared, false),
 	)
@@ -66,19 +66,36 @@ var _ = Describe("Channel", func() {
 	})
 
 	DescribeTable("Should differ in each field that Equals compares, unless excluded",
-		func(field string, edit func(*v3.Channel)) {
+		func(field string, edit func(*v4.Channel)) {
 			other := stored
 			Expect(stored.Equals(other)).To(BeTrue())
 			edit(&other)
 			Expect(stored.Equals(other)).To(BeFalse())
 			Expect(stored.Equals(other, field)).To(BeTrue())
 		},
-		Entry("key", "Key", func(c *v3.Channel) { c.RawKey++ }),
-		Entry("name", "Name", func(c *v3.Channel) { c.Name = "other" }),
-		Entry("data type", "DataType", func(c *v3.Channel) {
+		Entry("key", "Key", func(c *v4.Channel) { c.RawKey++ }),
+		Entry("name", "Name", func(c *v4.Channel) { c.Name = "other" }),
+		Entry("data type", "DataType", func(c *v4.Channel) {
 			c.DataType = telem.Int64T
 		}),
-		Entry("virtual", "Virtual", func(c *v3.Channel) { c.Virtual = true }),
+		Entry("virtual", "Virtual", func(c *v4.Channel) { c.Virtual = true }),
+	)
+
+	It("Should give signals the origin of a copy only", func() {
+		ch := stored
+		ch.Origin = &v4.Origin{Core: uuid.New(), Channel: channel.NewKey(1, 3)}
+		Expect(ch.ToPayload()).To(HaveKeyWithValue("origin", *ch.Origin))
+		Expect(stored.ToPayload()).ToNot(HaveKey("origin"))
+	})
+
+	DescribeTable("Should refuse an origin that does not name a channel of a Core",
+		func(origin v4.Origin, message string) {
+			ch := stored
+			ch.Origin = &origin
+			Expect(ch.Validate()).To(MatchError(ContainSubstring(message)))
+		},
+		Entry("no Core", v4.Origin{Channel: 7}, "origin.core: required"),
+		Entry("no channel", v4.Origin{Core: uuid.New()}, "origin.channel: required"),
 	)
 
 	It("Should give signals no index and no local key", func() {

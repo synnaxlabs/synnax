@@ -114,6 +114,12 @@ var _ = Describe("Actions", func() {
 			))
 		},
 			Entry(
+				"the origin, which only a create sets",
+				[]string{"origin"},
+				uuid.New().String(),
+				"[origin]: the path names no editable field",
+			),
+			Entry(
 				"a path outside the document",
 				[]string{"key"},
 				uuid.New().String(),

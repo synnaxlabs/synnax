@@ -102,6 +102,14 @@ func MatchLeaseholders(nodes ...node.Key) Filter {
 	})
 }
 
+// MatchOriginCore returns a filter for the channels that were copied from the Core with
+// the given cluster key.
+func MatchOriginCore(core uuid.UUID) Filter {
+	return Match(func(_ gorp.Context, _ Retrieve, ch *Channel) (bool, error) {
+		return ch.Origin != nil && ch.Origin.Core == core, nil
+	})
+}
+
 // MatchVirtual returns a filter for channels that are virtual if virtual is true, or
 // are not virtual if virtual is false.
 func MatchVirtual(virtual bool) Filter {

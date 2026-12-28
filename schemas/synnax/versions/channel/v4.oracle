@@ -1,0 +1,53 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/group/v1"
+import "schemas/synnax/versions/project/v4"
+import "schemas/x/versions/telem/v0"
+
+Key = v0.Key
+
+LocalKey = v0.LocalKey
+
+Name = v0.Name
+
+CommandStatePair = v1.CommandStatePair
+
+Tombstone = v2.Tombstone
+
+PendingDrop = v2.PendingDrop
+
+RetiredClock = v2.RetiredClock
+
+Where = v3.Where
+
+Origin struct {
+    core    uuid {
+        @doc value         """
+            is the cluster key of the Core that the channel was copied from.
+        """
+        @validate required
+    }
+    channel Key  {
+        @doc value         "is the key of the channel on that Core."
+        @validate required
+    }
+
+    @doc value  "names the channel on another Core that a channel is a copy of."
+    @go marshal
+}
+
+Channel struct extends v3.Channel {
+    origin Origin? {
+        @doc value """
+            is the channel on another Core that this channel is a copy of. Absent for a
+            channel that was made on this Core. Only a create sets it.
+        """
+    }
+}

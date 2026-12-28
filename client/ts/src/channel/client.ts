@@ -48,6 +48,7 @@ import {
   type Key,
   keyZ,
   type Name,
+  type Origin,
   type Payload,
   payloadZ,
   resourceID,
@@ -147,6 +148,8 @@ export class Channel {
   readonly description: string;
   /** The project that holds the channel, if any. A global channel has none. */
   readonly project?: project.Key;
+  /** The channel on another Core that this channel is a copy of, if any. */
+  readonly origin?: Origin;
 
   constructor({
     dataType,
@@ -165,6 +168,7 @@ export class Channel {
     path,
     description = "",
     project: projectKey,
+    origin,
   }: Omit<z.input<typeof payloadZ>, "uses"> & {
     frameClient?: framer.Client;
     channelClient?: Client;
@@ -184,6 +188,7 @@ export class Channel {
     this.path = path;
     this.description = description;
     this.project = projectKey;
+    this.origin = origin;
     this.frameClient = frameClient ?? null;
     this.channelClient = channelClient ?? null;
   }
@@ -216,6 +221,7 @@ export class Channel {
         uses: this.uses,
         description: this.description,
         project: this.project,
+        origin: this.origin,
       },
       { label: "channel payload" },
     );
