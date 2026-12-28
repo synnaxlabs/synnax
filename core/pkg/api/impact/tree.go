@@ -13,7 +13,6 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
-	"github.com/synnaxlabs/synnax/pkg/api/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -62,13 +61,11 @@ func (s *Service) ExportTree(
 	}
 	files := make(TreeExportResponse, len(written))
 	for _, f := range written {
-		if f.Text != nil {
-			files[f.Path] = []byte(*f.Text)
-			continue
-		}
-		if files[f.Path], err = imex.JSONCodec.Encode(f.Envelope); err != nil {
+		content, err := f.Content()
+		if err != nil {
 			return nil, err
 		}
+		files[f.Path] = []byte(content)
 	}
 	return files, nil
 }
