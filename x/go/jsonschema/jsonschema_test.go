@@ -71,10 +71,12 @@ var _ = Describe("JSON Schema", func() {
 			"of an array",
 			jsonschema.Schema{
 				Items:    &jsonschema.Schema{Ref: "#/$defs/a"},
+				Contains: &jsonschema.Schema{Required: []string{"b"}},
 				MinItems: new(int64(1)),
 				MaxItems: new(int64(2)),
 			},
-			`{"items":{"$ref":"#/$defs/a"},"minItems":1,"maxItems":2}`,
+			`{"items":{"$ref":"#/$defs/a"},"contains":{"required":["b"]},`+
+				`"minItems":1,"maxItems":2}`,
 		),
 		Entry(
 			"of an object, with the fields sorted",

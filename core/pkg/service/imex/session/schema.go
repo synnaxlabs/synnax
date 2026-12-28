@@ -200,26 +200,46 @@ func (b *schemaBuilder) record(
 			return nil, err
 		}
 	}
-	if format.List == "" {
-		return rec, b.setHeaders(rec, typ, format.Version)
+	file := rec
+	if format.List != "" {
+		var err error
+		if file, err = b.list(format, rec); err != nil {
+			return nil, err
+		}
 	}
+	if err := b.setHeaders(file, typ, format.Version); err != nil {
+		return nil, err
+	}
+	return file, nil
+}
+
+// list returns the schema of a file with format that holds a list of records, each one
+// of the schema entry.
+func (b *schemaBuilder) list(
+	format imex.Format,
+	entry *jsonschema.Schema,
+) (*jsonschema.Schema, error) {
 	name := format.Definition + ".entry"
-	b.root.Defs[name] = rec
+	b.root.Defs[name] = entry
 	list := object(map[string]*jsonschema.Schema{format.List: {
 		Types: jsonschema.Types{jsonschema.TypeArray},
 		Items: &jsonschema.Schema{Ref: jsonschema.DefRef(name)},
 	}}, format.List)
 	if format.Part != nil {
-		if err := b.addPart(list, rec, *format.Part); err != nil {
+		if err := b.addPart(list, entry, format.List, *format.Part); err != nil {
 			return nil, err
 		}
 	}
-	return list, b.setHeaders(list, typ, format.Version)
+	return list, nil
 }
 
-// addPart gives entry, the schema of an entry of list, the field of the part p, and
-// list the version of the parts.
-func (b *schemaBuilder) addPart(list, entry *jsonschema.Schema, p imex.Part) error {
+// addPart gives entry, the schema of an entry of the field entries of list, the field
+// of the part p, and list the version of the parts.
+func (b *schemaBuilder) addPart(
+	list, entry *jsonschema.Schema,
+	entries string,
+	p imex.Part,
+) error {
 	format := b.formats[string(p.Type)]
 	def, err := b.definition(format)
 	if err != nil {
@@ -242,6 +262,17 @@ func (b *schemaBuilder) addPart(list, entry *jsonschema.Schema, p imex.Part) err
 			p.Field + ". A file with a " + p.Field + " must hold it.",
 		Const: version,
 	}
+	holds := &jsonschema.Schema{
+		Types:    jsonschema.Types{jsonschema.TypeObject},
+		Required: []string{p.Field},
+	}
+	list.If = &jsonschema.Schema{
+		Properties: map[string]*jsonschema.Schema{entries: {
+			Types: jsonschema.Types{jsonschema.TypeArray}, Contains: holds,
+		}},
+		Required: []string{entries},
+	}
+	list.Then = &jsonschema.Schema{Required: []string{p.VersionField()}}
 	return nil
 }
 

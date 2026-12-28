@@ -113,7 +113,8 @@ or generator logic and schemas disagree.
   `@pb legacy_numbers` string enum also declares `@pb reserved <n>` with the member's
   old position, so later members keep their numbers. The analyzer refuses `@removed` on
   an enum that a union borrows or that an `@go imex` type reaches through a stored
-  field: no Core migration rewrites an export file, so mint a new version there.
+  field: no Core migration rewrites an export file, so mint a new version there. A type
+  marked `@go imex schema` passes, because its service reads the older files.
 - `oracle check`'s blocking `versions` gate enforces: live-file consistency (on-disk
   live file == merged projection), import placement, stored-pin currency, and delta
   minimality (a redeclaration structurally identical to its resolved predecessor must be

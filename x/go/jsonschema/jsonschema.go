@@ -99,6 +99,8 @@ type Schema struct {
 	MultipleOf *float64 `json:"multipleOf,omitzero"`
 	// Items is the schema of each item of an array.
 	Items *Schema `json:"items,omitzero"`
+	// Contains is a schema that at least one item of an array must match.
+	Contains *Schema `json:"contains,omitzero"`
 	// MinItems is the least number of items of an array.
 	MinItems *int64 `json:"minItems,omitzero"`
 	// MaxItems is the greatest number of items of an array.
