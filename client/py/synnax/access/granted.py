@@ -12,7 +12,7 @@ from collections.abc import Callable
 from synnax import user
 from synnax.access import policy, role
 from synnax.access.action import Action
-from synnax.auth.types_gen import Scope, Session
+from synnax.access.session import Scope, Session
 from synnax.exceptions import AccessDenied
 from synnax.resource import ID
 from x.lists import normalize
