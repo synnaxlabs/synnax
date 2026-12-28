@@ -68,11 +68,11 @@ type Format struct {
 	// Definition is the name of the schema of the record in the schemas that Oracle
 	// writes. It is "" for a type with no file in a tree.
 	Definition string
-	// Absent are the top-level fields of Definition that no file holds.
+	// Absent are the top-level fields of Definition that no file holds, or that a file
+	// holds in the form that Added gives.
 	Absent []string
 	// Added are the schemas of the top-level fields of the file that Definition does
-	// not hold, by their names. A field that is also in Absent takes the place of the
-	// one in Definition.
+	// not hold, or that Absent takes away, by their names.
 	Added map[string]*jsonschema.Schema
 	// Links are the fields of the file that name other records.
 	Links []Link

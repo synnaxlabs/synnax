@@ -11,12 +11,14 @@ package scale_test
 
 import (
 	"context"
+	"encoding/json/v2"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -75,6 +77,38 @@ var _ = Describe("Broadcasts", func() {
 		Expect(createOne(ctx, svc.NewWriter(tx), &s)).To(Succeed())
 		Expect(tx.Close()).To(Succeed())
 		Expect(rec.Snapshot()).To(BeEmpty())
+	})
+
+	It("Should broadcast the scale of a file that replaces a stored one", func(
+		ctx SpecContext,
+	) {
+		s := scale.Scale{Name: "PT-104", Curve: line}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return createOne(ctx, svc.NewWriter(tx), &s)
+		})).To(Succeed())
+		var env imex.Envelope
+		Expect(json.Unmarshal([]byte(
+			`{"version":0,"type":"scale","name":"PT-104","input_unit":"V",
+				"curve":{"type":"linear","slope":1}}`,
+		), &env)).To(Succeed())
+		write := MustSucceed(svc.Decode(ctx, env))
+		rec := record()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := write(ctx, tx, imex.ImportOptions{
+				Record: new(scale.ResourceID(s.Key)),
+			})
+			return err
+		})).To(Succeed())
+		s.InputUnit = "V"
+		frames := rec.Snapshot()
+		Expect(frames).To(ConsistOf(frame{
+			Key: s.Key,
+			Seq: frames[0].Seq,
+			ID:  frames[0].ID,
+			Actions: []scale.Action{
+				scale.NewCreateAction(scale.CreatePayload{Scale: s}),
+			},
+		}))
 	})
 
 	Describe("Apply", func() {

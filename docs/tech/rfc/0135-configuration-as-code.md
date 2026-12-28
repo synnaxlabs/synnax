@@ -162,7 +162,7 @@ projects/stand_3/panels/operations.json
 | Tasks; Arc programs, modules, and directories                | One project, or Global |
 | Channels and channel folders                                 | One project, or Global |
 | Devices                                                      | One project, or Global |
-| Enumerations, named colors, custom symbols, ICDs             | One project, or Global |
+| Enumerations, scales, named colors, custom symbols, ICDs     | One project, or Global |
 | Racks, ranges, labels, secrets, certificates, access records | Always Global          |
 
 Each two-tier type gets an optional `project project.Key` field. It is an ownership

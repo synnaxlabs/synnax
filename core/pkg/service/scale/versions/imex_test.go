@@ -80,7 +80,9 @@ var _ = Describe("DecodeImExEnvelope", func() {
 	)
 
 	It("Should refuse a version that it does not know", func(ctx SpecContext) {
-		Expect(versions.DecodeImExEnvelope(ctx, read(99, line))).Error().
+		// A newer version can write a date in another form.
+		env := read(99, `"due":"3 Nov 2026",`+line)
+		Expect(versions.DecodeImExEnvelope(ctx, env)).Error().
 			To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("scale version 99")),

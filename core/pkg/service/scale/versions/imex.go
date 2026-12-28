@@ -11,8 +11,6 @@ package versions
 
 import (
 	"context"
-	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"time"
 	"uuid"
 
@@ -48,7 +46,7 @@ func day(ts *telem.TimeStamp) string {
 	if ts == nil {
 		return ""
 	}
-	return time.Unix(0, int64(*ts)).UTC().Format(time.DateOnly)
+	return ts.Time().UTC().Format(time.DateOnly)
 }
 
 // readDay returns midnight UTC of the day in field of body, or nil when it has none.
@@ -80,24 +78,20 @@ func DecodeImExEnvelope(ctx context.Context, env imex.Envelope) (Scale, error) {
 	if err := imex.RequireFields(body, "a scale", "curve"); err != nil {
 		return Scale{}, err
 	}
-	calibrated, err := readDay(body, calibratedField)
+	// A Scale cannot decode a date in the form of the file.
+	if env, err = env.WithoutFields(calibratedField, dueField); err != nil {
+		return Scale{}, err
+	}
+	s, err := autoDecodeEnvelope(ctx, env)
 	if err != nil {
 		return Scale{}, err
 	}
-	due, err := readDay(body, dueField)
-	if err != nil {
+	if s.Calibrated, err = readDay(body, calibratedField); err != nil {
 		return Scale{}, err
 	}
-	s, err := autoDecodeEnvelope(ctx, env.WithDecodeOptions(
-		json.WithUnmarshalers(json.UnmarshalFromFunc(
-			func(dec *jsontext.Decoder, _ *telem.TimeStamp) error {
-				return dec.SkipValue()
-			},
-		)),
-	))
-	if err != nil {
+	if s.Due, err = readDay(body, dueField); err != nil {
 		return Scale{}, err
 	}
-	s.Key, s.Name, s.Calibrated, s.Due = uuid.Nil(), env.Name, calibrated, due
+	s.Key, s.Name = uuid.Nil(), env.Name
 	return s, nil
 }

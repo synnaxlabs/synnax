@@ -36,9 +36,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/x/curve"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/query"
@@ -441,6 +443,33 @@ var _ = Describe("Copier", func() {
 	})
 
 	Describe("CreateProject", func() {
+		It("Should copy each scale of the project and no global one", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			line := curve.Curve{Variant: curve.LinearCurve{Slope: 125}}
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Scale.NewWriter(tx).CreateMany(ctx, []scale.Scale{
+					{Name: "TC-12", Curve: line},
+					{
+						Name:       "PT-104",
+						Curve:      line,
+						Calibrated: new(telem.TimeStamp(20454 * telem.Day)),
+						Project:    &p.Key,
+					},
+				})
+			})
+			files := export(ctx, c, p.Key)
+			Expect(slices.Sorted(maps.Keys(files))).To(Equal([]string{
+				"projects/stand 3/project.json",
+				"projects/stand 3/scales/pt-104.json",
+				"synnax.json",
+			}))
+			next := openCore(ctx)
+			made := MustSucceed(create(ctx, next, files, session.CopyOptions{}))
+			Expect(export(ctx, next, made.Project.Key)).To(Equal(files))
+		})
+
 		It("Should make each record on an empty Core, with every link", func(
 			ctx SpecContext,
 		) {
