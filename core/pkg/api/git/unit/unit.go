@@ -196,8 +196,9 @@ func (r CommitRequest) Named() []resource.ID {
 
 // CommitHandler returns the commit route on binder. It commits as unit.Service.Commit
 // does, with the subject as the author. The subject must be a user that can retrieve
-// each record of the commit, and that can update the commit record of the unit, or
-// create it when the unit has none, as an apply of the unit needs.
+// each record of the commit and each record that one links to. It must also be able to
+// update the commit record of the unit, or to create it when the unit has none, as an
+// apply of the unit needs.
 func (s *Service) CommitHandler(
 	binder *bind.Service,
 ) freighter.UnaryHandler[CommitRequest, CommitResponse] {
