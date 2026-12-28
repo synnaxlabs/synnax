@@ -748,8 +748,8 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Lift", func() {
-		It("Should encode the config as the export of its record does", func(
+	Describe("Encode", func() {
+		It("Should encode a decoded config as the export of its record does", func(
 			ctx SpecContext,
 		) {
 			key := createTask(ctx)
@@ -757,21 +757,11 @@ var _ = Describe("Service", func() {
 			Expect(svc.Export(ctx, db, key, &env)).To(Succeed())
 			file := WireRoundTrip(env)
 			body := MustSucceed(file.Decode[msgpack.EncodedJSON]())
-			lifted := imex.Envelope{Version: arcversions.Latest, Type: "t", Name: "n"}
-			Expect(svc.Lift(ctx, arcversions.Latest, body, &lifted)).To(Succeed())
-			Expect(string(MustSucceed(json.Marshal(lifted)))).
+			decoded := MustSucceed(svc.Decode(ctx, arcversions.Latest, body))
+			encoded := imex.Envelope{Version: arcversions.Latest, Type: "t", Name: "n"}
+			Expect(decoded.Encode(&encoded)).To(Succeed())
+			Expect(string(MustSucceed(json.Marshal(encoded)))).
 				To(Equal(string(MustSucceed(json.Marshal(env)))))
-		})
-
-		It("Should refuse a newer version and keep the envelope", func(
-			ctx SpecContext,
-		) {
-			env := imex.Envelope{Type: "t", Name: "n"}
-			before := env
-			Expect(svc.Lift(
-				ctx, arcversions.Latest+1, msgpack.EncodedJSON{}, &env,
-			)).To(MatchError(ContainSubstring("newer than this Core supports")))
-			Expect(env).To(Equal(before))
 		})
 	})
 
@@ -1200,21 +1190,22 @@ var _ = Describe("Service", func() {
 			))
 		})
 
-		It("Should refuse to lift an older entry that it cannot finish", func(
+		It("Should not encode an older entry that only an import can finish", func(
 			ctx SpecContext,
 		) {
 			env := imex.Envelope{Type: "decode_test", Name: "Tank farm"}
 			before := env
-			Expect(decoding.Lift(ctx, 0, msgpack.EncodedJSON{}, &env)).To(SatisfyAll(
+			older := MustSucceed(decoding.Decode(ctx, 0, msgpack.EncodedJSON{}))
+			Expect(older.Encode(&env)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					"version: decode_test version 0 needs a step that only an import takes",
-				)),
+				MatchError(ContainSubstring("version: a decode_test file of this "+
+					"version needs a step that only an import takes")),
 			))
 			Expect(env).To(Equal(before))
-			Expect(decoding.Lift(
-				ctx, arcversions.Latest, msgpack.EncodedJSON{}, &env,
-			)).To(Succeed())
+			current := MustSucceed(decoding.Decode(
+				ctx, arcversions.Latest, msgpack.EncodedJSON{},
+			))
+			Expect(current.Encode(&env)).To(Succeed())
 			Expect(migrated).To(BeEmpty())
 		})
 
