@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError, scale, type Synnax } from "@synnaxlabs/client";
+import { NotFoundError, opcua, scale, type Synnax } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithPolicy,
@@ -24,10 +24,12 @@ import {
   within,
 } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Scale } from "@/feature/scale";
 import { Modals } from "@/platform/modals";
+import { createScale as createUnowned } from "@/platform/scale/testutil";
+import { Tree } from "@/platform/tree";
 import {
   awaitGranted,
   awaitTextEditingElement,
@@ -43,31 +45,40 @@ const client = createTestClient();
 const createScale = async (
   overrides: Partial<scale.New> = {},
 ): Promise<scale.Scale> => {
-  const s = await client.scales.create({
-    name: uniqueName("scale"),
-    inputUnit: "V",
-    outputUnit: "psi",
-    curve: {
-      type: "map",
-      preScaled: { lower: 0, upper: 10 },
-      scaled: { lower: 0, upper: 500 },
-    },
-    ...overrides,
-  });
+  const s = await createUnowned(client, overrides);
   onTestFinished(async () => await client.scales.delete(s.key));
   return s;
 };
 
-const renderScales = async (as: Synnax = client): Promise<void> => {
+/** Creates a task with an input that reads through the scale. */
+const createUser = async (s: scale.Scale): Promise<string> => {
+  const name = uniqueName("task");
+  const { key } = await client.tasks.create({
+    name,
+    type: "opc_read",
+    config: opcua.readConfigZ.parse({
+      channels: [{ key: "a", nodeName: "A", nodeId: "NS=2;I=1", scale: s.key }],
+    }),
+  });
+  onTestFinished(async () => await client.tasks.delete(key));
+  return name;
+};
+
+const renderScales = async (
+  as: Synnax = client,
+  props: Scale.SettingsProps = {},
+): Promise<void> => {
   const { wrapper: Console } = await createConsoleWrapper({ client: as });
   const wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Console>
-      {children}
-      <Modals.Stack />
+      <Tree.Provider items={{}}>
+        {children}
+        <Modals.Stack />
+      </Tree.Provider>
     </Console>
   );
   await act(async () => {
-    render(<Scale.Settings />, { wrapper });
+    render(<Scale.Settings {...props} />, { wrapper });
   });
 };
 
@@ -198,11 +209,59 @@ describe("Scale.Settings", () => {
     expect(screen.queryByText("Rename")).toBeNull();
     await clickAndSettle("Delete");
     const confirm = await screen.findByRole("button", { name: "Delete" });
+    await waitFor(() => expect(confirm.getAttribute("aria-disabled")).toBeNull());
     await act(async () => {
       fireEvent.click(confirm);
     });
     await expect.poll(async () => await deleted(a.key)).toBe(true);
     await expect.poll(async () => await deleted(b.key)).toBe(true);
+  });
+
+  it("should name the tasks that use a scale and refuse to delete it", async () => {
+    const s = await createScale();
+    const task = await createUser(s);
+    await renderScales();
+    await search(s.name);
+    const used = await within(line(s.name)).findByRole("button", { name: "Used by 1" });
+    await act(async () => fireEvent.click(used));
+    expect(await screen.findByText(task)).toBeTruthy();
+    await act(async () => fireEvent.click(used));
+    await openContextMenu(s.name);
+    await clickAndSettle("Delete");
+    expect(await screen.findByText(`${s.name} is in use`)).toBeTruthy();
+    expect(await screen.findByText(task)).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Delete" }).getAttribute("aria-disabled"),
+    ).toBe("true");
+  });
+
+  it("should name each task once when several scales are in use", async () => {
+    const prefix = uniqueName("bulk");
+    const a = await createScale({ name: `${prefix}-a` });
+    await createScale({ name: `${prefix}-b` });
+    const task = await createUser(a);
+    await renderScales();
+    await search(prefix, 2);
+    screen
+      .getAllByRole("checkbox", { name: "Select" })
+      .forEach((box) => fireEvent.click(box));
+    await openContextMenu(a.name);
+    await clickAndSettle("Delete");
+    expect(await screen.findByText("Some of these scales are in use")).toBeTruthy();
+    expect(await screen.findAllByText(task)).toHaveLength(1);
+    expect(
+      screen.getByRole("button", { name: "Delete" }).getAttribute("aria-disabled"),
+    ).toBe("true");
+  });
+
+  it("should open the scale that it is asked to show", async () => {
+    const s = await createScale();
+    const onShowSelected = vi.fn();
+    await renderScales(client, { selected: s.key, onShowSelected });
+    expect(
+      await screen.findByRole("region", { name: `${s.name} fields` }),
+    ).toBeTruthy();
+    await waitFor(() => expect(onShowSelected).toHaveBeenCalled());
   });
 
   it("should show an edit from another client", async () => {

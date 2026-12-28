@@ -61,7 +61,7 @@ export const useDuplicate = ({
   const duplicate = (): void => {
     const s = read();
     if (s == null) return;
-    const items = take(s, selected.current ?? [], "between");
+    const items = take(s, selected.current, "between");
     const { nodes } = items;
     if (nodes.length === 0) return;
     const last = repeatRef.current;

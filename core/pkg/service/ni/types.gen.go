@@ -13,68 +13,6 @@ package ni
 
 import "github.com/synnaxlabs/synnax/pkg/service/ni/versions"
 
-// Units enumerates the engineering units for NI analog channel values.
-type Units = versions.Units
-
-const (
-	// UnitsVolts is volts.
-	UnitsVolts Units = versions.UnitsVolts
-	// UnitsAmps is amperes.
-	UnitsAmps Units = versions.UnitsAmps
-	// UnitsDegF is degrees Fahrenheit.
-	UnitsDegF Units = versions.UnitsDegF
-	// UnitsDegC is degrees Celsius.
-	UnitsDegC Units = versions.UnitsDegC
-	// UnitsDegR is degrees Rankine.
-	UnitsDegR Units = versions.UnitsDegR
-	// UnitsKelvins is kelvins.
-	UnitsKelvins Units = versions.UnitsKelvins
-	// UnitsStrain is strain.
-	UnitsStrain Units = versions.UnitsStrain
-	// UnitsOhms is ohms.
-	UnitsOhms Units = versions.UnitsOhms
-	// UnitsHz is hertz.
-	UnitsHz Units = versions.UnitsHz
-	// UnitsSeconds is seconds.
-	UnitsSeconds Units = versions.UnitsSeconds
-	// UnitsMeters is meters.
-	UnitsMeters Units = versions.UnitsMeters
-	// UnitsInches is inches.
-	UnitsInches Units = versions.UnitsInches
-	// UnitsDegrees is degrees.
-	UnitsDegrees Units = versions.UnitsDegrees
-	// UnitsRadians is radians.
-	UnitsRadians Units = versions.UnitsRadians
-	// UnitsG is acceleration in g.
-	UnitsG Units = versions.UnitsG
-	// UnitsMetersPerSecondSquared is meters per second squared.
-	UnitsMetersPerSecondSquared Units = versions.UnitsMetersPerSecondSquared
-	// UnitsNewtons is newtons.
-	UnitsNewtons Units = versions.UnitsNewtons
-	// UnitsPounds is pounds.
-	UnitsPounds Units = versions.UnitsPounds
-	// UnitsKilogramForce is kilograms of force.
-	UnitsKilogramForce Units = versions.UnitsKilogramForce
-	// UnitsPoundsPerSquareInch is pounds per square inch.
-	UnitsPoundsPerSquareInch Units = versions.UnitsPoundsPerSquareInch
-	// UnitsBar is bar.
-	UnitsBar Units = versions.UnitsBar
-	// UnitsPascals is pascals.
-	UnitsPascals Units = versions.UnitsPascals
-	// UnitsVoltsPerVolt is volts per volt.
-	UnitsVoltsPerVolt Units = versions.UnitsVoltsPerVolt
-	// UnitsMVoltsPerVolt is millivolts per volt.
-	UnitsMVoltsPerVolt Units = versions.UnitsMVoltsPerVolt
-	// UnitsNewtonMeters is newton meters.
-	UnitsNewtonMeters Units = versions.UnitsNewtonMeters
-	// UnitsInchPounds is inch-pounds.
-	UnitsInchPounds Units = versions.UnitsInchPounds
-	// UnitsInchOunces is inch-ounces.
-	UnitsInchOunces Units = versions.UnitsInchOunces
-	// UnitsFootPounds is foot-pounds.
-	UnitsFootPounds Units = versions.UnitsFootPounds
-)
-
 // AccelSensitivityUnits are the units of an accelerometer's sensitivity rating.
 type AccelSensitivityUnits = versions.AccelSensitivityUnits
 
@@ -164,32 +102,6 @@ const (
 	ForceSensitivityUnitsMVoltsPerNewton ForceSensitivityUnits = versions.ForceSensitivityUnitsMVoltsPerNewton
 	// ForceSensitivityUnitsMVoltsPerPound is millivolts per pound.
 	ForceSensitivityUnitsMVoltsPerPound ForceSensitivityUnits = versions.ForceSensitivityUnitsMVoltsPerPound
-)
-
-// PressureUnits are the engineering units for a pressure measurement.
-type PressureUnits = versions.PressureUnits
-
-const (
-	// PressureUnitsPoundsPerSquareInch is pounds per square inch.
-	PressureUnitsPoundsPerSquareInch PressureUnits = versions.PressureUnitsPoundsPerSquareInch
-	// PressureUnitsPascals is pascals.
-	PressureUnitsPascals PressureUnits = versions.PressureUnitsPascals
-	// PressureUnitsBar is bar.
-	PressureUnitsBar PressureUnits = versions.PressureUnitsBar
-)
-
-// TorqueUnits are the engineering units for a torque measurement.
-type TorqueUnits = versions.TorqueUnits
-
-const (
-	// TorqueUnitsNewtonMeters is newton meters.
-	TorqueUnitsNewtonMeters TorqueUnits = versions.TorqueUnitsNewtonMeters
-	// TorqueUnitsInchOunces is inch-ounces.
-	TorqueUnitsInchOunces TorqueUnits = versions.TorqueUnitsInchOunces
-	// TorqueUnitsInchPounds is inch-pounds.
-	TorqueUnitsInchPounds TorqueUnits = versions.TorqueUnitsInchPounds
-	// TorqueUnitsFootPounds is foot-pounds.
-	TorqueUnitsFootPounds TorqueUnits = versions.TorqueUnitsFootPounds
 )
 
 // ResistanceConfig selects the number of wires used for a resistance measurement.
@@ -341,44 +253,7 @@ const (
 	ChargeUnitsPicoCoulombs ChargeUnits = versions.ChargeUnitsPicoCoulombs
 )
 
-// Scale determines how raw sensor values are transformed to engineering units.
-type Scale = versions.Scale
-
-// ScaleVariant is implemented by every Scale variant.
-type ScaleVariant = versions.ScaleVariant
-
-// ScaleType is the "type" value that selects a variant of Scale.
-type ScaleType = versions.ScaleType
-
-const (
-	// LinearScaleType maps raw values to engineering units with a slope and intercept.
-	LinearScaleType ScaleType = versions.LinearScaleType
-	// MapScaleType maps a raw range linearly onto a scaled range.
-	MapScaleType ScaleType = versions.MapScaleType
-	// TableScaleType maps raw values to engineering units via a lookup table.
-	TableScaleType ScaleType = versions.TableScaleType
-	// PolynomialScaleType maps raw values to engineering units with a polynomial.
-	PolynomialScaleType ScaleType = versions.PolynomialScaleType
-	// NoneScaleType applies no scaling; the raw value is used directly.
-	NoneScaleType ScaleType = versions.NoneScaleType
-)
-
-// LinearScale maps raw values to engineering units with a slope and intercept.
-type LinearScale = versions.LinearScale
-
-// MapScale maps a raw range linearly onto a scaled range.
-type MapScale = versions.MapScale
-
-// TableScale maps raw values to engineering units via a lookup table.
-type TableScale = versions.TableScale
-
-// PolynomialScale maps raw values to engineering units with a polynomial.
-type PolynomialScale = versions.PolynomialScale
-
-// NoneScale applies no scaling; the raw value is used directly.
-type NoneScale = versions.NoneScale
-
-// MinMaxVal bounds the expected signal range in scaled units.
+// MinMaxVal bounds the expected signal range.
 type MinMaxVal = versions.MinMaxVal
 
 // Terminal configures the terminal wiring of an analog input channel.
@@ -396,21 +271,8 @@ type VoltageExcitation = versions.VoltageExcitation
 // Bridge configures the wiring and nominal resistance of a bridge-based sensor.
 type Bridge = versions.Bridge
 
-// BridgePolynomial scales bridge electrical output to physical units with a polynomial.
-type BridgePolynomial = versions.BridgePolynomial
-
 // Resistance configures the wiring of a resistance measurement.
 type Resistance = versions.Resistance
-
-// Table scales bridge electrical output to physical units with a lookup table.
-type Table = versions.Table
-
-// TwoPointLin scales bridge electrical output to physical units between two calibration
-// points.
-type TwoPointLin = versions.TwoPointLin
-
-// CustomScale applies a user-defined scale to the raw measurement.
-type CustomScale = versions.CustomScale
 
 // BaseAIChannel carries the fields every NI analog input channel shares.
 type BaseAIChannel = versions.BaseAIChannel
@@ -434,25 +296,11 @@ type AIBridgeChannel = versions.AIBridgeChannel
 // AICurrentChannel reads a current.
 type AICurrentChannel = versions.AICurrentChannel
 
-// AIForceBridgeTableChannel reads force from a bridge with a calibration table.
-type AIForceBridgeTableChannel = versions.AIForceBridgeTableChannel
-
-// AIForceBridgeTwoPointLinChannel reads force from a bridge with two-point linear
-// calibration.
-type AIForceBridgeTwoPointLinChannel = versions.AIForceBridgeTwoPointLinChannel
-
 // AIForceIEPEChannel reads force from an IEPE sensor.
 type AIForceIEPEChannel = versions.AIForceIEPEChannel
 
 // AIMicrophoneChannel reads sound pressure from a microphone.
 type AIMicrophoneChannel = versions.AIMicrophoneChannel
-
-// AIPressureBridgeTableChannel reads pressure from a bridge with a calibration table.
-type AIPressureBridgeTableChannel = versions.AIPressureBridgeTableChannel
-
-// AIPressureBridgeTwoPointLinChannel reads pressure from a bridge with two-point linear
-// calibration.
-type AIPressureBridgeTwoPointLinChannel = versions.AIPressureBridgeTwoPointLinChannel
 
 // AIResistanceChannel reads a resistance.
 type AIResistanceChannel = versions.AIResistanceChannel
@@ -468,13 +316,6 @@ type AITempBuiltinChannel = versions.AITempBuiltinChannel
 
 // AIThermocoupleChannel reads temperature from a thermocouple.
 type AIThermocoupleChannel = versions.AIThermocoupleChannel
-
-// AITorqueBridgeTableChannel reads torque from a bridge with a calibration table.
-type AITorqueBridgeTableChannel = versions.AITorqueBridgeTableChannel
-
-// AITorqueBridgeTwoPointLinChannel reads torque from a bridge with two-point linear
-// calibration.
-type AITorqueBridgeTwoPointLinChannel = versions.AITorqueBridgeTwoPointLinChannel
 
 // AIVelocityIEPEChannel reads velocity from an IEPE sensor.
 type AIVelocityIEPEChannel = versions.AIVelocityIEPEChannel
@@ -492,25 +333,14 @@ type AIChargeChannel = versions.AIChargeChannel
 // AICurrentRMSChannel reads RMS current.
 type AICurrentRMSChannel = versions.AICurrentRMSChannel
 
-// AIForceBridgePolynomialChannel reads force from a bridge with polynomial calibration.
-type AIForceBridgePolynomialChannel = versions.AIForceBridgePolynomialChannel
-
 // AIFreqVoltageChannel reads frequency from a voltage signal.
 type AIFreqVoltageChannel = versions.AIFreqVoltageChannel
-
-// AIPressureBridgePolynomialChannel reads pressure from a bridge with polynomial
-// calibration.
-type AIPressureBridgePolynomialChannel = versions.AIPressureBridgePolynomialChannel
 
 // AIThermistorIExChannel reads temperature from a current-excited thermistor.
 type AIThermistorIExChannel = versions.AIThermistorIExChannel
 
 // AIThermistorVExChannel reads temperature from a voltage-excited thermistor.
 type AIThermistorVExChannel = versions.AIThermistorVExChannel
-
-// AITorqueBridgePolynomialChannel reads torque from a bridge with polynomial
-// calibration.
-type AITorqueBridgePolynomialChannel = versions.AITorqueBridgePolynomialChannel
 
 // AIVoltageRMSChannel reads RMS voltage.
 type AIVoltageRMSChannel = versions.AIVoltageRMSChannel
@@ -776,3 +606,6 @@ const (
 // CommandedAOChannel carries the command and state channels of a commanded analog
 // output.
 type CommandedAOChannel = versions.CommandedAOChannel
+
+// Scaled holds the scale of a port.
+type Scaled = versions.Scaled

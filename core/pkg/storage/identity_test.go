@@ -558,6 +558,21 @@ var _ = Describe("Cesium identity", func() {
 				To(ContainElement(HavePrefix("cesium/")))
 		})
 
+	It("Should refuse a metadata store whose Cesium identity is malformed", func(
+		ctx SpecContext,
+	) {
+		cfg := storage.LayerConfig{
+			Dirname:     newDataDir(),
+			Version:     "0.63.0",
+			LogFileSize: LogFileSize,
+		}
+		l, closeLayer := MustSucceed2(openOnLog(ctx, cfg))
+		Expect(l.KV.Set(ctx, []byte("cesium.identity"), []byte("cat"))).To(Succeed())
+		Expect(closeLayer()).To(Succeed())
+		Expect(storage.OpenLayer(ctx, cfg)).Error().
+			To(MatchError(ContainSubstring("the Cesium identity has 3 bytes, not 8")))
+	})
+
 	It("Should refuse a root of another database outside an update that converts, "+
 		"name both ways on, and move no file", func(ctx SpecContext) {
 		dir := newDataDir()

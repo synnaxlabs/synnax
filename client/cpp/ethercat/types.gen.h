@@ -19,6 +19,7 @@
 
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/ethercat/slave/types.gen.h"
+#include "client/cpp/scale/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
@@ -113,11 +114,9 @@ struct EntryReadChannel : public BaseReadChannel {
     /// @brief calibrated is true when the Driver turns the raw counts of the entry into
     /// physical values, with the gain and offset that the slave stores for the entry.
     bool calibrated = false;
-    /// @brief scale is the scale applied to raw samples after acquisition. A scaled
-    /// channel writes to a float Synnax channel.
-    ::synnax::task::Scale scale = ::synnax::task::Scale{
-        std::in_place_type<::synnax::task::NoneScale>
-    };
+    /// @brief scale is the key of the scale that turns the reading into the value of
+    /// the channel, if any.
+    std::optional<::synnax::scale::Key> scale;
 
     static EntryReadChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

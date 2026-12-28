@@ -24,7 +24,7 @@ import {
 } from "@/feature/kafka/cluster/queries";
 import { INTEGRATION_KEY, MAKE, SCAN_TYPE } from "@/feature/kafka/cluster/scan";
 import { Address } from "@/platform/address";
-import { Device as PlatformDevice } from "@/platform/device";
+import { Device } from "@/platform/device";
 import { Secret } from "@/platform/secret";
 import { TLS } from "@/platform/tls";
 
@@ -166,17 +166,17 @@ const AuthFields = (): ReactElement => {
   );
 };
 
-const useConnectForm = PlatformDevice.createUseConnectForm({
+const useConnectForm = Device.createUseConnectForm({
   useForm,
   integration: INTEGRATION_KEY,
   name: "Kafka",
   initialValues: ZERO_FORM_VALUES,
 });
 
-const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
+const Connect = (props: Device.ConnectProps): ReactElement => {
   const result = useConnectForm(props);
   return (
-    <PlatformDevice.ConnectForm
+    <Device.ConnectForm
       {...result}
       icon={<Icon.Logo.Kafka />}
       header={HEADER}
@@ -186,22 +186,19 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
     >
       <Form.Section title="Connection">
         <BrokersField />
-        <PlatformDevice.RackField integration={INTEGRATION_KEY} />
+        <Device.RackField integration={INTEGRATION_KEY} />
       </Form.Section>
       <Form.Section title="Security">
         <TransportFields />
         <AuthFields />
       </Form.Section>
-    </PlatformDevice.ConnectForm>
+    </Device.ConnectForm>
   );
 };
 
-export const useConnectModal = PlatformDevice.createConnectModal(
-  Connect,
-  INTEGRATION_KEY,
-);
+export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KEY);
 
-export const NETWORK: PlatformDevice.Network = {
+export const NETWORK: Device.Network = {
   key: INTEGRATION_KEY,
   name: "Kafka",
   title: "Kafka cluster",

@@ -33,6 +33,7 @@
 #include "x/cpp/telem/telem.h"
 
 #include "driver/common/common.h"
+#include "driver/common/input.h"
 #include "driver/common/read_task.h"
 #include "driver/common/status.h"
 #include "driver/logix/address/address.h"
@@ -51,7 +52,6 @@ struct InputChan {
     /// @brief the name of the tag as the user typed it.
     std::string tag;
     address::Address address;
-    synnax::channel::Channel ch;
 };
 
 struct ReadTaskConfig : common::BaseReadTaskConfig {
@@ -60,6 +60,8 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// skips the read for every stored channel.
     bool nan_fill_enabled = false;
     std::vector<InputChan> channels;
+    /// @brief the input of each of channels, by position.
+    std::vector<common::Input> inputs;
     /// @brief the number of samples to read on each iteration.
     std::size_t samples_per_chan = 0;
 
@@ -86,7 +88,8 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             else if (!claimed.insert(channel.channel).second)
                 cp.field_err("channel", "another channel in the task reads into it");
             bindings.emplace_back(cp, channel.channel);
-            this->channels.push_back({channel.tag, std::move(address), {}});
+            this->channels.push_back({channel.tag, std::move(address)});
+            this->inputs.push_back({.scale = channel.scale});
         });
         if (this->channels.empty())
             parser.field_err("channels", "task must have at least one enabled channel");
@@ -110,16 +113,10 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                     "channel",
                     "must be a numeric channel, not a " + dt.name() + " channel"
                 );
-            this->channels[i].ch = std::move(retrieved[i]);
+            this->inputs[i].ch = std::move(retrieved[i]);
         }
-    }
-
-    [[nodiscard]] std::vector<synnax::channel::Channel> sy_channels() const {
-        std::vector<synnax::channel::Channel> chs;
-        chs.reserve(this->channels.size());
-        for (const auto &ch: this->channels)
-            chs.push_back(ch.ch);
-        return chs;
+        if (const auto scale_err = common::bind_curves(client->scales, this->inputs))
+            parser.field_err("channels", scale_err.data());
     }
 
     static std::pair<ReadTaskConfig, x::errors::Error> parse(
@@ -204,15 +201,16 @@ class ReadTaskSource final : public common::Source {
         std::vector<std::optional<x::telem::SampleValue>> values(readings.size());
         bool skipped = false;
         for (std::size_t i = 0; i < readings.size(); i++) {
-            const auto &ch = this->cfg.channels[i].ch;
+            const auto &input = this->cfg.inputs[i];
+            const auto &ch = input.ch;
+            const auto read_type = input.read_type();
             auto [value, problem] = readings[i];
             if (!problem) {
-                std::tie(value, problem) = x::telem::convert(value, ch.data_type);
+                std::tie(value, problem) = x::telem::convert(value, read_type);
                 if (problem)
                     problem = x::errors::Error(
                         problem,
-                        "its value does not fit in a " + ch.data_type.name() +
-                            " channel"
+                        "its value does not fit in a " + read_type.name() + " channel"
                     );
             }
             if (!problem) {
@@ -222,13 +220,13 @@ class ReadTaskSource final : public common::Source {
             if (!this->faults[i]) this->faults[i] = problem;
             if (this->cfg.nan_fill_enabled && (ch.data_type == x::telem::FLOAT32_T ||
                                                ch.data_type == x::telem::FLOAT64_T))
-                values[i] = ch.data_type.cast(std::numeric_limits<double>::quiet_NaN());
+                values[i] = read_type.cast(std::numeric_limits<double>::quiet_NaN());
             else if (!ch.is_virtual)
                 skipped = true;
         }
         for (std::size_t i = 0; i < values.size(); i++)
             if (values[i].has_value() &&
-                (this->cfg.channels[i].ch.is_virtual || !skipped))
+                (this->cfg.inputs[i].ch.is_virtual || !skipped))
                 this->samples[i].write(values[i].value());
         if (!skipped) this->stamps.push_back(time);
         return x::errors::NIL;
@@ -266,20 +264,20 @@ public:
         locator(std::move(client), this->cfg.controller),
         groups(std::move(groups)),
         timer(this->cfg.sample_rate) {
-        this->samples.reserve(this->cfg.channels.size());
-        for (const auto &ch: this->cfg.channels)
-            this->samples.emplace_back(ch.ch.data_type, this->cfg.samples_per_chan);
+        this->samples.reserve(this->cfg.inputs.size());
+        for (const auto &input: this->cfg.inputs)
+            this->samples.emplace_back(input.read_type(), this->cfg.samples_per_chan);
     }
 
     [[nodiscard]] synnax::framer::WriterConfig writer_config() const override {
         return common::one_group_writer_config(
-            this->cfg.sy_channels(),
+            common::channels_of(this->cfg.inputs),
             common::data_saving_writer_mode(this->cfg.data_saving_disabled)
         );
     }
 
-    [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override {
-        return this->cfg.sy_channels();
+    [[nodiscard]] std::vector<common::Input> inputs() const override {
+        return this->cfg.inputs;
     }
 
     /// @brief retrieves the controller again, so a new address takes effect. A
@@ -314,18 +312,22 @@ public:
             this->wait(breaker);
         }
         fr.clear();
-        const auto timed = std::ranges::any_of(this->cfg.channels, [](const auto &ch) {
-            return !ch.ch.is_virtual;
+        const auto timed = std::ranges::any_of(this->cfg.inputs, [](const auto &in) {
+            return !in.ch.is_virtual;
         });
         for (std::size_t i = 0; i < this->samples.size(); i++)
             if (!this->samples[i].empty())
-                fr.emplace(this->cfg.channels[i].ch.key, this->samples[i].deep_copy());
+                fr.emplace(this->cfg.inputs[i].ch.key, this->samples[i].deep_copy());
         if (timed && !this->stamps.empty())
             fr.emplace_time(0, x::telem::Series(this->stamps));
         Problems problems;
         for (std::size_t i = 0; i < this->faults.size(); i++)
-            if (const auto &[tag, _, ch] = this->cfg.channels[i]; this->faults[i])
-                problems.add(ch.name, tag, this->faults[i]);
+            if (this->faults[i])
+                problems.add(
+                    this->cfg.inputs[i].ch.name,
+                    this->cfg.channels[i].tag,
+                    this->faults[i]
+                );
         res.warning = problems.warning("Received bad values");
         if (this->slow() && res.warning.empty()) res.warning = SLOW_WARNING;
         return res;
