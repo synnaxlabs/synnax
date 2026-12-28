@@ -815,10 +815,14 @@ export default class Synnax extends framer.Client {
       cache,
       statuses: this.statuses,
       connect: (key) =>
-        new Synnax(params, {
-          root: transport.linkedRoot(key),
-          loadToken: async () => await this.auth.liveToken(),
-        }),
+        // The environment can name another Core by now, which must not get the token.
+        new Synnax(
+          { ...params, host, port, insecure, caCert, secure: undefined },
+          {
+            root: transport.linkedRoot(key),
+            loadToken: async () => await this.auth.liveToken(),
+          },
+        ),
     });
     this.labjack = new labjack.Client({ unary, cache, statuses: this.statuses });
     this.mqtt = new mqtt.Client({ unary, cache, statuses: this.statuses });

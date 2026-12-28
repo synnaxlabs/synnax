@@ -33,9 +33,6 @@ var _ = Describe("DropCredentials", func() {
 		},
 		Entry("with a token", "Authorization"),
 		Entry("with a cookie", "Cookie"),
-		Entry("with the page that sent it", "Origin"),
-		Entry("with the address of the page", "Referer"),
-		Entry("with how the page sent it", "Sec-Fetch-Site"),
 	)
 
 	DescribeTable("Should remove the token from the subprotocols",

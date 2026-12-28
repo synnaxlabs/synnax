@@ -60,15 +60,10 @@ func subprotocolToken(header string) (string, bool) {
 }
 
 // DropCredentials removes from r each place where a client can put its session token:
-// the Authorization and Cookie headers, a WebSocket subprotocol, and a query param. It
-// also removes what says which page sent r, so that another server can answer r.
+// the Authorization and Cookie headers, a WebSocket subprotocol, and a query param.
 func DropCredentials(r *http.Request) {
-	for name := range r.Header {
-		if name == headerAuthorization || name == headerCookie || name == "Referer" ||
-			setByBrowser(name) {
-			r.Header.Del(name)
-		}
-	}
+	r.Header.Del(headerAuthorization)
+	r.Header.Del(headerCookie)
 	var kept []string
 	for _, header := range r.Header.Values(headerSecWebSocketProtocol) {
 		for entry := range strings.SplitSeq(header, ",") {

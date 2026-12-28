@@ -17,6 +17,7 @@ import (
 	"net/http/httputil"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"uuid"
 
@@ -237,10 +238,11 @@ var _ = Describe("Pass", func() {
 		// The default client follows a redirect.
 		return MustSucceed(httptestutil.Send(http.DefaultTransport.RoundTrip, req))
 	}
-	// refusal returns the error that a call to path gets.
-	refusal := func(ctx context.Context, path string) error {
+	// refusalOf returns the error that req gets, and refusal the error of a call to
+	// path.
+	refusalOf := func(req *http.Request) error {
 		GinkgoHelper()
-		got := send(newRequest(ctx, http.MethodPost, path, ""))
+		got := send(req)
 		Expect(got.StatusCode).To(Equal(http.StatusBadRequest))
 		var payload errors.Payload
 		Expect(json.Codec.Decode(got.Body, &payload)).To(Succeed())
@@ -252,27 +254,23 @@ var _ = Describe("Pass", func() {
 			freighter.ErrorProvider(),
 		).Decode(payload)
 	}
+	refusal := func(ctx context.Context, path string) error {
+		GinkgoHelper()
+		return refusalOf(newRequest(ctx, http.MethodPost, path, ""))
+	}
 	call := func(ctx context.Context) httptestutil.Response {
 		GinkgoHelper()
 		return send(newRequest(ctx, http.MethodPost, "channel/retrieve", "{}"))
 	}
-	// stream opens a WebSocket to Core A, which sends back what it gets.
-	stream := func(ctx context.Context) *ws.Conn {
+	// openStream opens a WebSocket to Core A, which serves it.
+	openStream := func(ctx context.Context, serve func(*ws.Conn)) *ws.Conn {
 		GinkgoHelper()
 		a.api = func(w http.ResponseWriter, r *http.Request) {
 			defer GinkgoRecover()
 			upgrader := ws.Upgrader{Subprotocols: []string{"synnax.v1"}}
 			c := MustSucceed(upgrader.Upgrade(w, r, nil))
 			defer func() { Expect(c.Close()).To(Succeed()) }()
-			for {
-				kind, msg, err := c.ReadMessage()
-				if err != nil {
-					return
-				}
-				if err := c.WriteMessage(kind, msg); err != nil {
-					return
-				}
-			}
+			serve(c)
 		}
 		dialer := &ws.Dialer{Subprotocols: []string{"synnax.v1"}}
 		c, _ := MustSucceed2(fhttptestutil.Dial(
@@ -282,6 +280,21 @@ var _ = Describe("Pass", func() {
 			Expect(c.Close()).To(Or(Succeed(), MatchError(ContainSubstring("closed"))))
 		})
 		return c
+	}
+	// stream opens a WebSocket to Core A, which sends back what it gets.
+	stream := func(ctx context.Context) *ws.Conn {
+		GinkgoHelper()
+		return openStream(ctx, func(c *ws.Conn) {
+			for {
+				kind, msg, err := c.ReadMessage()
+				if err != nil {
+					return
+				}
+				if err := c.WriteMessage(kind, msg); err != nil {
+					return
+				}
+			}
+		})
 	}
 	exchange := func(c *ws.Conn, msg string) {
 		GinkgoHelper()
@@ -356,6 +369,21 @@ var _ = Describe("Pass", func() {
 			Entry("with an escaped slash", "channel/..%2F..%2Fname"),
 			Entry("with an escaped backslash", "channel/..%5C..%5Cname"),
 			Entry("with one dot", "./channel"),
+		)
+
+		DescribeTable("Should be refused when it opens a link",
+			func(ctx SpecContext, path string) {
+				req := newRequest(ctx, http.MethodGet, path+"?serve=true", "")
+				req.Header.Set("Connection", "Upgrade")
+				req.Header.Set("Upgrade", "synnax-link")
+				Expect(refusalOf(req)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("Upgrade: must be websocket")),
+				))
+				Expect(a.guests.count()).To(BeZero())
+			},
+			Entry("to the other Core", "link/connect"),
+			Entry("to a Core behind it", "link/"+uuid.New().String()+"/link/connect"),
 		)
 
 		It("Should be refused when its path names more than 8 links",
@@ -620,6 +648,23 @@ var _ = Describe("Pass", func() {
 			}()).To(MatchError(ContainSubstring("EOF")))
 			Eventually(a.guests.scopes).Should(BeEmpty())
 		}, SpecTimeout(30*time.Second))
+
+		It("Should end when the person stops reading", func(ctx SpecContext) {
+			var sent atomic.Int64
+			openStream(ctx, func(c *ws.Conn) {
+				for c.WriteMessage(ws.BinaryMessage, make([]byte, 64<<10)) == nil {
+					sent.Add(1)
+				}
+			})
+			last := int64(0)
+			Eventually(func() bool {
+				before := last
+				last = sent.Load()
+				return last > 0 && last == before
+			}, 10*time.Second, 200*time.Millisecond).Should(BeTrue())
+			end(auth.ErrSessionEnded)
+			Eventually(a.guests.scopes, 20*time.Second).Should(BeEmpty())
+		}, SpecTimeout(30*time.Second))
 	})
 
 	Describe("A call that cannot pass", func() {
@@ -654,6 +699,18 @@ var _ = Describe("Pass", func() {
 			a.line.cut()
 			Eventually(b.statusOf).WithArguments(ctx, key).Should(beDown(""))
 			Expect(refusal(ctx, "channel/retrieve")).To(MatchError(link.ErrDown))
+		})
+
+		It("Should name the link before this Core has tried it", func(ctx SpecContext) {
+			c := openCore(ctx, "Core C")
+			call := link.PassedCall{
+				Link: c.dial(ctx, a, "Core A", false), Path: "channel/retrieve",
+			}
+			Expect(c.link.Pass(
+				httptest.NewRecorder(), newRequest(ctx, http.MethodPost, "", ""), call,
+			)).To(SatisfyAll(
+				MatchError(link.ErrDown), MatchError(HavePrefix("Core A: ")),
+			))
 		})
 
 		It("Should fail with ErrNotFound for a link that does not exist",

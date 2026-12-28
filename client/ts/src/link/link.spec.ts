@@ -153,6 +153,14 @@ describe("Link", () => {
       await expect(linked.links.retrieve({ key })).resolves.toMatchObject({ name });
     });
 
+    it("should open the links of the linked Core", async () => {
+      const { linked } = await open();
+      const further = await linked.links.open(key);
+      onTestFinished(async () => await further.close());
+      const { key: created, name } = await call(further);
+      await expect(client.channels.retrieve(created)).resolves.toMatchObject({ name });
+    });
+
     it("should refuse a link that does not exist", async () => {
       await expect(client.links.open(uuid.create())).rejects.toThrow(NotFoundError);
     });
@@ -180,6 +188,14 @@ describe("Link", () => {
       const { key: created, name } = await call(client);
       await expect(linked.channels.retrieve(created)).resolves.toMatchObject({ name });
       await expect(call(linked)).rejects.toThrow(AccessDeniedError);
+    });
+
+    it("should end no session when the linked client logs out", async () => {
+      const { linked, calls } = await open();
+      await call(linked);
+      await linked.auth.logOut();
+      expect(calls("/auth/session/delete")).toEqual(0);
+      await expect(call(linked)).resolves.toBeDefined();
     });
 
     it("should keep the login of the client when it closes", async () => {

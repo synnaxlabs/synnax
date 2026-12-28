@@ -10,16 +10,19 @@
 package link
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"io"
 	"maps"
+	"net"
 	nethttp "net/http"
 	"net/http/httputil"
 	"net/textproto"
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -34,6 +37,8 @@ const (
 	maxPassedLinks = 8
 	// maxRefusalSize bounds the part of an answer that is read to find a refusal.
 	maxRefusalSize = 4 << 10
+	// streamWriteTimeout bounds each write to the stream of a person.
+	streamWriteTimeout = 10 * time.Second
 )
 
 // PassedCall is a request of a person here to the API of another Core.
@@ -54,7 +59,8 @@ type PassedCall struct {
 // Pass returns an error only before it writes to w: a validation error for a path that
 // it refuses, ErrDown or ErrRelease when the call never left this Core, and an error
 // that wraps freighter.ErrInterrupted when the other Core may have acted on it. Pass
-// never sends a call twice. The caller checks that the person may use the link.
+// never sends a call with a body twice. The caller checks that the person may use the
+// link.
 func (s *Service) Pass(
 	w nethttp.ResponseWriter,
 	r *nethttp.Request,
@@ -64,15 +70,23 @@ func (s *Service) Pass(
 	if err != nil {
 		return err
 	}
+	// A Core opens a link with another protocol. The other Core would take the person
+	// for this Core, and log in to them with its own key.
+	if isStream(r) && !strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+		return validate.PathedError(
+			errors.Wrap(validate.ErrValidation, "must be websocket"), "Upgrade",
+		)
+	}
 	p, ok := s.peer(call.Link)
 	if !ok {
+		var l Link
 		if err := s.NewRetrieve().
 			Where(MatchKeys(call.Link)).
-			Entry(new(Link)).
+			Entry(&l).
 			Exec(r.Context(), s.cfg.DB); err != nil {
 			return err
 		}
-		return ErrDown
+		return errors.Wrap(ErrDown, l.Name)
 	}
 	g, err := s.enterAsGuest(r.Context(), p, call.Session, isStream(r))
 	if err != nil {
@@ -100,8 +114,34 @@ func (s *Service) Pass(
 			err = e
 		},
 	}
-	proxy.ServeHTTP(w, r)
+	proxy.ServeHTTP(personWriter{w}, r)
 	return err
+}
+
+// personWriter ends the stream of a person who stops reading. ReverseProxy would wait
+// for them without a limit, and hold up the stop of this Core.
+type personWriter struct{ nethttp.ResponseWriter }
+
+// Unwrap returns the writer below w to http.ResponseController.
+func (w personWriter) Unwrap() nethttp.ResponseWriter { return w.ResponseWriter }
+
+// Hijack implements http.Hijacker.
+func (w personWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	c, buffered, err := nethttp.NewResponseController(w.ResponseWriter).Hijack()
+	if err != nil {
+		return nil, nil, err
+	}
+	return personConn{c}, buffered, nil
+}
+
+type personConn struct{ net.Conn }
+
+// Write implements net.Conn.
+func (c personConn) Write(p []byte) (int, error) {
+	if err := c.SetWriteDeadline(time.Now().Add(streamWriteTimeout)); err != nil {
+		return 0, err
+	}
+	return c.Conn.Write(p)
 }
 
 func isStream(r *nethttp.Request) bool { return r.Header.Get("Upgrade") != "" }
