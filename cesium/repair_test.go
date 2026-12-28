@@ -1391,13 +1391,25 @@ var _ = Describe("Repair", func() {
 		session(ctx, func(db *cesium.DB) {
 			commitFrames(ctx, db, keys, 10*telem.SecondTS,
 				frameAt(keys, append(dense(10, 11), dense(12, 13)...)))
-			for _, at := range []telem.TimeStamp{10, 12} {
-				ids := segmentIDs(data)
-				Expect(ids).To(HaveLen(1))
-				del(ctx, db, keys, at, at+1)
-				Eventually(func() []uint64 { return segmentIDs(data) }).
-					Should(SatisfyAll(HaveLen(1), Not(Equal(ids))))
+			// compact deletes the second at of chs, and waits for the copy of each
+			// file.
+			compact := func(at telem.TimeStamp, chs ...cesium.ChannelKey) {
+				GinkgoHelper()
+				var old []uint64
+				for _, key := range chs {
+					old = append(old, segmentIDs(key)...)
+				}
+				Expect(old).To(HaveLen(len(chs)))
+				del(ctx, db, chs, at, at+1)
+				for i, key := range chs {
+					Eventually(func() []uint64 { return segmentIDs(key) }).
+						Should(SatisfyAll(HaveLen(1), Not(ContainElement(old[i]))))
+				}
 			}
+			// The second delete cuts the copy that the first one left of the data, and
+			// takes its stamps out of the clock file.
+			compact(10, data)
+			compact(12, idx, data)
 		})
 		var copies int
 		walkLog(1, func(r log.Record) {
@@ -1410,7 +1422,7 @@ var _ = Describe("Repair", func() {
 		rep := MustSucceed(repair(ctx, yes))
 		Expect(rep.Skipped).To(HaveExactElements(HaveField("Kind", "Seal")))
 		Expect(rep.Unrecovered).To(BeEmpty())
-		expectRead(ctx, seconds(11, 13), []int64{11, 13})
+		expectRead(ctx, append(dense(10, 11), seconds(13)...), []int64{11, 13})
 	})
 
 	It("Should set aside the file of a segment whose Create the state refuses", func(
