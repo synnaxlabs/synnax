@@ -341,6 +341,10 @@ func (s *Service) DiskUsage(
 	return s.cfg.Framer.DiskUsage(ctx, keys, timeRanges...)
 }
 
+// DiskSpace returns the space of the disk that holds the samples, or false when it is
+// not known, as for samples in memory.
+func (s *Service) DiskSpace() (framer.DiskSpace, bool) { return s.cfg.Framer.DiskSpace() }
+
 // OnHistoryChange registers handler to receive every HistoryChange to channels stored
 // on this Core. A writer or a delete waits for the handler, so the handler must be
 // fast. The returned function unregisters the handler.

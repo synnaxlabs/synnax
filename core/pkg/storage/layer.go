@@ -384,6 +384,17 @@ func (s *Layer) Run(ctx context.Context) error {
 // concurrent use.
 func (s *Layer) DiskFull() bool { return s.disk != nil && s.disk.full.Load() }
 
+// DiskSpace returns the newest reading of the disk that holds the telemetry. The first
+// reading comes in OpenLayer, and then one each second while Run runs. DiskSpace
+// returns false for a Layer with InMemory true and when OpenLayer cannot read the disk.
+// It never blocks and is safe for concurrent use.
+func (s *Layer) DiskSpace() (DiskSpace, bool) {
+	if s.disk == nil {
+		return DiskSpace{}, false
+	}
+	return *s.disk.space.Load(), true
+}
+
 // Close closes the Layer, releasing the lock on the storage directory. Close
 // must be called when the Layer is no longer in use, and after Run returns. The caller
 // must ensure that all routines interacting with the Layer have finished before calling
