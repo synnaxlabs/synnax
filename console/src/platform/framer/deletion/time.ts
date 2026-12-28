@@ -26,7 +26,7 @@ const MONTH = 30 * DAY;
 const YEAR = 365 * DAY;
 
 /** The shortest time that the timeline zooms to. */
-export const MIN_VIEW = 2 * SECOND;
+const MIN_VIEW = 2 * SECOND;
 
 const BY_START = compare.by<View, number>(({ start }) => start, compare.numbers);
 
@@ -35,14 +35,14 @@ export const viewOf = ({ start, end }: TimeRange): View => ({
   end: Number(end.valueOf()),
 });
 
-export const toTimeStamp = (time: number): TimeStamp =>
+const toTimeStamp = (time: number): TimeStamp =>
   new TimeStamp(BigInt(Math.round(time)));
 
 export const toTimeRange = ({ start, end }: View): TimeRange =>
   new TimeRange(toTimeStamp(start), toTimeStamp(end));
 
 /** Adds a share of the view to each of its ends, and at least the minimum. */
-export const pad = ({ start, end }: View, share: number, min: number): View => {
+const pad = ({ start, end }: View, share: number, min: number): View => {
   const by = Math.max((end - start) * share, min);
   return { start: start - by, end: end + by };
 };

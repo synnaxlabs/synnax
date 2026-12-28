@@ -33,7 +33,7 @@ export interface Branch extends Named {
 
 export const ROOT = "all";
 
-export const EMPTY: Branch = {
+const EMPTY: Branch = {
   key: ROOT,
   name: "All channels",
   path: "",
@@ -122,7 +122,7 @@ export const build = (
   return root;
 };
 
-export const leavesOf = ({ branches, leaves }: Branch): Leaf[] => [
+const leavesOf = ({ branches, leaves }: Branch): Leaf[] => [
   ...branches.flatMap(leavesOf),
   ...leaves,
 ];
