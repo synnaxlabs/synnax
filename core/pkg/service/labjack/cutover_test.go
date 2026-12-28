@@ -177,9 +177,9 @@ var _ = Describe("Cutover", func() {
 		createLegacy(ctx, legacy.Device{
 			Key: "470010001",
 			Properties: msgpack.EncodedJSON{
-				"identifier":      "t7",
-				"readIndex":       keys[0],
-				"writeStateIndex": keys[1],
+				"identifier":        "t7",
+				"read_index":        keys[0],
+				"write_state_index": keys[1],
 				"AI": map[string]any{
 					"channels": map[string]any{"AIN0": keys[2]},
 				},
@@ -218,8 +218,8 @@ var _ = Describe("Cutover", func() {
 		createLegacy(ctx, legacy.Device{
 			Key: "470010001",
 			Properties: msgpack.EncodedJSON{
-				"readIndex":       999998,
-				"writeStateIndex": 999999,
+				"read_index":        999998,
+				"write_state_index": 999999,
 				"AO": map[string]any{"channels": map[string]any{
 					"DAC0": map[string]any{"command": 999997},
 					"DAC1": map[string]any{"command": keys[0], "state": 999996},
@@ -251,7 +251,7 @@ var _ = Describe("Cutover", func() {
 			Key:   "480010001",
 			Model: "LJM_dtT8",
 			Properties: msgpack.EncodedJSON{
-				"readIndex": keys[0],
+				"read_index": keys[0],
 				"AI": map[string]any{
 					"channels": map[string]any{"AIN0": keys[1]},
 				},

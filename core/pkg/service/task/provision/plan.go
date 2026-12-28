@@ -17,9 +17,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/project"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
@@ -218,20 +215,11 @@ func (p planner) place(
 	snap gorp.Snapshot,
 	ch *channel.Channel,
 ) error {
-	folder := p.task.ChannelGroup
-	if folder == nil {
-		return nil
-	}
-	owner, err := project.GroupProject(ctx, snap, folder, resource.TypeChannel)
+	owner, err := task.ChannelProject(ctx, snap, p.task)
 	if err != nil {
-		return validate.PathedError(err, "channel_group")
+		return err
 	}
-	if owner != nil && !sameProject(owner, p.task.Project) {
-		return validate.PathedError(errors.Wrap(
-			validate.ErrValidation, "the folder belongs to another project",
-		), "channel_group")
-	}
-	ch.Group, ch.Project = lo.ToPtr(group.Key(*folder)), owner
+	ch.Group, ch.Project = p.task.ChannelGroup, owner
 	return nil
 }
 

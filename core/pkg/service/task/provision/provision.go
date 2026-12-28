@@ -15,7 +15,6 @@ import (
 	"context"
 	"slices"
 	"strconv"
-	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -215,8 +214,4 @@ func slotError(err error, s config.Slot) error {
 		err = pathed.Err
 	}
 	return validate.PathedError(err, slices.Concat([]string{"config"}, s.Position)...)
-}
-
-func sameProject(a, b *uuid.UUID) bool {
-	return (a == nil) == (b == nil) && (a == nil || *a == *b)
 }

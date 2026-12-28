@@ -15,10 +15,12 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -31,12 +33,14 @@ var _ = Describe("Projects", Ordered, func() {
 		db       *gorp.DB
 		svc      *task.Service
 		projects *project.Service
+		groups   *group.Service
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		env := racktestutil.OpenServices(ctx)
 		db = env.DB
 		projects = MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
+		groups = env.Group
 		lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     db,
 			Status: env.Status,
@@ -108,6 +112,102 @@ var _ = Describe("Projects", Ordered, func() {
 		Expect(stored(ctx, t.Key).Project).To(Equal(stand3))
 		apply(task.NewRemoveAction(task.RemovePayload{Key: "project"}))
 		Expect(stored(ctx, t.Key).Project).To(BeNil())
+	})
+
+	Describe("The channel folder", func() {
+		// newFolder returns a folder of channels in the project p, or a Core-wide one.
+		newFolder := func(ctx SpecContext, p *project.Key) *group.Key {
+			GinkgoHelper()
+			g := group.Group{Name: uuid.New().String(), Scope: resource.TypeChannel}
+			if p != nil {
+				g.Parent = new(project.ResourceID(*p))
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return groups.NewWriter(tx).Create(ctx, &g)
+			})).To(Succeed())
+			return &g.Key
+		}
+		apply := func(
+			ctx SpecContext,
+			key task.Key,
+			acts ...task.Action,
+		) ([]task.Action, error) {
+			var added []task.Action
+			err := db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				added, err = svc.NewWriter(tx).Apply(ctx, key, acts...)
+				return err
+			})
+			return added, err
+		}
+		setTo := func(field string, value any) task.Action {
+			return task.NewSetAction(
+				task.SetPayload{Path: []string{field}, Value: value},
+			)
+		}
+		refused := SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("channel_group: the folder belongs")),
+		)
+
+		It("Should refuse a folder of another project", func(ctx SpecContext) {
+			stand3, stand4 := createProject(ctx), createProject(ctx)
+			foreign := newFolder(ctx, stand4)
+			t := newDraft("read_tanks", stand3)
+			t.ChannelGroup = foreign
+			Expect(create(ctx, &t)).To(refused)
+			t.ChannelGroup = newFolder(ctx, stand3)
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(apply(ctx, t.Key, setTo("channel_group", *foreign))).
+				Error().To(refused)
+			Expect(stored(ctx, t.Key).ChannelGroup).To(Equal(t.ChannelGroup))
+		})
+
+		It("Should refuse a folder of a project for a Core-wide task", func(
+			ctx SpecContext,
+		) {
+			t := newDraft("read_lines", nil)
+			t.ChannelGroup = newFolder(ctx, createProject(ctx))
+			Expect(create(ctx, &t)).To(refused)
+		})
+
+		It("Should refuse a move and a folder of the old project in one apply", func(
+			ctx SpecContext,
+		) {
+			stand3, stand4 := createProject(ctx), createProject(ctx)
+			t := newDraft("read_pumps", stand3)
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(apply(
+				ctx,
+				t.Key,
+				setTo("project", *stand4),
+				setTo("channel_group", *newFolder(ctx, stand3)),
+			)).Error().To(refused)
+		})
+
+		It("Should clear the folder of the old project when the task moves", func(
+			ctx SpecContext,
+		) {
+			stand3, stand4 := createProject(ctx), createProject(ctx)
+			t := newDraft("read_feeds", stand3)
+			t.ChannelGroup = newFolder(ctx, stand3)
+			Expect(create(ctx, &t)).To(Succeed())
+			added := MustSucceed(apply(ctx, t.Key, setTo("project", *stand4)))
+			Expect(added).To(Equal([]task.Action{
+				task.NewRemoveAction(task.RemovePayload{Key: "channel_group"}),
+			}))
+			Expect(stored(ctx, t.Key).ChannelGroup).To(BeNil())
+		})
+
+		It("Should keep a Core-wide folder when the task moves", func(
+			ctx SpecContext,
+		) {
+			t := newDraft("read_vents", createProject(ctx))
+			t.ChannelGroup = newFolder(ctx, nil)
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(apply(ctx, t.Key, setTo("project", *createProject(ctx)))).
+				To(BeEmpty())
+			Expect(stored(ctx, t.Key).ChannelGroup).To(Equal(t.ChannelGroup))
+		})
 	})
 
 	Describe("An edit of the project and the config in one apply", func() {

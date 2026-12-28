@@ -627,6 +627,38 @@ var _ = Describe("Service", func() {
 			Expect(made.Group).To(Equal(folder))
 			Expect(made.Project).To(BeNil())
 		})
+
+		Describe("A folder that moved to another project", func() {
+			moved := func(ctx SpecContext, entries ...entry) task.Task {
+				GinkgoHelper()
+				folder := createFolder(ctx, nil)
+				t := readTask(createDevice(ctx, newIdentifier()), entries...)
+				t.ChannelGroup = folder
+				Expect(create(ctx, &t)).To(Succeed())
+				other := project.ResourceID(*createProject(ctx))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return groups.NewWriter(tx).SetParent(ctx, &other, *folder)
+				})).To(Succeed())
+				return t
+			}
+
+			It("Should refuse a new channel", func(ctx SpecContext) {
+				t := moved(ctx)
+				Expect(apply(
+					ctx, t.Key, setAt([]entry{analog("a", "AIN0")}, "channels"),
+				)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("channel_group: the folder belongs")),
+				))
+			})
+
+			It("Should keep the channels that the task has", func(ctx SpecContext) {
+				ch := createChannel(ctx, channel.Channel{})
+				t := moved(ctx, analog("a", "AIN0", entry{"channel": ch.Key()}))
+				after := MustSucceed(apply(ctx, t.Key, setAt(25, "sample_rate")))
+				Expect(keyAt(after, "a", "channel")).To(Equal(ch.Key()))
+			})
+		})
 	})
 
 	Describe("Plan", func() {
