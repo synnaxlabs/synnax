@@ -114,7 +114,8 @@ const checkAnalogRate = (
 
 interface RangedChannel {
   range: closedBounds.ClosedBounds;
-  customScale: ni.Scale;
+  /** Puts the range of an output in scaled units. */
+  customScale?: ni.Scale;
 }
 
 interface Measure {
@@ -133,10 +134,11 @@ const evaluate = (coeffs: number[], x: number): number =>
  * Maps a scaled value back to the pre-scaled value that DAQmx checks against the
  * device ranges. Undefined when the scale gives no single pre-scaled value.
  */
-const preScaled = (scale: ni.Scale, value: number): number | undefined => {
+const preScaled = (
+  scale: Exclude<ni.Scale, { type: "none" }>,
+  value: number,
+): number | undefined => {
   switch (scale.type) {
-    case "none":
-      return value;
     case "linear":
       if (scale.slope === 0) return undefined;
       return (value - scale.yIntercept) / scale.slope;
@@ -158,8 +160,8 @@ const format = (value: number): number => Number(value.toPrecision(6));
 
 /**
  * Reports a channel whose expected values fit in no range of the device. An empty list
- * means DAQmx did not report the ranges. With a custom scale, the values are in scaled
- * units, so the check maps them back to pre-scaled units first.
+ * means DAQmx did not report the ranges. With a custom scale, the values of an output
+ * are in scaled units, so the check maps them back to pre-scaled units first.
  */
 const checkRange = (
   { range: { lower: minVal, upper: maxVal }, customScale }: RangedChannel,
@@ -169,11 +171,13 @@ const checkRange = (
   report: Task.ReportIssue,
 ): void => {
   if (ranges.length === 0) return;
-  if (customScale.type !== "none" && customScale.preScaledUnits !== units) return;
-  // Scale math can land one rounding error past a bound the user meant to hit.
+  const scale = customScale?.type === "none" ? undefined : customScale;
+  if (scale != null && scale.preScaledUnits !== units) return;
   const toDevice = (value: number): number | undefined => {
-    const result = preScaled(customScale, value);
-    return result == null || customScale.type === "none" ? result : format(result);
+    if (scale == null) return value;
+    const result = preScaled(scale, value);
+    // Scale math can land one rounding error past a bound the user meant to hit.
+    return result == null ? undefined : format(result);
   };
   const min = toDevice(minVal);
   const max = toDevice(maxVal);
@@ -184,8 +188,8 @@ const checkRange = (
   const maxFits = ranges.some((r) => closedBounds.contains(r, max));
   const range = `${format(min)} to ${format(max)} ${symbol}`;
   let message = `The device has no range from ${range}`;
-  if (customScale.type !== "none") {
-    const given = `${minVal} to ${maxVal} ${customScale.scaledUnits}`;
+  if (scale != null) {
+    const given = `${minVal} to ${maxVal} ${scale.scaledUnits}`;
     message += `, which the scale gives for ${given}`;
   }
   report([...path, "range", maxFits ? "lower" : "upper"], message);

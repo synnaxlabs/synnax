@@ -10,15 +10,16 @@
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
-import { type deep, record, TimeSpan } from "@synnaxlabs/x";
+import { type closedBounds, type deep, record, TimeSpan } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Device } from "@/feature/ni/device";
 import { createTypeFields } from "@/feature/ni/task/createTypeFields";
-import { CustomScaleSection } from "@/feature/ni/task/CustomScaleForm";
+import { InputScaling } from "@/feature/ni/task/InputScaling";
 import { MinMaxValueFields } from "@/feature/ni/task/MinMaxValueFields";
 import { PortField } from "@/feature/ni/task/PortField";
 import { COUNTER_INPUT } from "@/feature/ni/task/ports";
+import { ciReadingUnits } from "@/feature/ni/task/rangeUnits";
 import {
   channelTypeItems,
   SelectCIChannelTypeField,
@@ -83,25 +84,25 @@ const PeriodUnitsField = Form.buildSelectField<CIPeriodUnits>({
 });
 
 const PulseWidthUnitsField = Form.buildSelectField<CIPulseWidthUnits>({
-  fieldProps: { label: "Scaled units" },
+  fieldProps: { label: "Units" },
   inputProps: {
-    resourceName: "scaled units",
+    resourceName: "units",
     children: Task.selectItems(CI_TIME_UNITS_NAMES),
   },
 });
 
 const SemiPeriodUnitsField = Form.buildSelectField<CISemiPeriodUnits>({
-  fieldProps: { label: "Scaled units" },
+  fieldProps: { label: "Units" },
   inputProps: {
-    resourceName: "scaled units",
+    resourceName: "units",
     children: Task.selectItems(CI_TIME_UNITS_NAMES),
   },
 });
 
 const TwoEdgeSepUnitsField = Form.buildSelectField<CITwoEdgeSepUnits>({
-  fieldProps: { label: "Scaled units" },
+  fieldProps: { label: "Units" },
   inputProps: {
-    resourceName: "scaled units",
+    resourceName: "units",
     children: Task.selectItems(CI_TIME_UNITS_NAMES),
   },
 });
@@ -299,9 +300,9 @@ const CI_LINEAR_VELOCITY_UNITS_NAMES = {
 } as const satisfies Record<CILinearVelocityUnits, string>;
 
 const LinearVelocityUnitsField = Form.buildSelectField<CILinearVelocityUnits>({
-  fieldProps: { label: "Scaled units" },
+  fieldProps: { label: "Units" },
   inputProps: {
-    resourceName: "scaled units",
+    resourceName: "units",
     children: Task.selectItems(CI_LINEAR_VELOCITY_UNITS_NAMES),
   },
 });
@@ -313,9 +314,9 @@ const CI_ANGULAR_VELOCITY_UNITS_NAMES = {
 } as const satisfies Record<CIAngularVelocityUnits, string>;
 
 const AngularVelocityUnitsField = Form.buildSelectField<CIAngularVelocityUnits>({
-  fieldProps: { label: "Scaled units" },
+  fieldProps: { label: "Units" },
   inputProps: {
-    resourceName: "scaled units",
+    resourceName: "units",
     children: Task.selectItems(CI_ANGULAR_VELOCITY_UNITS_NAMES),
   },
 });
@@ -562,9 +563,18 @@ const CI_CHANNEL_TYPES = record.keys(CI_CHANNEL_TYPE_NAMES);
 
 const deviceOf = (c: CIChannel) => c.device;
 
+const DUTY_CYCLES: closedBounds.ClosedBounds = { lower: 0, upper: 1 };
+
+// The range of a duty cycle channel is the frequency of the signal, not its reading.
+const readings = (c: CIChannel): closedBounds.ClosedBounds | undefined => {
+  if (c.type === "ci_duty_cycle") return DUTY_CYCLES;
+  return "range" in c ? c.range : undefined;
+};
+
 const TypeFields = createTypeFields<CIChannel>(CHANNEL_FORMS);
 
 export const CIChannelForm = ({ type, path, channelsPath }: CIChannelFormProps) => {
+  const channel = Form.useFieldValue(path);
   const device = useChannelDevice(path);
   const port = Form.useFieldValue(path.port);
   const counter = device?.hardware?.counterInputs.find((c) => c.port === port);
@@ -588,7 +598,15 @@ export const CIChannelForm = ({ type, path, channelsPath }: CIChannelFormProps) 
         />
         <TypeFields type={type} path={path} />
       </Form.Section>
-      <CustomScaleSection path={path} />
+      <InputScaling
+        channel={channel}
+        path={path.scale}
+        channelsPath={channelsPath}
+        device={device}
+        kind={COUNTER_INPUT}
+        unit={ciReadingUnits(channel)}
+        range={readings(channel)}
+      />
     </Form.Sections>
   );
 };

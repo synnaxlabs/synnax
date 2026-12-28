@@ -21,6 +21,7 @@ class Current(Analog):
     """
 
     chan_type = "Current"
+    has_custom_scale = True
 
     def __init__(
         self,

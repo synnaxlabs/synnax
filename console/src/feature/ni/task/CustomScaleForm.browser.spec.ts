@@ -63,10 +63,10 @@ const client = createTestClient();
 await preloadForms(NI.Task.FORMS);
 
 // Drafts carry no key; the created row mints its own.
-const ZERO_DRAFT: task.New<NI.Task.AnalogReadSchemas> = {
-  name: "NI analog read task",
-  type: NI.Task.ANALOG_READ_TYPE,
-  config: NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
+const ZERO_DRAFT: task.New<NI.Task.AnalogWriteSchemas> = {
+  name: "NI analog write task",
+  type: NI.Task.ANALOG_WRITE_TYPE,
+  config: NI.Task.ANALOG_WRITE_SCHEMAS.config.parse({}),
 };
 
 /** Puts a CSV file at the path that the next file dialog picks. */
@@ -80,26 +80,26 @@ beforeEach(() => {
   mocks.engine = "tauri";
 });
 
-type VoltageChannel = Extract<NI.Task.AIChannel, { type: "ai_voltage" }>;
+type VoltageChannel = Extract<NI.Task.AOChannel, { type: "ao_voltage" }>;
 
 const createChannel = (customScale: NI.Task.Scale): VoltageChannel => ({
-  ...(NI.Task.createAIChannel("ai_voltage") as VoltageChannel),
+  ...(NI.Task.createAOChannel("ao_voltage") as VoltageChannel),
   key: id.create(),
   port: 0,
   customScale,
 });
 
 const renderWithScale = async (customScale: NI.Task.Scale) => {
-  const config: task.Payload<NI.Task.AnalogReadSchemas>["config"] = {
-    ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
+  const config: task.Payload<NI.Task.AnalogWriteSchemas>["config"] = {
+    ...NI.Task.ANALOG_WRITE_SCHEMAS.config.parse({}),
     channels: [createChannel(customScale)],
   };
   const draft = await client.tasks.create(
     { ...ZERO_DRAFT, config },
-    NI.Task.ANALOG_READ_SCHEMAS,
+    NI.Task.ANALOG_WRITE_SCHEMAS,
     { renameIfTaken: true },
   );
-  return await renderNITaskForm(NI.Task.FORMS[NI.Task.ANALOG_READ_TYPE], {
+  return await renderNITaskForm(NI.Task.FORMS[NI.Task.ANALOG_WRITE_TYPE], {
     client,
     taskKey: draft.key,
   });
@@ -116,6 +116,10 @@ describe("CustomScaleForm", () => {
     await selectFromDropdown("Linear", "Map");
     await waitFor(() => expect(screen.getByText("Pre-scaled min")).toBeTruthy());
     expect(screen.queryByText("Slope")).toBeNull();
+    await selectFromDropdown("Map", "Polynomial");
+    await waitFor(() =>
+      expect(screen.getAllByText("Forward coefficients").length).toBeGreaterThan(0),
+    );
   });
 
   it("should populate the column selects from a loaded table CSV", async () => {
