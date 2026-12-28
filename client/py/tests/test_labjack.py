@@ -243,7 +243,10 @@ class TestLabJackReadTask:
             ],
         )
         created_task = task_targets.create(task, "test-labjack-read-task")
-        sy.labjack.ReadTask(created_task)
+        retrieved = sy.labjack.ReadTask(client.tasks.retrieve(created_task.key))
+        assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
+            exclude={"key"}
+        )
 
 
 @pytest.mark.labjack

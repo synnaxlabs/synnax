@@ -393,7 +393,10 @@ class TestModbusReadTask:
             ],
         )
         created_task = task_targets.create(task, "test-modbus-read-task")
-        sy.modbus.ReadTask(created_task)
+        retrieved = sy.modbus.ReadTask(client.tasks.retrieve(created_task.key))
+        assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
+            exclude={"key"}
+        )
 
 
 @pytest.mark.modbus
@@ -589,7 +592,10 @@ class TestModbusWriteTask:
             ],
         )
         created_task = task_targets.create(task, "test-modbus-write-task")
-        sy.modbus.WriteTask(created_task)
+        retrieved = sy.modbus.WriteTask(client.tasks.retrieve(created_task.key))
+        assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
+            exclude={"key"}
+        )
 
     def test_write_task_serialization_round_trip(
         self,
