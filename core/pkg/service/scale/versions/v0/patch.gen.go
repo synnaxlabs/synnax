@@ -25,8 +25,8 @@ func (i *Inline) HashContent(h *content.Hash) {
 		h.Bool(true)
 		i.Curve.HashContent(h)
 	}
-	h.String(i.InputUnit)
-	h.String(i.OutputUnit)
+	h.String(i.RawUnit)
+	h.String(i.ScaledUnit)
 }
 
 // Patch applies the path action at c, which is not done, to the value.
@@ -67,10 +67,10 @@ func (s *Scale) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "name":
 		return patch.Value(&s.Name, c.Next())
-	case "input_unit":
-		return patch.Value(&s.InputUnit, c.Next())
-	case "output_unit":
-		return patch.Value(&s.OutputUnit, c.Next())
+	case "raw_unit":
+		return patch.Value(&s.RawUnit, c.Next())
+	case "scaled_unit":
+		return patch.Value(&s.ScaledUnit, c.Next())
 	case "curve":
 		if c = c.Next(); c.Done() {
 			return patch.Value(&s.Curve, c)

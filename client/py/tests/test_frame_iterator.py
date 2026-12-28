@@ -429,6 +429,26 @@ class TestAsyncIteratorLoop:
             async with asyncio.timeout(5):
                 await core.closed.wait()
 
+    async def test_failed_open(self) -> None:
+        """Should free the connection at once when the answer to the open is not valid
+        and the Core then hangs."""
+        core = _IteratorCore(answers_open=False)
+        async with connect(core) as client:
+            opening = asyncio.create_task(
+                client.open_async_iterator(sy.TimeRange.MAX, 1)
+            )
+            async with asyncio.timeout(5):
+                await core.opened.wait()
+            await core.send({})
+            core.stall()
+            # Less than the time that the closing handshake waits for the Core.
+            _, waiting = await asyncio.wait([opening], timeout=5)
+            core.resume()
+            assert not waiting
+            assert isinstance(opening.exception(), pydantic.ValidationError)
+            async with asyncio.timeout(5):
+                await core.closed.wait()
+
     async def test_close_during_loop(self) -> None:
         """Should let the waiting read finish, then fail the loop and close."""
         async with _open(delay=0.2) as (i, core):

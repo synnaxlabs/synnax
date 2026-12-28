@@ -70,7 +70,7 @@ enum Type {
   TYPE_COMMIT = 50;
   TYPE_SCALE = 51;
   TYPE_GIT_REMOTE = 52;
-  TYPE_CLEANUP_RULE = 53;
+  TYPE_RETENTION_RULE = 53;
 }
 
 // ID is a unique identifier for a Resource. An example:

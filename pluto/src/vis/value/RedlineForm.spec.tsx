@@ -42,23 +42,12 @@ describe("Value.RedlineForm", () => {
     });
   });
 
-  it("should mark a band as normal only when markable", () => {
-    const wrapper = createSynnaxWrapper({ client: null });
-    const initial = { redline: { bands: [], smooth: false } };
-    const table = renderForm(
-      <Value.RedlineForm path={path.redline} />,
-      initial,
-      schema,
-      wrapper,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Add band" }));
-    expect(screen.queryByRole("button", { name: "Normal" })).toBeNull();
-    table.unmount();
+  it("should mark a band as normal", () => {
     const { value } = renderForm(
-      <Value.RedlineForm path={path.redline} markable />,
-      initial,
+      <Value.RedlineForm path={path.redline} />,
+      { redline: { bands: [], smooth: false } },
       schema,
-      wrapper,
+      createSynnaxWrapper({ client: null }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Add band" }));
     const [added] = color.scaleZ.shape.bands.parse(value(path.redline.bands));

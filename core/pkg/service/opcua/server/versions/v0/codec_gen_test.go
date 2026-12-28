@@ -258,6 +258,7 @@ var _ = Describe("Codec", func() {
 			Entry("first_use variant", v0.Trust{Variant: v0.FirstUseTrust{}}),
 			Entry("pinned variant", v0.Trust{Variant: v0.PinnedTrust{
 				Certificate: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Unconfirmed: false,
 			}}),
 			Entry("validation_disabled variant", v0.Trust{Variant: v0.ValidationDisabledTrust{}}),
 		)
@@ -857,6 +858,7 @@ func FuzzDecodeTrust(f *testing.F) {
 	{
 		seed := v0.Trust{Variant: v0.PinnedTrust{
 			Certificate: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Unconfirmed: false,
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

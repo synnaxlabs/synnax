@@ -17,7 +17,8 @@
   the Console checks the tab when the wait ends. When the Console cannot check, it
   toasts. A problem that did not toast because its tab showed does not toast later when
   the tab closes, unless it turns from a warning into an error while no focused window
-  shows the tab.
+  shows the tab. A failed tare or clear always toasts: the task still runs, so its own
+  status replaces the reply in the footer at once.
 - The header stays compact: the rack name hangs under the utility buttons and adds no
   height.
 - A disabled channel dims to half strength. Its enabled dot stays at full strength, as
@@ -60,9 +61,9 @@
   its calibration is due. A date past due warns and never blocks a deploy. Rejected: a
   scale editor in a dialog, and a preview of the port before a task is deployed.
 - The last item of the Scaling section of an input is **Save raw reading**, a checkbox
-  with the name of the raw channel beside it. With it on, the header shows the reading,
-  an arrow, and the value. After an edit, it also shows the value after a redeploy. It
-  hides each number that repeats another.
+  with the name of the raw channel beside it. With it on, the header shows the raw
+  reading, an arrow, and the value. After an edit, it also shows the value after a
+  redeploy. It hides each number that repeats another.
 - A task that lists its channels in a record table, such as Modbus read, names the scale
   of each channel in a Scale column. A click on it opens the Scaling section under the
   item.
@@ -103,6 +104,23 @@
 - A device tree item is one line: the logo, the name, and the location at the right end.
   The location gives up its width first, down to its telling part, and then the name
   fades. Two lines were rejected for the tree.
+- A device opens to the channels that tasks use on it, in port order. Each line is the
+  port, the name, and the newest value at the right end, and it has the menu and the
+  drag of the channel tree. The port and the value are gray l9, so in a long list only
+  the names stand out. Bright values and bold device names were rejected. The ports of a
+  device share one column, 7.5 rem wide, or 12 rem once a port such as `port0/line31`
+  needs it, so the names line up. A channel on several ports shows a count ("2 ports"),
+  and a disabled port is dim. An address longer than a port, such as a node ID, sits
+  after the name and shows only when 12 rem of it fits. A narrow line gives up the
+  address, then the value, then the end of the name. A tooltip gives only what the line
+  leaves out: each port of a count, a long address, or that the port is disabled.
+- An open device whose ports are known shows how many its tasks use, such as "4/16",
+  before its location, which stays in place when the device opens. A port counts once,
+  and a disabled entry still holds its port. A port that a channel needs beside its own
+  counts too, such as the negative input of a differential pair. A click opens the list
+  of the free ports in short form ("AIN4–13"). A user who cannot see every task gets no
+  count, never a wrong one. Beside the count, the location gives up all of its width
+  before the name fades.
 - A device select item is two lines in 48 px: the name, then the location 3 px below it,
   with the status dot at the right. It has no logo, because the select lists one make
   and the closed select shows the logo.

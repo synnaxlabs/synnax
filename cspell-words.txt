@@ -6,6 +6,7 @@ addf
 addopts
 advapi
 advfirewall
+adyen
 aexpression
 affordances
 airtd
@@ -26,7 +27,6 @@ apibus
 apicalculation
 apicertificate
 apichannel
-apicleanup
 apicolor
 apicontrol
 apicontroller
@@ -54,6 +54,7 @@ apirack
 apiranger
 apiremote
 apiresource
+apiretention
 apirole
 apiscale
 apischematic
@@ -119,6 +120,7 @@ bluenviron
 bonilla
 bootout
 bootstrapper
+brandur
 bsdtar
 bubblewrap
 bufbuild
@@ -170,7 +172,6 @@ ches
 choco
 cigps
 ckpt
-cleanupruntime
 clks
 closability
 closables
@@ -179,6 +180,7 @@ cmdinst
 cmdstart
 cmux
 cnsa
+coalescer
 codesign
 codesys
 codingame
@@ -193,6 +195,7 @@ configmarker
 confluencetestutil
 controllerpb
 copyrightignore
+coredumpctl
 coverprofile
 cpath
 cppjson
@@ -202,6 +205,7 @@ cpptypes
 cpufreq
 cpuset
 cquery
+crand
 crashable
 crdt
 crio
@@ -441,6 +445,7 @@ hotspot
 hotspots
 hresult
 htmls
+httpapi
 httprequest
 httpserverversions
 httptestutil
@@ -472,6 +477,7 @@ ioav
 iovs
 issubdtype
 itemless
+jdoe
 jitless
 journalctl
 jsonjson
@@ -496,6 +502,7 @@ kfake
 kilosecond
 kiloseconds
 kolkata
+kratos
 kvaser
 kvfs
 labelversions
@@ -651,6 +658,7 @@ oidx
 okalias
 okdot
 oldlayout
+oldnew
 olet
 omittable
 omitzero
@@ -668,6 +676,7 @@ opfs
 oracleparser
 orientable
 overlayable
+overrange
 owrite
 packfile
 packp
@@ -720,6 +729,7 @@ prerenders
 pressurant
 projectv
 projectversions
+prosys
 protowire
 prrt
 prüfstand
@@ -786,6 +796,7 @@ respan
 retarget
 retargeted
 retargets
+retentionruntime
 rigetti
 rngs
 rnode
@@ -846,6 +857,7 @@ shownormal
 siftenvironment
 siftenvironmentversions
 siftstack
+siftv
 siifind
 siigetbyte
 siistring
@@ -905,12 +917,12 @@ suspendable
 svcarc
 svcauth
 svcchannel
-svccleanup
 svccontroller
 svcdevice
 svcframer
 svclayer
 svcnode
+svcretention
 svcs
 svcscale
 svcserver
@@ -968,6 +980,7 @@ tetratelabs
 textutil
 thans
 thermowell
+thingpb
 thrmcpl
 thrmstr
 timegroup
@@ -989,6 +1002,7 @@ trustme
 truststore
 tsan
 tsfs
+tstill
 tstypes
 turbopump
 twmb

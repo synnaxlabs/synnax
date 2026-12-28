@@ -22,6 +22,7 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/common/testutil.h"
 #include "driver/modbus/device/device.h"
 #include "driver/modbus/modbus.h"
 #include "driver/modbus/read_task.h"
@@ -637,6 +638,45 @@ TEST_F(ModbusReadTest, testScalesRegisters) {
         std::chrono::milliseconds(5)
     );
     read_task->stop("stop_cmd", true);
+}
+
+/// @brief it should end the tare of a channel when a setting that changes its readings
+/// changes, and keep it for a new name.
+TEST_F(ModbusReadTest, testTareEndsWithTheSettings) {
+    const auto ch = create_virtual_channel(*this->client, x::telem::FLOAT64_T);
+    const auto other = ASSERT_NIL_P(
+        testutil::create_server(
+            *this->client,
+            this->rack.key,
+            device::ConnectionConfig{"127.0.0.1", 1502, false, true}
+        )
+    );
+    auto config = this->create_base_config();
+    config["channels"].push_back(create_channel_config("holding_register", ch, 0));
+    const auto input_of = [&](const x::json::json &j) {
+        x::json::Parser parser(j);
+        const ReadTaskConfig cfg(this->client, parser);
+        EXPECT_NIL(parser.error());
+        return cfg.inputs.at(0);
+    };
+    common::expect_tare_ends(
+        config,
+        input_of,
+        {
+            {"/channels/0/address", 1},
+            {"/channels/0/type", "input_register"},
+            {"/channels/0/data_type", "int64"},
+            {"/channels/0/words_swapped", true},
+            {"/device", other.key.to_string()},
+        },
+        {{"/channels/0/key", "other"},
+         {"/channels/0/name", "PT-1"},
+         {"/sample_rate", 50}}
+    );
+    // The word order of the server applies to a channel that sets none.
+    EXPECT_EQ(input_of(config).settings.at("swap_words"), false);
+    config["device"] = other.key.to_string();
+    EXPECT_EQ(input_of(config).settings.at("swap_words"), true);
 }
 
 /// @brief it should refuse a channel whose scale the Core does not hold.

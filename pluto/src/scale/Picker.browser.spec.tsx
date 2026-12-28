@@ -32,8 +32,8 @@ const client = createTestClient();
 const createScale = async (extra: Partial<scale.New> = {}): Promise<scale.Scale> =>
   await client.scales.create({
     name: `PT ${id.create()}`,
-    inputUnit: "V",
-    outputUnit: "psi",
+    rawUnit: "V",
+    scaledUnit: "psi",
     curve: { type: "linear", slope: 125, offset: 0 },
     ...extra,
   });
@@ -143,8 +143,8 @@ describe("Scale.Picker", () => {
   it("should dim a scale that takes another unit, and still let the user pick it", async () => {
     const tag = id.create();
     const fits = await createScale({ name: `Fits ${tag}` });
-    const other = await createScale({ name: `Other ${tag}`, inputUnit: "mA" });
-    const c = renderPicker({ inputUnit: "V" });
+    const other = await createScale({ name: `Other ${tag}`, rawUnit: "mA" });
+    const c = renderPicker({ rawUnit: "V" });
     await openPicker(c, tag);
     const color = async ({ name }: scale.Scale): Promise<string> =>
       getComputedStyle(await c.findByText(name)).color;

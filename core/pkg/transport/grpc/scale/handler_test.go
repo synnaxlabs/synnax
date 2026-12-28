@@ -29,11 +29,11 @@ import (
 var pt104 = svcscale.Scale{
 	Key:        uuid.New(),
 	Name:       "PT-104",
-	InputUnit:  "V",
-	OutputUnit: "psi",
+	RawUnit:    "V",
+	ScaledUnit: "psi",
 	Curve: curve.Curve{Variant: curve.MapCurve{
-		PreScaled: spatial.ClosedBounds{Lower: 0.5, Upper: 4.5},
-		Scaled:    spatial.Endpoints{Lower: 0, Upper: 500},
+		Raw:    spatial.ClosedBounds{Lower: 0.5, Upper: 4.5},
+		Scaled: spatial.Endpoints{Lower: 0, Upper: 500},
 	}},
 }
 
