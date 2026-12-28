@@ -96,7 +96,7 @@ type Unnamed struct {
 	// Target is the record that the link names.
 	Target resource.ID
 	// Name is the name of Target. It is empty when the Core has no such record, and
-	// when no path may name it.
+	// when the subject cannot retrieve it.
 	Name string
 }
 

@@ -21,10 +21,7 @@ ExportedFiles struct {
         @ts preserve_keys
     }
     unnamed UnnamedLink[]       {
-        @doc value """
-            are the links that the files leave out. An apply to the same Core keeps
-            them.
-        """
+        @doc value "are the links that the files leave out."
     }
 
     @doc value "holds the files of a tree that a client writes to a disk or an archive."
