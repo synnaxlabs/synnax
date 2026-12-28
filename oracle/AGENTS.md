@@ -491,6 +491,11 @@ sub-field: `@index sorted start end` on `time_range` gives `OrderByTimeRangeStar
 `OrderByTimeRangeEnd`. Hand-written matchers filter each index by a range of values with
 `SortedIndex.FilterRange`.
 
+`@index unique` refuses a write of a value that another record of the type holds, and
+skips a record without a value. It goes on a string, number, bool, UUID, or enum, or on
+a flat struct: one with no type parameter, whose fields are all required and of those
+kinds.
+
 `@index sibling` on a record's `name` makes the name unique at the record's place. The
 values name the fields that hold the place: `@index sibling group project` is the group,
 or the project with no group, `@index sibling project` is the project, and a mark with
