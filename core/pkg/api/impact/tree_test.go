@@ -195,10 +195,13 @@ var _ = Describe("ExportTree", func() {
 			return layer.Log.NewWriter(tx).Create(ctx, &pressures)
 		})).To(Succeed())
 		req := apiimpact.TreeExportRequest{Projects: []project.Key{proj.Key}}
-		shown := []resource.ID{
-			proj.ResourceID(), {Type: resource.TypeLog}, program.ResourceID(),
+		needed := []resource.ID{
+			proj.ResourceID(),
+			{Type: resource.TypeLog},
+			program.ResourceID(),
+			channel.ResourceID(site.Key()),
 		}
-		Expect(export(ctx, reader(ctx, shown...), req)).Error().To(SatisfyAll(
+		Expect(export(ctx, reader(ctx, needed[:3]...), req)).Error().To(SatisfyAll(
 			MatchError(access.ErrDenied),
 			MatchError(ContainSubstring(
 				"projects/stand/logs/pressures.json links to a record that user:",
@@ -206,9 +209,7 @@ var _ = Describe("ExportTree", func() {
 			Not(MatchError(ContainSubstring(site.Key().String()))),
 			Not(MatchError(ContainSubstring(site.Name))),
 		))
-		files := MustSucceed(export(
-			ctx, reader(ctx, append(shown, channel.ResourceID(site.Key()))...), req,
-		))
+		files := MustSucceed(export(ctx, reader(ctx, needed...), req))
 		Expect(string(files["projects/stand/logs/pressures.json"])).
 			To(ContainSubstring(`"channel": "site_pressure"`))
 	})
