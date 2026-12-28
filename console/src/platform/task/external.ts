@@ -26,6 +26,7 @@ export * from "@/platform/task/plannedNames";
 export * from "@/platform/task/plot";
 export * from "@/platform/task/port";
 export * from "@/platform/task/Rack";
+export * from "@/platform/task/rawReadings";
 export * from "@/platform/task/ReadChannelContextMenuItem";
 export * from "@/platform/task/registry";
 export * from "@/platform/task/selectItems";

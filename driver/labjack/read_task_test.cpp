@@ -1359,8 +1359,8 @@ TEST_F(ReadTaskTest, testUnarySourceConverts) {
     ASSERT_NIL(source.stop());
 }
 
-/// @brief it should read a scaled channel as float64 and give its curve to the task,
-/// for a channel of any number type.
+/// @brief it should read a scaled channel as float64 and give its curve and the channel
+/// of its raw readings to the task, for a channel of any number type.
 TEST_F(ReadTaskTest, testUnarySourceReadsScaledChannels) {
     const auto scale = synnax::scale::testutil::line(100);
     this->client->scales = synnax::scale::testutil::client({scale});
@@ -1369,12 +1369,18 @@ TEST_F(ReadTaskTest, testUnarySourceReadsScaledChannels) {
     ai["scale"] = scale.key.to_string();
     auto tc = this->thermocouple("AIN0");
     tc["scale"] = scale.key.to_string();
+    const auto raw = create_virtual_channel(*this->client, x::telem::FLOAT64_T);
+    const auto raw_tc = create_virtual_channel(*this->client, x::telem::FLOAT64_T);
+    ai["raw"] = {{"channel", raw.key}};
+    tc["raw"] = {{"channel", raw_tc.key}};
     auto cfg = ASSERT_NIL_P(this->parse(T7, x::json::json::array({tc, ai})));
     this->dev
         ->read_values = {{"AIN0", 0.001}, {"AIN1", 2.5}, {"TEMPERATURE_DEVICE_K", 300}};
     UnarySource source(this->devs, std::move(cfg));
     for (const auto &input: source.inputs())
         EXPECT_EQ(std::get<x::curve::LinearCurve>(input.curve.value()).slope, 100);
+    EXPECT_EQ(source.inputs().at(0).raw_ch.value().key, raw_tc.key);
+    EXPECT_EQ(source.inputs().at(1).raw_ch.value().key, raw.key);
     ASSERT_NIL(source.start("start_cmd", this->cancel));
     x::telem::Frame fr(0);
     ASSERT_NIL(read_once(source, fr).error);
