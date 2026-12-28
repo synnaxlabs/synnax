@@ -219,6 +219,9 @@ func (c *runningCore) routes(name string) http.Handler {
 		MustSucceed(io.WriteString(w, name))
 	})
 	mux.HandleFunc("POST /hold", func(_ http.ResponseWriter, r *http.Request) {
+		defer GinkgoRecover()
+		// The server sees that the caller left only once it has read the body.
+		MustSucceed(io.Copy(io.Discard, r.Body))
 		c.held <- struct{}{}
 		select {
 		case <-c.hold:
