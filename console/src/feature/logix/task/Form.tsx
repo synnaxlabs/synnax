@@ -150,9 +150,7 @@ export const createForm = <C extends Channel>({
     const bound = controller == null ? 0 : getBoundChannel(controller, channel, side);
     const name = channel.tag === "" ? undefined : newChannelName(channel.tag, side);
     const [open, setOpen] = useState(false);
-    const scalePath = Scale.holdsScaled(channel.dataType)
-      ? getScalePath?.(entry)
-      : undefined;
+    const scalePath = Scale.shows(channel) ? getScalePath?.(entry) : undefined;
     const item = (
       <Task.Views.ListChannelItem
         {...rest}

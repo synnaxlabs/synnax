@@ -188,6 +188,32 @@ describe("Scale.Section", () => {
     expect(await exists(created.key)).toBe(true);
   });
 
+  it("should keep a new scale that another task edits after the input leaves it", async () => {
+    const other = await createScale(client);
+    const tsk = await createTask({});
+    await renderSection(tsk);
+    await awaitEditableForm();
+    await clickNewScale();
+    const { key } = await awaitScaleOf(client, tsk.key);
+    const user = await createTask({ scale: key });
+    await pickScale(other.name);
+    await waitFor(async () =>
+      expect((await awaitScaleOf(client, tsk.key)).key).toBe(other.key),
+    );
+    await client.scales.dispatch(
+      key,
+      scale.set({ path: ["outputUnit"], value: "psi" }),
+    );
+    await client.tasks.delete(user.key);
+    await waitFor(async () =>
+      expect((await client.scales.retrieve({ key, includeUses: true })).uses).toEqual(
+        [],
+      ),
+    );
+    await act(async () => {});
+    expect(await exists(key)).toBe(true);
+  });
+
   it("should send an edit to the scale before a deploy", async () => {
     const s = await createScale(client);
     const tsk = await createTask({ scale: s.key });

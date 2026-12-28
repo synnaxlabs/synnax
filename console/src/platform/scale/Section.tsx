@@ -68,21 +68,30 @@ const Facts = ({ scale: s, otherInputs }: FactsProps): ReactElement | null => {
   );
 };
 
+/** @returns whether nothing uses a scale and nobody edited it since its create. */
+const isStray = ({ uses, ...now }: scale.Scale, created: scale.Scale): boolean =>
+  uses?.length === 0 && deep.equal(now, created);
+
 interface DiscardProps {
-  scale: scale.Key;
+  /** The scale, as it was created. */
+  created: scale.Scale;
   onDone: () => void;
 }
 
-/** Deletes a scale that the user created here and left, once no task uses it. */
-const Discard = ({ scale: key, onDone }: DiscardProps): null => {
+/**
+ * Deletes a scale that the user created here and left, once no task uses it. An edit
+ * from anywhere keeps the scale.
+ */
+const Discard = ({ created, onDone }: DiscardProps): null => {
+  const { key } = created;
   const { data } = Scale.useResult({ key, includeUses: true });
   const { update: remove } = Scale.useDelete();
-  const unused = data?.uses?.length === 0;
+  const stray = data != null && isStray(data, created);
   useEffect(() => {
-    if (!unused) return;
+    if (!stray) return;
     remove(key);
     onDone();
-  }, [unused, key]);
+  }, [stray, key]);
   return null;
 };
 
@@ -124,14 +133,10 @@ export const Section = ({
   );
   // The scale that the user created here, as it was created.
   const [created, setCreated] = useState<scale.Scale>();
-  const [discarded, setDiscarded] = useState<scale.Key>();
+  const [discarded, setDiscarded] = useState<scale.Scale>();
   const current = picked == null ? undefined : result.data;
   const handleChange = (next?: scale.Key): void => {
-    // A new scale that nobody edited is not worth keeping.
-    if (created != null && created.key === picked && current != null) {
-      const { uses: _, ...now } = current;
-      if (deep.equal(now, created)) setDiscarded(created.key);
-    }
+    if (created != null && created.key === picked) setDiscarded(created);
     if (next == null) remove(path);
     else set(path, next);
   };
@@ -190,8 +195,8 @@ export const Section = ({
       )}
       {discarded != null && (
         <Discard
-          key={discarded}
-          scale={discarded}
+          key={discarded.key}
+          created={discarded}
           onDone={() => setDiscarded(undefined)}
         />
       )}
