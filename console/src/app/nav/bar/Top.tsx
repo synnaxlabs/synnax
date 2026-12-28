@@ -22,6 +22,7 @@ import { Embedded } from "@/feature/embedded";
 import { Panel } from "@/feature/panel";
 import { CSS } from "@/platform/css";
 import { Nav as PlatformNav } from "@/platform/nav";
+import { Origin } from "@/platform/origin";
 import { Version } from "@/platform/version";
 import { Window } from "@/platform/window";
 
@@ -77,7 +78,9 @@ export const Top = ({ secondary = false }: TopProps): ReactElement => {
         {secondary && os === "Windows" && <BottomToggleButton />}
         <Panel.Selector />
       </Nav.Bar.Start>
-      <Nav.Bar.Content data-tauri-drag-region grow />
+      <Nav.Bar.Content data-tauri-drag-region grow>
+        <Origin.DirectionSwitch />
+      </Nav.Bar.Content>
       <Nav.Bar.End justify="end" align="center" data-tauri-drag-region gap="small">
         <Core.SavingIndicator />
         {secondary ? (

@@ -13,9 +13,11 @@ import { ranger, view } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { useClock, useDebouncedCallback, useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import type { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Store } from "@synnaxlabs/lyra/store";
+import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Flux, Ranger } from "@synnaxlabs/pluto";
 import { binary, location, TimeSpan } from "@synnaxlabs/x";
@@ -24,10 +26,12 @@ import { type ReactElement, useState } from "react";
 import { TAB_TYPE } from "@/feature/range/explorer/external";
 import { Filter } from "@/feature/range/explorer/filter";
 import { MATCH_LIMIT, useSearchTree } from "@/feature/range/explorer/searchTree";
+import { Sections } from "@/feature/range/explorer/sections";
 import { Time } from "@/feature/range/explorer/time";
 import { Tree } from "@/feature/range/tree";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
+import { Origin } from "@/platform/origin";
 import type { Panel } from "@/platform/panel";
 import { Range } from "@/platform/range";
 import { View } from "@/platform/view";
@@ -111,6 +115,8 @@ const NO_MORE = (): void => {};
 
 const NO_KEYS: ranger.Key[] = [];
 
+const NO_CHOICES: Sections.Choices = { open: new Map(), all: new Set() };
+
 /** @returns whether a tree shows only the first matches, so that it holds still. */
 const isCapped = (
   term: string,
@@ -132,7 +138,11 @@ const Internal = (): ReactElement => {
   // search page without the term, or the term without a search page.
   const [term, setTerm] = useState("");
   const [sort, setSort] = View.useField("range", "sort");
-  const [layout, setLayout] = View.useField("range", "layout");
+  const [storedLayout, setLayout] = View.useField("range", "layout");
+  const direction = Origin.useDirection();
+  const cores = Origin.useCores();
+  const sectioned = direction !== "today" && cores.length > 0;
+  const layout = sectioned ? "tree" : storedLayout;
   const flat = layout === "list";
   const searching = isCapped(term, where, flat);
   const scoped: ranger.Where | undefined =
@@ -144,8 +154,8 @@ const Internal = (): ReactElement => {
   const root = Flux.useList((client) => client.ranges, {
     name: "ranges",
     query: { where: scoped, order: Tree.ORDERS[sort] },
-    initialSize: searching ? MATCH_LIMIT + 1 : undefined,
-    eager: searching,
+    initialSize: searching ? MATCH_LIMIT + 1 : sectioned ? MATCH_LIMIT : undefined,
+    eager: searching || sectioned,
     searchDebounce: 0,
   });
   const held = Store.useItems({
@@ -176,20 +186,54 @@ const Internal = (): ReactElement => {
     subscribe: root.subscribe,
   });
   const [expanded, toggle] = Tree.useExpanded();
+  const [choices, setChoices] = useState<Sections.Choices>(NO_CHOICES);
+  const roots = capped ? search.roots : root.data;
+  const today = useNow((now) => Telem.Text.nextMidnight(now));
+  const found = sectioned ? root.getItem(roots) : [];
+  let sections: Sections.Section[] = [];
+  if (direction === "tests") sections = Sections.byDay(found, today, choices);
+  else if (direction === "cores")
+    sections = Sections.byCore(found, cores, today, choices);
+  const shownRoots = sectioned ? Sections.rootsOf(sections) : undefined;
   const tree = Tree.use(
     capped
       ? {
-          roots: search.roots,
+          roots: shownRoots ?? search.roots,
           expanded: search.expanded,
           fixed: search.fixed,
           order: Tree.ORDERS[sort],
         }
       : {
-          roots: root.data,
+          roots: shownRoots ?? root.data,
           expanded: flat ? NO_KEYS : expanded,
           order: Tree.ORDERS[sort],
         },
   );
+  const data = sectioned
+    ? Sections.entriesOf(sections, tree.nodes)
+    : tree.nodes.map((n) => n.key);
+  const handleOpenChange = (key: string, open: boolean) =>
+    setChoices((prev) => ({ ...prev, open: new Map(prev.open).set(key, open) }));
+  const showAll = (key: string) =>
+    setChoices((prev) => ({ ...prev, all: new Set(prev.all).add(key) }));
+  const renderSectioned: List.ItemRenderProp<ranger.Key> = (props) => {
+    const { itemKey, translate } = props;
+    if (Sections.isRangeKey(itemKey)) return Tree.treeItem(props);
+    const section = sections.find(({ key }) => key === Sections.sectionOf(itemKey));
+    if (section == null) return null;
+    const shared = { key: itemKey, section, translate };
+    if (Sections.isMoreKey(itemKey))
+      return <Sections.More {...shared} onClick={() => showAll(section.key)} />;
+    if (section.core == null)
+      return <Sections.DayHeading {...shared} onOpenChange={handleOpenChange} />;
+    return (
+      <Sections.CoreHeading
+        {...shared}
+        core={section.core}
+        onOpenChange={handleOpenChange}
+      />
+    );
+  };
   const openCreate = Range.useCreateModal();
   const canCreate = Access.useCreateGranted(ranger.TYPE_RESOURCE_ID);
   const answered = capped ? search.answered : root.answered;
@@ -214,7 +258,8 @@ const Internal = (): ReactElement => {
   return (
     <View.Form
       type="range"
-      data={tree.nodes.map((n) => n.key)}
+      data={data}
+      isSelectable={sectioned ? Sections.isRangeKey : undefined}
       getItem={root.getItem}
       subscribe={root.subscribe}
       answered={answered}
@@ -228,16 +273,18 @@ const Internal = (): ReactElement => {
       itemHeight={Tree.itemHeight(layout)}
     >
       <View.Toolbar properties={Filter.PROPERTIES}>
-        {searchTerm === "" && (
+        {searchTerm === "" && !sectioned && (
           <SortSelect value={sort} onChange={setSort} preview={!editable} />
         )}
-        <Tree.LayoutSelect
-          value={layout}
-          onChange={setLayout}
-          layouts={LAYOUTS}
-          size="medium"
-          preview={!editable}
-        />
+        {!sectioned && (
+          <Tree.LayoutSelect
+            value={layout}
+            onChange={setLayout}
+            layouts={LAYOUTS}
+            size="medium"
+            preview={!editable}
+          />
+        )}
         {canCreate && (
           <Button.Button
             variant="outlined"
@@ -250,6 +297,7 @@ const Internal = (): ReactElement => {
           </Button.Button>
         )}
       </View.Toolbar>
+      {direction === "tests" && cores.length > 0 && <Sections.CoreBar cores={cores} />}
       <Tree.Layout
         layout={layout}
         nodes={tree.nodes}
@@ -259,7 +307,9 @@ const Internal = (): ReactElement => {
         emptyContent={emptyContent}
         highlight={root.searchTerm === "" ? undefined : root.searchTerm}
         footer={footer}
-      />
+      >
+        {sectioned ? renderSectioned : undefined}
+      </Tree.Layout>
       <DeselectDeleted />
     </View.Form>
   );

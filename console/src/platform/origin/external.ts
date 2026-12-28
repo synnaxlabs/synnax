@@ -8,8 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import type { channel, label, ranger } from "@synnaxlabs/client";
-import { Flux, Label, Ranger, Synnax } from "@synnaxlabs/pluto";
-import { unique } from "@synnaxlabs/x";
+import { type Channel, Flux, Label, Ranger, Synnax } from "@synnaxlabs/pluto";
+import { strings, unique } from "@synnaxlabs/x";
+
+export * from "@/platform/origin/cores";
+export * from "@/platform/origin/DirectionSwitch";
 
 // Stand-in of the prototype for an origin field on ranges and channels. Until it exists,
 // a copied range has a label with one of these keys, and a copied channel sits in the
@@ -27,6 +30,24 @@ export const useAll = (): label.Label[] =>
 /** @returns the label of the Core that a range came from, or undefined for this Core. */
 export const ofRange = ({ labels }: ranger.Range): label.Key | undefined =>
   labels.find(isKey);
+
+/**
+ * @returns the name of the Core of each range that shares its name with another one of
+ * the ranges, so that people can tell them apart.
+ */
+export const ofSameNames = (
+  ranges: ranger.Range[],
+  cores: label.Label[],
+): Map<ranger.Key, string> => {
+  const counts = new Map<string, number>();
+  ranges.forEach(({ name }) => counts.set(name, (counts.get(name) ?? 0) + 1));
+  return new Map(
+    ranges.flatMap((r): [ranger.Key, string][] => {
+      const core = cores.find(({ key }) => key === ofRange(r))?.name;
+      return core == null || counts.get(r.name) === 1 ? [] : [[r.key, core]];
+    }),
+  );
+};
 
 const { useResult: useResultPaths } = Flux.createRetrieve<
   { keys: channel.Key[] },
@@ -60,6 +81,8 @@ export interface PlotOrigins {
   cores: string[];
   /** The name of the Core of each range, for the ranges that came from another Core. */
   ofRange: Map<ranger.Key, string>;
+  /** The name of the Core of each range that shares its name with another range. */
+  ofSameName: Map<ranger.Key, string>;
 }
 
 /** @returns the Cores that the ranges came from. */
@@ -67,13 +90,18 @@ export const useOfRanges = (keys: ranger.Key[]): PlotOrigins => {
   const { data: ranges = [] } = Ranger.useResultMultiple(
     keys.length === 0 ? null : { keys },
   );
-  const names = new Map(useAll().map(({ key, name }) => [key, name]));
+  const all = useAll();
+  const names = new Map(all.map(({ key, name }) => [key, name]));
   const byRange = new Map<ranger.Key, string>();
   ranges.forEach((r) => {
     const name = names.get(ofRange(r) ?? "");
     if (name != null) byRange.set(r.key, name);
   });
-  return { cores: unique.unique([...byRange.values()]), ofRange: byRange };
+  return {
+    cores: unique.unique([...byRange.values()]),
+    ofRange: byRange,
+    ofSameName: ofSameNames(ranges, all),
+  };
 };
 
 export interface ChannelOrigin {
@@ -99,6 +127,25 @@ export const useOfChannels = (keys: channel.Key[]): Map<channel.Key, ChannelOrig
     ),
   );
 };
+
+/**
+ * @returns what joins the channels at one path of the Cores into one line of a channel
+ * list, such as `Engine, on Engine stand 1 and Engine stand 2`.
+ */
+export const pathGrouping = (cores: string[]): Channel.Grouping => ({
+  of: ({ path }) =>
+    path != null && cores.includes(topOf(path)) ? restOf(path) : undefined,
+  detail: (channels) => {
+    const [{ name, path = name }] = channels;
+    const folder = restOf(path).slice(0, -name.length - 1);
+    const on = strings.naturalLanguageJoin(
+      cores
+        .filter((core) => channels.some((ch) => topOf(ch.path ?? "") === core))
+        .toSorted(),
+    );
+    return folder === "" ? `on ${on}` : `${folder}, on ${on}`;
+  },
+});
 
 const join = ({ core, path }: ChannelOrigin): string => [core, path].join(SEPARATOR);
 

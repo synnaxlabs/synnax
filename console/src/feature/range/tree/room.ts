@@ -15,6 +15,9 @@ import { CSS } from "@/platform/css";
 // The most of a long name, in rem, that keeps room from the labels.
 const NAME_CAP = 38;
 
+// The room, in rem, that the labels keep before a longer name takes the rest.
+const LABELS_FLOOR = 32;
+
 const width = (el: Element | null): number =>
   el == null ? 0 : parseFloat(getComputedStyle(el).width) || 0;
 
@@ -74,7 +77,9 @@ const fit = (list: HTMLElement | null): void => {
     ...items.map((item) => width(part(item, "indent")) + content(part(item, "name"))),
   );
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-  const room = Math.max(0, width(first) - rest - Math.min(names, NAME_CAP * rem));
+  const free = width(first) - rest;
+  const cap = Math.max(NAME_CAP * rem, free - LABELS_FLOOR * rem);
+  const room = Math.max(0, free - Math.min(names, cap));
   // A change styles every item again, so set it only when it changes.
   const value = `${room}px`;
   if (list.style.getPropertyValue("--console-range-labels-room") !== value)

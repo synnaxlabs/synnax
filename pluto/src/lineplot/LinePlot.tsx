@@ -202,6 +202,8 @@ export interface RangeSpec {
   label?: string;
   /** Shows under the name in the legend, such as where the range came from. */
   detail?: string;
+  /** Shows after the name in the tooltip, to tell ranges with the same name apart. */
+  tooltipDetail?: string;
   /** The color of each line of the range on a relative x axis. */
   color?: color.Crude;
   /**
@@ -212,6 +214,9 @@ export interface RangeSpec {
   /** True when zero is not the start of the range. */
   customZero?: boolean;
 }
+
+const tooltipLabel = ({ key, label = key, tooltipDetail }: RangeSpec): string =>
+  tooltipDetail == null ? label : `${label} (${tooltipDetail})`;
 
 /** The line and range of a line on a relative x axis. */
 export interface TraceKey {
@@ -348,7 +353,7 @@ const Line = ({
             visible={shown}
             zero={range.zero}
             tooltipGroup={tooltipGroups?.get(line.key) ?? line.key}
-            tooltipLabel={range.label ?? range.key}
+            tooltipLabel={tooltipLabel(range)}
             color={c}
             opacity={hover != null && hover.range !== range.key ? DIMMED_OPACITY : 1}
             raised={hovered}

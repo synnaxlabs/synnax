@@ -50,6 +50,7 @@ import { Time } from "@/feature/range/toolbar/time";
 import { Tree } from "@/feature/range/tree";
 import { Analytics } from "@/platform/analytics";
 import { CSS } from "@/platform/css";
+import { Origin } from "@/platform/origin";
 import { Range } from "@/platform/range";
 import { Toolbar } from "@/platform/toolbar";
 import { Session } from "@/session";
@@ -77,6 +78,14 @@ const CARD_LOCATION = {
   targetCorner: location.TOP_RIGHT,
   dialogCorner: location.TOP_LEFT,
 };
+
+const NO_CORES = new Map<ranger.Key, string>();
+
+// The Core of each listed range that has the name of another listed range.
+const [CoresContext, useCores] = context.create<Map<ranger.Key, string>>({
+  defaultValue: NO_CORES,
+  displayName: "Range.CoresContext",
+});
 
 const Parent = ({ parent }: { parent: ranger.Key }): ReactElement | null => {
   const range = Ranger.useResult({ key: parent }).data;
@@ -121,6 +130,7 @@ const Line = ({
   actions,
 }: LineProps): ReactElement => {
   const open = Range.useOpen();
+  const core = useCores().get(range.key);
   const { update: rename } = Ranger.useRename();
   const canEdit = Access.useUpdateGranted(ranger.resourceID(range.key));
   const { startDrag, onDragEnd } = Haul.useDrag({ type: HAUL_SOURCE });
@@ -191,6 +201,16 @@ const Line = ({
             onChange={canEdit ? (name) => rename({ key: range.key, name }) : undefined}
           />
           {path && range.parent != null && <Parent parent={range.parent} />}
+          {core != null && (
+            <Text.Text
+              level="small"
+              color={9}
+              overflow="fade"
+              className={CSS.BE(B, "core")}
+            >
+              {core}
+            </Text.Text>
+          )}
         </span>
         {meta != null && <span className={CSS.BE(B, "meta")}>{meta}</span>}
         {actions != null && (
@@ -647,6 +667,10 @@ const Body = ({ groups }: { groups: Groups }): ReactElement => {
   const [expanded, toggle] = useExpanded();
   const running = forest(groups.running);
   const recent = forest(groups.recent);
+  const cores = Origin.ofSameNames(
+    [...recent.roots.slice(0, RECENT_LIMIT), ...groups.favorites, ...running.roots],
+    Origin.useAll(),
+  );
   const keys = [
     ...groups.running.map((r) => r.key),
     ...groups.favorites.map((r) => r.key),
@@ -661,52 +685,54 @@ const Body = ({ groups }: { groups: Groups }): ReactElement => {
         {...menuProps}
       />
       <div className={CSS.BE(B, "frame")} onContextMenu={menuProps.open}>
-        <div className={CSS.B(B)} role="list" aria-busy={groups.reading}>
-          {(running.roots.length > 0 || draft != null) && (
+        <CoresContext value={cores}>
+          <div className={CSS.B(B)} role="list" aria-busy={groups.reading}>
+            {(running.roots.length > 0 || draft != null) && (
+              <Group
+                id="running"
+                title="Running"
+                count={groups.running.length}
+                partial={!groups.runningComplete}
+                icon={<Icon.InProgress />}
+              >
+                {draft != null && draft.parent == null && (
+                  <Draft key={draft.startedAt.toString()} draft={draft} />
+                )}
+                <RunningLines nodes={running.roots} tree={running} depth={0} />
+                {!groups.runningComplete && (
+                  <Button.Button
+                    variant="text"
+                    size="small"
+                    textColor={9}
+                    className={CSS.BE(B, "show-more")}
+                    onClick={groups.moreRunning}
+                  >
+                    Show more
+                  </Button.Button>
+                )}
+              </Group>
+            )}
             <Group
-              id="running"
-              title="Running"
-              count={groups.running.length}
-              partial={!groups.runningComplete}
-              icon={<Icon.InProgress />}
+              id="favorites"
+              title="Favorites"
+              count={groups.favorites.length}
+              icon={<Icon.StarFilled color="goldenrod" />}
+              actions={groups.favorites.length > 0 ? <UnfavoriteAll /> : undefined}
             >
-              {draft != null && draft.parent == null && (
-                <Draft key={draft.startedAt.toString()} draft={draft} />
-              )}
-              <RunningLines nodes={running.roots} tree={running} depth={0} />
-              {!groups.runningComplete && (
-                <Button.Button
-                  variant="text"
-                  size="small"
-                  textColor={9}
-                  className={CSS.BE(B, "show-more")}
-                  onClick={groups.moreRunning}
-                >
-                  Show more
-                </Button.Button>
-              )}
+              <FavoriteLines favorites={groups.favorites} />
             </Group>
-          )}
-          <Group
-            id="favorites"
-            title="Favorites"
-            count={groups.favorites.length}
-            icon={<Icon.StarFilled color="goldenrod" />}
-            actions={groups.favorites.length > 0 ? <UnfavoriteAll /> : undefined}
-          >
-            <FavoriteLines favorites={groups.favorites} />
-          </Group>
-          <Group id="recent" title="Recent" icon={<Icon.Completed />}>
-            <RecentLines
-              nodes={recent.roots.slice(0, RECENT_LIMIT)}
-              tree={recent}
-              depth={0}
-              expanded={expanded}
-              onToggle={toggle}
-            />
-            <AllRanges />
-          </Group>
-        </div>
+            <Group id="recent" title="Recent" icon={<Icon.Completed />}>
+              <RecentLines
+                nodes={recent.roots.slice(0, RECENT_LIMIT)}
+                tree={recent}
+                depth={0}
+                expanded={expanded}
+                onToggle={toggle}
+              />
+              <AllRanges />
+            </Group>
+          </div>
+        </CoresContext>
       </div>
     </List.Frame>
   );

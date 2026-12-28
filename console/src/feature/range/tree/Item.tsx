@@ -183,7 +183,9 @@ const Labels = ({ range, preview }: RangeProps): ReactElement | null => {
 /** The Core that a range came from. Absent where no other Core copies its data to. */
 const From = ({ range }: { range: ranger.Range }): ReactElement | null => {
   const all = Origin.useAll();
-  if (all.length === 0) return null;
+  const direction = Origin.useDirection();
+  // The headings of direction A name the Core.
+  if (all.length === 0 || direction !== "tests") return null;
   const key = Origin.ofRange(range);
   return (
     <Text.Text

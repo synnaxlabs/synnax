@@ -18,6 +18,7 @@ import { getRootElement } from "@synnaxlabs/lyra/util";
 import { type FC, type ReactElement, useEffect, useRef, useState } from "react";
 
 import { CSS } from "@/platform/css";
+import { Origin } from "@/platform/origin";
 
 export interface NotificationProps {
   status: Status.NotificationSpec & { details?: unknown };
@@ -49,7 +50,8 @@ interface FeedProps {
 const VISIBLE_CAP = 4;
 
 export const Feed = ({ notifications }: FeedProps): ReactElement => {
-  const { statuses, silence, silenceAll } = Status.useNotifications();
+  const { statuses: all, silence, silenceAll } = Status.useNotifications();
+  const statuses = all.filter(({ key }) => !Origin.isStandIn(key));
   const [expanded, setExpanded] = useState(false);
   const rendered = statuses.map((status) => ({
     status,

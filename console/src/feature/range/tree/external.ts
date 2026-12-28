@@ -9,5 +9,11 @@
 
 export { ContextMenu } from "@/feature/range/tree/ContextMenu";
 export { When } from "@/feature/range/tree/Item";
-export { itemHeight, Layout, LayoutSelect, ORDERS } from "@/feature/range/tree/Layout";
-export { childrenQuery, use, useExpanded } from "@/feature/range/tree/tree";
+export {
+  itemHeight,
+  Layout,
+  LayoutSelect,
+  ORDERS,
+  treeItem,
+} from "@/feature/range/tree/Layout";
+export { childrenQuery, type Node, use, useExpanded } from "@/feature/range/tree/tree";

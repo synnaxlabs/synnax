@@ -454,6 +454,7 @@ const Internal = (): ReactElement => {
   const named = ranges.map((r) => ({
     ...r,
     detail: origins.cores.length > 1 ? origins.ofRange.get(r.key) : undefined,
+    tooltipDetail: origins.ofSameName.get(r.key),
   }));
   const findSame = Origin.useFindSame(origins.cores);
   const handleOriginError = Status.useErrorHandler();

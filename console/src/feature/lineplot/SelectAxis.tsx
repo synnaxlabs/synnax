@@ -47,14 +47,19 @@ export const YAxisChannelSelect = ({
   const handleError = Status.useErrorHandler();
   const set = (channels: channel.Key[]) =>
     dispatch(lineplot.setChannels({ axisKey, channels }));
-  // A plot with tests of several Cores takes the channel of each of them at once.
+  // A plot with tests of several Cores takes and drops a path on all of them at once.
   const handleChange = (channels: channel.Key[]) => {
+    if (cores.length < 2) return set(channels);
     const added = channels.filter((key) => !value.includes(key));
-    if (added.length === 0 || cores.length === 0) return set(channels);
+    const removed = value.filter((key) => !channels.includes(key));
     handleError(async () => {
-      const same = await findSame(added);
-      set([...channels, ...same.filter((key) => !channels.includes(key))]);
-    }, "Failed to add the channels of the other Cores");
+      const [alsoAdded, alsoRemoved] = await Promise.all([
+        findSame(added),
+        findSame(removed),
+      ]);
+      const kept = channels.filter((key) => !alsoRemoved.includes(key));
+      set([...kept, ...alsoAdded.filter((key) => !kept.includes(key))]);
+    }, "Failed to change the channels of the other Cores");
   };
   return (
     <Input.Item x label={LinePlot.axisLabel(axisKey)} {...rest}>
@@ -62,6 +67,7 @@ export const YAxisChannelSelect = ({
         value={value}
         query={SEARCH_QUERY}
         onChange={handleChange}
+        grouping={cores.length < 2 ? undefined : Origin.pathGrouping(cores)}
         full="x"
         location="top"
       />

@@ -148,6 +148,16 @@
         flex: 0 1 auto;
         min-width: 0;
     }
+
+    /* The Core tells two equal names apart, so it keeps its room before the name. */
+    &:has(.console-range-toolbar__core) .console-range-toolbar__name {
+        flex-shrink: 1;
+        min-width: 0;
+    }
+
+    & .console-range-toolbar__core {
+        flex-shrink: 0;
+    }
 }
 
 .console-range-toolbar__meta {

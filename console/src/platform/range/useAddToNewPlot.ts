@@ -13,6 +13,7 @@ import { Synnax } from "@synnaxlabs/pluto";
 import { strings } from "@synnaxlabs/x";
 
 import { LinePlot } from "@/platform/lineplot";
+import { Origin } from "@/platform/origin";
 import { Session } from "@/session";
 
 /**
@@ -29,6 +30,7 @@ export const useAddToNewPlot = (): ((
   const client = Synnax.use();
   const create = LinePlot.useCreate();
   const dispatch = Session.useDispatch();
+  const cores = Origin.useAll();
   return (keys, timeMode, phase) => {
     if (client == null) return;
     const relative = timeMode === "relative";
@@ -41,8 +43,12 @@ export const useAddToNewPlot = (): ((
             : (await client.ranges.retrieve({ parents: keys })).filter(
                 ({ name }) => name === phase,
               );
+        const ofSameName = Origin.ofSameNames(ranges, cores);
         const names = strings.naturalLanguageJoin(
-          ranges.map(({ name }) => name),
+          ranges.map(({ key, name }) => {
+            const core = ofSameName.get(key);
+            return core == null ? name : `${name} (${core})`;
+          }),
           "range",
         );
         create({
@@ -57,7 +63,7 @@ export const useAddToNewPlot = (): ((
           },
         });
         // The new plot has no channel yet, so the place to pick one opens with it.
-        dispatch(Session.Nav.showBottom({}));
+        if (relative) dispatch(Session.Nav.showBottom({}));
       },
       relative ? "Failed to compare ranges" : "Failed to add ranges to plot",
     );

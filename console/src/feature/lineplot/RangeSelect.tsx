@@ -40,6 +40,7 @@ import {
 import { type ReactElement, type ReactNode, useState } from "react";
 
 import { CSS } from "@/platform/css";
+import { Origin } from "@/platform/origin";
 import { Range } from "@/platform/range";
 import { Session } from "@/session";
 
@@ -103,9 +104,11 @@ const RollingTag = ({ onRemove, window }: RollingTagProps): ReactElement => (
 interface KeyTagProps {
   onRemove: () => void;
   range: ranger.KeyRef;
+  /** The Core of the range, when another range of the plot has the same name. */
+  core?: string;
 }
 
-const KeyTag = ({ onRemove, range: { key } }: KeyTagProps): ReactElement => {
+const KeyTag = ({ onRemove, range: { key }, core }: KeyTagProps): ReactElement => {
   const result = Ranger.useResult({ key });
   let name = "";
   let tooltip: string | undefined;
@@ -126,8 +129,14 @@ const KeyTag = ({ onRemove, range: { key } }: KeyTagProps): ReactElement => {
       size="small"
       textColor={result.variant === "error" ? 8 : undefined}
       tooltip={tooltip}
+      className={core == null ? undefined : CSS.BE("range-select", "core-tag")}
     >
       {name}
+      {core != null && (
+        <Text.Text el="span" level="small" color={9}>
+          {core}
+        </Text.Text>
+      )}
     </Tag.Tag>
   );
 };
@@ -421,12 +430,22 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
         {status.message}
       </Status.Summary>
     );
+  const { ofSameName } = Origin.useOfRanges(
+    entries.flatMap(({ ref }) => (ref.variant === "key" ? [ref.key] : [])),
+  );
   const renderTag = ({ itemKey, onRemove }: Select.MultipleTagProps<string>) => {
     const entry = entries.find(({ key }) => key === itemKey);
     if (entry == null) return null;
     const { ref } = entry;
     if (ref.variant === "key")
-      return <KeyTag key={itemKey} onRemove={onRemove} range={ref} />;
+      return (
+        <KeyTag
+          key={itemKey}
+          onRemove={onRemove}
+          range={ref}
+          core={ofSameName.get(ref.key)}
+        />
+      );
     if (ref.window.variant === "dynamic")
       return <RollingTag key={itemKey} onRemove={onRemove} window={ref.window} />;
     return <StaticTag key={itemKey} onRemove={onRemove} window={ref.window} />;

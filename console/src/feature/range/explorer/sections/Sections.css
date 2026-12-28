@@ -1,0 +1,54 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* A heading takes the place of one item in the list. */
+.console-range-section {
+    position: absolute;
+    left: 0;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    height: var(--pluto-list-item-height);
+
+    > .lyra-header-group {
+        width: 100%;
+    }
+}
+
+.console-range-section__name {
+    flex-shrink: 0;
+    min-width: 18rem;
+}
+
+.console-range-section__state {
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+    font-weight: var(--pluto-p-weight);
+}
+
+.console-range-section__fact {
+    flex-shrink: 0;
+    width: 30rem;
+    font-weight: var(--pluto-p-weight);
+}
+
+.console-range-section__fact-name {
+    color: var(--pluto-gray-l8);
+}
+
+.console-range-section__more {
+    margin-left: 6rem;
+}
+
+.console-range-cores {
+    padding: 1rem 1.5rem 0;
+}

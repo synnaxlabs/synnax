@@ -117,7 +117,12 @@ export interface LayoutProps {
   footer?: ReactNode;
   /** Drops the caret and its space from every range, for ranges with no children. */
   caretless?: boolean;
+  /** Renders each item of the tree layout. Defaults to the range alone. */
+  children?: List.ItemRenderProp<ranger.Key>;
 }
+
+/** The item of a range in the tree layout. */
+export const treeItem = item;
 
 /**
  * The ranges of a tree, as rows or as lanes over a time axis. The list layout shows
@@ -135,6 +140,7 @@ export const Layout = ({
   highlight,
   footer,
   caretless = false,
+  children = item,
 }: LayoutProps): ReactElement => {
   const menuProps = BaseContextMenu.useSelection<ranger.Key>();
   const listRef = useLabelsRoom();
@@ -157,7 +163,7 @@ export const Layout = ({
         aria-label="Ranges"
       >
         <List.Items<ranger.Key> emptyContent={emptyContent}>
-          {layout === "list" ? flatItem : item}
+          {layout === "list" ? flatItem : children}
         </List.Items>
         {footer}
       </List.Scroll>

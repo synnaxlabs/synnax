@@ -1,0 +1,107 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { label, status } from "@synnaxlabs/client";
+import { Status } from "@synnaxlabs/pluto";
+import { TimeStamp } from "@synnaxlabs/x";
+
+import { useAll } from "@/platform/origin/external";
+
+// Stand-ins of the prototype. The first status has the shape that the status of a link
+// gets: details `{link, state, version?}`, and its time says since when. The second one
+// holds what this Core last heard from the other Core: its worst problem and the time
+// of its newest copied value.
+const PREFIX = "stand_";
+const stateKey = (name: string): status.Key => `${PREFIX}state/${name}`;
+const reportKey = (name: string): status.Key => `${PREFIX}report/${name}`;
+
+/** @returns whether the status is a stand-in, which shows on its Core and in no toast. */
+export const isStandIn = (key: status.Key): boolean => key.startsWith(PREFIX);
+
+const PARTS = ["stand_1", "stand_2", "bench"];
+
+/** Whether this Core reaches another one, or why it does not. */
+export type LinkState = "connected" | "disconnected" | "shut_down";
+
+/** The worst thing that is wrong with a Core. */
+export interface Problem {
+  variant: "warning" | "error";
+  text: string;
+  description?: string;
+  since: TimeStamp;
+}
+
+/** What this Core knows about another Core that copies its data to it. */
+export interface Core {
+  key: label.Key;
+  name: string;
+  state: LinkState;
+  /** Since when the Core has its link state. */
+  since: TimeStamp;
+  /** The release of the Core at the last contact. */
+  version?: string;
+  problem?: Problem;
+  /** The time of the newest value that was copied from the Core. */
+  newest?: TimeStamp;
+}
+
+interface StateDetails {
+  state?: LinkState;
+  version?: string;
+}
+
+interface ReportDetails {
+  newest?: string | null;
+  problem?: (Omit<Problem, "since"> & { since: string }) | null;
+}
+
+const problemOf = (
+  state: status.Status,
+  report: status.Status | undefined,
+): Problem | undefined => {
+  const { state: link } = (state.details ?? {}) as StateDetails;
+  if (link === "disconnected")
+    return { variant: "warning", text: state.message, since: state.time };
+  // A Core that is off or out of reach cannot say what is wrong with it now.
+  if (link !== "connected" || report == null) return undefined;
+  const { problem } = (report.details ?? {}) as ReportDetails;
+  if (problem == null) return undefined;
+  return { ...problem, since: new TimeStamp(BigInt(problem.since)) };
+};
+
+/** @returns the Cores that copy their data to this one, those with a problem first. */
+export const useCores = (): Core[] => {
+  const labels = useAll();
+  const { data: statuses = [] } = Status.useResultMultiple({
+    keys: PARTS.flatMap((part) => [stateKey(part), reportKey(part)]),
+  });
+  const cores = PARTS.flatMap((part): Core[] => {
+    const state = statuses.find(({ key }) => key === stateKey(part));
+    const found = labels.find(({ name }) => name === state?.name);
+    if (state == null || found == null) return [];
+    const report = statuses.find(({ key }) => key === reportKey(part));
+    const { state: link = "disconnected", version } = (state.details ??
+      {}) as StateDetails;
+    const { newest } = (report?.details ?? {}) as ReportDetails;
+    return [
+      {
+        key: found.key,
+        name: found.name,
+        state: link,
+        since: state.time,
+        version,
+        problem: problemOf(state, report),
+        newest: newest == null ? undefined : new TimeStamp(BigInt(newest)),
+      },
+    ];
+  });
+  const rank = ({ problem }: Core): number =>
+    problem == null ? 2 : problem.variant === "error" ? 0 : 1;
+  return cores.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+};

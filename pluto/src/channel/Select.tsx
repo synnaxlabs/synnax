@@ -26,16 +26,54 @@ import {
   useList,
   type UseListReturn,
   useResult,
+  useResultMultiple,
 } from "@/channel/queries";
 import { resolveIcon } from "@/channel/resolveIcon";
 import { HAUL_TYPE } from "@/channel/types";
 import { CSS } from "@/css";
 import type { Flux } from "@/flux";
 
-const ListItem = ({
-  itemKey,
-  ...rest
-}: List.ItemRenderProps<channel.Key>): ReactElement | null => {
+/** Joins channels that stand for one thing into one line of the list. */
+export interface Grouping {
+  /** The group of a channel, or undefined for a channel that has its own line. */
+  of: (ch: channel.Channel) => string | undefined;
+  /** The text after the name of a line that stands for the channels. */
+  detail: (channels: channel.Channel[]) => string;
+}
+
+interface Lines {
+  data: channel.Key[];
+  details: Map<channel.Key, string>;
+}
+
+// The first channel of a group stands for it. A selected one goes before the rest, so
+// that its line shows as selected.
+const toLines = (
+  channels: channel.Channel[],
+  selected: channel.Key[],
+  { of, detail }: Grouping,
+): Lines => {
+  const groups = new Map<string, channel.Channel[]>();
+  channels.forEach((ch) => {
+    const group = of(ch);
+    if (group != null) groups.set(group, [...(groups.get(group) ?? []), ch]);
+  });
+  const details = new Map<channel.Key, string>();
+  groups.forEach((group) => {
+    const first = group.find(({ key }) => selected.includes(key)) ?? group[0];
+    details.set(first.key, detail(group));
+  });
+  const data = channels.flatMap((ch) =>
+    of(ch) == null || details.has(ch.key) ? [ch.key] : [],
+  );
+  return { data, details };
+};
+
+interface ListItemProps extends List.ItemRenderProps<channel.Key> {
+  detail?: string;
+}
+
+const ListItem = ({ itemKey, detail, ...rest }: ListItemProps): ReactElement | null => {
   const item = List.useItem<channel.Key, channel.Channel>(itemKey);
   const Icon = resolveIcon(item?.payload);
   return (
@@ -44,7 +82,18 @@ const ListItem = ({
       <Text.Text el="span" overflow="fade" className={CSS.BE("channel", "name")}>
         {item?.name}
       </Text.Text>
-      {item != null && <Folder channel={item} />}
+      {detail == null ? (
+        item != null && <Folder channel={item} />
+      ) : (
+        <Text.Text
+          level="small"
+          color={9}
+          overflow="fade"
+          className={CSS.BE("channel", "folder")}
+        >
+          {detail}
+        </Text.Text>
+      )}
     </Select.Item>
   );
 };
@@ -57,7 +106,9 @@ export interface SelectMultipleProps
       Select.MultipleProps<channel.Key, channel.Channel | undefined>,
       "resourceName" | "data" | "getItem" | "subscribe" | "children"
     >,
-    Omit<Flux.UseListParams<ListQuery, channel.Channel>, "name"> {}
+    Omit<Flux.UseListParams<ListQuery, channel.Channel>, "name"> {
+  grouping?: Grouping;
+}
 
 const isChannel = (entry: unknown): entry is channel.Channel =>
   entry != null && typeof entry === "object" && "payload" in entry;
@@ -111,12 +162,27 @@ export const SelectMultiple = ({
   query,
   filter,
   triggerProps,
+  grouping,
   ...rest
 }: SelectMultipleProps): ReactElement => {
   const { data, getItem, subscribe, status, more, search, matches } = useList({
     query: withPaths(query),
     filter,
   });
+  // The items of the list come without their paths, and a group can depend on the path.
+  const { data: withPath } = useResultMultiple(
+    grouping == null || data.length === 0
+      ? null
+      : { where: { key: { in: data } }, includePath: true },
+  );
+  const lines =
+    grouping == null || withPath == null
+      ? null
+      : toLines(
+          data.flatMap((key) => withPath.find((ch) => ch.key === key) ?? []),
+          rest.value,
+          grouping,
+        );
   return (
     <Select.Multiple<channel.Key, channel.Channel | undefined>
       haulType={HAUL_TYPE}
@@ -128,11 +194,15 @@ export const SelectMultiple = ({
       renderTag={channelTag}
       {...rest}
       resourceName="channel"
-      data={data}
+      data={lines?.data ?? data}
       getItem={getItem}
       subscribe={subscribe}
     >
-      {listItemRenderProp}
+      {lines == null
+        ? listItemRenderProp
+        : ({ key, ...props }) => (
+            <ListItem key={key} {...props} detail={lines.details.get(props.itemKey)} />
+          )}
     </Select.Multiple>
   );
 };
