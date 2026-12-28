@@ -1371,16 +1371,17 @@ var _ = Describe("Applier", func() {
 		}
 		record := func(ctx SpecContext, ch channel.Channel) {
 			GinkgoHelper()
-			w := DeferClose(MustSucceed(c.Framer.OpenWriter(ctx, framer.WriterConfig{
+			w := MustSucceed(c.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Keys:           channel.Keys{ch.Key()},
 				Start:          telem.Now(),
 				ArrivalTimed:   new(true),
 				ControlSubject: control.Subject{Name: "stand"},
-			})))
+			}))
 			Expect(w.Write(frame.NewUnary(
 				ch.Key(), telem.NewSeriesV[float32](1, 2),
 			))).To(BeTrue())
 			MustSucceed2(w.Commit())
+			Expect(w.Close()).To(Succeed())
 		}
 
 		It("Should have no line for channels that the Core holds", func(
@@ -1513,15 +1514,15 @@ var _ = Describe("Applier", func() {
 				&calculation.Calculation{Expression: "return feed.pt_1 + feed.pt_2"})
 			unit := applied(ctx, p)
 			edit(unit.Files, file, `"pt_1"`, `"pt_01"`)
-			edit(unit.Files, file, `"pt_2"`, `"pt_02"`)
+			edit(unit.Files, file, `"pt_2"`, `"pt_20"`)
 			edit(unit.Files, file, "feed.pt_1 *", "feed.pt_01 *")
-			edit(unit.Files, file, "feed.pt_1 + feed.pt_2", "feed.pt_01 + feed.pt_02")
+			edit(unit.Files, file, "feed.pt_1 + feed.pt_2", "feed.pt_01 + feed.pt_20")
 			res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
 			Expect(linePaths(res)).To(Equal([]string{
-				entry + "pt_01", entry + "pt_02", entry + "pt_1_double", entry + "sum",
+				entry + "pt_01", entry + "pt_1_double", entry + "pt_20", entry + "sum",
 			}))
 			Expect(calculations(ctx)).To(HaveKeyWithValue(
-				sum.Key(), "return feed.pt_01 + feed.pt_02",
+				sum.Key(), "return feed.pt_01 + feed.pt_20",
 			))
 			Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
 		})
@@ -1891,7 +1892,7 @@ var _ = Describe("Applier", func() {
 			Expect(apply(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
-					file+": channels.1: holds recorded data, "+
+					file+": channels.2: holds recorded data, "+
 						"so a person must pick its delete",
 				)),
 			))
