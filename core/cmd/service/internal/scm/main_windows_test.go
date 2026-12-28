@@ -83,8 +83,14 @@ func TestMain(m *testing.M) {
 		Resume: func(context.Context) error { return nil },
 		// The file tells the spec that the request came.
 		Restart: func() error {
-			path := filepath.Join(filepath.Dir(os.Args[2]), restartFile)
-			return os.WriteFile(path, nil, 0o600)
+			folder, err := os.OpenRoot(filepath.Dir(os.Args[2]))
+			if err != nil {
+				return err
+			}
+			return errors.Combine(
+				folder.WriteFile(restartFile, nil, 0o600),
+				folder.Close(),
+			)
 		},
 	}}); err != nil {
 		os.Exit(1)

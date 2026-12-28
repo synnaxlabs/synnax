@@ -380,9 +380,9 @@ var _ = Describe("Service", func() {
 		It("Should ask the Core for a restart", func(ctx SpecContext) {
 			writeConfig(validConfig)
 			Expect(start(ctx)).To(Succeed())
+			asked := filepath.Join(filepath.Dir(config), restartFile)
 			Expect(service.RequestRestart()).To(Succeed())
-			Eventually(filepath.Join(filepath.Dir(config), restartFile)).
-				WithContext(ctx).Should(BeAnExistingFile())
+			Eventually(asked).WithContext(ctx).Should(BeAnExistingFile())
 			Expect(service.Status()).To(HaveField("State", "Running"))
 		}, SpecTimeout(startTimeout))
 

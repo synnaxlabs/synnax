@@ -85,12 +85,11 @@ func (h Handler) Execute(
 		case request := <-requests:
 			// Windows sends only the commands in Accepts, svc.Interrogate, and the
 			// control codes that a program makes up.
-			switch request.Cmd {
-			case svc.Stop, svc.Shutdown:
+			if request.Cmd == svc.Stop || request.Cmd == svc.Shutdown {
 				served, checkpoint = nil, nil
 				status = svc.Status{State: svc.StopPending}
 				stop()
-			case restartCode:
+			} else if request.Cmd == restartCode {
 				select {
 				case restarts <- struct{}{}:
 				default:

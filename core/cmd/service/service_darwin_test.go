@@ -79,10 +79,14 @@ var _ = Describe("macOS service", func() {
 	)
 
 	It("Should save a support file for each user", func() {
-		path := filepath.Join(GinkgoT().TempDir(), "support.zip")
+		dir := GinkgoT().TempDir()
+		path := filepath.Join(dir, "support.zip")
 		Expect(execute("support-file", path)).To(ContainSubstring(path))
+		folder := MustOpen(os.OpenRoot(dir))
 		var files zip.Files
-		Expect(zip.Codec.Decode(MustSucceed(os.ReadFile(path)), &files)).To(Succeed())
+		Expect(zip.Codec.Decode(
+			MustSucceed(folder.ReadFile("support.zip")), &files,
+		)).To(Succeed())
 		Expect(files).To(And(HaveKey("summary.json"), HaveKey("service.txt")))
 	})
 

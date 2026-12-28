@@ -108,10 +108,11 @@ var _ = Describe("RequestRestart", func() {
 	}, SpecTimeout(time.Minute))
 
 	It("Should start a Core that never wrote a state", func(ctx SpecContext) {
-		state := MustSucceed(os.ReadFile(filepath.Join(dir, "core.json")))
-		Expect(os.Remove(filepath.Join(dir, "core.json"))).To(Succeed())
+		folder := MustOpen(os.OpenRoot(dir))
+		state := MustSucceed(folder.ReadFile("core.json"))
+		Expect(folder.Remove("core.json")).To(Succeed())
 		Expect(launch.RequestRestart(ctx, out, func() error {
-			return os.WriteFile(filepath.Join(dir, "core.json"), state, 0o644)
+			return folder.WriteFile("core.json", state, 0o644)
 		}, cfg)).To(Succeed())
 	}, SpecTimeout(time.Minute))
 
@@ -142,16 +143,16 @@ var _ = Describe("RequestRestart", func() {
 	}, SpecTimeout(time.Minute))
 
 	It("Should wait through a state that it cannot read", func(ctx SpecContext) {
-		path := filepath.Join(dir, "core.json")
-		state := MustSucceed(os.ReadFile(path))
+		folder := MustOpen(os.OpenRoot(dir))
+		state := MustSucceed(folder.ReadFile("core.json"))
 		Expect(launch.RequestRestart(ctx, out, func() error {
 			go func() {
 				defer GinkgoRecover()
 				time.Sleep(20 * time.Millisecond)
-				Expect(os.WriteFile(path, state, 0o644)).To(Succeed())
+				Expect(folder.WriteFile("core.json", state, 0o644)).To(Succeed())
 				become(installation.PhaseRunning, installation.Cause{})
 			}()
-			return os.WriteFile(path, state[:len(state)/2], 0o644)
+			return folder.WriteFile("core.json", state[:len(state)/2], 0o644)
 		}, cfg)).To(Succeed())
 	}, SpecTimeout(time.Minute))
 

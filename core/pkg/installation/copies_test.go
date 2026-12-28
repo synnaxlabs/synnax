@@ -146,7 +146,7 @@ var _ = Describe("Copies", func() {
 			write(strings.Repeat(string(rune('a'+i)), size-1) + "\n")
 		}
 		log := []byte(read(paths.Log))
-		Expect(len(log)).To(Equal(installation.MaxLogCopy))
+		Expect(log).To(HaveLen(installation.MaxLogCopy))
 		Expect(bytes.Count(log, []byte("\n"))).To(Equal(10))
 		Expect(log[0]).To(Equal(byte('l')))
 		write("the next entry\n")
