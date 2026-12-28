@@ -80,60 +80,58 @@ func copyStatuses(made session.Copy) []status.Status[any] {
 		},
 	)
 	if len(arcs) > 0 {
-		lines := make([]string, 0, len(arcs)+1)
-		lines = append(
-			lines,
-			"The Arcs below are deployed on the Core that they come from. Deploy each "+
-				"one that this Core must run.",
-		)
-		for _, a := range arcs {
-			lines = append(lines, "- `"+a.File+"`")
-		}
 		out = append(out, status.Status[any]{
-			Name:        made.Project.Name,
-			Variant:     status.VariantWarning,
-			Message:     "Imported Arcs that are not deployed",
-			Description: strings.Join(lines, "\n"),
+			Name:    made.Project.Name,
+			Variant: status.VariantWarning,
+			Message: "Imported Arcs that are not deployed",
+			Description: listed(
+				"The Arcs below are deployed on the Core that they come from. Deploy "+
+					"each one that this Core must run.",
+				arcs,
+				func(u session.Unmatched) string { return "- `" + u.File + "`" },
+			),
 		})
 	}
 	if len(empty) > 0 {
-		lines := make([]string, 0, len(empty)+1)
-		lines = append(
-			lines,
-			"This Core has no match for the records below, so the links to them are "+
-				"empty. Set each one before you use it.",
-		)
-		for _, u := range empty {
-			lines = append(lines, unmatchedLine(u))
-		}
 		out = append(out, status.Status[any]{
-			Name:        made.Project.Name,
-			Variant:     status.VariantError,
-			Message:     "Imported with empty links",
-			Description: strings.Join(lines, "\n"),
+			Name:    made.Project.Name,
+			Variant: status.VariantError,
+			Message: "Imported with empty links",
+			Description: listed(
+				"This Core has no match for the records below, so the links to them are "+
+					"empty. Set each one before you use it.",
+				empty,
+				unmatchedLine,
+			),
 		})
 	}
 	if len(made.Starting) > 0 {
 		out = append(out, startingStatus(made))
 	}
 	if len(made.Kept) > 0 {
-		lines := make([]string, 0, len(made.Kept)+1)
-		lines = append(
-			lines,
-			"This Core has the global items below with other contents than the files. "+
-				"The project uses those of this Core.",
-		)
-		for _, k := range made.Kept {
-			lines = append(lines, keptLine(k))
-		}
 		out = append(out, status.Status[any]{
-			Name:        made.Project.Name,
-			Variant:     status.VariantWarning,
-			Message:     "Imported with the global items of this Core",
-			Description: strings.Join(lines, "\n"),
+			Name:    made.Project.Name,
+			Variant: status.VariantWarning,
+			Message: "Imported with the global items of this Core",
+			Description: listed(
+				"This Core has the global items below with other contents than the "+
+					"files. The project uses those of this Core.",
+				made.Kept,
+				keptLine,
+			),
 		})
 	}
 	return out
+}
+
+// listed returns intro with the line of each of items below it.
+func listed[T any](intro string, items []T, line func(T) string) string {
+	lines := make([]string, 0, len(items)+1)
+	lines = append(lines, intro)
+	for _, item := range items {
+		lines = append(lines, line(item))
+	}
+	return strings.Join(lines, "\n")
 }
 
 // startingStatus returns the status that lists each new task whose file has auto start
@@ -147,33 +145,26 @@ func startingStatus(made session.Copy) status.Status[any] {
 		Variant: status.VariantWarning,
 		Message: "Imported tasks that start with the Driver",
 	}
-	lines := make([]string, 0, len(made.Starting)+3)
+	var parts []string
 	if len(on) > 0 {
-		lines = append(
-			lines,
+		parts = append(parts, listed(
 			"The tasks below start each time the Driver starts. Turn auto start off on "+
 				"each one that must not.",
-		)
-		for _, s := range on {
-			lines = append(lines, "- `"+s.File+"`")
-		}
+			on,
+			func(s session.Starting) string { return "- `" + s.File + "`" },
+		))
 	} else {
 		st.Message = "Turned off auto start on imported tasks"
 	}
 	if len(off) > 0 {
-		if len(on) > 0 {
-			lines = append(lines, "")
-		}
-		lines = append(
-			lines,
+		parts = append(parts, listed(
 			"Auto start is off on the tasks below, because another task of this Core "+
 				"starts on the same device. Turn it on for only one of the two.",
-		)
-		for _, s := range off {
-			lines = append(lines, offLine(s))
-		}
+			off,
+			offLine,
+		))
 	}
-	st.Description = strings.Join(lines, "\n")
+	st.Description = strings.Join(parts, "\n\n")
 	return st
 }
 
