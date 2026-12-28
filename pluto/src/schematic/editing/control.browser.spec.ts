@@ -9,7 +9,7 @@
 
 import { type channel, DataType, schematic } from "@synnaxlabs/client";
 import { createRequestHold, createTestClient } from "@synnaxlabs/client/testutil";
-import { box, type location, scale as xScale, uuid, xy } from "@synnaxlabs/x";
+import { box, type location, scale, uuid, xy } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { assert, beforeAll, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -441,7 +441,7 @@ describe("Schematic editing", () => {
                   region: box.ZERO,
                   canvases: ["upper2d"],
                   pointer: null,
-                  viewportScale: xScale.XY.IDENTITY,
+                  viewportScale: scale.XY.IDENTITY,
                 }),
               ),
             );

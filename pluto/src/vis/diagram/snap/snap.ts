@@ -181,31 +181,55 @@ export const drag = ({
   };
 };
 
-export interface NudgeParams {
-  mode: Mode;
+const ARROWS: Record<string, xy.XY> = {
+  ArrowUp: { x: 0, y: -1 },
+  ArrowDown: { x: 0, y: 1 },
+  ArrowLeft: { x: -1, y: 0 },
+  ArrowRight: { x: 1, y: 0 },
+};
+
+/** @returns the direction of an arrow key, or null for any other key. */
+export const arrowOf = (key: string): xy.XY | null => ARROWS[key] ?? null;
+
+export interface StepParams extends Pick<State, "disabled"> {
+  /** The point that lands on the grid. */
+  at: xy.XY;
+  /** The sign of the move on each axis: -1, 0, or 1. */
+  direction: xy.XY;
+  /** Whether a person holds Shift. */
+  shift: boolean;
+}
+
+/**
+ * @returns the shift of one arrow key press. With snapping on, the point moves to the
+ * next grid line, and 1 px with Shift. With snapping off, it moves 1 px, and one grid
+ * step with Shift.
+ */
+export const step = ({ disabled, at, direction: dir, shift }: StepParams): xy.XY => {
+  if (disabled || shift) return xy.scale(dir, disabled && shift ? GRID : 1);
+  const next = (v: number, sign: number): number => {
+    if (sign === 0) return 0;
+    const cell = v / GRID;
+    const line =
+      sign > 0 ? Math.floor(cell + EPSILON) + 1 : Math.ceil(cell - EPSILON) - 1;
+    return line * GRID - v;
+  };
+  return { x: next(at.x, dir.x), y: next(at.y, dir.y) };
+};
+
+export interface NudgeParams extends State, Omit<StepParams, "at"> {
   /** The top left corner of the node. */
   position: xy.XY;
   handles: Handle[];
   anchor: Anchor;
-  /** The sign of the move on each axis: -1, 0, or 1. */
-  direction: xy.XY;
 }
 
-/** @returns the shift that moves the snap point of a node to the next grid line. */
+/** @returns the {@link step} of the snap point of a node. */
 export const nudge = ({
   mode,
   position,
   handles,
   anchor,
-  direction: dir,
-}: NudgeParams): xy.XY => {
-  const at = xy.translate(position, anchorOffset(mode, handles, anchor));
-  const step = (v: number, sign: number): number => {
-    if (sign === 0) return 0;
-    const cell = v / GRID;
-    const next =
-      sign > 0 ? Math.floor(cell + EPSILON) + 1 : Math.ceil(cell - EPSILON) - 1;
-    return next * GRID - v;
-  };
-  return { x: step(at.x, dir.x), y: step(at.y, dir.y) };
-};
+  ...params
+}: NudgeParams): xy.XY =>
+  step({ ...params, at: xy.translate(position, anchorOffset(mode, handles, anchor)) });

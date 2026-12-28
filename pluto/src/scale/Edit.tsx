@@ -12,20 +12,20 @@ import { Form } from "@synnaxlabs/lyra/form";
 import type { ReactElement } from "react";
 
 import { Access } from "@/access";
-import { Fields } from "@/scale/Fields";
+import { Fields, type FieldsProps } from "@/scale/Fields";
 import { type formSchema, useForm } from "@/scale/queries";
 
-export interface EditorProps {
+export interface EditorProps extends FieldsProps {
   scale: scale.Key;
 }
 
 /** Edits every field of a stored scale. Each edit saves at once. */
-export const Editor = ({ scale: key }: EditorProps): ReactElement => {
+export const Editor = ({ scale: key, ...rest }: EditorProps): ReactElement => {
   const { form } = useForm({ query: { key } });
   const canUpdate = Access.useUpdateGranted(scale.resourceID(key));
   return (
     <Form.Form<typeof formSchema> {...form} mode={canUpdate ? "normal" : "preview"}>
-      <Fields />
+      <Fields {...rest} />
     </Form.Form>
   );
 };

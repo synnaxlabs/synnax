@@ -17,7 +17,7 @@ WriteTaskCase: Write-specific lifecycle (command sending).
 
 import sys
 from abc import abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager, ExitStack
 from dataclasses import dataclass
 from typing import Protocol, TypeAlias, override
@@ -828,6 +828,12 @@ def delete_channels(client: sy.Synnax, keys: list[int]) -> None:
             pass
     if found:
         client.channels.delete(found)
+
+
+def delete_scales(client: sy.Synnax, channels: Iterable[object]) -> None:
+    """Delete the scales that the channels of a deleted task used."""
+    scales = [getattr(ch, "scale", None) for ch in channels]
+    client.scales.delete([key for key in scales if key is not None])
 
 
 class TaskCase[TaskT: Task](TestCase):
