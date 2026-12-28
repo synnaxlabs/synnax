@@ -709,6 +709,36 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("DisableAutoStart", func() {
+		disable := func(ctx context.Context, key uuid.UUID) (disabled bool, err error) {
+			err = db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				disabled, err = svc.DisableAutoStart(ctx, tx, key)
+				return err
+			})
+			return disabled, err
+		}
+
+		It("Should turn off the auto start once, and keep the rest", func(
+			ctx SpecContext,
+		) {
+			arcKey := uuid.New().String()
+			key := MustSucceed(tasks.Create(ctx, svc, msgpack.EncodedJSON{
+				"arc_key":    arcKey,
+				"auto_start": true,
+			}))
+			Expect(disable(ctx, key)).To(BeTrue())
+			Expect(svc.Read(ctx, db, key)).To(SatisfyAll(
+				HaveKeyWithValue("auto_start", false),
+				HaveKeyWithValue("arc_key", arcKey),
+			))
+			Expect(disable(ctx, key)).To(BeFalse())
+		})
+
+		It("Should return not found for a missing record", func(ctx SpecContext) {
+			Expect(disable(ctx, uuid.New())).Error().To(MatchError(query.ErrNotFound))
+		})
+	})
+
 	Describe("Delete", func() {
 		It("Should remove a stored record idempotently", func(ctx SpecContext) {
 			key := MustSucceed(tasks.Create(ctx, svc, msgpack.EncodedJSON{

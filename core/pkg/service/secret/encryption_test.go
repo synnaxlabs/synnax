@@ -65,6 +65,54 @@ var _ = Describe("Encryption key", func() {
 		)
 	})
 
+	Describe("ReadEncryptionKey", func() {
+		It("Should return the key that WriteEncryptionKey wrote", func() {
+			path := filepath.Join(GinkgoT().TempDir(), "secrets.key")
+			k := secret.NewEncryptionKey()
+			Expect(secret.WriteEncryptionKey(path, k)).To(Succeed())
+			Expect(secret.ReadEncryptionKey(path)).To(Equal(k))
+		})
+		It("Should make no file", func() {
+			path := filepath.Join(GinkgoT().TempDir(), "secrets.key")
+			Expect(secret.ReadEncryptionKey(path)).Error().
+				To(MatchError(os.ErrNotExist))
+			Expect(path).ToNot(BeAnExistingFile())
+		})
+		It("Should reject a file that holds no key", func() {
+			path := filepath.Join(GinkgoT().TempDir(), "secrets.key")
+			Expect(os.WriteFile(path, []byte("short"), xfs.UserRW)).To(Succeed())
+			Expect(secret.ReadEncryptionKey(path)).Error().
+				To(MatchError(validate.ErrValidation))
+		})
+	})
+
+	Describe("WriteEncryptionKey", func() {
+		It(
+			"Should replace another key with a file that LoadEncryptionKey reads",
+			func() {
+				path := filepath.Join(GinkgoT().TempDir(), "secrets.key")
+				MustSucceed(secret.LoadEncryptionKey(alamos.Instrumentation{}, path))
+				k := secret.NewEncryptionKey()
+				Expect(secret.WriteEncryptionKey(path, k)).To(Succeed())
+				Expect(secret.LoadEncryptionKey(alamos.Instrumentation{}, path)).
+					To(Equal(k))
+			},
+		)
+		It("Should leave a file that holds the key", func() {
+			path := filepath.Join(GinkgoT().TempDir(), "secrets.key")
+			k := secret.NewEncryptionKey()
+			Expect(secret.WriteEncryptionKey(path, k)).To(Succeed())
+			before := MustSucceed(os.Stat(path))
+			Expect(secret.WriteEncryptionKey(path, k)).To(Succeed())
+			Expect(os.SameFile(before, MustSucceed(os.Stat(path)))).To(BeTrue())
+		})
+		It("Should return the error when the folder does not exist", func() {
+			missing := filepath.Join(GinkgoT().TempDir(), "nested", "secrets.key")
+			Expect(secret.WriteEncryptionKey(missing, secret.NewEncryptionKey())).
+				To(MatchError(os.ErrNotExist))
+		})
+	})
+
 	Describe("LoadEncryptionKey", func() {
 		var path string
 		BeforeEach(func() {

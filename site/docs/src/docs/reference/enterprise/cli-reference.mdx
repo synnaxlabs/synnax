@@ -974,6 +974,40 @@ folder, so that user owns the files that it writes.
 
 <Divider.Divider x />
 
+## Restore
+
+The `restore` command rebuilds a lost Core from a
+[backup of its metadata](/reference/enterprise/production-checklist#save-the-metadata-of-a-running-core).
+The new Core has the records, the users, and the identity of the old one. Give the file
+and the `secrets.key` of the old Core:
+
+```bash
+synnax restore synnax-backup.tar --secrets-key-file old/secrets.key
+```
+
+The command needs an empty data folder. A Core that was just installed has already
+started once, so stop it and move its folder away. The version of the Core must be the
+version of the backup or newer. The command checks the backup, says what it does not
+hold, and asks if the old Core is off. It checks the key before it changes the data.
+
+The first start turns off the auto start of every task, and a status names the tasks. A
+Driver that never stopped keeps its running tasks, and its samples go to the new Core.
+
+When the command stops before its end, the Core does not start on the folder. Run the
+command again with the same backup.
+
+To go back to a backup that an update made, use [`synnax update undo`](#update-undo).
+
+For the Linux service, run it with `sudo`. The command works as the owner of the data
+folder, so that user owns the files that it writes.
+
+- `--secrets-key-file` -> the `secrets.key` of the Core that made the backup. The file
+  stays where it is.
+- `--yes` -> restore without asking. Without a terminal, the command needs it.
+- `--data` -> the folder where the Core keeps its data.
+
+<Divider.Divider x />
+
 ## Version
 
 The `version` command, or `synnax --version`, prints the version of the Core:

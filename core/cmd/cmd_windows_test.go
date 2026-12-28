@@ -61,6 +61,7 @@ var _ = Describe("Config file on Windows", func() {
 		Entry("cert node", "cert", "node", "localhost"),
 		Entry("purge", "purge", "--data", "data"),
 		Entry("repair", "repair", "--data", "data"),
+		Entry("restore", "restore", "backup.tar", "--data", "data"),
 		Entry("update undo", "update", "undo", "--data", "data"),
 		Entry("update retry", "update", "retry", "--data", "data"),
 		Entry("update history", "update", "history", "--data", "data"),

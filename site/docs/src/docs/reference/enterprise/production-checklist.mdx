@@ -166,11 +166,20 @@ above the [`--disk-reserve`](/reference/enterprise/cli-reference#start).
 The file does not hold `secrets.key`, which opens the secrets and the password hashes.
 Keep a copy of that key in another place. To use the backup:
 
-1. Stop the old Core, and do not start it again. The new Core holds the same tasks, so
-   both would use the same devices and brokers.
-2. Extract the file into an empty data folder.
-3. Copy the `secrets.key` of the old Core into that folder.
-4. Start a Core of the same version with that folder.
+1. Stop the old Core, and do not start it again. The new Core takes its identity, and
+   two Cores with one identity damage each other's data.
+2. Put the backup and the `secrets.key` of the old Core on the new computer. When a Core
+   already started there, stop it and move its data folder away.
+3. Run [`synnax restore`](/reference/enterprise/cli-reference#restore) with a Core of
+   the same version or a newer one:
+
+   ```bash
+   synnax restore synnax-backup.tar --secrets-key-file old/secrets.key
+   ```
+
+4. Start the Core. It turns off the auto start of every task, and a status names them.
+   Start each task, and turn its auto start on again. A Driver that never stopped keeps
+   its running tasks.
 
 <Divider.Divider x />
 
