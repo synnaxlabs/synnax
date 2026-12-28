@@ -144,9 +144,20 @@ export const read = (
 export const stale = (readings: Custom.Readings): boolean =>
   Array.from(readings.values()).some((r) => r.stale === true);
 
-/** @returns whether a state reads a channel that has no data. */
-export const missing = (readings: Custom.Readings): boolean =>
-  Array.from(readings.values()).some(({ value }) => Number.isNaN(value));
+/**
+ * @returns the channel of each bound state whose key passes the test, once. A local
+ * value has the channel 0.
+ */
+export const channelsWhere = (
+  bindings: Sourced[],
+  test: (state: string) => boolean,
+): channel.Key[] =>
+  unique.unique(
+    bindings.flatMap(({ key, source }) => {
+      if (source == null || !test(key)) return [];
+      return [source.type === "channel" ? (source.key ?? 0) : 0];
+    }),
+  );
 
 /** @returns the newest value on the command channel of each bound state, by its key. */
 export const commanded = (
