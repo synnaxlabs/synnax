@@ -29,7 +29,7 @@ export interface Source {
 export interface Params {
   /** Retrieves the contents of the file from the Core. */
   source: (client: Client) => Promise<Source>;
-  /** The resource name. It names the exported file and the failure status. */
+  /** The resource name. It names the exported file and the statuses. */
   name: string;
   /** The extension of the exported file, without a leading dot. */
   extension: string;
@@ -37,7 +37,7 @@ export interface Params {
 
 const describeUnnamed = ({ path, field, name }: imex.UnnamedLink): string => {
   const place = [path, field].map(Status.inlineCode).join(", ");
-  return `${place}: ${name ?? "a record you cannot read"}`;
+  return `${place}: ${name ?? "a record that you cannot read, or that is gone"}`;
 };
 
 /**
@@ -63,8 +63,8 @@ export const use = (): ((params: Params) => void) => {
         if (!saved || unnamed.length === 0) return;
         addStatus({
           variant: "warning",
-          name: "Export",
-          message: `Left out ${pluralize("link", unnamed.length, true)}`,
+          name,
+          message: `Export left out ${pluralize("link", unnamed.length, true)}`,
           description: [
             "The file cannot name these records, so an import leaves out these links, " +
               "and each panel tab that shows one.",

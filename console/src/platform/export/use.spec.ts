@@ -106,14 +106,14 @@ describe("Export.use", () => {
       await waitFor(() =>
         expect(warnings()).toEqual([
           {
-            name: "Export",
-            message: "Left out 2 links",
+            name: "Stand",
+            message: "Export left out 2 links",
             description: [
               "The file cannot name these records, so an import leaves out these links, " +
                 "and each panel tab that shows one.",
               "`projects/stand/panels/operations.json`, `root.tabs.0.resource`: Fill 1",
               "`projects/stand/panels/operations.json`, `root.tabs.1.resource`: " +
-                "a record you cannot read",
+                "a record that you cannot read, or that is gone",
             ].join("\n"),
           },
         ]),
@@ -126,7 +126,7 @@ describe("Export.use", () => {
       await waitFor(() => expect(saved()).toHaveLength(1));
       run(LINK);
       await waitFor(() => expect(warnings()).toHaveLength(1));
-      expect(warnings()[0].message).toEqual("Left out 1 link");
+      expect(warnings()[0].message).toEqual("Export left out 1 link");
     });
 
     it("should not warn when the person cancels the save", async () => {
@@ -140,7 +140,7 @@ describe("Export.use", () => {
       await waitFor(() => expect(pick).toHaveBeenCalledTimes(1));
       run(LINK, LINK);
       await waitFor(() => expect(warnings()).toHaveLength(1));
-      expect(warnings()[0].message).toEqual("Left out 2 links");
+      expect(warnings()[0].message).toEqual("Export left out 2 links");
     });
 
     it("should not warn when the save fails", async () => {
@@ -160,7 +160,7 @@ describe("Export.use", () => {
       await waitFor(() => expect(failed()).toHaveLength(1));
       run(LINK, LINK);
       await waitFor(() => expect(warnings()).toHaveLength(1));
-      expect(warnings()[0].message).toEqual("Left out 2 links");
+      expect(warnings()[0].message).toEqual("Export left out 2 links");
     });
   });
 });
