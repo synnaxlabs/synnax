@@ -1,0 +1,180 @@
+# 145 Cesium - Packed segments
+
+- **Author**: Emiliano Bonilla
+- **Date**: 2026-12-28
+- **Related**: [RFC 0121 - Cesium](0121-cesium-segments-and-pointer-log.md),
+  [RFC 0098 - Video](0098-video.md)
+
+## 0 Summary
+
+Cesium stores each sample at its full size. After a segment closes, the background job
+of RFC 0121 §5.6 now also packs it: each block of 64 KiB is stored with the smallest of
+three simple methods, or as it is. A noisy sensor takes about a third of the space, a
+valve that seldom moves almost none. A live write never waits for it, nothing about the
+stored pointers changes, and a client on the same machine reads as fast as today.
+
+## 1 Motivation
+
+- **Telemetry repeats itself**: A sensor behind a converter gives a fixed set of values,
+  a valve holds one value for hours, and a clock ticks at almost the same step. Cesium
+  spends 4 or 8 bytes on each of them.
+- **Only steady clocks are small today**: Format version 2 stores a clock as
+  progressions when that halves it (RFC 0121 §5.1). A clock with jitter stays at 8 bytes
+  a stamp, and no data channel is ever smaller.
+- **A full disk ends a recording**: Three times the history on the same disk is worth
+  more to a user than any delete tool.
+
+## 2 Principles
+
+It relies on principles 1, 2, 4, 6, and 10 of `docs/agents`, and adds four rules:
+
+1. **Live writes pay nothing**: Packing reads only sealed segments, in the background.
+2. **A read pays at most 15 %**: The limit holds for the whole read at a client on the
+   same machine, with the data in memory, with 1 reader and with 8.
+3. **Exact**: Each sample comes back bit for bit. No method rounds.
+4. **Small or not at all**: A block or a segment that does not shrink by a fifth stays
+   as it is, so a read never unpacks for nothing.
+
+## 3 Design
+
+### 3.0 Methods
+
+`cesium/internal/pack` (NEW) packs one block: up to 65,536 bytes of samples of 1, 2, 4,
+or 8 bytes. It knows nothing of segments or channels.
+
+| Method | Name  | Stores                                                              | Best for                   |
+| ------ | ----- | ------------------------------------------------------------------- | -------------------------- |
+| 0      | Raw   | The samples                                                         | Noise                      |
+| 1      | Runs  | Each value, then the `uint16` position of its last sample           | Valves, setpoints, states  |
+| 2      | List  | The distinct values, at most 2^14, then an index of `width` bits    | Sensors, fast on/off       |
+| 3      | Steps | For each 1,024 samples: the first, the smallest step, then the rest | Clocks with jitter, counts |
+
+- The packer works out the exact size of each method and takes the smallest. Runs need
+  32 samples a run on average, and steps must beat the others by a fifth, since both
+  read slower than a list below that.
+- Steps are differences of the samples as integers, for types of 4 and 8 bytes. Each
+  group of 1,024 stands alone, so one stamp costs at most one group to read.
+- A list with one-bit indexes of one-byte samples has its own loop, which reads 8
+  samples at a time. It is the format for a fast on/off signal, so booleans need no
+  method of their own.
+- zstd stays out. It reads slower on the signals that matter, and it packs a noisy
+  sensor 1.2 times where a list packs it 2.9 times.
+
+### 3.1 Format version 5
+
+A packed segment is a block stream of version 1 (RFC 0121 §5.1), so its trailers, its
+checks, and its padding stay as they are. The stream holds the packed blocks back to
+back, zeros, and a table that ends the last block:
+
+| Structure | Offset | Size | Type     | Meaning                                                                   |
+| --------- | ------ | ---- | -------- | ------------------------------------------------------------------------- |
+| Entry     | 0      | 4    | `uint32` | Stream offset of the packed block. The last entry holds only the end      |
+| Entry     | 4      | 1    | `uint8`  | Method                                                                    |
+| Entry     | 5      | 1    | `uint8`  | Width of an index in bits, for a list                                     |
+| Entry     | 6      | 2    | `uint16` | Runs, or values in the list                                               |
+| Footer    | 0      | 8    | `uint64` | Raw length `n` in bytes. The `ceil(n / 65,536) + 1` entries end before it |
+
+- **Pointers do not change**: A pointer into a packed segment keeps the offsets of the
+  raw samples, as with version 2. So a rewrite changes no pointer, and block `k` of the
+  table holds the raw bytes from `65,536 k`.
+- **One small read finds a block**: The footer and the last 511 entries are in the last
+  4 KiB of the stream, which covers a segment of 32 MiB. A reader of a longer one makes
+  a second read for the entries that it needs. It keeps both with the open segment.
+- **The method is in the table**: So a raw block goes straight into the result, with no
+  copy, as on `main`.
+- Version 3 stays reserved for struct storage (RFC 0121 §5.9).
+
+### 3.2 Which segments
+
+Each sealed segment of a fixed-density type with 2 blocks or more, whatever its type. A
+clock is first tried as progressions, and packed when that does not halve it. Strings,
+bytes, and JSON stay raw, since no measured signal needs them, and so does video, which
+is compressed already.
+
+### 3.3 The background job
+
+- **Sample first**: A try packs 64 blocks spread evenly over the segment, in memory. It
+  goes on only when they shrink by a fifth. So noise costs 4 MiB of reads, not a copy of
+  1 GiB.
+- **One copy**: The job then reads the segment once and writes the packed one, under the
+  Create and Replace of RFC 0121 §5.6. An old file (version 0) goes straight to a packed
+  segment, in the pass that copies it anyway.
+- **A failed try is marked**: The Kept record means "do not try this segment again", now
+  for any sealed segment and not only for a clock. Its bytes do not change.
+- **Pace**: The job starts at the 16 MiB/s that all background work shares. A Core that
+  stores more than that would fall behind for good, and its head holds each segment that
+  waits. So the pace grows with the bytes that wait:
+  `16 MiB/s × (1 + waiting / 16 GiB)`. At 64 MiB/s the p99 of a live write did not move.
+- **Room**: The job packs a segment only when its copy fits in the free space above
+  twice the disk reserve, the rule that old files follow today.
+
+### 3.4 Deletes
+
+A delete cuts pointers, as today. When a packed segment holds more dead bytes than the
+threshold, the job unpacks the live samples and packs them again. This differs from
+version 2, which is never compacted: a packed segment can hold four fifths of its raw
+size, too much to leave until the whole segment is dead. The preview of a delete and the
+sizes in the Console count the bytes on disk, with a cut segment in proportion.
+
+### 3.5 Checks and repair
+
+The trailers cover the stored bytes, so the check pass and `--check-reads` need no
+unpacking. An unpack checks every offset, count, and width that it reads, and returns
+`ErrCorrupt` for a bad one, so a damaged block never reads past its memory. When the log
+loses the Create of a packed file, `synnax repair` places it as it places a raw one: 5
+is one more version that its full blocks can pass under. Its raw length is in the
+footer.
+
+### 3.6 Upgrade and undo
+
+No stable release writes segments yet: v0.63 is the first. A binary refuses a format
+version that it does not know, so the version must be readable one release before it is
+written. When packing ships in v0.63, that holds by itself. When v0.63 ships first, the
+reader (phase 1) goes out one release before the writer (phase 2). No release waits for
+either. The undo from v0.63 to v0.62 is that of RFC 0121 §9.0.
+
+A segment whose record a checkpoint part holds is no candidate of a rewrite (RFC 0121
+§5.6). A segment that waits for a try stays out of the parts, so this matters only for a
+store that ran v0.63 without packing. Such a store keeps those segments raw.
+
+## 4 Results
+
+A prototype of §3.0 to §3.3 in Cesium, 4 million samples a channel, data in memory, on
+an M3 Max at a load of 8 to 10 on 16 cores. The sensor is made up: a slow wave with
+noise, through a converter.
+
+| Signal                              | Raw   | Packed  |
+| ----------------------------------- | ----- | ------- |
+| Clock with jitter                   | 32 MB | 9.6 MB  |
+| Noisy sensor, `float32`             | 16 MB | 5.8 MB  |
+| Valve that moves each 5,000 samples | 4 MB  | 0.07 MB |
+| Noise, `float32`                    | 16 MB | 16 MB   |
+
+| Read                                          | Readers | Raw     | Packed  | Change |
+| --------------------------------------------- | ------- | ------- | ------- | ------ |
+| Python client, sensor and times, 1 M samples  | 1       | 5.6 ms  | 5.6 ms  | -1 %   |
+| Python client, sensor and times, 1 M samples  | 8       | 15.0 ms | 15.3 ms | +2 %   |
+| Python client, sensor and times, 4 M samples  | 1       | 18.5 ms | 18.6 ms | +1 %   |
+| Python client, sensor and times, 4 M samples  | 8       | 68.5 ms | 56.3 ms | -18 %  |
+| Python client, sensor and times, 10 k samples | 8       | 1.7 ms  | 1.9 ms  | +10 %  |
+| Inside Cesium, sensor and clock, 4 M samples  | 1       | 4.4 ms  | 5.4 ms  | +24 %  |
+| Inside Cesium, sensor only, 4 M samples       | 1       | 1.9 ms  | 2.6 ms  | +38 %  |
+| Inside Cesium, sensor and clock, 4 M samples  | 8       | 1.9 ms  | 1.8 ms  | -6 %   |
+
+The noise channel, whose samples are not packed, moved by -9 % to +8 % at the client, so
+the client numbers hold no cost that this test can see. A 2017 Intel Xeon unpacks about
+four times slower than the M3 Max, and a read inside Cesium took 40 % longer there. A
+read at a client is not measured on Intel. Phase 1 measures it, and stops when it passes
+the limit of §2.
+
+## 5 What this RFC does not cover
+
+- Compression between the Core and its clients, which is SY-4790.
+- Segments that are still open. The newest samples stay raw until their segment seals.
+
+## 6 Implementation phases
+
+| Phase | Scope                                  | Touches                                                                                                                        | Depends on |
+| ----- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------- |
+| 1     | Read and repair packed segments        | `cesium/internal/pack`, `cesium/internal/segment`, `cesium/internal/read`, `cesium/internal/state`, `cesium/internal/recovery` | -          |
+| 2     | Pack sealed segments in the background | `cesium/internal/rewrite`, `cesium/internal/state`, `cesium/internal/log`, `cesium/internal/read`, `site/docs`                 | 1          |
