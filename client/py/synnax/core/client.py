@@ -7,6 +7,9 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import os
+from pathlib import Path
+
 from pydantic import BaseModel
 
 from freighter import Empty, FileTransport, UnaryClient
@@ -47,7 +50,12 @@ class Client:
 
         :param dest: The path to write the archive to. It must have a ``.tar``
             extension. The write is atomic: a failure leaves an existing dest as it was.
+        :raises ValueError: If dest does not end in ``.tar``.
         :raises AccessDenied: If the caller lacks permission to create a backup.
         :raises DiskFullError: If the disk of the Core has no room for a backup.
         """
+        if Path(dest).suffix.lower() != ".tar":
+            raise ValueError(
+                f"the path of a backup must end in .tar, not {os.fspath(dest)!r}"
+            )
         self._file_transport.download("/core/backup", Empty(), dest=dest)

@@ -63,6 +63,7 @@ func (c checkpoints) remove(dir string) {
 		c.cfg.L.Warn(
 			"failed to remove the files of a backup, so they use disk space until "+
 				"the next start",
+			zap.String("path", dir),
 			zap.Error(err),
 		)
 	}

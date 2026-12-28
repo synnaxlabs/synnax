@@ -47,6 +47,16 @@ class TestCoreClient:
             names = archive.getnames()
         assert any(name.startswith("kv/MANIFEST-") for name in names)
 
+    @pytest.mark.parametrize("name", ["backup.zip", "backup"])
+    def test_refused_backup_path(
+        self, client: sy.Synnax, tmp_path: Path, name: str
+    ) -> None:
+        """Should refuse a path that does not end in .tar."""
+        dest = tmp_path / name
+        with pytest.raises(ValueError, match=r"must end in \.tar"):
+            client.core.download_backup(dest)
+        assert not dest.exists()
+
     def test_denied_backup(
         self, client: sy.Synnax, empty_role: sy.Role, tmp_path: Path
     ) -> None:
