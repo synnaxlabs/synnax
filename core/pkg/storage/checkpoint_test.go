@@ -209,6 +209,21 @@ var _ = Describe("WriteBackup", func() {
 		expectNoCheckpoint()
 	})
 
+	It("Should finish when it cannot remove its files", func(ctx SpecContext) {
+		l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname:     dir,
+			Version:     version,
+			KVFS:        keepingFS{FS: vfs.Default},
+			LogFileSize: LogFileSize,
+		}))
+		Expect(archiveEntries(backUp(ctx, l))).To(ContainElement("VERSION"))
+		Expect(filepath.Glob(filepath.Join(dir, "kv", "synnax-kv.checkpoints", "*"))).
+			To(HaveLen(1))
+		Expect(l.Close(ctx)).To(Succeed())
+		DeferCloseContext(openLayer(ctx, dir, version))
+		expectNoCheckpoint()
+	})
+
 	It("Should stop when the context ends", func(ctx SpecContext) {
 		l := DeferCloseContext(openLayer(ctx, dir, version))
 		ended, cancel := context.WithCancel(ctx)

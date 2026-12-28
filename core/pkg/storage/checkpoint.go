@@ -22,6 +22,7 @@ import (
 	"github.com/cockroachdb/pebble/v2/vfs"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"go.uber.org/zap"
 )
 
 // checkpointsDir is the directory in the key-value store that holds a copy of the store
@@ -53,7 +54,19 @@ type checkpoints struct {
 }
 
 // clear removes the checkpoints that a crash left.
-func (c checkpoints) clear() error { return c.kvFS.RemoveAll(c.path()) }
+func (c checkpoints) clear() { c.remove(c.path()) }
+
+// remove deletes dir. It only logs a failure, because the next open tries again, and an
+// error here would cut a backup that is complete.
+func (c checkpoints) remove(dir string) {
+	if err := c.kvFS.RemoveAll(dir); err != nil {
+		c.cfg.L.Warn(
+			"failed to remove the files of a backup, so they use disk space until "+
+				"the next start",
+			zap.Error(err),
+		)
+	}
+}
 
 func (c checkpoints) path() string {
 	return c.kvFS.PathJoin(c.cfg.Dirname, kvDir, checkpointsDir)
@@ -79,15 +92,15 @@ func (c checkpoints) checkRoom() error {
 	return nil
 }
 
-func (c checkpoints) write(ctx context.Context, w io.Writer) (err error) {
-	if err = c.checkRoom(); err != nil {
+func (c checkpoints) write(ctx context.Context, w io.Writer) error {
+	if err := c.checkRoom(); err != nil {
 		return err
 	}
 	dir := c.kvFS.PathJoin(c.path(), uuid.New().String())
-	if err = c.db.Checkpoint(dir); err != nil {
+	if err := c.db.Checkpoint(dir); err != nil {
 		return err
 	}
-	defer func() { err = errors.Combine(err, c.kvFS.RemoveAll(dir)) }()
+	defer c.remove(dir)
 	files, err := c.kvFS.List(dir)
 	if err != nil {
 		return err

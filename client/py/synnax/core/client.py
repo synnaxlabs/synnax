@@ -45,9 +45,8 @@ class Client:
         it as safe as the Core itself. To use it again, a Core also needs the
         ``secrets.key`` file, which the backup does not hold.
 
-        :param dest: The path of the new ``.tar`` file. A download that fails leaves a
-            file that is already there as it is.
-        :raises ValueError: If dest has an unknown extension.
+        :param dest: The path to write the archive to. It must have a ``.tar``
+            extension. The write is atomic: a failure leaves an existing dest as it was.
         :raises AccessDenied: If the caller lacks permission to create a backup.
         :raises DiskFullError: If the disk of the Core has no room for a backup.
         """
