@@ -9,7 +9,7 @@
 
 import { task } from "@synnaxlabs/client";
 import { Flux, Task } from "@synnaxlabs/pluto";
-import { verbs } from "@synnaxlabs/x";
+import { errors, verbs } from "@synnaxlabs/x";
 
 export interface SetParams {
   key: task.Key;
@@ -40,7 +40,7 @@ export const { useUpdate: useSet } = Flux.createUpdate<SetParams>({
       await client.tasks.executeCommand({ task: key, type: "start" });
     } catch (e) {
       // The newer command applies the saved setting or stops the task.
-      if (!task.StartSupersededError.matches(e)) throw e;
+      if (!task.StartSupersededError.matches(e)) throw errors.fromUnknown(e);
     }
     return data;
   },

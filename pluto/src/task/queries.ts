@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type query, rack, task } from "@synnaxlabs/client";
-import { array, type optional, verbs } from "@synnaxlabs/x";
+import { array, errors, type optional, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { Flux } from "@/flux";
@@ -191,7 +191,7 @@ export const { useUpdate: useCommand } = Flux.createUpdate<CommandParams>({
     } catch (e) {
       // The user replaced the start, for example with a stop, so nothing failed.
       if (task.StartSupersededError.matches(e)) return false;
-      throw e;
+      throw errors.fromUnknown(e);
     }
     return data;
   },
