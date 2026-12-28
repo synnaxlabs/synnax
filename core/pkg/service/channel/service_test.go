@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -58,13 +57,7 @@ var _ = Describe("Service", func() {
 				},
 			)
 			defer disconnect()
-			ch := channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.Float64T,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			createTyped(ctx, db, svc, telem.Float64T)
 			Eventually(called.Load).Should(BeTrue())
 		})
 	})
@@ -79,13 +72,7 @@ var _ = Describe("Service", func() {
 					}
 				}),
 			)
-			ch := channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.Float64T,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			ch := createTyped(ctx, db, svc, telem.Float64T)
 			Expect(names).To(Equal([]string{ch.Name}))
 		})
 	})

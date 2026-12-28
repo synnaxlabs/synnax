@@ -1027,6 +1027,80 @@ describe("Store", () => {
       }
     });
 
+    describe("beside a calculation with no history", () => {
+      const historyless = new channel.Channel({
+        key: calc.key + 50,
+        name: "historyless",
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        calculated: true,
+      });
+      const keys = [index.key, calc.key, historyless.key];
+
+      const createBeside = (): cacheStore.Store => {
+        const store = createStore();
+        store.setChannel(historyless);
+        store.setHistoryless(historyless.key, true);
+        stream(store, 100, 0, [1, 2], keys);
+        return store;
+      };
+
+      it("should give only the blocks that have a history to it", () => {
+        const store = createBeside();
+        stream(store, 101, 0, [1], keys);
+        store.yieldToHistory(calc.key, 100);
+        for (const key of [index.key, calc.key]) expect(held(store, key)).toBe(0);
+        expect(held(store, historyless.key)).toBe(2);
+        expect(store.raw(historyless.key, 100).coveredEnd).toEqual(BLOCK.end);
+      });
+
+      it("should keep the stamps of the samples that stay", () => {
+        const store = createBeside();
+        stream(store, 101, 0, [1], keys);
+        store.yieldToHistory(calc.key, 100);
+        const [samples] = store.raw(historyless.key, 100).fetched;
+        const stamps = store.raw(index.key, 100).stampsOf(samples);
+        expect(Array.from(stamps!)).toEqual(
+          secondsOf(100, [1, 2]).map((t) => t.valueOf()),
+        );
+      });
+
+      it("should keep each block while the stream still writes one of them", () => {
+        const store = createBeside();
+        stream(store, 101, 0, [1], [index.key, calc.key]);
+        store.yieldToHistory(calc.key, 100);
+        expect(store.raw(historyless.key, 100).joined).toBe(true);
+        for (const key of [index.key, calc.key]) expect(held(store, key)).toBe(2);
+      });
+    });
+
+    it("should keep the stamps of a calculation with no history on its own clock", () => {
+      const store = createStore();
+      const clock = calc.key - channel.MIN_KEY;
+      store.setHistoryless(calc.key, true);
+      const own = (key: channel.Key, tile: number, seconds: number[]): void => {
+        const stamps = secondsOf(tile, seconds);
+        const series = new Series({
+          data:
+            key === clock
+              ? new BigInt64Array(stamps.map((s) => s.valueOf()))
+              : new Float32Array(seconds),
+          dataType: key === clock ? DataType.TIMESTAMP : DataType.FLOAT32,
+          alignment: alignmentOf(tile, 0),
+          timeRange: new TimeRange(
+            stamps[0],
+            stamps.at(-1)!.add(TimeSpan.nanoseconds(1)),
+          ),
+          clock,
+        });
+        store.append(store.raw(key, tile), series);
+      };
+      for (const key of [clock, calc.key]) own(key, 100, [1, 2]);
+      for (const key of [clock, calc.key]) own(key, 101, [1]);
+      store.yieldToHistory(calc.key, 100);
+      for (const key of [clock, calc.key]) expect(held(store, key)).toBe(2);
+    });
+
     it("should keep the history that replaced a calculation's blocks", () => {
       const store = createStore();
       stream(store, 100, 0, [1, 2]);

@@ -79,6 +79,7 @@ export {
 } from "@/errors";
 export { ethercat } from "@/ethercat";
 export { framer } from "@/framer";
+export { git } from "@/git";
 export { group } from "@/group";
 export { http } from "@/http";
 export { icd } from "@/icd";
@@ -105,6 +106,7 @@ export { rack } from "@/rack";
 export { ranger } from "@/ranger";
 export { resource } from "@/resource";
 export { rtsp } from "@/rtsp";
+export { scale } from "@/scale";
 export { schematic } from "@/schematic";
 export { secret } from "@/secret";
 export { serial } from "@/serial";

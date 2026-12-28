@@ -47,6 +47,8 @@ import (
 	ethercatmaster "github.com/synnaxlabs/synnax/pkg/api/ethercat/master"
 	ethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/api/framer"
+	"github.com/synnaxlabs/synnax/pkg/api/git/remote"
+	"github.com/synnaxlabs/synnax/pkg/api/git/unit"
 	"github.com/synnaxlabs/synnax/pkg/api/group"
 	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
@@ -72,6 +74,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/ranger/kv"
 	apiresource "github.com/synnaxlabs/synnax/pkg/api/resource"
 	rtspcamera "github.com/synnaxlabs/synnax/pkg/api/rtsp/camera"
+	"github.com/synnaxlabs/synnax/pkg/api/scale"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/api/secret"
@@ -87,6 +90,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/git"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/fault"
@@ -329,6 +333,12 @@ type Transport struct {
 		struct{},
 		enumeration.RetrieveBuiltinsResponse,
 	]
+	// SCALE
+	ScaleCreate   freighter.UnaryServer[scale.CreateRequest, scale.CreateResponse]
+	ScaleRetrieve freighter.UnaryServer[scale.RetrieveRequest, scale.RetrieveResponse]
+	ScaleDelete   freighter.UnaryServer[scale.DeleteRequest, struct{}]
+	// ScaleDispatch applies path actions to a scale.
+	ScaleDispatch freighter.UnaryServer[scale.DispatchRequest, scale.DispatchResponse]
 	// RACK
 	RackCreate   freighter.UnaryServer[rack.CreateRequest, rack.CreateResponse]
 	RackRetrieve freighter.UnaryServer[rack.RetrieveRequest, rack.RetrieveResponse]
@@ -403,6 +413,21 @@ type Transport struct {
 	]
 	MQTTBrokerDispatch freighter.UnaryServer[mqttbroker.DispatchRequest, struct{}]
 	MQTTBrokerDelete   freighter.UnaryServer[mqttbroker.DeleteRequest, struct{}]
+
+	// GIT REMOTE
+	GitRemoteCreate freighter.UnaryServer[
+		remote.CreateRequest,
+		remote.CreateResponse,
+	]
+	GitRemoteRetrieve freighter.UnaryServer[
+		remote.RetrieveRequest,
+		remote.RetrieveResponse,
+	]
+	GitRemoteDispatch freighter.UnaryServer[remote.DispatchRequest, struct{}]
+	GitRemoteDelete   freighter.UnaryServer[remote.DeleteRequest, struct{}]
+
+	// GIT UNIT
+	GitUnitRetrieve freighter.UnaryServer[unit.RetrieveRequest, unit.RetrieveResponse]
 
 	// SIFT ENVIRONMENT
 	SiftEnvironmentCreate freighter.UnaryServer[
@@ -620,6 +645,7 @@ type Layer struct {
 	Label           *label.Service
 	Color           *color.Service
 	Enumeration     *enumeration.Service
+	Scale           *scale.Service
 	Calculation     *calculation.Service
 	Rack            *rack.Service
 	Task            *task.Service
@@ -645,6 +671,8 @@ type Layer struct {
 	config          config.LayerConfig
 
 	SiftEnvironment *environment.Service
+	GitRemote       *remote.Service
+	GitUnit         *unit.Service
 	TCPServer       *tcpserver.Service
 	UDPSocket       *udpsocket.Service
 	SerialPort      *serialport.Service
@@ -892,6 +920,12 @@ func (l *Layer) BindTo(t Transport) {
 		t.EnumerationDispatch,
 		t.EnumerationRetrieveBuiltins,
 
+		// SCALE
+		t.ScaleCreate,
+		t.ScaleRetrieve,
+		t.ScaleDelete,
+		t.ScaleDispatch,
+
 		// RACK
 		t.RackCreate,
 		t.RackRetrieve,
@@ -966,6 +1000,13 @@ func (l *Layer) BindTo(t Transport) {
 		t.EtherCATSlaveRetrieve,
 		t.EtherCATSlaveDispatch,
 		t.EtherCATSlaveDelete,
+
+		// GIT REMOTE
+		t.GitRemoteCreate,
+		t.GitRemoteRetrieve,
+		t.GitRemoteDispatch,
+		t.GitRemoteDelete,
+		t.GitUnitRetrieve,
 
 		// SIFT ENVIRONMENT
 		t.SiftEnvironmentCreate,
@@ -1351,6 +1392,12 @@ func (l *Layer) BindTo(t Transport) {
 	t.EnumerationDispatch.BindHandler(bind.Write(l.binder, l.Enumeration.Dispatch))
 	t.EnumerationRetrieveBuiltins.BindHandler(l.Enumeration.RetrieveBuiltins)
 
+	// SCALE
+	bind.Create(l.binder, t.ScaleCreate, l.Scale.Create, l.Scale.Replay())
+	bind.Retrieve(l.binder, t.ScaleRetrieve, l.Scale.Retrieve)
+	t.ScaleDelete.BindHandler(bind.Write(l.binder, l.Scale.Delete))
+	t.ScaleDispatch.BindHandler(bind.Write(l.binder, l.Scale.Dispatch))
+
 	// RACK
 	bind.Create(l.binder, t.RackCreate, l.Rack.Create, l.Rack.Replay())
 	bind.Retrieve(l.binder, t.RackRetrieve, l.Rack.Retrieve)
@@ -1478,6 +1525,19 @@ func (l *Layer) BindTo(t Transport) {
 	bind.Retrieve(l.binder, t.EtherCATSlaveRetrieve, l.EtherCATSlave.Retrieve)
 	t.EtherCATSlaveDispatch.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Dispatch))
 	t.EtherCATSlaveDelete.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Delete))
+
+	// GIT REMOTE
+	bind.Create(l.binder, t.GitRemoteCreate, l.GitRemote.Create, l.GitRemote.Replay())
+	bind.Retrieve(l.binder, t.GitRemoteRetrieve, l.GitRemote.Retrieve)
+	t.GitRemoteDispatch.BindHandler(bind.Write(l.binder, l.GitRemote.Dispatch))
+	t.GitRemoteDelete.BindHandler(bind.Write(l.binder, l.GitRemote.Delete))
+
+	// GIT UNIT
+	bind.RetrieveHandler(
+		l.binder,
+		t.GitUnitRetrieve,
+		l.GitUnit.RetrieveHandler(l.binder),
+	)
 
 	// SIFT ENVIRONMENT
 	bind.Create(
@@ -1645,7 +1705,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Owned:             append(panel.OwnedTables(), certificate.OwnedTables()...),
 		OwnedPlaces:       panel.OwnedPlaces(),
 		Carriers:          project.Carriers(),
-		Mirrors:           svcchannel.MirrorTables(),
+		Mirrors:           append(svcchannel.MirrorTables(), git.MirrorTables()...),
 		Compound:          calculation.CompoundTables(),
 		Vouched:           secret.Vouched(cfg.Service.Certificate),
 		Holders:           cfg.Service.TaskHolders,
@@ -1867,6 +1927,11 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}); err != nil {
 		return nil, err
 	}
+	if l.Scale, err = scale.NewService(scale.ServiceConfig{
+		Scale: cfg.Service.Scale,
+	}); err != nil {
+		return nil, err
+	}
 	if l.Calculation, err = calculation.NewService(calculation.ServiceConfig{
 		Calculation: cfg.Service.Calculation,
 		Status:      cfg.Service.Status,
@@ -1980,6 +2045,16 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	if l.HTTPServer, err = httpserver.NewService(httpserver.ServiceConfig{
 		Server: cfg.Service.HTTP.Servers,
 		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.GitRemote, err = remote.NewService(remote.ServiceConfig{
+		Remote: cfg.Service.GitRemote,
+	}); err != nil {
+		return nil, err
+	}
+	if l.GitUnit, err = unit.NewService(unit.ServiceConfig{
+		Unit: cfg.Service.GitUnit,
 	}); err != nil {
 		return nil, err
 	}

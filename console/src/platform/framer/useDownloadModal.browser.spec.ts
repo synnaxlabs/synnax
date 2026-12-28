@@ -375,14 +375,14 @@ describe("useDownloadModal", () => {
         { timeRanges: [TIME_RANGE], channels: [], name: "export" },
         { client },
       );
-      fireEvent.click(await screen.findByText("Select channels to download"));
       fireEvent.change(await screen.findByPlaceholderText("Search channels..."), {
         target: { value: prefix },
       });
-      expect(await screen.findByText(data.name)).toBeTruthy();
-      expect(await screen.findByText(calculated.name)).toBeTruthy();
-      expect(screen.queryByText(plain.name)).toBeNull();
-      expect(screen.queryByText(video.name)).toBeNull();
+      const check = (name: string) => ({ name: `Select ${name}` });
+      expect(await screen.findByRole("checkbox", check(data.name))).toBeTruthy();
+      expect(screen.getByRole("checkbox", check(calculated.name))).toBeTruthy();
+      expect(screen.queryByRole("checkbox", check(plain.name))).toBeNull();
+      expect(screen.queryByRole("checkbox", check(video.name))).toBeNull();
     });
   });
 });

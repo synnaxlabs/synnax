@@ -202,3 +202,76 @@ func reaches(ptrs state.Pointers, times ...telem.TimeRange) bool {
 func TimeAfter(times []telem.TimeRange, stamp telem.TimeStamp) int {
 	return sort.Search(len(times), func(i int) bool { return times[i].End > stamp })
 }
+
+// StoresOwnStamps reports, from one view of the state, whether the state holds a
+// segment or a live part record of key, and whether key stores its own stamps. It does
+// when it is the clock of its newest segment, in the state or else in parts. When no
+// segment of key holds a live sample, it does when a segment or a part names it as its
+// clock. Run can take the segments of key between two views, so no answer joins facts
+// of two views. It returns the error of a part that it cannot read.
+func StoresOwnStamps(e *store.Engine, key channel.Key) (known, own bool, err error) {
+	if known, own, ok := stampsOf(e.State.Channel(key), key); ok {
+		return known, own, nil
+	}
+	count := e.Register()
+	defer e.Unregister(count)
+	loaded := e.LoadChannel(key)
+	if known, own, ok := stampsOf(loaded, key); ok {
+		return known, own, nil
+	}
+	r, found, err := e.Ckpt.Cache().Newest(loaded)
+	if err != nil {
+		return true, false, err
+	}
+	if found {
+		return true, r.Segment.Clock == key, nil
+	}
+	clocks, err := e.Ckpt.Cache().Clocks(loaded)
+	if err != nil {
+		return true, false, err
+	}
+	return true, slices.Contains(clocks, key), nil
+}
+
+// stampsOf reports what StoresOwnStamps reports from the segments of ch, the state of
+// key, and ok false when only the parts of ch can tell whether key stores its own
+// stamps.
+func stampsOf(ch *state.Channel, key channel.Key) (known, own, ok bool) {
+	if clock, found := ch.NewestClock(); found {
+		return true, clock == key, true
+	}
+	if ch == nil {
+		return false, false, true
+	}
+	if slices.Contains(ch.Clocks(), key) {
+		return true, true, true
+	}
+	if ch.Oldest == 0 {
+		return ch.Len() > 0, false, true
+	}
+	return true, false, false
+}
+
+// IsClock reports whether key stores its own stamps. A part that it cannot read goes
+// to the error handler, and key then counts as a clock, so that it keeps its
+// directory.
+func IsClock(e *store.Engine, key channel.Key) bool {
+	_, clock, err := StoresOwnStamps(e, key)
+	if err != nil {
+		e.ErrorHandler(err)
+		return true
+	}
+	return clock
+}
+
+// ClocksAmong returns the keys of keys for which IsClock reports true. The caller does
+// not hold the lock of the keys.
+func ClocksAmong(e *store.Engine, keys []channel.Key) set.Set[channel.Key] {
+	clocks := set.New[channel.Key]()
+	for _, key := range keys {
+		if IsClock(e, key) {
+			clocks.Add(key)
+		}
+	}
+	return clocks
+}

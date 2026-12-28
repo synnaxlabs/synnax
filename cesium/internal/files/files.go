@@ -16,7 +16,6 @@ import (
 	"sync"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/convert"
 	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -84,10 +83,10 @@ func New(
 func (f *Files) checked() bool { return f.blocks != nil }
 
 // Data returns the file system that opens the data file of a segment whose old data
-// file is n: convert.OldFS for a version 0 segment, and that of f otherwise.
+// file is n: names.OldFS for a version 0 segment, and that of f otherwise.
 func (f *Files) Data(n uint16) xfs.FS {
 	if n != 0 {
-		return convert.OldFS{FS: f.fs}
+		return names.OldFS{FS: f.fs}
 	}
 	return f.fs
 }

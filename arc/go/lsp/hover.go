@@ -92,12 +92,13 @@ func (s *Server) Hover(
 	}
 
 	displayContent := d.displayContent()
-	if p, ok := d.pathAt(params.Position); ok {
-		scope, err := s.hoverScope(ctx, d, params.Position)
+	at := d.toRunes(params.Position)
+	if p, ok := d.pathAt(at); ok {
+		scope, err := s.hoverScope(ctx, d, at)
 		if err != nil {
 			return nil, err
 		}
-		if h, done := s.pathHover(ctx, scope, params.Position, p); done {
+		if h, done := s.pathHover(ctx, scope, at, p); done {
 			return h, nil
 		}
 	}
@@ -110,7 +111,7 @@ func (s *Server) Hover(
 		}
 	}
 
-	if param, argument := d.argumentAt(ctx, params.Position); argument {
+	if param, argument := d.argumentAt(ctx, at); argument {
 		if param == nil {
 			return nil, nil
 		}
@@ -165,12 +166,13 @@ func (s *Server) wordHover(
 		contents = s.getHoverContents(word)
 	}
 	if contents == "" {
-		scope, err := s.hoverScope(ctx, d, position)
+		at := d.toRunes(position)
+		scope, err := s.hoverScope(ctx, d, at)
 		if err != nil {
 			return "", err
 		}
 		contents = s.getUserSymbolHover(
-			ctx, scope, qualifiedWord, d.calleeAt(position),
+			ctx, scope, qualifiedWord, d.calleeAt(at),
 		)
 	}
 	return contents, nil

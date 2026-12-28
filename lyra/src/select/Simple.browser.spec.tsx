@@ -374,6 +374,27 @@ describe("Select.Simple", () => {
     });
   });
 
+  it("should move the hover with the arrow keys through moveX", () => {
+    const moveX = vi.fn();
+    render(
+      <Select.Simple<string>
+        value="1"
+        onChange={vi.fn()}
+        resourceName="Test Item"
+        visible
+        initialHover={0}
+        moveX={moveX}
+      >
+        <Select.Item itemKey="1">First Item</Select.Item>
+        <Select.Item itemKey="2">Second Item</Select.Item>
+      </Select.Simple>,
+    );
+    act(() => {
+      fireEvent.keyDown(window, { key: "ArrowRight", code: "ArrowRight" });
+    });
+    expect(moveX).toHaveBeenCalledWith("1", "right");
+  });
+
   describe("server rendering", () => {
     it("should hydrate the server HTML of a selected fixed item", async () => {
       const container = document.createElement("div");

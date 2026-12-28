@@ -527,13 +527,33 @@ Milestone 2 adds a Git repository to the Core.
   the Core keeps its private key in the secret service and makes one-hour tokens. On
   GitLab, a project access token, and the Console warns before it expires. Other hosts
   take a token or an SSH key.
+- **Library**: go-git, in Go alone, so the Core needs no Git binary. On a tree of 10,000
+  channels in 351 files, a commit of one changed file takes about 1 ms of CPU, and a
+  read of the whole tree about 17 ms.
+- **Store**: The repository lives in the Core's metadata, one entry for each Git object
+  and each ref, not in a folder of files. So the metadata backup, a restore, and the
+  undo of an update cover the history, and a ref moves in one transaction with the
+  record that names its commit. A folder would need its own backup and restore, and
+  go-git never syncs its files to disk.
 - **One writer at a time**: The repository is bare, so no two people share a worktree or
-  an index. One lock in `core/pkg/service/git` covers each operation that moves a ref:
-  fetch, pull, commit, push, and restore. A commit starts from the tree at the head of
-  the branch and replaces only the files that the person checked. So two teams that
-  commit at the same moment make two commits in order.
+  an index. A ref moves only inside a transaction of the metadata store, and those go
+  one at a time. That is the one lock on the refs. No transaction waits for the network,
+  because an open one stops every other metadata write. So a fetch, a pull, or a push
+  does its network work first. The transaction that then moves the ref checks that the
+  ref is still where the work read it, and the work starts again if not. After a few
+  attempts it stops, and the Core raises a status that names the ref. A commit starts
+  from the tree at the head of the branch and replaces only the files that the person
+  checked. So two teams that commit at the same moment make two commits in order.
 - **Fetch**: The Core fetches about every 60 s to show new commits for each unit. A
   fetch changes no records and no running tasks.
+- **Behind**: After its start, a fetch, or an apply, the Core compares the files of each
+  unit at its stored commit with the followed branch. A hidden file and a file that is
+  not JSON, such as a README, do not count at the top of a unit, because an apply passes
+  over them. The number it shows is the changes that the branch got since it last held
+  those files. A merge is one change, as a squash is. A plain count of the commits after
+  the stored one is wrong when a squash replaced that commit, or when somebody took a
+  change back. A unit whose files the branch never held shows that instead of a number.
+  The Core computes the list and stores none of it.
 - **Pull**: A person pulls one unit, from the remote's head of the branch that the Core
   follows. The Core shows the plan of §4.4, then applies.
 - **Commit and push**: The commit dialog lists changed records by project, each with a
@@ -604,8 +624,8 @@ a tree from the last stable release.
 | 20    | Lift tree files through every format migration            | `core/pkg/service/imex`                                                                                                                                                                        | 18                           |
 | 21    | Generate a JSON Schema for each tree file                 | `oracle/plugin`, `schemas/synnax`                                                                                                                                                              | 12, 13, 14, 15               |
 | 22    | Keep a Git repository in the Core                         | `core/pkg/service/git`, `schemas/synnax`                                                                                                                                                       | 18                           |
-| 23    | Connect the Core to a Git host with a scoped credential   | `core/pkg/service/git`, `core/pkg/service/secret`, `console/src`                                                                                                                               | 22                           |
-| 24    | Show how far each unit is behind Git                      | `core/pkg/service/git`, `console/src`                                                                                                                                                          | 23                           |
+| 23    | Connect the Core to a Git host with a scoped credential   | `schemas/synnax`, `core/pkg/service/git/remote`, `core/pkg/api/git/remote`, `client/ts`, `client/py`                                                                                           | 22                           |
+| 24    | Show how far each unit is behind Git                      | `core/pkg/service/git`, `core/pkg/service/commit`, `core/pkg/api`, `schemas/synnax`, `client/ts`, `client/py`, `console/src`                                                                   | 23                           |
 | 25    | Pull a unit through the plan in the Console               | `console/src`, `core/pkg/api/imex`                                                                                                                                                             | 24                           |
 | 26    | Commit and push changed records from the Console          | `core/pkg/service/git`, `console/src`                                                                                                                                                          | 23                           |
 | 27    | Attach the commit of every unit to a range                | `schemas/synnax/ranger.oracle`, `core/pkg/service/ranger`, `console/src`                                                                                                                       | 17, 23                       |
@@ -717,10 +737,7 @@ a tree from the last stable release.
 
 ## 7 Open questions
 
-1. **The Git library**: The Core has no Git library today (`core/go.mod`). Phase 22
-   picks one by measuring a fetch and a commit on a tree of 10,000 channels. The Git
-   prototype used go-git, with no Git binary, so go-git is measured first.
-2. **Branches**: A Core follows one branch at a time, and branches are changes, not
+1. **Branches**: A Core follows one branch at a time, and branches are changes, not
    environments. This is a start, not a lock, and milestone 2 revisits it.
 
 ## 8 What this RFC does not cover

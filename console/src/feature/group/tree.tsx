@@ -14,6 +14,7 @@ import { Access, Flux, Group } from "@synnaxlabs/pluto";
 
 import { ContextMenu } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
+import { Framer } from "@/platform/framer";
 import { Group as PlatformGroup } from "@/platform/group";
 import { Impact } from "@/platform/impact";
 import { Link } from "@/platform/link";
@@ -206,6 +207,9 @@ export const createTreeItems = (
             />
             <Tree.CopyJSONContextMenuItem resource={first} retrieve={retrieve} />
           </>
+        )}
+        {rootID.type === "channel" && (
+          <Framer.DeleteDataMenuItem folders={ids.map(({ key }) => key)} />
         )}
         <Menu.Divider />
         {hasDeletePermission && parentID != null && (
