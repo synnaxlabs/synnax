@@ -1503,6 +1503,7 @@ var _ = Describe("Delete on the pointer log, with a failed removal", func() {
 				"",
 				cesium.WithFS(disk),
 				cesium.WithLogFileSize(minLogFileSize),
+				cesium.WithFileSizeCap(8*telem.Byte),
 				cesium.WithErrorHandler(func(err error) { failed <- err }),
 			))
 			stop := GoRun(ctx, db.Run)
@@ -1513,9 +1514,9 @@ var _ = Describe("Delete on the pointer log, with a failed removal", func() {
 			}
 			stamp := telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(10))
 			Expect(write(ctx, db, 10*telem.SecondTS, stamp, keyCh)).To(Succeed())
-			// With no segment left, no unlink runs beside the removal, so the key is
-			// torn
-			// before the error of the removal comes.
+			// The write fills its segment, so a delete of the sample removes the file.
+			// With no segment left, no unlink runs beside the removal of the key, so
+			// the key is torn before the error of the removal comes.
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{key},
