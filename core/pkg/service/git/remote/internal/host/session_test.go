@@ -474,7 +474,7 @@ var _ = Describe("Session", func() {
 		})
 
 		DescribeTable("Should tell why the host ends before the request of a pack",
-			func(ctx SpecContext, answer string, matcher OmegaMatcher) {
+			func(ctx SpecContext, answer, words string, matcher OmegaMatcher) {
 				hash := repository.Commit(map[string]string{"README.md": "Fridge"})
 				private, public := testutil.NewKeyPair()
 				closed := make(chan struct{})
@@ -483,6 +483,7 @@ var _ = Describe("Session", func() {
 					defer close(closed)
 					MustSucceed(io.WriteString(c, "004b"+hash+
 						" refs/heads/main\x00side-band-64k\n0000"+answer))
+					MustSucceed(io.WriteString(c.Stderr(), words))
 					Expect(c.Close()).To(Succeed())
 					// The input ends once the client knows that the command ended.
 					Expect(io.Copy(io.Discard, c)).To(BeZero())
@@ -494,16 +495,18 @@ var _ = Describe("Session", func() {
 				Expect(session.Pack(ctx, hash, nil)).Error().To(matcher)
 			},
 			Entry("with an answer",
-				"0025ERR upload-pack: not our ref 1111",
+				"0025ERR upload-pack: not our ref 1111", "",
 				SatisfyAll(
 					MatchError(host.ErrCommit),
 					MatchError(ContainSubstring("not our ref 1111")),
 				),
 			),
-			Entry("with no answer", "",
-				MatchError(ContainSubstring(
-					"the host ended the command with no answer",
-				)),
+			Entry("with no answer", "", "",
+				MatchError("the host ended the command with no answer"),
+			),
+			Entry("with only a reason", "", "fatal: the disk\nof the host is full\n",
+				MatchError("the host ended the command with no answer: "+
+					"fatal: the disk of the host is full"),
 			),
 		)
 
@@ -522,9 +525,9 @@ var _ = Describe("Session", func() {
 			})
 			session := MustOpen(host.OpenSSH(ctx, s.Repository(),
 				host.Key{Private: private, Host: s.HostKey}, patient))
-			Expect(session.Pack(ctx, hash, nil)).Error().To(MatchError(
-				ContainSubstring("the host ended the command with no answer"),
-			))
+			Expect(session.Pack(ctx, hash, nil)).Error().To(
+				MatchError("the host ended the command with no answer"),
+			)
 		})
 
 		It("Should fail when the host stops in a pack", func(ctx SpecContext) {

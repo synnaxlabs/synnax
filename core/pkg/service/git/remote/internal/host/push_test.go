@@ -387,6 +387,27 @@ printf '  \033[1mhttps://git.example.com/new\033[0m\n'`)
 				host.Answer{Moved: true}),
 		)
 
+		It("Should give the words of a host that ends with no report", func(
+			ctx SpecContext,
+		) {
+			private, public := testutil.NewKeyPair()
+			s := repository.ServeSSH(public, func(_ string, c ssh.Channel) bool {
+				defer GinkgoRecover()
+				MustSucceed(io.WriteString(c, "004b"+strings.Repeat("0", 40)+
+					" capabilities^{}\x00report-status\n0000"))
+				MustSucceed(io.Copy(io.Discard, c))
+				MustSucceed(io.WriteString(c.Stderr(), "fatal: the disk is full\n"))
+				Expect(c.Close()).To(Succeed())
+				return true
+			})
+			session := MustOpen(host.OpenSSHPush(ctx, s.Repository(),
+				host.Key{Private: private, Host: s.HostKey}, patient))
+			Expect(session.Push(ctx, move("main", "", commit("1")))).Error().To(
+				MatchError("the host ended the command with no answer: " +
+					"fatal: the disk is full"),
+			)
+		})
+
 		It("Should fail when the host stops before the push", func(ctx SpecContext) {
 			private, public := testutil.NewKeyPair()
 			closed := make(chan struct{})

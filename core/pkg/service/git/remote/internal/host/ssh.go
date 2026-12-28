@@ -231,14 +231,23 @@ func (p *sshProtocol) AdvertisedReferencesContext(
 // maxRefusal bounds how much of a refusal of the host is read.
 const maxRefusal = 1024
 
-// refusal returns the error of a host that ended the command with no answer. The host
-// says why on stderr, in its own words, and that is almost always the repository.
+// refusal returns the error of a host that ended the command before its branches. That
+// is
+// almost always because of the repository.
 func (p *sshProtocol) refusal() error {
-	why, err := io.ReadAll(io.LimitReader(p.stderr, maxRefusal))
+	why, err := p.why()
 	if err != nil {
 		return err
 	}
-	return errors.Wrap(ErrRepository, strings.Join(strings.Fields(string(why)), " "))
+	return errors.Wrap(ErrRepository, why)
+}
+
+// why returns what the host says on stderr, in its own words, on one line. Call it
+// after
+// the output of the command ended.
+func (p *sshProtocol) why() (string, error) {
+	why, err := io.ReadAll(io.LimitReader(p.stderr, maxRefusal))
+	return strings.Join(strings.Fields(string(why)), " "), err
 }
 
 // UploadPack implements protocol.
@@ -257,11 +266,7 @@ func (p *sshProtocol) UploadPack(
 	}); err != nil {
 		return nil, err
 	}
-	// Decode takes an empty answer as an empty pack.
-	answer, err := ioutil.NonEmptyReader(p.stdout)
-	if errors.Is(err, ioutil.ErrEmptyReader) {
-		return nil, errors.New("the host ended the command with no answer")
-	}
+	answer, err := p.answer()
 	if err != nil {
 		return nil, err
 	}
@@ -280,7 +285,11 @@ func (p *sshProtocol) receivePack(
 	if err := p.send(write); err != nil {
 		return err
 	}
-	return read(io.LimitReader(p.stdout, maxAnswer))
+	answer, err := p.answer()
+	if err != nil {
+		return err
+	}
+	return read(io.LimitReader(answer, maxAnswer))
 }
 
 // send gives the command what write writes, then ends its input. It returns no error
@@ -296,6 +305,24 @@ func (p *sshProtocol) send(write func(io.Writer) error) error {
 		return p.conn.cause(err)
 	}
 	return nil
+}
+
+// answer returns the output of the command after a request. It returns an error with
+// the
+// words of the host when the output is empty.
+func (p *sshProtocol) answer() (io.Reader, error) {
+	r, err := ioutil.NonEmptyReader(p.stdout)
+	if !errors.Is(err, ioutil.ErrEmptyReader) {
+		return r, err
+	}
+	why, err := p.why()
+	if err != nil {
+		return nil, err
+	}
+	if why == "" {
+		return nil, errors.New("the host ended the command with no answer")
+	}
+	return nil, errors.Newf("the host ended the command with no answer: %s", why)
 }
 
 // end closes the connection once. The SSH library closes one that fails by itself.
