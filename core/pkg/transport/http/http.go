@@ -677,7 +677,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/cleanup/rule/delete",
 		),
-		CleanupRuleDispatch: unary[cleanup.DispatchRequest, cleanup.DispatchResponse](
+		CleanupRuleDispatch: unary[cleanup.DispatchRequest, struct{}](
 			router,
 			"/api/v1"+api.PathCleanupRuleDispatch,
 		),

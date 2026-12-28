@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
-	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -31,15 +30,15 @@ func (s *Service) Preview(
 	r cleanup.Rule,
 ) (cleanup.Preview, error) {
 	var (
-		keys channel.Keys
-		kept []telem.TimeRange
-		due  telem.TimeStamp
+		keys        channel.Keys
+		kept        []telem.TimeRange
+		starts, due telem.TimeStamp
 	)
 	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		if r, err = s.cfg.Cleanup.Draft(ctx, snap, r); err != nil {
+		if r, starts, err = s.cfg.Cleanup.Draft(ctx, snap, r); err != nil {
 			return err
 		}
-		now := max(telem.NewTimeStamp(s.cfg.Clock.Now()), r.Starts)
+		now := max(telem.NewTimeStamp(s.cfg.Clock.Now()), starts)
 		if due = limitAt(r.Keep, now); due == telem.TimeStampMin {
 			return nil
 		}
@@ -52,7 +51,7 @@ func (s *Service) Preview(
 	}); err != nil {
 		return cleanup.Preview{}, err
 	}
-	res := cleanup.Preview{Starts: r.Starts}
+	res := cleanup.Preview{Starts: starts}
 	if len(keys) == 0 {
 		return res, nil
 	}
@@ -97,18 +96,4 @@ func (s *Service) channelsWith(
 	}
 	of, err := s.channelsOf(ctx, snap, append(rules, r))
 	return of[r.Key], err
-}
-
-// rangesBefore returns each range that starts before due.
-func (s *Service) rangesBefore(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	due telem.TimeStamp,
-) ([]ranger.Range, error) {
-	var ranges []ranger.Range
-	err := s.cfg.Ranger.NewRetrieve().
-		Where(ranger.MatchOverlaps(telem.TimeStampMin.Range(due))).
-		Entries(&ranges).
-		Exec(ctx, snap)
-	return ranges, err
 }

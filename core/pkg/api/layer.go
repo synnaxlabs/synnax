@@ -304,7 +304,7 @@ type Transport struct {
 	CleanupRuleRetrieve freighter.UnaryServer[cleanup.RetrieveRequest, cleanup.RetrieveResponse]
 	CleanupRuleDelete   freighter.UnaryServer[cleanup.DeleteRequest, struct{}]
 	// CleanupRuleDispatch applies path actions to a cleanup rule.
-	CleanupRuleDispatch freighter.UnaryServer[cleanup.DispatchRequest, cleanup.DispatchResponse]
+	CleanupRuleDispatch freighter.UnaryServer[cleanup.DispatchRequest, struct{}]
 	// CleanupRulePreview returns what a cleanup rule would delete.
 	CleanupRulePreview freighter.UnaryServer[cleanup.PreviewRequest, svccleanup.Preview]
 	// CALCULATION

@@ -21,3 +21,10 @@ type Protection = v0.Protection
 
 // Rule tells the Core how long to keep the telemetry of its target.
 type Rule = v0.Rule
+
+// Kept is a stretch of time that an entry of a rule kept in the last day.
+type Kept = v0.Kept
+
+// Coverage is what a cleanup rule covered in the last day, which the Core cannot work
+// out again. Only the Core writes it, and it goes with its rule.
+type Coverage = v0.Coverage

@@ -66,7 +66,9 @@ type Service struct {
 	clock   xtime.Clock
 	table   *gorp.Table[Key, *Rule]
 	indexes indexes
-	state   *actions.State[Key, Action]
+	// coverages holds what each rule covered in the last day.
+	coverages *gorp.Table[Key, *Coverage]
+	state     *actions.State[Key, Action]
 }
 
 // OpenService opens a cleanup service with the given configuration. If error is nil,
@@ -90,6 +92,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		References:      s.indexes.references(),
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
+		return nil, err
+	}
+	if s.coverages, err = openCoverages(
+		ctx, cfg.DB, cfg.Instrumentation,
+	); !ok(err, s.coverages) {
 		return nil, err
 	}
 	return s, nil
@@ -126,11 +133,5 @@ func (s *Service) NewRetrieve() Retrieve {
 
 // NewWriter opens a Writer that creates, changes, and deletes rules in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
-	return Writer{
-		tx:         tx,
-		clock:      s.clock,
-		table:      s.table,
-		indexes:    s.indexes,
-		dispatcher: s.state.Dispatcher(),
-	}
+	return Writer{svc: s, tx: tx, dispatcher: s.state.Dispatcher()}
 }

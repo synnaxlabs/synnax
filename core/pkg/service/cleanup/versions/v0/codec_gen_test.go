@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/cleanup/versions/v0"
 	label "github.com/synnaxlabs/synnax/pkg/service/label/versions/v2"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
@@ -27,6 +28,73 @@ import (
 )
 
 var _ = Describe("Codec", func() {
+	Describe("Coverage", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v0.Coverage) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v0.Coverage
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v0.Coverage{
+				Rule:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Starts:   telem.TimeStamp(3),
+				Channels: map[channel.Key]telem.TimeStamp{channel.Key(4): telem.TimeStamp(4)},
+				Kept: []v0.Kept{
+					{
+						Label:     new(label.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+						TimeRange: telem.TimeRange{Start: telem.TimeStamp(8), End: telem.TimeStamp(9)},
+						Lost:      new(telem.TimeStamp(10)),
+					},
+				},
+				Held: new(telem.TimeStamp(11)),
+			}),
+			Entry("zero values", v0.Coverage{
+				Rule:     uuid.Nil(),
+				Starts:   telem.TimeStamp(0),
+				Channels: map[channel.Key]telem.TimeStamp{},
+				Kept:     []v0.Kept{},
+				Held:     nil,
+			}),
+			Entry("empty collections", v0.Coverage{
+				Rule:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Starts:   telem.TimeStamp(3),
+				Channels: map[channel.Key]telem.TimeStamp{},
+				Kept:     []v0.Kept{},
+				Held:     new(telem.TimeStamp(6)),
+			}),
+		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.Coverage]()).To(Equal("cleanup_coverage"))
+			Expect(types.Name[*v0.Coverage]()).To(Equal("cleanup_coverage"))
+		})
+	})
+	Describe("Kept", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v0.Kept) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v0.Kept
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v0.Kept{
+				Label:     new(label.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+				TimeRange: telem.TimeRange{Start: telem.TimeStamp(4), End: telem.TimeStamp(5)},
+				Lost:      new(telem.TimeStamp(6)),
+			}),
+			Entry("zero values", v0.Kept{
+				Label:     nil,
+				TimeRange: telem.TimeRange{Start: telem.TimeStamp(0), End: telem.TimeStamp(0)},
+				Lost:      nil,
+			}),
+		)
+	})
 	Describe("Protection", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v0.Protection) {
@@ -66,21 +134,18 @@ var _ = Describe("Codec", func() {
 						Keep:  new(telem.TimeSpan(9)),
 					},
 				},
-				Starts: telem.TimeStamp(10),
 			}),
 			Entry("zero values", v0.Rule{
 				Key:        uuid.Nil(),
 				Target:     nil,
 				Keep:       nil,
 				KeepLonger: []v0.Protection{},
-				Starts:     telem.TimeStamp(0),
 			}),
 			Entry("empty collections", v0.Rule{
 				Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				Target:     new(resource.ID{Type: resource.Type("arc"), Key: "test_4"}),
 				Keep:       new(telem.TimeSpan(6)),
 				KeepLonger: []v0.Protection{},
-				Starts:     telem.TimeStamp(8),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -89,6 +154,56 @@ var _ = Describe("Codec", func() {
 		})
 	})
 })
+
+func BenchmarkEncodeDecodeCoverage(b *testing.B) {
+	seed := v0.Coverage{
+		Rule:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Starts:   telem.TimeStamp(3),
+		Channels: map[channel.Key]telem.TimeStamp{channel.Key(4): telem.TimeStamp(4)},
+		Kept: []v0.Kept{
+			{
+				Label:     new(label.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+				TimeRange: telem.TimeRange{Start: telem.TimeStamp(8), End: telem.TimeStamp(9)},
+				Lost:      new(telem.TimeStamp(10)),
+			},
+		},
+		Held: new(telem.TimeStamp(11)),
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v0.Coverage
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeKept(b *testing.B) {
+	seed := v0.Kept{
+		Label:     new(label.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+		TimeRange: telem.TimeRange{Start: telem.TimeStamp(4), End: telem.TimeStamp(5)},
+		Lost:      new(telem.TimeStamp(6)),
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v0.Kept
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
 
 func BenchmarkEncodeDecodeProtection(b *testing.B) {
 	seed := v0.Protection{
@@ -121,7 +236,6 @@ func BenchmarkEncodeDecodeRule(b *testing.B) {
 				Keep:  new(telem.TimeSpan(9)),
 			},
 		},
-		Starts: telem.TimeStamp(10),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -136,6 +250,124 @@ func BenchmarkEncodeDecodeRule(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
+}
+
+func FuzzDecodeCoverage(f *testing.F) {
+	{
+		seed := v0.Coverage{
+			Rule:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Starts:   telem.TimeStamp(3),
+			Channels: map[channel.Key]telem.TimeStamp{channel.Key(4): telem.TimeStamp(4)},
+			Kept: []v0.Kept{
+				{
+					Label:     new(label.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+					TimeRange: telem.TimeRange{Start: telem.TimeStamp(8), End: telem.TimeStamp(9)},
+					Lost:      new(telem.TimeStamp(10)),
+				},
+			},
+			Held: new(telem.TimeStamp(11)),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Coverage{
+			Rule:     uuid.Nil(),
+			Starts:   telem.TimeStamp(0),
+			Channels: map[channel.Key]telem.TimeStamp{},
+			Kept:     []v0.Kept{},
+			Held:     nil,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Coverage{
+			Rule:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Starts:   telem.TimeStamp(3),
+			Channels: map[channel.Key]telem.TimeStamp{},
+			Kept:     []v0.Kept{},
+			Held:     new(telem.TimeStamp(6)),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v0.Coverage
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v0.Coverage
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeKept(f *testing.F) {
+	{
+		seed := v0.Kept{
+			Label:     new(label.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+			TimeRange: telem.TimeRange{Start: telem.TimeStamp(4), End: telem.TimeStamp(5)},
+			Lost:      new(telem.TimeStamp(6)),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Kept{
+			Label:     nil,
+			TimeRange: telem.TimeRange{Start: telem.TimeStamp(0), End: telem.TimeStamp(0)},
+			Lost:      nil,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v0.Kept
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v0.Kept
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
 }
 
 func FuzzDecodeProtection(f *testing.F) {
@@ -192,7 +424,6 @@ func FuzzDecodeRule(f *testing.F) {
 					Keep:  new(telem.TimeSpan(9)),
 				},
 			},
-			Starts: telem.TimeStamp(10),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -206,7 +437,6 @@ func FuzzDecodeRule(f *testing.F) {
 			Target:     nil,
 			Keep:       nil,
 			KeepLonger: []v0.Protection{},
-			Starts:     telem.TimeStamp(0),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -220,7 +450,6 @@ func FuzzDecodeRule(f *testing.F) {
 			Target:     new(resource.ID{Type: resource.Type("arc"), Key: "test_4"}),
 			Keep:       new(telem.TimeSpan(6)),
 			KeepLonger: []v0.Protection{},
-			Starts:     telem.TimeStamp(8),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

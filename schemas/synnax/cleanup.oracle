@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/channel"
 import "schemas/synnax/label"
 import "schemas/synnax/resource"
 import "schemas/x/filter"
@@ -71,12 +72,6 @@ Rule struct {
         """
         @patch
     }
-    starts      telem.TimeStamp = 0 {
-        @doc value """
-            is when the rule starts to delete. The Core sets it to 24 hours after a
-            person makes the rule or shortens a time of it.
-        """
-    }
 
     action Create {
         rule Rule
@@ -84,17 +79,6 @@ Rule struct {
         @doc value """
             replaces the rule with the given created state. Emitted by the Core when a
             rule is created; clients never dispatch it.
-        """
-    }
-
-    action StartsChanged {
-        starts telem.TimeStamp {
-            @doc value "is when the rule starts to delete."
-        }
-
-        @doc value """
-            reports that the Core moved the start of the rule, because an edit made a
-            time of it shorter. Clients never dispatch it.
         """
     }
 
@@ -113,6 +97,69 @@ Rule struct {
     @go migrate
     @resource type "cleanup_rule"
     @retrieve
+}
+
+Kept struct {
+    label      label.Key?       {
+        @doc value """
+            is the label of the entry of the rule that kept the data. Absent for the
+            entry of data inside any range.
+        """
+    }
+    time_range telem.TimeRange  {
+        @doc value "is the time that the entry kept."
+    }
+    lost       telem.TimeStamp? {
+        @doc value """
+            is when a pass found that the entry no longer keeps the time. Absent while
+            it does.
+        """
+    }
+
+    @cpp omit
+    @doc value  "is a stretch of time that an entry of a rule kept in the last day."
+    @go marshal
+    @go output  "core/pkg/service/cleanup"
+    @pb omit
+    @py omit
+    @ts omit
+}
+
+Coverage struct {
+    rule     Key                               {
+        @doc value "is the key of the rule."
+        @key
+    }
+    starts   telem.TimeStamp                   {
+        @doc value """
+            is when the rule starts to delete: 24 hours after a person made it or
+            shortened a time of it.
+        """
+    }
+    channels map<channel.Key, telem.TimeStamp> {
+        @doc value "is when a pass first found each channel under the rule."
+    }
+    kept     Kept[]                            {
+        @doc value "is the time that the rule kept in the last day."
+    }
+    held     telem.TimeStamp?                  {
+        @doc value """
+            is when a pass first held the delete of the rule, because all rules together
+            would delete more than half of all stored data. Absent when it did not.
+        """
+    }
+
+    @cpp omit
+    @doc value  """
+        is what a cleanup rule covered in the last day, which the Core cannot work out
+        again. Only the Core writes it, and it goes with its rule.
+    """
+    @go entry   "cleanup_coverage"
+    @go marshal
+    @go output  "core/pkg/service/cleanup"
+    @pb omit
+    @py omit
+    @ts omit
 }
 
 Preview struct {

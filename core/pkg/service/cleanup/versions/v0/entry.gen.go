@@ -23,3 +23,9 @@ func (r Rule) GorpKey() Key { return r.Key }
 func (r Rule) ResourceID() resource.ID {
 	return resource.ID{Type: resource.TypeCleanupRule, Key: r.Key.String()}
 }
+
+// CustomTypeName returns the name of the Gorp table that stores Coverage.
+func (Coverage) CustomTypeName() string { return "cleanup_coverage" }
+
+// GorpKey implements gorp.Entry.
+func (c Coverage) GorpKey() Key { return c.Rule }

@@ -12,11 +12,183 @@
 package v0
 
 import (
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	label "github.com/synnaxlabs/synnax/pkg/service/label/versions/v2"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 )
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (c Coverage) EncodeOrc(w *orc.Writer) error {
+	w.Write(c.Rule[:])
+	w.Int64(int64(c.Starts))
+	w.Bool(c.Channels != nil)
+	if c.Channels != nil {
+		w.Uint32(uint32(len(c.Channels)))
+		for key, val := range c.Channels {
+			w.Uint32(uint32(key))
+			w.Int64(int64(val))
+		}
+	}
+	w.Bool(c.Kept != nil)
+	if c.Kept != nil {
+		w.Uint32(uint32(len(c.Kept)))
+		for i := range c.Kept {
+			if err := c.Kept[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	if c.Held != nil {
+		w.Bool(true)
+		w.Int64(int64(*c.Held))
+	} else {
+		w.Bool(false)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (c *Coverage) DecodeOrc(r *orc.Reader) error {
+	if _, err := r.Read(c.Rule[:]); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.Int64()
+		if err != nil {
+			return err
+		}
+		c.Starts = telem.TimeStamp(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			c.Channels = make(map[channel.Key]telem.TimeStamp, n)
+			for range n {
+				var key channel.Key
+				var val telem.TimeStamp
+				{
+					rawV, err := r.Uint32()
+					if err != nil {
+						return err
+					}
+					key = channel.Key(rawV)
+				}
+				{
+					rawV, err := r.Int64()
+					if err != nil {
+						return err
+					}
+					val = telem.TimeStamp(rawV)
+				}
+				c.Channels[key] = val
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			c.Kept = make([]Kept, n)
+			for i := range c.Kept {
+				if err = c.Kept[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv telem.TimeStamp
+			{
+				rawV, err := r.Int64()
+				if err != nil {
+					return err
+				}
+				hv = telem.TimeStamp(rawV)
+			}
+			c.Held = &hv
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (kv Kept) EncodeOrc(w *orc.Writer) error {
+	if kv.Label != nil {
+		w.Bool(true)
+		w.Write((*kv.Label)[:])
+	} else {
+		w.Bool(false)
+	}
+	if err := kv.TimeRange.EncodeOrc(w); err != nil {
+		return err
+	}
+	if kv.Lost != nil {
+		w.Bool(true)
+		w.Int64(int64(*kv.Lost))
+	} else {
+		w.Bool(false)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (kv *Kept) DecodeOrc(r *orc.Reader) error {
+	var err error
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv label.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			kv.Label = &hv
+		}
+	}
+	if err = kv.TimeRange.DecodeOrc(r); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv telem.TimeStamp
+			{
+				rawV, err := r.Int64()
+				if err != nil {
+					return err
+				}
+				hv = telem.TimeStamp(rawV)
+			}
+			kv.Lost = &hv
+		}
+	}
+	return nil
+}
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (p Protection) EncodeOrc(w *orc.Writer) error {
@@ -96,7 +268,6 @@ func (rv Rule) EncodeOrc(w *orc.Writer) error {
 			}
 		}
 	}
-	w.Int64(int64(rv.Starts))
 	return nil
 }
 
@@ -152,13 +323,6 @@ func (rv *Rule) DecodeOrc(r *orc.Reader) error {
 				}
 			}
 		}
-	}
-	{
-		rawV, err := r.Int64()
-		if err != nil {
-			return err
-		}
-		rv.Starts = telem.TimeStamp(rawV)
 	}
 	return nil
 }

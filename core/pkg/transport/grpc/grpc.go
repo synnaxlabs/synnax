@@ -476,7 +476,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.CleanupRuleDelete = noop.UnaryServer[cleanup.DeleteRequest, struct{}]{}
 	t.CleanupRuleDispatch = noop.UnaryServer[
 		cleanup.DispatchRequest,
-		cleanup.DispatchResponse,
+		struct{},
 	]{}
 	t.CleanupRulePreview = noop.UnaryServer[
 		cleanup.PreviewRequest,

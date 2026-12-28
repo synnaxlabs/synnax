@@ -132,8 +132,6 @@ class Rule(BaseModel):
             forever.
         keep_longer: Is the data that the rule keeps longer than its base time. When
             several entries cover the same data, the longest time applies.
-        starts: Is when the rule starts to delete. The Core sets it to 24 hours after a
-            person makes the rule or shortens a time of it.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -142,9 +140,6 @@ class Rule(BaseModel):
         default=None, ge=3600000000000, le=9223372036854775807
     )
     keep_longer: list[Protection] = Field(default_factory=list)
-    starts: telem.Timestamp = Field(
-        default=telem.Timestamp(0), ge=-9223372036854775808, le=9223372036854775807
-    )
 
     @_override
     def __hash__(self) -> int:

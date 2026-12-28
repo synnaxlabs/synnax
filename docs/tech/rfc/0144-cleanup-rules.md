@@ -1,7 +1,7 @@
-# 143 Cleanup rules
+# 144 Cleanup rules
 
 - **Author**: Emiliano Bonilla
-- **Date**: 2026-12-26
+- **Date**: 2026-12-27
 - **Related**: [RFC 0120 - Channel storage and time](0120-channel-storage-and-time.md),
   [RFC 0121 - Cesium segments and pointer log](0121-cesium-segments-and-pointer-log.md)
 
@@ -20,7 +20,8 @@ mark their tests with ranges, so the Core can tell the two apart.
 
 ## 2 Principles
 
-It relies on principles 1, 2, 4, 10, 11, and 12 of `docs/agents`, and adds three rules:
+It relies on principles 1, 2, 4, 10, 11, and 12 of `docs/agents`, and on "Standing
+rules" in `docs/agents/domain-model.md`, which this work adds. It adds three rules:
 
 1. **Off by default**: No update deletes data. A Core with no rule deletes nothing.
 2. **The list only keeps longer**: Order never matters, since the longest time wins.
@@ -43,7 +44,6 @@ Rule struct {
     }
     keep        telem.TimeSpan?  // Absent keeps the data forever.
     keep_longer Protection[]
-    starts      telem.TimeStamp = 0  // The Core sets it. No delete comes before it.
 }
 
 Protection struct {
@@ -64,18 +64,16 @@ Protection struct {
 - The label of a rule cannot be deleted. The refusal names the rule by its target.
 - Each `keep` is at least 1 hour. An entry with a shorter time than the base is allowed
   and does nothing, so a person can raise the base alone. A label has one entry.
-- The writer sets `starts` to 24 hours from now when a rule is new, shortens a time, or
-  loses an entry that did something. A rule that only keeps more keeps its `starts`. The
-  change is an action of its own, `starts_changed`, which only the Core sends.
 
-A second record holds what the last day protected. The Core alone writes it, so a save
-of a rule never competes with a pass. It has no API, as `channel_tombstone` has none.
-Its other keys are not links, since each pass drops the ones that are gone.
+A second record holds the facts about the past that the next pass needs and cannot work
+out again. The Core alone writes it. It has no API, as `channel_tombstone` has none. Its
+other keys are not links, since each pass drops the ones that are gone.
 
 ```oracle
 Coverage struct {
     key      CoverageKey = create { @key }
     rule     Key                  { @ref kind place, on_delete cascade, unique }
+    starts   telem.TimeStamp      // No delete comes before it.
     channels map<channel.Key, telem.TimeStamp> = {}  // When a pass found each.
     kept     Kept[] = []
     held     telem.TimeStamp?     // When a pass first found too much to delete.
@@ -88,12 +86,21 @@ Kept struct {
 }
 ```
 
+- The save of a rule sets `starts` to 24 hours from now in the same transaction when the
+  rule is new, shortens a time, or loses an entry that did something. A rule that only
+  keeps more keeps its `starts`.
+- A pass that finds no record for a rule makes one that starts in 24 hours. A lost
+  record so delays a delete and never causes one.
+
 ### 3.1 Which rule applies
 
 The nearest rule wins: that of the channel, then of its folder, of each folder above, of
 the project, and of the Core. A channel sits in one folder or directly in one project,
 and a folder in one parent, so two rules never tie. The other common answer, the
 shortest time wins (VictoriaMetrics, S3), cannot say "keep this one channel longer".
+
+`client.cleanup_rules.applied(channels)` returns the rule of each channel. The target of
+the rule says where it comes from. A channel with no rule is absent.
 
 A range covers time, not channels, so "any range" also keeps the data of other rigs from
 that time. A label on the ranges of one rig, on the rule of its folder, separates them.
@@ -123,7 +130,11 @@ one snapshot. Then, for each rule, also one that has not started:
    half of all stored data, each of them sets `held`, raises a warning, and waits for 24
    hours. A rule that has not started counts, so both waits pass together. `held` goes
    after the delete, or when the total falls to half.
-4. **It deletes** the due time in one call of `DeleteTimeRange` for each group of 500
+4. **It asks who still needs the time.** A Sift stream that fell behind reads what it
+   has not sent from storage. The pass leaves out that time of the channels that the
+   stream sends, and names the task in the status. The hold ends when the stream has
+   sent it, when the task is deleted, or when the disk is full.
+5. **It deletes** the due time in one call of `DeleteTimeRange` for each group of 500
    channels, once the rule has started. A channel under the rule for less than 24 hours
    is left out.
 
@@ -133,6 +144,11 @@ folder that is ungrouped, and a nearer rule that is deleted. No step stores how 
 deletes came. What a failed pass, a channel that refuses, or a video keyframe leaves is
 due again in the next pass. In memory, the service skips a rule whose due time and
 channels are those of its last full delete.
+
+The pass asks through a function that `core/pkg/service/layer.go` passes in, as channel
+folders get `DeleteMembers`. So `cleanup/runtime` knows no task type, and a link to
+another Core joins through the same door. A stream that was deleted and made again owes
+nothing from before.
 
 - **A clock that goes back**: A stored time after now counts as now.
 - **A channel that refuses**: A refusal names its channel, such as one that a persist
@@ -156,10 +172,10 @@ channels are those of its last full delete.
 - **Retrieve**: `targets` finds the rules of given projects, folders, and channels, and
   `has_target=False` finds that of the whole Core.
 - **Status**: One for each rule, which the rule owns. It says what the last delete took
-  and when, what waits, why, and until when, and each channel that refused. Before
-  `starts`, it says what the rule will take.
+  and when, what waits, for whom, and until when, and each channel that refused. Before
+  `starts`, it says what the rule will take. The Core never reads it back.
 - **Log**: One line for each delete, with the rule, the count of channels, the times,
-  and the size.
+  and the size. A delete by a person has no rule in its line.
 
 ```python
 client.cleanup_rules.create(
@@ -174,7 +190,7 @@ client.cleanup_rules.create(
 
 `target` takes the project, folder, or channel itself. It has no default: `None` is the
 whole Core, so a forgotten target is an error. With no `keep_longer`, the clients send
-"any range, forever". An empty list keeps no range. No client sends `starts`.
+"any range, forever". An empty list keeps no range.
 
 ### 3.5 Access
 
@@ -209,8 +225,10 @@ the rules and deletes nothing.
 - Specs on a real in-memory Core with a clock that the spec sets: each level of §3.1;
   each cause in §3.3 before and after its 24 hours, also just before the data is due and
   just before `starts`; a restart in each wait; a clock that jumps ahead and back; a
-  hold across three rules; a channel that refuses beside one that does not; the delete
-  and the ungroup of a folder with a rule; video; and a recording that goes on.
+  hold across three rules; a stream that is behind, that catches up, and that is
+  deleted; a full disk during a hold; a channel that refuses beside one that does not; a
+  record that is lost; the delete and the ungroup of a folder with a rule; video; and a
+  recording that goes on.
 - An upgrade from v0.62.1, after which an Engineer can save a rule and an Operator
   cannot.
 - A measurement on 1,000 channels that record at 100 Hz with a rule of 1 day, and of a

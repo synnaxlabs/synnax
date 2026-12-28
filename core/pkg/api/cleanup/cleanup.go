@@ -93,7 +93,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 // CreateRequest is a request to create cleanup rules.
 type CreateRequest struct {
-	// Rules are the rules to create. The Core sets when each one starts.
+	// Rules are the rules to create.
 	Rules []cleanup.Rule `json:"rules"`
 	// DispatchKey is stamped onto the create broadcasts so the sender skips its echo.
 	DispatchKey string `json:"dispatch_key"`
@@ -163,33 +163,28 @@ func (s *Service) Create(
 // DispatchRequest carries an action sequence to apply to a single cleanup rule.
 type DispatchRequest = actions.DispatchRequest[cleanup.Key, cleanup.Action]
 
-// DispatchResponse is the response to a dispatch. It holds the new start of a rule that
-// the actions shorten.
-type DispatchResponse = actions.DispatchResponse[cleanup.Action]
-
-// Dispatch applies the action sequence to the target rule atomically. The subject needs
-// the same access to samples as for Create. Subscribers to the cleanup rule action
-// signals receive the sequence after the transaction commits.
+// Dispatch applies the action sequence to the target rule atomically. A rule that keeps
+// some data for less time starts again 24 hours from now. The subject needs the same
+// access to samples as for Create. Subscribers to the cleanup rule action signals
+// receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (DispatchResponse, error) {
+) (struct{}, error) {
 	var r cleanup.Rule
 	if err := s.internal.NewRetrieve().
 		Where(cleanup.MatchKeys(req.Key)).
 		Entry(&r).
 		Exec(ctx, tx); err != nil {
-		return DispatchResponse{}, err
+		return struct{}{}, err
 	}
 	if err := s.enforceDelete(ctx, tx, r); err != nil {
-		return DispatchResponse{}, err
+		return struct{}{}, err
 	}
-	return actions.Added(
-		s.internal.NewWriter(tx).
-			WithDispatchKey(req.DispatchKey).
-			Apply(ctx, req.Key, req.Actions...),
-	)
+	return struct{}{}, s.internal.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		Apply(ctx, req.Key, req.Actions...)
 }
 
 // enforceDelete returns an error that wraps access.ErrDenied when the subject of ctx

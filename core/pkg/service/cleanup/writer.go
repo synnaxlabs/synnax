@@ -11,7 +11,6 @@ package cleanup
 
 import (
 	"context"
-	"slices"
 	"strconv"
 	"uuid"
 
@@ -24,20 +23,13 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/telem"
-	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 )
 
-// startDelay is how long a person has to correct a rule before it deletes.
-const startDelay = 24 * telem.Hour
-
 // Writer creates, changes, and deletes cleanup rules.
 type Writer struct {
+	svc        *Service
 	tx         gorp.Tx
-	clock      xtime.Clock
-	table      *gorp.Table[Key, *Rule]
-	indexes    indexes
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -57,12 +49,17 @@ func (w Writer) Create(ctx context.Context, r *Rule) error {
 	if r.Key == uuid.Nil() {
 		r.Key = uuid.New()
 	}
-	r.Starts = startFrom(w.clock)
 	if err := check(ctx, w.tx, *r); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(r).Exec(ctx, w.tx); err != nil {
+	if err := w.svc.table.NewCreate().
+		Exclusive().
+		Entry(r).
+		Exec(ctx, w.tx); err != nil {
 		return coreError(err)
+	}
+	if err := w.restart(ctx, r.Key); err != nil {
+		return err
 	}
 	w.dispatcher.Attach(w.tx, r.Key, NewCreateAction(CreatePayload{Rule: *r}))
 	return nil
@@ -81,42 +78,40 @@ func (w Writer) CreateMany(ctx context.Context, rules *[]Rule) error {
 // Apply applies the actions to the rule with the given key and attaches them to the
 // transaction of w, so its commit broadcasts them with the dispatch key of w. When the
 // result keeps some data for less time than before, the rule starts again 24 hours from
-// now. Apply returns the start change that this broadcasts, which the caller did not
-// send. It returns an error wrapping validate.ErrValidation when only the Core sends an
-// action or the result is not valid, and an error wrapping query.ErrNotFound when no
+// now. Apply returns an error wrapping validate.ErrValidation when only the Core sends
+// an action or the result is not valid, and an error wrapping query.ErrNotFound when no
 // rule has the key.
-func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
-	var added []Action
-	if err := w.table.
+func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
+	var shorter bool
+	if err := w.svc.table.
 		NewUpdate().
 		Where(gorp.MatchKeys[Key, *Rule](key)).
 		ChangeErr(func(_ gorp.Context, r *Rule) (*Rule, error) {
-			added = nil
 			next, err := Reduce(*r, acts...)
 			if err != nil {
 				return nil, err
 			}
-			if shortens(*r, next) {
-				next.Starts = startFrom(w.clock)
-				added = []Action{
-					NewStartsChangedAction(StartsChangedPayload{Starts: next.Starts}),
-				}
-			}
+			shorter = shortens(*r, next)
 			if err := check(ctx, w.tx, next); err != nil {
 				return nil, err
 			}
 			return &next, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return nil, err
+		return err
 	}
-	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
-	return added, nil
+	if shorter {
+		if err := w.restart(ctx, key); err != nil {
+			return err
+		}
+	}
+	w.dispatcher.Attach(w.tx, key, acts...)
+	return nil
 }
 
 // Delete deletes the rules with the given keys. Delete is idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
-	return w.table.NewDelete().
+	return w.svc.table.NewDelete().
 		Where(gorp.MatchKeys[Key, *Rule](keys...)).
 		Exec(ctx, w.tx)
 }
@@ -127,14 +122,9 @@ func (w Writer) DeleteGroups(ctx context.Context, keys ...group.Key) error {
 	targets := lo.Map(keys, func(k group.Key, _ int) gorp.Target {
 		return resourceTarget(group.ResourceID(k))
 	})
-	return w.table.NewDelete().
-		Where(w.indexes.target.Filter(targets...)).
+	return w.svc.table.NewDelete().
+		Where(w.svc.indexes.target.Filter(targets...)).
 		Exec(ctx, w.tx)
-}
-
-// startFrom returns when a rule that a person saves now starts to delete.
-func startFrom(clock xtime.Clock) telem.TimeStamp {
-	return telem.NewTimeStamp(clock.Now()).Add(startDelay)
 }
 
 func check(ctx context.Context, snap gorp.Snapshot, r Rule) error {

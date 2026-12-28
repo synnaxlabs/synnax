@@ -20,12 +20,6 @@ func (CreatePayload) Handle(Rule) (Rule, error) {
 	return Rule{}, actions.CoreOnlyError("a cleanup rule create")
 }
 
-// Handle returns an error wrapping validate.ErrValidation, as only the Core moves the
-// start of a rule.
-func (StartsChangedPayload) Handle(Rule) (Rule, error) {
-	return Rule{}, actions.CoreOnlyError("a start change")
-}
-
 // Handle applies the set to the rule.
 func (p SetPayload) Handle(r Rule) (Rule, error) {
 	return patch.Apply(r, patch.Set(p))

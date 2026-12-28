@@ -7,17 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package runtime works out what the stored cleanup rules delete: which channels each
-// rule applies to, and which of their samples are due.
+// Package runtime applies the stored cleanup rules: it works out which channels each
+// rule applies to and which of their samples are due, and deletes those each hour.
 package runtime
 
 import (
+	"context"
+
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
 	xtime "github.com/synnaxlabs/x/time"
@@ -42,10 +45,24 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Ranger *ranger.Service
-	// Framer measures the samples that a rule deletes.
+	// Framer measures and deletes samples.
 	//
 	// [REQUIRED]
 	Framer *framer.Service
+	// Status stores the status of each rule.
+	//
+	// [REQUIRED]
+	Status *status.Service
+	// Needs returns the stored data that a part of the Core has not read yet. A pass
+	// leaves that data in place.
+	//
+	// [REQUIRED]
+	Needs func(ctx context.Context) ([]Need, error)
+	// DiskFull reports whether the disk is too full to save samples. A pass then
+	// deletes also what Needs returns.
+	//
+	// [REQUIRED]
+	DiskFull func() bool
 	// Clock gives the time that the age of a sample counts from.
 	//
 	// [OPTIONAL] - Defaults to the system clock.
@@ -66,6 +83,9 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Ranger = override.Nil(c.Ranger, other.Ranger)
 	c.Framer = override.Nil(c.Framer, other.Framer)
+	c.Status = override.Nil(c.Status, other.Status)
+	c.Needs = override.Nil(c.Needs, other.Needs)
+	c.DiskFull = override.Nil(c.DiskFull, other.DiskFull)
 	c.Clock = override.Nil(c.Clock, other.Clock)
 	return c
 }
@@ -78,12 +98,19 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("channel", c.Channel)
 	v.NotNil("ranger", c.Ranger)
 	v.NotNil("framer", c.Framer)
+	v.NotNil("status", c.Status)
+	v.NotNil("needs", c.Needs)
+	v.NotNil("disk_full", c.DiskFull)
 	v.NotNil("clock", c.Clock)
 	return v.Error()
 }
 
-// Service works out what cleanup rules delete.
-type Service struct{ cfg ServiceConfig }
+// Service works out what cleanup rules delete, and deletes it while Run runs.
+type Service struct {
+	cfg ServiceConfig
+	// memory holds what the last passes did, by rule. Only Run uses it.
+	memory map[cleanup.Key]memory
+}
 
 // NewService returns a Service with the given configuration.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
@@ -91,5 +118,5 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{cfg: cfg}, nil
+	return &Service{cfg: cfg, memory: make(map[cleanup.Key]memory)}, nil
 }

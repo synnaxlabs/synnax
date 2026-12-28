@@ -16,7 +16,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field
 
 from synnax.cleanup.types_gen import Rule
-from x import patch, telem
+from x import patch
 
 
 class CreatePayload(BaseModel):
@@ -25,17 +25,6 @@ class CreatePayload(BaseModel):
     """
 
     rule: Rule
-
-
-class StartsChangedPayload(BaseModel):
-    """Reports that the Core moved the start of the rule, because an edit made a time of
-    it shorter. Clients never dispatch it.
-
-    Attributes:
-        starts: Is when the rule starts to delete.
-    """
-
-    starts: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
 
 
 # Replaces the value at a path. It creates the absent objects on the path, and
@@ -60,11 +49,6 @@ class CreateAction(BaseModel):
     create: CreatePayload
 
 
-class StartsChangedAction(BaseModel):
-    type: Literal["starts_changed"] = "starts_changed"
-    starts_changed: StartsChangedPayload
-
-
 class SetAction(BaseModel):
     type: Literal["set"] = "set"
     set: SetPayload
@@ -87,22 +71,13 @@ class MoveAction(BaseModel):
 
 # Action is a discriminated union for all Rule mutations.
 Action = Annotated[
-    CreateAction
-    | StartsChangedAction
-    | SetAction
-    | RemoveAction
-    | InsertAction
-    | MoveAction,
+    CreateAction | SetAction | RemoveAction | InsertAction | MoveAction,
     Field(discriminator="type"),
 ]
 
 
 def create(payload: CreatePayload) -> CreateAction:
     return CreateAction(create=payload)
-
-
-def starts_changed(payload: StartsChangedPayload) -> StartsChangedAction:
-    return StartsChangedAction(starts_changed=payload)
 
 
 def set(payload: SetPayload) -> SetAction:

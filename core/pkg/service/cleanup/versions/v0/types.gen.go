@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"uuid"
 
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	label "github.com/synnaxlabs/synnax/pkg/service/label/versions/v2"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -60,9 +61,6 @@ type Rule struct {
 	// KeepLonger is the data that the rule keeps longer than its base time. When
 	// several entries cover the same data, the longest time applies.
 	KeepLonger []Protection `json:"keep_longer" msgpack:"keep_longer"`
-	// Starts is when the rule starts to delete. The Core sets it to 24 hours after a
-	// person makes the rule or shortens a time of it.
-	Starts telem.TimeStamp `json:"starts" msgpack:"starts"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -79,4 +77,33 @@ func (r Rule) Validate() error {
 		v.Exec(func() error { return validate.PathedError(r.KeepLonger[i].Validate(), "keep_longer", strconv.Itoa(i)) })
 	}
 	return v.Error()
+}
+
+// Kept is a stretch of time that an entry of a rule kept in the last day.
+type Kept struct {
+	// Label is the label of the entry of the rule that kept the data. Absent for the
+	// entry of data inside any range.
+	Label *label.Key `json:"label,omitzero" msgpack:"label,omitempty"`
+	// TimeRange is the time that the entry kept.
+	TimeRange telem.TimeRange `json:"time_range" msgpack:"time_range"`
+	// Lost is when a pass found that the entry no longer keeps the time. Absent while
+	// it does.
+	Lost *telem.TimeStamp `json:"lost,omitzero" msgpack:"lost,omitempty"`
+}
+
+// Coverage is what a cleanup rule covered in the last day, which the Core cannot work
+// out again. Only the Core writes it, and it goes with its rule.
+type Coverage struct {
+	// Rule is the key of the rule.
+	Rule Key `json:"rule" msgpack:"rule"`
+	// Starts is when the rule starts to delete: 24 hours after a person made it or
+	// shortened a time of it.
+	Starts telem.TimeStamp `json:"starts" msgpack:"starts"`
+	// Channels is when a pass first found each channel under the rule.
+	Channels map[channel.Key]telem.TimeStamp `json:"channels" msgpack:"channels"`
+	// Kept is the time that the rule kept in the last day.
+	Kept []Kept `json:"kept" msgpack:"kept"`
+	// Held is when a pass first held the delete of the rule, because all rules together
+	// would delete more than half of all stored data. Absent when it did not.
+	Held *telem.TimeStamp `json:"held,omitzero" msgpack:"held,omitempty"`
 }

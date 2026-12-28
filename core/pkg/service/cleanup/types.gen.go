@@ -29,6 +29,13 @@ type Protection = versions.Protection
 // Rule tells the Core how long to keep the telemetry of its target.
 type Rule = versions.Rule
 
+// Kept is a stretch of time that an entry of a rule kept in the last day.
+type Kept = versions.Kept
+
+// Coverage is what a cleanup rule covered in the last day, which the Core cannot work
+// out again. Only the Core writes it, and it goes with its rule.
+type Coverage = versions.Coverage
+
 // Preview is what a cleanup rule deletes and keeps of the samples in storage. The sizes
 // are estimates, because a preview reads no samples.
 type Preview struct {

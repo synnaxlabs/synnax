@@ -13,16 +13,12 @@ package cleanup
 
 import (
 	"github.com/synnaxlabs/x/patch"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/union"
 )
 
 const (
 	// ActionTypeCreate is the Type of an Action that carries CreatePayload.
 	ActionTypeCreate = "create"
-	// ActionTypeStartsChanged is the Type of an Action that carries
-	// StartsChangedPayload.
-	ActionTypeStartsChanged = "starts_changed"
 	// ActionTypeSet is the Type of an Action that carries SetPayload.
 	ActionTypeSet = "set"
 	// ActionTypeRemove is the Type of an Action that carries RemovePayload.
@@ -37,12 +33,6 @@ const (
 // when a rule is created; clients never dispatch it.
 type CreatePayload struct {
 	Rule Rule `json:"rule" msgpack:"rule"`
-}
-
-// StartsChangedPayload reports that the Core moved the start of the rule, because an
-// edit made a time of it shorter. Clients never dispatch it.
-type StartsChangedPayload struct {
-	Starts telem.TimeStamp `json:"starts" msgpack:"starts"`
 }
 
 // SetPayload replaces the value at a path. It creates the absent objects on the path,
@@ -62,13 +52,12 @@ type MovePayload patch.Move
 // Action is a discriminated union for all Rule mutations. Type names
 // the variant; the matching pointer field carries the payload and others are nil.
 type Action struct {
-	Type          string                `json:"type" msgpack:"type"`
-	Create        *CreatePayload        `json:"create,omitzero" msgpack:"create,omitempty"`
-	StartsChanged *StartsChangedPayload `json:"starts_changed,omitzero" msgpack:"starts_changed,omitempty"`
-	Set           *SetPayload           `json:"set,omitzero" msgpack:"set,omitempty"`
-	Remove        *RemovePayload        `json:"remove,omitzero" msgpack:"remove,omitempty"`
-	Insert        *InsertPayload        `json:"insert,omitzero" msgpack:"insert,omitempty"`
-	Move          *MovePayload          `json:"move,omitzero" msgpack:"move,omitempty"`
+	Type   string         `json:"type" msgpack:"type"`
+	Create *CreatePayload `json:"create,omitzero" msgpack:"create,omitempty"`
+	Set    *SetPayload    `json:"set,omitzero" msgpack:"set,omitempty"`
+	Remove *RemovePayload `json:"remove,omitzero" msgpack:"remove,omitempty"`
+	Insert *InsertPayload `json:"insert,omitzero" msgpack:"insert,omitempty"`
+	Move   *MovePayload   `json:"move,omitzero" msgpack:"move,omitempty"`
 }
 
 // Reduce applies the given actions sequentially to state by dispatching on each
@@ -84,11 +73,6 @@ func Reduce(state Rule, actions ...Action) (Rule, error) {
 				return Rule{}, union.MissingPayload(a.Type)
 			}
 			state, err = a.Create.Handle(state)
-		case ActionTypeStartsChanged:
-			if a.StartsChanged == nil {
-				return Rule{}, union.MissingPayload(a.Type)
-			}
-			state, err = a.StartsChanged.Handle(state)
 		case ActionTypeSet:
 			if a.Set == nil {
 				return Rule{}, union.MissingPayload(a.Type)
@@ -122,11 +106,6 @@ func Reduce(state Rule, actions ...Action) (Rule, error) {
 // NewCreateAction wraps a CreatePayload in an Action envelope.
 func NewCreateAction(p CreatePayload) Action {
 	return Action{Type: ActionTypeCreate, Create: &p}
-}
-
-// NewStartsChangedAction wraps a StartsChangedPayload in an Action envelope.
-func NewStartsChangedAction(p StartsChangedPayload) Action {
-	return Action{Type: ActionTypeStartsChanged, StartsChanged: &p}
 }
 
 // NewSetAction wraps a SetPayload in an Action envelope.
