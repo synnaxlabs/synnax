@@ -228,7 +228,7 @@ describe("Sift.Range.Uploads", () => {
           variant: "error",
           name: rng.name,
           message: "Failed to upload to Sift",
-          description: expect.stringContaining("not found"),
+          description: expect.stringContaining("Found no Sift environment"),
         },
       ]),
     );
