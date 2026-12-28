@@ -14,7 +14,9 @@
     contain: inline-size;
 }
 
+/* The inset of help text, which can follow the facts. */
 .console-scale-section__facts {
+    margin-left: 1rem;
     column-gap: 2rem;
     contain: inline-size;
 }

@@ -21,6 +21,13 @@
     }
 }
 
+/* An open scale is wide, so the list takes a share of the width and not what it holds,
+   which leaves the browser its place. */
+.console-task-configure--opc_read .console-channel-list {
+    flex-basis: 0;
+    flex-grow: 7;
+}
+
 .console-opc-task-header,
 .console-opc-browser > .lyra-header {
     height: 6rem;

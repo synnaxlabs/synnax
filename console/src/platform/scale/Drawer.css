@@ -11,5 +11,8 @@
 
 .console-scale-drawer {
     padding: 2rem 3rem 3rem 6rem;
+
+    /* Keeps the item over the drawer in view when the list scrolls to the drawer. */
+    scroll-margin-top: 9rem;
     border-bottom: var(--pluto-border);
 }

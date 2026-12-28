@@ -14,9 +14,10 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Caret } from "@synnaxlabs/lyra/caret";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
+import { scrollBehavior } from "@synnaxlabs/lyra/util";
 import { Scale } from "@synnaxlabs/pluto";
 import type { deep } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { type ReactElement, useEffect, useRef } from "react";
 
 import { CSS } from "@/platform/css";
 import { type Input, keysOf } from "@/platform/scale/keysOf";
@@ -67,9 +68,19 @@ export interface DrawerProps extends Omit<SectionProps, "scales"> {
 /** The scaling of an input, under its item in a table of inputs. */
 export const Drawer = ({ inputs, ...rest }: DrawerProps): ReactElement => {
   const scales = keysOf(Form.useFieldValue(inputs));
+  const ref = useRef<HTMLDivElement>(null);
+  // In a narrow window the button that opens the drawer can be past its right edge.
+  useEffect(() => {
+    ref.current?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+      behavior: scrollBehavior(),
+    });
+  }, []);
   return (
     // A right click in the fields keeps the browser's menu, not the menu of the item.
     <div
+      ref={ref}
       role="region"
       aria-label={`Scaling of ${rest.defaultName}`}
       className={CSS.B("scale-drawer")}

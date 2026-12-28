@@ -163,7 +163,7 @@ export const Section = ({
         channel !== 0 && <LiveValue key={channel} channel={channel} unit={valueUnit} />
       }
     >
-      <Input.Item label="Scale" padHelpText={false} {...problem}>
+      <Input.Item label="Library scale" padHelpText={false} {...problem}>
         <Flex.Box x align="center" gap="small" className={CSS.BE(CLASS, "picker")}>
           <Scale.Picker
             value={picked}

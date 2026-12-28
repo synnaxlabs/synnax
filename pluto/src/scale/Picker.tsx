@@ -65,7 +65,7 @@ export const Picker = ({
       allowNone
       footer={footer}
       inputUnit={inputUnit}
-      triggerProps={{ placeholder: "No scale" }}
+      triggerProps={{ placeholder: "No scale", "aria-label": "Library scale" }}
       preview={preview}
       grow
     />

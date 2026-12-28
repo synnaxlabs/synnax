@@ -31,7 +31,7 @@ export const createScale = async (
 
 /** Opens the scale picker of a scaling section, whose name ends with the pick. */
 export const openScalePicker = async (): Promise<void> => {
-  fireEvent.click(await screen.findByRole("button", { name: /^Scale(?! by)/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Library scale/ }));
 };
 
 /** Picks a scale by its name in the picker of a scaling section. */

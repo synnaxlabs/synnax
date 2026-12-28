@@ -160,7 +160,7 @@ describe("Read", () => {
     await renderRead({ client, taskKey: draft.key });
     fireEvent.click(await findChannelListItem("AIN0"));
     await waitFor(() => expect(screen.getByText("Max voltage")).toBeTruthy());
-    expect(screen.getByRole("button", { name: "Scale" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Library scale" })).toBeTruthy();
     expect(screen.queryByText("Scale by")).toBeNull();
   });
 
@@ -203,7 +203,7 @@ describe("Read", () => {
     await renderRead({ client, taskKey: draft.key });
     fireEvent.click(await findChannelListItem("FIO4"));
     expect(await screen.findByText("Channel type")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Scale" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Library scale" })).toBeNull();
   });
 
   it("should show the thermocouple detail form for a TC channel", async () => {
@@ -350,17 +350,17 @@ describe("Read", () => {
     await renderRead({ client, taskKey: draft.key });
     fireEvent.click(await findChannelListItem("AIN0"));
     await waitFor(() =>
-      expect(screen.getByText("Scale", { selector: "label" })).toBeTruthy(),
+      expect(screen.getByText("Library scale", { selector: "label" })).toBeTruthy(),
     );
     fireEvent.click(await findDialogTriggerByText("Analog input"));
     fireEvent.click(await screen.findByText("Digital input"));
     await waitFor(() =>
-      expect(screen.queryByText("Scale", { selector: "label" })).toBeNull(),
+      expect(screen.queryByText("Library scale", { selector: "label" })).toBeNull(),
     );
     fireEvent.click(await findDialogTriggerByText("Digital input"));
     fireEvent.click(await screen.findByText("Thermocouple"));
     await waitFor(() =>
-      expect(screen.getByText("Scale", { selector: "label" })).toBeTruthy(),
+      expect(screen.getByText("Library scale", { selector: "label" })).toBeTruthy(),
     );
   });
 
