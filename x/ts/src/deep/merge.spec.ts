@@ -102,6 +102,17 @@ describe("deepMerge", () => {
       expect(deep.overrideValidItems(base, override, schema)).toEqual(expected);
     });
   });
+  it.each([
+    ["optional", (s: z.ZodType) => s.optional()],
+    ["nullable", (s: z.ZodType) => s.nullable()],
+    ["default", (s: z.ZodType) => s.default({ b: 0, c: 0 })],
+  ])("should merge the fields of a nested %s object", (_, wrap) => {
+    const schema = z.object({ a: wrap(z.object({ b: z.number(), c: z.number() })) });
+    expect(
+      deep.overrideValidItems({ a: { b: 1, c: 2 } }, { a: { b: 5, c: "bad" } }, schema),
+    ).toEqual({ a: { b: 5, c: 2 } });
+  });
+
   it("should work correctly with refinements", () => {
     const base = {
       a: 1,
