@@ -13,6 +13,7 @@ import (
 	"context"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/common/wiring"
@@ -43,13 +44,42 @@ type PointsFunc func(
 ) (map[channel.Key][]Point, error)
 
 // WiredFunc returns the channel fields that a file of a tree leaves out for the config
-// with key of type typ, as Registry.Wired does.
+// with key of type typ, because an import takes their channels from the devices of the
+// config.
 type WiredFunc func(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	typ string,
 	key uuid.UUID,
 ) ([]wiring.Slot, error)
+
+// wiredStore is a Service with a ServiceConfig.Wiring.
+type wiredStore interface {
+	Type() string
+	Wired(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		key uuid.UUID,
+	) ([]wiring.Slot, error)
+}
+
+// NewWiredFunc returns a WiredFunc that asks the one of stores that has the type. It
+// returns none for a type that no store has.
+func NewWiredFunc(stores ...wiredStore) WiredFunc {
+	wired := lo.KeyBy(stores, wiredStore.Type)
+	return func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		typ string,
+		key uuid.UUID,
+	) ([]wiring.Slot, error) {
+		s, ok := wired[typ]
+		if !ok {
+			return nil, nil
+		}
+		return s.Wired(ctx, snap, key)
+	}
+}
 
 // DeviceID returns the ID that toID gives the device with key, or the zero ID when key
 // is nil.
@@ -83,7 +113,9 @@ func (s *Service[T, E]) Points(
 	return s.cfg.Points(e), nil
 }
 
-// Wired implements Store.
+// Wired returns the channel fields of the config stored under key whose devices hold
+// exactly the channel of the field. It returns none when no config exists, and for a
+// type that sets no ServiceConfig.Wiring.
 func (s *Service[T, E]) Wired(
 	ctx context.Context,
 	snap gorp.Snapshot,

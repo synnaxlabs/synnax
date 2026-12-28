@@ -1711,7 +1711,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if !ok(err, nil) {
 		return nil, err
 	}
-	l.TaskPoints, l.TaskWired = taskConfigs.Points, taskConfigs.Wired
+	l.TaskPoints = taskConfigs.Points
+	l.TaskWired = taskconfig.NewWiredFunc(
+		l.NI.AnalogRead, l.NI.AnalogWrite, l.NI.CounterRead, l.NI.DigitalRead,
+		l.NI.DigitalWrite, l.OPCUA.Read, l.OPCUA.Write, l.LabJack.Read, l.LabJack.Write,
+		l.Modbus.Read, l.Modbus.Write, l.EtherCAT.Read, l.EtherCAT.Write, l.HTTP.Read,
+		l.HTTP.Write, l.Logix.Read, l.Logix.Write,
+	)
 	if l.Task, err = task.OpenService(ctx, task.ServiceConfig{
 		Instrumentation: cfg.Child("task"),
 		DB:              cfg.Distribution.DB,

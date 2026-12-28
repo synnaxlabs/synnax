@@ -32,21 +32,21 @@ var _ = Describe("Wired", func() {
 	type wiringFunc = func(
 		context.Context, gorp.Snapshot, *arctask.Config,
 	) ([]wiring.Slot, error)
-	open := func(ctx SpecContext, wired wiringFunc) config.Store {
+	type serviceConfig = config.ServiceConfig[arctask.Config, *arctask.Config]
+	open := func(
+		ctx SpecContext, wired wiringFunc, cfgs ...serviceConfig,
+	) *config.Service[arctask.Config, *arctask.Config] {
 		GinkgoHelper()
-		return MustOpen(config.OpenService(
-			ctx,
-			config.ServiceConfig[arctask.Config, *arctask.Config]{
-				DB:            db,
-				Type:          testType,
-				Ladder:        arcversions.ConfigLadder,
-				SetEntryKey:   (*arctask.Config).SetKey,
-				PatchEntry:    (*arctask.Config).Patch,
-				HashEntry:     (*arctask.Config).HashContent,
-				ValidateEntry: (*arctask.Config).Validate,
-				Wiring:        wired,
-			},
-		))
+		return MustOpen(config.OpenService(ctx, append([]serviceConfig{{
+			DB:            db,
+			Type:          testType,
+			Ladder:        arcversions.ConfigLadder,
+			SetEntryKey:   (*arctask.Config).SetKey,
+			PatchEntry:    (*arctask.Config).Patch,
+			HashEntry:     (*arctask.Config).HashContent,
+			ValidateEntry: (*arctask.Config).Validate,
+			Wiring:        wired,
+		}}, cfgs...)...))
 	}
 	create := func(ctx SpecContext, store config.Store) uuid.UUID {
 		GinkgoHelper()
@@ -107,13 +107,13 @@ var _ = Describe("Wired", func() {
 		})
 	})
 
-	Describe("Registry.Wired", func() {
+	Describe("NewWiredFunc", func() {
 		It("Should ask the store of the type", func(ctx SpecContext) {
 			store := open(ctx, wired)
 			key := create(ctx, store)
-			reg := MustSucceed(config.NewRegistry(store))
-			Expect(reg.Wired(ctx, db, testType, key)).To(HaveLen(1))
-			Expect(reg.Wired(ctx, db, "no_such_type", key)).To(BeEmpty())
+			find := config.NewWiredFunc(store)
+			Expect(find(ctx, db, testType, key)).To(HaveLen(1))
+			Expect(find(ctx, db, "no_such_type", key)).To(BeEmpty())
 		})
 	})
 
@@ -172,6 +172,38 @@ var _ = Describe("Wired", func() {
 			unwired, set := importFile(ctx, false, true)
 			Expect(unwired).To(BeEmpty())
 			Expect(set).To(BeEmpty())
+		})
+
+		It("Should return no field with the error of a later step", func(
+			ctx SpecContext,
+		) {
+			errMove := errors.New("no move")
+			read := channel.Key(1)
+			decoded := MustSucceed(open(ctx, func(
+				context.Context, gorp.Snapshot, *arctask.Config,
+			) ([]wiring.Slot, error) {
+				return []wiring.Slot{{Place: "gone", Path: []string{"gone"}}}, nil
+			}, serviceConfig{
+				// The targets of an entry that migrates move after the import fills it.
+				MigrateEntry: func(
+					context.Context, gorp.Tx, msgpack.EncodedJSON, *arctask.Config,
+				) error {
+					return nil
+				},
+				InlineReads: func(*arctask.Config) []*channel.Key {
+					return []*channel.Key{&read}
+				},
+			}).Decode(
+				ctx, arcversions.ConfigLadder.First-1, msgpack.EncodedJSON{},
+			))
+			Expect(decoded.Import(ctx, db, "Tank farm", imex.ImportOptions{
+				Tree: true,
+				Move: func(
+					context.Context, gorp.Tx, uint8, []gorp.Target,
+				) (map[gorp.Target]gorp.Target, error) {
+					return nil, errMove
+				},
+			})).Error().To(MatchError(errMove))
 		})
 
 		It("Should import a config whose devices hold no wiring", func(

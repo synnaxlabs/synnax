@@ -115,28 +115,14 @@ type Store interface {
 		data msgpack.EncodedJSON,
 		opts ...json.Options,
 	) (Decoded, error)
-	placeReader
-	// Format returns the form of the files that Export writes.
-	Format() imex.Format
-	// SetHooks sets the hooks of the store. Call it before the store serves writes.
-	SetHooks(hooks Hooks)
-}
-
-// placeReader reads the places where the records of one task type use their channels.
-type placeReader interface {
 	// Points returns where the record stored under key reads and writes each of its
 	// channels, or an error wrapping query.ErrNotFound when no record exists. It
 	// returns none for a type that sets no ServiceConfig.Points.
 	Points(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) ([]Point, error)
-	// Wired returns the channel fields of the record stored under key that a file of a
-	// tree leaves out, because an import takes their channels from the devices of the
-	// record. It returns none when no record exists, and for a type that sets no
-	// ServiceConfig.Wiring.
-	Wired(
-		ctx context.Context,
-		snap gorp.Snapshot,
-		key uuid.UUID,
-	) ([]wiring.Slot, error)
+	// Format returns the form of the files that Export writes.
+	Format() imex.Format
+	// SetHooks sets the hooks of the store. Call it before the store serves writes.
+	SetHooks(hooks Hooks)
 }
 
 // Hooks holds the functions that a Store runs in the transactions that affect its
@@ -902,7 +888,10 @@ func (s *Service[T, E]) Decode(
 				))
 				return nil
 			})
-			return out, unwired, err
+			if err != nil {
+				return nil, nil, err
+			}
+			return out, unwired, nil
 		},
 	}, nil
 }
@@ -1038,21 +1027,6 @@ func (r Registry) Points(
 		return nil, err
 	}
 	return lo.GroupBy(points, func(p Point) channel.Key { return p.Channel }), nil
-}
-
-// Wired returns what Store.Wired returns for the config with key of type typ, or none
-// when no store has typ.
-func (r Registry) Wired(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	typ string,
-	key uuid.UUID,
-) ([]wiring.Slot, error) {
-	s, ok := r.stores[typ]
-	if !ok {
-		return nil, nil
-	}
-	return s.Wired(ctx, snap, key)
 }
 
 // Types returns the task types the registry routes, in no particular order.
