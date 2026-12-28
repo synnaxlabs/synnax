@@ -7,15 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  access,
-  channel,
-  group,
-  resource,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
+import { access, channel, group, resource, type Synnax } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
-import { Menu as PMenu } from "@synnaxlabs/lyra/menu";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import { Tree } from "@synnaxlabs/lyra/tree";
 import { id } from "@synnaxlabs/x";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -63,14 +57,14 @@ describe("Group.ContextMenuItem", () => {
   it("should dispatch the group item key through the menu when clicked", async () => {
     const onChange = vi.fn();
     await renderItems(
-      <PMenu.Menu onChange={onChange}>
+      <Menu.Menu onChange={onChange}>
         <Group.ContextMenuItem
           ids={[childID]}
           rootID={rootID}
           parentID={parentID}
           shape={shape}
         />
-      </PMenu.Menu>,
+      </Menu.Menu>,
     );
     const item = await waitFor(() => screen.getByText("Group selection"));
     fireEvent.click(item);
@@ -126,7 +120,7 @@ describe("Group.ContextMenuItem", () => {
 });
 
 describe("Group.ContextMenuItem permissions", () => {
-  const renderAs = async (as: Client) => {
+  const renderAs = async (as: Synnax) => {
     const { wrapper } = await createConsoleWrapper({ client: as });
     return render(
       <Group.ContextMenuItem

@@ -165,7 +165,7 @@ func unusedClocks(
 	clocks []channel.Key,
 	gone set.Set[channel.Key],
 ) []channel.Key {
-	users := store.ClockUsers(snap)
+	users := store.SnapshotClockUsers(snap)
 	kills := lo.GroupBy(snap.Kills, func(k state.Kill) channel.Key { return k.Key })
 	var ended []channel.Key
 	for _, clock := range clocks {

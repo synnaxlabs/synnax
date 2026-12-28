@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type query, resource, type Synnax as Client } from "@synnaxlabs/client";
+import { type query, resource, type Synnax } from "@synnaxlabs/client";
 import type { destructor, record } from "@synnaxlabs/x";
 
 import { Store } from "@/platform/tree/store";
@@ -39,7 +39,7 @@ export interface Source {
 }
 
 export interface ChildrenProps {
-  client: Client;
+  client: Synnax;
   /** The node to list the children of. */
   id: resource.ID;
   /** The root of the tree. Its type names the scope of the tree. */

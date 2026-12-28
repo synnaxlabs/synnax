@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/channel"
 import "schemas/synnax/project"
 import "schemas/synnax/resource"
 import "schemas/x/curve"
@@ -121,4 +122,59 @@ Where filter Scale {
 
     @doc value         "is a filter that selects scales."
     @go request_output "core/pkg/api/scale"
+}
+
+Inline struct {
+    channel     string       {
+        @doc value "is the key, within the config, of the channel that has the scale."
+    }
+    curve       curve.Curve? {
+        @doc value "is the curve of the scale. Absent when the scale was not finished."
+    }
+    input_unit  string = "" {
+        @doc value """
+            is the unit of the readings that the scale takes, in the words of the
+            config. Empty when the scale did not name one.
+        """
+    }
+    output_unit string = "" {
+        @doc value """
+            is the unit of the values that the scale gives, in the words of the config.
+            Empty when the scale did not name one.
+        """
+    }
+
+    @cpp omit
+    @doc value "is the scale of a channel from before scales were records."
+    @pb omit
+    @py omit
+    @ts omit
+}
+
+InlineList struct {
+    scales Inline[] = [] {
+        @doc value "are the scales, at most one for each channel."
+    }
+
+    @cpp omit
+    @doc value "holds the scales of a task config from before scales were records."
+    @pb omit
+    @py omit
+    @ts omit
+}
+
+RawReadings struct {
+    channel channel.Key = 0 {
+        @doc value     """
+            is the channel that the readings are written to. Zero until it exists.
+        """
+        @ref direction write
+        @ref kind      use
+        @ref on_delete restrict
+    }
+
+    @doc value  """
+        says where a task saves the readings of an input, before the scale and the tare.
+    """
+    @go marshal
 }

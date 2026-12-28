@@ -426,6 +426,53 @@ func (x *Where) GetName() *pb2.String {
 	return nil
 }
 
+// RawReadings says where a task saves the readings of an input, before the scale and
+// the tare.
+type RawReadings struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// channel is the channel that the readings are written to. Zero until it exists.
+	Channel       uint32 `protobuf:"varint,1,opt,name=channel,proto3" json:"channel,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RawReadings) Reset() {
+	*x = RawReadings{}
+	mi := &file_core_pkg_service_scale_pb_scale_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RawReadings) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RawReadings) ProtoMessage() {}
+
+func (x *RawReadings) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_service_scale_pb_scale_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RawReadings.ProtoReflect.Descriptor instead.
+func (*RawReadings) Descriptor() ([]byte, []int) {
+	return file_core_pkg_service_scale_pb_scale_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *RawReadings) GetChannel() uint32 {
+	if x != nil {
+		return x.Channel
+	}
+	return 0
+}
+
 var File_core_pkg_service_scale_pb_scale_proto protoreflect.FileDescriptor
 
 const file_core_pkg_service_scale_pb_scale_proto_rawDesc = "" +
@@ -466,7 +513,9 @@ const file_core_pkg_service_scale_pb_scale_proto_rawDesc = "" +
 	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
 	"\x04_keyB\a\n" +
-	"\x05_nameJ\x04\b\x06\x10\aB\xb7\x01\n" +
+	"\x05_nameJ\x04\b\x06\x10\a\"'\n" +
+	"\vRawReadings\x12\x18\n" +
+	"\achannel\x18\x01 \x01(\rR\achannelB\xb7\x01\n" +
 	"\x14com.service.scale.pbB\n" +
 	"ScaleProtoP\x01Z1github.com/synnaxlabs/synnax/pkg/service/scale/pb\xa2\x02\x03SSP\xaa\x02\x10Service.Scale.Pb\xca\x02\x10Service\\Scale\\Pb\xe2\x02\x1cService\\Scale\\Pb\\GPBMetadata\xea\x02\x12Service::Scale::Pbb\x06proto3"
 
@@ -482,7 +531,7 @@ func file_core_pkg_service_scale_pb_scale_proto_rawDescGZIP() []byte {
 	return file_core_pkg_service_scale_pb_scale_proto_rawDescData
 }
 
-var file_core_pkg_service_scale_pb_scale_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_core_pkg_service_scale_pb_scale_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_core_pkg_service_scale_pb_scale_proto_goTypes = []any{
 	(*ResourceIdList)(nil), // 0: service.scale.pb.ResourceIdList
 	(*Scale)(nil),          // 1: service.scale.pb.Scale
@@ -490,13 +539,14 @@ var file_core_pkg_service_scale_pb_scale_proto_goTypes = []any{
 	(*UuidList)(nil),       // 3: service.scale.pb.UuidList
 	(*UuidSet)(nil),        // 4: service.scale.pb.UuidSet
 	(*Where)(nil),          // 5: service.scale.pb.Where
-	(*pb.ID)(nil),          // 6: service.resource.pb.ID
-	(*pb1.Curve)(nil),      // 7: x.curve.pb.Curve
-	(*pb2.String)(nil),     // 8: x.filter.pb.String
+	(*RawReadings)(nil),    // 6: service.scale.pb.RawReadings
+	(*pb.ID)(nil),          // 7: service.resource.pb.ID
+	(*pb1.Curve)(nil),      // 8: x.curve.pb.Curve
+	(*pb2.String)(nil),     // 9: x.filter.pb.String
 }
 var file_core_pkg_service_scale_pb_scale_proto_depIdxs = []int32{
-	6,  // 0: service.scale.pb.ResourceIdList.values:type_name -> service.resource.pb.ID
-	7,  // 1: service.scale.pb.Scale.curve:type_name -> x.curve.pb.Curve
+	7,  // 0: service.scale.pb.ResourceIdList.values:type_name -> service.resource.pb.ID
+	8,  // 1: service.scale.pb.Scale.curve:type_name -> x.curve.pb.Curve
 	0,  // 2: service.scale.pb.Scale.uses:type_name -> service.scale.pb.ResourceIdList
 	5,  // 3: service.scale.pb.WhereList.values:type_name -> service.scale.pb.Where
 	3,  // 4: service.scale.pb.UuidSet.in:type_name -> service.scale.pb.UuidList
@@ -504,7 +554,7 @@ var file_core_pkg_service_scale_pb_scale_proto_depIdxs = []int32{
 	2,  // 6: service.scale.pb.Where.or:type_name -> service.scale.pb.WhereList
 	5,  // 7: service.scale.pb.Where.not:type_name -> service.scale.pb.Where
 	4,  // 8: service.scale.pb.Where.key:type_name -> service.scale.pb.UuidSet
-	8,  // 9: service.scale.pb.Where.name:type_name -> x.filter.pb.String
+	9,  // 9: service.scale.pb.Where.name:type_name -> x.filter.pb.String
 	10, // [10:10] is the sub-list for method output_type
 	10, // [10:10] is the sub-list for method input_type
 	10, // [10:10] is the sub-list for extension type_name
@@ -526,7 +576,7 @@ func file_core_pkg_service_scale_pb_scale_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_service_scale_pb_scale_proto_rawDesc), len(file_core_pkg_service_scale_pb_scale_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   6,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

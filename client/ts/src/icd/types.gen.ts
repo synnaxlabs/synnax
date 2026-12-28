@@ -16,6 +16,7 @@ import { channel } from "@/channel";
 import { enumeration } from "@/enumeration";
 import { project } from "@/project";
 import { resource } from "@/resource";
+import { scale } from "@/scale";
 
 export const HTTP_PARAMETER_LOCATIONS = ["header", "query", "path"] as const;
 const httpParameterLocationZSchema = z.enum(HTTP_PARAMETER_LOCATIONS);
@@ -821,6 +822,13 @@ const readBindingZSchema = z.object({
    * exists.
    */
   dataType: zod.nullToUndefined(z.string()),
+  /**
+   * scale is the key of the scale that turns the reading into the value of the channel,
+   * if any.
+   */
+  scale: zod.nullToUndefined(scale.keyZ),
+  /** raw says where the task saves the readings, if it does. */
+  raw: zod.nullToUndefined(scale.rawReadingsZ),
 });
 type ReadBindingZSchema = typeof readBindingZSchema;
 export interface ReadBindingZ extends ReadBindingZSchema {}

@@ -14,6 +14,7 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { logixController } from "@/logix/controller";
+import { scale } from "@/scale";
 import { task } from "@/task";
 
 export const DATA_TYPES = [
@@ -67,6 +68,8 @@ export interface ScanConfig extends z.infer<typeof scanConfigZ> {}
 
 const readChannelZSchema = baseChannelZ.extend({
   channel: channel.keyZ.default(0),
+  scale: zod.nullToUndefined(scale.keyZ),
+  raw: zod.nullToUndefined(scale.rawReadingsZ),
 });
 type ReadChannelZSchema = typeof readChannelZSchema;
 export interface ReadChannelZ extends ReadChannelZSchema {}

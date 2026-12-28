@@ -28,9 +28,8 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/arc/symbol"
-	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/security"
@@ -53,9 +52,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/can"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	channelsignals "github.com/synnaxlabs/synnax/pkg/service/channel/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
+	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
+	cleanupruntime "github.com/synnaxlabs/synnax/pkg/service/cleanup/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/synnax/pkg/service/control"
@@ -66,6 +66,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/history"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
+	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
+	"github.com/synnaxlabs/synnax/pkg/service/git/unit"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -94,6 +96,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktask "github.com/synnaxlabs/synnax/pkg/service/rack/task"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger/configuration"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp"
@@ -170,10 +173,11 @@ type LayerConfig struct {
 	// [OPTIONAL]
 	RootCredentials auth.Credentials
 	// RootPasswordFile is the file that gets the root password that the layer
-	// generates. Only the OS user of the Core can read it.
+	// generates. Only the OS user of the Core can read it. RootPasswordFile or
+	// ReportRootPassword is required when RootCredentials has a username and no
+	// password.
 	//
-	// [OPTIONAL] - RootPasswordFile or ReportRootPassword is required when
-	// RootCredentials has a username and no password.
+	// [OPTIONAL]
 	RootPasswordFile string
 	// ReportRootPassword gets the root password that the layer generates. The layer
 	// calls it only when RootPasswordFile is empty, and fails to open when it returns
@@ -341,8 +345,18 @@ type Layer struct {
 	Project *project.Service
 	// Commit is for working with the commit that each unit last applied.
 	Commit *commit.Service
+	// RangeConfiguration attaches the configuration of the Core to ranges.
+	RangeConfiguration *configuration.Service
 	// Git is for working with the Git repository of the Core.
 	Git *git.Service
+	// GitRemote keeps which Git repository the Core follows, and fetches it.
+	GitRemote *remote.Service
+	// Cleanup is for working with the rules that say how long to keep telemetry.
+	Cleanup *cleanup.Service
+	// CleanupRuntime works out what the cleanup rules delete, and deletes it each hour.
+	CleanupRuntime *cleanupruntime.Service
+	// GitUnit says how far each project, and the Global tier, is behind Git.
+	GitUnit *unit.Service
 	// Bundle exports and imports projects as bundles.
 	Bundle *bundle.Service
 	// Schematic is for working with schematic visualizations.
@@ -529,6 +543,9 @@ func (l *Layer) Run(ctx context.Context) error {
 	g.Go(func() error { return l.Framer.Run(ctx) })
 	g.Go(func() error { return l.Arc.Run(ctx) })
 	g.Go(func() error { return l.siftFactory.Run(ctx) })
+	g.Go(func() error { return l.CleanupRuntime.Run(ctx) })
+	g.Go(func() error { return l.GitRemote.Run(ctx) })
+	g.Go(func() error { return l.GitUnit.Run(ctx) })
 	return g.Wait()
 }
 
@@ -619,8 +636,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); err != nil {
 		return nil, err
 	}
-	cleanup, ok := service.NewOpener(ctx, &l.closer)
-	defer func() { err = cleanup(err) }()
+	unwind, ok := service.NewOpener(ctx, &l.closer)
+	defer func() { err = unwind(err) }()
 	// The migrations of the tables below read the ontology of an upgraded store, and
 	// ontologyDropMigration deletes it once they have run.
 	if err = ontology.Migrate(
@@ -660,14 +677,18 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		NameRules: map[resource.Type]group.NameRule{
 			resource.TypeChannel: channel.CheckFolderName,
 		},
-		// The channel service opens after the group service, so the hook reads it when
-		// it runs.
+		// The channel and cleanup services open after the group service, so the hook
+		// reads them when it runs.
 		DeleteMembers: map[resource.Type]group.DeleteMembers{
 			resource.TypeChannel: func(
 				ctx context.Context,
 				tx gorp.Tx,
 				groups []group.Key,
 			) error {
+				if err := l.Cleanup.NewWriter(tx).
+					DeleteGroups(ctx, groups...); err != nil {
+					return err
+				}
 				return l.Channel.NewWriter(tx).DeleteTombstones(ctx, groups...)
 			},
 		},
@@ -1311,6 +1332,31 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Git) {
 		return nil, err
 	}
+	if l.Cleanup, err = cleanup.OpenService(ctx, cleanup.ServiceConfig{
+		Instrumentation: cfg.Child("cleanup"),
+		DB:              cfg.Distribution.DB,
+	}); !ok(err, l.Cleanup) {
+		return nil, err
+	}
+	if err = l.Signals.PublishTable(
+		ctx,
+		signals.TableConfig[cleanup.Key, *cleanup.Rule]{
+			Changes:  l.Cleanup.Changes,
+			Resource: cleanup.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishActions(
+		ctx,
+		signals.ActionConfig[cleanup.Key, cleanup.Action]{
+			Name:     "sy_cleanup_rule_action_set",
+			Actions:  l.Cleanup.Actions(),
+			Resource: cleanup.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
 	imports := indexImport{
 		ins:          cfg.Child("import"),
 		framer:       cfg.Distribution.Framer,
@@ -1368,6 +1414,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Signals:         l.Signals,
 		ImEx:            l.ImEx,
 		Enumeration:     l.Enumeration,
+		Scale:           l.Scale,
 	}); !ok(err, l.ICD) {
 		return nil, err
 	}
@@ -1452,6 +1499,48 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Certificate) {
 		return nil, err
 	}
+	if l.GitRemote, err = remote.OpenService(ctx, remote.ServiceConfig{
+		Instrumentation: cfg.Child("git.remote"),
+		DB:              cfg.Distribution.DB,
+		Git:             l.Git,
+		Status:          l.Status,
+		Secret:          l.Secret,
+		Certificate:     l.Certificate,
+		Rack:            coreRack.Key,
+		Signals:         l.Signals,
+	}); !ok(err, l.GitRemote) {
+		return nil, err
+	}
+	if l.RangeConfiguration, err = configuration.NewService(configuration.ServiceConfig{
+		DB:      cfg.Distribution.DB,
+		Ranger:  l.Ranger,
+		Project: l.Project,
+		Commit:  l.Commit,
+		Git:     l.Git,
+		Remote:  l.GitRemote,
+	}); !ok(err, nil) {
+		return nil, err
+	}
+	if l.GitUnit, err = unit.OpenService(unit.ServiceConfig{
+		Instrumentation: cfg.Child("git.unit"),
+		DB:              cfg.Distribution.DB,
+		Git:             l.Git,
+		Remote:          l.GitRemote,
+		Commit:          l.Commit,
+		Project:         l.Project,
+		User:            l.User,
+	}); !ok(err, l.GitUnit) {
+		return nil, err
+	}
+	if closer, err := l.Signals.PublishJSON(
+		ctx,
+		signals.JSONPublisherConfig[string]{
+			Observable: l.GitUnit.Observe(),
+			SetName:    unit.SetChannelName,
+		},
+	); !ok(err, closer) {
+		return nil, err
+	}
 	if l.Device, err = device.OpenService(ctx, device.ServiceConfig{
 		Instrumentation: cfg.Child("device"),
 		DB:              cfg.Distribution.DB,
@@ -1465,6 +1554,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Status:          l.Status,
 		Signals:         l.Signals,
 		Legacy:          l.Device,
+		Channel:         l.Channel,
+		Scale:           l.Scale,
 	}); !ok(err, l.NI) {
 		return nil, err
 	}
@@ -1477,6 +1568,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Signals:         l.Signals,
 		Legacy:          l.Device,
 		Channel:         l.Channel,
+		Scale:           l.Scale,
 	}); !ok(err, l.OPCUA) {
 		return nil, err
 	}
@@ -1487,6 +1579,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Signals:         l.Signals,
 		Legacy:          l.Device,
 		Channel:         l.Channel,
+		Scale:           l.Scale,
 	}); !ok(err, l.LabJack) {
 		return nil, err
 	}
@@ -1496,6 +1589,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Status:          l.Status,
 		Rack:            l.Rack,
 		Signals:         l.Signals,
+		Scale:           l.Scale,
 	}); !ok(err, l.Logix) {
 		return nil, err
 	}
@@ -1506,6 +1600,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Signals:         l.Signals,
 		Legacy:          l.Device,
 		Channel:         l.Channel,
+		Scale:           l.Scale,
 	}); !ok(err, l.Modbus) {
 		return nil, err
 	}
@@ -1515,6 +1610,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Status:          l.Status,
 		Signals:         l.Signals,
 		Legacy:          l.Device,
+		Channel:         l.Channel,
+		Scale:           l.Scale,
 	}); !ok(err, l.EtherCAT) {
 		return nil, err
 	}
@@ -1762,11 +1859,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeCANBus:          l.CAN.Buses.Resources(),
 			resource.TypeCertificate:     l.Certificate.Resources(),
 			resource.TypeChannel:         l.Channel.Resources(),
+			resource.TypeCleanupRule:     l.Cleanup.Resources(),
 			resource.TypeColor:           l.Color.Resources(),
 			resource.TypeCommit:          l.Commit.Resources(),
 			resource.TypeEnumeration:     l.Enumeration.Resources(),
 			resource.TypeEtherCATMaster:  l.EtherCAT.Masters.Resources(),
 			resource.TypeEtherCATSlave:   l.EtherCAT.Slaves.Resources(),
+			resource.TypeGitRemote:       l.GitRemote.Resources(),
 			resource.TypeGroup:           l.Group.Resources(),
 			resource.TypeHTTPServer:      l.HTTP.Servers.Resources(),
 			resource.TypeICD:             l.ICD.Resources(),
@@ -1843,6 +1942,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			l.PagerDuty.SecretMigration(taskNames(l.Task)),
 			l.Sift.DeviceMigration(l.Device),
 			l.Sift.PositionMigration(),
+			l.NI.AnalogScaleMigration(taskNames(l.Task)),
+			l.NI.CounterScaleMigration(taskNames(l.Task)),
+			l.NI.OutputScaleMigration(taskNames(l.Task)),
+			l.LabJack.ScaleMigration(taskNames(l.Task)),
+			l.EtherCAT.ScaleMigration(taskNames(l.Task)),
 			l.Kafka.ICDMigration(taskNames(l.Task)),
 			l.Kafka.WriteICDMigration(taskNames(l.Task)),
 			l.Kafka.DeviceMigration(l.Device),
@@ -2035,6 +2139,28 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.siftFactory) {
 		return nil, err
 	}
+	if l.CleanupRuntime, err = cleanupruntime.NewService(cleanupruntime.ServiceConfig{
+		Instrumentation: cfg.Child("cleanup_runtime"),
+		DB:              cfg.Distribution.DB,
+		Cleanup:         l.Cleanup,
+		Channel:         l.Channel,
+		Ranger:          l.Ranger,
+		Framer:          l.Framer,
+		Status:          l.Status,
+		DiskFull:        cfg.Storage.DiskFull,
+		Needs: func(ctx context.Context) ([]cleanupruntime.Need, error) {
+			unsent, err := l.siftFactory.Unsent(ctx)
+			return lo.Map(unsent, func(u sift.Unsent, _ int) cleanupruntime.Need {
+				return cleanupruntime.Need{
+					By:        u.Task,
+					Channel:   u.Channel,
+					TimeRange: u.TimeRange,
+				}
+			}), err
+		},
+	}); !ok(err, nil) {
+		return nil, err
+	}
 	fileFactory, err := file.NewFactory(file.FactoryConfig{
 		Instrumentation: cfg.Child("file"),
 		DB:              cfg.Distribution.DB,
@@ -2070,6 +2196,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Tree, err = tree.OpenService(ctx, tree.ServiceConfig{
 		Channel:  l.Channel,
 		Group:    l.Group,
+		Cleanup:  l.Cleanup,
 		RecordOf: l.TaskHolders.RecordOf,
 		DB:       cfg.Distribution.DB,
 		TextHolders: map[resource.Type]tree.TextHolder{
@@ -2229,6 +2356,7 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "arc", Name: "writes"}:                                   retarget,
 			{Table: "arc", Name: "write_inputs"}:                             keep,
 			{Table: "status", Name: "owner"}:                                 keep,
+			{Table: "cleanup_rule", Name: "target"}:                          keep,
 			{Table: "calculation", Name: "output"}:                           keep,
 			{Table: "calculation", Name: "reads"}:                            retarget,
 			{Table: "calculation", Name: "primary"}:                          retarget,
@@ -2352,147 +2480,6 @@ func channelDeleter(svc *channel.Service, t *tree.Service) impact.Deleter {
 			return svc.NewWriter(tx).DeletePlanned(ctx, keys, effects)
 		},
 		Entries: t.DeleteEntries,
-	}
-}
-
-// arcText returns the tree.TextHolder of text-mode Arcs, as the text functions of svc
-// read and edit them.
-func arcText(svc *arc.Service) tree.TextHolder {
-	keyOf := func(id resource.ID) (arc.Key, error) {
-		keys, err := arc.KeysFromResourceIDs([]resource.ID{id})
-		if err != nil {
-			return arc.Key{}, err
-		}
-		return keys[0], nil
-	}
-	return tree.TextHolder{
-		Written: func(
-			ctx context.Context,
-			snap gorp.Snapshot,
-			since uint64,
-		) ([]resource.ID, uint64, error) {
-			keys, now, err := svc.TextWritten(ctx, snap, since)
-			if err != nil {
-				return nil, 0, err
-			}
-			return arc.ResourceIDs(keys), now, nil
-		},
-		Read: func(
-			ctx context.Context,
-			snap gorp.Snapshot,
-			id resource.ID,
-		) (resolver.Text, bool, error) {
-			key, err := keyOf(id)
-			if err != nil {
-				return resolver.Text{}, false, err
-			}
-			return svc.ReadText(ctx, snap, key)
-		},
-		Analyze: func(
-			ctx context.Context,
-			snap gorp.Snapshot,
-			lookups *resolver.Lookups,
-			id resource.ID,
-			src string,
-		) (func(line, column int) *symbol.Symbol, bool, error) {
-			key, err := keyOf(id)
-			if err != nil {
-				return nil, false, err
-			}
-			return svc.AnalyzeText(ctx, snap, lookups, key, src)
-		},
-		Kept: func(
-			ctx context.Context,
-			snap gorp.Snapshot,
-			id resource.ID,
-		) ([]channel.Key, error) {
-			key, err := keyOf(id)
-			if err != nil {
-				return nil, err
-			}
-			return svc.KeptChannels(ctx, snap, key)
-		},
-		Edit: func(
-			ctx context.Context,
-			tx gorp.Tx,
-			id resource.ID,
-			edits []text.Edit,
-		) error {
-			key, err := keyOf(id)
-			if err != nil {
-				return err
-			}
-			return svc.NewWriter(tx).EditText(ctx, key, edits)
-		},
-	}
-}
-
-// calculationText returns the tree.TextHolder of calculations, as the text functions of
-// svc read, analyze, and edit them.
-func calculationText(svc *calculation.Service) tree.TextHolder {
-	return tree.TextHolder{
-		Written: func(
-			ctx context.Context,
-			snap gorp.Snapshot,
-			since uint64,
-		) ([]resource.ID, uint64, error) {
-			keys, now, err := svc.TextWritten(ctx, snap, since)
-			if err != nil {
-				return nil, 0, err
-			}
-			ids := make([]resource.ID, len(keys))
-			for i, k := range keys {
-				ids[i] = calculation.ResourceID(k)
-			}
-			return ids, now, nil
-		},
-		Read: func(
-			ctx context.Context,
-			snap gorp.Snapshot,
-			id resource.ID,
-		) (resolver.Text, bool, error) {
-			key, err := resource.ParseUUIDKey(id)
-			if err != nil {
-				return resolver.Text{}, false, err
-			}
-			return svc.ReadText(ctx, snap, key)
-		},
-		Analyze: func(
-			ctx context.Context,
-			snap gorp.Snapshot,
-			lookups *resolver.Lookups,
-			id resource.ID,
-			src string,
-		) (func(line, column int) *symbol.Symbol, bool, error) {
-			key, err := resource.ParseUUIDKey(id)
-			if err != nil {
-				return nil, false, err
-			}
-			return svc.AnalyzeText(ctx, snap, lookups, key, src)
-		},
-		Kept: func(
-			ctx context.Context,
-			snap gorp.Snapshot,
-			id resource.ID,
-		) ([]channel.Key, error) {
-			key, err := resource.ParseUUIDKey(id)
-			if err != nil {
-				return nil, err
-			}
-			return svc.KeptChannels(ctx, snap, key)
-		},
-		Edit: func(
-			ctx context.Context,
-			tx gorp.Tx,
-			id resource.ID,
-			edits []text.Edit,
-		) error {
-			key, err := resource.ParseUUIDKey(id)
-			if err != nil {
-				return err
-			}
-			return svc.NewWriter(tx).EditText(ctx, key, edits)
-		},
 	}
 }
 

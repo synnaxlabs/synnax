@@ -24,6 +24,7 @@
 #include "gtest/gtest.h"
 #include "nlohmann/json.hpp"
 
+#include "client/cpp/scale/testutil/testutil.h"
 #include "client/cpp/testutil/pipe.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
@@ -1153,6 +1154,68 @@ TEST_F(TestReadTask, testMissingNodeFillsNaN) {
     EXPECT_NEAR(fr.at<double>(this->double_channel.key, 1), 2.71828, 0.0001);
     EXPECT_EQ(group_times(fr, 0).size(), 2);
     ASSERT_NIL(source->stop());
+}
+
+/// @brief it should read a scaled node as float64 and give its curve and the channel
+/// of its raw readings to the task, and
+/// write NaN for a bad value only when the channel itself holds floats.
+TEST_F(TestReadTask, testReadsScaledNodes) {
+    const auto scale = synnax::scale::testutil::line(0.5);
+    this->ctx->client->scales = synnax::scale::testutil::client({scale});
+    auto cfg = this->mixed_cfg("NS=1;S=NonExistentNode", true);
+    cfg["channels"].push_back(
+        {{"node_id", "NS=1;S=TestDouble"}, {"channel", this->int16_channel.key}}
+    );
+    for (auto &ch: cfg["channels"])
+        ch["scale"] = scale.key.to_string();
+    const auto raw = create_stored_channel(*this->ctx->client, x::telem::FLOAT64_T);
+    cfg["channels"][0]["raw"] = {{"channel", raw.key}};
+    const auto source = this->create_source(cfg);
+    for (const auto &input: source->inputs())
+        EXPECT_TRUE(input.curve.has_value());
+    EXPECT_EQ(source->inputs().at(0).raw_ch.value().key, raw.key);
+    ASSERT_NIL(source->start("start_cmd", this->cancel));
+    x::breaker::Breaker breaker;
+    x::telem::Frame fr;
+    ASSERT_NIL(source->read(breaker, fr).error);
+    ASSERT_EQ(fr.size(), 3);
+    EXPECT_TRUE(std::isnan(fr.at<double>(this->float_channel.key, 0)));
+    EXPECT_NEAR(fr.at<double>(this->double_channel.key, 0), 2.71828, 0.0001);
+    EXPECT_NEAR(fr.at<double>(this->int16_channel.key, 0), 2.71828, 0.0001);
+    ASSERT_NIL(source->stop());
+}
+
+/// @brief it should read the samples of a scaled array node as float64.
+TEST_F(TestReadTask, testReadsScaledArray) {
+    const auto scale = synnax::scale::testutil::line(0.5);
+    this->ctx->client->scales = synnax::scale::testutil::client({scale});
+    auto cfg = this->create_array_cfg();
+    cfg["channels"][0]["channel"] = this->int32_channel.key;
+    cfg["channels"][0]["scale"] = scale.key.to_string();
+    auto p = x::json::Parser(cfg);
+    ReadTaskConfig task_cfg(this->ctx->client, p);
+    ASSERT_NIL(p.error());
+    ArrayReadTaskSource
+        source(this->ctx->client, this->conn_pool, this->reader, std::move(task_cfg));
+    EXPECT_TRUE(source.inputs().at(0).curve.has_value());
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    x::breaker::Breaker breaker;
+    x::telem::Frame fr;
+    ASSERT_NIL(source.read(breaker, fr).error);
+    ASSERT_EQ(fr.size(), 1);
+    EXPECT_EQ(fr.series->at(0).data_type(), x::telem::FLOAT64_T);
+    ASSERT_NIL(source.stop());
+}
+
+/// @brief it should refuse a channel whose scale the Core does not hold.
+TEST_F(TestReadTask, testRefusesMissingScale) {
+    this->ctx->client->scales = synnax::scale::testutil::client({});
+    auto ch = this->float_channel_cfg();
+    ch["scale"] = x::uuid::create().to_string();
+    auto p = x::json::Parser(this->create_cfg(x::json::json::array({ch})));
+    const ReadTaskConfig cfg(this->ctx->client, p);
+    ASSERT_EQ(p.errors->size(), 1);
+    EXPECT_EQ(p.errors->at(0)["path"], "channels");
 }
 
 /// @brief it should read a node by the URI of its namespace.

@@ -172,12 +172,13 @@ Each channel has a `channel`, the Synnax channel that records the value.
 
 Reads a voltage.
 
-| Field      | Default            | Notes                                                                                                                    |
-| ---------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| `port`     | `"AIN0"`           | An `AIN` port.                                                                                                           |
-| `range`    | `10`               | **Max voltage** in the Console. The input uses the smallest range of the device that covers this voltage. Not on the T4. |
-| `neg_chan` |                    | Absent for ground, or the pair of the port for a differential reading. On the T7 only.                                   |
-| `scale`    | `{"type": "none"}` | See [scale](#scale).                                                                                                     |
+| Field      | Default  | Notes                                                                                                                    |
+| ---------- | -------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `port`     | `"AIN0"` | An `AIN` port.                                                                                                           |
+| `range`    | `10`     | **Max voltage** in the Console. The input uses the smallest range of the device that covers this voltage. Not on the T4. |
+| `neg_chan` |          | Absent for ground, or the pair of the port for a differential reading. On the T7 only.                                   |
+| `scale`    |          | The key of a [scale](/reference/hardware/scales). Absent writes the voltage as it is.                                    |
+| `raw`      |          | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.                              |
 
 </Channel.Type>
 
@@ -205,34 +206,21 @@ Reads a temperature from a thermocouple. The Driver reads the voltage of the
 thermocouple and the temperature of its cold junction, then converts the two to a
 temperature.
 
-| Field               | Default                  | Notes                                                                                         |
-| ------------------- | ------------------------ | --------------------------------------------------------------------------------------------- |
-| `port`              | `"AIN0"`                 | An `AIN` port.                                                                                |
-| `thermocouple_type` | `"K"`                    | `B`, `E`, `J`, `K`, `N`, `R`, `S`, `T`, `C`.                                                  |
-| `units`             | `"K"`                    | `C`, `F`, `K`.                                                                                |
-| `neg_chan`          |                          | Absent for ground, or the pair of the port. On the T7 only.                                   |
-| `cjc_source`        | `"TEMPERATURE_DEVICE_K"` | **Device** (**Terminal** on a T8), **Air** (not on a T8), or an `AIN` port with a CJC sensor. |
-| `cjc_slope`         | `1`                      | The CJC sensor scale, in kelvin per volt.                                                     |
-| `cjc_offset`        | `0`                      | The CJC sensor offset, in kelvin.                                                             |
-| `scale`             | `{"type": "none"}`       | Applied after the conversion to temperature. See [scale](#scale).                             |
+| Field               | Default                  | Notes                                                                                            |
+| ------------------- | ------------------------ | ------------------------------------------------------------------------------------------------ |
+| `port`              | `"AIN0"`                 | An `AIN` port.                                                                                   |
+| `thermocouple_type` | `"K"`                    | `B`, `E`, `J`, `K`, `N`, `R`, `S`, `T`, `C`.                                                     |
+| `units`             | `"K"`                    | `C`, `F`, `K`.                                                                                   |
+| `neg_chan`          |                          | Absent for ground, or the pair of the port. On the T7 only.                                      |
+| `cjc_source`        | `"TEMPERATURE_DEVICE_K"` | **Device** (**Terminal** on a T8), **Air** (not on a T8), or an `AIN` port with a CJC sensor.    |
+| `cjc_slope`         | `1`                      | The CJC sensor scale, in kelvin per volt.                                                        |
+| `cjc_offset`        | `0`                      | The CJC sensor offset, in kelvin.                                                                |
+| `scale`             |                          | The key of a [scale](/reference/hardware/scales) for the temperature. Absent writes it as it is. |
+| `raw`               |                          | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.      |
 
 </Channel.Type>
 
 </Channel.Types>
-
-### Scale
-
-Analog input and thermocouple channels can scale the value before the Driver writes it.
-In the Console, the options are in the **Scale** section of the channel. In code, set
-`scale` to one of these classes from `synnax.labjack`:
-
-| Console option | Python class      | Fields                                                                                                                         |
-| -------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| None           | `NoneScale`       | No scaling. This is the default.                                                                                               |
-| Linear         | `LinearScale`     | **Slope** (`slope`, 1) and **Offset** (`offset`, 0).                                                                           |
-| Map            | `MapScale`        | **Pre-scaled min** and **max** to **Scaled min** and **max** (`pre_scaled_min`, `pre_scaled_max`, `scaled_min`, `scaled_max`). |
-| Polynomial     | `PolynomialScale` | **Coefficients** (`coeffs`), from c0 up.                                                                                       |
-| Table          | `TableScale`      | **Pre-scaled** and **Scaled** pairs (`pre_scaled_vals`, `scaled_vals`). A CSV file can fill them.                              |
 
 <Divider.Divider x />
 

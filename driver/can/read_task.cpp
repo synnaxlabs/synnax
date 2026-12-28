@@ -18,6 +18,8 @@
 #include <variant>
 #include <vector>
 
+#include "client/cpp/synnax.h"
+
 #include "driver/bus/receiver.h"
 #include "driver/can/tasks.h"
 #include "driver/errors/errors.h"
@@ -56,7 +58,7 @@ Source::Source(
     Subscribe subscribe,
     icd::Reader reader,
     Requester requester,
-    std::vector<synnax::channel::Channel> bound,
+    std::vector<common::Input> bound,
     const bool data_saving_disabled
 ):
     subscribe(std::move(subscribe)),
@@ -73,7 +75,7 @@ synnax::framer::WriterConfig Source::writer_config() const {
     };
 }
 
-std::vector<synnax::channel::Channel> Source::channels() const {
+std::vector<common::Input> Source::inputs() const {
     return this->bound;
 }
 
@@ -204,10 +206,13 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
         std::chrono::steady_clock::now
     );
     if (requester_err) return {common::ConfigureResult{}, requester_err};
-    std::vector<synnax::channel::Channel> bound;
-    bound.reserve(resources.channels.size());
-    for (const auto &[_, ch]: resources.channels)
-        bound.push_back(ch);
+    auto bound = resources.inputs_of(entries);
+    if (const auto err = common::bind_inputs(
+            ctx->client->channels,
+            ctx->client->scales,
+            bound
+        ))
+        return {common::ConfigureResult{}, err};
     return {
         common::ConfigureResult{
             .task = std::make_unique<common::ReadTask>(

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type rack, secret, type Synnax as Client } from "@synnaxlabs/client";
+import { type rack, secret, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { deep, uuid } from "@synnaxlabs/x";
@@ -102,7 +102,7 @@ interface RenderedField {
 }
 
 interface RenderOptions {
-  as?: Client;
+  as?: Synnax;
   mode?: Form.Mode;
   rack?: rack.Key;
   allowNone?: boolean;

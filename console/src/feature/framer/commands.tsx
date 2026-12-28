@@ -11,14 +11,14 @@ import { framer } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access } from "@synnaxlabs/pluto";
 
-import { useDeleteDataModal } from "@/feature/framer/useDeleteDataModal";
 import { Command } from "@/platform/command";
+import { Framer } from "@/platform/framer";
 
 const DeleteDataCommand = Command.create({
   key: "data_delete",
   name: "Delete data",
   icon: <Icon.Delete />,
-  useOnSelect: useDeleteDataModal,
+  useOnSelect: Framer.useDeleteDataModal,
   useVisible: () => Access.useDeleteGranted(framer.TYPE_RESOURCE_ID),
 });
 

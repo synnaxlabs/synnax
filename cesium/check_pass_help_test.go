@@ -173,15 +173,7 @@ func checkFiles(
 	out := make(map[cesium.ChannelKey]int, len(keys))
 	for _, key := range keys {
 		out[key] = 0
-		dir := channelKeyToPath(key)
-		ok, err := fs.Exists(dir)
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			continue
-		}
-		infos, err := fs.List(dir)
+		infos, err := listDir(fs, channelKeyToPath(key))
 		if err != nil {
 			return nil, err
 		}
@@ -461,6 +453,14 @@ func (p pass) cuts() []map[string]any {
 		out[i] = l.ContextMap()
 	}
 	return out
+}
+
+// expectQuiet expects that p warned of nothing and sent no error to errs.
+func (p pass) expectQuiet(errs *errorLog) {
+	GinkgoHelper()
+	Expect(p.logs.FilterLevelExact(zapcore.WarnLevel).AllUntimed()).To(BeEmpty())
+	Expect(p.logs.FilterLevelExact(zapcore.ErrorLevel).AllUntimed()).To(BeEmpty())
+	Expect(errs.sent()).To(BeEmpty())
 }
 
 // tryInterval is the time from a round of a heldPass to the next one.

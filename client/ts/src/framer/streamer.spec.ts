@@ -459,7 +459,7 @@ describe("Streamer", () => {
       test.each([-1, 1.5, 2 ** 32])("rejects a factor of %s", (factor) => {
         expect(() =>
           framer.streamerConfigZ.parse({ channels: [], downsampleFactor: factor }),
-        ).toThrow();
+        ).toThrow(z.ZodError);
       });
       test("downsample factor of 1", async () => {
         const ch = await newVirtualChannel(client);
