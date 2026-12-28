@@ -208,14 +208,20 @@ const UNIT_SPANS: Partial<Record<Unit, TimeSpan>> = {
 };
 
 /**
- * Moves an instant by `steps` of `unit`. Months and years move on the local calendar;
- * every other unit is a fixed span.
+ * Moves an instant by `steps` of `unit`. Months and years move on the local calendar,
+ * and a day the target month lacks becomes its last day; every other unit is a fixed
+ * span.
  */
 export const nudge = (ts: TimeStamp, unit: Unit, steps: number): TimeStamp => {
   const span = UNIT_SPANS[unit];
   if (span != null) return ts.add(span.mult(steps));
-  if (unit === "year") return ts.setLocalYear(ts.localYear + steps);
-  return ts.setLocalMonth(ts.localMonth + steps);
+  const moved =
+    unit === "year"
+      ? ts.setLocalYear(ts.localYear + steps)
+      : ts.setLocalMonth(ts.localMonth + steps);
+  // A day the target month lacks rolls into the next month. Day 0 goes back to the
+  // last day of the target month.
+  return moved.localDay === ts.localDay ? moved : moved.setLocalDay(0);
 };
 
 /** The local zone's short name for an instant, e.g. "PDT". */

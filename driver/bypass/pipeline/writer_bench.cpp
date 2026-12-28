@@ -134,7 +134,7 @@ public:
 /// pipeline does. Each iteration fills the frame with new series. Args: channels per
 /// frame, control updates per second, whether a subscriber reads, and whether the
 /// channels write as one time group with one time per frame.
-BENCHMARK_DEFINE_F(WriterBench, WriteAndClear)(benchmark::State &state) {
+BENCHMARK_DEFINE_F(WriterBench, WriteAndSwap)(benchmark::State &state) {
     const auto rig = this->current();
     const auto t = state.thread_index();
     const auto channels = static_cast<uint32_t>(state.range(0));
@@ -169,13 +169,14 @@ BENCHMARK_DEFINE_F(WriterBench, WriteAndClear)(benchmark::State &state) {
                     std::vector<x::telem::Timestamp>{x::telem::Timestamp(1)}
                 )
             );
-        auto err = writer.write_and_clear(frame);
+        auto err = writer.write_and_swap(frame);
         benchmark::DoNotOptimize(err);
+        frame.clear();
     }
     state.SetItemsProcessed(state.iterations());
 }
 
-BENCHMARK_REGISTER_F(WriterBench, WriteAndClear)
+BENCHMARK_REGISTER_F(WriterBench, WriteAndSwap)
     ->ArgsProduct({{10, 100, 1000}, {0, 100}, {0, 1}, {0, 1}})
     ->Threads(1)
     ->Threads(4)

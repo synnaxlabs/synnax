@@ -91,6 +91,22 @@ var _ = Describe("Names", func() {
 			uint64(0), false),
 	)
 
+	DescribeTable("ParseOldData should read the number of an old data file alone",
+		func(name string, want uint16, ok bool) {
+			got, isOld := names.ParseOldData(name)
+			Expect(isOld).To(Equal(ok))
+			Expect(got).To(Equal(want))
+		},
+		Entry("a file", "7.domain", uint16(7), true),
+		Entry("the highest", "65535.domain", uint16(math.MaxUint16), true),
+		Entry("above the highest", "65536.domain", uint16(0), false),
+		Entry("zero", "0.domain", uint16(0), false),
+		Entry("a leading zero", "07.domain", uint16(0), false),
+		Entry("the index", "index.domain", uint16(0), false),
+		Entry("no suffix", "7", uint16(0), false),
+		Entry("a segment", "00000000000000ab.seg", uint16(0), false),
+	)
+
 	DescribeTable("Should tell the kinds of files apart",
 		func(name string, segment, undone, unrecovered bool) {
 			Expect(names.IsSegmentOrCheck(name)).To(Equal(segment))

@@ -53,6 +53,15 @@
   share a line, Units shows only for a number type, and Enumeration is one picker until
   it links one. Enum mapping, on a string field or a field that still holds a mapping,
   is one line until it holds a mapping.
+- An input that reads a number has a **Scaling** section: the scale picker, then the
+  fields of the picked scale, which edit the Library item. Its header holds the newest
+  value of the channel. Under the picker it says how many other inputs and tasks share
+  the scale and when its calibration is due. A date past due warns and never blocks a
+  deploy. Rejected: a scale editor in a dialog, and a preview of the port before a task
+  is deployed.
+- A task that lists its channels in a record table, such as Modbus read, names the scale
+  of each input in a Scale column. A click on it opens the Scaling section under the
+  item.
 - A linked enumeration shows one line per entry: its color, name, value, and device
   words, one input each. An entry with no word shows one empty input that reads "None".
   An empty input stores no word: typing in it adds one, and clearing a word removes it

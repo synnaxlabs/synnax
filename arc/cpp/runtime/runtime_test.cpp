@@ -408,6 +408,32 @@ TEST(RuntimeLifecycleTest, WriteSucceedsAfterRestart) {
     ASSERT_TRUE(runtime->stop());
 }
 
+/// @brief it should forget the samples of each channel at a stop, so that the next
+/// start does not act on a value from before it.
+TEST(RuntimeLifecycleTest, StopForgetsTheSamplesOfAChannel) {
+    const auto prog = arc::ir::testutil::Builder().build();
+    const auto channels = channel_state_of(
+        {{.key = 1, .data_type = x::telem::INT64_T}}
+    );
+    std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
+    Runtime runtime(
+        runtime_config(),
+        testutil::empty_module(),
+        ASSERT_NIL_P(state::State::open(prog)),
+        channels,
+        std::make_unique<scheduler::Scheduler>(prog, node_impls),
+        std::make_unique<testutil::MockLoop>(),
+        make_time_module(),
+        std::vector<arc::types::ChannelKey>{1},
+        std::vector<arc::types::ChannelKey>{}
+    );
+    channels->ingest(x::telem::Frame(1, x::telem::Series(std::int64_t{42})));
+    ASSERT_TRUE(channels->read_value(1).second);
+    ASSERT_TRUE(runtime.start());
+    ASSERT_TRUE(runtime.stop());
+    EXPECT_FALSE(channels->read_value(1).second);
+}
+
 /// @brief Test that loop's watch() is called during run.
 TEST(RuntimeLifecycleTest, LoopWatchCalled) {
     auto [runtime, loop] = create_lifecycle_runtime();
@@ -909,6 +935,101 @@ TEST(RuntimeClockTest, MovesALateStampPastReservedStamps) {
     time = second.frame.time(0);
     ASSERT_NE(time, nullptr);
     EXPECT_EQ(time->at<int64_t>(0), start.nanoseconds() + 2);
+}
+
+/// @brief returns true when another series still holds the samples of witness. Takes
+/// the samples from witness.
+bool take_shared(x::telem::Series &witness) {
+    const auto *samples = witness.data();
+    // A detach keeps the buffer only when no other series holds it.
+    witness.detach_buffer();
+    return witness.data() != samples;
+}
+
+/// @brief it should keep the memory of a used frame until its own thread runs a cycle,
+/// so the caller of reuse never frees it.
+TEST(RuntimeReuseTest, FreesAUsedFrameOnItsThread) {
+    // The runtime ends after its first cycle, which closes the outputs.
+    const auto [runtime, loop] = create_lifecycle_runtime(
+        std::make_unique<testutil::MockLoop>(),
+        [] { return true; }
+    );
+    x::telem::Series first(std::vector<double>{1, 2});
+    x::telem::Series second(std::vector<double>{3, 4});
+    auto before = first.shallow_copy();
+    auto after = second.shallow_copy();
+    x::telem::Frame used(1, std::move(first));
+    used.emplace(2, std::move(second));
+    runtime->reuse(std::move(used));
+    EXPECT_TRUE(take_shared(before));
+    ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&, rt = runtime] { rt->stop(); });
+    Output out;
+    ASSERT_FALSE(runtime->read(out));
+    EXPECT_FALSE(take_shared(after));
+}
+
+/// @brief it should free the used frames that wait when it stops.
+TEST(RuntimeReuseTest, FreesUsedFramesOnStop) {
+    const auto [runtime, loop] = create_lifecycle_runtime(
+        std::make_unique<testutil::MockLoop>(),
+        [] { return true; }
+    );
+    ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&, rt = runtime] { rt->stop(); });
+    Output out;
+    ASSERT_FALSE(runtime->read(out));
+    x::telem::Series samples(std::vector<double>{1, 2});
+    auto witness = samples.shallow_copy();
+    runtime->reuse(x::telem::Frame(1, std::move(samples)));
+    ASSERT_TRUE(runtime->stop());
+    EXPECT_FALSE(take_shared(witness));
+}
+
+/// @brief it should fill a used frame with only the samples of the new cycle.
+TEST(RuntimeReuseTest, WritesNoOldSamples) {
+    const auto start = x::telem::Timestamp(10 * x::telem::SECOND);
+    auto prog = arc::ir::testutil::Builder().node("write").strata({{"write"}}).build();
+    const auto state = ASSERT_NIL_P(state::State::open(prog));
+    const auto channels = channel_state_of(
+        {{.key = 1, .data_type = x::telem::FLOAT64_T}},
+        {{1}}
+    );
+    std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
+    node_impls["write"] = std::make_unique<WriteNode>(
+        channels,
+        2,
+        0,
+        testutil::empty_module()
+    );
+    auto cfg = runtime_config();
+    cfg.now = [start] { return start; };
+    const auto runtime = std::make_shared<Runtime>(
+        cfg,
+        testutil::empty_module(),
+        state,
+        channels,
+        std::make_unique<scheduler::Scheduler>(prog, node_impls),
+        std::make_unique<testutil::MockLoop>(),
+        make_time_module(),
+        std::vector<arc::types::ChannelKey>{},
+        std::vector<arc::types::ChannelKey>{1}
+    );
+    x::telem::Frame used(9, x::telem::Series(std::vector<double>{5, 6}));
+    used.emplace_time(3, x::telem::Series(x::telem::Timestamp(1)));
+    runtime->reuse(std::move(used));
+    ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&] { runtime->stop(); });
+    for (int i = 0; i < 2; i++) {
+        Output out;
+        ASSERT_TRUE(runtime->read(out));
+        EXPECT_EQ(*out.frame.channels, std::vector<types::ChannelKey>{1});
+        ASSERT_EQ(out.frame.series->at(0).size(), 1);
+        EXPECT_EQ(out.frame.at<double>(1, 0), 1.0);
+        ASSERT_EQ(out.frame.times->size(), 1);
+        EXPECT_NE(out.frame.time(0), nullptr);
+        runtime->reuse(std::move(out.frame));
+    }
 }
 
 /// @brief a runtime that is never started, with a WriteNode as its only node.

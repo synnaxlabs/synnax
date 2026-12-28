@@ -37,6 +37,8 @@ func (rc *ReadChannel) Patch(c patch.Cursor) error {
 		return patch.Value(&rc.Channel, c.Next())
 	case "field":
 		return patch.Value(&rc.Field, c.Next())
+	case "scale":
+		return patch.OptionalValue(&rc.Scale, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -54,6 +56,12 @@ func (rc *ReadChannel) HashContent(h *content.Hash) {
 	h.String(string(rc.BaseChannel.DataType))
 	h.Uint(uint64(rc.Channel))
 	h.String(rc.Field)
+	if rc.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*rc.Scale)[:])
+	}
 }
 
 // Patch applies the path action at c, which is not done, to the value.

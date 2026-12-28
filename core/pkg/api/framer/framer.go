@@ -12,12 +12,10 @@
 package framer
 
 import (
-	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
-	"slices"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
@@ -34,8 +32,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -130,6 +128,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Activity *activity.Service
+	// Ranger finds the ranges that a delete keeps or takes samples from.
+	//
+	// [REQUIRED]
+	Ranger *ranger.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -151,6 +153,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Namer = override.Nil(c.Namer, other.Namer)
 	c.Task = override.Nil(c.Task, other.Task)
 	c.Activity = override.Nil(c.Activity, other.Activity)
+	c.Ranger = override.Nil(c.Ranger, other.Ranger)
 	return c
 }
 
@@ -170,6 +173,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("namer", c.Namer)
 	v.NotNil("task", c.Task)
 	v.NotNil("activity", c.Activity)
+	v.NotNil("ranger", c.Ranger)
 	return v.Error()
 }
 
@@ -185,52 +189,6 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	return &Service{cfg: cfg, commandChannel: cfg.Task.CommandChannelKey()}, nil
-}
-
-type DeleteRequest struct {
-	Keys   channel.Keys    `json:"keys"`
-	Names  []string        `json:"names"`
-	Bounds telem.TimeRange `json:"bounds"`
-	// Project is the project to read each of Names in, or nil to read them in every
-	// project (channel.Service.KeysByPaths).
-	Project *project.Key `json:"project,omitzero"`
-}
-
-func (s *Service) Delete(
-	ctx context.Context,
-	tx gorp.Tx,
-	req DeleteRequest,
-) (struct{}, error) {
-	named, err := apichannel.LookUpToAct(
-		ctx,
-		tx,
-		s.cfg.RBAC,
-		s.cfg.Channel,
-		access.ActionDelete,
-		resource.TypeFramer,
-		req.Project,
-		req.Names,
-	)
-	if err != nil {
-		return struct{}{}, err
-	}
-	keys := slices.Concat(req.Keys, named)
-	var resChannels []channel.Channel
-	if err := s.cfg.Channel.NewRetrieve().
-		Where(channel.MatchKeys(keys...)).
-		Entries(&resChannels).
-		Exec(ctx, tx); err != nil {
-		return struct{}{}, err
-	}
-	keys = channel.KeysFromChannels(resChannels)
-	if err := s.cfg.RBAC.NewEnforcer(tx).Enforce(ctx, access.Request{
-		Subject: auth.GetSubject(ctx),
-		Action:  access.ActionDelete,
-		Objects: framer.ResourceIDs(keys),
-	}); err != nil {
-		return struct{}{}, err
-	}
-	return struct{}{}, s.cfg.Framer.DeleteTimeRange(ctx, keys, req.Bounds)
 }
 
 // ReadRequest requests every sample in TimeRanges for the given channels.
@@ -357,16 +315,9 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 			bounds telem.TimeRange,
 			contiguous bool,
 		) (*framer.Iterator, error) {
-			var untimed channel.Keys
-			read := keys.Lookup(len(req.UntimedKeys))
-			for _, key := range req.UntimedKeys {
-				if read.Contains(key) {
-					untimed = append(untimed, key)
-				}
-			}
 			return s.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
 				Keys:        keys,
-				UntimedKeys: untimed.Unique(),
+				UntimedKeys: untimedIn(keys, req.UntimedKeys),
 				Bounds:      bounds,
 				Reduction:   req.Reduction,
 				ChunkSize:   int64(max(req.Latest, req.Earliest)),
@@ -377,20 +328,42 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 			ctx context.Context,
 			key channel.Key,
 		) ([]telem.DataType, error) {
-			var types []telem.DataType
-			for _, tr := range ranges {
-				stored, err := s.cfg.Channel.DataTypes(ctx, key, tr)
-				if err != nil {
-					return nil, err
-				}
-				types = append(types, stored...)
-			}
-			return types, nil
+			return s.storedTypes(ctx, key, ranges)
 		},
 		Name: func(ctx context.Context, err error) error {
 			return s.cfg.Namer.Name(ctx, subject, err)
 		},
 	}, nil
+}
+
+// untimedIn returns the distinct keys of untimed that keys holds.
+func untimedIn(keys, untimed channel.Keys) channel.Keys {
+	var in channel.Keys
+	read := keys.Lookup(len(untimed))
+	for _, key := range untimed {
+		if read.Contains(key) {
+			in = append(in, key)
+		}
+	}
+	return in.Unique()
+}
+
+// storedTypes returns the data types of the stored samples of the channel with key in
+// ranges, maybe with repeats.
+func (s *Service) storedTypes(
+	ctx context.Context,
+	key channel.Key,
+	ranges []telem.TimeRange,
+) ([]telem.DataType, error) {
+	var types []telem.DataType
+	for _, tr := range ranges {
+		stored, err := s.cfg.Channel.DataTypes(ctx, key, tr)
+		if err != nil {
+			return nil, err
+		}
+		types = append(types, stored...)
+	}
+	return types, nil
 }
 
 // validateRead checks the options in req against each other and returns its merged
@@ -418,10 +391,10 @@ func validateRead(req ReadRequest) ([]telem.TimeRange, error) {
 			"a read cannot take latest or earliest with a reduction",
 		)
 	}
-	ranges, err := mergeTimeRanges(req.TimeRanges)
-	if err != nil {
+	if err := checkTimeRanges(req.TimeRanges); err != nil {
 		return nil, err
 	}
+	ranges := telem.MergeTimeRanges(req.TimeRanges)
 	if len(ranges) > 1 && (req.Latest > 0 || req.Earliest > 0) {
 		return nil, errors.Wrap(
 			validate.ErrValidation,
@@ -449,37 +422,25 @@ func replyClocks(channels []channel.Channel, picked framer.PickedClocks) channel
 	return clocks
 }
 
-// mergeTimeRanges returns ranges sorted by start, with each run of ranges that overlap
-// or touch merged into one. It returns a validation error when ranges is empty or holds
-// a range that ends before it starts.
-func mergeTimeRanges(ranges []telem.TimeRange) ([]telem.TimeRange, error) {
+// checkTimeRanges returns a validation error when the ranges of a read are empty or
+// hold a range that ends before it starts.
+func checkTimeRanges(ranges []telem.TimeRange) error {
 	if len(ranges) == 0 {
-		return nil, errors.Wrap(
+		return errors.Wrap(
 			validate.ErrValidation,
 			"a read must take at least one time range",
 		)
 	}
 	for _, tr := range ranges {
 		if !tr.Valid() {
-			return nil, errors.Wrapf(
+			return errors.Wrapf(
 				validate.ErrValidation,
 				"a read cannot take time range %s, which ends before it starts",
 				tr,
 			)
 		}
 	}
-	sorted := slices.SortedFunc(slices.Values(ranges), func(a, b telem.TimeRange) int {
-		return cmp.Compare(a.Start, b.Start)
-	})
-	merged := sorted[:1]
-	for _, tr := range sorted[1:] {
-		if last := &merged[len(merged)-1]; tr.Start <= last.End {
-			last.End = max(last.End, tr.End)
-			continue
-		}
-		merged = append(merged, tr)
-	}
-	return merged, nil
+	return nil
 }
 
 // enforceRetrieve reports whether subject may retrieve every given channel and every
@@ -788,8 +749,8 @@ type WriterResponse struct {
 	End        telem.TimeStamp `json:"end"`
 	Command    WriterCommand   `json:"command"`
 	Authorized bool            `json:"authorized"`
-	// Unsaved is true in the reply to a commit when a write since the last commit
-	// streamed and was not saved, since the disk was full.
+	// Unsaved is true in the reply to a write that streamed and was not saved, since
+	// the disk was full, and in the reply to the next commit.
 	Unsaved bool `json:"unsaved,omitempty"`
 	// Clocks holds, in the reply to the open command only, the clocks that storage
 	// picked for the writer. A write holds the time of its stored channels under a
@@ -951,32 +912,8 @@ func (s *Service) openWriter(
 		return nil, nil, validate.PathedError(err, "control_subject", "source")
 	}
 
-	var channels []channel.Channel
-	if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		enforcer := s.cfg.RBAC.NewEnforcer(snap)
-		if err = enforcer.Enforce(ctx, access.Request{
-			Subject: subject,
-			Action:  access.ActionCreate,
-			Objects: framer.ResourceIDs(req.Config.Keys),
-		}); err != nil {
-			return err
-		}
-		if err = s.cfg.Channel.NewRetrieve().
-			Entries(&channels).
-			Where(channel.MatchKeys(req.Config.Keys...)).
-			Exec(ctx, snap); err != nil {
-			return err
-		}
-		if req.Config.TimeOf == 0 {
-			return nil
-		}
-		// The writer copies the stamps of the source, so its subject must read it.
-		return enforcer.Enforce(ctx, access.Request{
-			Subject: subject,
-			Action:  access.ActionRetrieve,
-			Objects: framer.ResourceIDs(channel.Keys{req.Config.TimeOf}),
-		})
-	}); err != nil {
+	channels, err := s.retrieveWritten(ctx, subject, req.Config)
+	if err != nil {
 		return nil, nil, err
 	}
 	if req.Config.ControlSubject.Name == "" {
@@ -986,31 +923,7 @@ func (s *Service) openWriter(
 		}
 	}
 
-	authorities := make([]control.Authority, len(req.Config.Authorities))
-	for i, a := range req.Config.Authorities {
-		authorities[i] = control.Authority(a)
-	}
-
-	cfg := framer.WriterConfig{
-		ControlSubject: control.Subject{
-			Name:   req.Config.ControlSubject.Name,
-			Group:  req.Config.ControlSubject.Group,
-			Source: req.Config.ControlSubject.Source,
-			Owner:  framer.SubjectReference(subject),
-		},
-		Start:                    req.Config.Start,
-		Keys:                     req.Config.Keys,
-		Authorities:              authorities,
-		Mode:                     req.Config.Mode,
-		ErrOnUnauthorized:        new(req.Config.ErrOnUnauthorized),
-		EnableAutoCommit:         new(req.Config.EnableAutoCommit),
-		AutoIndexPersistInterval: req.Config.AutoIndexPersistInterval,
-		TimeGroups:               req.Config.TimeGroups,
-		TimeOf:                   req.Config.TimeOf,
-		ArrivalTimed:             new(req.Config.ArrivalTimed),
-		DataTypes:                req.Config.DataTypes,
-		SkipsLate:                new(req.Config.SkipsLate),
-	}
+	cfg := req.Config.framerConfig(subject)
 	w, opened, err := s.cfg.Framer.NewTimedStreamWriter(ctx, cfg)
 	if err != nil {
 		// The errors of the time that an open declares name channels as frame errors
@@ -1041,6 +954,72 @@ func (s *Service) openWriter(
 		return nil, nil, errors.Combine(err, release(w))
 	}
 	return w, endActivity, nil
+}
+
+// retrieveWritten checks that subject may write the channels of cfg, and read the one
+// that cfg takes its time of, and returns the channels that cfg writes.
+func (s *Service) retrieveWritten(
+	ctx context.Context,
+	subject resource.ID,
+	cfg WriterConfig,
+) ([]channel.Channel, error) {
+	var channels []channel.Channel
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+		enforcer := s.cfg.RBAC.NewEnforcer(snap)
+		if err = enforcer.Enforce(ctx, access.Request{
+			Subject: subject,
+			Action:  access.ActionCreate,
+			Objects: framer.ResourceIDs(cfg.Keys),
+		}); err != nil {
+			return err
+		}
+		if err = s.cfg.Channel.NewRetrieve().
+			Entries(&channels).
+			Where(channel.MatchKeys(cfg.Keys...)).
+			Exec(ctx, snap); err != nil {
+			return err
+		}
+		if cfg.TimeOf == 0 {
+			return nil
+		}
+		// The writer copies the stamps of the source, so its subject must read it.
+		return enforcer.Enforce(ctx, access.Request{
+			Subject: subject,
+			Action:  access.ActionRetrieve,
+			Objects: framer.ResourceIDs(channel.Keys{cfg.TimeOf}),
+		})
+	}); err != nil {
+		return nil, err
+	}
+	return channels, nil
+}
+
+// framerConfig returns the config of the writer that c opens for subject.
+func (c WriterConfig) framerConfig(subject resource.ID) framer.WriterConfig {
+	authorities := make([]control.Authority, len(c.Authorities))
+	for i, a := range c.Authorities {
+		authorities[i] = control.Authority(a)
+	}
+	return framer.WriterConfig{
+		ControlSubject: control.Subject{
+			Name:   c.ControlSubject.Name,
+			Group:  c.ControlSubject.Group,
+			Source: c.ControlSubject.Source,
+			Owner:  framer.SubjectReference(subject),
+		},
+		Start:                    c.Start,
+		Keys:                     c.Keys,
+		Authorities:              authorities,
+		Mode:                     c.Mode,
+		ErrOnUnauthorized:        new(c.ErrOnUnauthorized),
+		EnableAutoCommit:         new(c.EnableAutoCommit),
+		AutoIndexPersistInterval: c.AutoIndexPersistInterval,
+		TimeGroups:               c.TimeGroups,
+		TimeOf:                   c.TimeOf,
+		ArrivalTimed:             new(c.ArrivalTimed),
+		DataTypes:                c.DataTypes,
+		SkipsLate:                new(c.SkipsLate),
+	}
 }
 
 // release frees what an opened segment owns when the segment will never join a

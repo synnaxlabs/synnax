@@ -10,10 +10,19 @@
 from __future__ import annotations
 
 from math import trunc
-from typing import TypeAlias, override
+from typing import Any, TypeAlias, override
+
+from pydantic import GetCoreSchemaHandler
+from pydantic_core import core_schema
 
 
 class Size(int):
+    @classmethod
+    def __get_pydantic_core_schema__(
+        cls, source_type: Any, handler: GetCoreSchemaHandler
+    ) -> core_schema.CoreSchema:
+        return core_schema.no_info_after_validator_function(cls, handler(int))
+
     @override
     def __mul__(self, rhs: CrudeSize) -> Size:
         return Size(super().__mul__(Size(rhs)))

@@ -35,6 +35,16 @@ func (rc *ReadConfig) Patch(c patch.Cursor) error {
 		})
 	case "device":
 		return patch.OptionalValue(&rc.Device, c.Next())
+	case "inline":
+		if c = c.Next(); c.Done() || rc.Inline == nil {
+			return patch.OptionalValue(&rc.Inline, c)
+		}
+		next := *rc.Inline
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		rc.Inline = &next
+		return nil
 	case "channels":
 		return patch.List(&rc.Channels, c.Next())
 	case "device_scan_backlog_warn_on_count":
@@ -57,6 +67,12 @@ func (rc *ReadConfig) HashContent(h *content.Hash) {
 	} else {
 		h.Bool(true)
 		h.Bytes((*rc.Device)[:])
+	}
+	if rc.Inline == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		rc.Inline.HashContent(h)
 	}
 	h.Len(len(rc.Channels))
 	for i0 := range rc.Channels {
@@ -214,12 +230,7 @@ func (arc *AnalogReadChannel) Patch(c patch.Cursor) error {
 	case "neg_chan":
 		return patch.OptionalValue(&arc.NegChan, c.Next())
 	case "scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&arc.Scale, c, func(def *AnalogReadChannel) {
-				arc.Scale = def.Scale
-			})
-		}
-		return arc.Scale.Patch(c)
+		return patch.OptionalValue(&arc.Scale, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -238,7 +249,12 @@ func (arc *AnalogReadChannel) HashContent(h *content.Hash) {
 		h.Bool(true)
 		h.Uint(uint64(*arc.NegChan))
 	}
-	arc.Scale.HashContent(h)
+	if arc.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*arc.Scale)[:])
+	}
 }
 
 // Patch applies the path action at c, which is not done, to the value.
@@ -305,12 +321,7 @@ func (trc *ThermocoupleReadChannel) Patch(c patch.Cursor) error {
 			trc.Units = def.Units
 		})
 	case "scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&trc.Scale, c, func(def *ThermocoupleReadChannel) {
-				trc.Scale = def.Scale
-			})
-		}
-		return trc.Scale.Patch(c)
+		return patch.OptionalValue(&trc.Scale, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -333,5 +344,10 @@ func (trc *ThermocoupleReadChannel) HashContent(h *content.Hash) {
 	h.Float(trc.CJCSlope)
 	h.Float(trc.CJCOffset)
 	h.String(string(trc.Units))
-	trc.Scale.HashContent(h)
+	if trc.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*trc.Scale)[:])
+	}
 }

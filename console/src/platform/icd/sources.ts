@@ -81,7 +81,10 @@ export const addHomeMessages = async ({
   const home = mostRead(sources);
   if (home == null) {
     const messages = create([]);
-    const { key } = await client.icds.create({ name, messages });
+    const { key } = await client.icds.create(
+      { name, messages },
+      { renameIfTaken: true },
+    );
     return { icd: key, messages };
   }
   const form = formatOf(formats, home);

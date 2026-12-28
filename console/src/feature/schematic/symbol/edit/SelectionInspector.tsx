@@ -43,7 +43,7 @@ export const SelectionInspector = ({
   ].filter((c) => c !== false);
   const root =
     members.parts.length === 0 && members.shapes.length === 1
-      ? Schematic.Node.Region.parseSVG(drawing.markup)
+      ? Spec.parseDrawing(drawing.markup)
       : null;
   const one = root == null ? undefined : Spec.shapesOf(root, members.shapes)[0]?.name;
   // The detail names the parts that the selection touches.

@@ -222,6 +222,7 @@ import {
   PiSelectionPlusBold,
   PiSlidersHorizontalBold,
   PiSwatches,
+  PiTreeStructureBold,
   PiTreeViewBold,
   PiUploadSimple,
   PiWaveformBold,
@@ -307,6 +308,7 @@ import {
   TbRowInsertBottom,
   TbRowInsertTop,
   TbRowRemove,
+  TbRuler2,
   TbShape,
   TbStack2,
   TbStack2Filled,
@@ -589,6 +591,7 @@ export const Policy = wrapSVGIcon(MdPolicy, "policy");
 export const Rename = wrapSVGIcon(BiRename, "rename");
 export const Sync = wrapSVGIcon(AiOutlineSync, "sync");
 export const Search = wrapSVGIcon(PiMagnifyingGlassBold, "search");
+export const UsedBy = wrapSVGIcon(PiTreeStructureBold, "used-by");
 export const TreeView = wrapSVGIcon(PiTreeViewBold, "tree-view");
 export const Auto = wrapSVGIcon(MdAutoAwesome, "auto");
 export const Angle = wrapSVGIcon(TbAngle, "angle");
@@ -746,6 +749,7 @@ export const Waveform = wrapSVGIcon(PiWaveformBold, "waveform");
 export const Terminal = wrapSVGIcon(IoTerminal, "terminal");
 export const TerminalOutline = wrapSVGIcon(IoTerminalOutline, "terminal-outline");
 export const Map = wrapSVGIcon(MdOutlineMap, "map");
+export const Scale = wrapSVGIcon(TbRuler2, "scale");
 export const Linear = wrapSVGIcon(MdOutlineLinearScale, "linear");
 export const None = wrapSVGIcon(TbCircleDashed, "none");
 export const Arc = wrapSVGIcon(TbChartArcs, "arc");
@@ -828,6 +832,7 @@ const icons = {
   Caret,
   Settings,
   Reference,
+  UsedBy,
   Bolt,
   Download,
   DownloadData,
@@ -955,6 +960,7 @@ const icons = {
   New,
   Constant,
   Enumeration,
+  Scale,
   Terminal,
   TerminalOutline,
   Arc,

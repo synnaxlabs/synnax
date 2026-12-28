@@ -22,6 +22,7 @@ import {
   type CrudeTimeRange,
   DataType,
   type destructor,
+  math,
   MultiSeries,
   narrow,
   primitive,
@@ -148,31 +149,6 @@ export const streamChannelValuePropsZ = z.object({
 });
 
 export type StreamChannelValueProps = z.infer<typeof streamChannelValuePropsZ>;
-
-/** Converts the newest sample of a non-empty series to a source's value. */
-interface Conversion<V> {
-  /** The value of a channel with no samples. */
-  empty: V;
-  convert: (series: Series) => V;
-}
-
-// A boolean reads as 0 or 1, an int64 as its nearest number, and bytes as the number
-// that their text spells.
-const NUMBER: Conversion<number> = {
-  empty: NaN,
-  convert: (series) =>
-    Number(
-      series.dataType.equals(DataType.BYTES)
-        ? series.asString(-1, true)
-        : series.at(-1, true),
-    ),
-};
-
-// Keeps variable density data types as text rather than coercing them to a number.
-const STRING: Conversion<string> = {
-  empty: "",
-  convert: (series) => series.asString(-1, true),
-};
 
 interface Converted<V> {
   series: Series;
@@ -315,40 +291,37 @@ abstract class ChannelSubscriber<
 }
 
 /** A source of the newest sample of a channel, converted to V. */
-class ChannelValue<V>
-  extends ChannelSubscriber<typeof streamChannelValuePropsZ>
+abstract class ChannelValue<V, P extends z.ZodType<StreamChannelValueProps>>
+  extends ChannelSubscriber<P>
   implements Source<V>
 {
-  static readonly NUMBER_TYPE = "stream-channel-value";
-  static readonly STRING_TYPE = "stream-channel-string-value";
-  schema = streamChannelValuePropsZ;
   protected readonly failure = "Failed to stream channel value";
 
-  private readonly conversion: Conversion<V>;
   private converted: Converted<V> | null = null;
   // notified is the value listeners last heard of. A read can convert a new sample
   // before the subscription's notice runs.
   private notified: Converted<V> | null = null;
 
-  constructor(
-    client: Client | null,
-    props: unknown,
-    conversion: Conversion<V>,
-    options?: CreateOptions,
-    breakerConfig?: breaker.Config,
-  ) {
-    super(client, props, options, breakerConfig);
-    this.conversion = conversion;
-  }
+  /** The value of a channel with no samples. */
+  protected abstract readonly empty: V;
+
+  /** Converts the newest sample of a series that has one. */
+  protected abstract convert(series: Series): V;
+
+  /** Takes each value that listeners are about to hear of. */
+  protected arrive(_value: V, _appended?: number): void {}
 
   value(): Result<V> {
-    const { empty } = this.conversion;
-    if (primitive.isZero(this.props.channel)) return success(empty);
+    if (primitive.isZero(this.props.channel)) return success(this.empty);
     const snapshot = this.read();
-    if (snapshot == null) return { data: empty, status: this.pending };
-    this.convert(snapshot);
+    if (snapshot == null) return { data: this.empty, status: this.pending };
+    this.track(snapshot);
     const { status, end, appended } = snapshot;
-    return { data: this.converted?.value ?? empty, status, end, appended };
+    return { data: this.newest, status, end, appended };
+  }
+
+  private get newest(): V {
+    return this.converted == null ? this.empty : this.converted.value;
   }
 
   protected request(key: channel.Key): framer.SubscribeRequest {
@@ -358,9 +331,10 @@ class ChannelValue<V>
   // A history change that rewrites the newest sample notifies too, so the value
   // redraws. Consumers that count arrivals compare its appended count.
   protected receive(snapshot: framer.Snapshot): void {
-    this.convert(snapshot);
+    this.track(snapshot);
     if (this.converted === this.notified) return;
     this.notified = this.converted;
+    this.arrive(this.newest, snapshot.appended);
     this.observer.notify();
   }
 
@@ -372,7 +346,7 @@ class ChannelValue<V>
   // Converts the newest sample when its series or length changes, since a string
   // conversion scans the series. A successful read with no samples, as after a delete,
   // clears it.
-  private convert({ series, status }: framer.Snapshot): void {
+  private track({ series, status }: framer.Snapshot): void {
     const last = series.series.at(-1);
     if (last == null || last.length === 0) {
       if (status.variant === "success") this.converted = null;
@@ -380,11 +354,88 @@ class ChannelValue<V>
     }
     const prev = this.converted;
     if (prev?.series === last && prev.length === last.length) return;
-    this.converted = {
-      series: last,
-      length: last.length,
-      value: this.conversion.convert(last),
-    };
+    this.converted = { series: last, length: last.length, value: this.convert(last) };
+  }
+}
+
+const channelNumberPropsZ = streamChannelValuePropsZ.extend({
+  /** How many of the last samples to average. Below 2, the newest sample shows. */
+  rollingAverage: z.number().default(1),
+});
+
+/**
+ * A source of the newest sample of a channel as a number, or of the average of its last
+ * samples. A boolean reads as 0 or 1, an int64 as its nearest number, and bytes as the
+ * number that their text spells.
+ */
+class ChannelNumber extends ChannelValue<number, typeof channelNumberPropsZ> {
+  static readonly TYPE = "stream-channel-value";
+  schema = channelNumberPropsZ;
+  protected readonly empty = NaN;
+
+  // The last samples that arrived. A NaN enters like any other, so the average reports
+  // it until it leaves.
+  private readonly window: number[] = [];
+  // The appended count of the newest sample in window.
+  private counted?: number;
+
+  /** Takes a new average in place. */
+  update(props: unknown): boolean {
+    const next = this.parseProps(props);
+    if (next.channel !== this.props.channel) return false;
+    this.setProps(next);
+    this.trim();
+    return true;
+  }
+
+  override value(): Result<number> {
+    const result = super.value();
+    if (this.props.rollingAverage < 2 || isNaN(result.data) || this.window.length === 0)
+      return result;
+    return { ...result, data: math.mean(this.window) };
+  }
+
+  protected convert(series: Series): number {
+    return Number(
+      series.dataType.equals(DataType.BYTES)
+        ? series.asString(-1, true)
+        : series.at(-1, true),
+    );
+  }
+
+  // A rewrite of the newest sample keeps the appended count, and adds no sample.
+  protected override arrive(value: number, appended?: number): void {
+    if (appended != null) {
+      if (this.counted != null && appended <= this.counted) return;
+      this.counted = appended;
+    }
+    this.window.push(value);
+    this.trim();
+  }
+
+  protected override clear(): void {
+    super.clear();
+    this.window.length = 0;
+    this.counted = undefined;
+  }
+
+  private trim(): void {
+    const size = Math.max(this.props.rollingAverage, 1);
+    while (this.window.length > size) this.window.shift();
+  }
+}
+
+/**
+ * A source of the newest sample of a channel as text. It keeps the text of a data type
+ * of variable density, which a number would lose.
+ */
+class ChannelText extends ChannelValue<string, typeof streamChannelValuePropsZ> {
+  static readonly TYPE = "stream-channel-string-value";
+  schema = streamChannelValuePropsZ;
+  protected readonly empty = "";
+
+  protected convert(series: Series): string {
+    return series.asString(-1, true);
   }
 }
 
@@ -959,10 +1010,10 @@ const REGISTRY: Record<string, Create> = {
     new ChannelPoints(client, props, options, breakerConfig),
   [ChannelData.TYPE]: (client, props, options, breakerConfig) =>
     new ChannelData(client, props, options, breakerConfig),
-  [ChannelValue.NUMBER_TYPE]: (client, props, options, breakerConfig) =>
-    new ChannelValue(client, props, NUMBER, options, breakerConfig),
-  [ChannelValue.STRING_TYPE]: (client, props, options, breakerConfig) =>
-    new ChannelValue(client, props, STRING, options, breakerConfig),
+  [ChannelNumber.TYPE]: (client, props, options, breakerConfig) =>
+    new ChannelNumber(client, props, options, breakerConfig),
+  [ChannelText.TYPE]: (client, props, options, breakerConfig) =>
+    new ChannelText(client, props, options, breakerConfig),
 };
 
 export class RemoteFactory {
@@ -1002,9 +1053,9 @@ export const channelPoints = (props: ChannelPointsProps): SeriesSourceSpec => ({
 });
 
 export const streamChannelValue = (
-  props: Omit<StreamChannelValueProps, "units">,
+  props: z.input<typeof channelNumberPropsZ>,
 ): NumberSourceSpec => ({
-  type: ChannelValue.NUMBER_TYPE,
+  type: ChannelNumber.TYPE,
   props,
   variant: "source",
   valueType: "number",
@@ -1013,7 +1064,7 @@ export const streamChannelValue = (
 export const streamChannelStringValue = (
   props: StreamChannelValueProps,
 ): StringSourceSpec => ({
-  type: ChannelValue.STRING_TYPE,
+  type: ChannelText.TYPE,
   props,
   variant: "source",
   valueType: "string",

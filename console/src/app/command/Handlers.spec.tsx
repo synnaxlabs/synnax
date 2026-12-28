@@ -338,12 +338,16 @@ describe("app/command handlers", () => {
         name: uniqueName("log"),
       });
       const tabKey = uuid.create();
-      const pan = await createServerPanel(client, {
-        variant: "leaf",
-        tabs: [
-          { variant: "resource", key: tabKey, resource: log.resourceID(target.key) },
-        ],
-      });
+      const pan = await createServerPanel(
+        client,
+        {
+          variant: "leaf",
+          tabs: [
+            { variant: "resource", key: tabKey, resource: log.resourceID(target.key) },
+          ],
+        },
+        target.project,
+      );
       return { pan, tabKey };
     };
 

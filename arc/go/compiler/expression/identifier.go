@@ -156,50 +156,45 @@ func SameFunction(a, b *symbol.Symbol) bool {
 	return af == bf
 }
 
-// castAndEmitConst compiles a read of a never-reassigned variable by casting
-// its initial value to the variable's type and emitting it as a constant.
-func castAndEmitConst[ASTNode antlr.ParserRuleContext](
-	ctx context.Context[ASTNode],
-	sym *symbol.Symbol,
-) (types.Type, error) {
-	t, v := sym.Type, types.DecodeValue(sym.DefaultValue, sym.Type)
-	var cast any
+// foldConst returns v as the Go value that emitLiteralValue takes for a constant of
+// type t, or nil when v is no value of t.
+func foldConst(t types.Type, v any) any {
 	switch t.Kind {
 	case types.KindString:
 		if s, ok := v.(string); ok {
-			cast = s
+			return s
 		}
 	case types.KindBool:
 		if b, ok := v.(bool); ok {
-			cast = b
+			return b
 		}
 	case types.KindI8:
-		cast = foldI32[int8](v)
+		return foldI32[int8](v)
 	case types.KindI16:
-		cast = foldI32[int16](v)
+		return foldI32[int16](v)
 	case types.KindI32:
-		cast = foldI32[int32](v)
+		return foldI32[int32](v)
 	case types.KindU8:
-		cast = foldI32[uint8](v)
+		return foldI32[uint8](v)
 	case types.KindU16:
-		cast = foldI32[uint16](v)
+		return foldI32[uint16](v)
 	case types.KindU32:
-		cast = foldI32[uint32](v)
+		return foldI32[uint32](v)
 	case types.KindI64:
 		if n, ok := asInt64(v); ok {
-			cast = n
+			return n
 		}
 	case types.KindU64:
 		if n, ok := asInt64(v); ok {
-			cast = xmath.Reinterpret[uint64](n)
+			return xmath.Reinterpret[uint64](n)
 		}
 	case types.KindF32:
 		if f, ok := asFloat64(v); ok {
-			cast = float32(f)
+			return float32(f)
 		}
 	case types.KindF64:
 		if f, ok := asFloat64(v); ok {
-			cast = f
+			return f
 		}
 	case types.KindInvalid, types.KindChan, types.KindSeries, types.KindVariable,
 		types.KindNumericConstant, types.KindIntegerConstant, types.KindFloatConstant,
@@ -208,6 +203,17 @@ func castAndEmitConst[ASTNode antlr.ParserRuleContext](
 	default:
 		panic("unknown type kind " + t.Kind.String())
 	}
+	return nil
+}
+
+// castAndEmitConst compiles a read of a never-reassigned variable by casting its
+// initial value to the variable's type and emitting it as a constant.
+func castAndEmitConst[ASTNode antlr.ParserRuleContext](
+	ctx context.Context[ASTNode],
+	sym *symbol.Symbol,
+) (types.Type, error) {
+	t, v := sym.Type, types.DecodeValue(sym.DefaultValue, sym.Type)
+	cast := foldConst(t, v)
 	if cast == nil {
 		return types.Type{}, errors.Newf(
 			"cannot fold a %s constant from %T for '%s'", t, v, sym.Name,

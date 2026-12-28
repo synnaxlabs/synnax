@@ -21,6 +21,7 @@ from synnax import (
     enumeration as enumeration_,
     project as project_,
     resource,
+    scale as scale_,
 )
 from synnax.resource import ID
 from x import filter, http as http_, json, payload as payload_, telem, validate
@@ -432,11 +433,14 @@ class ReadBinding(BaseModel):
         data_type: Is the data type of the channel that a client creates for the field.
             Absent takes the default of the field's kind. The Core ignores it once the
             channel exists.
+        scale: Is the key of the scale that turns the reading into the value of the
+            channel, if any.
     """
 
     field: FieldKey
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     data_type: telem.DataType | None = None
+    scale: scale_.Key | None = None
 
 
 class WriteBaseBinding(BaseModel):
@@ -966,7 +970,7 @@ class ICD(BaseModel):
             each message arrives whole.
         uses: Are the tasks that use the ICD and that the caller can read, filled only
             when a retrieve request asks for them.
-        project: Is the project that holds the ICD. Absent when Core-wide.
+        project: Is the project that holds the ICD. Absent when global.
     """
 
     key: Key = Field(default_factory=uuid4)

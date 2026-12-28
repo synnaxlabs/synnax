@@ -93,7 +93,9 @@ class KafkaReadRecordKinds(KafkaReadTaskCase):
                 match=sy.icd.PresentJSONMatch(pointer="/fault"), fields=[fault_field]
             ),
         )
-        ic = client.icds.create(name="plant.events", messages=[speed_msg, fault_msg])
+        ic = client.icds.create(
+            name="plant.events", messages=[speed_msg, fault_msg], rename_if_taken=True
+        )
         return [
             kafka.ReadTopic(
                 name="plant.events",

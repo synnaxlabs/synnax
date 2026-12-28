@@ -10,9 +10,9 @@
 import type { schematic } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
-import { bind } from "@/schematic/node/symbol/bind";
+import { Bind } from "@/schematic/node/symbol/bind";
 import { telem } from "@/telem/aether";
-import { Command } from "@/vis/command";
+import { control } from "@/telem/control/aether";
 
 const SPEC: schematic.symbol.Spec = {
   drawing: { type: "svg", markup: "<svg></svg>" },
@@ -36,10 +36,10 @@ const SPEC: schematic.symbol.Spec = {
   strokeScaled: false,
 };
 
-describe("bind.spec", () => {
+describe("Bind.spec", () => {
   it("should replace what a binding sets on each state", () => {
     const within = { type: "within" as const, bounds: { lower: 1, upper: 2 } };
-    const bound = bind.spec(SPEC, [
+    const bound = Bind.spec(SPEC, [
       { key: "active", enumeration: "b", match: within, default: 1 },
       { key: "level", bounds: { lower: 5, upper: 10 } },
     ]);
@@ -50,14 +50,14 @@ describe("bind.spec", () => {
   });
 
   it("should keep a state that no binding names", () => {
-    expect(bind.spec(SPEC, []).states).toEqual(SPEC.states);
+    expect(Bind.spec(SPEC, []).states).toEqual(SPEC.states);
   });
 });
 
-describe("bind.defaulted", () => {
+describe("Bind.defaulted", () => {
   it("should hold each state whose binding sets a default, zero included", () => {
     expect(
-      bind.defaulted([
+      Bind.defaulted([
         { key: "active", default: 0 },
         { key: "open", default: 1 },
         { key: "level" },
@@ -66,7 +66,7 @@ describe("bind.defaulted", () => {
   });
 });
 
-describe("bind.sourced", () => {
+describe("Bind.sourced", () => {
   const bindings: Pick<schematic.StateBinding, "key" | "source">[] = [
     { key: "channel", source: { type: "channel", key: 1 } },
     { key: "local", source: { type: "local", value: 0 } },
@@ -75,19 +75,19 @@ describe("bind.sourced", () => {
   ];
 
   it("should be true for a local value or a channel, and false otherwise", () => {
-    expect(bindings.map((b) => bind.sourced(b))).toEqual([true, true, false, false]);
+    expect(bindings.map((b) => Bind.sourced(b))).toEqual([true, true, false, false]);
   });
 
-  it("should be true for each state that values gives a value", () => {
-    const valued = bind.values(bindings, {});
-    for (const b of bindings) expect(bind.sourced(b)).toBe(valued.has(b.key));
+  it("should be true for each state that read gives a reading", () => {
+    const readings = Bind.read(bindings, {});
+    for (const b of bindings) expect(Bind.sourced(b)).toBe(readings.has(b.key));
   });
 });
 
-describe("bind.channels", () => {
+describe("Bind.channels", () => {
   it("should list each channel that a state reads or commands once", () => {
     expect(
-      bind.channels([
+      Bind.channels([
         { key: "active", source: { type: "channel", key: 1 } },
         { key: "level", source: { type: "local", value: 3 } },
         { key: "other", source: { type: "channel", command: 3 } },
@@ -97,7 +97,7 @@ describe("bind.channels", () => {
   });
 });
 
-describe("bind.target", () => {
+describe("Bind.target", () => {
   const STATES = [
     { key: "active", source: { type: "channel" as const, key: 1, command: 2 } },
     { key: "level", source: { type: "local" as const, value: 3 } },
@@ -109,14 +109,14 @@ describe("bind.target", () => {
     ["the command channel of its state", { key: "open", state: "active" }, 2],
     ["the channel that binds a command with no state", { key: "vent" }, 5],
   ])("should write %s", (_, command, channel) => {
-    expect(bind.target(command, STATES, COMMANDS)).toEqual({
+    expect(Bind.target(command, STATES, COMMANDS)).toEqual({
       type: "channel",
       channel,
     });
   });
 
   it("should write the local value of its state", () => {
-    expect(bind.target({ key: "set", state: "level" }, STATES, COMMANDS)).toEqual({
+    expect(Bind.target({ key: "set", state: "level" }, STATES, COMMANDS)).toEqual({
       type: "local",
       state: "level",
     });
@@ -127,11 +127,11 @@ describe("bind.target", () => {
     ["a state that the node does not bind", { key: "open", state: "other" }],
     ["no state and no binding", { key: "purge" }],
   ])("should give no target for %s", (_, command) => {
-    expect(bind.target(command, STATES, COMMANDS)).toBeUndefined();
+    expect(Bind.target(command, STATES, COMMANDS)).toBeUndefined();
   });
 });
 
-describe("bind.commandChannels", () => {
+describe("Bind.commandChannels", () => {
   it("should give each channel that a command writes, once", () => {
     const commands: schematic.symbol.Command[] = [
       {
@@ -150,7 +150,7 @@ describe("bind.commandChannels", () => {
       { key: "vent", name: "Vent", value: { type: "fixed", value: 1 } },
     ];
     expect(
-      bind.commandChannels(
+      Bind.commandChannels(
         { commands },
         [
           { key: "active", source: { type: "channel", key: 1, command: 2 } },
@@ -162,67 +162,28 @@ describe("bind.commandChannels", () => {
   });
 });
 
-describe("bind.sinks", () => {
+describe("Bind.sinks", () => {
   it("should build a number sink for each channel, by its key", () => {
-    expect(bind.sinks([2, 5])).toEqual({
-      2: Command.numberSink(2),
-      5: Command.numberSink(5),
+    expect(Bind.sinks([2, 5])).toEqual({
+      2: control.setChannelValue({ channel: 2 }),
+      5: control.setChannelValue({ channel: 5 }),
     });
   });
 });
 
-describe("bind.sources", () => {
+describe("Bind.sources", () => {
   it("should build a number source for each channel, by its key", () => {
-    expect(bind.sources([1, 2])).toEqual({
+    expect(Bind.sources([1, 2])).toEqual({
       1: telem.streamChannelValue({ channel: 1 }),
       2: telem.streamChannelValue({ channel: 2 }),
     });
   });
 });
 
-describe("bind.values", () => {
-  it("should give a local value and the reading of a state's channel", () => {
-    const got = bind.values(
-      [
-        { key: "active", source: { type: "channel", key: 1 } },
-        { key: "level", source: { type: "local", value: 3 } },
-      ],
-      { 1: { value: 1, stale: false } },
-    );
-    expect(got).toEqual(
-      new Map([
-        ["active", 1],
-        ["level", 3],
-      ]),
-    );
-  });
-
-  it("should read NaN for a channel with no reading or no data", () => {
-    const bindings: Pick<schematic.StateBinding, "key" | "source">[] = [
-      { key: "active", source: { type: "channel", key: 1 } },
-      { key: "level", source: { type: "channel", key: 2 } },
-    ];
-    expect(bind.values(bindings, { 1: { value: null, stale: false } })).toEqual(
-      new Map([
-        ["active", NaN],
-        ["level", NaN],
-      ]),
-    );
-  });
-
-  it("should give no value for a state with no source or no channel", () => {
-    const bindings: Pick<schematic.StateBinding, "key" | "source">[] = [
-      { key: "active" },
-      { key: "level", source: { type: "channel" } },
-    ];
-    expect(bind.values(bindings, {})).toEqual(new Map());
-  });
-});
-
-describe("bind.stateReadings", () => {
+describe("Bind.read", () => {
   it("should read a local value, a channel, and NaN for a channel with no data", () => {
     expect(
-      bind.stateReadings(
+      Bind.read(
         [
           { key: "active", source: { type: "channel", key: 1 } },
           { key: "level", source: { type: "local", value: 3 } },
@@ -231,73 +192,54 @@ describe("bind.stateReadings", () => {
         ],
         { 1: { value: 1, stale: true }, 2: { value: null, stale: false } },
       ),
-    ).toEqual({
-      active: { value: 1, stale: true },
-      level: { value: 3 },
-      flow: { value: NaN, stale: false },
-      speed: { value: NaN },
-    });
-  });
-
-  it("should give no reading for a state with no source", () => {
-    expect(
-      bind.stateReadings(
-        [{ key: "active" }, { key: "level", source: { type: "channel" } }],
-        {},
-      ),
-    ).toEqual({});
-  });
-});
-
-describe("bind.stale", () => {
-  const bindings: Pick<schematic.StateBinding, "key" | "source">[] = [
-    { key: "active", source: { type: "channel", key: 1 } },
-    { key: "level", source: { type: "local", value: 3 } },
-  ];
-
-  it("should be true while a state's channel reads stale", () => {
-    expect(bind.stale(bindings, { 1: { value: 1, stale: true } })).toBe(true);
-  });
-
-  it("should be false for a stale channel that no state reads", () => {
-    expect(
-      bind.stale(bindings, {
-        1: { value: 1, stale: false },
-        9: { value: 1, stale: true },
-      }),
-    ).toBe(false);
-  });
-});
-
-describe("bind.missing", () => {
-  const CHANNEL = { key: "active", source: { type: "channel" as const, key: 1 } };
-
-  it.each([
-    ["no reading", {}],
-    ["a reading with no value", { 1: { value: null, stale: false } }],
-  ])("should hold a state whose channel has %s", (_, readings) => {
-    expect(bind.missing([CHANNEL], readings)).toEqual(new Set(["active"]));
-  });
-
-  it("should not hold a state whose channel has a value", () => {
-    expect(bind.missing([CHANNEL], { 1: { value: 0, stale: true } })).toEqual(
-      new Set(),
+    ).toEqual(
+      new Map([
+        ["active", { value: 1, stale: true }],
+        ["level", { value: 3 }],
+        ["flow", { value: NaN, stale: false }],
+        ["speed", { value: NaN }],
+      ]),
     );
   });
 
-  it.each([
-    ["no source", { key: "active" }],
-    ["a channel source with no key", { key: "active", source: { type: "channel" } }],
-    ["a local source", { key: "active", source: { type: "local", value: 1 } }],
-  ] as const)("should not hold a state with %s", (_, binding) => {
-    expect(bind.missing([binding], {})).toEqual(new Set());
+  it("should give no reading for a state with no source or no channel", () => {
+    expect(
+      Bind.read(
+        [
+          { key: "active" },
+          { key: "level", source: { type: "channel" } },
+          { key: "open", source: { type: "channel", command: 1 } },
+        ],
+        { 1: { value: 1, stale: false } },
+      ),
+    ).toEqual(new Map());
   });
 });
 
-describe("bind.commanded", () => {
+describe("Bind.stale", () => {
+  it.each([
+    ["one state reads stale data", [{ value: 1 }, { value: 1, stale: true }], true],
+    ["every state reads fresh data", [{ value: 1 }, { value: 1, stale: false }], false],
+    ["no state has a source", [], false],
+  ])("should tell when %s", (_, readings, expected) => {
+    expect(Bind.stale(new Map(readings.map((r, i) => [`${i}`, r])))).toBe(expected);
+  });
+});
+
+describe("Bind.missing", () => {
+  it.each([
+    ["one channel has no data", [{ value: 1 }, { value: NaN }], true],
+    ["every state has a value, stale or zero", [{ value: 0, stale: true }], false],
+    ["no state has a source", [], false],
+  ])("should tell when %s", (_, readings, expected) => {
+    expect(Bind.missing(new Map(readings.map((r, i) => [`${i}`, r])))).toBe(expected);
+  });
+});
+
+describe("Bind.commanded", () => {
   it("should read the newest value on the command channel of each state", () => {
     expect(
-      bind.commanded(
+      Bind.commanded(
         [
           { key: "active", source: { type: "channel", key: 1, command: 2 } },
           { key: "open", source: { type: "channel", command: 3 } },
