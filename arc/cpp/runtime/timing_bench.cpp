@@ -207,7 +207,7 @@ struct WriteNode final : public node::Node {
                     x::mem::make_local_shared<x::telem::Series>(ctx.cycle.now)
                 ))
                 return err;
-        this->written->reset();
+        (*this->written).reset();
         return x::errors::NIL;
     }
 
