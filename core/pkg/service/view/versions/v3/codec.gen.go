@@ -12,7 +12,7 @@
 package v3
 
 import (
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	color "github.com/synnaxlabs/x/color/versions/v2"
@@ -123,7 +123,7 @@ func (vv View) EncodeOrc(w *orc.Writer) error {
 		} else {
 			w.Bool(false)
 		}
-		w.String(string(v.Layout))
+		w.String(string(v.Grouping))
 	default:
 		return errors.Newf("View: nil or unknown variant %T", vv.Variant)
 	}
@@ -212,7 +212,7 @@ func (vv *View) DecodeOrc(r *orc.Reader) error {
 			if err != nil {
 				return err
 			}
-			v.Layout = ChannelLayout(rawV)
+			v.Grouping = ChannelGrouping(rawV)
 		}
 		vv.Variant = v
 	default:

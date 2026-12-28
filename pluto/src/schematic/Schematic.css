@@ -18,26 +18,50 @@
     z-index: 10;
 }
 
+/* The box that a lens filters. It matches the node of React Flow around it exactly. */
 .pluto-schematic__node {
-    display: contents;
+    --pluto-lens-ease: saturate(
+            calc(1 - (1 - var(--pluto-lens-saturation)) * var(--pluto-lens-fade))
+        )
+        invert(var(--pluto-lens-invert))
+        brightness(calc(1 - (1 - var(--pluto-lens-strength)) * var(--pluto-lens-fade)))
+        invert(var(--pluto-lens-invert));
+
+    display: flow-root;
+    height: 100%;
+}
+
+.pluto-schematic__lens-filter {
+    position: absolute;
+}
+
+/* How far a symbol has faded, from 0 to 1. */
+@property --pluto-lens-fade {
+    syntax: "<number>";
+    inherits: true;
+    initial-value: 0;
 }
 
 .pluto-schematic {
     --xy-resize-background-color: var(--pluto-primary-z);
 
     /* A member of a selected group leaves its fill, its ring, and its grips to the
-       group box. A tank tints its own outline, which a box shadow cannot follow, and a
-       symbol drawn smaller than the box it keeps fills its drawing. */
+       group box. A tank and a box tint their own outlines, which a box shadow cannot
+       follow, and a symbol drawn smaller than the box it keeps fills its drawing. */
     .react-flow__node.selected:not(:has(> .pluto-schematic__node--covered)) {
         :is(
-            .pluto-symbol-primitive:not(.pluto-tank, .pluto-grid__bounds ~ *),
+            .pluto-symbol-primitive:not(
+                .pluto-tank,
+                .pluto-box,
+                .pluto-grid__bounds ~ *
+            ),
             .pluto-grid__bounds
         ) {
             /* make an inset box shadow to simulate a background */
             box-shadow: 0 0 0 1000px var(--pluto-primary-z-20) inset !important;
         }
 
-        .pluto-tank__tint {
+        :is(.pluto-tank__tint, .pluto-box__tint) {
             fill: var(--pluto-primary-z-20);
         }
     }
@@ -80,6 +104,11 @@
     .react-flow__node {
         pointer-events: all !important;
         border: var(--pluto-border-width) solid transparent !important;
+        transition: --pluto-lens-fade 160ms ease-out;
+
+        &:has(> .pluto-schematic__node--faded) {
+            --pluto-lens-fade: 1;
+        }
     }
 
     /* A junction's grip leaves its lines pressable. Its own handles take no press. */
@@ -169,7 +198,7 @@
         & .pluto-symbol-primitive,
         & .pluto-symbol__part--clickable,
         & .pluto-custom-drawing__frame > svg,
-        .pluto-control-chip {
+        & .pluto-control-icon:not(.pluto-grid__movable) {
             pointer-events: none;
         }
 
@@ -185,7 +214,6 @@
             pointer-events: none !important;
 
             .pluto-grid__item:not(:empty),
-            .pluto-grid__item[data-droppable],
             .pluto-grid__rotate {
                 pointer-events: auto;
             }
@@ -215,12 +243,34 @@
                 border-radius: 50%;
             }
 
-            /* The hit target. The dot inside it stays small. */
+            /* The hit target. The dot inside it stays small. The target keeps its size on
+               screen, so it would cover a small symbol when zoomed out. It reaches 3 px
+               of the drawing into the symbol. */
             &::before {
+                --pluto-handle-inset: calc(
+                    50% - 3px / var(--pluto-diagram-handle-scale, 1)
+                );
+
                 width: 1.5rem;
                 height: 1.5rem;
                 border: 2px solid transparent;
                 pointer-events: all;
+            }
+
+            &.react-flow__handle-left::before {
+                clip-path: inset(0 var(--pluto-handle-inset) 0 0);
+            }
+
+            &.react-flow__handle-right::before {
+                clip-path: inset(0 0 0 var(--pluto-handle-inset));
+            }
+
+            &.react-flow__handle-top::before {
+                clip-path: inset(0 0 var(--pluto-handle-inset) 0);
+            }
+
+            &.react-flow__handle-bottom::before {
+                clip-path: inset(var(--pluto-handle-inset) 0 0 0);
             }
 
             &::after {
@@ -303,19 +353,6 @@
             pointer-events: none;
         }
 
-        /* With several items selected, no item shows its edit controls. A click keeps
-           one item, which shows them again. */
-        &.pluto-schematic--multi {
-            .pluto-diagram-edge-handle__background,
-            .pluto-diagram-edge-handle__dragger,
-            .pluto-diagram-edge__end,
-            .react-flow__node.selected .react-flow__resize-control,
-            .react-flow__node.selected .pluto-grid__rotate,
-            .react-flow__node.selected .pluto-group-box__lock {
-                display: none;
-            }
-        }
-
         & .react-flow__node.draggable:hover,
         & .react-flow__node:not(.selectable):hover {
             .react-flow__handle::after {
@@ -349,5 +386,34 @@
                 background: var(--pluto-primary-z);
             }
         }
+    }
+}
+
+/* WebKit paints the area around everything that moved in a drawing layer, so the lines
+   and each drawing that moves get their own. It paints every layer again at each step of
+   opening, so the layers wait until the schematic has opened. Chromium gains nothing
+   from them and draws softer walls. */
+@supports (font: -apple-system-body) {
+    .pluto-diagram--opened :is(.pluto-lines, .pluto-symbol__drawing--moving) {
+        will-change: transform;
+    }
+}
+
+/* A filter keeps the hue of a faded symbol and keeps it solid over its lines. */
+.pluto-schematic__node--faded {
+    filter: var(--pluto-lens-filter);
+}
+
+/* No browser eases the color matrix, so filter functions that end on the same look take
+   its place while a symbol fades or returns. */
+@container not style(--pluto-lens-fade: 1) {
+    .pluto-schematic__node--faded {
+        filter: var(--pluto-lens-ease);
+    }
+}
+
+@container not style(--pluto-lens-fade: 0) {
+    .pluto-schematic__node:not(.pluto-schematic__node--faded) {
+        filter: var(--pluto-lens-ease);
     }
 }

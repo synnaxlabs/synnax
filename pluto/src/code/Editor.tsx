@@ -194,37 +194,6 @@ const focusNextFrame: EditorExtension = (editor) => {
   return { dispose: () => cancelAnimationFrame(frame) };
 };
 
-// The text of the source and code that Monaco's hover gives a marker's row.
-const hoverDetail = ({ source = "", code }: Monaco.editor.IMarker): string | null => {
-  if (code == null) return null;
-  return typeof code === "string" ? `${source}(${code})` : `${source}${code.value}`;
-};
-
-// Monaco's hover gives a marker row no severity, only the text of its source and code.
-// A row with no code counts as an error. The most severe row colors every row.
-const tagHoverSeverity =
-  (mon: Pick<typeof Monaco, "editor" | "MarkerSeverity">): EditorExtension =>
-  (editor) => {
-    const widgets = editor.getDomNode()?.querySelector(".overflowingContentWidgets");
-    if (widgets == null) throw new Error("monaco hover container not found");
-    const tag = () => {
-      const model = editor.getModel();
-      const rows = widgets.querySelectorAll<HTMLElement>(".marker.hover-contents");
-      if (model == null || rows.length === 0) return;
-      const markers = mon.editor.getModelMarkers({ resource: model.uri });
-      const severities = Array.from(rows, (row) => {
-        const detail = row.children[1]?.textContent;
-        const marker = markers.find((m) => hoverDetail(m) === detail);
-        return marker?.severity ?? mon.MarkerSeverity.Error;
-      });
-      const severity = mon.MarkerSeverity[Math.max(...severities)].toLowerCase();
-      rows.forEach((row) => (row.dataset.severity = severity));
-    };
-    const observer = new MutationObserver(tag);
-    observer.observe(widgets, { childList: true, subtree: true });
-    return { dispose: () => observer.disconnect() };
-  };
-
 interface UseReturn {
   containerRef: RefObject<HTMLDivElement | null>;
   editorRef: RefObject<Monaco.editor.IStandaloneCodeEditor | null>;
@@ -584,7 +553,7 @@ const use = ({
       }),
     );
 
-    const builtins: EditorExtension[] = [tagHoverSeverity(monaco)];
+    const builtins: EditorExtension[] = [];
     if (placeholderRef.current != null)
       builtins.push(renderPlaceholder(placeholderRef.current, monaco));
     if (autoFocusRef.current) builtins.push(focusNextFrame);

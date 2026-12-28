@@ -20,7 +20,7 @@ namespace {
 Bus new_bus(const rack::Key rack) {
     return Bus{
         .rack = rack,
-        .name = "Engine bus",
+        .name = make_unique_name("Engine bus"),
         .adapter = SocketcanAdapter{.interface = "can0"},
         .bitrate = 250000,
         .fd = FD{.data_bitrate = 5000000},
@@ -46,7 +46,7 @@ TEST(Client, CreatesBus) {
     ASSERT_NIL(client.can.buses.create(b));
     ASSERT_FALSE(b.key.is_nil());
     const auto got = ASSERT_NIL_P(client.can.buses.retrieve(b.key));
-    ASSERT_EQ(got.name, "Engine bus");
+    ASSERT_EQ(got.name, b.name);
     ASSERT_EQ(std::get<SocketcanAdapter>(got.adapter).interface, "can0");
     ASSERT_EQ(got.bitrate, 250000);
     ASSERT_TRUE(got.fd.has_value());

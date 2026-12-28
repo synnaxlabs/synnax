@@ -10,21 +10,16 @@
 package channel_test
 
 import (
-	"uuid"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
@@ -35,15 +30,8 @@ import (
 var _ = Describe("Names", func() {
 	DescribeTable("Should find a channel by the decomposed form of its stored name",
 		func(ctx SpecContext, match func(name string) channel.Where) {
-			u := MustSucceed(rbactestutil.CreateUser(
-				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
-			))
-			grantOn(
-				ctx,
-				u.ResourceID(),
-				[]access.Action{access.ActionRetrieve},
-				resource.ID{Type: resource.TypeChannel},
-			)
+			u := CreateUser(ctx, db, layer)
+			GrantRetrieve(ctx, db, layer, u, resource.ID{Type: resource.TypeChannel})
 			name := UniqueChannelName()
 			ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

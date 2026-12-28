@@ -185,6 +185,8 @@ private:
         x::errors::Error restart_err;
         /// @brief listing is what each list gives.
         Listing listing;
+        /// @brief write_err fails each write while it is set.
+        x::errors::Error write_err;
     };
 
     class FakePort final : public Port {
@@ -223,6 +225,7 @@ private:
         x::errors::Error write(const Frame &frame, x::telem::TimeSpan) override {
             {
                 const std::lock_guard lock(this->state->mu);
+                if (this->state->write_err) return this->state->write_err;
                 this->state->sent.push_back(frame);
                 this->state->pending.push_back({.frames = {frame}});
             }
@@ -283,6 +286,12 @@ public:
         this->state->listing = std::move(listing);
     }
 
+    /// @brief makes each later write fail with err, or succeed when err is NIL.
+    void fail_writes(const x::errors::Error &err) const {
+        const std::lock_guard lock(this->state->mu);
+        this->state->write_err = err;
+    }
+
     /// @brief calls fn at each later close of a port, before the close returns.
     void on_close(std::function<void()> fn) const {
         const std::lock_guard lock(this->state->mu);
@@ -301,7 +310,7 @@ public:
         return this->state->restarts;
     }
 
-    /// @returns the frames of each write, in order.
+    /// @returns the frames of each write that did not fail, in order.
     [[nodiscard]] std::vector<Frame> sent() const {
         const std::lock_guard lock(this->state->mu);
         return this->state->sent;

@@ -1,0 +1,47 @@
+{
+  "channel_names_hidden": false,
+  "channels": [
+    {
+      "channel": 1048584,
+      "notation": "standard",
+      "alias": "",
+      "timestamp_config": {
+        "format": "preciseDate",
+        "time_zone": "local"
+      }
+    },
+    {
+      "channel": 1048583,
+      "notation": "standard",
+      "alias": "",
+      "timestamp_config": {
+        "format": "preciseDate",
+        "time_zone": "local"
+      }
+    },
+    {
+      "channel": 1048586,
+      "notation": "standard",
+      "alias": "",
+      "timestamp_config": {
+        "format": "preciseDate",
+        "time_zone": "local"
+      }
+    },
+    {
+      "channel": 1048588,
+      "notation": "standard",
+      "alias": "",
+      "timestamp_config": {
+        "format": "preciseDate",
+        "time_zone": "local"
+      }
+    }
+  ],
+  "name": "index log",
+  "time_zone": "local",
+  "timestamp_precision": 0,
+  "timestamps_hidden": false,
+  "type": "log",
+  "version": 5
+}

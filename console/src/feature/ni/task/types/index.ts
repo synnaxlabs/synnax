@@ -16,7 +16,6 @@ import { Task } from "@/platform/task";
 
 export const PREFIX = rack.integrationZ.enum.ni;
 
-export type Units = ni.Units;
 export type AccelUnits = ni.AccelUnits;
 export type AccelSensitivityUnits = ni.AccelSensitivityUnits;
 export type AccelChargeSensitivityUnits = ni.AccelChargeSensitivityUnits;
@@ -24,9 +23,7 @@ export type ChargeUnits = ni.ChargeUnits;
 export type ForceUnits = ni.ForceUnits;
 export type ElectricalUnits = ni.ElectricalUnits;
 export type ShuntResistorLoc = ni.ShuntResistorLocation;
-export type PressureUnits = ni.PressureUnits;
 export type TemperatureUnits = ni.TemperatureUnits;
-export type TorqueUnits = ni.TorqueUnits;
 export type VelocityUnits = ni.VelocityUnits;
 export type VelocitySensitivityUnits = ni.VelocitySensitivityUnits;
 export type BridgeConfig = ni.BridgeConfig;
@@ -50,95 +47,8 @@ export type ThermocoupleType = ni.ThermocoupleType;
 
 export type WaveType = ni.WaveType;
 
-export type Scale = ni.Scale;
-export type ScaleType = ni.ScaleType;
 export type CJC = ni.CJC;
 export type CJCType = ni.CJCType;
-
-// Cross-field scale validation is not generated; re-attach it to the map and table
-// scale schemas the Console exposes.
-const mapScaleZ = ni.mapScaleZ
-  .refine(({ preScaledMin, preScaledMax }) => preScaledMin < preScaledMax, {
-    message: "Pre-scaled min must be less than pre-scaled max",
-    path: ["preScaledMin"],
-  })
-  .refine(({ scaledMin, scaledMax }) => scaledMin < scaledMax, {
-    message: "Scaled min must be less than scaled max",
-    path: ["scaledMin"],
-  });
-
-const tableScaleZ = ni.tableScaleZ
-  .check(({ value, issues }) => {
-    const { preScaledVals, scaledVals } = value;
-    if (preScaledVals.length !== scaledVals.length) {
-      const code = "custom";
-      const message = "Pre-scaled and scaled values must have the same length";
-      issues.push({
-        continue: true,
-        path: ["preScaledVals"],
-        code,
-        message,
-        input: value,
-      });
-      issues.push({
-        continue: true,
-        path: ["scaledVals"],
-        code,
-        message,
-        input: value,
-      });
-    }
-  })
-  .check(({ value, issues }) => {
-    const { preScaledVals } = value;
-    if (preScaledVals.length === 0) return;
-    let lastVal = preScaledVals[0];
-    for (let i = 1; i < preScaledVals.length; i++) {
-      if (preScaledVals[i] <= lastVal)
-        issues.push({
-          continue: true,
-          code: "custom",
-          message: "Pre-scaled values must be monotonically increasing",
-          path: ["preScaledVals"],
-          input: value,
-        });
-      lastVal = preScaledVals[i];
-    }
-  });
-
-const polynomialScaleZ = ni.polynomialScaleZ.refine(
-  ({ reverseCoeffs }) => reverseCoeffs.length > 0,
-  { message: "Reverse coefficients are required", path: ["reverseCoeffs"] },
-);
-
-export const SCALE_SCHEMAS = {
-  ...ni.SCALE_SCHEMAS,
-  map: mapScaleZ,
-  polynomial: polynomialScaleZ,
-  table: tableScaleZ,
-} as Record<ScaleType, z.ZodType<Scale>>;
-
-export const createScale = (type: ScaleType): Scale =>
-  (ni.SCALE_SCHEMAS as Record<ScaleType, z.ZodType<Scale>>)[type].parse({ type });
-
-const validateScales = ({
-  value: channels,
-  issues,
-}: z.core.ParsePayload<Array<AIChannel | AOChannel | CIChannel>>) =>
-  channels.forEach((channel, i) => {
-    if (!("customScale" in channel)) return;
-    const { customScale } = channel;
-    const result = SCALE_SCHEMAS[customScale.type].safeParse(customScale);
-    result.error?.issues.forEach(({ message, path }) =>
-      issues.push({
-        code: "custom",
-        message,
-        continue: true,
-        path: [i, "customScale", ...path],
-        input: channels,
-      }),
-    );
-  });
 
 export type AIChannel = ni.AIChannel;
 export type AIChannelType = ni.device.AIChannelType;
@@ -206,19 +116,13 @@ export const AI_CHANNEL_TYPE_NAMES: Record<AIChannelType, string> = {
   ai_accel: "Accelerometer",
   ai_accel_4_wire_dc_voltage: "Accelerometer 4-wire DC voltage",
   ai_accel_charge: "Accelerometer charge",
-  ai_bridge: "Bridge",
+  ai_bridge: "Bridge (load cell, pressure, torque)",
   ai_charge: "Charge",
   ai_current: "Current",
   ai_current_rms: "Current RMS",
-  ai_force_bridge_polynomial: "Force bridge polynomial",
-  ai_force_bridge_table: "Force bridge table",
-  ai_force_bridge_two_point_lin: "Force bridge two-point linear",
   ai_force_iepe: "Force IEPE",
   ai_freq_voltage: "Frequency voltage",
   ai_microphone: "Microphone",
-  ai_pressure_bridge_polynomial: "Pressure bridge polynomial",
-  ai_pressure_bridge_table: "Pressure bridge table",
-  ai_pressure_bridge_two_point_lin: "Pressure bridge two-point linear",
   ai_resistance: "Resistance",
   ai_rtd: "RTD",
   ai_strain_gauge: "Strain gauge",
@@ -226,9 +130,6 @@ export const AI_CHANNEL_TYPE_NAMES: Record<AIChannelType, string> = {
   ai_thermistor_iex: "Thermistor current excitation",
   ai_thermistor_vex: "Thermistor voltage excitation",
   ai_thermocouple: "Thermocouple",
-  ai_torque_bridge_polynomial: "Torque bridge polynomial",
-  ai_torque_bridge_table: "Torque bridge table",
-  ai_torque_bridge_two_point_lin: "Torque bridge two-point linear",
   ai_velocity_iepe: "Velocity IEPE",
   ai_voltage: "Voltage",
   ai_voltage_rms: "Voltage RMS",
@@ -244,15 +145,9 @@ export const AI_CHANNEL_TYPE_ICONS: Record<AIChannelType, Icon.FC> = {
   ai_charge: Icon.Units.Voltage,
   ai_current: Icon.Units.Current,
   ai_current_rms: Icon.Units.Current,
-  ai_force_bridge_polynomial: Icon.Units.Force,
-  ai_force_bridge_table: Icon.Units.Force,
-  ai_force_bridge_two_point_lin: Icon.Units.Force,
   ai_force_iepe: Icon.Units.Force,
   ai_freq_voltage: Icon.Units.Voltage,
   ai_microphone: Icon.Sound,
-  ai_pressure_bridge_polynomial: Icon.Units.Pressure,
-  ai_pressure_bridge_table: Icon.Units.Pressure,
-  ai_pressure_bridge_two_point_lin: Icon.Units.Pressure,
   ai_resistance: Icon.Units.Resistance,
   ai_rtd: Icon.Units.Temperature,
   ai_strain_gauge: Icon.Units.Strain,
@@ -260,9 +155,6 @@ export const AI_CHANNEL_TYPE_ICONS: Record<AIChannelType, Icon.FC> = {
   ai_thermistor_iex: Icon.Units.Temperature,
   ai_thermistor_vex: Icon.Units.Temperature,
   ai_thermocouple: Icon.Units.Temperature,
-  ai_torque_bridge_polynomial: Icon.Units.Torque,
-  ai_torque_bridge_table: Icon.Units.Torque,
-  ai_torque_bridge_two_point_lin: Icon.Units.Torque,
   ai_velocity_iepe: Icon.Units.Velocity,
   ai_voltage: Icon.Units.Voltage,
   ai_voltage_rms: Icon.Units.Voltage,
@@ -394,7 +286,6 @@ export const deployAnalogReadConfigZ = ni.analogReadConfigZ
     ...deployReadRateShape,
     channels: z
       .array(ni.aiChannelZ)
-      .check(validateScales)
       .check(Task.validateReadChannels)
       .check(Task.validateEnabledChannel)
       .check(Task.validateChannelDevices),
@@ -418,7 +309,6 @@ export const deployCounterReadConfigZ = ni.counterReadConfigZ
     ...deployReadRateShape,
     channels: z
       .array(ni.ciChannelZ)
-      .check(validateScales)
       .check(Task.validateReadChannels)
       .check(Task.validateEnabledChannel)
       .check(Task.validateChannelDevices),
@@ -451,7 +341,6 @@ export const deployAnalogWriteConfigZ = analogWriteConfigZ.extend({
   stateRate: deployStateRateZ,
   channels: z
     .array(aoChannelZ)
-    .check(validateScales)
     .check(Task.validateWriteChannels)
     .check(Task.validateEnabledChannel)
     .check(Task.validateChannelDevices),
@@ -512,9 +401,3 @@ export const DIGITAL_WRITE_SCHEMAS = {
 export type DigitalWriteSchemas = typeof DIGITAL_WRITE_SCHEMAS;
 
 export const SCAN_TYPE = `${PREFIX}_scanner`;
-
-export const SCAN_SCHEMAS = {
-  type: z.literal(SCAN_TYPE),
-  config: ni.scanConfigZ,
-  statusData: z.unknown().optional(),
-} as const satisfies task.Schemas;

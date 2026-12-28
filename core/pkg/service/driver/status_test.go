@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -71,7 +72,7 @@ var _ = Describe("StatusHandler", func() {
 			Name:       "handler-test",
 			Type:       "mock",
 			ConfigHash: "hash-1",
-			Rack:       7,
+			Rack:       new(rack.Key(7)),
 		}
 		createTask(ctx, t)
 		handler = driver.NewStatusHandler(db, statusSvc, t)
@@ -125,7 +126,7 @@ var _ = Describe("StatusHandler", func() {
 			Expect(stat.Details.Cmd).To(Equal("cmd-1"))
 			Expect(stat.Details.Running).To(BeTrue())
 			Expect(stat.Details.ConfigHash).To(Equal("hash-1"))
-			Expect(stat.Details.Rack).To(BeEquivalentTo(7))
+			Expect(stat.Details.Rack).To(HaveValue(BeEquivalentTo(7)))
 		})
 
 		It("should clear the description a prior warning set", func(ctx SpecContext) {
@@ -322,25 +323,52 @@ var _ = Describe("StatusHandler", func() {
 		It(
 			"Should show over a running status until it is cleared",
 			func(ctx SpecContext) {
-				Expect(handler.SetBackground(ctx, blocked)).To(Succeed())
+				Expect(
+					handler.SetBackground(ctx, driver.BackgroundGaps, blocked),
+				).To(Succeed())
 				stat := retrieve(ctx)
 				Expect(stat.Variant).To(Equal(status.VariantWarning))
 				Expect(stat.Message).To(Equal("Writes blocked"))
 				Expect(stat.Details.Running).To(BeTrue())
 				Expect(stat.Details.Cmd).To(Equal(driver.NoCommand))
-				Expect(handler.SetBackground(ctx, driver.Warning{})).To(Succeed())
+				Expect(
+					handler.SetBackground(ctx, driver.BackgroundGaps, driver.Warning{}),
+				).To(Succeed())
 				stat = retrieve(ctx)
 				Expect(stat.Variant).To(Equal(status.VariantSuccess))
 				Expect(stat.Message).To(Equal("Started task"))
 			},
 		)
 
+		It("Should show the first source that has a warning", func(ctx SpecContext) {
+			lossy := driver.Warning{Message: "Scaled values lose their fraction"}
+			set := func(source driver.Background, w driver.Warning) string {
+				GinkgoHelper()
+				Expect(handler.SetBackground(ctx, source, w)).To(Succeed())
+				return retrieve(ctx).Message
+			}
+			Expect(set(driver.BackgroundScaling, lossy)).To(Equal(lossy.Message))
+			Expect(set(driver.BackgroundBlockedWrites, blocked)).
+				To(Equal(blocked.Message))
+			Expect(set(driver.BackgroundScaling, driver.Warning{})).
+				To(Equal(blocked.Message))
+			Expect(set(driver.BackgroundScaling, lossy)).To(Equal(blocked.Message))
+			Expect(set(driver.BackgroundBlockedWrites, driver.Warning{})).
+				To(Equal(lossy.Message))
+			Expect(set(driver.BackgroundScaling, driver.Warning{})).
+				To(Equal("Started task"))
+		})
+
 		It("Should keep the text of a running status for when it clears",
 			func(ctx SpecContext) {
-				Expect(handler.SetBackground(ctx, blocked)).To(Succeed())
+				Expect(
+					handler.SetBackground(ctx, driver.BackgroundGaps, blocked),
+				).To(Succeed())
 				Expect(handler.SendRunning(ctx, "Idle", "", nil)).To(Succeed())
 				Expect(retrieve(ctx).Message).To(Equal("Writes blocked"))
-				Expect(handler.SetBackground(ctx, driver.Warning{})).To(Succeed())
+				Expect(
+					handler.SetBackground(ctx, driver.BackgroundGaps, driver.Warning{}),
+				).To(Succeed())
 				Expect(retrieve(ctx).Message).To(Equal("Idle"))
 			},
 		)
@@ -354,7 +382,9 @@ var _ = Describe("StatusHandler", func() {
 				"Program ran too long",
 				"",
 			)).To(Succeed())
-			Expect(handler.SetBackground(ctx, blocked)).To(Succeed())
+			Expect(
+				handler.SetBackground(ctx, driver.BackgroundGaps, blocked),
+			).To(Succeed())
 			stat := retrieve(ctx)
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Message).To(Equal("Program ran too long"))
@@ -363,9 +393,13 @@ var _ = Describe("StatusHandler", func() {
 		It("Should keep a warning of the task through a set and a clear",
 			func(ctx SpecContext) {
 				Expect(handler.Warn(ctx, nodeFailed)).To(Succeed())
-				Expect(handler.SetBackground(ctx, blocked)).To(Succeed())
+				Expect(
+					handler.SetBackground(ctx, driver.BackgroundGaps, blocked),
+				).To(Succeed())
 				Expect(retrieve(ctx).Message).To(Equal("Node failed"))
-				Expect(handler.SetBackground(ctx, driver.Warning{})).To(Succeed())
+				Expect(
+					handler.SetBackground(ctx, driver.BackgroundGaps, driver.Warning{}),
+				).To(Succeed())
 				stat := retrieve(ctx)
 				Expect(stat.Variant).To(Equal(status.VariantWarning))
 				Expect(stat.Message).To(Equal("Node failed"))
@@ -373,7 +407,9 @@ var _ = Describe("StatusHandler", func() {
 		)
 
 		It("Should hide under a warning of the task", func(ctx SpecContext) {
-			Expect(handler.SetBackground(ctx, blocked)).To(Succeed())
+			Expect(
+				handler.SetBackground(ctx, driver.BackgroundGaps, blocked),
+			).To(Succeed())
 			Expect(handler.Warn(ctx, nodeFailed)).To(Succeed())
 			stat := retrieve(ctx)
 			Expect(stat.Variant).To(Equal(status.VariantWarning))
@@ -381,7 +417,9 @@ var _ = Describe("StatusHandler", func() {
 		})
 
 		It("Should clear when the task stops", func(ctx SpecContext) {
-			Expect(handler.SetBackground(ctx, blocked)).To(Succeed())
+			Expect(
+				handler.SetBackground(ctx, driver.BackgroundGaps, blocked),
+			).To(Succeed())
 			Expect(handler.Send(
 				ctx, "cmd-2", status.VariantSuccess, false, "Stopped task", "",
 			)).To(Succeed())
@@ -397,10 +435,12 @@ var _ = Describe("StatusHandler", func() {
 			"Should write the warning again after its write failed",
 			func(ctx SpecContext) {
 				setUnreadable(ctx)
-				Expect(handler.SetBackground(ctx, blocked)).
+				Expect(handler.SetBackground(ctx, driver.BackgroundGaps, blocked)).
 					To(MatchError(ContainSubstring("failed to decode")))
 				deleteStored(ctx)
-				Expect(handler.SetBackground(ctx, blocked)).To(Succeed())
+				Expect(
+					handler.SetBackground(ctx, driver.BackgroundGaps, blocked),
+				).To(Succeed())
 				Expect(retrieve(ctx).Message).To(Equal("Writes blocked"))
 			},
 		)
@@ -513,7 +553,7 @@ var _ = Describe("StatusHandler", func() {
 			stat := retrieve(ctx)
 			Expect(stat.Details.Running).To(BeTrue())
 			Expect(stat.Details.ConfigHash).To(Equal("hash-1"))
-			Expect(stat.Details.Rack).To(BeEquivalentTo(7))
+			Expect(stat.Details.Rack).To(HaveValue(BeEquivalentTo(7)))
 		})
 
 		DescribeTable("should answer with the seeded status before any send",
@@ -711,7 +751,7 @@ var _ = Describe("StatusHandler", func() {
 		) {
 			Expect(sendFirst(ctx, handler)).To(Succeed())
 			moved := t
-			moved.Rack = t.Rack + 1
+			moved.Rack = new(*t.Rack + 1)
 			moved.ConfigHash = "hash-2"
 			reporter().Report(ctx, moved, "cmd-2", cfgErr)
 			stat := retrieve(ctx)

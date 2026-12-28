@@ -16,6 +16,11 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
+// ErrInvalid is returned when a certificate that the Core needs is not usable: its
+// files are missing or damaged, its key does not match, it does not cover the host, or
+// no trusted CA signed it.
+var ErrInvalid = errors.New("invalid certificate")
+
 // Source resolves the certificate a listener presents during a TLS handshake. It
 // matches the crypto/tls GetCertificate callback, so a Source plugs directly into a
 // listener's tls.Config. Each source strategy lives in its own package and is

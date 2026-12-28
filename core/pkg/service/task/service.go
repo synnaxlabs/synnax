@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -196,12 +197,14 @@ func OpenService(
 	// the task status reports it.
 	for _, t := range cfg.Configs.Types() {
 		store, _ := cfg.Configs.Store(t)
-		store.OnRewrite(func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
-			return s.NewWriter(tx).syncConfig(ctx, key)
-		})
-		store.OnTargetSet(func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
-			_, err := s.NewWriter(tx).targetSet(ctx, key)
-			return err
+		store.SetHooks(config.Hooks{
+			OnRewrite: func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
+				return s.NewWriter(tx).syncConfig(ctx, key)
+			},
+			OnTargetSet: func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
+				_, err := s.NewWriter(tx).targetSet(ctx, key)
+				return err
+			},
 		})
 	}
 	if cfg.Signals != nil {
@@ -352,12 +355,22 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		status:     s.cfg.Status.NewWriter(tx),
 		statuses:   s.cfg.Status,
 		table:      s.table,
+		named:      s.indexes.named(s.table),
 		configs:    s.cfg.Configs,
 		dispatcher: s.state.Dispatcher(),
 		racks:      s.cfg.Rack.NewWriter(tx),
 		guardRack:  s.guardRack,
 		rackOf:     s.cfg.RackOf,
 	}
+}
+
+// NumberDuplicateNames gives a free name to each stored task whose name another one
+// holds at its place, and returns the renames.
+func (s *Service) NumberDuplicateNames(
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]group.Rename, error) {
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
 }
 
 // Idempotency returns the idempotency index of tasks.
@@ -468,7 +481,7 @@ func suspectStatus(
 		Description: description,
 		Details: StatusDetails{
 			ConfigHash: prev.Details.ConfigHash,
-			Rack:       rackKey,
+			Rack:       new(rackKey),
 		},
 	}, true
 }

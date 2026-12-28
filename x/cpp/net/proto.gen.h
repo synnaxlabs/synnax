@@ -33,7 +33,11 @@ inline std::pair<Address, x::errors::Error>
 Address::from_proto(const ::x::net::pb::Address &pb) {
     Address cpp;
     cpp.host = pb.host();
-    if (pb.has_port()) cpp.port = pb.port();
+    if (pb.has_port()) {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.port());
+        if (err) return {{}, err};
+        cpp.port = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -48,7 +52,11 @@ inline std::pair<Endpoint, x::errors::Error>
 Endpoint::from_proto(const ::x::net::pb::Endpoint &pb) {
     Endpoint cpp;
     cpp.host = pb.host();
-    cpp.port = pb.port();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.port());
+        if (err) return {{}, err};
+        cpp.port = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -64,7 +72,11 @@ inline std::pair<BindAddress, x::errors::Error>
 BindAddress::from_proto(const ::x::net::pb::BindAddress &pb) {
     BindAddress cpp;
     if (pb.has_host()) cpp.host = pb.host();
-    if (pb.has_port()) cpp.port = pb.port();
+    if (pb.has_port()) {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.port());
+        if (err) return {{}, err};
+        cpp.port = v;
+    }
     return {cpp, x::errors::NIL};
 }
 

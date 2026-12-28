@@ -16,6 +16,7 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -167,6 +168,20 @@ func taskConfigs(
 			}
 		}
 	}
+	storedReads, storedWrites, err := storedConfigs(ctx, tx, snapshots)
+	if err != nil {
+		return nil, nil, err
+	}
+	return append(reads, storedReads...), append(writes, storedWrites...), nil
+}
+
+// storedConfigs returns the configs in the tables of the read and write tasks, less
+// those of the tasks in snapshots.
+func storedConfigs(
+	ctx context.Context,
+	tx gorp.Tx,
+	snapshots set.Set[uuid.UUID],
+) ([]ReadConfig, []WriteConfig, error) {
 	// The stored configs hold legacy device keys until the v3 migrations run, after the
 	// move.
 	var (
@@ -187,6 +202,8 @@ func taskConfigs(
 		Exec(ctx, tx); err != nil {
 		return nil, nil, err
 	}
+	reads := make([]ReadConfig, 0, len(storedReads))
+	writes := make([]WriteConfig, 0, len(storedWrites))
 	for _, c := range storedReads {
 		next, err := v3.MigrateReadConfig(ctx, c)
 		if err != nil {
@@ -261,14 +278,15 @@ func isUpper(c byte) bool { return c >= 'A' && c <= 'Z' }
 // drops a read of an index channel, since the time node of a task needs no binding. It
 // drops, with a warning, a binding to a missing channel, a second binding to one
 // channel, and a binding that the server refuses.
-func (m move) bind(
+func (m *move) bind(
 	ctx context.Context,
 	d device.Device,
 	p legacyProperties,
 	key server.Key,
 ) error {
 	bindings := legacyBindings(p, m.nodes[device.TypedKey(d.Key)])
-	chs, err := m.channels(ctx, bindings)
+	keys := lo.Map(bindings, func(b binding, _ int) channel.Key { return b.channel })
+	facts, err := channel.IndexFactsOf(ctx, m.tx, keys)
 	if err != nil {
 		return err
 	}
@@ -276,8 +294,8 @@ func (m move) bind(
 		set.Set[channel.Key]{}
 	w := m.svc.Servers.NewWriter(m.tx)
 	for _, b := range bindings {
-		ch, ok := chs[b.channel]
-		if ch.IsIndex && !b.write {
+		fact, ok := facts[b.channel]
+		if fact.IsIndex && !b.write {
 			continue
 		}
 		// The unresolved list keys reads and writes alike, by channel.
@@ -320,31 +338,6 @@ func (m move) bind(
 		)
 	}
 	return nil
-}
-
-// channels returns the channel of each binding, keyed by channel. A missing channel
-// has no entry.
-func (m move) channels(
-	ctx context.Context,
-	bindings []binding,
-) (map[channel.Key]channel.Channel, error) {
-	keys := make([]channel.Key, len(bindings))
-	for i, b := range bindings {
-		keys[i] = b.channel
-	}
-	var chs []channel.Channel
-	if err := m.cfg.Channel.NewRetrieve().
-		Where(channel.MatchKeys(keys...)).
-		SkipMissingKeys().
-		Entries(&chs).
-		Exec(ctx, m.tx); err != nil {
-		return nil, err
-	}
-	byKey := make(map[channel.Key]channel.Channel, len(chs))
-	for _, ch := range chs {
-		byKey[ch.Key()] = ch
-	}
-	return byKey, nil
 }
 
 // action returns the insert of b into the reads, writes, or unresolved list of a

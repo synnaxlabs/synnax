@@ -80,16 +80,16 @@ const READOUTS: Array<[string, () => ReactElement]> = [
   ],
 ];
 
-describe.each(READOUTS)("Indicator.Slot on a %s", (_, node) => {
-  it("should show the indicator below the readout", async () => {
+describe.each(READOUTS)("Indicator.Corner on a %s", (_, node) => {
+  it("should show the indicator on the corner of the body", async () => {
     const { findByRole } = render(
       <Wrapper>
         <ReactFlowProvider>{node()}</ReactFlowProvider>
       </Wrapper>,
     );
     const indicator = await findByRole("img", { name: "Stale" });
-    expect(indicator.closest(".pluto-grid__item")?.classList).toContain(
-      "lyra--location-bottom",
-    );
+    expect(
+      indicator.closest(".pluto-drag-handle > .pluto-badge-corner"),
+    ).not.toBeNull();
   });
 });

@@ -297,7 +297,7 @@ func bindBool(
 	builder = bindCreateEmpty(builder, s, "bool", telem.BooleanT)
 	builder = builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, handle, index, value uint32) uint32 {
-			if ser, ok := s.Get(handle); ok {
+			if ser, ok := s.Mutable(handle); ok {
 				ser.SetValueAt(MustIndex(ser, index), bool(value != 0))
 			}
 			return handle
@@ -434,7 +434,7 @@ func bindNumericType[T numeric, W wasmValue](
 	builder = bindCreateEmpty(builder, s, suffix, ops.dt)
 	builder = builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, handle, index uint32, value W) uint32 {
-			if ser, ok := s.Get(handle); ok {
+			if ser, ok := s.Mutable(handle); ok {
 				ser.SetValueAt(MustIndex(ser, index), T(value))
 			}
 			return handle

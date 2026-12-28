@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -33,6 +34,8 @@ import (
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -58,6 +61,7 @@ var _ = Describe("Service", func() {
 		tasks        *tasktestutil.Tasks
 		statuses     *status.Service
 		racks        *rack.Service
+		scales       *scale.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
 		// The suite's Core holds a mqtt service and a task service of its own.
@@ -74,10 +78,12 @@ var _ = Describe("Service", func() {
 			ctx,
 			enumeration.ServiceConfig{DB: db},
 		))
+		scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db}))
 		icds = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
 			DB:          db,
 			ImEx:        imex.NewService(),
 			Enumeration: enumerations,
+			Scale:       scales,
 		}))
 		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
 		racks = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
@@ -133,7 +139,7 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		ic := icd.ICD{Name: "Plant", Messages: []icd.Message{jsonMessage("Ping", nil)}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return icds.NewWriter(tx).Create(ctx, &ic)
+			return icdtestutil.Create(ctx, tx, icds, &ic)
 		})).To(Succeed())
 		return ic
 	}
@@ -256,7 +262,7 @@ var _ = Describe("Service", func() {
 			)
 			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{m}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return icds.NewWriter(tx).Create(ctx, &ic)
+				return icdtestutil.Create(ctx, tx, icds, &ic)
 			})).To(Succeed())
 			plain := icdEntry("plant/status", ic, readMessage(m, map[string]any{
 				"field": fieldKey(m, 0), "data_type": "float32",
@@ -319,7 +325,7 @@ var _ = Describe("Service", func() {
 			b := createBroker(ctx, uuid.New())
 			ic := icd.ICD{Name: "Plant"}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return icds.NewWriter(tx).Create(ctx, &ic)
+				return icdtestutil.Create(ctx, tx, icds, &ic)
 			})).To(Succeed())
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
 				"device": b.Key,
@@ -409,20 +415,15 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Read config", func() {
-		// createChannel creates a channel of dt, an index channel when dt is a
-		// timestamp, on the index channel idx otherwise.
+		// createChannel creates a stored channel of dt.
 		createChannel := func(
 			ctx context.Context,
 			dt telem.DataType,
-			idx channel.Channel,
 		) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    dt,
-				Leaseholder: node.Identity.HostKey,
-				IsIndex:     dt == telem.TimestampT,
-				LocalIndex:  idx.LocalKey,
+				Name:     UniqueChannelName(),
+				DataType: dt,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channels.NewWriter(tx).Create(ctx, &ch)
@@ -432,13 +433,11 @@ var _ = Describe("Service", func() {
 
 		// format is an ICD with a Status message of a timestamp, a float, a string, a
 		// bytes field at the root, and a scaled integer, a Stamped message of a
-		// timestamp with a default, and channels on one index to bind them to.
+		// timestamp with a default, and channels to bind them to.
 		type format struct {
-			ic          icd.ICD
-			m, stamped  icd.Message
-			idx, value  channel.Channel
-			text, count channel.Channel
-			doc         channel.Channel
+			ic                             icd.ICD
+			m, stamped                     icd.Message
+			stamp, value, text, count, doc channel.Channel
 		}
 
 		createFormat := func(ctx context.Context) format {
@@ -466,18 +465,17 @@ var _ = Describe("Service", func() {
 			))
 			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{m, stamped}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return icds.NewWriter(tx).Create(ctx, &ic)
+				return icdtestutil.Create(ctx, tx, icds, &ic)
 			})).To(Succeed())
-			idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
 			return format{
 				ic:      ic,
 				m:       m,
 				stamped: stamped,
-				idx:     idx,
-				value:   createChannel(ctx, telem.Float64T, idx),
-				text:    createChannel(ctx, telem.StringT, idx),
-				count:   createChannel(ctx, telem.Int64T, idx),
-				doc:     createChannel(ctx, telem.JSONT, idx),
+				stamp:   createChannel(ctx, telem.TimestampT),
+				value:   createChannel(ctx, telem.Float64T),
+				text:    createChannel(ctx, telem.StringT),
+				count:   createChannel(ctx, telem.Int64T),
+				doc:     createChannel(ctx, telem.JSONT),
 			}
 		}
 
@@ -735,9 +733,6 @@ var _ = Describe("Service", func() {
 				"entries.0.messages.0.bindings.0.channel",
 				"scaled field count of kind integer cannot read into channel",
 			),
-			Entry("a tag on an index channel", func(f format) []map[string]any {
-				return []map[string]any{tagOf(f.idx)}
-			}, "entries.0.channel", "is an index channel"),
 			Entry("a tag on a channel that cannot take its values",
 				func(f format) []map[string]any {
 					return []map[string]any{tagOf(f.doc)}
@@ -757,7 +752,7 @@ var _ = Describe("Service", func() {
 			Entry(
 				"a time field with a constant default",
 				func(f format) []map[string]any {
-					read := readMessage(f.stamped, binding(f.stamped, 0, f.idx))
+					read := readMessage(f.stamped, binding(f.stamped, 0, f.stamp))
 					read["time"] = fieldKey(f.stamped, 0)
 					return []map[string]any{icdEntry("plant/x", f.ic, read)}
 				},
@@ -815,47 +810,12 @@ var _ = Describe("Service", func() {
 					"entries.0.channel"),
 		)
 
-		// A draft can hold these. Configure refuses them.
-		DescribeTable("Should accept entries that stamp one index channel",
-			func(ctx SpecContext, build func(f format) []map[string]any) {
-				f := createFormat(ctx)
-				Expect(prepare(ctx, readConfigOf(build(f)...))).To(Succeed())
-			},
-			Entry("two messages", func(f format) []map[string]any {
-				return []map[string]any{
-					icdEntry(
-						"plant/a",
-						f.ic,
-						readMessage(f.m, binding(f.m, 1, f.value)),
-					),
-					icdEntry(
-						"plant/b",
-						f.ic,
-						readMessage(f.m, binding(f.m, 2, f.text)),
-					),
-				}
-			}),
-			Entry("two tags", func(f format) []map[string]any {
-				tag := func(name string, ch channel.Channel) map[string]any {
-					return map[string]any{
-						"key":       name,
-						"type":      "sparkplug",
-						"group":     "plant",
-						"edge_node": "line1",
-						"tag":       name,
-						"channel":   ch.Key(),
-					}
-				}
-				return []map[string]any{tag("temp", f.value), tag("state", f.text)}
-			}),
-		)
-
 		Describe("Import", func() {
-			// v1 is a v1 read config with one plain entry that reads an index field
+			// v1 is a v1 read config with one plain entry that reads its time field
 			// and a field into channels, and holds a disabled field. The field has
 			// enums as its enum values.
 			v1 := func(
-				idx, value channel.Channel,
+				at, value channel.Channel,
 				enums ...payload.EnumEntry,
 			) msgpack.EncodedJSON {
 				return msgpack.EncodedJSON{"entries": []any{map[string]any{
@@ -868,7 +828,7 @@ var _ = Describe("Service", func() {
 						map[string]any{
 							"key":         "time",
 							"name":        "Time",
-							"channel":     idx.Key(),
+							"channel":     at.Key(),
 							"pointer":     "/ts",
 							"data_type":   "timestamp",
 							"time_format": "unix_sec",
@@ -893,11 +853,11 @@ var _ = Describe("Service", func() {
 
 			It("Should move the fields of a v1 config into an ICD named after its task",
 				func(ctx SpecContext) {
-					idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
-					value := createChannel(ctx, telem.Float32T, idx)
+					at := createChannel(ctx, telem.TimestampT)
+					value := createChannel(ctx, telem.Float32T)
 					data := MustSucceed(
 						MustSucceed(
-							svc.Read.Decode(ctx, 1, v1(idx, value)),
+							svc.Read.Decode(ctx, 1, v1(at, value)),
 						).Normalize(ctx, db),
 					)
 					key := MustSucceed(tasks.Create(ctx, svc.Read, data))
@@ -916,7 +876,7 @@ var _ = Describe("Service", func() {
 						Where(icd.MatchKeys(entry.ICD)).
 						Entry(&ic).
 						Exec(ctx, db)).To(Succeed())
-					Expect(ic.Name).To(Equal(mqtt.ReadTaskType))
+					Expect(ic.Name).To(Equal(MustSucceed(tasks.Name(ctx, key))))
 					Expect(ic.Messages).To(HaveLen(1))
 					m := ic.Messages[0]
 					Expect(m.Name).To(Equal("plant/level"))
@@ -936,7 +896,6 @@ var _ = Describe("Service", func() {
 						Message: m.Key,
 						Time:    &stamp,
 						Bindings: []icd.ReadBinding{
-							{Field: stamp, Channel: idx.Key()},
 							{Field: fieldKey(m, 1), Channel: value.Key()},
 						},
 					}}))
@@ -945,10 +904,10 @@ var _ = Describe("Service", func() {
 
 			It("Should give a field of a v1 config with enum values states of an "+
 				"enumeration it creates", func(ctx SpecContext) {
-				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
-				value := createChannel(ctx, telem.Float32T, idx)
+				at := createChannel(ctx, telem.TimestampT)
+				value := createChannel(ctx, telem.Float32T)
 				data := MustSucceed(MustSucceed(svc.Read.Decode(ctx, 1, v1(
-					idx,
+					at,
 					value,
 					payload.EnumEntry{Label: "LOW", Value: 1},
 					payload.EnumEntry{Label: "HIGH", Value: 2},
@@ -969,7 +928,7 @@ var _ = Describe("Service", func() {
 					db,
 					enumerations,
 					jsonFields(ic.Messages[0])[1],
-					mqtt.ReadTaskType+": level",
+					ic.Name+": level",
 					enumeration.Entry{Value: 1, Name: "LOW"},
 					enumeration.Entry{Value: 2, Name: "HIGH"},
 				)
@@ -1152,7 +1111,7 @@ var _ = Describe("Service", func() {
 			}, fields...)...)
 			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{m}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return icds.NewWriter(tx).Create(ctx, &ic)
+				return icdtestutil.Create(ctx, tx, icds, &ic)
 			})).To(Succeed())
 			cmd := createCommand(ctx, telem.Float64T)
 			return ic, m, messageTarget("plant/x", ic, m, channelBinding(m, 0, cmd))
@@ -1185,7 +1144,10 @@ var _ = Describe("Service", func() {
 					}},
 				}}}
 			}
-			importV2 := func(ctx context.Context, command map[string]any) mqtt.WriteConfig {
+			importV2 := func(
+				ctx context.Context,
+				command map[string]any,
+			) (task.Key, mqtt.PlainWriteTarget) {
 				GinkgoHelper()
 				data := MustSucceed(
 					MustSucceed(
@@ -1197,24 +1159,24 @@ var _ = Describe("Service", func() {
 				Expect(stored).ToNot(HaveKey("inline"))
 				var cfg mqtt.WriteConfig
 				Expect(stored.Unmarshal(&cfg)).To(Succeed())
-				return cfg
+				return key, plainTarget(cfg)
 			}
 
 			It(
 				"Should move the targets of a v2 config into an ICD named after its task",
 				func(ctx SpecContext) {
 					cmd := createCommand(ctx, telem.Uint8T)
-					t := plainTarget(importV2(ctx, map[string]any{
+					key, t := importV2(ctx, map[string]any{
 						"channel":   cmd.Key(),
 						"pointer":   "/open",
 						"json_type": "boolean",
-					}))
+					})
 					Expect(t.Key).To(Equal("target-1"))
 					Expect(t.Topic).To(Equal("plant/valve"))
 					Expect(t.Qos).To(Equal(mqtt.QoSExactlyOnce))
 					Expect(t.Retained).To(BeTrue())
 					ic := retrieveICD(ctx, t.ICD)
-					Expect(ic.Name).To(Equal(mqtt.WriteTaskType))
+					Expect(ic.Name).To(Equal(MustSucceed(tasks.Name(ctx, key))))
 					Expect(ic.Messages).To(HaveLen(1))
 					m := ic.Messages[0]
 					Expect(m.Name).To(Equal("plant/valve"))
@@ -1236,11 +1198,11 @@ var _ = Describe("Service", func() {
 
 			It("Should bind a field to a new channel of the stored data type when its "+
 				"channel does not exist", func(ctx SpecContext) {
-				t := plainTarget(importV2(ctx, map[string]any{
+				_, t := importV2(ctx, map[string]any{
 					"pointer":   "/setpoint",
 					"json_type": "number",
 					"data_type": "float32",
-				}))
+				})
 				m := retrieveICD(ctx, t.ICD).Messages[0]
 				Expect(t.Message.Bindings).To(Equal([]icd.WriteBinding{{
 					Variant: icd.ChannelWriteBinding{
@@ -1253,7 +1215,7 @@ var _ = Describe("Service", func() {
 			It("Should give the channel of a v2 config with enum values states of an "+
 				"enumeration it creates", func(ctx SpecContext) {
 				cmd := createCommand(ctx, telem.Uint8T)
-				t := plainTarget(importV2(ctx, map[string]any{
+				_, t := importV2(ctx, map[string]any{
 					"channel":   cmd.Key(),
 					"pointer":   "/mode",
 					"json_type": "string",
@@ -1261,13 +1223,14 @@ var _ = Describe("Service", func() {
 						{Label: "AUTO", Value: 1},
 						{Label: "MANUAL", Value: 2},
 					},
-				}))
+				})
+				ic := retrieveICD(ctx, t.ICD)
 				icdtestutil.ExpectStates(
 					ctx,
 					db,
 					enumerations,
-					jsonFields(retrieveICD(ctx, t.ICD).Messages[0])[0],
-					mqtt.WriteTaskType+": mode",
+					jsonFields(ic.Messages[0])[0],
+					ic.Name+": mode",
 					enumeration.Entry{Value: 1, Name: "AUTO"},
 					enumeration.Entry{Value: 2, Name: "MANUAL"},
 				)
@@ -1294,6 +1257,35 @@ var _ = Describe("Service", func() {
 				},
 			)
 		})
+
+		It("Should change the config hash with the scale of an enabled Sparkplug entry",
+			func(ctx SpecContext) {
+				key := MustSucceed(scaletestutil.Create(ctx, db, scales, ""))
+				create := func(ctx context.Context, disabled bool) task.Key {
+					GinkgoHelper()
+					return MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+						"entries": []any{map[string]any{
+							"key":       "tag",
+							"type":      "sparkplug",
+							"disabled":  disabled,
+							"group":     "plant",
+							"edge_node": "line1",
+							"tag":       "temp",
+							"data_type": "float32",
+							"scale":     key,
+						}},
+					}))
+				}
+				used, unused := create(ctx, false), create(ctx, true)
+				before := MustSucceed(svc.Read.Hash(ctx, db, used))
+				beforeUnused := MustSucceed(svc.Read.Hash(ctx, db, unused))
+				Expect(scaletestutil.Set(
+					ctx, db, scales, key, 250, "curve", "slope",
+				)).To(Succeed())
+				Expect(svc.Read.Hash(ctx, db, used)).ToNot(Equal(before))
+				Expect(svc.Read.Hash(ctx, db, unused)).To(Equal(beforeUnused))
+			},
+		)
 
 		It("Should change the config hash when the data type of a command channel "+
 			"changes", func(ctx SpecContext) {
@@ -1627,7 +1619,7 @@ var _ = Describe("Service", func() {
 				)
 				other := icd.ICD{Name: "Tank", Messages: []icd.Message{level}}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return icds.NewWriter(tx).Create(ctx, &other)
+					return icdtestutil.Create(ctx, tx, icds, &other)
 				})).To(Succeed())
 				lvl := createCommand(ctx, telem.Float64T)
 				broken := messageTarget("plant/x", ic, m, channelBinding(m, 0, cmd))
@@ -1815,5 +1807,141 @@ var _ = Describe("Service", func() {
 			ctx, svc.Scan.Version()-1, in,
 		)).Normalize(ctx, db))
 		Expect(older["rate"]).To(BeNumerically("==", 1e9))
+	})
+
+	Describe("Points", func() {
+		var (
+			broker mqttbroker.Broker
+			chs    []channel.Channel
+		)
+		BeforeEach(func(ctx SpecContext) {
+			broker = createBroker(ctx, uuid.New())
+			chs = lo.Times(4, func(int) channel.Channel {
+				return channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float64T,
+					Virtual:  true,
+				}
+			})
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).CreateMany(ctx, &chs)
+			})).To(Succeed())
+		})
+		disabled := func(entry map[string]any) map[string]any {
+			entry["disabled"] = true
+			return entry
+		}
+
+		// createReading creates an ICD that holds a message of two floats.
+		createReading := func(ctx context.Context) (icd.ICD, icd.Message) {
+			GinkgoHelper()
+			m := jsonMessage("Reading", nil,
+				jsonField("level", "/level", icd.FloatJSONField{}),
+				jsonField("flow", "/flow", icd.FloatJSONField{}),
+			)
+			ic := icd.ICD{Name: uuid.New().String(), Messages: []icd.Message{m}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icds.NewWriter(tx).Create(ctx, &ic)
+			})).To(Succeed())
+			return ic, m
+		}
+
+		It("Should return the topic or tag that a read task reads each channel from",
+			func(ctx SpecContext) {
+				ic, m := createReading(ctx)
+				unbound := tagEntry("plant", "line1", "", "speed", channel.Channel{})
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"device": broker.Key,
+					"entries": []any{
+						icdEntry("plant/tank", ic, readMessage(
+							m, binding(m, 0, chs[0]), binding(m, 1, chs[1]),
+						)),
+						disabled(tagEntry("plant", "line1", "pump", "speed", chs[2])),
+						tagEntry("plant", "line1", "", "speed", chs[3]),
+						disabled(unbound),
+					},
+				}))
+				id := mqttbroker.ResourceID(broker.Key)
+				Expect(svc.Read.Points(ctx, db, key)).To(Equal([]config.Point{
+					{Channel: chs[0].Key(), Device: id, Address: "plant/tank"},
+					{Channel: chs[1].Key(), Device: id, Address: "plant/tank"},
+					{
+						Channel:  chs[2].Key(),
+						Device:   id,
+						Address:  "plant/line1/pump/speed",
+						Disabled: true,
+					},
+					{Channel: chs[3].Key(), Device: id, Address: "plant/line1/speed"},
+					{Device: id, Address: "plant/line1/speed", Disabled: true},
+				}))
+			},
+		)
+
+		It("Should return the topic or tag that a write task writes each channel to, "+
+			"and nothing for a value or a tag with no command", func(
+			ctx SpecContext,
+		) {
+			ic, m := createReading(ctx)
+			unbound := tagTarget("plant", "line1", "pump", "mode", "double", chs[0])
+			unbound["command"] = map[string]any{"type": "none"}
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"device": broker.Key,
+				"targets": []any{
+					messageTarget(
+						"plant/tank",
+						ic,
+						m,
+						channelBinding(m, 0, chs[0]),
+						valueBinding(
+							m,
+							1,
+							map[string]any{"type": "float", "value": 1.5},
+						),
+					),
+					tagTarget("plant", "line1", "", "speed", "double", chs[1]),
+					disabled(
+						tagTarget("plant", "line1", "pump", "speed", "double", chs[2]),
+					),
+					unbound,
+				},
+			}))
+			id := mqttbroker.ResourceID(broker.Key)
+			Expect(svc.Write.Points(ctx, db, key)).To(Equal([]config.Point{
+				{Channel: chs[0].Key(), Device: id, Address: "plant/tank"},
+				{Channel: chs[1].Key(), Device: id, Address: "plant/line1/speed"},
+				{
+					Channel:  chs[2].Key(),
+					Device:   id,
+					Address:  "plant/line1/pump/speed",
+					Disabled: true,
+				},
+			}))
+		})
+
+		It("Should return the tag that an edge task publishes each channel as, with "+
+			"the command channel of the tag first", func(ctx SpecContext) {
+			command := edgeTag("setpoint", chs[1], "double")
+			command["command"] = map[string]any{
+				"type": "channel", "channel": chs[0].Key(),
+			}
+			key := MustSucceed(tasks.Create(ctx, svc.Edge, edgeConfig(
+				broker,
+				command,
+				edgeTag("speed", chs[2], "double"),
+				disabled(edgeTag("pump/flow", chs[3], "double")),
+			)))
+			id := mqttbroker.ResourceID(broker.Key)
+			Expect(svc.Edge.Points(ctx, db, key)).To(Equal([]config.Point{
+				{Channel: chs[0].Key(), Device: id, Address: "plant/line1/setpoint"},
+				{Channel: chs[1].Key(), Device: id, Address: "plant/line1/setpoint"},
+				{Channel: chs[2].Key(), Device: id, Address: "plant/line1/speed"},
+				{
+					Channel:  chs[3].Key(),
+					Device:   id,
+					Address:  "plant/line1/pump/flow",
+					Disabled: true,
+				},
+			}))
+		})
 	})
 })

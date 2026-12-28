@@ -14,25 +14,12 @@ import type Synnax from "@/client";
 import { group } from "@/group";
 import type { RequestCount, spyOnSend } from "@/testutil/client";
 
-/** @returns a new index channel and a data channel of dataType that it indexes. */
-export const newIndexedPair = async (
+/** @returns a new channel of dataType whose samples the Core stores. */
+export const newStoredChannel = async (
   client: Synnax,
   dataType: DataType = DataType.FLOAT64,
-): Promise<[channel.Channel, channel.Channel]> => {
-  const index = await client.channels.create({
-    leaseholder: 1,
-    name: id.create(),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-  });
-  const data = await client.channels.create({
-    leaseholder: 1,
-    name: id.create(),
-    dataType,
-    index: index.key,
-  });
-  return [index, data];
-};
+): Promise<channel.Channel> =>
+  await client.channels.create({ name: id.create(), dataType });
 
 /**
  * @returns the output channel of a new calculation that runs expression. The output
@@ -51,15 +38,13 @@ export const newCalculatedChannel = async (
 export const newVirtualChannel = async (
   client: Synnax,
   folder?: group.Group,
-): Promise<channel.Channel> => {
-  const ch = await client.channels.create({
+): Promise<channel.Channel> =>
+  await client.channels.create({
     name: id.create(),
     dataType: DataType.FLOAT64,
     virtual: true,
     group: folder?.key,
   });
-  return ch;
-};
 
 /** @returns a new channel folder, in parent when given, or at the top. */
 export const createChannelGroup = async (
@@ -72,16 +57,12 @@ export const createChannelGroup = async (
       : { name: id.create(), parent: group.resourceID(parent.key) },
   );
 
-export const newVirtualBoolChannel = async (
-  client: Synnax,
-): Promise<channel.Channel> => {
-  const ch = await client.channels.create({
+export const newVirtualBoolChannel = async (client: Synnax): Promise<channel.Channel> =>
+  await client.channels.create({
     name: id.create(),
     dataType: DataType.BOOLEAN,
     virtual: true,
   });
-  return ch;
-};
 
 /** @returns whether a request is a client's fetch of the built-in channel keys. */
 export const isBuiltinsFetch = (target: string, req: unknown): boolean =>

@@ -61,7 +61,7 @@ permissions:
   pull-requests: read
 
 env:
-  BENCHSTAT: golang.org/x/perf/cmd/benchstat@v0.0.0-20260409210113-8e83ce0f7b1c
+  BENCHSTAT: golang.org/x/perf/cmd/benchstat@v0.0.0-20261209194708-331cfee220ce
   # The proxy drops streams at times, so a failed fetch falls back to the source.
   GOPROXY: https://proxy.golang.org|direct
 
@@ -105,7 +105,7 @@ jobs:
         run: go install "$BENCHSTAT"
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: latest-known
 

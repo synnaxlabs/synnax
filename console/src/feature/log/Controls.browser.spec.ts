@@ -16,6 +16,7 @@ import * as z from "zod";
 
 import { Log } from "@/feature/log";
 import { client, renderLog } from "@/feature/log/toolbar/testutil";
+import { inPointer, POINTER_REGISTRY } from "@/platform/vis/testutil";
 import { Session } from "@/session";
 
 const stateZ = z.looseObject({});
@@ -31,7 +32,7 @@ const createWorker = (unseen: boolean): aether.ComponentRegistry => {
       this.setState((s) => ({ ...s, empty: false, unseen }));
     }
   }
-  return { [Worker.TYPE]: Worker };
+  return { [Worker.TYPE]: Worker, ...POINTER_REGISTRY };
 };
 
 const { Content } = Log.TABS[log.TYPE_RESOURCE_ID.type];
@@ -44,7 +45,7 @@ const renderControls = async (unseen: boolean) => {
     dataType: DataType.STRING,
     virtual: true,
   });
-  return await renderLog(Content, {
+  return await renderLog(inPointer(Content), {
     additionalRegistry: createWorker(unseen),
     log: {
       channels: [log.channelEntryZ.parse({ channel: ch.key })],

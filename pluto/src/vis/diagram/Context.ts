@@ -11,7 +11,6 @@ import { context } from "@synnaxlabs/lyra/context";
 import type { xy } from "@synnaxlabs/x";
 
 import { Viewport } from "@/viewport";
-import { diagram } from "@/vis/diagram/aether";
 import type { snap } from "@/vis/diagram/snap";
 import type { View } from "@/vis/diagram/view";
 
@@ -24,9 +23,6 @@ export interface ContextValue {
   viewportMode: Viewport.Mode;
   onViewportModeChange: (v: Viewport.Mode) => void;
   gestures: Viewport.Gestures;
-  fitViewOnResize: boolean;
-  setFitViewOnResize: (v: boolean) => void;
-  fitViewOptions: diagram.FitViewOptions;
   /** @returns whether the focus is on the diagram, outside a text field. */
   hasFocus: () => boolean;
   /** @returns the key of the node under the pointer, or null. */
@@ -34,8 +30,8 @@ export interface ContextValue {
   /** Zooms the diagram. The keys and the menus share it, so a step goes on from the
    * last one. */
   zoom: (command: View.ZoomCommand) => void;
-  /** How drags snap, or undefined when the diagram does not snap. */
-  snap?: snap.State;
+  /** How drags snap. */
+  snap: snap.State;
   onSnapChange: (state: snap.State) => void;
   /** Overrides the node position from React Flow when a resize changes a different
    * box than the node's. */
@@ -46,16 +42,14 @@ export const [Context, useContext] = context.create<ContextValue>({
   defaultValue: {
     container: null,
     editable: true,
-    fitViewOnResize: false,
-    fitViewOptions: diagram.FIT_VIEW_OPTIONS,
     gestures: Viewport.SELECT_GESTURES,
     hasFocus: () => false,
     hoveredNode: () => null,
     onEditableChange: () => {},
     onSnapChange: () => {},
     onViewportModeChange: () => {},
-    setFitViewOnResize: () => {},
     setResizePosition: () => {},
+    snap: { disabled: true, mode: "partner" },
     viewportMode: "select",
     visible: true,
     zoom: () => {},

@@ -11,10 +11,25 @@ package icd
 
 import (
 	"encoding/json/jsontext"
+	"maps"
 	"strconv"
 
 	xjson "github.com/synnaxlabs/x/json"
 )
+
+// Unclaimed reports whether p has no identifier, prefix, or match rule, so a reader
+// takes its message for each payload that no other message claims.
+func Unclaimed(p Payload) bool {
+	switch p := p.Variant.(type) {
+	case BinaryPayload:
+		return p.Identifier == nil
+	case TextPayload:
+		return p.Prefix == ""
+	case JSONPayload:
+		return p.Match == nil
+	}
+	return false
+}
 
 // JSONClaims maps the values that the value rules of JSON matches meet to their
 // messages. An integer rule also meets the float that it rounds to.
@@ -88,6 +103,17 @@ func (c *JSONClaims) Claim(
 		return taken, strconv.FormatFloat(f, 'g', -1, 64), true
 	}
 	return 0, "", false
+}
+
+// clone returns a copy of c that a claim does not share.
+func (c *JSONClaims) clone() *JSONClaims {
+	return &JSONClaims{
+		strings:  maps.Clone(c.strings),
+		booleans: maps.Clone(c.booleans),
+		integers: maps.Clone(c.integers),
+		floats:   maps.Clone(c.floats),
+		rounded:  maps.Clone(c.rounded),
+	}
 }
 
 // claimInteger is claim for an integer rule, which also meets a float rule that it
@@ -176,10 +202,7 @@ func (c *CANClaims) Claim(
 	id CANIdentifier,
 	message int,
 ) (taken int, shared uint32, ok bool) {
-	limit := uint32(maxStandardCANID)
-	if id.Extended {
-		limit = maxExtendedCANID
-	}
+	limit := MaxCANID(id)
 	if id.ID > limit {
 		return 0, 0, false
 	}

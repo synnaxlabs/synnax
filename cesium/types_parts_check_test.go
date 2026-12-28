@@ -46,6 +46,7 @@ var _ = Describe("Check: the data types of segments that parts hold", func() {
 			partLoadFS{FS: r.disk, hook: r.hook},
 			r.clock,
 			r.sizeCap,
+			r.watch,
 			cesium.WithErrorHandler(func(err error) {
 				mu.Lock()
 				defer mu.Unlock()

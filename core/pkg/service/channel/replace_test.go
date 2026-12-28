@@ -47,24 +47,8 @@ var _ = Describe("Replace", func() {
 		StartRun(db.Run)
 		cfg, _ := serviceConfig(ctx, testutil.NewNode(ctx), db)
 		svc = MustOpen(channel.OpenService(ctx, cfg))
-		displays = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *healHolder]{
-			DB:   db,
-			Name: "display",
-			References: []gorp.Reference[string, *healHolder]{
-				holderRef(func(h *healHolder) *channel.Key { return &h.Channel }),
-			},
-		}))
-		bindings = MustOpen(
-			gorp.OpenTable(ctx, gorp.TableConfig[string, *bindingHolder]{
-				DB:   db,
-				Name: "binding",
-				References: []gorp.Reference[string, *bindingHolder]{
-					holderRef(
-						func(h *bindingHolder) *channel.Key { return &h.Channel },
-					),
-				},
-			}),
-		)
+		displays = openDisplays(ctx, db)
+		bindings = openBindings(ctx, db)
 		fixed = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *fixedHolder]{
 			DB:   db,
 			Name: "fixed",
@@ -142,6 +126,26 @@ var _ = Describe("Replace", func() {
 		Expect(displayed(ctx, held)).To(Equal(to.Key()))
 		Expect(exists(ctx, from.Key())).To(BeFalse())
 		Expect(exists(ctx, to.Key())).To(BeTrue())
+	})
+
+	It("Should move the holders without a delete, except the ones to keep", func(
+		ctx SpecContext,
+	) {
+		from, to := create(ctx), create(ctx)
+		moved, kept := display(ctx, from.Key()), display(ctx, from.Key())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Retarget(
+				ctx,
+				map[channel.Key]channel.Key{from.Key(): to.Key()},
+				displaysOnly,
+				gorp.RetargetKeep(func(h gorp.Target) bool {
+					return h == gorp.NewTarget("display", kept)
+				}),
+			)
+		})).To(Succeed())
+		Expect(displayed(ctx, moved)).To(Equal(to.Key()))
+		Expect(displayed(ctx, kept)).To(Equal(from.Key()))
+		Expect(exists(ctx, from.Key())).To(BeTrue())
 	})
 
 	It("Should leave the deleted key in a holder through a reference that only "+

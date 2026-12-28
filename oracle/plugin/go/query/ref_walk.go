@@ -15,11 +15,13 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/samber/lo"
 	refdomain "github.com/synnaxlabs/oracle/domain/ref"
 	"github.com/synnaxlabs/oracle/domain/validation"
 	"github.com/synnaxlabs/oracle/internal/casing"
 	plugindomain "github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
+	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/errors"
@@ -332,7 +334,7 @@ func (w *refWalker) walkBelow(
 		kind:     stepField,
 		field:    naming.GetFieldName(f),
 		name:     f.Name,
-		optional: f.Optional && !isSlice,
+		optional: isPointer(f, w.table),
 	}
 	next := append(slices.Clone(steps), fieldStep)
 	switch {
@@ -502,6 +504,12 @@ func declarer(typ resolution.Type, name string, table *resolution.Table) string 
 	return typ.QualifiedName
 }
 
+// isPointer reports whether Go holds the field f as a pointer, which can be nil: an
+// optional field of a type that has no nil of its own, such as a fixed-size array.
+func isPointer(f resolution.Field, table *resolution.Table) bool {
+	return f.Optional && !typemap.Nilable(f.Type, table)
+}
+
 func isMapType(ref resolution.TypeRef) bool {
 	return ref.Name == "Map" && len(ref.TypeArgs) == 2
 }
@@ -545,6 +553,11 @@ type nestedRef struct {
 	usesSlices, usesMaps bool
 	// usesStrconv and usesFmt are true when the generated code calls those packages.
 	usesStrconv, usesFmt bool
+}
+
+// refInfos returns the reference that each of refs renders.
+func refInfos(refs []nestedRef) []refInfo {
+	return lo.Map(refs, func(r nestedRef, _ int) refInfo { return r.refInfo })
 }
 
 // renderer writes the Go code that walks the sites of one reference, or the sites of
@@ -1385,18 +1398,7 @@ func (rd *renderer) inlineBody(ref *walkedRef) (string, error) {
 		return "", err
 	}
 	var b strings.Builder
-	fmt.Fprintf(
-		&b,
-		"var target %s\nif err := gorp.BindValue(\n"+
-			"gorp.NewRetrieve[%s, *%s]().\n"+
-			"Where(gorp.MatchKeys[%s, *%s](t)),\n"+
-			"&target,\n).Exec(ctx, tx); err != nil {\nreturn err\n}\n",
-		rd.info.TargetGoType,
-		rd.info.ElemGoType,
-		rd.info.TargetGoType,
-		rd.info.ElemGoType,
-		rd.info.TargetGoType,
-	)
+	b.WriteString(rd.info.readTarget())
 	rd.walk(
 		&b,
 		buildTree(heads),
@@ -1462,11 +1464,13 @@ func sameReference(a, b refInfo) bool {
 	return a.OnDelete == b.OnDelete &&
 		a.Kind == b.Kind &&
 		a.Direction == b.Direction &&
+		a.Owner == b.Owner &&
 		a.Unique == b.Unique &&
 		a.Acyclic == b.Acyclic &&
 		a.IsID == b.IsID &&
 		a.ElemGoType == b.ElemGoType &&
 		a.Zero == b.Zero &&
+		a.CheckBody == b.CheckBody &&
 		slices.Equal(a.Tables, b.Tables)
 }
 
@@ -1627,6 +1631,13 @@ func (r referencesInfo) needsStrconv() bool {
 
 func (r referencesInfo) needsFmt() bool {
 	return slices.ContainsFunc(r.Refs, func(ref nestedRef) bool { return ref.usesFmt })
+}
+
+// Inputs returns the inputs that the references read.
+func (r referencesInfo) Inputs() []refInput { return refInputs(refInfos(r.Refs)) }
+
+func (r referencesInfo) needsErrors() bool {
+	return slices.ContainsFunc(refInfos(r.Refs), refInfo.checks)
 }
 
 func extractReferencesInfo(

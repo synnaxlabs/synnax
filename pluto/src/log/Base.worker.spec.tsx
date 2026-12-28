@@ -13,13 +13,13 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { type FC, type PropsWithChildren, type ReactElement, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { aether } from "@/aether/aether";
+import type { aether } from "@/aether/aether";
 import { Errors } from "@/errors";
 import { Log } from "@/log";
 import { log, type LogEntry } from "@/log/aether";
 import { logTest } from "@/log/aether/testutil";
 import { telemTest } from "@/telem/aether/testutil";
-import { createSynnaxWrapper, stubResizeObserver } from "@/testutil";
+import { aetherTest, createSynnaxWrapper, stubResizeObserver } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 
 const BINDINGS: Record<string, string[]> = {
@@ -41,16 +41,6 @@ const press = (init: KeyboardEventInit): void => {
   fireEvent.keyUp(document.body, init);
 };
 
-const findLog = (c: aether.Component): log.Log | null => {
-  if (c instanceof log.Log) return c;
-  if (!(c instanceof aether.Composite)) return null;
-  for (const child of c.children) {
-    const found = findLog(child);
-    if (found != null) return found;
-  }
-  return null;
-};
-
 interface ControlsProps {
   hold: boolean;
   onToggle: () => void;
@@ -65,12 +55,9 @@ const Controls = ({ hold, onToggle }: ControlsProps): ReactElement => (
 const Host = (): ReactElement => {
   const [hold, setHold] = useState(false);
   return (
-    <>
-      <div className="pluto-canvas--lower2d" />
-      <Log.Base telem={logTest.mockSourceSpec(TEST_ID)} hold={hold} onHold={setHold}>
-        <Controls hold={hold} onToggle={() => setHold((h) => !h)} />
-      </Log.Base>
-    </>
+    <Log.Base telem={logTest.mockSourceSpec(TEST_ID)} hold={hold} onHold={setHold}>
+      <Controls hold={hold} onToggle={() => setHold((h) => !h)} />
+    </Log.Base>
   );
 };
 
@@ -114,7 +101,7 @@ describe("Log.Base with its worker", () => {
     );
     const { container } = render(<Host />, { wrapper: Wrapper });
     const leaf = (): log.Log => {
-      const found = root == null ? null : findLog(root);
+      const found = root == null ? null : aetherTest.find(root, log.Log);
       if (found == null) throw new Error("the log is not mounted");
       return found;
     };

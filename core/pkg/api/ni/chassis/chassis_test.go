@@ -10,6 +10,7 @@
 package chassis_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -31,7 +32,6 @@ import (
 var (
 	chassisType = resource.ID{Type: resource.TypeNIChassis}
 	deviceType  = resource.ID{Type: resource.TypeNIDevice}
-	statusType  = resource.ID{Type: resource.TypeStatus}
 )
 
 var _ = Describe("Service", func() {
@@ -41,26 +41,11 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any NI chassis, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, testutil.Writes(), chassisType, statusType)
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionUpdate},
-			r.ResourceID(),
-		)
+		testutil.GrantWrites(ctx, db, svc, u, chassisType, r.ResourceID())
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionRetrieve},
-			chassisType,
-		)
+		testutil.GrantRetrieve(ctx, db, svc, u, chassisType)
 	}
 	createChassis := func(
 		ctx SpecContext,
@@ -69,7 +54,7 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		d := chassis.Chassis{
 			Rack:         svc.Rack.EmbeddedKey,
-			Name:         "PXIe-1071",
+			Name:         "PXIe-1071 " + uuid.New().String(),
 			Serial:       uuid.New().String(),
 			ResourceName: uuid.New().String(),
 			Model:        "PXIe-1071",
@@ -91,7 +76,7 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		d := device.Device{
 			Rack:         c.Rack,
-			Name:         "PXI-6255",
+			Name:         "PXI-6255 " + uuid.New().String(),
 			ResourceName: uuid.New().String(),
 			Model:        "PXI-6255",
 			Chassis:      &c.Key,
@@ -150,6 +135,30 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItRenamesIfTaken(func(
+			ctx context.Context, name string, renameIfTaken bool,
+		) (string, error) {
+			testutil.GrantWrites(
+				ctx, db, svc, u, chassisType, svc.Rack.EmbeddedKey.ResourceID(),
+			)
+			record := chassis.Chassis{
+				Rack:         svc.Rack.EmbeddedKey,
+				Name:         name,
+				Serial:       uuid.New().String(),
+				ResourceName: uuid.New().String(),
+				Model:        "PXIe-1071",
+			}
+			res, err := create(testutil.AuthedCtx(ctx, u), apichassis.CreateRequest{
+				Chassis:       []chassis.Chassis{record},
+				RenameIfTaken: renameIfTaken,
+			})
+			if err != nil {
+				return "", err
+			}
+			DeferCleanup(deleteChassis, res.Chassis[0].Key)
+			return res.Chassis[0].Name, nil
+		})
+
 		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(

@@ -201,7 +201,6 @@ func (s *Service) SetByKeyOrName(
 	ctx context.Context,
 	keyOrName, message, variant string,
 ) (key Key, multipleMatches bool, err error) {
-	// Check before opening a Tx
 	if !Variant(variant).IsValid() {
 		return "", false, errors.Wrap(validate.ErrValidation, "invalid status variant")
 	}

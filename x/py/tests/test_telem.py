@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from hypothesis import given, strategies as st
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 import x.telem as sy
 from x.exceptions import ContiguityError
@@ -400,7 +400,7 @@ class TestTimeRange:
         tr = sy.TimeRange(0, 1000)
         assert tr.contains(sy.Timestamp(500))
 
-    def test_doesnt_contain_stamp(self) -> None:
+    def test_does_not_contain_stamp(self) -> None:
         """Should return false if the range doesn't contain a timestamp"""
         tr = sy.TimeRange(0, 1000)
         assert not tr.contains(sy.Timestamp(1500))
@@ -502,10 +502,9 @@ class TestTimeRange:
 class TestTimeSpan:
     def test_since(self) -> None:
         """Should return the sy.TimeSpan since the given timestamp"""
-        now = sy.Timestamp.now()
-        one_sec_ago = now - 1 * sy.TimeSpan.SECOND
-        assert sy.TimeSpan.since(one_sec_ago) < 1002 * sy.TimeSpan.MILLISECOND
-        assert sy.TimeSpan.since(one_sec_ago) > 998 * sy.TimeSpan.MILLISECOND
+        start = sy.Timestamp.now() - sy.TimeSpan.SECOND
+        elapsed = sy.TimeSpan.since(start)
+        assert sy.TimeSpan.SECOND <= elapsed <= start.span(sy.Timestamp.now())
 
     @pytest.mark.parametrize(
         ("crude", "expected"),
@@ -1165,6 +1164,17 @@ class TestSize:
     )
     def test_construction(self, crude: sy.CrudeSize, expected: sy.Size) -> None:
         assert sy.Size(crude) == expected
+
+    def test_model_field(self) -> None:
+        """Should be a field of a model that reads and writes a number"""
+
+        class Model(BaseModel):
+            size: sy.Size
+
+        model = Model.model_validate_json('{"size": 1024}')
+        assert model.size == sy.Size.KB
+        assert type(model.size) is sy.Size
+        assert model.model_dump_json() == '{"size":1024}'
 
     @pytest.mark.parametrize(
         ("value", "expected"),

@@ -29,7 +29,8 @@ export interface ConnectionBadgeProps {
 
 /**
  * Says whether the Driver can reach a piece of hardware, in the color of its status. A
- * tooltip shows the status message and description. With no status, it shows a gray
+ * tooltip shows the status message and description, except for a success status with no
+ * description, whose message only repeats "Connected". With no status, it shows a gray
  * "Unknown" badge with no tooltip. While the Core is out of reach, it shows a gray
  * "Unknown" badge whose tooltip gives the last status.
  */
@@ -37,7 +38,9 @@ export const ConnectionBadge = ({ status }: ConnectionBadgeProps): ReactElement 
   const unknown = Synnax.useUnknownStatus(status);
   if (status == null) return <Badge.Badge>Unknown</Badge.Badge>;
   const { variant, message, description } = unknown ?? status;
-  const label = status.details.connected ? "Connected" : "Disconnected";
+  const { connected } = status.details;
+  if (unknown == null && connected && variant === "success" && !description)
+    return <Badge.Badge status={variant}>Connected</Badge.Badge>;
   return (
     <Tooltip.Dialog location="bottom">
       <Status.Summary
@@ -50,7 +53,9 @@ export const ConnectionBadge = ({ status }: ConnectionBadgeProps): ReactElement 
       {unknown != null ? (
         <Badge.Badge>Unknown</Badge.Badge>
       ) : (
-        <Badge.Badge status={variant}>{label}</Badge.Badge>
+        <Badge.Badge status={variant}>
+          {connected ? "Connected" : "Disconnected"}
+        </Badge.Badge>
       )}
     </Tooltip.Dialog>
   );

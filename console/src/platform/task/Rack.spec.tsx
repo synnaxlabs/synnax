@@ -16,9 +16,9 @@ import { Task } from "@/platform/task";
 import { renderInTaskForm, renderInTaskFormWithClient } from "@/platform/task/testutil";
 
 describe("Rack", () => {
-  it("should render nothing for a draft task on rack zero", async () => {
+  it("should render nothing for a draft task on no rack", async () => {
     const { container } = await renderInTaskForm(<Task.Rack />, {
-      values: { rack: 0 },
+      values: {},
     });
     expect(container.textContent).toBe("");
   });

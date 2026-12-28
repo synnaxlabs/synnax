@@ -40,9 +40,11 @@ import {
   READ_SCHEMAS,
   type ReadChannel,
   type ReadSchemas,
+  type TemperatureUnits,
 } from "@/feature/labjack/task/types";
 import { useConfigure } from "@/feature/labjack/task/useConfigure";
 import { Device as PlatformDevice } from "@/platform/device";
+import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<ReadSchemas>>();
@@ -105,6 +107,49 @@ const DetailsTitle = ({ path, model }: DetailsTitleProps) => {
   );
 };
 
+const TEMPERATURE_UNITS: Record<TemperatureUnits, string> = {
+  C: "°C",
+  F: "°F",
+  K: "K",
+};
+
+interface ScalingProps {
+  path: deep.Path<ReadChannel>;
+  identifier: string;
+}
+
+/** The scale of the channel at path. A digital channel takes none. */
+const Scaling = ({ path, identifier }: ScalingProps) => {
+  const ch = PForm.useFieldValue(path);
+  const scales = Scale.keysOf(PForm.useFieldValue(root.config.channels));
+  const shared = {
+    channel: ch.channel,
+    defaultName: channelName(ch, identifier),
+    scales,
+  };
+  switch (ch.type) {
+    case "analog":
+      return (
+        <Scale.Section
+          path={deep.variant(path, "type", ch.type).scale}
+          unit="V"
+          range={{ lower: -ch.range, upper: ch.range }}
+          {...shared}
+        />
+      );
+    case "thermocouple":
+      return (
+        <Scale.Section
+          path={deep.variant(path, "type", ch.type).scale}
+          unit={TEMPERATURE_UNITS[ch.units]}
+          {...shared}
+        />
+      );
+    case "digital":
+      return null;
+  }
+};
+
 interface ChannelDetailsProps extends Task.Views.DetailsProps<ReadChannel> {
   device: Device.View;
 }
@@ -160,11 +205,7 @@ const ChannelDetails = ({ path, device }: ChannelDetailsProps) => {
           <TypeForm deviceModel={model} path={path} />
         </PForm.Section>
       )}
-      {"scale" in ch && (
-        <PForm.Section title="Scale">
-          <Task.ScaleForm path={deep.variant(path, "type", ch.type).scale} />
-        </PForm.Section>
-      )}
+      <Scaling path={path} identifier={identifier} />
     </PForm.Sections>
   );
 };
@@ -287,27 +328,29 @@ const Form: FC = PlatformDevice.wrapTaskForm({
   Content: ChannelsForm,
 });
 
-const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, config) => {
+const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (
+  client,
+  config,
+  _name,
+  _key,
+  openProject,
+) => {
   const dev = await Device.retrieveTarget(client, config.device);
   const before = deep.copy(dev.properties);
   PlatformDevice.checkConfigured(dev);
   const identifier = channel.escapeInvalidName(dev.properties.identifier);
-  const indexName = `${identifier}_time`;
-  const mapped = [
-    ...Device.portChannels(dev.properties.AI.channels, (key) => key),
-    ...Device.portChannels(dev.properties.DI.channels, (key) => key),
-  ];
-  const found = await Task.planChannels(client, (planner) =>
-    Task.retrieveSharedIndex(
-      planner,
-      mapped.map((key) => planner.retrieveVisible(key)),
-      indexName,
-    ),
+  // A newly stored port takes its terminal from the other ports, so a disabled channel
+  // gets no channel where an enabled channel uses the terminal.
+  const enabled = new Set(
+    config.channels
+      .filter(({ disabled }) => !disabled)
+      .map(({ port }) => terminalOf(dev.model, port)),
   );
   const toCreate: ReadChannel[] = [];
   for (const c of Task.firstPerPort(config.channels, portOf)) {
     const type = convertReadChannelTypeToPortType(c.type);
     const existing = dev.properties[type].channels[c.port];
+    if (c.disabled && enabled.has(terminalOf(dev.model, c.port))) continue;
     if (primitive.isZero(existing)) toCreate.push(c);
     else
       try {
@@ -317,37 +360,38 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
         else throw errors.fromUnknown(e);
       }
   }
-  if (toCreate.length > 0) {
-    const names = toCreate.map((c) => channelName(c, identifier));
-    await Task.withSharedIndex(
-      client,
-      { found, name: indexName, names },
-      async (index) => {
-        const shared = await index();
-        const channels = await Device.createChannels(
-          client,
-          toCreate.map((c, i) => ({
-            name: names[i],
-            dataType: c.type === "digital" ? "uint8" : "float32",
-            index: shared,
-          })),
-          dev.properties,
-        );
-        channels.forEach((c, i) => {
-          const type = convertReadChannelTypeToPortType(toCreate[i].type);
-          dev.properties[type].channels[toCreate[i].port] = c.key;
-        });
-        await Device.writeProperties(client, dev.key, before, dev.properties);
-      },
-    );
-  }
+  if (toCreate.length > 0)
+    await Task.withNewChannels(client, async (create) => {
+      const channels = await Device.createChannels(
+        client,
+        create,
+        toCreate.map(({ name, port, type }) => ({
+          name,
+          defaultName: channelName({ name: "", port }, identifier),
+          dataType: type === "digital" ? "uint8" : "float32",
+        })),
+        dev.properties,
+        openProject,
+      );
+      channels.forEach((c, i) => {
+        const type = convertReadChannelTypeToPortType(toCreate[i].type);
+        dev.properties[type].channels[toCreate[i].port] = c.key;
+      });
+      await Device.writeProperties(client, dev.key, before, dev.properties);
+    });
+
   config.channels.forEach(
     (c) =>
       (c.channel =
-        dev.properties[convertReadChannelTypeToPortType(c.type)].channels[c.port]),
+        dev.properties[convertReadChannelTypeToPortType(c.type)].channels[c.port] ?? 0),
   );
   return [config, dev.rack];
 };
+
+const useRedeployTooltip = (): string =>
+  Task.redeployTooltip(
+    Scale.useRedeployParts(Scale.keysOf(PForm.useFieldValue(root.config.channels))),
+  );
 
 export const Read = Task.wrapForm({
   Properties,
@@ -356,4 +400,5 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "labjack_read",
   onConfigure,
+  useRedeployTooltip,
 });

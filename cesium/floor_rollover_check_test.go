@@ -105,7 +105,6 @@ var _ = Describe("Check: commits of a stored writer behind the end of a commit o
 					}))
 				},
 				Entry("with the default file size"),
-				Entry("on the pointer log"),
 				Entry(
 					"on the pointer log, with a file switch at the commit of 11 s",
 					cesium.WithFileSizeCap(10*telem.Byte),

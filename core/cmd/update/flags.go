@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/errors"
 )
 
 func addFlags(cmd *cobra.Command) {
@@ -29,13 +30,32 @@ func withBackups(
 	dir string,
 	f func(*storage.Backups) error,
 ) error {
-	return service.AsOwner(dir, func() error {
-		backups, err := storage.NewBackups(
-			storage.BackupsConfig{Instrumentation: ins, Dirname: dir},
-		)
+	return service.AsOwner(dir, func() error { return openBackups(ins, dir, f) })
+}
+
+// withLoggedBackups is withBackups with the instrumentation that the flags set. The
+// owner of dir also creates the folder of the log file, which can be in dir.
+func withLoggedBackups(dir string, f func(*storage.Backups) error) error {
+	return service.AsOwner(dir, func() (err error) {
+		ins, closeLog, err := instrumentation.Configure()
 		if err != nil {
 			return err
 		}
-		return f(backups)
+		defer func() { err = errors.Combine(err, closeLog()) }()
+		return openBackups(ins, dir, f)
 	})
+}
+
+func openBackups(
+	ins alamos.Instrumentation,
+	dir string,
+	f func(*storage.Backups) error,
+) error {
+	backups, err := storage.NewBackups(
+		storage.BackupsConfig{Instrumentation: ins, Dirname: dir},
+	)
+	if err != nil {
+		return err
+	}
+	return f(backups)
 }

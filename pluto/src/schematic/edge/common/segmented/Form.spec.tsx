@@ -14,16 +14,17 @@ import { fireEvent, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Edge } from "@/schematic/edge";
-import { Pipe } from "@/schematic/edge/pipe";
 import { createAsyncSynnaxWrapper, renderForm, renderFormSuspended } from "@/testutil";
 import type { Properties } from "@/vis/properties";
 
 const path = deep.path<schematic.PipeEdgeConfig>();
 
-const CONFIG = Pipe.spec.defaultConfig();
+const { pipe: PIPE } = Edge.REGISTRY;
+
+const CONFIG = PIPE.defaultConfig();
 
 const renderPipeForm = (config: schematic.PipeEdgeConfig, tab?: Properties.TabKey) =>
-  renderForm(<Pipe.spec.Form tab={tab} />, config, Pipe.spec.configZ);
+  renderForm(<PIPE.Form tab={tab} />, config, PIPE.configZ);
 
 const input = (container: HTMLElement): HTMLInputElement => {
   const field = container.querySelector<HTMLInputElement>("input[type='text']");
@@ -71,7 +72,7 @@ describe("Segmented form", () => {
       });
       const wrapper = await createAsyncSynnaxWrapper({ client: createTestClient() });
       const { findByLabelText, findByText, value } = await renderFormSuspended(
-        <Pipe.spec.Form tab="telemetry" />,
+        <PIPE.Form tab="telemetry" />,
         {
           ...CONFIG,
           states: [
@@ -82,7 +83,7 @@ describe("Segmented form", () => {
             }),
           ],
         },
-        Pipe.spec.configZ,
+        PIPE.configZ,
         wrapper,
       );
       const field = await findByLabelText("Nominal");
@@ -130,7 +131,7 @@ describe("Segmented form", () => {
       });
       const wrapper = await createAsyncSynnaxWrapper({ client });
       const { findByText, queryByLabelText, queryByText } = await renderFormSuspended(
-        <Pipe.spec.Form tab="telemetry" />,
+        <PIPE.Form tab="telemetry" />,
         {
           ...CONFIG,
           states: [
@@ -141,7 +142,7 @@ describe("Segmented form", () => {
             }),
           ],
         },
-        Pipe.spec.configZ,
+        PIPE.configZ,
         wrapper,
       );
       await findByText(name);

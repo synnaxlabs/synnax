@@ -94,25 +94,25 @@ var _ = Describe("WaitRemoved check of a key in removal", func() {
 	writeIndexes := func(ctx SpecContext, keys ...cesium.ChannelKey) {
 		GinkgoHelper()
 		for _, key := range keys {
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: []cesium.ChannelKey{key},
-				Clock:    key,
-				Start:    telem.SecondTS,
-				Types: testutil.Types(testutil.Channel{
+			Expect(commitOn(
+				ctx, db, key, telem.SecondTS,
+				testutil.Types(testutil.Channel{
 					Key: key, IsIndex: true, DataType: telem.TimestampT,
 				}),
-			}))
-			MustSucceed2(w.Write(
-				ctx, telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(1)), nil,
-			))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
+				telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(1)),
+			)).To(Succeed())
 		}
 	}
 	wait := func(ctx SpecContext, key cesium.ChannelKey) chan error {
 		waited := make(chan error, 1)
 		go func() { waited <- db.WaitRemoved(ctx, []cesium.ChannelKey{key}) }()
 		return waited
+	}
+	// expectGone waits until dir is gone. The wait for a key can end while an unlink of
+	// one of its segments is in flight, and the directory then goes after that unlink.
+	expectGone := func(dir string) {
+		GinkgoHelper()
+		Eventually(func() (bool, error) { return fs.Exists(dir) }).Should(BeFalse())
 	}
 
 	It("Should not end the wait on the failed removal of another key", func(
@@ -131,7 +131,7 @@ var _ = Describe("WaitRemoved check of a key in removal", func() {
 		Consistently(waited, 100*time.Millisecond).ShouldNot(Receive())
 		release()
 		Eventually(waited).Should(Receive(BeNil()))
-		Expect(fs.Exists(otherDir)).To(BeFalse())
+		expectGone(otherDir)
 	})
 
 	It("Should end the wait for a removed key while the removal of a later key of the "+
@@ -149,9 +149,9 @@ var _ = Describe("WaitRemoved check of a key in removal", func() {
 		fs.release <- struct{}{}
 		Eventually(fs.held).Should(Receive())
 		Eventually(waited).Should(Receive(BeNil()))
-		Expect(fs.Exists(firstDir)).To(BeFalse())
+		expectGone(firstDir)
 		release()
 		Eventually(wait(ctx, later)).Should(Receive(BeNil()))
-		Expect(fs.Exists(laterDir)).To(BeFalse())
+		expectGone(laterDir)
 	})
 })

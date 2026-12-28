@@ -11,6 +11,7 @@ package impact_test
 
 import (
 	"context"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -86,7 +87,7 @@ func (r *records) deleteShown(
 	value.SetDefaults()
 	value.Channel = ch.Key()
 	s := schematic.Schematic{
-		Name:    "pid",
+		Name:    uuid.New().String(),
 		Project: &r.proj,
 		Nodes: []schematic.Node{{
 			Key:    "value",
@@ -129,11 +130,21 @@ func (r *records) groupOf(ctx context.Context, k channel.Key) *group.Key {
 // createUser creates a user that may retrieve, update, and delete objects.
 func (r *records) createUser(ctx context.Context, objects ...resource.ID) user.User {
 	GinkgoHelper()
-	u := apitestutil.CreateUser(ctx, r.db, r.layer)
-	apitestutil.Grant(ctx, r.db, r.layer, u, []access.Action{
+	return r.createUserWith(ctx, []access.Action{
 		access.ActionRetrieve,
 		access.ActionUpdate,
 		access.ActionDelete,
 	}, objects...)
+}
+
+// createUserWith creates a user that may take the actions on objects.
+func (r *records) createUserWith(
+	ctx context.Context,
+	actions []access.Action,
+	objects ...resource.ID,
+) user.User {
+	GinkgoHelper()
+	u := apitestutil.CreateUser(ctx, r.db, r.layer)
+	apitestutil.Grant(ctx, r.db, r.layer, u, actions, objects...)
 	return u
 }

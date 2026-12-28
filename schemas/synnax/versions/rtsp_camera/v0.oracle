@@ -9,6 +9,7 @@
 
 import "schemas/synnax/versions/channel/v2"
 import "schemas/synnax/versions/group/v1"
+import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v3"
 import "schemas/synnax/versions/secret/v1"
 import "schemas/synnax/versions/status/v2"
@@ -108,6 +109,11 @@ Camera struct {
     }
     group     group.Key?    {
         @doc value "is the group the camera sits in, if any."
+    }
+    project   project.Key?  {
+        @doc value """
+            is the project that holds the camera. Absent when the camera is global.
+        """
     }
 
     @doc value     "is an RTSP camera that a rack connects to."

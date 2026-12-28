@@ -13,8 +13,8 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
+	"path"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -23,42 +23,14 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
-
-// clockSyncFS fails each Sync of a segment file under dir with EIO while failing holds.
-type clockSyncFS struct {
-	xfs.FS
-	dir     string
-	failing *atomic.Bool
-}
-
-func (f clockSyncFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || !strings.HasPrefix(name, f.dir+"/") ||
-		!strings.HasSuffix(name, ".seg") {
-		return file, err
-	}
-	return segSyncFile{File: file, failing: f.failing}, nil
-}
-
-func (f clockSyncFS) Sub(name string) (xfs.FS, error) {
-	if name == "" {
-		return f, nil
-	}
-	sub, err := f.FS.Sub(name)
-	if err != nil || name != f.dir {
-		return sub, err
-	}
-	return segSyncFS{FS: sub, failing: f.failing}, nil
-}
 
 var _ = Describe("Check: data written against stored stamps", func() {
 	var (
@@ -144,11 +116,10 @@ var _ = Describe("Check: data written against stored stamps", func() {
 		clockKeys, onData = []cesium.ChannelKey{idx}, []cesium.ChannelKey{data}
 		failing = &atomic.Bool{}
 		handled = nil
-		fs = clockSyncFS{
-			FS:      xfs.NewMem(),
-			dir:     strconv.FormatUint(uint64(idx), 10),
-			failing: failing,
-		}
+		dir := strconv.FormatUint(uint64(idx), 10)
+		fs = failWhile(xfs.NewMem(), func(c *fstestutil.Call) bool {
+			return segmentSync(c) && path.Dir(c.Path) == dir
+		}, failing, syscall.EIO)
 		open(ctx)
 		first = clock(ctx, 10, 11, 12, 13)
 		second = clock(ctx, 20, 21, 22, 23)
@@ -219,30 +190,25 @@ var _ = Describe("Check: data written against stored stamps", func() {
 				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
 			),
 		}))
-		fr, _ := MustSucceed2(w.Write(ctx, frame(1), nil))
-		Expect(fr.Get(data).Series[0].Alignment.DomainIndex()).
-			To(BeNumerically(">=", telem.LeadingDomain))
-		Expect(w.Commit(ctx, nil)).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("does not exist in the index")),
-		))
-		Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
+		Expect(w.Write(ctx, frame(1), nil)).Error().
+			To(MatchError(index.ErrDiscontinuous))
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(read(ctx, data, telem.TimeRangeMax).Series).To(BeEmpty())
 	})
 
-	It("Should store a commit of more samples than the stored stamps after its start "+
-		"as far as the stamps go, and count the rest in the error of the close",
+	It("Should refuse a write of more samples than the stored stamps after its start, "+
+		"and store the next one that fits from the same stamp",
 		func(ctx SpecContext) {
 			w := writer(ctx, 22)
-			fr, _ := MustSucceed2(w.Write(ctx, frame(1, 2, 3), nil))
+			Expect(w.Write(ctx, frame(1, 2, 3), nil)).Error().
+				To(MatchError(index.ErrDiscontinuous))
+			fr, _ := MustSucceed2(w.Write(ctx, frame(1, 2), nil))
 			series := fr.Get(data).Series
-			Expect(series).ToNot(BeEmpty())
+			Expect(series).To(HaveLen(1))
 			Expect(series[0].Alignment).
 				To(Equal(telem.NewAlignment(second.DomainIndex(), 2)))
 			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(23*telem.SecondTS + 1))
-			err := w.Close(ctx)
-			Expect(err).To(MatchError(index.ErrDiscontinuous))
-			Expect(droppedCounts(err)).To(Equal(map[cesium.ChannelKey]int{data: 1}))
+			Expect(w.Close(ctx)).To(Succeed())
 			values := make([]int64, 0, 2)
 			for _, s := range read(ctx, data, telem.TimeRangeMax).Series {
 				values = append(values, s.Unmarshal[int64]()...)
@@ -250,20 +216,12 @@ var _ = Describe("Check: data written against stored stamps", func() {
 			Expect(values).To(Equal([]int64{1, 2}))
 		})
 
-	It("Should refuse a delete of the stamps that an open writer of data writes "+
-		"against, and take it once the writer closes", func(ctx SpecContext) {
+	It("Should keep the stamps that an open writer of data writes against in a "+
+		"delete, and take them once the writer closes", func(ctx SpecContext) {
 		w := writer(ctx, 11)
 		MustSucceed2(w.Write(ctx, frame(1), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(db.DeleteTimeRange(ctx, clockKeys, nil, span(12, 14))).To(SatisfyAll(
-			MatchError(claim.ErrHeld),
-			MatchError(ContainSubstring(fmt.Sprintf(
-				"delete of key %d from %d to %d reaches the claim of",
-				idx,
-				12*telem.SecondTS,
-				14*telem.SecondTS,
-			))),
-		))
+		Expect(db.DeleteTimeRange(ctx, clockKeys, nil, span(12, 14))).To(Succeed())
 		MustSucceed2(w.Write(ctx, frame(2, 3), nil))
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(13*telem.SecondTS + 1))
 		Expect(w.Close(ctx)).To(Succeed())

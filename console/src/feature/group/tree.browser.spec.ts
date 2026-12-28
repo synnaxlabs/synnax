@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, DataType, group, rack, resource } from "@synnaxlabs/client";
+import { channel, DataType, group, project, rack, resource } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import type { Haul } from "@synnaxlabs/lyra/haul";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
@@ -166,6 +166,25 @@ describe("group tree item", () => {
     expect(screen.queryByText("Create calculated channel")).toBeNull();
   });
 
+  it("should open the delete dialog on every channel of the selected folders", async () => {
+    const [outer, other] = await Promise.all([createGroup(), createGroup()]);
+    const inner = await createGroup(outer.key);
+    await client.channels.create(
+      [outer, inner, other].map(({ key }) => ({
+        name: uniqueName("stored"),
+        dataType: DataType.FLOAT32,
+        group: key,
+      })),
+    );
+    assertDefined(Item.ContextMenu);
+    await renderTreeContextMenu(Item.ContextMenu, {
+      client,
+      resources: [groupResource(outer), groupResource(other)],
+    });
+    fireEvent.click(await screen.findByText("Delete data"));
+    expect(await screen.findByText("3 selected")).toBeTruthy();
+  });
+
   it("should offer rename and ungroup for a closed top-level group", async () => {
     const g = await createGroup();
     assertDefined(Item.ContextMenu);
@@ -214,6 +233,29 @@ describe("group tree item", () => {
     );
     await waitFor(async () =>
       expect((await client.channels.retrieve(ch.key)).group).toBe(parent.key),
+    );
+  });
+
+  it("should keep the groups of an ungrouped group in its project", async () => {
+    const p = await client.projects.create({ name: uniqueName("project") });
+    const root = project.resourceID(p.key);
+    const top = await client.groups.create({ parent: root, name: uniqueName("top") });
+    const inner = await createGroup(top.key);
+    assertDefined(Item.ContextMenu);
+    await renderTreeContextMenu(Item.ContextMenu, {
+      client,
+      resources: [groupResource(top), groupResource(inner)],
+      selected: [group.resourceID(top.key)],
+      rootID: root,
+      parentID: root,
+      stateOverrides: {
+        nodes: [{ key: nodeKey(top), children: [{ key: nodeKey(inner) }] }],
+        expanded: [nodeKey(top)],
+      },
+    });
+    fireEvent.click(await screen.findByText("Ungroup"));
+    await waitFor(async () =>
+      expect(await retrieveChildGroupKeys(client, root)).toEqual([inner.key]),
     );
   });
 

@@ -192,14 +192,9 @@ export const bindChannel = async (
   await session.settle(400);
 };
 
-/**
- * fitView fits and centers the schematic in its pane, off camera. Each click on the
- * control also toggles fit on resize, so a second click turns it back off.
- */
+/** fitView fits and centers the schematic in its pane, off camera. */
 export const fitView = async (session: CaptureSession): Promise<void> => {
-  const button = control(session.page, "expand");
-  await button.click({ timeout: 5000 });
-  await button.click({ timeout: 5000 });
+  await control(session.page, "expand").click({ timeout: 5000 });
   await session.settle(300);
 };
 

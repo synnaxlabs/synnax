@@ -28,6 +28,7 @@ import (
 	"strings"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding"
@@ -434,7 +435,8 @@ func flattenStruct(rv reflect.Value, m map[string]any) {
 }
 
 // ImportOptions carries the per-request settings for an import that arrive out-of-band
-// from the envelope body: the source file's name, the parent resource, and the group.
+// from the envelope body: the source file's name, the parent resource, the group, and
+// what the importer may do.
 type ImportOptions struct {
 	// Filename is the name of the file the envelope was read from, possibly carrying
 	// directory segments. When the envelope body has no `name` field, the file's base
@@ -449,10 +451,22 @@ type ImportOptions struct {
 	// Group is the group a groupable resource sits in, or nil for none. An importer
 	// ignores any group the envelope carries.
 	Group *group.Key
+	// RenameIfTaken gives the imported resource a free name, such as "Overview (1)",
+	// when another one holds its name. Without it, a taken name fails the import. The
+	// records that an import makes beside the resource always get a free name.
+	RenameIfTaken bool
 	// Retrievable reports whether the importer can retrieve a stored record. An import
 	// reuses only such records. Nil means none: a bundle import leaves it nil, so its
 	// members reuse no stored record.
 	Retrievable func(resource.ID) bool
+	// Allows reports whether the importer can do action to the record with id. An
+	// import makes a record that the file does not hold only when Allows accepts it.
+	// Nil accepts nothing.
+	Allows func(action access.Action, id resource.ID) bool
+	// Move takes the channel links of a v0.62 file off the index channels that the
+	// upgrade removed. It is nil for a file of a later version. Service sets it, so a
+	// caller leaves it nil.
+	Move gorp.MoveFunc
 }
 
 // Write persists a decoded envelope on tx, under opts.Parent and opts.Group when the

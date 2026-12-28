@@ -66,6 +66,33 @@ func Grant(
 	)
 }
 
+// GrantRetrieve grants u the retrieve of the objects.
+func GrantRetrieve(
+	ctx context.Context,
+	db *gorp.DB,
+	svc *service.Layer,
+	u user.User,
+	objects ...resource.ID,
+) {
+	ginkgo.GinkgoHelper()
+	Grant(ctx, db, svc, u, []access.Action{access.ActionRetrieve}, objects...)
+}
+
+// GrantWrites grants u the writes of each object of the type typ and of each status,
+// and the update of each of parents, such as the rack that the object sits on.
+func GrantWrites(
+	ctx context.Context,
+	db *gorp.DB,
+	svc *service.Layer,
+	u user.User,
+	typ resource.ID,
+	parents ...resource.ID,
+) {
+	ginkgo.GinkgoHelper()
+	Grant(ctx, db, svc, u, Writes(), typ, resource.ID{Type: resource.TypeStatus})
+	Grant(ctx, db, svc, u, []access.Action{access.ActionUpdate}, parents...)
+}
+
 // Writes returns the actions that create, update, and delete a resource.
 func Writes() []access.Action {
 	return []access.Action{
@@ -113,19 +140,19 @@ func NewGrant(db *gorp.DB, svc *service.Layer) GrantFunc {
 	}
 }
 
-// CreateProjectGroup creates a project named name and a group of the same name in it.
+// CreateProjectGroup creates a project with a name of its own, and a group of the same
+// name in it.
 func CreateProjectGroup(
 	ctx context.Context,
 	db *gorp.DB,
 	svc *service.Layer,
-	name string,
 ) (project.Project, group.Group) {
 	ginkgo.GinkgoHelper()
-	p := project.Project{Name: name}
+	p := project.Project{Name: uuid.New().String()}
 	gomega.Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.Project.NewWriter(tx).Create(ctx, &p)
 	})).To(gomega.Succeed())
-	g := group.Group{Name: name, Parent: new(p.ResourceID())}
+	g := group.Group{Name: p.Name, Parent: new(p.ResourceID())}
 	gomega.Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.Group.NewWriter(tx).Create(ctx, &g)
 	})).To(gomega.Succeed())
