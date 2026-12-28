@@ -214,7 +214,27 @@ class Codec {
     /// @brief used to retrieve channels when updating the codec state.
     channel::Client channel_client;
 
+    /// @brief the versions that decode() adds to its errors. Null adds nothing.
+    std::shared_ptr<const connection::Versions> versions;
+
     void throw_if_uninitialized() const;
+
+    /// @brief decodes the frame of a response of the Core.
+    /// @returns an empty frame for an empty buffer.
+    [[nodiscard]] std::pair<x::telem::Frame, x::errors::Error>
+    decode_buffer(const std::string &buffer);
+
+    /// @brief instantiates a dynamic codec that adds versions to the errors of
+    /// decode().
+    Codec(
+        channel::Client channel_client,
+        std::shared_ptr<const connection::Versions> versions
+    ):
+        channel_client(std::move(channel_client)), versions(std::move(versions)) {}
+
+    friend class Client;
+    friend class Streamer;
+    friend class Iterator;
 
 public:
     Codec() = default;
@@ -350,32 +370,20 @@ public:
     void close_send() const;
 
 private:
-    /// @brief true if the streamer has been closed.
-    bool closed = false;
-
     StreamerConfig cfg;
-    /// @brief guards cfg.channels, which set_channels replaces while read filters by
-    /// it.
-    std::unique_ptr<std::mutex> channels_mu = std::make_unique<std::mutex>();
 
     /// @brief custom framing codec.
     Codec codec;
 
-    /// @brief throws if methods have been called on the streamer before it is open.
-    void assert_open() const;
-
-    /// @returns err with the versions of the Core and this client.
-    [[nodiscard]] x::errors::Error decode_error(const x::errors::Error &err) const;
-
     /// @brief constructs the streamer from a configured stream and moves ownership.
-    explicit Streamer(std::unique_ptr<StreamerStream> stream, StreamerConfig config);
+    explicit Streamer(
+        std::unique_ptr<StreamerStream> stream,
+        StreamerConfig config,
+        Codec codec
+    );
 
     /// @brief the stream transport for the streamer.
     std::unique_ptr<StreamerStream> stream;
-
-    /// @brief adds the versions of the Core and this client to a frame that does not
-    /// decode. Null adds nothing.
-    std::shared_ptr<const connection::Versions> versions;
 
     /// @brief the only class that can construct a streamer.
     friend class Client;
@@ -457,9 +465,6 @@ private:
     /// @brief decodes the frames of the iterator.
     Codec codec;
 
-    /// @brief the channels that the iterator reads.
-    std::vector<channel::Key> channels;
-
     /// @brief the error that stopped the iterator. Once set, every call returns it
     /// and sends nothing, since the stream may still hold responses to an earlier
     /// request.
@@ -467,10 +472,6 @@ private:
 
     /// @brief the stream transport for the iterator.
     std::unique_ptr<IteratorStream> stream;
-
-    /// @brief adds the versions of the Core and this client to a frame that does not
-    /// decode. Null adds nothing.
-    std::shared_ptr<const connection::Versions> versions;
 
     /// @brief sends req and reads the frames of its data responses into value until
     /// its ack arrives.
@@ -480,11 +481,7 @@ private:
     /// @brief appends the frame of a data response to value.
     x::errors::Error read_data(const grpc::framer::IteratorResponse &res);
 
-    explicit Iterator(
-        std::unique_ptr<IteratorStream> stream,
-        Codec codec,
-        std::shared_ptr<const connection::Versions> versions
-    );
+    explicit Iterator(std::unique_ptr<IteratorStream> stream, Codec codec);
 
     friend class Client;
 };

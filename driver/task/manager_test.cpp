@@ -5806,8 +5806,24 @@ class ScriptedStream final : public synnax::framer::StreamerStream {
     std::condition_variable cv;
     std::vector<grpc::framer::StreamerResponse> responses;
     bool closed = false;
+    /// @brief encodes frames of the channels that the open request names. Null before
+    /// that request.
+    std::unique_ptr<synnax::framer::Codec> codec;
 
 public:
+    /// @brief pushes a frame, once the stream is open.
+    void push_frame(const x::telem::Frame &fr) {
+        std::vector<std::uint8_t> bytes;
+        {
+            std::unique_lock lock(this->mu);
+            this->cv.wait(lock, [this] { return this->codec != nullptr; });
+            EXPECT_NIL(this->codec->encode(fr, bytes));
+        }
+        grpc::framer::StreamerResponse res;
+        res.set_buffer(bytes.data(), bytes.size());
+        this->push(std::move(res));
+    }
+
     void push(grpc::framer::StreamerResponse res) {
         {
             std::lock_guard lock(this->mu);
@@ -5834,6 +5850,20 @@ public:
         return true;
     }
 
+    /// @brief opens the stream for the channels of req.
+    void open(const grpc::framer::StreamerRequest &req) {
+        const std::vector<synnax::channel::Key> keys(
+            req.keys().begin(),
+            req.keys().end()
+        );
+        const std::vector types(keys.size(), x::telem::JSON_T);
+        {
+            std::lock_guard lock(this->mu);
+            this->codec = std::make_unique<synnax::framer::Codec>(keys, types);
+        }
+        this->cv.notify_all();
+    }
+
     x::errors::Error send(grpc::framer::StreamerRequest &) const override {
         return x::errors::NIL;
     }
@@ -5858,6 +5888,7 @@ public:
     void reopen() {
         std::lock_guard lock(this->mu);
         this->closed = false;
+        this->codec = nullptr;
     }
 };
 
@@ -5886,7 +5917,8 @@ public:
                 return this->s->read(res);
             }
             x::errors::Error send(grpc::framer::StreamerRequest &req) const override {
-                return this->s->send(req);
+                this->s->open(req);
+                return x::errors::NIL;
             }
             void close_send() override { this->s->close_send(); }
             void cancel() override { this->s->cancel(); }
@@ -5944,13 +5976,7 @@ TEST_F(TaskManagerTest, MissedTaskChangesSyncTasksInPlace) {
         .type = "test",
         .key = unique_key("before")
     };
-    grpc::framer::StreamerResponse cmd_res;
-    *cmd_res.mutable_frame() = x::telem::Frame(
-                                   cmd_ch.key,
-                                   x::telem::Series(cmd.to_json())
-    )
-                                   .to_proto();
-    stream->push(cmd_res);
+    stream->push_frame(x::telem::Frame(cmd_ch.key, x::telem::Series(cmd.to_json())));
     grpc::framer::StreamerResponse missed;
     missed.set_missed(true);
     stream->push(missed);
@@ -6363,10 +6389,7 @@ TEST_F(ScriptedControlTest, TransferDuringAMonitorReadIsKept) {
     this->scripted.control->reply({}, freighter::UNREACHABLE);
     miss();
     ASSERT_TRUE(this->scripted.control->wait_for_reads(3));
-    grpc::framer::StreamerResponse transfer;
-    *transfer.mutable_frame() = transfer_frame(control_ch.key, BUS_KEY, OTHER)
-                                    .to_proto();
-    this->scripted.stream->push(transfer);
+    this->scripted.stream->push_frame(transfer_frame(control_ch.key, BUS_KEY, OTHER));
     ASSERT_EVENTUALLY_EQ_F([&] { return st->is_authorized(BUS_KEY, OTHER); }, true);
     // The monitor read started before the transfer.
     this->scripted.control->reply(
@@ -6388,12 +6411,8 @@ TEST_F(ScriptedControlTest, SteadyTransfersDuringARetryLetItApply) {
     start([this] { this->scripted.control->reply({}, freighter::UNREACHABLE); });
     const auto st = this->states();
     ASSERT_TRUE(this->scripted.control->wait_for_reads(2));
-    for (synnax::channel::Key key = 1; key <= 5; key++) {
-        grpc::framer::StreamerResponse transfer;
-        *transfer.mutable_frame() = transfer_frame(control_ch.key, key, OTHER)
-                                        .to_proto();
-        this->scripted.stream->push(transfer);
-    }
+    for (synnax::channel::Key key = 1; key <= 5; key++)
+        this->scripted.stream->push_frame(transfer_frame(control_ch.key, key, OTHER));
     ASSERT_EVENTUALLY_EQ_F([&] { return held_by(*st, 5, OTHER); }, true);
     this->scripted.control->reply(
         {{.subject = OWNER, .resource = BUS_KEY, .authority = 200}}
