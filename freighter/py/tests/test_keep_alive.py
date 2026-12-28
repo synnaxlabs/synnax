@@ -657,6 +657,21 @@ class TestAsyncStream:
             await stream.receive()
         assert link.waits == pytest.approx([_WAIT] * 8)
 
+    async def test_slow_caller(
+        self, server: tuple[URL, _Server], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should fail an overdue stream at the sixth look of a caller, such as a
+        writer, that looks once per second and never waits."""
+        stream = await _async(server[0]).stream("/", Empty, Empty)
+        link = _Link(stream, *[1.0] * 6)
+        monkeypatch.setattr(websocket, "_recv_within", link.recv_within)
+        for _ in range(5):
+            with pytest.raises(TimeoutError):
+                await stream.receive(timeout=0)
+        with pytest.raises(Unreachable, match="no keep-alive"):
+            await stream.receive(timeout=0)
+        assert max(link.waits) <= 0
+
     async def test_paused_reader(self, server: tuple[URL, _Server]) -> None:
         """Should not fail a healthy stream whose loop blocks past the timeout."""
         url, s = server
