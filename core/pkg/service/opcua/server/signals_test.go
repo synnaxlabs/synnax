@@ -38,7 +38,6 @@ var _ = Describe("Signals", Ordered, func() {
 		svc = MustOpen(server.OpenService(ctx, server.ServiceConfig{
 			DB:     env.Node.DB,
 			Status: env.Status,
-			Secret: secrets,
 			Certificate: MustOpen(
 				certificate.OpenService(ctx, certificate.ServiceConfig{
 					DB:      env.Node.DB,

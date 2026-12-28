@@ -25,6 +25,20 @@ cc_library(
 )
 
 cc_library(
+    name = "input",
+    hdrs = ["input.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//client/cpp/channel",
+        "//client/cpp/scale",
+        "//driver/errors",
+        "//x/cpp/curve",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+    ],
+)
+
+cc_library(
     name = "common",
     hdrs = [
         "block.h",
@@ -34,13 +48,16 @@ cc_library(
         "factory.h",
         "read_task.h",
         "sample_clock.h",
+        "scaler.h",
         "scan_task.h",
         "status.h",
         "sync.h",
+        "tare.h",
         "write_task.h",
     ],
     visibility = ["//visibility:public"],
     deps = [
+        ":input",
         "//client/cpp/channel",
         "//client/cpp/errors",
         "//client/cpp/framer",
@@ -52,9 +69,9 @@ cc_library(
         "//driver/errors",
         "//driver/pipeline",
         "//driver/task",
-        "//driver/transform",
         "//freighter/cpp:freighter",
         "//x/cpp/breaker",
+        "//x/cpp/curve",
         "//x/cpp/defer",
         "//x/cpp/errors",
         "//x/cpp/filter",
@@ -67,6 +84,17 @@ cc_library(
         "//x/cpp/thread",
         "@abseil-cpp//absl/log",
         "@abseil-cpp//absl/time",
+    ],
+)
+
+cc_binary(
+    name = "scaler_bench",
+    srcs = ["scaler_bench.cpp"],
+    deps = [
+        "//driver/common",
+        "//x/cpp/curve",
+        "//x/cpp/telem",
+        "@google_benchmark//:benchmark_main",
     ],
 )
 
@@ -87,23 +115,31 @@ cc_test(
         "command_log_test.cpp",
         "common_test.cpp",
         "data_types_test.cpp",
+        "input_test.cpp",
         "read_task_test.cpp",
         "sample_clock_test.cpp",
+        "scaler_test.cpp",
         "scan_task_test.cpp",
         "status_test.cpp",
         "sync_test.cpp",
+        "tare_test.cpp",
         "write_task_check_test.cpp",
         "write_task_test.cpp",
     ],
     deps = [
+        ":input",
         ":testutil",
+        "//client/cpp/scale",
+        "//client/cpp/scale/testutil",
         "//client/cpp/testutil",
         "//driver/bypass",
         "//driver/bypass/pipeline",
         "//driver/common",
+        "//driver/errors",
         "//driver/outbox/testutil",
         "//driver/pipeline/testutil",
         "//freighter/cpp:freighter",
+        "//x/cpp/curve",
         "//x/cpp/defer",
         "//x/cpp/sync",
         "//x/cpp/testutil",

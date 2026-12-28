@@ -86,7 +86,7 @@ func newBenchStreamerEnv(b *testing.B) *benchStreamerEnv {
 		Group:       records.group,
 	})
 	channelGraph = mustOpen(b, "channel calculation graph", channelGraph, err)
-	calc, err := calculation.OpenService(ctx, calculation.ServiceConfig{
+	calc, err := calculation.OpenService(calculation.ServiceConfig{
 		DB:           node.DB,
 		Framer:       node.Framer,
 		Writer:       writerSvc,
@@ -156,7 +156,6 @@ func openBenchRecords(b *testing.B, node testutil.Node) benchRecords {
 	calcSvc, err := calcsvc.OpenService(ctx, calcsvc.ServiceConfig{
 		DB:      node.DB,
 		Channel: channelSvc,
-		Framer:  node.Framer,
 	})
 	calcSvc = mustOpen(b, "calculation record service", calcSvc, err)
 	return benchRecords{

@@ -73,21 +73,6 @@ var _ = Describe("Service", func() {
 			Exec(ctx, db)).To(Succeed())
 		return s
 	}
-	createChannels := func(ctx SpecContext, count int) channel.Keys {
-		GinkgoHelper()
-		chs := make([]channel.Channel, count)
-		for i := range chs {
-			chs[i] = channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
-				DataType: telem.Float64T,
-				Virtual:  true,
-			}
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Channel.NewWriter(tx).CreateMany(ctx, &chs)
-		})).To(Succeed())
-		return channel.KeysFromChannels(chs)
-	}
 	createServer := func(ctx SpecContext, overrides ...func(*server.Server)) server.Server {
 		GinkgoHelper()
 		s := newServer(overrides...)
@@ -373,7 +358,7 @@ var _ = Describe("Service", func() {
 		}
 
 		It("Should rename the server and keep its reads", func(ctx SpecContext) {
-			chs := createChannels(ctx, 2)
+			chs := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 2))
 			s := createServer(ctx, func(s *server.Server) {
 				s.Reads = []server.Read{
 					{
@@ -397,7 +382,7 @@ var _ = Describe("Service", func() {
 		It(
 			"Should set the writes and return the normalized requests",
 			func(ctx SpecContext) {
-				ch := createChannels(ctx, 1)[0]
+				ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 1))[0]
 				s := createServer(ctx)
 				grantWrites(ctx, s.Rack)
 				testutil.GrantRetrieve(ctx, db, svc, u, channel.ResourceID(ch))

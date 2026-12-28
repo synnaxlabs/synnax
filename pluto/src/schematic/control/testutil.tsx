@@ -11,7 +11,7 @@ import type { PropsWithChildren, ReactElement } from "react";
 
 import { Provider, type ProviderProps } from "@/schematic/control/Provider";
 import { Control } from "@/telem/control";
-import { Diagram } from "@/vis/diagram";
+import { Mode } from "@/vis/diagram/testutil";
 
 export interface TestProviderProps
   extends PropsWithChildren, Pick<ProviderProps, "colors"> {
@@ -29,9 +29,7 @@ export const TestProvider = ({
 }: TestProviderProps): ReactElement => (
   <Control.Controller name="Schematic" authority={1} disabled={disabled}>
     <Provider colors={colors}>
-      <Diagram.Context value={{ ...Diagram.useContext(), editable }}>
-        {children}
-      </Diagram.Context>
+      <Mode editable={editable}>{children}</Mode>
     </Provider>
   </Control.Controller>
 );

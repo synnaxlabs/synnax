@@ -216,7 +216,7 @@ export const createLinePlotWrapper = async ({
     bindings: BINDINGS,
   });
   await loadLinePlot(wrapper, created.key);
-  return { key: created.key, wrapper, store };
+  return { key: created.key, project: created.project, wrapper, store };
 };
 
 // renderLinePlot creates a line plot on the server, mounts Component inside the panel
@@ -227,12 +227,18 @@ export const renderLinePlot = async (
   Component: ComponentType,
   options: RenderLinePlotOptions = {},
 ) => {
-  const { key, wrapper: Wrapper, store } = await createLinePlotWrapper(options);
+  const {
+    key,
+    project: projectKey,
+    wrapper: Wrapper,
+    store,
+  } = await createLinePlotWrapper(options);
   const { now } = options;
   const clock = () => now ?? TimeStamp.now();
   const { panelKey, tabKey } = await createResourceTab(
     client,
     lineplot.resourceID(key),
+    projectKey,
   );
   await primePanel(Wrapper, panelKey);
   // React counts a `use` read as a suspend even when it is cached. A sync act leaves

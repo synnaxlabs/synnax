@@ -10,6 +10,7 @@
 package kafka_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -18,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"uuid"
 
@@ -29,12 +31,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
 	"github.com/synnaxlabs/x/validate"
@@ -145,47 +149,6 @@ var _ = Describe("Read task", func() {
 		Expect(stat.Details.Cmd).To(Equal("cmd-3"))
 	})
 
-	It("Should stream the records of a full disk, and store again once it has room",
-		func(ctx SpecContext) {
-			data := createChannel(ctx, telem.Float64T)
-			dev := createCluster(ctx, clusterProperties())
-			topic := newTopic()
-			dt, t := configure(ctx, kafka.ReadConfig{
-				Device: new(dev.Key),
-				Topics: oneTopic(topic, stampedRecords(ctx, data)),
-			})
-			start(ctx, dt, t)
-			streamed, _ := openStreamer(ctx, data.Key())
-			// send produces a record, and waits until the task streams it.
-			send := func(second int) {
-				GinkgoHelper()
-				produceJSON(ctx, producer, topic, "", map[string]any{
-					"ts": float64(second) * 1e9, "v": float64(second),
-				})
-				var res framer.StreamerResponse
-				Eventually(streamed).WithTimeout(15 * time.Second).
-					Should(Receive(&res))
-				Expect(floats(res.Frame.Get(data.Key()).Series[0])).
-					To(Equal([]float64{float64(second)}))
-			}
-			setFull := func(full bool) {
-				GinkgoHelper()
-				disk.full.Store(full)
-				Eventually(layer.DiskFull).WithTimeout(15 * time.Second).
-					Should(Equal(full))
-			}
-			DeferCleanup(setFull, false)
-			send(10)
-			setFull(true)
-			send(11)
-			send(12)
-			setFull(false)
-			send(13)
-			Expect(floats(expectStored(ctx, data.Key(), 2))).
-				To(Equal([]float64{10, 13}))
-			Expect(taskStatus(ctx, t).Details.Running).To(BeTrue())
-		})
-
 	// fieldRecords returns the records of a topic that read the field key of m into
 	// data.
 	fieldRecords := func(
@@ -276,6 +239,48 @@ var _ = Describe("Read task", func() {
 		produceValue(ctx, topic, []byte{0x10, 0x01})
 		Expect(expectStored(ctx, data.Key(), 1).ValueAt[uint16](0)).
 			To(Equal(uint16(272)))
+	})
+
+	// scaledRecords returns stampedRecords that scale /v with a slope of 125.
+	scaledRecords := func(
+		ctx context.Context,
+		data channel.Channel,
+	) []kafka.ReadRecord {
+		GinkgoHelper()
+		records := stampedRecords(ctx, data)
+		records[0].Messages[0].Bindings[0].Scale = new(
+			MustSucceed(scaletestutil.Create(ctx, db, icdSvc.Scales(), "")),
+		)
+		return records
+	}
+
+	It("Should scale a field, and warn of what its channel does not hold", func(
+		ctx SpecContext,
+	) {
+		data := createChannel(ctx, telem.Int8T)
+		dev := createCluster(ctx, clusterProperties())
+		topic := newTopic()
+		dt, t := configure(ctx, kafka.ReadConfig{
+			Device: new(dev.Key), Topics: oneTopic(topic, scaledRecords(ctx, data)),
+		})
+		expectWarning := func(message string) {
+			GinkgoHelper()
+			Eventually(func() task.Status { return taskStatus(ctx, t) }).
+				WithTimeout(15 * time.Second).Should(And(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", Equal(message)),
+				HaveField("Description", ContainSubstring(
+					"channel %s (int8)", data.Name,
+				)),
+			))
+		}
+		start(ctx, dt, t)
+		expectWarning("Scaled values lose their fraction")
+		produceJSON(ctx, producer, topic, "", map[string]any{"ts": 10e9, "v": 0.5})
+		produceJSON(ctx, producer, topic, "", map[string]any{"ts": 11e9, "v": 2})
+		Expect(expectStored(ctx, data.Key(), 2)).
+			To(MatchSeriesData(telem.NewSeriesV[int8](62, 127)))
+		expectWarning("Scaled values do not fit")
 	})
 
 	// unstampedRecords returns the records of a topic that read /v into data and no
@@ -495,6 +500,732 @@ var _ = Describe("Read task", func() {
 		DeferCleanup(release)
 		return writing, release
 	}
+
+	Describe("A full disk", func() {
+		setFull := func(full bool) {
+			GinkgoHelper()
+			disk.full.Store(full)
+			Eventually(layer.DiskFull).WithTimeout(15 * time.Second).
+				Should(Equal(full))
+		}
+		BeforeEach(func() { DeferCleanup(setFull, false) })
+
+		// record returns a record of topic with the given partition and key, stamped
+		// second and with that value.
+		record := func(topic string, partition int32, key string, second int) *kgo.Record {
+			GinkgoHelper()
+			return &kgo.Record{
+				Topic:     topic,
+				Partition: partition,
+				Key:       []byte(key),
+				Timestamp: time.Unix(int64(second), 0),
+				Value: MustSucceed(json.Marshal(map[string]any{
+					"ts": float64(second) * 1e9, "v": float64(second),
+				})),
+			}
+		}
+		// produce sends recs to the partitions that they name.
+		produce := func(ctx context.Context, recs ...*kgo.Record) {
+			GinkgoHelper()
+			cl := newKafkaClient(
+				kgo.RecordPartitioner(kgo.ManualPartitioner()),
+				kgo.ProducerBatchCompression(kgo.NoCompression()),
+			)
+			Expect(cl.ProduceSync(ctx, recs...).FirstErr()).To(Succeed())
+		}
+		expectStreamed := func(
+			streamed <-chan framer.StreamerResponse,
+			key channel.Key,
+			second int,
+		) {
+			GinkgoHelper()
+			var res framer.StreamerResponse
+			Eventually(streamed).WithTimeout(15 * time.Second).Should(Receive(&res))
+			Expect(floats(res.Frame.Get(key).Series[0])).
+				To(Equal([]float64{float64(second)}))
+		}
+		// commit returns the committed offset of a partition, with its metadata.
+		commit := func(
+			ctx context.Context,
+			group, topic string,
+			partition int32,
+		) func(Gomega) kadm.Offset {
+			return func(g Gomega) kadm.Offset {
+				res, err := kadm.NewClient(producer).
+					FetchOffsetsForTopics(ctx, group, topic)
+				g.Expect(err).ToNot(HaveOccurred())
+				o, ok := res.Lookup(topic, partition)
+				g.Expect(ok).To(BeTrue())
+				return o.Offset
+			}
+		}
+		haveCommit := func(at int64, gap string) OmegaMatcher {
+			return And(HaveField("At", at), HaveField("Metadata", gap))
+		}
+		// haveCommitOnly matches a commit that names no gap. The client then writes
+		// metadata of its own.
+		haveCommitOnly := func(at int64) OmegaMatcher {
+			return And(
+				HaveField("At", at),
+				HaveField("Metadata", Not(HavePrefix("synnax"))),
+			)
+		}
+		stopTask := func(ctx context.Context, dt driver.Task, t task.Task) {
+			GinkgoHelper()
+			Expect(dt.Exec(ctx, task.Command{Task: t.Key, Type: "stop", Key: "cmd-3"})).
+				To(Succeed())
+		}
+
+		// reading is a task that reads topic into data.
+		type reading struct {
+			driver.Task
+			task     task.Task
+			topic    string
+			group    string
+			data     channel.Channel
+			streamed <-chan framer.StreamerResponse
+		}
+		openWith := func(
+			ctx context.Context,
+			partitions int32,
+			records func(context.Context, channel.Channel) []kafka.ReadRecord,
+		) reading {
+			GinkgoHelper()
+			r := reading{data: createChannel(ctx, telem.Float64T), topic: uniqueTopic()}
+			Expect(cluster.CreateTopic(r.topic, partitions, nil)).To(Succeed())
+			r.group = "group-" + r.topic
+			dev := createCluster(ctx, clusterProperties())
+			r.Task, r.task = configure(ctx, kafka.ReadConfig{
+				Device: new(dev.Key),
+				Topics: oneTopic(r.topic, records(ctx, r.data)),
+				Group:  r.group,
+			})
+			r.streamed = openStreamer(ctx, r.data.Key())
+			return r
+		}
+		open := func(ctx context.Context, partitions int32) reading {
+			GinkgoHelper()
+			return openWith(ctx, partitions, stampedRecords)
+		}
+		// send produces a record for each of seconds, and waits until the task streams
+		// it.
+		send := func(ctx context.Context, r reading, seconds ...int) {
+			GinkgoHelper()
+			for _, second := range seconds {
+				produce(ctx, record(r.topic, 0, "", second))
+				expectStreamed(r.streamed, r.data.Key(), second)
+			}
+		}
+		// openGap starts the task of r, fills the disk after a stored record, and
+		// streams two records that it does not store.
+		openGap := func(ctx context.Context, r reading) {
+			GinkgoHelper()
+			start(ctx, r.Task, r.task)
+			send(ctx, r, 10)
+			setFull(true)
+			send(ctx, r, 11, 12)
+		}
+		expectValues := func(ctx context.Context, r reading, values ...float64) {
+			GinkgoHelper()
+			Expect(floats(expectStored(ctx, r.data.Key(), int64(len(values))))).
+				To(Equal(values))
+		}
+
+		It("Should stream the records, and store them once it has room", func(
+			ctx SpecContext,
+		) {
+			r := open(ctx, 1)
+			openGap(ctx, r)
+			Eventually(commit(ctx, r.group, r.topic, 0)).
+				WithTimeout(15 * time.Second).
+				Should(haveCommit(3, "synnax1:1-3"))
+			setFull(false)
+			send(ctx, r, 13)
+			expectValues(ctx, r, 10, 11, 12, 13)
+			Expect(storedTimes(ctx, r.data.Key())).To(Equal([]telem.TimeStamp{
+				10 * telem.SecondTS, 11 * telem.SecondTS,
+				12 * telem.SecondTS, 13 * telem.SecondTS,
+			}))
+			Eventually(commit(ctx, r.group, r.topic, 0)).
+				WithTimeout(15 * time.Second).Should(haveCommitOnly(4))
+			send(ctx, r, 14)
+			expectValues(ctx, r, 10, 11, 12, 13, 14)
+			Expect(taskStatus(ctx, r.task).Message).To(Equal("Started task"))
+			Expect(taskStatus(ctx, r.task).Details.Running).To(BeTrue())
+		})
+
+		It("Should scale the records that it streams and the ones it stores later",
+			func(ctx SpecContext) {
+				r := openWith(ctx, 1, scaledRecords)
+				start(ctx, r.Task, r.task)
+				sendScaled := func(second int) {
+					GinkgoHelper()
+					produce(ctx, record(r.topic, 0, "", second))
+					expectStreamed(r.streamed, r.data.Key(), 125*second)
+				}
+				sendScaled(10)
+				setFull(true)
+				sendScaled(11)
+				sendScaled(12)
+				setFull(false)
+				sendScaled(13)
+				expectValues(ctx, r, 1250, 1375, 1500, 1625)
+			},
+		)
+
+		It("Should store the records after a restart on the full disk", func(
+			ctx SpecContext,
+		) {
+			r := open(ctx, 1)
+			openGap(ctx, r)
+			stopTask(ctx, r.Task, r.task)
+			Expect(commit(ctx, r.group, r.topic, 0)(Default)).
+				To(haveCommit(3, "synnax1:1-3"))
+			start(ctx, r.Task, r.task)
+			// A fill that failed for another reason would warn by then.
+			Consistently(r.streamed).WithTimeout(2500 * time.Millisecond).
+				ShouldNot(Receive())
+			Expect(taskStatus(ctx, r.task).Message).To(Equal("Started task"))
+			Expect(commit(ctx, r.group, r.topic, 0)(Default)).
+				To(haveCommit(3, "synnax1:1-3"))
+			setFull(false)
+			expectValues(ctx, r, 10, 11, 12)
+			Eventually(commit(ctx, r.group, r.topic, 0)).
+				WithTimeout(15 * time.Second).Should(haveCommitOnly(3))
+			send(ctx, r, 13)
+			expectValues(ctx, r, 10, 11, 12, 13)
+		})
+
+		It("Should store the records that came out of time order", func(
+			ctx SpecContext,
+		) {
+			r := open(ctx, 1)
+			start(ctx, r.Task, r.task)
+			send(ctx, r, 10)
+			setFull(true)
+			produce(ctx, record(r.topic, 0, "", 12), record(r.topic, 0, "", 11))
+			Eventually(commit(ctx, r.group, r.topic, 0)).
+				WithTimeout(15 * time.Second).
+				Should(haveCommit(3, "synnax1:1-3"))
+			setFull(false)
+			produce(ctx, record(r.topic, 0, "", 13))
+			expectValues(ctx, r, 10, 11, 12, 13)
+		})
+
+		It("Should skip a new record from before the records that it stores", func(
+			ctx SpecContext,
+		) {
+			r := open(ctx, 1)
+			openGap(ctx, r)
+			stopTask(ctx, r.Task, r.task)
+			setFull(false)
+			writing, release := holdWrite(r.data.Key())
+			start(ctx, r.Task, r.task)
+			Eventually(writing).WithTimeout(15 * time.Second).Should(BeClosed())
+			produce(ctx, record(r.topic, 0, "", 11), record(r.topic, 0, "", 13))
+			release()
+			expectStreamed(r.streamed, r.data.Key(), 13)
+			expectValues(ctx, r, 10, 11, 12, 13)
+			Expect(taskStatus(ctx, r.task).Details.Running).To(BeTrue())
+		})
+
+		// pad gives each of recs 900 kB, so that a fill needs more than one fetch.
+		pad := func(recs []*kgo.Record) {
+			padding := bytes.Repeat([]byte(" "), 900_000)
+			for _, rec := range recs {
+				rec.Value = append(rec.Value, padding...)
+			}
+		}
+		seconds := func(from, end int) (values []float64) {
+			for second := from; second < end; second++ {
+				values = append(values, float64(second))
+			}
+			return values
+		}
+		// openLongGap leaves a stopped task with a gap of 11 MB, from second 11 to 34,
+		// which a fill reads in fetches of a few records. The Kafka timestamps start at
+		// second 11, one every step. The records of late go before the last one.
+		openLongGap := func(
+			ctx context.Context,
+			r reading,
+			step time.Duration,
+			late ...*kgo.Record,
+		) {
+			GinkgoHelper()
+			start(ctx, r.Task, r.task)
+			send(ctx, r, 10)
+			setFull(true)
+			recs := make([]*kgo.Record, 24)
+			for i := range recs {
+				recs[i] = record(r.topic, 0, "", 11+i)
+				recs[i].Timestamp = time.Unix(11, 0).Add(time.Duration(i) * step)
+				if i%2 == 0 {
+					pad(recs[i : i+1])
+				}
+			}
+			produce(ctx, slices.Insert(recs, len(recs)-1, late...)...)
+			Eventually(func() float64 {
+				var last float64
+				for {
+					select {
+					case res := <-r.streamed:
+						for _, s := range res.Frame.Get(r.data.Key()).Series {
+							last = s.ValueAt[float64](-1)
+						}
+					default:
+						return last
+					}
+				}
+			}).WithTimeout(15 * time.Second).Should(BeEquivalentTo(34))
+			stopTask(ctx, r.Task, r.task)
+			setFull(false)
+		}
+
+		// stopInFill starts the task of r, and stops it in the first write of a fill.
+		stopInFill := func(ctx context.Context, r reading) {
+			GinkgoHelper()
+			writing, release := holdWrite(r.data.Key())
+			start(ctx, r.Task, r.task)
+			Eventually(writing).WithTimeout(15 * time.Second).Should(BeClosed())
+			stopped := make(chan error, 1)
+			go func() { stopped <- r.Stop(ctx) }()
+			Consistently(stopped).WithTimeout(100 * time.Millisecond).
+				ShouldNot(Receive())
+			release()
+			Eventually(stopped).WithTimeout(15 * time.Second).Should(Receive(Succeed()))
+		}
+
+		It("Should store all records of one Kafka timestamp when it stops", func(
+			ctx SpecContext,
+		) {
+			r := openWith(ctx, 1, unstampedRecords)
+			openLongGap(ctx, r, 0)
+			stopInFill(ctx, r)
+			start(ctx, r.Task, r.task)
+			expectValues(ctx, r, seconds(10, 35)...)
+			Expect(storedTimes(ctx, r.data.Key())[1:3]).To(Equal([]telem.TimeStamp{
+				11 * telem.SecondTS, 11*telem.SecondTS + 1,
+			}))
+		})
+
+		It("Should go on with the records after a stop in the middle", func(
+			ctx SpecContext,
+		) {
+			r := open(ctx, 1)
+			openLongGap(ctx, r, time.Second)
+			stopInFill(ctx, r)
+			Expect(stored(ctx, r.data.Key()).Len()).
+				To(And(BeNumerically(">", 1), BeNumerically("<", 25)))
+			start(ctx, r.Task, r.task)
+			expectValues(ctx, r, seconds(10, 35)...)
+			Eventually(commit(ctx, r.group, r.topic, 0)).
+				WithTimeout(15 * time.Second).Should(haveCommitOnly(25))
+		})
+
+		It("Should store the records around other data of their time", func(
+			ctx SpecContext,
+		) {
+			r := open(ctx, 1)
+			openLongGap(ctx, r, time.Second)
+			want := seconds(10, 35)
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           channel.Keys{r.data.Key()},
+				Start:          11 * telem.SecondTS,
+				ControlSubject: testSubject,
+			}))
+			// Each sample gets a stretch of its own, which holds no time around it.
+			for _, second := range seconds(11, 34) {
+				between := second + 0.5
+				at := []telem.TimeStamp{
+					telem.TimeStamp(between * float64(telem.SecondTS)),
+				}
+				fr := timed(w, r.data, at, telem.NewSeriesV(between))
+				Expect(w.Write(fr)).To(BeTrue())
+				Expect(w.EndDomain(channel.Keys{w.Clocks()[r.data.Key()]})).To(BeTrue())
+				want = append(want, between)
+			}
+			Expect(w.Close()).To(Succeed())
+			slices.Sort(want)
+			start(ctx, r.Task, r.task)
+			expectValues(ctx, r, want...)
+		})
+
+		It("Should go on with the records when the disk fills in the middle", func(
+			ctx SpecContext,
+		) {
+			r := open(ctx, 1)
+			openLongGap(ctx, r, time.Second)
+			writing, release := holdWrite(r.data.Key())
+			start(ctx, r.Task, r.task)
+			Eventually(writing).WithTimeout(15 * time.Second).Should(BeClosed())
+			setFull(true)
+			release()
+			Consistently(func() int64 { return stored(ctx, r.data.Key()).Len() }).
+				WithTimeout(500 * time.Millisecond).Should(BeNumerically("<", 25))
+			setFull(false)
+			expectValues(ctx, r, seconds(10, 35)...)
+			Expect(taskStatus(ctx, r.task).Details.Running).To(BeTrue())
+		})
+
+		It("Should store the records of a message that ended at the next start", func(
+			ctx SpecContext,
+		) {
+			topic := newTopic()
+			dev := createCluster(ctx, clusterProperties())
+			a := createChannel(ctx, telem.Float64T)
+			b := createChannel(ctx, telem.Float64T)
+			recs := make([]kafka.ReadRecord, 0, 2)
+			for key, ch := range map[string]channel.Channel{"a": a, "b": b} {
+				rec := stampedRecords(ctx, ch)[0]
+				rec.RecordKey = key
+				recs = append(recs, rec)
+			}
+			dt, t := configure(ctx, kafka.ReadConfig{
+				Device: new(dev.Key), Topics: oneTopic(topic, recs),
+			})
+			start(ctx, dt, t)
+			streamA := openStreamer(ctx, a.Key())
+			streamB := openStreamer(ctx, b.Key())
+			produce(ctx, record(topic, 0, "a", 10), record(topic, 0, "b", 10))
+			expectStored(ctx, a.Key(), 1)
+			expectStored(ctx, b.Key(), 1)
+			expectStreamed(streamA, a.Key(), 10)
+			expectStreamed(streamB, b.Key(), 10)
+			setFull(true)
+			produce(ctx, record(topic, 0, "a", 11), record(topic, 0, "b", 11))
+			expectStreamed(streamA, a.Key(), 11)
+			expectStreamed(streamB, b.Key(), 11)
+			setFull(false)
+			produce(ctx, record(topic, 0, "b", 13))
+			Expect(floats(expectStored(ctx, b.Key(), 3))).
+				To(Equal([]float64{10, 11, 13}))
+			// The records of a wait. A fill that failed on them would warn by then.
+			Consistently(func() string { return taskStatus(ctx, t).Message }).
+				WithTimeout(2500 * time.Millisecond).Should(Equal("Started task"))
+			Expect(floats(stored(ctx, a.Key()))).To(Equal([]float64{10}))
+			stopTask(ctx, dt, t)
+			setFull(true)
+			start(ctx, dt, t)
+			// The live writer then holds the time of b alone.
+			produce(ctx, record(topic, 0, "b", 14))
+			expectStreamed(streamB, b.Key(), 13)
+			expectStreamed(streamB, b.Key(), 14)
+			setFull(false)
+			Expect(floats(expectStored(ctx, a.Key(), 2))).To(Equal([]float64{10, 11}))
+			Expect(floats(stored(ctx, b.Key()))).To(Equal([]float64{10, 11, 13}))
+		})
+
+		It("Should store the records of two partitions of one message in order", func(
+			ctx SpecContext,
+		) {
+			r := open(ctx, 2)
+			start(ctx, r.Task, r.task)
+			send(ctx, r, 10)
+			setFull(true)
+			// A fill reads the records of partition 1 in one fetch, and those of
+			// partition 0 in one fetch each.
+			for second := 11; second < 19; second++ {
+				rec := record(r.topic, int32(second%2), "", second)
+				if rec.Partition == 0 {
+					pad([]*kgo.Record{rec})
+				}
+				produce(ctx, rec)
+				expectStreamed(r.streamed, r.data.Key(), second)
+			}
+			setFull(false)
+			produce(ctx, record(r.topic, 1, "", 19))
+			expectValues(ctx, r, seconds(10, 20)...)
+		})
+
+		// failGroup answers each request of key for the group of r with err, until the
+		// returned function runs or the spec ends.
+		failGroup := func(r reading, key kmsg.Key, err *kerr.Error) (stop func()) {
+			fault := cluster.Fault(kfake.Fault{
+				Keys: []kmsg.Key{key}, Group: r.group, Err: err, Count: -1,
+			})
+			DeferCleanup(fault.Remove)
+			return fault.Remove
+		}
+
+		// openMoved streams the records 11 and 12 of two partitions on the full disk,
+		// and moves the partition id to another member, which runs until leave.
+		openMoved := func(ctx context.Context, r reading) (id int32, leave func()) {
+			GinkgoHelper()
+			setFull(true)
+			produce(ctx, record(r.topic, 0, "", 11))
+			expectStreamed(r.streamed, r.data.Key(), 11)
+			produce(ctx, record(r.topic, 1, "", 12))
+			expectStreamed(r.streamed, r.data.Key(), 12)
+			moved := make(chan int32, 2)
+			other := MustSucceed(kgo.NewClient(
+				kgo.SeedBrokers(cluster.ListenAddrs()...),
+				kgo.ConsumerGroup(r.group),
+				kgo.ConsumeTopics(r.topic),
+				kgo.DisableAutoCommit(),
+				kgo.OnPartitionsAssigned(
+					func(_ context.Context, _ *kgo.Client, added map[string][]int32) {
+						for _, id := range added[r.topic] {
+							moved <- id
+						}
+					},
+				),
+			))
+			DeferCleanup(other.Close)
+			Eventually(moved).WithTimeout(15 * time.Second).Should(Receive(&id))
+			return id, other.Close
+		}
+
+		It("Should store the records of a partition that moved and came back", func(
+			ctx SpecContext,
+		) {
+			r := open(ctx, 2)
+			start(ctx, r.Task, r.task)
+			send(ctx, r, 10)
+			id, leave := openMoved(ctx, r)
+			at := []int64{2, 1}[id]
+			Expect(commit(ctx, r.group, r.topic, id)(Default)).
+				To(haveCommit(at, fmt.Sprintf("synnax1:%d-%d", at-1, at)))
+			setFull(false)
+			produce(ctx, record(r.topic, 1-id, "", 13))
+			expectValues(ctx, r, 10, 11, 12, 13)
+			leave()
+			produce(ctx, record(r.topic, id, "", 14))
+			expectValues(ctx, r, 10, 11, 12, 13, 14)
+			Eventually(commit(ctx, r.group, r.topic, id)).
+				WithTimeout(15 * time.Second).Should(haveCommitOnly(at + 1))
+			Expect(taskStatus(ctx, r.task).Details.Running).To(BeTrue())
+		})
+
+		It("Should store the records of a partition that moved with no commit", func(
+			ctx SpecContext,
+		) {
+			r := open(ctx, 2)
+			start(ctx, r.Task, r.task)
+			send(ctx, r, 10)
+			allowCommits := failGroup(r, kmsg.OffsetCommit, kerr.NetworkException)
+			id, leave := openMoved(ctx, r)
+			Expect(commit(ctx, r.group, r.topic, id)(Default)).
+				To(HaveField("Metadata", Not(HavePrefix("synnax"))))
+			allowCommits()
+			leave()
+			produce(ctx, record(r.topic, id, "", 13))
+			expectStreamed(r.streamed, r.data.Key(), 13)
+			setFull(false)
+			produce(ctx, record(r.topic, id, "", 14))
+			expectValues(ctx, r, 10, 11, 12, 13, 14)
+		})
+
+		It("Should store the records of a group session lost before a commit", func(
+			ctx SpecContext,
+		) {
+			r := open(ctx, 1)
+			start(ctx, r.Task, r.task)
+			send(ctx, r, 10)
+			Eventually(commit(ctx, r.group, r.topic, 0)).
+				WithTimeout(15 * time.Second).Should(haveCommitOnly(1))
+			allowCommits := failGroup(r, kmsg.OffsetCommit, kerr.NetworkException)
+			setFull(true)
+			send(ctx, r, 11, 12)
+			allowHeartbeats := failGroup(r, kmsg.Heartbeat, kerr.NetworkException)
+			Eventually(func() string { return taskStatus(ctx, r.task).Message }).
+				WithTimeout(15 * time.Second).
+				Should(Equal("Lost connection to cluster"))
+			allowHeartbeats()
+			allowCommits()
+			Eventually(commit(ctx, r.group, r.topic, 0)).
+				WithTimeout(15 * time.Second).
+				Should(haveCommit(3, "synnax1:1-3"))
+			setFull(false)
+			send(ctx, r, 13)
+			expectValues(ctx, r, 10, 11, 12, 13)
+		})
+
+		It("Should warn while it cannot save the records", func(ctx SpecContext) {
+			r := open(ctx, 1)
+			openGap(ctx, r)
+			stopTask(ctx, r.Task, r.task)
+			var refuse atomic.Bool
+			refuse.Store(true)
+			control(
+				kmsg.ListOffsets,
+				func(req kmsg.Request) (kmsg.Response, error, bool) {
+					cluster.KeepControl()
+					list, ok := req.(*kmsg.ListOffsetsRequest)
+					if !ok {
+						return nil, errors.Newf("list request is a %T", req), true
+					}
+					if !refuse.Load() || !slices.ContainsFunc(
+						list.Topics,
+						func(rt kmsg.ListOffsetsRequestTopic) bool {
+							return rt.Topic == r.topic
+						},
+					) {
+						return nil, nil, false
+					}
+					part := kmsg.NewListOffsetsResponseTopicPartition()
+					part.ErrorCode = kerr.UnknownServerError.Code
+					topic := kmsg.NewListOffsetsResponseTopic()
+					topic.Topic, topic.Partitions = r.topic, append(
+						topic.Partitions, part,
+					)
+					res := kmsg.NewPtrListOffsetsResponse()
+					res.Version, res.Topics = list.Version, append(res.Topics, topic)
+					return res, nil, true
+				},
+			)
+			setFull(false)
+			start(ctx, r.Task, r.task)
+			current := func() task.Status { return taskStatus(ctx, r.task) }
+			Eventually(current).WithTimeout(15 * time.Second).Should(And(
+				HaveField("Variant", status.VariantWarning),
+				HaveField(
+					"Message", "Failed to save records from the time of the full disk",
+				),
+				HaveField("Description", And(
+					ContainSubstring("listing the oldest record of "+r.topic+"/0"),
+					HaveSuffix(". The task tries again."),
+				)),
+				HaveField("Details.Running", true),
+			))
+			send(ctx, r, 13)
+			refuse.Store(false)
+			expectValues(ctx, r, 10, 11, 12, 13)
+			Eventually(current).WithTimeout(15 * time.Second).
+				Should(HaveField("Message", "Started task"))
+		})
+
+		// deleteBefore deletes the records of r from before the offset before.
+		deleteBefore := func(ctx context.Context, r reading, before int64) {
+			GinkgoHelper()
+			var offsets kadm.Offsets
+			offsets.AddOffset(r.topic, 0, before, -1)
+			res := MustSucceed(kadm.NewClient(producer).DeleteRecords(ctx, offsets))
+			Expect(res.Error()).To(Succeed())
+		}
+
+		DescribeTable(
+			"Should report the records that are out of time order",
+			func(ctx SpecContext, before int64, message, deleted string) {
+				r := open(ctx, 1)
+				late := record(r.topic, 0, "", 33)
+				late.Value = []byte(`{"ts": 12500000000, "v": 12.5}`)
+				openLongGap(ctx, r, time.Second, late)
+				deleteBefore(ctx, r, before)
+				start(ctx, r.Task, r.task)
+				// The first record is at offset 0, and is stored.
+				values := slices.Insert(seconds(10+int(before), 35), 0, 10)
+				expectValues(ctx, r, values...)
+				Eventually(func() task.Status { return taskStatus(ctx, r.task) }).
+					WithTimeout(15 * time.Second).
+					Should(And(
+						HaveField("Variant", status.VariantWarning),
+						HaveField("Message", message),
+						HaveField(
+							"Description",
+							deleted+"The task did not save up to 1 records that are "+
+								"out of time order. It can have reported some of them "+
+								"before.",
+						),
+						HaveField("Details.Running", true),
+					))
+			},
+			Entry(
+				"alone",
+				int64(1),
+				"Skipped records from the time of the full disk",
+				"",
+			),
+			Entry("beside deleted ones", int64(2),
+				"Lost records from the time of the full disk",
+				"Kafka deleted up to 1 records before the task could save them. "+
+					"To keep records longer, raise the retention time of the topic. ",
+			),
+		)
+
+		DescribeTable("Should report the records that Kafka deleted first",
+			func(ctx SpecContext, before int64, lost int, values ...float64) {
+				r := open(ctx, 1)
+				openGap(ctx, r)
+				stopTask(ctx, r.Task, r.task)
+				deleteBefore(ctx, r, before)
+				setFull(false)
+				start(ctx, r.Task, r.task)
+				expectValues(ctx, r, values...)
+				Eventually(func() task.Status { return taskStatus(ctx, r.task) }).
+					WithTimeout(15 * time.Second).
+					Should(And(
+						HaveField("Variant", status.VariantWarning),
+						HaveField(
+							"Message", "Lost records from the time of the full disk",
+						),
+						HaveField("Description", ContainSubstring(
+							"Kafka deleted up to %d records", lost,
+						)),
+						HaveField("Details.Running", true),
+					))
+				Eventually(commit(ctx, r.group, r.topic, 0)).
+					WithTimeout(15 * time.Second).Should(haveCommitOnly(3))
+			},
+			Entry("some of them", int64(2), 1, 10., 12.),
+			Entry("all of them", int64(3), 2, 10.),
+		)
+
+		DescribeTable("Should store nothing for the metadata of another commit",
+			func(ctx SpecContext, metadata string) {
+				r := open(ctx, 1)
+				produce(ctx, record(r.topic, 0, "", 10), record(r.topic, 0, "", 11))
+				offsets := make(kadm.Offsets)
+				offsets.Add(kadm.Offset{
+					Topic: r.topic, At: 1, LeaderEpoch: -1, Metadata: metadata,
+				})
+				Expect(kadm.NewClient(producer).
+					CommitAllOffsets(ctx, r.group, offsets)).To(Succeed())
+				start(ctx, r.Task, r.task)
+				expectStreamed(r.streamed, r.data.Key(), 11)
+				stopTask(ctx, r.Task, r.task)
+				Expect(floats(stored(ctx, r.data.Key()))).To(Equal([]float64{11}))
+				Expect(commit(ctx, r.group, r.topic, 0)(Default)).
+					To(haveCommitOnly(2))
+			},
+			Entry("none", ""),
+			Entry("text of another program", "0-1"),
+			Entry("another form", "synnax2:0-1"),
+			Entry("no end", "synnax1:0"),
+			Entry("a start that is no number", "synnax1:a-1"),
+			Entry("an end that is no number", "synnax1:0-b"),
+			Entry("a negative start", "synnax1:-1-1"),
+			Entry("no record", "synnax1:1-1"),
+		)
+
+		It("Should keep its gap as it is when the task saves no data", func(
+			ctx SpecContext,
+		) {
+			data := createChannel(ctx, telem.Float64T)
+			dev := createCluster(ctx, clusterProperties())
+			topic := newTopic()
+			produce(ctx, record(topic, 0, "", 9))
+			offsets := make(kadm.Offsets)
+			offsets.Add(kadm.Offset{
+				Topic: topic, At: 1, LeaderEpoch: -1, Metadata: "synnax1:0-1",
+			})
+			Expect(kadm.NewClient(producer).
+				CommitAllOffsets(ctx, "group-"+topic, offsets)).To(Succeed())
+			dt, t := configure(ctx, kafka.ReadConfig{
+				Device:             new(dev.Key),
+				Topics:             oneTopic(topic, stampedRecords(ctx, data)),
+				Group:              "group-" + topic,
+				DataSavingDisabled: true,
+			})
+			start(ctx, dt, t)
+			streamed := openStreamer(ctx, data.Key())
+			setFull(true)
+			produce(ctx, record(topic, 0, "", 10))
+			expectStreamed(streamed, data.Key(), 10)
+			stopTask(ctx, dt, t)
+			Expect(commit(ctx, "group-"+topic, topic, 0)(Default)).
+				To(haveCommit(2, "synnax1:0-1"))
+		})
+	})
 
 	It(
 		"Should finish the write in progress when the task stops",

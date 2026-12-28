@@ -20,6 +20,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	device "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
 	"github.com/synnaxlabs/x/errors"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
@@ -194,32 +195,6 @@ const (
 	ForceSensitivityUnitsMVoltsPerNewton ForceSensitivityUnits = v3.ForceSensitivityUnitsMVoltsPerNewton
 	// ForceSensitivityUnitsMVoltsPerPound is millivolts per pound.
 	ForceSensitivityUnitsMVoltsPerPound ForceSensitivityUnits = v3.ForceSensitivityUnitsMVoltsPerPound
-)
-
-// PressureUnits are the engineering units for a pressure measurement.
-type PressureUnits = v3.PressureUnits
-
-const (
-	// PressureUnitsPoundsPerSquareInch is pounds per square inch.
-	PressureUnitsPoundsPerSquareInch PressureUnits = v3.PressureUnitsPoundsPerSquareInch
-	// PressureUnitsPascals is pascals.
-	PressureUnitsPascals PressureUnits = v3.PressureUnitsPascals
-	// PressureUnitsBar is bar.
-	PressureUnitsBar PressureUnits = v3.PressureUnitsBar
-)
-
-// TorqueUnits are the engineering units for a torque measurement.
-type TorqueUnits = v3.TorqueUnits
-
-const (
-	// TorqueUnitsNewtonMeters is newton meters.
-	TorqueUnitsNewtonMeters TorqueUnits = v3.TorqueUnitsNewtonMeters
-	// TorqueUnitsInchOunces is inch-ounces.
-	TorqueUnitsInchOunces TorqueUnits = v3.TorqueUnitsInchOunces
-	// TorqueUnitsInchPounds is inch-pounds.
-	TorqueUnitsInchPounds TorqueUnits = v3.TorqueUnitsInchPounds
-	// TorqueUnitsFootPounds is foot-pounds.
-	TorqueUnitsFootPounds TorqueUnits = v3.TorqueUnitsFootPounds
 )
 
 // ResistanceConfig selects the number of wires used for a resistance measurement.
@@ -529,9 +504,10 @@ type PolynomialScale = v3.PolynomialScale
 // NoneScale applies no scaling; the raw value is used directly.
 type NoneScale = v3.NoneScale
 
-// MinMaxVal bounds the expected signal range in scaled units.
+// MinMaxVal bounds the expected signal range.
 type MinMaxVal struct {
-	// Range is the expected signal range, in scaled units.
+	// Range is the expected range of the signal. An input has it in the unit of its
+	// reading, before its scale, and an output in the unit of its command.
 	Range spatial.ClosedBounds `json:"range" msgpack:"range"`
 }
 
@@ -579,24 +555,22 @@ type VoltageExcitation = v3.VoltageExcitation
 // Bridge configures the wiring and nominal resistance of a bridge-based sensor.
 type Bridge = v3.Bridge
 
-// BridgePolynomial scales bridge electrical output to physical units with a polynomial.
-type BridgePolynomial = v3.BridgePolynomial
-
 // Resistance configures the wiring of a resistance measurement.
 type Resistance = v3.Resistance
-
-// Table scales bridge electrical output to physical units with a lookup table.
-type Table = v3.Table
-
-// TwoPointLin scales bridge electrical output to physical units between two calibration
-// points.
-type TwoPointLin = v3.TwoPointLin
 
 // CustomScale applies a user-defined scale to the raw measurement.
 type CustomScale = v3.CustomScale
 
+// Scaled holds the scale of an input.
+type Scaled struct {
+	// Scale is the key of the scale that turns the reading into the value of the
+	// channel, if any.
+	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
+}
+
 // BaseAIChannel carries the fields every NI analog input channel shares.
 type BaseAIChannel struct {
+	Scaled
 	// Key uniquely identifies the channel within the task.
 	Key string `json:"key" msgpack:"key"`
 	// Name is the human-readable channel name.
@@ -621,7 +595,6 @@ type AIVoltageChannel struct {
 	BaseAIChannel
 	MinMaxVal
 	Terminal
-	CustomScale
 }
 
 func (AIVoltageChannel) isAIChannelVariant() {}
@@ -630,7 +603,6 @@ func (AIVoltageChannel) isAIChannelVariant() {}
 func (a *AIVoltageChannel) SetDefaults() {
 	a.MinMaxVal.SetDefaults()
 	a.Terminal.SetDefaults()
-	a.CustomScale.SetDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -639,7 +611,6 @@ func (a AIVoltageChannel) Validate() error {
 	v := validate.New()
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
-	v.Exec(a.CustomScale.Validate)
 	return v.Error()
 }
 
@@ -650,7 +621,6 @@ type AIAccelChannel struct {
 	Terminal
 	Sensitivity
 	CurrentExcitation
-	CustomScale
 	// Units are the units of the acceleration measurement.
 	Units AccelUnits `json:"units" msgpack:"units"`
 	// SensitivityUnits are the units of the accelerometer sensitivity.
@@ -664,7 +634,6 @@ func (a *AIAccelChannel) SetDefaults() {
 	a.MinMaxVal.SetDefaults()
 	a.Terminal.SetDefaults()
 	a.CurrentExcitation.SetDefaults()
-	a.CustomScale.SetDefaults()
 	a.Units = AccelUnitsG
 	a.SensitivityUnits = AccelSensitivityUnitsMVoltsPerG
 }
@@ -678,7 +647,6 @@ func (a AIAccelChannel) Validate() error {
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
 	v.Exec(a.CurrentExcitation.Validate)
-	v.Exec(a.CustomScale.Validate)
 	return v.Error()
 }
 
@@ -688,7 +656,6 @@ type AIBridgeChannel struct {
 	MinMaxVal
 	Bridge
 	VoltageExcitation
-	CustomScale
 	// Units are the electrical output units of the bridge.
 	Units ElectricalUnits `json:"units" msgpack:"units"`
 }
@@ -700,7 +667,6 @@ func (a *AIBridgeChannel) SetDefaults() {
 	a.MinMaxVal.SetDefaults()
 	a.Bridge.SetDefaults()
 	a.VoltageExcitation.SetDefaults()
-	a.CustomScale.SetDefaults()
 	a.Units = ElectricalUnitsMVoltsPerVolt
 }
 
@@ -712,7 +678,6 @@ func (a AIBridgeChannel) Validate() error {
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Bridge.Validate)
 	v.Exec(a.VoltageExcitation.Validate)
-	v.Exec(a.CustomScale.Validate)
 	return v.Error()
 }
 
@@ -721,7 +686,6 @@ type AICurrentChannel struct {
 	BaseAIChannel
 	MinMaxVal
 	Terminal
-	CustomScale
 	// ShuntResistorLoc selects where the shunt resistor is located.
 	ShuntResistorLoc ShuntResistorLocation `json:"shunt_resistor_loc" msgpack:"shunt_resistor_loc"`
 	// ExtShuntResistorVal is the external shunt resistor value, in Ohms.
@@ -734,7 +698,6 @@ func (AICurrentChannel) isAIChannelVariant() {}
 func (a *AICurrentChannel) SetDefaults() {
 	a.MinMaxVal.SetDefaults()
 	a.Terminal.SetDefaults()
-	a.CustomScale.SetDefaults()
 	a.ShuntResistorLoc = ShuntResistorLocationDefault
 	a.ExtShuntResistorVal = 1
 }
@@ -746,105 +709,6 @@ func (a AICurrentChannel) Validate() error {
 	v.Ternaryf("shunt_resistor_loc", !a.ShuntResistorLoc.IsValid(), "invalid shunt_resistor_loc: %v", a.ShuntResistorLoc)
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
-	v.Exec(a.CustomScale.Validate)
-	return v.Error()
-}
-
-// AIForceBridgeTableChannel reads force from a bridge with a calibration table.
-type AIForceBridgeTableChannel struct {
-	BaseAIChannel
-	MinMaxVal
-	Bridge
-	VoltageExcitation
-	Table
-	CustomScale
-	// Units are the units of the force measurement.
-	Units ForceUnits `json:"units" msgpack:"units"`
-	// PhysicalUnits are the physical units of the calibration table.
-	PhysicalUnits ForceUnits `json:"physical_units" msgpack:"physical_units"`
-}
-
-func (AIForceBridgeTableChannel) isAIChannelVariant() {}
-
-// SetDefaults sets every field that has a schema default to that default.
-func (a *AIForceBridgeTableChannel) SetDefaults() {
-	a.MinMaxVal.SetDefaults()
-	a.Bridge.SetDefaults()
-	a.VoltageExcitation.SetDefaults()
-	a.Table.SetDefaults()
-	a.CustomScale.SetDefaults()
-	a.Units = ForceUnitsNewtons
-	a.PhysicalUnits = ForceUnitsNewtons
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (a AIForceBridgeTableChannel) Validate() error {
-	v := validate.New()
-	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
-	v.Ternaryf("physical_units", !a.PhysicalUnits.IsValid(), "invalid physical_units: %v", a.PhysicalUnits)
-	v.Exec(a.MinMaxVal.Validate)
-	v.Exec(a.Bridge.Validate)
-	v.Exec(a.VoltageExcitation.Validate)
-	v.Exec(a.Table.Validate)
-	v.Exec(a.CustomScale.Validate)
-	return v.Error()
-}
-
-// AIForceBridgeTwoPointLinChannel reads force from a bridge with two-point linear
-// calibration.
-type AIForceBridgeTwoPointLinChannel struct {
-	BaseAIChannel
-	MinMaxVal
-	Bridge
-	VoltageExcitation
-	TwoPointLin
-	CustomScale
-	// Units are the units of the force measurement.
-	Units ForceUnits `json:"units" msgpack:"units"`
-	// PhysicalUnits are the physical units of the two-point calibration.
-	PhysicalUnits ForceUnits `json:"physical_units" msgpack:"physical_units"`
-}
-
-func (AIForceBridgeTwoPointLinChannel) isAIChannelVariant() {}
-
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
-func (a *AIForceBridgeTwoPointLinChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AIForceBridgeTwoPointLinChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetDefaults()
-	a.Bridge.SetDefaults()
-	a.VoltageExcitation.SetDefaults()
-	a.TwoPointLin.SetUngroupedDefaults()
-	a.CustomScale.SetDefaults()
-	a.Units = ForceUnitsNewtons
-	a.PhysicalUnits = ForceUnitsNewtons
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AIForceBridgeTwoPointLinChannel) DefaultGroups() {
-	a.TwoPointLin.DefaultGroups()
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (a AIForceBridgeTwoPointLinChannel) Validate() error {
-	v := validate.New()
-	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
-	v.Ternaryf("physical_units", !a.PhysicalUnits.IsValid(), "invalid physical_units: %v", a.PhysicalUnits)
-	v.Exec(a.MinMaxVal.Validate)
-	v.Exec(a.Bridge.Validate)
-	v.Exec(a.VoltageExcitation.Validate)
-	v.Exec(a.TwoPointLin.Validate)
-	v.Exec(a.CustomScale.Validate)
 	return v.Error()
 }
 
@@ -855,7 +719,6 @@ type AIForceIEPEChannel struct {
 	Terminal
 	Sensitivity
 	CurrentExcitation
-	CustomScale
 	// Units are the units of the force measurement.
 	Units ForceUnits `json:"units" msgpack:"units"`
 	// SensitivityUnits are the units of the IEPE sensor sensitivity.
@@ -869,7 +732,6 @@ func (a *AIForceIEPEChannel) SetDefaults() {
 	a.MinMaxVal.SetDefaults()
 	a.Terminal.SetDefaults()
 	a.CurrentExcitation.SetDefaults()
-	a.CustomScale.SetDefaults()
 	a.Units = ForceUnitsNewtons
 	a.SensitivityUnits = ForceSensitivityUnitsMVoltsPerNewton
 }
@@ -883,7 +745,6 @@ func (a AIForceIEPEChannel) Validate() error {
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
 	v.Exec(a.CurrentExcitation.Validate)
-	v.Exec(a.CustomScale.Validate)
 	return v.Error()
 }
 
@@ -892,7 +753,6 @@ type AIMicrophoneChannel struct {
 	BaseAIChannel
 	Terminal
 	CurrentExcitation
-	CustomScale
 	// MicSensitivity is the microphone sensitivity, in mV/Pa.
 	MicSensitivity float64 `json:"mic_sensitivity" msgpack:"mic_sensitivity"`
 	// MaxSndPressLevel is the maximum expected sound pressure level, in dB.
@@ -905,7 +765,6 @@ func (AIMicrophoneChannel) isAIChannelVariant() {}
 func (a *AIMicrophoneChannel) SetDefaults() {
 	a.Terminal.SetDefaults()
 	a.CurrentExcitation.SetDefaults()
-	a.CustomScale.SetDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -914,105 +773,6 @@ func (a AIMicrophoneChannel) Validate() error {
 	v := validate.New()
 	v.Exec(a.Terminal.Validate)
 	v.Exec(a.CurrentExcitation.Validate)
-	v.Exec(a.CustomScale.Validate)
-	return v.Error()
-}
-
-// AIPressureBridgeTableChannel reads pressure from a bridge with a calibration table.
-type AIPressureBridgeTableChannel struct {
-	BaseAIChannel
-	MinMaxVal
-	Bridge
-	VoltageExcitation
-	Table
-	CustomScale
-	// Units are the units of the pressure measurement.
-	Units PressureUnits `json:"units" msgpack:"units"`
-	// PhysicalUnits are the physical units of the calibration table.
-	PhysicalUnits PressureUnits `json:"physical_units" msgpack:"physical_units"`
-}
-
-func (AIPressureBridgeTableChannel) isAIChannelVariant() {}
-
-// SetDefaults sets every field that has a schema default to that default.
-func (a *AIPressureBridgeTableChannel) SetDefaults() {
-	a.MinMaxVal.SetDefaults()
-	a.Bridge.SetDefaults()
-	a.VoltageExcitation.SetDefaults()
-	a.Table.SetDefaults()
-	a.CustomScale.SetDefaults()
-	a.Units = PressureUnitsPoundsPerSquareInch
-	a.PhysicalUnits = PressureUnitsPoundsPerSquareInch
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (a AIPressureBridgeTableChannel) Validate() error {
-	v := validate.New()
-	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
-	v.Ternaryf("physical_units", !a.PhysicalUnits.IsValid(), "invalid physical_units: %v", a.PhysicalUnits)
-	v.Exec(a.MinMaxVal.Validate)
-	v.Exec(a.Bridge.Validate)
-	v.Exec(a.VoltageExcitation.Validate)
-	v.Exec(a.Table.Validate)
-	v.Exec(a.CustomScale.Validate)
-	return v.Error()
-}
-
-// AIPressureBridgeTwoPointLinChannel reads pressure from a bridge with two-point linear
-// calibration.
-type AIPressureBridgeTwoPointLinChannel struct {
-	BaseAIChannel
-	MinMaxVal
-	Bridge
-	VoltageExcitation
-	TwoPointLin
-	CustomScale
-	// Units are the units of the pressure measurement.
-	Units PressureUnits `json:"units" msgpack:"units"`
-	// PhysicalUnits are the physical units of the two-point calibration.
-	PhysicalUnits PressureUnits `json:"physical_units" msgpack:"physical_units"`
-}
-
-func (AIPressureBridgeTwoPointLinChannel) isAIChannelVariant() {}
-
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
-func (a *AIPressureBridgeTwoPointLinChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AIPressureBridgeTwoPointLinChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetDefaults()
-	a.Bridge.SetDefaults()
-	a.VoltageExcitation.SetDefaults()
-	a.TwoPointLin.SetUngroupedDefaults()
-	a.CustomScale.SetDefaults()
-	a.Units = PressureUnitsPoundsPerSquareInch
-	a.PhysicalUnits = PressureUnitsPoundsPerSquareInch
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AIPressureBridgeTwoPointLinChannel) DefaultGroups() {
-	a.TwoPointLin.DefaultGroups()
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (a AIPressureBridgeTwoPointLinChannel) Validate() error {
-	v := validate.New()
-	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
-	v.Ternaryf("physical_units", !a.PhysicalUnits.IsValid(), "invalid physical_units: %v", a.PhysicalUnits)
-	v.Exec(a.MinMaxVal.Validate)
-	v.Exec(a.Bridge.Validate)
-	v.Exec(a.VoltageExcitation.Validate)
-	v.Exec(a.TwoPointLin.Validate)
-	v.Exec(a.CustomScale.Validate)
 	return v.Error()
 }
 
@@ -1022,7 +782,6 @@ type AIResistanceChannel struct {
 	MinMaxVal
 	Resistance
 	CurrentExcitation
-	CustomScale
 }
 
 func (AIResistanceChannel) isAIChannelVariant() {}
@@ -1032,7 +791,6 @@ func (a *AIResistanceChannel) SetDefaults() {
 	a.MinMaxVal.SetDefaults()
 	a.Resistance.SetDefaults()
 	a.CurrentExcitation.SetDefaults()
-	a.CustomScale.SetDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1042,7 +800,6 @@ func (a AIResistanceChannel) Validate() error {
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Resistance.Validate)
 	v.Exec(a.CurrentExcitation.Validate)
-	v.Exec(a.CustomScale.Validate)
 	return v.Error()
 }
 
@@ -1088,7 +845,6 @@ type AIStrainGaugeChannel struct {
 	BaseAIChannel
 	MinMaxVal
 	VoltageExcitation
-	CustomScale
 	// StrainConfig selects the strain-gauge bridge configuration.
 	StrainConfig StrainConfig `json:"strain_config" msgpack:"strain_config"`
 	// GageFactor is the gauge factor of the strain gauge.
@@ -1109,7 +865,6 @@ func (AIStrainGaugeChannel) isAIChannelVariant() {}
 func (a *AIStrainGaugeChannel) SetDefaults() {
 	a.MinMaxVal.SetDefaults()
 	a.VoltageExcitation.SetDefaults()
-	a.CustomScale.SetDefaults()
 	a.StrainConfig = StrainConfigFullBridgeI
 }
 
@@ -1120,12 +875,14 @@ func (a AIStrainGaugeChannel) Validate() error {
 	v.Ternaryf("strain_config", !a.StrainConfig.IsValid(), "invalid strain_config: %v", a.StrainConfig)
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.VoltageExcitation.Validate)
-	v.Exec(a.CustomScale.Validate)
 	return v.Error()
 }
 
 // AITempBuiltinChannel reads temperature from the device's built-in sensor.
 type AITempBuiltinChannel struct {
+	// Scale is the key of the scale that turns the reading into the value of the
+	// channel, if any.
+	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
 	// Key uniquely identifies the channel within the task.
 	Key string `json:"key" msgpack:"key"`
 	// Name is the human-readable channel name.
@@ -1188,104 +945,6 @@ func (a AIThermocoupleChannel) Validate() error {
 	return v.Error()
 }
 
-// AITorqueBridgeTableChannel reads torque from a bridge with a calibration table.
-type AITorqueBridgeTableChannel struct {
-	BaseAIChannel
-	MinMaxVal
-	Bridge
-	VoltageExcitation
-	Table
-	CustomScale
-	// Units are the units of the torque measurement.
-	Units TorqueUnits `json:"units" msgpack:"units"`
-	// PhysicalUnits are the physical units of the calibration table.
-	PhysicalUnits TorqueUnits `json:"physical_units" msgpack:"physical_units"`
-}
-
-func (AITorqueBridgeTableChannel) isAIChannelVariant() {}
-
-// SetDefaults sets every field that has a schema default to that default.
-func (a *AITorqueBridgeTableChannel) SetDefaults() {
-	a.MinMaxVal.SetDefaults()
-	a.Bridge.SetDefaults()
-	a.VoltageExcitation.SetDefaults()
-	a.Table.SetDefaults()
-	a.CustomScale.SetDefaults()
-	a.Units = TorqueUnitsNewtonMeters
-	a.PhysicalUnits = TorqueUnitsNewtonMeters
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (a AITorqueBridgeTableChannel) Validate() error {
-	v := validate.New()
-	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
-	v.Ternaryf("physical_units", !a.PhysicalUnits.IsValid(), "invalid physical_units: %v", a.PhysicalUnits)
-	v.Exec(a.MinMaxVal.Validate)
-	v.Exec(a.Bridge.Validate)
-	v.Exec(a.VoltageExcitation.Validate)
-	v.Exec(a.Table.Validate)
-	v.Exec(a.CustomScale.Validate)
-	return v.Error()
-}
-
-// AITorqueBridgeTwoPointLinChannel reads torque from a bridge with two-point linear
-// calibration.
-type AITorqueBridgeTwoPointLinChannel struct {
-	BaseAIChannel
-	MinMaxVal
-	Bridge
-	VoltageExcitation
-	TwoPointLin
-	CustomScale
-	// Units are the units of the torque measurement.
-	Units TorqueUnits `json:"units" msgpack:"units"`
-	// PhysicalUnits are the physical units of the two-point calibration.
-	PhysicalUnits TorqueUnits `json:"physical_units" msgpack:"physical_units"`
-}
-
-func (AITorqueBridgeTwoPointLinChannel) isAIChannelVariant() {}
-
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
-func (a *AITorqueBridgeTwoPointLinChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AITorqueBridgeTwoPointLinChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetDefaults()
-	a.Bridge.SetDefaults()
-	a.VoltageExcitation.SetDefaults()
-	a.TwoPointLin.SetUngroupedDefaults()
-	a.CustomScale.SetDefaults()
-	a.Units = TorqueUnitsNewtonMeters
-	a.PhysicalUnits = TorqueUnitsNewtonMeters
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AITorqueBridgeTwoPointLinChannel) DefaultGroups() {
-	a.TwoPointLin.DefaultGroups()
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (a AITorqueBridgeTwoPointLinChannel) Validate() error {
-	v := validate.New()
-	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
-	v.Ternaryf("physical_units", !a.PhysicalUnits.IsValid(), "invalid physical_units: %v", a.PhysicalUnits)
-	v.Exec(a.MinMaxVal.Validate)
-	v.Exec(a.Bridge.Validate)
-	v.Exec(a.VoltageExcitation.Validate)
-	v.Exec(a.TwoPointLin.Validate)
-	v.Exec(a.CustomScale.Validate)
-	return v.Error()
-}
-
 // AIVelocityIEPEChannel reads velocity from an IEPE sensor.
 type AIVelocityIEPEChannel struct {
 	BaseAIChannel
@@ -1293,7 +952,6 @@ type AIVelocityIEPEChannel struct {
 	Terminal
 	Sensitivity
 	CurrentExcitation
-	CustomScale
 	// Units are the units of the velocity measurement.
 	Units VelocityUnits `json:"units" msgpack:"units"`
 	// SensitivityUnits are the units of the IEPE sensor sensitivity.
@@ -1307,7 +965,6 @@ func (a *AIVelocityIEPEChannel) SetDefaults() {
 	a.MinMaxVal.SetDefaults()
 	a.Terminal.SetDefaults()
 	a.CurrentExcitation.SetDefaults()
-	a.CustomScale.SetDefaults()
 	a.Units = VelocityUnitsMetersPerSecond
 	a.SensitivityUnits = VelocitySensitivityUnitsMVoltsPerMmPerSecond
 }
@@ -1321,7 +978,6 @@ func (a AIVelocityIEPEChannel) Validate() error {
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
 	v.Exec(a.CurrentExcitation.Validate)
-	v.Exec(a.CustomScale.Validate)
 	return v.Error()
 }
 
@@ -1333,7 +989,6 @@ type AIAccel4WireDCVoltageChannel struct {
 	Terminal
 	Sensitivity
 	VoltageExcitation
-	CustomScale
 	// Units are the units of the acceleration measurement.
 	Units AccelUnits `json:"units" msgpack:"units"`
 	// SensitivityUnits are the units of the accelerometer sensitivity.
@@ -1350,7 +1005,6 @@ func (a *AIAccel4WireDCVoltageChannel) SetDefaults() {
 	a.MinMaxVal.SetDefaults()
 	a.Terminal.SetDefaults()
 	a.VoltageExcitation.SetDefaults()
-	a.CustomScale.SetDefaults()
 	a.Units = AccelUnitsG
 	a.SensitivityUnits = AccelSensitivityUnitsMVoltsPerG
 }
@@ -1364,7 +1018,6 @@ func (a AIAccel4WireDCVoltageChannel) Validate() error {
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
 	v.Exec(a.VoltageExcitation.Validate)
-	v.Exec(a.CustomScale.Validate)
 	return v.Error()
 }
 
@@ -1374,7 +1027,6 @@ type AIAccelChargeChannel struct {
 	MinMaxVal
 	Terminal
 	Sensitivity
-	CustomScale
 	// Units are the units of the acceleration measurement.
 	Units AccelUnits `json:"units" msgpack:"units"`
 	// SensitivityUnits are the units of the accelerometer sensitivity.
@@ -1387,7 +1039,6 @@ func (AIAccelChargeChannel) isAIChannelVariant() {}
 func (a *AIAccelChargeChannel) SetDefaults() {
 	a.MinMaxVal.SetDefaults()
 	a.Terminal.SetDefaults()
-	a.CustomScale.SetDefaults()
 	a.Units = AccelUnitsG
 	a.SensitivityUnits = AccelChargeSensitivityUnitsPicoCoulombsPerG
 }
@@ -1400,7 +1051,6 @@ func (a AIAccelChargeChannel) Validate() error {
 	v.Ternaryf("sensitivity_units", !a.SensitivityUnits.IsValid(), "invalid sensitivity_units: %v", a.SensitivityUnits)
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
-	v.Exec(a.CustomScale.Validate)
 	return v.Error()
 }
 
@@ -1409,7 +1059,6 @@ type AIChargeChannel struct {
 	BaseAIChannel
 	MinMaxVal
 	Terminal
-	CustomScale
 	// Units are the units of the charge measurement.
 	Units ChargeUnits `json:"units" msgpack:"units"`
 }
@@ -1420,7 +1069,6 @@ func (AIChargeChannel) isAIChannelVariant() {}
 func (a *AIChargeChannel) SetDefaults() {
 	a.MinMaxVal.SetDefaults()
 	a.Terminal.SetDefaults()
-	a.CustomScale.SetDefaults()
 	a.Units = ChargeUnitsCoulombs
 }
 
@@ -1431,7 +1079,6 @@ func (a AIChargeChannel) Validate() error {
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
-	v.Exec(a.CustomScale.Validate)
 	return v.Error()
 }
 
@@ -1440,7 +1087,6 @@ type AICurrentRMSChannel struct {
 	BaseAIChannel
 	MinMaxVal
 	Terminal
-	CustomScale
 	// ShuntResistorLoc selects where the shunt resistor is located.
 	ShuntResistorLoc ShuntResistorLocation `json:"shunt_resistor_loc" msgpack:"shunt_resistor_loc"`
 	// ExtShuntResistorVal is the external shunt resistor value, in Ohms.
@@ -1453,7 +1099,6 @@ func (AICurrentRMSChannel) isAIChannelVariant() {}
 func (a *AICurrentRMSChannel) SetDefaults() {
 	a.MinMaxVal.SetDefaults()
 	a.Terminal.SetDefaults()
-	a.CustomScale.SetDefaults()
 	a.ShuntResistorLoc = ShuntResistorLocationDefault
 	a.ExtShuntResistorVal = 1
 }
@@ -1465,48 +1110,6 @@ func (a AICurrentRMSChannel) Validate() error {
 	v.Ternaryf("shunt_resistor_loc", !a.ShuntResistorLoc.IsValid(), "invalid shunt_resistor_loc: %v", a.ShuntResistorLoc)
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
-	v.Exec(a.CustomScale.Validate)
-	return v.Error()
-}
-
-// AIForceBridgePolynomialChannel reads force from a bridge with polynomial calibration.
-type AIForceBridgePolynomialChannel struct {
-	BaseAIChannel
-	MinMaxVal
-	Bridge
-	VoltageExcitation
-	BridgePolynomial
-	CustomScale
-	// Units are the units of the force measurement.
-	Units ForceUnits `json:"units" msgpack:"units"`
-	// PhysicalUnits are the physical units of the polynomial calibration.
-	PhysicalUnits ForceUnits `json:"physical_units" msgpack:"physical_units"`
-}
-
-func (AIForceBridgePolynomialChannel) isAIChannelVariant() {}
-
-// SetDefaults sets every field that has a schema default to that default.
-func (a *AIForceBridgePolynomialChannel) SetDefaults() {
-	a.MinMaxVal.SetDefaults()
-	a.Bridge.SetDefaults()
-	a.VoltageExcitation.SetDefaults()
-	a.BridgePolynomial.SetDefaults()
-	a.CustomScale.SetDefaults()
-	a.Units = ForceUnitsNewtons
-	a.PhysicalUnits = ForceUnitsNewtons
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (a AIForceBridgePolynomialChannel) Validate() error {
-	v := validate.New()
-	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
-	v.Ternaryf("physical_units", !a.PhysicalUnits.IsValid(), "invalid physical_units: %v", a.PhysicalUnits)
-	v.Exec(a.MinMaxVal.Validate)
-	v.Exec(a.Bridge.Validate)
-	v.Exec(a.VoltageExcitation.Validate)
-	v.Exec(a.BridgePolynomial.Validate)
-	v.Exec(a.CustomScale.Validate)
 	return v.Error()
 }
 
@@ -1514,7 +1117,6 @@ func (a AIForceBridgePolynomialChannel) Validate() error {
 type AIFreqVoltageChannel struct {
 	BaseAIChannel
 	MinMaxVal
-	CustomScale
 	// ThresholdLevel is the voltage level at which a cycle is counted.
 	ThresholdLevel float64 `json:"threshold_level" msgpack:"threshold_level"`
 	// Hysteresis is the hysteresis applied around the threshold level.
@@ -1526,7 +1128,6 @@ func (AIFreqVoltageChannel) isAIChannelVariant() {}
 // SetDefaults sets every field that has a schema default to that default.
 func (a *AIFreqVoltageChannel) SetDefaults() {
 	a.MinMaxVal.SetDefaults()
-	a.CustomScale.SetDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1534,49 +1135,6 @@ func (a *AIFreqVoltageChannel) SetDefaults() {
 func (a AIFreqVoltageChannel) Validate() error {
 	v := validate.New()
 	v.Exec(a.MinMaxVal.Validate)
-	v.Exec(a.CustomScale.Validate)
-	return v.Error()
-}
-
-// AIPressureBridgePolynomialChannel reads pressure from a bridge with polynomial
-// calibration.
-type AIPressureBridgePolynomialChannel struct {
-	BaseAIChannel
-	MinMaxVal
-	Bridge
-	VoltageExcitation
-	BridgePolynomial
-	CustomScale
-	// Units are the units of the pressure measurement.
-	Units PressureUnits `json:"units" msgpack:"units"`
-	// PhysicalUnits are the physical units of the polynomial calibration.
-	PhysicalUnits PressureUnits `json:"physical_units" msgpack:"physical_units"`
-}
-
-func (AIPressureBridgePolynomialChannel) isAIChannelVariant() {}
-
-// SetDefaults sets every field that has a schema default to that default.
-func (a *AIPressureBridgePolynomialChannel) SetDefaults() {
-	a.MinMaxVal.SetDefaults()
-	a.Bridge.SetDefaults()
-	a.VoltageExcitation.SetDefaults()
-	a.BridgePolynomial.SetDefaults()
-	a.CustomScale.SetDefaults()
-	a.Units = PressureUnitsPoundsPerSquareInch
-	a.PhysicalUnits = PressureUnitsPoundsPerSquareInch
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (a AIPressureBridgePolynomialChannel) Validate() error {
-	v := validate.New()
-	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
-	v.Ternaryf("physical_units", !a.PhysicalUnits.IsValid(), "invalid physical_units: %v", a.PhysicalUnits)
-	v.Exec(a.MinMaxVal.Validate)
-	v.Exec(a.Bridge.Validate)
-	v.Exec(a.VoltageExcitation.Validate)
-	v.Exec(a.BridgePolynomial.Validate)
-	v.Exec(a.CustomScale.Validate)
 	return v.Error()
 }
 
@@ -1656,54 +1214,11 @@ func (a AIThermistorVExChannel) Validate() error {
 	return v.Error()
 }
 
-// AITorqueBridgePolynomialChannel reads torque from a bridge with polynomial
-// calibration.
-type AITorqueBridgePolynomialChannel struct {
-	BaseAIChannel
-	MinMaxVal
-	Bridge
-	VoltageExcitation
-	BridgePolynomial
-	CustomScale
-	// Units are the units of the torque measurement.
-	Units TorqueUnits `json:"units" msgpack:"units"`
-	// PhysicalUnits are the physical units of the polynomial calibration.
-	PhysicalUnits TorqueUnits `json:"physical_units" msgpack:"physical_units"`
-}
-
-func (AITorqueBridgePolynomialChannel) isAIChannelVariant() {}
-
-// SetDefaults sets every field that has a schema default to that default.
-func (a *AITorqueBridgePolynomialChannel) SetDefaults() {
-	a.MinMaxVal.SetDefaults()
-	a.Bridge.SetDefaults()
-	a.VoltageExcitation.SetDefaults()
-	a.BridgePolynomial.SetDefaults()
-	a.CustomScale.SetDefaults()
-	a.Units = TorqueUnitsNewtonMeters
-	a.PhysicalUnits = TorqueUnitsNewtonMeters
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (a AITorqueBridgePolynomialChannel) Validate() error {
-	v := validate.New()
-	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
-	v.Ternaryf("physical_units", !a.PhysicalUnits.IsValid(), "invalid physical_units: %v", a.PhysicalUnits)
-	v.Exec(a.MinMaxVal.Validate)
-	v.Exec(a.Bridge.Validate)
-	v.Exec(a.VoltageExcitation.Validate)
-	v.Exec(a.BridgePolynomial.Validate)
-	v.Exec(a.CustomScale.Validate)
-	return v.Error()
-}
-
 // AIVoltageRMSChannel reads RMS voltage.
 type AIVoltageRMSChannel struct {
 	BaseAIChannel
 	MinMaxVal
 	Terminal
-	CustomScale
 }
 
 func (AIVoltageRMSChannel) isAIChannelVariant() {}
@@ -1712,7 +1227,6 @@ func (AIVoltageRMSChannel) isAIChannelVariant() {}
 func (a *AIVoltageRMSChannel) SetDefaults() {
 	a.MinMaxVal.SetDefaults()
 	a.Terminal.SetDefaults()
-	a.CustomScale.SetDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1721,7 +1235,6 @@ func (a AIVoltageRMSChannel) Validate() error {
 	v := validate.New()
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
-	v.Exec(a.CustomScale.Validate)
 	return v.Error()
 }
 
@@ -1731,7 +1244,6 @@ type AIVoltageWithExcitChannel struct {
 	MinMaxVal
 	Terminal
 	VoltageExcitation
-	CustomScale
 	// BridgeConfig selects the physical bridge wiring.
 	BridgeConfig BridgeConfig `json:"bridge_config" msgpack:"bridge_config"`
 	// ScaledByExcitation is true when the excitation voltage is used to scale the
@@ -1746,7 +1258,6 @@ func (a *AIVoltageWithExcitChannel) SetDefaults() {
 	a.MinMaxVal.SetDefaults()
 	a.Terminal.SetDefaults()
 	a.VoltageExcitation.SetDefaults()
-	a.CustomScale.SetDefaults()
 	a.BridgeConfig = BridgeConfigFullBridge
 }
 
@@ -1758,7 +1269,6 @@ func (a AIVoltageWithExcitChannel) Validate() error {
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Terminal.Validate)
 	v.Exec(a.VoltageExcitation.Validate)
-	v.Exec(a.CustomScale.Validate)
 	return v.Error()
 }
 
@@ -1793,16 +1303,6 @@ func (u AIChannel) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type device.AIChannelType `json:"type"`
 			AICurrentChannel
 		}{Type: device.AIChannelTypeAICurrent, AICurrentChannel: v})
-	case AIForceBridgeTableChannel:
-		return json.MarshalEncode(enc, struct {
-			Type device.AIChannelType `json:"type"`
-			AIForceBridgeTableChannel
-		}{Type: device.AIChannelTypeAIForceBridgeTable, AIForceBridgeTableChannel: v})
-	case AIForceBridgeTwoPointLinChannel:
-		return json.MarshalEncode(enc, struct {
-			Type device.AIChannelType `json:"type"`
-			AIForceBridgeTwoPointLinChannel
-		}{Type: device.AIChannelTypeAIForceBridgeTwoPointLin, AIForceBridgeTwoPointLinChannel: v})
 	case AIForceIEPEChannel:
 		return json.MarshalEncode(enc, struct {
 			Type device.AIChannelType `json:"type"`
@@ -1813,16 +1313,6 @@ func (u AIChannel) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type device.AIChannelType `json:"type"`
 			AIMicrophoneChannel
 		}{Type: device.AIChannelTypeAIMicrophone, AIMicrophoneChannel: v})
-	case AIPressureBridgeTableChannel:
-		return json.MarshalEncode(enc, struct {
-			Type device.AIChannelType `json:"type"`
-			AIPressureBridgeTableChannel
-		}{Type: device.AIChannelTypeAIPressureBridgeTable, AIPressureBridgeTableChannel: v})
-	case AIPressureBridgeTwoPointLinChannel:
-		return json.MarshalEncode(enc, struct {
-			Type device.AIChannelType `json:"type"`
-			AIPressureBridgeTwoPointLinChannel
-		}{Type: device.AIChannelTypeAIPressureBridgeTwoPointLin, AIPressureBridgeTwoPointLinChannel: v})
 	case AIResistanceChannel:
 		return json.MarshalEncode(enc, struct {
 			Type device.AIChannelType `json:"type"`
@@ -1848,16 +1338,6 @@ func (u AIChannel) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type device.AIChannelType `json:"type"`
 			AIThermocoupleChannel
 		}{Type: device.AIChannelTypeAIThermocouple, AIThermocoupleChannel: v})
-	case AITorqueBridgeTableChannel:
-		return json.MarshalEncode(enc, struct {
-			Type device.AIChannelType `json:"type"`
-			AITorqueBridgeTableChannel
-		}{Type: device.AIChannelTypeAITorqueBridgeTable, AITorqueBridgeTableChannel: v})
-	case AITorqueBridgeTwoPointLinChannel:
-		return json.MarshalEncode(enc, struct {
-			Type device.AIChannelType `json:"type"`
-			AITorqueBridgeTwoPointLinChannel
-		}{Type: device.AIChannelTypeAITorqueBridgeTwoPointLin, AITorqueBridgeTwoPointLinChannel: v})
 	case AIVelocityIEPEChannel:
 		return json.MarshalEncode(enc, struct {
 			Type device.AIChannelType `json:"type"`
@@ -1883,21 +1363,11 @@ func (u AIChannel) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type device.AIChannelType `json:"type"`
 			AICurrentRMSChannel
 		}{Type: device.AIChannelTypeAICurrentRMS, AICurrentRMSChannel: v})
-	case AIForceBridgePolynomialChannel:
-		return json.MarshalEncode(enc, struct {
-			Type device.AIChannelType `json:"type"`
-			AIForceBridgePolynomialChannel
-		}{Type: device.AIChannelTypeAIForceBridgePolynomial, AIForceBridgePolynomialChannel: v})
 	case AIFreqVoltageChannel:
 		return json.MarshalEncode(enc, struct {
 			Type device.AIChannelType `json:"type"`
 			AIFreqVoltageChannel
 		}{Type: device.AIChannelTypeAIFreqVoltage, AIFreqVoltageChannel: v})
-	case AIPressureBridgePolynomialChannel:
-		return json.MarshalEncode(enc, struct {
-			Type device.AIChannelType `json:"type"`
-			AIPressureBridgePolynomialChannel
-		}{Type: device.AIChannelTypeAIPressureBridgePolynomial, AIPressureBridgePolynomialChannel: v})
 	case AIThermistorIExChannel:
 		return json.MarshalEncode(enc, struct {
 			Type device.AIChannelType `json:"type"`
@@ -1908,11 +1378,6 @@ func (u AIChannel) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type device.AIChannelType `json:"type"`
 			AIThermistorVExChannel
 		}{Type: device.AIChannelTypeAIThermistorVEx, AIThermistorVExChannel: v})
-	case AITorqueBridgePolynomialChannel:
-		return json.MarshalEncode(enc, struct {
-			Type device.AIChannelType `json:"type"`
-			AITorqueBridgePolynomialChannel
-		}{Type: device.AIChannelTypeAITorqueBridgePolynomial, AITorqueBridgePolynomialChannel: v})
 	case AIVoltageRMSChannel:
 		return json.MarshalEncode(enc, struct {
 			Type device.AIChannelType `json:"type"`
@@ -1988,27 +1453,6 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AICurrentChannel
-	case device.AIChannelTypeAIForceBridgeTable:
-		var v struct {
-			Type device.AIChannelType `json:"type"`
-			AIForceBridgeTableChannel
-		}
-		v.AIForceBridgeTableChannel.SetDefaults()
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.AIForceBridgeTableChannel
-	case device.AIChannelTypeAIForceBridgeTwoPointLin:
-		var v struct {
-			Type device.AIChannelType `json:"type"`
-			AIForceBridgeTwoPointLinChannel
-		}
-		v.AIForceBridgeTwoPointLinChannel.SetUngroupedDefaults()
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		v.AIForceBridgeTwoPointLinChannel.DefaultGroups()
-		u.Variant = v.AIForceBridgeTwoPointLinChannel
 	case device.AIChannelTypeAIForceIEPE:
 		var v struct {
 			Type device.AIChannelType `json:"type"`
@@ -2029,27 +1473,6 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AIMicrophoneChannel
-	case device.AIChannelTypeAIPressureBridgeTable:
-		var v struct {
-			Type device.AIChannelType `json:"type"`
-			AIPressureBridgeTableChannel
-		}
-		v.AIPressureBridgeTableChannel.SetDefaults()
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.AIPressureBridgeTableChannel
-	case device.AIChannelTypeAIPressureBridgeTwoPointLin:
-		var v struct {
-			Type device.AIChannelType `json:"type"`
-			AIPressureBridgeTwoPointLinChannel
-		}
-		v.AIPressureBridgeTwoPointLinChannel.SetUngroupedDefaults()
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		v.AIPressureBridgeTwoPointLinChannel.DefaultGroups()
-		u.Variant = v.AIPressureBridgeTwoPointLinChannel
 	case device.AIChannelTypeAIResistance:
 		var v struct {
 			Type device.AIChannelType `json:"type"`
@@ -2100,27 +1523,6 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AIThermocoupleChannel
-	case device.AIChannelTypeAITorqueBridgeTable:
-		var v struct {
-			Type device.AIChannelType `json:"type"`
-			AITorqueBridgeTableChannel
-		}
-		v.AITorqueBridgeTableChannel.SetDefaults()
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.AITorqueBridgeTableChannel
-	case device.AIChannelTypeAITorqueBridgeTwoPointLin:
-		var v struct {
-			Type device.AIChannelType `json:"type"`
-			AITorqueBridgeTwoPointLinChannel
-		}
-		v.AITorqueBridgeTwoPointLinChannel.SetUngroupedDefaults()
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		v.AITorqueBridgeTwoPointLinChannel.DefaultGroups()
-		u.Variant = v.AITorqueBridgeTwoPointLinChannel
 	case device.AIChannelTypeAIVelocityIEPE:
 		var v struct {
 			Type device.AIChannelType `json:"type"`
@@ -2171,16 +1573,6 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AICurrentRMSChannel
-	case device.AIChannelTypeAIForceBridgePolynomial:
-		var v struct {
-			Type device.AIChannelType `json:"type"`
-			AIForceBridgePolynomialChannel
-		}
-		v.AIForceBridgePolynomialChannel.SetDefaults()
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.AIForceBridgePolynomialChannel
 	case device.AIChannelTypeAIFreqVoltage:
 		var v struct {
 			Type device.AIChannelType `json:"type"`
@@ -2191,16 +1583,6 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AIFreqVoltageChannel
-	case device.AIChannelTypeAIPressureBridgePolynomial:
-		var v struct {
-			Type device.AIChannelType `json:"type"`
-			AIPressureBridgePolynomialChannel
-		}
-		v.AIPressureBridgePolynomialChannel.SetDefaults()
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.AIPressureBridgePolynomialChannel
 	case device.AIChannelTypeAIThermistorIEx:
 		var v struct {
 			Type device.AIChannelType `json:"type"`
@@ -2221,16 +1603,6 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AIThermistorVExChannel
-	case device.AIChannelTypeAITorqueBridgePolynomial:
-		var v struct {
-			Type device.AIChannelType `json:"type"`
-			AITorqueBridgePolynomialChannel
-		}
-		v.AITorqueBridgePolynomialChannel.SetDefaults()
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.AITorqueBridgePolynomialChannel
 	case device.AIChannelTypeAIVoltageRMS:
 		var v struct {
 			Type device.AIChannelType `json:"type"`
@@ -2272,18 +1644,10 @@ func (u AIChannel) Type() device.AIChannelType {
 		return device.AIChannelTypeAIBridge
 	case AICurrentChannel:
 		return device.AIChannelTypeAICurrent
-	case AIForceBridgeTableChannel:
-		return device.AIChannelTypeAIForceBridgeTable
-	case AIForceBridgeTwoPointLinChannel:
-		return device.AIChannelTypeAIForceBridgeTwoPointLin
 	case AIForceIEPEChannel:
 		return device.AIChannelTypeAIForceIEPE
 	case AIMicrophoneChannel:
 		return device.AIChannelTypeAIMicrophone
-	case AIPressureBridgeTableChannel:
-		return device.AIChannelTypeAIPressureBridgeTable
-	case AIPressureBridgeTwoPointLinChannel:
-		return device.AIChannelTypeAIPressureBridgeTwoPointLin
 	case AIResistanceChannel:
 		return device.AIChannelTypeAIResistance
 	case AIRTDChannel:
@@ -2294,10 +1658,6 @@ func (u AIChannel) Type() device.AIChannelType {
 		return device.AIChannelTypeAITempBuiltin
 	case AIThermocoupleChannel:
 		return device.AIChannelTypeAIThermocouple
-	case AITorqueBridgeTableChannel:
-		return device.AIChannelTypeAITorqueBridgeTable
-	case AITorqueBridgeTwoPointLinChannel:
-		return device.AIChannelTypeAITorqueBridgeTwoPointLin
 	case AIVelocityIEPEChannel:
 		return device.AIChannelTypeAIVelocityIEPE
 	case AIAccel4WireDCVoltageChannel:
@@ -2308,18 +1668,12 @@ func (u AIChannel) Type() device.AIChannelType {
 		return device.AIChannelTypeAICharge
 	case AICurrentRMSChannel:
 		return device.AIChannelTypeAICurrentRMS
-	case AIForceBridgePolynomialChannel:
-		return device.AIChannelTypeAIForceBridgePolynomial
 	case AIFreqVoltageChannel:
 		return device.AIChannelTypeAIFreqVoltage
-	case AIPressureBridgePolynomialChannel:
-		return device.AIChannelTypeAIPressureBridgePolynomial
 	case AIThermistorIExChannel:
 		return device.AIChannelTypeAIThermistorIEx
 	case AIThermistorVExChannel:
 		return device.AIChannelTypeAIThermistorVEx
-	case AITorqueBridgePolynomialChannel:
-		return device.AIChannelTypeAITorqueBridgePolynomial
 	case AIVoltageRMSChannel:
 		return device.AIChannelTypeAIVoltageRMS
 	case AIVoltageWithExcitChannel:
@@ -2342,17 +1696,9 @@ func (u AIChannel) Validate() error {
 		v.Exec(variant.Validate)
 	case AICurrentChannel:
 		v.Exec(variant.Validate)
-	case AIForceBridgeTableChannel:
-		v.Exec(variant.Validate)
-	case AIForceBridgeTwoPointLinChannel:
-		v.Exec(variant.Validate)
 	case AIForceIEPEChannel:
 		v.Exec(variant.Validate)
 	case AIMicrophoneChannel:
-		v.Exec(variant.Validate)
-	case AIPressureBridgeTableChannel:
-		v.Exec(variant.Validate)
-	case AIPressureBridgeTwoPointLinChannel:
 		v.Exec(variant.Validate)
 	case AIResistanceChannel:
 		v.Exec(variant.Validate)
@@ -2364,10 +1710,6 @@ func (u AIChannel) Validate() error {
 		v.Exec(variant.Validate)
 	case AIThermocoupleChannel:
 		v.Exec(variant.Validate)
-	case AITorqueBridgeTableChannel:
-		v.Exec(variant.Validate)
-	case AITorqueBridgeTwoPointLinChannel:
-		v.Exec(variant.Validate)
 	case AIVelocityIEPEChannel:
 		v.Exec(variant.Validate)
 	case AIAccel4WireDCVoltageChannel:
@@ -2378,17 +1720,11 @@ func (u AIChannel) Validate() error {
 		v.Exec(variant.Validate)
 	case AICurrentRMSChannel:
 		v.Exec(variant.Validate)
-	case AIForceBridgePolynomialChannel:
-		v.Exec(variant.Validate)
 	case AIFreqVoltageChannel:
-		v.Exec(variant.Validate)
-	case AIPressureBridgePolynomialChannel:
 		v.Exec(variant.Validate)
 	case AIThermistorIExChannel:
 		v.Exec(variant.Validate)
 	case AIThermistorVExChannel:
-		v.Exec(variant.Validate)
-	case AITorqueBridgePolynomialChannel:
 		v.Exec(variant.Validate)
 	case AIVoltageRMSChannel:
 		v.Exec(variant.Validate)
@@ -2535,6 +1871,7 @@ type ZIndex = v3.ZIndex
 
 // BaseCIChannel carries the fields every NI counter input channel shares.
 type BaseCIChannel struct {
+	Scaled
 	// Key uniquely identifies the channel within the task.
 	Key string `json:"key" msgpack:"key"`
 	// Name is the human-readable channel name.
@@ -2557,7 +1894,6 @@ type CIChannelVariant interface {
 // CIFrequencyChannel measures signal frequency.
 type CIFrequencyChannel struct {
 	BaseCIChannel
-	CustomScale
 	MinMaxVal
 	// Units are the units of the frequency measurement.
 	Units CIFreqUnits `json:"units" msgpack:"units"`
@@ -2577,7 +1913,6 @@ func (CIFrequencyChannel) isCIChannelVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
 func (c *CIFrequencyChannel) SetDefaults() {
-	c.CustomScale.SetDefaults()
 	c.MinMaxVal.SetDefaults()
 	c.Units = CIFreqUnitsHz
 	c.Edge = CIEdgeRising
@@ -2602,7 +1937,6 @@ func (c CIFrequencyChannel) Validate() error {
 	v.GreaterThanEq("meas_time", c.MeasTime, 1)
 	v.LessThanEq("meas_time", c.MeasTime, 9007199254740991)
 	v.GreaterThanEq("divisor", c.Divisor, 1)
-	v.Exec(c.CustomScale.Validate)
 	v.Exec(c.MinMaxVal.Validate)
 	return v.Error()
 }
@@ -2640,7 +1974,6 @@ func (c CIEdgeCountChannel) Validate() error {
 // CIPeriodChannel measures signal period.
 type CIPeriodChannel struct {
 	BaseCIChannel
-	CustomScale
 	MinMaxVal
 	// Units are the units of the period measurement.
 	Units CITimeUnits `json:"units" msgpack:"units"`
@@ -2660,7 +1993,6 @@ func (CIPeriodChannel) isCIChannelVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
 func (c *CIPeriodChannel) SetDefaults() {
-	c.CustomScale.SetDefaults()
 	c.MinMaxVal.SetDefaults()
 	c.Units = CITimeUnitsSeconds
 	c.StartingEdge = CIEdgeRising
@@ -2685,7 +2017,6 @@ func (c CIPeriodChannel) Validate() error {
 	v.GreaterThanEq("meas_time", c.MeasTime, 1)
 	v.LessThanEq("meas_time", c.MeasTime, 9007199254740991)
 	v.GreaterThanEq("divisor", c.Divisor, 1)
-	v.Exec(c.CustomScale.Validate)
 	v.Exec(c.MinMaxVal.Validate)
 	return v.Error()
 }
@@ -2693,7 +2024,6 @@ func (c CIPeriodChannel) Validate() error {
 // CIPulseWidthChannel measures pulse width.
 type CIPulseWidthChannel struct {
 	BaseCIChannel
-	CustomScale
 	MinMaxVal
 	// Units are the units of the pulse-width measurement.
 	Units CITimeUnits `json:"units" msgpack:"units"`
@@ -2707,7 +2037,6 @@ func (CIPulseWidthChannel) isCIChannelVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
 func (c *CIPulseWidthChannel) SetDefaults() {
-	c.CustomScale.SetDefaults()
 	c.MinMaxVal.SetDefaults()
 	c.Units = CITimeUnitsSeconds
 	c.StartingEdge = CIEdgeRising
@@ -2725,7 +2054,6 @@ func (c CIPulseWidthChannel) Validate() error {
 	v := validate.New()
 	v.Ternaryf("units", !c.Units.IsValid(), "invalid units: %v", c.Units)
 	v.Ternaryf("starting_edge", !c.StartingEdge.IsValid(), "invalid starting_edge: %v", c.StartingEdge)
-	v.Exec(c.CustomScale.Validate)
 	v.Exec(c.MinMaxVal.Validate)
 	return v.Error()
 }
@@ -2733,7 +2061,6 @@ func (c CIPulseWidthChannel) Validate() error {
 // CISemiPeriodChannel measures semi-period.
 type CISemiPeriodChannel struct {
 	BaseCIChannel
-	CustomScale
 	MinMaxVal
 	// Units are the units of the semi-period measurement.
 	Units CITimeUnits `json:"units" msgpack:"units"`
@@ -2745,7 +2072,6 @@ func (CISemiPeriodChannel) isCIChannelVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
 func (c *CISemiPeriodChannel) SetDefaults() {
-	c.CustomScale.SetDefaults()
 	c.MinMaxVal.SetDefaults()
 	c.Units = CITimeUnitsSeconds
 	{
@@ -2761,7 +2087,6 @@ func (c *CISemiPeriodChannel) SetDefaults() {
 func (c CISemiPeriodChannel) Validate() error {
 	v := validate.New()
 	v.Ternaryf("units", !c.Units.IsValid(), "invalid units: %v", c.Units)
-	v.Exec(c.CustomScale.Validate)
 	v.Exec(c.MinMaxVal.Validate)
 	return v.Error()
 }
@@ -2769,7 +2094,6 @@ func (c CISemiPeriodChannel) Validate() error {
 // CITwoEdgeSepChannel measures the separation between two edges.
 type CITwoEdgeSepChannel struct {
 	BaseCIChannel
-	CustomScale
 	MinMaxVal
 	// Units are the units of the two-edge-separation measurement.
 	Units CITimeUnits `json:"units" msgpack:"units"`
@@ -2787,7 +2111,6 @@ func (CITwoEdgeSepChannel) isCIChannelVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
 func (c *CITwoEdgeSepChannel) SetDefaults() {
-	c.CustomScale.SetDefaults()
 	c.MinMaxVal.SetDefaults()
 	c.Units = CITimeUnitsSeconds
 	c.FirstEdge = CIEdgeRising
@@ -2807,7 +2130,6 @@ func (c CITwoEdgeSepChannel) Validate() error {
 	v.Ternaryf("units", !c.Units.IsValid(), "invalid units: %v", c.Units)
 	v.Ternaryf("first_edge", !c.FirstEdge.IsValid(), "invalid first_edge: %v", c.FirstEdge)
 	v.Ternaryf("second_edge", !c.SecondEdge.IsValid(), "invalid second_edge: %v", c.SecondEdge)
-	v.Exec(c.CustomScale.Validate)
 	v.Exec(c.MinMaxVal.Validate)
 	return v.Error()
 }
@@ -2815,7 +2137,6 @@ func (c CITwoEdgeSepChannel) Validate() error {
 // CIVelocityLinearChannel measures linear velocity from an encoder.
 type CIVelocityLinearChannel struct {
 	BaseCIChannel
-	CustomScale
 	MinMaxVal
 	// Units are the units of the velocity measurement.
 	Units CILinearVelocityUnits `json:"units" msgpack:"units"`
@@ -2833,7 +2154,6 @@ func (CIVelocityLinearChannel) isCIChannelVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
 func (c *CIVelocityLinearChannel) SetDefaults() {
-	c.CustomScale.SetDefaults()
 	c.MinMaxVal.SetDefaults()
 	c.Units = CILinearVelocityUnitsMPerS
 	c.DecodingType = CIDecodingTypeX4
@@ -2852,7 +2172,6 @@ func (c CIVelocityLinearChannel) Validate() error {
 	v := validate.New()
 	v.Ternaryf("units", !c.Units.IsValid(), "invalid units: %v", c.Units)
 	v.Ternaryf("decoding_type", !c.DecodingType.IsValid(), "invalid decoding_type: %v", c.DecodingType)
-	v.Exec(c.CustomScale.Validate)
 	v.Exec(c.MinMaxVal.Validate)
 	return v.Error()
 }
@@ -2860,7 +2179,6 @@ func (c CIVelocityLinearChannel) Validate() error {
 // CIVelocityAngularChannel measures angular velocity from an encoder.
 type CIVelocityAngularChannel struct {
 	BaseCIChannel
-	CustomScale
 	MinMaxVal
 	// Units are the units of the velocity measurement.
 	Units CIAngularVelocityUnits `json:"units" msgpack:"units"`
@@ -2878,7 +2196,6 @@ func (CIVelocityAngularChannel) isCIChannelVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
 func (c *CIVelocityAngularChannel) SetDefaults() {
-	c.CustomScale.SetDefaults()
 	c.MinMaxVal.SetDefaults()
 	c.Units = CIAngularVelocityUnitsRPM
 	c.DecodingType = CIDecodingTypeX4
@@ -2898,7 +2215,6 @@ func (c CIVelocityAngularChannel) Validate() error {
 	v.Ternaryf("units", !c.Units.IsValid(), "invalid units: %v", c.Units)
 	v.Ternaryf("decoding_type", !c.DecodingType.IsValid(), "invalid decoding_type: %v", c.DecodingType)
 	v.GreaterThanEq("pulses_per_rev", c.PulsesPerRev, 1)
-	v.Exec(c.CustomScale.Validate)
 	v.Exec(c.MinMaxVal.Validate)
 	return v.Error()
 }
@@ -2906,7 +2222,6 @@ func (c CIVelocityAngularChannel) Validate() error {
 // CIPositionLinearChannel measures linear position from an encoder.
 type CIPositionLinearChannel struct {
 	BaseCIChannel
-	CustomScale
 	ZIndex
 	// Units are the units of the position measurement.
 	Units CILinearPositionUnits `json:"units" msgpack:"units"`
@@ -2926,7 +2241,6 @@ func (CIPositionLinearChannel) isCIChannelVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
 func (c *CIPositionLinearChannel) SetDefaults() {
-	c.CustomScale.SetDefaults()
 	c.ZIndex.SetDefaults()
 	c.Units = CILinearPositionUnitsMeters
 	c.DecodingType = CIDecodingTypeX4
@@ -2939,7 +2253,6 @@ func (c CIPositionLinearChannel) Validate() error {
 	v := validate.New()
 	v.Ternaryf("units", !c.Units.IsValid(), "invalid units: %v", c.Units)
 	v.Ternaryf("decoding_type", !c.DecodingType.IsValid(), "invalid decoding_type: %v", c.DecodingType)
-	v.Exec(c.CustomScale.Validate)
 	v.Exec(c.ZIndex.Validate)
 	return v.Error()
 }
@@ -2947,7 +2260,6 @@ func (c CIPositionLinearChannel) Validate() error {
 // CIPositionAngularChannel measures angular position from an encoder.
 type CIPositionAngularChannel struct {
 	BaseCIChannel
-	CustomScale
 	ZIndex
 	// Units are the units of the position measurement.
 	Units CIAngularPositionUnits `json:"units" msgpack:"units"`
@@ -2967,7 +2279,6 @@ func (CIPositionAngularChannel) isCIChannelVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
 func (c *CIPositionAngularChannel) SetDefaults() {
-	c.CustomScale.SetDefaults()
 	c.ZIndex.SetDefaults()
 	c.Units = CIAngularPositionUnitsDegrees
 	c.DecodingType = CIDecodingTypeX4
@@ -2981,7 +2292,6 @@ func (c CIPositionAngularChannel) Validate() error {
 	v.Ternaryf("units", !c.Units.IsValid(), "invalid units: %v", c.Units)
 	v.Ternaryf("decoding_type", !c.DecodingType.IsValid(), "invalid decoding_type: %v", c.DecodingType)
 	v.GreaterThanEq("pulses_per_rev", c.PulsesPerRev, 1)
-	v.Exec(c.CustomScale.Validate)
 	v.Exec(c.ZIndex.Validate)
 	return v.Error()
 }
@@ -2989,7 +2299,6 @@ func (c CIPositionAngularChannel) Validate() error {
 // CIDutyCycleChannel measures the duty cycle of a signal.
 type CIDutyCycleChannel struct {
 	BaseCIChannel
-	CustomScale
 	MinMaxVal
 	// ActiveEdge selects the edge the counter responds to.
 	ActiveEdge CIEdge `json:"active_edge" msgpack:"active_edge"`
@@ -3001,7 +2310,6 @@ func (CIDutyCycleChannel) isCIChannelVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
 func (c *CIDutyCycleChannel) SetDefaults() {
-	c.CustomScale.SetDefaults()
 	c.MinMaxVal.SetDefaults()
 	c.ActiveEdge = CIEdgeRising
 	{
@@ -3017,7 +2325,6 @@ func (c *CIDutyCycleChannel) SetDefaults() {
 func (c CIDutyCycleChannel) Validate() error {
 	v := validate.New()
 	v.Ternaryf("active_edge", !c.ActiveEdge.IsValid(), "invalid active_edge: %v", c.ActiveEdge)
-	v.Exec(c.CustomScale.Validate)
 	v.Exec(c.MinMaxVal.Validate)
 	return v.Error()
 }
@@ -3690,6 +2997,9 @@ type AnalogReadConfig struct {
 	task.ReadConfig
 	// Channels are the analog input channels the task acquires.
 	Channels []AIChannel `json:"channels" msgpack:"channels"`
+	// Inline holds the scales of a config from before scales were records. A write
+	// makes a scale for each, and clears them.
+	Inline *scale.InlineList `json:"inline,omitzero" msgpack:"inline,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -3735,17 +3045,9 @@ func (a AnalogReadConfig) Validate() error {
 				return !item.Disabled
 			case AICurrentChannel:
 				return !item.Disabled
-			case AIForceBridgeTableChannel:
-				return !item.Disabled
-			case AIForceBridgeTwoPointLinChannel:
-				return !item.Disabled
 			case AIForceIEPEChannel:
 				return !item.Disabled
 			case AIMicrophoneChannel:
-				return !item.Disabled
-			case AIPressureBridgeTableChannel:
-				return !item.Disabled
-			case AIPressureBridgeTwoPointLinChannel:
 				return !item.Disabled
 			case AIResistanceChannel:
 				return !item.Disabled
@@ -3757,10 +3059,6 @@ func (a AnalogReadConfig) Validate() error {
 				return !item.Disabled
 			case AIThermocoupleChannel:
 				return !item.Disabled
-			case AITorqueBridgeTableChannel:
-				return !item.Disabled
-			case AITorqueBridgeTwoPointLinChannel:
-				return !item.Disabled
 			case AIVelocityIEPEChannel:
 				return !item.Disabled
 			case AIAccel4WireDCVoltageChannel:
@@ -3771,17 +3069,11 @@ func (a AnalogReadConfig) Validate() error {
 				return !item.Disabled
 			case AICurrentRMSChannel:
 				return !item.Disabled
-			case AIForceBridgePolynomialChannel:
-				return !item.Disabled
 			case AIFreqVoltageChannel:
-				return !item.Disabled
-			case AIPressureBridgePolynomialChannel:
 				return !item.Disabled
 			case AIThermistorIExChannel:
 				return !item.Disabled
 			case AIThermistorVExChannel:
-				return !item.Disabled
-			case AITorqueBridgePolynomialChannel:
 				return !item.Disabled
 			case AIVoltageRMSChannel:
 				return !item.Disabled
@@ -3797,6 +3089,9 @@ func (a AnalogReadConfig) Validate() error {
 	for i := range a.Channels {
 		v.Exec(func() error { return validate.PathedError(a.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
 	}
+	if a.Inline != nil {
+		v.Exec(func() error { return validate.PathedError(a.Inline.Validate(), "inline") })
+	}
 	return v.Error()
 }
 
@@ -3806,6 +3101,9 @@ type CounterReadConfig struct {
 	task.ReadConfig
 	// Channels are the counter input channels the task acquires.
 	Channels []CIChannel `json:"channels" msgpack:"channels"`
+	// Inline holds the scales of a config from before scales were records. A write
+	// makes a scale for each, and clears them.
+	Inline *scale.InlineList `json:"inline,omitzero" msgpack:"inline,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -3848,6 +3146,9 @@ func (c CounterReadConfig) Validate() error {
 	v.Exec(c.ReadConfig.Validate)
 	for i := range c.Channels {
 		v.Exec(func() error { return validate.PathedError(c.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
+	}
+	if c.Inline != nil {
+		v.Exec(func() error { return validate.PathedError(c.Inline.Validate(), "inline") })
 	}
 	return v.Error()
 }

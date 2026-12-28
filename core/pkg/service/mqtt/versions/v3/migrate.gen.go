@@ -42,7 +42,7 @@ func autoMigrateEdgeConfig(ctx context.Context, old v2.EdgeConfig) (EdgeConfig, 
 func autoMigrateReadConfig(ctx context.Context, old v2.ReadConfig) (ReadConfig, error) {
 	device := migrateReadConfigDevice(ctx, old.Device)
 	entries, err := lo.MapErr(old.Entries, func(v v2.ReadEntry, _ int) (ReadEntry, error) {
-		return autoMigrateReadEntry(ctx, v)
+		return MigrateReadEntry(ctx, v)
 	})
 	if err != nil {
 		return ReadConfig{}, err

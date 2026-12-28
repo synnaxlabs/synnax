@@ -37,9 +37,12 @@ Auth union on type {
             @validate required
         }
         password secret.Key? {
-            @doc value """
+            @doc value     """
                 is the secret that holds the password. Absent sends an empty password.
             """
+            @ref kind      use
+            @ref on_delete restrict
+            @ref same      rack
         }
 
         @doc value "sends a user name and an optional password."
@@ -152,6 +155,7 @@ Camera struct {
         @patch
         @ref kind      place
         @ref on_delete cascade
+        @ref owner
     }
 
     action Create {

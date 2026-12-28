@@ -478,35 +478,62 @@ var _ = Describe("Service", func() {
 			s.Auth = auth.Auth{Variant: auth.BearerAuth{Token: uuid.New()}}
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("auth")),
+				MatchError(ContainSubstring("auth.token")),
 			))
 		})
 
-		DescribeTable("Should refuse to delete a secret that a server uses",
-			func(ctx SpecContext, login func(secret.Key) auth.AuthVariant) {
+		It("Should refuse a file secret of another rack", func(ctx SpecContext) {
+			other := rack.Rack{Name: "Other"}
+			Expect(env.Rack.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+			file := secret.Secret{Variant: secret.FileSecret{
+				Base:     secret.Base{Name: "Feed token"},
+				Filename: "token",
+				Rack:     other.Key,
+			}}
+			Expect(secrets.NewWriter(tx).Create(ctx, &file, nil)).To(Succeed())
+			s := newServer()
+			s.Auth = auth.Auth{Variant: auth.BearerAuth{Token: file.Base().Key}}
+			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					`auth.token: secret "Feed token" is a file of rack %d, not of rack %d`,
+					other.Key,
+					s.Rack,
+				)),
+			))
+		})
+
+		DescribeTable(
+			"Should refuse to delete a secret that a server uses",
+			func(ctx SpecContext, path string, login func(secret.Key) auth.AuthVariant) {
 				key := createSecret(ctx)
 				s := newServer()
 				s.Auth = auth.Auth{Variant: login(key)}
 				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 				Expect(secrets.NewWriter(tx).Delete(ctx, key)).To(MatchError(
 					ContainSubstring(
-						"because websocket_server %s references it through auth",
+						"because websocket_server %s references it through %s",
 						s.Key,
+						path,
 					),
 				))
 			},
-			Entry("bearer", func(k secret.Key) auth.AuthVariant {
+			Entry("bearer", "auth.token", func(k secret.Key) auth.AuthVariant {
 				return auth.BearerAuth{Token: k}
 			}),
-			Entry("basic", func(k secret.Key) auth.AuthVariant {
+			Entry("basic", "auth.password", func(k secret.Key) auth.AuthVariant {
 				return auth.BasicAuth{Username: "admin", Password: new(k)}
 			}),
-			Entry("API key header", func(k secret.Key) auth.AuthVariant {
+			Entry("API key header", "auth.key", func(k secret.Key) auth.AuthVariant {
 				return auth.APIKeyHeaderAuth{Key: k, Header: "X-Key"}
 			}),
-			Entry("API key query parameter", func(k secret.Key) auth.AuthVariant {
-				return auth.APIKeyQueryParamAuth{Key: k, Parameter: "key"}
-			}),
+			Entry(
+				"API key query parameter",
+				"auth.key",
+				func(k secret.Key) auth.AuthVariant {
+					return auth.APIKeyQueryParamAuth{Key: k, Parameter: "key"}
+				},
+			),
 		)
 
 		It("Should free a secret when the server stops naming it", func(
@@ -540,7 +567,7 @@ var _ = Describe("Service", func() {
 			s := withCA(uuid.New())
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("transport.certificates")),
+				MatchError(ContainSubstring("transport.server_trust.certificate")),
 			))
 		})
 

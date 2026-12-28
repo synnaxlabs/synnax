@@ -9,6 +9,7 @@
 
 import "schemas/synnax/channel"
 import "schemas/synnax/logix_controller"
+import "schemas/synnax/scale"
 import "schemas/synnax/task"
 import "schemas/x/telem"
 
@@ -66,6 +67,14 @@ ReadChannel struct extends BaseChannel {
     channel channel.Key = 0 {
         @doc value     "is the Synnax channel that samples are written to."
         @ref direction write
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    scale   scale.Key?  {
+        @doc value     """
+            is the key of the scale that turns the reading into the value of the
+            channel, if any.
+        """
         @ref kind      use
         @ref on_delete restrict
     }

@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 )
 
 // readConfigReferences returns the references of ReadConfig.
@@ -219,6 +220,100 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, *ReadConfig] {
 				return nil
 			},
 		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, scale.Key]{
+			Name:     "entries.messages.bindings.scale",
+			Table:    "scale",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *ReadConfig) []scale.Key {
+				var targets []scale.Key
+				for _, v1 := range e.Entries {
+					switch v2 := v1.Variant.(type) {
+					case PlainReadEntry:
+						for _, v3 := range v2.Messages {
+							for _, v4 := range v3.Bindings {
+								if v4.Scale != nil {
+									if targets == nil {
+										targets = make([]scale.Key, 0, len(e.Entries))
+									}
+									targets = append(targets, *v4.Scale)
+								}
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *ReadConfig, t scale.Key) []string {
+				for i13, v14 := range e.Entries {
+					switch v15 := v14.Variant.(type) {
+					case PlainReadEntry:
+						for i16, v17 := range v15.Messages {
+							for i18, v19 := range v17.Bindings {
+								if v19.Scale != nil && *v19.Scale == t {
+									return []string{"entries", strconv.Itoa(i13), "messages", strconv.Itoa(i16), "bindings", strconv.Itoa(i18), "scale"}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *ReadConfig, t scale.Key) {
+				for i5 := range e.Entries {
+					switch v6 := e.Entries[i5].Variant.(type) {
+					case PlainReadEntry:
+						for i7 := range v6.Messages {
+							for i8 := range v6.Messages[i7].Bindings {
+								if v6.Messages[i7].Bindings[i8].Scale != nil && *v6.Messages[i7].Bindings[i8].Scale == t {
+									v6.Messages[i7].Bindings[i8].Scale = nil
+								}
+							}
+						}
+						e.Entries[i5].Variant = v6
+					}
+				}
+			},
+			Drop: func(e *ReadConfig, t scale.Key) {
+				for i20 := range e.Entries {
+					switch v21 := e.Entries[i20].Variant.(type) {
+					case PlainReadEntry:
+						for i22 := range v21.Messages {
+							v21.Messages[i22].Bindings = slices.DeleteFunc(v21.Messages[i22].Bindings, func(v23 icd.ReadBinding) bool {
+								if v23.Scale != nil && *v23.Scale == t {
+									return true
+								}
+								return false
+							})
+						}
+						e.Entries[i20].Variant = v21
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[scale.Key]scale.Key,
+			) error {
+				for i9 := range e.Entries {
+					switch v10 := e.Entries[i9].Variant.(type) {
+					case PlainReadEntry:
+						for i11 := range v10.Messages {
+							for i12 := range v10.Messages[i11].Bindings {
+								if v10.Messages[i11].Bindings[i12].Scale != nil {
+									if t, ok := to[*v10.Messages[i11].Bindings[i12].Scale]; ok {
+										*v10.Messages[i11].Bindings[i12].Scale = t
+									}
+								}
+							}
+						}
+						e.Entries[i9].Variant = v10
+					}
+				}
+				return nil
+			},
+		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, channel.Key]{
 			Name:     "entries.channel",
 			Table:    "channel",
@@ -284,6 +379,79 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, *ReadConfig] {
 					case SparkplugReadEntry:
 						if t, ok := to[v6.Channel]; ok {
 							v6.Channel = t
+						}
+						e.Entries[i5].Variant = v6
+					}
+				}
+				return nil
+			},
+		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, scale.Key]{
+			Name:     "entries.scale",
+			Table:    "scale",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *ReadConfig) []scale.Key {
+				var targets []scale.Key
+				for _, v1 := range e.Entries {
+					switch v2 := v1.Variant.(type) {
+					case SparkplugReadEntry:
+						if v2.Scale != nil {
+							if targets == nil {
+								targets = make([]scale.Key, 0, len(e.Entries))
+							}
+							targets = append(targets, *v2.Scale)
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *ReadConfig, t scale.Key) []string {
+				for i7, v8 := range e.Entries {
+					switch v9 := v8.Variant.(type) {
+					case SparkplugReadEntry:
+						if v9.Scale != nil && *v9.Scale == t {
+							return []string{"entries", strconv.Itoa(i7), "scale"}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *ReadConfig, t scale.Key) {
+				for i3 := range e.Entries {
+					switch v4 := e.Entries[i3].Variant.(type) {
+					case SparkplugReadEntry:
+						if v4.Scale != nil && *v4.Scale == t {
+							v4.Scale = nil
+						}
+						e.Entries[i3].Variant = v4
+					}
+				}
+			},
+			Drop: func(e *ReadConfig, t scale.Key) {
+				e.Entries = slices.DeleteFunc(e.Entries, func(v10 ReadEntry) bool {
+					switch v11 := v10.Variant.(type) {
+					case SparkplugReadEntry:
+						if v11.Scale != nil && *v11.Scale == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[scale.Key]scale.Key,
+			) error {
+				for i5 := range e.Entries {
+					switch v6 := e.Entries[i5].Variant.(type) {
+					case SparkplugReadEntry:
+						if v6.Scale != nil {
+							if t, ok := to[*v6.Scale]; ok {
+								*v6.Scale = t
+							}
 						}
 						e.Entries[i5].Variant = v6
 					}

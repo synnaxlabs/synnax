@@ -27,9 +27,11 @@ import (
 )
 
 var _ = Describe("A port that Windows reserves", func() {
-	It("Should keep the error of Windows, because no program holds the port", func() {
+	It("Should keep the error of Windows, because no program holds the port", func(
+		ctx SpecContext,
+	) {
 		port := reservePort()
-		s, err := server.Serve(server.Config{
+		s, err := server.Open(ctx, server.Config{
 			Security: server.SecurityConfig{Insecure: new(true)},
 			Listeners: []server.Listener{{
 				Address:  xnet.Address{Host: "localhost", Port: &port},

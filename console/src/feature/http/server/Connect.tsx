@@ -106,7 +106,6 @@ const Connect = ({
               <Address.Field
                 path={formPath.address}
                 defaultPort={transportType === "tls" ? TLS_PORT : PLAINTEXT_PORT}
-                autoFocus
               />
               <Form.TextField
                 path={formPath.basePath}
@@ -189,6 +188,7 @@ export const useConnectModal = PlatformDevice.createConnectModal(
 const NAME_INPUT_PROPS = {
   level: "h2",
   variant: "text",
+  autoFocus: true,
   placeholder: "Server name",
   "aria-label": "Name",
 } as const;

@@ -16,7 +16,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field, model_validator
 
-from synnax import channel as channel_, task
+from synnax import channel as channel_, scale as scale_, task
 from synnax.labjack import device as device_
 from x import telem, thermocouple
 
@@ -102,7 +102,7 @@ class AnalogReadChannel(BaseReadChannel):
     port: str = "AIN0"
     range: float = Field(default=10, gt=0, allow_inf_nan=False)
     neg_chan: int | None = Field(default=None, ge=0, le=127)
-    scale: task.Scale = Field(default_factory=lambda: task.NoneScale(type="none"))
+    scale: scale_.Key | None = None
 
 
 class DigitalReadChannel(BaseReadChannel):
@@ -123,7 +123,7 @@ class ThermocoupleReadChannel(BaseReadChannel):
     cjc_slope: float = 1
     cjc_offset: float = 0
     units: TemperatureUnits = "K"
-    scale: task.Scale = Field(default_factory=lambda: task.NoneScale(type="none"))
+    scale: scale_.Key | None = None
 
 
 # Is a single LabJack read channel. The type field selects the input mode and the

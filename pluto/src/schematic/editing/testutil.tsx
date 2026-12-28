@@ -27,6 +27,7 @@ import { page } from "vitest/browser";
 
 import type { aether } from "@/aether/aether";
 import { Channel } from "@/channel";
+import { CSS } from "@/css";
 import { Errors } from "@/errors";
 import { Schematic } from "@/schematic";
 import { TestProvider } from "@/schematic/control/testutil";
@@ -309,6 +310,16 @@ export const query = (selector: string): Element => {
   return el;
 };
 
+const OPENED = `.${CSS.BM("diagram", "opened")}`;
+
+/** isOpened returns whether the schematic has opened, which gives it its layers. */
+export const isOpened = (): boolean => document.querySelector(OPENED) != null;
+
+/** opened waits until the schematic has opened. */
+export const opened = async (): Promise<void> => {
+  await waitFor(() => query(OPENED));
+};
+
 export const port = (node: string, param: string): xy.XY =>
   center(query(`.react-flow__handle[data-nodeid="${node}"][data-handleid="${param}"]`));
 
@@ -337,12 +348,24 @@ export const midpoint = (edge: string): xy.XY => {
   return xy.scale(xy.translate(a, b), 0.5);
 };
 
-/** toFlow converts a point on the screen to the coordinates of the diagram. */
-export const toFlow = (p: xy.XY): xy.XY => {
+/** flowOf returns where the origin of the diagram sits on the screen, and its zoom. */
+const flowOf = (): { origin: xy.XY; zoom: number } => {
   const viewport = query(".react-flow__viewport") as HTMLElement;
   const m = new DOMMatrix(getComputedStyle(viewport).transform);
   const r = viewport.parentElement!.getBoundingClientRect();
-  return { x: (p.x - r.left - m.e) / m.a, y: (p.y - r.top - m.f) / m.a };
+  return { origin: { x: r.left + m.e, y: r.top + m.f }, zoom: m.a };
+};
+
+/** toFlow converts a point on the screen to the coordinates of the diagram. */
+export const toFlow = (p: xy.XY): xy.XY => {
+  const { origin, zoom } = flowOf();
+  return xy.scale(xy.sub(p, origin), 1 / zoom);
+};
+
+/** toScreen converts a point of the diagram to where it sits on the screen. */
+export const toScreen = (p: xy.XY): xy.XY => {
+  const { origin, zoom } = flowOf();
+  return xy.translate(origin, xy.scale(p, zoom));
 };
 
 export const near = (a: xy.XY, b: xy.XY): boolean => xy.distance(a, b) < 1;
@@ -452,6 +475,9 @@ export interface Rendered {
     typeof vi.fn<NonNullable<Schematic.SchematicProps["onSelectionChange"]>>
   >;
   edit: () => void;
+  /** toggleVisible hides the schematic, as a switch to another tab does, or shows it
+   * again. */
+  toggleVisible: () => void;
   order: (step: Schematic.Order.Step) => Promise<void>;
   flip: (dir: direction.Direction) => Promise<void>;
   /** change changes the selection to a built-in, as Change symbol does. */
@@ -626,6 +652,7 @@ export const renderSchematic = async (
   const View = (): ReactElement => {
     const [keys, setKeys] = useState(selected);
     const [edit, setEdit] = useState(editable);
+    const [visible, setVisible] = useState(true);
     const [snapState, setSnapState] = useState(snap);
     const handleSelectionChange: NonNullable<
       Schematic.SchematicProps["onSelectionChange"]
@@ -646,9 +673,16 @@ export const renderSchematic = async (
             >
               Edit
             </button>
+            <button
+              type="button"
+              onClick={() => setVisible((v) => !v)}
+              style={{ position: "fixed", bottom: 0, left: 180 }}
+            >
+              Hide or show
+            </button>
             <Schematic.Schematic
               editable={edit}
-              visible
+              visible={visible}
               onEditableChange={() => {}}
               viewportMode="zoom"
               onViewportModeChange={() => {}}
@@ -713,6 +747,8 @@ export const renderSchematic = async (
     await frame();
     await frame();
   });
+  // Opening draws the canvas once more, which must not land in the middle of a spec.
+  await opened();
   const haul = async (items: Haul.Item[], at: xy.XY): Promise<void> => {
     hauled = items;
     const target = document.elementFromPoint(at.x, at.y) ?? document.body;
@@ -752,6 +788,7 @@ export const renderSchematic = async (
     },
     onSelectionChange,
     edit: () => fireEvent.click(screen.getByText("Edit")),
+    toggleVisible: () => fireEvent.click(screen.getByText("Hide or show")),
     order: async (step) => await arranged((a) => a.order(step)),
     flip: async (dir) => await arranged((a) => a.flip(dir)),
     change: async (name) => await arranged((a) => a.change(name)),

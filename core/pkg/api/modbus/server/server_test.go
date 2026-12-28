@@ -20,6 +20,7 @@ import (
 	apiserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -403,7 +404,7 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should set the writes and keep the name", func(ctx SpecContext) {
-			ch := createChannels(ctx, 1)
+			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 1))
 			s := createServer(ctx)
 			grantWrites(ctx, s.Rack)
 			testutil.GrantRetrieve(ctx, db, svc, u, channelType)
