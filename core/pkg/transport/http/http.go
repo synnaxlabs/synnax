@@ -409,6 +409,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1"+api.PathRangeDispatch,
 		),
+		RangeAttachConfiguration: unary[
+			ranger.AttachConfigurationRequest,
+			ranger.AttachConfigurationResponse,
+		](router, "/api/v1/range/attach-configuration"),
 
 		// KV
 		KVCreate: unary[kv.CreateRequest, kv.CreateResponse](

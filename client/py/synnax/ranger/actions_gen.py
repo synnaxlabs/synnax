@@ -27,6 +27,13 @@ class CreatePayload(BaseModel):
     range: Payload
 
 
+class ConfigurationAttachedPayload(BaseModel):
+    """Reports that a person attached a configuration to the range. A client reads the
+    range again to get the commits that its user may see. Emitted by the Core; clients
+    never dispatch it.
+    """
+
+
 # Replaces the value at a path. It creates the absent objects on the path, and
 # does nothing when the path goes through a missing list entry.
 SetPayload = patch.Set
@@ -47,6 +54,11 @@ MovePayload = patch.Move
 class CreateAction(BaseModel):
     type: Literal["create"] = "create"
     create: CreatePayload
+
+
+class ConfigurationAttachedAction(BaseModel):
+    type: Literal["configuration_attached"] = "configuration_attached"
+    configuration_attached: ConfigurationAttachedPayload
 
 
 class SetAction(BaseModel):
@@ -71,13 +83,24 @@ class MoveAction(BaseModel):
 
 # Action is a discriminated union for all Range mutations.
 Action = Annotated[
-    CreateAction | SetAction | RemoveAction | InsertAction | MoveAction,
+    CreateAction
+    | ConfigurationAttachedAction
+    | SetAction
+    | RemoveAction
+    | InsertAction
+    | MoveAction,
     Field(discriminator="type"),
 ]
 
 
 def create(payload: CreatePayload) -> CreateAction:
     return CreateAction(create=payload)
+
+
+def configuration_attached(
+    payload: ConfigurationAttachedPayload,
+) -> ConfigurationAttachedAction:
+    return ConfigurationAttachedAction(configuration_attached=payload)
 
 
 def set(payload: SetPayload) -> SetAction:

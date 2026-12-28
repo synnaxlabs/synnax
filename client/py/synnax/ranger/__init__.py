@@ -23,12 +23,15 @@ from synnax.ranger.actions_gen import (
 from synnax.ranger.client import Client, Range
 from synnax.ranger.retrieve import Retriever
 from synnax.ranger.types_gen import (
+    AttachWarning,
+    Configuration,
     Cursor,
     Key,
     KeyRef,
     Order,
     Ref,
     Stage,
+    UnitCommit,
     Where,
     WhereInput,
     WindowRef,
@@ -37,7 +40,9 @@ from synnax.ranger.writer import Writer
 
 __all__ = [
     "Action",
+    "AttachWarning",
     "Client",
+    "Configuration",
     "CreatePayload",
     "Cursor",
     "InsertPayload",
@@ -51,6 +56,7 @@ __all__ = [
     "Retriever",
     "SetPayload",
     "Stage",
+    "UnitCommit",
     "Where",
     "WhereInput",
     "WindowRef",

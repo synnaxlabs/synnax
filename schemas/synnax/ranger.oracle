@@ -9,6 +9,7 @@
 
 import "schemas/synnax/color"
 import "schemas/synnax/label"
+import "schemas/synnax/project"
 import "schemas/x/filter"
 import "schemas/x/patch"
 import "schemas/x/telem"
@@ -24,25 +25,25 @@ Key = uuid {
 }
 
 Range struct {
-    key          Key             {
+    key           Key             {
         @doc value "is the unique identifier for this range."
         @key
     }
-    name         string          {
+    name          string          {
         @doc value    "is a human-readable name for the range."
         @filter
         @index sorted
         @patch
         @search
     }
-    has_children bool = false {
+    has_children  bool = false {
         @doc value  """
             is true when a range is nested in the range, derived on read and not
             persisted.
         """
         @go marshal omit
     }
-    time_range   telem.TimeRange {
+    time_range    telem.TimeRange {
         @doc value    """
             is the temporal extent of the range, defining its start and end timestamps.
         """
@@ -50,20 +51,20 @@ Range struct {
         @patch
         @ts type      telem.TimeRangeBounded
     }
-    color        color.Ref?      {
+    color         color.Ref?      {
         @doc value """
             is an optional display color for visual identification of the range in user
             interfaces, a named color or a fixed color.
         """
         @patch
     }
-    labels       label.Key[] = [] {
+    labels        label.Key[] = [] {
         @doc value     "are the keys of the labels attached to the range."
         @patch
         @ref kind      use
         @ref on_delete detach
     }
-    parent       Key?            {
+    parent        Key?            {
         @doc value     """
             is the key of the range this range is nested in. Empty for a top-level
             range.
@@ -73,6 +74,13 @@ Range struct {
         @ref kind      place
         @ref on_delete cascade
     }
+    configuration Configuration?  {
+        @cpp omit
+        @doc value """
+            is the configuration that the range used. Absent until a person attaches it.
+        """
+        @pb omit
+    }
 
     action Create {
         range Range
@@ -80,6 +88,14 @@ Range struct {
         @doc value """
             replaces the range with the given created state. Emitted by the Core when a
             range is created; clients never dispatch it.
+        """
+    }
+
+    action ConfigurationAttached {
+        @doc value """
+            reports that a person attached a configuration to the range. A client reads
+            the range again to get the commits that its user may see. Emitted by the
+            Core; clients never dispatch it.
         """
     }
 
@@ -104,6 +120,67 @@ Range struct {
     @resource type   "range"
     @retrieve custom
     @ts name         "Payload"
+}
+
+Configuration struct {
+    time    telem.TimeStamp {
+        @doc value "is when a person attached the configuration."
+    }
+    commits UnitCommit[]    {
+        @doc value """
+            are the commits that the units of the Core had applied at that time. A unit
+            that had applied none is not in the list.
+        """
+    }
+
+    @cpp omit
+    @doc value  """
+        is the configuration of the Core at one time: the commit of each unit. A unit is
+        one project, or the Global tier.
+    """
+    @go marshal
+    @pb omit
+}
+
+UnitCommit struct {
+    project project.Key? {
+        @doc value     """
+            is the project that is the unit. Absent for the Global tier. A project that
+            is deleted later keeps its place.
+        """
+        @ref kind      use
+        @ref on_delete weak
+    }
+    hash    string       {
+        @doc value "is the hash of the commit."
+    }
+    path    string       {
+        @doc value """
+            is the folder of the unit at that commit, from the root of the repository.
+            Empty for the root.
+        """
+    }
+
+    @cpp omit
+    @doc value  "is the commit that a unit had applied when a range recorded it."
+    @go marshal
+    @pb omit
+}
+
+AttachWarning union on type {
+    no_commit {
+        project project.Key? {
+            @doc value "is the project that is the unit. Absent for the Global tier."
+        }
+
+        @doc value """
+            means that a unit has applied no commit, so the range does not record it.
+        """
+    }
+
+    @cpp omit
+    @doc value "is a part of the configuration that an attach could not record."
+    @pb omit
 }
 
 Where filter Range {
@@ -207,6 +284,7 @@ Ref union on variant {
 
 New struct extends Range {
     -has_children
+    -configuration
     key?
 
     @cpp omit

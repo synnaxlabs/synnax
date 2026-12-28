@@ -98,7 +98,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
 		References: s.indexes.references(),
-		// A range is no configuration, so it can use the color of any project.
+		// A range is not part of the configuration, so it can use the color of any
+		// project and record the commit of each one.
 		LinksAnyOwner: true,
 		Migrations: versions.NewMigrations(versions.MigrationsConfig{
 			Group:           cfg.Group,
@@ -108,12 +109,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Issued: func(k Key) bool { return k != uuid.Nil() },
 		// A label or named color delete, or a retarget, rewrites the range outside any
 		// range write, so the service sends it as a create. Clients keep their own
-		// labels on a create, so the labels follow as a set.
+		// labels and configuration on a create, so the labels follow as a set.
 		OnRewrite: func(_ context.Context, tx gorp.Tx, r *Range) error {
 			s.state.Dispatcher().Attach(
 				tx,
 				r.Key,
-				NewCreateAction(CreatePayload{Range: *r}),
+				NewCreateAction(CreatePayload{Range: announced(*r)}),
 				labelsAction(r.Labels),
 			)
 			return nil
@@ -130,6 +131,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		signals.TableConfig[Key, *Range]{
 			Changes:  s.table.Changes,
 			Resource: ResourceID,
+			MarshalSet: func(r *Range) ([]byte, error) {
+				a := announced(*r)
+				return signals.MarshalJSON[Key, *Range](&a)
+			},
 		},
 	); !ok(err, nil) {
 		return nil, err
@@ -142,6 +147,14 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	return s, nil
+}
+
+// announced returns r without its configuration. A broadcast reaches each subject that
+// can retrieve the range, but the configuration names the folders of projects that a
+// subject may not see. A client gets the configuration from a read.
+func announced(r Range) Range {
+	r.Configuration = nil
+	return r
 }
 
 // OnAction calls handler with each action batch that a transaction attaches, after the

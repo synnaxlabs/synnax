@@ -26,6 +26,17 @@ export const createPayloadZ = z.object({
 export type CreatePayload = z.infer<typeof createPayloadZ>;
 
 /**
+ * ConfigurationAttached reports that a person attached a configuration to the range. A
+ * client reads the range again to get the commits that its user may see. Emitted by the
+ * Core; clients never dispatch it.
+ */
+export const configurationAttachedPayloadZ = z.object({});
+
+export type ConfigurationAttachedPayload = z.infer<
+  typeof configurationAttachedPayloadZ
+>;
+
+/**
  * Set replaces the value at a path. It creates the absent objects on the path, and does
  * nothing when the path goes through a missing list entry.
  */
@@ -53,6 +64,10 @@ export type MovePayload = patch.Move;
 
 export type Action =
   | { type: "create"; create: CreatePayload }
+  | {
+      type: "configuration_attached";
+      configurationAttached: ConfigurationAttachedPayload;
+    }
   | { type: "set"; set: SetPayload }
   | { type: "remove"; remove: RemovePayload }
   | { type: "insert"; insert: InsertPayload }
@@ -60,6 +75,10 @@ export type Action =
 
 export const actionZ: z.ZodType<Action> = z.discriminatedUnion("type", [
   z.object({ type: z.literal("create"), create: createPayloadZ }),
+  z.object({
+    type: z.literal("configuration_attached"),
+    configurationAttached: configurationAttachedPayloadZ,
+  }),
   z.object({ type: z.literal("set"), set: setPayloadZ }),
   z.object({ type: z.literal("remove"), remove: removePayloadZ }),
   z.object({ type: z.literal("insert"), insert: insertPayloadZ }),
@@ -70,6 +89,10 @@ const build = actions.createBuilder("range", actionZ);
 
 export const create: (payload: z.input<typeof createPayloadZ>) => Action =
   /* @__PURE__ */ build("create", "create");
+
+export const configurationAttached: (
+  payload: z.input<typeof configurationAttachedPayloadZ>,
+) => Action = /* @__PURE__ */ build("configuration_attached", "configurationAttached");
 
 export const set: (payload: z.input<typeof setPayloadZ>) => Action =
   /* @__PURE__ */ build("set", "set");
@@ -89,6 +112,10 @@ export type ReduceAllResult = actions.ReduceAllResult<Payload, Action>;
 
 export interface Handlers {
   create: (state: Draft<Payload>, payload: CreatePayload) => HandlerResult;
+  configurationAttached: (
+    state: Draft<Payload>,
+    payload: ConfigurationAttachedPayload,
+  ) => HandlerResult;
   set: (state: Draft<Payload>, payload: SetPayload) => HandlerResult;
   remove: (state: Draft<Payload>, payload: RemovePayload) => HandlerResult;
   insert: (state: Draft<Payload>, payload: InsertPayload) => HandlerResult;
@@ -100,6 +127,8 @@ export const createReduceAll = (handlers: Handlers) =>
     switch (action.type) {
       case "create":
         return handlers.create(state, action.create);
+      case "configuration_attached":
+        return handlers.configurationAttached(state, action.configurationAttached);
       case "set":
         return handlers.set(state, action.set);
       case "remove":

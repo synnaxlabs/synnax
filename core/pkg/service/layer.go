@@ -94,6 +94,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktask "github.com/synnaxlabs/synnax/pkg/service/rack/task"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger/configuration"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp"
@@ -341,6 +342,8 @@ type Layer struct {
 	Project *project.Service
 	// Commit is for working with the commit that each unit last applied.
 	Commit *commit.Service
+	// RangeConfiguration attaches the configuration of the Core to ranges.
+	RangeConfiguration *configuration.Service
 	// Git is for working with the Git repository of the Core.
 	Git *git.Service
 	// Bundle exports and imports projects as bundles.
@@ -1289,6 +1292,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Instrumentation: cfg.Child("commit"),
 		DB:              cfg.Distribution.DB,
 	}); !ok(err, l.Commit) {
+		return nil, err
+	}
+	if l.RangeConfiguration, err = configuration.NewService(configuration.ServiceConfig{
+		Ranger:  l.Ranger,
+		Project: l.Project,
+		Commit:  l.Commit,
+	}); !ok(err, nil) {
 		return nil, err
 	}
 	if l.Git, err = git.OpenService(ctx, git.ServiceConfig{

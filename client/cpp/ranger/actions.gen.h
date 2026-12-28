@@ -31,6 +31,15 @@ struct CreatePayload {
     [[nodiscard]] x::json::json to_json() const;
 };
 
+/// @brief ConfigurationAttachedPayload reports that a person attached a configuration
+/// to the range. A client reads the range again to get the commits that its user may
+/// see. Emitted by the Core; clients never dispatch it.
+struct ConfigurationAttachedPayload {
+
+    static ConfigurationAttachedPayload parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
 /// @brief SetPayload replaces the value at a path. It creates the absent objects on the
 /// path, and does nothing when the path goes through a missing list entry.
 using SetPayload = ::x::patch::Set;
@@ -48,8 +57,13 @@ using MovePayload = ::x::patch::Move;
 
 /// @brief Action is a discriminated union for all Range mutations. Its JSON form is
 /// {"type": t, t: payload}, where t is the type of the action.
-using Action = std::
-    variant<CreatePayload, SetPayload, RemovePayload, InsertPayload, MovePayload>;
+using Action = std::variant<
+    CreatePayload,
+    ConfigurationAttachedPayload,
+    SetPayload,
+    RemovePayload,
+    InsertPayload,
+    MovePayload>;
 
 /// @brief parses an Action from its JSON form.
 Action parse_action(x::json::Parser parser);
@@ -58,6 +72,11 @@ Action parse_action(x::json::Parser parser);
 
 /// @brief returns an Action that carries the given payload.
 inline Action create(CreatePayload payload) {
+    return payload;
+}
+
+/// @brief returns an Action that carries the given payload.
+inline Action configuration_attached(ConfigurationAttachedPayload payload) {
     return payload;
 }
 
@@ -93,9 +112,23 @@ inline x::json::json CreatePayload::to_json() const {
     return j;
 }
 
+inline ConfigurationAttachedPayload
+ConfigurationAttachedPayload::parse(x::json::Parser) {
+    return ConfigurationAttachedPayload{};
+}
+
+inline x::json::json ConfigurationAttachedPayload::to_json() const {
+    x::json::json j = x::json::json::object();
+    return j;
+}
+
 inline Action parse_action(x::json::Parser parser) {
     const auto type = parser.field<std::string>("type");
     if (type == "create") return CreatePayload::parse(parser.child("create"));
+    if (type == "configuration_attached")
+        return ConfigurationAttachedPayload::parse(
+            parser.child("configuration_attached")
+        );
     if (type == "set") return SetPayload::parse(parser.child("set"));
     if (type == "remove") return RemovePayload::parse(parser.child("remove"));
     if (type == "insert") return InsertPayload::parse(parser.child("insert"));
@@ -111,6 +144,8 @@ inline x::json::json to_json(const Action &value) {
             std::string type;
             if constexpr (std::is_same_v<Payload, CreatePayload>)
                 type = "create";
+            else if constexpr (std::is_same_v<Payload, ConfigurationAttachedPayload>)
+                type = "configuration_attached";
             else if constexpr (std::is_same_v<Payload, SetPayload>)
                 type = "set";
             else if constexpr (std::is_same_v<Payload, RemovePayload>)
