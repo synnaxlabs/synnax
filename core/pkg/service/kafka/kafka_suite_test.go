@@ -46,6 +46,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -170,6 +171,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:          db,
 		ImEx:        imex.NewService(),
 		Enumeration: enumerationSvc,
+		Scale:       MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 	}))
 	secretSvc = secrettestutil.OpenService(
 		ctx,
@@ -522,12 +524,22 @@ func consume(ctx context.Context, topic string, n int) []*kgo.Record {
 	return recs
 }
 
-// openStreamer streams keys until the spec ends. It returns the responses, and a
-// function that closes the requests.
+// openStreamer streams keys until the spec ends.
 func openStreamer(
 	ctx context.Context,
 	keys ...channel.Key,
-) (<-chan framer.StreamerResponse, func()) {
+) <-chan framer.StreamerResponse {
+	GinkgoHelper()
+	requests, responses := attachStreamer(ctx, keys...)
+	DeferCleanup(requests.Close)
+	return responses
+}
+
+// attachStreamer streams keys until the caller closes the requests.
+func attachStreamer(
+	ctx context.Context,
+	keys ...channel.Key,
+) (confluence.Inlet[framer.StreamerRequest], <-chan framer.StreamerResponse) {
 	GinkgoHelper()
 	streamer := MustSucceed(framerSvc.NewStreamer(ctx, framer.StreamerConfig{
 		Keys:        keys,
@@ -538,12 +550,11 @@ func openStreamer(
 	streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 	// A streamer left open blocks the relay's close at suite teardown.
 	DeferCleanup(func() {
-		requests.Close()
 		cancel()
 		Expect(sCtx.Wait()).To(Or(Succeed(), MatchError(context.Canceled)))
 	})
 	Eventually(responses.Outlet()).Should(Receive())
-	return responses.Outlet(), requests.Close
+	return requests, responses.Outlet()
 }
 
 // stored returns every sample persisted in key.

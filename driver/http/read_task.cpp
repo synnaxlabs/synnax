@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <iterator>
 #include <map>
+#include <ranges>
 #include <set>
 #include <span>
 #include <string>
@@ -98,11 +99,15 @@ std::pair<Endpoints, x::errors::Error> build_endpoints(
         channel_keys
     );
     if (retrieve_err) return {Endpoints{}, retrieve_err};
-    return build_endpoints(std::move(resources), endpoints);
+    auto [out, err] = build_endpoints(resources, endpoints);
+    if (err) return {Endpoints{}, err};
+    err = common::bind_curves(client.scales, out.inputs | std::views::values);
+    if (err) return {Endpoints{}, err};
+    return {std::move(out), x::errors::NIL};
 }
 
 std::pair<Endpoints, x::errors::Error> build_endpoints(
-    driver::icd::Resources resources,
+    const driver::icd::Resources &resources,
     const std::vector<::synnax::http::ReadEndpoint> &endpoints
 ) {
     const auto refuse = [](const std::string &message) {
@@ -111,7 +116,9 @@ std::pair<Endpoints, x::errors::Error> build_endpoints(
             x::errors::Error(driver::errors::CONFIGURATION_ERROR, message),
         };
     };
-    Endpoints out{.channels = std::move(resources.channels)};
+    Endpoints out;
+    for (auto &input: resources.inputs_of(endpoints))
+        out.inputs.emplace(input.ch.key, std::move(input));
     out.readers.reserve(endpoints.size());
     out.requests.reserve(endpoints.size());
     // Every endpoint writes into one frame, so no two may write one channel.
@@ -154,7 +161,7 @@ std::pair<Endpoints, x::errors::Error> build_endpoints(
             );
         auto [reader, err] = driver::icd::Reader::create(
             {{.ic = *ic, .reads = ep.messages}},
-            out.channels,
+            resources.channels,
             resources.enumerations,
             groups
         );
@@ -201,12 +208,9 @@ synnax::framer::WriterConfig ReadTaskSource::writer_config() const {
     };
 }
 
-std::vector<synnax::channel::Channel> ReadTaskSource::channels() const {
-    std::vector<synnax::channel::Channel> chs;
-    chs.reserve(this->endpoints.channels.size());
-    for (const auto &[_, ch]: this->endpoints.channels)
-        chs.push_back(ch);
-    return chs;
+std::vector<common::Input> ReadTaskSource::inputs() const {
+    const auto inputs = this->endpoints.inputs | std::views::values;
+    return {inputs.begin(), inputs.end()};
 }
 
 x::errors::Error ReadTaskSource::start(const std::string &, x::breaker::Breaker &) {
@@ -302,7 +306,7 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
             else
                 warnings.push_back(
                     "Failed to convert " + f.field + " for channel " +
-                    this->endpoints.channels.at(f.channel).name + ": " + f.error.data()
+                    this->endpoints.inputs.at(f.channel).ch.name + ": " + f.error.data()
                 );
         if (const auto stall = reader.stall_warning(this->stalled_warning_delay);
             !stall.empty())

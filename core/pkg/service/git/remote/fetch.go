@@ -31,12 +31,13 @@ const (
 	// while it downloads.
 	attempts = 3
 	// batchObjects and batchSize bound one transaction, because each one stops every
-	// other write to the metadata of the Core.
+	// other write to the metadata of the Core. Only the one with the commits is larger.
 	batchObjects = 500
 	batchSize    = 4 * telem.Megabyte
 )
 
-// fetcher follows the remote. Only the goroutine of Service.Run uses it.
+// fetcher fetches the remote. It is not safe for concurrent use, so Service.Run and
+// each call of Service.FetchCommits have their own.
 type fetcher struct {
 	*Service
 	token   cachedToken
@@ -212,10 +213,12 @@ func (f *fetcher) haves(ctx context.Context) ([]git.Hash, error) {
 	return haves, nil
 }
 
+// store stores the objects of p in parts. The commits go last, in one transaction, so
+// the Core never holds a commit without everything that it reaches.
 func (f *fetcher) store(ctx context.Context, p *pack.Pack) error {
 	var (
-		batch []plumbing.EncodedObject
-		size  telem.Size
+		batch, commits []plumbing.EncodedObject
+		size           telem.Size
 	)
 	write := func() error {
 		defer func() { batch, size = batch[:0], 0 }()
@@ -227,6 +230,10 @@ func (f *fetcher) store(ctx context.Context, p *pack.Pack) error {
 		if err != nil {
 			return err
 		}
+		if o.Type() == plumbing.CommitObject {
+			commits = append(commits, o)
+			continue
+		}
 		batch = append(batch, o)
 		size += telem.Size(o.Size())
 		if len(batch) < batchObjects && size < batchSize {
@@ -236,6 +243,7 @@ func (f *fetcher) store(ctx context.Context, p *pack.Pack) error {
 			return err
 		}
 	}
+	batch = append(batch, commits...)
 	return write()
 }
 

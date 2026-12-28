@@ -29,9 +29,8 @@ Configuration:
     Modify the constants below to match your HTTP server.
 """
 
-import sys
-
 import synnax as sy
+from examples.common import registration
 from x import net
 
 # Configuration
@@ -39,82 +38,44 @@ DEVICE_NAME = "HTTP Server"
 HOST = "127.0.0.1"
 PORT = 8081
 
-# Connect to Synnax
 client = sy.Synnax()
 
-print("=" * 70)
-print("HTTP Server Connection Script")
-print("=" * 70)
-print(f"Target Server Name: {DEVICE_NAME}")
-print(f"Address: {HOST}:{PORT}")
-print()
 
-# Check if server already exists
-existing = client.http.servers.retrieve(name=[DEVICE_NAME])
-
-if existing:
-    print("✓ Server already connected!")
-    print(f"- Name: {existing[0].name}")
-    print(f"- Key: {existing[0].key}")
-    print(f"- Address: {existing[0].address.host}:{existing[0].address.port}")
-    print()
-    print("No action needed - server is ready to use.")
-    print("=" * 70)
-    sys.exit(0)
-
-# Server not found - prompt user for connection method
-print("Server not found")
-print()
-print("Would you like to connect automatically? [Y/N]: ", end="", flush=True)
-
-try:
-    response = input().strip().lower()
-except (KeyboardInterrupt, EOFError):
-    print("\n")
-    response = "n"
-
-if response in ("", "y", "yes"):
-    print()
-    print("Connecting to HTTP server...")
-
-    try:
-        # Get the embedded rack (local driver rack)
-        rack = client.racks.retrieve_embedded_rack("http")
-        print(f"Using rack: {rack.name} (key={rack.key})")
-
-        created = client.http.servers.create(
-            sy.http.server.Server(
-                name=DEVICE_NAME,
-                rack=rack.key,
-                address=net.Address(host=HOST, port=PORT),
-                transport=sy.tls.PlaintextTransport(),
-                health_check=sy.http.server.HealthCheck(path="/health"),
-            )
+def create() -> list[str]:
+    rack = client.racks.retrieve_embedded_rack("http")
+    print(f"Using rack: {rack.name} (key={rack.key})")
+    created = client.http.servers.create(
+        sy.http.server.Server(
+            name=DEVICE_NAME,
+            rack=rack.key,
+            address=net.Address(host=HOST, port=PORT),
+            transport=sy.tls.PlaintextTransport(),
+            health_check=sy.http.server.HealthCheck(path="/health"),
         )
+    )
+    return [
+        f"  - Name: {created.name}",
+        f"  - Key: {created.key}",
+        f"  - Address: {HOST}:{PORT}",
+        f"  - Rack: {rack.name}",
+    ]
 
-        print("✓ Server connected successfully!")
-        print(f"  - Name: {created.name}")
-        print(f"  - Key: {created.key}")
-        print(f"  - Address: {HOST}:{PORT}")
-        print(f"  - Rack: {rack.name}")
-        print()
-        print("Server is ready to use.")
-        print("=" * 70)
-        sys.exit(0)
 
-    except Exception as e:
-        print(f"✗ Failed to connect server: {e}")
-        print()
-        print("Please try connecting manually (see instructions below).")
-        response = "n"  # Fall through to manual instructions
-
-if response in ("n", "no") or response not in ("", "y", "yes"):
-    # Manual connection instructions
-    print()
-    print("To connect manually:")
-    print("1. Open the Synnax Console")
-    print("2. Add a new HTTP server:")
-    print(f"   - Name: {DEVICE_NAME}")
-    print(f"   - Address: {HOST}:{PORT}")
-    print("=" * 70)
-    sys.exit(1)
+registration.connect(
+    title="HTTP Server Connection Script",
+    noun="server",
+    target="HTTP server",
+    details=[f"Target Server Name: {DEVICE_NAME}", f"Address: {HOST}:{PORT}"],
+    find=lambda: next(iter(client.http.servers.retrieve(name=[DEVICE_NAME])), None),
+    describe=lambda server: [
+        f"- Name: {server.name}",
+        f"- Key: {server.key}",
+        f"- Address: {server.address.host}:{server.address.port}",
+    ],
+    create=create,
+    manual=[
+        "2. Add a new HTTP server:",
+        f"   - Name: {DEVICE_NAME}",
+        f"   - Address: {HOST}:{PORT}",
+    ],
+)

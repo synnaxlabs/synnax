@@ -3,30 +3,27 @@
   "channels": [
     {
       "channel": 2010,
-      "custom_scale": {
-        "pre_scaled_units": "Volts",
-        "scaled_units": "v0-custom",
-        "slope": 0.5,
-        "type": "linear",
-        "y_intercept": 1.25
-      },
       "device": "621e8b82-4eb3-5729-9a76-93f35d3acca1",
       "disabled": false,
       "key": "ch-v0-ai-voltage",
       "name": "fixture_v0_ai_voltage",
       "port": 1,
       "range": {
-        "lower": -10.5,
-        "upper": 10.5
+        "lower": -23.5,
+        "upper": 18.5
+      },
+      "scale": {
+        "input_unit": "V",
+        "offset": 1.25,
+        "output_unit": "v0-custom",
+        "slope": 0.5,
+        "type": "linear"
       },
       "terminal_config": "RSE",
       "type": "ai_voltage"
     },
     {
       "channel": 2020,
-      "custom_scale": {
-        "type": "none"
-      },
       "device": "621e8b82-4eb3-5729-9a76-93f35d3acca1",
       "disabled": true,
       "hysteresis": 0.125,
@@ -61,9 +58,6 @@
     },
     {
       "channel": 2050,
-      "custom_scale": {
-        "type": "none"
-      },
       "device": "621e8b82-4eb3-5729-9a76-93f35d3acca1",
       "disabled": false,
       "gage_factor": 2.05,

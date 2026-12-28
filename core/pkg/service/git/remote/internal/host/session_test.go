@@ -18,7 +18,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"strings"
+	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -29,9 +29,62 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-var patient = host.Dialer{Silence: 30 * time.Second}
+// patient waits longer than a suite can take, so no spec fails on a slow computer.
+var patient = host.Dialer{Silence: 24 * time.Hour}
 
 var password = host.Password{Username: testutil.Username, Password: testutil.Password}
+
+// silence is the time that a client waits for a silent host. It ends when a spec ends
+// it, so a slow computer cannot end it during the start of a session.
+type silence struct {
+	mu    sync.Mutex
+	ended bool
+	conn  *silentConn
+}
+
+// dialer returns patient with connections that wait for s.
+func (s *silence) dialer() host.Dialer {
+	d := patient
+	d.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
+		c, err := new(net.Dialer).DialContext(ctx, network, address)
+		if err != nil {
+			return nil, err
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.conn = &silentConn{Conn: c, silence: s}
+		return s.conn, nil
+	}
+	return d
+}
+
+// end fails the read that waits on the last connection, and each later one.
+func (s *silence) end() {
+	GinkgoHelper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	Expect(s.conn.limited).To(BeTrue(), "a read waits with no limit")
+	s.ended = true
+	Expect(s.conn.Conn.SetReadDeadline(time.Now())).To(Succeed())
+}
+
+// silentConn is a connection whose read deadline comes with the end of silence.
+type silentConn struct {
+	net.Conn
+	silence *silence
+	limited bool
+}
+
+// SetReadDeadline implements net.Conn.
+func (c *silentConn) SetReadDeadline(t time.Time) error {
+	c.silence.mu.Lock()
+	defer c.silence.mu.Unlock()
+	c.limited = !t.IsZero() && !t.After(time.Now().Add(patient.Silence))
+	if c.silence.ended {
+		t = time.Now()
+	}
+	return c.Conn.SetReadDeadline(t)
+}
 
 // download reads a whole pack and returns it with its count of objects.
 func download(
@@ -51,6 +104,20 @@ func newClient(s testutil.HTTPS, d host.Dialer) *http.Client {
 	c := host.NewClient(&tls.Config{RootCAs: s.Roots()}, d)
 	DeferCleanup(c.CloseIdleConnections)
 	return c
+}
+
+// answering makes a server answer each request with answer, but for its branches.
+func answering(answer http.HandlerFunc) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer GinkgoRecover()
+			if r.Method == http.MethodGet {
+				next.ServeHTTP(w, r)
+				return
+			}
+			answer(w, r)
+		})
+	}
 }
 
 var _ = Describe("Session", func() {
@@ -126,7 +193,10 @@ var _ = Describe("Session", func() {
 			if err == nil {
 				_, err = io.ReadAll(r)
 			}
-			Expect(err).To(MatchError(ContainSubstring("not our ref")))
+			Expect(err).To(SatisfyAll(
+				MatchError(host.ErrCommit),
+				MatchError(ContainSubstring("not our ref "+missing)),
+			))
 		})
 	},
 		Entry("over HTTPS", overHTTPS),
@@ -224,62 +294,52 @@ var _ = Describe("Session", func() {
 			Expect(reached).To(BeFalse())
 		})
 
+		It("Should fail when the host stops before a pack", func(ctx SpecContext) {
+			hash := repository.Commit(map[string]string{"README.md": "Fridge"})
+			var wait silence
+			s := repository.ServeHTTPS(answering(func(
+				_ http.ResponseWriter, r *http.Request,
+			) {
+				MustSucceed(io.Copy(io.Discard, r.Body))
+				wait.end()
+				<-r.Context().Done()
+			}))
+			session := MustOpen(host.OpenHTTPS(
+				ctx, newClient(s, wait.dialer()), s.Repository(), password,
+			))
+			Expect(session.Pack(ctx, hash, nil)).Error().To(MatchError(host.ErrSilent))
+		})
+
 		It("Should fail when the host stops in a pack", func(ctx SpecContext) {
 			hash := repository.Commit(map[string]string{"README.md": "Fridge"})
-			s := repository.ServeHTTPS(func(next http.Handler) http.Handler {
-				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					if r.Method == http.MethodGet {
-						next.ServeHTTP(w, r)
-						return
-					}
-					// The server closes the request when the answer starts, so read it
-					// first. Then comes a block of the pack whose end never comes.
-					MustSucceed(io.Copy(io.Discard, r.Body))
-					MustSucceed(io.WriteString(w, "0008NAK\n00ff\x01PACK"))
-					Expect(http.NewResponseController(w).Flush()).To(Succeed())
-					<-r.Context().Done()
-				})
-			})
-			session := MustOpen(
-				host.OpenHTTPS(
-					ctx,
-					newClient(s, host.Dialer{Silence: 200 * time.Millisecond}),
-					s.Repository(),
-					password,
-				),
-			)
+			s := repository.ServeHTTPS(answering(func(
+				w http.ResponseWriter, r *http.Request,
+			) {
+				// The server closes the request when the answer starts, so read it
+				// first. Then comes a block of the pack whose end never comes.
+				MustSucceed(io.Copy(io.Discard, r.Body))
+				MustSucceed(io.WriteString(w, "0008NAK\n00ff\x01PACK"))
+				Expect(http.NewResponseController(w).Flush()).To(Succeed())
+				<-r.Context().Done()
+			}))
+			var wait silence
+			session := MustOpen(host.OpenHTTPS(
+				ctx, newClient(s, wait.dialer()), s.Repository(), password,
+			))
 			r := DeferClose(MustSucceed(session.Pack(ctx, hash, nil)))
+			wait.end()
 			Expect(io.Copy(io.Discard, r)).Error().To(MatchError(host.ErrSilent))
 		})
 
 		DescribeTable("Should tell why the host sends no pack",
 			func(ctx SpecContext, answer http.HandlerFunc, cause error) {
 				hash := repository.Commit(map[string]string{"README.md": "Fridge"})
-				s := repository.ServeHTTPS(func(next http.Handler) http.Handler {
-					return http.HandlerFunc(func(
-						w http.ResponseWriter,
-						r *http.Request,
-					) {
-						if r.Method == http.MethodGet {
-							next.ServeHTTP(w, r)
-							return
-						}
-						answer(w, r)
-					})
-				})
+				s := repository.ServeHTTPS(answering(answer))
 				session := MustOpen(host.OpenHTTPS(
-					ctx,
-					newClient(s, host.Dialer{Silence: 200 * time.Millisecond}),
-					s.Repository(),
-					password,
+					ctx, newClient(s, patient), s.Repository(), password,
 				))
 				Expect(session.Pack(ctx, hash, nil)).Error().To(MatchError(cause))
 			},
-			Entry(
-				"when it stays silent",
-				func(_ http.ResponseWriter, r *http.Request) { testutil.Stall(r) },
-				host.ErrSilent,
-			),
 			Entry(
 				"when it sends the Core to another host",
 				func(w http.ResponseWriter, r *http.Request) {
@@ -348,31 +408,86 @@ var _ = Describe("Session", func() {
 			))
 		})
 
-		DescribeTable("Should tell a host that stops after the login",
-			func(ctx SpecContext, sent string) {
-				hash := repository.Commit(map[string]string{"README.md": "Fridge"})
+		DescribeTable("Should fail when the host stops after the login",
+			func(
+				ctx SpecContext,
+				answer func(context.Context, ssh.NewChannel),
+			) {
 				private, public := testutil.NewKeyPair()
-				s := repository.ServeSSH(public, func(c ssh.Channel) {
-					MustSucceed(
-						io.WriteString(c, strings.ReplaceAll(sent, "HASH", hash)),
+				cfg := &ssh.ServerConfig{NoClientAuth: true}
+				cfg.AddHostKey(MustSucceed(ssh.ParsePrivateKey(private)))
+				listener := MustOpen(net.Listen("tcp", "127.0.0.1:0"))
+				var wait silence
+				go func() {
+					defer GinkgoRecover()
+					_, channels, _, err := ssh.NewServerConn(
+						MustSucceed(listener.Accept()), cfg,
 					)
-				})
-				session, err := host.OpenSSH(ctx, s.Repository(),
-					host.Key{Private: private, Host: s.HostKey},
-					host.Dialer{Silence: 200 * time.Millisecond})
-				if err == nil {
-					DeferClose(session)
-					var pack io.ReadCloser
-					if pack, err = session.Pack(ctx, hash, nil); err == nil {
-						_, err = io.Copy(io.Discard, pack)
-					}
-				}
-				Expect(err).To(MatchError(host.ErrSilent))
+					Expect(err).ToNot(HaveOccurred())
+					var channel ssh.NewChannel
+					Eventually(ctx, channels).Should(Receive(&channel))
+					answer(ctx, channel)
+					wait.end()
+				}()
+				address := "ssh://git@" + listener.Addr().String() + testutil.Path
+				Expect(host.OpenSSH(ctx, MustSucceed(url.Parse(address)),
+					host.Key{Private: private, Host: public}, wait.dialer(),
+				)).Error().To(MatchError(host.ErrSilent))
 			},
-			Entry("before its branches", ""),
-			Entry("in a pack", "004bHASH refs/heads/main\x00side-band-64k\n0000"+
-				"0008NAK\n00ff\x01PACK"),
+			Entry("before it opens the session",
+				func(context.Context, ssh.NewChannel) {}),
+			Entry("before it starts the command",
+				func(ctx context.Context, c ssh.NewChannel) {
+					_, requests := MustSucceed2(c.Accept())
+					Eventually(ctx, requests).Should(Receive())
+				}),
+			Entry("before its branches",
+				func(ctx context.Context, c ssh.NewChannel) {
+					_, requests := MustSucceed2(c.Accept())
+					var command *ssh.Request
+					Eventually(ctx, requests).Should(Receive(&command))
+					Expect(command.Reply(true, nil)).To(Succeed())
+				}),
 		)
+
+		It("Should fail when the host stops before the request of a pack", func(
+			ctx SpecContext,
+		) {
+			hash := repository.Commit(map[string]string{"README.md": "Fridge"})
+			private, public := testutil.NewKeyPair()
+			closed := make(chan struct{})
+			s := repository.ServeSSH(public, func(c ssh.Channel) {
+				defer GinkgoRecover()
+				defer close(closed)
+				MustSucceed(io.WriteString(c, "004b"+hash+
+					" refs/heads/main\x00side-band-64k\n0000"))
+				Expect(io.Copy(io.Discard, c)).To(BeZero())
+			})
+			var wait silence
+			session := MustOpen(host.OpenSSH(ctx, s.Repository(),
+				host.Key{Private: private, Host: s.HostKey}, wait.dialer()))
+			wait.end()
+			Eventually(ctx, closed).Should(BeClosed())
+			Expect(session.Pack(ctx, hash, nil)).Error().
+				To(MatchError(host.ErrSilent))
+		})
+
+		It("Should fail when the host stops in a pack", func(ctx SpecContext) {
+			hash := repository.Commit(map[string]string{"README.md": "Fridge"})
+			private, public := testutil.NewKeyPair()
+			s := repository.ServeSSH(public, func(c ssh.Channel) {
+				defer GinkgoRecover()
+				MustSucceed(io.WriteString(c, "004b"+hash+
+					" refs/heads/main\x00side-band-64k\n0000"+
+					"0008NAK\n00ff\x01PACK"))
+			})
+			var wait silence
+			session := MustOpen(host.OpenSSH(ctx, s.Repository(),
+				host.Key{Private: private, Host: s.HostKey}, wait.dialer()))
+			r := DeferClose(MustSucceed(session.Pack(ctx, hash, nil)))
+			wait.end()
+			Expect(io.Copy(io.Discard, r)).Error().To(MatchError(host.ErrSilent))
+		})
 
 		It("Should not show a private key that it cannot read", func(ctx SpecContext) {
 			_, public := testutil.NewKeyPair()
@@ -387,11 +502,13 @@ var _ = Describe("Session", func() {
 	})
 
 	Describe("A host that accepts and stays silent", func() {
-		var address string
+		var (
+			listener net.Listener
+			address  string
+		)
 		BeforeEach(func() {
-			l := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
-			address = l.Addr().String()
-			DeferClose(l)
+			listener = MustOpen(net.Listen("tcp", "127.0.0.1:0"))
+			address = listener.Addr().String()
 		})
 		private, public := testutil.NewKeyPair()
 		viaHTTPS := func(ctx context.Context, d host.Dialer) error {
@@ -415,14 +532,14 @@ var _ = Describe("Session", func() {
 				ctx SpecContext,
 				connect func(context.Context, host.Dialer) error,
 			) {
-				quick := host.Dialer{Silence: 100 * time.Millisecond}
-				err := connect(ctx, quick)
+				ended := silence{ended: true}
+				err := connect(ctx, ended.dialer())
 				Expect(err).To(SatisfyAll(
 					MatchError(host.ErrSilent),
 					MatchError(ContainSubstring(address)),
 				))
 				// Each connection has another port, which the text must not hold.
-				Expect(connect(ctx, quick)).To(MatchError(err.Error()))
+				Expect(connect(ctx, ended.dialer())).To(MatchError(err.Error()))
 			},
 			Entry("over HTTPS", viaHTTPS),
 			Entry("over SSH", viaSSH),
@@ -433,10 +550,17 @@ var _ = Describe("Session", func() {
 				ctx SpecContext,
 				connect func(context.Context, host.Dialer) error,
 			) {
-				stopped, stop := context.WithTimeout(ctx, 100*time.Millisecond)
+				stopped, stop := context.WithCancel(ctx)
 				defer stop()
-				Expect(connect(stopped, patient)).
-					To(MatchError(context.DeadlineExceeded))
+				go func() {
+					defer GinkgoRecover()
+					c := MustSucceed(listener.Accept())
+					// The client waits for an answer once it sent its first byte.
+					MustSucceed(c.Read(make([]byte, 1)))
+					stop()
+					Expect(c.Close()).To(Succeed())
+				}()
+				Expect(connect(stopped, patient)).To(MatchError(context.Canceled))
 			},
 			Entry("over HTTPS", viaHTTPS),
 			Entry("over SSH", viaSSH),
@@ -450,12 +574,12 @@ var _ = Describe("Session", func() {
 		server := closed.LocalAddr().String()
 		Expect(closed.Close()).To(Succeed())
 		d := patient
-		d.Resolver = &net.Resolver{
+		d.Dial = (&net.Dialer{Resolver: &net.Resolver{
 			PreferGo: true,
 			Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
 				return (&net.Dialer{}).DialContext(ctx, "udp", server)
 			},
-		}
+		}}).DialContext
 		private, public := testutil.NewKeyPair()
 		repository := MustSucceed(url.Parse("ssh://git@git.example.com/fridge/rig.git"))
 		connect := func() error {

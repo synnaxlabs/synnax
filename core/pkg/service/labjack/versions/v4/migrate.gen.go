@@ -22,7 +22,7 @@ import (
 func autoMigrateReadConfig(ctx context.Context, old v3.ReadConfig) (ReadConfig, error) {
 	device := migrateReadConfigDevice(ctx, old.Device)
 	channels, err := lo.MapErr(old.Channels, func(v v3.ReadChannel, _ int) (ReadChannel, error) {
-		return autoMigrateReadChannel(ctx, v)
+		return MigrateReadChannel(ctx, v)
 	})
 	if err != nil {
 		return ReadConfig{}, err
@@ -36,10 +36,16 @@ func autoMigrateReadConfig(ctx context.Context, old v3.ReadConfig) (ReadConfig, 
 	}, nil
 }
 
-func autoMigrateWriteConfig(_ context.Context, old v3.WriteConfig) (WriteConfig, error) {
+func autoMigrateWriteConfig(ctx context.Context, old v3.WriteConfig) (WriteConfig, error) {
+	channels, err := lo.MapErr(old.Channels, func(v v3.WriteChannel, _ int) (WriteChannel, error) {
+		return MigrateWriteChannel(ctx, v)
+	})
+	if err != nil {
+		return WriteConfig{}, err
+	}
 	return WriteConfig{
 		StateRate: old.StateRate,
-		Channels:  old.Channels,
+		Channels:  channels,
 	}, nil
 }
 
@@ -52,7 +58,6 @@ func autoMigrateReadChannel(_ context.Context, old v3.ReadChannel) (ReadChannel,
 			BaseReadChannel: variant.BaseReadChannel,
 			Range:           variant.Range,
 			NegChan:         variant.NegChan,
-			Scale:           variant.Scale,
 		}}, nil
 	case v3.DigitalReadChannel:
 		return ReadChannel{Variant: DigitalReadChannel{
@@ -67,9 +72,25 @@ func autoMigrateReadChannel(_ context.Context, old v3.ReadChannel) (ReadChannel,
 			CJCSlope:         variant.CJCSlope,
 			CJCOffset:        variant.CJCOffset,
 			Units:            variant.Units,
-			Scale:            variant.Scale,
 		}}, nil
 	default:
 		return ReadChannel{}, errors.Newf("unknown ReadChannel variant %T", variant)
+	}
+}
+
+func autoMigrateWriteChannel(_ context.Context, old v3.WriteChannel) (WriteChannel, error) {
+	switch variant := old.Variant.(type) {
+	case nil:
+		return WriteChannel{}, nil
+	case v3.AnalogWriteChannel:
+		return WriteChannel{Variant: AnalogWriteChannel{
+			BaseWriteChannel: variant.BaseWriteChannel,
+		}}, nil
+	case v3.DigitalWriteChannel:
+		return WriteChannel{Variant: DigitalWriteChannel{
+			BaseWriteChannel: variant.BaseWriteChannel,
+		}}, nil
+	default:
+		return WriteChannel{}, errors.Newf("unknown WriteChannel variant %T", variant)
 	}
 }

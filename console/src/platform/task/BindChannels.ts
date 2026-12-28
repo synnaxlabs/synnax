@@ -129,7 +129,7 @@ export const BindChannels = <C extends record.Keyed<string>>({
   resolve,
   bindingsOptional = false,
 }: BindChannelsProps<C>): null => {
-  const { set } = Form.useContext();
+  const { get, set } = Form.useContext();
   const state = Form.useFieldState(path, { optional: true });
   const isPreview = useIsPreview();
   const held = useRef(new Map<string, Partial<C>>());
@@ -146,6 +146,9 @@ export const BindChannels = <C extends record.Keyed<string>>({
   const found = keys.length === 0 ? [] : channels?.map(({ key }) => key);
   useEffect(() => {
     if (entries == null || found == null) return;
+    // set replaces the whole list, so a list that changed since the render waits for
+    // the render that its change starts.
+    if (get(path, { optional: true })?.value !== entries) return;
     const live = new Set(found);
     const next = new Map<string, Partial<C>>();
     const bound = entries.map((entry, i) => {
@@ -161,6 +164,6 @@ export const BindChannels = <C extends record.Keyed<string>>({
     });
     held.current = next;
     if (bound.some((entry, i) => entry !== entries[i])) set(path, bound);
-  }, [entries, patches, found, path, set, bindingsOptional]);
+  }, [entries, patches, found, path, get, set, bindingsOptional]);
   return null;
 };

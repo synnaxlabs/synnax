@@ -25,6 +25,12 @@ type Key = versions.Key
 // the calibration of the sensor.
 type Scale = versions.Scale
 
+// Inline is the scale of a channel from before scales were records.
+type Inline = versions.Inline
+
+// InlineList holds the scales of a task config from before scales were records.
+type InlineList = versions.InlineList
+
 // Where is a filter that selects scales.
 type Where struct {
 	// And matches when every child matches.

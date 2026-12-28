@@ -99,8 +99,47 @@ var _ = Describe("Writer groups", func() {
 		Expect(cfg).To(Equal(group(data, data)))
 	})
 
-	It("Should use the stored stamps of an index that is not in the keys, until a "+
-		"write includes the index", func(ctx SpecContext) {
+	It("Should store the other channels of a frame that excludes the series of a "+
+		"channel that another writer holds, and leave that channel to its holder", func(
+		ctx SpecContext,
+	) {
+		other := GenerateChannelKey()
+		dataTypes[other] = telem.Int64T
+		holder := MustSucceed(db.OpenWriter(ctx, group(data)))
+		hold := func(second telem.TimeStamp, v int64) {
+			GinkgoHelper()
+			mustWrite(ctx, holder, telem.MultiFrame(
+				[]cesium.ChannelKey{holder.Clocks()[0], data},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(second),
+					telem.NewSeriesV(v),
+				},
+			))
+			mustCommit(ctx, holder)
+		}
+		hold(10, 1)
+		cfg := group(data, other)
+		cfg.Inheriting, cfg.Groups[0].Adaptive = true, true
+		w := MustSucceed(db.OpenWriter(ctx, cfg))
+		mustWrite(ctx, w, telem.MultiFrame(
+			[]cesium.ChannelKey{w.Clocks()[0], data, other},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(11),
+				telem.NewSeriesV[int64](7),
+				telem.NewSeriesV[int64](8),
+			},
+		).ExcludeKeys([]cesium.ChannelKey{data}))
+		mustCommit(ctx, w)
+		hold(12, 2)
+		Expect(w.Close(ctx)).To(Succeed())
+		Expect(holder.Close(ctx)).To(Succeed())
+		Expect(read(ctx, other).Data).To(Equal(telem.NewSeriesV[int64](8).Data))
+		Expect(read(ctx, data).Data).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+	})
+
+	It("Should use the stored stamps of an index that is not in the keys", func(
+		ctx SpecContext,
+	) {
 		clock := MustSucceed(db.OpenWriter(ctx, onIndex(index)))
 		mustWrite(ctx, clock, telem.UnaryFrame(index, telem.NewSeriesSecondsTSV(10)))
 		MustSucceed2(clock.Commit(ctx, nil))
@@ -116,17 +155,9 @@ var _ = Describe("Writer groups", func() {
 		Expect(w.Sync(ctx)).To(Succeed())
 		Expect(syncs).To(Equal(1))
 		Expect(clock.Close(ctx)).To(Succeed())
-		mustWrite(ctx, w, telem.MultiFrame(
-			[]cesium.ChannelKey{index, data},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(11),
-				telem.NewSeriesV[int64](2),
-			},
-		))
-		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
-		Expect(read(ctx, index).Data).To(Equal(telem.NewSeriesSecondsTSV(10, 11).Data))
-		Expect(read(ctx, data).Data).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+		Expect(read(ctx, index).Data).To(Equal(telem.NewSeriesSecondsTSV(10).Data))
+		Expect(read(ctx, data).Data).To(Equal(telem.NewSeriesV[int64](1).Data))
 	})
 
 	It(

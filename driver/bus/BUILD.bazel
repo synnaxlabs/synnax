@@ -137,6 +137,7 @@ cc_library(
         "//client/cpp/icd",
         "//client/cpp/task",
         "//driver/common",
+        "//driver/common:input",
         "//driver/icd:retrieve",
         "//driver/task",
         "//driver/transport",

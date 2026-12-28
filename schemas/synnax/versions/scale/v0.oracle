@@ -66,3 +66,34 @@ Scale struct {
     @go migrate
     @resource type "scale"
 }
+
+Inline struct {
+    channel     string       {
+        @doc value "is the key, within the config, of the channel that has the scale."
+    }
+    curve       curve.Curve? {
+        @doc value "is the curve of the scale. Absent when the scale was not finished."
+    }
+    input_unit  string = "" {
+        @doc value """
+            is the unit of the readings that the scale takes, in the words of the
+            config. Empty when the scale did not name one.
+        """
+    }
+    output_unit string = "" {
+        @doc value """
+            is the unit of the values that the scale gives, in the words of the config.
+            Empty when the scale did not name one.
+        """
+    }
+
+    @doc value "is the scale of a channel from before scales were records."
+}
+
+InlineList struct {
+    scales Inline[] = [] {
+        @doc value "are the scales, at most one for each channel."
+    }
+
+    @doc value "holds the scales of a task config from before scales were records."
+}

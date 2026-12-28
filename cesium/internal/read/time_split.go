@@ -44,7 +44,7 @@ func NewTimeSplit(counted, others []telem.TimeRange) *TimeSplit {
 	s.sizes, s.counted = make([]telem.Size, n), make([]bool, n)
 	s.parts = make([]uint64, n)
 	for _, tr := range counted {
-		for i := s.after(tr.Start); i < s.after(tr.End); i++ {
+		for i, end := s.after(tr.Start), s.after(tr.End); i < end; i++ {
 			s.counted[i] = true
 		}
 	}
@@ -114,7 +114,7 @@ func (s *TimeSplit) count(i int, size telem.Size) telem.Size {
 // In returns the counted size in tr, one of the time ranges of s.
 func (s *TimeSplit) In(tr telem.TimeRange) telem.Size {
 	var size telem.Size
-	for i := s.after(tr.Start); i < s.after(tr.End); i++ {
+	for i, end := s.after(tr.Start), s.after(tr.End); i < end; i++ {
 		if s.counted[i] {
 			size += s.sizes[i]
 		}
