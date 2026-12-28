@@ -154,6 +154,19 @@ class TestCleanupRules:
         with pytest.raises(sy.NotFoundError):
             client.cleanup_rules.preview(target=group.resource_id(uuid4()), keep=DAY)
 
+    def test_saved_rule_of_whole_core(self, client: sy.Synnax) -> None:
+        """Should take a rule of the whole Core that the Core returned."""
+        made = client.cleanup_rules.create(target=None, keep=30 * DAY)
+        saved = made
+        try:
+            assert client.cleanup_rules.preview(made).starts > sy.Timestamp.now()
+            saved = client.cleanup_rules.retrieve(has_target=False, one=True)
+            assert client.cleanup_rules.preview(saved).starts > sy.Timestamp.now()
+        finally:
+            client.cleanup_rules.delete(made.key)
+        assert client.cleanup_rules.create(saved) == saved
+        client.cleanup_rules.delete(saved.key)
+
     def test_retrieve_by_target(
         self, client: sy.Synnax, folder: group.Group, rule: cleanup.Rule
     ) -> None:

@@ -96,6 +96,14 @@ def _with_ranges_kept(rule: Rule) -> Rule:
     return rule.model_copy(update={"keep_longer": [Protection()]})
 
 
+def _saved(rules: list[Rule]) -> list[Rule]:
+    """Marks the target of each rule from the Core as set. The Core leaves it out for
+    the whole Core, and a rule that forgets its target must not look the same."""
+    for rule in rules:
+        rule.model_fields_set.add("target")
+    return rules
+
+
 class Client:
     """Client for creating, retrieving, editing, and deleting cleanup rules in a Core.
 
@@ -159,7 +167,8 @@ class Client:
             raise ValidationError(_NO_TARGET)
         req = _CreateRequest(rules=[_with_ranges_kept(r) for r in records])
         res = self._client.send("/cleanup/rule/create", req, _CreateResponse)
-        return res.rules[0] if is_single else res.rules
+        made = _saved(res.rules)
+        return made[0] if is_single else made
 
     @overload
     def preview(self, rule: Rule) -> Preview: ...
@@ -229,6 +238,7 @@ class Client:
         res = self._client.send(
             "/cleanup/rule/applied", _AppliedRequest(keys=keys), _AppliedResponse
         )
+        _saved([a.rule for a in res.applied])
         return {key: a.rule for a in res.applied for key in a.channels}
 
     @overload
@@ -327,7 +337,8 @@ class Client:
             after=after,
         )
         res = self._client.send("/cleanup/rule/retrieve", req, RetrieveResponse)
-        return sole("cleanup rule", req, res.rules) if single else res.rules
+        rules = _saved(res.rules)
+        return sole("cleanup rule", req, rules) if single else rules
 
     def dispatch(
         self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
