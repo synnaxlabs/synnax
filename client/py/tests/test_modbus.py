@@ -331,7 +331,7 @@ class TestModbusReadTask:
         must serialize self.config into the payload, not just return the internal task.
         """
         task = sy.modbus.ReadTask(
-            name="test-payload-serialization",
+            name=f"test-payload-serialization {random_name()}",
             device=UUID("c7a3e5f1-2b4d-4e6a-8c9f-0d1e2f3a4b56"),
             sample_rate=50,
             stream_rate=10,
@@ -538,7 +538,7 @@ class TestModbusWriteTask:
         must serialize self.config into the payload, not just return the internal task.
         """
         task = sy.modbus.WriteTask(
-            name="test-payload-serialization",
+            name=f"test-payload-serialization {random_name()}",
             device=UUID("c7a3e5f1-2b4d-4e6a-8c9f-0d1e2f3a4b56"),
             auto_start=False,
             channels=[
@@ -1003,13 +1003,13 @@ class TestModbusBindings:
         client.access.policies.create(
             [
                 sy.Policy(
-                    name="own",
+                    name=f"own {random_name()}",
                     objects=[own.resource_id],
                     actions=["retrieve"],
                     role=role.key,
                 ),
                 sy.Policy(
-                    name="server",
+                    name=f"server {random_name()}",
                     objects=[sy.modbus.server.resource_id(modbus_server)],
                     actions=["retrieve", "update"],
                     role=role.key,

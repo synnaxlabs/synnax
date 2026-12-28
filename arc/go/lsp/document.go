@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unicode/utf16"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/ir"
@@ -230,19 +231,55 @@ func (d *document) declaredHere(sym *symbol.Symbol) *symbol.Symbol {
 	return sym
 }
 
+// toRunes converts the character of pos from the UTF-16 units that LSP clients count to
+// the runes that ANTLR counts.
+func (d *document) toRunes(pos protocol.Position) protocol.Position {
+	return runePosition(d.displayContent(), pos)
+}
+
+// runeRange converts the characters of r in content from UTF-16 units to runes.
+func runeRange(content string, r protocol.Range) protocol.Range {
+	return protocol.Range{
+		Start: runePosition(content, r.Start),
+		End:   runePosition(content, r.End),
+	}
+}
+
+// runePosition is the inverse of utf16Position, and also keeps the distance of a
+// position past the end of its line.
+func runePosition(content string, pos protocol.Position) protocol.Position {
+	line, ok := lsp.GetLine(content, pos.Line)
+	if !ok {
+		return pos
+	}
+	var units, extra uint32
+	for _, r := range line {
+		if units >= pos.Character {
+			break
+		}
+		n := uint32(utf16.RuneLen(r))
+		units += n
+		extra += n - 1
+	}
+	pos.Character -= extra
+	return pos
+}
+
+// resolveSymbolAtPosition returns the symbol at pos, a position of an LSP client.
 func (d *document) resolveSymbolAtPosition(
 	ctx context.Context,
 	pos protocol.Position,
 ) (*symbol.Symbol, error) {
-	scope := d.findScopeAtPosition(pos)
+	at := d.toRunes(pos)
+	scope := d.findScopeAtPosition(at)
 	if scope == nil {
 		return nil, nil
 	}
-	if param, argument := d.argumentAt(ctx, pos); argument {
+	if param, argument := d.argumentAt(ctx, at); argument {
 		return d.declaredHere(param), nil
 	}
 	// A dotted name that names a channel is one symbol, whichever segment holds pos.
-	if p, ok := d.pathAt(pos); ok {
+	if p, ok := d.pathAt(at); ok {
 		sym, err := scope.ResolveName(ctx, p.name, symbol.WithoutUsageTracking)
 		// The words of a quoted name are no names of their own.
 		if p.name.Quoted {
@@ -251,7 +288,7 @@ func (d *document) resolveSymbolAtPosition(
 		if err == nil && sym.Kind == symbol.KindChannel {
 			return sym, nil
 		}
-		if member := copyMember(ctx, scope, p.prefixAt(pos)); member != nil {
+		if member := copyMember(ctx, scope, p.prefixAt(at)); member != nil {
 			return d.declaredHere(member), nil
 		}
 	}
@@ -261,7 +298,7 @@ func (d *document) resolveSymbolAtPosition(
 	}
 	return scope.ResolveName(
 		ctx,
-		parser.Name{Head: word, Callee: d.calleeAt(pos)},
+		parser.Name{Head: word, Callee: d.calleeAt(at)},
 		symbol.WithoutUsageTracking,
 		symbol.AsDeclared,
 	)

@@ -31,6 +31,7 @@ import (
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/ingest"
 	"github.com/synnaxlabs/x/breaker"
@@ -756,6 +757,33 @@ var _ = Describe("Engine", func() {
 	})
 
 	Describe("Validate", func() {
+		It("Should name the projects of two channels at one path", func(
+			ctx SpecContext,
+		) {
+			keys := make(channel.Keys, 0, 2)
+			stands := make([]string, 0, 2)
+			for range 2 {
+				p := project.Project{
+					Key: uuid.New(), Name: "stand_" + uuid.New().String()[:8],
+				}
+				Expect(gorp.WrapWriter[project.Key, *project.Project](db).Set(ctx, &p)).
+					To(Succeed())
+				ch := channel.Channel{
+					Name: "pt_01", DataType: telem.Float64T, Project: &p.Key,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				keys = append(keys, ch.Key())
+				stands = append(stands, "pt_01 in project "+p.Name)
+			}
+			Expect(ingest.Validate(ctx, db, channelSvc, keys)).To(MatchError(SatisfyAll(
+				ContainSubstring(stands[0]),
+				ContainSubstring(stands[1]),
+				ContainSubstring("have one name"),
+			)))
+		})
+
 		It("Should refuse two channels with one name, by their paths", func(
 			ctx SpecContext,
 		) {
@@ -1851,6 +1879,71 @@ var _ = Describe("Engine", func() {
 					point(at(5), 5.0),
 				}))
 			})
+
+			It("Should send a live sample past the position that an older one follows",
+				func(ctx SpecContext) {
+					ch := free(ctx)
+					probe, waitLive := openProbe(ctx)
+					// Only a writer that stores nothing can send stamps out of order.
+					w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+						Keys:           channel.Keys{ch.Key()},
+						Mode:           framer.WriterModeStreamOnly,
+						Start:          at(1),
+						ControlSubject: testSubject,
+						Sync:           new(true),
+					}))
+					DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+					cfg, sent := liveConfig()
+					keys := channel.Keys{ch.Key(), probe.Key()}
+					stop := stream(ctx, open(ctx, keys, cfg), ingest.Positions{
+						ch.Key():    at(4),
+						probe.Key(): at(0),
+					})
+					waitLive(sent)
+					put(w, []int{5, 3}, map[channel.Key]telem.Series{
+						ch.Key(): telem.NewSeriesV(5.0, 3.0),
+					})
+					Eventually(func() []telem.TimeStamp { return sent.times(ch) }).
+						Should(Equal([]telem.TimeStamp{at(5)}))
+					Expect(stop()).To(Succeed())
+				})
+
+			DescribeTable(
+				"Should go on after a live series that does not convert and holds",
+				func(ctx SpecContext, seconds []int, text telem.Series) {
+					ch := free(ctx)
+					probe, waitLive := openProbe(ctx)
+					cfg, sent := liveConfig()
+					keys := channel.Keys{ch.Key(), probe.Key()}
+					stop := stream(ctx, open(ctx, keys, cfg), ingest.Positions{
+						ch.Key():    at(10),
+						probe.Key(): at(0),
+					})
+					waitLive(sent)
+					w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+						Keys:           channel.Keys{ch.Key()},
+						Start:          at(2),
+						ControlSubject: testSubject,
+						DataTypes: map[channel.Key]telem.DataType{
+							ch.Key(): telem.StringT,
+						},
+						Sync: new(true),
+					}))
+					put(w, seconds, map[channel.Key]telem.Series{ch.Key(): text})
+					Expect(w.Close()).To(Succeed())
+					w = openGroups(ctx, 11, channel.Keys{ch.Key()})
+					put(w, []int{11}, map[channel.Key]telem.Series{
+						ch.Key(): telem.NewSeriesV(11.0),
+					})
+					Eventually(func() []telem.TimeStamp { return sent.times(ch) }).
+						Should(Equal([]telem.TimeStamp{at(11)}))
+					Expect(w.Close()).To(Succeed())
+					Expect(stop()).To(Succeed())
+				},
+				Entry("only a sample before the position",
+					[]int{2}, telem.NewSeriesV("open")),
+				Entry("no sample", nil, telem.Series{DataType: telem.StringT}),
+			)
 
 			It(
 				"Should not read an active channel again from the position of an idle one",

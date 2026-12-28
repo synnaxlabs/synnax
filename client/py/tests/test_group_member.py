@@ -73,11 +73,11 @@ def _device(
 
 
 def _create_sift(e: Env) -> sift.environment.Environment:
-    key = e.client.secrets.create(name="Sift API key", value="sift-key").key
+    key = e.client.secrets.create(name=f"Sift API key {uuid4()}", value="sift-key").key
     return e.client.sift.environments.create(
         sift.environment.Environment(
             rack=e.rack.key,
-            name="Sift",
+            name=f"Sift {uuid4()}",
             address=net.Address(host="api.siftstack.com"),
             api_key=key,
         )
@@ -115,7 +115,7 @@ MEMBERS: dict[str, Callable[[Env], tuple[Any, Any, sy.group.Key]]] = {
         lambda e: e.client.http.servers.create(
             http.server.Server(
                 rack=e.rack.key,
-                name="HTTP",
+                name=f"HTTP {uuid4()}",
                 address=net.Address(host="weather.example.com"),
             )
         ),
@@ -125,7 +125,7 @@ MEMBERS: dict[str, Callable[[Env], tuple[Any, Any, sy.group.Key]]] = {
         lambda e: e.client.kafka.clusters.create(
             kafka.cluster.Cluster(
                 rack=e.rack.key,
-                name="Kafka",
+                name=f"Kafka {uuid4()}",
                 brokers=[net.Address(host="127.0.0.1", port=9092)],
             )
         ),
@@ -145,7 +145,9 @@ MEMBERS: dict[str, Callable[[Env], tuple[Any, Any, sy.group.Key]]] = {
         "mqtt.brokers",
         lambda e: e.client.mqtt.brokers.create(
             mqtt.broker.Broker(
-                rack=e.rack.key, name="MQTT", address=net.Address(host="127.0.0.1")
+                rack=e.rack.key,
+                name=f"MQTT {uuid4()}",
+                address=net.Address(host="127.0.0.1"),
             )
         ),
     ),
@@ -159,7 +161,9 @@ MEMBERS: dict[str, Callable[[Env], tuple[Any, Any, sy.group.Key]]] = {
         "rtsp.cameras",
         lambda e: e.client.rtsp.cameras.create(
             rtsp.camera.Camera(
-                rack=e.rack.key, name="RTSP", address=net.Address(host="127.0.0.1")
+                rack=e.rack.key,
+                name=f"RTSP {uuid4()}",
+                address=net.Address(host="127.0.0.1"),
             )
         ),
     ),

@@ -126,8 +126,8 @@ message WriterResponse {
   // subject_key is, in the reply to the open command only, the key of the control
   // subject of the writer.
   string subject_key = 9;
-  // unsaved is true in the reply to a commit when a write since the last commit streamed
-  // and was not saved, since the disk was full. Each such write is reported once.
+  // unsaved is true in the reply to a write that streamed and was not saved, since the
+  // disk was full, and in the reply to the next commit.
   bool unsaved = 10;
   // echo_requested is true for a response that asks the client to send a request with
   // echo at once. It answers no command. The Core sends it only to a client that sets

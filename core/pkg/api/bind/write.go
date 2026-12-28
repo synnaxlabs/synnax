@@ -191,8 +191,9 @@ func WriteRights[RQ, RS freighter.Payload](
 
 // RehearseRetrievable returns a handler that runs a write as WriteRetrievable does,
 // then rolls back every write. It returns the error that the write fails with, or nil
-// when the write would commit. Use it before work outside the transaction that a
-// refused write must not do, such as stopping a running task.
+// when the write succeeds. It does not run the check of the commit on a record that
+// changes its owner (gorp.KeyReferenceConfig.Owner). Use it before work outside the
+// transaction that a refused write must not do, such as stopping a running task.
 func RehearseRetrievable[RQ, RS freighter.Payload](
 	s *Service,
 	apply func(context.Context, gorp.Tx, Retrievable, RQ) (RS, error),

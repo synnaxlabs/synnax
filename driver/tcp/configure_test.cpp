@@ -63,7 +63,7 @@ protected:
         const auto rack = ASSERT_NIL_P(this->client->racks.create("tcp_configure"));
         this->server = synnax::tcp::server::Server{
             .rack = rack.key,
-            .name = "tcp server",
+            .name = make_unique_name("tcp server"),
             .address = {.host = "127.0.0.1", .port = 1},
         };
         ASSERT_NIL(this->client->tcp.servers.create(this->server));
@@ -74,6 +74,7 @@ protected:
     /// @brief creates the TCP server again with the address of acceptor.
     void serve(const asio::ip::tcp::acceptor &acceptor) {
         this->server.key = x::uuid::UUID{};
+        this->server.name = make_unique_name("tcp server");
         this->server.address.port = acceptor.local_endpoint().port();
         ASSERT_NIL(this->client->tcp.servers.create(this->server));
     }
@@ -154,7 +155,7 @@ TEST_F(TCPConfigure, RetrievesServer) {
         retrieve(*this->client, this->server.key.to_string())
     );
     EXPECT_EQ(dev.key, this->server.key.to_string());
-    EXPECT_EQ(dev.name, "tcp server");
+    EXPECT_EQ(dev.name, this->server.name);
     EXPECT_EQ(dev.rack, this->server.rack);
     EXPECT_EQ(dev.props.host, "127.0.0.1");
     EXPECT_EQ(dev.props.port, 1);
@@ -193,7 +194,7 @@ TEST_F(TCPConfigure, WritesServerStatusToCore) {
         synnax::tcp::server::RetrieveOptions{.include_status = true}
     ));
     ASSERT_TRUE(stored.status.has_value());
-    EXPECT_EQ(stored.status.value().name, "tcp server");
+    EXPECT_EQ(stored.status.value().name, this->server.name);
     EXPECT_EQ(stored.status.value().variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(stored.status.value().message, "Device connected");
     EXPECT_EQ(stored.status.value().details.server, this->server.key);

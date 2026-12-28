@@ -88,19 +88,15 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Calculation:  svcs.Calculation,
 		ChannelGraph: svcs.ChannelGraph,
 	}
-	live = openService(ctx)
+	live = openService()
 })
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 // openService opens and runs a service with the config of live and cfgs over it.
-func openService(
-	ctx context.Context,
-	cfgs ...calculation.ServiceConfig,
-) *calculation.Service {
+func openService(cfgs ...calculation.ServiceConfig) *calculation.Service {
 	GinkgoHelper()
 	svc := MustOpen(calculation.OpenService(
-		ctx,
 		append([]calculation.ServiceConfig{config}, cfgs...)...,
 	))
 	StartRun(svc.Run)

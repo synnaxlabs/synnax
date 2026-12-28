@@ -10,6 +10,7 @@
 package testutil_test
 
 import (
+	"bytes"
 	"io"
 	"os"
 	"sync"
@@ -81,7 +82,7 @@ var _ = Describe("Intercept", func() {
 			})
 
 			It(
-				"Should give a rule each open and change with its path from the root",
+				"Should give a rule each open, change, and ReadAt with its path from the root",
 				func() {
 					fs := Intercept(open())
 					var calls []Call
@@ -94,14 +95,19 @@ var _ = Describe("Intercept", func() {
 					at := func(op Op) Call { return Call{Op: op, Path: "a/b/f"} }
 					open := at(OpOpen)
 					open.Flag = os.O_CREATE | os.O_RDWR
+					write := at(OpWrite)
+					write.Data = []byte("12345678")
 					writeAt := at(OpWriteAt)
-					writeAt.Offset = 2
+					writeAt.Offset, writeAt.Data = 2, []byte("ab")
+					readAt := at(OpReadAt)
+					readAt.Offset, readAt.Data = 1, []byte("2ab")
 					Expect(calls).To(HaveExactElements(
 						Call{Op: OpSub, Path: "a"},
 						Call{Op: OpSub, Path: "a/b"},
 						open,
-						at(OpWrite),
+						write,
 						writeAt,
+						readAt,
 						at(OpTruncate),
 						at(OpSync),
 						at(OpOpen),
@@ -156,6 +162,38 @@ var _ = Describe("Intercept", func() {
 			Expect(fs.Open("f", os.O_CREATE)).Error().To(MatchError(errFault))
 			Expect(below.closed).To(Equal(1))
 		})
+
+		It("Should fail a ReadAt before it reads", func() {
+			f := create("f")
+			Expect(f.Write([]byte("ab"))).To(Equal(2))
+			fail(On(OpReadAt), errFault)
+			b := make([]byte, 2)
+			Expect(f.ReadAt(b, 0)).Error().To(MatchError(errFault))
+			Expect(b).To(Equal([]byte{0, 0}))
+		})
+
+		It(
+			"Should give a rule only the bytes that a short ReadAt read, and the caller "+
+				"the bytes that the rule leaves",
+			func() {
+				f := create("f")
+				Expect(f.Write([]byte("abc"))).To(Equal(3))
+				var before, after []byte
+				fs.Add(On(OpReadAt), func(c *Call, next func() error) error {
+					before = c.Data
+					err := next()
+					after = bytes.Clone(c.Data)
+					c.Data[0] = 'x'
+					return err
+				})
+				b := make([]byte, 4)
+				n, err := f.ReadAt(b, 1)
+				Expect(err).To(MatchError(io.EOF))
+				Expect(before).To(BeNil())
+				Expect(after).To(Equal([]byte("bc")))
+				Expect(b[:n]).To(Equal([]byte("xc")))
+			},
+		)
 
 		It("Should pass a call to the newest rule first", func() {
 			var order []string
@@ -247,6 +285,7 @@ var _ = Describe("Intercept", func() {
 		Entry("an open that creates", Call{Op: OpOpen, Flag: os.O_CREATE}, true),
 		Entry("an open that empties", Call{Op: OpOpen, Flag: os.O_TRUNC}, true),
 		Entry("an open to read", Call{Op: OpOpen}, false),
+		Entry("a read at a place", Call{Op: OpReadAt}, false),
 		Entry("a sub", Call{Op: OpSub}, true),
 		Entry("a write", Call{Op: OpWrite}, true),
 		Entry("a write at a place", Call{Op: OpWriteAt}, true),

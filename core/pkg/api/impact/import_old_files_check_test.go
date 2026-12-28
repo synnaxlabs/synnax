@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -29,7 +28,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -52,16 +50,11 @@ var _ = Describe("Import of an old Console file", Ordered, ContinueOnFailure, fu
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		node := testutil.NewNode(ctx)
-		db = node.DB
-		layer = MustOpenContext(svclayer.Open(ctx, node))
+		layer, db = openLayer(ctx)
 		svc, binder := openRoutes(db, layer)
 		plan = uploadOf(svc.ImportPlanHandler(binder))
 		apply = uploadOf(svc.ImportApplyHandler(binder))
-		proj = project.Project{Name: "Stand"}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Project.NewWriter(tx).Create(ctx, &proj)
-		})).To(Succeed())
+		proj = createProject(ctx, db, layer, "Stand")
 		u = CreateUser(ctx, db, layer)
 		grant := func(action access.Action, objects ...resource.ID) {
 			Grant(ctx, db, layer, u, []access.Action{action}, objects...)
@@ -121,9 +114,10 @@ var _ = Describe("Import of an old Console file", Ordered, ContinueOnFailure, fu
 			file: apiimpact.ImportFile(file),
 			params: apiimpact.ImportApplyParams{
 				ImportPlanParams: apiimpact.ImportPlanParams{
-					Filename: "Old.json",
-					Parent:   new(project.ResourceID(proj.Key)),
-					Picks:    picks,
+					Filename:      "Old.json",
+					Parent:        new(project.ResourceID(proj.Key)),
+					RenameIfTaken: true,
+					Picks:         picks,
 				},
 			},
 		}

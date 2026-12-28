@@ -73,8 +73,10 @@ var hoverDocs = map[string]string{
 	"@ref": "**@ref**\n\nThe field holds the keys of other resources.\n\n" +
 		"Expressions: `on_delete cascade|restrict|detach|inline|weak` (required), " +
 		"`kind place|use` (required), `types` (required for resource IDs), " +
-		"`unique`, `acyclic`, `direction read|write`. A `@ref` with only a " +
-		"`direction` sets it for the references below the field.",
+		"`owner` (the target owns the record), `unique`, `acyclic`, " +
+		"`same <field>` (the target has the same value in that field as the record), " +
+		"`direction read|write`. A `@ref` with only a `direction` sets it for the " +
+		"references below the field.",
 	"@resource": "**@resource**\n\nResource type.\n\nUse `@resource type \"name\"`.",
 	"@go": "**@go**\n\nGo output configuration.\n\nUse `output \"path\"` " +
 		"to set the output directory; `marshal` to generate a codec; " +

@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -122,7 +123,7 @@ var _ = Describe("Check pass reads on the pointer log", func() {
 				func() { gate.arm("read", ".domain") },
 				cesium.WithInstrumentation(ins),
 				cesium.WithClock(fake),
-				cesium.WithGCConfig(cesium.GCConfig{Rate: rate}),
+				cesium.WithGCConfig(rewrite.GCConfig{Rate: rate}),
 			)
 			Eventually(gate.waiting).Should(Receive())
 			awaitSwitchArmed(fake)

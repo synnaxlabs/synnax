@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
@@ -44,7 +45,7 @@ var _ = Describe("Claims beside the check pass, on the pointer log", func() {
 			cesium.WithInstrumentation(ins),
 			cesium.WithClock(fake),
 			cesium.WithGCConfig(
-				cesium.GCConfig{Rate: unpaced, TryInterval: tryInterval},
+				rewrite.GCConfig{Rate: unpaced, TryInterval: tryInterval},
 			),
 		}
 	})
@@ -278,7 +279,7 @@ var _ = Describe("Claims beside the check pass, on the pointer log", func() {
 			gate,
 			func() { gate.armAfter(2, "read", "1/1.domain") },
 			append(opts, cesium.WithGCConfig(
-				cesium.GCConfig{Rate: 1 << 40, TryInterval: tryInterval},
+				rewrite.GCConfig{Rate: 1 << 40, TryInterval: tryInterval},
 			))...,
 		)
 		Eventually(gate.waiting).Should(Receive())
