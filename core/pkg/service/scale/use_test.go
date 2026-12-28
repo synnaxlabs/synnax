@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Input", func() {
+var _ = Describe("Use", func() {
 	var (
 		svc   *scale.Service
 		tx    gorp.Tx
@@ -86,7 +86,7 @@ var _ = Describe("Input", func() {
 
 	Describe("CheckUnits", func() {
 		check := func(ctx context.Context, unit string) error {
-			return svc.CheckUnits(ctx, tx, []scale.Input{
+			return svc.CheckUnits(ctx, tx, []scale.Use{
 				{Name: "port AIN0", Unit: unit, Scale: pt104.Key},
 			})
 		}
@@ -117,13 +117,13 @@ var _ = Describe("Input", func() {
 		) {
 			open := scale.Scale{Name: "TC-12", Curve: line}
 			Expect(createOne(ctx, w, &open)).To(Succeed())
-			Expect(svc.CheckUnits(ctx, tx, []scale.Input{
+			Expect(svc.CheckUnits(ctx, tx, []scale.Use{
 				{Name: "port AIN0", Unit: "K", Scale: open.Key},
 			})).To(Succeed())
 		})
 
 		It("Should pass a scale that does not exist", func(ctx SpecContext) {
-			Expect(svc.CheckUnits(ctx, tx, []scale.Input{
+			Expect(svc.CheckUnits(ctx, tx, []scale.Use{
 				{Name: "port AIN0", Unit: "V", Scale: uuid.New()},
 			})).To(Succeed())
 		})

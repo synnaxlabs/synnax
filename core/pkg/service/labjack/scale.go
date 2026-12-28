@@ -90,19 +90,19 @@ func inlineInputs(c *ReadConfig) []scale.InlineInput {
 }
 
 // scaledInputs returns the enabled channels of c that use a scale.
-func scaledInputs(c *ReadConfig) []scale.Input {
-	var inputs []scale.Input
+func scaledInputs(c *ReadConfig) []scale.Use {
+	var inputs []scale.Use
 	for _, ch := range c.Channels {
 		switch v := ch.Variant.(type) {
 		case AnalogReadChannel:
 			if v.Scale != nil && !v.Disabled {
-				inputs = append(inputs, scale.Input{
+				inputs = append(inputs, scale.Use{
 					Name: "port " + v.Port, Unit: analogUnit, Scale: *v.Scale,
 				})
 			}
 		case ThermocoupleReadChannel:
 			if v.Scale != nil && !v.Disabled {
-				inputs = append(inputs, scale.Input{
+				inputs = append(inputs, scale.Use{
 					Name:  "port " + v.Port,
 					Unit:  temperatureUnit(v.Units),
 					Scale: *v.Scale,
@@ -115,13 +115,13 @@ func scaledInputs(c *ReadConfig) []scale.Input {
 }
 
 // scaledOutputs returns the enabled channels of c that use a scale.
-func scaledOutputs(c *WriteConfig) []scale.Input {
-	return lo.FilterMap(c.Channels, func(ch WriteChannel, _ int) (scale.Input, bool) {
+func scaledOutputs(c *WriteConfig) []scale.Use {
+	return lo.FilterMap(c.Channels, func(ch WriteChannel, _ int) (scale.Use, bool) {
 		v, ok := ch.Variant.(AnalogWriteChannel)
 		if !ok || v.Scale == nil || v.Disabled {
-			return scale.Input{}, false
+			return scale.Use{}, false
 		}
-		return scale.Input{
+		return scale.Use{
 			Name:  "port " + v.Port,
 			Unit:  analogUnit,
 			Scale: *v.Scale,
@@ -133,7 +133,7 @@ func scaledOutputs(c *WriteConfig) []scale.Input {
 // writes the curve of each scale of an enabled channel. scaledOf returns the enabled
 // channels of a config that use a scale.
 func (s *Service) hashScales[C any](
-	scaledOf func(*C) []scale.Input,
+	scaledOf func(*C) []scale.Use,
 ) func(context.Context, gorp.Snapshot, *C, *content.Hash) error {
 	return func(
 		ctx context.Context,
@@ -142,7 +142,7 @@ func (s *Service) hashScales[C any](
 		h *content.Hash,
 	) error {
 		return s.scales.Hash(ctx, snap, h, lo.Map(
-			scaledOf(c), func(in scale.Input, _ int) scale.Key { return in.Scale },
+			scaledOf(c), func(u scale.Use, _ int) scale.Key { return u.Scale },
 		)...)
 	}
 }
@@ -151,7 +151,7 @@ func (s *Service) hashScales[C any](
 // It fails when the port of an enabled channel is in another unit than its scale takes.
 // scaledOf returns the enabled channels of a config that use a scale.
 func (s *Service) checkScales[C any](
-	scaledOf func(*C) []scale.Input,
+	scaledOf func(*C) []scale.Use,
 ) func(context.Context, gorp.Snapshot, *C) error {
 	return func(ctx context.Context, snap gorp.Snapshot, c *C) error {
 		return s.scales.CheckUnits(ctx, snap, scaledOf(c))

@@ -207,13 +207,13 @@ func setAIField[F any](ch *AIChannel, name string, value F) {
 }
 
 // scaledAnalogInputs returns the enabled channels of c that use a scale.
-func scaledAnalogInputs(c *AnalogReadConfig) []scale.Input {
-	return lo.FilterMap(c.Channels, func(ch AIChannel, _ int) (scale.Input, bool) {
+func scaledAnalogInputs(c *AnalogReadConfig) []scale.Use {
+	return lo.FilterMap(c.Channels, func(ch AIChannel, _ int) (scale.Use, bool) {
 		key := aiField[*scale.Key](ch, "Scale")
 		if key == nil || aiDisabled(ch) {
-			return scale.Input{}, false
+			return scale.Use{}, false
 		}
-		return scale.Input{
+		return scale.Use{
 			Name:  cmp.Or(analogReadAddress(ch), "the built-in temperature sensor"),
 			Unit:  portUnit(ch.Variant),
 			Scale: *key,
@@ -222,13 +222,13 @@ func scaledAnalogInputs(c *AnalogReadConfig) []scale.Input {
 }
 
 // scaledCounterInputs returns the enabled channels of c that use a scale.
-func scaledCounterInputs(c *CounterReadConfig) []scale.Input {
-	return lo.FilterMap(c.Channels, func(ch CIChannel, _ int) (scale.Input, bool) {
+func scaledCounterInputs(c *CounterReadConfig) []scale.Use {
+	return lo.FilterMap(c.Channels, func(ch CIChannel, _ int) (scale.Use, bool) {
 		base := ch.Base()
 		if base.Scale == nil || base.Disabled {
-			return scale.Input{}, false
+			return scale.Use{}, false
 		}
-		return scale.Input{
+		return scale.Use{
 			Name:  fmt.Sprintf("ctr%d", base.Port),
 			Unit:  portUnit(ch.Variant),
 			Scale: *base.Scale,
@@ -237,14 +237,14 @@ func scaledCounterInputs(c *CounterReadConfig) []scale.Input {
 }
 
 // scaledAnalogOutputs returns the enabled channels of c that use a scale.
-func scaledAnalogOutputs(c *AnalogWriteConfig) []scale.Input {
-	return lo.FilterMap(c.Channels, func(ch AOChannel, _ int) (scale.Input, bool) {
+func scaledAnalogOutputs(c *AnalogWriteConfig) []scale.Use {
+	return lo.FilterMap(c.Channels, func(ch AOChannel, _ int) (scale.Use, bool) {
 		commanded, _ := commandedOf(ch)
 		base := ch.Base()
 		if commanded.Scale == nil || base.Disabled {
-			return scale.Input{}, false
+			return scale.Use{}, false
 		}
-		return scale.Input{
+		return scale.Use{
 			Name:  fmt.Sprintf("ao%d", base.Port),
 			Unit:  portUnit(ch.Variant),
 			Scale: *commanded.Scale,
@@ -257,7 +257,7 @@ func scaledAnalogOutputs(c *AnalogWriteConfig) []scale.Input {
 // channel. scaledOf returns the enabled channels of a config that use a scale.
 func (s *Service) hashScales[C any](
 	hashDevices func(context.Context, gorp.Snapshot, *C, *content.Hash) error,
-	scaledOf func(*C) []scale.Input,
+	scaledOf func(*C) []scale.Use,
 ) func(context.Context, gorp.Snapshot, *C, *content.Hash) error {
 	return func(
 		ctx context.Context,
@@ -269,7 +269,7 @@ func (s *Service) hashScales[C any](
 			return err
 		}
 		return s.scales.Hash(ctx, snap, h, lo.Map(
-			scaledOf(c), func(in scale.Input, _ int) scale.Key { return in.Scale },
+			scaledOf(c), func(u scale.Use, _ int) scale.Key { return u.Scale },
 		)...)
 	}
 }
@@ -278,7 +278,7 @@ func (s *Service) hashScales[C any](
 // It fails when the port of an enabled channel is in another unit than its scale takes.
 // scaledOf returns the enabled channels of a config that use a scale.
 func (s *Service) checkScales[C any](
-	scaledOf func(*C) []scale.Input,
+	scaledOf func(*C) []scale.Use,
 ) func(context.Context, gorp.Snapshot, *C) error {
 	return func(ctx context.Context, snap gorp.Snapshot, c *C) error {
 		return s.scales.CheckUnits(ctx, snap, scaledOf(c))
