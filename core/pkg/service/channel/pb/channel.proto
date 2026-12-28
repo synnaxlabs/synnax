@@ -17,6 +17,14 @@ import "x/go/filter/pb/filter.proto";
 
 option go_package = "github.com/synnaxlabs/synnax/pkg/service/channel/pb";
 
+// Origin names the channel on another Core that a channel is a copy of.
+message Origin {
+  // core is the cluster key of the Core that the channel was copied from.
+  string core = 1;
+  // channel is the key of the channel on that Core.
+  uint32 channel = 2;
+}
+
 // Channel is a channel as the Core stores it. This type is used internally by the
 // server; clients should use APIChannel instead.
 message Channel {
@@ -35,6 +43,9 @@ message Channel {
   optional string group = 6;
   // project is the project that holds the channel. Absent when global.
   optional string project = 7;
+  // origin is the channel on another Core that this channel is a copy of. Absent for a
+  // channel that was made on this Core. Only a create sets it.
+  optional Origin origin = 8;
 }
 
 // CommandStatePair is the pair of channels that writes to one port.

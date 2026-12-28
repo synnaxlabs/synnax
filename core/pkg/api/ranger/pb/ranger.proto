@@ -59,6 +59,9 @@ message RetrieveRequest {
   optional Cursor after = 4;
   // limit is the most ranges to return.
   optional uint32 limit = 5;
+  // origin_core keeps only the ranges that were copied from one Core, by its cluster
+  // key.
+  optional string origin_core = 6;
 }
 
 // RetrieveResponse holds the ranges a RetrieveRequest selects.

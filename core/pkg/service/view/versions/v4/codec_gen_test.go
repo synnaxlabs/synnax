@@ -17,7 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v4"
 	node "github.com/synnaxlabs/synnax/pkg/service/node/versions/v0"
 	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v3"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"

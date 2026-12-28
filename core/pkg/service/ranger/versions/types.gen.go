@@ -11,56 +11,56 @@
 
 package versions
 
-import "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v5"
+import "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v6"
 
 // Key is a unique identifier for a range, represented as a UUID.
-type Key = v5.Key
+type Key = v6.Key
 
 // Range is a user-defined region of time in the Synnax cluster. Ranges act as a method
 // for labeling and categorizing telemetry data within specific time periods.
-type Range = v5.Range
+type Range = v6.Range
 
 // Configuration is the configuration of the Core at one time: the commit of each unit.
 // A unit is one project, or the Global tier.
-type Configuration = v5.Configuration
+type Configuration = v6.Configuration
 
 // UnitCommit is the commit that a unit had applied when a range recorded it.
-type UnitCommit = v5.UnitCommit
+type UnitCommit = v6.UnitCommit
 
 // Where is a filter that selects ranges.
-type Where = v5.Where
+type Where = v6.Where
 
 // Stage is where a range stands against the current time.
-type Stage = v5.Stage
+type Stage = v6.Stage
 
 const (
 	// StageToDo is a range that has not started.
-	StageToDo Stage = v5.StageToDo
+	StageToDo Stage = v6.StageToDo
 	// StageInProgress is a range that has started and not ended.
-	StageInProgress Stage = v5.StageInProgress
+	StageInProgress Stage = v6.StageInProgress
 	// StageCompleted is a range that has ended.
-	StageCompleted Stage = v5.StageCompleted
+	StageCompleted Stage = v6.StageCompleted
 )
 
 // Ref is the range a visualization shows: a range saved in the Core, or an inline
 // window.
-type Ref = v5.Ref
+type Ref = v6.Ref
 
 // RefVariant is implemented by every Ref variant.
-type RefVariant = v5.RefVariant
+type RefVariant = v6.RefVariant
 
 // RefType is the "variant" value that selects a variant of Ref.
-type RefType = v5.RefType
+type RefType = v6.RefType
 
 const (
 	// KeyRefType is a range saved in the Core.
-	KeyRefType RefType = v5.KeyRefType
+	KeyRefType RefType = v6.KeyRefType
 	// WindowRefType is a window carried inline: rolling or fixed.
-	WindowRefType RefType = v5.WindowRefType
+	WindowRefType RefType = v6.WindowRefType
 )
 
 // KeyRef is a range saved in the Core.
-type KeyRef = v5.KeyRef
+type KeyRef = v6.KeyRef
 
 // WindowRef is a window carried inline: rolling or fixed.
-type WindowRef = v5.WindowRef
+type WindowRef = v6.WindowRef
