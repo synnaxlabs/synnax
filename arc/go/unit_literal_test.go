@@ -1,0 +1,156 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package arc_test
+
+import (
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/x/telem"
+)
+
+var _ = Describe("Unit literals in arithmetic", func() {
+	// run runs source on one sample of x and returns the sample that it wrote to out.
+	run := func(ctx SpecContext, source string, dt telem.DataType) telem.Series {
+		GinkgoHelper()
+		h := newFlowHarness(ctx, source, dt, dt)
+		defer h.Close(ctx)
+		h.Ingest(100, telem.NewSeriesFromAny(2, dt))
+		h.Tick(ctx, telem.Millisecond)
+		h.Tick(ctx, 2*telem.Millisecond)
+		out, _ := h.Flush()
+		written := out.Get(200).Series
+		Expect(written).ToNot(BeEmpty())
+		return written[0]
+	}
+
+	expectI64 := func(ctx SpecContext, body string, expected int) {
+		GinkgoHelper()
+		got := run(ctx, `
+		func hold(a i64 ms) i64 {
+			return i64(a)
+		}
+		func twice() i64 ms {
+			return 1s * 2
+		}
+		func check() {v i64} i64 {
+			`+body+`
+		}
+		x -> check() -> out`, telem.Int64T)
+		Expect(got.Unmarshal[int64]()).To(Equal([]int64{int64(expected)}))
+	}
+
+	DescribeTable(
+		"Should scale an integer expression one time",
+		expectI64,
+		Entry("a literal times a number", "s i64 ms := 1s * 2\nreturn i64(s)", 2000),
+		Entry("two factors", "s i64 ms := 1s * 2 * 3\nreturn i64(s)", 6000),
+		Entry("a factor on each side", "s i64 ms := 2 * 1s * 3\nreturn i64(s)", 6000),
+		Entry("a quotient", "s i64 ms := 4s / 2\nreturn i64(s)", 2000),
+		Entry("a negated literal", "s i64 ms := -1s * 2\nreturn i64(s)", -2000),
+		Entry(
+			"a factor in parentheses",
+			"s i64 ms := 1s * (2 * 3)\nreturn i64(s)",
+			6000,
+		),
+		Entry("a power as the factor", "s i64 ms := 1s * 2 ^ 2\nreturn i64(s)", 4000),
+		Entry(
+			"a product as the second term",
+			"s i64 ms := 1s + 1s * 2\nreturn i64(s)",
+			3000,
+		),
+		Entry("a number added to a literal", "s i64 ms := 1s + 5\nreturn i64(s)", 6000),
+		Entry("microseconds", "s i64 us := 1ms * 2\nreturn i64(s)", 2000),
+		Entry("minutes", "s i64 ms := 1min * 2\nreturn i64(s)", 120000),
+		Entry("an i32 target", "s i32 ms := 1s * 2\nreturn i64(s)", 2000),
+		Entry("a stateful variable", "s i64 ms $= 1s * 2\nreturn i64(s)", 2000),
+		Entry(
+			"a compound assignment",
+			"s i64 ms := 1ms\ns += 1s * 2\nreturn i64(s)",
+			2001,
+		),
+		Entry(
+			"a sum with a variable",
+			"s i64 ms := 500ms\nt := s + 1s * 2\nreturn i64(t)",
+			2500,
+		),
+		Entry(
+			"a comparison",
+			"s i64 ms := 2500ms\nif s > 1s * 2 { return 1 }\nreturn 0",
+			1,
+		),
+		Entry(
+			"a series element",
+			"s series i64 ms := [1s * 2]\nreturn i64(s[0])",
+			2000,
+		),
+		Entry(
+			"a write to a series element",
+			"s series i64 ms := [1ms]\ns[0] = 1s * 2\nreturn i64(s[0])",
+			2000,
+		),
+		Entry(
+			"a product added to a series",
+			"s series i64 ms := [1ms]\nt := s + 1s * 2\nreturn i64(t[0])",
+			2001,
+		),
+		Entry("a return value", "return i64(twice())", 2000),
+	)
+
+	DescribeTable(
+		"Should give a number the unit of a direct target",
+		expectI64,
+		Entry("a number times a literal", "s i64 ms := 2 * 1s\nreturn i64(s)", 2000),
+		Entry("the unit of the target", "s i64 ms := 1ms * 2\nreturn i64(s)", 2),
+		Entry("a reassignment", "s i64 ms := 1ms\ns = 1s * 2\nreturn i64(s)", 2000),
+		Entry("an argument", "return hold(1s * 2)", 2000),
+		Entry("a number with no unit", "s i64 ms := 5\nreturn i64(s)", 5),
+		Entry(
+			"a number added to a variable",
+			"s i64 ms := 1ms\ns = s + 5\nreturn i64(s)",
+			6,
+		),
+	)
+
+	DescribeTable(
+		"Should scale a float expression one time",
+		func(ctx SpecContext, body string, expected float64) {
+			got := run(ctx, `
+			func check() {v f64} f64 {
+				`+body+`
+			}
+			x -> check() -> out`, telem.Float64T)
+			Expect(
+				got.Unmarshal[float64](),
+			).To(HaveExactElements(BeNumerically("~", expected, 1e-3)))
+		},
+		Entry("a time", "s f64 ms := 1s * 2\nreturn f64(s)", 2000.0),
+		Entry("a quotient of a time", "s f64 ms := 1s / 2\nreturn f64(s)", 500.0),
+		Entry("a pressure", "s f64 kPa := 1MPa * 2\nreturn f64(s)", 2000.0),
+		Entry("psi", "s f64 Pa := 1psi * 2\nreturn f64(s)", 13789.514586),
+		Entry("a length", "s f64 m := 1km * 2\nreturn f64(s)", 2000.0),
+		Entry("a voltage", "s f64 mV := 1V * 2\nreturn f64(s)", 2000.0),
+		Entry("a frequency", "s f64 Hz := 1kHz * 2\nreturn f64(s)", 2000.0),
+		Entry(
+			"a series product",
+			"s series f64 ms := [1ms]\ns = s + [2] * 1s\nreturn f64(s[0])",
+			2001.0,
+		),
+	)
+
+	It("Should scale a top-level variable one time", func(ctx SpecContext) {
+		got := run(ctx, `
+		t i64 ms := 1s * 2
+		func hold(a i64 ms) {v i64} i64 {
+			return i64(a)
+		}
+		x -> hold(a=t) -> out`, telem.Int64T)
+		Expect(got.Unmarshal[int64]()).To(Equal([]int64{2000}))
+	})
+})

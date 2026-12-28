@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
-	"go.uber.org/zap"
 )
 
 // InferFromExpression determines the type of an Arc expression through recursive
@@ -348,7 +347,7 @@ func inferConstantType(
 	sym *symbol.Symbol,
 ) types.Type {
 	tv := types.Freshen(sym.Type, ctx.ScopedKey("const", ctx.AST))
-	ctx.Constraints.AddVariable(tv)
+	ctx.Constraints.AddLiteral(tv)
 	ctx.TypeMap[ctx.AST] = tv
 	return tv
 }
@@ -592,15 +591,7 @@ func inferNumericLiteralType(
 		}
 	}
 
-	if err := ctx.Constraints.AddEquality(
-		tv,
-		tv,
-		ctx.AST,
-		"literal type variable",
-	); err != nil {
-		zap.S().
-			DPanicf("unexpected error registering type variable with itself: %v", err)
-	}
+	ctx.Constraints.AddLiteral(tv)
 	ctx.TypeMap[ctx.AST] = tv
 	return tv
 }
