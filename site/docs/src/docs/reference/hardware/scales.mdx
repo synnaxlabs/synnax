@@ -14,16 +14,16 @@ export const components = mdxOverrides;
 
 A scale turns a raw reading into a value in the unit that you use. For example, it turns
 the 0.5 V to 4.5 V of a pressure transducer into 0 psi to 500 psi. A read task applies
-the scale to each sample, then writes the value to the channel.
+the scale to each sample, then writes the value to the channel. An analog output uses a
+scale backwards: the command is in psi, and the device gets the volts.
 
-Each scale is an item in the Library, so more than one input can use it. It can also
-hold the facts from the calibration sheet of a sensor: its serial number, the date of
-its calibration, and the date when the next one is due.
+Each scale is an item in the Library, so more than one task can use it. It can also hold
+the facts from the calibration sheet of a sensor: its serial number, the date of its
+calibration, and the date when the next one is due.
 
 Each number that a read task reads can have a scale, such as an analog input of an NI
-module, a Modbus register, or a field of an MQTT message. An NI analog write task does
-not use scales from the Library. It has its own
-[custom scaling](/reference/hardware/ni/analog-write-task#custom-scaling).
+module, a Modbus register, or a field of an MQTT message. The voltage and current
+outputs of an NI module and the analog outputs of a LabJack can have one too.
 
 <Divider.Divider x />
 
@@ -54,6 +54,11 @@ The curve of a scale is one of four kinds:
 A table draws a straight line between each pair of points, and each reading must be
 higher than the one before it. A polynomial gives
 `c0 + c1 × reading + c2 × reading² + ...`.
+
+To fill a table in the Console, paste two columns from a spreadsheet into it, or click
+**Load CSV** and select a file with two columns of numbers. When the file has more, the
+Console takes the first two and shows **Readings** and **Values**, where you can select
+others. A file can have a heading on its first line, and its points can be in any order.
 
 <Divider.Divider x />
 
@@ -129,15 +134,31 @@ const channel = {
 
 ### Units
 
-When Synnax knows the unit of an input and the unit that its scale takes, and the two
-are different, the task does not start. A unit that Synnax does not know, or no unit,
-passes the check.
+When Synnax knows the unit of an input or output and the unit that its scale takes, and
+the two are different, the task does not start. A unit that Synnax does not know, or no
+unit, passes the check.
 
 ### Data types
 
 The task calculates each value as a `float64`, then converts it to the data type of the
 channel. By default, the forms make a `float64` or `float32` channel for a new scaled
 input. An integer channel drops the fraction of each value.
+
+<Divider.Divider x />
+
+## Scale an output
+
+An output takes the same scale, used backwards. Make the scale as for an input: the
+reading is the signal of the port, such as volts, and the value is the command, such as
+psi. Then select it in **Scaling** of the output. In a LabJack write task, click **No
+scale** next to the output. In code, set `scale` on the channel, as for an input.
+
+The state channel holds the command, in the unit of the value. The task skips a command
+that needs a signal outside the range of the output, and shows the warning "Skipped
+out-of-range command".
+
+Over the range of the output, the curve must only rise or only fall. Otherwise one
+command matches two signals, or none, and the task does not start.
 
 <Divider.Divider x />
 
@@ -205,8 +226,8 @@ const found = await client.scales.retrieve({ searchTerm: "4471823" });
 ## Change a scale
 
 You can edit a scale on the **Scales** page of the Library or in **Scaling** of an input
-that uses it. An edit applies to each input that uses the scale. When other inputs or
-tasks use it, **Scaling** says so.
+or output that uses it. An edit applies to each channel that uses the scale. When other
+channels or tasks use it, **Scaling** says so.
 
 A task that runs keeps the old curve until you
 [redeploy it](/reference/hardware/start-and-stop-tasks#apply-edits-to-a-running-task),
@@ -268,14 +289,29 @@ of a client names one. Pick another scale in each task, then delete the scale.
 <Problem.Item message={"... is in ..., but its scale ... takes ..."}>
 <Problem.Cause>
 
-The input reads in one unit, and its scale takes a different one. For example, the input
-reads volts, but the scale takes `mA`.
+The input or output is in one unit, and its scale takes a different one. For example, an
+input reads volts, but its scale takes `mA`.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Select a scale for the unit of the input, or correct the unit of the reading on the
-**Scales** page of the Library.
+Select a scale for the unit of the input or output, or correct the unit of the reading
+on the **Scales** page of the Library.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={["Channel ... cannot use its scale over the range of its output", "the curve does not only rise or only fall in the range", "no part of the table is in the range"]}>
+<Problem.Cause>
+
+In the range of the output, the curve turns or is flat, or its table has no points. The
+task cannot find the one signal for each command.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Select another scale, or change the range of the output to a part where the curve only
+rises or only falls.
 
 </Problem.Fix>
 </Problem.Item>

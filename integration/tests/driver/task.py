@@ -830,9 +830,9 @@ def delete_channels(client: sy.Synnax, keys: list[int]) -> None:
         client.channels.delete(found)
 
 
-def delete_scales(client: sy.Synnax, inputs: Iterable[object]) -> None:
-    """Delete the scales that the inputs of a deleted task used."""
-    scales = [getattr(ch, "scale", None) for ch in inputs]
+def delete_scales(client: sy.Synnax, channels: Iterable[object]) -> None:
+    """Delete the scales that the channels of a deleted task used."""
+    scales = [getattr(ch, "scale", None) for ch in channels]
     client.scales.delete([key for key in scales if key is not None])
 
 
