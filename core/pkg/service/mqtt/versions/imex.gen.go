@@ -42,9 +42,16 @@ var ReadConfigLadder = imex.Ladder[ReadConfig]{
 			Variants: []string{"plain"},
 		},
 		{Path: "entries.*.messages.*.bindings.*.channel", Type: "channel"},
+		{Path: "entries.*.messages.*.bindings.*.scale", Type: "scale"},
 		{
 			Path:     "entries.*.channel",
 			Type:     "channel",
+			Union:    "entries.*.type",
+			Variants: []string{"sparkplug"},
+		},
+		{
+			Path:     "entries.*.scale",
+			Type:     "scale",
 			Union:    "entries.*.type",
 			Variants: []string{"sparkplug"},
 		},
