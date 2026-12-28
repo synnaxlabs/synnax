@@ -98,8 +98,10 @@ const recordRefusal = "the storage log of the telemetry files holds a record tha
 // damage, an error that wraps cesium.ErrCorrupt, then opens it again, once. held is the
 // database identity that db stores. A read fault can pass, so it opens again also when
 // the repair found nothing. It repairs nothing when a record before the first damage
-// breaks a rule, since only a person can skip it. It sends the error handler of cfg a
-// RepairedError once the repair commits. The caller holds the lock of the directory.
+// breaks a rule, since only a person can skip it. When every head is damaged or a part
+// does not read, the state before such a record is lost and the record can be right, so
+// the repair skips it and reports it. It sends the error handler of cfg a RepairedError
+// once the repair commits. The caller holds the lock of the directory.
 func repairAndOpen(
 	ctx context.Context,
 	cfg LayerConfig,
