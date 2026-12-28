@@ -75,6 +75,7 @@ var _ = Describe("ExpectLifts", func() {
 var _ = Describe("Contents", func() {
 	It("Should return the content of each file by its path", func() {
 		env := imex.Envelope{Version: 1, Type: "test", Name: "fixture"}
+		Expect(env.Encode(map[string]any{})).To(Succeed())
 		Expect(Contents([]session.TreeFile{
 			{Path: "tests/fixture.json", Envelope: env},
 			{Path: "arc/interlock.arc", Text: new("x := 1\n")},
