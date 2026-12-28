@@ -7,13 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  channel,
-  DataType,
-  group,
-  resource,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
+import { channel, DataType, group, resource, type Synnax } from "@synnaxlabs/client";
 import {
   createTestClient,
   holdResponses,
@@ -130,7 +124,7 @@ const CONTEXT_MENUS: Tree.ContextMenus = {
   ),
 };
 
-const createWrapper = async (items: Tree.Items = GROUP_ITEMS, as: Client = client) => {
+const createWrapper = async (items: Tree.Items = GROUP_ITEMS, as: Synnax = client) => {
   const { wrapper: Console } = await createConsoleWrapper({ client: as });
   const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Console>
@@ -151,7 +145,7 @@ const PERMISSIONS_LOADING = "loading permissions";
 const renderTree = async (
   root: resource.ID | null,
   items: Tree.Items = GROUP_ITEMS,
-  as: Client = client,
+  as: Synnax = client,
   listRoot?: Tree.TreeProps["listRoot"],
 ) =>
   await renderSuspended(

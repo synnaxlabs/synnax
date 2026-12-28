@@ -21,7 +21,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Access, Synnax as PSynnax, Task as PTask } from "@synnaxlabs/pluto";
+import { Access, Synnax as PSynnax, Task } from "@synnaxlabs/pluto";
 import { caseconv, deep, narrow, primitive } from "@synnaxlabs/x";
 import { createContext, type FC, useContext, useEffect, useRef, useState } from "react";
 import type { z } from "zod";
@@ -85,7 +85,7 @@ export interface getInitialValuesParams {
 export interface GetInitialValues<S extends task.Schemas = task.Schemas> {
   (
     params: getInitialValuesParams,
-  ): PTask.InitialValues<S> | Promise<PTask.InitialValues<S>>;
+  ): Task.InitialValues<S> | Promise<Task.InitialValues<S>>;
 }
 
 export interface FormTabProps {
@@ -229,7 +229,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
   showControls = true,
   useRedeployTooltip = useDefaultRedeployTooltip,
 }: WrapFormParams<S>): FC<FormTabProps> => {
-  const useForm = PTask.createForm({ schemas });
+  const useForm = Task.createForm({ schemas });
   const TaskControls = (props: Omit<Controls.ControlsProps, "redeployTooltip">) => {
     const redeployTooltip = useRedeployTooltip();
     return <Controls.Controls {...props} redeployTooltip={redeployTooltip} />;
@@ -245,7 +245,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
       query: { key: taskKey },
       beforeSend: async () => await Promise.all([...nested].map((f) => f())),
     });
-    const fieldErrors = useFieldErrors<PTask.FormSchema<S>>(form, schemas.config);
+    const fieldErrors = useFieldErrors<Task.FormSchema<S>>(form, schemas.config);
 
     // The form saves on every edit, so a subject who cannot write the task gets it
     // read-only rather than fields that revert once the save is refused.
@@ -354,7 +354,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
         empty
       >
         <Flex.Box grow>
-          <PForm.Form<PTask.FormSchema<S>>
+          <PForm.Form<Task.FormSchema<S>>
             {...form}
             mode={canEdit ? "normal" : "preview"}
           >
