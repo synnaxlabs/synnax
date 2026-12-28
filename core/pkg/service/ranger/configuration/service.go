@@ -16,10 +16,12 @@ import (
 	"context"
 	"path"
 	"slices"
+	"time"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
+	"github.com/synnaxlabs/synnax/pkg/service/git"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
@@ -35,6 +37,10 @@ import (
 
 // ServiceConfig is the configuration for creating a Service.
 type ServiceConfig struct {
+	// DB stores the records of the other services.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
 	// Ranger stores the ranges.
 	//
 	// [REQUIRED]
@@ -47,11 +53,20 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Commit *commit.Service
+	// Git keeps the commits that a range records.
+	//
+	// [REQUIRED]
+	Git *git.Service
 	// Remote stores the Git repository that the Core follows, and the folder of the
 	// configuration in it.
 	//
 	// [REQUIRED]
 	Remote *remote.Service
+	// MaxFetch is how long an attach waits for the Git host in total. The Python client
+	// gives up on a request after 5 seconds, which ends the attach.
+	//
+	// [OPTIONAL] - Defaults to 4 seconds.
+	MaxFetch time.Duration
 	// Clock gives the time of each attach.
 	//
 	// [OPTIONAL] - Defaults to the system clock.
@@ -62,10 +77,13 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
+	c.DB = override.Nil(c.DB, other.DB)
 	c.Ranger = override.Nil(c.Ranger, other.Ranger)
 	c.Project = override.Nil(c.Project, other.Project)
 	c.Commit = override.Nil(c.Commit, other.Commit)
+	c.Git = override.Nil(c.Git, other.Git)
 	c.Remote = override.Nil(c.Remote, other.Remote)
+	c.MaxFetch = override.Numeric(c.MaxFetch, other.MaxFetch)
 	c.Clock = override.Nil(c.Clock, other.Clock)
 	return c
 }
@@ -73,10 +91,13 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
 	v := validate.New()
+	v.NotNil("db", c.DB)
 	v.NotNil("ranger", c.Ranger)
 	v.NotNil("project", c.Project)
 	v.NotNil("commit", c.Commit)
+	v.NotNil("git", c.Git)
 	v.NotNil("remote", c.Remote)
+	v.Positive("max_fetch", c.MaxFetch)
 	v.NotNil("clock", c.Clock)
 	return v.Error()
 }
@@ -89,22 +110,68 @@ type Service struct {
 // NewService returns a Service. It returns a validation error when the configuration
 // is invalid.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(ServiceConfig{Clock: xtime.Real}, cfgs...)
+	cfg, err := config.New(
+		ServiceConfig{MaxFetch: 4 * time.Second, Clock: xtime.Real}, cfgs...,
+	)
 	if err != nil {
 		return nil, err
 	}
 	return &Service{cfg: cfg}, nil
 }
 
+// Prepared says, by hash, why the Core could not fetch a commit. Prepare makes it.
+type Prepared map[git.Hash]string
+
+// Prepare fetches the commit of each unit that the Core does not hold. It waits for the
+// network, for at most ServiceConfig.MaxFetch in total, so call it outside a
+// transaction. A failed fetch is no error: Attach warns of it.
+func (s *Service) Prepare(ctx context.Context) (Prepared, error) {
+	var commits []commit.Commit
+	if err := s.cfg.Commit.NewRetrieve().
+		Entries(&commits).
+		Exec(ctx, s.cfg.DB); err != nil {
+		return nil, err
+	}
+	missing, err := s.missing(ctx, s.cfg.DB, commits)
+	if err != nil || len(missing) == 0 {
+		return nil, err
+	}
+	fetchCtx, cancel := context.WithTimeoutCause(ctx, s.cfg.MaxFetch, errors.Newf(
+		"the Git host needed more than %s for the commits of this Core", s.cfg.MaxFetch,
+	))
+	defer cancel()
+	failures, err := s.cfg.Remote.FetchCommits(fetchCtx, missing...)
+	if err = errors.Combine(
+		errors.Skip(err, query.ErrNotFound), ctx.Err(),
+	); err != nil {
+		return nil, err
+	}
+	return failures, nil
+}
+
+// missing returns the hash of each of commits that the Core does not hold.
+func (s *Service) missing(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	commits []commit.Commit,
+) ([]git.Hash, error) {
+	return s.cfg.Git.NewReader(snap).Missing(
+		ctx,
+		lo.UniqMap(commits, func(c commit.Commit, _ int) git.Hash { return c.Hash })...,
+	)
+}
+
 // Attach stores the commit that each unit last applied on the range with the given key,
-// in place of the configuration that the range had. It returns one warning for each
-// unit that has applied no commit. It returns an error wrapping
-// validate.ErrValidation when no unit has applied a commit, and one wrapping
-// query.ErrNotFound when no range has the key.
+// in place of the configuration that the range had. p comes from a Prepare just before.
+// Attach returns one warning for each unit that has applied no commit. On a Core that
+// follows a repository, it also returns one for each unit whose commit the Core lacks.
+// It returns an error wrapping validate.ErrValidation when no unit has applied a
+// commit, and one wrapping query.ErrNotFound when no range has the key.
 func (s *Service) Attach(
 	ctx context.Context,
 	tx gorp.Tx,
 	key ranger.Key,
+	p Prepared,
 ) ([]ranger.AttachWarning, error) {
 	var (
 		commits  []commit.Commit
@@ -128,22 +195,31 @@ func (s *Service) Attach(
 	}
 	// A Core can apply a commit but follow no repository. It then cannot know where the
 	// configuration is in the repository, so the folders start at the configuration.
-	if err := s.cfg.Remote.NewRetrieve().
-		Entry(&followed).
-		Exec(ctx, tx); errors.Skip(err, query.ErrNotFound) != nil {
+	err := s.cfg.Remote.NewRetrieve().Entry(&followed).Exec(ctx, tx)
+	if errors.Skip(err, query.ErrNotFound) != nil {
 		return nil, err
 	}
+	follows := err == nil
+	units := unitCommits(commits, followed.Folder)
 	if err := s.cfg.Ranger.NewWriter(tx).AttachConfiguration(
 		ctx,
 		key,
 		ranger.Configuration{
 			Time:    telem.NewTimeStamp(s.cfg.Clock.Now()),
-			Commits: unitCommits(commits, followed.Folder),
+			Commits: units,
 		},
 	); err != nil {
 		return nil, err
 	}
-	return warnings(projects, commits), nil
+	res := warnings(projects, commits)
+	if !follows {
+		return res, nil
+	}
+	missing, err := s.missing(ctx, tx, commits)
+	if err != nil {
+		return nil, err
+	}
+	return append(res, missingWarnings(units, missing, p)...), nil
 }
 
 // unitCommits returns the commits as a range stores them, with the folder of each unit
@@ -200,4 +276,27 @@ func warnings(
 
 func noCommit(p *project.Key) ranger.AttachWarning {
 	return ranger.AttachWarning{Variant: ranger.NoCommitAttachWarning{Project: p}}
+}
+
+// missingWarnings returns a warning for each of units whose commit is one of missing.
+func missingWarnings(
+	units []ranger.UnitCommit,
+	missing []git.Hash,
+	p Prepared,
+) []ranger.AttachWarning {
+	var res []ranger.AttachWarning
+	for _, u := range units {
+		if !slices.Contains(missing, u.Hash) {
+			continue
+		}
+		res = append(res, ranger.AttachWarning{
+			Variant: ranger.CommitMissingAttachWarning{
+				Project: u.Project,
+				Hash:    u.Hash,
+				Reason: cmp.Or(p[u.Hash], "It was applied during the attach. Attach "+
+					"the configuration again."),
+			},
+		})
+	}
+	return res
 }
