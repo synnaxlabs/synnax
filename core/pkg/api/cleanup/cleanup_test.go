@@ -29,7 +29,6 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 const day = 24 * telem.Hour
@@ -112,9 +111,7 @@ var _ = Describe("Create", func() {
 		DeferCleanup(svc.Cleanup.Actions().OnChange(rec.Record))
 		res := MustSucceed(createAs(AuthedCtx(ctx, u), &folder))
 		Expect(res.Rules).To(Equal(rulesOf(ctx, folder)))
-		Expect(res.Rules).To(HaveExactElements(
-			HaveField("Starts", BeNumerically(">", telem.Now().Add(23*telem.Hour))),
-		))
+		Expect(res.Rules).To(HaveLen(1))
 		frames := rec.Snapshot()
 		Expect(frames).To(HaveLen(1))
 		Expect(frames[0].DispatchKey).To(Equal("dk-create"))
@@ -193,34 +190,23 @@ var _ = Describe("Dispatch", func() {
 		ctx context.Context,
 		key cleanup.Key,
 		acts []cleanup.Action,
-	) (apicleanup.DispatchResponse, error) {
+	) (struct{}, error) {
 		return dispatch(AuthedCtx(ctx, u), apicleanup.DispatchRequest{
 			Key: key, DispatchKey: "dk", Actions: acts,
 		})
 	}
 
-	It("Should return the new start of a rule that it shortens", func(
-		ctx SpecContext,
-	) {
+	It("Should change the rule", func(ctx SpecContext) {
 		grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
 		grant(ctx, access.ActionDelete, u.ResourceID(), allSamples)
-		res := MustSucceed(dispatchAs(ctx, r.Key, keepFor(day)))
-		stored := rulesOf(ctx, *r.Target)
-		Expect(stored).To(HaveExactElements(HaveField("Keep", new(day))))
-		Expect(stored[0].Starts).To(BeNumerically(">", r.Starts))
-		Expect(res.Actions).To(Equal([]cleanup.Action{
-			cleanup.NewStartsChangedAction(
-				cleanup.StartsChangedPayload{Starts: stored[0].Starts},
-			),
-		}))
-	})
-
-	It("Should return no action for a rule that it lengthens", func(ctx SpecContext) {
-		grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
-		grant(ctx, access.ActionDelete, u.ResourceID(), allSamples)
-		Expect(MustSucceed(
-			dispatchAs(ctx, r.Key, keepFor(60*day)),
-		).Actions).To(BeEmpty())
+		rec := &Recorder[cleanup.Key, cleanup.Action]{}
+		DeferCleanup(svc.Cleanup.Actions().OnChange(rec.Record))
+		Expect(dispatchAs(ctx, r.Key, keepFor(day))).Error().ToNot(HaveOccurred())
+		Expect(rulesOf(ctx, *r.Target)).
+			To(HaveExactElements(HaveField("Keep", new(day))))
+		frames := rec.Snapshot()
+		Expect(frames).To(HaveLen(1))
+		Expect(frames[0].DispatchKey).To(Equal("dk"))
 	})
 
 	It("Should refuse a user who cannot delete the samples", func(ctx SpecContext) {
@@ -241,15 +227,6 @@ var _ = Describe("Dispatch", func() {
 		grant(ctx, access.ActionDelete, u.ResourceID(), allSamples)
 		Expect(dispatchAs(ctx, uuid.New(), keepFor(day))).Error().
 			To(MatchError(query.ErrNotFound))
-	})
-
-	It("Should refuse a start from a client", func(ctx SpecContext) {
-		grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
-		grant(ctx, access.ActionDelete, u.ResourceID(), allSamples)
-		Expect(dispatchAs(ctx, r.Key, []cleanup.Action{
-			cleanup.NewStartsChangedAction(cleanup.StartsChangedPayload{Starts: 1}),
-		})).Error().To(MatchError(validate.ErrValidation))
-		Expect(rulesOf(ctx, *r.Target)).To(Equal([]cleanup.Rule{r}))
 	})
 })
 

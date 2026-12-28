@@ -28,6 +28,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
@@ -350,7 +351,7 @@ type Layer struct {
 	GitRemote *remote.Service
 	// Cleanup is for working with the rules that say how long to keep telemetry.
 	Cleanup *cleanup.Service
-	// CleanupRuntime works out what the cleanup rules delete.
+	// CleanupRuntime works out what the cleanup rules delete, and deletes it each hour.
 	CleanupRuntime *cleanupruntime.Service
 	// Bundle exports and imports projects as bundles.
 	Bundle *bundle.Service
@@ -538,6 +539,7 @@ func (l *Layer) Run(ctx context.Context) error {
 	g.Go(func() error { return l.Framer.Run(ctx) })
 	g.Go(func() error { return l.Arc.Run(ctx) })
 	g.Go(func() error { return l.siftFactory.Run(ctx) })
+	g.Go(func() error { return l.CleanupRuntime.Run(ctx) })
 	g.Go(func() error { return l.GitRemote.Run(ctx) })
 	return g.Wait()
 }
@@ -1323,16 +1325,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Cleanup) {
 		return nil, err
 	}
-	if l.CleanupRuntime, err = cleanupruntime.NewService(cleanupruntime.ServiceConfig{
-		Instrumentation: cfg.Child("cleanup_runtime"),
-		DB:              cfg.Distribution.DB,
-		Cleanup:         l.Cleanup,
-		Channel:         l.Channel,
-		Ranger:          l.Ranger,
-		Framer:          l.Framer,
-	}); !ok(err, nil) {
-		return nil, err
-	}
 	if err = l.Signals.PublishTable(
 		ctx,
 		signals.TableConfig[cleanup.Key, *cleanup.Rule]{
@@ -2089,6 +2081,28 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Label:           l.Label,
 		Task:            l.Task,
 	}); !ok(err, l.siftFactory) {
+		return nil, err
+	}
+	if l.CleanupRuntime, err = cleanupruntime.NewService(cleanupruntime.ServiceConfig{
+		Instrumentation: cfg.Child("cleanup_runtime"),
+		DB:              cfg.Distribution.DB,
+		Cleanup:         l.Cleanup,
+		Channel:         l.Channel,
+		Ranger:          l.Ranger,
+		Framer:          l.Framer,
+		Status:          l.Status,
+		DiskFull:        cfg.Storage.DiskFull,
+		Needs: func(ctx context.Context) ([]cleanupruntime.Need, error) {
+			unsent, err := l.siftFactory.Unsent(ctx)
+			return lo.Map(unsent, func(u sift.Unsent, _ int) cleanupruntime.Need {
+				return cleanupruntime.Need{
+					By:        u.Task,
+					Channel:   u.Channel,
+					TimeRange: u.TimeRange,
+				}
+			}), err
+		},
+	}); !ok(err, nil) {
 		return nil, err
 	}
 	fileFactory, err := file.NewFactory(file.FactoryConfig{

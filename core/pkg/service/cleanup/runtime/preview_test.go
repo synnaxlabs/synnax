@@ -10,190 +10,41 @@
 package runtime_test
 
 import (
-	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/service/cleanup/runtime"
-	"github.com/synnaxlabs/synnax/pkg/service/color"
-	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	framertestutil "github.com/synnaxlabs/synnax/pkg/service/framer/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	xcolor "github.com/synnaxlabs/x/color"
-	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Service", func() {
-	const day = 24 * telem.Hour
 	var (
-		cfg      runtime.ServiceConfig
-		services framertestutil.Services
-		projects *project.Service
-		clock    *timetestutil.Clock
-		now      telem.TimeStamp
-		svc      *runtime.Service
+		f   *fixture
+		svc *runtime.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
-		node := testutil.NewNode(ctx)
-		services = framertestutil.OpenServices(ctx, node)
-		projects = MustOpen(
-			project.OpenService(ctx, project.ServiceConfig{DB: node.DB}),
-		)
-		// A step of a limit starts at each full hour and each full day.
-		start := time.Date(2026, time.June, 1, 0, 0, 0, 0, time.UTC)
-		clock = timetestutil.NewClock(start)
-		now = telem.NewTimeStamp(start)
-		cfg = runtime.ServiceConfig{
-			DB:      node.DB,
-			Channel: services.Channel,
-			Clock:   clock,
-			Cleanup: MustOpen(cleanup.OpenService(
-				ctx, cleanup.ServiceConfig{DB: node.DB, Clock: clock},
-			)),
-			Ranger: MustOpen(ranger.OpenService(
-				ctx, ranger.ServiceConfig{DB: node.DB, Group: services.Group},
-			)),
-			Framer: MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
-				DB:           node.DB,
-				Framer:       node.Framer,
-				Channel:      services.Channel,
-				Calculation:  services.Calculation,
-				ChannelGraph: services.ChannelGraph,
-			})),
-		}
-		svc = MustSucceed(runtime.NewService(cfg))
+		f = openFixture(ctx)
+		svc = MustSucceed(runtime.NewService(f.cfg))
 	})
-
-	write := func(ctx SpecContext, f func(tx gorp.Tx) error) {
-		GinkgoHelper()
-		Expect(cfg.DB.WithTx(ctx, f)).To(Succeed())
-	}
-	createFolder := func(ctx SpecContext, parent resource.ID) resource.ID {
-		GinkgoHelper()
-		g := group.Group{
-			Name:   UniqueChannelName(),
-			Scope:  resource.TypeChannel,
-			Parent: &parent,
-		}
-		write(ctx, func(tx gorp.Tx) error {
-			return services.Group.NewWriter(tx).Create(ctx, &g)
-		})
-		return g.ResourceID()
-	}
-	createProject := func(ctx SpecContext) resource.ID {
-		GinkgoHelper()
-		p := project.Project{Name: UniqueChannelName()}
-		write(ctx, func(tx gorp.Tx) error {
-			return projects.NewWriter(tx).Create(ctx, &p)
-		})
-		return p.ResourceID()
-	}
-	// createChannel creates a channel in parent, a folder or a project, with one sample
-	// for each hour of the last days before now.
-	createChannel := func(
-		ctx SpecContext, parent *resource.ID, days int,
-	) channel.Channel {
-		GinkgoHelper()
-		ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Int64T}
-		if parent != nil {
-			key := MustSucceed(resource.ParseUUIDKey(*parent))
-			if parent.Type == resource.TypeProject {
-				ch.Project = &key
-			} else {
-				ch.Group = &key
-			}
-		}
-		write(ctx, func(tx gorp.Tx) error {
-			return services.Channel.NewWriter(tx).Create(ctx, &ch)
-		})
-		var (
-			start  = now.Add(-telem.TimeSpan(days) * day)
-			values = make([]int64, 24*days)
-			stamps = make([]telem.TimeStamp, len(values))
-		)
-		for i := range stamps {
-			stamps[i] = start.Add(telem.TimeSpan(i) * telem.Hour)
-			values[i] = int64(i)
-		}
-		w := MustSucceed(cfg.Framer.OpenWriter(ctx, framer.WriterConfig{
-			Start:          start,
-			Keys:           channel.Keys{ch.Key()},
-			ControlSubject: control.Subject{Name: "test"},
-		}))
-		Expect(w.Write(frame.NewMulti(
-			channel.Keys{w.Clocks()[ch.Key()], ch.Key()},
-			[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(values)},
-		))).To(BeTrue())
-		Expect(w.Close()).To(Succeed())
-		return ch
-	}
-	createRange := func(
-		ctx SpecContext, tr telem.TimeRange, labels ...label.Key,
-	) {
-		GinkgoHelper()
-		r := ranger.Range{Name: "Hot fire", TimeRange: tr, Labels: labels}
-		write(ctx, func(tx gorp.Tx) error {
-			return cfg.Ranger.NewWriter(tx).Create(ctx, &r)
-		})
-	}
-	createLabel := func(ctx SpecContext, name string) label.Key {
-		GinkgoHelper()
-		l := label.Label{Name: name, Color: color.Ref{Variant: color.FixedRef{
-			Value: MustSucceed(xcolor.Parse("#ff0000")),
-		}}}
-		write(ctx, func(tx gorp.Tx) error {
-			return services.Label.NewWriter(tx).Create(ctx, &l)
-		})
-		return l.Key
-	}
-	createRules := func(ctx SpecContext, rules ...cleanup.Rule) {
-		GinkgoHelper()
-		write(ctx, func(tx gorp.Tx) error {
-			return cfg.Cleanup.NewWriter(tx).CreateMany(ctx, &rules)
-		})
-	}
-	// ago returns the time that is days before now.
-	ago := func(days float64) telem.TimeStamp {
-		return now.Add(-telem.TimeSpan(days * float64(day)))
-	}
-	sizeOf := func(
-		ctx SpecContext, tr telem.TimeRange, channels ...channel.Channel,
-	) telem.Size {
-		GinkgoHelper()
-		keys := lo.Map(channels, func(c channel.Channel, _ int) channel.Key {
-			return c.Key()
-		})
-		return MustSucceed(
-			cfg.Framer.PreviewDelete(ctx, keys, tr, nil, nil),
-		).Size
-	}
-	upTo := func(end telem.TimeStamp) telem.TimeRange {
-		return telem.TimeStampMin.Range(end)
-	}
 
 	Describe("NewService", func() {
 		DescribeTable("Should refuse a config with no",
 			func(field string, clear func(c *runtime.ServiceConfig)) {
-				clear(&cfg)
-				Expect(runtime.NewService(cfg)).Error().To(SatisfyAll(
+				clear(&f.cfg)
+				Expect(runtime.NewService(f.cfg)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(field)),
 				))
@@ -211,19 +62,34 @@ var _ = Describe("Service", func() {
 			Entry("framer", "framer", func(c *runtime.ServiceConfig) {
 				c.Framer = nil
 			}),
+			Entry("statuses", "status", func(c *runtime.ServiceConfig) {
+				c.Status = nil
+			}),
+			Entry("needs", "needs", func(c *runtime.ServiceConfig) {
+				c.Needs = nil
+			}),
+			Entry("disk state", "disk_full", func(c *runtime.ServiceConfig) {
+				c.DiskFull = nil
+			}),
 		)
 
 		It("Should use the system clock when the config has none", func() {
-			cfg.Clock = nil
-			MustSucceed(runtime.NewService(cfg))
-			Expect(cfg.Validate()).To(MatchError(ContainSubstring("clock")))
+			f.cfg.Clock = nil
+			MustSucceed(runtime.NewService(f.cfg))
+			Expect(f.cfg.Validate()).To(MatchError(ContainSubstring("clock")))
 		})
 
-		It("Should keep the fields that an override does not set", func() {
-			Expect(cfg.Override(runtime.ServiceConfig{})).To(Equal(cfg))
-			Expect(runtime.ServiceConfig{}.Override(cfg)).To(Equal(cfg))
-			Expect(MustSucceed(config.New(runtime.ServiceConfig{}, cfg))).
-				To(Equal(cfg))
+		It("Should keep the fields that an override does not set", func(
+			ctx SpecContext,
+		) {
+			f.diskFull, f.needs = true, []runtime.Need{{By: "Upload"}}
+			cfg := runtime.ServiceConfig{}.Override(f.cfg)
+			Expect(cfg.DiskFull()).To(BeTrue())
+			Expect(cfg.Needs(ctx)).To(Equal(f.needs))
+			// Functions are never equal.
+			f.cfg.DiskFull, f.cfg.Needs = nil, nil
+			Expect(f.cfg.Override(runtime.ServiceConfig{})).To(Equal(f.cfg))
+			Expect(runtime.ServiceConfig{}.Override(f.cfg)).To(Equal(f.cfg))
 		})
 	})
 
@@ -231,10 +97,10 @@ var _ = Describe("Service", func() {
 		DescribeTable("Should give each channel to its nearest rule",
 			func(ctx SpecContext, stored []string, target string, covered ...string) {
 				var (
-					engine  = createProject(ctx)
-					outer   = createFolder(ctx, engine)
-					inner   = createFolder(ctx, outer)
-					other   = createFolder(ctx, createProject(ctx))
+					engine  = f.createProject(ctx)
+					outer   = f.createFolder(ctx, engine)
+					inner   = f.createFolder(ctx, outer)
+					other   = f.createFolder(ctx, f.createProject(ctx))
 					targets = map[string]*resource.ID{
 						"project": &engine, "outer": &outer, "inner": &inner,
 						"core": nil,
@@ -242,26 +108,26 @@ var _ = Describe("Service", func() {
 					// The counts of days differ, so each set of channels has its own
 					// size.
 					channels = map[string]channel.Channel{
-						"in outer":   createChannel(ctx, &outer, 41),
-						"in inner":   createChannel(ctx, &inner, 42),
-						"own":        createChannel(ctx, &inner, 44),
-						"in other":   createChannel(ctx, &other, 48),
-						"loose":      createChannel(ctx, nil, 56),
-						"in project": createChannel(ctx, &engine, 72),
+						"in outer":   f.createChannel(ctx, &outer, 41),
+						"in inner":   f.createChannel(ctx, &inner, 42),
+						"own":        f.createChannel(ctx, &inner, 44),
+						"in other":   f.createChannel(ctx, &other, 48),
+						"loose":      f.createChannel(ctx, nil, 56),
+						"in project": f.createChannel(ctx, &engine, 72),
 					}
 				)
 				targets["own"] = new(channels["own"].ResourceID())
 				for _, name := range stored {
-					createRules(ctx, cleanup.Rule{
+					f.createRules(ctx, cleanup.Rule{
 						Target: targets[name], Keep: new(telem.Hour),
 					})
 				}
 				preview := MustSucceed(svc.Preview(
 					ctx, cleanup.Rule{Target: targets[target], Keep: new(telem.Hour)},
 				))
-				Expect(preview.Size).To(Equal(sizeOf(
+				Expect(preview.Size).To(Equal(f.sizeOf(
 					ctx,
-					upTo(now),
+					upTo(f.now),
 					lo.Map(covered, func(name string, _ int) channel.Channel {
 						return channels[name]
 					})...,
@@ -292,13 +158,13 @@ var _ = Describe("Service", func() {
 
 		DescribeTable("Should delete what is older than the base time",
 			func(ctx SpecContext, keep telem.TimeSpan, due float64) {
-				ch := createChannel(ctx, nil, 100)
+				ch := f.createChannel(ctx, nil, 100)
 				preview := MustSucceed(svc.Preview(
 					ctx, cleanup.Rule{Target: new(ch.ResourceID()), Keep: &keep},
 				))
 				// The rule starts in one day, which makes the samples one day older.
-				Expect(preview.Size).To(Equal(sizeOf(ctx, upTo(ago(due-1)), ch)))
-				Expect(preview.Starts).To(Equal(now.Add(day)))
+				Expect(preview.Size).To(Equal(f.sizeOf(ctx, upTo(f.ago(due-1)), ch)))
+				Expect(preview.Starts).To(Equal(f.now.Add(day)))
 				Expect(preview.KeptSize).To(BeZero())
 				Expect(preview.KeptRanges).To(BeZero())
 			},
@@ -311,12 +177,12 @@ var _ = Describe("Service", func() {
 		)
 
 		It("Should delete nothing with no base time", func(ctx SpecContext) {
-			ch := createChannel(ctx, nil, 10)
-			createRange(ctx, ago(9).Range(ago(8)))
+			ch := f.createChannel(ctx, nil, 10)
+			f.createRange(ctx, f.ago(9).Range(f.ago(8)))
 			Expect(svc.Preview(ctx, cleanup.Rule{
 				Target:     new(ch.ResourceID()),
 				KeepLonger: []cleanup.Protection{{}},
-			})).To(Equal(cleanup.Preview{Starts: now.Add(day)}))
+			})).To(Equal(cleanup.Preview{Starts: f.now.Add(day)}))
 		})
 
 		It("Should delete nothing in a channel that stores no data", func(
@@ -325,12 +191,12 @@ var _ = Describe("Service", func() {
 			ch := channel.Channel{
 				Name: UniqueChannelName(), DataType: telem.Int64T, Virtual: true,
 			}
-			write(ctx, func(tx gorp.Tx) error {
-				return services.Channel.NewWriter(tx).Create(ctx, &ch)
+			f.write(ctx, func(tx gorp.Tx) error {
+				return f.services.Channel.NewWriter(tx).Create(ctx, &ch)
 			})
 			Expect(svc.Preview(ctx, cleanup.Rule{
 				Target: new(ch.ResourceID()), Keep: new(day),
-			})).To(Equal(cleanup.Preview{Starts: now.Add(day)}))
+			})).To(Equal(cleanup.Preview{Starts: f.now.Add(day)}))
 		})
 
 		type rng struct {
@@ -349,10 +215,10 @@ var _ = Describe("Service", func() {
 				kept []rng,
 				count int,
 			) {
-				ch := createChannel(ctx, nil, 100)
+				ch := f.createChannel(ctx, nil, 100)
 				labels := map[string]label.Key{
-					"hot":  createLabel(ctx, "Hot fire"),
-					"cold": createLabel(ctx, "Cold flow"),
+					"hot":  f.createLabel(ctx, "Hot fire"),
+					"cold": f.createLabel(ctx, "Cold flow"),
 				}
 				r := cleanup.Rule{Target: new(ch.ResourceID()), Keep: new(30 * day)}
 				for _, e := range entries {
@@ -370,17 +236,17 @@ var _ = Describe("Service", func() {
 					if rg.label != "" {
 						keys = append(keys, labels[rg.label])
 					}
-					createRange(ctx, ago(rg.start).Range(ago(rg.end)), keys...)
+					f.createRange(ctx, f.ago(rg.start).Range(f.ago(rg.end)), keys...)
 				}
 				var size telem.Size
 				for _, k := range kept {
-					size += sizeOf(ctx, ago(k.start).Range(ago(k.end)), ch)
+					size += f.sizeOf(ctx, f.ago(k.start).Range(f.ago(k.end)), ch)
 				}
 				preview := MustSucceed(svc.Preview(ctx, r))
 				Expect(preview.KeptSize).To(BeNumerically("~", size, 2*len(kept)))
 				Expect(preview.KeptRanges).To(Equal(uint32(count)))
 				Expect(preview.Size).To(BeNumerically(
-					"~", sizeOf(ctx, upTo(ago(29)), ch)-size, 2*len(kept)+2,
+					"~", f.sizeOf(ctx, upTo(f.ago(29)), ch)-size, 2*len(kept)+2,
 				))
 			},
 			Entry("in any range, forever",
@@ -414,44 +280,44 @@ var _ = Describe("Service", func() {
 		It("Should keep the data in a stored range that ends before it starts", func(
 			ctx SpecContext,
 		) {
-			ch := createChannel(ctx, nil, 100)
+			ch := f.createChannel(ctx, nil, 100)
 			// The Writer refuses such a range.
-			write(ctx, func(tx gorp.Tx) error {
+			f.write(ctx, func(tx gorp.Tx) error {
 				return gorp.WrapWriter[ranger.Key, *ranger.Range](tx).Set(
 					ctx,
-					&ranger.Range{Key: uuid.New(), TimeRange: ago(80).Range(ago(90))},
+					&ranger.Range{Key: uuid.New(), TimeRange: f.ago(80).Range(f.ago(90))},
 				)
 			})
 			Expect(MustSucceed(svc.Preview(ctx, cleanup.Rule{
 				Target:     new(ch.ResourceID()),
 				Keep:       new(30 * day),
 				KeepLonger: []cleanup.Protection{{}},
-			})).KeptSize).To(Equal(sizeOf(ctx, ago(90).Range(ago(80)), ch)))
+			})).KeptSize).To(Equal(f.sizeOf(ctx, f.ago(90).Range(f.ago(80)), ch)))
 		})
 
 		It("Should preview a rule that has started at the time now", func(
 			ctx SpecContext,
 		) {
-			ch := createChannel(ctx, nil, 60)
+			ch := f.createChannel(ctx, nil, 60)
 			r := cleanup.Rule{Target: new(ch.ResourceID()), Keep: new(40 * day)}
-			createRules(ctx, r)
-			clock.Advance((5 * day).Duration())
+			f.createRules(ctx, r)
+			f.clock.Advance((5 * day).Duration())
 			preview := MustSucceed(svc.Preview(ctx, r))
-			Expect(preview.Starts).To(Equal(now.Add(day)))
-			Expect(preview.Size).To(Equal(sizeOf(ctx, upTo(ago(35)), ch)))
+			Expect(preview.Starts).To(Equal(f.now.Add(day)))
+			Expect(preview.Size).To(Equal(f.sizeOf(ctx, upTo(f.ago(35)), ch)))
 			By("starting again when the time gets shorter")
 			r.Keep = new(31 * day)
 			preview = MustSucceed(svc.Preview(ctx, r))
-			Expect(preview.Starts).To(Equal(now.Add(6 * day)))
-			Expect(preview.Size).To(Equal(sizeOf(ctx, upTo(ago(25)), ch)))
+			Expect(preview.Starts).To(Equal(f.now.Add(6 * day)))
+			Expect(preview.Size).To(Equal(f.sizeOf(ctx, upTo(f.ago(25)), ch)))
 		})
 
 		It("Should store and delete nothing", func(ctx SpecContext) {
-			ch := createChannel(ctx, nil, 50)
-			before := sizeOf(ctx, upTo(now), ch)
+			ch := f.createChannel(ctx, nil, 50)
+			before := f.sizeOf(ctx, upTo(f.now), ch)
 			MustSucceed(svc.Preview(ctx, cleanup.Rule{Keep: new(telem.Hour)}))
-			Expect(sizeOf(ctx, upTo(now), ch)).To(Equal(before))
-			Expect(cfg.Cleanup.NewRetrieve().Count(ctx, cfg.DB)).To(BeZero())
+			Expect(f.sizeOf(ctx, upTo(f.now), ch)).To(Equal(before))
+			Expect(f.cfg.Cleanup.NewRetrieve().Count(ctx, f.cfg.DB)).To(BeZero())
 		})
 
 		It("Should return the errors of a draft", func(ctx SpecContext) {

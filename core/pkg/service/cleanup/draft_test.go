@@ -42,10 +42,11 @@ var _ = Describe("Draft", func() {
 	It("Should start a rule of a target with none in 24 hours, and store nothing", func(
 		ctx SpecContext,
 	) {
-		r := cleanup.Rule{Key: uuid.New(), Target: target, Keep: new(day), Starts: 1}
-		draft := MustSucceed(svc.Draft(ctx, tx, r))
-		r.Key, r.Starts = uuid.Nil(), now.Add(day)
+		r := cleanup.Rule{Key: uuid.New(), Target: target, Keep: new(day)}
+		draft, starts := MustSucceed2(svc.Draft(ctx, tx, r))
+		r.Key = uuid.Nil()
 		Expect(draft).To(Equal(r))
+		Expect(starts).To(Equal(now.Add(day)))
 		Expect(svc.NewRetrieve().Count(ctx, tx)).To(BeZero())
 	})
 
@@ -63,15 +64,15 @@ var _ = Describe("Draft", func() {
 			}})).To(Succeed())
 			Expect(svc.NewWriter(tx).Create(ctx, &stored)).To(Succeed())
 			clock.Advance((2 * day).Duration())
-			draft := MustSucceed(
+			draft, starts := MustSucceed2(
 				svc.Draft(ctx, tx, cleanup.Rule{Target: target, Keep: &keep}),
 			)
 			Expect(draft.Key).To(Equal(stored.Key))
 			Expect(*draft.Keep).To(Equal(keep))
 			if restarts {
-				Expect(draft.Starts).To(Equal(now.Add(3 * day)))
+				Expect(starts).To(Equal(now.Add(3 * day)))
 			} else {
-				Expect(draft.Starts).To(Equal(stored.Starts))
+				Expect(starts).To(Equal(now.Add(day)))
 			}
 		},
 		Entry("and keep its start with the same time", false, 30*day, false),

@@ -45,7 +45,7 @@ var (
 	del      freighter.UnaryHandler[apicleanup.DeleteRequest, struct{}]
 	dispatch freighter.UnaryHandler[
 		apicleanup.DispatchRequest,
-		apicleanup.DispatchResponse,
+		struct{},
 	]
 	retrieve freighter.UnaryHandler[
 		apicleanup.RetrieveRequest,

@@ -72,6 +72,10 @@ var _ = Describe("Writer", func() {
 			To(Succeed())
 		return r
 	}
+	starts := func(ctx SpecContext, key cleanup.Key) telem.TimeStamp {
+		GinkgoHelper()
+		return MustSucceed(svc.Coverage(ctx, tx, key)).Starts
+	}
 	BeforeEach(func(ctx SpecContext) {
 		tx = DeferClose(db.OpenTx())
 		writer = svc.NewWriter(tx)
@@ -89,11 +93,10 @@ var _ = Describe("Writer", func() {
 				KeepLonger: []cleanup.Protection{{Keep: new(365 * day)}, {
 					Label: new(createLabel(ctx, tx, "Qualification").Key),
 				}},
-				Starts: 1,
 			}
 			Expect(writer.Create(ctx, &r)).To(Succeed())
 			Expect(r.Key).ToNot(Equal(uuid.Nil()))
-			Expect(r.Starts).To(Equal(now.Add(day)))
+			Expect(starts(ctx, r.Key)).To(Equal(now.Add(day)))
 			Expect(retrieve(ctx, r.Key)).To(Equal(r))
 		})
 
@@ -223,13 +226,8 @@ var _ = Describe("Writer", func() {
 
 		DescribeTable("Should start the rule again when it keeps data for less time",
 			func(ctx SpecContext, edit func() cleanup.Action) {
-				starts := rule.Starts.Add(telem.Hour)
-				Expect(writer.Apply(ctx, rule.Key, edit())).To(Equal([]cleanup.Action{
-					cleanup.NewStartsChangedAction(
-						cleanup.StartsChangedPayload{Starts: starts},
-					),
-				}))
-				Expect(retrieve(ctx, rule.Key).Starts).To(Equal(starts))
+				Expect(writer.Apply(ctx, rule.Key, edit())).To(Succeed())
+				Expect(starts(ctx, rule.Key)).To(Equal(now.Add(day + telem.Hour)))
 			},
 			Entry("a shorter base time", func() cleanup.Action {
 				return set("keep", 29*day)
@@ -257,8 +255,8 @@ var _ = Describe("Writer", func() {
 		DescribeTable(
 			"Should not move the start when it keeps all data as long",
 			func(ctx SpecContext, edit func() cleanup.Action) {
-				Expect(writer.Apply(ctx, rule.Key, edit())).To(BeEmpty())
-				Expect(retrieve(ctx, rule.Key).Starts).To(Equal(rule.Starts))
+				Expect(writer.Apply(ctx, rule.Key, edit())).To(Succeed())
+				Expect(starts(ctx, rule.Key)).To(Equal(now.Add(day)))
 			},
 			Entry("a longer base time", func() cleanup.Action {
 				return set("keep", 31*day)
@@ -290,39 +288,30 @@ var _ = Describe("Writer", func() {
 			forever := cleanup.Rule{}
 			Expect(writer.Create(ctx, &forever)).To(Succeed())
 			clock.Advance(telem.Hour.Duration())
-			Expect(writer.Apply(ctx, forever.Key, set("keep", 3650*day))).To(HaveLen(1))
-			Expect(retrieve(ctx, forever.Key).Starts).
-				To(Equal(forever.Starts.Add(telem.Hour)))
+			Expect(writer.Apply(ctx, forever.Key, set("keep", 3650*day))).To(Succeed())
+			Expect(starts(ctx, forever.Key)).To(Equal(now.Add(day + 2*telem.Hour)))
 		})
 
-		DescribeTable("Should refuse an action that only the Core sends",
-			func(ctx SpecContext, act cleanup.Action, message string) {
-				Expect(writer.Apply(ctx, rule.Key, act)).Error().To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(message)),
-				))
-				Expect(retrieve(ctx, rule.Key)).To(Equal(rule))
-			},
-			Entry(
-				"a create",
+		It("Should refuse a create, which only the Core sends", func(ctx SpecContext) {
+			Expect(writer.Apply(
+				ctx,
+				rule.Key,
 				cleanup.NewCreateAction(cleanup.CreatePayload{}),
-				"only the Core dispatches a cleanup rule create",
-			),
-			Entry(
-				"a start change",
-				cleanup.NewStartsChangedAction(cleanup.StartsChangedPayload{}),
-				"only the Core dispatches a start change",
-			),
-		)
+			)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"only the Core dispatches a cleanup rule create",
+				)),
+			))
+			Expect(retrieve(ctx, rule.Key)).To(Equal(rule))
+		})
 
 		DescribeTable("Should refuse an edit of a field that no edit changes",
 			func(ctx SpecContext, field string, value any) {
-				Expect(writer.Apply(ctx, rule.Key, set(field, value))).Error().
-					To(MatchError(validate.ErrValidation))
+				Expect(writer.Apply(ctx, rule.Key, set(field, value))).To(MatchError(validate.ErrValidation))
 				Expect(retrieve(ctx, rule.Key)).To(Equal(rule))
 			},
 			Entry("the target", "target", nil),
-			Entry("the start", "starts", 1),
 			Entry("the key", "key", uuid.New()),
 		)
 
@@ -333,7 +322,7 @@ var _ = Describe("Writer", func() {
 				ctx,
 				rule.Key,
 				entries(rule.KeepLonger[1], rule.KeepLonger[1]),
-			)).Error().To(MatchError(ContainSubstring(
+			)).To(MatchError(ContainSubstring(
 				"keep_longer.1.label: another entry has the same label",
 			)))
 		})
@@ -341,8 +330,7 @@ var _ = Describe("Writer", func() {
 		It("Should return not found for a rule that does not exist", func(
 			ctx SpecContext,
 		) {
-			Expect(writer.Apply(ctx, uuid.New(), set("keep", day))).Error().
-				To(MatchError(query.ErrNotFound))
+			Expect(writer.Apply(ctx, uuid.New(), set("keep", day))).To(MatchError(query.ErrNotFound))
 		})
 	})
 
@@ -417,8 +405,7 @@ var _ = Describe("Actions", func() {
 		})
 		edit := set("keep", 24*telem.Hour)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := svc.NewWriter(tx).WithDispatchKey("dk").Apply(ctx, r.Key, edit)
-			return err
+			return svc.NewWriter(tx).WithDispatchKey("dk").Apply(ctx, r.Key, edit)
 		})).To(Succeed())
 		batches := rec.Snapshot()
 		Expect(batches).To(HaveLen(2))
@@ -426,11 +413,6 @@ var _ = Describe("Actions", func() {
 			cleanup.NewCreateAction(cleanup.CreatePayload{Rule: r}),
 		}))
 		Expect(batches[1].DispatchKey).To(Equal("dk"))
-		Expect(batches[1].Actions).To(Equal([]cleanup.Action{
-			edit,
-			cleanup.NewStartsChangedAction(cleanup.StartsChangedPayload{
-				Starts: telem.NewTimeStamp(clock.Now()).Add(24 * telem.Hour),
-			}),
-		}))
+		Expect(batches[1].Actions).To(Equal([]cleanup.Action{edit}))
 	})
 })
