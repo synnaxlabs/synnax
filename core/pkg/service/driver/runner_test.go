@@ -706,6 +706,41 @@ var _ = Describe("Runner", func() {
 		})
 	})
 
+	Describe("SetBackground", func() {
+		blocked := driver.Warning{Message: "Writes blocked", Description: "Taken"}
+
+		It("Should show under a report of the run until it is cleared",
+			func(ctx SpecContext) {
+				r := open(waitRun)
+				Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+				r.SetBackground(ctx, blocked)
+				stat := retrieve(ctx)
+				Expect(stat.Variant).To(Equal(status.VariantWarning))
+				Expect(stat.Message).To(Equal("Writes blocked"))
+				Expect(stat.Description).To(Equal("Taken"))
+				r.Report(ctx, "Failed to read data", errors.New("flaky"))
+				Expect(retrieve(ctx).Message).To(Equal("Failed to read data"))
+				r.Report(ctx, "Failed to read data", nil)
+				Expect(retrieve(ctx).Message).To(Equal("Writes blocked"))
+				r.SetBackground(ctx, driver.Warning{})
+				stat = retrieve(ctx)
+				Expect(stat.Variant).To(Equal(status.VariantSuccess))
+				Expect(stat.Message).To(Equal("Started task"))
+			},
+		)
+
+		It("Should write the warning again after its write failed",
+			func(ctx SpecContext) {
+				r := open(waitRun)
+				Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+				r.SetBackground(hookkv.WithHook(ctx, refuse), blocked)
+				Expect(retrieve(ctx).Message).To(Equal("Started task"))
+				r.SetBackground(ctx, blocked)
+				Expect(retrieve(ctx).Message).To(Equal("Writes blocked"))
+			},
+		)
+	})
+
 	Describe("Channel errors", func() {
 		var (
 			ch    channel.Channel

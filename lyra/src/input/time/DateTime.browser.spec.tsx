@@ -600,4 +600,72 @@ describe("Input.DateTime", () => {
     );
     expect(screen.queryByText("Set a time")).toBeNull();
   });
+
+  describe("whole days", () => {
+    const utcDay = (...args: [number, number, number]): string =>
+      at(new TimeStamp(new Date(Date.UTC(...args))));
+    const DAY = utcDay(2026, 7, 23);
+
+    it("should show and open on the day alone", () => {
+      const { container } = render(
+        <Input.DateTime value={DAY} onChange={vi.fn()} resolution={TimeSpan.DAY} />,
+      );
+      expect(container.textContent).not.toContain("00:00");
+      expect(open(container).value).toBe("2026-08-23");
+    });
+
+    it("should show the year of a day of this year", () => {
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+      try {
+        vi.setSystemTime(new Date(2026, 7, 23, 14, 5));
+        const { container } = render(
+          <Input.DateTime value={DAY} onChange={vi.fn()} resolution={TimeSpan.DAY} />,
+        );
+        expect(container.textContent).toContain("2026");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("should commit midnight UTC of the day of a typed instant", () => {
+      const onChange = vi.fn();
+      const { container } = render(
+        <Input.DateTime value={DAY} onChange={onChange} resolution={TimeSpan.DAY} />,
+      );
+      const field = open(container);
+      type(field, "2026-12-01 15:30");
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(onChange).toHaveBeenCalledWith(utcDay(2026, 11, 1));
+    });
+
+    it("should commit midnight UTC of today", () => {
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+      try {
+        vi.setSystemTime(new Date(2026, 9, 4, 14, 5));
+        const onChange = vi.fn();
+        const { container } = render(
+          <Input.DateTime value={DAY} onChange={onChange} resolution={TimeSpan.DAY} />,
+        );
+        open(container);
+        fireEvent.click(screen.getByText("Today"));
+        expect(onChange).toHaveBeenCalledWith(utcDay(2026, 9, 4));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("should list each day once", () => {
+      const { container } = render(
+        <Input.DateTime value={DAY} onChange={vi.fn()} resolution={TimeSpan.DAY} />,
+      );
+      const field = open(container);
+      type(field, "tomorrow 3");
+      const days = screen
+        .getAllByRole("menuitem")
+        .filter((item) => item.classList.contains("lyra-time-editor__suggestion"))
+        .map((item) => item.textContent);
+      expect(days.length).toBeGreaterThan(0);
+      expect(new Set(days).size).toBe(days.length);
+    });
+  });
 });

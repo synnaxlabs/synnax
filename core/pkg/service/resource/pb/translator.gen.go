@@ -173,6 +173,10 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_LOGIX_CONTROLLER, nil
 	case resource.TypeCommit:
 		return Type_TYPE_COMMIT, nil
+	case resource.TypeScale:
+		return Type_TYPE_SCALE, nil
+	case resource.TypeGitRemote:
+		return Type_TYPE_GIT_REMOTE, nil
 	case resource.TypeCleanupRule:
 		return Type_TYPE_CLEANUP_RULE, nil
 	default:
@@ -283,6 +287,10 @@ func TypeFromPB(v Type) (resource.Type, error) {
 		return resource.TypeLogixController, nil
 	case Type_TYPE_COMMIT:
 		return resource.TypeCommit, nil
+	case Type_TYPE_SCALE:
+		return resource.TypeScale, nil
+	case Type_TYPE_GIT_REMOTE:
+		return resource.TypeGitRemote, nil
 	case Type_TYPE_CLEANUP_RULE:
 		return resource.TypeCleanupRule, nil
 	default:

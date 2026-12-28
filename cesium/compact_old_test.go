@@ -28,9 +28,11 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -96,7 +98,7 @@ var _ = Describe("Copies of old data files", func() {
 	// WithVersion0Rewritable when room is not nil.
 	options := func(room func() telem.Size, opts ...cesium.Option) []cesium.Option {
 		all := []cesium.Option{
-			cesium.WithGCConfig(cesium.GCConfig{Rate: math.MaxInt64}),
+			cesium.WithGCConfig(rewrite.GCConfig{Rate: math.MaxInt64}),
 			errs.handler(),
 		}
 		if room != nil {
@@ -261,7 +263,7 @@ var _ = Describe("Copies of old data files", func() {
 		db, _ := openConverted(ctx, fs, options(roomy)...)
 		Consistently(created.Load).Should(BeEquivalentTo(4))
 		Expect(bytesOf(ctx, db, keys)).To(Equal(held))
-		Expect(segFiles(disk, oldIndex)).To(HaveLen(1))
+		Expect(segments(disk, oldIndex)).To(HaveLen(1))
 		Expect(errs.sent()).To(BeEmpty())
 	})
 
@@ -334,19 +336,19 @@ var _ = Describe("Copies of old data files", func() {
 			ctx SpecContext,
 		) {
 			// Only the last segment reaches the second block of the file.
-			flip := &flipFS{FS: disk}
-			_, closeDB := startPass(
-				ctx,
-				flip,
-				func() { flip.armFrom(8*blockSamples, "1/1.domain", 1, 2, 3) },
-				options(roomy)...,
-			)
+			on := fstestutil.Intercept(disk)
+			reads := readsOf("1/1.domain")
+			p := openPass(ctx, on, func() {
+				flipReads(on, func(c *fstestutil.Call) bool {
+					return reads(c) && c.Offset >= 8*blockSamples
+				}, 1, 2, 3)
+			}, options(roomy)...)
 			Eventually(func() (map[cesium.ChannelKey]int, error) {
 				return checkFiles(disk, keys...)
 			}).Should(HaveEach(2))
-			Consistently(func() []string { return segFiles(disk, oldIndex) }).
+			Consistently(func() []string { return segments(disk, oldIndex) }).
 				Should(BeEmpty())
-			closeDB()
+			p.close()
 			Expect(errs.sent()).To(ConsistOf(
 				MatchError(ContainSubstring("stays unchecked")),
 			))
@@ -373,7 +375,7 @@ var _ = Describe("Copies of old data files", func() {
 				// The replay of the delete reads the part, and then the pass that looks
 				// for the names of each file cannot.
 				unread := &unreadFS{FS: disk}
-				_, closeDB = startPass(
+				p := openPass(
 					ctx,
 					unread,
 					func() { unread.fail(".part") },
@@ -382,9 +384,9 @@ var _ = Describe("Copies of old data files", func() {
 				Eventually(errs.sent).Should(
 					ContainElement(MatchError(cesium.ErrPartReadFailed)),
 				)
-				Consistently(func() []string { return segFiles(disk, oldIndex) }).
+				Consistently(func() []string { return segments(disk, oldIndex) }).
 					Should(BeEmpty())
-				closeDB()
+				p.close()
 				Expect(errs.sent()).ToNot(ContainElement(
 					MatchError(
 						ContainSubstring("stay as they are until the next open"),
@@ -424,22 +426,19 @@ var _ = Describe("Copies of old data files", func() {
 		Eventually(olds).Should(Equal([]string{"1/1.domain"}))
 		closeDB()
 		Expect(errs.sent()).To(ConsistOf(MatchError(place.ErrCorrupt)))
-		Expect(segFiles(disk, oldIndex)).To(BeEmpty())
+		Expect(segments(disk, oldIndex)).To(BeEmpty())
 	})
 
 	It("Should keep an old data file whose segment failed its check", func(
 		ctx SpecContext,
 	) {
 		write(oldSamples)
-		flip := &flipFS{FS: disk}
-		_, closeDB := startPass(
-			ctx,
-			flip,
-			func() { flip.arm("1/1.domain", 1, 2, 3) },
-			options(roomy)...,
-		)
+		on := fstestutil.Intercept(disk)
+		p := openPass(ctx, on, func() {
+			flipReads(on, readsOf("1/1.domain"), 1, 2, 3)
+		}, options(roomy)...)
 		Eventually(olds).Should(Equal([]string{"1/1.domain"}))
-		closeDB()
+		p.close()
 		Expect(errs.sent()).To(ConsistOf(SatisfyAll(
 			MatchError(place.ErrCorrupt),
 			MatchError(ContainSubstring("stays unchecked")),
@@ -469,7 +468,7 @@ var _ = Describe("Copies of old data files", func() {
 				ctx,
 				roomy,
 				cesium.WithClock(fake),
-				cesium.WithGCConfig(cesium.GCConfig{Rate: 1 << 20}),
+				cesium.WithGCConfig(rewrite.GCConfig{Rate: 1 << 20}),
 			)
 			var took time.Duration
 			Eventually(func() ([]string, error) {
@@ -701,7 +700,7 @@ var _ = Describe("Copies of old data files", func() {
 		db, _ := openConverted(ctx, noRenameFS{FS: disk}, options(roomy)...)
 		Eventually(disk.Exists).WithArguments("2/1.domain_temp").Should(BeFalse())
 		Eventually(olds).Should(BeEmpty())
-		Expect(segFiles(disk, oldData)).To(HaveLen(1))
+		Expect(segments(disk, oldData)).To(HaveLen(1))
 		Expect(bytesOf(ctx, db, keys)).To(Equal(held))
 		Expect(errs.sent()).To(BeEmpty())
 	})
@@ -712,21 +711,21 @@ var _ = Describe("Copies of old data files", func() {
 		func(ctx SpecContext) {
 			write(oldSamples)
 			check(ctx, 1)
-			gate := newOpGateFS(disk)
-			gate.arm("read", "2/1.domain")
-			db, _ := openConverted(ctx, gate, options(roomy)...)
-			Eventually(gate.waiting).Should(Receive())
+			on := fstestutil.Intercept(disk)
+			gate := on.Hold(nth(1, readsOf("2/1.domain")))
+			db, _ := openConverted(ctx, on, options(roomy)...)
+			Eventually(gate.Held).Should(BeClosed())
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{oldData},
 				nil,
 				stamp(0).Range(stamp(10)),
 			)).To(Succeed())
-			gate.release <- struct{}{}
+			gate.Release()
 			Eventually(olds).Should(BeEmpty())
 			held := bytesOf(ctx, db, []cesium.ChannelKey{oldData})[oldData]
 			Expect(held).To(HaveLen(8 * (oldSamples - 10)))
-			Expect(segFiles(disk, oldData)).To(HaveLen(1))
+			Expect(segments(disk, oldData)).To(HaveLen(1))
 			Expect(errs.sent()).To(BeEmpty())
 		},
 	)
@@ -765,7 +764,7 @@ var _ = Describe("Copies of old data files", func() {
 					db, closeDB = openConverted(ctx, fs, options(roomy)...)
 					Eventually(oldPathsOf).WithArguments(fs).Should(BeEmpty())
 					Expect(bytesOf(ctx, db, keys)).To(Equal(held))
-					Expect(segFiles(fs, oldData)).To(HaveLen(1))
+					Expect(segments(fs, oldData)).To(HaveLen(1))
 					closeDB()
 				}
 				im.list[i] = rewriteImage{}

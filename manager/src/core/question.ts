@@ -185,14 +185,16 @@ export const describeQuestion = (
         message: `Go back to ${state?.goBack?.version ?? "the earlier version"}?`,
         detail: describeGoBack(state?.goBack),
       };
-    case "uninstall":
+    case "uninstall": {
+      const interrupted = listInterrupted(question, snapshot);
       return {
         message:
-          activities.length > 0
-            ? `Stop ${installation.countRecordings(activities)} and uninstall the Core?`
+          interrupted.length > 0
+            ? `Stop ${installation.countRecordings(interrupted)} and uninstall the Core?`
             : "Uninstall the Core?",
         detail:
           "The Core, its icon, and this window go away. Its data, settings, and logs stay on this Mac, and a new install uses them again.",
       };
+    }
   }
 };

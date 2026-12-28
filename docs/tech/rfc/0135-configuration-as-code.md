@@ -296,18 +296,24 @@ view and a global view that share a top-level name today.
 
 **Links go one way**: A project record points at its own project's records or at global
 records. A global record points only at global records. Nothing points from one project
-into another. Two types may point anywhere: a range, which is not configuration, and an
-access policy, which controls access to the records that it names. A policy's file names
-each record by type, project, and path. On a rebuilt Core, the Global tier applies
-before the projects exist. So its plan leaves out each policy that names a missing
-record and lists it, and the next apply of the Global tier creates it. Gorp checks this
-rule in the write, beside the unique and acyclic checks (`gorp/reference.go:116-129`).
-The schema marks each record's owner field and each link that the rule covers, so Gorp
-knows owners, not projects. A move between tiers that would break the rule is refused,
-and the plan lists the links in the way. The check covers only the links that a write
-adds, so a link that an older release stored keeps working, such as a panel's link to a
-view of another project. No path can name its target, so an export leaves the link out
-and lists it, and an apply keeps the record's link, as for a marked field (§4.0).
+into another. Three types may point anywhere: a range and the record of a deployed Arc
+program, which are not configuration, and an access policy, which controls access to the
+records that it names. A policy's file names each record by type, project, and path. On
+a rebuilt Core, the Global tier applies before the projects exist. So its plan leaves
+out each policy that names a missing record and lists it, and the next apply of the
+Global tier creates it. Gorp checks this rule in the write, beside the unique and
+acyclic checks (`gorp/reference.go:116-129`). The schema marks each record's owner
+field, so Gorp knows owners, not projects. The rule covers each link by default, and the
+tables of ranges and of deployed programs are marked as exempt, so a new link type
+cannot forget the rule. A move between tiers that would break the rule is refused, and
+the plan lists the links in the way. Arc text holds paths, not links, so it stops no
+move of its program: the next compile looks up each path in the new tier. The check
+covers only the links that a write adds, so a link that an older release stored keeps
+working, such as a panel's link to a view of another project. No path can name its
+target, so an export leaves the link out and lists it, and an apply keeps the record's
+link, as for a marked field (§4.0). The tabs of a panel and the pages of a schematic are
+checked only when a write adds one. A panel moves alone, and most of its tabs show views
+of the project that it leaves, so a move keeps them.
 
 ### 4.3 Devices and wiring
 
@@ -521,11 +527,23 @@ Milestone 2 adds a Git repository to the Core.
   the Core keeps its private key in the secret service and makes one-hour tokens. On
   GitLab, a project access token, and the Console warns before it expires. Other hosts
   take a token or an SSH key.
+- **Library**: go-git, in Go alone, so the Core needs no Git binary. On a tree of 10,000
+  channels in 351 files, a commit of one changed file takes about 1 ms of CPU, and a
+  read of the whole tree about 17 ms.
+- **Store**: The repository lives in the Core's metadata, one entry for each Git object
+  and each ref, not in a folder of files. So the metadata backup, a restore, and the
+  undo of an update cover the history, and a ref moves in one transaction with the
+  record that names its commit. A folder would need its own backup and restore, and
+  go-git never syncs its files to disk.
 - **One writer at a time**: The repository is bare, so no two people share a worktree or
-  an index. One lock in `core/pkg/service/git` covers each operation that moves a ref:
-  fetch, pull, commit, push, and restore. A commit starts from the tree at the head of
-  the branch and replaces only the files that the person checked. So two teams that
-  commit at the same moment make two commits in order.
+  an index. A ref moves only inside a transaction of the metadata store, and those go
+  one at a time. That is the one lock on the refs. No transaction waits for the network,
+  because an open one stops every other metadata write. So a fetch, a pull, or a push
+  does its network work first. The transaction that then moves the ref checks that the
+  ref is still where the work read it, and the work starts again if not. After a few
+  attempts it stops, and the Core raises a status that names the ref. A commit starts
+  from the tree at the head of the branch and replaces only the files that the person
+  checked. So two teams that commit at the same moment make two commits in order.
 - **Fetch**: The Core fetches about every 60 s to show new commits for each unit. A
   fetch changes no records and no running tasks.
 - **Pull**: A person pulls one unit, from the remote's head of the branch that the Core
@@ -598,7 +616,7 @@ a tree from the last stable release.
 | 20    | Lift tree files through every format migration            | `core/pkg/service/imex`                                                                                                                                                                        | 18                           |
 | 21    | Generate a JSON Schema for each tree file                 | `oracle/plugin`, `schemas/synnax`                                                                                                                                                              | 12, 13, 14, 15               |
 | 22    | Keep a Git repository in the Core                         | `core/pkg/service/git`, `schemas/synnax`                                                                                                                                                       | 18                           |
-| 23    | Connect the Core to a Git host with a scoped credential   | `core/pkg/service/git`, `core/pkg/service/secret`, `console/src`                                                                                                                               | 22                           |
+| 23    | Connect the Core to a Git host with a scoped credential   | `schemas/synnax`, `core/pkg/service/git/remote`, `core/pkg/api/git/remote`, `client/ts`, `client/py`                                                                                           | 22                           |
 | 24    | Show how far each unit is behind Git                      | `core/pkg/service/git`, `console/src`                                                                                                                                                          | 23                           |
 | 25    | Pull a unit through the plan in the Console               | `console/src`, `core/pkg/api/imex`                                                                                                                                                             | 24                           |
 | 26    | Commit and push changed records from the Console          | `core/pkg/service/git`, `console/src`                                                                                                                                                          | 23                           |
@@ -711,10 +729,7 @@ a tree from the last stable release.
 
 ## 7 Open questions
 
-1. **The Git library**: The Core has no Git library today (`core/go.mod`). Phase 22
-   picks one by measuring a fetch and a commit on a tree of 10,000 channels. The Git
-   prototype used go-git, with no Git binary, so go-git is measured first.
-2. **Branches**: A Core follows one branch at a time, and branches are changes, not
+1. **Branches**: A Core follows one branch at a time, and branches are changes, not
    environments. This is a start, not a lock, and milestone 2 revisits it.
 
 ## 8 What this RFC does not cover

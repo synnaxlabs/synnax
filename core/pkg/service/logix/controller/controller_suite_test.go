@@ -12,6 +12,7 @@ package controller_test
 import (
 	"context"
 	"testing"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -60,7 +61,7 @@ func enableLogix(ctx context.Context, tx gorp.Tx, racks *rack.Service) error {
 func newController(r rack.Key) controller.Controller {
 	return controller.Controller{
 		Rack:    r,
-		Name:    "Boiler PLC",
+		Name:    uuid.New().String(),
 		Address: net.Address{Host: "boiler"},
 		Path:    "1,0",
 	}

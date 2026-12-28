@@ -10,6 +10,7 @@
 import type { color, schematic } from "@synnaxlabs/client";
 import { box, direction, type location, xy } from "@synnaxlabs/x";
 
+import { connector } from "@/schematic/edge/common/connector";
 import { Crossings } from "@/schematic/edge/common/lines/crossings";
 import { fittings } from "@/schematic/edge/common/lines/fittings";
 import { joints } from "@/schematic/edge/common/lines/joints";
@@ -18,7 +19,6 @@ import { walls } from "@/schematic/edge/common/lines/walls";
 import { Path } from "@/schematic/edge/common/path";
 import { Pen } from "@/schematic/edge/common/pen";
 import { Route } from "@/schematic/edge/common/route";
-import { connector } from "@/schematic/edge/common/segmented/connector";
 import { type Draw, tubular } from "@/schematic/edge/spec";
 import type { Keepout } from "@/schematic/keepout";
 import type { Node } from "@/schematic/node";

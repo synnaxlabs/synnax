@@ -68,6 +68,19 @@ describe("Toolbar.Body", () => {
   });
 });
 
+describe("Toolbar.Header", () => {
+  it("keeps its own class beside the class it is given", async () => {
+    await renderWithConsole(
+      <Toolbar.Header className="given">
+        <Toolbar.Title>Ranges</Toolbar.Title>
+      </Toolbar.Header>,
+    );
+    const classes = screen.getByText("Ranges").closest("header")?.classList;
+    expect(classes?.contains("console-toolbar__header")).toBe(true);
+    expect(classes?.contains("given")).toBe(true);
+  });
+});
+
 describe("Toolbar.Title", () => {
   it("fades a long title on one line instead of wrapping it", async () => {
     await renderWithConsole(

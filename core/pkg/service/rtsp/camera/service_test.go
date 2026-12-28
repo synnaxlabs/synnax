@@ -105,7 +105,7 @@ var _ = Describe("Service", func() {
 		var c camera.Camera
 		c.SetDefaults()
 		c.Rack = rackSvc.EmbeddedKey
-		c.Name = "Test Stand Camera"
+		c.Name = "Test Stand Camera " + uuid.New().String()
 		c.Address = net.Address{Host: "camera.example.com"}
 		return c
 	}
@@ -427,7 +427,7 @@ var _ = Describe("Service", func() {
 			c.Transport = transport(new(uuid.New()), nil)
 			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("transport.certificates")),
+				MatchError(ContainSubstring("transport.server_trust.certificate")),
 			))
 		})
 

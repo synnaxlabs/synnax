@@ -409,7 +409,7 @@ func (s *Service) moveMembers(ctx context.Context, tx gorp.Tx, u ungrouping) err
 		to := u.moves[f.Key]
 		i := slices.IndexFunc(
 			targets,
-			func(t *group.Key) bool { return sameGroup(t, to) },
+			func(t *group.Key) bool { return lo.FromPtr(t) == lo.FromPtr(to) },
 		)
 		if i < 0 {
 			i = len(targets)

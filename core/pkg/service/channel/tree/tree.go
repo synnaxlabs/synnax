@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -316,7 +315,7 @@ func (s *Service) entries(
 	if len(tombstones) == 0 {
 		return nil, nil
 	}
-	paths, err := s.paths(ctx, snap, tombstones)
+	paths, err := tombstonePaths(ctx, snap, tombstones)
 	if err != nil {
 		return nil, err
 	}
@@ -335,32 +334,19 @@ func (s *Service) entries(
 	return entries, nil
 }
 
-// paths returns the path of each tombstone of tombstones. A path stops where
+// tombstonePaths returns the path of each tombstone of tombstones. A path stops where
 // group.Paths stops.
-func (s *Service) paths(
+func tombstonePaths(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	tombstones []channel.Tombstone,
 ) ([]channel.Path, error) {
-	keys := make(set.Set[group.Key])
-	for _, t := range tombstones {
-		if t.Group != nil {
-			keys.Add(*t.Group)
-		}
-	}
-	folders, err := group.Paths(ctx, snap, keys.Slice()...)
-	if err != nil {
-		return nil, err
-	}
-	held := make([]channel.Path, len(tombstones))
-	for i, t := range tombstones {
-		held[i] = channel.Path{Project: lo.FromPtr(t.Project), Name: t.Name}
-		if t.Group != nil {
-			held[i].Folders = folders[*t.Group]
-			held[i].Project = held[i].Folders.Project()
-		}
-	}
-	return held, nil
+	return channel.Paths(ctx, snap, lo.Map(
+		tombstones,
+		func(t channel.Tombstone, _ int) channel.Channel {
+			return channel.Channel{Name: t.Name, Group: t.Group, Project: t.Project}
+		},
+	))
 }
 
 // token returns impact.Token of p, the plan of a change of kind, with values and the

@@ -84,6 +84,17 @@ interface TimeRead {
   retryAt?: TimeStamp;
 }
 
+// What the Core stores of the channel, which decides how fresh finds repeated samples.
+// It finds those of a stored channel by Core alignment, and those of a calculated one
+// by time, since the alignments of a calculation depend on how its inputs split into
+// series. A live channel only streams, so it repeats no sample.
+type Kind = "stored" | "calculated" | "live";
+
+const kindOf = ({ virtual, calculated }: channel.Payload): Kind => {
+  if (!virtual) return "stored";
+  return calculated ? "calculated" : "live";
+};
+
 // A running read of the newest stored samples.
 interface Load {
   // abort ends the load's wait for the stream's ack.
@@ -100,6 +111,10 @@ interface Load {
   // dropped is true when frames may have dropped before the load lands, so a read of
   // the samples after its read follows.
   dropped?: boolean;
+  // shown is true when a value served samples streamed since the load began, under an
+  // error or warning. Consumers may have taken them, so the read must not land before
+  // them.
+  shown?: boolean;
 }
 
 /**
@@ -125,8 +140,8 @@ export class Latest {
   // demand is the channel's stream, null while the window does not stream.
   private demand: cacheStreamer.Demand | null = null;
   private readonly stopInvalidations: () => void;
-  // found is true once the channel is found.
-  private found = false;
+  // kind is null until the channel is found.
+  private kind: Kind | null = null;
   // clockStamps holds the stamps of each series held on a clock: those that came with
   // it from the stream or a read, those that a later frame brought, and those that a
   // read of its time returned. Each add replaces the stamps held over its alignments,
@@ -148,14 +163,6 @@ export class Latest {
   // A Core that restarts gives the alignments of unstored samples again, so a later
   // write can have the alignments of this series.
   private carried: { series: Series; stamps: cacheStamps.Stamps } | null = null;
-  // seedable is true for a channel the Core stores nothing of, null until known.
-  private seedable: boolean | null = null;
-  // The newest series streamed before the channel was known.
-  private pending: Series | null = null;
-  // dedupe is how fresh finds repeated samples: by Core alignment for a stored channel,
-  // and by time for one a calculation writes, whose alignments depend on how its inputs
-  // split into series. A channel that only streams repeats no sample.
-  private dedupe: "alignment" | "time" | null = null;
   private failure: status.Status | null = null;
   private readonly notifier = new sync.Notifier();
   private readonly statuses = {
@@ -165,10 +172,6 @@ export class Latest {
   // snapshot is the value last served, or null after a change. It also goes out of date
   // when a series leaves the window. A growing leading buffer leaves it in date.
   private snapshot: Snapshot | null = null;
-  // shown is true when a value served samples streamed since the running load began,
-  // under an error or warning. Consumers may have taken them, so the read must not land
-  // before them.
-  private shown = false;
 
   constructor(
     private readonly props: Props,
@@ -215,7 +218,7 @@ export class Latest {
       snapshot.status.variant !== "loading" &&
       (this.buffer.leadingBuffer != null || this.series.length > running.mark)
     )
-      [this.shown, this.taken] = [true, true];
+      running.shown = this.taken = true;
     return snapshot;
   }
 
@@ -226,7 +229,7 @@ export class Latest {
    * and when no sample it answers for has the alignment.
    */
   timeAt(alignment: bigint): TimeStamp | null {
-    if (!this.found) return null;
+    if (this.kind == null) return null;
     const s = this.seriesAt(alignment);
     if (s == null) return null;
     if (s.clock === this.key) {
@@ -263,7 +266,7 @@ export class Latest {
   close(): void {
     this.clockStamps = new cacheStamps.Index();
     this.timeReads = [];
-    this.found = false;
+    this.kind = null;
     this.restart(null);
     this.stopInvalidations();
     this.demand?.close();
@@ -297,9 +300,7 @@ export class Latest {
       }
       const taken = this.addStamps(series, timeOf, this.end());
       const last = series.at(-1);
-      if (last != null && last.length > 0)
-        if (this.seedable === true) props.store.recordStreamed(key, last);
-        else if (this.seedable == null) this.pending = last;
+      if (last != null && last.length > 0) props.store.recordStreamed(key, last);
       this.push(taken, true);
       this.notify();
     });
@@ -355,7 +356,7 @@ export class Latest {
   // Returns the stamps of each held series, or undefined until the stamps of each are
   // known.
   private timeOf(held: Series[]): MultiSeries | undefined {
-    if (!this.found) return undefined;
+    if (this.kind == null) return undefined;
     const times: Series[] = [];
     for (const s of held) {
       let time: Series | undefined;
@@ -500,18 +501,10 @@ export class Latest {
     this.lastFound = 0;
     this.closedTotal = 0;
     this.unserved = 0;
-    this.shown = false;
     this.snapshot = null;
     this.carried = null;
     this.unstamped.clear();
     if (this.stamps != null) this.stamps = new cacheStamps.Stamps();
-  }
-
-  // Keeps the stamps of writes only for a live channel, whose series can have no clock.
-  private setFound(p: channel.Payload): void {
-    if (this.found) return;
-    this.found = true;
-    if (!p.virtual) this.stamps = null;
   }
 
   // Returns the closed series and the leading buffer, oldest first.
@@ -588,17 +581,14 @@ export class Latest {
         const [payload] = await retrieveChannels([this.key]);
         if (payload == null) throw new NotFoundError(`channel ${this.key} not found`);
         this.props.store.setChannel(payload);
-        if (this.running === run) this.setFound(payload);
+        // A load that replaced this one takes the kind too. A closed latest has none.
+        if (this.running == null) return;
+        this.kind = kindOf(payload);
+        if (this.kind === "stored") this.stamps = null;
         let read: Series[] = [];
         let seed: Series | null = null;
         let frame: Frame | null = null;
-        if (!payload.virtual) this.dedupe = "alignment";
-        else this.dedupe = payload.calculated ? "time" : null;
-        this.seedable = this.dedupe == null;
-        if (this.seedable && this.pending != null)
-          this.props.store.recordStreamed(this.key, this.pending);
-        this.pending = null;
-        if (this.dedupe != null) {
+        if (this.kind !== "live") {
           if (this.demand != null) await streamer.waitAcked([this.key], signal);
           if (this.running !== run) return;
           let tr =
@@ -614,7 +604,7 @@ export class Latest {
           read = frame.get(this.key).series;
           // The samples that a value served stay, with exact numbers. A number of this
           // frame can equal one of them and name another sample, so read exact numbers.
-          if (this.running === run && this.shown && read.some((s) => s.scope != null)) {
+          if (run.shown === true && read.some((s) => s.scope != null)) {
             contiguous = false;
             continue;
           }
@@ -623,7 +613,7 @@ export class Latest {
           if (seed != null) read = [seed];
         }
         if (this.running !== run) return;
-        this.land(read, frame);
+        this.land(run, read, frame);
         if (seed != null && this.stamps != null) {
           this.carried = { series: seed, stamps: new cacheStamps.Stamps() };
           this.carried.stamps.record(seed);
@@ -636,37 +626,35 @@ export class Latest {
         // The Core stores no samples for a calculation over virtual channels.
         if (UnsupportedError.matches(e)) {
           this.failure = status.create(NO_HISTORY);
-          this.land([]);
+          this.land(run, []);
           return this.notify();
         }
         this.failure = status.fromException(e, READ_FAILED);
         this.notify();
-        if (isDefinitive(e)) return this.land([]);
+        if (isDefinitive(e)) return this.land(run, []);
         if (!(await brk.wait())) {
-          if (this.running === run) this.land([]);
+          if (this.running === run) this.land(run, []);
           return this.notify();
         }
       }
   }
 
-  // Puts the read before the series streamed while it ran, keeping each sample once.
-  // The streamed samples count again as they land after the read.
-  private land(read: Series[], frame: Frame | null = null): void {
+  // Puts the read of run before the series streamed while it ran, keeping each sample
+  // once. The streamed samples count again as they land after the read.
+  private land(run: Load, read: Series[], frame: Frame | null = null): void {
     const addStamps = (): void => {
       if (frame != null) this.addStamps(read, (s) => heldTime(frame, s));
     };
     this.taken = true;
-    const dropped = this.running?.dropped ?? false;
-    if (this.shown) {
-      [this.running, this.shown] = [null, false];
+    if (run.shown === true) {
+      this.running = null;
       addStamps();
       this.push(read, false);
-      if (dropped) this.reload();
+      if (run.dropped === true) this.reload();
       return;
     }
-    const repeated = this.running?.repeated ?? false;
     this.closeLeading();
-    const spliced = this.series.splice(this.running?.mark ?? 0);
+    const spliced = this.series.splice(run.mark);
     spliced.forEach((s) => {
       this.closedTotal -= s.length;
       this.appended -= s.length;
@@ -675,10 +663,10 @@ export class Latest {
     this.running = null;
     const { appended } = this;
     this.push(read, false);
-    if (repeated) this.appended = appended;
+    if (run.repeated === true) this.appended = appended;
     // Frames may have dropped between the read and the streamed series, so the next
     // read starts after the newest sample of this read, not after a streamed one.
-    if (dropped) {
+    if (run.dropped === true) {
       this.closeLeading();
       this.restart(this.series.length, { after: this.end() });
     }
@@ -734,7 +722,7 @@ export class Latest {
   }
 
   // Returns the samples of s newer than the newest sample held, or null if it has none.
-  // Under alignment dedupe, alignments decide in the newest sample's domain. Otherwise,
+  // For a stored channel, alignments decide in the newest sample's domain. Otherwise,
   // the ends of the time ranges decide, and a series with no time range stays. A series
   // that starts at or after the end of a static window never enters.
   private fresh(s: Series): Series | null {
@@ -747,9 +735,9 @@ export class Latest {
     )
       return null;
     const newest = this.newest();
-    if (newest == null || this.dedupe == null) return s;
+    if (newest == null || this.kind == null || this.kind === "live") return s;
     if (
-      this.dedupe === "alignment" &&
+      this.kind === "stored" &&
       block.domainOf(s.alignment) === block.domainOf(newest.alignment)
     ) {
       const overlap = newest.alignment + BigInt(newest.length) - s.alignment;
