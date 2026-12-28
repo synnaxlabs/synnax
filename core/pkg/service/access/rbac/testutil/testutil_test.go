@@ -124,6 +124,13 @@ var _ = Describe("Grant", func() {
 		"Should give a user that holds a shared role a role of its own",
 		func(ctx SpecContext) {
 			viewer := rbacSvc.Builtin.ViewerKey
+			countPolicies := func() int {
+				GinkgoHelper()
+				return MustSucceed(rbacSvc.Policy.NewRetrieve().
+					Where(policy.MatchRoles(viewer)).
+					Count(ctx, db))
+			}
+			before := countPolicies()
 			var u user.User
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 				u, err = users.NewWriter(tx).
@@ -146,12 +153,7 @@ var _ = Describe("Grant", func() {
 				Entry(&stored).
 				Exec(ctx, db)).To(Succeed())
 			Expect(stored.Role).To(Equal(p.Role))
-			var policies []policy.Policy
-			Expect(rbacSvc.Policy.NewRetrieve().
-				Where(policy.MatchRoles(viewer)).
-				Entries(&policies).
-				Exec(ctx, db)).To(Succeed())
-			Expect(policies).To(HaveLen(1))
+			Expect(countPolicies()).To(Equal(before))
 		},
 	)
 

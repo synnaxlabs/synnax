@@ -732,8 +732,7 @@ var _ = Describe("HTTP", func() {
 							Expect(json.Unmarshal(res.Body, &pld)).To(Succeed(), path)
 							return pld.Type
 						}
-						Expect(err).To(Succeed(), path)
-						_, data := MustSucceed2(conn.ReadMessage())
+						_, data := MustSucceed2(MustSucceed(conn, err).ReadMessage())
 						Expect(conn.Close()).To(Succeed())
 						var msg fhttp.WSMessage[struct{}]
 						Expect(json.Unmarshal(data, &msg)).To(Succeed())
