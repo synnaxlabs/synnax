@@ -20,7 +20,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
@@ -28,8 +27,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
-	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/payload"
@@ -83,29 +80,12 @@ var _ = Describe("DeviceMigration bindings", func() {
 		created    bool
 	)
 	BeforeEach(func(ctx SpecContext) {
-		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:      db,
-			HostKey: node.Identity.HostKey,
-			Status:  statusSvc,
-			DriverRole: MustSucceed(
-				racktestutil.CreateDriverRole(ctx, db, roles),
-			),
-			HealthCheckInterval: telem.Hour,
-		}))
+		racks := openRacks(ctx)
 		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
 		}))
-		svc = MustOpen(http.OpenService(ctx, http.ServiceConfig{
-			DB:          db,
-			Channel:     channelSvc,
-			ICD:         icdSvc,
-			Enumeration: enumerationSvc,
-			Status:      statusSvc,
-			Secret:      secretSvc,
-			Certificate: certSvc,
-		}))
+		svc = openService(ctx)
 		dev = device.Device{
 			Key:        uuid.New().String(),
 			Rack:       racks.EmbeddedKey,
@@ -124,7 +104,11 @@ var _ = Describe("DeviceMigration bindings", func() {
 			}),
 			jsonField("temp", "/temp", icd.FloatJSONField{}),
 		)
-		ic = icd.ICD{Key: uuid.New(), Name: "Plant", Messages: []icd.Message{m}}
+		ic = icd.ICD{
+			Key:      uuid.New(),
+			Name:     uuid.New().String(),
+			Messages: []icd.Message{m},
+		}
 		created = false
 		idx = createChannel(ctx, telem.TimestampT)
 		value = createChannel(ctx, telem.Float64T)
@@ -473,7 +457,11 @@ var _ = Describe("DeviceMigration bindings", func() {
 				jsonField("snake", "/max_level", icd.FloatJSONField{}),
 				jsonField("camel", "/minLevel", icd.FloatJSONField{}),
 			)
-			ic = icd.ICD{Key: uuid.New(), Name: "Plant", Messages: []icd.Message{m}}
+			ic = icd.ICD{
+				Key:      uuid.New(),
+				Name:     uuid.New().String(),
+				Messages: []icd.Message{m},
+			}
 			post := request(m.Payload, xhttp.MethodPost, "/tank_farm")
 			on := http.ReadEndpoint{
 				Key:     uuid.New().String(),
@@ -641,6 +629,54 @@ var _ = Describe("DeviceMigration bindings", func() {
 					HaveField("Field", HaveValue(Equal(field))),
 				),
 			))
+		},
+	)
+
+	It("Should bind each command channel that a v0.62.1 Console stored and no "+
+		"endpoint has to the whole message of its path", func(ctx SpecContext) {
+		other := createChannel(ctx, telem.Float64T)
+		dev.Properties = map[string]any{
+			"version": 1,
+			"write": map[string]any{
+				"/set_point": virtual.Key(),
+				"/task":      value.Key(),
+				"/off":       other.Key(),
+				"/gone":      999999,
+			},
+		}
+		Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &dev)).
+			To(Succeed())
+		off := write("/off", other.Key())
+		off.Disabled = true
+		store(ctx, nil, []http.WriteEndpoint{write("/task", value.Key()), off})
+		Expect(move(ctx).Writes).To(HaveExactElements(
+			HaveField("Request.Path", "/task"),
+			SatisfyAll(
+				HaveField("Request.Method", xhttp.MethodPost),
+				HaveField("Request.Path", "/setPoint"),
+				HaveField("Channel", virtual.Key()),
+				HaveField("Field", BeNil()),
+			),
+		))
+	})
+
+	It("Should bind a channel that two paths stored once, and move the device",
+		func(ctx SpecContext) {
+			// A v0.62.1 Console kept the old path of an endpoint that a person edited.
+			dev.Properties = map[string]any{
+				"version": 1,
+				"write": map[string]any{
+					"/new": virtual.Key(),
+					"/old": virtual.Key(),
+				},
+			}
+			Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &dev)).
+				To(Succeed())
+			store(ctx, nil, nil)
+			Expect(move(ctx).Writes).To(HaveExactElements(SatisfyAll(
+				HaveField("Request.Path", "/new"),
+				HaveField("Channel", virtual.Key()),
+			)))
 		},
 	)
 

@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -41,11 +42,11 @@ var _ = Describe("Service", func() {
 		env := racktestutil.OpenServicesOn(ctx, db, 1)
 		stat = env.Status
 		rackSvc = env.Rack
-		MustOpen(master.OpenService(ctx, master.ServiceConfig{
+		MustOpen(master.OpenService(ctx, hardware.Config{
 			DB:     db,
 			Status: stat,
 		}))
-		svc = MustOpen(slave.OpenService(ctx, slave.ServiceConfig{
+		svc = MustOpen(slave.OpenService(ctx, hardware.Config{
 			DB:     db,
 			Status: stat,
 		}))
@@ -189,20 +190,20 @@ var _ = Describe("Service", func() {
 
 	Describe("OpenService", func() {
 		It("Should reject a config missing the DB", func(ctx SpecContext) {
-			Expect(slave.OpenService(ctx, slave.ServiceConfig{})).Error().
+			Expect(slave.OpenService(ctx, hardware.Config{})).Error().
 				To(MatchError(ContainSubstring("db: must be non-nil")))
 		})
 
 		It("Should reject a config missing the status service", func(ctx SpecContext) {
-			Expect(slave.OpenService(ctx, slave.ServiceConfig{DB: db})).Error().
+			Expect(slave.OpenService(ctx, hardware.Config{DB: db})).Error().
 				To(MatchError(ContainSubstring("status: must be non-nil")))
 		})
 
 		It("Should let a later config override an earlier one", func() {
-			cfg := slave.ServiceConfig{
+			cfg := hardware.Config{
 				DB: db,
 			}.Override(
-				slave.ServiceConfig{Status: stat},
+				hardware.Config{Status: stat},
 			)
 			Expect(cfg.DB).To(BeIdenticalTo(db))
 			Expect(cfg.Status).To(BeIdenticalTo(stat))

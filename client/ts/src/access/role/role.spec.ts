@@ -30,11 +30,12 @@ const client = createTestClient();
 describe("role", () => {
   describe("create", () => {
     it("should allow the caller to create a role", async () => {
+      const name = `test ${id.create()}`;
       const role = await client.access.roles.create({
-        name: "test",
+        name,
         description: "test",
       });
-      expect(role.name).toBe("test");
+      expect(role.name).toBe(name);
       expect(role.description).toBe("test");
       expect(await client.access.roles.retrieve(role.key)).toEqual(role);
     });
@@ -42,8 +43,9 @@ describe("role", () => {
 
   describe("retrieve", () => {
     it("should allow the caller to retrieve a role", async () => {
+      const name = `test ${id.create()}`;
       const created = await client.access.roles.create({
-        name: "test",
+        name,
         description: "test",
       });
       const retrieved = await client.access.roles.retrieve(created.key);
@@ -63,7 +65,7 @@ describe("role", () => {
 
     it("should filter by internal flag when retrieving roles", async () => {
       const created = await client.access.roles.create({
-        name: "test-non-internal",
+        name: `test-non-internal ${id.create()}`,
         description: "test",
       });
 
@@ -89,8 +91,9 @@ describe("role", () => {
 
   describe("delete", () => {
     it("should allow the caller to delete a role", async () => {
+      const name = `test ${id.create()}`;
       const created = await client.access.roles.create({
-        name: "test",
+        name,
         description: "test",
       });
       await client.access.roles.delete(created.key);
@@ -105,7 +108,7 @@ describe("role", () => {
       });
       const p = await client.access.policies.create({
         role: doomed.key,
-        name: "doomed",
+        name: `doomed ${id.create()}`,
         objects: [],
         actions: ["retrieve"],
       });
@@ -118,8 +121,9 @@ describe("role", () => {
     });
 
     it("should refuse to delete a role that a user holds", async () => {
+      const name = `test ${id.create()}`;
       const held = await client.access.roles.create({ name: `held-${id.create()}` });
-      const u = await client.users.create({ name: "test", role: held.key });
+      const u = await client.users.create({ name, role: held.key });
       await expect(client.access.roles.delete(held.key)).rejects.toThrow(
         new ValidationError(
           `cannot delete role ${held.name} because user ${u.name} ` +

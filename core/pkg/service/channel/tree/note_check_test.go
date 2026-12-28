@@ -70,11 +70,10 @@ var _ = Describe("Check: delete notes", Ordered, func() {
 		// A raw format string cannot hold the path of f, so the move keeps the bare
 		// name, which reads x through the reads of the calculation.
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := layer.Tree.ApplyMove(
+			_, err := layer.Tree.Apply(
 				ctx,
 				tx,
-				[]channel.Key{x.Key()},
-				&f.Key,
+				layer.Tree.Move([]channel.Key{x.Key()}, &f.Key),
 				nil,
 				impact.ApplyOptions{},
 			)

@@ -79,7 +79,10 @@ const ZERO_DRAFT: task.New<LabJack.Task.WriteSchemas> = {
 const createDraft = async (
   client: Synnax,
   config: z.infer<LabJack.Task.WriteSchemas["config"]>,
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, LabJack.Task.WRITE_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, LabJack.Task.WRITE_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 /**
  * Deploys config from the form of a new draft. Returns the draft, the deployed task,
@@ -453,7 +456,7 @@ describe("Write", () => {
     const [original] = first.task.config.channels;
     const deployed = await LabJack.Device.retrieveTarget(client, dev.key);
     await client.tasks.delete(first.draft.key);
-    // The Core refuses to delete a channel that the device holds, so clear it first.
+    // Clear it here too, so the next deploy reads no cached device that holds it.
     await LabJack.Device.writeProperties(client, dev.key, deployed.properties, {
       ...deployed.properties,
       DO: { channels: { DIO4: { command: original.cmdChannel, state: 0 } } },

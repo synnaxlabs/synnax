@@ -257,7 +257,7 @@ var completions = []completionInfo{
 	{
 		Label:    "ghz",
 		Detail:   "Gigahertz",
-		Doc:      "1000000 hertz",
+		Doc:      "1000000000 hertz",
 		Insert:   "ghz",
 		Kind:     protocol.CompletionItemKindUnit,
 		Category: categoryUnit | categoryValue,
@@ -442,7 +442,13 @@ func (s *Server) Completion(
 	}
 	prefix := line[start:col]
 
-	items := s.getCompletionItems(ctx, doc, prefix, params.Position)
+	items := s.getCompletionItems(ctx, doc, prefix, doc.toRunes(params.Position))
+	lines := strings.Split(displayContent, "\n")
+	for _, item := range items {
+		if edit, ok := item.TextEdit.(*protocol.TextEdit); ok {
+			edit.Range = utf16Range(lines, edit.Range)
+		}
+	}
 
 	return &protocol.CompletionList{
 		IsIncomplete: false,
@@ -463,17 +469,18 @@ func (s *Server) getCompletionItems(
 		return []protocol.CompletionItem{}
 	}
 
-	var root *symbol.Symbol
-	if s.cfg.NewRoot != nil {
-		root = s.cfg.NewRoot()
+	// The names that a document can use depend on the record that it edits.
+	root, _, err := s.documentRoot(ctx, doc.URI)
+	if err != nil {
+		s.cfg.L.Error("failed to build the root of a completion", zap.Error(err))
+		return []protocol.CompletionItem{}
+	}
+	if completionCtx == contextImportPath {
+		return s.getImportPathCompletions(ctx, doc, prefix, pos, root)
 	}
 
 	if completionCtx == contextAuthorityEntry {
 		return s.getAuthorityEntryCompletions(ctx, doc, prefix, pos, root)
-	}
-
-	if completionCtx == contextImportPath {
-		return s.getImportPathCompletions(ctx, doc, prefix, pos, root)
 	}
 
 	// A block document is a func body, so a call in it takes positional arguments.
@@ -670,8 +677,9 @@ func withoutDotBefore(content string, pos protocol.Position) (string, bool) {
 			offset += len(line)
 			continue
 		}
-		col := lsp.CharacterToByte(line, pos.Character)
-		if col == 0 || col > len(line) || line[col-1] != '.' {
+		runes := []rune(line)
+		col := len(string(runes[:min(int(pos.Character), len(runes))]))
+		if col == 0 || line[col-1] != '.' {
 			return "", false
 		}
 		return content[:offset+col-1] + content[offset+col:], true
@@ -1183,19 +1191,13 @@ func (s *Server) getAuthorityEntryCompletions(
 	existingSet := set.New(existing...)
 	var items []protocol.CompletionItem
 	appendChanCompletions := func(scope, sym *symbol.Symbol) {
-		if sym.Type.Kind != types.KindChan || existingSet.Contains(sym.Name) {
+		if existingSet.Contains(sym.Name) {
 			return
 		}
-		existingSet.Add(sym.Name)
-		item := protocol.CompletionItem{
-			Label:  sym.Name,
-			Kind:   protocol.CompletionItemKindVariable,
-			Detail: protocol.NewOptional(sym.Type.String()),
+		if item, ok := s.authorityItem(ctx, scope, sym); ok {
+			existingSet.Add(sym.Name)
+			items = append(items, item)
 		}
-		if sym.Kind == symbol.KindChannel {
-			insertChannelText(&item, scope)
-		}
-		items = append(items, item)
 	}
 	if root != nil {
 		symbols, err := root.Search(ctx, prefix)
@@ -1222,6 +1224,33 @@ func (s *Server) getAuthorityEntryCompletions(
 		}
 	}
 	return items
+}
+
+// authorityItem returns the completion of an authority entry for sym, found by a search
+// of scope. It returns false when sym names no channel.
+func (s *Server) authorityItem(
+	ctx context.Context,
+	scope, sym *symbol.Symbol,
+) (protocol.CompletionItem, bool) {
+	_, ok, err := sym.ChannelKey(ctx)
+	if err != nil {
+		s.cfg.L.Error(
+			"failed to find the channel of an authority completion",
+			zap.Error(err),
+		)
+	}
+	if !ok {
+		return protocol.CompletionItem{}, false
+	}
+	item := protocol.CompletionItem{
+		Label:  sym.Name,
+		Kind:   protocol.CompletionItemKindVariable,
+		Detail: protocol.NewOptional(sym.Type.String()),
+	}
+	if sym.Kind == symbol.KindChannel {
+		insertChannelText(&item, scope)
+	}
+	return item, true
 }
 
 func (s *Server) resolveFunctionType(

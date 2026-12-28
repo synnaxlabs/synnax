@@ -9,7 +9,6 @@
 
 import { ni, type rack, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { settleMath } from "@synnaxlabs/lyra/testutil";
 import { id, sleep, TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -22,6 +21,7 @@ import {
   createTypedNIDevice,
   renderNITaskForm,
 } from "@/feature/ni/task/testutil";
+import { awaitScaleOf, clickNewScale, createScale } from "@/platform/scale/testutil";
 import {
   awaitTare,
   clickDeploy,
@@ -41,7 +41,6 @@ import {
   findIconButton,
   getFieldStatus,
   getIconButton,
-  getInputTable,
   getLabeledInput,
 } from "@/testutil";
 
@@ -71,7 +70,9 @@ const ZERO_DRAFT: task.New<NI.Task.AnalogReadSchemas> = {
 };
 
 const createDraft = async (config: task.Payload<NI.Task.AnalogReadSchemas>["config"]) =>
-  await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.ANALOG_READ_SCHEMAS);
+  await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.ANALOG_READ_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const renderAnalogRead = async (
   config: task.Payload<NI.Task.AnalogReadSchemas>["config"],
@@ -150,15 +151,9 @@ describe("AnalogRead", () => {
       ["ai_charge", "Charge units"],
       ["ai_current", "Shunt resistor location"],
       ["ai_current_rms", "Shunt resistor location"],
-      ["ai_force_bridge_polynomial", "Forward coefficients"],
-      ["ai_force_bridge_table", "Force units"],
-      ["ai_force_bridge_two_point_lin", "Physical value one"],
       ["ai_force_iepe", "Current excitation source"],
       ["ai_freq_voltage", "Threshold level"],
       ["ai_microphone", "Microphone sensitivity"],
-      ["ai_pressure_bridge_polynomial", "Reverse coefficients"],
-      ["ai_pressure_bridge_table", "Pressure units"],
-      ["ai_pressure_bridge_two_point_lin", "Electrical value two"],
       ["ai_resistance", "Resistance configuration"],
       ["ai_rtd", "RTD type"],
       ["ai_strain_gauge", "Gage factor"],
@@ -166,9 +161,6 @@ describe("AnalogRead", () => {
       ["ai_thermistor_iex", "Steinhart-Hart A"],
       ["ai_thermistor_vex", "Reference resistor"],
       ["ai_thermocouple", "Thermocouple type"],
-      ["ai_torque_bridge_polynomial", "Forward coefficients"],
-      ["ai_torque_bridge_table", "Torque units"],
-      ["ai_torque_bridge_two_point_lin", "Electrical value one"],
       ["ai_velocity_iepe", "Velocity units"],
       ["ai_voltage", "Terminal configuration"],
       ["ai_voltage_rms", "Terminal configuration"],
@@ -197,45 +189,56 @@ describe("AnalogRead", () => {
     }
   });
 
-  it("should hide the scale section for unscaled channel types", async () => {
+  it("should show the range before the scale, in the units of the reading", async () => {
+    const psi = await createScale(client);
     await renderAnalogRead({
       ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
       channels: [
-        createChannel("ai_thermocouple", 0, { name: "chan_unscaled" }),
-        createChannel("ai_voltage", 1, { name: "chan_scaled" }),
-      ],
-    });
-    fireEvent.click(await screen.findByText("chan_scaled"));
-    await waitFor(() => expect(screen.getByText("Custom scaling")).toBeTruthy());
-    fireEvent.click(screen.getByText("chan_unscaled"));
-    await waitFor(() => expect(screen.getByText("Thermocouple type")).toBeTruthy());
-    expect(screen.queryByText("Custom scaling")).toBeNull();
-  });
-
-  it("should show the range after the scale, in the scale's units", async () => {
-    await renderAnalogRead({
-      ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
-      channels: [
-        createChannel("ai_voltage", 0, {
-          name: "chan_scaled",
-          customScale: {
-            type: "linear",
-            slope: 10,
-            yIntercept: 0,
-            preScaledUnits: "Volts",
-            scaledUnits: "psi",
-          },
-        }),
-        createChannel("ai_thermocouple", 1, { name: "chan_unscaled", units: "DegC" }),
+        createChannel("ai_voltage", 0, { name: "chan_scaled", scale: psi.key }),
       ],
     });
     fireEvent.click(await findChannelListItem("chan_scaled"));
-    const min = await screen.findByLabelText("Minimum value");
-    const position = screen.getByText("Custom scaling").compareDocumentPosition(min);
+    await screen.findByLabelText("Unit of the value");
+    const min = screen.getByLabelText("Minimum value");
+    const picker = screen.getByRole("button", { name: /^Library scale/ });
+    const position = min.compareDocumentPosition(picker);
     expect(position & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getAllByText("psi")).toHaveLength(2);
-    fireEvent.click(await findChannelListItem("chan_unscaled"));
-    await waitFor(() => expect(screen.getAllByText("°C")).toHaveLength(2));
+    expect(within(min.parentElement as HTMLElement).getByText("V")).toBeTruthy();
+  });
+
+  it.each<[NI.Task.AIChannelType, Partial<NI.Task.AIChannel>, string]>([
+    ["ai_voltage", { range: { lower: -5, upper: 5 } }, "V"],
+    ["ai_voltage_with_excit", { scaledByExcitation: true }, "V/V"],
+    ["ai_microphone", {}, "Pa"],
+    ["ai_thermocouple", { units: "DegF" }, "°F"],
+    ["ai_temp_builtin", {}, "°C"],
+  ])("should start a new scale of an %s channel", async (type, overrides, unit) => {
+    const channel = createChannel(type, 0, { ...overrides, name: "chan" });
+    const { draft } = await renderAnalogRead({
+      ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
+      channels: [channel],
+    });
+    fireEvent.click(await findChannelListItem("chan"));
+    await clickNewScale();
+    const s = await awaitScaleOf(client, draft.key);
+    expect(s.name).toMatch(/^chan/);
+    expect(s.inputUnit).toBe(unit);
+    const preScaled = "range" in channel ? channel.range : { lower: 0, upper: 10 };
+    expect(s.curve).toMatchObject({ type: "map", preScaled });
+  });
+
+  it("should keep the scale on a swap of type and warn about its unit", async () => {
+    const psi = await createScale(client);
+    await renderAnalogRead({
+      ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
+      channels: [createChannel("ai_voltage", 0, { scale: psi.key })],
+    });
+    await screen.findByLabelText("Unit of the value");
+    fireEvent.click(await findDialogTriggerByText("Voltage"));
+    fireEvent.click(await screen.findByText("Thermocouple"));
+    expect(
+      await screen.findByText(`${psi.name} takes V, but this input reads °C`),
+    ).toBeTruthy();
   });
 
   it("should show the range of a voltage scaled by excitation as a ratio", async () => {
@@ -262,57 +265,6 @@ describe("AnalogRead", () => {
     await waitFor(() => expect(screen.getAllByText("V")).toHaveLength(2));
     commitFieldInput(min, "500 mV");
     await waitFor(() => expect(min.value).toBe("0.5"));
-  });
-
-  it("should revert a unit typed into a range in a custom scale's units", async () => {
-    await renderAnalogRead({
-      ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
-      channels: [
-        createChannel("ai_voltage", 0, {
-          name: "chan_scaled",
-          customScale: {
-            type: "linear",
-            slope: 10,
-            yIntercept: 0,
-            preScaledUnits: "Volts",
-            scaledUnits: "psi",
-          },
-        }),
-      ],
-    });
-    fireEvent.click(await findChannelListItem("chan_scaled"));
-    const min = await screen.findByLabelText<HTMLInputElement>("Minimum value");
-    const before = min.value;
-    commitFieldInput(min, "500 mV");
-    await settleMath();
-    expect(min.value).toBe(before);
-  });
-
-  it("should render the scale form matching each channel's custom scale", async () => {
-    const cases = [
-      ["linear", "Slope"],
-      ["map", "Pre-scaled min"],
-      ["polynomial", "Forward coefficients"],
-      ["table", "Table CSV"],
-    ] as const;
-    await renderAnalogRead({
-      ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
-      channels: cases.map(([scaleType], i) => ({
-        ...createChannel("ai_voltage", i, { name: `chan_${scaleType}` }),
-        customScale: NI.Task.createScale(scaleType),
-      })),
-    });
-    for (const [scaleType, distinguishingLabel] of cases) {
-      fireEvent.click(await findChannelListItem(`chan_${scaleType}`));
-      await waitFor(
-        () =>
-          expect(
-            screen.getAllByText(distinguishingLabel).length,
-            `scale form for ${scaleType} did not render "${distinguishingLabel}"`,
-          ).toBeGreaterThan(0),
-        { onTimeout: (e) => new Error(`${scaleType}: ${e.message}`) },
-      );
-    }
   });
 
   it("should show and seed the matching CJC field as the CJC source is switched", async () => {
@@ -352,20 +304,6 @@ describe("AnalogRead", () => {
     expect(port).toBeTruthy();
   });
 
-  it("should drop the scale section on a swap to an unscaled type and restore it", async () => {
-    await renderAnalogRead({
-      ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
-      channels: [createChannel("ai_voltage", 0)],
-    });
-    await screen.findByText("Custom scaling");
-    fireEvent.click(await findDialogTriggerByText("Voltage"));
-    fireEvent.click(await screen.findByText("Thermocouple"));
-    await waitFor(() => expect(screen.queryByText("Custom scaling")).toBeNull());
-    fireEvent.click(await findDialogTriggerByText("Thermocouple"));
-    fireEvent.click(await screen.findByText("Voltage"));
-    await screen.findByText("Custom scaling");
-  });
-
   it("should create data channels, update the device, and save the task", async () => {
     const dev = await createNIDevice(client);
     const namedChannel = uniqueName("ai_named");
@@ -396,42 +334,6 @@ describe("AnalogRead", () => {
     const [updated] = await NI.Device.retrieveTargets(client, [dev.key], "analogInput");
     expect(updated.channels.channels["0"]).toBe(c0.channel);
     expect(updated.channels.channels["1"]).toBe(c1.channel);
-  });
-
-  it("should persist coefficients added and removed through the polynomial editor", async () => {
-    const dev = await createNIDevice(client);
-    const { container, draft } = await renderAnalogRead({
-      ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
-      channels: [
-        createChannel("ai_force_bridge_polynomial", 0, {
-          device: dev.key,
-          forwardCoeffs: [1, 2, 3],
-        }),
-      ],
-    });
-    await screen.findByText("Forward coefficients");
-    const forward = getInputTable("Forward coefficients");
-    expect(forward.rows).toHaveLength(3);
-    fireEvent.click(getIconButton(forward.rows[1], "close"));
-    await waitFor(() =>
-      expect(getInputTable("Forward coefficients").rows).toHaveLength(2),
-    );
-    fireEvent.click(getInputTable("Reverse coefficients").add);
-    await waitFor(() =>
-      expect(getInputTable("Reverse coefficients").rows).toHaveLength(1),
-    );
-    commitFieldInput(getInputTable("Reverse coefficients").cell(0), "7.5");
-
-    await deployAndAwaitTask(client, container, draft.key);
-    const created = await client.tasks.retrieve({
-      key: draft.key,
-      schemas: NI.Task.ANALOG_READ_SCHEMAS,
-    });
-    const [channel] = created.config.channels;
-    assert(channel.type === "ai_force_bridge_polynomial");
-    // The middle coefficient goes, not the last one.
-    expect(channel.forwardCoeffs).toEqual([1, 3]);
-    expect(channel.reverseCoeffs).toEqual([7.5]);
   });
 
   it("should bind a new entry to the channel the device already maps", async () => {
@@ -656,53 +558,6 @@ describe("AnalogRead ports", () => {
       "ai_current",
       "Maximum value",
     ],
-    [
-      "the maximum of a linear scale above every range",
-      {
-        range: { lower: 0, upper: 100 },
-        customScale: {
-          type: "linear",
-          slope: 2,
-          yIntercept: 0,
-          preScaledUnits: "Volts",
-          scaledUnits: "psi",
-        },
-      },
-      "ai_voltage",
-      "Maximum value",
-    ],
-    [
-      "the minimum of a map scale below every range",
-      {
-        range: { lower: -200, upper: 10 },
-        customScale: {
-          type: "map",
-          preScaledMin: 0,
-          preScaledMax: 1,
-          scaledMin: 0,
-          scaledMax: 10,
-          preScaledUnits: "Volts",
-          scaledUnits: "psi",
-        },
-      },
-      "ai_voltage",
-      "Minimum value",
-    ],
-    [
-      "the maximum of a polynomial scale above every range",
-      {
-        range: { lower: 0, upper: 40 },
-        customScale: {
-          type: "polynomial",
-          forwardCoeffs: [0, 2],
-          reverseCoeffs: [0, 0.5],
-          preScaledUnits: "Volts",
-          scaledUnits: "psi",
-        },
-      },
-      "ai_voltage",
-      "Maximum value",
-    ],
   ])("should mark %s", async (_, values, type, label) => {
     const dev = await createDevice();
     await renderWith([
@@ -876,26 +731,21 @@ describe("AnalogRead ports", () => {
     expect(fieldInvalid("Minimum value")).toBe(false);
   });
 
-  it("should offer no range of the device to a channel with a custom scale", async () => {
+  it("should offer the ranges of the device to a scaled channel", async () => {
     const dev = await createDevice();
+    const psi = await createScale(client);
     await renderWith([
       createChannel("ai_voltage", 0, {
         device: dev.key,
         name: "chan_scaled",
         range: { lower: -10, upper: 10 },
-        customScale: {
-          type: "linear",
-          slope: 10,
-          yIntercept: 0,
-          preScaledUnits: "Volts",
-          scaledUnits: "psi",
-        },
+        scale: psi.key,
       }),
     ]);
     fireEvent.click(await findChannelListItem("chan_scaled"));
-    await screen.findByLabelText("Minimum value");
-    expect(screen.queryByText("Custom")).toBeNull();
-    expect(screen.queryByText("±10 psi")).toBeNull();
+    await selectFromDropdown("±10 V", "±1 V");
+    const max = screen.getByLabelText<HTMLInputElement>("Maximum value");
+    await waitFor(() => expect(max.value).toBe("1"));
   });
 
   it("should offer no range of the device to a current through an external shunt", async () => {
@@ -931,95 +781,12 @@ describe("AnalogRead ports", () => {
     ).toBeTruthy();
   });
 
-  it("should name the pre-scaled values of a scaled channel that fit in no range", async () => {
-    const dev = await createDevice();
-    await renderWith([
-      createChannel("ai_voltage", 0, {
-        device: dev.key,
-        name: "chan_ranged",
-        range: { lower: 0, upper: 100 },
-        customScale: {
-          type: "linear",
-          slope: 5,
-          yIntercept: 0,
-          preScaledUnits: "Volts",
-          scaledUnits: "psi",
-        },
-      }),
-    ]);
-    fireEvent.click(await findChannelListItem("chan_ranged"));
-    await waitFor(() => expect(fieldInvalid("Maximum value")).toBe(true));
-
-    fireEvent.pointerEnter(screen.getByLabelText("Maximum value"));
-    expect(
-      await screen.findByText(
-        "The device has no range from 0 to 20 V, which the scale gives for 0 to 100 psi",
-      ),
-    ).toBeTruthy();
-  });
-
   it.each<[string, () => ni.device.Hardware, Partial<NI.Task.AIChannel>]>([
     ["inside a wider range", createHardware, { range: { lower: -5, upper: 5 } }],
     [
       "on a device that lists no ranges",
       () => ({ ...createHardware(), aiVoltageRanges: [] }),
       { range: { lower: 0, upper: 20 } },
-    ],
-    [
-      "with a custom scale",
-      createHardware,
-      {
-        range: { lower: 0, upper: 100 },
-        customScale: {
-          type: "linear",
-          slope: 10,
-          yIntercept: 0,
-          preScaledUnits: "Volts",
-          scaledUnits: "Volts",
-        },
-      },
-    ],
-    [
-      "with a table scale",
-      createHardware,
-      {
-        range: { lower: 0, upper: 1000 },
-        customScale: {
-          type: "table",
-          preScaledVals: [0, 1],
-          scaledVals: [0, 1],
-          preScaledUnits: "Volts",
-          scaledUnits: "Volts",
-        },
-      },
-    ],
-    [
-      "whose scale ends on the edge of a range after rounding",
-      createHardware,
-      {
-        range: { lower: -0.9, upper: 1.1 },
-        customScale: {
-          type: "linear",
-          slope: 0.1,
-          yIntercept: 0.1,
-          preScaledUnits: "Volts",
-          scaledUnits: "psi",
-        },
-      },
-    ],
-    [
-      "whose scale takes amps",
-      createHardware,
-      {
-        range: { lower: 0, upper: 1000 },
-        customScale: {
-          type: "linear",
-          slope: 1,
-          yIntercept: 0,
-          preScaledUnits: "Amps",
-          scaledUnits: "psi",
-        },
-      },
     ],
   ])("should not mark a channel %s", async (_, hardware, values) => {
     const dev = await createNIDevice(client, { hardware: hardware() });
@@ -1069,29 +836,6 @@ describe("AnalogRead ports", () => {
     const max = await screen.findByLabelText<HTMLInputElement>("Maximum value");
     await waitFor(() => expect(max.value).toBe("100"));
     expect(screen.getByLabelText<HTMLInputElement>("Minimum value").value).toBe("0");
-  });
-
-  it("should keep the range of a scaled channel switched to current", async () => {
-    const dev = await createCurrentDevice();
-    await renderWith([
-      createChannel("ai_voltage", 0, {
-        device: dev.key,
-        name: "chan_ranged",
-        range: { lower: 0, upper: 100 },
-        customScale: {
-          type: "linear",
-          slope: 10,
-          yIntercept: 0,
-          preScaledUnits: "Volts",
-          scaledUnits: "Volts",
-        },
-      }),
-    ]);
-    fireEvent.click(await findChannelListItem("chan_ranged"));
-    await selectFromDropdown("Voltage", "Current");
-    await screen.findByText("Shunt resistance");
-    expect(screen.getByLabelText<HTMLInputElement>("Minimum value").value).toBe("0");
-    expect(screen.getByLabelText<HTMLInputElement>("Maximum value").value).toBe("100");
   });
 
   it("should give a new channel the current range of the channel it copies", async () => {

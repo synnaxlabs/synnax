@@ -30,6 +30,7 @@ import {
   createIdentifier,
   createMaster,
   createPDOs,
+  createRackSlaveFactory,
   createRepeatedNamePDOs,
   createUnresolvedWriteChannel,
 } from "@/feature/ethercat/testutil";
@@ -48,20 +49,7 @@ import {
 
 const client = createTestClient();
 
-const masters = new Map<rack.Key, Promise<ethercat.master.Master>>();
-
-/** Creates a slave at the end of the bus of the one master of the rack. */
-const createRackSlave = async (
-  rackKey: rack.Key,
-  overrides: Partial<ethercat.slave.New> = {},
-): Promise<ethercat.slave.Slave> => {
-  let master = masters.get(rackKey);
-  if (master == null) {
-    master = createMaster(client, rackKey);
-    masters.set(rackKey, master);
-  }
-  return await createBusSlave(client, await master, overrides);
-};
+const createRackSlave = createRackSlaveFactory(client);
 
 await preloadForms(EtherCAT.Task.FORMS);
 
@@ -81,7 +69,10 @@ const ZERO_DRAFT: task.New<EtherCAT.Task.WriteSchemas> = {
 const createDraft = async (
   client: Synnax,
   config: z.infer<EtherCAT.Task.WriteSchemas["config"]>,
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, EtherCAT.Task.WRITE_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, EtherCAT.Task.WRITE_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const writeConfig = (
   channels: EtherCAT.Task.WriteChannel[],
@@ -122,8 +113,8 @@ const awaitStatus = async (
   });
 };
 
-// The Core refuses to delete a channel that a slave holds, so this drops the state
-// bindings first, then deletes the state channels.
+// Drops the state bindings before it deletes the state channels, so the next deploy
+// reads no cached slave that holds them.
 const deleteStateChannels = async (slave: string, task: string) => {
   const deployed = await client.ethercat.slaves.retrieve({ key: slave });
   const cleared = deep.copy(deployed);

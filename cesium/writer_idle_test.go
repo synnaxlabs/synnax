@@ -171,14 +171,17 @@ var _ = Describe("Writer with no start", func() {
 		f.expectStored(ctx, 1, 2, 4, 3)
 	})
 
-	It("Should let a delete run until its first write", func(ctx SpecContext) {
+	It("Should let a delete run before and after its first write", func(
+		ctx SpecContext,
+	) {
 		f.fill(ctx, 1, f.at(1))
 		live := f.open(ctx, cesium.WriterConfig{})
 		Expect(f.db.DeleteTimeRange(ctx, f.keys(), nil, f.at(0).Range(f.at(20)))).
 			To(Succeed())
+		f.expectStored(ctx, []int64{}...)
 		Expect(f.write(ctx, live, 2, f.at(10))).To(Succeed())
 		Expect(f.db.DeleteTimeRange(ctx, f.keys(), nil, f.at(0).Range(f.at(20)))).
-			To(MatchError(ContainSubstring("held by another writer")))
+			To(Succeed())
 		Expect(mustCommit(ctx, live)).To(Equal(f.at(10) + 1))
 		Expect(live.Close(ctx)).To(Succeed())
 		f.expectStored(ctx, 2)

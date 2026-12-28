@@ -39,6 +39,9 @@ const (
 	PathEnumerationCreate       = "/enumeration/create"
 	PathEnumerationDelete       = "/enumeration/delete"
 	PathEnumerationDispatch     = "/enumeration/dispatch"
+	PathScaleCreate             = "/scale/create"
+	PathScaleDelete             = "/scale/delete"
+	PathScaleDispatch           = "/scale/dispatch"
 	PathRackDispatch            = "/rack/dispatch"
 	PathTaskDispatch            = "/task/dispatch"
 	PathArcDispatch             = "/arc/dispatch"
@@ -52,12 +55,14 @@ const (
 	PathNIDeviceDispatch        = "/ni/device/dispatch"
 	PathNIChassisDispatch       = "/ni/chassis/dispatch"
 	PathOPCUAServerDispatch     = "/opcua/server/dispatch"
+	PathLogixControllerDispatch = "/logix/controller/dispatch"
 	PathModbusServerDispatch    = "/modbus/server/dispatch"
 	PathHTTPServerDispatch      = "/http/server/dispatch"
 	PathEtherCATMasterDispatch  = "/ethercat/master/dispatch"
 	PathEtherCATSlaveDispatch   = "/ethercat/slave/dispatch"
 	PathMQTTBrokerDispatch      = "/mqtt/broker/dispatch"
 	PathKafkaClusterDispatch    = "/kafka/cluster/dispatch"
+	PathGitRemoteDispatch       = "/git/remote/dispatch"
 	PathSiftEnvironmentDispatch = "/sift/environment/dispatch"
 	PathTCPServerDispatch       = "/tcp/server/dispatch"
 	PathSerialPortDispatch      = "/serial/port/dispatch"
@@ -97,6 +102,9 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathEnumerationCreate:       batch.Route(l.Enumeration.Create),
 		PathEnumerationDelete:       batch.Route(l.Enumeration.Delete),
 		PathEnumerationDispatch:     batch.Route(l.Enumeration.Dispatch),
+		PathScaleCreate:             batch.Route(l.Scale.Create),
+		PathScaleDelete:             batch.Route(l.Scale.Delete),
+		PathScaleDispatch:           batch.Route(l.Scale.Dispatch),
 		PathRackDispatch:            batch.Route(l.Rack.Dispatch),
 		PathTaskDispatch:            batch.Route(l.Task.Dispatch),
 		PathArcDispatch:             batch.Route(l.Arc.Dispatch),
@@ -110,12 +118,14 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathNIDeviceDispatch:        batch.Route(l.NIDevice.Dispatch),
 		PathNIChassisDispatch:       batch.Route(l.NIChassis.Dispatch),
 		PathOPCUAServerDispatch:     batch.Route(l.OPCUAServer.Dispatch),
+		PathLogixControllerDispatch: batch.Route(l.LogixController.Dispatch),
 		PathModbusServerDispatch:    batch.Route(l.ModbusServer.Dispatch),
 		PathHTTPServerDispatch:      batch.Route(l.HTTPServer.Dispatch),
 		PathEtherCATMasterDispatch:  batch.Route(l.EtherCATMaster.Dispatch),
 		PathEtherCATSlaveDispatch:   batch.Route(l.EtherCATSlave.Dispatch),
 		PathMQTTBrokerDispatch:      batch.Route(l.MQTTBroker.Dispatch),
 		PathKafkaClusterDispatch:    batch.Route(l.KafkaCluster.Dispatch),
+		PathGitRemoteDispatch:       batch.Route(l.GitRemote.Dispatch),
 		PathSiftEnvironmentDispatch: batch.Route(l.SiftEnvironment.Dispatch),
 		PathTCPServerDispatch:       batch.Route(l.TCPServer.Dispatch),
 		PathSerialPortDispatch:      batch.Route(l.SerialPort.Dispatch),

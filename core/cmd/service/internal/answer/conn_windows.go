@@ -93,10 +93,15 @@ func (c *Conn) Read(p []byte) (int, error) {
 }
 
 // Answer writes the answer for result, the error of the command, and closes the pipe.
-func (c *Conn) Answer(result error) error {
+// After a success, the answer holds data, which is empty for a command that returns
+// none.
+func (c *Conn) Answer(data []byte, result error) error {
 	if err := c.open(windows.GENERIC_WRITE); err != nil {
 		return err
 	}
 	err := c.pipe.SetWriteDeadline(time.Now().Add(writeTimeout))
-	return errors.Combine(errors.Combine(err, Write(c.pipe, result)), c.pipe.Close())
+	return errors.Combine(
+		errors.Combine(err, Write(c.pipe, data, result)),
+		c.pipe.Close(),
+	)
 }

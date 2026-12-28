@@ -837,7 +837,7 @@ var _ = Describe("Literal Parser", func() {
 		}
 
 		DescribeTable(
-			"parses a bare or single-negated literal to a range-checked value",
+			"parses a bare or negated literal to a range-checked value",
 			func(text string, target types.Type, expected any) {
 				parsed := MustSucceed(parse(text, target))
 				Expect(parsed.Value).To(Equal(expected))
@@ -845,6 +845,8 @@ var _ = Describe("Literal Parser", func() {
 			Entry("bare positive integer", "5", types.I64(), int64(5)),
 			Entry("bare string", `"hi"`, types.String(), "hi"),
 			Entry("negated integer", "-5", types.I64(), int64(-5)),
+			Entry("doubly negated integer", "--5", types.I64(), int64(5)),
+			Entry("triply negated integer", "---5", types.I64(), int64(-5)),
 			Entry("i8 type minimum", "-128", types.I8(), int8(-128)),
 			Entry("i16 type minimum", "-32768", types.I16(), int16(-32768)),
 			Entry("i32 type minimum", "-2147483648", types.I32(), int32(-2147483648)),

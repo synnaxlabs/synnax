@@ -25,7 +25,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
@@ -38,6 +40,7 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -71,6 +74,7 @@ var (
 	taskSvc     *task.Service
 	arcSvc      *arc.Service
 	testRack    rack.Rack
+	icdSvc      *icd.Service
 	projectSvc  *project.Service
 	roleSvc     *role.Service
 	userSvc     *user.Service
@@ -133,15 +137,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return rackSvc.NewWriter(tx).Create(ctx, &testRack)
 	})).To(Succeed())
-	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
-		Framer:  node.Framer,
-		DB:      db,
-		HostKey: node.Identity.HostKey,
-		Status:  statusSvc,
-		Group:   groupSvc,
-	}))
+	channelSvc = channeltestutil.OpenService(ctx, node, statusSvc, groupSvc)
 	lineplotSvc = MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
 		DB:      db,
 		ImEx:    imex.NewService(),
@@ -163,7 +159,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Calculation: MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:      db,
 			Channel: channelSvc,
-			Framer:  node.Framer,
 		})),
 		ImEx: imexSvc,
 	}))
@@ -171,19 +166,30 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{
 		DB: db,
 	}))
+	icdSvc = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
+		DB:   db,
+		ImEx: imexSvc,
+		Enumeration: MustOpen(
+			enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}),
+		),
+		Scale: MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
+	}))
 	resourceSvc = MustSucceed(resource.NewService(resource.ServiceConfig{
 		Providers: map[resource.Type]resource.Provider{
-			resource.TypeArc:      arcSvc.Resources(),
-			resource.TypeChannel:  channelSvc.Resources(),
-			resource.TypeGroup:    groupSvc.Resources(),
-			resource.TypeLabel:    labelSvc.Resources(),
-			resource.TypeLineplot: lineplotSvc.Resources(),
-			resource.TypeLog:      logSvc.Resources(),
-			resource.TypePanel:    panelSvc.Resources(),
-			resource.TypeProject:  projectSvc.Resources(),
-			resource.TypeRack:     rackSvc.Resources(),
-			resource.TypeStatus:   statusSvc.Resources(),
-			resource.TypeTask:     taskSvc.Resources(),
+			resource.TypeArc:          arcSvc.Resources(),
+			resource.TypeArcDirectory: arcSvc.DirectoryResources(),
+			resource.TypeChannel:      channelSvc.Resources(),
+			resource.TypeColor:        colorSvc.Resources(),
+			resource.TypeGroup:        groupSvc.Resources(),
+			resource.TypeICD:          icdSvc.Resources(),
+			resource.TypeLabel:        labelSvc.Resources(),
+			resource.TypeLineplot:     lineplotSvc.Resources(),
+			resource.TypeLog:          logSvc.Resources(),
+			resource.TypePanel:        panelSvc.Resources(),
+			resource.TypeProject:      projectSvc.Resources(),
+			resource.TypeRack:         rackSvc.Resources(),
+			resource.TypeStatus:       statusSvc.Resources(),
+			resource.TypeTask:         taskSvc.Resources(),
 		},
 	}))
 	svc = MustSucceed(bundle.NewService(bundle.Config{

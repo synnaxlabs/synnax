@@ -12,6 +12,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod copy;
+mod export;
+#[cfg(windows)]
+mod frame;
 mod panel;
 mod release;
 mod service;
@@ -30,7 +33,7 @@ use std::sync::{Mutex, PoisonError};
 use panel::Panel;
 use snapshot::{Change, Snapshot};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow};
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use watch::Watcher;
 
 /// Starts the tool with its icon only, as the login entry does.
@@ -68,12 +71,14 @@ fn main() -> ExitCode {
 }
 
 fn open(background: bool) {
-    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(copy::Successor::default());
     // macOS opens a program only once by itself.
     #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
         if !args.iter().any(|arg| arg == BACKGROUND) {
-            show_window(app);
+            show_window_for_another(app);
         }
     }));
     builder
@@ -85,6 +90,7 @@ fn open(background: bool) {
             choose_file,
             dismiss_update,
             question,
+            save_certificate,
             open_console,
             open_window,
             close_panel,
@@ -96,7 +102,6 @@ fn open(background: bool) {
             let app = app.handle();
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory)?;
-            app.manage(copy::Successor::default());
             app.manage(Question::default());
             #[cfg(windows)]
             app.manage(webview::Notice::default());
@@ -118,7 +123,13 @@ fn open(background: bool) {
             RunEvent::ExitRequested {
                 api, code: None, ..
             } => api.prevent_exit(),
-            RunEvent::Exit => app.state::<copy::Successor>().start(),
+            RunEvent::Exit => {
+                // A copy that finds another one gives it its arguments and ends. This one
+                // can take a while to end, and must not look like one that goes on.
+                #[cfg(windows)]
+                tauri_plugin_single_instance::destroy(app);
+                app.state::<copy::Successor>().start();
+            }
             // A second start from Finder or Spotlight reaches the tool that runs.
             #[cfg(target_os = "macos")]
             RunEvent::Reopen { .. } => show_window(app),
@@ -130,6 +141,23 @@ fn show_window(app: &AppHandle) {
     if let Err(e) = window::open(app) {
         eprintln!("failed to open the window: {e}");
     }
+}
+
+/// Shows the window for a second copy of the tool, which waits until this returns. That
+/// can be before this copy is ready, or while it ends.
+#[cfg(windows)]
+fn show_window_for_another(app: &AppHandle) {
+    if app.state::<copy::Successor>().open_window() {
+        return;
+    }
+    let app = app.clone();
+    // The main thread takes a task of another thread only once the tool is ready.
+    std::thread::spawn(move || {
+        let ready = app.clone();
+        if let Err(e) = ready.run_on_main_thread(move || show_window(&app)) {
+            eprintln!("failed to open the window: {e}");
+        }
+    });
 }
 
 /// Returns the path of the file that exists while the user hides the icon.
@@ -162,8 +190,18 @@ fn core(watcher: State<'_, Watcher>) -> Snapshot {
 }
 
 #[tauri::command]
-fn change(app: AppHandle, watcher: State<'_, Watcher>, change: Change) {
-    watcher.change(&app, change);
+fn change(
+    app: AppHandle,
+    window: WebviewWindow,
+    watcher: State<'_, Watcher>,
+    change: Change,
+    password: Option<String>,
+) {
+    match change {
+        Change::Log => export::open_log(&app),
+        Change::SupportFile => export::save_support_file(&window),
+        _ => watcher.change(&app, change, password, |_| Ok(())),
+    }
 }
 
 #[tauri::command]
@@ -218,10 +256,43 @@ fn question(waiting: State<'_, Question>) -> Option<String> {
         .take()
 }
 
+/// Saves a copy of the certificate that other computers must trust, where the person
+/// says.
+#[tauri::command(async)]
+fn save_certificate(
+    app: AppHandle,
+    watcher: State<'_, Watcher>,
+    window: WebviewWindow,
+) -> Result<(), String> {
+    let snapshot = watcher.snapshot();
+    let certificate = snapshot
+        .certificate()
+        .ok_or("the Core has no certificate")?;
+    let dialog = app
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Save the certificate of the Core")
+        .add_filter("Certificate", &["crt"])
+        .set_file_name("ca.crt");
+    let Some(file) = dialog.blocking_save_file() else {
+        return Ok(());
+    };
+    let path = file.into_path().map_err(|e| e.to_string())?;
+    if let Err(e) = std::fs::write(&path, certificate) {
+        app.dialog()
+            .message(e.to_string())
+            .parent(&window)
+            .title("Failed to save the certificate")
+            .kind(MessageDialogKind::Error)
+            .blocking_show();
+    }
+    Ok(())
+}
+
 #[tauri::command(async)]
 fn open_console(watcher: State<'_, Watcher>) -> Result<(), String> {
-    let url = watcher.console().ok_or("the Core serves no address")?;
-    service::open_url(&url).map_err(|e| e.to_string())
+    watcher.open_console()
 }
 
 // Windows blocks forever when a command that is not async makes a window.

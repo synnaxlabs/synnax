@@ -17,10 +17,12 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/manager/testutil"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -30,6 +32,9 @@ const (
 	envCalls = "SYNNAX_TEST_MANAGER_CALLS"
 	// envFail makes each call of the tool fail.
 	envFail = "SYNNAX_TEST_MANAGER_FAIL"
+	// envVanish makes each call of the tool take the tool out of its folder, as an
+	// antivirus program can.
+	envVanish = "SYNNAX_TEST_MANAGER_VANISH"
 )
 
 // TestMain acts as the tool when a spec, or the package, starts a copy of the test
@@ -40,7 +45,7 @@ func TestMain(m *testing.M) {
 	}
 	switch os.Args[1] {
 	case "register", "unregister":
-		if err := recordCall(); err != nil {
+		if err := errors.Combine(vanish(), recordCall()); err != nil {
 			log.SetFlags(0)
 			log.Fatal(err)
 		}
@@ -52,6 +57,24 @@ func TestMain(m *testing.M) {
 	default:
 		os.Exit(m.Run())
 	}
+}
+
+// vanish moves the tool one folder up, because Windows cannot delete an open program.
+func vanish() error {
+	if os.Getenv(envVanish) == "" {
+		return nil
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	_, program, _ := testutil.Paths()
+	folder := strings.TrimSuffix(filepath.ToSlash(self), program)
+	part, _, _ := strings.Cut(program, "/")
+	return os.Rename(
+		filepath.Join(folder, part),
+		filepath.Join(filepath.Dir(filepath.Clean(folder)), "vanished"),
+	)
 }
 
 func recordCall() (err error) {

@@ -12,7 +12,9 @@ package updater
 import (
 	"context"
 	"fmt"
+	"time"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
@@ -37,12 +39,17 @@ func (c *change) wait(to string) error {
 	return nil
 }
 
+// last returns the update that the state folder shows, or nil when it shows none.
+func (u Updater) last() (*installation.Update, error) {
+	if u.cfg.StateDir == "" {
+		return nil, nil
+	}
+	return installation.ReadUpdate(u.cfg.StateDir)
+}
+
 // waiting returns the update that waits, or ErrNotWaiting.
 func (u Updater) waiting() (installation.Update, error) {
-	if u.cfg.StateDir == "" {
-		return installation.Update{}, ErrNotWaiting
-	}
-	update, err := installation.ReadUpdate(u.cfg.StateDir)
+	update, err := u.last()
 	if err != nil {
 		return installation.Update{}, err
 	}
@@ -66,12 +73,13 @@ func (u Updater) Resume(ctx context.Context, whenIdle bool) (err error) {
 		return err
 	}
 	inst := u.cfg.Installation
-	if update.From, err = version.OfBinary(ctx, inst.Binary); err != nil {
-		return err
-	}
 	c := u.begin(update)
-	ok := false
-	to, err := version.OfBinary(ctx, inst.Waiting())
+	ok, to := false, ""
+	from, err := version.OfBinary(ctx, inst.Binary)
+	if err == nil {
+		c.update.From = from
+		to, err = version.OfBinary(ctx, inst.Waiting())
+	}
 	if err == nil {
 		// Another program can have updated the Core since the wait began.
 		ok, err = c.check(ctx, to)
@@ -90,6 +98,64 @@ func (u Updater) Resume(ctx context.Context, whenIdle bool) (err error) {
 		return err
 	}
 	return c.install(ctx, inst.Waiting(), to)
+}
+
+// followInterval is the time between two looks at an update of the service.
+const followInterval = 250 * time.Millisecond
+
+// HandOver makes the service install the update that waits, with ask, and follows the
+// update until it ends. The update runs in a process of the service, so it goes on when
+// this process ends. HandOver returns ErrNotWaiting when no update waits, and the error
+// of an update that fails.
+//
+// HandOver returns nil before the update ends when something records, because the
+// update then waits on, and when ctx is done.
+func (u Updater) HandOver(ctx context.Context, ask func() error) error {
+	update, err := u.waiting()
+	if err != nil {
+		return err
+	}
+	c, to := u.begin(update), lo.FromPtr(update.To)
+	busy, err := records(u.cfg.StateDir)
+	if busy || err != nil {
+		return err
+	}
+	if err = ask(); err != nil {
+		return err
+	}
+	c.say(fmt.Sprintf("Nothing records, so the update to Core %s starts.", to))
+	ticker := time.NewTicker(followInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			c.say("The update goes on. The Synnax Core window shows its steps.")
+			return c.errors(nil)
+		case <-ticker.C:
+		}
+		now, err := installation.ReadUpdate(u.cfg.StateDir)
+		if err != nil {
+			return err
+		}
+		if now == nil {
+			return ErrNotWaiting
+		}
+		switch now.Phase {
+		case installation.UpdatePhaseDone:
+			c.say(fmt.Sprintf("Updated to Core %s.", to))
+			return c.errors(nil)
+		case installation.UpdatePhaseFailed:
+			return errors.New(lo.FromPtr(now.Error))
+		case installation.UpdatePhaseWaiting:
+			// Something can record again since the look above.
+			if busy, err = records(u.cfg.StateDir); busy || err != nil {
+				return err
+			}
+		case installation.UpdatePhaseRunning:
+		default:
+			return errors.Newf("the update has the unknown phase %s", now.Phase)
+		}
+	}
 }
 
 // records reports whether a stop of the Core with the state folder dir would interrupt

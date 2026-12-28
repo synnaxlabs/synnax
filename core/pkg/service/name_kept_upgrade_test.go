@@ -97,7 +97,7 @@ var _ = Describe("Kept name upgrade", func() {
 			names := namesOf(ctx, n, stored)
 			Expect(names[stored[0].Key()]).To(Equal("pt"))
 			Expect(names[bound]).To(Equal("pt"))
-			sym := MustSucceed(resolver.New(l.Channel, n.DB).Resolve(ctx, "pt"))
+			sym := MustSucceed(resolver.New(l.Channel, n.DB, nil).Resolve(ctx, "pt"))
 			Expect(channel.Key(sym.ID)).To(Equal(bound))
 			ch := MustSucceed(createIfExists(ctx, n, l.Channel, "pt"))
 			Expect(ch.Key()).To(Equal(bound))

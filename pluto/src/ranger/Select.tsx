@@ -15,6 +15,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select as Base } from "@synnaxlabs/lyra/select";
 import { Telem } from "@synnaxlabs/lyra/telem";
+import { primitive } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
 import { Color } from "@/color";
@@ -23,7 +24,7 @@ import { Flux } from "@/flux";
 import { Label } from "@/label";
 import { Breadcrumb } from "@/ranger/Breadcrumb";
 import { HaulPreview } from "@/ranger/HaulPreview";
-import { useResult } from "@/ranger/queries";
+import { missingText, useResult } from "@/ranger/queries";
 import { HAUL_TYPE } from "@/ranger/types";
 
 export interface SelectProps
@@ -50,6 +51,10 @@ export const Select = ({
   triggerProps,
   ...rest
 }: SelectProps): ReactElement => {
+  const { value } = rest;
+  const missing = missingText(
+    useResult(primitive.isZero(value) ? null : { key: value }),
+  );
   const { data, subscribe, getItem, status, more, search } = Flux.useList(
     (client) => client.ranges,
     { name: "ranges", filter, query },
@@ -66,7 +71,11 @@ export const Select = ({
       icon={<Icon.Range />}
       itemHeight={45}
       dialogProps={DIALOG_PROPS}
-      triggerProps={{ renderHaulPreview, ...triggerProps }}
+      triggerProps={{
+        renderHaulPreview,
+        ...triggerProps,
+        ...(missing != null && { placeholder: missing }),
+      }}
       {...rest}
       resourceName="range"
       data={data}

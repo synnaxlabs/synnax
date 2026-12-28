@@ -7,7 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { errors, strings } from "@synnaxlabs/x";
+import { NotFoundError } from "@synnaxlabs/client";
+import { errors, type state, strings } from "@synnaxlabs/x";
+
+import type { Result } from "@/flux/result";
 
 /** Base for every error Flux raises. Match on it to catch them all. */
 export class FluxError extends errors.createTyped("flux") {}
@@ -61,3 +64,13 @@ export class DeletedError extends Base {
 
   static override readonly matches = (e: unknown): e is DeletedError => Base.matches(e);
 }
+
+/**
+ * @returns true when the result of a query for one record says that the Core holds no
+ * such record. A record that the user cannot read is not deleted.
+ */
+export const isDeleted = (res: Result<state.State>): boolean => {
+  if (res.variant !== "error") return false;
+  const { error } = res.status.details;
+  return NotFoundError.matches(error.cause) || DeletedError.matches(error);
+};

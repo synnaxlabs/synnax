@@ -15,22 +15,18 @@ import { createSynnaxWrapper } from "@/testutil";
 
 const wrapper = createSynnaxWrapper({ client: null });
 
-const drawOf = (variant: string): "tube" | "jacketed" | "hose" =>
-  variant === "jacketed" || variant === "hose" ? variant : "tube";
-
 const line = (
   key: string,
-  variant: string,
+  draw: "tube" | "jacketed" | "hose",
   points: Array<{ x: number; y: number }>,
 ): Lines.Line => ({
   key,
   points,
   bridges: [],
   gaps: [],
-  variant,
+  draw,
   strokeWidth: 2,
-  width: variant === "jacketed" ? Lines.jacketWidth(2) : Lines.tubeWidth(2),
-  tubular: true,
+  width: draw === "jacketed" ? Lines.jacketWidth(2) : Lines.tubeWidth(2),
   labels: [],
 });
 
@@ -38,7 +34,7 @@ describe("Drawing", () => {
   const draw = (lines: Lines.Line[], faded?: Set<string>): SVGElement =>
     render(
       <svg>
-        <Lines.Drawing lines={lines} drawOf={drawOf} faded={faded} />
+        <Lines.Drawing lines={lines} faded={faded} />
       </svg>,
       { wrapper },
     ).container.querySelector("svg") as SVGElement;
@@ -59,7 +55,7 @@ describe("Drawing", () => {
   ];
 
   it("should draw a pipe as a wall and a core", () => {
-    expect(widths(draw([line("a", "pipe", across)]))).toEqual([10, 7]);
+    expect(widths(draw([line("a", "tube", across)]))).toEqual([10, 7]);
   });
 
   it("should draw a jacketed line as a pipe inside a jacket", () => {
@@ -68,7 +64,7 @@ describe("Drawing", () => {
 
   it("should fade the wall and the wall mark of only the faded lines", () => {
     const crossed = (key: string): Lines.Line => ({
-      ...line(key, "pipe", across),
+      ...line(key, "tube", across),
       wallCrossings: [
         {
           wall: "c",
@@ -105,8 +101,8 @@ describe("Drawing", () => {
 
   const OPEN = { overlap: 0, stop: 0, reach: 0 };
   const shape = { wall: "M0,0L4,0L4,4Z", bore: "M1,1L3,1L3,3Z" };
-  const joined = (variant: string, jacket: boolean): Lines.Line => ({
-    ...line("a", variant, across),
+  const joined = (draw: "tube" | "jacketed", jacket: boolean): Lines.Line => ({
+    ...line("a", draw, across),
     joint: { ends: [OPEN, OPEN], shapes: [{ ...shape, jacket }] },
   });
   /** passOf returns the index of the pass that draws the path d: jackets, linings,
@@ -117,7 +113,7 @@ describe("Drawing", () => {
     );
 
   it("should draw a joint's shapes with the walls and cores of its line", () => {
-    const svg = draw([joined("pipe", false)]);
+    const svg = draw([joined("tube", false)]);
     expect(passOf(svg, shape.wall)).toBe(2);
     expect(passOf(svg, shape.bore)).toBe(3);
   });
@@ -157,7 +153,7 @@ describe("Drawing", () => {
 
   describe("fittings", () => {
     const fitted = (fittings: Lines.Line["fittings"]): Lines.Line => ({
-      ...line("f", "pipe", [
+      ...line("f", "tube", [
         { x: 10, y: 50 },
         { x: 200, y: 50 },
       ]),
@@ -195,35 +191,6 @@ describe("Drawing", () => {
       const walls = passes(svg)[2].querySelectorAll("path:not([stroke])");
       expect(walls).toHaveLength(1);
       expect(span(walls[0].getAttribute("d")).slice(0, 2)).toEqual([193.5, 199]);
-      expect(svg.querySelector("[transform]")).toBeNull();
-    });
-
-    it("should flare an olet in the walls of the line, where it starts", () => {
-      const svg = draw([fitted([{ look: "olet", at: 6 }, undefined])]);
-      const olet = passes(svg)[2].querySelector("path:not([stroke-width])");
-      expect(span(olet?.getAttribute("d") ?? null)).toEqual([14.5, 20, 42, 58]);
-    });
-
-    it("should draw a look at the half width it is given", () => {
-      const svg = draw([fitted([{ look: "block", at: 0, half: 8 }, undefined])]);
-      const block = passes(svg).at(-1)!.querySelector("path");
-      expect(span(block?.getAttribute("d") ?? null)).toEqual([2, 18, 42, 58]);
-    });
-
-    it("should draw the color of both ends in one path, then their ground in one", () => {
-      const flanged = { look: "flanged" as const, at: 1 };
-      const svg = draw([fitted([flanged, flanged])]);
-      expect(passes(svg).at(-1)!.querySelectorAll("path")).toHaveLength(2);
-    });
-
-    it("should draw nothing where a part joins pipes plainly", () => {
-      const svg = draw([
-        fitted([
-          { look: "plain", at: 1 },
-          { look: "plain", at: 1 },
-        ]),
-      ]);
-      expect(passes(svg).at(-1)!.children).toHaveLength(0);
       expect(svg.querySelector("[transform]")).toBeNull();
     });
   });

@@ -56,6 +56,8 @@ func (l levels) constant() bool { return l.lo == l.hi }
 
 // entry is the entry of a channel in an authority block.
 type entry struct {
+	// owner is the text that holds the entry.
+	owner *source
 	site  site
 	level int
 	// start and end are the runes of the number.
@@ -541,7 +543,7 @@ func newAuthority(texts []*source, nodes []nodeUse) authority {
 
 // entry returns the entry of an authority block that st names.
 func (st site) entry(s *source) entry {
-	e := entry{site: st, end: st.end, start: st.end}
+	e := entry{owner: s, site: st, end: st.end, start: st.end}
 	for e.start > st.ref.End && s.runes[e.start-1] >= '0' && s.runes[e.start-1] <= '9' {
 		e.start--
 	}
@@ -910,7 +912,7 @@ func (c *conversion) warnImports() {
 				e = c.levels.entries[key]
 			}
 			c.res.Limits = append(c.res.Limits, Limit{
-				Site: c.at(e.site), User: b.user, Level: c.levels.base(key),
+				Site: e.owner.at(e.site), User: b.user, Level: c.levels.base(key),
 				Imported: true,
 			})
 		}

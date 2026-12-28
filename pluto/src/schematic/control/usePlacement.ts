@@ -116,7 +116,6 @@ export const usePlacement = ({ read, subscribe }: UsePlacementProps): void => {
       scale = scaleOf(zoomOf());
       drawn = drawing;
       measured = new Map(bodies.map((b) => [b.key, b]));
-      const keys = new Set(store.getParts());
       const parts: Part[] = [];
       const texts = [...lines.texts];
       const shapes = [...lines.shapes];
@@ -127,7 +126,7 @@ export const usePlacement = ({ read, subscribe }: UsePlacementProps): void => {
         if (!through) shapes.push(shape);
         if (readout != null) texts.push(readout);
         body.texts.forEach((t) => texts.push(at(t)));
-        if (!keys.has(key)) continue;
+        if (!store.has(key)) continue;
         if (side == null) parts.push({ key, origin, body: shape, readout });
         else if (icon != null) texts.push(scaleIcon(at(icon), side, scale));
       }

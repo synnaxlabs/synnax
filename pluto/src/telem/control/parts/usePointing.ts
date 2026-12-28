@@ -17,7 +17,6 @@ import type { Store } from "@/telem/control/parts/store";
 const READ = TimeSpan.milliseconds(400);
 
 export interface UsePointingReturn {
-  pointing: boolean;
   onPointerEnter: () => void;
   onPointerLeave: () => void;
 }
@@ -48,7 +47,6 @@ export const usePointing = (
     };
   }, [pointing, store, joined, point]);
   return {
-    pointing,
     onPointerEnter: () => setPointing(true),
     onPointerLeave: () => setPointing(false),
   };

@@ -80,6 +80,7 @@ const releaseZ = z.object({
   prerelease: z.boolean(),
   /** An ISO 8601 time, or null on a draft. */
   published_at: z.string().nullable(),
+  assets: z.array(z.object({ name: z.string() })),
 });
 const listingZ = z.array(releaseZ);
 
@@ -262,6 +263,20 @@ export class Releases {
       ({ tag_name, draft, prerelease }) => tag_name === name && !draft && !prerelease,
     );
     return release?.published_at == null ? null : new Date(release.published_at);
+  }
+
+  /**
+   * Checks if a release of a product has an asset, such as an installer that only later
+   * releases have.
+   * @param version - The version without the tag prefix, such as `0.59.0`.
+   * @throws {Error} if the API is unreachable.
+   */
+  async has(product: Product, version: string, asset: string): Promise<boolean> {
+    const name = tag(product, version);
+    return (await this.list()).some(
+      ({ tag_name, assets }) =>
+        tag_name === name && assets.some((file) => file.name === asset),
+    );
   }
 
   private list(): Promise<Release[]> {

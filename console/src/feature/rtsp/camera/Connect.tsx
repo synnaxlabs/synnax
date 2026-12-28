@@ -11,7 +11,6 @@ import "@/feature/rtsp/camera/Connect.css";
 
 import {
   DisconnectedError,
-  rack,
   type rtsp,
   type Synnax as Client,
 } from "@synnaxlabs/client";
@@ -20,7 +19,6 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Modal } from "@synnaxlabs/lyra/modal";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -36,18 +34,14 @@ import {
   ZERO_FORM_VALUES,
 } from "@/feature/rtsp/camera/queries";
 import { SCANNER } from "@/feature/rtsp/camera/scan";
+import { PREFIX, READ_TYPE } from "@/feature/rtsp/types";
 import { Address } from "@/platform/address";
-import { Analytics } from "@/platform/analytics";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Modals } from "@/platform/modals";
-import { Rack } from "@/platform/rack";
 import { Secret } from "@/platform/secret";
 import { Task } from "@/platform/task";
 import { TLS } from "@/platform/tls";
-
-/** The name a rack lists in its integrations when it reads RTSP cameras. */
-const INTEGRATION_KEY = rack.integrationZ.enum.rtsp;
 
 const TITLE = "RTSP camera";
 
@@ -64,7 +58,7 @@ const AUTH_ITEMS = (
   </>
 );
 
-const READ_TASKS = { where: { type: { eq: `${INTEGRATION_KEY}_read` } } } as const;
+const READ_TASKS = { where: { type: { eq: READ_TYPE } } } as const;
 
 /** @returns the names of the tasks that read the stream of the camera at the path. */
 const retrieveReaders = async (
@@ -177,7 +171,7 @@ const ConnectionFields = (): ReactElement => {
           path={formPath.address}
           defaultPort={transport === "tls" ? TLS_PORT : PLAINTEXT_PORT}
         />
-        <PlatformDevice.RackField integration={INTEGRATION_KEY} />
+        <PlatformDevice.RackField integration={PREFIX} />
       </Form.Section>
       <Form.Section title="Security">
         <TLS.TransportField path={formPath.transport} rack={rack} name={name} />
@@ -211,79 +205,41 @@ const beforeValidate = ({
   set(formPath.address.host, get(formPath.address.host).value.trim());
 };
 
+const useConnectForm = PlatformDevice.createUseConnectForm({
+  useForm,
+  integration: PREFIX,
+  name: "RTSP",
+  initialValues: ZERO_FORM_VALUES,
+  beforeValidate,
+});
+
 /** The connect form of an RTSP camera. Closes with the key of the camera. */
-const Connect = ({
-  deviceKey,
-  rack: defaultRack,
-  close,
-  onBack,
-}: PlatformDevice.ConnectProps): ReactElement => {
-  const { capture } = Analytics.use();
-  const { form, save, status, variant } = useForm({
-    query: deviceKey == null ? null : { key: deviceKey },
-    initialValues: { ...ZERO_FORM_VALUES, rack: defaultRack ?? 0 },
-    beforeValidate,
-    afterSave: ({ get }) => {
-      if (deviceKey == null)
-        capture("device_connected", { integration: INTEGRATION_KEY });
-      close(get(formPath.key).value);
-    },
-  });
-  const rack = Form.useFieldValue(formPath.rack, { ctx: form });
-  const reason = Rack.useBlockedReason({
-    integration: INTEGRATION_KEY,
-    name: "RTSP",
-    rack,
-  });
+const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
+  const result = useConnectForm(props);
   return (
-    <PlatformDevice.ConnectFrame>
-      <Modal.Header icon={<Icon.Video />}>{HEADER}</Modal.Header>
-      <Modal.Body gap="large" justify="start">
-        <Form.Form<typeof formSchema> {...form}>
-          <Form.TextField
-            path={formPath.name}
-            showLabel={false}
-            padHelpText={false}
-            inputProps={NAME_INPUT_PROPS}
-          />
-          <Form.Sections>
-            <ConnectionFields />
-            <Streams />
-          </Form.Sections>
-        </Form.Form>
-      </Modal.Body>
-      <PlatformDevice.ConnectFooter
-        reason={reason}
-        variant={variant}
-        message={status.description}
-        onConnect={() => save()}
-        onCancel={() => close()}
-        onBack={onBack}
-      />
-    </PlatformDevice.ConnectFrame>
+    <PlatformDevice.ConnectForm
+      {...result}
+      icon={<Icon.Video />}
+      header={HEADER}
+      namePlaceholder="Camera name"
+      onCancel={() => props.close()}
+      onBack={props.onBack}
+    >
+      <ConnectionFields />
+      <Streams />
+    </PlatformDevice.ConnectForm>
   );
 };
 
 const HEADER = ["Device", "Connect", TITLE];
 
-const NAME_INPUT_PROPS = {
-  level: "h2",
-  variant: "text",
-  autoFocus: true,
-  placeholder: "Camera name",
-  "aria-label": "Name",
-} as const;
-
-export const useConnectModal = PlatformDevice.createConnectModal(
-  Connect,
-  INTEGRATION_KEY,
-);
+export const useConnectModal = PlatformDevice.createConnectModal(Connect, PREFIX);
 
 export const NETWORK: PlatformDevice.Network = {
-  key: INTEGRATION_KEY,
+  key: PREFIX,
   name: "RTSP",
   title: TITLE,
-  description: "Watch live video from an IP camera.",
+  description: "Watch and record video from an IP camera.",
   icon: <Icon.Video />,
   make: "rtsp",
   scanType: SCANNER.scanType,

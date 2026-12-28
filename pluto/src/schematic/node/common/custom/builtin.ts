@@ -10,11 +10,11 @@
 import type { enumeration, schematic } from "@synnaxlabs/client";
 import { color, type location } from "@synnaxlabs/x";
 
-import type { Frame } from "@/schematic/node/common/custom/Drawing";
-import type { Reading } from "@/schematic/node/common/custom/motion";
+import type { Readings } from "@/schematic/node/common/custom/state";
 import { Primitive } from "@/schematic/node/common/primitive";
 
-const ACTIVE = "active";
+/** ACTIVE is the key of the enumeration state of a family. */
+export const ACTIVE = "active";
 
 /** VALUE is the key of the number state of a reading, charge, or position. */
 export const VALUE = "value";
@@ -98,23 +98,6 @@ const VALVES: ReadonlySet<string> = new Set([
   FAMILIES.normallyOpenValve.enumeration,
 ]);
 
-// The enumeration of each family whose readout shows while its node stores no choice.
-const SHOWN_READOUTS: ReadonlySet<string> = new Set([
-  FAMILIES.valve.enumeration,
-  FAMILIES.normallyOpenValve.enumeration,
-]);
-
-/**
- * @returns whether the readout of state shows while its node stores no choice. The
- * state of a valve and a rate show. Every other readout hides, such as the state of an
- * on/off pump, whose motion shows it, or of a switch, a contact, a light, or a custom
- * enumeration. state is the drawing's own, so a node that picks another enumeration
- * keeps the default of its drawing.
- */
-export const showsReadoutByDefault = (state: schematic.symbol.State): boolean =>
-  state.type === "number" ||
-  (state.enumeration != null && SHOWN_READOUTS.has(state.enumeration));
-
 /**
  * @returns whether state reads the enumeration of a built-in valve family. A built-in
  * valve whose state has no source shows no state unless its node sets its default, so
@@ -124,6 +107,16 @@ export const isValve = (state: schematic.symbol.State): boolean =>
   state.type === "enumeration" &&
   state.enumeration != null &&
   VALVES.has(state.enumeration);
+
+/**
+ * @returns whether the readout of state shows while its node stores no choice. The
+ * state of a valve and a rate show. Every other readout hides, such as the state of an
+ * on/off pump, whose motion shows it, or of a switch, a contact, a light, or a custom
+ * enumeration. state is the drawing's own, so a node that picks another enumeration
+ * keeps the default of its drawing.
+ */
+export const showsReadoutByDefault = (state: schematic.symbol.State): boolean =>
+  state.type === "number" || isValve(state);
 
 /** FamilyKey names the states and commands that one kind of equipment shares. */
 export type FamilyKey = keyof typeof FAMILIES;
@@ -157,23 +150,6 @@ export const createFillLook = (
 
 const ACTIVE_LOOKS = [STROKE_LOOK, createFillLook(1)];
 
-/**
- * DETAIL_LINES gives the `.pluto--detail` lines of a drawing the black or white that
- * reads on its fill while active. It keeps the default stroke and fill looks.
- */
-export const DETAIL_LINES: Pick<schematic.symbol.Spec, "parts" | "looks"> = {
-  parts: [{ key: "detail", name: "Detail", selectors: [".pluto--detail"] }],
-  looks: [
-    ...ACTIVE_LOOKS,
-    {
-      key: "detail",
-      part: "detail",
-      when: whenActive(1),
-      stroke: { type: "contrast", state: ACTIVE },
-    },
-  ],
-};
-
 /** SOLID marks shapes that fill with the symbol or entry color. */
 export const SOLID = "pluto--solid";
 
@@ -203,15 +179,6 @@ export const NODE_STROKE_LOOK: schematic.symbol.Look = { key: "stroke", stroke: 
 export const SOLID_SHAPES: Pick<schematic.symbol.Spec, "parts" | "looks"> = {
   parts: [SOLID_PART],
   looks: [NODE_STROKE_LOOK, createSolidLook(NODE)],
-};
-
-/**
- * ACTIVE_SOLID_SHAPES fills the `.pluto--solid` shapes of a drawing with the color of
- * the active entry, as its stroke draws. It keeps the default stroke and fill looks.
- */
-export const ACTIVE_SOLID_SHAPES: Pick<schematic.symbol.Spec, "parts" | "looks"> = {
-  parts: [SOLID_PART],
-  looks: [...ACTIVE_LOOKS, createSolidLook(ENTRY)],
 };
 
 type Behavior = Pick<
@@ -273,55 +240,6 @@ const createBehavior = (key: FamilyKey): Behavior => {
   };
 };
 
-/** Tubes holds the outer width of the pipe on each handle of a symbol, by its key. */
-export type Tubes = ReadonlyMap<string, number>;
-
-/** @returns the outer width of the widest pipe in tubes, or undefined for none. */
-export const widest = (tubes?: Tubes): number | undefined =>
-  tubes == null || tubes.size === 0 ? undefined : Math.max(...tubes.values());
-
-/** Dimension describes one adjustable length in the unturned frame at unit scale. */
-export interface Dimension {
-  key:
-    | "shaftLength"
-    | "impellerDiameter"
-    | "impellerSpacing"
-    | "impellerHeight"
-    | "probeDepth"
-    | "stackHeight"
-    | "portSpacing"
-    | "mountingHeight"
-    | "coilDepth"
-    | "coilSpan";
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  at: { x: number; y: number };
-  axis: "x" | "y";
-  /** Length added by moving the grip one pixel along its axis. */
-  multiplier: number;
-}
-
-/**
- * Sized is a built-in symbol that draws inside a box that keeps the size the symbol had
- * before, so the positions schematics stored keep their meaning. Most draw for the
- * pipes on their handles.
- */
-export interface Sized {
-  frame: Frame;
-  /**
-   * draw returns the spec of the symbol for the pipes on its handles, for a node drawn
-   * at scale.
-   */
-  draw: (
-    tubes?: Tubes,
-    scale?: number,
-    config?: schematic.SymbolNodeConfig,
-  ) => schematic.symbol.Spec;
-  dimensions?: (config: schematic.SymbolNodeConfig, tubes?: Tubes) => Dimension[];
-}
-
 // Selection padding belongs to the built-in. Keep it non-enumerable so copying the
 // spec into a custom symbol takes only the symbol data.
 const PADDING = Symbol("padding");
@@ -337,23 +255,14 @@ export interface Cycle {
   /** Seconds over which the speed approaches its target. */
   ease: number;
   /** Turns per second, or undefined to hold the current position. */
-  speed: (
-    spec: schematic.symbol.Spec,
-    readings: Record<string, Reading>,
-  ) => number | undefined;
+  speed: (spec: schematic.symbol.Spec, readings: Readings) => number | undefined;
   mount: (drawing: SVGGElement) => {
     draw: (turns: number) => void;
     restore: () => void;
   };
 }
 
-const CYCLE = Symbol("cycle");
-type Builtin = schematic.symbol.Spec & {
-  [PADDING]?: Padding;
-  drawing: schematic.symbol.Spec["drawing"] & { [CYCLE]?: Cycle };
-};
-
-export const cycleOf = (spec: Builtin): Cycle | undefined => spec.drawing[CYCLE];
+type Builtin = schematic.symbol.Spec & { [PADDING]?: Padding };
 
 export const paddingOf = (spec: Builtin): Padding | undefined => spec[PADDING];
 
@@ -365,7 +274,6 @@ export interface BuiltinParams
     > {
   /** padding is the space in the drawing used only to center it on its pipe. */
   padding?: Padding;
-  cycle?: Cycle;
   /** svg is the markup of the drawing. */
   svg: string;
   /**
@@ -391,7 +299,6 @@ export const createBuiltin = ({
   parts = [],
   scale = 1,
   padding,
-  cycle,
   ...overrides
 }: BuiltinParams): Builtin => {
   const spec: Builtin = {
@@ -407,6 +314,5 @@ export const createBuiltin = ({
     strokeScaled: false,
   };
   if (padding != null) Object.defineProperty(spec, PADDING, { value: padding });
-  if (cycle != null) Object.defineProperty(spec.drawing, CYCLE, { value: cycle });
   return spec;
 };

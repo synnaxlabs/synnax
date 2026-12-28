@@ -732,16 +732,34 @@ export class WSWriterCodec implements binary.Codec {
     schema?: P,
     opts?: zod.ParseOptions,
   ): z.infer<P> {
-    const dv = new DataView(data instanceof Uint8Array ? data.buffer : data);
-    const codec = dv.getUint8(0);
-    if (codec === LOW_PERF_SPECIAL_CHAR)
-      return this.lowPerfCodec.decode(data.slice(1), schema, opts);
-    const v: WebsocketMessage<WriteRequest> = { type: "data" };
-    const frame = this.base.decode(data, 1);
-    v.payload = { command: WriterCommand.Write, frame };
-    return v as z.infer<P>;
+    return decodeMessage(
+      this.base,
+      data,
+      (frame): WriteRequest => ({ command: WriterCommand.Write, frame }),
+      schema,
+      opts,
+    );
   }
 }
+
+// decodeMessage decodes JSON after the low performance mark, and otherwise a frame
+// into the payload that toPayload builds.
+const decodeMessage = <P extends z.ZodType>(
+  base: Codec,
+  data: Uint8Array | ArrayBuffer,
+  toPayload: (frame: Payload) => unknown,
+  schema?: P,
+  opts?: zod.ParseOptions,
+): z.infer<P> => {
+  const dv = new DataView(data instanceof Uint8Array ? data.buffer : data);
+  if (dv.getUint8(0) === LOW_PERF_SPECIAL_CHAR)
+    return binary.JSON_CODEC.decode(data.slice(1), schema, opts);
+  const v: WebsocketMessage<unknown> = {
+    type: "data",
+    payload: toPayload(base.decode(data, 1)),
+  };
+  return v as z.infer<P>;
+};
 
 // ResponseCodec sends JSON, and decodes a frame into the payload that toPayload builds.
 class ResponseCodec implements binary.Codec {
@@ -762,15 +780,7 @@ class ResponseCodec implements binary.Codec {
     schema?: P,
     opts?: zod.ParseOptions,
   ): z.infer<P> {
-    const dv = new DataView(data instanceof Uint8Array ? data.buffer : data);
-    const codec = dv.getUint8(0);
-    if (codec === LOW_PERF_SPECIAL_CHAR)
-      return this.lowPerfCodec.decode(data.slice(1), schema, opts);
-    const v: WebsocketMessage<unknown> = {
-      type: "data",
-      payload: this.toPayload(this.base.decode(data, 1)),
-    };
-    return v as z.infer<P>;
+    return decodeMessage(this.base, data, this.toPayload, schema, opts);
   }
 }
 

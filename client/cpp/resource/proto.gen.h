@@ -74,6 +74,10 @@ type_to_pb(const std::string &cpp) {
         {TYPE_WEBSOCKET_SERVER, ::service::resource::pb::TYPE_WEBSOCKET_SERVER},
         {TYPE_RTSP_CAMERA, ::service::resource::pb::TYPE_RTSP_CAMERA},
         {TYPE_VIDEO, ::service::resource::pb::TYPE_VIDEO},
+        {TYPE_LOGIX_CONTROLLER, ::service::resource::pb::TYPE_LOGIX_CONTROLLER},
+        {TYPE_COMMIT, ::service::resource::pb::TYPE_COMMIT},
+        {TYPE_SCALE, ::service::resource::pb::TYPE_SCALE},
+        {TYPE_GIT_REMOTE, ::service::resource::pb::TYPE_GIT_REMOTE},
     };
     auto it = kMap.find(cpp);
     if (it == kMap.end())
@@ -180,6 +184,14 @@ type_from_pb(::service::resource::pb::Type pb) {
             return {TYPE_RTSP_CAMERA, x::errors::NIL};
         case ::service::resource::pb::TYPE_VIDEO:
             return {TYPE_VIDEO, x::errors::NIL};
+        case ::service::resource::pb::TYPE_LOGIX_CONTROLLER:
+            return {TYPE_LOGIX_CONTROLLER, x::errors::NIL};
+        case ::service::resource::pb::TYPE_COMMIT:
+            return {TYPE_COMMIT, x::errors::NIL};
+        case ::service::resource::pb::TYPE_SCALE:
+            return {TYPE_SCALE, x::errors::NIL};
+        case ::service::resource::pb::TYPE_GIT_REMOTE:
+            return {TYPE_GIT_REMOTE, x::errors::NIL};
         default:
             return {
                 {},

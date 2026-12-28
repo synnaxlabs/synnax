@@ -39,3 +39,7 @@ func (p InsertPayload) Handle(n Named) (Named, error) {
 func (p MovePayload) Handle(n Named) (Named, error) {
 	return patch.Apply(n, patch.Move(p))
 }
+
+func newSetAction(s patch.Set) Action { return NewSetAction(SetPayload(s)) }
+
+func newRemoveAction(r patch.Remove) Action { return NewRemoveAction(RemovePayload(r)) }

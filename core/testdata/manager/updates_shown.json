@@ -1,0 +1,85 @@
+{
+  "core": "0.63.0",
+  "cases": [
+    {
+      "name": "an update that goes on",
+      "phase": "running",
+      "to": "0.64.0",
+      "live": true,
+      "shown": {
+        "phase": "running"
+      }
+    },
+    {
+      "name": "an updater that did not end yet",
+      "phase": "running",
+      "to": "0.63.0",
+      "live": true,
+      "shown": {
+        "phase": "running"
+      }
+    },
+    {
+      "name": "an update that waits with no updater",
+      "phase": "waiting",
+      "to": "0.64.0",
+      "live": false,
+      "shown": {
+        "phase": "waiting"
+      }
+    },
+    {
+      "name": "an update that failed",
+      "phase": "failed",
+      "to": "0.64.0",
+      "error": "the disk is full",
+      "live": false,
+      "shown": {
+        "phase": "failed",
+        "error": "the disk is full"
+      }
+    },
+    {
+      "name": "an undo that failed before it knew the version",
+      "phase": "failed",
+      "error": "the disk is full",
+      "live": false,
+      "shown": {
+        "phase": "failed",
+        "error": "the disk is full"
+      }
+    },
+    {
+      "name": "a failure to install the version that the Core now has",
+      "phase": "failed",
+      "to": "0.63.0",
+      "error": "the disk is full",
+      "live": false,
+      "shown": null
+    },
+    {
+      "name": "an updater that stopped",
+      "phase": "running",
+      "to": "0.64.0",
+      "live": false,
+      "shown": {
+        "phase": "failed",
+        "error": "the updater stopped before the end of the update"
+      }
+    },
+    {
+      "name": "an updater that stopped after the Core got the version",
+      "phase": "running",
+      "to": "0.63.0",
+      "live": false,
+      "shown": null
+    },
+    {
+      "name": "an update that is done",
+      "phase": "done",
+      "to": "0.64.0",
+      "live": false,
+      "shown": null
+    }
+  ]
+}

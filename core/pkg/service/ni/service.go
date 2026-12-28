@@ -13,9 +13,12 @@ package ni
 
 import (
 	"context"
+	"io"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
@@ -23,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ni/versions/legacy"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v4"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -53,6 +57,15 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Legacy *legacydevice.Service
+	// Channel names the record of each scale that an old config held for a channel. A
+	// record takes the name of its task when Channel is nil.
+	//
+	// [REQUIRED when Legacy is set]
+	Channel *channel.Service
+	// Scale stores the scales that analog and counter inputs use.
+	//
+	// [REQUIRED]
+	Scale *scale.Service
 	alamos.Instrumentation
 }
 
@@ -64,6 +77,8 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.Legacy = override.Nil(c.Legacy, other.Legacy)
+	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.Scale = override.Nil(c.Scale, other.Scale)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -73,6 +88,8 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
+	v.Ternary("channel", c.Legacy != nil && c.Channel == nil, "must be set with legacy")
+	v.NotNil("scale", c.Scale)
 	return v.Error()
 }
 
@@ -94,8 +111,10 @@ type Service struct {
 	// DigitalWrite stores ni_digital_write task configuration records.
 	DigitalWrite *config.Service[DigitalWriteConfig, *DigitalWriteConfig]
 	// Scanner stores ni_scanner task configuration records.
-	Scanner *config.Service[ScanConfig, *ScanConfig]
-	closer  xio.MultiCloser
+	Scanner  *config.Service[ScanConfig, *ScanConfig]
+	scales   *scale.Service
+	channels *channel.Service
+	closer   xio.MultiCloser
 }
 
 // danglingDevices clears each config reference to a device that did not move into the
@@ -110,10 +129,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if err != nil {
 		return nil, err
 	}
-	s = &Service{}
+	s = &Service{scales: cfg.Scale, channels: cfg.Channel}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.Chassis, err = chassis.OpenService(ctx, chassis.ServiceConfig{
+	if s.Chassis, err = chassis.OpenService(ctx, hardware.Config{
 		DB:              cfg.DB,
 		Status:          cfg.Status,
 		Signals:         cfg.Signals,
@@ -121,7 +140,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.Chassis) {
 		return nil, err
 	}
-	if s.Devices, err = device.OpenService(ctx, device.ServiceConfig{
+	if s.Devices, err = device.OpenService(ctx, hardware.Config{
 		DB:              cfg.DB,
 		Status:          cfg.Status,
 		Signals:         cfg.Signals,
@@ -129,6 +148,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.Devices) {
 		return nil, err
 	}
+	s.Chassis.OnProjectSet(s.Devices.FollowChassis)
 	if cfg.Legacy != nil {
 		if err = gorp.Migrate(ctx, gorp.MigrateConfig{
 			Instrumentation: cfg.Instrumentation,
@@ -141,96 +161,173 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			return nil, err
 		}
 	}
+	if err = s.openTasks(ctx, cfg, ok); !ok(err, nil) {
+		return nil, err
+	}
+	return s, nil
+}
+
+// openTasks opens the config store of each task type of s. It gives each to ok, the
+// callback of the opener of s, and stops at the first that ok refuses.
+func (s *Service) openTasks(
+	ctx context.Context,
+	cfg ServiceConfig,
+	ok func(error, io.Closer) bool,
+) (err error) {
 	if s.AnalogRead, err = config.OpenService(
-		ctx, config.ServiceConfig[AnalogReadConfig, *AnalogReadConfig]{
-			DB:         cfg.DB,
-			References: analogReadConfigReferences(),
-			Migrations: []gorp.Migration{
-				v3.AnalogReadMigration,
-				v4.AnalogReadMigration,
-				gorp.DanglingMigration(danglingDevices),
-				analogReadSamplesMigration,
-			},
-			Instrumentation: cfg.Instrumentation,
-			Type:            "ni_analog_read",
-			Rates:           analogReadRates,
-			LegacyVersion:   legacy.LastVersion,
-			Ladder:          versions.AnalogReadConfigLadder,
-			Legacy:          &legacy.AnalogRead,
-			SetEntryKey:     (*AnalogReadConfig).SetKey,
-			PatchEntry:      (*AnalogReadConfig).Patch,
-			HashEntry:       (*AnalogReadConfig).HashContent,
-			HashReferences: hashDevices(
+		ctx, s.analogReadServiceConfig(cfg),
+	); !ok(err, s.AnalogRead) {
+		return err
+	}
+	if s.AnalogWrite, err = config.OpenService(
+		ctx, analogWriteServiceConfig(cfg, s.Devices),
+	); !ok(err, s.AnalogWrite) {
+		return err
+	}
+	if s.CounterRead, err = config.OpenService(
+		ctx, s.counterReadServiceConfig(cfg),
+	); !ok(err, s.CounterRead) {
+		return err
+	}
+	if s.DigitalRead, err = config.OpenService(
+		ctx, digitalReadServiceConfig(cfg, s.Devices),
+	); !ok(err, s.DigitalRead) {
+		return err
+	}
+	if s.DigitalWrite, err = config.OpenService(
+		ctx, digitalWriteServiceConfig(cfg, s.Devices),
+	); !ok(err, s.DigitalWrite) {
+		return err
+	}
+	if s.Scanner, err = config.OpenService(
+		ctx, scanServiceConfig(cfg),
+	); !ok(err, s.Scanner) {
+		return err
+	}
+	return nil
+}
+
+// analogReadServiceConfig returns the config of the store of analog read tasks.
+func (s *Service) analogReadServiceConfig(
+	cfg ServiceConfig,
+) config.ServiceConfig[AnalogReadConfig, *AnalogReadConfig] {
+	return config.ServiceConfig[AnalogReadConfig, *AnalogReadConfig]{
+		DB:         cfg.DB,
+		References: analogReadConfigReferences(),
+		Migrations: []gorp.Migration{
+			v3.AnalogReadMigration,
+			v4.StageAnalogScalesMigration,
+			v4.AnalogReadMigration,
+			gorp.DanglingMigration(danglingDevices),
+			analogReadSamplesMigration,
+		},
+		Points:          analogReadPoints,
+		Instrumentation: cfg.Instrumentation,
+		Type:            "ni_analog_read",
+		Rates:           analogReadRates,
+		LegacyVersion:   legacy.LastVersion,
+		Ladder:          versions.AnalogReadConfigLadder,
+		Legacy:          &legacy.AnalogRead,
+		SetEntryKey:     (*AnalogReadConfig).SetKey,
+		PatchEntry:      (*AnalogReadConfig).Patch,
+		HashEntry:       (*AnalogReadConfig).HashContent,
+		HashReferences: s.hashScales(
+			hashDevices(
 				s.Devices,
 				func(c *AnalogReadConfig) []AIChannel { return c.Channels },
 				func(ch AIChannel) (*device.Key, bool) {
 					return aiDevice(ch), aiDisabled(ch)
 				},
 			),
-			HashedTables: device.HashedTables(),
-			UpgradeEntry: fitAnalogRead,
-			ValidateEntry: func(c *AnalogReadConfig) error {
-				v := validate.New()
-				v.Exec(c.Validate)
-				v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
-				return v.Error()
-			},
+			scaledAnalogInputs,
+		),
+		HashedTables:    append(device.HashedTables(), scale.HashedTables()...),
+		CheckReferences: s.checkScales(scaledAnalogInputs),
+		ResolveEntry: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			name string,
+			_, c *AnalogReadConfig,
+		) (func(context.Context, gorp.Tx) error, error) {
+			list := c.Inline
+			c.Inline = nil
+			return s.liftScales(
+				ctx, snap, cfg.Instrumentation, name, list, analogInputs(c),
+			)
 		},
-	); !ok(err, s.AnalogRead) {
-		return nil, err
-	}
-	if s.AnalogWrite, err = config.OpenService(
-		ctx, config.ServiceConfig[AnalogWriteConfig, *AnalogWriteConfig]{
-			DB:         cfg.DB,
-			References: analogWriteConfigReferences(),
-			Migrations: []gorp.Migration{
-				v3.AnalogWriteMigration,
-				v4.AnalogWriteMigration,
-				gorp.DanglingMigration(danglingDevices),
-			},
-			Instrumentation: cfg.Instrumentation,
-			Type:            "ni_analog_write",
-			Rates:           analogWriteRates,
-			LegacyVersion:   legacy.LastVersion,
-			Ladder:          versions.AnalogWriteConfigLadder,
-			Legacy:          &legacy.AnalogWrite,
-			SetEntryKey:     (*AnalogWriteConfig).SetKey,
-			PatchEntry:      (*AnalogWriteConfig).Patch,
-			HashEntry:       (*AnalogWriteConfig).HashContent,
-			HashReferences: hashDevices(
-				s.Devices,
-				func(c *AnalogWriteConfig) []AOChannel { return c.Channels },
-				func(ch AOChannel) (*device.Key, bool) {
-					base := ch.Base()
-					return base.Device, base.Disabled
-				},
-			),
-			HashedTables:  device.HashedTables(),
-			ValidateEntry: (*AnalogWriteConfig).Validate,
+		UpgradeEntry: fitAnalogRead,
+		ValidateEntry: func(c *AnalogReadConfig) error {
+			v := validate.New()
+			v.Exec(c.Validate)
+			v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
+			return v.Error()
 		},
-	); !ok(err, s.AnalogWrite) {
-		return nil, err
 	}
-	if s.CounterRead, err = config.OpenService(
-		ctx, config.ServiceConfig[CounterReadConfig, *CounterReadConfig]{
-			DB:         cfg.DB,
-			References: counterReadConfigReferences(),
-			Migrations: []gorp.Migration{
-				v3.CounterReadMigration,
-				v4.CounterReadMigration,
-				gorp.DanglingMigration(danglingDevices),
-				counterReadSamplesMigration,
+}
+
+// analogWriteServiceConfig returns the config of the store of analog write tasks, whose
+// devices the service devices holds.
+func analogWriteServiceConfig(
+	cfg ServiceConfig,
+	devices *device.Service,
+) config.ServiceConfig[AnalogWriteConfig, *AnalogWriteConfig] {
+	return config.ServiceConfig[AnalogWriteConfig, *AnalogWriteConfig]{
+		DB:         cfg.DB,
+		References: analogWriteConfigReferences(),
+		Migrations: []gorp.Migration{
+			v3.AnalogWriteMigration,
+			v4.AnalogWriteMigration,
+			gorp.DanglingMigration(danglingDevices),
+		},
+		Points:          analogWritePoints,
+		Instrumentation: cfg.Instrumentation,
+		Type:            "ni_analog_write",
+		Rates:           analogWriteRates,
+		LegacyVersion:   legacy.LastVersion,
+		Ladder:          versions.AnalogWriteConfigLadder,
+		Legacy:          &legacy.AnalogWrite,
+		SetEntryKey:     (*AnalogWriteConfig).SetKey,
+		PatchEntry:      (*AnalogWriteConfig).Patch,
+		HashEntry:       (*AnalogWriteConfig).HashContent,
+		HashReferences: hashDevices(
+			devices,
+			func(c *AnalogWriteConfig) []AOChannel { return c.Channels },
+			func(ch AOChannel) (*device.Key, bool) {
+				base := ch.Base()
+				return base.Device, base.Disabled
 			},
-			Instrumentation: cfg.Instrumentation,
-			Type:            "ni_counter_read",
-			Rates:           counterReadRates,
-			LegacyVersion:   legacy.LastVersion,
-			Ladder:          versions.CounterReadConfigLadder,
-			Legacy:          &legacy.CounterRead,
-			SetEntryKey:     (*CounterReadConfig).SetKey,
-			PatchEntry:      (*CounterReadConfig).Patch,
-			HashEntry:       (*CounterReadConfig).HashContent,
-			HashReferences: hashDevices(
+		),
+		HashedTables:  device.HashedTables(),
+		ValidateEntry: (*AnalogWriteConfig).Validate,
+	}
+}
+
+// counterReadServiceConfig returns the config of the store of counter read tasks.
+func (s *Service) counterReadServiceConfig(
+	cfg ServiceConfig,
+) config.ServiceConfig[CounterReadConfig, *CounterReadConfig] {
+	return config.ServiceConfig[CounterReadConfig, *CounterReadConfig]{
+		DB:         cfg.DB,
+		References: counterReadConfigReferences(),
+		Migrations: []gorp.Migration{
+			v3.CounterReadMigration,
+			v4.StageCounterScalesMigration,
+			v4.CounterReadMigration,
+			gorp.DanglingMigration(danglingDevices),
+			counterReadSamplesMigration,
+		},
+		Points:          counterReadPoints,
+		Instrumentation: cfg.Instrumentation,
+		Type:            "ni_counter_read",
+		Rates:           counterReadRates,
+		LegacyVersion:   legacy.LastVersion,
+		Ladder:          versions.CounterReadConfigLadder,
+		Legacy:          &legacy.CounterRead,
+		SetEntryKey:     (*CounterReadConfig).SetKey,
+		PatchEntry:      (*CounterReadConfig).Patch,
+		HashEntry:       (*CounterReadConfig).HashContent,
+		HashReferences: s.hashScales(
+			hashDevices(
 				s.Devices,
 				func(c *CounterReadConfig) []CIChannel { return c.Channels },
 				func(ch CIChannel) (*device.Key, bool) {
@@ -238,106 +335,129 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 					return base.Device, base.Disabled
 				},
 			),
-			HashedTables: device.HashedTables(),
-			UpgradeEntry: fitCounterRead,
-			ValidateEntry: func(c *CounterReadConfig) error {
-				v := validate.New()
-				v.Exec(c.Validate)
-				v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
-				return v.Error()
-			},
+			scaledCounterInputs,
+		),
+		HashedTables:    append(device.HashedTables(), scale.HashedTables()...),
+		CheckReferences: s.checkScales(scaledCounterInputs),
+		ResolveEntry: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			name string,
+			_, c *CounterReadConfig,
+		) (func(context.Context, gorp.Tx) error, error) {
+			list := c.Inline
+			c.Inline = nil
+			return s.liftScales(
+				ctx, snap, cfg.Instrumentation, name, list, counterInputs(c),
+			)
 		},
-	); !ok(err, s.CounterRead) {
-		return nil, err
-	}
-	if s.DigitalRead, err = config.OpenService(
-		ctx, config.ServiceConfig[DigitalReadConfig, *DigitalReadConfig]{
-			DB:         cfg.DB,
-			References: digitalReadConfigReferences(),
-			Migrations: []gorp.Migration{
-				v3.DigitalReadMigration,
-				v4.DigitalReadMigration,
-				gorp.DanglingMigration(danglingDevices),
-				digitalReadSamplesMigration,
-			},
-			Instrumentation: cfg.Instrumentation,
-			Type:            "ni_digital_read",
-			Rates:           digitalReadRates,
-			LegacyVersion:   legacy.LastVersion,
-			Ladder:          versions.DigitalReadConfigLadder,
-			Legacy:          &legacy.Digital,
-			SetEntryKey:     (*DigitalReadConfig).SetKey,
-			PatchEntry:      (*DigitalReadConfig).Patch,
-			HashEntry:       (*DigitalReadConfig).HashContent,
-			HashReferences: hashDevices(
-				s.Devices,
-				func(c *DigitalReadConfig) []DIChannel { return c.Channels },
-				func(ch DIChannel) (*device.Key, bool) {
-					return ch.Device, ch.Disabled
-				},
-			),
-			HashedTables: device.HashedTables(),
-			UpgradeEntry: fitDigitalRead,
-			ValidateEntry: func(c *DigitalReadConfig) error {
-				v := validate.New()
-				v.Exec(c.Validate)
-				v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
-				return v.Error()
-			},
+		UpgradeEntry: fitCounterRead,
+		ValidateEntry: func(c *CounterReadConfig) error {
+			v := validate.New()
+			v.Exec(c.Validate)
+			v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
+			return v.Error()
 		},
-	); !ok(err, s.DigitalRead) {
-		return nil, err
 	}
-	if s.DigitalWrite, err = config.OpenService(
-		ctx, config.ServiceConfig[DigitalWriteConfig, *DigitalWriteConfig]{
-			DB:         cfg.DB,
-			References: digitalWriteConfigReferences(),
-			Migrations: []gorp.Migration{
-				v3.DigitalWriteMigration,
-				v4.DigitalWriteMigration,
-				gorp.DanglingMigration(danglingDevices),
+}
+
+// digitalReadServiceConfig returns the config of the store of digital read tasks, whose
+// devices the service devices holds.
+func digitalReadServiceConfig(
+	cfg ServiceConfig,
+	devices *device.Service,
+) config.ServiceConfig[DigitalReadConfig, *DigitalReadConfig] {
+	return config.ServiceConfig[DigitalReadConfig, *DigitalReadConfig]{
+		DB:         cfg.DB,
+		References: digitalReadConfigReferences(),
+		Migrations: []gorp.Migration{
+			v3.DigitalReadMigration,
+			v4.DigitalReadMigration,
+			gorp.DanglingMigration(danglingDevices),
+			digitalReadSamplesMigration,
+		},
+		Points:          digitalReadPoints,
+		Instrumentation: cfg.Instrumentation,
+		Type:            "ni_digital_read",
+		Rates:           digitalReadRates,
+		LegacyVersion:   legacy.LastVersion,
+		Ladder:          versions.DigitalReadConfigLadder,
+		Legacy:          &legacy.Digital,
+		SetEntryKey:     (*DigitalReadConfig).SetKey,
+		PatchEntry:      (*DigitalReadConfig).Patch,
+		HashEntry:       (*DigitalReadConfig).HashContent,
+		HashReferences: hashDevices(
+			devices,
+			func(c *DigitalReadConfig) []DIChannel { return c.Channels },
+			func(ch DIChannel) (*device.Key, bool) {
+				return ch.Device, ch.Disabled
 			},
-			Instrumentation: cfg.Instrumentation,
-			Type:            "ni_digital_write",
-			Rates:           digitalWriteRates,
-			LegacyVersion:   legacy.LastVersion,
-			Ladder:          versions.DigitalWriteConfigLadder,
-			Legacy:          &legacy.Digital,
-			SetEntryKey:     (*DigitalWriteConfig).SetKey,
-			PatchEntry:      (*DigitalWriteConfig).Patch,
-			HashEntry:       (*DigitalWriteConfig).HashContent,
-			HashReferences: hashDevices(
-				s.Devices,
-				func(c *DigitalWriteConfig) []DOChannel { return c.Channels },
-				func(ch DOChannel) (*device.Key, bool) {
-					return ch.Device, ch.Disabled
-				},
-			),
-			HashedTables:  device.HashedTables(),
-			ValidateEntry: (*DigitalWriteConfig).Validate,
+		),
+		HashedTables: device.HashedTables(),
+		UpgradeEntry: fitDigitalRead,
+		ValidateEntry: func(c *DigitalReadConfig) error {
+			v := validate.New()
+			v.Exec(c.Validate)
+			v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
+			return v.Error()
 		},
-	); !ok(err, s.DigitalWrite) {
-		return nil, err
 	}
-	if s.Scanner, err = config.OpenService(
-		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
-			DB:              cfg.DB,
-			Instrumentation: cfg.Instrumentation,
-			Type:            "ni_scanner",
-			Rates:           scanRates,
-			LegacyVersion:   legacy.LastVersion,
-			Ladder:          versions.ScanConfigLadder,
-			Legacy:          &legacy.Scanner,
-			Migrations:      []gorp.Migration{v3.ScanMigration},
-			SetEntryKey:     (*ScanConfig).SetKey,
-			PatchEntry:      (*ScanConfig).Patch,
-			HashEntry:       (*ScanConfig).HashContent,
-			ValidateEntry:   (*ScanConfig).Validate,
+}
+
+// digitalWriteServiceConfig returns the config of the store of digital write tasks,
+// whose devices the service devices holds.
+func digitalWriteServiceConfig(
+	cfg ServiceConfig,
+	devices *device.Service,
+) config.ServiceConfig[DigitalWriteConfig, *DigitalWriteConfig] {
+	return config.ServiceConfig[DigitalWriteConfig, *DigitalWriteConfig]{
+		DB:         cfg.DB,
+		References: digitalWriteConfigReferences(),
+		Migrations: []gorp.Migration{
+			v3.DigitalWriteMigration,
+			v4.DigitalWriteMigration,
+			gorp.DanglingMigration(danglingDevices),
 		},
-	); !ok(err, s.Scanner) {
-		return nil, err
+		Points:          digitalWritePoints,
+		Instrumentation: cfg.Instrumentation,
+		Type:            "ni_digital_write",
+		Rates:           digitalWriteRates,
+		LegacyVersion:   legacy.LastVersion,
+		Ladder:          versions.DigitalWriteConfigLadder,
+		Legacy:          &legacy.Digital,
+		SetEntryKey:     (*DigitalWriteConfig).SetKey,
+		PatchEntry:      (*DigitalWriteConfig).Patch,
+		HashEntry:       (*DigitalWriteConfig).HashContent,
+		HashReferences: hashDevices(
+			devices,
+			func(c *DigitalWriteConfig) []DOChannel { return c.Channels },
+			func(ch DOChannel) (*device.Key, bool) {
+				return ch.Device, ch.Disabled
+			},
+		),
+		HashedTables:  device.HashedTables(),
+		ValidateEntry: (*DigitalWriteConfig).Validate,
 	}
-	return s, nil
+}
+
+// scanServiceConfig returns the config of the store of scan tasks.
+func scanServiceConfig(
+	cfg ServiceConfig,
+) config.ServiceConfig[ScanConfig, *ScanConfig] {
+	return config.ServiceConfig[ScanConfig, *ScanConfig]{
+		DB:              cfg.DB,
+		Instrumentation: cfg.Instrumentation,
+		Type:            "ni_scanner",
+		Rates:           scanRates,
+		LegacyVersion:   legacy.LastVersion,
+		Ladder:          versions.ScanConfigLadder,
+		Legacy:          &legacy.Scanner,
+		Migrations:      []gorp.Migration{v3.ScanMigration},
+		SetEntryKey:     (*ScanConfig).SetKey,
+		PatchEntry:      (*ScanConfig).Patch,
+		HashEntry:       (*ScanConfig).HashContent,
+		ValidateEntry:   (*ScanConfig).Validate,
+	}
 }
 
 // Close closes the service and releases the resources it holds. Close is not safe

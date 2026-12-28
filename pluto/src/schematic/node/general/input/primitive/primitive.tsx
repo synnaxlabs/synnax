@@ -35,7 +35,7 @@ interface PrimitiveProps extends Partial<
 
 export const Input = ({
   className,
-  value = null,
+  value,
   readback,
   orientation = "left",
   fillColor,

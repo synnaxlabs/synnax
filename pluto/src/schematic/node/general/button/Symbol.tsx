@@ -19,8 +19,8 @@ import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
 import { Primitive } from "@/schematic/node/general/button/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
+import { control as aetherControl } from "@/telem/control/aether";
 import { Button as BaseButton } from "@/vis/button";
-import { Command } from "@/vis/command";
 
 export const Symbol = ({
   nodeKey,
@@ -39,7 +39,7 @@ export const Symbol = ({
   },
 }: NodeProps<schematic.ButtonNodeConfig>): ReactElement => {
   const resolve = Color.useResolve();
-  const sink = Command.booleanSink(commandChannel);
+  const sink = aetherControl.setChannelValue({ channel: commandChannel });
   const { lost: taken, guard } = Control.usePart(nodeKey, name, [commandChannel]);
   const handlers = BaseButton.use({ aetherKey: nodeKey, sink, mode, guard });
   const deleted = Channel.useDeleted(commandChannel);

@@ -12,7 +12,9 @@
 package server_test
 
 import (
+	"fmt"
 	"math/bits"
+	"net"
 	"unsafe"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -25,9 +27,11 @@ import (
 )
 
 var _ = Describe("A port that Windows reserves", func() {
-	It("Should keep the error of Windows, because no program holds the port", func() {
+	It("Should keep the error of Windows, because no program holds the port", func(
+		ctx SpecContext,
+	) {
 		port := reservePort()
-		s, err := server.Serve(server.Config{
+		s, err := server.Open(ctx, server.Config{
 			Security: server.SecurityConfig{Insecure: new(true)},
 			Listeners: []server.Listener{{
 				Address:  xnet.Address{Host: "localhost", Port: &port},
@@ -40,6 +44,36 @@ var _ = Describe("A port that Windows reserves", func() {
 		Expect(inUse).To(BeFalse())
 	})
 })
+
+// bindSilently binds a TCP port on ip until the spec ends, does not listen on it, and
+// returns it.
+func bindSilently(ip net.IP) uint16 {
+	GinkgoHelper()
+	var (
+		family                   = windows.AF_INET6
+		address windows.Sockaddr = &windows.SockaddrInet6{Addr: [16]byte(ip.To16())}
+	)
+	if v4 := ip.To4(); v4 != nil {
+		family, address = windows.AF_INET, &windows.SockaddrInet4{Addr: [4]byte(v4)}
+	}
+	socket := MustSucceed(
+		windows.Socket(family, windows.SOCK_STREAM, windows.IPPROTO_TCP),
+	)
+	DeferCleanup(windows.Closesocket, socket)
+	Expect(windows.Bind(socket, address)).To(Succeed())
+	switch bound := MustSucceed(windows.Getsockname(socket)).(type) {
+	case *windows.SockaddrInet4:
+		return uint16(bound.Port)
+	case *windows.SockaddrInet6:
+		return uint16(bound.Port)
+	default:
+		Fail(fmt.Sprintf("the socket has the address %T", bound))
+		return 0
+	}
+}
+
+// portInUse reports whether err is the error of a bind that another socket prevents.
+func portInUse(err error) bool { return errors.Is(err, windows.WSAEADDRINUSE) }
 
 // reservePort reserves a TCP port in Windows until the spec ends, and returns it.
 func reservePort() uint16 {

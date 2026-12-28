@@ -24,6 +24,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
 )
 
+// DefaultUsername is the username of the root user when no setting gives another.
+const DefaultUsername = "synnax"
+
 // Flag names used for starting a Synnax Core.
 const (
 	FlagData                = "data"
@@ -111,12 +114,12 @@ func AddFlags(cmd *cobra.Command) {
 			"(ML-KEM groups only), or cnsa2 (ML-KEM-1024 groups and "+
 			"TLS_AES_256_GCM_SHA384 only)",
 	)
-	cmd.Flags().String(FlagUsername, "synnax", "Username for the admin user")
+	cmd.Flags().String(FlagUsername, DefaultUsername, "Username for the admin user")
 	cmd.Flags().String(
 		FlagPassword,
 		"",
 		"Password for the admin user. Without it, a new Core writes a random "+
-			"password to "+rootPasswordFilename+" in the data directory, or prints "+
+			"password to "+RootPasswordFilename+" in the data directory, or prints "+
 			"it to standard error with --mem",
 	)
 	cmd.Flags().Bool(

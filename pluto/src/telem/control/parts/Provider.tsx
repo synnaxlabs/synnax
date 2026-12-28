@@ -67,14 +67,12 @@ export const Provider = ({
 }: ProviderProps): ReactElement => {
   const [store] = useState(() => new Store());
   const { needsControlOf, status } = useContext();
-  const [, { states }, setState] = Aether.use({
+  const { reported: states } = Aether.useControlled({
     type: control.States.TYPE,
     schema: control.statesZ,
-    initialState: { states: [], needsControlOf, colors },
+    props: { needsControlOf, colors },
+    select: (state) => state.states,
   });
-  useEffect(() => {
-    setState((prev) => ({ ...prev, needsControlOf, colors }));
-  }, [needsControlOf, colors, setState]);
   const userKeys = userKeysOf(states);
   const { data: users } = User.useResultMultiple(
     userKeys.length === 0 ? null : { keys: userKeys },
@@ -91,8 +89,8 @@ export const Provider = ({
       virtual && concurrency === xControl.Concurrency.shared;
     store.setShared((channels ?? []).filter(isShared).map((ch) => ch.key));
   }, [store, channels]);
-  // Nobody took a part when this view released it, as from the toolbar, or when
-  // its writer ended.
+  // Nobody took a part when this view released it, as from the toolbar, or when its
+  // writer ended.
   useEffect(() => {
     if (status !== "released" && status !== "failed") return;
     store.expectReturn();

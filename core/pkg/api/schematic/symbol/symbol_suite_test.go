@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
@@ -55,6 +56,7 @@ var (
 	db        *gorp.DB
 	rbacSvc   *rbac.Service
 	groupSvc  *group.Service
+	projSvc   *project.Service
 	symbolSvc *symbol.Service
 	userSvc   *user.Service
 	apiSvc    *apisymbol.Service
@@ -86,6 +88,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db = DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
 	groupSvc = channeltestutil.OpenGroups(ctx, db)
+	projSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
 	passwordSvc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
 		Cipher:     secrettestutil.NewCipher(),
 		DB:         db,

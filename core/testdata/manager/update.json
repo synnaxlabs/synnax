@@ -5,6 +5,7 @@
   "step": "stop",
   "when_idle": false,
   "undo": false,
+  "refused": false,
   "process": 512,
   "started": "1766500000123000000",
   "updated": "1766500360000000000"
