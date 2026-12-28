@@ -159,7 +159,8 @@ nothing from before.
   only writer holds. The pass leaves that channel out, asks again for the rest of the
   group, and names it in the status.
 - **An error with no channel**: It ends the work of the pass for that rule, whose status
-  says why. The other rules go on.
+  says why. The other rules go on. When the Core cannot size all stored data, the pass
+  deletes nothing, and the Core logs why.
 - **Recording channels**: A delete keeps the newest sample of a recording channel, and
   the recording goes on.
 - **Time channels**: The delete takes the stamps that no channel uses any more. No rule
