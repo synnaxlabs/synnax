@@ -1156,7 +1156,8 @@ TEST_F(TestReadTask, testMissingNodeFillsNaN) {
     ASSERT_NIL(source->stop());
 }
 
-/// @brief it should read a scaled node as float64 and give its curve to the task, and
+/// @brief it should read a scaled node as float64 and give its curve and the channel
+/// of its raw readings to the task, and
 /// write NaN for a bad value only when the channel itself holds floats.
 TEST_F(TestReadTask, testReadsScaledNodes) {
     const auto scale = synnax::scale::testutil::line(0.5);
@@ -1167,9 +1168,12 @@ TEST_F(TestReadTask, testReadsScaledNodes) {
     );
     for (auto &ch: cfg["channels"])
         ch["scale"] = scale.key.to_string();
+    const auto raw = create_stored_channel(*this->ctx->client, x::telem::FLOAT64_T);
+    cfg["channels"][0]["raw"] = {{"channel", raw.key}};
     const auto source = this->create_source(cfg);
     for (const auto &input: source->inputs())
         EXPECT_TRUE(input.curve.has_value());
+    EXPECT_EQ(source->inputs().at(0).raw_ch.value().key, raw.key);
     ASSERT_NIL(source->start("start_cmd", this->cancel));
     x::breaker::Breaker breaker;
     x::telem::Frame fr;

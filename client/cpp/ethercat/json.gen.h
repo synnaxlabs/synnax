@@ -242,6 +242,7 @@ inline EntryReadChannel EntryReadChannel::parse(x::json::Parser parser) {
     result.data_type = parser.field<std::optional<::x::telem::DataType>>("data_type");
     result.calibrated = parser.field<bool>("calibrated", false);
     result.scale = parser.field<std::optional<::synnax::scale::Key>>("scale");
+    result.raw = parser.field<std::optional<::synnax::scale::RawReadings>>("raw");
     result.type = parser.field<std::string>("type");
     if (result.data_type.has_value() && !parser.field_has_err("data_type") &&
         result.data_type->name().empty())
@@ -258,6 +259,7 @@ inline x::json::json EntryReadChannel::to_json() const {
     if (this->data_type.has_value()) j["data_type"] = *this->data_type;
     j["calibrated"] = this->calibrated;
     if (this->scale.has_value()) j["scale"] = this->scale->to_json();
+    if (this->raw.has_value()) j["raw"] = this->raw->to_json();
     j["type"] = this->type;
     return j;
 }

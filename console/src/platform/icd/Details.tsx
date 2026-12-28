@@ -372,6 +372,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
         {scalable && binding != null && preview != null && (
           <Scale.Section
             path={readPath.bindings[i].scale}
+            rawPath={readPath.bindings[i].raw}
             channel={binding.channel}
             defaultName={preview.defaultName}
             unit={formatted.units}
