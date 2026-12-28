@@ -477,6 +477,42 @@ describe("task/Toolbar Arc rows", () => {
     expect(dotColor()).toBe(Status.VARIANT_COLORS.disabled);
   });
 
+  it("keeps the loading button of a task while the Core is unreachable", async () => {
+    const t = await createTask();
+    await client.statuses.set(
+      createTaskStatus({ owner: task.resourceID(t.key), variant: "loading" }),
+    );
+    const { setStatus } = await renderToolbar();
+    await screen.findByText(t.name);
+    // The dot of a loading task has a loading icon too.
+    const loadingButtons = () => {
+      const row = document.getElementById(t.key);
+      assertDefined(row, `no list item for ${t.name}`);
+      return row.querySelectorAll("button .lyra-icon--loading").length;
+    };
+    await waitFor(() => expect(loadingButtons()).toBe(1));
+    setStatus(UNREACHABLE_STATUS);
+    expect(loadingButtons()).toBe(1);
+  });
+
+  it("stops the data saving pulse while the Core is unreachable", async () => {
+    const t = await createTask({
+      config: { dataSavingDisabled: false },
+      running: true,
+    });
+    const { setStatus } = await renderToolbar();
+    await screen.findByText(t.name);
+    const button = () => {
+      const row = document.getElementById(t.key);
+      assertDefined(row, `no list item for ${t.name}`);
+      return getIconButton(row, "database");
+    };
+    const ACTIVE = "console-task__data-saving--active";
+    await waitFor(() => expect(button().classList).toContain(ACTIVE));
+    setStatus(UNREACHABLE_STATUS);
+    expect(button().classList).not.toContain(ACTIVE);
+  });
+
   it("leaves out an Arc that has no task", async () => {
     const unbound = await createArc();
     const { arc: bound } = await createBoundArc();
