@@ -17,7 +17,7 @@ import {
   TimeStamp,
 } from "@synnaxlabs/x";
 
-import type { channel } from "@/channel";
+import { channel } from "@/channel";
 import type { dynamic } from "@/framer/cache/dynamic";
 import { grid } from "@/framer/cache/grid";
 import { insertion } from "@/framer/cache/insertion";
@@ -414,14 +414,19 @@ export class Raw implements Block {
   }
 
   /**
-   * Drops the fetched samples, so reads fetch the block again. The stamps that came
-   * with other channels' samples stay, since those samples keep their times.
+   * Drops the fetched samples, so reads fetch the block again. Every stamp of a stored
+   * clock stays, since the Core never changes one and other channels' samples can need
+   * it. On the clock of a calculation only those that came with such samples stay.
    * @returns true if the block held fetched samples or coverage.
    */
   expire(): boolean {
     if (this._fetched.size === 0 && this.coveredEnd.equals(this.range.start))
       return false;
+    const stamps = channel.isCalculationClock(this.channel)
+      ? []
+      : this.fetchedOf(this.channel);
     this._fetched.clear();
+    stamps.forEach((s) => this.addStamps(s));
     this.known.clear();
     this.coveredStart = this.range.start;
     this.coveredEnd = this.range.start;
@@ -492,6 +497,11 @@ export class Raw implements Block {
    */
   addStamps(stamps: Series): void {
     if (stamps.length === 0) return;
+    // A slice of a read's stamps keeps the time range of the whole read.
+    const { data } = stamps;
+    stamps = derive(stamps, {
+      timeRange: new TimeRange(BigInt(data[0]), BigInt(data[data.length - 1]) + 1n),
+    });
     const own = this.fetchedOf(this.channel);
     const live = this.buffer?.leadingBuffer;
     const held = (s: Series): boolean => holds(s, stamps);
