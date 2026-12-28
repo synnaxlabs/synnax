@@ -113,7 +113,7 @@ func (s *sender) store(ctx context.Context, keys channel.Keys, seconds ...int64)
 		ControlSubject: control.Subject{Name: "Recorder"},
 	}))
 	fr := framer.Frame{}.Append(
-		w.Clocks()[0],
+		w.Clocks()[keys[0]],
 		telem.NewSeriesSecondsTSV(lo.Map(
 			seconds,
 			func(s int64, _ int) telem.TimeStamp { return telem.TimeStamp(s) },
@@ -448,6 +448,7 @@ var _ = Describe("Copy", func() {
 		var (
 			keys channel.Keys
 			t    task.Task
+			stop func()
 		)
 		// copyFirst starts a task that copied its first sample to to.
 		copyFirst := func(ctx context.Context, to testutil.Core) {
@@ -462,7 +463,8 @@ var _ = Describe("Copy", func() {
 				),
 				Sources: []copy.Source{{Every: 1}},
 			})
-			DeferCleanup(here.start(ctx, t))
+			stop = here.start(ctx, t)
+			DeferCleanup(func() { stop() })
 			here.arrive(ctx, to, keys, 1)
 		}
 		warn := func(ctx context.Context, message string) {
@@ -485,15 +487,17 @@ var _ = Describe("Copy", func() {
 
 		It("Should say while another writer has control there", func(ctx SpecContext) {
 			copyFirst(ctx, other)
+			stop()
 			held := MustSucceed(here.copyOf(ctx, other, keys[0]))
+			// Of two writers with one authority, the one that opened first has control.
 			operator := MustSucceed(other.Framer.OpenWriter(
 				context.WithoutCancel(ctx),
 				framer.WriterConfig{
 					Keys:           channel.Keys{held.Key()},
 					ControlSubject: control.Subject{Name: "Operator"},
-					Authorities:    []control.Authority{255},
 				},
 			))
+			stop = here.start(ctx, t)
 			here.store(ctx, keys, 2)
 			warn(ctx, "Another writer controls copies on Core C")
 			Expect(operator.Close()).To(Succeed())
