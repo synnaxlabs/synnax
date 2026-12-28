@@ -736,13 +736,20 @@ var _ = Describe("HTTP", func() {
 				refusal := func(method, path string) string {
 					GinkgoHelper()
 					if method == http.MethodGet {
-						conn, _ := MustSucceed2(fhttptestutil.Dial(
+						conn, res, err := fhttptestutil.Dial(
 							context.Background(),
 							websocket.DefaultDialer,
 							"ws"+strings.TrimPrefix(srv.URL, "http")+path,
 							headers,
-						))
-						_, data := MustSucceed2(conn.ReadMessage())
+						)
+						if res.StatusCode == http.StatusBadRequest {
+							// A raw route answers like a unary one.
+							Expect(err).To(MatchError(websocket.ErrBadHandshake))
+							var pld errors.Payload
+							Expect(json.Unmarshal(res.Body, &pld)).To(Succeed(), path)
+							return pld.Type
+						}
+						_, data := MustSucceed2(MustSucceed(conn, err).ReadMessage())
 						Expect(conn.Close()).To(Succeed())
 						var msg fhttp.WSMessage[struct{}]
 						Expect(json.Unmarshal(data, &msg)).To(Succeed())

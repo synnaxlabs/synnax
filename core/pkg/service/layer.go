@@ -79,6 +79,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
+	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/logix"
 	"github.com/synnaxlabs/synnax/pkg/service/metrics"
@@ -342,6 +343,8 @@ type Layer struct {
 	KV *kv.Service
 	// Project is for working with Projects.
 	Project *project.Service
+	// Link stores the links of this Core to other Cores.
+	Link *link.Service
 	// Commit is for working with the commit that each unit last applied.
 	Commit *commit.Service
 	// Git is for working with the Git repository of the Core.
@@ -532,6 +535,7 @@ func (l *Layer) Run(ctx context.Context) error {
 	g.Go(func() error { return l.Framer.Run(ctx) })
 	g.Go(func() error { return l.Arc.Run(ctx) })
 	g.Go(func() error { return l.siftFactory.Run(ctx) })
+	g.Go(func() error { return l.Link.Run(ctx) })
 	return g.Wait()
 }
 
@@ -1655,6 +1659,19 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.RTSP) {
 		return nil, err
 	}
+	if l.Link, err = link.OpenService(ctx, link.ServiceConfig{
+		Instrumentation: cfg.Child("link"),
+		DB:              cfg.Distribution.DB,
+		Core:            l.Core,
+		Status:          l.Status,
+		Secret:          l.Secret,
+		Certificate:     l.Certificate,
+		Rack:            coreRack.Key,
+		Signals:         l.Signals,
+		PlaintextServed: new(cfg.CA == nil),
+	}); !ok(err, l.Link) {
+		return nil, err
+	}
 	if l.Sift, err = sift.OpenService(ctx, sift.ServiceConfig{
 		Instrumentation: cfg.Child("sift"),
 		DB:              cfg.Distribution.DB,
@@ -1768,6 +1785,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeChannel:         l.Channel.Resources(),
 			resource.TypeColor:           l.Color.Resources(),
 			resource.TypeCommit:          l.Commit.Resources(),
+			resource.TypeCoreLink:        l.Link.Resources(),
 			resource.TypeEnumeration:     l.Enumeration.Resources(),
 			resource.TypeEtherCATMaster:  l.EtherCAT.Masters.Resources(),
 			resource.TypeEtherCATSlave:   l.EtherCAT.Slaves.Resources(),

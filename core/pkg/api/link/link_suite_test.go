@@ -1,0 +1,82 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package link_test
+
+import (
+	"testing"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	apilink "github.com/synnaxlabs/synnax/pkg/api/link"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+func TestAPILink(t *testing.T) {
+	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
+	RunSpecs(t, "API Link Suite", SuiteConfig())
+}
+
+var _ = ShouldNotLeakGoroutinesPerSpec()
+
+var (
+	db     *gorp.DB
+	svc    *service.Layer
+	apiSvc *apilink.Service
+	// apiKey is a secret that every link of the suite names.
+	apiKey secret.Key
+	// These handlers run their routes as the API layer binds them.
+	create freighter.UnaryHandler[
+		apilink.CreateRequest,
+		apilink.CreateResponse,
+	]
+	retrieve freighter.UnaryHandler[
+		apilink.RetrieveRequest,
+		apilink.RetrieveResponse,
+	]
+	dispatch freighter.UnaryHandler[apilink.DispatchRequest, struct{}]
+	del      freighter.UnaryHandler[apilink.DeleteRequest, struct{}]
+)
+
+var _ = BeforeSuite(func(ctx SpecContext) {
+	ShouldNotLeakGoroutines()
+	node := testutil.NewNode(ctx)
+	db = node.DB
+	svc = MustOpenContext(layer.Open(ctx, node))
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		s := secret.Secret{Variant: secret.StoredSecret{
+			Base: secret.Base{Name: uuid.New().String()},
+		}}
+		if err := svc.Secret.NewWriter(tx).Create(ctx, &s, []byte("key")); err != nil {
+			return err
+		}
+		apiKey = s.Base().Key
+		return svc.Core.NewWriter(tx).Rename(ctx, "Core B")
+	})).To(Succeed())
+	apiSvc = MustSucceed(apilink.NewService(apilink.ServiceConfig{
+		Link:   svc.Link,
+		Status: svc.Status,
+	}))
+	binder := apitestutil.NewBinder(node.DB, svc)
+	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
+	dispatch = bind.Write(binder, apiSvc.Dispatch)
+	del = bind.Write(binder, apiSvc.Delete)
+	retrieve = bind.Read(binder, apiSvc.Retrieve)
+})

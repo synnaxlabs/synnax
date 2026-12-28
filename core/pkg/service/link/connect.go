@@ -1,0 +1,520 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package link
+
+import (
+	"context"
+	"crypto/tls"
+	"net"
+	nethttp "net/http"
+	"reflect"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/synnaxlabs/freighter/http"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/link/conn"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctls "github.com/synnaxlabs/synnax/pkg/service/tls"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/synnax/pkg/version"
+	"github.com/synnaxlabs/x/breaker"
+	"github.com/synnaxlabs/x/errors"
+	xnet "github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/telem"
+	xtime "github.com/synnaxlabs/x/time"
+	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
+)
+
+const (
+	// defaultPort is the port of a Core whose address names none.
+	defaultPort = 9090
+	// maxRetryInterval is the longest wait before a Core dials again.
+	maxRetryInterval = 10 * time.Second
+	// settleTime is how long a link must live before the wait starts again at its
+	// shortest. A Core that accepts and ends at once would get a try each second.
+	settleTime = 10 * time.Second
+	// openTimeout bounds each attempt to open a link.
+	openTimeout = 10 * time.Second
+	// serveParam is the query parameter of a connection over which the Core that dials
+	// serves its API.
+	serveParam = "serve"
+	// messageDown is the message of the status of a link that is not connected.
+	messageDown = "Not connected"
+)
+
+// peer keeps one stored link connected while Run holds it.
+type peer struct {
+	// link gets a new name while the peer lives. A new route or secret ends the peer.
+	link   atomic.Pointer[Link]
+	caller *conn.Caller
+	// ctx ends when the link changes, when it is deleted, or when Run ends.
+	ctx    context.Context
+	cancel context.CancelFunc
+	// refusal is the ErrRelease for which the link is not connected, or nil.
+	refusal atomic.Pointer[error]
+	// token is the login for each try to dial, until the other Core refuses it. Only
+	// the goroutine that dials uses it. A login for each try would store a session on
+	// the other Core each time.
+	token string
+	// reported is the last status that report stored. Reports of a peer never overlap.
+	reported Status
+	// done closes when the peer dials no more. It is nil when the other Core dials.
+	done chan struct{}
+}
+
+// canHold reports whether p can stay connected for l.
+func (p *peer) canHold(l Link) bool {
+	held := p.link.Load()
+	return held.Secret == l.Secret && reflect.DeepEqual(held.Route, l.Route)
+}
+
+// Run keeps each stored link connected until ctx ends. Call it once.
+func (s *Service) Run(ctx context.Context) error {
+	changed := make(chan struct{}, 1)
+	notify := func() {
+		select {
+		case changed <- struct{}{}:
+		default:
+		}
+	}
+	notify()
+	defer s.table.Observe().OnChange(func(
+		context.Context,
+		gorp.TxReader[Key, *Link],
+	) {
+		notify()
+	})()
+	retry, err := s.newRetry()
+	if err != nil {
+		return err
+	}
+	var dialing sync.WaitGroup
+	defer dialing.Wait()
+	defer s.keep(ctx, &dialing, nil)
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-changed:
+		}
+		var links []Link
+		if err := s.NewRetrieve().Entries(&links).Exec(ctx, s.cfg.DB); err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			s.cfg.L.Error("failed to read the links", zap.Error(err))
+			if !retry.Wait(ctx) {
+				return nil
+			}
+			notify()
+			continue
+		}
+		retry.Reset()
+		s.keep(ctx, &dialing, links)
+	}
+}
+
+// newRetry returns the breaker that waits before this Core tries again.
+func (s *Service) newRetry() (breaker.Breaker, error) {
+	return breaker.NewBreaker(breaker.Config{
+		BaseInterval: time.Second,
+		Scale:        2,
+		MaxInterval:  maxRetryInterval,
+		MaxRetries:   breaker.InfiniteRetries,
+		Clock:        s.cfg.Clock,
+	})
+}
+
+// keep starts a peer for each of links that has none which can hold it, and ends every
+// other peer. It does not wait for one that ends, because a dead line can hold it up.
+func (s *Service) keep(ctx context.Context, dialing *sync.WaitGroup, links []Link) {
+	wanted, ending := s.endPeers(links)
+	for key, l := range wanted {
+		p := &peer{caller: conn.NewCaller(s.cfg.Instrumentation)}
+		p.link.Store(&l)
+		p.ctx, p.cancel = context.WithCancel(ctx)
+		route, isDialing := l.Route.Variant.(DialRoute)
+		// The stored status can still say that the link is connected. Nothing else can
+		// report on p before it is in the map.
+		if isDialing {
+			p.done = make(chan struct{})
+			s.report(p, errConnecting)
+		} else {
+			s.report(p, errWaiting)
+		}
+		s.peers.Lock()
+		s.peers.byKey[key] = p
+		s.peers.Unlock()
+		if !isDialing {
+			continue
+		}
+		dialing.Go(func() {
+			defer close(p.done)
+			// The other Core refuses a second connection of one link.
+			if ended, ok := ending[key]; ok {
+				<-ended
+			}
+			s.dialUntilStopped(p, route)
+		})
+	}
+}
+
+// endPeers ends each peer that can hold none of links. It returns the links that need a
+// new peer, and what closes when an ended peer dials no more.
+func (s *Service) endPeers(links []Link) (map[Key]Link, map[Key]<-chan struct{}) {
+	wanted := make(map[Key]Link, len(links))
+	for _, l := range links {
+		wanted[l.Key] = l
+	}
+	ending := make(map[Key]<-chan struct{})
+	s.peers.Lock()
+	defer s.peers.Unlock()
+	for key, p := range s.peers.byKey {
+		if l, ok := wanted[key]; ok && p.canHold(l) {
+			p.link.Store(&l)
+			delete(wanted, key)
+			continue
+		}
+		p.cancel()
+		if p.done != nil {
+			ending[key] = p.done
+		}
+		delete(s.peers.byKey, key)
+	}
+	return wanted, ending
+}
+
+func (s *Service) dialUntilStopped(p *peer, route DialRoute) {
+	retry, err := s.newRetry()
+	if err != nil {
+		s.report(p, err)
+		return
+	}
+	for {
+		var up time.Time
+		s.report(p, s.dial(p, route, func() { up = s.cfg.Clock.Now() }))
+		if !up.IsZero() && s.cfg.Clock.Now().Sub(up) >= settleTime {
+			retry.Reset()
+		}
+		if !retry.Wait(p.ctx) {
+			return
+		}
+	}
+}
+
+// dial opens the link of p and holds it until it ends. It returns why it ended.
+func (s *Service) dial(p *peer, route DialRoute, onUp func()) error {
+	opening, cancel := context.WithTimeout(p.ctx, openTimeout)
+	defer cancel()
+	cfg := conn.DialConfig{
+		Address: xnet.HostPort(route.Address, defaultPort),
+		URL:     connectPath,
+		Errors:  s.errs,
+	}
+	scheme := "http://"
+	if t, ok := route.Transport.Variant.(svctls.TLSTransport); ok {
+		var err error
+		if cfg.TLS, err = svctls.ClientConfig(
+			opening, s.cfg.DB, s.cfg.Certificate, t.TLS,
+		); err != nil {
+			return err
+		}
+		scheme = "https://"
+	}
+	if err := s.introduce(opening, p, scheme+cfg.Address, cfg.TLS); err != nil {
+		return err
+	}
+	cfg.Header = nethttp.Header{"Authorization": {"Bearer " + p.token}}
+	calls, err := conn.Dial(opening, cfg)
+	if err != nil {
+		if errors.Is(err, auth.ErrAuth) {
+			p.token = ""
+		}
+		return err
+	}
+	g, ctx := errgroup.WithContext(p.ctx)
+	hold := func(c *conn.Conn, use func() error) {
+		g.Go(func() error {
+			defer context.AfterFunc(ctx, func() { s.close(c) })()
+			return use()
+		})
+	}
+	up := func() error {
+		onUp()
+		s.report(p, nil)
+		return nil
+	}
+	if route.TwoWay {
+		cfg.URL += "?" + serveParam + "=true"
+		served, err := conn.Dial(opening, cfg)
+		if err != nil {
+			return errors.Combine(err, calls.Close())
+		}
+		hold(served, func() error { return s.listener.Serve(served) })
+	}
+	hold(calls, func() error { return p.caller.Use(calls, up) })
+	return g.Wait()
+}
+
+// introduce checks the release of the Core at url, and logs in to it when p has no
+// token.
+func (s *Service) introduce(
+	ctx context.Context,
+	p *peer,
+	url string,
+	tlsCfg *tls.Config,
+) error {
+	transport := &nethttp.Transport{TLSClientConfig: tlsCfg}
+	defer transport.CloseIdleConnections()
+	client, err := s.reach(ctx, p, url, transport)
+	if err != nil || p.token != "" {
+		return err
+	}
+	p.token, err = s.logIn(ctx, p, client)
+	return err
+}
+
+// reach returns a client of the Core that transport reaches, once it runs a release
+// that this one can work with.
+func (s *Service) reach(
+	ctx context.Context,
+	p *peer,
+	url string,
+	transport nethttp.RoundTripper,
+) (*http.Client, error) {
+	client, err := http.NewClient(http.ClientConfig{
+		Transport: transport, Errors: s.errs, URL: url,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return client, checkRelease(ctx, client, p.link.Load().Name, version.Get())
+}
+
+// logIn logs in to the Core that client calls with the key of the link of p. The
+// session can only show which Core this is.
+func (s *Service) logIn(
+	ctx context.Context,
+	p *peer,
+	client *http.Client,
+) (string, error) {
+	name, ok, err := s.cfg.Core.Name(ctx, s.cfg.DB)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "", errNameless
+	}
+	keys, err := s.cfg.Secret.Reveal(ctx, s.cfg.DB, p.link.Load().Secret)
+	if err != nil {
+		return "", err
+	}
+	return logIn(ctx, client, keys[p.link.Load().Secret], auth.Scope{Name: name})
+}
+
+// Accept takes the connection that another Core opens with r, and holds it until it
+// ends or the context of r does. The other Core logged in as u.
+//
+// The other Core calls this one over the connection, unless the serve parameter is
+// true. This Core then calls the other one, which it allows only for a link that names
+// u. Accept returns a validation error while another connection of u lives that calls
+// the same way: with one key on two Cores, each would end the connection of the other.
+func (s *Service) Accept(
+	w nethttp.ResponseWriter,
+	r *nethttp.Request,
+	u user.Key,
+) error {
+	isServed := r.URL.Query().Get(serveParam) == "true"
+	leave, ok := s.enter(visitor{user: u, isServed: isServed})
+	if !ok {
+		return errors.Wrap(
+			validate.ErrValidation, "another Core is connected as this user",
+		)
+	}
+	defer leave()
+	if !isServed {
+		c, err := conn.Accept(w, r, xtime.Uptime)
+		if err != nil {
+			return err
+		}
+		defer context.AfterFunc(r.Context(), func() { s.close(c) })()
+		s.logEnd("another Core disconnected", s.listener.Serve(c))
+		return nil
+	}
+	p, ok := s.answering(u)
+	if !ok {
+		return validate.PathedError(errors.Wrap(
+			validate.ErrValidation, "no link of this Core answers the user",
+		), serveParam)
+	}
+	c, err := conn.Accept(w, r, xtime.Uptime)
+	if err != nil {
+		return err
+	}
+	defer context.AfterFunc(r.Context(), func() { s.close(c) })()
+	defer context.AfterFunc(p.ctx, func() { s.close(c) })()
+	err = p.caller.Use(c, func() error {
+		ctx, cancel := context.WithTimeout(p.ctx, openTimeout)
+		defer cancel()
+		client, err := s.reach(ctx, p, "http://core", p.caller)
+		if err != nil {
+			return err
+		}
+		if _, err := s.logIn(ctx, p, client); err != nil {
+			return err
+		}
+		s.report(p, nil)
+		return nil
+	})
+	s.report(p, err)
+	return nil
+}
+
+// visitor names one connection that another Core can have to this one.
+type visitor struct {
+	user user.Key
+	// isServed is true when this Core calls the other one over the connection.
+	isServed bool
+}
+
+// enter returns false while v is connected. The caller must call leave when the
+// connection of v ends.
+func (s *Service) enter(v visitor) (leave func(), ok bool) {
+	s.visitors.Lock()
+	defer s.visitors.Unlock()
+	if s.visitors.connected.Contains(v) {
+		return nil, false
+	}
+	s.visitors.connected.Add(v)
+	return func() {
+		s.visitors.Lock()
+		defer s.visitors.Unlock()
+		s.visitors.connected.Remove(v)
+	}, true
+}
+
+// answering returns the peer of the link that u opens.
+func (s *Service) answering(u user.Key) (*peer, bool) {
+	s.peers.Lock()
+	defer s.peers.Unlock()
+	for _, p := range s.peers.byKey {
+		if r, ok := p.link.Load().Route.Variant.(AnswerRoute); ok && r.User == u {
+			return p, true
+		}
+	}
+	return nil, false
+}
+
+// Listener returns the connections over which other Cores call this one. The caller
+// must serve them, and close the Listener.
+func (s *Service) Listener() net.Listener { return s.listener }
+
+// Transport returns what sends requests to the other Core of the link with key. A
+// request fails with ErrDown or ErrRelease when it never left this Core, and with an
+// error that wraps freighter.ErrInterrupted when the other Core may have acted on it.
+func (s *Service) Transport(key Key) nethttp.RoundTripper {
+	return transport{svc: s, key: key}
+}
+
+type transport struct {
+	svc *Service
+	key Key
+}
+
+// RoundTrip implements http.RoundTripper.
+func (t transport) RoundTrip(r *nethttp.Request) (*nethttp.Response, error) {
+	t.svc.peers.Lock()
+	p, ok := t.svc.peers.byKey[t.key]
+	t.svc.peers.Unlock()
+	if !ok {
+		if r.Body != nil {
+			return nil, errors.Combine(ErrDown, r.Body.Close())
+		}
+		return nil, ErrDown
+	}
+	res, err := p.caller.RoundTrip(r)
+	if err == nil {
+		return res, nil
+	}
+	if refusal := p.refusal.Load(); refusal != nil && errors.Is(err, conn.ErrDown) {
+		return nil, *refusal
+	}
+	return nil, nameError(err, p.link.Load().Name)
+}
+
+// report sets the status of the link of p: connected, or why it is not. It leaves a
+// status that says the same, so the time of a status says since when it holds.
+func (s *Service) report(p *peer, cause error) {
+	if p.ctx.Err() != nil {
+		return
+	}
+	if errors.Is(cause, ErrRelease) {
+		p.refusal.Store(&cause)
+	} else {
+		p.refusal.Store(nil)
+	}
+	st := Status{
+		Owner:   new(p.link.Load().ResourceID()),
+		Name:    p.link.Load().Name,
+		Time:    telem.NewTimeStamp(s.cfg.Clock.Now()),
+		Variant: status.VariantSuccess,
+		Message: "Connected",
+		Details: StatusDetails{Link: p.link.Load().Key, Connected: true},
+	}
+	if cause != nil {
+		st.Variant, st.Message = status.VariantWarning, messageDown
+		st.Description = describe(cause, st.Name)
+		st.Details.Connected = false
+	}
+	if st.Variant == p.reported.Variant && st.Message == p.reported.Message &&
+		st.Description == p.reported.Description {
+		return
+	}
+	if cause != nil {
+		s.cfg.L.Info(
+			"a link is not connected",
+			zap.String("link", st.Name),
+			zap.Error(cause),
+		)
+	}
+	if err := s.cfg.DB.WithTx(p.ctx, func(tx gorp.Tx) error {
+		// A rename can commit before p holds the new name.
+		var stored Link
+		if err := s.NewRetrieve().
+			Where(MatchKeys(st.Details.Link)).
+			Entry(&stored).
+			Exec(p.ctx, tx); err != nil {
+			return err
+		}
+		st.Name = stored.Name
+		return s.cfg.Status.NewWriter(tx).Set(p.ctx, &st)
+	}); err != nil {
+		if p.ctx.Err() == nil {
+			s.cfg.L.Error("failed to set the status of a link", zap.Error(err))
+		}
+		return
+	}
+	p.reported = st
+}
+
+func (s *Service) close(c *conn.Conn) {
+	s.logEnd("failed to close the connection of a link", c.Close())
+}
+
+func (s *Service) logEnd(msg string, err error) {
+	if err = errors.Skip(err, net.ErrClosed); err != nil {
+		s.cfg.L.Info(msg, zap.Error(err))
+	}
+}

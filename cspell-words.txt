@@ -41,6 +41,7 @@ apiinstallation
 apikey
 apikv
 apilabel
+apilink
 apilicense
 apilineplot
 apilog
@@ -198,6 +199,7 @@ crdt
 crio
 cryopump
 cryptenroll
+cryptotls
 cryptsetup
 crypttab
 cschkpt
@@ -865,6 +867,7 @@ svcs
 svcscale
 svcserver
 svctestutil
+svctls
 swaggo
 swiftshader
 symboltest

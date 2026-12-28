@@ -59,6 +59,7 @@ import (
 	labjackdevice "github.com/synnaxlabs/synnax/pkg/api/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
+	"github.com/synnaxlabs/synnax/pkg/api/link"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
 	logixcontroller "github.com/synnaxlabs/synnax/pkg/api/logix/controller"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
@@ -424,6 +425,15 @@ type Transport struct {
 	MQTTBrokerDispatch freighter.UnaryServer[mqttbroker.DispatchRequest, struct{}]
 	MQTTBrokerDelete   freighter.UnaryServer[mqttbroker.DeleteRequest, struct{}]
 
+	// LINK
+	LinkCreate   freighter.UnaryServer[link.CreateRequest, link.CreateResponse]
+	LinkRetrieve freighter.UnaryServer[link.RetrieveRequest, link.RetrieveResponse]
+	LinkDispatch freighter.UnaryServer[link.DispatchRequest, struct{}]
+	LinkDelete   freighter.UnaryServer[link.DeleteRequest, struct{}]
+	// LinkConnect is the route over which another Core opens a link. The transport
+	// binds its handler, which needs the request itself.
+	LinkConnect freighter.Transport
+
 	// SIFT ENVIRONMENT
 	SiftEnvironmentCreate freighter.UnaryServer[
 		environment.CreateRequest,
@@ -666,6 +676,7 @@ type Layer struct {
 	namer           *channel.Namer
 	config          config.LayerConfig
 
+	Link            *link.Service
 	SiftEnvironment *environment.Service
 	TCPServer       *tcpserver.Service
 	UDPSocket       *udpsocket.Service
@@ -1000,6 +1011,13 @@ func (l *Layer) BindTo(t Transport) {
 		t.EtherCATSlaveRetrieve,
 		t.EtherCATSlaveDispatch,
 		t.EtherCATSlaveDelete,
+
+		// LINK
+		t.LinkCreate,
+		t.LinkRetrieve,
+		t.LinkDispatch,
+		t.LinkDelete,
+		t.LinkConnect,
 
 		// SIFT ENVIRONMENT
 		t.SiftEnvironmentCreate,
@@ -1526,6 +1544,12 @@ func (l *Layer) BindTo(t Transport) {
 	t.EtherCATSlaveDispatch.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Dispatch))
 	t.EtherCATSlaveDelete.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Delete))
 
+	// LINK
+	bind.Create(l.binder, t.LinkCreate, l.Link.Create, l.Link.Replay())
+	bind.Retrieve(l.binder, t.LinkRetrieve, l.Link.Retrieve)
+	t.LinkDispatch.BindHandler(bind.Write(l.binder, l.Link.Dispatch))
+	t.LinkDelete.BindHandler(bind.Write(l.binder, l.Link.Delete))
+
 	// SIFT ENVIRONMENT
 	bind.Create(
 		l.binder,
@@ -2042,6 +2066,12 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	if l.HTTPServer, err = httpserver.NewService(httpserver.ServiceConfig{
 		Server: cfg.Service.HTTP.Servers,
+		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.Link, err = link.NewService(link.ServiceConfig{
+		Link:   cfg.Service.Link,
 		Status: cfg.Service.Status,
 	}); err != nil {
 		return nil, err

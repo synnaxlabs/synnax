@@ -1,0 +1,155 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/secret"
+import "schemas/synnax/status"
+import "schemas/synnax/tls"
+import "schemas/synnax/user"
+import "schemas/x/filter"
+import "schemas/x/net"
+import "schemas/x/patch"
+
+@go output "core/pkg/service/link"
+@py output "client/py/synnax/link"
+@ts output "client/ts/src/link"
+
+Key = uuid {
+    @doc value "uniquely identifies a link."
+}
+
+Route union on type {
+    dial {
+        address   net.Address   {
+            @doc value """
+                is the address of the port that serves the Console of the other Core.
+                Absent port takes 9090.
+            """
+        }
+        transport tls.Transport = tls {
+            @doc value """
+                is how this Core connects to the other one, and which certificates it
+                trusts.
+            """
+        }
+        two_way   bool = false {
+            @doc value """
+                is true when the other Core may also call this one. Each call logs in
+                here, so it can do what its user can do.
+            """
+        }
+
+        @doc value "is a link that this Core opens."
+    }
+    answer {
+        user user.Key {
+            @doc value     """
+                is the user that the other Core logs in as to open the link. A user
+                opens at most one link.
+            """
+            @ref kind      use
+            @ref on_delete restrict
+            @ref unique
+        }
+
+        @doc value "is a link that the other Core opens."
+    }
+
+    @doc value  "is which of the two Cores opens the connection of a link."
+    @go marshal
+}
+
+StatusDetails struct {
+    link      Key  {
+        @doc value "is the key of the link."
+    }
+    connected bool = false {
+        @doc value "is true while the two Cores are connected."
+    }
+
+    @doc value "identifies the link that a status pertains to."
+}
+
+Status = status.Status<StatusDetails> {
+    @doc value "is the connection status of a link."
+}
+
+Link struct {
+    key    Key = create {
+        @doc value "uniquely identifies the link."
+        @key
+    }
+    name   string     {
+        @doc value         "is a human-readable name for the link."
+        @filter
+        @index sibling
+        @index sorted
+        @patch
+        @search
+        @validate required
+    }
+    route  Route      {
+        @doc value "is which Core opens the connection, and how."
+        @patch
+    }
+    secret secret.Key {
+        @doc value         """
+            is the secret that holds the API key with which this Core logs in to the
+            other one.
+        """
+        @patch
+        @ref kind          use
+        @ref on_delete     restrict
+        @ref same          rack
+        @validate required
+    }
+    status Status?    {
+        @doc value  "is the current connection status of the link."
+        @go marshal omit
+        @include
+    }
+
+    action Create {
+        link Link
+
+        @doc value """
+            replaces the link with the given created state. Emitted by the Core when a
+            link is created; clients never dispatch it.
+        """
+    }
+
+    action Set = patch.Set
+
+    action Remove = patch.Remove
+
+    action Insert = patch.Insert
+
+    action Move = patch.Move
+
+    @create
+    @doc value     """
+        connects this Core to another one, so that a person on either of them can use
+        the data and the schematics of the other.
+    """
+    @go entry      "core_link"
+    @go marshal
+    @go migrate
+    @resource type "core_link"
+    @retrieve
+}
+
+Where filter Link {
+    key
+    name
+    users user.Key[] {
+        @doc value "matches the links that any of the given users opens."
+    }
+
+    @doc value         "is a filter that selects links."
+    @go request_output "core/pkg/api/link"
+}

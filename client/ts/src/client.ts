@@ -63,6 +63,7 @@ import { label } from "@/label";
 import { labjack } from "@/labjack";
 import { license } from "@/license";
 import { lineplot } from "@/lineplot";
+import { link } from "@/link";
 import { log } from "@/log";
 import { logix } from "@/logix";
 import { modbus } from "@/modbus";
@@ -321,6 +322,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   channel: changes(channel.ACTION_CHANNEL_NAME, channel.DELETE_CHANNEL_NAME),
   color: changes(color.ACTION_CHANNEL_NAME, color.DELETE_CHANNEL_NAME),
   commit: null,
+  core_link: changes(link.ACTION_CHANNEL_NAME, link.DELETE_CHANNEL_NAME),
   device: null,
   enumeration: changes(
     enumeration.ACTION_CHANNEL_NAME,
@@ -435,6 +437,7 @@ export default class Synnax extends framer.Client {
   readonly statuses: status.Client;
   readonly tasks: task.Client;
   readonly racks: rack.Client;
+  readonly links: link.Client;
   readonly ethercat: ethercat.Client;
   readonly http: http.Client;
   readonly kafka: kafka.Client;
@@ -794,6 +797,7 @@ export default class Synnax extends framer.Client {
     this.ethercat = new ethercat.Client({ unary, cache, statuses: this.statuses });
     this.http = new http.Client({ unary, cache, statuses: this.statuses });
     this.kafka = new kafka.Client({ unary, cache, statuses: this.statuses });
+    this.links = new link.Client({ unary, cache, statuses: this.statuses });
     this.labjack = new labjack.Client({ unary, cache, statuses: this.statuses });
     this.mqtt = new mqtt.Client({ unary, cache, statuses: this.statuses });
     this.sift = new sift.Client({

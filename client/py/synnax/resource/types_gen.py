@@ -115,6 +115,8 @@ TYPE_COMMIT: Literal["commit"] = "commit"
 
 TYPE_SCALE: Literal["scale"] = "scale"
 
+TYPE_CORE_LINK: Literal["core_link"] = "core_link"
+
 
 Type = Literal[
     "arc",
@@ -168,4 +170,5 @@ Type = Literal[
     "logix_controller",
     "commit",
     "scale",
+    "core_link",
 ]

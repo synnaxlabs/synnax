@@ -42,11 +42,11 @@ type Role struct {
 // creates them.
 func Roles() []Role {
 	return []Role{
-		{Role: viewerRole, Policies: []policy.Policy{viewerPolicy}},
+		{Role: viewerRole, Policies: viewerPolicies},
 		{Role: driverRole, Policies: driverPolicies},
 		{Role: operatorRole, Policies: operatorPolicies},
 		{Role: engineerRole, Policies: engineerPolicies},
-		{Role: ownerRole, Policies: []policy.Policy{ownerPolicy}},
+		{Role: ownerRole, Policies: ownerPolicies},
 	}
 }
 
@@ -104,6 +104,10 @@ var allObjects = []resource.ID{
 	{Type: resource.TypeICD},
 }
 
+// linkObjects are in policies of their own. A type in allObjects would reach only the
+// Cores that start for the first time, because a stored policy never changes.
+var linkObjects = []resource.ID{{Type: resource.TypeCoreLink}}
+
 var (
 	ownerRoleName = "Owner"
 	ownerRole     = role.Role{
@@ -112,13 +116,23 @@ var (
 		Description: "Full control of deployment, including user registration and security.",
 		Internal:    true,
 	}
-	ownerPolicy = policy.Policy{
-		Key:      uuid.MustParse("8e362063-3593-40b9-9ac4-f00835e3699e"),
-		Role:     ownerKey,
-		Name:     ownerRoleName,
-		Objects:  allObjects,
-		Actions:  access.AllActions,
-		Internal: true,
+	ownerPolicies = []policy.Policy{
+		{
+			Key:      uuid.MustParse("8e362063-3593-40b9-9ac4-f00835e3699e"),
+			Role:     ownerKey,
+			Name:     ownerRoleName,
+			Objects:  allObjects,
+			Actions:  access.AllActions,
+			Internal: true,
+		},
+		{
+			Key:      uuid.MustParse("d3368530-c773-480e-beeb-5ede59afc133"),
+			Role:     ownerKey,
+			Name:     "Owner Link Access",
+			Objects:  linkObjects,
+			Actions:  access.AllActions,
+			Internal: true,
+		},
 	}
 )
 
@@ -197,6 +211,14 @@ var (
 				{Type: resource.TypePolicy},
 				{Type: resource.TypeBuiltin},
 			},
+			Actions:  []access.Action{access.ActionRetrieve},
+			Internal: true,
+		},
+		{
+			Key:      uuid.MustParse("53ddb43c-5905-4576-b020-f2a152effd9f"),
+			Role:     engineerKey,
+			Name:     "Engineer Link View Access",
+			Objects:  linkObjects,
 			Actions:  []access.Action{access.ActionRetrieve},
 			Internal: true,
 		},
@@ -353,6 +375,14 @@ var (
 			Actions:  []access.Action{access.ActionRetrieve},
 			Internal: true,
 		},
+		{
+			Key:      uuid.MustParse("94f8b900-83f0-46d2-8dc7-4c3921423a0c"),
+			Role:     operatorKey,
+			Name:     "Operator Link View Access",
+			Objects:  linkObjects,
+			Actions:  []access.Action{access.ActionRetrieve},
+			Internal: true,
+		},
 	}
 )
 
@@ -364,12 +394,22 @@ var (
 		Description: "View access to all resources.",
 		Internal:    true,
 	}
-	viewerPolicy = policy.Policy{
-		Key:      uuid.MustParse("c3ec4ebe-6d14-4170-9c91-41e76aab7fee"),
-		Role:     viewerKey,
-		Name:     viewerRoleName,
-		Objects:  allObjects,
-		Actions:  []access.Action{access.ActionRetrieve},
-		Internal: true,
+	viewerPolicies = []policy.Policy{
+		{
+			Key:      uuid.MustParse("c3ec4ebe-6d14-4170-9c91-41e76aab7fee"),
+			Role:     viewerKey,
+			Name:     viewerRoleName,
+			Objects:  allObjects,
+			Actions:  []access.Action{access.ActionRetrieve},
+			Internal: true,
+		},
+		{
+			Key:      uuid.MustParse("34d1a8b2-23a3-4d4b-acdc-0b9f233d1ce2"),
+			Role:     viewerKey,
+			Name:     "Viewer Link View Access",
+			Objects:  linkObjects,
+			Actions:  []access.Action{access.ActionRetrieve},
+			Internal: true,
+		},
 	}
 )

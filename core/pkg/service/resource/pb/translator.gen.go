@@ -175,6 +175,8 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_COMMIT, nil
 	case resource.TypeScale:
 		return Type_TYPE_SCALE, nil
+	case resource.TypeCoreLink:
+		return Type_TYPE_CORE_LINK, nil
 	default:
 		return 0, errors.Newf("unrecognized resource.Type value: %v", v)
 	}
@@ -285,6 +287,8 @@ func TypeFromPB(v Type) (resource.Type, error) {
 		return resource.TypeCommit, nil
 	case Type_TYPE_SCALE:
 		return resource.TypeScale, nil
+	case Type_TYPE_CORE_LINK:
+		return resource.TypeCoreLink, nil
 	default:
 		return resource.Type(""), errors.Newf("unrecognized Type value: %v", v)
 	}

@@ -89,6 +89,7 @@ export { label } from "@/label";
 export { labjack } from "@/labjack";
 export { license } from "@/license";
 export { lineplot } from "@/lineplot";
+export { link } from "@/link";
 export { log } from "@/log";
 export { logix } from "@/logix";
 export { modbus } from "@/modbus";

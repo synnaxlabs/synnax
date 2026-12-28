@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
+	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
@@ -43,6 +44,7 @@ func NewErrorCodec() *errors.Codec {
 		impact.ErrorProvider(),
 		auth.ErrorProvider(),
 		license.ErrorProvider(),
+		link.ErrorProvider(),
 		idempotency.ErrorProvider(),
 	)
 }

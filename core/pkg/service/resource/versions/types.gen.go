@@ -110,6 +110,8 @@ const (
 	TypeCommit Type = v0.TypeCommit
 	// TypeScale identifies a scale.
 	TypeScale Type = v0.TypeScale
+	// TypeCoreLink identifies a link to another Core.
+	TypeCoreLink Type = v0.TypeCoreLink
 )
 
 // ID is a unique identifier for a Resource. An example:

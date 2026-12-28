@@ -932,15 +932,17 @@ func (b *boot) openAPI() (*http.Router, error) {
 // router, so it stops and drains before the streams of the router end.
 func (b *boot) listen(ctx context.Context) error {
 	b.cfg.Reporter.Step(installation.StepPort)
+	connections := b.service.Link.Listener()
 	rootServer, err := server.Open(ctx, server.Config{
 		Branches:        b.branches,
 		Debug:           b.cfg.debug,
 		Listeners:       b.listeners,
+		Connections:     connections,
 		Instrumentation: b.cfg.Child("server"),
 		Security:        server.SecurityConfig{Insecure: b.cfg.insecure},
 	})
 	if err != nil {
-		return err
+		return errors.Combine(err, connections.Close())
 	}
 	b.lifetimes.Go(ctx, "server", rootServer.Run, rootServer.Close)
 	b.addresses = rootServer.Addresses()

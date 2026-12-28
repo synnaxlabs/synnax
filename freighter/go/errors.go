@@ -20,8 +20,9 @@ import (
 // from a stream that is already closed.
 var ErrStreamClosed = errors.New("[freighter] - stream closed")
 
-// ErrInterrupted is returned when the server stops while it handles a request. The
-// request may or may not have taken effect, so it is not safe to resend it.
+// ErrInterrupted is returned when the server stops while it handles a request, or when
+// a server that passes the request on loses the target. The request may or may not have
+// taken effect, so it is not safe to resend it.
 var ErrInterrupted = errors.New("[freighter] - server stopped during the request")
 
 const (
