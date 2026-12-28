@@ -834,6 +834,12 @@ func (s *Service[T, E]) Lift(
 	if err != nil {
 		return err
 	}
+	if d.older && s.cfg.MigrateEntry != nil {
+		return validate.PathedError(errors.Wrapf(
+			validate.ErrValidation,
+			"%s version %d needs a step that only an import takes", s.cfg.Type, version,
+		), "version")
+	}
 	return env.Encode(*d.entry, s.cfg.Ladder.Omit...)
 }
 

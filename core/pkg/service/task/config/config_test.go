@@ -1200,6 +1200,24 @@ var _ = Describe("Service", func() {
 			))
 		})
 
+		It("Should refuse to lift an older entry that it cannot finish", func(
+			ctx SpecContext,
+		) {
+			env := imex.Envelope{Type: "decode_test", Name: "Tank farm"}
+			before := env
+			Expect(decoding.Lift(ctx, 0, msgpack.EncodedJSON{}, &env)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"version: decode_test version 0 needs a step that only an import takes",
+				)),
+			))
+			Expect(env).To(Equal(before))
+			Expect(decoding.Lift(
+				ctx, arcversions.Latest, msgpack.EncodedJSON{}, &env,
+			)).To(Succeed())
+			Expect(migrated).To(BeEmpty())
+		})
+
 		It("Should import an entry of the latest version as it normalizes it", func(
 			ctx SpecContext,
 		) {
