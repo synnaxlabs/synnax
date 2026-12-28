@@ -147,8 +147,7 @@ type LayerConfig struct {
 	// DiskReserve is the free space of the disk of the time-series engine at which
 	// saving stops. It starts again at 1.25 times the reserve. Zero never stops saving
 	// and never reports a disk that fills. WriteBackup also leaves this much free on
-	// the
-	// disk of the key-value store.
+	// the disk of the key-value store.
 	//
 	// [OPTIONAL] - Defaults to the smaller of 1 GB and 5 % of the disk. A Layer with
 	// InMemory true never stops saving.
