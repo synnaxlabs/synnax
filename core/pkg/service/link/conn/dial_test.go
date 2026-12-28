@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/json/v2"
 	"net"
 	"net/http"
@@ -32,6 +33,14 @@ func dialConfig(address string) conn.DialConfig {
 		URL:     "/connect",
 		Errors:  errors.NewCodec(validate.ErrorProvider()),
 	}
+}
+
+// dialTLSConfig returns the configuration that reaches srv and trusts its certificate.
+func dialTLSConfig(srv *httptest.Server) conn.DialConfig {
+	cfg := dialConfig(srv.Listener.Addr().String())
+	cfg.TLS = &tls.Config{RootCAs: x509.NewCertPool()}
+	cfg.TLS.RootCAs.AddCert(srv.Certificate())
+	return cfg
 }
 
 // serveUpgrade answers the first connection with an upgrade and then calls next.
@@ -89,8 +98,7 @@ var _ = Describe("Dial", func() {
 		srv.EnableHTTP2 = true
 		srv.StartTLS()
 		DeferCleanup(srv.Close)
-		cfg := dialConfig(srv.Listener.Addr().String())
-		cfg.TLS = srv.Client().Transport.(*http.Transport).TLSClientConfig
+		cfg := dialTLSConfig(srv)
 		dialed := MustSucceed(conn.Dial(ctx, cfg))
 		Expect(dialed.NetConn()).To(BeAssignableToTypeOf(new(tls.Conn)))
 		Expect(dialed.Close()).To(Succeed())
@@ -138,9 +146,9 @@ var _ = Describe("Dial", func() {
 	})
 
 	DescribeTable("Should refuse a configuration without a required field",
-		func(ctx SpecContext, clear func(*conn.DialConfig), field string) {
+		func(ctx SpecContext, unset func(*conn.DialConfig), field string) {
 			cfg := dialConfig("127.0.0.1:1")
-			clear(&cfg)
+			unset(&cfg)
 			Expect(conn.Dial(ctx, cfg)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation), MatchError(ContainSubstring(field)),
 			))

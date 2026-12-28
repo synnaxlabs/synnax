@@ -47,7 +47,11 @@ func startCore(handler http.Handler) *core {
 		used:   make(chan error, 1),
 		served: make(chan error, 1),
 	}
-	srv := &http.Server{Handler: handler, ConnContext: fhttp.ConnContext}
+	srv := &http.Server{
+		Handler:           handler,
+		ConnContext:       fhttp.ConnContext,
+		ReadHeaderTimeout: time.Minute,
+	}
 	stopped := make(chan error, 1)
 	go func() { stopped <- srv.Serve(c.lis) }()
 	DeferCleanup(func() {
@@ -65,18 +69,15 @@ func (c *core) connect(calling, serving *conn.Conn) {
 	go func() { c.used <- c.caller.Use(calling, func() error { return nil }) }()
 	go func() { c.served <- c.lis.Serve(serving) }()
 	Eventually(func() error {
-		req := httptest.NewRequest(http.MethodGet, "http://a/ping", http.NoBody)
-		res, err := c.caller.RoundTrip(req)
-		if err != nil {
-			return err
-		}
-		return res.Body.Close()
+		_, err := c.post(context.Background(), "/ping")
+		return err
 	}).Should(Succeed())
 }
 
-func (c *core) post(ctx context.Context, path, body string) (string, error) {
+// post sends "open" to path and returns the answer.
+func (c *core) post(ctx context.Context, path string) (string, error) {
 	req, err := http.NewRequestWithContext(
-		ctx, http.MethodPost, "http://any"+path, strings.NewReader(body),
+		ctx, http.MethodPost, "http://any"+path, strings.NewReader("open"),
 	)
 	if err != nil {
 		return "", err
@@ -92,6 +93,79 @@ func (c *core) post(ctx context.Context, path, body string) (string, error) {
 	return string(b), res.Body.Close()
 }
 
+// get copies the answer of path to client until one of them ends.
+func (c *core) get(ctx context.Context, path string, client io.Writer) error {
+	req, err := http.NewRequestWithContext(
+		ctx, http.MethodGet, "http://any"+path, http.NoBody,
+	)
+	if err != nil {
+		return err
+	}
+	res, err := c.caller.RoundTrip(req)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(client, res.Body)
+	return errors.Combine(err, res.Body.Close())
+}
+
+// upload sends zeros to path until ctx or the connection ends.
+func (c *core) upload(ctx context.Context, path string) error {
+	req, err := http.NewRequestWithContext(
+		ctx, http.MethodPost, "http://any"+path, zeros{},
+	)
+	if err != nil {
+		return err
+	}
+	res, err := c.caller.RoundTrip(req)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(io.Discard, res.Body)
+	return errors.Combine(err, res.Body.Close())
+}
+
+// exchange upgrades a request to /upgrade, and returns what comes back for each
+// message, and then what follows until the server closes.
+func (c *core) exchange(
+	ctx context.Context,
+	messages ...string,
+) (answers []string, err error) {
+	req, err := http.NewRequestWithContext(
+		ctx, http.MethodGet, "http://any/upgrade", http.NoBody,
+	)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Upgrade", "echo")
+	res, err := c.caller.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	both, ok := res.Body.(io.ReadWriteCloser)
+	if !ok {
+		return nil, errors.Combine(
+			errors.Newf("the server answered %s", res.Status), res.Body.Close(),
+		)
+	}
+	for _, message := range messages {
+		if _, err := both.Write([]byte(message)); err != nil {
+			return nil, errors.Combine(err, both.Close())
+		}
+		answer := make([]byte, len(message))
+		if _, err := io.ReadFull(both, answer); err != nil {
+			return nil, errors.Combine(err, both.Close())
+		}
+		answers = append(answers, string(answer))
+	}
+	rest, err := io.ReadAll(res.Body)
+	if err = errors.Combine(err, res.Body.Close()); err != nil {
+		return nil, err
+	}
+	return append(answers, string(rest)), nil
+}
+
 // zeros is a body that never ends.
 type zeros struct{}
 
@@ -100,7 +174,39 @@ func (zeros) Read(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// errStopped is returned by a client that takes no more of an answer.
+var errStopped = errors.New("the client stopped")
+
+// stalled is a client that reads nothing more until it is closed.
+type stalled chan struct{}
+
+func (s stalled) Write([]byte) (int, error) {
+	<-s
+	return 0, errStopped
+}
+
+// brief is a client that goes away after so many bytes.
+type brief int
+
+func (b *brief) Write(p []byte) (int, error) {
+	if *b -= brief(len(p)); *b <= 0 {
+		return 0, errStopped
+	}
+	return len(p), nil
+}
+
+// drain reads r to its end.
+func drain(r io.Reader) {
+	part := make([]byte, 32<<10)
+	for {
+		if _, err := r.Read(part); err != nil {
+			return
+		}
+	}
+}
+
 func echo(w http.ResponseWriter, r *http.Request) {
+	GinkgoHelper()
 	defer GinkgoRecover()
 	b := MustSucceed(io.ReadAll(r.Body))
 	Expect(w.Write([]byte(strings.ToUpper(string(b))))).To(Equal(len(b)))
@@ -126,7 +232,7 @@ var _ = Describe("Caller and Listener", func() {
 				c, _ := MustSucceed2(http.NewResponseController(w).Hijack())
 				Expect(c.Write([]byte("HTTP/1.1 101 Switching Protocols\r\n" +
 					"Connection: Upgrade\r\nUpgrade: echo\r\n\r\n"))).ToNot(BeZero())
-				Expect(io.Copy(c, c)).To(BeEquivalentTo(8))
+				Expect(io.CopyN(c, c, 8)).To(BeEquivalentTo(8))
 				Expect(c.Close()).To(Succeed())
 			})
 			c := startCore(mux)
@@ -136,23 +242,10 @@ var _ = Describe("Caller and Listener", func() {
 			} else {
 				c.connect(accepted, dialed)
 			}
-			Expect(c.post(ctx, "/ping", "open")).To(Equal("OPEN"))
-
-			req := MustSucceed(http.NewRequestWithContext(
-				ctx, http.MethodGet, "http://any/upgrade", http.NoBody,
-			))
-			req.Header.Set("Connection", "Upgrade")
-			req.Header.Set("Upgrade", "echo")
-			res := MustSucceed(c.caller.RoundTrip(req))
-			Expect(res.StatusCode).To(Equal(http.StatusSwitchingProtocols))
-			both := res.Body.(io.ReadWriteCloser)
-			got := make([]byte, 4)
-			for _, message := range []string{"open", "shut"} {
-				Expect(both.Write([]byte(message))).To(Equal(4))
-				Expect(io.ReadFull(both, got)).To(Equal(4))
-				Expect(string(got)).To(Equal(message))
-			}
-			Expect(both.Close()).To(Succeed())
+			Expect(c.post(ctx, "/ping")).To(Equal("OPEN"))
+			Expect(
+				c.exchange(ctx, "open", "shut"),
+			).To(HaveExactElements("open", "shut", ""))
 		},
 		Entry("the Core that dialed calls", true),
 		Entry("the Core that answered calls", false),
@@ -164,7 +257,7 @@ var _ = Describe("Caller and Listener", func() {
 		go func() { c.served <- c.lis.Serve(accepted) }()
 		var answer string
 		up := func() (err error) {
-			answer, err = c.post(ctx, "/ping", "open")
+			answer, err = c.post(ctx, "/ping")
 			return errors.Combine(err, dialed.Close())
 		}
 		Expect(c.caller.Use(dialed, up)).To(MatchError(net.ErrClosed))
@@ -180,14 +273,14 @@ var _ = Describe("Caller and Listener", func() {
 		Expect(c.caller.Use(dialed, func() error { return refused })).
 			To(MatchError(refused))
 		Eventually(c.served).Should(Receive())
-		Expect(c.post(ctx, "/ping", "open")).Error().To(MatchError(conn.ErrDown))
+		Expect(c.post(ctx, "/ping")).Error().To(MatchError(conn.ErrDown))
 	})
 
 	It("Should say that a request never left when no connection is up", func(
 		ctx SpecContext,
 	) {
 		c := startCore(http.HandlerFunc(echo))
-		Expect(c.post(ctx, "/ping", "open")).Error().To(SatisfyAll(
+		Expect(c.post(ctx, "/ping")).Error().To(SatisfyAll(
 			MatchError(conn.ErrDown), Not(MatchError(freighter.ErrInterrupted)),
 		))
 	})
@@ -205,17 +298,17 @@ var _ = Describe("Caller and Listener", func() {
 				<-acted
 				l.cut()
 			}()
-			Expect(c.post(ctx, "/act", "open")).Error().To(SatisfyAll(
+			Expect(c.post(ctx, "/act")).Error().To(SatisfyAll(
 				MatchError(freighter.ErrInterrupted), Not(MatchError(conn.ErrDown)),
 			))
 			Eventually(c.used).Should(Receive())
 			Eventually(c.served).Should(Receive())
-			Expect(c.post(ctx, "/ping", "open")).Error().To(MatchError(conn.ErrDown))
+			Expect(c.post(ctx, "/ping")).Error().To(MatchError(conn.ErrDown))
 
 			By("calling again over a new connection")
 			dialed, accepted, _ = open(ctx, conn.DialConfig{})
 			c.connect(dialed, accepted)
-			Expect(c.post(ctx, "/ping", "open")).To(Equal("OPEN"))
+			Expect(c.post(ctx, "/ping")).To(Equal("OPEN"))
 		},
 	)
 
@@ -234,8 +327,8 @@ var _ = Describe("Caller and Listener", func() {
 			<-acted
 			cancel()
 		}()
-		Expect(c.post(callCtx, "/act", "open")).Error().To(MatchError(context.Canceled))
-		Expect(c.post(ctx, "/ping", "open")).To(Equal("OPEN"))
+		Expect(c.post(callCtx, "/act")).Error().To(MatchError(context.Canceled))
+		Expect(c.post(ctx, "/ping")).To(Equal("OPEN"))
 	})
 
 	It("Should go on with other requests while some readers have stopped", func(
@@ -252,39 +345,33 @@ var _ = Describe("Caller and Listener", func() {
 			}
 		})
 		// A server does not see that a client went away while it does not read.
-		released := make(chan struct{})
+		released := make(stalled)
 		mux.HandleFunc("/hold", func(http.ResponseWriter, *http.Request) { <-released })
 		c := startCore(mux)
 		dialed, accepted, _ := open(ctx, conn.DialConfig{})
 		c.connect(dialed, accepted)
-		for range 16 {
-			req := MustSucceed(http.NewRequestWithContext(
-				ctx, http.MethodGet, "http://any/samples", http.NoBody,
-			))
-			DeferCleanup(MustSucceed(c.caller.RoundTrip(req)).Body.Close)
-		}
 		uploadCtx, stop := context.WithCancel(ctx)
-		var uploads sync.WaitGroup
+		var clients sync.WaitGroup
 		for range 16 {
-			uploads.Go(func() {
-				req, err := http.NewRequestWithContext(
-					uploadCtx, http.MethodPost, "http://any/hold", zeros{},
-				)
-				if err == nil {
-					_, _ = c.caller.RoundTrip(req)
-				}
+			clients.Go(func() {
+				defer GinkgoRecover()
+				Expect(c.get(ctx, "/samples", released)).To(MatchError(errStopped))
+			})
+			clients.Go(func() {
+				defer GinkgoRecover()
+				Expect(c.upload(uploadCtx, "/hold")).To(MatchError(context.Canceled))
 			})
 		}
 		DeferCleanup(func() {
-			close(released)
 			stop()
-			uploads.Wait()
+			close(released)
+			clients.Wait()
 		})
 		// Long enough for the readers that stopped to fill all that they can.
 		time.Sleep(maxAge)
 		for range 20 {
 			start := time.Now()
-			Expect(c.post(ctx, "/ping", "open")).To(Equal("OPEN"))
+			Expect(c.post(ctx, "/ping")).To(Equal("OPEN"))
 			Expect(time.Since(start)).To(BeNumerically("<", maxAge))
 		}
 	})
@@ -305,10 +392,14 @@ var _ = Describe("Caller and Listener", func() {
 		c := startCore(mux)
 		dialed, accepted, _ := open(ctx, conn.DialConfig{})
 		c.connect(dialed, accepted)
-		req := MustSucceed(http.NewRequestWithContext(
-			ctx, http.MethodGet, "http://any/samples", http.NoBody,
-		))
-		DeferCleanup(MustSucceed(c.caller.RoundTrip(req)).Body.Close)
+		client := make(stalled)
+		ended := make(chan error, 1)
+		go func() { ended <- c.get(ctx, "/samples", client) }()
+		DeferCleanup(func() {
+			close(client)
+			Eventually(ended).Should(Receive(MatchError(errStopped)))
+		})
+		Eventually(sent.Load).Should(BeNumerically(">", 0))
 		// A limit for each stream leaves room for the streams that are read.
 		Consistently(sent.Load).WithTimeout(maxAge).
 			Should(BeNumerically("<", 1<<20))
@@ -320,7 +411,7 @@ var _ = Describe("Caller and Listener", func() {
 		mux := http.NewServeMux()
 		mux.HandleFunc("/ping", echo)
 		mux.HandleFunc("/upload", func(_ http.ResponseWriter, r *http.Request) {
-			_, _ = io.Copy(io.Discard, r.Body)
+			drain(r.Body)
 		})
 		mux.HandleFunc("/live", func(w http.ResponseWriter, _ *http.Request) {
 			for {
@@ -336,30 +427,15 @@ var _ = Describe("Caller and Listener", func() {
 		c.connect(dialed, accepted)
 		l.rate.Store(2 << 20)
 		uploadCtx, stop := context.WithCancel(ctx)
-		uploaded := make(chan struct{})
-		go func() {
-			defer close(uploaded)
-			req, err := http.NewRequestWithContext(
-				uploadCtx, http.MethodPost, "http://any/upload", zeros{},
-			)
-			if err == nil {
-				_, _ = c.caller.RoundTrip(req)
-			}
-		}()
+		uploaded := make(chan error, 1)
+		go func() { uploaded <- c.upload(uploadCtx, "/upload") }()
 		for range 30 {
-			liveCtx, closePlot := context.WithCancel(ctx)
-			req := MustSucceed(http.NewRequestWithContext(
-				liveCtx, http.MethodGet, "http://any/live", http.NoBody,
-			))
-			res := MustSucceed(c.caller.RoundTrip(req))
-			Expect(io.CopyN(io.Discard, res.Body, 100)).To(BeEquivalentTo(100))
-			closePlot()
-			Expect(res.Body.Close()).To(Succeed())
+			Expect(c.get(ctx, "/live", new(brief(100)))).To(MatchError(errStopped))
 		}
 		Consistently(c.used).WithTimeout(2 * maxAge).ShouldNot(Receive())
-		Expect(c.post(ctx, "/ping", "open")).To(Equal("OPEN"))
+		Expect(c.post(ctx, "/ping")).To(Equal("OPEN"))
 		stop()
-		Eventually(uploaded).Should(BeClosed())
+		Eventually(uploaded).Should(Receive(MatchError(context.Canceled)))
 	})
 
 	It("Should leave no handler behind when connections end under load", func(
@@ -373,7 +449,7 @@ var _ = Describe("Caller and Listener", func() {
 			for range 16 {
 				calls.Go(func() {
 					for {
-						if _, err := c.post(ctx, "/ping", "open"); err != nil {
+						if _, err := c.post(ctx, "/ping"); err != nil {
 							return
 						}
 					}
@@ -409,8 +485,7 @@ var _ = Describe("Caller and Listener", func() {
 			},
 		))
 		DeferCleanup(srv.Close)
-		cfg := dialConfig(srv.Listener.Addr().String())
-		cfg.TLS = srv.Client().Transport.(*http.Transport).TLSClientConfig
+		cfg := dialTLSConfig(srv)
 		dialed := DeferClose(MustSucceed(conn.Dial(ctx, cfg)))
 		var accepted *conn.Conn
 		Eventually(conns).Should(Receive(&accepted))

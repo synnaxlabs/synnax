@@ -113,16 +113,42 @@ func (c *Caller) openStream(
 	session *http.ClientConn,
 	carrier *Conn,
 ) (net.Conn, error) {
-	body, sent := io.Pipe()
-	req, err := http.NewRequest(http.MethodPost, "http://core/", body)
-	if err != nil {
+	near, far := net.Pipe()
+	opened := make(chan error, 1)
+	go func() { logEnd(c.ins, carryStream(session, far, opened)) }()
+	if err := <-opened; err != nil {
 		return nil, err
+	}
+	return stream{Conn: near, carrier: carrier}, nil
+}
+
+// carryStream copies between pipe and a new stream of session, both ways, until one of
+// them ends. Once the other Core answers, opened gets nil, or why it does not.
+func carryStream(
+	session *http.ClientConn,
+	pipe net.Conn,
+	opened chan<- error,
+) error {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	body, out := io.Pipe()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://core/", body)
+	if err != nil {
+		opened <- err
+		return pipe.Close()
 	}
 	res, err := session.RoundTrip(req)
+	opened <- err
 	if err != nil {
-		return nil, err
+		return pipe.Close()
 	}
-	near, far := net.Pipe()
-	go func() { logEnd(c.ins, join(far, res.Body, sent)) }()
-	return stream{Conn: near, carrier: carrier}, nil
+	sent := make(chan error, 1)
+	go func() {
+		_, err := io.Copy(out, pipe)
+		sent <- errors.Combine(err, out.Close())
+		// The other way ends too, whatever the other Core still sends.
+		cancel()
+	}()
+	_, err = io.Copy(pipe, res.Body)
+	return errors.Join(err, pipe.Close(), res.Body.Close(), <-sent)
 }

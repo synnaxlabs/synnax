@@ -155,7 +155,7 @@ func openCore(ctx SpecContext, name string) *runningCore {
 	c.server.Listener = c.line
 	c.server.Start()
 	DeferCleanup(c.server.Close)
-	linked := &http.Server{Handler: mux}
+	linked := &http.Server{Handler: mux, ReadHeaderTimeout: time.Minute}
 	served := make(chan error, 1)
 	go func() { served <- linked.Serve(c.link.Listener()) }()
 	DeferCleanup(func() {
@@ -168,6 +168,7 @@ func openCore(ctx SpecContext, name string) *runningCore {
 }
 
 func (*runningCore) respond(w http.ResponseWriter, code int, body any) {
+	GinkgoHelper()
 	defer GinkgoRecover()
 	w.Header().Set("Content-Type", json.Codec.ContentType())
 	w.WriteHeader(code)
@@ -184,6 +185,7 @@ func (c *runningCore) check(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (c *runningCore) logIn(w http.ResponseWriter, r *http.Request) {
+	GinkgoHelper()
 	defer GinkgoRecover()
 	var req struct {
 		Proof auth.Proof  `json:"proof"`
@@ -250,10 +252,10 @@ func (c *runningCore) dial(
 	}})
 }
 
-// answer stores a link of c that the other Core opens.
-func (c *runningCore) answer(ctx context.Context, name string) link.Key {
+// answer stores a link of c to Core B, which opens it.
+func (c *runningCore) answer(ctx context.Context) link.Key {
 	GinkgoHelper()
-	return c.create(ctx, name, link.Route{Variant: link.AnswerRoute{User: c.user}})
+	return c.create(ctx, "Core B", link.Route{Variant: link.AnswerRoute{User: c.user}})
 }
 
 func (c *runningCore) apply(ctx context.Context, key link.Key, acts ...link.Action) {
@@ -338,7 +340,7 @@ var _ = Describe("Connections", func() {
 
 		It("Should let both Cores call when the Core that dials serves its API",
 			func(ctx SpecContext) {
-				toB := a.answer(ctx, "Core B")
+				toB := a.answer(ctx)
 				a.keep()
 				Eventually(a.statusOf).WithArguments(ctx, toB).
 					Should(beDown("has not connected yet"))
@@ -407,9 +409,10 @@ var _ = Describe("Connections", func() {
 				a.version.Store(new("9.41.0"))
 				b.dial(ctx, a, "Core A", false)
 				b.keep()
-				for _, seconds := range []time.Duration{1, 2, 4, 8, 10, 10} {
-					Expect(waitOf()).To(Equal(seconds * time.Second))
-					b.clock.Advance(seconds * time.Second)
+				for _, seconds := range []int{1, 2, 4, 8, 10, 10} {
+					wait := time.Duration(seconds) * time.Second
+					Expect(waitOf()).To(Equal(wait))
+					b.clock.Advance(wait)
 				}
 			})
 
@@ -510,7 +513,7 @@ var _ = Describe("Connections", func() {
 
 		It("Should end the connection of a link that is deleted",
 			func(ctx SpecContext) {
-				toB := a.answer(ctx, "Core B")
+				toB := a.answer(ctx)
 				a.keep()
 				toA := b.dial(ctx, a, "Core A", true)
 				b.keep()
@@ -543,7 +546,7 @@ var _ = Describe("Connections", func() {
 		})
 
 		It("Should refuse a second connection of one link", func(ctx SpecContext) {
-			toB := a.answer(ctx, "Core B")
+			toB := a.answer(ctx)
 			a.keep()
 			b.dial(ctx, a, "Core A", true)
 			b.keep()
@@ -564,7 +567,7 @@ var _ = Describe("Connections", func() {
 			})
 
 		It("Should name the Core that it cannot reach", func(ctx SpecContext) {
-			key := a.answer(ctx, "Core B")
+			key := a.answer(ctx)
 			a.keep()
 			Eventually(a.statusOf).WithArguments(ctx, key).Should(beDown(""))
 			Expect(a.get(ctx, key, "/name")).Error().To(SatisfyAll(
