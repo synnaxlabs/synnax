@@ -65,6 +65,7 @@ func (b *Branch) Serve(ctx context.Context, bc server.BranchContext) error {
 // Stop implements server.Branch. It closes the open connections at once, and fails the
 // spec when one does not close.
 func (b *Branch) Stop(context.Context) {
+	ginkgo.GinkgoHelper()
 	defer ginkgo.GinkgoRecover()
 	b.mu.Lock()
 	defer b.mu.Unlock()
