@@ -81,10 +81,12 @@ var _ = Describe("Export", func() {
 				project.ResourceID(proj.Key),
 				log.ResourceID(l.Key),
 			)
-			Expect(MustSucceed(export(
+			res := MustSucceed(export(
 				AuthedCtx(ctx, author),
 				apiproject.ExportRequest{Key: proj.Key, Encoding: apiimex.EncodingJSON},
-			))).To(SatisfyAll(
+			))
+			Expect(res.Unnamed).To(BeEmpty())
+			Expect(res.Files).To(SatisfyAll(
 				HaveKey("synnax.json"),
 				HaveKey("projects/exported/project.json"),
 				HaveKey("projects/exported/logs/metrics.json"),

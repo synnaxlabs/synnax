@@ -480,7 +480,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 		ProjectExport: unary[project.ExportRequest, project.ExportResponse](
 			router,
 			"/api/v1/project/export",
-			http.WithResponseEncoders(http.NewEncoder(zip.Codec)),
 		),
 		ProjectImport: unary[project.ImportRequest, project.ImportResponse](
 			router,

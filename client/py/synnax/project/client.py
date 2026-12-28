@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import io
+import zipfile
 from typing import Any, Literal, overload
 
 from pydantic import BaseModel
@@ -28,7 +30,7 @@ from synnax.project.types_gen import (
 )
 from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
-from x.fs import FilePath
+from x.fs import FilePath, stream_to_file
 from x.lists import normalize
 
 
@@ -159,21 +161,32 @@ class Client:
 
     def export(
         self, key: Key, dest: FilePath, *, encoding: imex.Encoding = "JSON"
-    ) -> None:
-        """Exports a project as a zip archive, streaming it into dest.
+    ) -> list[imex.UnnamedLink]:
+        """Exports a project to dest as a zip archive.
 
         The archive has one file per record, in a folder per type. It also holds each
         global item that the project uses.
 
         :param key: The key of the project to export.
-        :param dest: The path to write the archive to. It must have a ``.zip``
-            extension. The write is atomic: a failure leaves an existing dest as it was.
+        :param dest: The path to write the archive to. ``import_`` takes it only with a
+            ``.zip`` extension. The write is atomic: a failure leaves an existing dest
+            as it was.
         :param encoding: The serialization of the files.
+        :returns: The links that the files leave out, since no path names the record of
+            each, such as a tab with a range. An import gets none of them.
         :raises NotFoundError: If no project exists for key.
         """
-        self._file_transport.download(
-            "/project/export", _ExportRequest(key=key, encoding=encoding), dest=dest
+        res = self._client.send(
+            "/project/export",
+            _ExportRequest(key=key, encoding=encoding),
+            imex.ExportedFiles,
         )
+        body = io.BytesIO()
+        with zipfile.ZipFile(body, "w", zipfile.ZIP_DEFLATED) as archive:
+            for path, text in res.files.items():
+                archive.writestr(path, text)
+        stream_to_file([body.getvalue()], dest)
+        return res.unnamed
 
     def import_(self, source: FilePath, *, rename_if_taken: bool = False) -> Project:
         """Imports a zip archive that ``export`` or an older Console wrote, streamed

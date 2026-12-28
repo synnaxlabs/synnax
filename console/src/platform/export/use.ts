@@ -15,31 +15,60 @@ import {
 } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Synnax } from "@synnaxlabs/pluto";
+import pluralize from "pluralize";
 
 import { Runtime } from "@/platform/runtime";
 
+/** The contents of an exported file. */
+export interface Source {
+  stream: ReadableStream<Uint8Array>;
+  /** The links that the file leaves out. */
+  unnamed?: imex.UnnamedLink[];
+}
+
 export interface Params {
-  /** Retrieves the resource's export stream from the Core. */
-  stream: (client: Client) => Promise<ReadableStream<Uint8Array>>;
+  /** Retrieves the contents of the file from the Core. */
+  source: (client: Client) => Promise<Source>;
   /** The resource name. It names the exported file and the failure status. */
   name: string;
   /** The extension of the exported file, without a leading dot. */
   extension: string;
 }
 
+const describeUnnamed = ({ path, field, name }: imex.UnnamedLink): string => {
+  const place = [path, field].map(Status.inlineCode).join(", ");
+  return `${place}: ${name ?? "a record you cannot read"}`;
+};
+
 /**
  * Returns a callback that exports something to a file, streaming the Core-serialized
- * data to a file the user picks.
+ * data to a file the user picks. A warning lists each link that a saved file leaves out.
  */
 export const use = (): ((params: Params) => void) => {
   const client = Synnax.use();
+  const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
   const download = Runtime.useDownload();
-  return ({ stream, name, extension }: Params) => {
+  return ({ source, name, extension }: Params) => {
     handleError(
       async () => {
         if (client == null) throw new DisconnectedError();
-        await download({ stream: await stream(client), name, extension });
+        const { stream, unnamed = [] } = await source(client);
+        let saved = false;
+        const onDownloadStart = () => {
+          saved = true;
+        };
+        await download({ stream, name, extension, onDownloadStart });
+        if (!saved || unnamed.length === 0) return;
+        addStatus({
+          variant: "warning",
+          name: "Export",
+          message: `Left out ${pluralize("link", unnamed.length, true)}`,
+          description: [
+            "The file cannot name these records, so an import leaves the links empty.",
+            ...unnamed.map(describeUnnamed),
+          ].join("\n"),
+        });
       },
       { message: "Failed to export", name },
     );
@@ -59,7 +88,9 @@ export const useResource = (): ((id: resource.ID) => void) => {
       if (client == null) throw new DisconnectedError();
       const { name } = await client.resources.retrieve(id);
       export_({
-        stream: async (client) => await client.imex.export(id, imex.JSON_OPTIONS),
+        source: async (client) => ({
+          stream: await client.imex.export(id, imex.JSON_OPTIONS),
+        }),
         name,
         extension: "json",
       });

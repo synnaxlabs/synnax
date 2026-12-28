@@ -8,12 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import { REQUEST_SIZE_LIMIT, RequestTooLarge } from "@synnaxlabs/freighter";
-import { id, runtime, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
+import { id, runtime, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, test } from "vitest";
 
 import { NotFoundError, TooLargeError } from "@/index";
 import { log } from "@/log";
+import { panel } from "@/panel";
 import { project } from "@/project";
+import { ranger } from "@/ranger";
 import { createTestClient, waitForStreamLive } from "@/testutil";
 
 const client = createTestClient();
@@ -112,7 +114,7 @@ describe("Project", () => {
     // Zip entry names are stored uncompressed, so the raw archive names the bundle's
     // files without the spec needing a zip reader.
     const download = async (key: string): Promise<string> => {
-      const stream = await client.projects.export(key, { encoding: "JSON" });
+      const { stream } = await client.projects.export(key, { encoding: "JSON" });
       return new TextDecoder().decode(await new Response(stream).arrayBuffer());
     };
 
@@ -162,6 +164,39 @@ describe("Project", () => {
       expect(archive).toContain("/logs/pressure.json");
       expect(archive).toContain("/logs/pressure (1).json");
     });
+
+    test("should list a link that the files leave out", async () => {
+      const proj = await client.projects.create({ name: `export-${id.create()}` });
+      const range = await client.ranges.create({
+        name: `Fill ${id.create()}`,
+        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+      });
+      const view = await client.panels.create({
+        key: uuid.create(),
+        name: "Controls",
+        project: proj.key,
+        root: {
+          variant: "leaf",
+          tabs: [
+            {
+              key: uuid.create(),
+              variant: "resource",
+              resource: ranger.resourceID(range.key),
+            },
+          ],
+        },
+      });
+      const { unnamed } = await client.projects.export(proj.key, { encoding: "JSON" });
+      expect(unnamed).toEqual([
+        {
+          path: `projects/${proj.name}/panels/controls.json`,
+          record: panel.resourceID(view.key),
+          field: "root.tabs.0.resource",
+          target: ranger.resourceID(range.key),
+          name: range.name,
+        },
+      ]);
+    });
   });
   describe("import", () => {
     test("should report both byte counts for an oversized bundle", async () => {
@@ -207,7 +242,7 @@ describe("Project", () => {
           ],
         },
       });
-      const stream = await client.projects.export(src.key, { encoding: "JSON" });
+      const { stream } = await client.projects.export(src.key, { encoding: "JSON" });
       const bundle = new Uint8Array(await new Response(stream).arrayBuffer());
       const imported = await client.projects.import(bundle, {
         filename: `${src.name}.zip`,
@@ -225,7 +260,7 @@ describe("Project", () => {
 
     test("accepts the deprecated fileName option", async () => {
       const src = await client.projects.create({ name: `import-${id.create()}` });
-      const stream = await client.projects.export(src.key, { encoding: "JSON" });
+      const { stream } = await client.projects.export(src.key, { encoding: "JSON" });
       const bundle = new Uint8Array(await new Response(stream).arrayBuffer());
       const legacy = { fileName: `${src.name}.zip`, renameIfTaken: true };
       const imported = await client.projects.import(bundle, legacy);
@@ -240,7 +275,7 @@ describe("Project", () => {
       });
       const l = await client.logs.create({ project: src.key, name: "Pressure" });
       await client.batch.send(client.logs.setGroupRequest(l.key, g.key));
-      const stream = await client.projects.export(src.key, { encoding: "JSON" });
+      const { stream } = await client.projects.export(src.key, { encoding: "JSON" });
       const bundle = new Uint8Array(await new Response(stream).arrayBuffer());
       const imported = await client.projects.import(bundle, {
         filename: `${src.name}.zip`,

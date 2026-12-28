@@ -35,7 +35,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/errors"
@@ -43,7 +42,6 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
-	"go.uber.org/zap"
 )
 
 // Config is the configuration for creating a Service.
@@ -168,45 +166,29 @@ const (
 	manifestType    = "project"
 )
 
-// Export returns the files of a copy of the project with key as snap holds it, by their
-// paths. The files are a tree of that project with each global record that it uses, and
-// Decode reads them. Export returns a resource.DeniedError when readable refuses a
-// record or a folder that the files show, or another record that the read of one needs,
-// such as a channel of a calculation. A channel link to a channel that readable refuses
-// keeps its key in a file. A file leaves out each other link that no path can name,
-// such as the tab of a panel with a record of another project. Export returns
-// query.ErrNotFound if no project has key.
+// Export returns the files of a copy of the project with key as snap holds it. The
+// files
+// are a tree of that project with each global record that it uses, and Decode reads
+// them. Export returns a resource.DeniedError when readable refuses a record or a
+// folder
+// that the files show, or another record that the read of one needs, such as a channel
+// of a calculation. A channel link to a channel that readable refuses keeps its key in
+// a
+// file. A file leaves out and lists each other link that no path can name, such as the
+// tab of a panel with a record of another project. Export returns query.ErrNotFound if
+// no project has key.
 func (s *Service) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key project.Key,
-	encoder encoding.Encoder,
 	readable func(resource.ID) bool,
-) (zip.Files, error) {
-	written, records, err := s.copier.Export(ctx, snap, key, readable)
+) ([]session.TreeFile, error) {
+	files, records, err := s.copier.Export(ctx, snap, key, readable)
 	if err != nil {
 		return nil, err
 	}
 	if err = s.cfg.Resource.Refuse(ctx, snap, readable, records); err != nil {
 		return nil, err
-	}
-	files := make(zip.Files, len(written))
-	for _, f := range written {
-		for _, link := range f.Unnamed {
-			s.cfg.L.Warn(
-				"left a link out of an exported project",
-				zap.String("file", f.Path),
-				zap.Strings("field", link.Path),
-				zap.Stringer("target", link.Target),
-			)
-		}
-		if f.Text != nil {
-			files[f.Path] = []byte(*f.Text)
-			continue
-		}
-		if files[f.Path], err = encoder.Encode(f.Envelope); err != nil {
-			return nil, err
-		}
 	}
 	return files, nil
 }

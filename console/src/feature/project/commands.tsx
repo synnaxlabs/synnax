@@ -68,7 +68,7 @@ const useExportSelected = () => {
       if (client == null) throw new DisconnectedError();
       const p = await client.projects.retrieve(getSelected());
       handleExport({
-        stream: (client) => client.projects.export(p.key, imex.JSON_OPTIONS),
+        source: (client) => client.projects.export(p.key, imex.JSON_OPTIONS),
         name: p.name,
         extension: "zip",
       });

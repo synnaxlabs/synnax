@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { FileTransport, UnaryClient, UploadBody } from "@synnaxlabs/freighter";
-import { array, type destructor, zod } from "@synnaxlabs/x";
+import { array, type destructor, zip, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
@@ -107,6 +107,17 @@ export type ImportOptions = query.NameOptions &
         filename?: never;
       }
   );
+
+/** A project as a zip archive. */
+export interface Export {
+  /** The bytes of the archive. */
+  stream: ReadableStream<Uint8Array>;
+  /**
+   * The links that the files leave out, since no path names the record of each, such as
+   * a tab with a range. An import gets none of them.
+   */
+  unnamed: imex.UnnamedLink[];
+}
 
 export interface ClientConfig {
   unary: UnaryClient;
@@ -237,19 +248,23 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
 
   /**
    * Exports the project as a zip archive with one JSON file per record, in a folder per
-   * type. It also holds each global item that the project uses. The caller pipes the
-   * stream wherever it likes without the client buffering the whole archive.
+   * type. It also holds each global item that the project uses.
    * @param options - the export options, including the serialization the files are
    * written in.
-   * @returns the archive as a stream of zip bytes.
    */
-  async export(key: Key, options: imex.Options): Promise<ReadableStream<Uint8Array>> {
-    return await this.cfg.file.download(
+  async export(key: Key, options: imex.Options): Promise<Export> {
+    const { files, unnamed } = await this.cfg.unary.send(
       "/project/export",
       { key, encoding: options.encoding },
       exportReqZ,
-      { encoding: "ZIP" },
+      imex.exportedFilesZ,
     );
+    const encoder = new TextEncoder();
+    const sources = Object.entries(files).map(([path, text]) => ({
+      path,
+      read: async () => encoder.encode(text),
+    }));
+    return { stream: zip.create(sources, { compressed: true }), unnamed };
   }
 
   /**

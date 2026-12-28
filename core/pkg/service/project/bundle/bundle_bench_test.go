@@ -40,7 +40,6 @@ import (
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
-	xjson "github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/notation"
@@ -387,8 +386,8 @@ func benchTab(id resource.ID) panel.Tab {
 
 // exportBundle exports the project of w as a bundle.
 func (w benchWorkspace) exportBundle(ctx context.Context) zip.Files {
-	return MustSucceed(
-		w.layer.Bundle.Export(ctx, w.db, w.project, xjson.Codec, readAll),
+	return Contents(
+		MustSucceed(w.layer.Bundle.Export(ctx, w.db, w.project, readAll)),
 	)
 }
 

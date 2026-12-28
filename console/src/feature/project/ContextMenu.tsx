@@ -167,7 +167,7 @@ export const ContextMenu = ({
           <Export.ContextMenuItem
             onClick={() =>
               handleExport({
-                stream: (client) =>
+                source: (client) =>
                   client.projects.export(single.key, imex.JSON_OPTIONS),
                 name: single.name,
                 extension: "zip",

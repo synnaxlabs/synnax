@@ -161,8 +161,12 @@ export const GroupContextMenu = ({
       <Export.ContextMenuItem
         onClick={() =>
           exportGroup({
-            stream: (client) =>
-              client.schematics.symbols.exportGroup(item.key, imex.JSON_OPTIONS),
+            source: async (client) => ({
+              stream: await client.schematics.symbols.exportGroup(
+                item.key,
+                imex.JSON_OPTIONS,
+              ),
+            }),
             name: item.name,
             extension: "zip",
           })

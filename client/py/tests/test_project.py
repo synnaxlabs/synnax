@@ -18,7 +18,7 @@ import pytest
 import freighter
 import synnax as sy
 from freighter import http as freighter_http
-from synnax import project
+from synnax import project, ranger
 from synnax.exceptions import NotFoundError
 from x import filter
 from x.testutil import assert_eventually, untyped
@@ -205,7 +205,7 @@ class TestProjectExportImport:
         for log_name in log_names:
             _create_log(client, tmp_path, src, log_name)
         bundle = tmp_path / "bundle.zip"
-        client.projects.export(src.key, bundle)
+        assert client.projects.export(src.key, bundle) == []
         assert _log_names(bundle) == log_names
         imported = client.projects.import_(bundle, rename_if_taken=True)
         assert imported.key != src.key
@@ -214,6 +214,41 @@ class TestProjectExportImport:
         reexported = tmp_path / "reexported.zip"
         client.projects.export(imported.key, reexported)
         assert _log_names(reexported) == log_names
+
+    def test_export_unnamed(self, client: sy.Synnax, tmp_path: Path) -> None:
+        """Should return each link that the files leave out."""
+        name = f"Unnamed {uuid4()}"
+        proj = client.projects.create(name=name)
+        fill = client.ranges.create(
+            name=f"Fill {uuid4()}",
+            time_range=sy.TimeStamp.now().span_range(sy.TimeSpan.SECOND),
+        )
+        path = tmp_path / "controls.json"
+        tab = {
+            "key": str(uuid4()),
+            "variant": "resource",
+            "resource": {"type": "range", "key": str(fill.key)},
+        }
+        path.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "type": "panel",
+                    "name": "Controls",
+                    "root": {"variant": "leaf", "tabs": [tab]},
+                }
+            )
+        )
+        view = client.imex.import_(path, parent=project.resource_id(proj.key))
+        assert client.projects.export(proj.key, tmp_path / "bundle.zip") == [
+            sy.imex.UnnamedLink(
+                path=f"projects/{name.lower()}/panels/controls.json",
+                record=view,
+                field="root.tabs.0.resource",
+                target=ranger.resource_id(fill.key),
+                name=fill.name,
+            )
+        ]
 
     def test_import_names_from_file(self, client: sy.Synnax, tmp_path: Path) -> None:
         """Should name the project after the file when an export of an older Core has
