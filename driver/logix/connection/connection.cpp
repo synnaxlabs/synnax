@@ -122,8 +122,8 @@ Handle::Handle(
 
 Handle::~Handle() {
     if (this->id > 0) plc_tag_destroy(this->id);
-    // The library makes no callback after plc_tag_destroy returns, and it reports no
-    // end for a request that it had not sent.
+    // The library makes no callback after plc_tag_destroy returns, and it can drop the
+    // event that ends a request when its queue is full.
     this->finish(PLCTAG_ERR_ABORT);
     this->load--;
 }

@@ -160,6 +160,39 @@ TEST_F(ClientTest, Refusals) {
     EXPECT_EQ(past->error().data(), "the index is past the end of the array");
 }
 
+/// @brief it should fail each request of a packet that the controller refuses, once and
+/// on the same connection.
+TEST_F(ClientTest, RefusedPacket) {
+    this->controller.refuse(testutil::Service::MULTIPLE);
+    std::vector<std::unique_ptr<Handle>> handles;
+    for (std::size_t i = 0; i < 5; i++)
+        handles.push_back(this->client->open("Count"));
+    ASSERT_NIL(this->client->wait());
+    for (const auto &handle: handles) {
+        ASSERT_OCCURRED_AS(handle->error(), errors::REFUSED);
+        EXPECT_EQ(
+            handle->error().data(),
+            "the controller refused the request (PLCTAG_ERR_UNSUPPORTED)"
+        );
+    }
+    EXPECT_EQ(this->controller.accepted(), 1);
+    EXPECT_LE(this->controller.requests(testutil::Service::MULTIPLE), handles.size());
+}
+
+/// @brief it should refuse a reply that holds more data than its type can.
+TEST_F(ClientTest, OversizedReply) {
+    // The STRING type of a Logix controller, which always takes 88 bytes.
+    constexpr std::uint16_t STRING = 0x0FCE;
+    this->controller.set_structure("Fits", STRING, Bytes(88));
+    this->controller.set_structure("Long", STRING, Bytes(92));
+    const auto fits = this->client->open("Fits");
+    const auto oversized = this->client->open("Long");
+    ASSERT_NIL(this->client->wait());
+    ASSERT_NIL(fits->error());
+    EXPECT_EQ(fits->size(), 88);
+    ASSERT_OCCURRED_AS(oversized->error(), errors::REFUSED);
+}
+
 /// @brief it should report a tag whose type changed instead of its data.
 TEST_F(ClientTest, TypeChanged) {
     const auto handle = this->client->open("Count");

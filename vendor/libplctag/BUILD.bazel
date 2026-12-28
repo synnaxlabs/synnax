@@ -26,8 +26,8 @@ genrule(
     cmd = """
 sed -e 's/@libplctag_VERSION_MAJOR@/2/g' \
     -e 's/@libplctag_VERSION_MINOR@/7/g' \
-    -e 's/@libplctag_VERSION_PATCH@/3/g' \
-    -e 's/@VERSION@/2.7.3/g' \
+    -e 's/@libplctag_VERSION_PATCH@/4/g' \
+    -e 's/@VERSION@/2.7.4/g' \
     $(execpath libplctag/src/libplctag/lib/version.h.in) > $@
 """,
 )
