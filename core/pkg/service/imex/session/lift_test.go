@@ -360,6 +360,41 @@ var _ = Describe("Files of an older version", func() {
 				"schematic/testdata/released/v0.62.0/readouts.json"),
 		)
 
+		It("Should name each file with no name after its own path", func(
+			ctx SpecContext,
+		) {
+			text := string(MustSucceed(fs.ReadFile(
+				os.DirFS("../.."), "table/versions/testdata/import_v0_state.json",
+			)))
+			p := c.createProject(ctx, "Stand 3")
+			unit := unitOf(p, map[string]string{
+				"tables/readings.json": text, "tables/values.json": text,
+			})
+			apply(ctx, unit)
+			Expect(texts(c.files(ctx, p.ResourceID(), nil, resource.TypeTable))).
+				To(SatisfyAll(
+					HaveLen(2),
+					HaveKeyWithValue(
+						standFolder+"/tables/readings.json",
+						ContainSubstring(`"name":"readings"`),
+					),
+					HaveKeyWithValue(
+						standFolder+"/tables/values.json",
+						ContainSubstring(`"name":"values"`),
+					),
+				))
+			next := unitOf(p, map[string]string{
+				"tables/readings.json": text, "tables/limits.json": text,
+			})
+			next.Base, next.BaseFiles = new(firstCommit), unit.Files
+			Expect(MustSucceed(plan(ctx, next, session.UnitOptions{})).Lines).
+				To(ContainElement(SatisfyAll(
+					HaveField("Path", "tables/limits.json"),
+					HaveField("Change", impact.UnitChangeRename),
+					HaveField("From", HaveValue(Equal("tables/values.json"))),
+				)))
+		})
+
 		It("Should give an ICD the enumerations of its fields", func(ctx SpecContext) {
 			apply(ctx, session.Unit{
 				Files: map[string]string{"icds/plant a.json": string(MustSucceed(

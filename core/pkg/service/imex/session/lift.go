@@ -104,7 +104,8 @@ type lifter struct {
 	ctx      context.Context
 	registry *imex.Service
 	// lifted holds each file that the lifter lifted by its texts, since most files of a
-	// unit are equal to the ones that it applied last.
+	// unit are equal to the ones that it applied last. It holds no file from before
+	// trees.
 	lifted map[fileTexts]liftedFile
 }
 
@@ -144,6 +145,13 @@ func (l *lifter) lift(
 	text string,
 	beside *string,
 ) (liftedFile, error) {
+	if env.Name == "" {
+		return liftedFile{}, validate.PathedError(validate.ErrRequired, "name")
+	}
+	// The name of such a file can come from its path, so its texts do not identify it.
+	if beforeTrees(env) {
+		return liftedFile{env: env, text: text, beside: beside}, nil
+	}
 	from := fileTexts{text: text, hasBeside: beside != nil}
 	if beside != nil {
 		from.beside = *beside
@@ -164,15 +172,9 @@ func (l *lifter) liftNew(
 	text string,
 	beside *string,
 ) (liftedFile, error) {
-	if env.Name == "" {
-		return liftedFile{}, validate.PathedError(validate.ErrRequired, "name")
-	}
 	format, err := l.registry.Format(env)
 	if err != nil {
 		return liftedFile{}, err
-	}
-	if beforeTrees(env) {
-		return liftedFile{env: env, text: text, beside: beside}, nil
 	}
 	whole, err := putText(env, format, beside)
 	if err != nil {
