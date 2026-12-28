@@ -37,7 +37,7 @@ const (
 	// HistoryDeleted is a delete that a caller asked for with DeleteTimeRange, such as
 	// the delete of a client.
 	HistoryDeleted = cesium.HistoryDeleted
-	// HistoryLost is a loss of samples that no client asked for, such as a failed sync
+	// HistoryLost is a loss of samples that no caller asked for, such as a failed sync
 	// of a file.
 	HistoryLost = cesium.HistoryLost
 	// HistoryExpired is a delete that a caller asked for with ExpireTimeRange, because

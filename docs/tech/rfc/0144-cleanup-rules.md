@@ -136,7 +136,7 @@ one snapshot. Then, for each rule, also one that has not started:
    stream sends, and names the task in the status. The hold ends when the stream has
    sent it, when the task is deleted, or when the disk is full. A pass that cannot tell
    who needs the time deletes nothing, and each status says why.
-5. **It deletes** the due time in one call of `DeleteTimeRange` for each group of 500
+5. **It deletes** the due time in one call of `ExpireTimeRange` for each group of 500
    channels, once the rule has started. Before each group it reads the rule, its
    channels, and the ranges again, so an edit, a nearer rule, or a move stops a long
    pass. A channel under the rule for less than 24 hours is left out, and the status

@@ -301,7 +301,7 @@ func (s *Service) NewStreamer(
 // call. The same call again deletes the rest.
 //
 // A caller that deletes samples because of their age calls ExpireTimeRange instead, so
-// that OnHistoryChange does not report samples that were right as HistoryDeleted.
+// that OnHistoryChange reports the delete as HistoryExpired.
 func (s *Service) DeleteTimeRange(
 	ctx context.Context,
 	keys channel.Keys,

@@ -19,6 +19,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -89,9 +90,18 @@ var _ = Describe("Deleter", Ordered, func() {
 					Expect(i.Next(telem.TimeSpanMax)).To(BeTrue())
 					expectLast(i.Value(), s.keys[0], 12)
 				})
-				It("Should delete many channels by keys", func(ctx SpecContext) {
+				DescribeTable("Should delete many channels by keys", func(
+					ctx SpecContext,
+					del func(
+						svc *framer.Service,
+						ctx context.Context,
+						keys channel.Keys,
+						timeRanges ...telem.TimeRange,
+					) error,
+				) {
 					Expect(
-						s.dist.Framer.DeleteTimeRange(
+						del(
+							s.dist.Framer,
 							ctx,
 							s.keys,
 							(10 * telem.SecondTS).Range(12*telem.SecondTS),
@@ -100,19 +110,10 @@ var _ = Describe("Deleter", Ordered, func() {
 					Expect(i.SeekFirst()).To(BeTrue())
 					Expect(i.Next(telem.TimeSpanMax)).To(BeTrue())
 					expectLast(i.Value(), s.keys[1], 22)
-				})
-				It("Should delete the data that expired", func(ctx SpecContext) {
-					Expect(
-						s.dist.Framer.ExpireTimeRange(
-							ctx,
-							s.keys,
-							(10 * telem.SecondTS).Range(12*telem.SecondTS),
-						),
-					).To(Succeed())
-					Expect(i.SeekFirst()).To(BeTrue())
-					Expect(i.Next(telem.TimeSpanMax)).To(BeTrue())
-					expectLast(i.Value(), s.keys[1], 22)
-				})
+				},
+					Entry("with DeleteTimeRange", (*framer.Service).DeleteTimeRange),
+					Entry("with ExpireTimeRange", (*framer.Service).ExpireTimeRange),
+				)
 				It("Should delete all data in a time range", func(ctx SpecContext) {
 					Expect(
 						s.dist.Framer.DeleteTimeRange(ctx, s.keys, telem.TimeRangeMax),
