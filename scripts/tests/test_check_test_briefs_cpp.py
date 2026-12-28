@@ -62,6 +62,14 @@ class TestCheckText:
     def test_should_report_a_test_without_an_it_should_brief(self, text: str) -> None:
         assert check_text(text) == [(text.count("\n"), "Math.Add")]
 
+    def test_should_read_the_names_of_a_wrapped_test(self) -> None:
+        text = "TEST_F(\n    Math,\n    AddsTwoLongNumbers\n) {}\n"
+        assert check_text(text) == [(1, "Math.AddsTwoLongNumbers")]
+
+    def test_should_accept_a_wrapped_test_with_a_brief(self) -> None:
+        text = "/// @brief it should add.\nTEST_F(\n    Math,\n    Add\n) {}\n"
+        assert check_text(text) == []
+
     def test_should_report_each_test_with_its_line(self) -> None:
         text = GOOD + "TEST(Math, Sub) {}\n" + GOOD + "TEST_F(Math, Mul) {}\n"
         assert check_text(text) == [(3, "Math.Sub"), (6, "Math.Mul")]
@@ -109,7 +117,7 @@ class TestMain:
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         root = git_repo(tmp_path, {"x/cpp/a_test.cpp": "TEST(Math, Add) {}\n"})
-        assert main([], root) == 1
+        assert main([], root, root) == 1
         out = capsys.readouterr()
         assert "x/cpp/a_test.cpp:1: Math.Add" in out.out
         assert "1 tests without an it-should brief." in out.err
@@ -118,5 +126,30 @@ class TestMain:
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         root = git_repo(tmp_path, {"x/cpp/a_test.cpp": GOOD})
-        assert main([], root) == 0
+        assert main([], root, root) == 0
         assert capsys.readouterr().out == ""
+
+    def test_should_read_a_path_from_the_working_directory(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        root = git_repo(
+            tmp_path,
+            {"x/cpp/a_test.cpp": "TEST(Math, Add) {}\n", "driver/b_test.cpp": GOOD},
+        )
+        assert main(["a_test.cpp"], root, root / "x" / "cpp") == 1
+        assert "x/cpp/a_test.cpp:1: Math.Add" in capsys.readouterr().out
+
+    @pytest.mark.parametrize("arg", ["missing", "driver/nope_test.cpp"])
+    def test_should_fail_on_a_path_with_no_test_files(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str], arg: str
+    ) -> None:
+        root = git_repo(tmp_path, {"driver/b_test.cpp": GOOD})
+        assert main([arg], root, root) == 2
+        assert "No C++ test files" in capsys.readouterr().err
+
+    def test_should_fail_on_a_path_outside_the_repository(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        root = git_repo(tmp_path / "repo", {"driver/b_test.cpp": GOOD})
+        assert main([".."], root, root) == 2
+        assert "outside the repository" in capsys.readouterr().err

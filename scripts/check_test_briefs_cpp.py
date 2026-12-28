@@ -14,6 +14,8 @@ The comment block right above a `TEST`, `TEST_F`, `TEST_P`, or `TYPED_TEST` hold
 test checks, so a failure reads as a broken promise.
 
     python3 scripts/check_test_briefs_cpp.py [paths...]
+
+A path is relative to the working directory. A path with no test files fails.
 """
 
 import re
@@ -22,7 +24,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-TEST = re.compile(r"^(TEST|TEST_F|TEST_P|TYPED_TEST)\s*\(\s*(\w+)\s*,\s*(\w+)")
+TEST = re.compile(r"^(TEST|TEST_F|TEST_P|TYPED_TEST)\s*\(")
+NAMES = re.compile(r"\(\s*(\w+)\s*,\s*(\w+)")
 BRIEF = re.compile(r"^///\s*@brief\b\s*(.*)$")
 SHOULD = re.compile(r"^it should\b")
 SUFFIXES = ("_test.cpp", "_tests.cpp")
@@ -35,7 +38,10 @@ def check_text(text: str) -> list[tuple[int, str]]:
     lines = text.splitlines()
     bad = []
     for i, line in enumerate(lines):
-        match = TEST.match(line)
+        if TEST.match(line) is None:
+            continue
+        # clang-format wraps a long test name onto the lines below the macro.
+        match = NAMES.search(" ".join(lines[i : i + 4]))
         if match is None:
             continue
         j = i - 1
@@ -44,7 +50,7 @@ def check_text(text: str) -> list[tuple[int, str]]:
         block = [ln.strip() for ln in lines[j + 1 : i]]
         briefs = [m.group(1) for m in map(BRIEF.match, block) if m is not None]
         if not briefs or SHOULD.match(briefs[0]) is None:
-            bad.append((i + 1, f"{match.group(2)}.{match.group(3)}"))
+            bad.append((i + 1, f"{match.group(1)}.{match.group(2)}"))
     return bad
 
 
@@ -74,8 +80,19 @@ def check(root: Path, paths: list[str]) -> list[str]:
     return findings
 
 
-def main(argv: list[str], root: Path = ROOT) -> int:
-    findings = check(root, argv or ["."])
+def main(argv: list[str], root: Path = ROOT, cwd: Path | None = None) -> int:
+    base = cwd or Path.cwd()
+    paths = []
+    for arg in argv or [str(root)]:
+        path = (base / arg).resolve()
+        if not path.is_relative_to(root.resolve()):
+            print(f"{arg} is outside the repository.", file=sys.stderr)
+            return 2
+        paths.append(str(path.relative_to(root.resolve())))
+    if not files(root, paths):
+        print(f"No C++ test files under {' '.join(argv)}.", file=sys.stderr)
+        return 2
+    findings = check(root, paths)
     for finding in findings:
         print(finding)
     if findings:
