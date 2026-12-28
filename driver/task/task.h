@@ -665,6 +665,9 @@ struct ManagerConfig {
 /// control tasks.
 class Manager {
 public:
+    /// @returns the last name of the rack that the Core sent.
+    [[nodiscard]] std::string rack_name() const { return this->ctx->rack_name(); }
+
     /// @brief sets the warning that the rack status shows. An empty one clears it.
     void set_rack_warning(RackWarning warning) {
         this->ctx->set_rack_warning(std::move(warning));

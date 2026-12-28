@@ -374,6 +374,27 @@ TEST_F(RackTest, WritesTheLastStatusesOnAStop) {
     EXPECT_EQ(count_running(), 0);
 }
 
+/// @brief it should report that the Driver stopped when it stops while the Core
+/// answers, so the rack does not look like it still runs.
+TEST_F(RackTest, ReportsThatItStopped) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("reported stop rack"));
+    CorePipe pipe(test_client_config().port);
+    auto args = piped_args(client, rack, pipe);
+    Rack r(FAST_RETRY);
+    r.start(args, [] {});
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(running(client, rack), TIMEOUT, INTERVAL);
+    EXPECT_LT(time_stop(r), STOP_LIMIT);
+    const synnax::rack::RetrieveOptions opts{.include_status = true};
+    const auto stopped = ASSERT_NIL_P(client.racks.retrieve(rack.key, opts));
+    ASSERT_TRUE(stopped.status.has_value());
+    EXPECT_FALSE(stopped.status->details.running);
+    EXPECT_EQ(stopped.status->message, "Driver stopped");
+    EXPECT_EQ(stopped.status->name, rack.name);
+    // The Console shows a notification for a warning or an error.
+    EXPECT_EQ(stopped.status->variant, synnax::status::VARIANT_INFO);
+}
+
 /// @brief it should keep running when the Core resets its streams.
 TEST_F(RackTest, KeepsRunningThroughAStreamReset) {
     const auto client = new_test_client();

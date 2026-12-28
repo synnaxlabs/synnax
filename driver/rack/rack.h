@@ -841,6 +841,12 @@ class Rack {
     /// once the run lasts the warning delay.
     void reached_core();
 
+    /// @brief tries once to set the status of the rack with key to stopped. After a
+    /// lost Core, the gate of client holds the write, since the Core at that address
+    /// can now be another cluster.
+    void
+    report_stopped(const synnax::status::Client &client, synnax::rack::Key key) const;
+
     /// @brief returns true if the error cannot be recovered from and the rack
     /// should stop operations and shut down. Calls on_shutdown unless a stop caused
     /// the exit. Waits for a transient error within the retry limit of the breaker,
