@@ -46,6 +46,7 @@ import {
   searchMessageFormats,
   selectedIn,
 } from "@/platform/icd/testutil";
+import { createScale, pickScale } from "@/platform/scale/testutil";
 import {
   clickDeploy,
   clickFailedDeploy,
@@ -6473,6 +6474,21 @@ describe("MQTT read form", () => {
       expect(bound).not.toBe(0);
       expect(bound).not.toBe(ch.key);
       expect(sparkplugOf(created.config.entries[0]).channel).toBe(ch.key);
+    });
+
+    it("should create a channel that keeps the fraction of a tag it scales", async () => {
+      const s = await createScale(client);
+      const { container, draft } = await renderRead({
+        entries: [createTagEntry("raw", { dataType: "int32" })],
+      });
+      fireEvent.click(await screen.findByRole("treeitem", { name: /raw/ }));
+      await pickScale(s.name);
+      expect(await screen.findByText("float64")).toBeTruthy();
+      const created = await deploy(container, draft.key);
+      const tag = sparkplugOf(created.config.entries[0]);
+      expect(tag.scale).toBe(s.key);
+      const { dataType } = await client.channels.retrieve(tag.channel);
+      expect(dataType.toString()).toBe("float64");
     });
 
     it("should create a data channel for each tag", async () => {

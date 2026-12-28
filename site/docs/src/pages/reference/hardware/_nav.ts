@@ -47,6 +47,10 @@ export const HARDWARE_NAV: Nav.PageNavNode = {
     },
     ICDS_NAV,
     {
+      href: "/reference/hardware/scales",
+      name: "Scales",
+    },
+    {
       href: "/reference/hardware/troubleshooting",
       name: "Troubleshooting",
     },

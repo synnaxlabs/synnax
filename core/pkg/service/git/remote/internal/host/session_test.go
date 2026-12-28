@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -50,6 +51,28 @@ func download(
 func newClient(s testutil.HTTPS, d host.Dialer) *http.Client {
 	c := host.NewClient(&tls.Config{RootCAs: s.Roots()}, d)
 	DeferCleanup(c.CloseIdleConnections)
+	return c
+}
+
+// quickToPack limits only the silence of a pack request. The test server starts Git to
+// list the branches, which can take longer on a busy machine than a short limit.
+type quickToPack struct{ branches, pack http.RoundTripper }
+
+// RoundTrip implements http.RoundTripper.
+func (q quickToPack) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Method == http.MethodGet {
+		return q.branches.RoundTrip(r)
+	}
+	return q.pack.RoundTrip(r)
+}
+
+// newQuickClient returns a client that soon gives up on a pack that does not come.
+func newQuickClient(s testutil.HTTPS) *http.Client {
+	c := newClient(s, patient)
+	c.Transport = quickToPack{
+		branches: newClient(s, patient).Transport,
+		pack:     newClient(s, host.Dialer{Silence: 200 * time.Millisecond}).Transport,
+	}
 	return c
 }
 
@@ -243,16 +266,44 @@ var _ = Describe("Session", func() {
 					<-r.Context().Done()
 				})
 			})
-			session := MustOpen(
-				host.OpenHTTPS(
-					ctx,
-					newClient(s, host.Dialer{Silence: 200 * time.Millisecond}),
-					s.Repository(),
-					password,
-				),
-			)
-			r := DeferClose(MustSucceed(session.Pack(ctx, hash, nil)))
-			Expect(io.Copy(io.Discard, r)).Error().To(MatchError(host.ErrSilent))
+			var pack io.ReadCloser
+			// A busy machine can also be silent for too long before the pack starts.
+			Eventually(func() (err error) {
+				session := MustOpen(
+					host.OpenHTTPS(ctx, newQuickClient(s), s.Repository(), password),
+				)
+				pack, err = session.Pack(ctx, hash, nil)
+				return err
+			}).WithTimeout(patient.Silence).Should(Succeed())
+			Expect(io.Copy(io.Discard, DeferClose(pack))).Error().
+				To(MatchError(host.ErrSilent))
+		})
+
+		It("Should fail when the host stays silent on a pack request", func(
+			ctx SpecContext,
+		) {
+			hash := repository.Commit(map[string]string{"README.md": "Fridge"})
+			var asked atomic.Bool
+			s := repository.ServeHTTPS(func(next http.Handler) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.Method == http.MethodGet {
+						next.ServeHTTP(w, r)
+						return
+					}
+					asked.Store(true)
+					testutil.Stall(r)
+				})
+			})
+			// A busy machine can also be silent for too long before the host gets the
+			// request.
+			Eventually(func(g Gomega) {
+				session := MustOpen(
+					host.OpenHTTPS(ctx, newQuickClient(s), s.Repository(), password),
+				)
+				g.Expect(session.Pack(ctx, hash, nil)).Error().
+					To(MatchError(host.ErrSilent))
+				g.Expect(asked.Load()).To(BeTrue())
+			}).WithTimeout(patient.Silence).Should(Succeed())
 		})
 
 		DescribeTable("Should tell why the host sends no pack",
@@ -270,19 +321,16 @@ var _ = Describe("Session", func() {
 						answer(w, r)
 					})
 				})
-				session := MustOpen(host.OpenHTTPS(
-					ctx,
-					newClient(s, host.Dialer{Silence: 200 * time.Millisecond}),
-					s.Repository(),
-					password,
-				))
+				session := MustOpen(
+					host.OpenHTTPS(
+						ctx,
+						newClient(s, patient),
+						s.Repository(),
+						password,
+					),
+				)
 				Expect(session.Pack(ctx, hash, nil)).Error().To(MatchError(cause))
 			},
-			Entry(
-				"when it stays silent",
-				func(_ http.ResponseWriter, r *http.Request) { testutil.Stall(r) },
-				host.ErrSilent,
-			),
 			Entry(
 				"when it sends the Core to another host",
 				func(w http.ResponseWriter, r *http.Request) {

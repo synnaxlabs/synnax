@@ -12,6 +12,7 @@ package log_test
 import (
 	"context"
 	"encoding/binary"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -90,7 +91,7 @@ var _ = Describe("Switch", func() {
 				GinkgoHelper()
 				var answers sync.WaitGroup
 				faulty = fstestutil.WrapFaultyFS(makeFS())
-				fs = opfs.New(faulty, "write", "sync", "syncdir")
+				fs = opfs.New(faulty, "open", "close")
 				hook, calls, closed = &durables{}, &switches{}, Succeed()
 				clock = timetestutil.NewClock(time.Unix(0, 0))
 				Expect(log.Prepare(fs, generation, logSize)).To(Succeed())
@@ -261,6 +262,35 @@ var _ = Describe("Switch", func() {
 				l.Switch()
 				Eventually(switchedTo).Should(Equal([]uint64{generation + 1}))
 			})
+
+			It(
+				"Should close the file of each log, at a switch and as Run ends",
+				func() {
+					openReady()
+					MustSucceed(l.Append(commitEntry(64)).Wait())
+					l.Switch()
+					Eventually(switchedTo).Should(Equal([]uint64{generation + 1}))
+					stop()
+					Eventually(ran).Should(HaveLen(1))
+					Expect(fs.Ops()).To(ContainElements(
+						"open "+log.Name(generation),
+						"open "+log.Name(generation+1),
+					))
+					// The Prepare of the log after them can still hold its file.
+					Eventually(func() map[string]int {
+						left := map[string]int{}
+						for _, op := range fs.Ops() {
+							kind, name, _ := strings.Cut(op, " ")
+							if kind == "open" {
+								left[name]++
+							} else if left[name]--; left[name] == 0 {
+								delete(left, name)
+							}
+						}
+						return left
+					}, zeroFill).Should(BeEmpty())
+				},
+			)
 
 			It("Should keep an empty log at a Switch, and switch after its next entry",
 				func() {

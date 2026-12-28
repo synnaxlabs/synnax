@@ -12,10 +12,13 @@
 #include <chrono>
 #include <functional>
 #include <optional>
+#include <variant>
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/scale/testutil/testutil.h"
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/curve/curve.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
@@ -181,15 +184,21 @@ protected:
         };
     }
 
-    /// @brief starts a source that reads the int16 entry at 0x6000:01 into a float64
-    /// channel with the given scale.
-    std::unique_ptr<ReadTaskSource> start_scaled_source(const x::json::json &scale) {
-        const auto data_ch = create_data_channel("scaled", x::telem::FLOAT64_T);
+    /// @brief starts a source that reads the int16 entry at 0x6000:01 into a channel of
+    /// data_type, through scale when it is given.
+    std::unique_ptr<ReadTaskSource> start_int16_source(
+        const x::telem::DataType &data_type,
+        const std::optional<synnax::scale::Scale> &scale = std::nullopt
+    ) {
+        const auto data_ch = create_data_channel("int16", data_type);
         auto cfg = this->create_base_config();
         cfg["sample_rate"] = 10;
         cfg["stream_rate"] = 10;
         auto ch = create_input_channel_config(data_ch, 0x6000, 1, "int16");
-        ch["scale"] = scale;
+        if (scale.has_value()) {
+            this->client->scales = synnax::scale::testutil::client({*scale});
+            ch["scale"] = scale->key.to_string();
+        }
         cfg["channels"].push_back(ch);
         auto parser = x::json::Parser(cfg);
         ReadTaskConfig task_cfg(client, parser);
@@ -417,25 +426,19 @@ TEST_F(EtherCATReadTest, StartIgnoresTheSlaveOfADisabledChannel) {
     ASSERT_NIL(source.stop());
 }
 
-/// @brief it should reject a scaled read channel whose Synnax channel is not a float
-/// type.
-TEST_F(EtherCATReadTest, ParseConfigRejectsAScaledIntegerChannel) {
-    const auto data_ch = create_data_channel("analog", x::telem::INT16_T);
+/// @brief it should reject a read channel whose scale the Core does not hold.
+TEST_F(EtherCATReadTest, ParseConfigRejectsAMissingScale) {
+    this->client->scales = synnax::scale::testutil::client({});
+    const auto data_ch = create_data_channel("analog", x::telem::FLOAT64_T);
 
     auto cfg = this->create_base_config();
     auto ch = create_input_channel_config(data_ch, 0x6000, 1, "int16");
-    ch["scale"] = {{"type", "linear"}, {"slope", 2}, {"offset", 1}};
+    ch["scale"] = x::uuid::create().to_string();
     cfg["channels"].push_back(ch);
 
     const auto errors = this->config_errors<ReadTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels");
-    EXPECT_EQ(
-        errors[0]["message"],
-        "channel " + data_ch.name +
-            " is int16, but a scaled channel must be float32 or float64. Pick a float "
-            "channel."
-    );
 }
 
 /// @brief it should open the writer on the data channels, and put them in one time
@@ -874,37 +877,18 @@ TEST_F(EtherCATReadTest, SourceClearsTheFrameWhenEveryCycleFails) {
     ASSERT_NIL(source.stop());
 }
 
-/// @brief it should skip the map scale check on a disabled channel.
-TEST_F(EtherCATReadTest, ParseConfigSkipsTheMapScaleCheckOnADisabledChannel) {
-    const auto valid_ch = create_data_channel("valid", x::telem::INT16_T);
-    const auto disabled_ch = create_data_channel("disabled", x::telem::FLOAT64_T);
-
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        create_input_channel_config(valid_ch, 0x6000, 1, "int16")
+/// @brief it should read a scaled channel as float64 and give its curve to the task,
+/// for a channel of any number type.
+TEST_F(EtherCATReadTest, SourceReadsAScaledChannelAsFloat64) {
+    const auto source = start_int16_source(
+        x::telem::INT16_T,
+        synnax::scale::testutil::line(2.5, -10)
     );
-    auto disabled = create_input_channel_config(disabled_ch, 0x6000, 2, "int32", true);
-    disabled["scale"] = {
-        {"type", "map"},
-        {"pre_scaled_min", 4},
-        {"pre_scaled_max", 4},
-        {"scaled_min", 0},
-        {"scaled_max", 10},
-    };
-    cfg["channels"].push_back(disabled);
-
-    auto parser = x::json::Parser(cfg);
-    ReadTaskConfig task_cfg(client, parser);
-    ASSERT_NIL(parser.error());
-    ASSERT_EQ(task_cfg.channels.size(), 1);
-    EXPECT_EQ(task_cfg.channels[0]->synnax_key, valid_ch.key);
-}
-
-/// @brief it should apply a linear scale to each sample it reads.
-TEST_F(EtherCATReadTest, SourceAppliesALinearScale) {
-    const auto source = start_scaled_source(
-        {{"type", "linear"}, {"slope", 2.5}, {"offset", -10}}
-    );
+    const auto inputs = source->inputs();
+    ASSERT_EQ(inputs.size(), 1);
+    const auto curve = std::get<x::curve::LinearCurve>(inputs[0].curve.value());
+    EXPECT_EQ(curve.slope, 2.5);
+    EXPECT_EQ(curve.offset, -10);
     this->mock_master->set_input<int16_t>(0, -40);
     x::breaker::Breaker brk;
     brk.start();
@@ -916,7 +900,7 @@ TEST_F(EtherCATReadTest, SourceAppliesALinearScale) {
             if (frame.empty()) return 0.0;
             return frame.series->at(0).at<double>(0);
         }(),
-        -110.0
+        -40.0
     );
     brk.stop();
     ASSERT_NIL(source->stop());
@@ -948,15 +932,19 @@ TEST_F(EtherCATReadTest, SourceAppliesTheCalibrationOfTheSlave) {
     ASSERT_NIL(source.stop());
 }
 
-/// @brief it should apply the scale of a calibrated channel to the physical values.
-TEST_F(EtherCATReadTest, SourceScalesACalibratedChannelAfterItsCalibration) {
+/// @brief it should give the physical values of a scaled, calibrated channel to the
+/// task as float64, so the scale applies to them, for a channel of any number type.
+TEST_F(EtherCATReadTest, SourceCalibratesAScaledChannelBeforeItsScale) {
     this->calibrate_slave();
     this->mock_master->set_object(1, 0x8040, 0x15, std::bit_cast<uint32_t>(2.0F));
     this->mock_master->set_object(1, 0x8040, 0x14, std::bit_cast<uint32_t>(0.5F));
-    const auto data_ch = this->create_data_channel("sensor", x::telem::FLOAT64_T);
+    const auto scale = synnax::scale::testutil::line(10, 1);
+    this->client->scales = synnax::scale::testutil::client({scale});
+    const auto data_ch = this->create_data_channel("sensor", x::telem::INT32_T);
     auto cfg = this->create_sensor_config(data_ch);
-    cfg["channels"][0]["scale"] = {{"type", "linear"}, {"slope", 10}, {"offset", 1}};
+    cfg["channels"][0]["scale"] = scale.key.to_string();
     auto source = this->create_source(cfg);
+    EXPECT_TRUE(source.inputs().at(0).curve.has_value());
     ASSERT_NIL(source.start("start_cmd", this->cancel));
     this->mock_master->set_input<int32_t>(2, -100);
     x::breaker::Breaker brk;
@@ -969,7 +957,7 @@ TEST_F(EtherCATReadTest, SourceScalesACalibratedChannelAfterItsCalibration) {
             if (frame.empty()) return 0.0;
             return frame.series->at(0).at<double>(0);
         }(),
-        -1994.0
+        -199.5
     );
     brk.stop();
     ASSERT_NIL(source.stop());
@@ -1460,9 +1448,7 @@ TEST_F(EtherCATReadTest, SourceReturnsEmptyFrameWhenBreakerStopped) {
 TEST_F(EtherCATReadTest, SourceReadsASlaveThatMoved) {
     this->mock_master->replace_slave(1, slave_properties(1, 999));
     this->mock_master->add_slave(slave_properties(2, SLAVE_SERIAL));
-    const auto source = start_scaled_source(
-        {{"type", "linear"}, {"slope", 1}, {"offset", 0}}
-    );
+    const auto source = start_int16_source(x::telem::FLOAT64_T);
     this->mock_master->set_input<int16_t>(0, 11);
     this->mock_master->set_input<int16_t>(6, 22);
     x::breaker::Breaker brk;

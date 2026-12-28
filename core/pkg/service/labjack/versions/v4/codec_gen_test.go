@@ -20,7 +20,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	device "github.com/synnaxlabs/synnax/pkg/service/labjack/device/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v4"
-	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
@@ -53,7 +53,7 @@ var _ = Describe("Codec", func() {
 				BaseReadChannel: fullyPopulatedBaseReadChannel,
 				Range:           1.5,
 				NegChan:         new(uint16(3)),
-				Scale:           task.Scale{Variant: task.LinearScale{Slope: 4.5, Offset: 5.5}},
+				Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 			}}),
 			Entry("digital variant", v4.ReadChannel{Variant: v4.DigitalReadChannel{BaseReadChannel: fullyPopulatedBaseReadChannel}}),
 			Entry("thermocouple variant", v4.ReadChannel{Variant: v4.ThermocoupleReadChannel{
@@ -64,7 +64,7 @@ var _ = Describe("Codec", func() {
 				CJCSlope:         4.5,
 				CJCOffset:        5.5,
 				Units:            v4.TemperatureUnits("C"),
-				Scale:            task.Scale{Variant: task.LinearScale{Slope: 8.5, Offset: 9.5}},
+				Scale:            new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
 			}}),
 		)
 	})
@@ -91,11 +91,11 @@ var _ = Describe("Codec", func() {
 						BaseReadChannel: fullyPopulatedBaseReadChannel,
 						Range:           8.5,
 						NegChan:         new(uint16(10)),
-						Scale:           task.Scale{Variant: task.LinearScale{Slope: 11.5, Offset: 12.5}},
+						Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
 					}},
 				},
-				DeviceScanBacklogWarnOnCount: new(uint32(14)),
-				LjmScanBacklogWarnOnCount:    new(uint32(15)),
+				DeviceScanBacklogWarnOnCount: new(uint32(12)),
+				LjmScanBacklogWarnOnCount:    new(uint32(13)),
 			}),
 			Entry("zero values", v4.ReadConfig{
 				Key:                          uuid.Nil(),
@@ -185,7 +185,7 @@ func BenchmarkEncodeDecodeReadChannel(b *testing.B) {
 		BaseReadChannel: fullyPopulatedBaseReadChannel,
 		Range:           1.5,
 		NegChan:         new(uint16(3)),
-		Scale:           task.Scale{Variant: task.LinearScale{Slope: 4.5, Offset: 5.5}},
+		Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 	}}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -215,11 +215,11 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 				BaseReadChannel: fullyPopulatedBaseReadChannel,
 				Range:           8.5,
 				NegChan:         new(uint16(10)),
-				Scale:           task.Scale{Variant: task.LinearScale{Slope: 11.5, Offset: 12.5}},
+				Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
 			}},
 		},
-		DeviceScanBacklogWarnOnCount: new(uint32(14)),
-		LjmScanBacklogWarnOnCount:    new(uint32(15)),
+		DeviceScanBacklogWarnOnCount: new(uint32(12)),
+		LjmScanBacklogWarnOnCount:    new(uint32(13)),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -278,7 +278,7 @@ func FuzzDecodeReadChannel(f *testing.F) {
 			BaseReadChannel: fullyPopulatedBaseReadChannel,
 			Range:           1.5,
 			NegChan:         new(uint16(3)),
-			Scale:           task.Scale{Variant: task.LinearScale{Slope: 4.5, Offset: 5.5}},
+			Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -303,7 +303,7 @@ func FuzzDecodeReadChannel(f *testing.F) {
 			CJCSlope:         4.5,
 			CJCOffset:        5.5,
 			Units:            v4.TemperatureUnits("C"),
-			Scale:            task.Scale{Variant: task.LinearScale{Slope: 8.5, Offset: 9.5}},
+			Scale:            new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -347,11 +347,11 @@ func FuzzDecodeReadConfig(f *testing.F) {
 					BaseReadChannel: fullyPopulatedBaseReadChannel,
 					Range:           8.5,
 					NegChan:         new(uint16(10)),
-					Scale:           task.Scale{Variant: task.LinearScale{Slope: 11.5, Offset: 12.5}},
+					Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
 				}},
 			},
-			DeviceScanBacklogWarnOnCount: new(uint32(14)),
-			LjmScanBacklogWarnOnCount:    new(uint32(15)),
+			DeviceScanBacklogWarnOnCount: new(uint32(12)),
+			LjmScanBacklogWarnOnCount:    new(uint32(13)),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

@@ -124,7 +124,7 @@ Then:
 2. Select the **Asset**. The list holds the assets that Sift has, and starts at the
    asset of the last upload to the environment. To make an asset, click **New asset**
    and enter its name.
-3. Select the **Channels** to upload.
+3. Select the channels to upload. Select a folder to upload all of its channels.
 4. Click **Upload**.
 
 <Video id="ranges/sift/upload" label="Upload a range to a Sift asset" />
@@ -202,7 +202,8 @@ An upload of a range that has not ended sends the data up to the current time.
 1. Run the "Create Sift stream task" command from the command palette, or right-click
    the Sift environment in the devices toolbar and select **Create stream task**.
 2. Select the **Sift environment** and the **Asset**.
-3. Under **Data**, select the **Channels** to send.
+3. Select the channels to send. Select a folder to send all of its channels. The task
+   does not send a channel that you add to the folder later.
 4. Optional: under **Runs**, select **Labels**. A range with one of these labels becomes
    a Sift run.
 5. Click <Icon.Play /> (**Deploy and start**).
