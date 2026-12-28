@@ -5381,9 +5381,8 @@ var _ = Describe("Repair", func() {
 			MustSucceed(f.WriteAt([]byte{0xFF}, 40))
 			Expect(f.Close()).To(Succeed())
 		}
-		missing := func(g uint64) cesium.BadFile {
-			return cesium.BadFile{File: log.Name(g), Reason: "the log is missing"}
-		}
+		// missing is the report of the lost log.
+		missing := cesium.BadFile{File: log.Name(2), Reason: "the log is missing"}
 
 		DescribeTable(
 			"Should set aside each segment file that only the lost log named",
@@ -5425,7 +5424,7 @@ var _ = Describe("Repair", func() {
 				Expect(open(ctx)).Error().To(MatchError(place.ErrCorrupt))
 				rep := MustSucceed(repair(ctx, yes))
 				Expect(rep.Repaired).To(BeTrue())
-				Expect(rep.BadFiles).To(ConsistOf(missing(2)))
+				Expect(rep.BadFiles).To(ConsistOf(missing))
 				for _, f := range lost {
 					Expect(rep.Unrecovered).To(ContainElement(f))
 				}
@@ -5499,7 +5498,7 @@ var _ = Describe("Repair", func() {
 			Expect(fs.Remove(log.Name(2))).To(Succeed())
 			MustSucceed(fs.Sub(log.Name(2)))
 			rep := MustSucceed(repair(ctx, yes))
-			lost := missing(2)
+			lost := missing
 			lost.Name = lost.File + ".damaged"
 			Expect(rep.BadFiles).To(ConsistOf(lost))
 			expectRead(ctx, seconds(10, 11), []int64{10, 11})
@@ -5532,7 +5531,7 @@ var _ = Describe("Repair", func() {
 		) {
 			loseMiddle(ctx)
 			rep := MustSucceed(repair(ctx, yes))
-			Expect(rep.BadFiles).To(ConsistOf(missing(2)))
+			Expect(rep.BadFiles).To(ConsistOf(missing))
 			Expect(rep.Unrecovered).ToNot(ContainElement(
 				HaveField("Key", BeElementOf(idx, data)),
 			))
@@ -5664,7 +5663,7 @@ var _ = Describe("Repair", func() {
 			rep := MustSucceed(repair(ctx, yes))
 			Expect(
 				rep.BadFiles,
-			).To(ConsistOf(missing(2), headerless(3, log.FramesStart)))
+			).To(ConsistOf(missing, headerless(3, log.FramesStart)))
 			expectRead(ctx, seconds(10, 11, 30, 31), []int64{10, 11, 30, 31})
 		})
 
