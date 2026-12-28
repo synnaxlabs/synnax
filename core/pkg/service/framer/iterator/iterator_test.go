@@ -596,6 +596,100 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			)
 
 			DescribeTable(
+				"Should read from the start of the bounds after a Prev reaches it",
+				func(ctx SpecContext, back, forward telem.TimeSpan) {
+					calculation := MustSucceed(
+						creator.Create(ctx, calctestutil.Calculation{
+							Name: fmt.Sprintf(
+								"rewound_output_%d_%d", back, forward,
+							),
+							DataType:   telem.Float32T,
+							Expression: "return sensor_1",
+						}),
+					)
+					iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+						Keys:   []channel.Key{dataCh1.Key(), calculation.Key()},
+						Bounds: telem.TimeRange{End: 20 * telem.SecondTS},
+					}))
+					Expect(iter.SeekLast()).To(BeTrue())
+					Expect(iter.Prev(back)).To(BeTrue())
+					Expect(iter.Prev(back)).To(BeFalse())
+					Expect(iter.Next(forward)).To(BeTrue())
+					stored := iter.Value().Get(dataCh1.Key())
+					Expect(stored.Series).ToNot(BeEmpty())
+					calculated := iter.Value().Get(calculation.Key())
+					Expect(merged(calculated.Series)).
+						To(MatchSeriesData(merged(stored.Series)))
+					Expect(iter.Close()).To(Succeed())
+				},
+				Entry("auto span", iterator.AutoSpan, iterator.AutoSpan),
+				Entry("fixed span", 30*telem.Second, 2*telem.Second),
+				Entry("auto Prev and fixed Next", iterator.AutoSpan, 2*telem.Second),
+			)
+
+			DescribeTable(
+				"Should read the first span again after a Next and a Prev from the start",
+				func(
+					ctx SpecContext,
+					start telem.TimeStamp,
+					forward, back, again telem.TimeSpan,
+				) {
+					calculation := MustSucceed(
+						creator.Create(ctx, calctestutil.Calculation{
+							Name: fmt.Sprintf(
+								"reread_output_%d_%d_%d_%d",
+								start, forward, back, again,
+							),
+							DataType:   telem.Float32T,
+							Expression: "return sensor_1",
+						}),
+					)
+					iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+						Keys: []channel.Key{dataCh1.Key(), calculation.Key()},
+						Bounds: telem.TimeRange{
+							Start: start,
+							End:   20 * telem.SecondTS,
+						},
+					}))
+					Expect(iter.SeekFirst()).To(BeTrue())
+					Expect(iter.Next(forward)).To(BeTrue())
+					Expect(iter.Prev(back)).To(BeFalse())
+					Expect(iter.Next(again)).To(BeTrue())
+					stored := iter.Value().Get(dataCh1.Key())
+					Expect(stored.Series).ToNot(BeEmpty())
+					Expect(stored.Series[0].ValueAt[float32](0)).To(Equal(float32(1)))
+					calculated := iter.Value().Get(calculation.Key())
+					Expect(merged(calculated.Series)).
+						To(MatchSeriesData(merged(stored.Series)))
+					Expect(iter.Close()).To(Succeed())
+				},
+				Entry(
+					"auto span",
+					telem.SecondTS, iterator.AutoSpan, iterator.AutoSpan,
+					iterator.AutoSpan,
+				),
+				Entry(
+					"fixed span",
+					telem.SecondTS, 2*telem.Second, 2*telem.Second, 2*telem.Second,
+				),
+				Entry(
+					"auto span with no sample at the start",
+					telem.TimeStamp(0), iterator.AutoSpan, iterator.AutoSpan,
+					iterator.AutoSpan,
+				),
+				Entry(
+					"fixed Next and auto Prev with no sample at the start",
+					telem.TimeStamp(0), 2*telem.Second, iterator.AutoSpan,
+					2*telem.Second,
+				),
+				Entry(
+					"auto Next and fixed Next with no sample at the start",
+					telem.TimeStamp(0), iterator.AutoSpan, iterator.AutoSpan,
+					2*telem.Second,
+				),
+			)
+
+			DescribeTable(
 				"Should exit on cancel when nothing reads its responses",
 				func(
 					ctx SpecContext,

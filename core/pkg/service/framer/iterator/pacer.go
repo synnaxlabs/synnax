@@ -789,7 +789,8 @@ func (p *pacer) next(
 		p.prevStart = p.bounds.End
 		return false, nil
 	}
-	if !p.onSample && span != AutoSpan {
+	start := p.cursor
+	if !p.onSample {
 		first, found, err := p.leadChunks(
 			ctx,
 			telem.TimeRange{Start: p.cursor, End: p.bounds.End},
@@ -799,9 +800,11 @@ func (p *pacer) next(
 		if err != nil || !found {
 			return false, err
 		}
-		p.cursor = first.Start
+		if start = first.Start; span != AutoSpan {
+			p.cursor = start
+		}
 	}
-	p.onSample, p.prevStart = true, p.cursor
+	p.onSample, p.prevStart = true, start
 	if !p.pass.open {
 		if err := p.openPass(ctx, p.cursor, p.bounds.End); err != nil {
 			return false, err
@@ -899,7 +902,14 @@ func (p *pacer) prev(
 	span telem.TimeSpan,
 	send func(framer.Frame) error,
 ) (bool, error) {
-	if !p.positioned || p.prevStart <= p.bounds.Start {
+	if !p.positioned {
+		return false, nil
+	}
+	// A Prev that reads nothing opens no pass of its own, so the next Next would go on
+	// with the one before it.
+	p.pass, p.pending = pass{}, framer.Frame{}
+	if p.prevStart <= p.bounds.Start {
+		p.cursor = p.bounds.Start
 		return false, nil
 	}
 	if span == AutoSpan {
