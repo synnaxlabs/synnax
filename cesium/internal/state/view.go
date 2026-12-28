@@ -20,16 +20,27 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
+// sealState tells who logs the Seal of a segment that is sealed in view, so that no two
+// Seals of it reach the log.
+type sealState uint8
+
+const (
+	// sealOfWriter is the state of a Seal that the writer of the segment logs.
+	sealOfWriter sealState = iota
+	// sealHeld is the state of a Seal that the log refused, and that the state logs.
+	sealHeld
+	// sealLogged is the state of a Seal that the state gave to the log.
+	sealLogged
+)
+
 // segEntry is the state of one segment. vis is what readers see, and dur is what a
 // durable log record covers. Visible data that is not durable is always a suffix of
 // vis.
 type segEntry struct {
-	key uint32
-	// sealDue is true while the segment is sealed in view and no durable or queued
-	// entry holds its Seal, after the log refused the entry that held it.
-	sealDue bool
-	// sealRetried is true once the state logged the Seal of the segment again at once
-	// after a refusal, so a later refusal of it waits for the next log.
+	key  uint32
+	seal sealState
+	// sealRetried is true once retrySeal logged the Seal of the segment, so a later
+	// refusal of it waits for a delete or the next log.
 	sealRetried bool
 	vis         Segment
 	visSpan     span
@@ -41,15 +52,28 @@ type segEntry struct {
 	commits []commitStart
 }
 
-// unused reports whether no writer holds s and no visible pointer uses it, after a
-// durable Create, so a durable Seal of s frees its file.
-func (s *segEntry) unused() bool {
-	return s.holder == nil && s.dur.created && s.vis.Pointers.Len() == 0
+// atDurable reports whether the visible view of s is as long as its durable view, after
+// a durable Create. Until then, a Seal of s that the state holds waits for a take back.
+func (s *segEntry) atDurable() bool {
+	return s.dur.created && s.vis.Length == s.dur.length
 }
 
 // sealRecord returns the Seal of s at its visible length.
 func (s *segEntry) sealRecord() log.Seal {
 	return log.Seal{Segment: s.vis.ID, Length: s.vis.Length, TailCRC: s.vis.TailCRC}
+}
+
+// logSeal notes that the state gave the Seal of s to the log, and returns that Seal, at
+// the visible length of s, for the caller to log.
+func (s *segEntry) logSeal() log.Seal {
+	s.seal = sealLogged
+	return s.sealRecord()
+}
+
+// unused reports whether no writer holds s and no visible pointer uses it, after a
+// durable Create, so a durable Seal of s frees its file.
+func (s *segEntry) unused() bool {
+	return s.holder == nil && s.dur.created && s.vis.Pointers.Len() == 0
 }
 
 // trimCommits drops the commits of s that start below end, the alignment after the
