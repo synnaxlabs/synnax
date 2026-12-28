@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/release"
 	releasetest "github.com/synnaxlabs/synnax/pkg/release/testutil"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -241,7 +242,8 @@ var _ = Describe("Releases", func() {
 		readSet := func(dir string) []string {
 			GinkgoHelper()
 			entries, err := os.ReadDir(dir)
-			if errors.Is(err, os.ErrNotExist) {
+			// Windows opens no folder while a rename puts it in place.
+			if errors.Is(err, os.ErrNotExist) || fs.IsInUse(err) {
 				return nil
 			}
 			Expect(err).ToNot(HaveOccurred())

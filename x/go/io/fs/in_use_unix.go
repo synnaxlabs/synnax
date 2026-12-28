@@ -7,8 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-//go:build !windows
+//go:build unix
 
-package installation
+package fs
 
-func isBeingReplaced(error) bool { return false }
+// IsInUse reports whether err comes from an open of a file that another program does
+// not share. It is always false here, because only Windows refuses such an open.
+func IsInUse(error) bool { return false }

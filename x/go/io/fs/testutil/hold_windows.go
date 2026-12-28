@@ -17,6 +17,7 @@ import (
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/testutil"
+	"golang.org/x/sys/windows"
 )
 
 // Hold keeps each program from moving or removing the file at path, until release or
@@ -27,6 +28,28 @@ func Hold(path string) (release func()) {
 	f := testutil.MustSucceed(os.Open(filepath.Clean(path)))
 	release = sync.OnceFunc(func() {
 		gomega.Expect(f.Close()).To(gomega.Succeed())
+	})
+	ginkgo.DeferCleanup(release)
+	return release
+}
+
+// HoldAlone keeps each program from opening the file at path, until release or the end
+// of the spec.
+func HoldAlone(path string) (release func()) {
+	ginkgo.GinkgoHelper()
+	name := testutil.MustSucceed(windows.UTF16PtrFromString(path))
+	const shareNothing = 0
+	handle := testutil.MustSucceed(windows.CreateFile(
+		name,
+		windows.GENERIC_READ,
+		shareNothing,
+		nil,
+		windows.OPEN_EXISTING,
+		windows.FILE_ATTRIBUTE_NORMAL,
+		0,
+	))
+	release = sync.OnceFunc(func() {
+		gomega.Expect(windows.CloseHandle(handle)).To(gomega.Succeed())
 	})
 	ginkgo.DeferCleanup(release)
 	return release
