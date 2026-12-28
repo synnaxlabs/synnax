@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { lineplot, NotFoundError, panel, type Synnax } from "@synnaxlabs/client";
+import {
+  lineplot,
+  NotFoundError,
+  panel,
+  type project,
+  type Synnax,
+} from "@synnaxlabs/client";
 import {
   type BuiltinRole,
   createPanelProject,
@@ -360,8 +366,12 @@ describe("Panel.Mosaic keep-alive", () => {
 });
 
 describe("Panel.Mosaic tab names", () => {
-  const renderPanel = async (tab: panel.Tab): Promise<void> => {
-    const { key } = await createServerPanel(client, { variant: "leaf", tabs: [tab] });
+  const renderPanel = async (tab: panel.Tab, project?: project.Key): Promise<void> => {
+    const { key } = await createServerPanel(
+      client,
+      { variant: "leaf", tabs: [tab] },
+      project,
+    );
     const { wrapper } = await setup(hydrated(key));
     render(<Panel.Mosaic onCreateTab={createTab} onFileDrop={noopFileDrop} />, {
       wrapper,
@@ -374,11 +384,14 @@ describe("Panel.Mosaic tab names", () => {
     const project = await createPanelProject(client);
     const name = `${uniqueName("plot")} with a long name `.repeat(4).trim();
     const plot = await client.linePlots.create({ project, name });
-    await renderPanel({
-      variant: "resource",
-      key: uuid.create(),
-      resource: lineplot.resourceID(plot.key),
-    });
+    await renderPanel(
+      {
+        variant: "resource",
+        key: uuid.create(),
+        resource: lineplot.resourceID(plot.key),
+      },
+      project,
+    );
     await act(async () => await client.linePlots.delete(plot.key));
     const text = await screen.findByText(name);
     expect(text.scrollWidth).toBeGreaterThan(text.clientWidth);
