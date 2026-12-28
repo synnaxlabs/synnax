@@ -50,12 +50,7 @@ import {
 import { MessageFormatField } from "@/platform/icd/MessageFormatField";
 import { createSiblingPayload, FORMAT_KINDS } from "@/platform/icd/payload";
 import { type PlannedRead, Plans } from "@/platform/icd/Plans";
-import {
-  type Field,
-  type Messages,
-  readFields,
-  scalesOf,
-} from "@/platform/icd/read";
+import { type Field, type Messages, readFields, scalesOf } from "@/platform/icd/read";
 import { Requests } from "@/platform/icd/Requests";
 import {
   addHomeMessages,

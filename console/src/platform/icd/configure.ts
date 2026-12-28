@@ -188,11 +188,7 @@ const planMessage = (
     });
   // An edit of the field's kind since the last deploy, or a streamed field that the
   // message now stores, needs a new channel.
-  const suits = (
-    f: Field,
-    ch: channel.Channel | null,
-    through?: scale.Key,
-  ): boolean =>
+  const suits = (f: Field, ch: channel.Channel | null, through?: scale.Key): boolean =>
     ch != null &&
     converts(f, ch.dataType.toString(), through) &&
     !(stores && ch.virtual);
