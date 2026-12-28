@@ -133,7 +133,8 @@ type runningCore struct {
 	version atomic.Pointer[string]
 	// apiKey is the key that the Core accepts.
 	apiKey string
-	// logins counts the logins, and token is the one that the last login got.
+	// logins counts the logins, and token is the one that the last login got, or "none"
+	// after its logout.
 	logins atomic.Int32
 	token  atomic.Pointer[string]
 	// refusals counts the connections with a token that the Core does not know.
@@ -548,21 +549,20 @@ var _ = Describe("Connections", func() {
 			)))
 		})
 
-		It("Should refuse a session that is not narrowed", func(ctx SpecContext) {
-			a.scoped = false
-			key := b.dial(ctx, a, "Core A", false)
-			b.keep()
-			Eventually(b.statusOf).WithArguments(ctx, key).
-				Should(beDown("too many rights"))
-		})
-
-		It("Should refuse the key of a rack", func(ctx SpecContext) {
-			a.user = uuid.Nil()
-			key := b.dial(ctx, a, "Core A", false)
-			b.keep()
-			Eventually(b.statusOf).WithArguments(ctx, key).
-				Should(beDown("the API key of the link is not the key of a user"))
-		})
+		DescribeTable("Should refuse a session and leave none open on the other Core",
+			func(ctx SpecContext, change func(), reason string) {
+				change()
+				key := b.dial(ctx, a, "Core A", false)
+				b.keep()
+				Eventually(b.statusOf).WithArguments(ctx, key).Should(beDown(reason))
+				Expect(a.logins.Load()).To(BeEquivalentTo(1))
+				Expect(a.token.Load()).To(HaveValue(Equal("none")))
+			},
+			Entry("that is not narrowed", func() { a.scoped = false },
+				"the other Core opened a session with too many rights"),
+			Entry("of the key of a rack", func() { a.user = uuid.Nil() },
+				"the API key of the link is not the key of a user"),
+		)
 
 		It("Should refuse a Core of another release", func(ctx SpecContext) {
 			a.version.Store(new("9.41.0"))
