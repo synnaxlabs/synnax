@@ -11,12 +11,14 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdlib>
+#include <deque>
 #include <iomanip>
 #include <iostream>
 #include <memory>
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -176,6 +178,140 @@ void measure_interval(const x::telem::TimeSpan period, std::int64_t &median_ns) 
               << skew_ns / 1e3 << " us\n";
     median_ns = spread.at(50);
 }
+
+/// @brief cycles measured for the cost of an output.
+constexpr size_t OUTPUT_CYCLES = 200'000;
+/// @brief the outputs that the reader holds, as the Driver holds the frames that wait
+/// for a commit.
+constexpr size_t HELD_OUTPUTS = 1024;
+/// @brief the channels that each cycle writes.
+constexpr types::ChannelKey OUTPUT_CHANNELS = 4;
+
+/// @brief writes one sample to each channel, then starts the stopwatch.
+struct WriteNode final : public node::Node {
+    std::shared_ptr<stl::channels::State> channels;
+    std::shared_ptr<x::telem::Stopwatch> written;
+
+    WriteNode(
+        std::shared_ptr<stl::channels::State> channels,
+        std::shared_ptr<x::telem::Stopwatch> written
+    ):
+        channels(std::move(channels)), written(std::move(written)) {}
+
+    x::errors::Error next(node::Context &ctx) override {
+        ctx.mark_self_changed();
+        for (types::ChannelKey key = 1; key <= OUTPUT_CHANNELS; key++)
+            if (auto err = this->channels->write_value(
+                    key,
+                    x::mem::make_local_shared<x::telem::Series>(1.0),
+                    x::mem::make_local_shared<x::telem::Series>(ctx.cycle.now)
+                ))
+                return err;
+        this->written->reset();
+        return x::errors::NIL;
+    }
+
+    void reset(node::Context &) override {}
+
+    [[nodiscard]] bool is_output_truthy(size_t) const override { return false; }
+};
+
+/// @brief records the time from the write of each cycle to its end, then spins for a
+/// short time, so the reader keeps up.
+struct CostLoop final : public loop::Loop {
+    std::shared_ptr<x::telem::Stopwatch> written;
+    /// @brief Read it only after the runtime stops.
+    std::vector<std::int64_t> costs_ns;
+    std::atomic<bool> done{false};
+
+    explicit CostLoop(std::shared_ptr<x::telem::Stopwatch> written):
+        written(std::move(written)) {
+        this->costs_ns.reserve(OUTPUT_CYCLES);
+    }
+
+    x::errors::Error start() override { return x::errors::NIL; }
+
+    loop::WakeReason
+    wait(x::breaker::Breaker &, x::telem::TimeSpan, x::telem::TimeSpan) override {
+        const auto cost = this->written->elapsed();
+        if (this->costs_ns.size() < OUTPUT_CYCLES)
+            this->costs_ns.push_back(cost.nanoseconds());
+        else
+            this->done.store(true);
+        const x::telem::Stopwatch pause;
+        while (pause.elapsed() < 10 * x::telem::MICROSECOND)
+            continue;
+        return loop::WakeReason::Timer;
+    }
+
+    void wake() override {}
+
+    bool watch(x::notify::Notifier &) override { return true; }
+};
+
+/// @brief prints what the output of a cycle costs the runtime thread while a reader
+/// takes each output, holds it, and then gives it back or frees it.
+void measure_output(const bool gives_back) {
+    ir::Node write;
+    write.key = "write";
+    ir::Members stratum;
+    stratum.push_back(ir::node_member(write.key));
+    ir::IR prog;
+    prog.root.mode = ir::ScopeMode::Parallel;
+    prog.root.liveness = ir::Liveness::Always;
+    prog.root.strata.push_back(std::move(stratum));
+    prog.nodes.push_back(write);
+    std::vector<stl::channels::Digest> digests;
+    for (types::ChannelKey key = 1; key <= OUTPUT_CHANNELS; key++)
+        digests.push_back({.key = key, .data_type = x::telem::FLOAT64_T});
+    const auto channels = std::make_shared<stl::channels::State>(
+        digests,
+        std::vector<stl::channels::Group>{{1, 2, 3, 4}}
+    );
+    const auto written = std::make_shared<x::telem::Stopwatch>();
+    std::unordered_map<std::string, std::unique_ptr<node::Node>> nodes;
+    nodes[write.key] = std::make_unique<WriteNode>(channels, written);
+    auto loop = std::make_unique<CostLoop>(written);
+    const auto *costs = loop.get();
+    Runtime runtime(
+        Config{},
+        testutil::empty_module(),
+        ASSERT_NIL_P(state::State::open(prog)),
+        channels,
+        std::make_unique<scheduler::Scheduler>(prog, nodes),
+        std::move(loop),
+        std::make_shared<stl::time::Module>(
+            std::make_shared<stl::strings::State>(),
+            std::make_shared<stl::channels::State>(),
+            [](const std::string &, const std::string &) {}
+        ),
+        std::vector<types::ChannelKey>{},
+        std::vector<types::ChannelKey>{1, 2, 3, 4}
+    );
+    ASSERT_TRUE(runtime.start());
+    std::deque<x::telem::Frame> held;
+    Output out;
+    while (!costs->done.load() && runtime.read(out)) {
+        held.push_back(std::move(out.frame));
+        if (held.size() <= HELD_OUTPUTS) continue;
+        if (gives_back) runtime.reuse(std::move(held.front()));
+        held.pop_front();
+    }
+    ASSERT_TRUE(runtime.stop());
+    const testutil::Spread spread(costs->costs_ns);
+    std::cout << "output of " << OUTPUT_CHANNELS << " channels, reader "
+              << (gives_back ? "gives back" : "frees") << ": p50 " << spread.at(50)
+              << ", p90 " << spread.at(90) << ", p99 " << spread.at(99) << ", max "
+              << spread.at(100) << " ns\n";
+}
+}
+
+/// @brief The output of a cycle should be measured with a reader that frees each frame,
+/// and with one that gives it back.
+TEST(OutputCostTest, MeasuresAReaderThatFreesOrGivesBack) {
+    for (int i = 0; i < 5; i++)
+        for (const bool gives_back: {false, true})
+            ASSERT_NO_FATAL_FAILURE(measure_output(gives_back));
 }
 
 /// @brief Timing of one interval on a runtime with a real scheduler and loop.
