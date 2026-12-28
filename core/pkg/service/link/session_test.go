@@ -19,6 +19,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -106,6 +107,18 @@ var _ = Describe("Session", func() {
 			Expect(body.Close()).To(Succeed())
 		})
 
+	It("Should say that the other Core may have acted when its answer is cut short",
+		func(ctx SpecContext) {
+			a.api = func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Length", "100")
+				MustSucceed(io.WriteString(w, `{"name":`))
+			}
+			Expect(greet(ctx, open(ctx))).Error().To(SatisfyAll(
+				MatchError(freighter.ErrInterrupted),
+				Not(MatchError(auth.ErrSessionEnded)),
+			))
+		})
+
 	Describe("Close", func() {
 		It("Should log out", func(ctx SpecContext) {
 			s := open(ctx)
@@ -175,6 +188,29 @@ var _ = Describe("Session", func() {
 		}),
 	)
 
+	It("Should say that the other Core may have acted when its link ends in a call",
+		func(ctx SpecContext) {
+			s := open(ctx)
+			got := make(chan struct{}, 1)
+			a.api = func(_ http.ResponseWriter, r *http.Request) {
+				// A server sees that its client is gone only after it read the body.
+				MustSucceed(io.Copy(io.Discard, r.Body))
+				got <- struct{}{}
+				<-r.Context().Done()
+			}
+			failed := make(chan error, 1)
+			go func() {
+				_, err := greet(ctx, s)
+				failed <- err
+			}()
+			Eventually(got).Should(Receive())
+			b.remove(ctx, key)
+			Eventually(failed).Should(Receive(SatisfyAll(
+				MatchError(auth.ErrSessionEnded),
+				MatchError(freighter.ErrInterrupted),
+			)))
+		}, SpecTimeout(20*time.Second))
+
 	Describe("A login that fails", func() {
 		It("Should fail with ErrDown for a link that does not exist",
 			func(ctx SpecContext) {
@@ -187,6 +223,24 @@ var _ = Describe("Session", func() {
 			Expect(b.link.Session(ctx, key)).Error().To(SatisfyAll(
 				MatchError(link.ErrDown),
 				MatchError(ContainSubstring("Core A refused the key of this Core")),
+			))
+		})
+
+		It("Should fail with ErrRelease for a Core of another release",
+			func(ctx SpecContext) {
+				a.version.Store(new("9.41.0"))
+				other := b.dial(ctx, a, "Core A after its update", false)
+				Eventually(b.statusOf).WithArguments(ctx, other).
+					Should(beDown("runs 9.41.0"))
+				Expect(b.link.Session(ctx, other)).
+					Error().To(MatchError(link.ErrRelease))
+			})
+
+		It("Should return the error of its context", func(ctx SpecContext) {
+			ended, cancel := context.WithCancel(ctx)
+			cancel()
+			Expect(b.link.Session(ended, key)).Error().To(SatisfyAll(
+				MatchError(context.Canceled), Not(MatchError(link.ErrDown)),
 			))
 		})
 	})
