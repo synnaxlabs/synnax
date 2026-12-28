@@ -59,6 +59,7 @@ cc_library(
         ],
         "@platforms//os:linux": [
             "daemon_linux.cpp",
+            "update_units.h",
         ],
         "@platforms//os:macos": [
             "daemon_darwin.cpp",
@@ -76,14 +77,20 @@ cc_library(
     }),
     visibility = ["//visibility:public"],
     deps = [
+        "//x/cpp/breaker",
         "//x/cpp/env",
         "//x/cpp/errors",
         "//x/cpp/shutdown",
         "//x/cpp/thread",
         "@abseil-cpp//absl/log",
     ] + select({
-        "@platforms//os:windows": [],
-        "//conditions:default": [":common"],
+        ":nilinuxrt": [":common"],
+        "@platforms//os:linux": [
+            ":common",
+            ":handoff",
+        ],
+        "@platforms//os:macos": [":common"],
+        "@platforms//os:windows": ["//driver/update"],
     }),
 )
 
@@ -132,6 +139,23 @@ cc_test(
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = ["@googletest//:gtest_main"],
+)
+
+cc_test(
+    name = "update_units_test",
+    size = "small",
+    srcs = [
+        "update_units.h",
+        "update_units_test.cpp",
+    ],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        ":handoff",
+        "@googletest//:gtest_main",
+    ],
 )
 
 cc_test(

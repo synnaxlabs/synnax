@@ -29,6 +29,7 @@
 #include "x/cpp/shutdown/shutdown.h"
 
 #include "driver/daemon/daemon.h"
+#include "driver/update/updater.h"
 
 namespace fs = std::filesystem;
 
@@ -233,6 +234,32 @@ x::errors::Error install_binary(const fs::path &path) {
         return x::errors::Error("failed to copy binary: " + msg);
     }
     return x::errors::NIL;
+}
+
+/// @brief where the binary that runs goes, as Windows can rename it but not replace it.
+fs::path old_binary_path(const fs::path &binary) {
+    fs::path old = binary;
+    old += ".old";
+    return old;
+}
+
+/// @brief puts release in the place of binary, which can run now.
+x::errors::Error replace_binary(const fs::path &release, const fs::path &binary) {
+    const auto old = old_binary_path(binary);
+    if (MoveFileExW(binary.c_str(), old.c_str(), MOVEFILE_REPLACE_EXISTING) == 0)
+        return windows_error("failed to move the old binary");
+    constexpr DWORD flags = MOVEFILE_WRITE_THROUGH;
+    if (MoveFileExW(release.c_str(), binary.c_str(), flags) != 0) return x::errors::NIL;
+    auto err = windows_error("failed to move the new binary");
+    if (MoveFileExW(old.c_str(), binary.c_str(), flags) == 0)
+        // Without a binary, the service cannot start again.
+        return x::errors::Error(
+            update::UNKNOWN_OUTCOME,
+            err.message() + ", and " +
+                windows_error("failed to put the old one back").message() +
+                ". Run `synnax-driver install` with a Driver from the Synnax releases."
+        );
+    return err;
 }
 
 /// @brief the state of the service while the service manager runs it.
@@ -498,5 +525,47 @@ x::errors::Error status() {
 
 x::errors::Error load_env() {
     return x::errors::NIL;
+}
+
+x::errors::Error can_update() {
+    const auto [binary, err] = binary_path();
+    if (err) return err;
+    std::error_code ec;
+    // The service manager starts services in session 0, where no user can log in.
+    DWORD session = 1;
+    ProcessIdToSessionId(GetCurrentProcessId(), &session);
+    if (session == 0 && fs::equivalent(executable_path(), binary, ec) && !ec)
+        return x::errors::NIL;
+    return x::errors::Error(
+        "The Driver does not run as a service, so nothing starts it again. Run "
+        "`synnax-driver install` as an administrator."
+    );
+}
+
+fs::path update_dir() {
+    // Only an administrator can write here, so no user can change a file after its
+    // check.
+    return binary_path().first.parent_path() / "update";
+}
+
+x::errors::Error clear_update() {
+    const auto [binary, err] = binary_path();
+    if (err) return err;
+    std::error_code ec;
+    fs::remove_all(update_dir(), ec);
+    if (!ec) fs::remove(old_binary_path(binary), ec);
+    if (ec) return x::errors::Error("failed to delete an old update: " + ec.message());
+    return x::errors::NIL;
+}
+
+x::errors::Error
+install_update(const fs::path &release, x::breaker::Breaker & /*breaker*/) {
+    const auto [binary, err] = binary_path();
+    if (err) return err;
+    return replace_binary(release, binary);
+}
+
+x::errors::Error serve_update() {
+    return x::errors::Error("the Driver replaces its own binary here");
 }
 }

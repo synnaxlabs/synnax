@@ -9,8 +9,10 @@
 
 #pragma once
 
+#include <filesystem>
 #include <functional>
 
+#include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
 
 namespace driver::daemon {
@@ -55,6 +57,30 @@ x::errors::Error status();
 /// the environment is kept. Does nothing where the service reads no environment file:
 /// on Windows, and on macOS while the service is not installed.
 x::errors::Error load_env();
+
+/// @brief tells if this process can replace its own binary and come back.
+/// @returns NIL, or why it cannot and what to do about it.
+x::errors::Error can_update();
+
+/// @brief the directory in which this process puts a release file to install, with its
+/// two signature files beside it.
+std::filesystem::path update_dir();
+
+/// @brief deletes all that an update which did not finish left behind. The Driver calls
+/// it when it starts.
+x::errors::Error clear_update();
+
+/// @brief puts a release file from update_dir in the place of the binary of the
+/// service. The caller checked its signatures. The process then exits with an error, so
+/// its service starts the new binary.
+/// @returns NIL when the new binary is in place, update::UNKNOWN_OUTCOME when it can be
+/// in place, or else why the old one still is.
+x::errors::Error
+install_update(const std::filesystem::path &release, x::breaker::Breaker &breaker);
+
+/// @brief does the part of an update that needs root, for the service manager. Only
+/// Linux needs it.
+x::errors::Error serve_update();
 
 /// @brief runs the application as a daemon with the given configuration. Returns the
 /// exit code of the callback, or 1 when it throws or the daemon cannot start.

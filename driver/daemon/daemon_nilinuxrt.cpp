@@ -98,6 +98,43 @@ x::errors::Error load_env() {
     return x::env::load_file(ENV_FILE);
 }
 
+x::errors::Error can_update() {
+    std::error_code ec;
+    const auto binary = fs::read_symlink("/proc/self/exe", ec);
+    if (ec || !installed() || geteuid() != 0 || binary != BINARY_PATH)
+        return x::errors::Error(
+            INSTALL_ERROR,
+            "The Driver does not run as a service, so nothing starts it again. Run "
+            "`synnax-driver install` as root."
+        );
+    return x::errors::NIL;
+}
+
+fs::path update_dir() {
+    // Only root can write here, so no user can change a file after its check.
+    return "/var/local/synnax-driver/update";
+}
+
+x::errors::Error clear_update() {
+    std::error_code ec;
+    fs::remove_all(update_dir(), ec);
+    if (ec)
+        return x::errors::Error(
+            INSTALL_ERROR,
+            "failed to delete an old update: " + ec.message()
+        );
+    return x::errors::NIL;
+}
+
+x::errors::Error
+install_update(const fs::path &release, x::breaker::Breaker & /*breaker*/) {
+    return install_binary(release, BINARY_PATH, 0, 0);
+}
+
+x::errors::Error serve_update() {
+    return x::errors::Error(INSTALL_ERROR, "the Driver replaces its own binary here");
+}
+
 x::errors::Error install_service() {
     LOG(INFO) << "checking for existing service";
     if (fs::exists(INIT_SCRIPT_PATH)) {
