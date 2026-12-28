@@ -660,8 +660,8 @@ jobs:
       package: console
       shards: 5
       webkit: *full
-      # Pages with 34 files reached 2.0 to 2.5 GB, and some crashed.
-      webkit_files_per_page: 20
+      # Most pages that crashed had run 11 files or more.
+      webkit_files_per_page: 10
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
