@@ -18,13 +18,14 @@ import { Schematic } from "@/feature/schematic";
 const client = createTestClient();
 
 describe("Schematic.TABS restore", () => {
-  it("should restore a deleted schematic into the given project", async () => {
+  it("should restore a deleted schematic into its own project", async () => {
     const { restore } = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
     assert(restore != null);
-    const from = await client.projects.create({ name: uniqueName("from") });
-    const to = await client.projects.create({ name: uniqueName("to") });
+    const { key: project } = await client.projects.create({
+      name: uniqueName("project"),
+    });
     const s = await client.schematics.create({
-      project: from.key,
+      project,
       name: uniqueName("schematic"),
     });
     await client.schematics.retrieve(s.key);
@@ -34,22 +35,21 @@ describe("Schematic.TABS restore", () => {
         true,
       ),
     );
-    await restore({ client, project: to.key, resource: schematic.resourceID(s.key) });
+    await restore({ client, resource: schematic.resourceID(s.key) });
     const restored = await createTestClient().schematics.retrieve(s.key);
-    expect(restored.project).toEqual(to.key);
+    expect(restored.project).toEqual(project);
   });
 
   it("should restore a deleted schematic out of its deleted group", async () => {
     const { restore } = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
     assert(restore != null);
-    const from = await client.projects.create({ name: uniqueName("from") });
-    const to = await client.projects.create({ name: uniqueName("to") });
+    const proj = await client.projects.create({ name: uniqueName("project") });
     const g = await client.groups.create({
-      parent: project.resourceID(from.key),
+      parent: project.resourceID(proj.key),
       name: uniqueName("group"),
     });
     const s = await client.schematics.create({
-      project: from.key,
+      project: proj.key,
       group: g.key,
       name: uniqueName("schematic"),
     });
@@ -61,9 +61,9 @@ describe("Schematic.TABS restore", () => {
       ),
     );
     await client.groups.delete(g.key);
-    await restore({ client, project: to.key, resource: schematic.resourceID(s.key) });
+    await restore({ client, resource: schematic.resourceID(s.key) });
     const restored = await createTestClient().schematics.retrieve(s.key);
-    expect(restored.project).toEqual(to.key);
+    expect(restored.project).toEqual(proj.key);
     expect(restored.group).toBeUndefined();
   });
 
@@ -80,7 +80,7 @@ describe("Schematic.TABS restore", () => {
       ),
     );
     await client.schematics.create({ project, name: "taken" });
-    await restore({ client, project, resource: schematic.resourceID(key) });
+    await restore({ client, resource: schematic.resourceID(key) });
     const restored = await createTestClient().schematics.retrieve(key);
     expect(restored.name).toEqual("taken (1)");
   });

@@ -22,6 +22,18 @@
   layout. Other saved views show the filter chips, the sort, and the layout read-only.
   Create view shows when the user may create views.
 
+- An explorer that groups its items has one "Group by" select, an icon with the name of
+  the grouping, in place of a layout select. The channel explorer groups by Folder,
+  Device, Task, or No grouping. A group is one level deep: its heading gives the full
+  path of a folder, joined with dots, and the count of its items.
+- While items are selected, the filter bar shows how many ("3 selected") with a close
+  button and Esc, those that a scroll or a search hides included.
+- Mod+A selects every item only in an explorer that reads all its items at once. In one
+  that reads pages, it would miss the items of a page not yet read.
+- A list shows no names over its columns. The parts of an item at its right edge, such
+  as its task, its device, and its value, are chips that line up from the right. A
+  narrow explorer drops the least needed chip first and never the name.
+
 ## View tabs
 
 - A view is a 28 px pill with the medium radius: an icon, then the name, with a 6 px

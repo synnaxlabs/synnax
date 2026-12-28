@@ -12,7 +12,13 @@ package cesium
 import (
 	"context"
 
+	"github.com/synnaxlabs/cesium/internal/check"
+	"github.com/synnaxlabs/cesium/internal/read"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/internal/store"
+	"github.com/synnaxlabs/cesium/internal/upgrade"
+	"github.com/synnaxlabs/cesium/internal/write"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/observe"
 )
@@ -43,32 +49,43 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 // openLog opens the database of o on its pointer log layout.
 func openLog(ctx context.Context, o *options) (*DB, error) {
 	changes := observe.New[HistoryChange]()
-	e, recovered, err := openEngine(
-		&o.engineConfig,
+	e, recovered, err := store.OpenEngine(
+		&o.EngineConfig,
 		func(db uint64, pointers int) (*state.Snapshot, []UnreadFile, error) {
-			return convertRoot(&o.engineConfig, o.conversionProgress, db, pointers)
+			return upgrade.ConvertRoot(
+				&o.EngineConfig,
+				o.conversionProgress,
+				db,
+				pointers,
+			)
 		},
 	)
 	if err != nil {
 		return nil, err
 	}
-	readLimit := newLimiter(o.clock, o.gcCfg.Rate)
-	fileLimit := newLimiter(o.clock, o.gcCfg.Rate)
-	guard := &skipGuard{}
+	readLimit := rewrite.NewLimiter(o.Clock, o.gcCfg.Rate)
+	fileLimit := rewrite.NewLimiter(o.Clock, o.gcCfg.Rate)
+	guard := &write.SkipGuard{}
 	db := &DB{
-		options:        o,
+		opts:           o,
 		historyChanges: changes,
 		guard:          guard,
 		engine:         e,
-		reads:          newReads(e),
-		writers: &writers{
-			e:         e,
-			clockKeys: o.clockKeys,
-			history:   changes.Notify,
-			guard:     guard,
+		reads:          read.NewReads(e),
+		writers: &write.Writers{
+			E:         e,
+			ClockKeys: o.clockKeys,
+			History:   changes.Notify,
+			Guard:     guard,
 		},
-		compact: newCompactor(e, readLimit, fileLimit, &o.rootConfig),
-		check: newChecker(
+		compact: rewrite.NewCompactor(
+			e,
+			readLimit,
+			fileLimit,
+			o.Version0Room,
+			o.Threshold,
+		),
+		check: check.NewChecker(
 			e,
 			o.L,
 			readLimit,
@@ -77,17 +94,17 @@ func openLog(ctx context.Context, o *options) (*DB, error) {
 			changes.Notify,
 		),
 	}
-	if err = loadChannels(e, o.metaCodec, recovered); err != nil {
+	if err = store.LoadChannels(e, o.MetaCodec, recovered); err != nil {
 		return nil, errors.Join(err, db.Close(ctx))
 	}
-	if len(db.engine.keys.deleting) > 0 {
-		e.askDelete()
+	if len(db.engine.Keys.Deleting) > 0 {
+		e.AskDelete()
 	}
 	return db, nil
 }
 
 func openFS(opts *options) error {
-	subFS, err := opts.fs.Sub(opts.dirname)
-	opts.fs = subFS
+	subFS, err := opts.FS.Sub(opts.dirname)
+	opts.FS = subFS
 	return err
 }

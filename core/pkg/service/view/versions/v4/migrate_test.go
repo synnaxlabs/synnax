@@ -50,9 +50,9 @@ var _ = Describe("Migration", func() {
 				Where: &status.Where{Labels: labels},
 			}},
 			{Variant: v3.ChannelView{
-				Base:   channels,
-				Where:  &channel.Where{Calculated: new(true)},
-				Layout: v3.ChannelLayoutList,
+				Base:     channels,
+				Where:    &channel.Where{Calculated: new(true)},
+				Grouping: v3.ChannelGroupingDevice,
 			}},
 		}
 		Expect(gorp.NewCreate[v3.Key, *v3.View]().
@@ -79,9 +79,9 @@ var _ = Describe("Migration", func() {
 				Sort:  v4.StatusSortNewest,
 			}},
 			v4.View{Variant: v4.ChannelView{
-				Base:   channels,
-				Where:  &channel.Where{Calculated: new(true)},
-				Layout: v4.ChannelLayoutList,
+				Base:     channels,
+				Where:    &channel.Where{Calculated: new(true)},
+				Grouping: v4.ChannelGroupingDevice,
 			}},
 		))
 	})
