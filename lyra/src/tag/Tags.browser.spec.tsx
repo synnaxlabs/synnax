@@ -669,6 +669,29 @@ describe("Stepped tags", () => {
     expect(count(all)).toBeNull();
   });
 
+  it("should measure a tag renamed while its group is hidden", async () => {
+    const renamed = ["Hotfire", "Stand 2", "Pressurization sequence check"];
+    const list = (labels: string[], hidden: boolean): ReactElement => (
+      <div style={{ width: "280px", display: hidden ? "none" : "block" }}>
+        <Tag.StepProvider>{renderGroup(labels)}</Tag.StepProvider>
+      </div>
+    );
+    const { container, rerender } = await renderThemed(list(LABELS.slice(0, 3), false));
+    await fit();
+    await rerender(list(renamed, true));
+    await fit();
+    await rerender(list(renamed, false));
+    await fit();
+    const group = container.querySelector<HTMLElement>("[data-testid=group]")!;
+    const tags = group.querySelector<HTMLElement>(`.${CSS.B("tags")}`)!;
+    const inner = tags.getBoundingClientRect();
+    visible(group).forEach((tag) => {
+      const { left, right } = tag.getBoundingClientRect();
+      expect(left).toBeGreaterThanOrEqual(inner.left - 0.5);
+      expect(right).toBeLessThanOrEqual(inner.right + 0.5);
+    });
+  });
+
   it("should keep a pressed group on the shared step", async () => {
     const [all, three] = await renderStepped(150);
     expect(count(all)).toBe(`${LABELS.length} labels`);

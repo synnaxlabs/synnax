@@ -400,6 +400,7 @@ export class Steps {
     unseen.forEach((el) => {
       // A hidden group measures once it shows, and its resize refits it.
       if (cssWidth(el) > 0) this.fits.set(el, fit(el));
+      else this.fits.delete(el);
     });
     changed.forEach((el) => el.removeAttribute(MEASURING));
     unseen.forEach((el) => {
