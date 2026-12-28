@@ -53,6 +53,7 @@ import (
 func matchRecord(want any) OmegaMatcher {
 	GinkgoHelper()
 	toJSON := func(record any) string {
+		GinkgoHelper()
 		return string(MustSucceed(json.Marshal(record)))
 	}
 	return WithTransform(toJSON, MatchJSON(toJSON(want)))
@@ -492,7 +493,7 @@ var _ = Describe("Device files", func() {
 			Expect(stored(ctx, proj.Key)).To(matchRecord(s))
 
 			c.write(ctx, func(tx gorp.Tx) error {
-				var acts []opcua.Action
+				acts := make([]opcua.Action, 0, len(s.Unresolved))
 				for _, u := range s.Unresolved {
 					node := lo.Ternary(u.PatchKey() == read.Key, read.Node, write.Node)
 					acts = append(acts, opcua.NewResolveAction(opcua.ResolvePayload{
