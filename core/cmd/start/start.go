@@ -520,7 +520,6 @@ type boot struct {
 	presented    []certificate.Listener
 	branches     []server.Branch
 	cacheDir     string
-	releases     *driver.Releases
 	workDir      string
 	// addresses are the addresses of the listeners, with the ports that they bound.
 	addresses  []net.Address
@@ -906,7 +905,7 @@ func (b *boot) openAPI() (*http.Router, error) {
 	if err != nil {
 		return nil, err
 	}
-	b.releases, err = driver.OpenReleases(b.cfg.DriverReleases, driver.ReleasesConfig{
+	releases, err := driver.OpenReleases(b.cfg.DriverReleases, driver.ReleasesConfig{
 		Instrumentation: b.cfg.Child("driver.releases"),
 		Dirname: filepath.Join(
 			lo.Ternary(*b.cfg.memBacked, b.workDir, b.cfg.dataPath),
@@ -916,8 +915,10 @@ func (b *boot) openAPI() (*http.Router, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The releases close before the server, which waits for the requests in progress.
+	b.closer = append(b.closer, releases)
 	files := nethttp.NewServeMux()
-	files.Handle("GET "+driver.ReleasesPath, b.releases)
+	files.Handle("GET "+driver.ReleasesPath, releases)
 	files.Handle("/", embeddedConsole)
 	b.branches = []server.Branch{
 		&server.GRPCBranch{Transports: transportLayer.GRPC},
@@ -942,8 +943,6 @@ func (b *boot) listen(ctx context.Context) error {
 		return err
 	}
 	b.lifetimes.Go(ctx, "server", rootServer.Run, rootServer.Close)
-	// The releases close before the server, which waits for the requests in progress.
-	b.closer = append(b.closer, b.releases)
 	b.addresses = rootServer.Addresses()
 	b.advertised = b.addresses[b.cfg.listeners.AdvertiseIndex()]
 	return nil
