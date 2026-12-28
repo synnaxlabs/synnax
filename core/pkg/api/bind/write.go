@@ -191,8 +191,9 @@ func WriteRights[RQ, RS freighter.Payload](
 
 // RehearseRetrievable returns a handler that runs a write as WriteRetrievable does,
 // then rolls back every write. It returns the error that the write fails with, or nil
-// when the write would commit. Use it before work outside the transaction that a
-// refused write must not do, such as stopping a running task.
+// when the write succeeds. It does not run the check of the commit on a record that
+// changes its owner (gorp.KeyReferenceConfig.Owner). Use it before work outside the
+// transaction that a refused write must not do, such as stopping a running task.
 func RehearseRetrievable[RQ, RS freighter.Payload](
 	s *Service,
 	apply func(context.Context, gorp.Tx, Retrievable, RQ) (RS, error),
@@ -252,6 +253,30 @@ func WriteUnchecked[RQ, RS freighter.Payload](
 			return zero, err
 		}
 		return res, nil
+	}
+}
+
+// WriteUncheckedPrepared returns a handler that runs prepare outside any transaction,
+// then runs apply with what prepare returns, as WriteUnchecked runs it. An error from
+// prepare returns before the transaction opens. Both prepare and apply check their own
+// access.
+func WriteUncheckedPrepared[RQ, RS freighter.Payload, P any](
+	db *gorp.DB,
+	prepare func(context.Context, RQ) (P, error),
+	apply func(context.Context, gorp.Tx, RQ, P) (RS, error),
+) freighter.UnaryHandler[RQ, RS] {
+	return func(ctx context.Context, req RQ) (RS, error) {
+		prepared, err := prepare(ctx, req)
+		if err != nil {
+			var zero RS
+			return zero, err
+		}
+		return WriteUnchecked(
+			db,
+			func(ctx context.Context, tx gorp.Tx, req RQ) (RS, error) {
+				return apply(ctx, tx, req, prepared)
+			},
+		)(ctx, req)
 	}
 }
 

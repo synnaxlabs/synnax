@@ -13,7 +13,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { path as PATH } from "@/feature/ethercat/device/form";
+import { path } from "@/feature/ethercat/device/form";
 import { SettingInput } from "@/feature/ethercat/device/SettingInput";
 import {
   type Field,
@@ -45,8 +45,8 @@ const setParameter = (
  * scan, read only. Renders nothing for a slave whose catalog describes none.
  */
 export const SlaveSettings = (): ReactElement | null => {
-  const settings = Form.useFieldValue(PATH.settings, { optional: true });
-  const { value: stored, onChange } = Form.useField(PATH.startupParameters);
+  const settings = Form.useFieldValue(path.settings, { optional: true });
+  const { value: stored, onChange } = Form.useField(path.startupParameters);
   const reader = setUpBy(settings);
   const fields = settings?.device ?? [];
   if (fields.length === 0) return null;

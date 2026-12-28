@@ -40,9 +40,7 @@ func Validate(
 	return v.Error()
 }
 
-// Certificates returns the keys of the certificates that t names. An owner returns them
-// from the Targets of a certificate.NewReference, so a certificate in use cannot be
-// deleted.
+// Certificates returns the keys of the certificates that t names.
 func Certificates(t TLS) []certificate.Key {
 	var keys []certificate.Key
 	if ca, ok := t.ServerTrust.Variant.(CertificateAuthorityServerTrust); ok {

@@ -24,6 +24,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/io"
@@ -105,6 +107,12 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to none. A query with MatchCalculated then fails.
 	Outputs func(ctx context.Context, snap gorp.Snapshot) (Keys, error)
+	// DeviceChannels returns the keys of the channels that tasks read or write on any
+	// of devices, as snap holds them, whether or not a subject can retrieve the tasks.
+	// MatchDevices matches these channels.
+	//
+	// [OPTIONAL] - Defaults to none. A query with MatchDevices then fails.
+	DeviceChannels DeviceChannelsFunc
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -138,6 +146,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Retargets = override.Nil(c.Retargets, other.Retargets)
 	c.DataTypeChanged = override.Nil(c.DataTypeChanged, other.DataTypeChanged)
 	c.Outputs = override.Nil(c.Outputs, other.Outputs)
+	c.DeviceChannels = override.Nil(c.DeviceChannels, other.DeviceChannels)
 	return c
 }
 
@@ -147,7 +156,6 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // channels.
 type Service struct {
 	cfg    ServiceConfig
-	db     *gorp.DB
 	closer io.MultiCloser
 	drops  *drops
 	// guard orders Run against Close.
@@ -163,9 +171,7 @@ type Service struct {
 	// before its commit and takes it out again when the commit fails. Each change
 	// replaces the set under mu, so a read takes no lock.
 	builtins atomic.Pointer[builtinSet]
-	// builtinFilters holds the filters of MatchBuiltin.
-	builtinFilters builtinFilters
-	filters        queryFilters
+	filters  queryFilters
 	// tombstones holds the paths of deleted channels that a display still holds.
 	tombstones *tombstones
 	// healing is true once Heal runs, so each create heals at once.
@@ -249,7 +255,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	cfg.Framer.SetChannelResolver(distributionResolver{svc: s})
-	cfg.Framer.SetClocks(clocks{db: s.db})
+	cfg.Framer.SetClocks(clocks{db: cfg.DB})
 	return s, nil
 }
 
@@ -257,12 +263,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 func newService(cfg ServiceConfig) *Service {
 	s := &Service{
 		cfg:     cfg,
-		db:      cfg.DB,
 		indexes: newIndexes(),
 		state:   actions.NewState[Key, Action](cfg.DB),
 	}
 	s.builtins.Store(&builtinSet{})
-	s.builtinFilters = newBuiltinFilters(&s.builtins)
+	s.filters.builtin = newBuiltinFilters(&s.builtins)
 	s.filters.calculated = newCalculatedFilters(cfg.Outputs)
 	return s
 }
@@ -317,10 +322,10 @@ func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{
 		gorp:    s.table.NewRetrieve(),
 		indexes: s.indexes,
-		paths:   &pathAccess{},
-		builtin: &s.builtinFilters,
+		access:  &access{},
 		filters: &s.filters,
 		groups:  s.cfg.Group,
+		devices: s.cfg.DeviceChannels,
 		host:    s.cfg.HostKey,
 	}
 }
@@ -379,7 +384,7 @@ func (r distributionResolver) Resolve(
 		Where(MatchKeys(keys...)).
 		SkipMissingKeys().
 		Entries(&channels).
-		Exec(ctx, r.svc.db); err != nil {
+		Exec(ctx, r.svc.cfg.DB); err != nil {
 		return nil, err
 	}
 	records := make(map[Key]channel.Channel, len(channels))
@@ -407,6 +412,29 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		tx:         tx,
 		dispatcher: s.state.Dispatcher(),
 	}
+}
+
+// MoveGroups moves the channels in groups into the project top, or makes them global
+// when top is nil, in tx, after those groups move under top. It returns an error
+// wrapping validate.ErrValidation when groups hold a channel and top is not a project.
+func (s *Service) MoveGroups(
+	ctx context.Context,
+	tx gorp.Tx,
+	groups []group.Key,
+	top *resource.ID,
+) error {
+	var moved []Channel
+	if err := s.NewRetrieve().
+		Where(MatchGroups(groups...)).
+		Entries(&moved).
+		Exec(ctx, tx); err != nil || len(moved) == 0 {
+		return err
+	}
+	p, err := project.TopParentProject(top, resource.TypeChannel)
+	if err != nil {
+		return err
+	}
+	return s.NewWriter(tx).setProject(ctx, p, moved)
 }
 
 // Actions returns the action batches that Writer attaches to its transactions.

@@ -20,14 +20,14 @@ import { useDispatch } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
 import { tee } from "@/schematic/tee";
 import { wall } from "@/schematic/wall";
-import { Diagram as Base } from "@/vis/diagram";
+import { Diagram } from "@/vis/diagram";
 
 /** TOUCH is how far, in screen pixels, a dropped symbol finds a pipe to join. */
 const TOUCH = 12;
 
 /** NECK is how far out of the wall a joined agitator's mount stands: one grid step,
  * the length of the neck pipe between them. */
-const NECK = Base.snap.GRID;
+const NECK = Diagram.snap.GRID;
 
 /** TURN is the orientation that runs a symbol along each axis. */
 const TURN = { x: "left", y: "top" } as const;
@@ -64,7 +64,7 @@ export const useSplice = (
   lines: Edge.Lines.Store,
   edges: RefObject<schematic.Edge[]>,
   configs: RefObject<Map<string, ElementConfig>>,
-  snapRef: RefObject<Base.snap.State | undefined>,
+  snapRef: RefObject<Diagram.snap.State>,
 ): void => {
   const flow = useReactFlow();
   const store = useReactFlowStoreApi();
@@ -90,7 +90,7 @@ export const useSplice = (
         Node.definitionOf(config.spec)?.mounted !== true
       )
         return null;
-      const [mount] = Base.portsOf(node.internals);
+      const [mount] = Diagram.portsOf(node.internals);
       if (mount == null) return null;
       const side = location.swap(mount.orientation);
       const near = wall.nearest({
@@ -120,13 +120,12 @@ export const useSplice = (
           ),
         );
         out.push(
-          ...schematic.setChanged({
-            key: tank,
-            base,
-            next: {
-              ...base,
-              nozzles: Node.Tank.add(base.nozzles, held, param, spot.nozzle),
-            },
+          ...Node.Tank.add({
+            tank,
+            config: base,
+            held,
+            key: param,
+            nozzle: spot.nozzle,
           }),
         );
       }
@@ -152,7 +151,7 @@ export const useSplice = (
     const inlineOf = (node: InternalNode): tee.Inline => ({
       key: node.id,
       position: node.position,
-      ports: Base.portsOf(node.internals),
+      ports: Diagram.portsOf(node.internals),
     });
 
     const tapAt = (l: Landing, cursor: xy.XY, reach: number): tee.Tap | null =>
@@ -189,7 +188,7 @@ export const useSplice = (
       }
       const inline = inlineOf(node);
       if (l.turned != null && tee.axisOf(inline) !== l.turned) return false;
-      const b = Base.internalNodeBox(node);
+      const b = Diagram.internalNodeBox(node);
       const tap =
         l.probe == null
           ? tapAt(l, box.center(b), Math.max(box.width(b), box.height(b)) / 2)

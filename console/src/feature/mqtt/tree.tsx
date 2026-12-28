@@ -43,6 +43,7 @@ const TreeItem = Device.createStatusTreeItem({
   useConnectModal: Broker.useConnectModal,
   useRename: Broker.useRename,
   taskItems: TASK_ITEMS,
+  children: Device.listChannels,
   location: {
     value: ({ address }) => Device.formatAddress(address.host, address.port),
     format: Broker.NETWORK.location,

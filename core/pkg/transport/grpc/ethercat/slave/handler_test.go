@@ -76,8 +76,12 @@ var _ = Describe("Handler", func() {
 		}))
 		res := MustSucceed(grpcslave.NewEtherCATSlaveCreateServiceClient(conn).Exec(
 			ctx,
-			&grpcslave.CreateRequest{Slaves: []*slavepb.Slave{pbSlave}},
+			&grpcslave.CreateRequest{
+				Slaves:        []*slavepb.Slave{pbSlave},
+				RenameIfTaken: true,
+			},
 		))
+		Expect(received.RenameIfTaken).To(BeTrue())
 		Expect(received.Slaves[0].ProductCode).To(Equal(uint32(0x0C1E3052)))
 		Expect(res.Slaves[0].Key).To(Equal(key.String()))
 	})

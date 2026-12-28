@@ -9,6 +9,7 @@
 
 import "schemas/synnax/channel"
 import "schemas/synnax/ethercat_slave"
+import "schemas/synnax/scale"
 import "schemas/synnax/task"
 import "schemas/x/telem"
 
@@ -29,7 +30,7 @@ BaseReadChannel struct {
         @doc value "is true when the channel is excluded from acquisition."
     }
     channel  channel.Key = 0 {
-        @doc value     "is the Synnax channel that raw samples are written to."
+        @doc value     "is the Synnax channel that samples are written to."
         @ref direction write
         @ref kind      use
         @ref on_delete restrict
@@ -46,13 +47,13 @@ BaseReadChannel struct {
 
 ReadChannel union on type extends BaseReadChannel {
     entry {
-        index      uint16          {
+        index      uint16             {
             @doc value "is the CoE object dictionary index of the PDO entry."
         }
-        sub_index  uint8           {
+        sub_index  uint8              {
             @doc value "is the CoE object dictionary sub-index of the PDO entry."
         }
-        data_type  telem.DataType? {
+        data_type  telem.DataType?    {
             @doc value           """
                 is the data type of the PDO entry. Absent until an entry is picked.
             """
@@ -65,11 +66,16 @@ ReadChannel union on type extends BaseReadChannel {
                 values, with the gain and offset that the slave stores for the entry.
             """
         }
-        scale      task.Scale = none {
-            @doc value """
-                is the scale applied to raw samples after acquisition. A scaled channel
-                writes to a float Synnax channel.
+        scale      scale.Key?         {
+            @doc value     """
+                is the key of the scale that turns the reading into the value of the
+                channel, if any.
             """
+            @ref kind      use
+            @ref on_delete restrict
+        }
+        raw        scale.RawReadings? {
+            @doc value "says where the task saves the readings, if it does."
         }
 
         @doc value "addresses a PDO entry by its CoE index and sub-index."
@@ -179,6 +185,16 @@ ReadConfig struct extends task.ReadConfig {
     }
     startup_parameters SlaveStartupParameters[] = [] {
         @doc value "are the startup parameters the task writes to its slaves."
+    }
+    inline             scale.InlineList?        {
+        @cpp omit
+        @doc value  """
+            holds the scales of a config from before scales were records. A write makes
+            a scale for each, and clears them.
+        """
+        @go marshal omit
+        @py omit
+        @ts omit
     }
 
     @doc value           """

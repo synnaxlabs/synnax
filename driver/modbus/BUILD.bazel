@@ -36,6 +36,7 @@ cc_library(
         "//client/cpp/modbus",
         "//client/cpp/task",
         "//driver/common",
+        "//driver/common:input",
         "//driver/errors",
         "//driver/modbus/device",
         "//driver/modbus/util",
@@ -61,7 +62,10 @@ cc_test(
     ],
     visibility = ["//visibility:public"],
     deps = [
+        "//client/cpp/scale/testutil",
         "//client/cpp/testutil",
+        "//driver/common",
+        "//driver/common:testutil",
         "//driver/modbus",
         "//driver/modbus/testutil",
         "//driver/modbus/testutil:server",

@@ -14,7 +14,7 @@ import { Tree } from "@synnaxlabs/lyra/tree";
 import { Access } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { isScope } from "@/platform/group/member";
+import { canHold, isScope } from "@/platform/group/member";
 
 export interface ContextMenuItemProps extends Omit<Menu.ItemProps, "itemKey"> {
   ids: resource.ID[];
@@ -51,6 +51,8 @@ const canGroupSelection = (
   rootID: resource.ID,
 ): boolean => {
   if (!isScope(rootID.type)) return false;
+  // The device tree shows channels too, and only the channel tree has groups for them.
+  if (!selection.every(({ type }) => canHold(rootID.type, type))) return false;
   const strIDs = selection.map((id) => resource.idToString(id));
   const filteredShape = Tree.filterShape(shape, (key) => strIDs.includes(key));
   return Tree.getAllNodesOfMinDepth(filteredShape).length > 0;

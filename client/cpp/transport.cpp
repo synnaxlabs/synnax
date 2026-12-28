@@ -49,6 +49,7 @@
 #include "core/pkg/transport/grpc/rack/rack.pb.h"
 #include "core/pkg/transport/grpc/ranger/ranger.grpc.pb.h"
 #include "core/pkg/transport/grpc/ranger/ranger.pb.h"
+#include "core/pkg/transport/grpc/scale/scale.grpc.pb.h"
 #include "core/pkg/transport/grpc/secret/secret.grpc.pb.h"
 #include "core/pkg/transport/grpc/secret/secret.pb.h"
 #include "core/pkg/transport/grpc/serial/port/port.grpc.pb.h"
@@ -174,6 +175,10 @@ Transport::Transport(
         grpc::task::DispatchRequest,
         google::protobuf::Empty,
         grpc::task::TaskDispatchService>(pool, base_target, versions);
+    this->task_tare = unary<
+        grpc::task::TareRequest,
+        google::protobuf::Empty,
+        grpc::task::TaskTareService>(pool, base_target, versions);
     this->labjack_device_create = unary<
         grpc::labjack_device::CreateRequest,
         grpc::labjack_device::CreateResponse,
@@ -458,6 +463,10 @@ Transport::Transport(
         ::api::enumeration::pb::RetrieveRequest,
         ::api::enumeration::pb::RetrieveResponse,
         grpc::enumeration::EnumerationRetrieveService>(pool, base_target, versions);
+    this->scale_retrieve = unary<
+        ::api::scale::pb::RetrieveRequest,
+        ::api::scale::pb::RetrieveResponse,
+        grpc::scale::ScaleRetrieveService>(pool, base_target, versions);
     this->connectivity_check = unary<
         grpc::connectivity::CheckRequest,
         grpc::connectivity::CheckResponse,
@@ -485,6 +494,7 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     task_retrieve->use(mw);
     task_delete->use(mw);
     task_dispatch->use(mw);
+    task_tare->use(mw);
     labjack_device_create->use(mw);
     labjack_device_retrieve->use(mw);
     labjack_device_dispatch->use(mw);
@@ -544,5 +554,6 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     icd_retrieve->use(mw);
     icd_shapes->use(mw);
     enumeration_retrieve->use(mw);
+    scale_retrieve->use(mw);
 }
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -74,9 +75,13 @@ var _ = DescribeTable("Check: the move keeps an NI device with one port out of r
 			})
 		})).To(Succeed())
 		svc := MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
-			DB:     node.DB,
-			Status: env.Status,
-			Legacy: devices,
+			DB:      node.DB,
+			Status:  env.Status,
+			Legacy:  devices,
+			Channel: channels,
+			Scale: MustOpen(
+				scale.OpenService(ctx, scale.ServiceConfig{DB: node.DB}),
+			),
 		}))
 		var moved []device.Device
 		Expect(

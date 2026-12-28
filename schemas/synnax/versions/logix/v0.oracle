@@ -9,6 +9,7 @@
 
 import "schemas/synnax/versions/channel/v2"
 import "schemas/synnax/versions/logix_controller/v0"
+import "schemas/synnax/versions/scale/v0"
 import "schemas/synnax/versions/task/v5"
 import "schemas/x/versions/telem/v0"
 
@@ -60,6 +61,15 @@ BaseChannel struct {
 ReadChannel struct extends BaseChannel {
     channel channel.Key = 0 {
         @doc value "is the Synnax channel that samples are written to."
+    }
+    scale   scale.Key?         {
+        @doc value """
+            is the key of the scale that turns the reading into the value of the
+            channel, if any.
+        """
+    }
+    raw     scale.RawReadings? {
+        @doc value "says where the task saves the readings, if it does."
     }
 
     @doc value  "is a single tag the task reads."

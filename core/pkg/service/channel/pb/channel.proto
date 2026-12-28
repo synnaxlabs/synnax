@@ -13,6 +13,7 @@ syntax = "proto3";
 
 package service.channel.pb;
 
+import "core/pkg/service/resource/pb/resource.proto";
 import "x/go/filter/pb/filter.proto";
 
 option go_package = "github.com/synnaxlabs/synnax/pkg/service/channel/pb";
@@ -33,6 +34,8 @@ message Channel {
   string description = 5;
   // group is the group the channel sits in, if any.
   optional string group = 6;
+  // project is the project that holds the channel. Absent when global.
+  optional string project = 7;
 }
 
 // CommandStatePair is the pair of channels that writes to one port.
@@ -96,6 +99,12 @@ message StringSet {
 message GroupKeyList {
   repeated string values = 1;
 }
+message ProjectKeyList {
+  repeated string values = 1;
+}
+message ResourceIdList {
+  repeated .service.resource.pb.ID values = 1;
+}
 
 // Where is a filter that selects channels.
 message Where {
@@ -132,4 +141,10 @@ message Where {
   // used matches channels that a record reads or writes through a stored link, or
   // channels with no such link when false. Records the caller cannot retrieve count.
   optional .x.filter.pb.Bool used = 15;
+  // projects matches the channels in any of the given projects.
+  ProjectKeyList projects = 16;
+  // devices matches the channels that tasks read or write on any of the given devices.
+  // Tasks the caller cannot retrieve count. A device the caller cannot retrieve matches
+  // no channel.
+  ResourceIdList devices = 17;
 }

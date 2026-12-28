@@ -9,6 +9,8 @@
 
 """NI read task integration tests."""
 
+from typing import override
+
 import numpy as np
 
 import synnax as sy
@@ -18,7 +20,7 @@ from tests.driver.ni_task import (
     NICounterReadTaskCase,
     NIDigitalReadTaskCase,
 )
-from tests.driver.task import collect_samples
+from tests.driver.task import collect_samples, delete_scales
 from x import spatial
 
 
@@ -81,15 +83,15 @@ class NIAnalogReadHS(NIAnalogReadTaskCase):
 
 
 class NIAnalogReadScaled(NIAnalogReadTaskCase):
-    """Read voltage with custom scales, verify values fall in scaled bounds.
+    """Read voltage through scales, verify values fall in scaled bounds.
 
     E101Mod4 (NI 9205) — sim DAQ outputs a sine wave in -10V to +10V.
 
-    Port | Scale    | Params                       | Output Range
-    -----|----------|------------------------------|-------------
-    0    | MapScale | -10V..+10V → 500..700        | [500, 700]
-    1    | LinearScale | slope=60, intercept=1200      | [600, 1800]
-    2    | None     | nominal volts (control)       | [-10, 10]
+    Port | Scale  | Params                  | Output Range
+    -----|--------|-------------------------|-------------
+    0    | Map    | -10V..+10V → 500..700   | [500, 700]
+    1    | Linear | slope=60, offset=1200   | [600, 1800]
+    2    | None   | nominal volts (control) | [-10, 10]
     """
 
     task_name = "NI Analog Voltage Read (Scaled)"
@@ -102,20 +104,19 @@ class NIAnalogReadScaled(NIAnalogReadTaskCase):
     def create_channels(
         client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AIVoltageChannel]:
-        map_scale = sy.ni.MapScale(
-            pre_scaled_min=-10,
-            pre_scaled_max=10,
-            scaled_min=500,
-            scaled_max=700,
-            pre_scaled_units="Volts",
+        volts = spatial.ClosedBounds(lower=-10.0, upper=10.0)
+        map_scale = client.scales.create(
+            name="ni_scaled_map",
+            input_unit="V",
+            curve=sy.curve.map((-10, 10), (500, 700)),
+            rename_if_taken=True,
         )
-        # slope=60: each volt = 60 scaled units, intercept=1200: 0V = 1200
         # -10V → 600, 0V → 1200, +10V → 1800
-        lin_scale = sy.ni.LinearScale(
-            slope=60,
-            y_intercept=1200,
-            pre_scaled_units="Volts",
-            scaled_units="Volts",
+        lin_scale = client.scales.create(
+            name="ni_scaled_lin",
+            input_unit="V",
+            curve=sy.curve.linear(60, 1200),
+            rename_if_taken=True,
         )
         return [
             sy.ni.AIVoltageChannel(
@@ -123,25 +124,30 @@ class NIAnalogReadScaled(NIAnalogReadTaskCase):
                 port=0,
                 channel=float_channel(client, "ni_scaled_map"),
                 terminal_config="Cfg_Default",
-                range=spatial.ClosedBounds(lower=500, upper=700),
-                custom_scale=map_scale,
+                range=volts,
+                scale=map_scale.key,
             ),
             sy.ni.AIVoltageChannel(
                 device=devices["E101Mod4"].key,
                 port=1,
                 channel=float_channel(client, "ni_scaled_lin"),
                 terminal_config="Cfg_Default",
-                range=spatial.ClosedBounds(lower=600, upper=1800),
-                custom_scale=lin_scale,
+                range=volts,
+                scale=lin_scale.key,
             ),
             sy.ni.AIVoltageChannel(
                 device=devices["E101Mod4"].key,
                 port=2,
                 channel=float_channel(client, "ni_scaled_none"),
                 terminal_config="Cfg_Default",
-                range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
+                range=volts,
             ),
         ]
+
+    @override
+    def release_channels(self) -> None:
+        assert self.tsk is not None
+        delete_scales(self.client, self.tsk.config.channels)
 
     def run(self) -> None:
         assert self.tsk is not None
@@ -224,9 +230,7 @@ class NIAnalogReadScaled(NIAnalogReadTaskCase):
                 )
             )
 
-            # Execute tare on all channels (async — tare doesn't send an ACK)
-            self.tsk._internal.execute_command("tare", args={"keys": channel_keys})
-            self.log("  Tare command sent")
+            self.tsk.tare(channel_keys)
 
             largest = max(channel_keys, key=lambda k: abs(pre_avgs[k]))
             with self.client.open_streamer([largest]) as streamer:

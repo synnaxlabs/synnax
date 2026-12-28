@@ -42,6 +42,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -273,7 +274,7 @@ func createLabJackDevice(
 	GinkgoHelper()
 	dev := ljdevice.Device{
 		Rack:       rack,
-		Name:       "T7",
+		Name:       uuid.New().String(),
 		Serial:     serial,
 		Connection: ljdevice.ConnectionUSB,
 		Model:      ljdevice.ModelT7,
@@ -373,6 +374,7 @@ var _ = Describe("Task", Ordered, func() {
 		lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     db,
 			Status: stat,
+			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 		}))
 		named := MustOpen(
 			config.OpenService(
@@ -2910,6 +2912,7 @@ var _ = Describe("MatchICDs", func() {
 				ctx,
 				enumeration.ServiceConfig{DB: db},
 			)),
+			Scale: MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 		}))
 		writes := MustOpen(
 			config.OpenService(
@@ -3004,6 +3007,95 @@ var _ = Describe("MatchICDs", func() {
 			Entries(&[]task.Task{}).
 			Exec(ctx, db)).
 			To(MatchError("this task service cannot filter tasks by ICD"))
+	})
+})
+
+var _ = Describe("MatchDevices", func() {
+	var (
+		db    *gorp.DB
+		stat  *status.Service
+		racks *rack.Service
+		lj    *labjack.Service
+	)
+	BeforeEach(func(ctx SpecContext) {
+		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
+		racks = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+			DB:         db,
+			HostKey:    1,
+			Status:     stat,
+			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roles)),
+		}))
+		lj = MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
+			DB:     db,
+			Status: stat,
+			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
+		}))
+	})
+	openService := func(ctx SpecContext, holders *config.Holders) *task.Service {
+		GinkgoHelper()
+		return MustOpen(task.OpenService(ctx, task.ServiceConfig{
+			DB:      db,
+			Rack:    racks,
+			Status:  stat,
+			ImEx:    imex.NewService(),
+			Configs: MustSucceed(config.NewRegistry(lj.Stores()...)),
+			Holders: holders,
+		}))
+	}
+	createDevice := func(ctx SpecContext, serial uint32) resource.ID {
+		GinkgoHelper()
+		return ljdevice.ResourceID(
+			createLabJackDevice(ctx, db, lj, racks.EmbeddedKey, serial),
+		)
+	}
+
+	It("Should keep the tasks and drafts whose config uses any of the devices", func(
+		ctx SpecContext,
+	) {
+		svc := openService(ctx, config.NewHolders())
+		create := func(device resource.ID, r *rack.Key) task.Key {
+			GinkgoHelper()
+			t := task.Task{
+				Type:   "labjack_read",
+				Rack:   r,
+				Name:   "Read " + uuid.New().String(),
+				Config: msgpack.EncodedJSON{"device": device.Key},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			return t.Key
+		}
+		matched := func(devices ...resource.ID) []task.Key {
+			GinkgoHelper()
+			var res []task.Task
+			Expect(svc.NewRetrieve().
+				Where(task.MatchDevices(devices...)).
+				Entries(&res).
+				Exec(ctx, db)).To(Succeed())
+			return lo.Map(res, func(t task.Task, _ int) task.Key { return t.Key })
+		}
+		left, right := createDevice(ctx, 470010011), createDevice(ctx, 470010012)
+		unused := createDevice(ctx, 470010013)
+		saved, draft := create(left, new(racks.EmbeddedKey)), create(left, nil)
+		other := create(right, new(racks.EmbeddedKey))
+		Expect(matched(left)).To(ConsistOf(saved, draft))
+		Expect(matched(left, right)).To(ConsistOf(saved, draft, other))
+		Expect(matched(unused)).To(BeEmpty())
+		Expect(matched()).To(BeEmpty())
+	})
+
+	It("Should fail to filter by device on a service with no holders", func(
+		ctx SpecContext,
+	) {
+		Expect(openService(ctx, nil).NewRetrieve().
+			Where(task.MatchDevices(createDevice(ctx, 470010014))).
+			Entries(&[]task.Task{}).
+			Exec(ctx, db)).
+			To(MatchError("this task service cannot filter tasks by device"))
 	})
 })
 

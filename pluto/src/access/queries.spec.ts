@@ -406,6 +406,22 @@ describe("Access Queries", () => {
     });
   });
 
+  describe("useRetrievable", () => {
+    it("should keep only the resources the user can retrieve", async () => {
+      const userClient = await createUserClient(
+        [ranger.TYPE_RESOURCE_ID],
+        ["retrieve"],
+      );
+      const ids = [ranger.TYPE_RESOURCE_ID, label.TYPE_RESOURCE_ID];
+      const { result } = renderHook(() => Access.useRetrievable(ids), {
+        wrapper: await createAsyncSynnaxWrapper({ client: userClient }),
+      });
+      await waitFor(() => {
+        expect(result.current).toEqual([ranger.TYPE_RESOURCE_ID]);
+      });
+    });
+  });
+
   describe("useCreatable", () => {
     it("should keep only the resources the user can create", async () => {
       const userClient = await createUserClient(

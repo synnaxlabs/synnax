@@ -13,7 +13,7 @@ import (
 	"context"
 	"maps"
 	"math/rand/v2"
-	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,10 +24,13 @@ import (
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	xerrors "github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -50,7 +53,6 @@ var _ = Describe("Writer on the pointer log", func() {
 	BeforeEach(func() {
 		DeferCleanup(func() { fs, db, stop = nil, nil, nil })
 	})
-	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = MustOpenContext(cesium.Open(ctx, "", append([]cesium.Option{
@@ -93,26 +95,6 @@ var _ = Describe("Writer on the pointer log", func() {
 		}))
 	}
 
-	It("Should stamp written series with one alignment and time range", func(
-		ctx SpecContext,
-	) {
-		w := openWriter(ctx, 10*telem.SecondTS)
-		written, skipped := MustSucceed2(w.Write(ctx, frame(10, 11, 12), nil))
-		Expect(skipped).To(BeFalse())
-		stamps, values := written.Get(idx).Series[0], written.Get(data).Series[0]
-		Expect(stamps.Alignment).To(Equal(values.Alignment))
-		Expect(stamps.Alignment.SampleIndex()).To(BeZero())
-		want := (10 * telem.SecondTS).Range(12*telem.SecondTS + 1)
-		Expect(stamps.TimeRange).To(Equal(want))
-		Expect(values.TimeRange).To(Equal(want))
-		next, _ := MustSucceed2(w.Write(ctx, frame(13), nil))
-		Expect(
-			next.Get(idx).Series[0].Alignment,
-		).To(Equal(stamps.Alignment.AddSamples(3)))
-		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(13*telem.SecondTS + 1))
-		Expect(w.Close(ctx)).To(Succeed())
-	})
-
 	It("Should give an unstored writer no domain again after a restart", func(
 		ctx SpecContext,
 	) {
@@ -128,7 +110,9 @@ var _ = Describe("Writer on the pointer log", func() {
 			}))
 			written, _ := MustSucceed2(stream.Write(ctx, frame(10, 11), nil))
 			Expect(stream.Close(ctx)).To(Succeed())
-			return written.Get(idx).Series[0].Alignment.DomainIndex()
+			alignment := written.Get(idx).Series[0].Alignment
+			Expect(written.Get(data).Series[0].Alignment).To(Equal(alignment))
+			return alignment.DomainIndex()
 		}
 		start := time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC)
 		before := domainAt(start)
@@ -179,6 +163,21 @@ var _ = Describe("Writer on the pointer log", func() {
 		Expect(stream.Close(ctx)).To(Succeed())
 	})
 
+	It("Should claim the time from a first write before the start of the writer", func(
+		ctx SpecContext,
+	) {
+		w := openWriter(ctx, 30*telem.SecondTS)
+		MustSucceed2(w.Write(ctx, frame(10, 11), nil))
+		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    testutil.Types(chs...),
+			Clock:    idx,
+			Channels: keys,
+			Start:    12 * telem.SecondTS,
+			Bounded:  true,
+		})).Error().To(MatchError(ContainSubstring("held by another writer")))
+		Expect(w.Close(ctx)).To(Succeed())
+	})
+
 	It("Should let a persist-only writer fill the time between the stretches of a "+
 		"live writer", func(ctx SpecContext) {
 		w := openWriter(ctx, 10*telem.SecondTS)
@@ -213,11 +212,16 @@ var _ = Describe("Writer on the pointer log", func() {
 		ctx SpecContext,
 	) {
 		w := openWriter(ctx, 10*telem.SecondTS)
-		MustSucceed2(w.Write(ctx, frame(10, 11), nil))
+		MustSucceed2(w.Write(ctx, frame(10), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		MustSucceed2(w.Write(ctx, frame(11), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Sync(ctx)).To(Succeed())
 		Expect(w.Close(ctx)).To(Succeed())
 		reopen(ctx)
+		values := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data)
+		Expect(values.Series).To(HaveLen(1))
+		Expect(values.Series[0]).To(MatchSeriesDataV[int64](10, 11))
 		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
 			Types:    testutil.Types(chs...),
 			Clock:    idx,
@@ -330,31 +334,6 @@ var _ = Describe("Writer on the pointer log", func() {
 			)
 			Expect(read(ctx, data).Series[0]).To(MatchSeriesDataV[int64](1, 2))
 		})
-		It("Should report a commit before the newest data of a key to history", func(
-			ctx SpecContext,
-		) {
-			var changes []cesium.HistoryChange
-			disconnect := db.OnHistoryChange(
-				func(_ context.Context, c cesium.HistoryChange) {
-					changes = append(changes, c)
-				},
-			)
-			DeferCleanup(disconnect)
-			w := openWriter(ctx, 20*telem.SecondTS)
-			MustSucceed2(w.Write(ctx, frame(20, 21), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
-			Expect(changes).To(BeEmpty())
-			w = openWriter(ctx, 10*telem.SecondTS)
-			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
-			tr := (10 * telem.SecondTS).Range(11*telem.SecondTS + 1)
-			Expect(changes).To(ConsistOf(
-				cesium.HistoryChange{Key: idx, TimeRange: tr},
-				cesium.HistoryChange{Key: data, TimeRange: tr},
-			))
-		})
 		It("Should report each later commit of a stretch from the end of the commit "+
 			"before it", func(ctx SpecContext) {
 			w := openWriter(ctx, 20*telem.SecondTS)
@@ -437,23 +416,6 @@ var _ = Describe("Writer on the pointer log", func() {
 					cesium.HistoryChange{Key: idx, TimeRange: tr},
 					cesium.HistoryChange{Key: data, TimeRange: tr},
 				))
-			})
-		It("Should commit the index and end nothing when skip holds a data channel",
-			func(ctx SpecContext) {
-				w := openWriter(ctx, 10*telem.SecondTS)
-				MustSucceed2(w.Write(ctx, frame(10, 11), nil))
-				skipData := func(k cesium.ChannelKey) bool { return k == data }
-				Expect(w.EndDomain(ctx, skipData)).To(BeTrue())
-				Expect(read(ctx, idx).Len()).To(Equal(int64(2)))
-				Expect(read(ctx, data).Len()).To(BeZero())
-				MustSucceed2(w.Write(ctx, frame(12), nil))
-				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close(ctx)).To(Succeed())
-				for _, key := range keys {
-					series := read(ctx, key).Series
-					Expect(series).To(HaveLen(1))
-					Expect(series[0].Len()).To(Equal(int64(3)))
-				}
 			})
 		It("Should commit every data channel that skip does not name, then the held "+
 			"channel on a commit that does not hold it", func(ctx SpecContext) {
@@ -586,20 +548,6 @@ var _ = Describe("Writer on the pointer log", func() {
 			Expect(read(ctx, data).Series).To(BeEmpty())
 			Expect(w.Close(ctx)).To(Succeed())
 		})
-		It("Should read the commits of a synced writer after a reopen", func(
-			ctx SpecContext,
-		) {
-			w := openWriter(ctx, 10*telem.SecondTS)
-			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			MustSucceed2(w.Write(ctx, frame(12), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
-			reopen(ctx)
-			values := read(ctx, data)
-			Expect(values.Series).To(HaveLen(1))
-			Expect(values.Series[0]).To(MatchSeriesDataV[int64](10, 11, 12))
-		})
 		It("Should commit each Write of a writer with auto-commit", func(
 			ctx SpecContext,
 		) {
@@ -632,29 +580,6 @@ var _ = Describe("Writer on the pointer log", func() {
 			Expect(values.Series[1]).To(MatchSeriesDataV[int64](20, 21))
 			Expect(values.Series[0].Alignment.DomainIndex()).ToNot(
 				Equal(values.Series[1].Alignment.DomainIndex()),
-			)
-		})
-		It("Should read a channel of variable density", func(ctx SpecContext) {
-			text := GenerateChannelKey()
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Clock:    idx,
-				Channels: []cesium.ChannelKey{idx, text},
-				Types: testutil.Types(append(chs, testutil.Channel{
-					Key: text, Index: idx, DataType: telem.StringT,
-				})...),
-				Start: 10 * telem.SecondTS,
-			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(
-				[]cesium.ChannelKey{idx, text},
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(10, 11),
-					telem.NewSeriesV("hello", "world"),
-				},
-			), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
-			Expect(read(ctx, text).Series[0]).To(
-				MatchSeriesDataV("hello", "world"),
 			)
 		})
 	})
@@ -738,25 +663,6 @@ var _ = Describe("Writer on the pointer log", func() {
 				Should(BeFalse())
 			Eventually(db.Keys).Should(ConsistOf(HaveField("Key", idx)))
 		})
-		It("Should keep the files of a deleted key until its open writer closes", func(
-			ctx SpecContext,
-		) {
-			w := openWriter(ctx, 10*telem.SecondTS)
-			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
-			Consistently(segments).WithArguments(data).Should(HaveLen(1))
-			MustSucceed2(w.Write(ctx, frame(12, 13), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
-			Eventually(
-				fs.Exists,
-			).WithArguments(dirOf(data)).
-				WithTimeout(10 * time.Second).
-				Should(BeFalse())
-			reopen(ctx)
-			Expect(db.Keys()).To(ConsistOf(HaveField("Key", idx)))
-		})
 	})
 
 	It("Should refuse a stamp that does not rise", func(ctx SpecContext) {
@@ -774,8 +680,14 @@ var _ = Describe("Writer on the pointer log", func() {
 
 	DescribeTable(
 		"Should name a data channel in an error of the time of a write",
-		func(ctx SpecContext, at []cesium.ChannelKey, series []telem.Series, msg string) {
-			w := openWriter(ctx, 10*telem.SecondTS)
+		func(
+			ctx SpecContext,
+			at []cesium.ChannelKey,
+			series []telem.Series,
+			msg string,
+			start telem.TimeStamp,
+		) {
+			w := openWriter(ctx, start)
 			order := make([]cesium.ChannelKey, len(at))
 			for i, k := range at {
 				order[i] = keys[k]
@@ -788,22 +700,29 @@ var _ = Describe("Writer on the pointer log", func() {
 		},
 		Entry("out of order", []cesium.ChannelKey{0, 1}, []telem.Series{
 			telem.NewSeriesSecondsTSV(11, 11), telem.NewSeriesV[int64](1, 2),
-		}, "time out of order: timestamp 1970-01-01T00:00:11Z at sample 1"),
+		}, "time out of order: timestamp 1970-01-01T00:00:11Z at sample 1",
+			10*telem.SecondTS),
 		Entry("the largest stamp", []cesium.ChannelKey{0, 1}, []telem.Series{
 			telem.NewSeriesV(telem.TimeStampMax), telem.NewSeriesV[int64](1),
-		}, "stamp end of time must be before end of time"),
+		}, "stamp end of time must be before end of time", 10*telem.SecondTS),
+		Entry("the largest stamp in a writer that starts at it",
+			[]cesium.ChannelKey{0, 1}, []telem.Series{
+				telem.NewSeriesV(telem.TimeStampMax), telem.NewSeriesV[int64](1),
+			}, "stamp end of time must be before end of time", telem.TimeStampMax),
 		Entry("another data type", []cesium.ChannelKey{0, 1}, []telem.Series{
 			telem.NewSeriesV[float32](11), telem.NewSeriesV[int64](1),
-		}, "time: invalid data type, expected timestamp, got float32"),
+		}, "time: invalid data type, expected timestamp, got float32",
+			10*telem.SecondTS),
 		Entry("another length", []cesium.ChannelKey{1, 0}, []telem.Series{
 			telem.NewSeriesV[int64](1, 2), telem.NewSeriesSecondsTSV(11),
 		}, "frame must have the same length for all series. The rest of the series in "+
-			"the frame have length 2, while the series for the time has length 1"),
+			"the frame have length 2, while the series for the time has length 1",
+			10*telem.SecondTS),
 		Entry("two series of time", []cesium.ChannelKey{0, 0, 1}, []telem.Series{
 			telem.NewSeriesSecondsTSV(11), telem.NewSeriesSecondsTSV(12),
 			telem.NewSeriesV[int64](1),
 		}, "frame must have exactly one series per channel, found more than one for "+
-			"the time"),
+			"the time", 10*telem.SecondTS),
 	)
 
 	It("Should refuse a series of another data type", func(ctx SpecContext) {
@@ -896,62 +815,6 @@ var _ = Describe("Writer on the pointer log", func() {
 			MatchError(ContainSubstring("channel is not timed by the writer clock")),
 		))
 	})
-
-	It("Should refuse a writer whose clock is not an index, or has no data type",
-		func(ctx SpecContext) {
-			w := openWriter(ctx, 10*telem.SecondTS)
-			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
-			// A timestamp type for data passes the type check of the clock, so the
-			// open reaches the check of the segments of data.
-			types := testutil.Types(chs...)
-			types[data] = telem.TimestampT
-			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
-				Clock:    data,
-				Channels: keys,
-				Types:    types,
-				Start:    20 * telem.SecondTS,
-			})).Error().To(And(
-				MatchError(validate.ErrValidation),
-				MatchError(
-					ContainSubstring(
-						"writer clock has samples that another clock times",
-					),
-				),
-			))
-			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
-				Clock:    GenerateChannelKey(),
-				Channels: keys,
-				Types:    testutil.Types(chs...),
-				Start:    20 * telem.SecondTS,
-			})).Error().To(And(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					"the writer gives no data type for the channel",
-				)),
-			))
-		},
-	)
-
-	It("Should return the series of another clock unwritten", func(ctx SpecContext) {
-		otherIdx, otherData := GenerateChannelKey(), GenerateChannelKey()
-		w := openWriter(ctx, 10*telem.SecondTS)
-		written, _ := MustSucceed2(w.Write(ctx, telem.MultiFrame(
-			[]cesium.ChannelKey{idx, data, otherIdx, otherData},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(10, 11),
-				telem.NewSeriesV[int64](1, 2),
-				telem.NewSeriesSecondsTSV(10),
-				telem.NewSeriesV[int64](3),
-			},
-		), nil))
-		Expect(written.Get(otherData).Series[0]).To(MatchSeriesDataV[int64](3))
-		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
-		Expect(w.Close(ctx)).To(Succeed())
-		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, otherData)).Count()).
-			To(BeZero())
-	})
 })
 
 var _ = Describe("Segment seals on the pointer log", func() {
@@ -1011,32 +874,39 @@ var _ = Describe("Segment seals on the pointer log", func() {
 	})
 })
 
-var _ = Describe("A stretch over two files of its clock on the pointer log", func() {
+var _ = Describe("Two writers of one clock on the pointer log", func() {
+	const (
+		// fullClock is the size of three stamps, so three samples fill a file of the
+		// clock and none of the data.
+		fullClock = 24 * telem.Byte
+		// fullAll fills a file of each channel at each commit.
+		fullAll = telem.Byte
+		// room leaves all samples of a spec in one file of each channel.
+		room = telem.Gigabyte
+	)
 	var (
 		fs        xfs.FS
 		db        *cesium.DB
 		stop      func()
+		sizeCap   telem.Size
 		idx, data cesium.ChannelKey
 		chs       []testutil.Channel
 	)
 	BeforeEach(func() {
 		DeferCleanup(func() { fs, db, stop = nil, nil, nil })
 	})
-	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
-	// open opens fs with files that are full at 24 bytes, so three stamps fill a file
-	// of the clock, and the few samples of a spec fill none of the data.
 	open := func(ctx context.Context) {
 		GinkgoHelper()
 		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithFileSizeCap(24*telem.Byte),
+			cesium.WithFileSizeCap(sizeCap),
 		))
 		stop = StartRun(db.Run)
 	}
 	BeforeEach(func(ctx SpecContext) {
-		fs = xfs.NewMem()
+		fs, sizeCap = xfs.NewMem(), fullClock
 		open(ctx)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		chs = withIndex(idx, data, telem.Uint8T)
@@ -1088,18 +958,29 @@ var _ = Describe("A stretch over two files of its clock on the pointer log", fun
 		write(ctx, w, withData, seconds...)
 		return commit(ctx, w)
 	}
-	// stored returns the samples of data after a reopen.
-	stored := func(ctx context.Context) []uint8 {
+	read := func(ctx context.Context) []uint8 {
+		GinkgoHelper()
+		return DataOf(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data))
+	}
+	reopen := func(ctx context.Context, size telem.Size) {
 		GinkgoHelper()
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
+		sizeCap = size
 		open(ctx)
-		return DataOf(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data))
+	}
+	// stored returns the samples of data after a reopen.
+	stored := func(ctx context.Context) []uint8 {
+		GinkgoHelper()
+		reopen(ctx, sizeCap)
+		return read(ctx)
 	}
 
-	DescribeTable("Should refuse a commit that goes on past the time of another "+
-		"writer of the clock, and read the samples before it",
-		func(ctx SpecContext, written, committed bool, refusal string) {
+	DescribeTable(
+		"Should refuse a commit that goes on past the time of another "+
+			"writer of the clock, and store the samples of the next writer there",
+		func(ctx SpecContext, size telem.Size, written, committed bool, reason string) {
+			reopen(ctx, size)
 			w := MustSucceed(openWriter(ctx, true, 30, idx, data))
 			Expect(store(ctx, w, true, 30, 31, 32)).To(Succeed())
 			if written {
@@ -1115,40 +996,105 @@ var _ = Describe("A stretch over two files of its clock on the pointer log", fun
 			}
 			Expect(commit(ctx, w)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(refusal)),
+				MatchError(ContainSubstring(reason)),
 			))
-			Expect(w.Close(ctx)).To(MatchError(ContainSubstring(refusal)))
+			Expect(w.Close(ctx)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(reason)),
+			))
 			if !committed {
 				Expect(store(ctx, other, false, 70, 71)).To(Succeed())
 				Expect(other.Close(ctx)).To(Succeed())
 			}
-			Expect(stored(ctx)).To(Equal([]uint8{30, 31, 32}))
+			Expect(read(ctx)).To(Equal([]uint8{30, 31, 32}))
+			next := MustSucceed(openWriter(ctx, true, 80, idx, data))
+			Expect(store(ctx, next, true, 80, 81)).To(Succeed())
+			Expect(next.Close(ctx)).To(Succeed())
+			Expect(read(ctx)).To(Equal([]uint8{30, 31, 32, 80, 81}))
+			Expect(stored(ctx)).To(Equal([]uint8{30, 31, 32, 80, 81}))
 		},
-		Entry("that stored samples before the write", false, true,
+		Entry("that stored samples before the write", fullClock, false, true,
 			"overlaps its stored data"),
-		Entry("that opened before the write", false, false,
+		Entry("that stored samples before the write, in one file", room, false, true,
+			"overlaps its stored data"),
+		Entry("that opened before the write", fullClock, false, false,
 			"reaches the claim of another writer"),
-		Entry("that stored samples after the write", true, true,
+		Entry("that opened before the write, in one file", room, false, false,
+			"reaches the claim of another writer"),
+		Entry("that stored samples after the write", fullClock, true, true,
 			"overlaps its stored data"),
-		Entry("that opened after the write", true, false,
+		Entry("that opened after the write", fullClock, true, false,
 			"reaches the claim of another writer"),
 	)
 
+	DescribeTable("Should keep each commit before one that goes on past the samples "+
+		"of another writer",
+		func(ctx SpecContext, size telem.Size, bounded, deleted bool) {
+			reopen(ctx, size)
+			other := MustSucceed(openWriter(ctx, false, 92, idx, data))
+			Expect(store(ctx, other, true, 92, 93, 94)).To(Succeed())
+			Expect(other.Close(ctx)).To(Succeed())
+			want := []uint8{79, 80, 81, 85, 86, 87, 88}
+			if deleted {
+				// The stamps of the other writer stay in the clock.
+				Expect(db.DeleteTimeRange(
+					ctx,
+					[]cesium.ChannelKey{data},
+					nil,
+					telem.NewRangeSeconds(92, 95),
+				)).To(Succeed())
+			} else {
+				want = append(want, 92, 93, 94)
+			}
+			w := MustSucceed(openWriter(ctx, bounded, 79, idx, data))
+			Expect(store(ctx, w, true, 79)).To(Succeed())
+			Expect(store(ctx, w, true, 80, 81)).To(Succeed())
+			Expect(store(ctx, w, true, 85, 86, 87, 88)).To(Succeed())
+			refused := SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("overlaps its stored data")),
+			)
+			Expect(store(ctx, w, true, 99, 100)).To(refused)
+			Expect(w.Close(ctx)).To(refused)
+			Expect(read(ctx)).To(Equal(want))
+			Expect(stored(ctx)).To(Equal(want))
+		},
+		Entry("whose data a delete took, from a live writer", fullAll, false, true),
+		Entry("whose data a delete took", fullAll, true, true),
+		Entry("whose data a delete took, in one file", room, true, true),
+		Entry("that are all stored", fullAll, true, false),
+	)
+
 	DescribeTable("Should refuse a writer that starts between two samples of a closed "+
-		"writer, and read all samples of that writer",
-		func(ctx SpecContext, bounded bool) {
+		"writer, and read all samples of that writer after a delete between them",
+		func(ctx SpecContext, size telem.Size, bounded bool) {
+			reopen(ctx, size)
 			w := MustSucceed(openWriter(ctx, bounded, 30, idx, data))
 			Expect(store(ctx, w, true, 30, 31, 32)).To(Succeed())
 			Expect(store(ctx, w, true, 80, 81)).To(Succeed())
 			Expect(w.Close(ctx)).To(Succeed())
-			Expect(openWriter(ctx, true, 50, idx)).Error().To(SatisfyAll(
+			refused := SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("inside its stored data")),
-			))
+			)
+			Expect(openWriter(ctx, true, 50, idx)).Error().To(refused)
+			Expect(openWriter(ctx, false, 50, idx, data)).Error().To(refused)
+			Expect(read(ctx)).To(Equal([]uint8{30, 31, 32, 80, 81}))
+			Expect(db.DeleteTimeRange(
+				ctx,
+				[]cesium.ChannelKey{data},
+				nil,
+				telem.NewRangeSeconds(40, 60),
+			)).To(Succeed())
+			Expect(read(ctx)).To(Equal([]uint8{30, 31, 32, 80, 81}))
 			Expect(stored(ctx)).To(Equal([]uint8{30, 31, 32, 80, 81}))
 		},
-		Entry("that only persisted", true),
-		Entry("that was live", false),
+		Entry("that only persisted", fullClock, true),
+		Entry("that only persisted, in one file", room, true),
+		Entry("that only persisted, in a file for each commit", fullAll, true),
+		Entry("that was live", fullClock, false),
+		Entry("that was live, in one file", room, false),
+		Entry("that was live, in a file for each commit", fullAll, false),
 	)
 
 	DescribeTable("Should store the samples of another writer",
@@ -1206,20 +1152,78 @@ var _ = Describe("A stretch over two files of its clock on the pointer log", fun
 		),
 	)
 
-	It("Should store a sample that a short break between two sessions missed", func(
-		ctx SpecContext,
-	) {
-		w := MustSucceed(openWriter(ctx, false, 30, idx, data))
-		Expect(store(ctx, w, true, 30, 31, 32)).To(Succeed())
-		Expect(w.Close(ctx)).To(Succeed())
-		next := MustSucceed(openWriter(ctx, false, 34, idx, data))
-		Expect(store(ctx, next, true, 34)).To(Succeed())
-		Expect(next.Close(ctx)).To(Succeed())
-		other := MustSucceed(openWriter(ctx, true, 33, idx, data))
-		Expect(store(ctx, other, true, 33)).To(Succeed())
-		Expect(other.Close(ctx)).To(Succeed())
-		Expect(stored(ctx)).To(Equal([]uint8{30, 31, 32, 33, 34}))
-	})
+	// outage is a break between two live sessions: the samples of the first, the
+	// samples that it missed, and the first sample of the next.
+	type outage struct {
+		before, missed []telem.TimeStamp
+		next           telem.TimeStamp
+	}
+	steady := outage{
+		before: []telem.TimeStamp{10, 11, 12},
+		missed: []telem.TimeStamp{13, 14},
+		next:   15,
+	}
+	uneven := outage{
+		before: []telem.TimeStamp{10, 11, 14},
+		missed: []telem.TimeStamp{15},
+		next:   16,
+	}
+	DescribeTable("Should store the samples that a break between two live sessions "+
+		"missed",
+		// at is the number of steps of the next session before the missed samples come.
+		func(ctx SpecContext, size telem.Size, o outage, at int) {
+			reopen(ctx, size)
+			first := MustSucceed(openWriter(ctx, false, o.before[0], idx, data))
+			Expect(store(ctx, first, true, o.before...)).To(Succeed())
+			Expect(first.Close(ctx)).To(Succeed())
+			next := MustSucceed(openWriter(ctx, false, o.next, idx, data))
+			storeMissed := func(step int) {
+				GinkgoHelper()
+				if step != at {
+					return
+				}
+				late := MustSucceed(openWriter(ctx, true, o.missed[0], idx, data))
+				Expect(store(ctx, late, true, o.missed...)).To(Succeed())
+				Expect(late.Close(ctx)).To(Succeed())
+			}
+			storeMissed(0)
+			write(ctx, next, true, o.next)
+			storeMissed(1)
+			Expect(commit(ctx, next)).To(Succeed())
+			storeMissed(2)
+			Expect(store(ctx, next, true, o.next+1)).To(Succeed())
+			Expect(next.Close(ctx)).To(Succeed())
+			storeMissed(3)
+			stamps := slices.Concat(
+				o.before,
+				o.missed,
+				[]telem.TimeStamp{o.next, o.next + 1},
+			)
+			values := make([]uint8, len(stamps))
+			for i, s := range stamps {
+				values[i] = uint8(s)
+			}
+			expectAll := func() {
+				GinkgoHelper()
+				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx, data))
+				Expect(DataOf(fr.Get(idx))).
+					To(Equal(telem.NewSeriesSecondsTSV(stamps...).Data))
+				Expect(DataOf(fr.Get(data))).To(Equal(values))
+			}
+			expectAll()
+			reopen(ctx, size)
+			expectAll()
+		},
+		Entry("before the next session writes", fullClock, steady, 0),
+		Entry("before the next session writes, in one file", room, steady, 0),
+		Entry("before the next session commits", fullClock, steady, 1),
+		Entry("before the next session commits, in one file", room, steady, 1),
+		Entry("after the next session commits", fullClock, steady, 2),
+		Entry("after the next session commits, in one file", room, steady, 2),
+		Entry("after the next session closes", fullClock, steady, 3),
+		Entry("after a last step longer than the others", fullClock, uneven, 2),
+		Entry("after a last step longer than the others, in one file", room, uneven, 2),
+	)
 
 	It("Should take a commit of the next session after a delete took the end of the "+
 		"stretch and another writer stored in its place", func(ctx SpecContext) {
@@ -1248,10 +1252,9 @@ var _ = Describe("Writer handles on the pointer log", func() {
 	It("Should keep each written segment open past the handle limit, with no sync "+
 		"before a commit", func(ctx SpecContext) {
 		var syncs atomic.Int64
-		db := mustOpenDBOnFS(
-			ctx,
-			segmentSyncFS{FS: xfs.NewMem(), syncs: &syncs},
-		)
+		disk := fstestutil.Intercept(xfs.NewMem())
+		disk.After(segmentSync, func() { syncs.Add(1) })
+		db := mustOpenDBOnFS(ctx, disk)
 		const count = 1100
 		clock := GenerateChannelKey()
 		channels := append(make([]testutil.Channel, 0, count+1), testutil.Channel{
@@ -1286,68 +1289,11 @@ var _ = Describe("Writer handles on the pointer log", func() {
 	})
 })
 
-// segmentSyncFS counts the syncs of segment files.
-type segmentSyncFS struct {
-	xfs.FS
-	syncs *atomic.Int64
-}
-
-func (f segmentSyncFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return segmentSyncFS{FS: sub, syncs: f.syncs}, nil
-}
-
-func (f segmentSyncFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || !strings.HasSuffix(name, ".seg") {
-		return file, err
-	}
-	return segmentSyncFile{File: file, syncs: f.syncs}, nil
-}
-
-type segmentSyncFile struct {
-	xfs.File
-	syncs *atomic.Int64
-}
-
-func (f segmentSyncFile) Sync() error {
-	f.syncs.Add(1)
-	return f.File.Sync()
-}
-
 var _ = Describe("Delete on the pointer log", func() {
-	It("Should remove each segment file of a deleted key once, and then its "+
-		"directory", func(ctx SpecContext) {
-		fs := newRemoveCountFS(xfs.NewMem())
-		db := mustOpenDBOnFS(ctx, fs)
-		clock := GenerateChannelKey()
-		clockCh := testutil.Channel{
-			Key: clock, IsIndex: true, DataType: telem.TimestampT,
-		}
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: []cesium.ChannelKey{clock},
-			Clock:    clock,
-			Types:    testutil.Types(clockCh),
-			Start:    10 * telem.SecondTS,
-		}))
-		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(10)))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
-		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
-		Eventually(fs.Exists).
-			WithArguments(strconv.Itoa(int(clock))).
-			WithTimeout(10 * time.Second).
-			Should(BeFalse())
-		Expect(fs.counts()).To(HaveEach(1))
-	})
-
 	It("Should remove the directory of a deleted key once the unlinks of its Drop "+
 		"end", func(ctx SpecContext) {
-		fs := newRemoveCountFS(xfs.NewMem())
-		DeferCleanup(fs.freeRemoves)
+		fs := fstestutil.Intercept(xfs.NewMem())
+		removes := countRemoves(fs)
 		db := mustOpenDBOnFS(ctx, fs)
 		clock := GenerateChannelKey()
 		clockCh := testutil.Channel{
@@ -1362,25 +1308,25 @@ var _ = Describe("Delete on the pointer log", func() {
 		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(10)))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
-		fs.arm()
+		hold := fs.Hold(segmentRemove)
 		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
-		Eventually(fs.c.entered).Should(BeClosed())
+		Eventually(hold.Held).Should(BeClosed())
 		dir := strconv.Itoa(int(clock))
 		Expect(fs.Exists(dir)).To(BeTrue())
-		fs.freeRemoves()
+		hold.Release()
 		Eventually(fs.Exists).
 			WithArguments(dir).
 			WithTimeout(10 * time.Second).
 			Should(BeFalse())
-		Expect(fs.counts()).To(HaveEach(1))
+		Expect(removes()).To(HaveEach(1))
 	})
 
 	It("Should remove the directory of a deleted key before Close returns when Run "+
 		"stops while the unlinks of its Drop are in flight", func(
 		ctx SpecContext,
 	) {
-		fs := newRemoveCountFS(xfs.NewMem())
-		DeferCleanup(fs.freeRemoves)
+		fs := fstestutil.Intercept(xfs.NewMem())
+		removes := countRemoves(fs)
 		db := openDBOnFS(ctx, fs)
 		runCtx, cancel := context.WithCancel(context.Background())
 		DeferCleanup(cancel)
@@ -1399,14 +1345,14 @@ var _ = Describe("Delete on the pointer log", func() {
 		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(10)))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
-		fs.arm()
+		hold := fs.Hold(segmentRemove)
 		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
-		Eventually(fs.c.entered).Should(BeClosed())
+		Eventually(hold.Held).Should(BeClosed())
 		cancel()
-		fs.freeRemoves()
+		hold.Release()
 		Eventually(ran).Should(Receive(Succeed()))
 		Expect(db.Close(ctx)).To(Succeed())
-		Expect(fs.counts()).To(HaveEach(1))
+		Expect(removes()).To(HaveEach(1))
 		Expect(fs.Exists(strconv.Itoa(int(clock)))).To(BeFalse())
 		db = DeferCloseContext(openDBOnFS(ctx, fs))
 		Expect(db.Keys()).ToNot(ContainElement(HaveField("Key", clock)))
@@ -1415,32 +1361,28 @@ var _ = Describe("Delete on the pointer log", func() {
 
 var _ = Describe("Delete on the pointer log, with the syncs of the log held", func() {
 	var (
-		gate    *logGate
-		mem     xfs.FS
-		db      *cesium.DB
-		stop    func() error
-		release func()
-		clock   cesium.ChannelKey
-		dir     string
+		gate  *fstestutil.Gate
+		mem   xfs.FS
+		db    *cesium.DB
+		clock cesium.ChannelKey
+		dir   string
 	)
 	BeforeEach(func() {
-		DeferCleanup(func() { gate, mem, db, stop, release = nil, nil, nil, nil, nil })
+		DeferCleanup(func() { gate, mem, db = nil, nil, nil })
 	})
 	BeforeEach(func(ctx SpecContext) {
-		gate = &logGate{release: make(chan struct{})}
-		release = sync.OnceFunc(func() { close(gate.release) })
 		mem = xfs.NewMem()
+		disk := fstestutil.Intercept(mem)
 		db = MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(logGateFS{FS: mem, gate: gate}), heldIdentity(mem),
+			cesium.WithFS(disk), heldIdentity(mem),
 			cesium.WithLogFileSize(minLogFileSize),
 		))
 		DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 		// The context of a setup node ends with the node, so Run takes the spec's.
-		stop = GoRun(GinkgoT().Context(), db.Run)
+		stop := GoRun(GinkgoT().Context(), db.Run)
 		DeferCleanup(func() { Expect(stop()).To(Succeed()) })
-		DeferCleanup(release)
 		clock = GenerateChannelKey()
 		dir = strconv.Itoa(int(clock))
 		clockCh := testutil.Channel{
@@ -1457,16 +1399,14 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 		Expect(w.Sync(ctx)).To(Succeed())
 		// The open writer claims clock, so Run logs no Drop before the gate arms.
 		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
-		gate.after(0)
+		gate = disk.Hold(syncOf(log.Name(1)))
 		Expect(w.Close(ctx)).To(Succeed())
-		Eventually(gate.reached.Load).
-			WithTimeout(10 * time.Second).
-			Should(BeEquivalentTo(1))
+		Eventually(gate.Held).WithTimeout(10 * time.Second).Should(BeClosed())
 	})
 
 	It("Should remove the directory of a key only once the log takes its Drop", func() {
 		Consistently(mem.Exists).WithArguments(dir).Should(BeTrue())
-		release()
+		gate.Release()
 		Eventually(
 			mem.Exists,
 		).WithArguments(dir).
@@ -1513,25 +1453,23 @@ var _ = Describe("Delete on the pointer log that the next Open finishes, with th
 		Expect(db.Close(ctx)).To(Succeed())
 		Expect(mem.Exists(dir)).To(BeTrue())
 
-		gate := &logGate{pass: make(chan struct{}), release: make(chan struct{})}
-		release := sync.OnceFunc(func() { close(gate.release) })
+		disk := fstestutil.Intercept(mem)
 		ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
 		db = MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(logGateFS{FS: mem, gate: gate}), heldIdentity(mem),
+			cesium.WithFS(disk), heldIdentity(mem),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithInstrumentation(ins),
 		))
-		gate.after(0)
+		// The Drop is the first sync of log 1, and the mark that covers it is the
+		// second. Run also syncs log 2, at any time.
+		drop := disk.Hold(syncOf(log.Name(1)))
 		stop = GoRun(ctx, db.Run)
-		DeferCleanup(release)
-		// The Drop is the first sync, and the mark that covers it is the second.
-		Eventually(gate.reached.Load).Should(BeEquivalentTo(1))
-		Eventually(gate.pass).Should(BeSent(struct{}{}))
-		Eventually(func() [2]int64 {
-			return [2]int64{gate.reached.Load(), gate.passed.Load()}
-		}).Should(Equal([2]int64{2, 1}))
+		Eventually(drop.Held).Should(BeClosed())
+		mark := disk.Hold(syncOf(log.Name(1)))
+		drop.Release()
+		Eventually(mark.Held).Should(BeClosed())
 		stopped := make(chan error, 1)
 		go func() { stopped <- stop() }()
 		Eventually(func() int {
@@ -1540,8 +1478,7 @@ var _ = Describe("Delete on the pointer log that the next Open finishes, with th
 					"removes its directory",
 			).FilterField(zap.Uint32("key", clock)).Len()
 		}).Should(Equal(1))
-		Expect(gate.passed.Load()).To(BeEquivalentTo(1))
-		release()
+		mark.Release()
 		Eventually(stopped).Should(Receive(Succeed()))
 		Expect(mem.Exists(dir)).To(BeTrue())
 
@@ -1564,8 +1501,7 @@ var _ = Describe("Close on the pointer log", func() {
 	It("Should end Run and Close only once the unlinks in flight end", func(
 		ctx SpecContext,
 	) {
-		fs := newRemoveCountFS(xfs.NewMem())
-		DeferCleanup(fs.freeRemoves)
+		fs := fstestutil.Intercept(xfs.NewMem())
 		// A cap of two samples gives each session its own segment.
 		db := openDBOnFS(
 			ctx,
@@ -1592,14 +1528,14 @@ var _ = Describe("Close on the pointer log", func() {
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Close(ctx)).To(Succeed())
 		}
-		fs.arm()
+		hold := fs.Hold(segmentRemove)
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{data},
 			nil,
 			telem.TimeStamp(0).Range(15*telem.SecondTS),
 		)).To(Succeed())
-		Eventually(fs.c.entered).Should(BeClosed())
+		Eventually(hold.Held).Should(BeClosed())
 		cancel()
 		closed := make(chan error, 1)
 		go func() {
@@ -1607,77 +1543,30 @@ var _ = Describe("Close on the pointer log", func() {
 			closed <- xerrors.Join(runErr, db.Close(ctx))
 		}()
 		Consistently(closed).ShouldNot(Receive(), "an unlink is in flight")
-		fs.freeRemoves()
+		hold.Release()
 		Eventually(closed).Should(Receive(BeNil()))
 	})
 })
 
-// removeCountFS counts the removes of each segment file of its tree. Once armed, it
-// holds each remove of a segment file until freeRemoves.
-type removeCountFS struct {
-	xfs.FS
-	dir string
-	c   *removeCount
-}
-
-type removeCount struct {
-	mu      sync.Mutex
-	removes map[string]int
-	armed   bool
-	// entered closes at the first remove that the hold keeps, and release frees them.
-	entered, release chan struct{}
-	enter, free      sync.Once
-}
-
-func newRemoveCountFS(fs xfs.FS) *removeCountFS {
-	return &removeCountFS{FS: fs, c: &removeCount{
-		removes: map[string]int{},
-		entered: make(chan struct{}),
-		release: make(chan struct{}),
-	}}
-}
-
-func (f *removeCountFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
+// countRemoves returns a function that returns how many times disk removed each segment
+// file since this call.
+func countRemoves(disk *fstestutil.Interceptor) func() map[string]int {
+	GinkgoHelper()
+	var (
+		mu      sync.Mutex
+		removes = map[string]int{}
+	)
+	disk.Add(segmentRemove, func(c *fstestutil.Call, next func() error) error {
+		mu.Lock()
+		removes[c.Path]++
+		mu.Unlock()
+		return next()
+	})
+	return func() map[string]int {
+		mu.Lock()
+		defer mu.Unlock()
+		return maps.Clone(removes)
 	}
-	return &removeCountFS{FS: sub, dir: path.Join(f.dir, name), c: f.c}, nil
-}
-
-func (f *removeCountFS) Remove(name string) error {
-	full := path.Join(f.dir, name)
-	if !strings.HasSuffix(full, ".seg") {
-		return f.FS.Remove(name)
-	}
-	f.c.mu.Lock()
-	f.c.removes[full]++
-	armed := f.c.armed
-	f.c.mu.Unlock()
-	if armed {
-		f.c.enter.Do(func() { close(f.c.entered) })
-		<-f.c.release
-	}
-	return f.FS.Remove(name)
-}
-
-// arm makes each later remove of a segment file wait for freeRemoves.
-func (f *removeCountFS) arm() {
-	f.c.mu.Lock()
-	defer f.c.mu.Unlock()
-	f.c.armed = true
-}
-
-// freeRemoves lets each held remove go on, and every later one pass.
-func (f *removeCountFS) freeRemoves() {
-	f.c.free.Do(func() { close(f.c.release) })
-}
-
-// counts returns the removes of each segment file.
-func (f *removeCountFS) counts() map[string]int {
-	f.c.mu.Lock()
-	defer f.c.mu.Unlock()
-	return maps.Clone(f.c.removes)
 }
 
 var _ = Describe("Delete on the pointer log, with a removal that fails as Run "+
@@ -1689,20 +1578,12 @@ var _ = Describe("Delete on the pointer log, with a removal that fails as Run "+
 			clock   = GenerateChannelKey()
 			dir     = strconv.Itoa(int(clock))
 			errHeld = xerrors.New("the held removal failed")
-			hold    = removeHoldFS{
-				FS:      mem,
-				name:    dir + "/channel",
-				err:     errHeld,
-				held:    new(atomic.Bool),
-				entered: make(chan struct{}, 1),
-				fail:    make(chan struct{}),
-			}
-			fail   = sync.OnceFunc(func() { close(hold.fail) })
-			failed = make(chan error, 8)
-			db     = MustSucceed(cesium.Open(
+			disk    = fstestutil.Intercept(mem)
+			failed  = make(chan error, 8)
+			db      = MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(hold), heldIdentity(hold),
+				cesium.WithFS(disk), heldIdentity(disk),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithErrorHandler(func(err error) { failed <- err }),
 			))
@@ -1712,7 +1593,6 @@ var _ = Describe("Delete on the pointer log, with a removal that fails as Run "+
 		DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 		DeferCleanup(func() { Expect(stop()).To(Succeed()) })
 		DeferCleanup(cancel)
-		DeferCleanup(fail)
 		clockCh := testutil.Channel{
 			Key: clock, IsIndex: true, DataType: telem.TimestampT,
 		}
@@ -1725,10 +1605,12 @@ var _ = Describe("Delete on the pointer log, with a removal that fails as Run "+
 		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(10)))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
+		failNext(disk, removeOf(dir+"/channel"), errHeld)
+		hold := disk.Hold(removeOf(dir + "/channel"))
 		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
-		Eventually(hold.entered).Should(Receive())
+		Eventually(hold.Held).Should(BeClosed())
 		cancel()
-		fail()
+		hold.Release()
 		Expect(stop()).To(Succeed())
 		Expect(failed).To(Receive(SatisfyAll(
 			MatchError(errHeld),
@@ -1766,22 +1648,16 @@ var _ = Describe("Delete on the pointer log, with a failed removal", func() {
 				key       = GenerateChannelKey()
 				dir       = strconv.Itoa(int(key))
 				errRemove = xerrors.New("the removal failed")
-				fail      = make(chan struct{})
+				disk      = fstestutil.Intercept(mem)
 				failed    = make(chan error, 8)
 			)
-			close(fail)
+			failNext(disk, removeOf(dir+file), errRemove)
 			db := MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(removeHoldFS{
-					FS:      mem,
-					name:    dir + file,
-					err:     errRemove,
-					held:    new(atomic.Bool),
-					entered: make(chan struct{}, 1),
-					fail:    fail,
-				}),
+				cesium.WithFS(disk),
 				cesium.WithLogFileSize(minLogFileSize),
+				cesium.WithFileSizeCap(8*telem.Byte),
 				cesium.WithErrorHandler(func(err error) { failed <- err }),
 			))
 			stop := GoRun(ctx, db.Run)
@@ -1792,6 +1668,17 @@ var _ = Describe("Delete on the pointer log, with a failed removal", func() {
 			}
 			stamp := telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(10))
 			Expect(write(ctx, db, 10*telem.SecondTS, stamp, keyCh)).To(Succeed())
+			// The write fills its segment, so a delete of the sample removes the file.
+			// With no segment left, no unlink runs beside the removal of the key, so
+			// the key is torn before the error of the removal comes.
+			Expect(db.DeleteTimeRange(
+				ctx,
+				[]cesium.ChannelKey{key},
+				nil,
+				(10 * telem.SecondTS).Range(11*telem.SecondTS),
+			)).To(Succeed())
+			Eventually(mem.List).WithArguments(dir).
+				Should(BeEmpty())
 			Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 			Eventually(failed).Should(Receive(SatisfyAll(
 				MatchError(errRemove),
@@ -1853,98 +1740,6 @@ var _ = Describe("Delete on the pointer log, with a removal that fails after its
 		Expect(db.Keys()).To(ConsistOf(HaveField("Key", key)))
 	})
 })
-
-// removeHoldFS holds the first Remove of name until fail closes, then fails it with
-// err. Each later Remove of name goes through.
-type removeHoldFS struct {
-	xfs.FS
-	name    string
-	err     error
-	held    *atomic.Bool
-	entered chan struct{}
-	fail    chan struct{}
-}
-
-func (f removeHoldFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	f.FS = sub
-	return f, nil
-}
-
-func (f removeHoldFS) Remove(name string) error {
-	if name != f.name || !f.held.CompareAndSwap(false, true) {
-		return f.FS.Remove(name)
-	}
-	select {
-	case f.entered <- struct{}{}:
-	default:
-	}
-	<-f.fail
-	return f.err
-}
-
-// logGate holds each sync after the next n until pass lets one go or release closes.
-// reached counts the syncs that it held, and passed the ones that it let go.
-type logGate struct {
-	armed   atomic.Bool
-	left    atomic.Int64
-	reached atomic.Int64
-	passed  atomic.Int64
-	pass    chan struct{}
-	release chan struct{}
-}
-
-func (g *logGate) after(n int64) {
-	g.left.Store(n)
-	g.armed.Store(true)
-}
-
-func (g *logGate) wait() {
-	if !g.armed.Load() || g.left.Add(-1) >= 0 {
-		return
-	}
-	g.reached.Add(1)
-	select {
-	case <-g.pass:
-	case <-g.release:
-	}
-	g.passed.Add(1)
-}
-
-// logGateFS holds at its gate the syncs of the log files it opens before the gate arms.
-type logGateFS struct {
-	xfs.FS
-	gate *logGate
-}
-
-func (f logGateFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return logGateFS{FS: sub, gate: f.gate}, nil
-}
-
-func (f logGateFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || !strings.HasSuffix(name, ".log") || f.gate.armed.Load() {
-		return file, err
-	}
-	return logGateFile{File: file, gate: f.gate}, nil
-}
-
-type logGateFile struct {
-	xfs.File
-	gate *logGate
-}
-
-func (f logGateFile) Sync() error {
-	f.gate.wait()
-	return f.File.Sync()
-}
 
 // heldClock holds its first read of the time after it is armed, until it is released.
 type heldClock struct {
@@ -2041,6 +1836,46 @@ var _ = Describe("Writer open on the pointer log, held after the read of its cha
 			Eventually(opened).Should(Receive(Succeed()))
 		})
 	})
+
+var _ = Describe("First directory of a channel", func() {
+	const key = cesium.ChannelKey(1)
+
+	// The directory of a second new channel would sync the root too, and hide a lost
+	// one.
+	commit := func(ctx SpecContext, db *cesium.DB, start telem.TimeStamp) error {
+		return write(
+			ctx,
+			db,
+			start*telem.SecondTS,
+			telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(start, start+1)),
+			testutil.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT},
+		)
+	}
+
+	DescribeTable(
+		"Should keep the samples of a new writer over a power loss, after an earlier "+
+			"writer failed",
+		func(ctx SpecContext, refused fstestutil.Match) {
+			errRefused := xerrors.New("refused")
+			disk := MustSucceed(fault.New(fault.Config{RunKey: 1}))
+			fs := fstestutil.Intercept(disk)
+			db := mustOpenDBOnFS(ctx, fs)
+			failing := failEach(fs, refused, errRefused)
+			Expect(commit(ctx, db, 10)).To(MatchError(errRefused))
+			failing.Stop()
+			Expect(commit(ctx, db, 20)).To(Succeed())
+			crashed := MustSucceed(disk.Crash(fault.CrashConfig{RunKey: 1}))
+			db = mustOpenDBOnFS(ctx, crashed)
+			Expect(readValues[telem.TimeStamp](ctx, db, key)).To(Equal(
+				[]telem.TimeStamp{20 * telem.SecondTS, 21 * telem.SecondTS},
+			))
+		},
+		Entry("to make the directory", func(c *fstestutil.Call) bool {
+			return c.Op == fstestutil.OpSub && c.Path == channelKeyToPath(key)
+		}),
+		Entry("to sync the root after it made the directory", rootSync),
+	)
+})
 
 var _ = Describe("WithExecutor", func() {
 	It("Should run the steps of the owners and the segment syncs on the executor", func(

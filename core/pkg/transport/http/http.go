@@ -36,6 +36,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
 	ethercatmaster "github.com/synnaxlabs/synnax/pkg/api/ethercat/master"
 	ethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
+	"github.com/synnaxlabs/synnax/pkg/api/git/remote"
+	"github.com/synnaxlabs/synnax/pkg/api/git/unit"
 	"github.com/synnaxlabs/synnax/pkg/api/group"
 	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
@@ -60,7 +62,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/ranger"
 	"github.com/synnaxlabs/synnax/pkg/api/ranger/kv"
 	apiresource "github.com/synnaxlabs/synnax/pkg/api/resource"
+	"github.com/synnaxlabs/synnax/pkg/api/retention"
 	rtspcamera "github.com/synnaxlabs/synnax/pkg/api/rtsp/camera"
+	"github.com/synnaxlabs/synnax/pkg/api/scale"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/api/secret"
@@ -75,6 +79,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
+	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
 	"github.com/synnaxlabs/x/encoding/zip"
 )
@@ -408,6 +413,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1"+api.PathRangeDispatch,
 		),
+		RangeAttachConfiguration: unary[
+			ranger.AttachConfigurationRequest,
+			ranger.AttachConfigurationResponse,
+		](router, "/api/v1/range/attach-configuration"),
 
 		// KV
 		KVCreate: unary[kv.CreateRequest, kv.CreateResponse](
@@ -660,6 +669,32 @@ func Bind(layer *api.Layer, router *http.Router) {
 			"/api/v1/color/retrieve-builtins",
 		),
 
+		// RETENTION RULE
+		RetentionRuleCreate: unary[retention.CreateRequest, retention.CreateResponse](
+			router,
+			"/api/v1/retention/rule/create",
+		),
+		RetentionRuleRetrieve: unary[retention.RetrieveRequest, retention.RetrieveResponse](
+			router,
+			"/api/v1/retention/rule/retrieve",
+		),
+		RetentionRuleDelete: unary[retention.DeleteRequest, struct{}](
+			router,
+			"/api/v1/retention/rule/delete",
+		),
+		RetentionRuleDispatch: unary[retention.DispatchRequest, struct{}](
+			router,
+			"/api/v1"+api.PathRetentionRuleDispatch,
+		),
+		RetentionRulePreview: unary[retention.PreviewRequest, svcretention.Preview](
+			router,
+			"/api/v1/retention/rule/preview",
+		),
+		RetentionRuleApplied: unary[retention.AppliedRequest, retention.AppliedResponse](
+			router,
+			"/api/v1/retention/rule/applied",
+		),
+
 		// CALCULATION
 		CalculationCreate: unary[
 			calculation.CreateRequest,
@@ -704,6 +739,24 @@ func Bind(layer *api.Layer, router *http.Router) {
 			enumeration.RetrieveBuiltinsResponse,
 		](router, "/api/v1/enumeration/retrieve-builtins"),
 
+		// SCALE
+		ScaleCreate: unary[scale.CreateRequest, scale.CreateResponse](
+			router,
+			"/api/v1"+api.PathScaleCreate,
+		),
+		ScaleRetrieve: unary[scale.RetrieveRequest, scale.RetrieveResponse](
+			router,
+			"/api/v1/scale/retrieve",
+		),
+		ScaleDelete: unary[scale.DeleteRequest, struct{}](
+			router,
+			"/api/v1"+api.PathScaleDelete,
+		),
+		ScaleDispatch: unary[scale.DispatchRequest, scale.DispatchResponse](
+			router,
+			"/api/v1"+api.PathScaleDispatch,
+		),
+
 		// RACK
 		RackCreate: unary[rack.CreateRequest, rack.CreateResponse](
 			router,
@@ -739,6 +792,8 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1"+api.PathTaskDispatch,
 		),
+		// The Driver alone stores tares, through gRPC.
+		TaskTare: noop.UnaryServer[task.TareRequest, struct{}]{},
 
 		// NI DEVICE
 		NIDeviceCreate: unary[nidevice.CreateRequest, nidevice.CreateResponse](
@@ -934,6 +989,34 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/ethercat/slave/delete",
 		),
+		// GIT REMOTE
+		GitRemoteCreate: unary[
+			remote.CreateRequest,
+			remote.CreateResponse,
+		](router, "/api/v1/git/remote/create"),
+		GitRemoteRetrieve: unary[
+			remote.RetrieveRequest,
+			remote.RetrieveResponse,
+		](router, "/api/v1/git/remote/retrieve"),
+		GitRemoteDispatch: unary[remote.DispatchRequest, struct{}](
+			router,
+			"/api/v1/git/remote/dispatch",
+		),
+		GitRemoteDelete: unary[remote.DeleteRequest, struct{}](
+			router,
+			"/api/v1/git/remote/delete",
+		),
+
+		// GIT UNIT
+		GitUnitRetrieve: unary[unit.RetrieveRequest, unit.RetrieveResponse](
+			router,
+			"/api/v1/git/unit/retrieve",
+		),
+		GitPush: unary[unit.PushRequest, unit.PushResponse](
+			router,
+			"/api/v1/git/push",
+		),
+
 		// SIFT ENVIRONMENT
 		SiftEnvironmentCreate: unary[
 			environment.CreateRequest,

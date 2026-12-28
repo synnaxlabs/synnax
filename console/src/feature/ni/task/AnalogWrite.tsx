@@ -37,6 +37,7 @@ import {
 } from "@/feature/ni/task/types";
 import { useChannelDevice } from "@/feature/ni/task/usePort";
 import { Device as PlatformDevice } from "@/platform/device";
+import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<AnalogWriteSchemas>>();
@@ -272,6 +273,11 @@ const onConfigure: Task.OnConfigure<typeof analogWriteConfigZ> = async (
   return [config, targets[0].rack];
 };
 
+const useRedeployTooltip = () =>
+  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(root.config.channels)), {
+    deploysDevice: true,
+  });
+
 export const AnalogWrite = Task.wrapForm({
   Properties,
   Form,
@@ -279,5 +285,5 @@ export const AnalogWrite = Task.wrapForm({
   deployConfigZ: deployAnalogWriteConfigZ,
   type: "ni_analog_write",
   onConfigure,
-  useRedeployTooltip: Task.useDeviceRedeployTooltip,
+  useRedeployTooltip,
 });

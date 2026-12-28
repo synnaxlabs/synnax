@@ -27,7 +27,7 @@ import (
 // one for each project, and the device scope has one for each rack. A name at the top
 // of the global tree is at the top of no project. A namespaced scope keeps each Sibling
 // unique among its records and its groups. Any other scope keeps it unique among its
-// groups, and NewNameIndex keeps it unique among the records of one type.
+// groups, and NewNameIndex keeps it unique among the records of one space.
 type Sibling struct {
 	// Project is the project whose tree has Name at its top, and the zero key in a
 	// group and at the top of any other tree.
@@ -90,17 +90,61 @@ func SiblingError(err error) error {
 	case s.Project != uuid.Nil() && held.Project == uuid.Nil():
 		where = " in Global"
 	}
-	return validate.PathedError(validate.WithCause(
-		err,
+	return validate.PathedError(siblingText(err, clash, s, where), "name")
+}
+
+// siblingText returns the validation error of cause, the clash of s, whose holder is at
+// where.
+func siblingText(cause error, clash gorp.UniqueError, s Sibling, where string) error {
+	return validate.WithCause(
+		cause,
 		"%s named %s already exists%s",
 		kindOf(resource.Type(clash.Holder.Table)),
 		s.Name,
 		where,
-	), "name")
+	)
+}
+
+// NameProject returns err, an error of SiblingError for a global name that a project
+// holds, with the name of the project in its text. name returns that name, or false to
+// leave the text as it is. NameProject returns any other error unchanged, and calls
+// name for none.
+func NameProject(err error, name func(project uuid.UUID) (string, bool)) error {
+	var (
+		clash gorp.UniqueError
+		path  validate.PathError
+	)
+	if !errors.As(err, &clash) || !errors.As(err, &path) {
+		return err
+	}
+	s, ok := clash.Value.(Sibling)
+	held, _ := clash.Held.(Sibling)
+	if !ok || s.Project != uuid.Nil() || held.Project == uuid.Nil() {
+		return err
+	}
+	project, ok := name(held.Project)
+	if !ok {
+		return err
+	}
+	// With err as the cause, an errors.Codec sends the path error in it in place of the
+	// new text.
+	path.Err = siblingText(path.Err, clash, s, " in the project "+project)
+	return path
 }
 
 // vowelTypes holds the types whose words take "an".
-var vowelTypes = set.New(resource.TypeEnumeration, resource.TypeICD)
+var vowelTypes = set.New(
+	resource.TypeEnumeration,
+	resource.TypeEtherCATMaster,
+	resource.TypeEtherCATSlave,
+	resource.TypeHTTPServer,
+	resource.TypeICD,
+	resource.TypeMqttBroker,
+	resource.TypeNIChassis,
+	resource.TypeNIDevice,
+	resource.TypeOPCUAServer,
+	resource.TypeRTSPCamera,
+)
 
 // kindOf returns the words for a record of type t, with their article.
 func kindOf(t resource.Type) string {
@@ -244,9 +288,10 @@ func (s *Service) CheckRename(
 }
 
 // CheckMove returns the error that Writer.SetParent of the groups keys to the group
-// parent, or to the top for nil, returns for a name that a member or a group in parent
-// holds, or that two of the groups share, as seen by snap. It passes over a name whose
-// holder allowed refuses, as CheckRename does. A nil allowed accepts each record.
+// parent, or for nil to the TopParent of each, returns for a name that a member or a
+// group there holds, or that two of the groups share, as seen by snap. It passes over a
+// name whose holder allowed refuses, as CheckRename does. A nil allowed accepts each
+// record.
 func (s *Service) CheckMove(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -262,9 +307,13 @@ func (s *Service) CheckMove(
 		return err
 	}
 	for i := range moving {
-		moving[i].Parent = nil
 		if parent != nil {
 			moving[i].Parent = new(ResourceID(*parent))
+			continue
+		}
+		var err error
+		if moving[i].Parent, err = topParent(ctx, snap, moving[i]); err != nil {
+			return err
 		}
 	}
 	return SiblingError(

@@ -69,6 +69,9 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -181,6 +184,7 @@ func busConfig(
 		Targets:         func(c *WriteConfig) []bus.WriteTarget { return c.Targets },
 		ReadDevice:      func(c *ReadConfig) *canbus.Key { return c.Device },
 		WriteDevice:     func(c *WriteConfig) *canbus.Key { return c.Device },
+		DeviceID:        canbus.ResourceID,
 		HashDevice:      buses.Hash,
 		DeviceTables:    canbus.HashedTables(),
 		CheckRead:       c.read,

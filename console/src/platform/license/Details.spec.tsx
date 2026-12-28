@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { license, type Synnax as Client } from "@synnaxlabs/client";
+import { license, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { act, render, screen } from "@testing-library/react";
 import type { FC } from "react";
@@ -20,7 +20,7 @@ import { createConsoleWrapper, createTestClientWithGrants } from "@/testutil";
 
 const client = createTestClient();
 
-const renderLicense = async (Component: FC, as: Client = client): Promise<void> => {
+const renderLicense = async (Component: FC, as: Synnax = client): Promise<void> => {
   const { wrapper } = await createConsoleWrapper({ client: as });
   render(<Component />, { wrapper });
 };

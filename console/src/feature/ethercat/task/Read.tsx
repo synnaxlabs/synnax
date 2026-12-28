@@ -60,6 +60,7 @@ import {
   type TakeBack,
   takenBackChannel,
 } from "@/feature/ethercat/task/types";
+import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<ReadSchemas>>();
@@ -312,6 +313,11 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   return [config, rack];
 };
 
+const useRedeployTooltip = () =>
+  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(path.config.channels)), {
+    deploysDevice: true,
+  });
+
 export const Read = Task.wrapForm({
   Properties,
   Form,
@@ -319,5 +325,6 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "ethercat_read",
   onConfigure,
-  useRedeployTooltip: Task.useDeviceRedeployTooltip,
+  inputs: ({ channels }) => Task.readInputs(channels),
+  useRedeployTooltip,
 });

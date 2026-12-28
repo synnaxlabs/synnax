@@ -207,9 +207,6 @@ type Writer struct {
 	// unclaimed holds the refusal of a write of each key of w that another writer
 	// claims. The caller reads it between the calls of w.
 	unclaimed map[uint32]error
-	// pin is the pin of the clock of a writer that took its clock, which keeps the
-	// stamps of its earlier commits until Unpin or Close.
-	pin *claim
 	// stretch is the alignment number of the last stretch that the commits of the
 	// writer entered, or zero before its first commit. from is the first stamp that
 	// they stored in it.
@@ -861,32 +858,39 @@ func (r *refusedRequest) run(s *State) {
 	s.endCheck(r.records, r.err)
 	s.endReplace(r.records, r.err)
 	reserve := false
-	var e log.Entry
 	for _, rec := range r.records {
 		switch rec := rec.(type) {
 		case *log.Reserve:
 			reserve = true
 		case *log.Seal:
-			seg := s.core.segments[rec.Segment]
-			switch {
-			case seg == nil:
-			case seg.unused() && !seg.sealRetried && !s.core.intents.Contains(seg.key):
-				seg.sealRetried = true
-				seal := *rec
-				e.AddDeleteSeal(&seal)
-			default:
-				seg.sealDue = true
+			if seg := s.core.segments[rec.Segment]; seg != nil {
+				seg.seal = sealHeld
+				s.retrySeal(seg)
 			}
 		}
-	}
-	if e.Len() > 0 {
-		s.cfg.Append(&e)
 	}
 	if reserve {
 		s.core.reserved = s.core.limits
 		s.blocks = s.refusedBlocks
 		s.failParked(r.err)
 	}
+}
+
+// retrySeal logs the Seal of seg, which the state holds, when no writer holds seg and
+// no pointer uses it, unless its key has a live delete intent. Such a seg is at its
+// durable length, since a pointer covers each sample past it. It does so once for each
+// segment. The entry may use the delete reserve, since the Seal frees a file.
+func (s *State) retrySeal(seg *segEntry) {
+	if !seg.unused() || seg.sealRetried || s.core.intents.Contains(seg.key) {
+		return
+	}
+	seg.sealRetried = true
+	var (
+		e    log.Entry
+		seal = seg.logSeal()
+	)
+	e.AddDeleteSeal(&seal)
+	s.cfg.Append(&e)
 }
 
 // Refused queues the refusal of an entry of records by the log, with the error err that
@@ -896,7 +900,9 @@ func (r *refusedRequest) run(s *State) {
 // delete reserve, since it frees a file. The state logs any other refused Seal again
 // with a delete that empties its segment or leaves it worth a rewrite, or else in the
 // first entry of the next log. A refused Seal of a key with a live delete intent waits
-// for the Drop of the key. Refused returns at once.
+// for the Drop of the key. A refused Seal of a segment with samples that no durable
+// record covers waits for the take back of its writer, which logs it as above when it
+// leaves the segment with no pointer. Refused returns at once.
 func (s *State) Refused(records []log.Record, err error) error {
 	return s.enqueue(&refusedRequest{records: records, err: err})
 }
@@ -1225,21 +1231,7 @@ func (s *State) commitVisible(r *commitRequest) error {
 	}
 	w.withhold(r.withheld)
 	w.withheld = append(w.withheld[:0], r.withheld...)
-	for _, cl := range w.claims {
-		switch {
-		case cl.withheld:
-			cl.start, cl.withheld = min(cl.start, entered, w.from), false
-		case cl.pinned:
-			cl.start = min(cl.start, entered)
-		case entered < telem.TimeStampMax:
-			cl.start = w.from
-		default:
-			cl.start = max(cl.start, w.from)
-		}
-		if cl.bounded || cl.pinned {
-			cl.end = max(cl.end, last)
-		}
-	}
+	w.moveClaims(entered, last)
 	// The spans of the channels do not cover the samples of the call yet.
 	for i, c := range commits {
 		start := commitStart{
@@ -1266,6 +1258,27 @@ func (s *State) commitVisible(r *commitRequest) error {
 	}
 	s.publishGrown()
 	return nil
+}
+
+// moveClaims moves the claims of w to the time that its commits take: from entered, the
+// start of the earliest stretch that they go into, or telem.TimeStampMax when they go
+// into none, to last, their last stamp.
+func (w *Writer) moveClaims(entered, last telem.TimeStamp) {
+	for _, cl := range w.claims {
+		switch {
+		case cl.withheld:
+			cl.start, cl.withheld = min(cl.start, entered, w.from), false
+		case cl.pinned:
+			cl.start = min(cl.start, entered)
+		case entered < telem.TimeStampMax:
+			cl.start = w.from
+		default:
+			cl.start = max(cl.start, w.from)
+		}
+		if cl.bounded || cl.pinned {
+			cl.end = max(cl.end, last)
+		}
+	}
 }
 
 // publishGrown makes the grown views of the call visible, and publishes the Channel of
@@ -1361,9 +1374,10 @@ type Taken struct {
 
 // TakeBack takes the samples that no durable record covers out of the visible view of
 // every segment that w holds, and of every segment that w sealed with a Seal that is
-// not durable yet, seals each at its durable length, and returns their Seals, which
-// the caller logs, and the samples it took, in key order. It returns no Seal that the
-// state holds after a refusal. It also takes such samples out of each segment of a
+// not durable yet, seals each at its durable length, and returns their Seals, which the
+// caller logs, and the samples it took, in key order. It returns no Seal that the state
+// holds after a refusal or logged itself, and the state logs a held one, once, when no
+// pointer is left in its segment. It also takes such samples out of each segment of a
 // writer that pins the clock of w and needs the stamps that w took back, and returns
 // them with its own. A segment with no durable Create leaves the state for OnDead
 // instead. A writer calls it after a failed segment sync or a refused entry, with no
@@ -1485,9 +1499,10 @@ func (s *State) sealPending(seg *segEntry) bool {
 
 // takeBackSealed takes seg, which w sealed in view with a Seal that is not durable,
 // back to its durable view, keeps it sealed there, and appends its Seal at the durable
-// length to seals. It appends none when unknown is true or the state holds a refused
-// Seal of seg, which the state then logs at the new length. A segment with no durable
-// Create leaves the state instead, unless unknown is true.
+// length to seals. It appends none when unknown is true, when the state gave the Seal
+// of seg to the log, or when the state holds it after a refusal, which retrySeal then
+// logs if it can. A segment with no durable Create leaves the state instead, unless
+// unknown is true.
 func (s *State) takeBackSealed(
 	w *Writer,
 	seg *segEntry,
@@ -1501,7 +1516,12 @@ func (s *State) takeBackSealed(
 	} else {
 		ch.toDurable(seg)
 		resealDurable(w, ch, seg)
-		if !unknown && !seg.sealDue {
+		switch {
+		case unknown:
+		case seg.seal == sealHeld:
+			// The take back can leave seg with no pointer, after a delete.
+			s.retrySeal(seg)
+		case seg.seal == sealOfWriter:
 			seals = append(seals, log.Seal{
 				Segment: seg.vis.ID,
 				Length:  seg.vis.Length,
@@ -1546,11 +1566,11 @@ type switchRequest struct{ generation uint64 }
 // run takes the durable snapshot that the head of the new log holds. It then seals each
 // unheld open segment that is at a bound, then, while the durable pointers of the rest
 // pass the OpenPointers of s, the ones with the most pointers. It appends the Seals
-// with each Seal that the log refused, and hands the snapshot over. An unheld open
-// segment that no durable Create made has no durable byte, so it leaves the state for
-// the database to unlink. It logs no Seal of a key with a live delete intent, not even
-// a refused one: the new log can hold the Drop of the key first, and the Drop takes the
-// segments out.
+// with each Seal that the log refused and that waits for no take back, and hands the
+// snapshot over. An unheld open segment that no durable Create made has no durable
+// byte, so it leaves the state for the database to unlink. It logs no Seal of a key
+// with a live delete intent, not even a refused one: the new log can hold the Drop of
+// the key first, and the Drop takes the segments out.
 func (r *switchRequest) run(s *State) {
 	snap := s.core.switchHead(r.generation)
 	var (
@@ -1562,13 +1582,10 @@ func (r *switchRequest) run(s *State) {
 	for _, seg := range s.core.segments {
 		switch {
 		case seg.dur.created && s.core.intents.Contains(seg.key):
-		case seg.sealDue:
-			seg.sealDue = false
-			seals = append(seals, log.Seal{
-				Segment: seg.vis.ID,
-				Length:  seg.vis.Length,
-				TailCRC: seg.vis.TailCRC,
-			})
+		case seg.seal == sealHeld:
+			if seg.atDurable() {
+				seals = append(seals, seg.logSeal())
+			}
 		case seg.holder != nil || seg.vis.Sealed:
 		case !seg.dur.created:
 			s.discard(seg)
@@ -1624,11 +1641,7 @@ func (s *State) sealUnheld(seg *segEntry) log.Seal {
 	ch := s.core.channels[seg.key]
 	ch.seal(seg)
 	ch.publish()
-	return log.Seal{
-		Segment: seg.vis.ID,
-		Length:  seg.vis.Length,
-		TailCRC: seg.vis.TailCRC,
-	}
+	return seg.logSeal()
 }
 
 // discard takes seg, which has no durable byte, out of the state, for the database to
@@ -1644,9 +1657,10 @@ func (s *State) discard(seg *segEntry) {
 // takes the durable snapshot there, so it covers exactly the entries before the switch,
 // and hands it to the OnHead hook. It seals the open segments that no writer holds and
 // that are at a bound, or past the OpenPointers of s, and appends their Seals to the
-// new log with each Seal that the log refused. It logs no Seal of a key with a live
-// delete intent, whose Drop takes its segments out. Every other open segment stays open
-// for a later writer to take over. Switch returns at once.
+// new log with each Seal that the log refused, unless that Seal waits for the take back
+// of its writer. It logs no Seal of a key with a live delete intent, whose Drop takes
+// its segments out. Every other open segment stays open for a later writer to take
+// over. Switch returns at once.
 func (s *State) Switch(generation uint64) error {
 	return s.enqueue(&switchRequest{generation: generation})
 }
@@ -1885,22 +1899,17 @@ func (w *Writer) ClaimFree(ctx context.Context, keys []uint32) ([]uint32, error)
 	return claimed, err
 }
 
-// ClockHeld returns the refusal of a TakeClock of w at first by another writer that
-// holds the clock, or nil when none holds it.
-func (w *Writer) ClockHeld(first telem.TimeStamp) (held, err error) {
-	err = w.ask(func() error {
-		if o := w.s.holder(w, w.cfg.Clock); o != nil {
-			start, end := w.claimFrom(first)
-			held = reachError(o, w.cfg.Clock, start, end)
-		}
-		return nil
-	})
-	return held, err
-}
-
 // Unclaimed returns the refusal of a write of key, which another writer claims, or nil
 // when w claims key or does not write it. Call it only between the calls of w.
 func (w *Writer) Unclaimed(key uint32) error { return w.unclaimed[key] }
+
+// Forget drops the refusal of key, which MoveTo moved from w and which the caller
+// writes on w no more. Call it only between the calls of w.
+func (w *Writer) Forget(key uint32) { delete(w.unclaimed, key) }
+
+// ClaimsAll reports whether Unclaimed returns nil for every key. Call it only between
+// the calls of w.
+func (w *Writer) ClaimsAll() bool { return len(w.unclaimed) == 0 }
 
 // claimFrom gives the idle claims of w the start first, and moves each claim of w that
 // starts after first back to first. It returns the released channel of a delete claim
@@ -2032,78 +2041,8 @@ func (w *Writer) ClaimFor(
 	return room, nil
 }
 
-// takeClock claims the clock of w from first, after the checks of an open of the clock
-// at first, or returns the released channel of a delete claim that the claim reaches.
-func (s *State) takeClock(
-	w *Writer,
-	first telem.TimeStamp,
-	dataType uint8,
-) (<-chan struct{}, error) {
-	// The pin of w has claimed the clock since the open, so no Drop of it lands first.
-	if err := s.core.liveIntent([]uint32{w.cfg.Clock}); err != nil {
-		return nil, err
-	}
-	start, end := w.claimFrom(first)
-	if released := s.core.deleting(w.cfg.Clock, start, end); released != nil {
-		return released, nil
-	}
-	held, err := s.checkKeyReach(w, w.cfg.Clock, start, end)
-	if err == nil {
-		err = held
-	}
-	if err = s.missingFirst(w, err); err != nil {
-		return nil, err
-	}
-	w.pin = w.claims[w.cfg.Clock]
-	c := &claim{w: w, start: start, end: end, since: start, bounded: w.cfg.Bounded}
-	w.claims[w.cfg.Clock] = c
-	ch := s.core.channel(w.cfg.Clock)
-	ch.claims = append(ch.claims, c)
-	w.types[w.cfg.Clock] = dataType
-	w.cfg.Keys = append(w.cfg.Keys, WriterKey{Key: w.cfg.Clock, DataType: dataType})
-	s.takeOverKey(w, w.cfg.Clock, dataType, first)
-	s.storeKeysIfChanged()
-	return nil, nil
-}
-
-// TakeClock makes w, which writes data against the stored stamps of its clock, a writer
-// of its clock from first, with samples of dataType. It checks and waits as an open of
-// the clock at first does, and returns the errors of that open. It then claims the
-// clock from first, and takes over an open segment of the clock as an open does. w
-// keeps its pin of the clock over its earlier commits until Unpin or Close.
-func (w *Writer) TakeClock(
-	ctx context.Context,
-	first telem.TimeStamp,
-	dataType uint8,
-) error {
-	return w.s.admitted(ctx, &w.pre, w.done, func() (<-chan struct{}, error) {
-		return w.s.takeClock(w, first, dataType)
-	})
-}
-
-// unpin releases the pin of w, when it holds one.
-func (s *State) unpin(w *Writer) {
-	pin := w.pin
-	if pin == nil {
-		return
-	}
-	ch := s.core.channels[w.cfg.Clock]
-	ch.claims = slices.DeleteFunc(ch.claims, func(o *claim) bool { return o == pin })
-	w.pin = nil
-}
-
-// Unpin releases the pin of the clock that w kept at TakeClock. Call it once the
-// commits of w before TakeClock, and their stamps, are durable. A later Unpin, and an
-// Unpin of a writer with no pin, change nothing.
-func (w *Writer) Unpin() error {
-	return w.ask(func() error {
-		w.s.unpin(w)
-		return nil
-	})
-}
-
-// Close releases the claims and the pin of w, and the open segments it holds, which a
-// later writer may take over. Call it once the last entry of w is durable.
+// Close releases the claims of w, and the open segments it holds, which a later writer
+// may take over. Call it once the last entry of w is durable.
 func (w *Writer) Close() error { return w.CloseKeeping(Stretch{}) }
 
 // CloseKeeping closes w as Close does, and keeps s as the stretch of its clock for a
@@ -2122,7 +2061,6 @@ func (s *State) closeWriter(w *Writer, kept Stretch) {
 		ch := s.core.channels[key]
 		ch.claims = slices.DeleteFunc(ch.claims, func(o *claim) bool { return o == c })
 	}
-	s.unpin(w)
 	for _, seg := range w.held {
 		seg.holder = nil
 	}

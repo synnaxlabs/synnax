@@ -1324,7 +1324,7 @@ var _ = Describe("Carried records", func() {
 		GinkgoHelper()
 		c := chassis.Chassis{
 			Rack:         rck.Key,
-			Name:         "PXIe-1071",
+			Name:         "PXIe-1071 " + uuid.New().String(),
 			Serial:       uuid.New().String(),
 			ResourceName: uuid.New().String(),
 			Model:        "PXIe-1071",
@@ -1339,7 +1339,7 @@ var _ = Describe("Carried records", func() {
 		return device.Device{
 			Key:          uuid.New(),
 			Rack:         rck.Key,
-			Name:         "PXI-6255",
+			Name:         "PXI-6255 " + uuid.New().String(),
 			Serial:       new(uuid.New().String()),
 			ResourceName: uuid.New().String(),
 			Model:        "PXI-6255",
@@ -1684,7 +1684,7 @@ var _ = Describe("Vouched records", func() {
 		e.SetDefaults()
 		e.Key = uuid.New()
 		e.Rack = rck.Key
-		e.Name = "sift"
+		e.Name = "sift " + e.Key.String()
 		e.Address = xnet.Address{Host: "grpc-api.siftstack.com"}
 		e.APIKey = &key
 		return e
@@ -1737,7 +1737,7 @@ var _ = Describe("Vouched records", func() {
 		return opcua.Server{
 			Key:        uuid.New(),
 			Rack:       rck.Key,
-			Name:       "plc",
+			Name:       "plc " + uuid.New().String(),
 			Connection: conn,
 		}
 	}
@@ -2149,6 +2149,41 @@ var _ = Describe("WriteUnchecked", func() {
 		)(ctx, label.Label{Name: uuid.New().String(), Color: labelColor})).Error().To(MatchError(failed))
 		Expect(created.Key).ToNot(BeZero())
 		Expect(labelExists(ctx, created.Key)).To(BeFalse())
+	})
+})
+
+var _ = Describe("WriteUncheckedPrepared", func() {
+	It("Should commit what apply writes with the result of prepare", func(
+		ctx SpecContext,
+	) {
+		l := MustSucceed(bind.WriteUncheckedPrepared(
+			db,
+			func(_ context.Context, name string) (label.Label, error) {
+				return label.Label{Name: name, Color: labelColor}, nil
+			},
+			func(
+				ctx context.Context, tx gorp.Tx, _ string, l label.Label,
+			) (label.Label, error) {
+				err := svc.Label.NewWriter(tx).Create(ctx, &l)
+				return l, err
+			},
+		)(ctx, uuid.New().String()))
+		Expect(labelExists(ctx, l.Key)).To(BeTrue())
+	})
+	It("Should return the error of prepare without running apply", func(
+		ctx SpecContext,
+	) {
+		failed := errors.New("failed")
+		applied := false
+		Expect(bind.WriteUncheckedPrepared(
+			db,
+			func(context.Context, string) (string, error) { return "", failed },
+			func(context.Context, gorp.Tx, string, string) (string, error) {
+				applied = true
+				return "response", nil
+			},
+		)(ctx, "request")).Error().To(MatchError(failed))
+		Expect(applied).To(BeFalse())
 	})
 })
 

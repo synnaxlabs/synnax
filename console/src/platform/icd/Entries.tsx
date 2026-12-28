@@ -10,13 +10,13 @@
 import { bus, channel, DisconnectedError, icd } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Tree } from "@synnaxlabs/lyra/tree";
-import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { ICD, Synnax } from "@synnaxlabs/pluto";
 import { deep, payload } from "@synnaxlabs/x";
 import {
   type PropsWithChildren,
@@ -50,7 +50,7 @@ import {
 import { MessageFormatField } from "@/platform/icd/MessageFormatField";
 import { createSiblingPayload, FORMAT_KINDS } from "@/platform/icd/payload";
 import { type PlannedRead, Plans } from "@/platform/icd/Plans";
-import { type Field, type Messages, readFields } from "@/platform/icd/read";
+import { type Field, type Messages, readFields, scalesOf } from "@/platform/icd/read";
 import { Requests } from "@/platform/icd/Requests";
 import {
   addHomeMessages,
@@ -60,7 +60,7 @@ import {
 } from "@/platform/icd/sources";
 import { Stored } from "@/platform/icd/stored";
 import { initialExpanded } from "@/platform/icd/tree/nodes";
-import { use as useTree } from "@/platform/icd/tree/use";
+import { use } from "@/platform/icd/tree/use";
 import { Task } from "@/platform/task";
 
 /** The entries of every task form that reads ICD messages from a port or a socket. */
@@ -112,9 +112,9 @@ interface EntryLabelProps {
 /** Names an entry by the format of its first message and the name of its ICD. */
 const EntryLabel = ({ icdKey, message }: EntryLabelProps): ReactElement => {
   const ctx = useFormats().get(icdKey);
-  const name = PForm.useFieldValue(PICD.formPath.name, { optional: true, ctx });
-  const format = PForm.useFieldValue(
-    PICD.formPath.messages[message ?? ""].payload.format,
+  const name = Form.useFieldValue(ICD.formPath.name, { optional: true, ctx });
+  const format = Form.useFieldValue(
+    ICD.formPath.messages[message ?? ""].payload.format,
     { optional: true, ctx },
   );
   return (
@@ -129,9 +129,9 @@ const EntryLabel = ({ icdKey, message }: EntryLabelProps): ReactElement => {
 
 const EntryItem = (props: Tree.ItemRenderProps<string>) => {
   const path = entryPath(props.itemKey);
-  const disabled = PForm.useFieldValue(path.disabled, { optional: true });
-  const icdKey = PForm.useFieldValue(path.icd, { optional: true });
-  const messages = PForm.useFieldValue(path.messages, { optional: true });
+  const disabled = Form.useFieldValue(path.disabled, { optional: true });
+  const icdKey = Form.useFieldValue(path.icd, { optional: true });
+  const messages = Form.useFieldValue(path.messages, { optional: true });
   if (disabled == null || icdKey == null || messages == null) return null;
   return (
     <Task.Views.TreeGroupItem
@@ -195,22 +195,22 @@ const EntryDetails = ({
 }: EntryDetailsProps): ReactElement => {
   const path = entryPath(entry);
   const isPreview = Task.useIsPreview();
-  const entries = PForm.useFieldValue(ENTRIES);
+  const entries = Form.useFieldValue(ENTRIES);
   const messages = useMessages();
-  const reads = PForm.useFieldValue(path.messages);
+  const reads = Form.useFieldValue(path.messages);
   const entryFormat = payloadsIn(
     entries.filter((e) => e.key === entry),
     messages,
   )[0]?.format;
-  const icdKey = PForm.useFieldValue(path.icd);
-  const encoding = PForm.useFieldValue(
-    PICD.formPath.messages[reads.length === 1 ? reads[0].message : ""].payload.format,
+  const icdKey = Form.useFieldValue(path.icd);
+  const encoding = Form.useFieldValue(
+    ICD.formPath.messages[reads.length === 1 ? reads[0].message : ""].payload.format,
     { optional: true, ctx: format },
   );
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
-      <PForm.Sections>
-        <PForm.Section
+      <Form.Sections>
+        <Form.Section
           title="Entry"
           actions={
             !isPreview && (
@@ -234,7 +234,7 @@ const EntryDetails = ({
               preview={isPreview}
             />
           )}
-        </PForm.Section>
+        </Form.Section>
         <Requests
           entry={entry}
           format={entryFormat ?? streamPayload(entries, messages).format}
@@ -243,7 +243,7 @@ const EntryDetails = ({
         {format != null && message != null && (
           <MessageSections {...message} format={format} />
         )}
-      </PForm.Sections>
+      </Form.Sections>
     </Flex.Box>
   );
 };
@@ -260,11 +260,11 @@ export interface EntriesProps {
 
 /** The entries as a tree, beside the details of the selected item. */
 const Panes = ({ device, prefix }: PanesProps): ReactElement => {
-  const client = PSynnax.use();
-  const ctx = PForm.useContext();
+  const client = Synnax.use();
+  const ctx = Form.useContext();
   const handleError = Status.useErrorHandler();
   const formats = useFormats();
-  const entries = PForm.useFieldValue(ENTRIES);
+  const entries = Form.useFieldValue(ENTRIES);
   const [selected, setSelected] = useState<string[]>([]);
   const [expanded, setExpanded] = useState(() => initialExpanded(entries));
   const made = useRef(new Set<string>());
@@ -280,7 +280,7 @@ const Panes = ({ device, prefix }: PanesProps): ReactElement => {
     addMessage,
     setMessage,
     setNewMessage,
-  } = useTree({
+  } = use({
     sources: ENTRIES,
     sourceOf: (entry) => entry,
     pathOf: entryPath,
@@ -294,6 +294,7 @@ const Panes = ({ device, prefix }: PanesProps): ReactElement => {
     expanded,
     onExpand: setExpanded,
     treeRef,
+    tareable: true,
   });
 
   /**
@@ -319,7 +320,7 @@ const Panes = ({ device, prefix }: PanesProps): ReactElement => {
       icd: icdKey,
       messages: [icd.readMessageZ.parse({ message: message.key })],
     });
-    PForm.fieldListUtils(ctx, ENTRIES).push(entry);
+    Form.fieldListUtils(ctx, ENTRIES).push(entry);
     setSelected([entry.key]);
     tree.expand(entry.key);
     treeRef.current?.focus();
@@ -354,6 +355,8 @@ const Panes = ({ device, prefix }: PanesProps): ReactElement => {
         field={current.field}
         format={format}
         prefix={sourcePrefix(prefix, entries, entry.key)}
+        scales={scalesOf(entries)}
+        tareable
       />
     );
   } else if (entry != null && format != null && current?.kind === "message") {
@@ -433,7 +436,7 @@ interface EntryPlansProps extends PropsWithChildren {
  * deploying plans them, for the tree and the panes.
  */
 const EntryPlans = ({ prefix, stored, children }: EntryPlansProps): ReactElement => {
-  const entries = PForm.useFieldValue(ENTRIES);
+  const entries = Form.useFieldValue(ENTRIES);
   const messages = useMessages();
   const bound = entries
     .filter(({ disabled }) => !disabled)
@@ -473,7 +476,7 @@ const EntryPlans = ({ prefix, stored, children }: EntryPlansProps): ReactElement
  * entry, such as `port_2_pressure`.
  */
 export const Entries = ({ device }: EntriesProps): ReactElement => {
-  const entries = PForm.useFieldValue(ENTRIES);
+  const entries = Form.useFieldValue(ENTRIES);
   const prefix = channel.escapeInvalidName(device.name);
   return (
     <WithFormats icdKeys={entries.map((e) => e.icd)}>

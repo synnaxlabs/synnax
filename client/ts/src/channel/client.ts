@@ -58,7 +58,7 @@ import {
   type Use,
   type Where,
 } from "@/channel/types.gen";
-import { checksUsed, createLines } from "@/channel/where";
+import { checksUses, createLines } from "@/channel/where";
 import {
   compareCursors,
   cursor,
@@ -71,7 +71,6 @@ import type { Writer } from "@/channel/writer";
 import { InternalError, NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
 import { group } from "@/group";
-import { binding } from "@/inspector/binding";
 import type { node } from "@/node";
 import type { project } from "@/project";
 import { query, selection } from "@/query";
@@ -146,6 +145,8 @@ export class Channel {
   readonly path?: string;
   /** Free text that says what the channel holds. */
   readonly description: string;
+  /** The project that holds the channel, if any. A global channel has none. */
+  readonly project?: project.Key;
 
   constructor({
     dataType,
@@ -163,6 +164,7 @@ export class Channel {
     uses,
     path,
     description = "",
+    project: projectKey,
   }: Omit<z.input<typeof payloadZ>, "uses"> & {
     frameClient?: framer.Client;
     channelClient?: Client;
@@ -181,6 +183,7 @@ export class Channel {
     this.uses = uses;
     this.path = path;
     this.description = description;
+    this.project = projectKey;
     this.frameClient = frameClient ?? null;
     this.channelClient = channelClient ?? null;
   }
@@ -212,6 +215,7 @@ export class Channel {
         group: this.group,
         uses: this.uses,
         description: this.description,
+        project: this.project,
       },
       { label: "channel payload" },
     );
@@ -442,7 +446,7 @@ export class Client extends query.Retriever<
     const config: query.UsesConfig<Key, Channel, RetrieveRequest> &
       selection.Predicate<RetrieveRequest> = {
       [selection.membership]: (q, changed) => {
-        if (!("where" in q) || !checksUsed(q.where)) return false;
+        if (!("where" in q) || !checksUses(q.where)) return false;
         const key = q.where?.key?.eq;
         return changed == null || key == null || changed.has(String(key));
       },
@@ -454,7 +458,7 @@ export class Client extends query.Retriever<
         const { records: payloads, seq } = await this.execRetrieve(req);
         if (req.includePath === true) await this.paths.fill(payloads);
         const records = payloads.map(sugar);
-        if (!checksUsed(req.where)) return { records, seq };
+        if (!checksUses(req.where)) return { records, seq };
         // Keep membership and visible uses from the same reply.
         const byKey = new Map(payloads.map((p) => [p.key, p.uses]));
         return {
@@ -545,8 +549,10 @@ export class Client extends query.Retriever<
    * @param channel - The properties of the channel. `name` is a human-readable name.
    * `dataType` is the data type of its samples. The Core keeps the time of each sample:
    * a write gives it as `time`. See https://docs.synnaxlabs.com/reference/channels.
+   * `project` is the key of the project to put the channel in, at its top. A channel in
+   * a group is in the project of the group. With neither, the channel is global.
    * @param options - Set `retrieveIfNameExists` to true to return the channel of the
-   * same name in the same group, when one exists, in place of an error.
+   * same name at the same place, when one exists, in place of an error.
    * @returns the created channel. {@link Channel}
    * @throws {ValidationError} if any of the parameters for creating the channel are
    * invalid.
@@ -567,7 +573,7 @@ export class Client extends query.Retriever<
    * returned is guaranteed to match the order of the channels passed in.
    * @param channels - The properties of each channel, as for a single channel.
    * @param options - Set `retrieveIfNameExists` to true to return each channel of the
-   * same name in the same group, when one exists, in place of an error.
+   * same name at the same place, when one exists, in place of an error.
    */
   async create(channels: New[], options?: CreateOptions): Promise<Channel[]>;
 
@@ -908,22 +914,22 @@ export class Client extends query.Retriever<
     }: Pick<RetrieveRequest, "includeUses" | "includePath" | "where">,
   ): Channel {
     const payload =
-      includeUses === true && !checksUsed(where)
+      includeUses === true && !checksUses(where)
         ? { ...ch.payload, uses: this.uses.usesOf(ch.key) }
         : null;
     if (includePath !== true) return payload == null ? ch : this.sugar(payload);
     return this.sugar({ ...(payload ?? ch.payload), path: this.paths.get(ch) });
   }
 
-  [binding.selection](key: Key, changed: () => void) {
-    const where = { key: { eq: key } };
-    const positive = { where: { ...where, used: { eq: true } }, includeUses: true };
-    const negative = { where: { ...where, used: { eq: false } } };
-    return {
-      read: async (used: boolean): Promise<Payload | undefined> =>
-        (await this.execRetrieve(used ? positive : negative)).records[0],
-      close: this.uses.trigger.attach(positive, changed, () => []),
-    };
+  /**
+   * Refetches the uses that tasks hold, whose points can change while their links to
+   * channels stay.
+   * @internal
+   */
+  refreshTaskUses(tasks: ReadonlySet<string>): void {
+    this.uses.refresh((uses) =>
+      uses.some(({ id }) => id.type === "task" && tasks.has(id.key)),
+    );
   }
 
   /** Fetches channel payloads. Missing channels are omitted, not thrown. */

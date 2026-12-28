@@ -131,6 +131,16 @@ describe("Enumeration.Settings", () => {
     expect(found.map(({ key }) => key)).toEqual([existing.key]);
   });
 
+  it("should keep the gutter of the entries left of the name", async () => {
+    const { name } = await createEnumeration();
+    await renderEnumerations();
+    await searchList(client, "Search enumerations", name);
+    const entries = await openEntries(name);
+    const title = within(screen.getByRole("option", { name })).getByText(name);
+    const leftOf = (el: Element): number => el.getBoundingClientRect().left;
+    expect(leftOf(within(entries).getByRole("table"))).toBeLessThan(leftOf(title));
+  });
+
   it("should list a new enumeration first before the Core answers", async () => {
     const prefix = uniqueName("order");
     await client.enumerations.create({ name: `${prefix}-a` });

@@ -32,6 +32,7 @@ import {
   type Synnax,
   ValidationError,
 } from "@/index";
+import { labjack } from "@/labjack";
 import { query } from "@/query";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
@@ -63,6 +64,19 @@ const statusKeyOf = (owner: resource.ID): status.Key => {
   if (held == null) throw new Error(`${resource.idToString(owner)} holds no status`);
   return held.key;
 };
+
+/** @returns a success status of the task that says it is stopped on the rack. */
+const createStoppedStatus = (t: task.Task, rackKey: rack.Key): task.Status => ({
+  key: statusKeyOf(task.resourceID(t.key)),
+  owner: task.resourceID(t.key),
+  name: "test",
+  variant: "success",
+  labels: [],
+  details: { running: false, cmd: "", configHash: "", rack: rackKey, data: undefined },
+  message: "test",
+  description: "",
+  time: TimeStamp.now(),
+});
 
 // A routing key is the key of a secret, which must exist when a config names it.
 const createRoutingKey = async (): Promise<secret.Key> =>
@@ -537,6 +551,62 @@ describe("Task", async () => {
       );
     });
 
+    describe("by device", () => {
+      const createDevice = async () =>
+        await client.labjack.devices.create({
+          rack: testRack.key,
+          name: `LabJack ${id.create()}`,
+          serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+          connection: "LJM_ctUSB",
+          model: "t7",
+          ports: { model: "t7" },
+        });
+      const createReading = async ({ key }: labjack.device.Device) =>
+        await testRack.createTask({
+          name: `Read ${id.create()}`,
+          type: "labjack_read",
+          config: { device: key },
+        });
+      const using = ({ key }: labjack.device.Device) => ({
+        where: { devices: [labjack.device.resourceID(key)] },
+      });
+
+      it("should retrieve the tasks whose config uses the device", async () => {
+        const [left, right] = [await createDevice(), await createDevice()];
+        const reading = await createReading(left);
+        await createReading(right);
+        const retrieved = await client.tasks.retrieve(using(left));
+        expect(retrieved.map(({ key }) => key)).toEqual([reading.key]);
+      });
+
+      // The reader is another session, which hears of the change from the Core.
+      it("should follow a task that moves to another device", async () => {
+        const [left, right] = [await createDevice(), await createDevice()];
+        const reading = await createReading(left);
+        const reader = createTestClient();
+        onTestFinished(async () => await reader.close());
+        await reader.connect();
+        await waitForStreamLive(reader.connection);
+        const watch = async (device: labjack.device.Device) => {
+          const live = reader.tasks.watch(using(device));
+          onTestFinished(live.onChange(() => {}));
+          await live.retrieve();
+          return () => live.getCached()?.records.map(({ key }) => key);
+        };
+        const [onLeft, onRight] = [await watch(left), await watch(right)];
+        expect(onLeft()).toEqual([reading.key]);
+        expect(onRight()).toEqual([]);
+        await client.tasks.configure({
+          key: reading.key,
+          name: reading.name,
+          type: "labjack_read",
+          config: { device: right.key },
+        });
+        await expect.poll(onRight).toEqual([reading.key]);
+        await expect.poll(onLeft).toEqual([]);
+      });
+    });
+
     it("should retrieve a task by its key", async () => {
       const m = await testRack.createTask({
         name: `test ${id.create()}`,
@@ -656,23 +726,7 @@ describe("Task", async () => {
           config: { routingKey: ROUTING_KEY },
           type: "pagerduty_alert",
         });
-        const communicatedStatus: task.Status = {
-          key: statusKeyOf(task.resourceID(t.key)),
-          owner: task.resourceID(t.key),
-          name: "test",
-          variant: "success",
-          labels: [],
-          details: {
-            running: false,
-            cmd: "",
-            configHash: "",
-            rack: testRack.key,
-            data: undefined,
-          },
-          message: "test",
-          description: "",
-          time: TimeStamp.now(),
-        };
+        const communicatedStatus = createStoppedStatus(t, testRack.key);
         await client.statuses.set(communicatedStatus);
         await expect
           .poll(async () => {
@@ -1640,6 +1694,44 @@ describe("Task", async () => {
         variant: "disabled",
         message: "Scanner disabled",
         details: { cmd: key, running: false },
+      });
+    });
+
+    describe.each([
+      ["tare", async (t: task.Task, keys?: channel.Key[]) => await t.tare(keys)],
+      [
+        "clear_tare",
+        async (t: task.Task, keys?: channel.Key[]) => await t.clearTare(keys),
+      ],
+    ] as const)("%s", (type, send) => {
+      it.each([[undefined], [[1048577, 1048578]]])(
+        "should send the channels %j and wait for the Driver",
+        async (keys) => {
+          const { t } = await createAlert(await createRunningRack(client), type);
+          const streamer = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
+          onTestFinished(() => streamer.close());
+          const wait = send(t, keys);
+          const cmd = await readCommand(streamer, t.key);
+          expect(cmd).toMatchObject({ type, args: { keys: keys ?? [] } });
+          await writer.statuses.set(createTaskStatus(t, "success", "Tared", cmd.key));
+          await expect(wait).resolves.toBeUndefined();
+        },
+      );
+
+      it("should throw the error of the Driver", async () => {
+        const { t } = await createAlert(await createRunningRack(client), type);
+        const streamer = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
+        onTestFinished(() => streamer.close());
+        const refused = expect(send(t)).rejects.toMatchObject({
+          message: "Failed to tare",
+          description: "The task is not running.",
+        });
+        const { key } = await readCommand(streamer, t.key);
+        await writer.statuses.set({
+          ...createTaskStatus(t, "error", "Failed to tare", key),
+          description: "The task is not running.",
+        });
+        await refused;
       });
     });
 
@@ -2961,6 +3053,7 @@ describe("drifted", () => {
       config: { rate: 50, port: 8080, host: "localhost" },
       configHash: taskHash,
       internal: false,
+      tares: [],
       status: hasStatus
         ? task.statusZ().parse({
             message: "running",
@@ -3006,23 +3099,7 @@ describe("status composition", () => {
       config: { routingKey: ROUTING_KEY },
       type: "pagerduty_alert",
     });
-    const communicatedStatus: task.Status = {
-      key: statusKeyOf(task.resourceID(t.key)),
-      owner: task.resourceID(t.key),
-      name: "test",
-      variant: "success",
-      labels: [],
-      details: {
-        running: false,
-        cmd: "",
-        configHash: "",
-        rack: testRack.key,
-        data: undefined,
-      },
-      message: "test",
-      description: "",
-      time: TimeStamp.now(),
-    };
+    const communicatedStatus = createStoppedStatus(t, testRack.key);
     const spy = vi.spyOn(client.statuses.store, "get");
     onTestFinished(() => spy.mockRestore());
     await client.statuses.set(communicatedStatus);

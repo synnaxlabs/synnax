@@ -91,6 +91,9 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -214,6 +217,7 @@ func readServiceConfig(
 	return config.ServiceConfig[ReadConfig, *ReadConfig]{
 		DB:              cfg.DB,
 		References:      readConfigReferences(),
+		Points:          readPoints,
 		Instrumentation: cfg.Instrumentation,
 		Type:            ReadTaskType,
 		Ladder:          versions.ReadConfigLadder,
@@ -245,6 +249,7 @@ func writeServiceConfig(
 	return config.ServiceConfig[WriteConfig, *WriteConfig]{
 		DB:               cfg.DB,
 		References:       writeConfigReferences(),
+		Points:           writePoints,
 		Instrumentation:  cfg.Instrumentation,
 		Type:             WriteTaskType,
 		Ladder:           versions.WriteConfigLadder,
@@ -297,6 +302,7 @@ func edgeServiceConfig(
 	return config.ServiceConfig[EdgeConfig, *EdgeConfig]{
 		DB:              cfg.DB,
 		References:      edgeConfigReferences(),
+		Points:          edgePoints,
 		Instrumentation: cfg.Instrumentation,
 		Type:            EdgeTaskType,
 		Ladder:          versions.EdgeConfigLadder,

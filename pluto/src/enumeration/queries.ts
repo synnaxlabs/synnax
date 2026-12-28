@@ -130,12 +130,7 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   verbs: verbs.RENAME,
   update: async ({ client, data }) => {
     const { key, name } = data;
-    // A dispatch reaches the Core only for a cached enumeration.
-    await client.enumerations.retrieve(key);
-    await client.enumerations.dispatch(
-      key,
-      enumeration.set({ path: ["name"], value: name }),
-    );
+    await client.enumerations.rename(key, name);
     return data;
   },
 });

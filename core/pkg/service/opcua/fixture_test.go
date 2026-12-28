@@ -96,6 +96,7 @@ var _ = Describe("Fixture", func() {
 			Certificate: e.certs,
 			Legacy:      e.devices,
 			Channel:     e.channels,
+			Scale:       e.scales,
 		}))
 		got := MustSucceed(svc.Read.Read(ctx, e.db, old.Key))
 		Expect(got["device"]).To(Equal(device.TypedKey(dev.Key).String()))

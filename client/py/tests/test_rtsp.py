@@ -113,14 +113,13 @@ class TestCameraClient:
         self, client: sy.Synnax, rtsp_camera: sy.rtsp.camera.Camera
     ) -> None:
         """Should apply a set action and keep the other fields."""
+        name = f"Renamed {uuid4()}"
         client.rtsp.cameras.dispatch(
             rtsp_camera.key,
-            sy.rtsp.camera.set(
-                sy.rtsp.camera.SetPayload(path=["name"], value="Renamed")
-            ),
+            sy.rtsp.camera.set(sy.rtsp.camera.SetPayload(path=["name"], value=name)),
         )
         stored = client.rtsp.cameras.retrieve(rtsp_camera.key)
-        assert stored.name == "Renamed"
+        assert stored.name == name
         assert stored.address == rtsp_camera.address
 
     def test_dispatch_duplicate_path(

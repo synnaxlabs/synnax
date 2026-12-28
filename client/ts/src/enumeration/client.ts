@@ -19,6 +19,7 @@ import {
   dispatchReqZ,
   dispatchResZ,
   scopedActionZ,
+  set,
 } from "@/enumeration/actions.gen";
 import {
   type Enumeration,
@@ -230,6 +231,10 @@ export class Client extends query.Retriever<
         );
       },
     };
+  }
+
+  async rename(key: Key, name: string): Promise<void> {
+    await this.dispatcher.send(key, [set({ path: ["name"], value: name })]);
   }
 
   /**

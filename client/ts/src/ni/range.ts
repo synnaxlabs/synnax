@@ -10,16 +10,18 @@
 import { closedBounds } from "@synnaxlabs/x";
 import * as z from "zod";
 
-// Releases up to 0.62 took minVal and maxVal. A config that still sets them fails
-// instead of quietly taking the default range.
-const replacedZ = (key: string) =>
-  z.never({ error: `${key} was replaced by range: set range: { lower, upper }` });
+import { createReplacedZ } from "@/ni/replaced";
 
-/** MinMaxVal bounds the expected signal range in scaled units. */
+const RANGE = "range: set range: { lower, upper }";
+
+/** MinMaxVal bounds the expected signal range. */
 export const minMaxValZ = z.object({
-  /** range is the expected signal range, in scaled units. */
+  /**
+   * range is the expected range of the signal, in the unit of the port, such as volts.
+   * The scale of the channel does not change it.
+   */
   range: closedBounds.closedBoundsZ().prefault({ lower: 0, upper: 1 }),
-  minVal: replacedZ("minVal").optional(),
-  maxVal: replacedZ("maxVal").optional(),
+  minVal: createReplacedZ("minVal", RANGE),
+  maxVal: createReplacedZ("maxVal", RANGE),
 });
 export interface MinMaxVal extends z.infer<typeof minMaxValZ> {}

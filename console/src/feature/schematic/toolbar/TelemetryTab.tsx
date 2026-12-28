@@ -10,7 +10,7 @@
 import { query } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Channel, Schematic, Staleness } from "@synnaxlabs/pluto";
+import { Channel, Schematic } from "@synnaxlabs/pluto";
 import { unique } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -47,11 +47,6 @@ export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
   const readouts = Array.from(configs).flatMap(([key, base]) =>
     Category.takesReadout(base, specOf) ? [{ key, base }] : [],
   );
-  const timeouts = selection
-    .values("stalenessTimeout")
-    .map((t) => t ?? Staleness.DEFAULT_TIMEOUT);
-  const notations = selection.values("notation").map((n) => n ?? "standard");
-  const precisions = selection.values("precision").map((p) => p ?? 2);
   return (
     <Form.Sections x>
       {Array.from(
@@ -98,27 +93,7 @@ export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
           </Input.Item>
         </Form.Section>
       )}
-      {timeouts.length > 0 && (
-        <MultiEdit.StalenessSection
-          actions={<MultiEdit.Reach count={timeouts.length} total={total} />}
-          timeout={selection.first("stalenessTimeout")}
-          mixed={MultiEdit.common(timeouts) == null}
-          onTimeoutChange={(v) => selection.set("stalenessTimeout", v)}
-        />
-      )}
-      {precisions.length > 0 && (
-        <MultiEdit.NumberFormatSection
-          actions={<MultiEdit.Reach count={precisions.length} total={total} />}
-          mixed={{
-            notation: MultiEdit.common(notations) == null,
-            precision: MultiEdit.common(precisions) == null,
-          }}
-          notation={selection.first("notation")}
-          precision={selection.first("precision")}
-          onNotationChange={(v) => selection.set("notation", v)}
-          onPrecisionChange={(v) => selection.set("precision", v)}
-        />
-      )}
+      <MultiEdit.TelemetrySections selection={selection} total={total} />
     </Form.Sections>
   );
 };

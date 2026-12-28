@@ -27,7 +27,7 @@ import (
 // MatchPaths returns a filter for the channels at paths. A path is the names of the
 // folders from the top of a unit that Retrieve.InUnit gives, then the name of the
 // channel, joined by '.', in any normal form. A path that no channel is at, or that
-// passes a folder that Retrieve.AllowFolders refuses, matches nothing. Each folder and
+// passes a folder that Retrieve.Allow refuses, matches nothing. Each folder and
 // channel of a path matches as storage holds it, also while a commit is in flight: each
 // segment reads the folder that holds its name, and the filter checks the folder and
 // the name of each channel that it decodes.
@@ -36,7 +36,7 @@ func MatchPaths(paths ...string) Filter { return matchPaths(nil, paths...) }
 // matchPaths returns the filter of MatchPaths. When known is not nil, it holds the keys
 // of the folders found at a path, one for each unit, by the path, so the paths of one
 // folder read the folder once. A folder in known skips its read and its access check,
-// so one map serves only one snapshot, one Retrieve.AllowFolders, and one
+// so one map serves only one snapshot, one Retrieve.Allow, and one
 // Retrieve.InUnit.
 func matchPaths(known map[string][]group.Key, paths ...string) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Channel] {
@@ -72,13 +72,13 @@ func MatchSiblings(places ...group.Sibling) Filter {
 
 // MatchWithin returns a filter for the channels in any of the groups with keys or in
 // any group under them. A key with no group matches nothing. A group that
-// Retrieve.AllowFolders refuses matches nothing, and the walk does not go below it. The
+// Retrieve.Allow refuses matches nothing, and the walk does not go below it. The
 // filter reads the groups when the query runs, through the snapshot it reads, and then
 // matches as MatchGroups does.
 func MatchWithin(keys ...group.Key) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Channel] {
 		return r.indexes.group.FilterFunc(func(ctx gorp.Context) ([]group.Key, error) {
-			return r.groups.Within(ctx, ctx.Snapshot, r.paths.allowed, keys...)
+			return r.groups.Within(ctx, ctx.Snapshot, r.access.allowed, keys...)
 		})
 	}
 }
@@ -184,7 +184,7 @@ func (r Retrieve) topsAt(
 	name string,
 ) ([]top, error) {
 	at := group.Sibling{Name: name}
-	if unit := r.paths.unit; unit != nil {
+	if unit := r.access.unit; unit != nil {
 		if *unit == uuid.Nil() {
 			holder, found, err := r.indexes.sibling.Holder(ctx, snap, at)
 			if err != nil || !found {
@@ -223,7 +223,7 @@ func (r Retrieve) folderOf(holder gorp.Target) (group.Key, bool, error) {
 		if err != nil {
 			return group.Key{}, false, err
 		}
-		return key, r.paths.allowed == nil || r.paths.allowed(id), nil
+		return key, r.access.allowed == nil || r.access.allowed(id), nil
 	default:
 		return group.Key{}, false, errors.Newf(
 			"%s %s holds a name among channels",
@@ -340,9 +340,12 @@ func Paths(
 	paths := make([]Path, len(channels))
 	for i, ch := range channels {
 		paths[i].Name = ch.Name
-		if ch.Group != nil {
+		switch {
+		case ch.Group != nil:
 			paths[i].Folders = folders[*ch.Group]
 			paths[i].Project = paths[i].Folders.Project()
+		case ch.Project != nil:
+			paths[i].Project = *ch.Project
 		}
 	}
 	return paths, nil
@@ -441,7 +444,7 @@ func (s *Service) KeysByPaths(
 	allowed = allowAll(allowed)
 	keys := make(Keys, 0, len(paths))
 	for _, path := range paths {
-		q := s.NewRetrieve().AllowFolders(allowed)
+		q := s.NewRetrieve().Allow(allowed)
 		if project != nil {
 			q = q.InUnit(*project)
 		}
@@ -488,23 +491,10 @@ func (s *Service) notFound(
 	if err != nil {
 		return err
 	}
-	projects, err := projectsOf(ctx, snap, allowed, paths)
+	paths = lo.Filter(paths, func(p Path, _ int) bool { return p.Visible(allowed) })
+	seen, err := PlaceTexts(ctx, snap, allowed, paths)
 	if err != nil {
 		return err
-	}
-	texts := PathTexts(paths)
-	var seen []string
-	for i, p := range paths {
-		if !p.Visible(allowed) {
-			continue
-		}
-		text := texts[i]
-		if name, ok := projects[p.Project]; ok {
-			text += " in project " + name
-		} else if p.Project != uuid.Nil() {
-			text += " in another project"
-		}
-		seen = append(seen, text)
 	}
 	if len(seen) == 0 {
 		return query.Newf(query.ErrNotFound, "%s does not exist", path)

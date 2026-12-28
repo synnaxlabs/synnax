@@ -66,12 +66,39 @@ describe("minMaxValZ", () => {
   });
 });
 
+describe("scaledZ", () => {
+  const customScale = { type: "linear", slope: 2, yIntercept: 0 };
+
+  it.each([
+    ["an analog input", ni.aiVoltageChannelZ, { type: "ai_voltage", port: 0 }],
+    ["a counter input", ni.ciFrequencyChannelZ, { type: "ci_frequency", port: 0 }],
+    ["an analog output", ni.aoVoltageChannelZ, { type: "ao_voltage", port: 0 }],
+  ])("should reject the replaced customScale key of %s", (_, schema, channel) => {
+    expect(schema.safeParse(channel).success).toBe(true);
+    const result = schema.safeParse({ ...channel, customScale });
+    expect(result.error?.issues).toEqual([
+      expect.objectContaining({
+        path: ["customScale"],
+        message:
+          "customScale was replaced by scale: create a scale with " +
+          "client.scales.create, and set scale to its key. The range is now in the " +
+          "unit of the port",
+      }),
+    ]);
+  });
+
+  it("should read a scale of null as no scale", () => {
+    const channel = { type: "ai_voltage", port: 0, scale: null };
+    expect(ni.aiVoltageChannelZ.parse(channel).scale).toBeUndefined();
+  });
+});
+
 describe("schema types", () => {
   it("should infer the record type from a schema", () => {
     expectTypeOf<
       z.infer<typeof ni.aiVoltageChannelZ>
     >().toEqualTypeOf<ni.AIVoltageChannel>();
-    expectTypeOf<z.infer<typeof ni.unitsZ>>().toEqualTypeOf<ni.Units>();
+    expectTypeOf<z.infer<typeof ni.waveTypeZ>>().toEqualTypeOf<ni.WaveType>();
   });
 
   it("should keep the types of derived schemas", () => {
@@ -85,9 +112,9 @@ describe("schema types", () => {
     expectTypeOf<z.infer<typeof partial>>().toEqualTypeOf<
       Partial<ni.AIVoltageChannel>
     >();
-    const extended = ni.aiVoltageChannelZ.extend({ units: ni.unitsZ });
-    type Extended = ni.AIVoltageChannel & { units: ni.Units };
-    expect(extended.shape.units).toBe(ni.unitsZ);
+    const extended = ni.aiVoltageChannelZ.extend({ wave: ni.waveTypeZ });
+    type Extended = ni.AIVoltageChannel & { wave: ni.WaveType };
+    expect(extended.shape.wave).toBe(ni.waveTypeZ);
     expectTypeOf<z.infer<typeof extended>>().toExtend<Extended>();
     expectTypeOf<Extended>().toExtend<z.infer<typeof extended>>();
     expectTypeOf<z.input<typeof ni.aiVoltageChannelZ>["port"]>().toEqualTypeOf<
@@ -103,11 +130,10 @@ describe("schema types", () => {
   });
 
   it("should keep the variants of a union schema", () => {
-    expectTypeOf<z.infer<typeof ni.scaleZ>>().toEqualTypeOf<ni.Scale>();
     expectTypeOf<z.infer<typeof ni.aiChannelZ>>().toEqualTypeOf<ni.AIChannel>();
     expectTypeOf<
-      z.infer<(typeof ni.scaleZ.options)[number]>["type"]
-    >().toEqualTypeOf<ni.ScaleType>();
+      z.infer<(typeof ni.aiChannelZ.options)[number]>["type"]
+    >().toEqualTypeOf<ni.AIChannel["type"]>();
   });
 });
 

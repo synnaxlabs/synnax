@@ -7,8 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/channel"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
+import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/x/filter"
 import "schemas/x/patch"
@@ -60,6 +62,33 @@ Status<Data? = record> = status.Status<StatusDetails<Data>> {
     """
 }
 
+Tare struct {
+    channel channel.Key     {
+        @doc value     "is the channel whose values the offset is subtracted from."
+        @ref kind      use
+        @ref on_delete detach
+    }
+    offset  float64         {
+        @doc value "is what the task subtracts from each value, in its unit."
+    }
+    input   string          {
+        @doc value """
+            is the hash of all that makes the value of the channel before the tare: the
+            settings of its input and its scale. A task drops a tare whose input
+            changed.
+        """
+    }
+    time    telem.TimeStamp {
+        @doc value "is when the tare was taken."
+    }
+
+    @doc value  """
+        is an offset that a task subtracts from each value of a channel, so that the
+        value at one time reads zero.
+    """
+    @go marshal
+}
+
 Task struct<
     Type extends string = string,
     Config extends record = record,
@@ -106,6 +135,13 @@ Task struct<
             writes from clients. Compare against a status's config_hash to detect drift.
         """
     }
+    tares       Tare[] = [] {
+        @doc value """
+            are the tares of the channels that the task writes, at most one for each.
+            Only the tare commands of the task change them: a create stores none, and
+            the Core refuses an action that sets them.
+        """
+    }
     internal    bool = false {
         @doc value "is true if this is an internal system task."
     }
@@ -123,6 +159,7 @@ Task struct<
         @pb omit
         @ref kind      place
         @ref on_delete cascade
+        @ref owner
     }
 
     action Create {
@@ -175,6 +212,10 @@ Where filter Task {
     icds     uuid[]        {
         @cpp omit
         @doc value "matches the tasks that use any of the ICDs with the given keys."
+    }
+    devices  resource.ID[] {
+        @cpp omit
+        @doc value "matches the tasks that use any of the given devices."
     }
     projects project.Key[] {
         @cpp omit
@@ -271,72 +312,5 @@ ScanConfig struct extends KeyedConfig {
     }
 
     @doc value "carries the fields shared by every scan task configuration."
-    @pb omit
-}
-
-Scale union on type {
-    linear {
-        slope  float64 = 1 {
-            @doc value "is the multiplier applied to the raw value."
-        }
-        offset float64 = 0 {
-            @doc value "is the offset added after scaling."
-        }
-
-        @doc value "maps raw values to engineering units with a slope and offset."
-    }
-    map {
-        pre_scaled_min float64 = 0 {
-            @default group "pre_scaled"
-            @doc value     "is the lower bound of the raw input range."
-        }
-        pre_scaled_max float64 = 1 {
-            @default group "pre_scaled"
-            @doc value     "is the upper bound of the raw input range."
-        }
-        scaled_min     float64 = 0 {
-            @default group "scaled"
-            @doc value     "is the lower bound of the scaled output range."
-        }
-        scaled_max     float64 = 1 {
-            @default group "scaled"
-            @doc value     "is the upper bound of the scaled output range."
-        }
-
-        @doc value "maps a raw range linearly onto a scaled range."
-    }
-    polynomial {
-        coeffs float64[] = [] {
-            @doc value """
-                are the coefficients from the constant term up, so that index i holds
-                the coefficient of x^i.
-            """
-        }
-
-        @doc value "maps raw values to engineering units with a polynomial."
-    }
-    table {
-        pre_scaled_vals float64[] = [] {
-            @doc value "are the raw breakpoints, in increasing order."
-        }
-        scaled_vals     float64[] = [] {
-            @doc value "are the engineering-unit values at each breakpoint."
-        }
-
-        @doc value """
-            maps raw values to engineering units by linear interpolation between the
-            breakpoints, and clips raw values outside the table to its first or last
-            scaled value.
-        """
-    }
-    none {
-        @doc value "applies no scaling; the raw value is used directly."
-    }
-
-    @doc value  """
-        determines how the raw values of a hardware read channel are transformed to
-        engineering units.
-    """
-    @go marshal
     @pb omit
 }

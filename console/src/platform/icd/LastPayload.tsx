@@ -12,7 +12,7 @@ import "@/platform/icd/LastPayload.css";
 import type { icd, Synnax } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { useDebouncedCallback } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -371,7 +371,7 @@ export const LastPayload = ({
   else if (result.data.sample == null) body = <Note>{emptyMessage}</Note>;
   else body = <Payload payload={payload} sample={result.data.sample} field={field} />;
   return (
-    <PForm.Section
+    <Form.Section
       title="Last payload"
       actions={
         <Button.Button
@@ -386,6 +386,6 @@ export const LastPayload = ({
       }
     >
       {body}
-    </PForm.Section>
+    </Form.Section>
   );
 };

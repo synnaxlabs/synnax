@@ -29,6 +29,7 @@ import {
 import * as z from "zod";
 
 import { actions } from "@/actions";
+import type { channel } from "@/channel";
 import { DisconnectedError, NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
 import type { project } from "@/project";
@@ -60,6 +61,7 @@ import {
   type Status,
   type StatusDetailsZodObject,
   statusZ,
+  type Tare,
   type Where,
 } from "@/task/types.gen";
 import { LINES } from "@/task/where";
@@ -84,6 +86,9 @@ export interface DriftedParams extends Pick<
   Payload,
   "configHash" | "rack" | "status"
 > {}
+
+/** The fields that every config write sets. */
+const CONFIG_FIELDS = ["config_hash"];
 
 /**
  * Reports whether a task's live instance has drifted from its stored task: the task is
@@ -118,6 +123,12 @@ const COMMAND_DEADLINE = TimeSpan.seconds(10);
  * to a Driver restart.
  */
 const FINAL_STATUS_TIMEOUT = TimeSpan.minutes(2);
+
+/**
+ * How long to wait for the answer to a tare. The Driver gives one within 140 seconds:
+ * two minutes for the channels to get values, then 20 seconds for the Core to store it.
+ */
+export const TARE_TIMEOUT = TimeSpan.seconds(150);
 
 /** A command awaiting the Driver's reply. */
 interface PendingCommand {
@@ -202,6 +213,10 @@ export interface ExecuteCommandSyncParams<StatusData extends z.ZodType> extends 
   "frameClient" | "openStatuses" | "name" | "racks"
 > {}
 
+const throwIfFailed = (reply: status.Status<z.ZodType>): void => {
+  if (reply.variant === "error") throw status.toError(reply);
+};
+
 /**
  * A unit of work a rack runs against hardware: its config, its running status, and the
  * commands it accepts. Get one from `client.tasks` rather than building it.
@@ -215,6 +230,8 @@ export class Task<S extends Schemas = Schemas> {
   type: z.infer<S["type"]>;
   config: z.infer<S["config"]>;
   readonly configHash: string;
+  /** The offset that the task subtracts from each channel that has one. */
+  readonly tares: Tare[];
   status?: Status<S["statusData"]>;
 
   readonly schemas: S;
@@ -235,6 +252,7 @@ export class Task<S extends Schemas = Schemas> {
       name,
       config,
       configHash = "",
+      tares,
       internal = false,
       status,
     }: Payload<S>,
@@ -249,6 +267,7 @@ export class Task<S extends Schemas = Schemas> {
     this.type = type;
     this.config = config;
     this.configHash = configHash;
+    this.tares = tares;
     this.schemas =
       schemas ??
       ({
@@ -271,6 +290,7 @@ export class Task<S extends Schemas = Schemas> {
       type: this.type,
       config: this.config,
       configHash: this.configHash,
+      tares: this.tares,
       status: this.status,
       internal: this.internal,
     };
@@ -315,6 +335,38 @@ export class Task<S extends Schemas = Schemas> {
 
   async stop(): Promise<void> {
     await this.executeCommand({ type: "stop" });
+  }
+
+  /**
+   * Makes the present values of channels of a running read task read as zero, until a
+   * clear, another tare, or a deploy that changes how the task gets the values.
+   * @param channels - The channels to tare. Defaults to every float channel of the
+   * task, so name an integer channel to tare it.
+   * @throws {Error} if the Driver refuses the tare or does not answer in time.
+   */
+  async tare(channels: channel.Key[] = []): Promise<void> {
+    throwIfFailed(
+      await this.executeCommandSync({
+        type: "tare",
+        args: { keys: channels },
+        timeout: TARE_TIMEOUT,
+      }),
+    );
+  }
+
+  /**
+   * Removes the tares of channels of a read task, which does not have to run.
+   * @param channels - The channels to clear. Defaults to every channel of the task.
+   * @throws {Error} if the Driver refuses the clear or does not answer in time.
+   */
+  async clearTare(channels: channel.Key[] = []): Promise<void> {
+    throwIfFailed(
+      await this.executeCommandSync({
+        type: "clear_tare",
+        args: { keys: channels },
+        timeout: TARE_TIMEOUT,
+      }),
+    );
   }
 
   async run<T>(fn: () => Promise<T>): Promise<T> {
@@ -415,6 +467,8 @@ export interface ClientConfig {
   framer: framer.Client;
   cache: query.Cache;
   statuses: status.Client;
+  /** Receives the keys of tasks whose config changed on the Core. */
+  onConfigChange?: (tasks: ReadonlySet<Key>) => void;
 }
 
 interface Parsed {
@@ -480,6 +534,20 @@ export class Client extends query.Retriever<
       },
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
+    const { onConfigChange } = cfg;
+    if (onConfigChange != null)
+      cache.listen({
+        channel: ACTION_CHANNEL_NAME,
+        records: store.name,
+        schema: scopedActionZ,
+        onChange: (changes) => {
+          const changed = changes.filter(({ actions: acts }) =>
+            acts.some((action) => actions.changesField(action, CONFIG_FIELDS)),
+          );
+          if (changed.length > 0)
+            onConfigChange(new Set(changed.map(({ key }) => key)));
+        },
+      });
     cache.listen({
       channel: COMMAND_CHANNEL_NAME,
       records: store.name,

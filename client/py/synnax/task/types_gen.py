@@ -11,12 +11,18 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
+from typing import Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 
-from synnax import project as project_, rack as rack_, status as status_
+from synnax import (
+    channel as channel_,
+    project as project_,
+    rack as rack_,
+    resource,
+    status as status_,
+)
 from synnax.resource import ID
 from x import filter, telem
 from x.filter import shorthand
@@ -49,6 +55,25 @@ class StatusDetails(BaseModel):
     data: dict[str, JsonValue] | None = None
 
 
+class Tare(BaseModel):
+    """Is an offset that a task subtracts from each value of a channel, so that the
+    value at one time reads zero.
+
+    Attributes:
+        channel: Is the channel whose values the offset is subtracted from.
+        offset: Is what the task subtracts from each value, in its unit.
+        input: Is the hash of all that makes the value of the channel before the tare:
+            the settings of its input and its scale. A task drops a tare whose input
+            changed.
+        time: Is when the tare was taken.
+    """
+
+    channel: channel_.Key = Field(ge=0, le=4294967295)
+    offset: float = Field(allow_inf_nan=False)
+    input: str
+    time: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+
+
 class KeyedConfig(BaseModel):
     """Is the base for every stored task configuration record.
 
@@ -75,56 +100,6 @@ class Order(BaseModel):
     descending: bool = False
 
 
-class LinearScale(BaseModel):
-    """Maps raw values to engineering units with a slope and offset."""
-
-    type: Literal["linear"] = "linear"
-    slope: float = 1
-    offset: float = 0
-
-
-class MapScale(BaseModel):
-    """Maps a raw range linearly onto a scaled range."""
-
-    type: Literal["map"] = "map"
-    pre_scaled_min: float = 0
-    pre_scaled_max: float = 1
-    scaled_min: float = 0
-    scaled_max: float = 1
-
-
-class PolynomialScale(BaseModel):
-    """Maps raw values to engineering units with a polynomial."""
-
-    type: Literal["polynomial"] = "polynomial"
-    coeffs: list[float] = Field(default_factory=list)
-
-
-class TableScale(BaseModel):
-    """Maps raw values to engineering units by linear interpolation between the
-    breakpoints, and clips raw values outside the table to its first or last scaled
-    value.
-    """
-
-    type: Literal["table"] = "table"
-    pre_scaled_vals: list[float] = Field(default_factory=list)
-    scaled_vals: list[float] = Field(default_factory=list)
-
-
-class NoneScale(BaseModel):
-    """Applies no scaling; the raw value is used directly."""
-
-    type: Literal["none"] = "none"
-
-
-# Determines how the raw values of a hardware read channel are transformed to
-# engineering units.
-Scale = Annotated[
-    LinearScale | MapScale | PolynomialScale | TableScale | NoneScale,
-    Field(discriminator="type"),
-]
-
-
 class Where(BaseModel):
     """Is a filter that selects tasks.
 
@@ -140,6 +115,7 @@ class Where(BaseModel):
         internal: Selects by internal.
         arcs: Matches the tasks that run any of the Arcs with the given keys.
         icds: Matches the tasks that use any of the ICDs with the given keys.
+        devices: Matches the tasks that use any of the given devices.
         projects: Matches the tasks in any of the given projects.
     """
 
@@ -156,9 +132,10 @@ class Where(BaseModel):
     internal: filter.Bool | None = None
     arcs: list[UUID] | None = None
     icds: list[UUID] | None = None
+    devices: list[resource.ID] | None = None
     projects: list[project_.Key] | None = None
 
-    @field_validator("arcs", "icds", "projects", mode="before")
+    @field_validator("arcs", "icds", "devices", "projects", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -180,6 +157,7 @@ WhereInput = TypedDict(
         "internal": filter.BoolInput,
         "arcs": UUID | list[UUID],
         "icds": UUID | list[UUID],
+        "devices": resource.ID | list[resource.ID],
         "projects": project_.Key | list[project_.Key],
     },
     total=False,
@@ -295,6 +273,9 @@ class Payload(BaseModel):
         config_hash: Is the Core-assigned hash of config, rewritten on every write and
             ignored on writes from clients. Compare against a status's config_hash to
             detect drift.
+        tares: Are the tares of the channels that the task writes, at most one for each.
+            Only the tare commands of the task change them: a create stores none, and
+            the Core refuses an action that sets them.
         internal: Is true if this is an internal system task.
         status: Is the current execution status of the task.
         project: Is the project that holds the task. Absent when the task is global.
@@ -306,6 +287,7 @@ class Payload(BaseModel):
     type: str
     config: dict[str, JsonValue] = Field(default_factory=dict)
     config_hash: str = ""
+    tares: list[Tare] = Field(default_factory=list)
     internal: bool = False
     status: Status | None = None
     project: project_.Key | None = None

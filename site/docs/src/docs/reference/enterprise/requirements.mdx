@@ -134,8 +134,10 @@ about 9 days. Real use can be lower, because the Core stores the times of a stea
 sample rate in less space.
 
 To measure instead, record for a day, then use the Python or TypeScript client to
-[find what uses the disk](/reference/client/delete-data#find-what-uses-the-disk). Leave
-free space too: with 1 GB left, the Core
+[find what uses the disk](/reference/client/delete-data#find-what-uses-the-disk). To
+limit how much the Core stores, set a
+[retention rule](/reference/client/retention-rules). Leave free space too: with 1 GB
+left, the Core
 [stops saving telemetry](/reference/enterprise/troubleshooting#the-disk-is-full).
 
 ### CPU

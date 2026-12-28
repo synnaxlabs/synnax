@@ -185,33 +185,8 @@ func run(
 			ins.L.Warn("failed to open the crash log", zap.Error(err))
 		}
 	}
-	coreCfg, err := start.GetCoreConfigFromViper(ins, cfg.Path)
-	if err != nil {
-		return err
-	}
 	restarts := start.NewRestarts()
-	service, err := installation.NewService(installation.ServiceConfig{
-		Instrumentation: ins.Child("installation"),
-		Reporter:        reporter,
-		ConfigPath:      cfg.Path,
-		LogPath:         viper.GetString(instrumentation.FlagLogFilePath),
-		Describe:        cfg.Describe,
-		Updater:         cfg.Updater,
-		Restart: func() error {
-			if cfg.Restart != nil {
-				return cfg.Restart()
-			}
-			restarts.Request()
-			return nil
-		},
-	})
-	if err != nil {
-		ins.L.Warn("clients cannot see the service of the Core", zap.Error(err))
-	}
-	core, err := start.New(coreCfg, start.CoreConfig{
-		Reporter:     reporter,
-		Installation: service,
-	})
+	core, err := newCore(cfg, ins, reporter, restarts)
 	if err != nil {
 		return err
 	}
@@ -247,6 +222,43 @@ func run(
 	case <-time.After(cfg.StopTimeout):
 		return errors.Newf("the Core did not stop within %s", cfg.StopTimeout)
 	}
+}
+
+// newCore returns the Core that the config at cfg.Path describes, with the service that
+// its clients see. A client that restarts the Core calls cfg.Restart, or restarts when
+// cfg has none.
+func newCore(
+	cfg Config,
+	ins alamos.Instrumentation,
+	reporter *installation.Reporter,
+	restarts start.Restarts,
+) (*start.Core, error) {
+	coreCfg, err := start.GetCoreConfigFromViper(ins, cfg.Path)
+	if err != nil {
+		return nil, err
+	}
+	service, err := installation.NewService(installation.ServiceConfig{
+		Instrumentation: ins.Child("installation"),
+		Reporter:        reporter,
+		ConfigPath:      cfg.Path,
+		LogPath:         viper.GetString(instrumentation.FlagLogFilePath),
+		Describe:        cfg.Describe,
+		Updater:         cfg.Updater,
+		Restart: func() error {
+			if cfg.Restart != nil {
+				return cfg.Restart()
+			}
+			restarts.Request()
+			return nil
+		},
+	})
+	if err != nil {
+		ins.L.Warn("clients cannot see the service of the Core", zap.Error(err))
+	}
+	return start.New(coreCfg, start.CoreConfig{
+		Reporter:     reporter,
+		Installation: service,
+	})
 }
 
 // watch starts an update that waits, and reports the setting for updates from the
