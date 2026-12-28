@@ -316,6 +316,17 @@ var _ = Describe("Late data", func() {
 				Expect(f.Unsent(ctx)).To(BeEmpty())
 			})
 
+		It("Should return nothing once a person deletes the task",
+			func(ctx SpecContext) {
+				startLive(ctx)
+				sent(ctx)
+				Expect(dt.Stop(ctx)).To(Succeed())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return taskSvc.NewWriter(tx).Delete(ctx, t.Key, false)
+				})).To(Succeed())
+				Expect(f.Unsent(ctx)).To(BeEmpty())
+			})
+
 		It("Should return nothing once a person deletes the saved progress",
 			func(ctx SpecContext) {
 				startLive(ctx)
