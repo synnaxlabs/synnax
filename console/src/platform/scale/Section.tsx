@@ -147,7 +147,8 @@ export const Section = ({
     },
   });
   const handleCreate = (term: string): void => {
-    const name = term === "" ? (main?.name ?? defaultName) : term;
+    const names = [term, main?.name ?? "", defaultName].map((name) => name.trim());
+    const name = names.find((name) => name !== "") ?? "New scale";
     create(Scale.createDraft(name, unit, range));
   };
   let problem: Pick<Input.ItemProps, "helpText" | "status"> = {};

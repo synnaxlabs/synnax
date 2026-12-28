@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { scale } from "@synnaxlabs/client";
-import { payload } from "@synnaxlabs/x";
+import { DataType, payload } from "@synnaxlabs/x";
 
 const NUMBERS: ReadonlySet<payload.Kind> = new Set(["float", "integer", "unsigned"]);
 
@@ -22,6 +22,13 @@ interface TypedInput {
   dataType: string;
   scale?: scale.Key;
 }
+
+/**
+ * @returns the data type of the channel that deploying creates for an input. A scaled
+ * number gets float64, so the channel keeps its fraction.
+ */
+export const newChannelDataType = ({ dataType, scale }: TypedInput): string =>
+  scale != null && holdsScaled(dataType) ? DataType.FLOAT64.toString() : dataType;
 
 /**
  * @returns whether the form of an input shows its scaling. A deploy refuses a scale on
