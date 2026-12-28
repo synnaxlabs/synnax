@@ -215,9 +215,9 @@ TEST_F(ProveTest, RefusesAnotherVersion) {
 
 /// @brief it should show what a program that cannot run here prints.
 TEST_F(ProveTest, ShowsWhatItPrints) {
-    const auto err = this->run("echo 'libfoo.so: not found' >&2; exit 127");
+    const auto err = this->run("echo 'libz.so: not found' >&2; exit 127");
     ASSERT_OCCURRED_AS(err, START_ERROR);
-    ASSERT_TRUE(err.data().contains("libfoo.so: not found")) << err;
+    ASSERT_TRUE(err.data().contains("libz.so: not found")) << err;
 }
 #endif
 }

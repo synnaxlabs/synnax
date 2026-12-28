@@ -56,16 +56,16 @@ mkdir "$release"
 cp "$testdata"/* "$release"
 "$driver" install
 
-dropins=/etc/systemd/system/synnax-driver.service.d
+drop_ins=/etc/systemd/system/synnax-driver.service.d
 cp "$driver" /opt/other-driver
-mkdir "$dropins"
+mkdir "$drop_ins"
 printf '[Service]\nExecStart=\nExecStart=/opt/other-driver internal-start\n' \
-    > "$dropins/other.conf"
+    > "$drop_ins/other.conf"
 systemctl daemon-reload
 outcome=$(update)
 expect "a service that starts another file does not update" \
     "${outcome%% that can*}" "The Driver does not run as a service"
-rm -r "$dropins"
+rm -r "$drop_ins"
 systemctl daemon-reload
 
 printf changed > "$release/$name"

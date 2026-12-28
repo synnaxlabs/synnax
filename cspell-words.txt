@@ -821,6 +821,8 @@ spsc
 srcs
 stageless
 starassign
+startf
+startupinfow
 statedeclare
 statefuls
 statused
@@ -850,6 +852,7 @@ structpb
 styletest
 subpackages
 subtabs
+suidsgid
 suiteconfig
 superproject
 suspendable
@@ -1014,6 +1017,7 @@ unthemed
 untimed
 unuse
 unvalidated
+updatepb
 upserts
 uptrace
 usbmodem
