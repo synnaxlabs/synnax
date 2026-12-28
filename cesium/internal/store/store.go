@@ -153,8 +153,7 @@ func OpenEngine(
 	cfg *EngineConfig,
 	convert converter,
 ) (*Engine, *state.Snapshot, error) {
-	r := &recovery.Recovery{FS: cfg.FS, LogSize: cfg.LogFileSize, Held: cfg.Identity}
-	old, err := r.List()
+	r, old, err := recovery.Open(&cfg.RootConfig)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -306,7 +305,7 @@ func (e *Engine) recover(r *recovery.Recovery) (err error) {
 		checks  Tails
 		records []log.Record
 	)
-	if !r.Clean || r.FrameStart()+log.FrameHeaderSize > r.Size {
+	if !r.StoppedClean() {
 		checks = e.scanTails()
 		if len(checks.damaged) > 0 {
 			records = e.repairTails(e.State.ReplaySnapshot(), &checks)
@@ -315,8 +314,6 @@ func (e *Engine) recover(r *recovery.Recovery) (err error) {
 	}
 	if err = r.Restart(records); err != nil {
 		checks.report(e, nil)
-		r.Buf, r.Last, r.Following = nil, nil, nil
-		r.Dec = log.Decoder{}
 		e.deferRestart(pendingRestart{r: r, records: records, causes: checks.errs}, err)
 		return nil
 	}
