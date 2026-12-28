@@ -7,9 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Synnax as Client, channel, framer } from "@synnaxlabs/client";
+import type { channel, framer, Synnax as Client } from "@synnaxlabs/client";
 import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
-import { errors, sleep, Size, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import {
+  errors,
+  type Size,
+  sleep,
+  TimeRange,
+  TimeSpan,
+  TimeStamp,
+} from "@synnaxlabs/x";
 import { useState } from "react";
 
 import {
@@ -29,7 +36,7 @@ export interface Source {
   /** How many of the channels saved a sample in the last seconds. */
   live: number;
   size: Size;
-  /** The part of size that no channel counts: timestamps that several channels share. */
+  /** The part of size that is in no channel: timestamps that several channels share. */
   timestamps: Size;
   /** The time from the first sample to the last. Absent with no data. */
   stored?: TimeRange;

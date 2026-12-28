@@ -88,7 +88,8 @@ const DeleteData = ({
   const client = Synnax.use();
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
-  const { root, error } = Channel.useChoices(STORED);
+  const choices = Channel.useChoices(STORED);
+  const { root } = choices;
   const diskSizes = Channel.useSizes();
   const [picked, setPicked] = useState<channel.Key[]>();
   const [time, setTime] = useState<Time>({
@@ -124,7 +125,7 @@ const DeleteData = ({
 
   const handleDelete = (): void => {
     if (timeRange == null) return;
-    const name = root == null ? undefined : Channel.nameChoices(root, channels);
+    const name = root == null ? "" : Channel.nameChoices(root, channels);
     close();
     handleError(
       async () => {
@@ -153,24 +154,12 @@ const DeleteData = ({
       <Modal.Header icon={<Icon.Delete />}>Data.Delete</Modal.Header>
       <Modal.Body justify="start" className={CSS.BE(B, "body")}>
         <div className={CSS.BE(B, "channels")}>
-          {error != null && (
-            <Flex.Box center full>
-              <Status.Summary status={error} />
-            </Flex.Box>
-          )}
-          {error == null && root == null && (
-            <Blank>
-              <Icon.Loading />
-            </Blank>
-          )}
-          {root != null && (
-            <Channel.Chooser
-              root={root}
-              sizes={diskSizes}
-              value={channels}
-              onChange={setPicked}
-            />
-          )}
+          <Channel.Chooser
+            choices={choices}
+            sizes={diskSizes}
+            value={channels}
+            onChange={setPicked}
+          />
         </div>
         <Flex.Box y empty className={CSS.BE(B, "time")}>
           <TimeFields

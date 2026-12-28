@@ -8,5 +8,6 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/platform/framer/access";
-export * from "@/platform/framer/deletion/useDeleteDataModal";
+export * from "@/platform/framer/deletion/MenuItem";
+export { useDeleteDataModal } from "@/platform/framer/deletion/useDeleteDataModal";
 export * from "@/platform/framer/useDownloadModal";

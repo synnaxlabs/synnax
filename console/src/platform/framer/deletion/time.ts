@@ -147,7 +147,7 @@ const STEPS: Step[] = [
 
 const MIN_BAR = 5;
 
-/** The shortest step whose bar is wide enough to read, in a view of width pixels. */
+/** @returns the shortest step whose bar, in a view of width pixels, is wide enough. */
 export const stepOf = ({ start, end }: View, width: number): Step =>
   STEPS.find(({ size }) => (width * size) / (end - start) >= MIN_BAR) ?? STEPS.at(-1)!;
 
@@ -164,7 +164,7 @@ const stepDate = (date: Date, { size }: Step, later: number): Date => {
   return new Date(year, month, day + later);
 };
 
-/** Splits view into whole local steps, the first and last of which can pass its ends. */
+/** Splits the view into whole local steps. The first and last can pass its ends. */
 export const binsOf = ({ start, end }: View, step: Step): View[] => {
   const bins: View[] = [];
   if (step.size >= DAY) {

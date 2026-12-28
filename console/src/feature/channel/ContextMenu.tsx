@@ -67,7 +67,6 @@ export const ContextMenu = ({
   const places = new Map(keys.map((key, i) => [key, i]));
   const placeOf = ({ key }: channel.Channel): number => places.get(key) ?? keys.length;
   const channels = data.toSorted((a, b) => placeOf(a) - placeOf(b));
-  const openDeleteData = Framer.useDeleteDataModal();
   const ids = channel.resourceID(keys);
   const canUpdate = Access.useUpdateGranted(ids);
   const canDelete = Access.useDeleteGranted(ids);
@@ -88,6 +87,7 @@ export const ContextMenu = ({
   // The Core keeps its own channels in place.
   const movable = channels.filter(({ builtin }) => !builtin);
   const downloadable = channels.filter(isDownloadable);
+  const stored = channels.filter(({ virtual }) => !virtual);
   const handleDownload = (): void => {
     const now = TimeStamp.now();
     openDownload({
@@ -144,14 +144,8 @@ export const ContextMenu = ({
           Download data
         </Menu.Item>
       )}
-      {channels.some((c) => !c.virtual) && (
-        <Menu.Item
-          itemKey="deleteData"
-          onClick={() => openDeleteData({ channels: keys })}
-        >
-          <Icon.Delete />
-          Delete data
-        </Menu.Item>
+      {stored.length > 0 && (
+        <Framer.DeleteDataMenuItem channels={stored.map(({ key }) => key)} />
       )}
       {extraMenuItems}
       <Menu.Divider />

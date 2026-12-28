@@ -70,6 +70,7 @@ const CHANNEL_QUERY: PChannel.ListQuery = {
     or: [{ virtual: false }, { calculated: true }],
   },
 };
+
 // A range that has not started or still runs has no time set at that end, so the
 // modal shows now there.
 const shownRange = ({ start, end }: TimeRange): TimeRange => {
@@ -164,17 +165,11 @@ const Download = ({
         <Modal.Header icon={icon}>Data.Download</Modal.Header>
         <Modal.Body gap="huge" className={CSS.BE("download", "body")}>
           <div className={CSS.BE("download", "channels")}>
-            {choices != null && (
-              <Form.Field path={path.channels} showLabel={false} padHelpText={false}>
-                {({ value, onChange }) => (
-                  <Channel.Chooser
-                    value={value}
-                    onChange={onChange}
-                    choices={choices}
-                  />
-                )}
-              </Form.Field>
-            )}
+            <Form.Field path={path.channels} showLabel={false} padHelpText={false}>
+              {({ value, onChange }) => (
+                <Channel.Chooser value={value} onChange={onChange} choices={choices} />
+              )}
+            </Form.Field>
           </div>
           <Flex.Box y gap="huge" className={CSS.BE("download", "fields")}>
             <Text.Text level="h3" weight={450}>

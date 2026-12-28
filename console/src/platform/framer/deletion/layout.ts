@@ -165,10 +165,10 @@ export const drawRanges = (layout: Layout, ranges: PlacedRange[]): DrawnBar[] =>
     const room = (next.get(range.lane) ?? layout.width) - extent.right - 2 * BESIDE_GAP;
     next.set(range.lane, extent.left);
     let name: DrawnBar["name"] = "hidden";
-    if (!isThin(range.lane)) {
+    if (!isThin(range.lane))
       if (extent.right - extent.left >= INSIDE) name = "inside";
       else if (room >= widthOf(range.name)) name = "beside";
-    }
+
     bars.push({ range, extent, name });
   }
   return bars.reverse();

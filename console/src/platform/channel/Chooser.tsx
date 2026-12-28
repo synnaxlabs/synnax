@@ -14,10 +14,11 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { context } from "@synnaxlabs/lyra/context";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
+import { useAsyncEffect, useSpinner } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree } from "@synnaxlabs/lyra/tree";
 import { Channel, type Flux, Group, Resource, Synnax } from "@synnaxlabs/pluto";
@@ -229,7 +230,7 @@ const fromPaste = (text: string): string =>
     .join(", ");
 
 export interface ChooserProps {
-  root: Branch;
+  choices: Choices;
   value: channel.Key[];
   onChange: (value: channel.Key[]) => void;
   /**
@@ -244,11 +245,24 @@ export interface ChooserProps {
  * takes every channel, or every match of a search.
  */
 export const Chooser = ({
-  root,
-  value,
-  onChange,
-  sizes,
+  choices: { root, error },
+  ...rest
 }: ChooserProps): ReactElement => {
+  const loading = useSpinner(root == null && error == null);
+  if (root != null) return <Loaded root={root} {...rest} />;
+  return (
+    <Flex.Box center full>
+      {error != null && <Status.Summary status={error} />}
+      {loading && <Icon.Loading />}
+    </Flex.Box>
+  );
+};
+
+interface LoadedProps extends Omit<ChooserProps, "choices"> {
+  root: Branch;
+}
+
+const Loaded = ({ root, value, onChange, sizes }: LoadedProps): ReactElement => {
   const selected = new Set(value);
   const [term, setTerm] = useState("");
   const [order, setOrder] = useState<Order>("name");

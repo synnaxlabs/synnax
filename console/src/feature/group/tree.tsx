@@ -149,7 +149,6 @@ export const createTreeItems = (
     const hasDeletePermission = Access.useDeleteGranted(ids);
     const { update: ungroupInBatch } = ungroup.useUpdate();
     const openPlan = Impact.useDialog();
-    const openDeleteData = Framer.useDeleteDataModal();
     const createEmptyGroup = PlatformGroup.useCreateEmpty({
       parent: ids[0],
       state,
@@ -209,13 +208,7 @@ export const createTreeItems = (
           </>
         )}
         {rootID.type === "channel" && (
-          <Menu.Item
-            itemKey="deleteData"
-            onClick={() => openDeleteData({ folders: ids.map(({ key }) => key) })}
-          >
-            <Icon.Delete />
-            Delete data
-          </Menu.Item>
+          <Framer.DeleteDataMenuItem folders={ids.map(({ key }) => key)} />
         )}
         <Menu.Divider />
         {hasDeletePermission && parentID != null && (
