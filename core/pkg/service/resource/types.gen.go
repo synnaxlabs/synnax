@@ -113,6 +113,8 @@ const (
 	TypeCommit Type = versions.TypeCommit
 	// TypeScale identifies a scale.
 	TypeScale Type = versions.TypeScale
+	// TypeGitRemote identifies the Git repository that the Core reads.
+	TypeGitRemote Type = versions.TypeGitRemote
 )
 
 // ID is a unique identifier for a Resource. An example:
