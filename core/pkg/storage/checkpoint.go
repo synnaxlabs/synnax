@@ -132,8 +132,13 @@ type checkpoints struct {
 	fs   xfs.FS
 }
 
-// clear removes the checkpoints that a crash left.
-func (c checkpoints) clear() { c.remove(c.path()) }
+// openCheckpoints returns the checkpoints of the data directory of cfg, and removes
+// those that a crash left.
+func openCheckpoints(cfg LayerConfig, kvFS vfs.FS, fs xfs.FS) checkpoints {
+	c := checkpoints{cfg: cfg, kvFS: kvFS, fs: fs}
+	c.remove(c.path())
+	return c
+}
 
 // remove deletes dir. It only logs a failure, because the next open tries again, and an
 // error here would cut a backup that is complete.

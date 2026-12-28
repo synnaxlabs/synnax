@@ -342,9 +342,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 
 	// This comes before checkData, whose backup can need the space.
-	l.checkpoints = checkpoints{cfg: cfg, kvFS: kvFS, fs: tsFS}
-	l.checkpoints.clear()
-
+	l.checkpoints = openCheckpoints(cfg, kvFS, tsFS)
 	if !*cfg.InMemory {
 		backups, update, err = checkData(ctx, cfg, kvFS, tsFS)
 		if !ok(err, nil) {
