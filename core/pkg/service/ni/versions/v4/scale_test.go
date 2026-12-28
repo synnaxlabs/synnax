@@ -174,6 +174,18 @@ var _ = Describe("Custom scales", func() {
 		Entry("a scale that was not finished", v3.TableScale{}, 0.0, 1.0),
 	)
 
+	It("Should read an RMS voltage up to the full range", func(ctx SpecContext) {
+		cfg := migrate(ctx, v3.AIVoltageRMSChannel{
+			MaxVal: 1,
+			CustomScale: v3.CustomScale{
+				CustomScale: v3.Scale{Variant: v3.LinearScale{}},
+			},
+		})
+		Expect(cfg.Channels[0].Variant).To(HaveField(
+			"MinMaxVal.Range", spatial.ClosedBounds{Lower: 0, Upper: 10},
+		))
+	})
+
 	It("Should give a type that does not read a voltage its default range", func(
 		ctx SpecContext,
 	) {
