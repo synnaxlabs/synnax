@@ -274,7 +274,9 @@ const onConfigure: Task.OnConfigure<typeof analogWriteConfigZ> = async (
 };
 
 const useRedeployTooltip = () =>
-  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(root.config.channels)));
+  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(root.config.channels)), {
+    deploysDevice: true,
+  });
 
 export const AnalogWrite = Task.wrapForm({
   Properties,

@@ -107,6 +107,12 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to none. A query with MatchCalculated then fails.
 	Outputs func(ctx context.Context, snap gorp.Snapshot) (Keys, error)
+	// DeviceChannels returns the keys of the channels that tasks read or write on any
+	// of devices, as snap holds them, whether or not a subject can retrieve the tasks.
+	// MatchDevices matches these channels.
+	//
+	// [OPTIONAL] - Defaults to none. A query with MatchDevices then fails.
+	DeviceChannels DeviceChannelsFunc
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -140,6 +146,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Retargets = override.Nil(c.Retargets, other.Retargets)
 	c.DataTypeChanged = override.Nil(c.DataTypeChanged, other.DataTypeChanged)
 	c.Outputs = override.Nil(c.Outputs, other.Outputs)
+	c.DeviceChannels = override.Nil(c.DeviceChannels, other.DeviceChannels)
 	return c
 }
 
@@ -315,9 +322,10 @@ func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{
 		gorp:    s.table.NewRetrieve(),
 		indexes: s.indexes,
-		paths:   &pathAccess{},
+		access:  &access{},
 		filters: &s.filters,
 		groups:  s.cfg.Group,
+		devices: s.cfg.DeviceChannels,
 		host:    s.cfg.HostKey,
 	}
 }

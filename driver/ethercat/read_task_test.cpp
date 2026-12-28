@@ -23,6 +23,8 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/common/tare.h"
+#include "driver/common/testutil.h"
 #include "driver/ethercat/coe/coe.h"
 #include "driver/ethercat/ethercat.h"
 #include "driver/ethercat/read_task.h"
@@ -210,7 +212,7 @@ protected:
 
     /// @brief saves a catalog for the slave that calibrates its int32 entry at
     /// 0x6000:02 with the gain at 0x8040:15 and the offset at 0x8040:14.
-    void calibrate_slave() const {
+    void calibrate_slave(const int divisor = 1) const {
         const x::json::json settings = {
             {"channels",
              {{{"entries",
@@ -221,7 +223,7 @@ protected:
                     {"index", 0x8040},
                     {"gain_sub_index", 0x15},
                     {"offset_sub_index", 0x14},
-                    {"divisor", 1}}}}}}}}},
+                    {"divisor", divisor}}}}}}}}},
         };
         this->set_saved(
             "settings",
@@ -904,6 +906,47 @@ TEST_F(EtherCATReadTest, SourceReadsAScaledChannelAsFloat64) {
     );
     brk.stop();
     ASSERT_NIL(source->stop());
+}
+
+/// @brief it should end the tare of a channel when its entry, a startup parameter, or
+/// the calibration of its slave changes, and keep it for a new name.
+TEST_F(EtherCATReadTest, TareEndsWithTheSettings) {
+    this->calibrate_slave();
+    const auto data_ch = this->create_data_channel("sensor", x::telem::FLOAT64_T);
+    auto config = this->create_sensor_config(data_ch);
+    config["channels"][0]["calibrated"] = false;
+    config["startup_parameters"] = {{
+        {"device", this->saved_slave.key.to_string()},
+        {"parameters",
+         {{{"index", 0x8040},
+           {"sub_index", 1},
+           {"data_type", "uint16"},
+           {"value", 6}}}},
+    }};
+    auto other = this->create_input_channel_config(data_ch, 0x6000, 1, "int16");
+    other["calibrated"] = false;
+    const auto input_of = [&](const x::json::json &j) {
+        x::json::Parser parser(j);
+        const ReadTaskConfig cfg(this->client, parser);
+        EXPECT_NIL(parser.error());
+        return cfg.inputs.at(0);
+    };
+    common::expect_tare_ends(
+        config,
+        input_of,
+        {
+            {"/channels/0", other},
+            {"/channels/0/calibrated", true},
+            {"/startup_parameters/0/parameters/0/value", 7},
+        },
+        {{"/channels/0/key", "other"},
+         {"/channels/0/name", "PT-1"},
+         {"/sample_rate", 20}}
+    );
+    config["channels"][0]["calibrated"] = true;
+    const auto before = common::hash(input_of(config));
+    this->calibrate_slave(2);
+    EXPECT_NE(common::hash(input_of(config)), before);
 }
 
 /// @brief it should turn each raw sample into a physical value with the gain and offset

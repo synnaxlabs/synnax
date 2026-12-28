@@ -126,6 +126,8 @@ const Scaling = ({ path, identifier }: ScalingProps) => {
     channel: ch.channel,
     defaultName: channelName(ch, identifier),
     scales,
+    tareable: true,
+    skipped: ch.disabled,
   };
   switch (ch.type) {
     case "analog":
@@ -392,10 +394,8 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (
   return [config, dev.rack];
 };
 
-const useRedeployTooltip = (): string =>
-  Task.redeployTooltip(
-    Scale.useRedeployParts(Scale.keysOf(PForm.useFieldValue(root.config.channels))),
-  );
+const useRedeployTooltip = () =>
+  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(root.config.channels)));
 
 export const Read = Task.wrapForm({
   Properties,
