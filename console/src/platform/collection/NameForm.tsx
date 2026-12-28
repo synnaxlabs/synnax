@@ -11,7 +11,7 @@ import type { status } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
-import { uuid } from "@synnaxlabs/x";
+import { strings, uuid } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import {
@@ -56,7 +56,7 @@ export const NameForm = ({
     }, `Failed to create ${kind}`);
   };
   const onKeyDown = useCreateKeyDown(handleSave);
-  const label = `${kind[0].toUpperCase()}${kind.slice(1)} name`;
+  const label = `${strings.capitalize(kind)} name`;
   return (
     <CreateFrame>
       <Flex.Box x align="center" gap="medium">

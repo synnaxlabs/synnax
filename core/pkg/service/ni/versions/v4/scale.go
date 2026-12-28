@@ -129,9 +129,8 @@ func inputScaleOf(variant any) (channelScale, bool) {
 }
 
 // readingUnit returns the unit of the readings of variant, a v3 input whose custom
-// scale
-// names the unit named. DAQmx takes a voltage that it divides by its excitation as
-// volts, but it is a ratio.
+// scale names the unit named. DAQmx takes a voltage that it divides by its excitation
+// as volts, but it is a ratio.
 func readingUnit(variant any, named string) string {
 	v, ok := variant.(v3.AIVoltageWithExcitChannel)
 	if ok && v.ScaledByExcitation && named == string(v3.UnitsVolts) {

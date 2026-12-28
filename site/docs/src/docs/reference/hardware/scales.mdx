@@ -233,8 +233,8 @@ they were.
 
 A tare makes the present value of an input read as zero, such as the weight of an empty
 tank. The task subtracts it from each value after the scale. An input with no scale can
-have a tare too. The channel must be `float32` or `float64`, and the task must be
-running.
+have a tare too. The task must be running. The Console tares only `float32` and
+`float64` channels. The clients also tare integer channels.
 
 <Client.Tabs>
   <Fragment slot="console">
