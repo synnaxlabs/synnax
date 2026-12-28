@@ -527,11 +527,23 @@ Milestone 2 adds a Git repository to the Core.
   the Core keeps its private key in the secret service and makes one-hour tokens. On
   GitLab, a project access token, and the Console warns before it expires. Other hosts
   take a token or an SSH key.
+- **Library**: go-git, in Go alone, so the Core needs no Git binary. On a tree of 10,000
+  channels in 351 files, a commit of one changed file takes about 1 ms of CPU, and a
+  read of the whole tree about 17 ms.
+- **Store**: The repository lives in the Core's metadata, one entry for each Git object
+  and each ref, not in a folder of files. So the metadata backup, a restore, and the
+  undo of an update cover the history, and a ref moves in one transaction with the
+  record that names its commit. A folder would need its own backup and restore, and
+  go-git never syncs its files to disk.
 - **One writer at a time**: The repository is bare, so no two people share a worktree or
-  an index. One lock in `core/pkg/service/git` covers each operation that moves a ref:
-  fetch, pull, commit, push, and restore. A commit starts from the tree at the head of
-  the branch and replaces only the files that the person checked. So two teams that
-  commit at the same moment make two commits in order.
+  an index. A ref moves only inside a transaction of the metadata store, and those go
+  one at a time. That is the one lock on the refs. No transaction waits for the network,
+  because an open one stops every other metadata write. So a fetch, a pull, or a push
+  does its network work first. The transaction that then moves the ref checks that the
+  ref is still where the work read it, and the work starts again if not. After a few
+  attempts it stops, and the Core raises a status that names the ref. A commit starts
+  from the tree at the head of the branch and replaces only the files that the person
+  checked. So two teams that commit at the same moment make two commits in order.
 - **Fetch**: The Core fetches about every 60 s to show new commits for each unit. A
   fetch changes no records and no running tasks.
 - **Pull**: A person pulls one unit, from the remote's head of the branch that the Core
@@ -717,10 +729,7 @@ a tree from the last stable release.
 
 ## 7 Open questions
 
-1. **The Git library**: The Core has no Git library today (`core/go.mod`). Phase 22
-   picks one by measuring a fetch and a commit on a tree of 10,000 channels. The Git
-   prototype used go-git, with no Git binary, so go-git is measured first.
-2. **Branches**: A Core follows one branch at a time, and branches are changes, not
+1. **Branches**: A Core follows one branch at a time, and branches are changes, not
    environments. This is a start, not a lock, and milestone 2 revisits it.
 
 ## 8 What this RFC does not cover

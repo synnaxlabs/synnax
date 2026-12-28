@@ -253,7 +253,8 @@ var _ = Describe("Writes on a full disk", func() {
 		Entry("with explicit commits", false),
 	)
 
-	DescribeTable("Should say at the next commit alone that a write was not saved",
+	DescribeTable(
+		"Should say only at the write and at the next commit that it was not saved",
 		func(ctx SpecContext, withVirtual bool) {
 			cfg := controlConfig("task", 200, keys...)
 			if withVirtual {
@@ -278,8 +279,12 @@ var _ = Describe("Writes on a full disk", func() {
 							telem.NewSeriesV(int64(second)),
 						},
 					),
-				}).Unsaved).To(BeFalse())
+				}).Unsaved).To(Equal(second == 12 || second == 13))
 				streamed(ctx)
+				Expect(exec(writer.Request{
+					Command: writer.CommandSetAuthority,
+					Config:  writer.Config{Authorities: []control.Authority{200}},
+				}).Unsaved).To(BeFalse())
 				if second%2 == 0 {
 					continue
 				}
@@ -290,6 +295,24 @@ var _ = Describe("Writes on a full disk", func() {
 		},
 		Entry("of stored channels", false),
 		Entry("of stored and virtual channels", true),
+	)
+
+	DescribeTable("Should say on the writer whether the last write was not saved",
+		func(ctx SpecContext, sync bool) {
+			cfg := controlConfig("task", 200, keys...)
+			cfg.EnableAutoCommit, cfg.Sync = new(true), new(sync)
+			w := MustOpen(db.svc.Open(ctx, cfg))
+			Expect(w.Unsaved()).To(BeFalse())
+			for second := telem.TimeStamp(10); second < 15; second++ {
+				full := second == 11 || second == 12
+				db.full.Store(full)
+				Expect(write(w, second)).To(BeTrue())
+				streamed(ctx)
+				Expect(w.Unsaved()).To(Equal(full && sync))
+			}
+		},
+		Entry("with sync", true),
+		Entry("without sync", false),
 	)
 
 	It("Should not say that a write was not saved when it lacked control", func(
@@ -308,7 +331,10 @@ var _ = Describe("Writes on a full disk", func() {
 					telem.NewSeriesV[int64](10),
 				},
 			),
-		}).Authorized).To(BeFalse())
+		})).To(And(
+			HaveField("Authorized", false),
+			HaveField("Unsaved", false),
+		))
 		Expect(send(writer.Request{Command: writer.CommandCommit}).Unsaved).
 			To(BeFalse())
 	})
@@ -323,7 +349,10 @@ var _ = Describe("Writes on a full disk", func() {
 			Expect(send(writer.Request{
 				Command: writer.CommandWrite,
 				Frame:   frame.NewUnary(virtual, telem.NewSeriesV[int64](10)),
-			}).Authorized).To(BeTrue())
+			})).To(And(
+				HaveField("Authorized", true),
+				HaveField("Unsaved", false),
+			))
 			Expect(send(writer.Request{Command: writer.CommandCommit}).Unsaved).
 				To(BeFalse())
 		})

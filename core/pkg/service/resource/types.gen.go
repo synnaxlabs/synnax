@@ -111,6 +111,8 @@ const (
 	TypeLogixController Type = versions.TypeLogixController
 	// TypeCommit identifies the commit that a unit last applied.
 	TypeCommit Type = versions.TypeCommit
+	// TypeScale identifies a scale.
+	TypeScale Type = versions.TypeScale
 )
 
 // ID is a unique identifier for a Resource. An example:
