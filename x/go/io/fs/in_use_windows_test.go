@@ -23,6 +23,7 @@ import (
 var _ = Describe("A file that another program does not share", func() {
 	var path string
 	BeforeEach(func() {
+		DropBackupPrivileges()
 		path = filepath.Join(GinkgoT().TempDir(), "file")
 		Expect(os.WriteFile(path, []byte("content"), xfs.UserRW)).To(Succeed())
 	})

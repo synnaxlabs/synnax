@@ -22,6 +22,7 @@ import (
 
 var _ = Describe("HoldAlone", func() {
 	It("Should keep others from opening a file until the release", func() {
+		testutil.DropBackupPrivileges()
 		path := filepath.Join(GinkgoT().TempDir(), "file")
 		Expect(os.WriteFile(path, []byte("held"), xfs.UserRW)).To(Succeed())
 		release := testutil.HoldAlone(path)

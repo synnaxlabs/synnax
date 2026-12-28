@@ -34,7 +34,8 @@ func Hold(path string) (release func()) {
 }
 
 // HoldAlone keeps each program from opening the file at path, until release or the end
-// of the spec.
+// of the spec. A process with the backup privilege can still read the file, so call
+// DropBackupPrivileges first.
 func HoldAlone(path string) (release func()) {
 	ginkgo.GinkgoHelper()
 	name := testutil.MustSucceed(windows.UTF16PtrFromString(path))
