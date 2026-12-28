@@ -467,8 +467,7 @@ var _ = Describe("Writer Behavior", func() {
 							)
 						}
 						// stampedFrom is values(v...) with a stamp of idx for each
-						// sample, one
-						// second apart from second.
+						// sample, one second apart from second.
 						stampedFrom := func(second int, v ...int64) cesium.Frame {
 							stamps := make([]telem.TimeStamp, len(v))
 							for i := range v {
@@ -663,8 +662,7 @@ var _ = Describe("Writer Behavior", func() {
 
 						// refused checks that a second writer of d1 at 13 seconds fails
 						// with cause and text. The framer, not Cesium, joins a second
-						// writer of a data channel
-						// to the first.
+						// writer of a data channel to the first.
 						refused := func(ctx context.Context, cause error, text string) {
 							GinkgoHelper()
 							Expect(db.OpenWriter(ctx, cesium.WriterConfig{
