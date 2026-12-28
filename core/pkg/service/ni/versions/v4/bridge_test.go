@@ -306,6 +306,28 @@ var _ = Describe("Bridge calibrations", func() {
 		))
 	})
 
+	DescribeTable("Should give no curve for two that have no readings in the range",
+		func(ctx SpecContext, ch v3.AIChannelVariant) {
+			in, s := migrate(ctx, ch)
+			Expect(s.Curve).To(BeNil())
+			Expect(in.Range).To(Equal(spatial.ClosedBounds{Upper: 1}))
+		},
+		Entry("a range past the end of two tables", v3.AIForceBridgeTableChannel{
+			MinVal: 5, MaxVal: 10,
+			Table:         table,
+			CustomScale:   squared,
+			PhysicalUnits: v3.ForceUnitsNewtons,
+		}),
+		Entry("a polynomial with no reverse coefficients and a table",
+			v3.AIForceBridgePolynomialChannel{
+				MinVal: 0, MaxVal: 4,
+				ForwardCoeffs: []float64{1, 40, 5},
+				CustomScale:   squared,
+				PhysicalUnits: v3.ForceUnitsNewtons,
+			},
+		),
+	)
+
 	It("Should give a custom scale the units that it takes", func(ctx SpecContext) {
 		in, s := migrate(ctx, v3.AIForceBridgeTwoPointLinChannel{
 			MaxVal:        224.808943099710,

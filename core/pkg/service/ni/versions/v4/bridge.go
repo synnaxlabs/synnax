@@ -21,8 +21,8 @@ import (
 type calibration struct {
 	// bridge is the plain bridge input that gives the reading.
 	bridge v3.AIBridgeChannel
-	steps  []step
-	// physicalUnits are the units that the steps give.
+	step   step
+	// physicalUnits are the units that step gives.
 	physicalUnits string
 	// units are the units of the value of the input when it has no custom scale.
 	units string
@@ -31,18 +31,15 @@ type calibration struct {
 // calibrationOf returns the calibration of variant, a v3 analog or counter input, or
 // false when the input has none.
 func calibrationOf(variant any) (calibration, bool) {
-	var (
-		c   calibration
-		cal step
-	)
+	var c calibration
 	if t, ok := embedded[v3.Table](variant, "Table"); ok {
-		cal = newStep(task.TableScale{
+		c.step = newStep(task.TableScale{
 			PreScaledVals: t.ElectricalVals,
 			ScaledVals:    t.PhysicalVals,
 		})
 		c.bridge.Units = t.ElectricalUnits
 	} else if p, ok := embedded[v3.TwoPointLin](variant, "TwoPointLin"); ok {
-		cal = newStep(task.MapScale{
+		c.step = newStep(task.MapScale{
 			PreScaledMin: p.FirstElectricalVal,
 			PreScaledMax: p.SecondElectricalVal,
 			ScaledMin:    p.FirstPhysicalVal,
@@ -50,12 +47,11 @@ func calibrationOf(variant any) (calibration, bool) {
 		})
 		c.bridge.Units = p.ElectricalUnits
 	} else if p, ok := embedded[v3.BridgePolynomial](variant, "BridgePolynomial"); ok {
-		cal = newPolynomialStep(p.ForwardCoeffs, p.ReverseCoeffs)
+		c.step = newPolynomialStep(p.ForwardCoeffs, p.ReverseCoeffs)
 		c.bridge.Units = p.ElectricalUnits
 	} else {
 		return calibration{}, false
 	}
-	c.steps = []step{cal}
 	c.bridge.BaseAIChannel, _ = aiBase[v3.BaseAIChannel](variant)
 	c.bridge.MinMaxVal, _ = embedded[v3.MinMaxVal](variant, "MinMaxVal")
 	c.bridge.Bridge, _ = embedded[v3.Bridge](variant, "Bridge")

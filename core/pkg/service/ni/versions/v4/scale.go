@@ -80,7 +80,7 @@ func inputScaleOf(variant any) (inputScale, bool) {
 	)
 	cal, calibrated := calibrationOf(variant)
 	if calibrated {
-		steps = cal.steps
+		steps = []step{cal.step}
 		s.InputUnit, s.OutputUnit = string(cal.bridge.Units), cal.units
 	}
 	if custom, ok := customScaleOf(variant); ok {
