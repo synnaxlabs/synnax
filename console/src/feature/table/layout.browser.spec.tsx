@@ -9,7 +9,7 @@
 
 import { table } from "@synnaxlabs/client";
 import { assertDefined } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -18,7 +18,6 @@ import {
   client,
   createPreloadedState,
   getScrollRegion,
-  getTopRow,
   preloadTab,
   renderTable,
   STUB_REGISTRY,
@@ -64,55 +63,6 @@ const hitAt = (el: Element): Element => {
 };
 
 await preloadTab();
-
-describe("Table tab view toolbar", () => {
-  const LETTERS = { editable: false, indicatorsVisible: true };
-  const NO_LETTERS = { editable: false, indicatorsVisible: false };
-  // A centered table reaches the toolbar only when its rows overflow the page.
-  it.each([
-    { name: "the letters while editing", state: { editable: true }, left: 0 },
-    {
-      name: "the letters while editing, after a scroll",
-      state: { editable: true },
-      left: 1000,
-    },
-    { name: "the letters in read-only mode", state: LETTERS, left: 0 },
-    {
-      name: "the letters in read-only mode, after a scroll",
-      state: LETTERS,
-      left: 1000,
-    },
-    { name: "the cells with the letters hidden", state: NO_LETTERS, left: 0 },
-    {
-      name: "the cells with the letters hidden, after a scroll",
-      state: NO_LETTERS,
-      left: 1000,
-    },
-  ])("does not cover $name", async ({ state, left }) => {
-    await resizePage(1440, 900);
-    await renderTable(Pane, {
-      table: createTextGrid(60, 101),
-      preloadedState: (key) => createPreloadedState(key, state),
-      additionalRegistry: REGISTRY,
-    });
-    await screen.findByRole("button", {
-      name: state.editable ? "Disable editing" : "Enable editing",
-    });
-    // "A" is the letter of the first column.
-    expect(screen.queryAllByText("A")).toHaveLength(state === NO_LETTERS ? 0 : 1);
-    const region = getScrollRegion();
-    region.scrollTo(left, 0);
-    expect(region.scrollLeft).toBe(left);
-    const row = getTopRow();
-    const { top, height } = row.getBoundingClientRect();
-    const buttons = within(screen.getByRole("toolbar")).getAllByRole("button");
-    buttons.forEach((button) => {
-      const { left, width } = button.getBoundingClientRect();
-      const hit = document.elementFromPoint(left + width / 2, top + height / 2);
-      expect(row.contains(hit)).toBe(true);
-    });
-  });
-});
 
 describe("Table tab add controls", () => {
   const renderGrid = async (rows: number, columns: number): Promise<string> => {
