@@ -511,7 +511,8 @@ func (c Checker) Bind(rd Read) (*Source, error) {
 }
 
 // BindTag returns the channels of t and the converter of its scale. It returns a
-// validation error when one of them does not exist, or when t saves its raw readings but
+// validation error when one of them does not exist, or when t saves its raw readings
+// but
 // has no channel for them.
 func (c Checker) BindTag(t Tag) (BoundTag, error) {
 	at := func(err error, segments ...string) (BoundTag, error) {
@@ -759,20 +760,27 @@ func (c Checker) checkBinding(
 			}
 		}
 	}
-	if b.Raw != nil {
-		if raw, ok := c.channels[b.Raw.Channel]; ok {
-			err := f.checkRaw(raw.DataType, describe(raw))
-			if err == nil {
-				err = c.checkRawTime(b.Channel, raw)
-			}
-			if err != nil {
-				if err = at(err, "raw", "channel"); err != nil {
-					return err
-				}
-			}
+	if err := c.checkRaw(b, f); err != nil {
+		if err = at(err, "raw", "channel"); err != nil {
+			return err
 		}
 	}
 	return c.claimBinding(b, path, keep)
+}
+
+// checkRaw checks the channel that takes the raw readings of b, a binding of f.
+func (c Checker) checkRaw(b icd.ReadBinding, f field) error {
+	if b.Raw == nil {
+		return nil
+	}
+	raw, ok := c.channels[b.Raw.Channel]
+	if !ok {
+		return nil
+	}
+	if err := f.checkRaw(raw.DataType, describe(raw)); err != nil {
+		return err
+	}
+	return c.checkRawTime(b.Channel, raw)
 }
 
 // field is the part of a message field that a read checks.
