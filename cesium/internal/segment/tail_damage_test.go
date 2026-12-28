@@ -12,7 +12,6 @@ package segment_test
 import (
 	"bytes"
 	"encoding/binary"
-	"io"
 	"os"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -21,26 +20,10 @@ import (
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
-
-type firstTailFault struct {
-	io.ReaderAt
-	offset int64
-	reads  int
-}
-
-func (f *firstTailFault) ReadAt(p []byte, off int64) (int, error) {
-	n, err := f.ReaderAt.ReadAt(p, off)
-	if off == f.offset {
-		f.reads++
-		if f.reads == 1 && n > 0 {
-			p[0] ^= 1
-		}
-	}
-	return n, err
-}
 
 var _ = Describe("Checking committed tail damage", func() {
 	const block = segment.BlockSize
@@ -70,21 +53,23 @@ var _ = Describe("Checking committed tail damage", func() {
 		}, MustSucceed(xfs.ReadFile(fs, "tail.seg"))
 	}
 
+	// The read of a full block covers its trailer too, but checks only the block. So a
+	// trailer entry flips two reads to reach the read of the trailer.
 	DescribeTable("checking a transient failure",
-		func(dt telem.DataType, size int, offset int64) {
+		func(dt telem.DataType, size int, offset int64, flips int) {
 			s, data := createTail(dt, size)
-			r := &firstTailFault{ReaderAt: bytes.NewReader(data), offset: offset}
+			r := &flipReader{ReaderAt: bytes.NewReader(data), at: offset, left: flips}
 			from, damaged, fullFailed, err := s.Damage(segment.NewReader(nil), r)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(damaged).To(BeFalse())
 			Expect(fullFailed).To(BeFalse())
 			Expect(from).To(BeZero())
-			Expect(r.reads).To(Equal(2))
+			Expect(r.reads).To(Equal(flips + 1))
 		},
-		Entry("rereads the tail", telem.Int64T, 8192, int64(0)),
-		Entry("rereads the preceding block", telem.Int64T, block+8, int64(0)),
-		Entry("rereads the variable trailer", telem.StringT, block, int64(block)),
-		Entry("rereads the keyframe trailer", telem.VideoT, block, int64(block)),
+		Entry("rereads the tail", telem.Int64T, 8192, int64(0), 1),
+		Entry("rereads the preceding block", telem.Int64T, block+8, int64(0), 1),
+		Entry("rereads the variable trailer", telem.StringT, block, int64(block), 2),
+		Entry("rereads the keyframe trailer", telem.VideoT, block, int64(block), 2),
 	)
 
 	DescribeTable("locating a failed block",
@@ -113,10 +98,11 @@ var _ = Describe("Checking committed tail damage", func() {
 
 	DescribeTable("checks the trailer even when the data checksum passes", func(
 		dt telem.DataType,
-		field int,
+		size, field int,
 	) {
-		s, data := createTail(dt, block)
-		data[block+field] ^= 1
+		s, data := createTail(dt, size)
+		last := int64(size/block-1) * block
+		data[s.FileOffset(last)+block+int64(field)] ^= 1
 		from, damaged, fullFailed, err := s.Damage(
 			segment.NewReader(nil),
 			bytes.NewReader(data),
@@ -124,11 +110,12 @@ var _ = Describe("Checking committed tail damage", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(damaged).To(BeTrue())
 		Expect(fullFailed).To(BeTrue())
-		Expect(from).To(BeZero())
+		Expect(from).To(Equal(last))
 	},
-		Entry("of text", telem.StringT, 0),
-		Entry("of video", telem.VideoT, 0),
-		Entry("of video, in its last keyframe", telem.VideoT, 8),
+		Entry("of text", telem.StringT, block, 0),
+		Entry("of text, before a short tail", telem.StringT, 2*block+8, 0),
+		Entry("of video", telem.VideoT, block, 0),
+		Entry("of video, in its last keyframe", telem.VideoT, block, 8),
 	)
 
 	It("skips a preceding block outside the last disk block", func() {
@@ -156,36 +143,6 @@ var _ = Describe("Checking committed tail damage", func() {
 	})
 })
 
-type resumeFS struct {
-	xfs.FS
-	offset          int64
-	failures, reads int
-}
-
-func (fs *resumeFS) Open(name string, flag int) (xfs.File, error) {
-	f, err := fs.FS.Open(name, flag)
-	if err != nil {
-		return nil, err
-	}
-	return resumeFile{File: f, fs: fs}, nil
-}
-
-type resumeFile struct {
-	xfs.File
-	fs *resumeFS
-}
-
-func (f resumeFile) ReadAt(p []byte, off int64) (int, error) {
-	n, err := f.File.ReadAt(p, off)
-	if off == f.fs.offset && n > 0 {
-		f.fs.reads++
-		if f.fs.reads <= f.fs.failures {
-			p[0] ^= 1
-		}
-	}
-	return n, err
-}
-
 var _ = Describe("Resuming a checked length walk", func() {
 	const block = segment.BlockSize
 	cfg := segment.Config{
@@ -194,7 +151,20 @@ var _ = Describe("Resuming a checked length walk", func() {
 	}
 	DescribeTable("reading a split length",
 		func(left, offset, failures int) {
-			fs := &resumeFS{FS: xfs.NewMem(), offset: int64(offset), failures: failures}
+			mem, reads := xfs.NewMem(), 0
+			fs := fstestutil.Intercept(mem)
+			fs.Add(func(c *fstestutil.Call) bool {
+				return c.Op == fstestutil.OpReadAt && c.Offset == int64(offset)
+			}, func(c *fstestutil.Call, next func() error) error {
+				err := next()
+				if len(c.Data) > 0 {
+					reads++
+					if reads <= failures {
+						c.Data[0] ^= 1
+					}
+				}
+				return err
+			})
 			b := MustSucceed(segment.NewBudget(1, 1, func(f func()) { f() }))
 			h := MustOpen(b.Create(fs, "tail.seg"))
 			w := MustSucceed(segment.NewWriter(h, cfg))
@@ -208,12 +178,12 @@ var _ = Describe("Resuming a checked length walk", func() {
 			length, crc := w.Commit()
 			s := segment.Committed{Config: cfg, Length: int64(length), TailCRC: crc}
 			rd := segment.NewReader(nil)
-			raw := MustSucceed(xfs.ReadFile(fs.FS, "tail.seg"))
+			raw := MustSucceed(xfs.ReadFile(mem, "tail.seg"))
 			_, damaged, _, err := s.Damage(rd, bytes.NewReader(raw))
 			Expect(err).NotTo(HaveOccurred())
 			Expect(damaged).To(BeFalse())
 			resumed, err := segment.Resume(rd, h, s)
-			Expect(fs.reads).To(Equal(2))
+			Expect(reads).To(Equal(2))
 			if failures == 2 {
 				Expect(err).To(MatchError(place.ErrCorrupt))
 				Expect(resumed).To(BeNil())
@@ -224,7 +194,7 @@ var _ = Describe("Resuming a checked length walk", func() {
 			binary.LittleEndian.PutUint32(rest, uint32(2*block-len(data)-4))
 			Expect(resumed.Write(rest)).To(Succeed())
 			Expect(b.Sync([]*segment.Handle{h})).To(Succeed())
-			raw = MustSucceed(xfs.ReadFile(fs.FS, "tail.seg"))
+			raw = MustSucceed(xfs.ReadFile(mem, "tail.seg"))
 			second := raw[cfg.FileOffset(2*block)-16:]
 			Expect(binary.LittleEndian.Uint32(second)).To(Equal(uint32(2)))
 			Expect(

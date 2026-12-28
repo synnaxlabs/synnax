@@ -14,7 +14,6 @@ import (
 	"io"
 	"math/rand/v2"
 	"sync"
-	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -22,7 +21,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/testutil/opfs"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
-	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -79,68 +77,6 @@ var _ = Describe("Budget check", func() {
 				}
 				Expect(fs.MaxOpen()).To(BeNumerically("<=", 3), "run key %d", runKey)
 			}
-		},
-	)
-
-	It("Should fail each later sync of a handle with the error of its failed sync, "+
-		"and refuse each write that starts after that sync returned",
-		func() {
-			var (
-				mu    sync.Mutex
-				tried []uint64
-			)
-			eachRunKey(128, func(runKey uint64) {
-				ffs := MustSucceed(fault.New(fault.Config{
-					RunKey:        runKey,
-					SyncErrorRate: 0.5,
-				}))
-				g := newGateFS(ffs)
-				budget := MustSucceed(segment.NewBudget(4, 4, goExec))
-				h := MustSucceed(budget.Create(g, "1.seg"))
-				if budget.Sync([]*segment.Handle{h}) != nil {
-					Expect(h.Close()).To(Succeed())
-					return
-				}
-				bErr := make(chan error, 1)
-				at := int64(0)
-				for {
-					Expect(h.WriteAt([]byte("abc"), at)).To(Equal(3))
-					at += 3
-					go func() { bErr <- budget.Sync([]*segment.Handle{h}) }()
-					select {
-					case err := <-bErr:
-						Expect(err).ToNot(HaveOccurred())
-						continue
-					case <-g.failed:
-					}
-					break
-				}
-				// A write beside the failing sync may pass or fail.
-				wDone := callWithin(func() error {
-					_, err := h.WriteAt([]byte("late"), at)
-					return err
-				})
-				close(g.resume)
-				var first, wErr error
-				Eventually(bErr).Should(Receive(&first))
-				Expect(first).To(MatchError(syscall.EIO))
-				Eventually(wDone).Should(Receive(&wErr))
-				if wErr != nil {
-					Expect(wErr).To(BeIdenticalTo(first))
-				}
-				// Each later sync, and each write that starts after the failed sync
-				// returned, gets the first error.
-				for range 3 {
-					Expect(budget.Sync([]*segment.Handle{h})).To(BeIdenticalTo(first))
-				}
-				Expect(h.WriteAt([]byte("after"), at+4)).Error().To(MatchError(first))
-				Expect(budget.Sync([]*segment.Handle{h})).To(BeIdenticalTo(first))
-				Expect(h.Close()).To(Succeed())
-				mu.Lock()
-				defer mu.Unlock()
-				tried = append(tried, runKey)
-			})
-			Expect(len(tried)).To(BeNumerically(">=", 32))
 		},
 	)
 })

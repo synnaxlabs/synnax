@@ -23,8 +23,23 @@ from x import filter, validate
 Key: TypeAlias = UUID
 
 
+class PushBranch(BaseModel):
+    """Is a new branch on the host that holds the commits of the Core.
+
+    Attributes:
+        branch: Is the name of the new branch, such as synnax/0a1b2c3d4e.
+        pull_request_url: Is the page that opens a pull request from the new branch.
+            Absent when the Core does not know the page of this host.
+    """
+
+    branch: str
+    pull_request_url: str | None = None
+
+
 class GithubAppAuth(tls.TLS):
-    """Reads a repository on GitHub or GitHub Enterprise Server as a GitHub App."""
+    """Reaches a repository on GitHub or GitHub Enterprise Server as a GitHub App. The
+    Core asks for a token that can write only for a push.
+    """
 
     type: Literal["github_app"] = "github_app"
     client_id: str = Field(min_length=1)
@@ -32,7 +47,7 @@ class GithubAppAuth(tls.TLS):
 
 
 class GitlabTokenAuth(tls.TLS):
-    """Reads a repository on GitLab with an access token. The Core warns before the
+    """Reaches a repository on GitLab with an access token. The Core warns before the
     token expires.
     """
 
@@ -41,7 +56,7 @@ class GitlabTokenAuth(tls.TLS):
 
 
 class TokenAuth(tls.TLS):
-    """Reads a repository over HTTPS with a user name and a token."""
+    """Reaches a repository over HTTPS with a user name and a token."""
 
     type: Literal["token"] = "token"
     username: str = Field(min_length=1)
@@ -49,14 +64,15 @@ class TokenAuth(tls.TLS):
 
 
 class SSHAuth(BaseModel):
-    """Reads a repository over SSH with a key."""
+    """Reaches a repository over SSH with a key."""
 
     type: Literal["ssh"] = "ssh"
     private_key: Annotated[secret.Key, AfterValidator(validate.non_nil_uuid)]
     host_key: str = Field(min_length=1)
 
 
-# Is how the Core proves to the host that it may read the repository.
+# Is how the Core proves to the host that it may read the repository, and write it
+# for a push.
 Auth = Annotated[
     GithubAppAuth | GitlabTokenAuth | TokenAuth | SSHAuth,
     Field(discriminator="type"),
@@ -105,6 +121,46 @@ class Cursor(BaseModel):
     key: Key
 
 
+class UpToDatePush(BaseModel):
+    """Means that the branch on the host holds every commit of the Core."""
+
+    type: Literal["up_to_date"] = "up_to_date"
+
+
+class PushedPush(BaseModel):
+    """Means that the branch on the host took the commits. The Core merged the commits
+    of others first when both sides changed different files.
+    """
+
+    type: Literal["pushed"] = "pushed"
+    commit: str
+
+
+class ConflictPush(PushBranch):
+    """Means that somebody else changed the same files on the host, so the commits went
+    to a new branch.
+    """
+
+    type: Literal["conflict"] = "conflict"
+    files: list[str] = Field(default_factory=list)
+
+
+class RefusedPush(PushBranch):
+    """Means that the host does not let the Core move the branch, as when a rule
+    protects it, so the commits went to a new branch.
+    """
+
+    type: Literal["refused"] = "refused"
+    message: str
+
+
+# Is what a push did with the commits that the remote lacked.
+Push = Annotated[
+    UpToDatePush | PushedPush | ConflictPush | RefusedPush,
+    Field(discriminator="type"),
+]
+
+
 class Remote(BaseModel):
     """Is the Git repository that the Core reads its configuration from.
 
@@ -115,7 +171,7 @@ class Remote(BaseModel):
         branch: Is the branch that the Core follows.
         folder: Is the folder of the configuration in the repository. Empty for the
             root.
-        auth: Is how the Core proves that it may read the repository.
+        auth: Is how the Core proves that it may reach the repository.
     """
 
     key: Key = Field(default_factory=uuid4)
