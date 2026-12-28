@@ -18,7 +18,7 @@ const merge = (base: unknown, source: unknown): unknown => {
   const out: record.Unknown = { ...base };
   for (const key in source) {
     const value = source[key];
-    out[key] = narrow.isObject(value)
+    out[key] = narrow.isPlainObject(value)
       ? merge(key in base ? base[key] : {}, value)
       : value;
   }
@@ -26,8 +26,9 @@ const merge = (base: unknown, source: unknown): unknown => {
 };
 
 /**
- * Writes the fields of each override over the base, in order. Nested objects merge
- * field by field, and a nested object over a value that is not an object is dropped.
+ * Writes the fields of each override over the base, in order. Nested plain objects
+ * merge field by field, and one over a value that is not an object is dropped. Other
+ * values, such as a Date, replace the base value whole.
  *
  * @returns the merged value. The base and its nested objects stay unchanged.
  */

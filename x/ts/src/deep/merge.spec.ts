@@ -259,6 +259,12 @@ describe("deepMerge", () => {
       expect(out.g).not.toBe(source.g);
     });
 
+    it("should replace a class instance whole", () => {
+      const date = new Date(5);
+      const out = deep.override({ date: new Date(1) }, { date });
+      expect(out.date).toBe(date);
+    });
+
     it("should drop a nested object over a value that is not an object", () => {
       const base: { a: number | null } = { a: null };
       expect(deep.override(base, { a: { b: 1 } } as never)).toEqual({ a: null });
