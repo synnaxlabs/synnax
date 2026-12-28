@@ -12,16 +12,21 @@ import {
   type lineplot,
   type panel,
   project,
+  rack,
   type schematic,
+  task,
   TimeStamp,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { id } from "@synnaxlabs/x";
+import { id, type timer } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { renderPalette } from "@/feature/command/testutil";
 import { Project } from "@/feature/project";
+import { create, type CreateOptions, exists, KEYS } from "@/feature/project/sample";
+import sequence from "@/feature/project/sampleSequence.arc?raw";
+import simulator from "@/feature/project/sampleSimulator.arc?raw";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
 import { MemoryKV, type TestStore } from "@/testutil";
@@ -352,5 +357,158 @@ describe("Sample project", () => {
       expect(plots.map(({ key }) => key)).toContain(sample.linePlot);
     });
     await waitForOpened(sample);
+  });
+});
+
+const NOT_READY = "The Driver is not ready. Try again in a moment.";
+
+/** A timer that expires only when a spec expires it. */
+const manualTimer = () => {
+  const { promise: started, resolve: onStart } = Promise.withResolvers<void>();
+  const { promise: expired, resolve: expire } = Promise.withResolvers<void>();
+  let starts = 0;
+  const start: timer.Start = () => {
+    starts++;
+    onStart();
+    return { expired, cancel: () => {} };
+  };
+  return { start, started, expire, starts: () => starts };
+};
+
+/**
+ * Plays a Driver on a rack of its own. As the real one does, it loses each command sent
+ * before its first running status, and it answers each later start.
+ */
+const openDriver = async (integrations: rack.Integration[] = ["arc"]) => {
+  const r = await client.racks.create({ name: `Driver ${id.create()}`, integrations });
+  const commands = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+  let running = false;
+  const lost: string[] = [];
+  const started: string[] = [];
+  const run = async (): Promise<void> => {
+    while (true) {
+      const frame = await commands.read();
+      for (const cmd of frame.get(task.COMMAND_CHANNEL_NAME).parseJSON(task.commandZ)) {
+        const [t] = await client.tasks.retrieve({ key: { eq: cmd.task } });
+        if (t?.rack !== r.key) continue;
+        if (!running) lost.push(cmd.type);
+        else if (cmd.type === "start") {
+          started.push(t.name);
+          await client.statuses.set({
+            owner: t.resourceID,
+            name: t.name,
+            variant: "success",
+            message: "Started task",
+            details: { task: t.key, rack: r.key, running: true, cmd: cmd.key },
+          });
+        }
+      }
+    }
+  };
+  // The read fails once the spec closes the stream.
+  const done = run().catch(() => {});
+  /** Writes the status of the rack, as a heartbeat does. */
+  const report = async (
+    stat: Partial<rack.Status> & { details: rack.StatusDetails },
+  ): Promise<void> => {
+    await client.statuses.set({
+      name: r.name,
+      variant: "success",
+      message: "Driver is running",
+      time: TimeStamp.now(),
+      ...stat,
+      owner: rack.resourceID(r.key),
+    });
+  };
+  return {
+    key: r.key,
+    lost,
+    started,
+    report,
+    beat: async () => {
+      running = true;
+      await report({ details: { running: true } });
+    },
+    close: async () => {
+      commands.close();
+      await done;
+    },
+  };
+};
+
+describe("create", () => {
+  let driver: Awaited<ReturnType<typeof openDriver>>;
+
+  const open = async (options: Partial<CreateOptions>) =>
+    await create(client, { simulator, sequence }, { driver: driver.key, ...options });
+
+  afterEach(async () => {
+    await driver.close();
+    await client.arcs.delete([KEYS.simulator, KEYS.sequence]);
+    await client.panels.delete(KEYS.panel);
+    await client.schematics.delete(KEYS.schematic);
+    await client.linePlots.delete(KEYS.linePlot);
+    await client.projects.delete(KEYS.project);
+    await client.racks.delete(driver.key);
+  });
+
+  it("should start the programs only after the Driver reports that it runs", async () => {
+    driver = await openDriver();
+    await driver.report({
+      variant: "loading",
+      message: "Driver is starting",
+      details: { running: false },
+    });
+    const limit = manualTimer();
+    const opened = open({ startTimer: limit.start });
+    void limit.started.then(driver.beat);
+    await opened;
+    expect(driver.lost).toEqual([]);
+    expect(driver.started).toEqual(["Tank simulator", "Press sequence"]);
+    expect(limit.starts()).toBe(1);
+  });
+
+  it("should start the programs when the Driver already runs", async () => {
+    driver = await openDriver();
+    await driver.beat();
+    await open({ startTimer: manualTimer().start });
+    expect(driver.started).toEqual(["Tank simulator", "Press sequence"]);
+  });
+
+  it.each<Pick<rack.Status, "variant" | "message">>([
+    { variant: "loading", message: "Driver is starting" },
+    { variant: "warning", message: "Driver not running" },
+  ])("should wait for the limit while the rack shows $message", async (stat) => {
+    driver = await openDriver();
+    await driver.report({ ...stat, details: { running: false } });
+    const limit = manualTimer();
+    const failed = expect(open({ startTimer: limit.start })).rejects.toThrow(NOT_READY);
+    await limit.started;
+    // A second report makes the wait read the status again before the limit.
+    await driver.report({ ...stat, details: { running: false } });
+    await client.racks.retrieve(driver.key);
+    limit.expire();
+    await failed;
+    expect(await exists(client)).toBe(false);
+  });
+
+  it.each<Pick<rack.Status, "variant" | "message"> & rack.StatusDetails>([
+    { variant: "disabled", message: "Driver disabled", running: false },
+    { variant: "error", message: "Driver needs an update", running: true },
+  ])("should fail at once with the status $message", async ({ running, ...stat }) => {
+    driver = await openDriver();
+    await driver.report({ ...stat, details: { running } });
+    await expect(open({ startTimer: manualTimer().start })).rejects.toThrow(
+      stat.message,
+    );
+    expect(await exists(client)).toBe(false);
+  });
+
+  it("should fail when the running Driver has no Arc integration", async () => {
+    driver = await openDriver([]);
+    await driver.beat();
+    await expect(open({ startTimer: manualTimer().start })).rejects.toThrow(
+      "No Driver can run Arc programs",
+    );
   });
 });
