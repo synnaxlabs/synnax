@@ -47,9 +47,33 @@ type guestSessions struct {
 	logins  int
 	// refusesKey is true for a Core that no longer takes the key of the other one.
 	refusesKey bool
+	// held gets a value for each login that waits until release closes.
+	held    chan struct{}
+	release chan struct{}
+}
+
+// holdLogins makes each login wait until the returned function is called.
+func (g *guestSessions) holdLogins() (release func()) {
+	g.Lock()
+	defer g.Unlock()
+	g.held, g.release = make(chan struct{}, 10), make(chan struct{})
+	release = sync.OnceFunc(func() { close(g.release) })
+	DeferCleanup(release)
+	return release
+}
+
+func (g *guestSessions) wait() {
+	g.Lock()
+	held, release := g.held, g.release
+	g.Unlock()
+	if held != nil {
+		held <- struct{}{}
+		<-release
+	}
 }
 
 func (g *guestSessions) refused() bool {
+	g.wait()
 	g.Lock()
 	defer g.Unlock()
 	return g.refusesKey
@@ -308,6 +332,17 @@ var _ = Describe("Pass", func() {
 			}),
 		)
 
+		It("Should not hold a header that this Core does not know",
+			func(ctx SpecContext) {
+				req := newRequest(ctx, http.MethodGet, "file", "")
+				req.Header.Set("X-Forwarded-Access-Token", "secret")
+				req.Header.Set("Idempotency-Key", `"a"`)
+				Expect(string(send(req).Body)).To(SatisfyAll(
+					ContainSubstring(`Idempotency-Key: "a"`),
+					Not(ContainSubstring("secret")),
+				))
+			})
+
 		DescribeTable("Should be refused when its path leaves the API",
 			func(ctx SpecContext, path string) {
 				Expect(refusal(ctx, path)).To(SatisfyAll(
@@ -440,6 +475,21 @@ var _ = Describe("Pass", func() {
 			))
 		})
 
+		It("Should do no more than the session here can", func(ctx SpecContext) {
+			channels := resource.ID{Type: resource.TypeChannel}
+			grant(ctx, access.ActionRetrieve, channels)
+			grant(ctx, access.ActionCreate, channels)
+			allowed := []auth.Permission{{
+				Types:   []resource.Type{resource.TypeChannel},
+				Actions: []access.Action{access.ActionRetrieve},
+			}}
+			session.Scope = &auth.Scope{
+				Name: "Alice, through Core C", Permissions: allowed,
+			}
+			call(ctx)
+			Expect(a.guests.scopes()).To(ConsistOf(HaveField("Permissions", allowed)))
+		})
+
 		It("Should serve all calls of the person", func(ctx SpecContext) {
 			var calls sync.WaitGroup
 			for range 10 {
@@ -452,20 +502,56 @@ var _ = Describe("Pass", func() {
 			Expect(a.guests.count()).To(Equal(1))
 		})
 
+		It("Should serve the other calls when the first one is canceled",
+			func(ctx SpecContext) {
+				release := a.guests.holdLogins()
+				first, cancel := context.WithCancel(ctx)
+				defer cancel()
+				canceled := make(chan error, 1)
+				go func() {
+					_, err := httptestutil.Send(
+						http.DefaultTransport.RoundTrip,
+						newRequest(first, http.MethodPost, "channel/retrieve", "{}"),
+					)
+					canceled <- err
+				}()
+				Eventually(a.guests.held).Should(Receive())
+				served := make(chan int, 1)
+				go func() {
+					defer GinkgoRecover()
+					served <- call(ctx).StatusCode
+				}()
+				Consistently(served).ShouldNot(Receive())
+				cancel()
+				Eventually(canceled).Should(Receive(MatchError(context.Canceled)))
+				release()
+				Eventually(served).Should(Receive(Equal(http.StatusOK)))
+				Expect(a.guests.count()).To(Equal(1))
+			}, SpecTimeout(30*time.Second))
+
 		It("Should be another one after a change of the role", func(ctx SpecContext) {
 			call(ctx)
 			grant(ctx, access.ActionRetrieve, resource.ID{Type: resource.TypeChannel})
 			call(ctx)
-			Expect(a.guests.scopes()).To(ConsistOf(
+			Eventually(a.guests.scopes).Should(ConsistOf(
 				HaveField("Permissions", HaveLen(1)),
 			))
 			Expect(a.guests.count()).To(Equal(2))
 		})
 
 		It("Should end after an hour without a call", func(ctx SpecContext) {
+			// The call ends after its answer reached the person.
+			waitIdle := func() {
+				GinkgoHelper()
+				Eventually(b.clock.Deadlines).Should(ContainElement(
+					BeTemporally("==", b.clock.Now().Add(time.Hour)),
+				))
+			}
 			call(ctx)
+			waitIdle()
 			b.clock.Advance(59 * time.Minute)
 			call(ctx)
+			waitIdle()
 			b.clock.Advance(59 * time.Minute)
 			Consistently(a.guests.scopes).Should(HaveLen(1))
 			b.clock.Advance(time.Minute)
@@ -505,6 +591,16 @@ var _ = Describe("Pass", func() {
 			exchange(other, "still")
 		}, SpecTimeout(30*time.Second))
 
+		It("Should keep its session for longer than an hour", func(ctx SpecContext) {
+			c := stream(ctx)
+			a.api = echo
+			call(ctx)
+			b.clock.Advance(2 * time.Hour)
+			Consistently(a.guests.scopes).Should(HaveLen(1))
+			exchange(c, "still")
+			Expect(a.guests.count()).To(Equal(1))
+		}, SpecTimeout(30*time.Second))
+
 		It("Should open at once after the other Core ended the session",
 			func(ctx SpecContext) {
 				call(ctx)
@@ -535,6 +631,24 @@ var _ = Describe("Pass", func() {
 				Not(MatchError(auth.ErrAuth)),
 			))
 		})
+
+		It("Should fail with each other call that waits for the login",
+			func(ctx SpecContext) {
+				release := a.guests.holdLogins()
+				refused := make(chan error, 10)
+				for range cap(refused) {
+					go func() {
+						defer GinkgoRecover()
+						refused <- refusal(ctx, "channel/retrieve")
+					}()
+				}
+				Eventually(a.guests.held).Should(Receive())
+				a.guests.refuseKey()
+				release()
+				for range cap(refused) {
+					Eventually(refused).Should(Receive(MatchError(link.ErrDown)))
+				}
+			}, SpecTimeout(30*time.Second))
 
 		It("Should fail with ErrDown while the link is down", func(ctx SpecContext) {
 			a.line.cut()

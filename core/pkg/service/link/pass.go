@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"maps"
 	nethttp "net/http"
 	"net/http/httputil"
 	"net/textproto"
@@ -89,6 +90,7 @@ func (s *Service) Pass(
 		},
 		FlushInterval: -1,
 		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.Out.Header = keepHeaders(pr.Out.Header, requestHeaders)
 			http.DropCredentials(pr.Out)
 			target.RawQuery = pr.Out.URL.RawQuery
 			pr.Out.URL, pr.Out.Host = target, ""
@@ -141,6 +143,23 @@ func passedURL(path string) (*url.URL, error) {
 	return target, nil
 }
 
+// requestHeaders are the headers of a request that reach the other Core. Another one
+// could hold a secret of the person, such as the token that a login proxy adds.
+var requestHeaders = []string{
+	"Accept",
+	"Accept-Encoding",
+	"Content-Encoding",
+	"Content-Length",
+	"Content-Type",
+	"Idempotency-Key",
+	"Connection",
+	"Upgrade",
+	"Sec-Websocket-Extensions",
+	"Sec-Websocket-Key",
+	"Sec-Websocket-Protocol",
+	"Sec-Websocket-Version",
+}
+
 // passedHeaders are the headers of an answer that reach the person. The others could
 // act on the address of this Core, as Set-Cookie and Location do.
 var passedHeaders = []string{
@@ -175,20 +194,10 @@ func (t passTransport) RoundTrip(r *nethttp.Request) (*nethttp.Response, error) 
 	// The body adds trailers to res, so they never reach the copy.
 	passed := *res
 	passed.Request, passed.Trailer = r, nil
-	passed.Header = make(nethttp.Header)
-	keep := func(names []string) {
-		for _, name := range names {
-			if values := res.Header.Values(name); len(values) > 0 {
-				passed.Header[textproto.CanonicalMIMEHeaderKey(name)] = slices.Clone(
-					values,
-				)
-			}
-		}
-	}
-	keep(passedHeaders)
+	passed.Header = keepHeaders(res.Header, passedHeaders)
 	switch res.StatusCode {
 	case nethttp.StatusSwitchingProtocols:
-		keep(upgradeHeaders)
+		maps.Copy(passed.Header, keepHeaders(res.Header, upgradeHeaders))
 	case nethttp.StatusBadRequest:
 		var refused bool
 		if refused, passed.Body = readRefusal(res.Body); refused {
@@ -196,6 +205,17 @@ func (t passTransport) RoundTrip(r *nethttp.Request) (*nethttp.Response, error) 
 		}
 	}
 	return &passed, nil
+}
+
+// keepHeaders returns the headers of h that names holds.
+func keepHeaders(h nethttp.Header, names []string) nethttp.Header {
+	kept := make(nethttp.Header, len(names))
+	for _, name := range names {
+		if values := h.Values(name); len(values) > 0 {
+			kept[textproto.CanonicalMIMEHeaderKey(name)] = slices.Clone(values)
+		}
+	}
+	return kept
 }
 
 // readRefusal reports whether body holds an error that refuses the token of a call. It

@@ -12,6 +12,7 @@ import {
   type Middleware,
   type Next,
   type UnaryClient,
+  Unreachable,
   viaTLSProxy,
 } from "@synnaxlabs/freighter";
 import { errors, url, zod } from "@synnaxlabs/x";
@@ -746,6 +747,17 @@ export class Client {
           const ended = new SessionEndedError(parsed.message, { cause: parsed });
           if (generation === this.generation) this.observer.onFailure?.(ended);
           throw ended;
+        }
+        // A Core that passes a stream on refuses it before the socket opens, and the
+        // runtime hides the reason. A call logs in again, or throws the reason.
+        if (
+          this.loadToken != null &&
+          reqCtx.protocol === "websocket" &&
+          Unreachable.matches(parsed) &&
+          retries === 0
+        ) {
+          await this.renew();
+          return await attempt(reqCtx, next, retries + 1);
         }
         if (!cookieLost && !RETRY_ON.some((e) => e.matches(parsed))) throw parsed;
         if (retries < MAX_RETRIES) {

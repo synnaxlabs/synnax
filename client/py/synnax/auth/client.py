@@ -104,7 +104,8 @@ class Client:
     """
 
     client: UnaryClient
-    proof: Proof
+    # None for a client that shares the session of another one.
+    proof: Proof | None
     token: str
     session: Session | None
     user: User | None
@@ -114,12 +115,13 @@ class Client:
         self,
         *,
         transport: UnaryClient,
-        proof: Proof,
+        proof: Proof | None = None,
         load_token: Callable[[], str] | None = None,
     ) -> None:
         """
-        :param load_token: Loads the token of a session to resume on each login, in
-            place of the proof, for a client that shares the session of another one.
+        :param proof: The proof to log in with. Give either proof or load_token.
+        :param load_token: Loads the token of a session to resume on each login, for a
+            client that shares the session of another one.
         """
         self.client = transport
         self.proof = proof
@@ -151,7 +153,8 @@ class Client:
         if self._load_token is not None:
             self._resume(self._load_token())
             return
-        res = self._create_session()
+        assert self.proof is not None
+        res = self._create_session(self.proof)
         self.token = res.token
         self.session = res.session
         self.user = res.user
@@ -177,20 +180,20 @@ class Client:
         self.renew()
         return self.token
 
-    def _create_session(self) -> _SessionCreateResponse:
+    def _create_session(self, stored: Proof) -> _SessionCreateResponse:
         """Opens a session with the proof, or else with the first unanswered password
         that the Core accepts, which then changes places with the proof's.
         """
         # A busy Core checked no password, so the next login tries them all again.
         try:
-            return self._prove(self.proof)
+            return self._prove(stored)
         except Busy:
             raise
         except AuthError:
-            if not isinstance(self.proof, PasswordProof):
+            if not isinstance(stored, PasswordProof):
                 raise
             for i, candidate in enumerate(self._unanswered):
-                proof = self.proof.model_copy(update={"password": candidate})
+                proof = stored.model_copy(update={"password": candidate})
                 try:
                     res = self._prove(proof)
                 except Busy:
@@ -199,7 +202,7 @@ class Client:
                     continue
                 # A change that the Core still applies can end this session later, so
                 # the other password stays a candidate.
-                self._unanswered[i] = self.proof.password
+                self._unanswered[i] = stored.password
                 self.proof = proof
                 return res
             raise

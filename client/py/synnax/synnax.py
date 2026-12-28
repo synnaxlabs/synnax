@@ -325,13 +325,17 @@ class Synnax(framer.Client):
             replayable=replayable.allows,
             linked=_linked,
         )
+        proof: auth.Proof | None
+        if _linked is not None:
+            # The linked Core must never get the login of the person on this one.
+            proof = None
+        elif opts.api_key:
+            proof = auth.APIKeyProof(key=opts.api_key)
+        else:
+            proof = auth.PasswordProof(username=opts.username, password=opts.password)
         auth_client = auth.Client(
             transport=transport.unary,
-            proof=(
-                auth.APIKeyProof(key=opts.api_key)
-                if opts.api_key
-                else auth.PasswordProof(username=opts.username, password=opts.password)
-            ),
+            proof=proof,
             load_token=None if _linked is None else _linked.client.auth.live_token,
         )
         transport.use(auth_client.middleware())
@@ -488,7 +492,7 @@ class Synnax(framer.Client):
         return kafka_.Client(client=self._transport.unary)
 
     @_Lazy
-    def links(self) -> link.Client:
+    def links(self) -> "link.Client[Synnax]":
         """The client of the links from the Core to other Cores."""
         return link.Client(client=self._transport.unary, connect=self._connect_link)
 

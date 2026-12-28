@@ -8,7 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, Literal, overload
+from typing import Any, Literal, overload
 
 from pydantic import BaseModel, Field
 
@@ -33,9 +33,6 @@ from synnax.util import (
 )
 from x.lists import normalize
 
-if TYPE_CHECKING:
-    from synnax.synnax import Synnax
-
 SET_CHANNEL = "sy_core_link_set"
 DELETE_CHANNEL = "sy_core_link_delete"
 
@@ -48,8 +45,9 @@ class _CreateResponse(BaseModel):
     links: list[Link] = Field(default_factory=list)
 
 
-class Client:
-    """Creates, retrieves, edits, and deletes links from a Core to other Cores."""
+class Client[C]:
+    """Creates, retrieves, edits, and deletes links from a Core to other Cores. C is the
+    client of a whole Core that open returns."""
 
     _client: UnaryClient
 
@@ -57,12 +55,12 @@ class Client:
         self,
         *,
         client: UnaryClient,
-        connect: Callable[[Key], "Synnax"],
+        connect: Callable[[Key], C],
     ) -> None:
         self._client = client
         self._connect = connect
 
-    def open(self, link: Key | str) -> "Synnax":
+    def open(self, link: Key | str) -> C:
         """Opens a client of the Core that a link leads to. This Core passes its calls
         on, and they can do what both the caller here and the user of the link can. Its
         own links lead one Core further.

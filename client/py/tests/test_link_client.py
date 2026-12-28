@@ -184,6 +184,12 @@ class TestOpenLink:
         """Should call the linked Core as the user of the link."""
         assert linked.auth.subject == sy.user.resource_id(visitor.key)
 
+    def test_no_proof(self, linked: sy.Synnax) -> None:
+        """Should never give the linked Core the login of the person on this one."""
+        assert linked.auth.proof is None
+        with pytest.raises(sy.ValidationError):
+            linked.auth.rotate_api_key()
+
     def test_open_by_name(self, client: sy.Synnax, key: link.Key) -> None:
         """Should open a link by its name, and read its own links."""
         name = client.links.retrieve(key).name
