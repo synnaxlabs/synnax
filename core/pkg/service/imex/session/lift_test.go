@@ -112,6 +112,7 @@ var _ = Describe("Files of an older version", func() {
 	) {
 		// A person makes the project and the values of the secrets.
 		c.createSecret(ctx, "PLC password", "hunter2")
+		c.createSecret(ctx, "pagerduty alert routing key", "0123456789abcdef")
 		stand := c.createProject(ctx, "Stand 3")
 		units := []session.Unit{
 			{Files: map[string]string{}, Commit: firstCommit},
