@@ -16,6 +16,7 @@ import {
   type enumeration,
   icd,
   mqtt,
+  type scale,
   type Synnax,
 } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
@@ -76,9 +77,10 @@ import {
 } from "@/feature/mqtt/task/types";
 import { wrapForm } from "@/feature/mqtt/task/wrapForm";
 import { CSS } from "@/platform/css";
-import type { Device as PlatformDevice } from "@/platform/device";
+import type { Device } from "@/platform/device";
 import { Empty } from "@/platform/empty";
 import { ICD } from "@/platform/icd";
+import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<ReadSchemas>>();
@@ -733,8 +735,10 @@ const addTopics = async ({
   const requests: batch.Request[] = [
     ...(enumerations.length === 0
       ? []
-      : [client.enumerations.createRequest(enumerations)]),
-    ...(created == null ? [] : [client.icds.createRequest(created.icd)]),
+      : [client.enumerations.createRequest(enumerations, { renameIfTaken: true })]),
+    ...(created == null
+      ? []
+      : [client.icds.createRequest(created.icd, { renameIfTaken: true })]),
     ...[...actions].map(([key, pending]) => client.icds.dispatchRequest(key, pending)),
   ];
   if (requests.length > 0) await client.batch.send(requests);
@@ -837,8 +841,8 @@ const LastPayload = ({ topic, ...rest }: LastPayloadProps) => (
   />
 );
 
-interface FieldDetailsProps extends MessagePanelProps {
-  field: ICD.TreeField;
+interface FieldDetailsProps
+  extends MessagePanelProps, Pick<ICD.FieldDetailsProps, "field" | "scales"> {
   /** The listen of the topic, when it listens. */
   lastPayload?: ICD.LastPayloadState;
 }
@@ -977,6 +981,12 @@ const tagField = (
   dataType: entry.dataType,
 });
 
+/** @returns the scale of each tag and of each field of entries that has one. */
+const scalesOf = (entries: ReadEntry[]): scale.Key[] => [
+  ...ICD.scalesOf(entries.filter(isPlain)),
+  ...Scale.keysOf(entries.filter((e) => e.type === "sparkplug")),
+];
+
 interface TagDetailsProps {
   path: deep.Path<SparkplugReadEntry>;
   device: StoredBroker;
@@ -984,8 +994,17 @@ interface TagDetailsProps {
 
 const TagDetails: FC<TagDetailsProps> = ({ path, device }) => {
   const entry = PForm.useFieldValue(path);
+  const entries = PForm.useFieldValue(root.config.entries);
   const plan = useContext(TagPlansContext).get(entry.key);
   const planned = plan == null ? undefined : Task.newChannelName(plan, entry.key);
+  const defaultName = planned ?? sparkplugChannelName(device.name, entry);
+  const name = planned ?? (primitive.isNonZero(entry.name) ? entry.name : defaultName);
+  const { set } = PForm.useContext();
+  // A new channel keeps the fraction of its scaled values. The user can pick another
+  // data type after.
+  const handleScaled = () => {
+    if (entry.channel === 0) set(path.dataType, "float64");
+  };
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
       <PForm.Sections>
@@ -996,7 +1015,7 @@ const TagDetails: FC<TagDetailsProps> = ({ path, device }) => {
           <Task.ChannelNameField
             channel={entry.channel}
             namePath={path.name}
-            defaultName={planned ?? sparkplugChannelName(device.name, entry)}
+            defaultName={defaultName}
             plannedName={planned}
             skipped={entry.disabled}
           />
@@ -1006,6 +1025,16 @@ const TagDetails: FC<TagDetailsProps> = ({ path, device }) => {
             hideDataTypes={SPARKPLUG_HIDDEN_DATA_TYPES}
           />
         </PForm.Section>
+        {Scale.shows(entry) && (
+          <Scale.Section
+            path={path.scale}
+            rawPath={path.raw}
+            channel={entry.channel}
+            defaultName={name}
+            scales={scalesOf(entries)}
+            onScaled={handleScaled}
+          />
+        )}
       </PForm.Sections>
     </Flex.Box>
   );
@@ -1266,6 +1295,7 @@ const Entries: FC<EntriesProps> = ({
         format={entryFormat}
         device={device}
         lastPayload={lastPayload}
+        scales={scalesOf(entries)}
       />
     );
   } else if (entry != null && current?.kind === "message" && entryFormat != null) {
@@ -1418,7 +1448,7 @@ const Plans = ({ device, children }: PlansProps): ReactElement => {
   );
 };
 
-const Content = ({ device }: PlatformDevice.TaskFormContentProps<StoredBroker>) => {
+const Content = ({ device }: Device.TaskFormContentProps<StoredBroker>) => {
   const entries = PForm.useFieldValue(root.config.entries);
   const [selected, setSelected] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string[]>(() =>
@@ -1562,7 +1592,10 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
 
 const useRedeployTooltip = () => {
   const entries = PForm.useFieldValue(root.config.entries);
-  return ICD.useRedeployTooltip(entries.filter(isPlain).map(({ icd }) => icd));
+  return ICD.useRedeployTooltip(
+    entries.filter(isPlain).map(({ icd }) => icd),
+    { scales: scalesOf(entries) },
+  );
 };
 
 export const Read = Task.wrapForm({
@@ -1572,5 +1605,9 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "mqtt_read",
   onConfigure,
+  inputs: ({ entries }) => [
+    ...ICD.readInputs(entries.filter(isPlain)),
+    ...Task.readInputs(entries.filter((e) => e.type === "sparkplug")),
+  ],
   useRedeployTooltip,
 });

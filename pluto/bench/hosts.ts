@@ -9,7 +9,7 @@
 
 import { spawnSync } from "node:child_process";
 import os from "node:os";
-import { setTimeout as sleep } from "node:timers/promises";
+import { setTimeout } from "node:timers/promises";
 
 /** What the driver reads from the host before and after each pass. */
 export interface HostState {
@@ -50,7 +50,7 @@ const createMacOS = (): Host => {
       while (true) {
         if (ciRunning()) lastCI = Date.now();
         if (Date.now() - lastCI >= QUIET_MS) return;
-        await sleep(POLL_MS);
+        await setTimeout(POLL_MS);
       }
     },
     read: () => ({ load: os.loadavg()[0], ci: ciRunning(), busiest: [] }),

@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -26,6 +27,7 @@
 
 #include "client/cpp/http/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
+#include "client/cpp/scale/testutil/testutil.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/defer/defer.h"
@@ -33,6 +35,7 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/common/tare.h"
 #include "driver/errors/errors.h"
 #include "driver/http/device/device.h"
 #include "driver/http/errors/errors.h"
@@ -151,6 +154,7 @@ Endpoint create_message_endpoint(
         payload
     );
     auto ep = message_endpoint(path, std::move(payload), std::move(channels), sent);
+    ep.ic.name += " " + ep.ic.key.to_string();
     EXPECT_NIL(client.icds.create(ep.ic));
     return ep;
 }
@@ -877,7 +881,7 @@ TEST(HTTPReadTask, WarnsWhenTheTimestampStalls) {
     EXPECT_EQ(res.warning.message, "Failed to read some data");
     EXPECT_EQ(
         res.warning.description,
-        "The timestamps of time have not increased for 0ns or more, so the Driver drops their samples. "
+        "The timestamps of time have not increased for 0s or more, so the Driver drops their samples. "
         "Check that the device updates its clock (/api/data)"
     );
 }
@@ -966,13 +970,54 @@ TEST(HTTPReadTask, WriterConfigHoldsEachChannelOfEachEndpoint) {
         })
     );
     std::vector<synnax::channel::Key> tared;
-    for (const auto &ch: source->channels())
-        tared.push_back(ch.key);
+    for (const auto &input: source->inputs())
+        tared.push_back(input.ch.key);
     std::ranges::sort(tared);
     EXPECT_EQ(
         tared,
         std::vector<synnax::channel::Key>({a.channels[0].key, b.channels[0].key})
     );
+}
+
+/// @brief it should end the tare of a channel when the device, the request, or where
+/// the reply holds the value changes, and keep it for a new name or rate.
+TEST(HTTPReadTask, TareEndsWithTheSettings) {
+    const auto hash_of = [](const Endpoint &ep, const ReadTaskConfig &cfg) {
+        auto endpoints = ASSERT_NIL_P(build_endpoints(resources_of(ep), cfg.endpoints));
+        const auto [source, _] = make_source(
+            std::move(endpoints),
+            cfg,
+            "http://localhost:0"
+        );
+        return common::hash(source->inputs().at(0));
+    };
+    const auto ep = local_endpoint(
+        "/a",
+        {.parameters = {parameter("unit", "query", "kPa")}}
+    );
+    const auto cfg = create_config({ep});
+    const auto before = hash_of(ep, cfg);
+    auto moved = cfg;
+    moved.device = x::uuid::create();
+    EXPECT_NE(hash_of(ep, moved), before);
+    auto asks = ep;
+    asks.ic.messages[0].http.value().parameters[0].default_ = "psi";
+    EXPECT_NE(hash_of(asks, cfg), before);
+    const auto edit_field =
+        [&](const std::function<void(synnax::icd::FloatJSONField &)> &edit) {
+            auto out = ep;
+            auto &payload = std::get<synnax::icd::JSONPayload>(
+                out.ic.messages[1].payload
+            );
+            edit(std::get<synnax::icd::FloatJSONField>(payload.fields[0]));
+            return out;
+        };
+    const auto other = edit_field([](auto &f) { f.pointer = "/other"; });
+    EXPECT_NE(hash_of(other, cfg), before);
+    const auto renamed = edit_field([](auto &f) { f.name = "PT-1"; });
+    auto faster = cfg;
+    faster.rate = x::telem::Rate(5000);
+    EXPECT_EQ(hash_of(renamed, faster), before);
 }
 
 namespace {
@@ -1354,7 +1399,7 @@ TEST(HTTPReadTask, HTTPSRepeatedReads) {
 }
 
 /// @brief it should POST to an HTTPS endpoint and read the response.
-TEST(HTTPReadTask, HTTPSPOSTWithBody) {
+TEST(HTTPReadTask, HTTPSPostWithBody) {
     testutil::Server server(secure({{
         .method = Method::POST,
         .path = "/api/query",
@@ -2099,7 +2144,7 @@ TEST(HTTPReadTask, BuildEndpointsReadsEachEndpoint) {
     const auto b = create_float_endpoint(client, "/b", "/v");
     auto endpoints = ASSERT_NIL_P(build_endpoints(client, {a.endpoint, b.endpoint}));
     ASSERT_EQ(endpoints.readers.size(), 2);
-    EXPECT_EQ(endpoints.channels.at(b.channels[0].key).name, b.channels[0].name);
+    EXPECT_EQ(endpoints.inputs.at(b.channels[0].key).ch.name, b.channels[0].name);
     const x::telem::Timestamp received(1000);
     x::telem::Frame fr;
     ASSERT_EQ(
@@ -2111,6 +2156,33 @@ TEST(HTTPReadTask, BuildEndpointsReadsEachEndpoint) {
     EXPECT_FALSE(fr.contains(a.channels[0].key));
     ASSERT_EQ(endpoints.requests.size(), 2);
     EXPECT_EQ(endpoints.requests[1].config.path, "/b");
+}
+
+/// @brief it should read a field with a scale as float64 and bind the curve of the
+/// scale to its channel, and refuse a scale that the Core does not hold.
+TEST(HTTPReadTask, BuildEndpointsBindsScales) {
+    auto client = new_test_client();
+    const auto scale = synnax::scale::testutil::line(2);
+    auto ep = create_endpoint(
+        client,
+        "/a",
+        {{field<synnax::icd::FloatJSONField>("/v"), x::telem::INT16_T}}
+    );
+    ep.endpoint.messages[0].bindings[0].scale = scale.key;
+    client.scales = synnax::scale::testutil::client({});
+    ASSERT_OCCURRED_AS_P(
+        build_endpoints(client, {ep.endpoint}),
+        driver::errors::CONFIGURATION_ERROR
+    );
+    client.scales = synnax::scale::testutil::client({scale});
+    auto endpoints = ASSERT_NIL_P(build_endpoints(client, {ep.endpoint}));
+    const auto key = ep.channels[0].key;
+    EXPECT_TRUE(endpoints.inputs.at(key).curve.has_value());
+    x::telem::Frame fr;
+    ASSERT_NIL_P(
+        endpoints.readers[0].read(bytes(R"({"v": 2.5})"), x::telem::Timestamp(1000), fr)
+    );
+    EXPECT_EQ(fr.at<double>(key, 0), 2.5);
 }
 
 /// @brief it should build the request of an endpoint from its request message, with

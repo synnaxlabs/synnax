@@ -110,8 +110,8 @@ type Graph struct {
 	cfg    Config
 	nodes  map[channel.Key]*node
 	groups map[int]*group
-	// examined holds every channel the graph has read, including ones that a failed
-	// Add or Update left out.
+	// examined holds the channels that the graph read since the last call of
+	// TakeExamined, including ones that a failed Add or Update left out.
 	examined    set.Set[channel.Key]
 	nextGroupID int
 }
@@ -232,7 +232,8 @@ func (g *Graph) link(ctx context.Context, n *node, mod compiler.Module) error {
 }
 
 // reads returns true when source is target, or reads it directly or through other
-// channels of the graph.
+// channels of the graph. It examines the channels between them, since an edit of any
+// one can end the read.
 func (g *Graph) reads(source, target channel.Key) bool {
 	visited := make(set.Set[channel.Key])
 	var visit func(channel.Key) bool
@@ -254,7 +255,11 @@ func (g *Graph) reads(source, target channel.Key) bool {
 		// Update.
 		return slices.ContainsFunc(n.calcDeps, visit)
 	}
-	return visit(source)
+	if !visit(source) {
+		return false
+	}
+	g.examined.Add(visited.Slice()...)
+	return true
 }
 
 // resolveBase sets the base dependencies of n from its reads and those of its
@@ -287,7 +292,7 @@ func (g *Graph) Update(
 	if err != nil {
 		return errors.Wrapf(err, "failed to compile calculated channel %s", ch)
 	}
-	dependents := g.dependents(ch.Key())
+	dependents := g.Dependents(ch.Key())
 	if old := n.module; old.Channel.DataType != mod.Channel.DataType ||
 		!sameClock(old, mod) {
 		if err = g.recompile(ctx, dependents); err != nil {
@@ -345,9 +350,10 @@ func (g *Graph) recompile(ctx context.Context, keys channel.Keys) error {
 	return nil
 }
 
-// dependents returns the channels that read root, directly or through other calculated
-// channels, dependencies first.
-func (g *Graph) dependents(root channel.Key) channel.Keys {
+// Dependents returns the calculated channels that read root, a calculated channel,
+// directly or through others, dependencies first. It returns none for a channel that
+// the graph does not hold.
+func (g *Graph) Dependents(root channel.Key) channel.Keys {
 	found := make(set.Set[channel.Key])
 	for queue := (channel.Keys{root}); len(queue) > 0; queue = queue[1:] {
 		for key, n := range g.nodes {
@@ -504,9 +510,13 @@ func (g *Graph) modules(keys set.Set[channel.Key]) []compiler.Module {
 	})
 }
 
-// Examined returns the keys of every channel that the graph has read since it was
-// created, including ones that a failed Add or Update left out.
-func (g *Graph) Examined() set.Set[channel.Key] { return g.examined.Copy() }
+// TakeExamined returns the keys of the channels that the graph read since the last call
+// of TakeExamined, including ones that a failed Add or Update left out.
+func (g *Graph) TakeExamined() set.Set[channel.Key] {
+	examined := g.examined
+	g.examined = make(set.Set[channel.Key])
+	return examined
+}
 
 // CalculatedKeys returns the keys of all calculated channels that the graph holds.
 func (g *Graph) CalculatedKeys() set.Set[channel.Key] {
@@ -633,7 +643,7 @@ func (g *Graph) compile(
 	// An expression that analyzes can still fail to compile, and a change to a channel
 	// it reads can repair it.
 	if result, analyzeErr := compiler.NewAnalyzer(
-		resolver.New(g.cfg.Channel, g.cfg.DB),
+		resolver.ByReader(g.cfg.Channel, g.cfg.DB),
 		g.cfg.DB,
 	).WithChannels(g.cfg.Channel, nil).AnalyzeExpression(
 		ctx,

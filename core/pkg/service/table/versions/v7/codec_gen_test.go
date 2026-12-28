@@ -18,8 +18,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
-	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
-	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
+	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
+	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/table/versions/v7"
@@ -250,16 +250,13 @@ var _ = Describe("Codec", func() {
 					X: spatial.XCenterLocation("left"),
 					Y: spatial.YCenterLocation("top"),
 				}),
-				StalenessColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
-				}}),
 				Sparkline: v7.Sparkline{
 					Visible:        false,
 					Overlaid:       true,
 					Style:          v7.SparklineStyle("line"),
 					RedlineVisible: true,
-					TimeSpan:       telem.TimeSpan(13),
-					Channels:       []channel.Key{channel.Key(14)},
+					TimeSpan:       telem.TimeSpan(11),
+					Channels:       []channel.Key{channel.Key(12)},
 				},
 			}}),
 			Entry("button variant", v7.CellConfig{Variant: v7.ButtonCellConfig{ButtonConfig: fullyPopulatedButtonConfig, Label: "test_1"}}),
@@ -957,16 +954,13 @@ func FuzzDecodeCellConfig(f *testing.F) {
 				X: spatial.XCenterLocation("left"),
 				Y: spatial.YCenterLocation("top"),
 			}),
-			StalenessColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
-			}}),
 			Sparkline: v7.Sparkline{
 				Visible:        false,
 				Overlaid:       true,
 				Style:          v7.SparklineStyle("line"),
 				RedlineVisible: true,
-				TimeSpan:       telem.TimeSpan(13),
-				Channels:       []channel.Key{channel.Key(14)},
+				TimeSpan:       telem.TimeSpan(11),
+				Channels:       []channel.Key{channel.Key(12)},
 			},
 		}}
 		w := orc.NewWriter(0)

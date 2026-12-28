@@ -10,6 +10,7 @@
 package project_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -21,6 +22,24 @@ import (
 	"github.com/synnaxlabs/x/defaults"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+var _ = Describe("Changes", func() {
+	It("Should return the project that a commit creates", func(ctx SpecContext) {
+		var names []string
+		DeferCleanup(
+			db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+				for ch := range svc.Changes(c) {
+					names = append(names, ch.Value.Name)
+				}
+			}),
+		)
+		p := project.Project{Name: uuid.New().String()}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &p)
+		})).To(Succeed())
+		Expect(names).To(Equal([]string{p.Name}))
+	})
+})
 
 var _ = Describe("Idempotency", func() {
 	It("Should record the keys of a create in the index", func(ctx SpecContext) {
@@ -39,7 +58,7 @@ var _ = Describe("PlanDelete", func() {
 		ctx SpecContext,
 	) {
 		tx := DeferClose(db.OpenTx())
-		p := project.Project{Name: "stand_3"}
+		p := project.Project{Name: uuid.New().String()}
 		Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
 		l := defaults.Fill(log.Log{Project: &p.Key, Name: "events"})
 		Expect(logSvc.NewWriter(tx).Create(ctx, &l)).To(Succeed())

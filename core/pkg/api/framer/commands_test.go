@@ -45,7 +45,7 @@ var _ = Describe("Task commands", func() {
 		t := task.Task{
 			Type:   taskType,
 			Rack:   new(r.Key),
-			Name:   "Scanner",
+			Name:   uuid.New().String(),
 			Config: msgpack.EncodedJSON{},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -175,6 +175,12 @@ var _ = Describe("Task commands", func() {
 			Expect(send(ctx, denied, command(t, "test_connection", nil))).
 				To(MatchError(access.ErrDenied))
 		},
+		Entry(
+			"Logix",
+			"logix_scan",
+			resource.TypeLogixController,
+			resource.TypeModbusServer,
+		),
 		Entry(
 			"Modbus",
 			"modbus_scan",

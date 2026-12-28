@@ -44,6 +44,7 @@ from synnax.task.types_gen import (
     RetrieveRequest,
     RetrieveResponse,
     Status,
+    Tare,
     Where,
     WhereInput,
     resource_id,
@@ -57,9 +58,11 @@ from x.params import deprecate_positional
 
 class _CreateRequest(BaseModel):
     tasks: list[Payload]
+    rename_if_taken: bool = False
 
 
-_CreateResponse = _CreateRequest
+class _CreateResponse(BaseModel):
+    tasks: list[Payload]
 
 
 _RETRIEVE_ENDPOINT = "/task/retrieve"
@@ -94,6 +97,7 @@ class Task:
     type: str
     config: Mapping[str, object]
     config_hash: str
+    tares: Sequence[Tare]
     status: Status | None
     _cached_frame_client: framer.Client | None
 
@@ -107,6 +111,7 @@ class Task:
         type: str = "",
         config: Mapping[str, object] | None = None,
         config_hash: str = "",
+        tares: Sequence[Tare] = (),
         status: Status | None = None,
         internal: bool = False,
         _frame_client: framer.Client | None = None,
@@ -118,6 +123,7 @@ class Task:
         self.type = type
         self.config = config if config is not None else {}
         self.config_hash = config_hash
+        self.tares = tares
         self.internal = internal
         self.status = status
         self._cached_frame_client = _frame_client
@@ -150,6 +156,7 @@ class Task:
         self.type = task.type
         self.config = task.config
         self.config_hash = task.config_hash
+        self.tares = task.tares
         self._cached_frame_client = task._cached_frame_client
 
     @property
@@ -509,13 +516,16 @@ class Client:
         config: Mapping[str, object] | BaseModel | None = None,
         rack: rack_.Key | None = None,
         project: project_.Key | None = None,
+        rename_if_taken: bool = ...,
     ) -> Task: ...
 
     @overload
-    def create(self, tasks: Task) -> Task: ...
+    def create(self, tasks: Task, *, rename_if_taken: bool = ...) -> Task: ...
 
     @overload
-    def create(self, tasks: list[Task]) -> list[Task]: ...
+    def create(
+        self, tasks: list[Task], *, rename_if_taken: bool = ...
+    ) -> list[Task]: ...
 
     def create(
         self,
@@ -527,7 +537,27 @@ class Client:
         config: Mapping[str, object] | BaseModel | None = None,
         rack: rack_.Key | None = None,
         project: project_.Key | None = None,
+        rename_if_taken: bool = False,
     ) -> Task | list[Task]:
+        """Creates one task, or each of a list of tasks.
+
+        :param tasks: The task or the tasks to create. Without it, the other parameters
+            describe one task.
+        :param key: The key of the task. Defaults to a new key.
+        :param name: The name of the task.
+        :param type: The type of the task, such as "labjack_read".
+        :param config: The configuration of the task.
+        :param rack: The rack of the task. Defaults to the embedded rack that runs its
+            integration: the start of its type, before the first underscore.
+        :param project: The project that holds the task. Without it, the task is global.
+        :param rename_if_taken: Whether a task whose name is taken gets the first
+            free number, such as "Read pressures (1)". Without it, a taken name fails
+            the create.
+        :returns: The created task, or a list of them for a list.
+        :raises NotFoundError: If a task needs an embedded rack and none runs its
+            integration.
+        :raises ValidationError: If a task name is taken in its project, or in Global.
+        """
         is_single = True
         json_config: dict[str, JsonValue] = (
             to_jsonable_python(config, by_alias=True, exclude_none=True)
@@ -554,7 +584,7 @@ class Client:
             payloads = [t.to_payload() for t in tasks]
         for pld in payloads:
             self.maybe_assign_def_rack(pld, rack=rack)
-        req = _CreateRequest(tasks=payloads)
+        req = _CreateRequest(tasks=payloads, rename_if_taken=rename_if_taken)
         created = self._exec_create(req)
         sugared = self.sugar(created)
         return sugared[0] if is_single else sugared
@@ -591,8 +621,9 @@ class Client:
         :raises NotFoundError: If the task needs an embedded rack and none runs its
             integration.
         :raises ValidationError: If the config names a device that does not exist, if
-            the devices are on different racks, or if the task exists and the config has
-            a field that its type does not declare.
+            the devices are on different racks, if another task in the same project has
+            the name, or if the task exists and the config has a field that its type
+            does not declare.
         """
         task.write_bindings(self._client)
         pld = task.to_payload()
@@ -904,6 +935,7 @@ class Client:
                 type=t.type,
                 config=t.config,
                 config_hash=t.config_hash,
+                tares=t.tares,
                 internal=t.internal,
                 status=t.status,
                 _frame_client=self._frame_client,

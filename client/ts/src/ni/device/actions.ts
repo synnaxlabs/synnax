@@ -46,6 +46,7 @@ const documentZ = z.object({
   digitalInput: z.record(zod.uint16, digitalInputChannelsZ),
   digitalOutput: z.record(zod.uint16, digitalOutputChannelsZ),
   group: zod.nullToUndefined(z.string()),
+  project: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Device>, action: patch.Action): HandlerResult =>

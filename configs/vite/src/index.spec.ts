@@ -634,8 +634,12 @@ describe("lib", () => {
       ).rejects.toThrow("package.json exports do not match the namespaces");
     });
 
-    it("should leave the test utilities out of the published exports", () => {
-      const exports = { ...EXPORTS, "./testutil/core": TESTUTIL };
+    it("should leave internal and testutil entries out of the published exports", () => {
+      const exports = {
+        ...EXPORTS,
+        "./a/internal": TESTUTIL,
+        "./testutil/core": TESTUTIL,
+      };
       expect(Object.keys(publishedExports(exports))).toEqual([
         ".",
         "./package.json",

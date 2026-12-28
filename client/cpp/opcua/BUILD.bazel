@@ -20,6 +20,7 @@ cc_library(
     deps = [
         "//client/cpp/channel",
         "//client/cpp/opcua/server",
+        "//client/cpp/scale",
         "//client/cpp/task",
         "//x/cpp/json",
         "//x/cpp/telem",

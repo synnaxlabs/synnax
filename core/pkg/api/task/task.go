@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -110,6 +111,9 @@ type (
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
 		DispatchKey string `json:"dispatch_key"`
+		// RenameIfTaken gives a task whose name is taken the first free number, such as
+		// "Read pressures (1)". Without it, a taken name fails the create.
+		RenameIfTaken bool `json:"rename_if_taken"`
 	}
 	CreateResponse struct {
 		Tasks []task.Task `json:"tasks"`
@@ -170,6 +174,7 @@ func (s *Service) Create(
 ) (CreateResponse, error) {
 	if err := s.task.NewWriter(tx).
 		WithDispatchKey(req.DispatchKey).
+		WithRenameIfTaken(req.RenameIfTaken).
 		CreateMany(ctx, &req.Tasks); err != nil {
 		return CreateResponse{}, err
 	}
@@ -209,6 +214,26 @@ func (s *Service) Dispatch(
 		return DispatchResponse{}, errors.Skip(err, access.ErrDenied)
 	}
 	return DispatchResponse{Actions: computed}, nil
+}
+
+// TareRequest changes the tares of a single task.
+type TareRequest struct {
+	// Key is the key of the task.
+	Key task.Key `json:"key"`
+	// Tares are the tares to store, each in place of the one that its channel had.
+	Tares []task.Tare `json:"tares"`
+	// Clear holds the channels whose tares to remove.
+	Clear channel.Keys `json:"clear"`
+}
+
+// Tare stores and removes tares of a task in tx. The Driver that runs the task calls
+// it, so that the Core holds each tare before the task applies it.
+func (s *Service) Tare(
+	ctx context.Context,
+	tx gorp.Tx,
+	req TareRequest,
+) (struct{}, error) {
+	return struct{}{}, s.task.NewWriter(tx).Tare(ctx, req.Key, req.Tares, req.Clear)
 }
 
 var _ bind.Named = RetrieveRequest{}

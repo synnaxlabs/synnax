@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <chrono>
 #include <set>
 #include <string>
 
@@ -15,6 +16,7 @@
 #include "client/cpp/synnax.h"
 #include "client/cpp/task/proto.gen.h"
 #include "client/cpp/testutil/testutil.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/json/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
@@ -27,7 +29,7 @@ std::mt19937 gen_rand_task = random_generator("Task Tests");
 namespace synnax::task {
 namespace {
 /// @brief a pagerduty alert task with the given name that does not start on its own.
-Task alert_task(const std::string &name) {
+Task alert_task(const std::string &name = make_unique_channel_name("test_module")) {
     return Task{
         .name = name,
         .type = "pagerduty_alert",
@@ -41,14 +43,15 @@ TEST(TaskTests, testCreateTask) {
     auto client = new_test_client();
     auto r = rack::Rack{.name = "test_rack"};
     ASSERT_NIL(client.racks.create(r));
+    const auto name = make_unique_channel_name("test_module");
     auto m = Task{
-        .name = "test_module",
+        .name = name,
         .type = "pagerduty_alert",
         .config = x::json::json{{"auto_start", false}},
         .internal = false
     };
     ASSERT_NIL(r.tasks.create(m));
-    ASSERT_EQ(m.name, "test_module");
+    ASSERT_EQ(m.name, name);
     ASSERT_EQ(m.rack, r.key);
     ASSERT_FALSE(m.key.is_nil());
     ASSERT_FALSE(m.config_hash.empty());
@@ -60,14 +63,14 @@ TEST(TaskTests, testRetrieveTask) {
     auto r = rack::Rack{.name = "test_rack"};
     ASSERT_NIL(client.racks.create(r));
     auto t = Task{
-        .name = "test_module",
+        .name = make_unique_channel_name("test_module"),
         .type = "pagerduty_alert",
         .config = {{"auto_start", false}},
         .internal = false
     };
     ASSERT_NIL(r.tasks.create(t));
     const auto t2 = ASSERT_NIL_P(r.tasks.retrieve(t.key));
-    ASSERT_EQ(t2.name, "test_module");
+    ASSERT_EQ(t2.name, t.name);
     ASSERT_EQ(t.rack, r.key);
     ASSERT_EQ(t2.key, t.key);
 }
@@ -90,12 +93,12 @@ TEST(TaskTests, testRetrieveTaskByType) {
     const auto client = new_test_client();
     auto r = rack::Rack{.name = "test_rack"};
     ASSERT_NIL(client.racks.create(r));
-    auto t = alert_task("test_module");
+    auto t = alert_task();
     ASSERT_NIL(r.tasks.create(t));
     const auto t2 = ASSERT_NIL_P(
         r.tasks.retrieve({.type = "pagerduty_alert"}, x::filter::one)
     );
-    ASSERT_EQ(t2.name, "test_module");
+    ASSERT_EQ(t2.name, t.name);
     ASSERT_EQ(t.rack, r.key);
 }
 
@@ -129,11 +132,11 @@ TEST(TaskTests, testListTasks) {
     const auto client = new_test_client();
     auto r = rack::Rack{.name = "test_rack"};
     ASSERT_NIL(client.racks.create(r));
-    auto m = alert_task("test_module");
+    auto m = alert_task();
     ASSERT_NIL(r.tasks.create(m));
     const auto tasks = ASSERT_NIL_P(r.tasks.retrieve(Where{}));
     ASSERT_EQ(tasks.size(), 1);
-    ASSERT_EQ(tasks[0].name, "test_module");
+    ASSERT_EQ(tasks[0].name, m.name);
     ASSERT_EQ(tasks[0].rack, r.key);
     ASSERT_FALSE(tasks[0].key.is_nil());
 }
@@ -146,17 +149,18 @@ TEST(TaskTests, testRetrieveWhere) {
     ASSERT_NIL(client.racks.create(r));
     std::vector<Task> tasks;
     for (int i = 0; i < 3; ++i) {
-        auto t = alert_task("where_task_" + std::to_string(i));
+        auto t = alert_task(make_unique_channel_name("where_task"));
         ASSERT_NIL(r.tasks.create(t));
         tasks.push_back(t);
     }
     auto other = rack::Rack{.name = "other_rack"};
     ASSERT_NIL(client.racks.create(other));
-    auto off_rack = alert_task(tasks[0].name);
+    auto off_rack = alert_task();
     ASSERT_NIL(other.tasks.create(off_rack));
-    const auto retrieved = ASSERT_NIL_P(
-        r.tasks.retrieve(Where{.name = tasks[0].name} || Where{.key = tasks[1].key})
-    );
+    const auto retrieved = ASSERT_NIL_P(r.tasks.retrieve(
+        Where{.name = tasks[0].name} || Where{.name = off_rack.name} ||
+        Where{.key = tasks[1].key}
+    ));
     std::set<std::string> keys;
     for (const auto &t: retrieved)
         keys.insert(t.key.to_string());
@@ -171,7 +175,7 @@ TEST(TaskTests, testDeleteTask) {
     const auto client = new_test_client();
     auto r = rack::Rack{.name = "test_rack"};
     ASSERT_NIL(client.racks.create(r));
-    auto t = alert_task("test_module");
+    auto t = alert_task();
     ASSERT_NIL(r.tasks.create(t));
     ASSERT_NIL(r.tasks.del(t.key));
     ASSERT_OCCURRED_AS_P(r.tasks.retrieve(t.key), x::errors::NOT_FOUND);
@@ -183,7 +187,7 @@ TEST(TaskTests, testDispatch) {
     const auto client = new_test_client();
     auto r = rack::Rack{.name = "test_rack"};
     ASSERT_NIL(client.racks.create(r));
-    auto t = alert_task("test_module");
+    auto t = alert_task();
     ASSERT_NIL(r.tasks.create(t));
     ASSERT_NIL(r.tasks.dispatch(
         t.key,
@@ -195,6 +199,59 @@ TEST(TaskTests, testDispatch) {
     ASSERT_EQ(got.config.at("auto_start"), true);
     ASSERT_EQ(got.type, "pagerduty_alert");
     ASSERT_NE(got.config_hash, t.config_hash);
+}
+
+/// @brief it should store, replace, and remove the tares of a task, and keep its
+/// config hash.
+TEST(TaskTests, testTare) {
+    const auto client = new_test_client();
+    auto r = rack::Rack{.name = "test_rack"};
+    ASSERT_NIL(client.racks.create(r));
+    auto t = alert_task();
+    ASSERT_NIL(r.tasks.create(t));
+    std::vector<Tare> tares;
+    for (int i = 0; i < 2; i++) {
+        auto ch = channel::Channel{
+            .name = make_unique_channel_name("tared"),
+            .data_type = x::telem::FLOAT64_T,
+            .is_virtual = true,
+        };
+        ASSERT_NIL(client.channels.create(ch));
+        tares.push_back({
+            .channel = ch.key,
+            .offset = 1.5,
+            .input = "a1",
+            .time = x::telem::Timestamp(100),
+        });
+    }
+    ASSERT_NIL(client.tasks.tare(t.key, tares));
+    tares[1].offset = 3;
+    ASSERT_NIL(client.tasks.tare(t.key, {tares[1]}, {tares[0].channel}));
+    const auto got = ASSERT_NIL_P(r.tasks.retrieve(t.key));
+    ASSERT_EQ(got.tares.size(), 1);
+    EXPECT_EQ(got.tares[0].channel, tares[1].channel);
+    EXPECT_EQ(got.tares[0].offset, 3);
+    EXPECT_EQ(got.tares[0].input, "a1");
+    EXPECT_EQ(got.tares[0].time, x::telem::Timestamp(100));
+    EXPECT_EQ(got.config_hash, t.config_hash);
+}
+
+/// @brief it should give up on a tare at its deadline.
+TEST(TaskTests, testTareTimesOut) {
+    const auto client = new_test_client();
+    auto r = rack::Rack{.name = "test_rack"};
+    ASSERT_NIL(client.racks.create(r));
+    auto t = alert_task();
+    ASSERT_NIL(r.tasks.create(t));
+    ASSERT_OCCURRED_AS(
+        client.tasks.tare(
+            t.key,
+            {},
+            {1},
+            std::chrono::system_clock::now() - std::chrono::seconds(1)
+        ),
+        freighter::TIMEOUT
+    );
 }
 
 /// @brief it should return a not found error when it dispatches to a task that does not
@@ -232,7 +289,7 @@ TEST(TaskTests, testCreateTaskWithStatus) {
     auto r = rack::Rack{.name = "test_rack"};
     ASSERT_NIL(client.racks.create(r));
     auto t = Task{
-        .name = "test_task_with_status",
+        .name = make_unique_channel_name("test_task_with_status"),
         .type = "pagerduty_alert",
         .config = {{"auto_start", false}},
         .status = Status{
@@ -249,7 +306,7 @@ TEST(TaskTests, testCreateTaskWithStatus) {
     };
     ASSERT_NIL(r.tasks.create(t));
     const auto t2 = ASSERT_NIL_P(r.tasks.retrieve(t.key, {.include_status = true}));
-    ASSERT_EQ(t2.name, "test_task_with_status");
+    ASSERT_EQ(t2.name, t.name);
     ASSERT_TRUE(t2.status.has_value());
     ASSERT_EQ(t2.status.value().variant, synnax::status::VARIANT_SUCCESS);
     ASSERT_EQ(t2.status.value().message, "Task is running");
@@ -289,7 +346,7 @@ TEST(TaskTests, testListTasksWithStatus) {
     auto r = rack::Rack{.name = "test_rack"};
     ASSERT_NIL(client.racks.create(r));
     auto t = Task{
-        .name = "test_task_list_status",
+        .name = make_unique_channel_name("test_task_list_status"),
         .type = "pagerduty_alert",
         .config = {{"auto_start", false}},
         .status = Status{
@@ -388,12 +445,12 @@ TEST(TaskTests, testRetrieveTasksByTypes) {
     const std::string type1 = "pagerduty_alert";
     const std::string type2 = "labjack_scan";
     auto t1 = Task{
-        .name = "task_by_type_1",
+        .name = make_unique_channel_name("task_by_type_1"),
         .type = type1,
         .config = {{"auto_start", false}}
     };
     auto t2 = Task{
-        .name = "task_by_type_2",
+        .name = make_unique_channel_name("task_by_type_2"),
         .type = type2,
         .config = {{"auto_start", false}}
     };

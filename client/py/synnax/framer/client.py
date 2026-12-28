@@ -38,10 +38,11 @@ from synnax.framer.frame import (
     K,
     is_dataframe,
 )
-from synnax.framer.iterator import AUTO_SPAN, AsyncIterator, Iterator
+from synnax.framer.iterator import AsyncIterator, Iterator
 from synnax.framer.reader import Reader
 from synnax.framer.streamer import AsyncStreamer, Streamer
 from synnax.framer.times_with_data import times_with_data
+from synnax.framer.usage import DeletePreview, DiskUsage, DiskUsageRequest, Usage
 from synnax.framer.writer import (
     AsyncWriter,
     CrudeWriterMode,
@@ -56,6 +57,7 @@ from synnax.telem import (
     CrudeTimestamp,
     MultiSeries,
     Reduction,
+    Size,
     StrideReduction,
     TimeRange,
     TimeSpan,
@@ -189,7 +191,7 @@ class Client:
         time_of has no stored sample at one of them. While the disk of the Core is full,
         a write fails with a DiskFullError.
         :param project: The project to read each channel name in: its key, its name, or
-        the project. A name starts at the top of the project or of the Core-wide part.
+        the project. A name starts at the top of the project or of the Global tier.
         Without it, a name that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
         :raises ValidationError: If channels or time_groups names "time", which holds
@@ -299,15 +301,14 @@ class Client:
 
         :param channels: A list of channel keys to iterator over.
         :param tr: A time range to iterate over.
-        :param chunk_size: The number of samples to read in a chunk with AUTO_SPAN.
-            Defaults to 100000. A chunk of all channels over 256 MiB fails, so use a
-            smaller number for a read of many channels.
+        :param chunk_size: The most samples of each channel to read in a chunk with
+            AUTO_SPAN. A chunk of many channels holds fewer. Defaults to 100000.
         :param reduction: How the Core reduces the samples of each channel. A
             StrideReduction keeps every factor-th sample. A LimitReduction reduces each
             channel to about point_limit points. Defaults to keeping every sample.
         :param project: The project to read each channel name in: its key, its name, or
-            the project. A name starts at the top of the project or of the Core-wide
-            part. Without it, a name that several projects hold fails with a
+            the project. A name starts at the top of the project or of the Global tier.
+            Without it, a name that several projects hold fails with a
             MultipleFoundError. A channel key needs no project.
         :returns: An Iterator over the given channels within the provided time
         range. See the Iterator documentation for more.
@@ -357,15 +358,14 @@ class Client:
         :param channels: The channels to iterate over. This can be a single channel
             name, a list of channel names, a single channel key, or a list of channel
             keys.
-        :param chunk_size: The number of samples to read in a chunk with AUTO_SPAN.
-            Defaults to 100000. A chunk of all channels over 256 MiB fails, so use a
-            smaller number for a read of many channels.
+        :param chunk_size: The most samples of each channel to read in a chunk with
+            AUTO_SPAN. A chunk of many channels holds fewer. Defaults to 100000.
         :param reduction: How the Core reduces the samples of each channel. A
             StrideReduction keeps every factor-th sample. A LimitReduction reduces each
             channel to about point_limit points. Defaults to keeping every sample.
         :param project: The project to read each channel name in: its key, its name, or
-            the project. A name starts at the top of the project or of the Core-wide
-            part. Without it, a name that several projects hold fails with a
+            the project. A name starts at the top of the project or of the Global tier.
+            Without it, a name that several projects hold fails with a
             MultipleFoundError. A channel key needs no project.
         :returns: An AsyncIterator over the given channels within the provided time
             range. See the AsyncIterator documentation for more.
@@ -447,7 +447,7 @@ class Client:
         :param strict: When True, the write fails if the type of a series is not the
         data type of its channel. When False, the series is converted.
         :param project: The project to read each channel name in: its key, its name, or
-        the project. A name starts at the top of the project or of the Core-wide part.
+        the project. A name starts at the top of the project or of the Global tier.
         Without it, a name that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
         :raises ValidationError: If time is given for a write of more than one channel,
@@ -534,7 +534,7 @@ class Client:
         StrideReduction keeps every factor-th sample. A LimitReduction reduces each
         channel to about point_limit points. Defaults to keeping every sample.
         :param project: The project to read each channel name in: its key, its name, or
-        the project. A name starts at the top of the project or of the Core-wide part.
+        the project. A name starts at the top of the project or of the Global tier.
         Without it, a name that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
         :returns: A MultiSeries for one channel, key, or name. A Frame for a sequence,
@@ -570,7 +570,7 @@ class Client:
         :param tr: The time range to look in.
         :param channel: The key or name of the channel.
         :param project: The project to read each channel name in: its key, its name, or
-        the project. A name starts at the top of the project or of the Core-wide part.
+        the project. A name starts at the top of the project or of the Global tier.
         Without it, a name that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
         :returns: The time ranges in time order, cut to tr, with none that overlap or
@@ -605,7 +605,7 @@ class Client:
         :param reduction: Keeps every factor-th sample of each channel. Defaults to
         keeping every sample.
         :param project: The project to read each channel name in: its key, its name, or
-        the project. A name starts at the top of the project or of the Core-wide part.
+        the project. A name starts at the top of the project or of the Global tier.
         Without it, a name that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
         """
@@ -635,7 +635,7 @@ class Client:
         :param reduction: Keeps every factor-th sample of each channel. Defaults to
         keeping every sample.
         :param project: The project to read each channel name in: its key, its name, or
-        the project. A name starts at the top of the project or of the Core-wide part.
+        the project. A name starts at the top of the project or of the Global tier.
         Without it, a name that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
         """
@@ -682,11 +682,10 @@ class Client:
         are available, returns only the samples that exist.
 
         :param channels: A channel, a key, or a name, or a sequence of them.
-        :param n: The maximum number of samples to read from each channel. A read of
-            all channels over 256 MiB fails.
+        :param n: The maximum number of samples to read from each channel.
         :param project: The project to read each channel name in: its key, its name, or
-            the project. A name starts at the top of the project or of the Core-wide
-            part. Without it, a name that several projects hold fails with a
+            the project. A name starts at the top of the project or of the Global tier.
+            Without it, a name that several projects hold fails with a
             MultipleFoundError. A channel key needs no project.
         :returns: A MultiSeries for one channel, key, or name. A Frame for a sequence,
         even a sequence with one item.
@@ -694,12 +693,9 @@ class Client:
         single = isinstance(channels, (channel.Key, str, channel.Payload))
         aggregate = Frame()
         if n > 0:
-            with self._open_iterator(
-                TimeRange.MAX, channels, n, None, untimed=single, project=project
-            ) as i:
-                i.seek_last()
-                i.prev(AUTO_SPAN)
-                aggregate.append(i.value)
+            aggregate = self._reader.read(
+                TimeRange.MAX, channels, untimed=single, latest=n, project=project
+            )
         if not single:
             return aggregate
         return MultiSeries(aggregate.series)
@@ -736,7 +732,7 @@ class Client:
         that the access changed, which can cover several access changes. Called after
         a logged warning. The stream continues, and the missed changes never arrive.
         :param project: The project to read each channel name in: its key, its name, or
-        the project. A name starts at the top of the project or of the Core-wide part.
+        the project. A name starts at the top of the project or of the Global tier.
         Without it, a name that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
         """
@@ -784,9 +780,10 @@ class Client:
     def delete(
         self,
         channels: channel.Params,
-        tr: TimeRange,
+        tr: CrudeTimeRange,
         *,
         project: project_.Lookup | None = None,
+        keep_ranges: bool = False,
     ) -> None:
         """
         delete deletes data in the specified channels in the specified time range.
@@ -797,11 +794,75 @@ class Client:
         :param channels: channels to delete data from.
         :param tr: time range to delete data from.
         :param project: The project to read each channel name in: its key, its name, or
-        the project. A name starts at the top of the project or of the Core-wide part.
+        the project. A name starts at the top of the project or of the Global tier.
         Without it, a name that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
+        :param keep_ranges: keeps the data inside every range that exists when the
+            delete starts, also a range that the user cannot see.
         """
-        self._deleter.delete(channels, tr, project)
+        self._deleter.delete(channels, tr, project=project, keep_ranges=keep_ranges)
+
+    def preview_delete(
+        self,
+        channels: channel.Params,
+        tr: CrudeTimeRange,
+        *,
+        project: project_.Lookup | None = None,
+        keep_ranges: bool = False,
+    ) -> DeletePreview:
+        """
+        Returns what delete would take with the same arguments, and deletes nothing. The
+        sizes are estimates, because the Core reads no samples for them.
+        :param channels: channels the delete would take data from.
+        :param tr: time range the delete would take data from.
+        :param project: The project to read each channel name in, as in delete.
+        :param keep_ranges: true for a delete that keeps the data inside every range.
+        :returns: the size of the data, the disk space that comes back, and the ranges
+            that lose data.
+        """
+        return self._deleter.preview(
+            channels, tr, project=project, keep_ranges=keep_ranges
+        )
+
+    def disk_usage(
+        self,
+        channels: channel.Params | None = None,
+        time_ranges: Sequence[CrudeTimeRange] = (),
+        *,
+        project: project_.Lookup | None = None,
+    ) -> DiskUsage:
+        """
+        Returns the disk space that the data of channels uses.
+        :param channels: channels to measure. By default, every channel that the user
+            can read.
+        :param time_ranges: time ranges to measure. By default, all time.
+        :param project: The project to read each channel name in, as in delete.
+        :returns: the usage of each channel, and the size in each time range.
+        """
+        refs = [] if channels is None else channel.lookups(channels)
+        if channels is not None and len(refs) == 0:
+            # The Core reads a request with no channels as one for every channel.
+            return DiskUsage(
+                channels=[],
+                clocks=Usage(size=Size(0), deleted=Size(0)),
+                time_ranges=[Size(0) for _ in time_ranges],
+                unread=[],
+            )
+        names = [r for r in refs if isinstance(r, str)]
+        return self._unary_client.send(
+            "/frame/disk-usage",
+            DiskUsageRequest(
+                keys=[r for r in refs if not isinstance(r, str)],
+                names=names,
+                project=(
+                    None
+                    if project is None or len(names) == 0
+                    else project_.look_up_key(self._unary_client, project)
+                ),
+                time_ranges=[TimeRange(tr) for tr in time_ranges],
+            ),
+            DiskUsage,
+        )
 
 
 def _warn_streamer_keep_alive(

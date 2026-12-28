@@ -252,6 +252,15 @@ struct TrackingTaskState {
     std::mutex cmd_order_mu;
     std::atomic<bool> stopped{false};
     std::atomic<bool> stop_will_reconfigure{false};
+    /// @brief the number of installed calls.
+    std::atomic<int> installed_count{0};
+    /// @brief whether the last installed call said that a live instance was replaced.
+    std::atomic<bool> replaced{false};
+    /// @brief the number of commands that the instance ran before its last installed
+    /// call.
+    std::atomic<int> execs_at_installed{0};
+    /// @brief the number of instances that were not stopped at the last installed call.
+    std::atomic<size_t> live_at_installed{0};
     /// @brief the number of instances that were not stopped when this one started.
     std::atomic<size_t> live_at_start{0};
     /// @brief the context of the instance.
@@ -632,8 +641,8 @@ void send_pinned_start(
     );
 }
 
-/// @brief creates a task on rack and writes it to task. Call it in
-/// ASSERT_NO_FATAL_FAILURE so a failed create stops the test.
+/// @brief creates a task on rack with a unique name that starts with name, and writes
+/// it to task. Call it in ASSERT_NO_FATAL_FAILURE so a failed create stops the test.
 void create_task(
     synnax::task::Task &task,
     const synnax::rack::Rack &rack,
@@ -643,7 +652,7 @@ void create_task(
 ) {
     task = synnax::task::Task{
         .rack = rack.key,
-        .name = name,
+        .name = make_unique_channel_name(name),
         .type = type,
         .config = std::move(config),
     };
@@ -820,7 +829,7 @@ protected:
     ) {
         task = synnax::task::Task{
             .rack = rack.key,
-            .name = "t",
+            .name = make_unique_channel_name("t"),
             .type = SYNTHETIC_TASK_TYPE,
             .config = x::json::json{{"rate", 50}},
         };
@@ -865,6 +874,26 @@ protected:
             started.get_future().wait_for((5 * x::telem::SECOND).chrono()),
             std::future_status::ready
         );
+    }
+
+    /// @brief starts a manager as start_manager does, with a factory of type F made
+    /// from args, and returns the factory.
+    template<typename F, typename... Args>
+    F *start_manager_with(Args &&...args) {
+        auto factory = std::make_unique<F>(std::forward<Args>(args)...);
+        auto *f = factory.get();
+        start_manager(std::move(factory));
+        return f;
+    }
+
+    /// @brief starts a manager as start_piped_manager does, with a factory of type F
+    /// made from args, and returns the factory.
+    template<typename F, typename... Args>
+    F *start_piped_manager_with(Args &&...args) {
+        auto factory = std::make_unique<F>(std::forward<Args>(args)...);
+        auto *f = factory.get();
+        start_piped_manager(std::move(factory));
+        return f;
     }
 
     /// @brief asserts that no status for task is reported by a driver on this rack.
@@ -987,9 +1016,7 @@ TEST_F(TaskManagerTest, StartAnswersWithALoadingStatusFirst) {
 
 /// @brief it should answer a start of a live task with a loading status too.
 TEST_F(TaskManagerTest, StartOfALiveTaskAnswersWithALoadingStatus) {
-    auto factory = std::make_unique<TrackingTaskFactory>();
-    auto *f = factory.get();
-    start_manager(std::move(factory));
+    auto *f = start_manager_with<TrackingTaskFactory>();
     synnax::task::Task task;
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task, unique_key("s1"));
@@ -1386,9 +1413,7 @@ TEST_F(TaskManagerTest, CutDuringTheFactoryBootSaysTheDriverRestarted) {
     synnax::task::Task task;
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     store_status(client, task, synnax::status::VARIANT_LOADING, "Starting task", false);
-    auto factory = std::make_unique<CutAtBootFactory>(this->pipe);
-    auto *f = factory.get();
-    start_piped_manager(std::move(factory));
+    auto *f = start_piped_manager_with<CutAtBootFactory>(this->pipe);
     EVENTUALLY([&] { return f->cut.load(); }, [] { return "the first run never cut"; });
     std::this_thread::sleep_for((500 * x::telem::MILLISECOND).chrono());
     pipe->resume();
@@ -1775,6 +1800,13 @@ class RunningTaskFactory final : public Factory {
             );
         }
 
+        void installed(const bool replaced) override {
+            this->state->replaced = replaced;
+            this->state->live_at_installed = this->live->load();
+            this->state->execs_at_installed = this->state->exec_count.load();
+            ++this->state->installed_count;
+        }
+
         void exec(synnax::task::Command &cmd, x::breaker::Breaker &) override {
             ++this->state->exec_count;
             if (cmd.type == synnax::task::START_CMD_TYPE) {
@@ -1888,9 +1920,7 @@ std::vector<RunningTaskFactory::Build> builds(RunningTaskFactory &f) {
 /// @brief it should keep a running task alive through a lost Core connection, with no
 /// stop and no second configure.
 TEST_F(TaskManagerTest, RunningTaskKeepsItsInstanceAcrossALostConnection) {
-    auto factory = std::make_unique<RunningTaskFactory>();
-    auto *f = factory.get();
-    start_piped_manager(std::move(factory));
+    auto *f = start_piped_manager_with<RunningTaskFactory>();
     ASSERT_TRUE(wait_for_run(1));
     synnax::task::Task task;
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
@@ -1910,9 +1940,7 @@ TEST_F(TaskManagerTest, RunningTaskKeepsItsInstanceAcrossALostConnection) {
 /// @brief it should configure a task again when it failed on its own during a Core
 /// outage, as a task whose pipeline gave up does.
 TEST_F(TaskManagerTest, TaskStoppedDuringAnOutageIsConfiguredAgain) {
-    auto factory = std::make_unique<RunningTaskFactory>();
-    auto *f = factory.get();
-    start_piped_manager(std::move(factory));
+    auto *f = start_piped_manager_with<RunningTaskFactory>();
     ASSERT_TRUE(wait_for_run(1));
     synnax::task::Task task;
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
@@ -1946,9 +1974,7 @@ TEST_F(TaskManagerTest, TaskStoppedDuringAnOutageIsConfiguredAgain) {
 TEST_F(TaskManagerTest, OperatorStoppedTaskStaysStoppedAcrossALostConnection) {
     synnax::task::Task task;
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
-    auto factory = std::make_unique<RunningTaskFactory>(true);
-    auto *f = factory.get();
-    start_piped_manager(std::move(factory));
+    auto *f = start_piped_manager_with<RunningTaskFactory>(true);
     ASSERT_TRUE(wait_for_run(1));
     ASSERT_EVENTUALLY_EQ(built(*f).size(), 1);
     send_stop(client, task);
@@ -1969,9 +1995,7 @@ TEST_F(TaskManagerTest, OperatorStoppedTaskStaysStoppedAcrossALostConnection) {
 TEST_F(TaskManagerTest, UnstartedTaskKeepsItsInstanceAcrossALostConnection) {
     synnax::task::Task task;
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
-    auto factory = std::make_unique<RunningTaskFactory>();
-    auto *f = factory.get();
-    start_piped_manager(std::move(factory));
+    auto *f = start_piped_manager_with<RunningTaskFactory>();
     ASSERT_TRUE(wait_for_run(1));
     // The manager runs the command only once it has configured the task.
     statuses_until_command(task);
@@ -1985,9 +2009,7 @@ TEST_F(TaskManagerTest, UnstartedTaskKeepsItsInstanceAcrossALostConnection) {
 /// @brief it should keep a running task whose last command failed through a lost Core
 /// connection, as a failed manual scan leaves a scanner running.
 TEST_F(TaskManagerTest, TaskWithAFailedCommandKeepsItsInstanceAcrossALostConnection) {
-    auto factory = std::make_unique<RunningTaskFactory>();
-    auto *f = factory.get();
-    start_piped_manager(std::move(factory));
+    auto *f = start_piped_manager_with<RunningTaskFactory>();
     ASSERT_TRUE(wait_for_run(1));
     synnax::task::Task task;
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
@@ -2035,9 +2057,7 @@ TEST_F(TaskManagerTest, CloseStopsTheTasksOfARunThatLostTheCore) {
 /// during a Core outage, and deploy the edit at the next start. The Core marks the task
 /// as stopped responding meanwhile, so only the Driver knows that it runs.
 TEST_F(TaskManagerTest, RunningTaskChangedDuringAnOutageKeepsItsDeployedConfig) {
-    auto factory = std::make_unique<RunningTaskFactory>();
-    auto *f = factory.get();
-    start_piped_manager(std::move(factory));
+    auto *f = start_piped_manager_with<RunningTaskFactory>();
     ASSERT_TRUE(wait_for_run(1));
     synnax::task::Task task;
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
@@ -2085,9 +2105,7 @@ TEST_F(TaskManagerTest, RunningTaskChangedDuringAnOutageKeepsItsDeployedConfig) 
 /// @brief it should keep a running task on its deployed config over a lost Core
 /// connection when the task last reported a warning.
 TEST_F(TaskManagerTest, RunningTaskWithAWarningKeepsItsDeployedConfig) {
-    auto factory = std::make_unique<RunningTaskFactory>();
-    auto *f = factory.get();
-    start_piped_manager(std::move(factory));
+    auto *f = start_piped_manager_with<RunningTaskFactory>();
     ASSERT_TRUE(wait_for_run(1));
     synnax::task::Task task;
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
@@ -2122,9 +2140,7 @@ TEST_F(TaskManagerTest, RunningTaskWithAWarningKeepsItsDeployedConfig) {
 TEST_F(TaskManagerTest, StoppedTaskChangedDuringAnOutageIsReplacedStopped) {
     synnax::task::Task task;
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
-    auto factory = std::make_unique<RunningTaskFactory>(true);
-    auto *f = factory.get();
-    start_piped_manager(std::move(factory));
+    auto *f = start_piped_manager_with<RunningTaskFactory>(true);
     ASSERT_TRUE(wait_for_run(1));
     ASSERT_EVENTUALLY_EQ(built(*f).size(), 1);
     send_stop(client, task);
@@ -2151,11 +2167,9 @@ TEST_F(TaskManagerTest, StoppedTaskChangedDuringAnOutageIsReplacedStopped) {
 
 /// @brief it should build a running task whose config changed before it stops the live
 /// instance, show the task running on its old config during the build, then stop the
-/// live instance before the new one starts and answers the command.
+/// live instance, tell the new one that it replaced it, and start it.
 TEST_F(TaskManagerTest, StartOfAChangedTaskBuildsBeforeItStopsTheLiveInstance) {
-    auto factory = std::make_unique<RunningTaskFactory>();
-    auto *f = factory.get();
-    start_manager(std::move(factory));
+    auto *f = start_manager_with<RunningTaskFactory>();
     synnax::task::Task task;
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task, unique_key("start-1"));
@@ -2193,6 +2207,12 @@ TEST_F(TaskManagerTest, StartOfAChangedTaskBuildsBeforeItStopsTheLiveInstance) {
     ASSERT_EQ(states.size(), 2);
     EXPECT_EQ(states[1]->exec_count.load(), 1);
     EXPECT_EQ(states[1]->live_at_start.load(), 1);
+    EXPECT_EQ(states[0]->installed_count.load(), 1);
+    EXPECT_FALSE(states[0]->replaced.load());
+    EXPECT_EQ(states[1]->installed_count.load(), 1);
+    EXPECT_TRUE(states[1]->replaced.load());
+    EXPECT_EQ(states[1]->live_at_installed.load(), 1);
+    EXPECT_EQ(states[1]->execs_at_installed.load(), 0);
     EXPECT_TRUE(states[0]->stopped.load());
     EXPECT_TRUE(states[0]->stop_will_reconfigure.load());
     const auto replacement = builds(*f).at(1);
@@ -2201,11 +2221,10 @@ TEST_F(TaskManagerTest, StartOfAChangedTaskBuildsBeforeItStopsTheLiveInstance) {
 }
 
 /// @brief it should keep a running task running on its last deployed config when a
-/// start with a changed config fails to build, so a start of that config runs it again.
+/// start with a changed config fails to build, so a start of that config runs it again,
+/// and install nothing.
 TEST_F(TaskManagerTest, StartWhoseBuildFailsKeepsTheLiveInstance) {
-    auto factory = std::make_unique<RunningTaskFactory>();
-    auto *f = factory.get();
-    start_manager(std::move(factory));
+    auto *f = start_manager_with<RunningTaskFactory>();
     synnax::task::Task task;
     const x::json::json::object_t config = {{"rate", 50}};
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack, "t", SYNTHETIC_TASK_TYPE, config));
@@ -2237,6 +2256,7 @@ TEST_F(TaskManagerTest, StartWhoseBuildFailsKeepsTheLiveInstance) {
     });
     EXPECT_EQ(state->exec_count.load(), 2);
     EXPECT_FALSE(state->stopped.load());
+    EXPECT_EQ(state->installed_count.load(), 1);
     EXPECT_EQ(built(*f).size(), 1);
     const auto got = builds(*f);
     ASSERT_EQ(got.size(), 2);
@@ -2249,9 +2269,7 @@ TEST_F(TaskManagerTest, StartWhoseBuildFailsKeepsTheLiveInstance) {
 /// @brief it should give the factory no status for a start with no live instance, even
 /// when the stored status shows the task running.
 TEST_F(TaskManagerTest, StartWithNoLiveInstanceGivesTheFactoryNoStatus) {
-    auto factory = std::make_unique<RunningTaskFactory>();
-    auto *f = factory.get();
-    start_manager(std::move(factory));
+    auto *f = start_manager_with<RunningTaskFactory>();
     synnax::task::Task task;
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     store_status(client, task, synnax::status::VARIANT_SUCCESS, "Started task", true);
@@ -2267,9 +2285,7 @@ TEST_F(TaskManagerTest, StartWithNoLiveInstanceGivesTheFactoryNoStatus) {
 /// while the Driver built its replacement.
 TEST_F(TaskManagerTest, TaskMovedDuringARedeployStopsItsLiveInstance) {
     const auto other = ASSERT_NIL_P(client->racks.create("move_target"));
-    auto factory = std::make_unique<RunningTaskFactory>();
-    auto *f = factory.get();
-    start_manager(std::move(factory));
+    auto *f = start_manager_with<RunningTaskFactory>();
     synnax::task::Task task;
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task, unique_key("start-1"));
@@ -2309,9 +2325,7 @@ TEST_F(TaskManagerTest, TaskMovedDuringARedeployStopsItsLiveInstance) {
 /// @brief it should keep a running task running on its last deployed config when its
 /// config moves during the build of a pinned start.
 TEST_F(TaskManagerTest, RefusedRedeployOfARunningTaskKeepsItRunning) {
-    auto factory = std::make_unique<RunningTaskFactory>();
-    auto *f = factory.get();
-    start_manager(std::move(factory));
+    auto *f = start_manager_with<RunningTaskFactory>();
     synnax::task::Task task;
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task, unique_key("start-1"));
@@ -2351,9 +2365,7 @@ TEST_F(TaskManagerTest, RefusedRedeployOfARunningTaskKeepsItRunning) {
 /// @brief it should report a task as stopped when its instance stops during the build
 /// of a start that the Driver refuses.
 TEST_F(TaskManagerTest, RefusedRedeployReportsATaskThatStoppedDuringTheBuild) {
-    auto factory = std::make_unique<RunningTaskFactory>();
-    auto *f = factory.get();
-    start_manager(std::move(factory));
+    auto *f = start_manager_with<RunningTaskFactory>();
     synnax::task::Task task;
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task, unique_key("start-1"));
@@ -2397,9 +2409,7 @@ TEST_F(TaskManagerTest, RefusedRedeployReportsATaskThatStoppedDuringTheBuild) {
 /// @brief it should stop a task deleted during a Core outage silently, so no status
 /// recreates the one the delete removed.
 TEST_F(TaskManagerTest, TaskDeletedDuringAnOutageIsRemoved) {
-    auto factory = std::make_unique<TrackingTaskFactory>();
-    auto *f = factory.get();
-    start_piped_manager(std::move(factory));
+    auto *f = start_piped_manager_with<TrackingTaskFactory>();
     ASSERT_TRUE(wait_for_run(1));
     synnax::task::Task task;
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
@@ -2530,9 +2540,7 @@ public:
 /// @brief it should keep the one instance of a task that a factory created at boot
 /// through a lost Core connection.
 TEST_F(TaskManagerTest, InitialTaskKeepsOneInstanceAcrossALostConnection) {
-    auto factory = std::make_unique<InitialTaskFactory>();
-    auto *f = factory.get();
-    start_piped_manager(std::move(factory));
+    auto *f = start_piped_manager_with<InitialTaskFactory>();
     ASSERT_TRUE(wait_for_run(1));
     const auto tasks = ASSERT_NIL_P(
         rack.tasks.retrieve(synnax::task::Where{.type = ALT_SYNTHETIC_TASK_TYPE})
@@ -2555,9 +2563,7 @@ TEST_F(TaskManagerTest, NoConfigureOnCreate) {
 
 /// @brief it should stop a deleted task without writing a status for it.
 TEST_F(TaskManagerTest, Delete) {
-    auto factory = std::make_unique<TrackingTaskFactory>();
-    auto *f = factory.get();
-    start_manager(std::move(factory));
+    auto *f = start_manager_with<TrackingTaskFactory>();
     synnax::task::Task task;
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task);
@@ -2580,9 +2586,7 @@ TEST_F(TaskManagerTest, Delete) {
 /// @brief it should stop the live instance of a task moved to another rack when the new
 /// rack starts it, without a status.
 TEST_F(TaskManagerTest, RackMoveStopsLiveInstanceSilently) {
-    auto factory = std::make_unique<TrackingTaskFactory>();
-    auto *f = factory.get();
-    start_manager(std::move(factory));
+    auto *f = start_manager_with<TrackingTaskFactory>();
 
     synnax::task::Task task;
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
@@ -2640,7 +2644,7 @@ TEST_F(TaskManagerTest, IgnoresForeignRack) {
     auto other = ASSERT_NIL_P(client->racks.create("other"));
     auto task = synnax::task::Task{
         .rack = other.key,
-        .name = "t",
+        .name = make_unique_channel_name("t"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(other.tasks.create(task));
@@ -2796,7 +2800,7 @@ public:
     ) override {
         this->initial = {
             .rack = rack.key,
-            .name = "scanner",
+            .name = make_unique_channel_name("scanner"),
             .type = SYNTHETIC_TASK_TYPE
         };
         if (const auto err = rack.tasks.create(this->initial)) {
@@ -2991,9 +2995,7 @@ TEST_F(TaskManagerTest, RapidReconfigure) {
 /// @brief it should run the live instance for a start with an unchanged config, and
 /// rebuild it after the config changes.
 TEST_F(TaskManagerTest, StartWithUnchangedConfigDoesNotReconfigure) {
-    auto factory = std::make_unique<TrackingTaskFactory>();
-    auto *f = factory.get();
-    start_manager(std::move(factory));
+    auto *f = start_manager_with<TrackingTaskFactory>();
 
     synnax::task::Task task;
     std::shared_ptr<TrackingTaskState> state;
@@ -3029,9 +3031,7 @@ TEST_F(TaskManagerTest, StartWithUnchangedConfigDoesNotReconfigure) {
 
 /// @brief it should deploy the stored config for a start that names an older hash.
 TEST_F(TaskManagerTest, StartWithStaleCommandHashRedeploys) {
-    auto factory = std::make_unique<TrackingTaskFactory>();
-    auto *f = factory.get();
-    start_manager(std::move(factory));
+    auto *f = start_manager_with<TrackingTaskFactory>();
 
     synnax::task::Task task;
     std::shared_ptr<TrackingTaskState> state;
@@ -3061,9 +3061,7 @@ TEST_F(TaskManagerTest, StartWithStaleCommandHashRedeploys) {
 /// @brief it should run the live instance for a start with an unknown hash when the
 /// deployed config is current.
 TEST_F(TaskManagerTest, StaleCommandHashOnCurrentDeployRunsLiveInstance) {
-    auto factory = std::make_unique<TrackingTaskFactory>();
-    auto *f = factory.get();
-    start_manager(std::move(factory));
+    auto *f = start_manager_with<TrackingTaskFactory>();
 
     synnax::task::Task task;
     std::shared_ptr<TrackingTaskState> state;
@@ -3082,9 +3080,7 @@ TEST_F(TaskManagerTest, StaleCommandHashOnCurrentDeployRunsLiveInstance) {
 
 /// @brief it should deploy a task for a pinned start that matches the stored hash.
 TEST_F(TaskManagerTest, PinnedStartWithStoredHashDeploys) {
-    auto factory = std::make_unique<TrackingTaskFactory>();
-    auto *f = factory.get();
-    start_manager(std::move(factory));
+    auto *f = start_manager_with<TrackingTaskFactory>();
 
     synnax::task::Task task;
     ASSERT_NO_FATAL_FAILURE(
@@ -3104,9 +3100,7 @@ TEST_F(TaskManagerTest, PinnedStartWithStoredHashDeploys) {
 /// @brief it should refuse a pinned start whose hash is stale, and leave the live
 /// instance untouched.
 TEST_F(TaskManagerTest, PinnedStartWithStaleHashIsRefused) {
-    auto factory = std::make_unique<TrackingTaskFactory>();
-    auto *f = factory.get();
-    start_manager(std::move(factory));
+    auto *f = start_manager_with<TrackingTaskFactory>();
 
     synnax::task::Task task;
     std::shared_ptr<TrackingTaskState> state;
@@ -3146,9 +3140,7 @@ TEST_F(TaskManagerTest, PinnedStartWithStaleHashIsRefused) {
 /// @brief it should configure a task again when its config hash moves during the
 /// configure, and run the start on the newer revision.
 TEST_F(TaskManagerTest, ConfiguresAgainWhenHashMovesDuringConfigure) {
-    auto factory = std::make_unique<RacingTaskFactory>(bump_rate, 1);
-    auto *f = factory.get();
-    start_manager(std::move(factory));
+    auto *f = start_manager_with<RacingTaskFactory>(bump_rate, 1);
 
     synnax::task::Task task;
     ASSERT_NO_FATAL_FAILURE(
@@ -3174,9 +3166,7 @@ TEST_F(TaskManagerTest, ConfiguresAgainWhenHashMovesDuringConfigure) {
 /// @brief it should refuse a pinned start when the config hash moves during the
 /// configure, and run no instance built from the newer revision.
 TEST_F(TaskManagerTest, PinnedStartIsRefusedWhenHashMovesDuringConfigure) {
-    auto factory = std::make_unique<RacingTaskFactory>(bump_rate, 1);
-    auto *f = factory.get();
-    start_manager(std::move(factory));
+    auto *f = start_manager_with<RacingTaskFactory>(bump_rate, 1);
 
     synnax::task::Task task;
     ASSERT_NO_FATAL_FAILURE(
@@ -3204,9 +3194,7 @@ TEST_F(TaskManagerTest, PinnedStartIsRefusedWhenHashMovesDuringConfigure) {
 /// @brief it should fail a start when the config hash moves during each of three
 /// configures.
 TEST_F(TaskManagerTest, StartFailsWhenHashKeepsMovingDuringConfigure) {
-    auto factory = std::make_unique<RacingTaskFactory>(bump_rate, 3);
-    auto *f = factory.get();
-    start_manager(std::move(factory));
+    auto *f = start_manager_with<RacingTaskFactory>(bump_rate, 3);
 
     synnax::task::Task task;
     ASSERT_NO_FATAL_FAILURE(
@@ -3541,9 +3529,7 @@ TEST_F(TaskManagerTest, PinnedStartWithStaleHashAndNoStatusClaimsNothing) {
 /// @brief it should fetch the stored config for a pinned start, even when the live
 /// instance was built from the pinned hash.
 TEST_F(TaskManagerTest, PinnedStartOnCurrentDeployRunsLiveInstance) {
-    auto factory = std::make_unique<TrackingTaskFactory>();
-    auto *f = factory.get();
-    start_manager(std::move(factory));
+    auto *f = start_manager_with<TrackingTaskFactory>();
 
     synnax::task::Task task;
     std::shared_ptr<TrackingTaskState> state;
@@ -3734,13 +3720,13 @@ TEST_F(TaskManagerTest, StopAnswersAStartQueuedBehindABusyWorker) {
     start_manager(std::move(factory), {.worker_count = 1});
     auto busy = synnax::task::Task{
         .rack = rack.key,
-        .name = "busy",
+        .name = make_unique_channel_name("busy"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(busy));
     auto queued = synnax::task::Task{
         .rack = rack.key,
-        .name = "queued",
+        .name = make_unique_channel_name("queued"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(queued));
@@ -3784,13 +3770,13 @@ TEST_F(TaskManagerTest, StopRunsAfterAQueuedBootDeploy) {
     f->held = true;
     auto a = synnax::task::Task{
         .rack = rack.key,
-        .name = "a",
+        .name = make_unique_channel_name("a"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(a));
     auto b = synnax::task::Task{
         .rack = rack.key,
-        .name = "b",
+        .name = make_unique_channel_name("b"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(b));
@@ -4221,9 +4207,7 @@ TEST_F(TaskManagerTest, StopAnswersASilentStartAndItsJoinOnce) {
 
 /// @brief it should run the commands for a task in the order they arrive.
 TEST_F(TaskManagerTest, CommandFIFO) {
-    auto factory = std::make_unique<TrackingTaskFactory>();
-    auto *f = factory.get();
-    start_manager(std::move(factory));
+    auto *f = start_manager_with<TrackingTaskFactory>();
 
     auto cmd_ch = ASSERT_NIL_P(client->channels.retrieve("sy_task_cmd"));
     auto writer = ASSERT_NIL_P(client->telem.open_writer(
@@ -4270,9 +4254,7 @@ TEST_F(TaskManagerTest, CommandFIFO) {
 
 /// @brief it should stop the old instance before it deploys a changed config.
 TEST_F(TaskManagerTest, ReconfigureStopsOld) {
-    auto factory = std::make_unique<TrackingTaskFactory>();
-    auto *f = factory.get();
-    start_manager(std::move(factory));
+    auto *f = start_manager_with<TrackingTaskFactory>();
 
     synnax::task::Task task;
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
@@ -4361,9 +4343,7 @@ public:
 
 /// @brief it should destroy the old instance when it deploys a changed config.
 TEST_F(TaskManagerTest, ReconfigureCallsDestructor) {
-    auto factory = std::make_unique<DestructorTrackingFactory>();
-    auto *f = factory.get();
-    start_manager(std::move(factory));
+    auto *f = start_manager_with<DestructorTrackingFactory>();
 
     synnax::task::Task task;
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
@@ -4449,7 +4429,7 @@ TEST_F(ShutdownTest, DuringConfiguration) {
 
     auto task = synnax::task::Task{
         .rack = rack.key,
-        .name = "t",
+        .name = make_unique_channel_name("t"),
         .type = ALT_SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(task));
@@ -4476,7 +4456,7 @@ TEST_F(ShutdownTest, WithPendingOps) {
     for (int i = 0; i < 3; i++) {
         auto task = synnax::task::Task{
             .rack = rack.key,
-            .name = "t" + std::to_string(i),
+            .name = make_unique_channel_name("t" + std::to_string(i)),
             .type = ALT_SYNTHETIC_TASK_TYPE,
         };
         ASSERT_NIL(rack.tasks.create(task));
@@ -4563,7 +4543,7 @@ TEST_F(ShutdownTest, TimeoutDetachesStuckWorkers) {
 
     auto task = synnax::task::Task{
         .rack = rack.key,
-        .name = "t",
+        .name = make_unique_channel_name("t"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(task));
@@ -4638,7 +4618,7 @@ TEST_F(ShutdownTest, ParallelTaskStop) {
     for (int i = 0; i < 4; i++) {
         auto task = synnax::task::Task{
             .rack = rack.key,
-            .name = "t" + std::to_string(i),
+            .name = make_unique_channel_name("t" + std::to_string(i)),
             .type = SYNTHETIC_TASK_TYPE,
         };
         ASSERT_NIL(rack.tasks.create(task));
@@ -4705,7 +4685,7 @@ TEST_F(ShutdownTest, StopsMoreTasksThanWorkersAtOnce) {
     for (int i = 0; i < TASKS; i++) {
         auto task = synnax::task::Task{
             .rack = rack.key,
-            .name = "t" + std::to_string(i),
+            .name = make_unique_channel_name("t" + std::to_string(i)),
             .type = SYNTHETIC_TASK_TYPE,
         };
         ASSERT_NIL(rack.tasks.create(task));
@@ -4774,7 +4754,7 @@ protected:
     void expect_stopped_start(const std::function<void()> &before_start = [] {}) {
         auto task = synnax::task::Task{
             .rack = this->rack.key,
-            .name = "cut",
+            .name = make_unique_channel_name("cut"),
             .type = SYNTHETIC_TASK_TYPE,
         };
         const auto set_ch = ASSERT_NIL_P(
@@ -4908,7 +4888,7 @@ TEST_F(ShutdownTest, CancelsAnOperationClaimedAfterTheStop) {
     for (const auto *const name: {"first", "second"}) {
         auto task = synnax::task::Task{
             .rack = rack.key,
-            .name = name,
+            .name = make_unique_channel_name(name),
             .type = SYNTHETIC_TASK_TYPE,
         };
         ASSERT_NIL(rack.tasks.create(task));
@@ -4977,7 +4957,7 @@ TEST_F(ShutdownTest, StuckWorkerDetach) {
 
     auto task = synnax::task::Task{
         .rack = rack.key,
-        .name = "t",
+        .name = make_unique_channel_name("t"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(task));
@@ -5072,13 +5052,13 @@ TEST_F(ShutdownTest, DeleteDuringShutdownDoesNotWaitOutTheTimeout) {
     );
     auto deleted = synnax::task::Task{
         .rack = rack.key,
-        .name = "deleted",
+        .name = make_unique_channel_name("deleted"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(deleted));
     auto kept = synnax::task::Task{
         .rack = rack.key,
-        .name = "kept",
+        .name = make_unique_channel_name("kept"),
         .type = ALT_SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(kept));
@@ -5124,9 +5104,7 @@ public:
 
 /// @brief it should give tasks the rack's new name after the rack is renamed.
 TEST_F(TaskManagerTest, RackRenameUpdatesContext) {
-    auto factory = std::make_unique<ContextCaptureFactory>();
-    auto *f = factory.get();
-    start_manager(std::move(factory));
+    auto *f = start_manager_with<ContextCaptureFactory>();
     ASSERT_NE(f->captured_ctx, nullptr);
     ASSERT_EQ(f->captured_ctx->rack_name(), "test_rack");
     ASSERT_NIL(client->racks.dispatch(
@@ -5145,7 +5123,7 @@ TEST_F(TaskManagerTest, ControlStateUpdatesPropagate) {
 
     auto task = synnax::task::Task{
         .rack = rack.key,
-        .name = "capture_task",
+        .name = make_unique_channel_name("capture_task"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(task));
@@ -5212,7 +5190,7 @@ TEST_F(TaskManagerTest, RetrievesInitialControlStateOnStart) {
 
     auto task = synnax::task::Task{
         .rack = rack.key,
-        .name = "initial_state_capture_task",
+        .name = make_unique_channel_name("initial_state_capture_task"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(task));
@@ -5278,12 +5256,12 @@ TEST_F(SynnaxContextTest, ResendsLatestStatuses) {
     const auto ctx = open_context(client, rack);
     auto running = synnax::task::Task{
         .rack = rack.key,
-        .name = "running",
+        .name = make_unique_channel_name("running"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     auto failed = synnax::task::Task{
         .rack = rack.key,
-        .name = "failed",
+        .name = make_unique_channel_name("failed"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(running));
@@ -5342,7 +5320,7 @@ synnax::status::Status<x::json::json> server_status(
     };
 }
 
-/// @returns a TCP server named name on rack that it creates.
+/// @returns a TCP server on rack that it creates, whose name starts with name.
 synnax::tcp::server::Server create_server(
     const synnax::Synnax &client,
     const synnax::rack::Key rack,
@@ -5350,7 +5328,7 @@ synnax::tcp::server::Server create_server(
 ) {
     synnax::tcp::server::Server server{
         .rack = rack,
-        .name = name,
+        .name = make_unique_name(name),
         .address = {.host = "127.0.0.1", .port = 9},
     };
     EXPECT_NIL(client.tcp.servers.create(server));
@@ -5398,7 +5376,7 @@ TEST_F(SynnaxContextTest, WritesADeviceStatusWithItsNameAndRack) {
     );
     ASSERT_TRUE(stored.status.has_value());
     EXPECT_EQ(stored.status.value().message, "Device connected");
-    EXPECT_EQ(stored.status.value().name, "typed");
+    EXPECT_EQ(stored.status.value().name, server.name);
     EXPECT_EQ(stored.status.value().details.rack, rack.key);
 }
 
@@ -5407,7 +5385,7 @@ TEST_F(SynnaxContextTest, WritesTheStatusOfACANBus) {
     const auto ctx = open_context(client, rack);
     synnax::can::bus::Bus bus{
         .rack = rack.key,
-        .name = "engine",
+        .name = make_unique_name("engine"),
         .adapter = synnax::can::bus::SocketcanAdapter{.interface = "can0"},
     };
     ASSERT_NIL(client->can.buses.create(bus));
@@ -5433,7 +5411,7 @@ TEST_F(SynnaxContextTest, WritesTheStatusOfACANBus) {
     );
     ASSERT_TRUE(stored.status.has_value());
     EXPECT_EQ(stored.status.value().message, "Bus off");
-    EXPECT_EQ(stored.status.value().name, "engine");
+    EXPECT_EQ(stored.status.value().name, bus.name);
     EXPECT_EQ(stored.status.value().details.rack, rack.key);
     EXPECT_EQ(stored.status.value().details.state, synnax::can::bus::STATE_BUS_OFF);
     EXPECT_EQ(stored.status.value().details.error_frames, 5);
@@ -5457,17 +5435,15 @@ TEST(MockContextTest, KeepsDeviceStatuses) {
 
 /// @brief it should not send the status of a task moved to another rack again.
 TEST_F(TaskManagerTest, RackMoveDropsStatusFromResend) {
-    auto factory = std::make_unique<ContextCaptureFactory>();
-    auto *f = factory.get();
-    start_manager(std::move(factory));
+    auto *f = start_manager_with<ContextCaptureFactory>();
     auto kept = synnax::task::Task{
         .rack = rack.key,
-        .name = "kept",
+        .name = make_unique_channel_name("kept"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     auto moved = synnax::task::Task{
         .rack = rack.key,
-        .name = "moved",
+        .name = make_unique_channel_name("moved"),
         .type = ALT_SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(kept));
@@ -5543,7 +5519,7 @@ TEST_F(TaskManagerTest, RackMoveDuringDeployDropsStatusFromResend) {
     start_manager(std::move(factory));
     auto moved = synnax::task::Task{
         .rack = rack.key,
-        .name = "moved",
+        .name = make_unique_channel_name("moved"),
         .type = ALT_SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(moved));
@@ -5571,12 +5547,10 @@ TEST_F(TaskManagerTest, RackMoveDuringDeployDropsStatusFromResend) {
 
 /// @brief it should write the statuses of a task that moves back to this rack.
 TEST_F(TaskManagerTest, RackMoveBackWritesStatusesAgain) {
-    auto factory = std::make_unique<TrackingTaskFactory>();
-    auto *f = factory.get();
-    start_manager(std::move(factory));
+    auto *f = start_manager_with<TrackingTaskFactory>();
     auto task = synnax::task::Task{
         .rack = rack.key,
-        .name = "t",
+        .name = make_unique_channel_name("t"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(task));
@@ -5673,12 +5647,12 @@ public:
 TEST_F(TaskManagerTest, DeleteWritesAWaitingAnswer) {
     auto held = synnax::task::Task{
         .rack = rack.key,
-        .name = "held",
+        .name = make_unique_channel_name("held"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     auto deleted = synnax::task::Task{
         .rack = rack.key,
-        .name = "deleted",
+        .name = make_unique_channel_name("deleted"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     const auto transport = std::make_shared<HoldTaskSetClient>();
@@ -5722,17 +5696,15 @@ TEST_F(TaskManagerTest, DeleteWritesAWaitingAnswer) {
 
 /// @brief it should not send the status of a deleted task again.
 TEST_F(TaskManagerTest, DeleteDropsStatusFromResend) {
-    auto factory = std::make_unique<ContextCaptureFactory>();
-    auto *f = factory.get();
-    start_manager(std::move(factory));
+    auto *f = start_manager_with<ContextCaptureFactory>();
     auto kept = synnax::task::Task{
         .rack = rack.key,
-        .name = "kept",
+        .name = make_unique_channel_name("kept"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     auto deleted = synnax::task::Task{
         .rack = rack.key,
-        .name = "deleted",
+        .name = make_unique_channel_name("deleted"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(kept));
@@ -5879,13 +5851,13 @@ std::shared_ptr<synnax::Synnax> scripted_client(
 TEST_F(TaskManagerTest, MissedTaskChangesSyncTasksInPlace) {
     auto kept = synnax::task::Task{
         .rack = rack.key,
-        .name = "kept",
+        .name = make_unique_channel_name("kept"),
         .type = SYNTHETIC_TASK_TYPE
     };
     ASSERT_NIL(rack.tasks.create(kept));
     auto deleted = synnax::task::Task{
         .rack = rack.key,
-        .name = "deleted",
+        .name = make_unique_channel_name("deleted"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(deleted));

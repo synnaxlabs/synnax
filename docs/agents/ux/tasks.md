@@ -17,7 +17,8 @@
   the Console checks the tab when the wait ends. When the Console cannot check, it
   toasts. A problem that did not toast because its tab showed does not toast later when
   the tab closes, unless it turns from a warning into an error while no focused window
-  shows the tab.
+  shows the tab. A failed tare or clear always toasts: the task still runs, so its own
+  status replaces the reply in the footer at once.
 - The header stays compact: the rack name hangs under the utility buttons and adds no
   height.
 - A disabled channel dims to half strength. Its enabled dot stays at full strength, as
@@ -53,6 +54,19 @@
   share a line, Units shows only for a number type, and Enumeration is one picker until
   it links one. Enum mapping, on a string field or a field that still holds a mapping,
   is one line until it holds a mapping.
+- An input that reads a number, and an analog output, has a **Scaling** section: the
+  scale picker, then the fields of the picked scale, which edit the Library item. Its
+  header holds the newest value of the channel, or of the state channel of an output.
+  Under the picker it says how many other channels and tasks share the scale and when
+  its calibration is due. A date past due warns and never blocks a deploy. Rejected: a
+  scale editor in a dialog, and a preview of the port before a task is deployed.
+- The last item of the Scaling section of an input is **Save raw reading**, a checkbox
+  with the name of the raw channel beside it. With it on, the header shows the reading,
+  an arrow, and the value. After an edit, it also shows the value after a redeploy. It
+  hides each number that repeats another.
+- A task that lists its channels in a record table, such as Modbus read, names the scale
+  of each channel in a Scale column. A click on it opens the Scaling section under the
+  item.
 - A linked enumeration shows one line per entry: its color, name, value, and device
   words, one input each. An entry with no word shows one empty input that reads "None".
   An empty input stores no word: typing in it adds one, and clearing a word removes it

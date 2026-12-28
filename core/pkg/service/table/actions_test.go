@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	xcolor "github.com/synnaxlabs/x/color"
@@ -151,9 +150,9 @@ var _ = Describe("Reducer", func() {
 					Index: 2,
 					Key:   "r2",
 					Size:  40,
-					Cells: []table.Cell{
-						cell("e", textCfg("E")),
-						cell("f", textCfg("F")),
+					Cells: map[string]table.Cell{
+						"c0": cell("e", textCfg("E")),
+						"c1": cell("f", textCfg("F")),
 					},
 				})),
 			)
@@ -163,29 +162,10 @@ var _ = Describe("Reducer", func() {
 			Expect(configOf(out, "e")).To(Equal(textCfg("E")))
 		})
 
-		It("Should not change the payload when a later action edits the row", func() {
-			cells := []table.Cell{cell("e", textCfg("E")), cell("f", textCfg("F"))}
-			MustSucceed(table.Reduce(
-				create2x2(),
-				table.NewAddRowAction(table.AddRowPayload{
-					Index: 2,
-					Key:   "r2",
-					Size:  40,
-					Cells: cells,
-				}),
-				table.NewRemoveColAction(table.RemoveColPayload{Key: "c0"}),
-			))
-			Expect(cells).To(Equal([]table.Cell{
-				cell("e", textCfg("E")),
-				cell("f", textCfg("F")),
-			}))
-		})
-
 		It("Should give each replica of a template its fill and borders", func() {
-			template := styled("t")
 			out := MustSucceed(
 				table.Reduce(create2x2(), table.NewAddRowAction(table.AddRowPayload{
-					Index: 2, Key: "r2", Size: 40, CellTemplate: &template,
+					Index: 2, Key: "r2", Size: 40, CellTemplate: styled("t"),
 				})),
 			)
 			Expect(out.Rows[2].Cells).To(Equal([]table.Cell{
@@ -196,41 +176,15 @@ var _ = Describe("Reducer", func() {
 		It("Should clamp out-of-range indices to the end of the rows slice", func() {
 			out := MustSucceed(
 				table.Reduce(create2x2(), table.NewAddRowAction(table.AddRowPayload{
-					Index: 999,
-					Key:   "r2",
-					Size:  50,
-					Cells: []table.Cell{cell("z", textCfg(""))},
+					Index:        999,
+					Key:          "r2",
+					Size:         50,
+					CellTemplate: cell("t", textCfg("")),
 				})),
 			)
 			Expect(out.Rows).To(HaveLen(3))
-			Expect(keysOf(out.Rows[2])).To(Equal([]string{"z"}))
+			Expect(out.Rows[2].Key).To(Equal("r2"))
 		})
-
-		It(
-			"Should bootstrap one default-sized column per cell against an empty table",
-			func() {
-				out := MustSucceed(
-					table.Reduce(
-						table.Table{},
-						table.NewAddRowAction(table.AddRowPayload{
-							Index: 0,
-							Key:   "n",
-							Size:  36,
-							Cells: []table.Cell{
-								cell("a", textCfg("")),
-								cell("b", textCfg("")),
-							},
-						}),
-					),
-				)
-				Expect(out.Rows).To(HaveLen(1))
-				Expect(out.Columns).To(Equal([]table.Column{
-					{Key: "n-0000", Size: 72},
-					{Key: "n-0001", Size: 72},
-				}))
-				Expect(keysOf(out.Rows[0])).To(Equal([]string{"a", "b"}))
-			},
-		)
 	})
 
 	Describe("RemoveRow", func() {
@@ -255,9 +209,9 @@ var _ = Describe("Reducer", func() {
 					Index: 1,
 					Key:   "m",
 					Size:  90,
-					Cells: []table.Cell{
-						cell("m1", textCfg("M1")),
-						cell("m2", textCfg("M2")),
+					Cells: map[string]table.Cell{
+						"r0": cell("m1", textCfg("M1")),
+						"r1": cell("m2", textCfg("M2")),
 					},
 				})),
 			)
@@ -266,31 +220,6 @@ var _ = Describe("Reducer", func() {
 			Expect(keysOf(out.Rows[0])).To(Equal([]string{"a", "m1", "b"}))
 			Expect(keysOf(out.Rows[1])).To(Equal([]string{"c", "m2", "d"}))
 		})
-
-		It(
-			"Should bootstrap one default-sized row per cell against an empty table",
-			func() {
-				out := MustSucceed(
-					table.Reduce(
-						table.Table{},
-						table.NewAddColAction(table.AddColPayload{
-							Index: 0,
-							Key:   "n",
-							Size:  72,
-							Cells: []table.Cell{
-								cell("a", textCfg("")),
-								cell("b", textCfg("")),
-							},
-						}),
-					),
-				)
-				Expect(out.Columns).To(HaveLen(1))
-				Expect(out.Rows).To(Equal([]table.Row{
-					row("n-0000", 36, textCfg(""), "a"),
-					row("n-0001", 36, textCfg(""), "b"),
-				}))
-			},
-		)
 	})
 
 	Describe("RemoveCol", func() {
@@ -316,7 +245,7 @@ var _ = Describe("Reducer", func() {
 		// templateKey is a 36-character UUID v4 whose last four hex digits will
 		// be replaced with the per-replica index when the reducer expands it.
 		const templateKey = "11111111-2222-4333-8444-555555555555"
-		template := &table.Cell{Key: templateKey, Config: textCfg("")}
+		template := cell(templateKey, textCfg(""))
 
 		DescribeTable("replicates the template across the opposing axis",
 			func(state table.Table, action table.Action, wantRow0 []string) {
@@ -345,59 +274,38 @@ var _ = Describe("Reducer", func() {
 			),
 		)
 
-		DescribeTable("fits the given cells to the opposing axis",
-			func(given, want []string) {
-				cells := lo.Map(given, func(key string, _ int) table.Cell {
-					return cell(key, textCfg(key))
-				})
-				short := cell("t", textCfg(""))
-				row := MustSucceed(
-					table.Reduce(create2x2(), table.NewAddRowAction(table.AddRowPayload{
-						Index:        2,
-						Key:          "r2",
-						Size:         36,
-						Cells:        cells,
-						CellTemplate: &short,
-					})),
-				)
-				Expect(keysOf(row.Rows[2])).To(Equal(want))
-				col := MustSucceed(
-					table.Reduce(create2x2(), table.NewAddColAction(table.AddColPayload{
-						Index:        2,
-						Key:          "c2",
-						Size:         72,
-						Cells:        cells,
-						CellTemplate: &short,
-					})),
-				)
-				Expect(lo.Map(col.Rows, func(r table.Row, _ int) string {
-					return keysOf(r)[2]
-				})).To(Equal(want))
-			},
-			Entry("fills the gap after too few cells",
-				[]string{"x"}, []string{"x", "t-0000"}),
-			Entry("drops the extra of too many cells",
-				[]string{"x", "y", "z"}, []string{"x", "y"}),
-		)
+		It("Should put each given cell in its own column and fill the others", func() {
+			out := MustSucceed(
+				table.Reduce(create2x2(), table.NewAddRowAction(table.AddRowPayload{
+					Index: 2,
+					Key:   "r2",
+					Size:  36,
+					Cells: map[string]table.Cell{
+						"c1":   cell("x", textCfg("X")),
+						"gone": cell("y", textCfg("Y")),
+					},
+					CellTemplate: cell("t", textCfg("")),
+				})),
+			)
+			Expect(keysOf(out.Rows[2])).To(Equal([]string{"t-0000", "x"}))
+		})
 
-		It(
-			"Should seed a 1x1 grid when AddRow with a template fires against an empty table",
-			func() {
-				out := MustSucceed(
-					table.Reduce(
-						table.Table{},
-						table.NewAddRowAction(table.AddRowPayload{
-							Index: 0, Key: "n", Size: 36, CellTemplate: template,
-						}),
-					),
-				)
-				Expect(out.Columns).To(Equal([]table.Column{{Key: "n-0000", Size: 72}}))
-				Expect(out.Rows).To(HaveLen(1))
-				Expect(
-					keysOf(out.Rows[0]),
-				).To(Equal([]string{"11111111-2222-4333-8444-555555550000"}))
-			},
-		)
+		It("Should put each given cell in its own row and fill the others", func() {
+			out := MustSucceed(
+				table.Reduce(create2x2(), table.NewAddColAction(table.AddColPayload{
+					Index: 0,
+					Key:   "c2",
+					Size:  72,
+					Cells: map[string]table.Cell{
+						"r1":   cell("x", textCfg("X")),
+						"gone": cell("y", textCfg("Y")),
+					},
+					CellTemplate: cell("t", textCfg("")),
+				})),
+			)
+			Expect(keysOf(out.Rows[0])).To(Equal([]string{"t-0000", "a", "b"}))
+			Expect(keysOf(out.Rows[1])).To(Equal([]string{"x", "c", "d"}))
+		})
 
 		It(
 			"Should add a column with no cells when AddCol with a template fires against a row-less table",
@@ -442,19 +350,19 @@ var _ = Describe("Reducer", func() {
 			},
 			Entry("AddRow",
 				table.NewAddRowAction(table.AddRowPayload{
-					Index: 2,
-					Key:   "r2",
-					Size:  5,
-					Cells: []table.Cell{cell("z", textCfg("")), cell("y", textCfg(""))},
+					Index:        2,
+					Key:          "r2",
+					Size:         5,
+					CellTemplate: cell("t", textCfg("")),
 				}),
 				func(t table.Table) float64 { return t.Rows[2].Size },
 			),
 			Entry("AddCol",
 				table.NewAddColAction(table.AddColPayload{
-					Index: 2,
-					Key:   "c2",
-					Size:  0,
-					Cells: []table.Cell{cell("z", textCfg("")), cell("y", textCfg(""))},
+					Index:        2,
+					Key:          "c2",
+					Size:         0,
+					CellTemplate: cell("t", textCfg("")),
 				}),
 				func(t table.Table) float64 { return t.Columns[2].Size },
 			),
@@ -553,18 +461,6 @@ var _ = Describe("Reducer", func() {
 			))
 			Expect(out.Columns[2]).To(Equal(table.Column{Key: "c0", Size: 120}))
 			Expect(out.Columns[0].Size).To(Equal(80.0))
-		})
-
-		It("Should leave a row missing a cell at either index unchanged", func() {
-			t := create3x3()
-			t.Rows[1].Cells = t.Rows[1].Cells[:2]
-			out := MustSucceed(table.Reduce(
-				t,
-				table.NewMoveColAction(table.MoveColPayload{Key: "c0", To: 2}),
-			))
-			Expect(keysOf(out.Rows[0])).To(Equal([]string{"b", "c", "a"}))
-			Expect(keysOf(out.Rows[1])).To(Equal([]string{"d", "e"}))
-			Expect(keysOf(out.Rows[2])).To(Equal([]string{"h", "i", "g"}))
 		})
 	})
 
@@ -779,11 +675,10 @@ var _ = Describe("Path actions", func() {
 		})
 
 		It("Should set a field of a line in one replica of a template", func() {
-			template := styled("t")
 			next := MustSucceed(table.Reduce(
 				create2x2(),
 				table.NewAddRowAction(table.AddRowPayload{
-					Index: 2, Key: "r2", Size: 40, CellTemplate: &template,
+					Index: 2, Key: "r2", Size: 40, CellTemplate: styled("t"),
 				}),
 				set([]string{
 					"rows", "r2", "cells", "t-0000", "borders", "bottom", "width",

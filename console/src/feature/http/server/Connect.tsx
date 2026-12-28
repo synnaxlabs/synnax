@@ -30,7 +30,7 @@ import { testConnection } from "@/feature/http/server/testConnection";
 import { Address } from "@/platform/address";
 import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
-import { HTTP as PlatformHTTP } from "@/platform/http";
+import { HTTP } from "@/platform/http";
 import { Rack } from "@/platform/rack";
 import { TLS } from "@/platform/tls";
 
@@ -81,7 +81,7 @@ const Connect = ({
       close(get(formPath.key).value);
     },
   });
-  const name = Form.useFieldValue(formPath.name, { ctx: form });
+  const name = Form.useFieldValue(formPath.name, { ctx: form }) || NETWORK_TITLE;
   const rack = Form.useFieldValue(formPath.rack, { ctx: form });
   const reason = Rack.useBlockedReason({
     integration: Device.INTEGRATION_KEY,
@@ -106,7 +106,6 @@ const Connect = ({
               <Address.Field
                 path={formPath.address}
                 defaultPort={transportType === "tls" ? TLS_PORT : PLAINTEXT_PORT}
-                autoFocus
               />
               <Form.TextField
                 path={formPath.basePath}
@@ -122,11 +121,7 @@ const Connect = ({
               <PlatformDevice.RackField integration={Device.INTEGRATION_KEY} />
             </Form.Section>
             <Form.Section title="Authentication">
-              <PlatformHTTP.AuthField
-                path={formPath.auth}
-                rack={rack}
-                name={name || INITIAL_VALUES.name}
-              />
+              <HTTP.AuthField path={formPath.auth} rack={rack} name={name} />
             </Form.Section>
             <HealthCheckSection />
             <Form.Section title="Requests">
@@ -169,10 +164,14 @@ const Connect = ({
   );
 };
 
+const NETWORK_TITLE = "HTTP server";
+
+const HEADER = ["Device", "Connect", NETWORK_TITLE];
+
 export const NETWORK: PlatformDevice.Network = {
   key: Device.INTEGRATION_KEY,
   name: "HTTP",
-  title: "HTTP server",
+  title: NETWORK_TITLE,
   description: "Poll and send messages to an HTTP API.",
   icon: <Icon.Logo.HTTP />,
   make: Device.MAKE,
@@ -186,11 +185,10 @@ export const useConnectModal = PlatformDevice.createConnectModal(
   Device.INTEGRATION_KEY,
 );
 
-const HEADER = ["Device", "Connect", "HTTP server"];
-
 const NAME_INPUT_PROPS = {
   level: "h2",
   variant: "text",
+  autoFocus: true,
   placeholder: "Server name",
   "aria-label": "Name",
 } as const;

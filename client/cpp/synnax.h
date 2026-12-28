@@ -32,11 +32,13 @@
 #include "client/cpp/http/client.h"
 #include "client/cpp/icd/icd.h"
 #include "client/cpp/labjack/client.h"
+#include "client/cpp/logix/client.h"
 #include "client/cpp/modbus/client.h"
 #include "client/cpp/ni/client.h"
 #include "client/cpp/opcua/client.h"
 #include "client/cpp/rack/rack.h"
 #include "client/cpp/ranger/ranger.h"
+#include "client/cpp/scale/scale.h"
 #include "client/cpp/secret/secret.h"
 #include "client/cpp/serial/client.h"
 #include "client/cpp/status/status.h"
@@ -329,6 +331,8 @@ public:
     ::synnax::opcua::Client opcua;
     /// @brief Clients for managing HTTP servers.
     ::synnax::http::Client http;
+    /// @brief Clients for managing Logix controllers.
+    ::synnax::logix::Client logix;
     /// @brief Clients for managing Modbus servers.
     ::synnax::modbus::Client modbus;
     /// @brief Clients for managing TCP servers.
@@ -355,6 +359,8 @@ public:
     icd::Client icds;
     /// @brief Client for retrieving enumerations.
     enumeration::Client enumerations;
+    /// @brief Client for retrieving scales.
+    scale::Client scales;
 
     /// @brief constructs the Synnax client from the provided configuration. When cfg
     /// sets neither insecure nor ca_cert, the client reads them from
@@ -431,7 +437,8 @@ public:
             this->t.task_create,
             this->t.task_retrieve,
             this->t.task_delete,
-            this->t.task_dispatch
+            this->t.task_dispatch,
+            this->t.task_tare
         ),
         telem(
             std::move(this->t.frame_stream),
@@ -497,6 +504,12 @@ public:
                 std::move(this->t.http_server_retrieve)
             ),
         },
+        logix{
+            .controllers = ::synnax::logix::controller::Client(
+                std::move(this->t.logix_controller_create),
+                std::move(this->t.logix_controller_retrieve)
+            ),
+        },
         modbus{
             .servers = ::synnax::modbus::server::Client(
                 std::move(this->t.modbus_server_create),
@@ -550,7 +563,8 @@ public:
         arcs(this->t.arc_retrieve, this->t.arc_create, this->t.arc_calculations),
         control(this->t.control_retrieve),
         icds(this->t.icd_create, this->t.icd_retrieve, this->t.icd_shapes),
-        enumerations(this->t.enumeration_retrieve) {
+        enumerations(this->t.enumeration_retrieve),
+        scales(this->t.scale_retrieve) {
         details::check_little_endian();
     }
 

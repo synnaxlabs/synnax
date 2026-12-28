@@ -109,17 +109,12 @@ export interface Context {
   get<P>(key: ContextKey<P>): P;
   /** Returns the parent-context value at `key`, or `null` if absent. */
   getOptional<P>(key: ContextKey<P>): P | null;
-  /** Reports whether a parent-context value exists at `key`. Does not see values set on
-   * this component via {@link Context.set}; use {@link Context.wasSetPreviously} for
-   * that. */
-  has(key: string): boolean;
   /** Publishes `value` at `key` to this component's descendants. The publishing
    * component itself does not see the value via {@link Context.get} — overriding a
    * parent's key keeps the parent's value visible locally. If `trigger` (default
    * `true`), descendants are notified of the change. */
   set<P>(key: ContextKey<P>, value: P, trigger?: boolean): void;
-  /** Reports whether this component has previously published a value at `key`.
-   * Counterpart to {@link Context.has}, which sees only parent values. */
+  /** Reports whether this component has previously published a value at `key`. */
   wasSetPreviously(key: string): boolean;
 }
 
@@ -270,7 +265,6 @@ export abstract class Node implements Component {
         const provider = this.readCtx(key);
         return provider == null ? null : (provider.childCtxValues.get(key) as P);
       },
-      has: (key: string) => this.readCtx(key) != null,
       wasSetPreviously: (key: string) => this.childCtxValues.has(key),
       set: <P>(key: ContextKey<P>, value: P, trigger: boolean = true) => {
         this.childCtxValues.set(key, value);

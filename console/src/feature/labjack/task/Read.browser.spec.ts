@@ -23,11 +23,19 @@ import {
   createThermocoupleReadChannel,
 } from "@/feature/labjack/testutil";
 import {
+  awaitScaleOf,
+  clickNewScale,
+  createScale,
+  expectRawChannel,
+  saveRawReading,
+} from "@/platform/scale/testutil";
+import {
   awaitEditableForm,
   awaitTare,
   clickDeploy,
   createWithHook,
   deployAndAwaitTask,
+  expectRedeployTooltip,
   findChannelListItem,
   preloadForms,
   renderTaskFormTab,
@@ -70,7 +78,10 @@ const ZERO_DRAFT: task.New<LabJack.Task.ReadSchemas> = {
 const createDraft = async (
   client: Synnax,
   config: z.infer<LabJack.Task.ReadSchemas["config"]>,
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, LabJack.Task.READ_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, LabJack.Task.READ_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 describe("Read", () => {
   it("should tare a float channel from its button while the task runs", async () => {
@@ -147,7 +158,7 @@ describe("Read", () => {
     await findChannelListItem("AIN999");
   });
 
-  it("should show the AI detail form with its scale editor", async () => {
+  it("should show the AI detail form with its scale picker", async () => {
     const dev = await createLabJackDevice(client, { model: LabJack.Device.T7_MODEL });
     const draft = await createDraft(
       client,
@@ -156,24 +167,64 @@ describe("Read", () => {
     await renderRead({ client, taskKey: draft.key });
     fireEvent.click(await findChannelListItem("AIN0"));
     await waitFor(() => expect(screen.getByText("Max voltage")).toBeTruthy());
-    expect(screen.getByText("Scale", { selector: "label" })).toBeTruthy();
-    expect(screen.queryByText("Slope")).toBeNull();
+    expect(screen.getByRole("button", { name: "Library scale" })).toBeTruthy();
+    expect(screen.queryByText("Scale by")).toBeNull();
   });
 
-  it("should show slope and offset for a linear-scaled AI channel", async () => {
+  it("should name only the scale in the redeploy tooltip", async () => {
+    const s = await createScale(client);
     const dev = await createLabJackDevice(client);
     const draft = await createDraft(
       client,
+      createConfig(dev.key, [createAnalogReadChannel("AIN0", { scale: s.key })]),
+    );
+    await renderRead({ client, taskKey: draft.key });
+    await reportTaskRunning(client, draft, "stale");
+    await expectRedeployTooltip(
+      `This task or the scale ${s.name} changed since deploy. Redeploy to apply.`,
+    );
+  });
+
+  it("should start a new scale of an AI channel at the voltage range", async () => {
+    const dev = await createLabJackDevice(client, { model: LabJack.Device.T7_MODEL });
+    const draft = await createDraft(
+      client,
+      createConfig(dev.key, [createAnalogReadChannel("AIN0", { range: 1 })]),
+    );
+    await renderRead({ client, taskKey: draft.key });
+    fireEvent.click(await findChannelListItem("AIN0"));
+    await clickNewScale();
+    const s = await awaitScaleOf(client, draft.key);
+    expect(s.inputUnit).toBe("V");
+    expect(s.curve).toMatchObject({ type: "map", preScaled: { lower: -1, upper: 1 } });
+  });
+
+  it("should warn when a TC channel picks a scale that takes volts", async () => {
+    const dev = await createLabJackDevice(client, { model: LabJack.Device.T7_MODEL });
+    const volts = await createScale(client);
+    const draft = await createDraft(
+      client,
       createConfig(dev.key, [
-        createAnalogReadChannel("AIN0", {
-          scale: { type: "linear", slope: 2, offset: 1 },
-        }),
+        createThermocoupleReadChannel("AIN0", { units: "C", scale: volts.key }),
       ]),
     );
     await renderRead({ client, taskKey: draft.key });
     fireEvent.click(await findChannelListItem("AIN0"));
-    await waitFor(() => expect(screen.getByText("Slope")).toBeTruthy());
-    expect(screen.getByText("Offset")).toBeTruthy();
+    expect(
+      await screen.findByText(`${volts.name} takes V, but this signal is in °C`),
+    ).toBeTruthy();
+  });
+
+  it("should offer no scale for a digital channel", async () => {
+    const dev = await createLabJackDevice(client);
+    const draft = await createDraft(
+      client,
+      createConfig(dev.key, [createDigitalReadChannel("DIO4")]),
+    );
+    await renderRead({ client, taskKey: draft.key });
+    fireEvent.click(await findChannelListItem("FIO4"));
+    expect(await screen.findByText("Channel type")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Library scale" })).toBeNull();
   });
 
   it("should show the thermocouple detail form for a TC channel", async () => {
@@ -320,17 +371,17 @@ describe("Read", () => {
     await renderRead({ client, taskKey: draft.key });
     fireEvent.click(await findChannelListItem("AIN0"));
     await waitFor(() =>
-      expect(screen.getByText("Scale", { selector: "label" })).toBeTruthy(),
+      expect(screen.getByText("Library scale", { selector: "label" })).toBeTruthy(),
     );
     fireEvent.click(await findDialogTriggerByText("Analog input"));
     fireEvent.click(await screen.findByText("Digital input"));
     await waitFor(() =>
-      expect(screen.queryByText("Scale", { selector: "label" })).toBeNull(),
+      expect(screen.queryByText("Library scale", { selector: "label" })).toBeNull(),
     );
     fireEvent.click(await findDialogTriggerByText("Digital input"));
     fireEvent.click(await screen.findByText("Thermocouple"));
     await waitFor(() =>
-      expect(screen.getByText("Scale", { selector: "label" })).toBeTruthy(),
+      expect(screen.getByText("Library scale", { selector: "label" })).toBeTruthy(),
     );
   });
 
@@ -368,6 +419,26 @@ describe("Read", () => {
     const updated = await LabJack.Device.retrieveTarget(client, dev.key);
     expect(updated.properties.AI.channels.AIN0).toBe(ai.channel);
     expect(updated.properties.DI.channels.DIO8).toBe(di.channel);
+  });
+
+  it.each([
+    ["an analog", createAnalogReadChannel("AIN0")],
+    ["a thermocouple", createThermocoupleReadChannel("AIN0")],
+  ])("should save the raw readings of %s input beside its values", async (_, ch) => {
+    const dev = await createLabJackDevice(client);
+    const draft = await createDraft(client, createConfig(dev.key, [ch]));
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    fireEvent.click(await findChannelListItem("AIN0"));
+    await saveRawReading();
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      LabJack.Task.READ_SCHEMAS,
+    );
+    const [input] = config.channels;
+    if (input.type === "digital") throw new Error("expected an input with a scale");
+    await expectRawChannel(client, input);
   });
 
   it("should bind a new entry to the channel the device already maps", async () => {
@@ -486,6 +557,34 @@ describe("Read ports", () => {
         ["analog", "AIN2"],
       ]),
     );
+  });
+
+  it("should save the raw readings of a copy to a channel of its own", async () => {
+    const name = uniqueName("tank");
+    const [ch, raw] = await client.channels.create(
+      [name, `${name}_raw`].map((n) => ({
+        name: n,
+        dataType: "float32",
+        virtual: true,
+      })),
+    );
+    const source = {
+      ...createAnalogReadChannel("AIN0"),
+      channel: ch.key,
+      raw: { channel: raw.key },
+    };
+    const { draft } = await renderWith([source]);
+    fireEvent.click(await screen.findByText("Add channel"));
+    await waitFor(async () => {
+      const { config } = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: LabJack.Task.READ_SCHEMAS,
+      });
+      expect(config.channels).toMatchObject([
+        { channel: ch.key, raw: { channel: raw.key } },
+        { port: "AIN1", channel: 0, raw: { channel: 0 } },
+      ]);
+    });
   });
 
   it("should move a channel to the lowest free port of its new type", async () => {

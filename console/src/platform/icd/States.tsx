@@ -17,7 +17,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Enumeration as PEnumeration, Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { Enumeration as PEnumeration, Synnax } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 import { Fragment, type ReactElement, type Ref, useRef, useState } from "react";
 
@@ -263,7 +263,7 @@ interface StatesProps {
  */
 const States = ({ path, field }: StatesProps): ReactElement => {
   const { set, remove, mode } = Form.useContext();
-  const client = PSynnax.use();
+  const client = Synnax.use();
   const handleError = Status.useErrorHandler();
   const statesPath = deep.variant(path, "type", field.type).states;
   const linked = field.states?.enumeration;

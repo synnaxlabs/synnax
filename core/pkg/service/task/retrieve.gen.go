@@ -13,8 +13,12 @@ package task
 
 import (
 	"context"
+	"slices"
+	"strconv"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
@@ -29,10 +33,12 @@ const tableName = "task"
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name    *gorp.SortedIndex[Key, *Task, string]
-	rack    *gorp.KeyReference[Key, *Task, rack.Key]
-	project *gorp.KeyReference[Key, *Task, project.Key]
-	search  *gorp.SearchIndex[Key, *Task]
+	name         *gorp.SortedIndex[Key, *Task, string]
+	rack         *gorp.KeyReference[Key, *Task, rack.Key]
+	project      *gorp.KeyReference[Key, *Task, project.Key]
+	taresChannel *gorp.KeyReference[Key, *Task, channel.Key]
+	search       *gorp.SearchIndex[Key, *Task]
+	sibling      *gorp.UniqueIndex[Key, *Task, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -74,6 +80,7 @@ func newIndexes() indexes {
 			Table:    "project",
 			OnDelete: gorp.Cascade,
 			Kind:     gorp.Place,
+			Owner:    true,
 			Targets: func(e *Task) []project.Key {
 				if e.Project == nil {
 					return nil
@@ -94,12 +101,84 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
+		taresChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Task, channel.Key]{
+			Name:     "tares.channel",
+			Table:    "channel",
+			OnDelete: gorp.Detach,
+			Kind:     gorp.Use,
+			Targets: func(e *Task) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Tares {
+					if targets == nil {
+						targets = make([]channel.Key, 0, len(e.Tares))
+					}
+					targets = append(targets, v1.Channel)
+				}
+				return targets
+			},
+			Locate: func(e *Task, t channel.Key) []string {
+				for i4, v5 := range e.Tares {
+					if v5.Channel == t {
+						return []string{"tares", strconv.Itoa(i4), "channel"}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Task, t channel.Key) {
+				e.Tares = slices.DeleteFunc(e.Tares, func(v2 Tare) bool {
+					if v2.Channel == t {
+						return true
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Task,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i3 := range e.Tares {
+					if t, ok := to[e.Tares[i3].Channel]; ok {
+						e.Tares[i3].Channel = t
+					}
+				}
+				return nil
+			},
+		}),
 		search: gorp.NewSearchIndex[Key, *Task](
 			"search",
 			func(e *Task) []string {
 				return []string{e.Name, e.Type}
 			},
 		),
+		sibling: group.NewNameIndex(tableName, siblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the Task records, and false when e can
+// share its name.
+func siblingOf(e *Task) (group.Sibling, bool) {
+	if e.Internal || e.Type == "arc" {
+		return group.Sibling{}, false
+	}
+	s := group.Sibling{Name: e.Name}
+	if e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *Task],
+) group.NamedTable[Key, *Task] {
+	return group.NamedTable[Key, *Task]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName:   func(e *Task, name string) { e.Name = name },
 	}
 }
 
@@ -109,6 +188,7 @@ func (i indexes) all() []gorp.Index[Key, *Task] {
 	return []gorp.Index[Key, *Task]{
 		i.name,
 		i.search,
+		i.sibling,
 	}
 }
 
@@ -118,6 +198,7 @@ func (i indexes) references() []gorp.Reference[Key, *Task] {
 	return []gorp.Reference[Key, *Task]{
 		i.rack,
 		i.project,
+		i.taresChannel,
 	}
 }
 

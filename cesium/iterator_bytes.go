@@ -11,14 +11,17 @@ package cesium
 
 import (
 	"context"
+	"math"
 
+	"github.com/synnaxlabs/cesium/internal/read"
+	"github.com/synnaxlabs/cesium/internal/store"
 	"github.com/synnaxlabs/x/telem"
 )
 
 // isVariable reports whether channel j holds samples of a variable type in the load of
 // the step.
 func (i *Iterator) isVariable(j int) bool {
-	return i.view.chs[j].variable()
+	return i.view.Chs[j].Variable()
 }
 
 // shareBytes returns the most bytes that a chunk takes from each channel with samples
@@ -59,19 +62,56 @@ func (i *Iterator) cutToBytes(
 	return end
 }
 
-// capAuto caps the next AutoSpan chunk of each channel, so that no channel holds more
-// than its share of chunkBytes in samples of variable types. The channels of one clock
-// take one cap, so their chunks end together and share their stamps. A channel on
-// several clocks joins them under one cap. In a limited read, a cap holds only for the
-// channels with samples of variable types, as the other chunks count points.
-func (i *Iterator) capAuto(ctx context.Context, prev bool) {
-	i.view.load()
-	size, ok := i.shareBytes()
-	if !ok {
-		// A delete can take the last sample of a variable type.
-		for _, u := range i.internal {
-			u.CapAuto(0)
+// shareAuto returns the most samples that the next AutoSpan chunk takes from each
+// channel, so that its samples of fixed types take at most chunkBytes summed over the
+// channels, or half of that beside samples of variable types, which have a share of
+// their own. A sample counts for at least the size of its stamp, so the stamps of the
+// chunk stay within the same limit.
+func (i *Iterator) shareAuto() int64 {
+	// The lookups for the channels with no sample cost time, so they run only when the
+	// share of all channels would cut a chunk.
+	n := i.shareFixed(false)
+	if len(i.internal) == 0 || n >= i.internal[0].AutoChunkSize {
+		return n
+	}
+	return i.shareFixed(true)
+}
+
+// shareFixed returns the share of shareAuto over all channels, or over those with a
+// sample to read when skip is set.
+func (i *Iterator) shareFixed(skip bool) int64 {
+	size, row := i.chunkBytes, telem.Size(0)
+	for j, u := range i.internal {
+		if skip && i.view.Skips(j) {
+			continue
 		}
+		if i.isVariable(j) {
+			size = i.chunkBytes / 2
+			row += store.StampSize
+		} else {
+			row += max(store.StampSize, u.Channel.DataType.Density().Size(1))
+		}
+	}
+	return max(1, int64(size/max(1, row)))
+}
+
+// capAuto caps the next AutoSpan chunk of each channel, so that the chunk holds at most
+// chunkBytes of samples of variable types, and of fixed types what shareAuto gives. The
+// channels of one clock take one cap, so their chunks end together and share their
+// stamps. A channel on several clocks joins them under one cap. In a limited read, a
+// cap holds only for the channels with samples of variable types, as the other chunks
+// count points.
+func (i *Iterator) capAuto(ctx context.Context, prev bool) {
+	i.view.Load()
+	var n int64 = math.MaxInt64
+	if !i.limited {
+		n = i.shareAuto()
+	}
+	for _, u := range i.internal {
+		u.CapAuto(n)
+	}
+	size, variable := i.shareBytes()
+	if !variable {
 		return
 	}
 	caps := make(clockCaps)
@@ -79,23 +119,25 @@ func (i *Iterator) capAuto(ctx context.Context, prev bool) {
 		if u.Error() != nil || !i.isVariable(j) {
 			continue
 		}
-		n := u.FitAuto(ctx, size, prev)
+		fit := u.FitAuto(ctx, size, prev)
 		if u.Error() != nil {
 			i.report(u)
-		} else if n < u.AutoChunkSize {
-			caps.lower(i.view.chs[j], n)
+		} else if fit < min(n, u.AutoChunkSize) {
+			caps.lower(i.view.Chs[j], fit)
 		}
 	}
 	for spread := len(caps) > 0; spread; {
 		spread = false
 		for j := range i.internal {
-			if n := i.capOf(j, caps); n > 0 && caps.lower(i.view.chs[j], n) {
+			if n := i.capOf(j, caps); n > 0 && caps.lower(i.view.Chs[j], n) {
 				spread = true
 			}
 		}
 	}
 	for j, u := range i.internal {
-		u.CapAuto(i.capOf(j, caps))
+		if n := i.capOf(j, caps); n > 0 {
+			u.CapAuto(n)
+		}
 	}
 }
 
@@ -105,7 +147,7 @@ func (i *Iterator) capOf(j int, caps clockCaps) int64 {
 		return 0
 	}
 	var n int64
-	for _, clocks := range i.view.chs[j].names() {
+	for _, clocks := range i.view.Chs[j].Names() {
 		for _, clock := range clocks {
 			if held, ok := caps[clock]; ok && (n == 0 || held < n) {
 				n = held
@@ -119,9 +161,9 @@ func (i *Iterator) capOf(j int, caps clockCaps) int64 {
 type clockCaps map[ChannelKey]int64
 
 // lower lowers the cap of each clock of k to n, and reports whether it changed one.
-func (c clockCaps) lower(k viewKey, n int64) bool {
+func (c clockCaps) lower(k read.ViewKey, n int64) bool {
 	changed := false
-	for _, clocks := range k.names() {
+	for _, clocks := range k.Names() {
 		for _, clock := range clocks {
 			if held, ok := c[clock]; !ok || n < held {
 				c[clock], changed = n, true

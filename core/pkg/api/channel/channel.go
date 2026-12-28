@@ -67,6 +67,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Holders *taskconfig.Holders
+	// TaskPoints finds the points of each use that a task holds.
+	//
+	// [REQUIRED]
+	TaskPoints taskconfig.PointsFunc
 	// Impact applies channel deletes and the changes they make to the records that hold
 	// the channels.
 	//
@@ -88,6 +92,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Calculation = override.Nil(c.Calculation, other.Calculation)
 	c.Holders = override.Nil(c.Holders, other.Holders)
+	c.TaskPoints = override.Nil(c.TaskPoints, other.TaskPoints)
 	c.Impact = override.Nil(c.Impact, other.Impact)
 	c.Tree = override.Nil(c.Tree, other.Tree)
 	return c
@@ -101,6 +106,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("channel", c.Channel)
 	v.NotNil("calculation", c.Calculation)
 	v.NotNil("holders", c.Holders)
+	v.NotNil("task_points", c.TaskPoints)
 	v.NotNil("impact", c.Impact)
 	v.NotNil("tree", c.Tree)
 	return v.Error()
@@ -113,6 +119,7 @@ type Service struct {
 	internal     *channel.Service
 	calculations *calculation.Service
 	holders      *taskconfig.Holders
+	taskPoints   taskconfig.PointsFunc
 	impact       *impact.Service
 	tree         *tree.Service
 }
@@ -128,6 +135,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		internal:     cfg.Channel,
 		calculations: cfg.Calculation,
 		holders:      cfg.Holders,
+		taskPoints:   cfg.TaskPoints,
 		impact:       cfg.Impact,
 		tree:         cfg.Tree,
 	}, nil
@@ -371,9 +379,32 @@ func fillPaths(
 	return nil
 }
 
-// fillUses sets the uses of each channel, leaving out the records the subject cannot
-// retrieve. A channel with no readable uses gets empty uses, so the response tells it
-// apart from a channel whose uses were not asked for.
+// useHolder is a record that holds uses.
+type useHolder struct {
+	points  map[channel.Key][]taskconfig.Point
+	id      resource.ID
+	allowed bool
+}
+
+// retrieveHolder returns the record that target stands for, with no points when the
+// subject cannot retrieve it.
+func (s *Service) retrieveHolder(
+	ctx context.Context,
+	snap bind.Snapshot,
+	target gorp.Target,
+) (useHolder, error) {
+	h := useHolder{id: s.holders.RecordOf(target)}
+	if h.allowed = snap.Allowed(h.id); !h.allowed {
+		return h, nil
+	}
+	var err error
+	h.points, err = s.taskPoints(ctx, snap.Snapshot, target)
+	return h, err
+}
+
+// fillUses sets the uses of each channel, leaving out the records and the devices the
+// subject cannot retrieve. A channel with no readable uses gets empty uses, so the
+// response tells it apart from a channel whose uses were not asked for.
 func (s *Service) fillUses(
 	ctx context.Context,
 	snap bind.Snapshot,
@@ -384,11 +415,25 @@ func (s *Service) fillUses(
 	if err != nil {
 		return err
 	}
-	type holder struct {
-		id      resource.ID
-		allowed bool
+	// Each record and each device is read once, though many channels name it.
+	holders := make(map[gorp.Target]useHolder)
+	// devices holds nil for a device that the subject cannot retrieve.
+	devices := make(map[resource.ID]*resource.ID)
+	toPoint := func(p taskconfig.Point, _ int) Point {
+		res := Point{Address: p.Address, Disabled: p.Disabled}
+		if p.Device.IsZero() {
+			return res
+		}
+		device, ok := devices[p.Device]
+		if !ok {
+			if snap.Allowed(p.Device) {
+				device = &p.Device
+			}
+			devices[p.Device] = device
+		}
+		res.Device = device
+		return res
 	}
-	holders := make(map[gorp.Target]holder)
 	total := 0
 	for _, u := range uses {
 		total += len(u)
@@ -400,13 +445,19 @@ func (s *Service) fillUses(
 		for _, u := range uses[i] {
 			h, ok := holders[u.Holder]
 			if !ok {
-				h.id = s.holders.RecordOf(u.Holder)
-				h.allowed = snap.Allowed(h.id)
+				if h, err = s.retrieveHolder(ctx, snap, u.Holder); err != nil {
+					return err
+				}
 				holders[u.Holder] = h
 			}
-			if h.allowed {
-				backing = append(backing, Use{ID: h.id, Direction: u.Direction})
+			if !h.allowed {
+				continue
 			}
+			backing = append(backing, Use{
+				ID:        h.id,
+				Direction: u.Direction,
+				Points:    lo.Map(h.points[channels[i].Key], toPoint),
+			})
 		}
 		channels[i].Uses = backing[start:len(backing):len(backing)]
 	}
@@ -445,16 +496,22 @@ func (s *Service) retrieve(
 	if err != nil {
 		return nil, err
 	}
-	// Clients name channels by name or path as they do by key, so each match of a
-	// lookup needs retrieve. Named holds the keys of the top level.
+	// Clients name channels by name or path as they do by key, so a lookup needs
+	// retrieve on its channel. Named holds the keys of the top level.
 	unkeyed := lo.FromPtr(req.Where)
 	unkeyed.Key = nil
-	lookups, _ := lookupsOf(unkeyed)
-	if len(lookups) > 0 {
-		if err = s.enforceLookups(ctx, snap, req.Project, lookups); err != nil {
+	hides := true
+	if lookups, _ := lookupsOf(unkeyed); len(lookups) > 0 {
+		if hides, err = s.enforceLookups(
+			ctx,
+			snap,
+			req.Project,
+			lookups,
+		); err != nil {
 			return nil, err
 		}
-	} else {
+	}
+	if hides {
 		q = q.Where(bind.Filter(snap, channel.Match))
 	}
 	if err = q.Exec(ctx, snap.Snapshot); err != nil {
@@ -474,18 +531,21 @@ func (s *Service) visible(snap bind.Snapshot, unit *project.Key) channel.Retriev
 	return r
 }
 
-// enforceLookups returns access denied when the subject of snap cannot retrieve a
-// channel that one of lookups finds. Each lookup finds its channels alone, so the
-// denial does not depend on the other matches of the where that holds them.
+// enforceLookups returns access denied when the subject of snap can retrieve no channel
+// that a key, name, or path of lookups finds. A name or a path can find a channel in
+// each of several projects, and one that the subject can retrieve answers it. Each
+// lookup finds its channels alone, so the denial does not depend on the other matches
+// of the where that holds them. It reports whether the lookups find a channel that the
+// subject cannot retrieve.
 func (s *Service) enforceLookups(
 	ctx context.Context,
 	snap bind.Snapshot,
 	unit *project.Key,
 	lookups []channel.Where,
-) error {
+) (hides bool, err error) {
 	f, err := channel.MatchWhere(channel.Where{Or: lookups})
 	if err != nil {
-		return validate.PathedError(err, "where")
+		return false, validate.PathedError(err, "where")
 	}
 	var found []channel.Channel
 	if err = s.visible(snap, unit).
@@ -493,9 +553,37 @@ func (s *Service) enforceLookups(
 		Where(f).
 		Entries(&found).
 		Exec(ctx, snap); err != nil {
-		return err
+		return false, err
 	}
-	return snap.Enforce(channel.ResourceIDsFromChannels(found)...)
+	isHidden := func(ch channel.Channel) bool {
+		return !snap.Allowed(channel.ResourceID(ch.Key()))
+	}
+	if !slices.ContainsFunc(found, isHidden) {
+		return false, nil
+	}
+	paths, err := channel.Paths(ctx, snap, found)
+	if err != nil {
+		return false, err
+	}
+	texts := channel.PathTexts(paths)
+	answered, keyed := make(set.Set[string]), make(set.Set[channel.Key])
+	for i, ch := range found {
+		if !isHidden(ch) {
+			answered.Add(texts[i])
+		}
+	}
+	for _, l := range lookups {
+		if l.Key != nil {
+			keyed.Add(valuesOf(l.Key.Eq, l.Key.In)...)
+		}
+	}
+	var refused []resource.ID
+	for i, ch := range found {
+		if isHidden(ch) && (keyed.Contains(ch.Key()) || !answered.Contains(texts[i])) {
+			refused = append(refused, channel.ResourceID(ch.Key()))
+		}
+	}
+	return true, snap.Enforce(refused...)
 }
 
 // refuseNamed returns the error of the strict lookups that missed with notFound. The
@@ -736,7 +824,7 @@ func matchesOther(w channel.Where) bool {
 	return len(w.And) > 0 || w.Not != nil || w.Leaseholder != nil ||
 		w.DataType != nil || w.Builtin != nil || w.Virtual != nil ||
 		w.Calculated != nil || len(w.Groups) > 0 || len(w.Within) > 0 ||
-		w.Grouped != nil || w.Used != nil
+		w.Grouped != nil || w.Used != nil || len(w.Projects) > 0
 }
 
 // translateForward returns the API form of channels. Each channel that a calculation in
@@ -808,6 +896,7 @@ func translateChannelsForward(
 			Builtin:     svc.IsBuiltin(ch.Key()),
 			Group:       ch.Group,
 			Description: ch.Description,
+			Project:     ch.Project,
 		}
 	}
 	return translated
@@ -833,6 +922,7 @@ func (s *Service) translateBackward(channels []Channel) ([]channel.Channel, erro
 			Virtual:     ch.Virtual,
 			Group:       ch.Group,
 			Description: ch.Description,
+			Project:     ch.Project,
 		}
 	}
 	return translated, nil
@@ -947,14 +1037,14 @@ func (s *Service) Delete(
 }
 
 // LookUpToAct returns the key of the channel at each of paths, read in the project unit
-// (channel.Service.KeysByPaths), as the subject of ctx sees tx to take action on the
+// (channel.Service.KeysByPaths), as the subject of ctx sees snap to take action on the
 // resources of type object that have the keys of the channels. A channel counts when
 // the subject can retrieve it or take action on its resource of type object. A folder
 // counts when the subject can retrieve it or take action on it, and so does a project.
 // It returns no keys for no paths.
 func LookUpToAct(
 	ctx context.Context,
-	tx gorp.Tx,
+	snap gorp.Snapshot,
 	rbacSvc *rbac.Service,
 	channels *channel.Service,
 	action access.Action,
@@ -966,7 +1056,7 @@ func LookUpToAct(
 		return nil, nil
 	}
 	subject := auth.GetSubject(ctx)
-	policies, err := rbacSvc.NewEnforcer(tx).Policies(ctx, subject)
+	policies, err := rbacSvc.NewEnforcer(snap).Policies(ctx, subject)
 	if err != nil {
 		return nil, err
 	}
@@ -982,11 +1072,11 @@ func LookUpToAct(
 		return act(id)
 	}
 	if unit != nil {
-		if err = channel.CheckProject(ctx, tx, allowed, *unit); err != nil {
+		if err = channel.CheckProject(ctx, snap, allowed, *unit); err != nil {
 			return nil, err
 		}
 	}
-	return channels.KeysByPaths(ctx, tx, allowed, unit, paths)
+	return channels.KeysByPaths(ctx, snap, allowed, unit, paths)
 }
 
 // EnforceData returns an error wrapping access.ErrDenied when subject cannot retrieve

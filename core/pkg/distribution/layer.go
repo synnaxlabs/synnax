@@ -123,9 +123,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	l.DB = cfg.Storage.Gorp
 
 	if l.Channel, err = channel.NewService(ctx, channel.ServiceConfig{
-		Instrumentation: cfg.Child("channel"),
-		HostKey:         l.Identity.HostKey,
-		KV:              cfg.Storage.KV,
+		HostKey: l.Identity.HostKey,
+		KV:      cfg.Storage.KV,
 	}); !ok(err, nil) {
 		return nil, err
 	}

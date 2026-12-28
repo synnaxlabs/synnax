@@ -31,6 +31,7 @@ import { points as cachePoints } from "@/framer/cache/points";
 import { reader as cacheReader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 import { streamer as cacheStreamer } from "@/framer/cache/streamer";
+import { createOpener } from "@/framer/cache/testutil";
 import { AccessDeniedError, UnsupportedError } from "@/index";
 import { SyntheticCore, type SyntheticCoreProps } from "@/testutil";
 
@@ -148,16 +149,7 @@ const createHarness = (core: SyntheticCore, { onRead }: HarnessProps = {}) => {
     store,
     joins,
     onWait: () => {},
-    openStreamer: async (config, { onReopen, onDrop, onMissed, signal }) => {
-      const hardened = new framer.HardenedStreamer(
-        async (c) => core.openStreamer(c),
-        { ...config, onMissed },
-        { breaker: BREAKER, onReopen, onDrop, onRetry: () => {} },
-      );
-      signal.addEventListener("abort", () => hardened.close());
-      await hardened.start();
-      return hardened;
-    },
+    openStreamer: createOpener(core, BREAKER),
     removalDelay: TimeSpan.ZERO,
     breaker: BREAKER,
   });

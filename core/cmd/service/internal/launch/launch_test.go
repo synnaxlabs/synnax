@@ -271,7 +271,9 @@ var _ = Describe("Launch", func() {
 			}
 			Expect(launch.Launch(ctx, out, cfg)).
 				To(MatchError(HavePrefix("Operator stopped the Core on ")))
-			Expect(installation.ReadHold(dir)).ToNot(BeNil())
+			Expect(
+				installation.ReadHold(dir),
+			).To(HaveValue(HaveField("User", "Operator")))
 		})
 
 		It("Should tell how to go on when a person disabled the service", func(
@@ -303,7 +305,9 @@ var _ = Describe("Launch", func() {
 			}
 			Expect(launch.Launch(ctx, out, cfg)).To(Succeed())
 			Expect(out.String()).To(HavePrefix("Warning: the hold ended, but "))
-			Expect(installation.ReadHold(dir)).ToNot(BeNil())
+			Expect(
+				installation.ReadHold(dir),
+			).To(HaveValue(HaveField("User", "Operator")))
 			Expect(launch.CheckHold(dir, g)).To(Succeed())
 		})
 
@@ -341,11 +345,12 @@ var _ = Describe("StepText", func() {
 			installation.StepServices,
 			installation.StepPort,
 			installation.StepDriver,
+			installation.StepServe,
 		} {
 			text := launch.StepText(step)
 			Expect(text).To(HaveSuffix("."))
 			texts.Add(text)
 		}
-		Expect(texts).To(HaveLen(5))
+		Expect(texts).To(HaveLen(6))
 	})
 })

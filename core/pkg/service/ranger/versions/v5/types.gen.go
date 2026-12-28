@@ -12,12 +12,18 @@
 package v5
 
 import (
-	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
+	"regexp"
+	"strconv"
+
+	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 	label "github.com/synnaxlabs/synnax/pkg/service/label/versions/v0"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v4"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^([0-9a-f]{40}|[0-9a-f]{64})$")
 
 // Key is a unique identifier for a range, represented as a UUID.
 type Key = v4.Key
@@ -43,6 +49,9 @@ type Range struct {
 	// Parent is the key of the range this range is nested in. Empty for a top-level
 	// range.
 	Parent *Key `json:"parent,omitzero" msgpack:"parent,omitempty"`
+	// Configuration is the configuration that the range used. Absent until a person
+	// attaches it.
+	Configuration *Configuration `json:"configuration,omitzero" msgpack:"configuration,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -53,6 +62,53 @@ func (r Range) Validate() error {
 	if r.Color != nil {
 		v.Exec(func() error { return validate.PathedError(r.Color.Validate(), "color") })
 	}
+	if r.Configuration != nil {
+		v.Exec(func() error { return validate.PathedError(r.Configuration.Validate(), "configuration") })
+	}
+	return v.Error()
+}
+
+// Configuration is the configuration of the Core at one time: the commit of each unit.
+// A unit is one project, or the Global tier.
+type Configuration struct {
+	// Time is when a person attached the configuration.
+	Time telem.TimeStamp `json:"time" msgpack:"time"`
+	// Commits are the commits that the units of the Core had applied at that time. A
+	// unit that had applied none is not in the list.
+	Commits []UnitCommit `json:"commits" msgpack:"commits"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c Configuration) Validate() error {
+	v := validate.New()
+	for i := range c.Commits {
+		v.Exec(func() error { return validate.PathedError(c.Commits[i].Validate(), "commits", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}
+
+// UnitCommit is the commit that a unit had applied when a range recorded it.
+type UnitCommit struct {
+	// Project is the project that is the unit. Absent for the Global tier. A project
+	// that is deleted later keeps its place.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Hash is the hash of the commit.
+	Hash string `json:"hash" msgpack:"hash"`
+	// Path is the folder of the unit at that commit, from the root of the repository.
+	// Empty for the root. It starts at the root of the tree when the Core followed no
+	// repository.
+	Path string `json:"path" msgpack:"path"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (u UnitCommit) Validate() error {
+	v := validate.New()
+	if u.Project != nil {
+		v.NonZero("project", *u.Project)
+	}
+	v.Ternary("hash", !validatePattern0.MatchString(string(u.Hash)), "must be a full commit hash")
 	return v.Error()
 }
 

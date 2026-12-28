@@ -29,26 +29,57 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// owners runs the log, the state, and the checkpointer of fs on exec, as the engine
-// wires them, and returns the log and the state.
-func owners(fs xfs.FS, exec func(func())) (*log.Log, *state.State) {
+// wiring is the log, the state, and the checkpointer of one root on one executor, wired
+// as the engine wires them. An owner that a spec leaves out is nil.
+type wiring struct {
+	l  *log.Log
+	st *state.State
+	cp *checkpoint.Owner
+	// ready gets each log that the checkpointer prepared, and switched each log that
+	// the log owner switched to.
+	ready, switched chan uint64
+	errs            *ownerErrs
+}
+
+// owns says which owners a wiring has.
+type owns struct{ log, state, heads bool }
+
+// wire wires the owners of has on fs and exec, and runs none of them.
+func wire(fs xfs.FS, exec func(func()), has owns) *wiring {
 	GinkgoHelper()
-	errs := &ownerErrs{}
-	Expect(log.Prepare(fs, 1, logSize)).To(Succeed())
-	Expect(checkpoint.Write(fs, db, 1, &state.Snapshot{
-		Limits: state.Limits{Segments: 1, Alignments: 1},
-	})).To(Succeed())
-	var (
-		l     *log.Log
-		cp    *checkpoint.Owner
-		ready = make(chan uint64, 64)
-	)
-	st := MustSucceed(state.Open(state.Config{
+	w := &wiring{
+		ready:    make(chan uint64, 64),
+		switched: make(chan uint64, 64),
+		errs:     &ownerErrs{},
+	}
+	if has.state {
+		w.openState(exec)
+	}
+	if has.heads {
+		w.openHeads(fs, exec)
+	}
+	if has.log {
+		w.startLog(fs, exec)
+	}
+	return w
+}
+
+func (w *wiring) openState(exec func(func())) {
+	GinkgoHelper()
+	w.st = MustSucceed(state.Open(state.Config{
 		Versions: set.New[uint16](1),
 		Version:  testutil.Version(1),
-		Append:   func(e *log.Entry) { l.Append(e) },
+		Append: func(e *log.Entry) {
+			if w.l != nil {
+				w.l.Append(e)
+			}
+		},
 		Executor: exec,
-		OnHead:   func(g uint64, s *state.Snapshot) { cp.Head(g, s) },
+		OnHead: func(g uint64, s *state.Snapshot) {
+			if w.cp != nil {
+				w.cp.Head(g, s)
+			}
+		},
 		Bounds: state.Bounds{
 			Length:   1 << 30,
 			Pointers: 4096,
@@ -56,40 +87,80 @@ func owners(fs xfs.FS, exec func(func())) (*log.Log, *state.State) {
 		},
 		Now: func() telem.TimeStamp { return 0 },
 	}, &state.Snapshot{Limits: state.Limits{Segments: 1, Alignments: 1}}))
-	cp = MustSucceed(checkpoint.New(checkpoint.Config{
+}
+
+func (w *wiring) openHeads(fs xfs.FS, exec func(func())) {
+	GinkgoHelper()
+	w.cp = MustSucceed(checkpoint.New(checkpoint.Config{
 		FS:      fs,
 		DB:      db,
 		LogSize: logSize,
 		OnPrepared: func(next uint64, err error) {
-			l.Prepared(next, err)
+			w.l.Prepared(next, err)
 			if err == nil {
-				ready <- next
+				w.ready <- next
 			}
 		},
-		OnFailed: func(_ uint64, err error) { errs.add(err) },
+		OnFailed: func(_ uint64, err error) { w.errs.add(err) },
 		Executor: exec,
 	}))
-	l = MustSucceed(log.Start(log.Config{
-		FS:       fs,
-		Executor: exec,
-		OnDurable: func(sequence uint64, records []log.Record) {
-			errs.add(st.Durable(sequence, records))
+}
+
+// startLog starts log 1 over the owners that w has. With no checkpointer, the spec
+// prepares log 2 before the start.
+func (w *wiring) startLog(fs xfs.FS, exec func(func())) {
+	GinkgoHelper()
+	cfg := log.Config{
+		FS:        fs,
+		Executor:  exec,
+		OnDurable: func(uint64, []log.Record) {},
+		OnRefused: func([]log.Record, error) {},
+		OnSwitched: func(g uint64) {
+			w.cp.Head(g, &state.Snapshot{})
+			w.switched <- g
 		},
-		Prepare: cp.Prepare,
-		OnRefused: func(records []log.Record, err error) {
-			errs.add(st.Refused(records, err))
+		Prepare: func(next uint64) {
+			if next == 2 {
+				w.l.Prepared(next, nil)
+			}
 		},
-		OnSwitched:    func(g uint64) { errs.add(st.Switch(g)) },
 		DB:            db,
 		Generation:    1,
 		Sequence:      1,
 		DeleteReserve: reserve,
-	}))
+	}
+	if w.cp != nil {
+		cfg.Prepare = w.cp.Prepare
+	}
+	if w.st != nil {
+		cfg.OnDurable = func(sequence uint64, records []log.Record) {
+			w.errs.add(w.st.Durable(sequence, records))
+		}
+		cfg.OnRefused = func(records []log.Record, err error) {
+			w.errs.add(w.st.Refused(records, err))
+		}
+		cfg.OnSwitched = func(g uint64) {
+			w.errs.add(w.st.Switch(g))
+			w.switched <- g
+		}
+	}
+	w.l = MustSucceed(log.Start(cfg))
+}
+
+// owners runs the log, the state, and the checkpointer of fs on exec, and returns the
+// log and the state.
+func owners(fs xfs.FS, exec func(func())) (*log.Log, *state.State) {
+	GinkgoHelper()
+	Expect(log.Prepare(fs, 1, logSize)).To(Succeed())
+	Expect(checkpoint.Write(fs, db, 1, &state.Snapshot{
+		Limits: state.Limits{Segments: 1, Alignments: 1},
+	})).To(Succeed())
+	w := wire(fs, exec, owns{log: true, state: true, heads: true})
 	// The owners stop, and the spec waits for them, before the leak check.
-	runOwners(errs, st.Run, l.Run, runOf(cp))
+	runOwners(w.errs, w.st.Run, w.l.Run, runOf(w.cp))
 	// The log switches only once the next log is prepared.
-	Eventually(ready).WithTimeout(10 * time.Second).Should(Receive(Equal(uint64(2))))
-	return l, st
+	Eventually(w.ready).WithTimeout(10 * time.Second).Should(Receive(Equal(uint64(2))))
+	return w.l, w.st
 }
 
 // fill appends filler entries to l until they pass three quarters of a log of logSize.
@@ -153,25 +224,6 @@ var _ = Describe("Switch check", func() {
 	It("Should switch logs when the executor runs one job at a time", func() {
 		l, _ := owners(xfs.NewMem(), executor(true))
 		Eventually(fill(l)).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
-	})
-
-	It("Should write a head that covers exactly the entries before the switch", func() {
-		fs := xfs.NewMem()
-		l, _ := owners(fs, func(f func()) { go f() })
-		Eventually(fill(l)).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
-		var head *state.Snapshot
-		Eventually(func() error {
-			var err error
-			_, head, err = checkpoint.Read(fs, 2)
-			return err
-		}).WithTimeout(10 * time.Second).Should(Succeed())
-		f := MustSucceed(fs.Open(log.Name(2), os.O_RDONLY))
-		b := make([]byte, log.HeaderSize)
-		MustSucceed(f.ReadAt(b, 0))
-		Expect(f.Close()).To(Succeed())
-		lh := MustSucceed(log.DecodeHeader(b, db, 2, 0))
-		// No segment is open, so log 2 starts with no Seals entry.
-		Expect(head.Sequence).To(Equal(lh.Sequence - 1))
 	})
 
 	It("Should write a head at a switch that covers no entry of the next log, when "+

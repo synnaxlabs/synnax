@@ -16,7 +16,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field, model_validator
 
-from synnax import channel as channel_, task
+from synnax import channel as channel_, scale as scale_, task
 from synnax.opcua import server
 from x import telem
 
@@ -95,10 +95,15 @@ class ReadChannel(BaseChannel):
         channel: Is the Synnax channel that samples are written to.
         field: Is the path to a member of the node's structure value. Names join with
             '.', and '&' escapes the next character. Empty reads the whole value.
+        scale: Is the key of the scale that turns the reading into the value of the
+            channel, if any.
+        raw: Says where the task saves the readings, if it does.
     """
 
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     field: str = ""
+    scale: scale_.Key | None = None
+    raw: scale_.RawReadings | None = None
 
     @_override
     def __hash__(self) -> int:

@@ -65,7 +65,10 @@ const ZERO_DRAFT: task.New<Modbus.Task.WriteSchemas> = {
 const createDraft = async (
   client: Synnax,
   config: task.Payload<Modbus.Task.WriteSchemas>["config"],
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, Modbus.Task.WRITE_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, Modbus.Task.WRITE_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 describe("Write", () => {
   it("should name the device in the redeploy tooltip", async () => {
@@ -520,6 +523,10 @@ describe("Write", () => {
     it("should number a generated name whose channel another server binds", async () => {
       const first = await createModbusServer(client);
       const bound = await deployCoil(await coilDraft(first.key));
+      await client.modbus.servers.dispatch(
+        first.key,
+        modbus.server.set({ path: ["name"], value: uniqueName("modbus_server") }),
+      );
       const second = await client.modbus.servers.create({
         rack: first.rack,
         name: first.name,
