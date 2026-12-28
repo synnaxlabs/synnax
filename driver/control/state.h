@@ -601,6 +601,21 @@ class States {
         this->held.clear();
     }
 
+    /// @brief true when subject writes beside holder on the channel of holder. Requires
+    /// mu.
+    [[nodiscard]] bool
+    beside_locked(const State &holder, const x::control::Subject &subject) const {
+        if (!this->decided_by_core(subject.key)) return false;
+        const auto &g = this->gates.at(subject.key);
+        const auto own = g.authorities.find(holder.resource);
+        return own != g.authorities.end() &&
+               writes_beside(
+                   this->on_core.at(g.writer).contains(holder.resource),
+                   holder.authority,
+                   own->second
+               );
+    }
+
     /// @brief true when subject holds channel, no subject does, or subject writes
     /// beside the holder. Requires mu.
     [[nodiscard]] bool may_write_locked(
@@ -608,17 +623,8 @@ class States {
         const x::control::Subject &subject
     ) const {
         const auto it = this->states.find(channel);
-        if (it == this->states.end() || it->second.subject.key == subject.key)
-            return true;
-        if (!this->decided_by_core(subject.key)) return false;
-        const auto &g = this->gates.at(subject.key);
-        const auto own = g.authorities.find(channel);
-        return own != g.authorities.end() &&
-               writes_beside(
-                   this->on_core.at(g.writer).contains(channel),
-                   it->second.authority,
-                   own->second
-               );
+        return it == this->states.end() || it->second.subject.key == subject.key ||
+               this->beside_locked(it->second, subject);
     }
 
     /// @brief returns true when subject may write every channel of frame. Requires mu.
