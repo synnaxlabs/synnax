@@ -144,7 +144,7 @@ Configuration struct {
 }
 
 UnitCommit struct {
-    project project.Key? {
+    project  project.Key? {
         @doc value     """
             is the project that is the unit. Absent for the Global tier. A project that
             is deleted later keeps its place.
@@ -152,14 +152,21 @@ UnitCommit struct {
         @ref kind      use
         @ref on_delete weak
     }
-    hash    string       {
+    hash     string       {
         @doc value "is the hash of the commit."
     }
-    path    string       {
+    path     string       {
         @doc value """
             is the folder of the unit at that commit, from the root of the repository.
             Empty for the root. It starts at the root of the tree when the Core followed
             no repository.
+        """
+    }
+    modified bool?        {
+        @doc value """
+            is true when the records of the unit differed from the commit just before
+            the attach. A record with no file in the commit counts. Absent when the Core
+            did not compare them.
         """
     }
 

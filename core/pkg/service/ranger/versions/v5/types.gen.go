@@ -99,6 +99,10 @@ type UnitCommit struct {
 	// Empty for the root. It starts at the root of the tree when the Core followed no
 	// repository.
 	Path string `json:"path" msgpack:"path"`
+	// Modified is true when the records of the unit differed from the commit just
+	// before the attach. A record with no file in the commit counts. Absent when the
+	// Core did not compare them.
+	Modified *bool `json:"modified,omitzero" msgpack:"modified,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
