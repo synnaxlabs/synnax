@@ -33,8 +33,9 @@ const logSize = 8 * log.DeleteReserve
 // noNextLog prepares no next log file, so every entry stays in log 1.
 func noNextLog(uint64) error { return errors.New("no next log") }
 
-// crashImages returns disk with log 1 prepared on it, and a function that returns the
-// crash images of disk so far, one after each write and each sync of a file.
+// crashImages returns a disk with log 1 prepared on it, and a function that returns the
+// crash images of that disk so far, one after each write and each sync of a file.
+// runKey picks what each crash keeps.
 func crashImages(runKey uint64) (fs *Interceptor, images func() []xfs.FS) {
 	GinkgoHelper()
 	var (
