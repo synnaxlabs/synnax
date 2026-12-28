@@ -12,6 +12,8 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import * as z from "zod";
 
+import { findOption } from "@/platform/picker/testutil";
+
 /** Creates a scale with a unique name that turns 0 to 10 V into 0 to 500 psi. */
 export const createScale = async (
   client: Synnax,
@@ -37,10 +39,13 @@ export const openScalePicker = async (): Promise<void> => {
 /** Picks a scale by its name in the picker of a scaling section. */
 export const pickScale = async (name: string): Promise<void> => {
   await openScalePicker();
-  fireEvent.change(await screen.findByPlaceholderText("Search scales..."), {
-    target: { value: name },
-  });
-  fireEvent.click(await screen.findByRole("option", { name }));
+  fireEvent.click(await findOption("scale", name));
+};
+
+/** Picks No scale in the picker of a scaling section. */
+export const pickNoScale = async (): Promise<void> => {
+  await openScalePicker();
+  fireEvent.click(await screen.findByRole("option", { name: "No scale" }));
 };
 
 /** Creates a scale from the picker of a scaling section, and waits for its fields. */
