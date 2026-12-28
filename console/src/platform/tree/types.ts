@@ -63,6 +63,8 @@ export interface ContextMenuProps extends BaseProps {
     ids: resource.ID[];
     /** The selected items that sit inside no other selected item, in tree order. */
     top: resource.ID[];
+    /** The ancestors of each top item, nearest first, ending with the root. */
+    topAncestors: resource.ID[][];
   };
   state: TreeState;
 }

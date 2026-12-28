@@ -132,6 +132,7 @@ export const useMenu = ({
         ancestorID,
         ids,
         top: top.map((key) => resource.parseID(key)),
+        topAncestors: ancestors,
       },
       state,
       client,
