@@ -179,7 +179,7 @@ var _ = Describe("Schema", Ordered, func() {
 			`"name":"Read all","internal":true`,
 			"additional properties 'internal' not allowed"),
 		Entry("the value of a secret", "secret",
-			`"name":"a","source":"stored","value":"c2VjcmV0"`,
+			`"name":"a","source":"stored","value":"c2VjcmV0cw=="`,
 			"additional properties 'value' not allowed"),
 		Entry("the task of an Arc module", "arc-module",
 			`"name":"a","source":{"mode":"text"},"task":{}`,
