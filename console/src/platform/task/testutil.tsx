@@ -67,7 +67,6 @@ import { Session } from "@/session";
 import {
   CaptureStatuses,
   createConsoleWrapper,
-  type CreateConsoleWrapperParams,
   createTestClientWithGrants,
   createTestStore,
   findDialogTriggerByText,
@@ -471,10 +470,7 @@ export const renderInTaskFormWithClient = async (
   return { ...result, store: resolvedStore, form: formRef, tabKey, panelKey, wrapper };
 };
 
-export interface RenderTaskFormTabOptions
-  extends
-    Pick<RenderOptions, "onCaughtError">,
-    Pick<CreateConsoleWrapperParams, "telemetry"> {
+export interface RenderTaskFormTabOptions extends Pick<RenderOptions, "onCaughtError"> {
   /** Client backing the Console wrapper; falls back to a shared test client. */
   client?: Client | null;
   /** Client the Console renders as; the panel and task are created with `client`. */
@@ -562,13 +558,7 @@ const renderTaskFormTabSteps = async (
   Form: FC<FormTabProps>,
   options: RenderTaskFormTabOptions,
 ): Promise<RenderTaskFormTabResult> => {
-  const {
-    onStatuses,
-    forward,
-    onCaughtError,
-    analytics = Analytics.NOOP,
-    telemetry,
-  } = options;
+  const { onStatuses, forward, onCaughtError, analytics = Analytics.NOOP } = options;
   const client = options.client ?? defaultClient;
   const as = options.as ?? client;
   const taskKey =
@@ -585,7 +575,7 @@ const renderTaskFormTabSteps = async (
     store,
     // A running task shows the newest value of an input.
     additionalRegistry: latestSample.REGISTRY,
-    telemetry,
+    telemetry: true,
   });
   const tab: panel.Tab = {
     variant: "resource",

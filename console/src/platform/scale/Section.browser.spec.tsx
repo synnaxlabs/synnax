@@ -58,8 +58,6 @@ const client = createTestClient();
 type OnConfigure = Task.OnConfigure<(typeof schemas)["config"]>;
 
 interface RenderOptions extends Pick<Scale.SectionProps, "unit" | "range"> {
-  /** Serves the samples of the client's channels to the section. */
-  telemetry?: boolean;
   as?: Synnax;
   onConfigure?: OnConfigure;
 }
@@ -70,7 +68,6 @@ const renderSection = async (
   {
     as = client,
     onConfigure = async (_, config) => [config, 0],
-    telemetry,
     ...props
   }: RenderOptions = {},
 ) => {
@@ -103,7 +100,6 @@ const renderSection = async (
     client,
     as,
     taskKey: tsk.key,
-    telemetry,
   });
 };
 
@@ -269,7 +265,7 @@ describe("Scale.Section", () => {
     });
     const tsk = await createTask({ scale: s.key, channel: ch.key });
     await reportTaskRunning(client, tsk);
-    await renderSection(tsk, { telemetry: true });
+    await renderSection(tsk);
     await screen.findByLabelText("Unit of the value");
     const writer = await client.openWriter([ch.key]);
     try {
