@@ -19,6 +19,7 @@ from tests.channel import RetrieveCounter
 from tests.proxy import Proxy
 from tests.task_targets import TaskTargets
 from x.strings import random_name
+from x.testutil import assert_eventually
 
 HOST = os.environ.get("SYNNAX_TEST_HOST", "localhost")
 PORT = int(os.environ.get("SYNNAX_TEST_PORT", "9090"))
@@ -155,8 +156,25 @@ def task_targets(client: sy.Synnax) -> TaskTargets:
 
 @pytest.fixture
 def rack(client: sy.Synnax) -> sy.Rack:
-    """A new rack that no Driver serves, so a test can answer task commands."""
+    """A new rack that no Driver serves."""
     return client.racks.create(name=random_name())
+
+
+@pytest.fixture(scope="session")
+def silent_rack(client: sy.Synnax) -> sy.Rack:
+    """A rack that no Driver serves, whose outage the Core has already reported. The
+    outage comes 5 to 10 seconds after the create, and it ends any command wait it
+    lands in, so a test that waits for a command takes this rack."""
+    r = client.racks.create(name=random_name())
+    owner = sy.rack.resource_id(r.key)
+    [created] = client.statuses.retrieve(owners=[owner])
+
+    def outage_reported() -> None:
+        [current] = client.statuses.retrieve(owners=[owner])
+        assert current.time != created.time
+
+    assert_eventually(outage_reported, timeout=15)
+    return r
 
 
 @pytest.fixture
