@@ -92,7 +92,7 @@ var _ = Describe("Schema", Ordered, func() {
 		files, _ := MustSucceed2(c.applier().Export(
 			ctx, c.db, session.Units{}, func(resource.ID) bool { return true },
 		))
-		written := lo.PickBy(texts(files), func(at, _ string) bool {
+		written := lo.PickBy(contents(files), func(at, _ string) bool {
 			return path.Ext(at) == ".json"
 		})
 		Expect(len(written)).To(BeNumerically(">", 30))
