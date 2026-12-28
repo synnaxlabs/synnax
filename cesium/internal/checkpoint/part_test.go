@@ -615,6 +615,8 @@ var _ = Describe("Parts", func() {
 	})
 
 	It("Should drop a part whose segments are all dead", func() {
+		// A switch keeps an older head only with its log.
+		Expect(log.Prepare(fs, 2, logSize)).To(Succeed())
 		switchTo(2, withSealed(sealed(1, 10)), partFile)
 		switchTo(3, withKills(withSealed(), 2, 1), partFile)
 		Expect(ids(load(3))).To(Equal([]uint64{100}))
