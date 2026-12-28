@@ -78,7 +78,7 @@ func (l *Listener) Serve(conn *Conn) error {
 	}()
 	err := srv.Serve(&single{conn: conn})
 	<-accepted
-	cause := conn.Wait()
+	cause := conn.wait()
 	// conn has ended, so a handler that starts later does nothing.
 	serving.Lock()
 	defer serving.Unlock()

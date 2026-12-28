@@ -74,7 +74,7 @@ func (c *Caller) Use(conn *Conn, up func() error) error {
 	if err := up(); err != nil {
 		return errors.Combine(err, conn.Close())
 	}
-	return conn.Wait()
+	return conn.wait()
 }
 
 // RoundTrip implements http.RoundTripper.
