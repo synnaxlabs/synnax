@@ -92,7 +92,7 @@ type Imports struct {
 func ExpectLifts(
 	ctx context.Context,
 	importer interface {
-		Lift(context.Context, imex.Envelope) (imex.Envelope, error)
+		Lift(ctx context.Context, env imex.Envelope) (imex.Envelope, error)
 	},
 	env imex.Envelope,
 ) {

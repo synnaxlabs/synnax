@@ -426,8 +426,10 @@ func (b *builder) value(
 		}
 		return jsonschema.Value(items)
 	case resolution.ValueKindStruct:
+		return nil, nil
+	default:
+		return nil, errors.Newf("a default has the unknown kind %v", v.Kind)
 	}
-	return nil, nil
 }
 
 // describe returns text, the documentation of name, as sentences about name, with one

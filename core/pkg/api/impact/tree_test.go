@@ -11,6 +11,7 @@ package impact_test
 
 import (
 	"encoding/json/v2"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -172,8 +173,8 @@ var _ = Describe("ExportTree", func() {
 			Not(MatchError(ContainSubstring(hidden.Key().String()))),
 			Not(MatchError(ContainSubstring(hidden.Name))),
 		))
-		shown = append(shown, channel.ResourceID(hidden.Key()))
-		Expect(export(ctx, reader(ctx, shown...), req)).
+		all := append(slices.Clone(shown), channel.ResourceID(hidden.Key()))
+		Expect(export(ctx, reader(ctx, all...), req)).
 			To(HaveKey("projects/stand/channels/channels.json"))
 	})
 

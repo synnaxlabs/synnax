@@ -53,32 +53,6 @@ func (a *Applier) Export(
 			resource.ID{},
 		)
 	)
-	add := func(owner resource.ID, types []resource.Type) error {
-		t := &Tree{export: tree.export, recs: tree.recs.in(owner)}
-		header, err := t.Header()
-		if err != nil {
-			return err
-		}
-		written, err := t.Files(types...)
-		if err != nil {
-			return err
-		}
-		written = append(written, header)
-		for _, f := range written {
-			for _, id := range f.Records {
-				rec, _, err := t.recs.get(id)
-				if err != nil {
-					return err
-				}
-				shown.Add(id)
-				for _, folder := range rec.folders {
-					shown.Add(folder.ID)
-				}
-			}
-		}
-		files = append(files, written...)
-		return nil
-	}
 	if len(units.Projects) == 0 && !units.Global {
 		units.Global = true
 		all, err := tree.recs.of(resource.TypeProject)
@@ -93,20 +67,55 @@ func (a *Applier) Export(
 			units.Projects = append(units.Projects, key)
 		}
 	}
-	var global []resource.Type
+	types := map[resource.ID][]resource.Type{{}: nil}
 	if units.Global {
-		global = treeTypes
+		types[resource.ID{}] = treeTypes
 	}
-	if err := add(resource.ID{}, global); err != nil {
-		return nil, nil, err
+	for _, key := range units.Projects {
+		types[project.ResourceID(key)] = copyTypes
 	}
-	for key := range set.New(units.Projects...) {
-		if err := add(project.ResourceID(key), copyTypes); err != nil {
+	for owner := range types {
+		written, err := tree.unit(owner, types[owner], shown)
+		if err != nil {
 			return nil, nil, err
 		}
+		files = append(files, written...)
 	}
 	sortFiles(files)
 	return files, slices.SortedFunc(maps.Keys(shown), func(a, b resource.ID) int {
 		return cmp.Compare(a.String(), b.String())
 	}), nil
+}
+
+// unit returns the files of the records of types in owner, a project or the zero ID for
+// the global records, and the file with the header of the unit. It adds each record and
+// folder that they show to shown.
+func (t *Tree) unit(
+	owner resource.ID,
+	types []resource.Type,
+	shown set.Set[resource.ID],
+) ([]TreeFile, error) {
+	of := &Tree{export: t.export, recs: t.recs.in(owner)}
+	header, err := of.Header()
+	if err != nil {
+		return nil, err
+	}
+	files, err := of.Files(types...)
+	if err != nil {
+		return nil, err
+	}
+	files = append(files, header)
+	for _, f := range files {
+		for _, id := range f.Records {
+			rec, _, err := of.recs.get(id)
+			if err != nil {
+				return nil, err
+			}
+			shown.Add(id)
+			for _, folder := range rec.folders {
+				shown.Add(folder.ID)
+			}
+		}
+	}
+	return files, nil
 }

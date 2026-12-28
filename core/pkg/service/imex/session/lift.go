@@ -178,16 +178,8 @@ func (l *lifter) liftNew(
 	if err != nil {
 		return liftedFile{}, err
 	}
-	paths := newLinkPaths()
-	to, err := l.registry.Lift(l.ctx, whole.WithDecodeOptions(paths.unmarshalers()))
+	to, err := l.record(whole)
 	if err != nil {
-		if !errors.Is(err, validate.ErrValidation) {
-			// Lift reads nothing but the file.
-			err = errors.Wrap(validate.ErrValidation, err.Error())
-		}
-		return liftedFile{}, err
-	}
-	if to, err = to.Freeze(paths.marshalers()); err != nil {
 		return liftedFile{}, err
 	}
 	if env.Version == format.Version {
@@ -195,22 +187,8 @@ func (l *lifter) liftNew(
 			return liftedFile{}, err
 		}
 	}
-	if to, err = to.WithoutFields(format.Carried...); err != nil {
+	if to, err = asFile(env, to, format); err != nil {
 		return liftedFile{}, err
-	}
-	if to, err = to.MapLinks(recordLinks(format), func(
-		_ imex.Link,
-		_ []string,
-		name imex.Name,
-	) (imex.Name, bool, error) {
-		return name, name.Text != noRecord, nil
-	}); err != nil {
-		return liftedFile{}, err
-	}
-	if shipped, ok := env.Field(imex.BuiltinField); ok {
-		if to, err = to.WithField(imex.BuiltinField, shipped); err != nil {
-			return liftedFile{}, err
-		}
 	}
 	var out liftedFile
 	if format.Text != (imex.TextFile{}) {
@@ -243,6 +221,44 @@ func (l *lifter) liftNew(
 	}
 	out.env, err = decodeText(File{Text: made})
 	return out, err
+}
+
+// record returns env as an export writes its record today, before the export drops the
+// fields that no file holds. A link that env leaves out holds noRecord.
+func (l *lifter) record(env imex.Envelope) (imex.Envelope, error) {
+	paths := newLinkPaths()
+	to, err := l.registry.Lift(l.ctx, env.WithDecodeOptions(paths.unmarshalers()))
+	if err != nil {
+		if !errors.Is(err, validate.ErrValidation) {
+			// Lift reads nothing but the file.
+			err = errors.Wrap(validate.ErrValidation, err.Error())
+		}
+		return imex.Envelope{}, err
+	}
+	return to.Freeze(paths.marshalers())
+}
+
+// asFile returns lifted, the record of the file env, with the fields and the links that
+// a file holds.
+func asFile(env, lifted imex.Envelope, format imex.Format) (imex.Envelope, error) {
+	to, err := lifted.WithoutFields(format.Carried...)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	if to, err = to.MapLinks(recordLinks(format), func(
+		_ imex.Link,
+		_ []string,
+		name imex.Name,
+	) (imex.Name, bool, error) {
+		return name, name.Text != noRecord, nil
+	}); err != nil {
+		return imex.Envelope{}, err
+	}
+	shipped, ok := env.Field(imex.BuiltinField)
+	if !ok {
+		return to, nil
+	}
+	return to.WithField(imex.BuiltinField, shipped)
 }
 
 // checkFields returns a validation error for each field of text, a file of typ at
