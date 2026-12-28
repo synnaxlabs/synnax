@@ -1353,13 +1353,8 @@ struct Input {
     std::string dev_loc;
     /// @brief the parsed wire configuration.
     InputUnion channel;
-    /// @brief the key of the scale that turns a reading into a value of the Synnax
-    /// channel, or nullopt when the channel holds the readings.
-    std::optional<synnax::scale::Key> scale;
-    /// @brief where the task saves the readings, or nullopt when it does not.
-    std::optional<synnax::scale::RawReadings> raw;
-    /// @brief the settings that change the readings.
-    x::json::json settings;
+    /// @brief what the owning task does with the readings. The task sets its channel.
+    common::Input input;
 
     [[nodiscard]] x::errors::Error
     apply(const std::shared_ptr<daqmx::SugaredAPI> &dmx, TaskHandle task_handle) const {
@@ -1483,12 +1478,12 @@ parse_input(x::json::Parser &cfg, const std::string &task_type) {
             out->enabled = !v.disabled;
             out->synnax_key = v.channel;
             out->dev_key = v.device;
-            if constexpr (requires { v.scale; }) out->scale = v.scale;
-            if constexpr (requires { v.raw; }) out->raw = v.raw;
+            if constexpr (requires { v.scale; }) out->input.scale = v.scale;
+            if constexpr (requires { v.raw; }) out->input.raw = v.raw;
         },
         out->channel
     );
-    out->settings = common::reading_settings(cfg.get_json());
+    out->input.settings = common::reading_settings(cfg.get_json());
     return out;
 }
 

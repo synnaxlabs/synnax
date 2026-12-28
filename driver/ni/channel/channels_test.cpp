@@ -1047,7 +1047,7 @@ TEST_P(InputScaleTest, ReadsInItsOwnUnits) {
     nlohmann::json call;
     std::shared_ptr<daqmx::MockAPI> mock;
     ASSERT_NO_FATAL_FAILURE(apply_channel(chan, fn, call, mock));
-    EXPECT_EQ(chan->scale, scale);
+    EXPECT_EQ(chan->input.scale, scale);
     EXPECT_EQ(call["args"]["units"], units);
     EXPECT_FALSE(call["args"].contains("customScaleName"));
     EXPECT_EQ(mock->calls.size(), 1);
