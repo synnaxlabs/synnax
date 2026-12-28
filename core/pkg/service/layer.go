@@ -2056,6 +2056,17 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if err = l.Task.SyncConfigs(ctx); !ok(err, nil) {
 		return nil, err
 	}
+	// Both changes are in one transaction, so a start that stops here does all of it
+	// again, or finds it done.
+	if err = cfg.Distribution.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		rebuilt, err := storage.TakeRebuilt(ctx, tx)
+		if err != nil || !rebuilt {
+			return err
+		}
+		return l.Task.DisableAutoStarts(ctx, tx)
+	}); !ok(err, nil) {
+		return nil, err
+	}
 	// The composition migrations rewrite stored Arc text, so the Arcs fill their
 	// channel lists after them.
 	if err = l.Arc.FillLists(ctx); !ok(err, nil) {

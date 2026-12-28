@@ -110,21 +110,11 @@ func archiveHolds(fsys xfs.FS, name, dir string) (held bool, err error) {
 	}
 }
 
-// extractArchive writes each entry of the tar archive at name in fsys that keep accepts
-// to dst. It returns an error for such an entry that is not a directory or a file, and
-// for any entry whose name is not a local path.
-func extractArchive(
-	fsys xfs.FS,
-	name string,
-	dst xfs.FS,
-	keep func(entry string) bool,
-) (err error) {
-	f, err := fsys.Open(name, os.O_RDONLY)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Combine(err, f.Close()) }()
-	tr := tar.NewReader(f)
+// extractArchive writes each entry of the tar archive in r that keep accepts to dst. It
+// returns an error for such an entry that is not a directory or a file, and for any
+// entry whose name is not a local path.
+func extractArchive(r io.Reader, dst xfs.FS, keep func(entry string) bool) error {
+	tr := tar.NewReader(r)
 	for {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {

@@ -11,6 +11,7 @@ package storage
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -29,7 +30,7 @@ import (
 
 const (
 	// restoreMarkerFile is the file in the data directory that marks a Restore that did
-	// not finish. It holds the name of the backup.
+	// not finish. It holds the name of the backup, or nothing for a Rebuild.
 	restoreMarkerFile = "RESTORING"
 	// oldStagedDir is where a Restore of a Core before 0.63.0 stages the key-value
 	// store of a backup.
@@ -228,6 +229,9 @@ func (b *Backups) NextUndo() (string, error) {
 // did not finish. With ErrUndone, it returns the newest backup.
 func (b *Backups) nextUndo() (Backup, error) {
 	pending, err := xfs.ReadFile(b.fs, restoreMarkerFile)
+	if err == nil && len(pending) == 0 {
+		return Backup{}, errRebuilding
+	}
 	if err == nil {
 		return Backup{Name: string(pending)}, nil
 	}
@@ -347,8 +351,21 @@ func (b *Backups) LosesTelemetry(name string) (bool, error) {
 
 // extract unpacks the archive of the named backup into an empty directory and returns
 // it.
-func (b *Backups) extract(name string) (xfs.FS, error) {
-	dir := extractedDir(name)
+func (b *Backups) extract(name string) (dst xfs.FS, err error) {
+	f, err := b.fs.Open(path.Join(backupsDir, name+archiveExt), os.O_RDONLY)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err = errors.Combine(err, f.Close()); err != nil {
+			dst = nil
+		}
+	}()
+	return b.extractTo(extractedDir(name), f)
+}
+
+// extractTo unpacks the backup in r into the empty directory dir and returns it.
+func (b *Backups) extractTo(dir string, r io.Reader) (xfs.FS, error) {
 	if err := b.fs.Remove(dir); err != nil {
 		return nil, err
 	}
@@ -356,8 +373,7 @@ func (b *Backups) extract(name string) (xfs.FS, error) {
 	if err != nil {
 		return nil, err
 	}
-	archive := path.Join(backupsDir, name+archiveExt)
-	if err = extractArchive(b.fs, archive, dst, restorable); err != nil {
+	if err = extractArchive(r, dst, restorable); err != nil {
 		return nil, err
 	}
 	return dst, nil
@@ -417,6 +433,9 @@ func (b *Backups) checkRestore() error {
 	}
 	if err != nil {
 		return err
+	}
+	if len(name) == 0 {
+		return errRebuilding
 	}
 	return errors.Mark(errors.Newf(
 		"The restore of backup %s did not finish. Run `synnax update undo %s` again.",

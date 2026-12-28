@@ -15,6 +15,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
@@ -34,6 +35,7 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -273,6 +275,77 @@ func detachedStatus(t Task, shared bool) status.Status[any] {
 		Message:     "Removed deleted fields from the task",
 		Description: description,
 		Time:        telem.Now(),
+	}
+}
+
+// DisableAutoStarts makes every task wait for a person to start it, and writes one
+// warning status that names the tasks that did not wait before. It is for a Core that
+// was rebuilt from a backup, whose lost Core can still run. Call it before the Driver
+// configures the tasks, so that none of them starts. It does not validate a config.
+func (s *Service) DisableAutoStarts(ctx context.Context, tx gorp.Tx) error {
+	var tasks []Task
+	if err := s.NewRetrieve().Entries(&tasks).Exec(ctx, tx); err != nil {
+		return err
+	}
+	w := s.NewWriter(tx)
+	var names []string
+	for _, t := range tasks {
+		// No Driver runs a task of a type that no store has.
+		store, ok := s.cfg.Configs.Store(t.Type)
+		if !ok {
+			continue
+		}
+		disabled, err := store.DisableAutoStart(ctx, tx, t.Key)
+		if errors.Is(err, query.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !disabled {
+			continue
+		}
+		if _, err = w.storeHash(ctx, store, &t); err != nil {
+			return err
+		}
+		stored, err := store.Read(ctx, tx, t.Key)
+		if err != nil {
+			return err
+		}
+		w.dispatcher.Attach(
+			tx,
+			t.Key,
+			NewSetAction(SetPayload{Path: []string{"config"}, Value: stored}),
+			NewSetAction(SetPayload{
+				Path:  []string{"config_hash"},
+				Value: t.ConfigHash,
+			}),
+		)
+		names = append(names, t.Name)
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	slices.Sort(names)
+	s.cfg.L.Warn(
+		"turned off the auto start of tasks, because this Core was rebuilt from a "+
+			"backup",
+		zap.Strings("tasks", names),
+	)
+	report := rebuiltStatus(names)
+	return w.status.Set(ctx, &report)
+}
+
+// rebuiltStatus returns the warning status that lists names, the tasks that
+// DisableAutoStarts changed.
+func rebuiltStatus(names []string) status.Status[any] {
+	return status.Status[any]{
+		Variant: status.VariantWarning,
+		Message: "Auto start is off after the restore",
+		Description: "This Core was rebuilt from a backup, so these tasks wait for a " +
+			"person: " + strings.Join(names, ", ") + ". Check that the old Core is " +
+			"off, then start each task, and turn its auto start on again.",
+		Time: telem.Now(),
 	}
 }
 

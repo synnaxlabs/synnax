@@ -94,6 +94,12 @@ type Store interface {
 	// through tx, and stores the result when it changed. It reports whether it did. It
 	// returns an error wrapping query.ErrNotFound when no record exists.
 	Detach(ctx context.Context, tx gorp.Tx, key uuid.UUID) (bool, error)
+	// DisableAutoStart makes the task whose record is stored under key wait for a
+	// person to start it, and reports whether it did not wait before. It does not
+	// validate the record, so a record that a newer rule refuses changes too. It
+	// returns an error wrapping query.ErrNotFound when no record exists, and false for
+	// a type that has no setting for the start.
+	DisableAutoStart(ctx context.Context, tx gorp.Tx, key uuid.UUID) (bool, error)
 	// Delete removes the records stored under keys. Delete is idempotent.
 	Delete(ctx context.Context, tx gorp.Tx, keys ...uuid.UUID) error
 	// Decode converts a config blob at the given version, decoded with opts, to the
@@ -706,6 +712,37 @@ func (s *Service[T, E]) Detach(
 	}
 	changed, err := s.cfg.DetachReferences(ctx, tx, e)
 	if err != nil || !changed {
+		return false, err
+	}
+	return true, s.create(ctx, tx, e)
+}
+
+// autoStartField is the name of the field AutoStart of task.StartConfig, which each
+// config that has a setting for the start extends.
+const autoStartField = "auto_start"
+
+// DisableAutoStart implements Store.
+func (s *Service[T, E]) DisableAutoStart(
+	ctx context.Context,
+	tx gorp.Tx,
+	key uuid.UUID,
+) (bool, error) {
+	e, err := s.retrieve(ctx, tx, key)
+	if err != nil {
+		return false, err
+	}
+	data, err := encode(e)
+	if err != nil {
+		return false, err
+	}
+	if on, ok := data[autoStartField].(bool); !ok || !on {
+		return false, nil
+	}
+	c, err := patch.Begin(patch.Set{Path: []string{autoStartField}, Value: false})
+	if err != nil {
+		return false, err
+	}
+	if err = s.cfg.PatchEntry(e, c); err != nil {
 		return false, err
 	}
 	return true, s.create(ctx, tx, e)

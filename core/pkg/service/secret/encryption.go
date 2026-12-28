@@ -78,7 +78,7 @@ func ParseEncryptionKey(s string) (EncryptionKey, error) {
 func LoadEncryptionKey(ins alamos.Instrumentation, path string) (EncryptionKey, error) {
 	// The read, the temporary file, and the link must all use the same path.
 	path = filepath.Clean(path)
-	k, err := readEncryptionKey(path)
+	k, err := ReadEncryptionKey(path)
 	if err == nil {
 		restrictToOwner(ins, path)
 		return k, nil
@@ -87,9 +87,9 @@ func LoadEncryptionKey(ins alamos.Instrumentation, path string) (EncryptionKey, 
 		return k, err
 	}
 	k = NewEncryptionKey()
-	err = createExclusive(path, base64.StdEncoding.EncodeToString(k[:]))
+	err = createExclusive(path, k.encode())
 	if errors.Is(err, os.ErrExist) {
-		return readEncryptionKey(path)
+		return ReadEncryptionKey(path)
 	}
 	if err != nil {
 		return EncryptionKey{}, err
@@ -97,7 +97,10 @@ func LoadEncryptionKey(ins alamos.Instrumentation, path string) (EncryptionKey, 
 	return k, nil
 }
 
-func readEncryptionKey(path string) (EncryptionKey, error) {
+// ReadEncryptionKey reads the base64 encryption key in the file at path. It returns an
+// error wrapping os.ErrNotExist when there is no file, and a validation error when the
+// file holds no key.
+func ReadEncryptionKey(path string) (EncryptionKey, error) {
 	b, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		return EncryptionKey{}, err
@@ -107,6 +110,19 @@ func readEncryptionKey(path string) (EncryptionKey, error) {
 		return EncryptionKey{}, errors.Wrapf(err, "invalid secrets key in %s", path)
 	}
 	return k, nil
+}
+
+// WriteEncryptionKey makes the file at path hold k as LoadEncryptionKey does, readable
+// only by its owner. It leaves a file that already holds k as it is.
+func WriteEncryptionKey(path string, k EncryptionKey) error {
+	if held, err := ReadEncryptionKey(path); err == nil && held == k {
+		return nil
+	}
+	return WriteFile(path, k.encode())
+}
+
+func (k EncryptionKey) encode() string {
+	return base64.StdEncoding.EncodeToString(k[:])
 }
 
 // WriteFile replaces the file at path with a file that holds data and that only its

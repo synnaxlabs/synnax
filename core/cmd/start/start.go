@@ -321,7 +321,9 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 	}
 }
 
-const secretsKeyFilename = "secrets.key"
+// SecretsKeyFilename is the file in the data folder that holds the key that encrypts
+// stored secrets, when no setting gives the key.
+const SecretsKeyFilename = "secrets.key"
 
 // RootPasswordFilename is the file in the data folder that gets the password that a new
 // Core makes for the root user.
@@ -342,7 +344,7 @@ func (c CoreConfig) resolveSecretsKey() (secret.EncryptionKey, error) {
 	}
 	return secret.LoadEncryptionKey(
 		c.Instrumentation,
-		filepath.Join(c.dataPath, secretsKeyFilename),
+		filepath.Join(c.dataPath, SecretsKeyFilename),
 	)
 }
 
