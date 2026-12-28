@@ -198,6 +198,31 @@ var _ = Describe("Plugin", func() {
 			},
 		)
 
+		It("Should refer to an enum of its schema that has another output", func() {
+			resp := MustGenerate(`
+				@go output "core/pkg/service/thing"
+				@pb
+
+				Level enum {
+					low  = "low"
+					high = "high"
+				}
+				Request struct {
+					level Level?
+
+					@go output "core/pkg/api/thing"
+				}
+				Thing struct {
+					level Level
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "core/pkg/api/thing/pb/thing.proto").
+				ToContain("optional .service.thing.pb.Level level = 1;").
+				ToNotContain("enum Level {")
+			ExpectContent(resp, "core/pkg/service/thing/pb/thing.proto").
+				ToContain("enum Level {", "Level level = 1;")
+		})
+
 		It("Should hold an enum that drops unknown values as strings", func() {
 			resp := MustGenerate(`
 				@go output "core/pkg/service/thing"
