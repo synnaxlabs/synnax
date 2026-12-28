@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
+	xtime "github.com/synnaxlabs/x/time"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/health"
@@ -79,7 +80,7 @@ var _ = Describe("Listener of a Server", func() {
 		carrier := httptest.NewTLSServer(http.HandlerFunc(
 			func(w http.ResponseWriter, r *http.Request) {
 				defer GinkgoRecover()
-				conns <- MustSucceed(conn.Accept(w, r))
+				conns <- MustSucceed(conn.Accept(w, r, xtime.Uptime))
 			},
 		))
 		DeferCleanup(carrier.Close)

@@ -134,8 +134,13 @@ func requestUpgrade(
 }
 
 // Accept takes the connection of a request that Dial sent. The caller must check first
-// that the other Core may connect.
-func Accept(w http.ResponseWriter, r *http.Request) (*Conn, error) {
+// that the other Core may connect. uptime measures the age of data, as the one of
+// DialConfig does.
+func Accept(
+	w http.ResponseWriter,
+	r *http.Request,
+	uptime func() time.Duration,
+) (*Conn, error) {
 	if !strings.EqualFold(r.Header.Get("Upgrade"), protocol) {
 		return nil, validate.PathedError(
 			errors.Wrapf(validate.ErrValidation, "must be %s", protocol), "Upgrade",
@@ -154,5 +159,5 @@ func Accept(w http.ResponseWriter, r *http.Request) (*Conn, error) {
 	if err != nil {
 		return nil, errors.Combine(err, carrier.Close())
 	}
-	return newConn(carrier, buffered.Reader, nil), nil
+	return newConn(carrier, buffered.Reader, uptime), nil
 }

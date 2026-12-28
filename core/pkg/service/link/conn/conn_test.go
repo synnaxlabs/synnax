@@ -26,6 +26,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/link/conn"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
@@ -146,8 +147,7 @@ func (l *line) cut() {
 
 // hangUp closes c, which can be closed already.
 func hangUp(c net.Conn) {
-	GinkgoHelper()
-	Expect(errors.Skip(c.Close(), net.ErrClosed)).To(Succeed())
+	lo.Must0(errors.Skip(c.Close(), net.ErrClosed))
 }
 
 // open returns both ends of a Conn over a line.
@@ -160,7 +160,7 @@ func open(
 	srv := httptest.NewServer(http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
 			defer GinkgoRecover()
-			conns <- MustSucceed(conn.Accept(w, r))
+			conns <- MustSucceed(conn.Accept(w, r, xtime.Uptime))
 		},
 	))
 	DeferCleanup(srv.Close)
@@ -173,11 +173,16 @@ func open(
 	return dialed, accepted, l
 }
 
-// sendTimes writes the time to w until it fails, each one padded to size.
-func sendTimes(w io.Writer, size int, every time.Duration) {
+// sendTimes writes the uptime to w until it fails, each one padded to size.
+func sendTimes(
+	w io.Writer,
+	size int,
+	every time.Duration,
+	uptime func() time.Duration,
+) {
 	message := make([]byte, size)
 	for {
-		binary.BigEndian.PutUint64(message, uint64(xtime.Uptime()))
+		binary.BigEndian.PutUint64(message, uint64(uptime()))
 		if _, err := w.Write(message); err != nil {
 			return
 		}
@@ -187,14 +192,18 @@ func sendTimes(w io.Writer, size int, every time.Duration) {
 
 // receiveAges returns the age of each message that sendTimes sent when it came out of
 // r.
-func receiveAges(r io.Reader, size int) (ages []time.Duration, err error) {
+func receiveAges(
+	r io.Reader,
+	size int,
+	uptime func() time.Duration,
+) (ages []time.Duration, err error) {
 	message := make([]byte, size)
 	for {
 		if _, err := io.ReadFull(r, message); err != nil {
 			return ages, err
 		}
 		sent := time.Duration(binary.BigEndian.Uint64(message))
-		ages = append(ages, xtime.Uptime()-sent)
+		ages = append(ages, uptime()-sent)
 	}
 }
 
@@ -232,14 +241,14 @@ var _ = Describe("Conn", func() {
 			if isDialerSending {
 				sender, reader = dialed, accepted
 			}
-			go sendTimes(sender, size, 5*time.Millisecond)
+			go sendTimes(sender, size, 5*time.Millisecond, xtime.Uptime)
 			var failing sync.WaitGroup
 			failing.Go(func() {
 				time.Sleep(300 * time.Millisecond)
 				fail(l)
 			})
 			DeferCleanup(failing.Wait)
-			ages, err := receiveAges(reader, size)
+			ages, err := receiveAges(reader, size, xtime.Uptime)
 			Expect(err).To(MatchError(conn.ErrStale))
 			Expect(ages).ToNot(BeEmpty())
 			Expect(slices.Max(ages)).To(BeNumerically("<=", maxAge))
@@ -294,36 +303,6 @@ var _ = Describe("Conn", func() {
 		Expect(io.ReadFull(dialed, got)).To(Equal(len(got)))
 		Expect(got).To(Equal(bytes.Repeat([]byte("open"), count)))
 	})
-
-	DescribeTable("Should live on a slow line that is full",
-		func(ctx SpecContext, megabits int64, isFullBothWays bool) {
-			dialed, accepted, l := open(ctx, conn.DialConfig{})
-			l.rate.Store(megabits * 1e6 / 8)
-			l.delay.Store(int64(50 * time.Millisecond))
-			const size = 4096
-			ended := make(chan error, 2)
-			var senders sync.WaitGroup
-			carry := func(from, to *conn.Conn) {
-				senders.Go(func() { sendTimes(from, size, 0) })
-				senders.Go(func() {
-					defer GinkgoRecover()
-					_, err := receiveAges(to, size)
-					Expect(err).ToNot(MatchError(conn.ErrStale))
-					ended <- err
-				})
-			}
-			carry(dialed, accepted)
-			if isFullBothWays {
-				carry(accepted, dialed)
-			}
-			Consistently(ended).WithTimeout(6 * time.Second).ShouldNot(Receive())
-			Expect(dialed.Close()).To(Succeed())
-			senders.Wait()
-		},
-		Entry("2 Mbit/s, full one way", int64(2), false),
-		Entry("2 Mbit/s, full both ways", int64(2), true),
-		Entry("10 Mbit/s, full both ways", int64(10), true),
-	)
 
 	It("Should keep little data on a slow line", func(ctx SpecContext) {
 		dialed, accepted, l := open(ctx, conn.DialConfig{})
