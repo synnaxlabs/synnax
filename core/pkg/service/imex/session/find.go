@@ -57,22 +57,9 @@ func (a *Applier) Find(
 		last, err := lastCommit(ctx, snap, a.cfg.Commit, nil)
 		return FoundUnit{Commit: last}, err
 	}
-	name, ok := projects[at]
-	if !ok {
-		return FoundUnit{}, errors.Wrapf(
-			validate.ErrValidation, "folder %s has no %s", at, projectFilename,
-		)
-	}
-	for _, other := range slices.Sorted(maps.Keys(projects)) {
-		if other != at && projects[other] == name {
-			return FoundUnit{}, errors.Wrapf(
-				validate.ErrValidation,
-				"%s and %s both hold a project with the name %q: change one of them",
-				at,
-				other,
-				name,
-			)
-		}
+	name, err := projectName(projects, at)
+	if err != nil {
+		return FoundUnit{}, err
 	}
 	var stored []project.Project
 	if err := a.cfg.Project.NewRetrieve().
@@ -112,17 +99,42 @@ func (a *Applier) Find(
 			named = &p.Key
 		}
 	}
-	switch {
-	case named != nil && (len(applied) == 0 || slices.Contains(applied, *named)):
+	if named == nil && len(applied) == 1 {
+		named = &applied[0]
+	}
+	if named != nil && (len(applied) == 0 || slices.Contains(applied, *named)) {
 		return FoundUnit{Project: named, Commit: commits[*named]}, nil
-	case named != nil:
+	}
+	if named != nil {
 		return FoundUnit{Candidates: append(applied, *named)}, nil
-	case len(applied) == 1:
-		return FoundUnit{Project: &applied[0], Commit: commits[applied[0]]}, nil
-	case len(applied) > 1:
+	}
+	if len(applied) > 1 {
 		return FoundUnit{Candidates: applied}, nil
 	}
 	return FoundUnit{Candidates: candidates}, nil
+}
+
+// projectName returns the name of the project in the folder at. It returns a validation
+// error when projects has no such folder, or when another folder holds the same name.
+func projectName(projects map[string]string, at string) (string, error) {
+	name, ok := projects[at]
+	if !ok {
+		return "", errors.Wrapf(
+			validate.ErrValidation, "folder %s has no %s", at, projectFilename,
+		)
+	}
+	for _, other := range slices.Sorted(maps.Keys(projects)) {
+		if other != at && projects[other] == name {
+			return "", errors.Wrapf(
+				validate.ErrValidation,
+				"%s and %s both hold a project with the name %q: change one of them",
+				at,
+				other,
+				name,
+			)
+		}
+	}
+	return name, nil
 }
 
 // lastCommit returns the commit that the unit of p last applied, or nil for none.
