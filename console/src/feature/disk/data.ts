@@ -61,6 +61,9 @@ export interface Space {
 export const OTHER_COLOR = "var(--pluto-gray-l7)";
 const SMALLER_COLOR = "var(--pluto-gray-l9)";
 
+/** Each item at the top is one color, and one more question to the Core. */
+const MOST_TOPS = 16;
+
 export const nameSize = (size: number): string =>
   new Size(Math.round(size)).toString("semantic");
 
@@ -122,19 +125,15 @@ const nameSmaller = (items: Item[]): string => {
 };
 
 /** @returns the largest items at the top of the tree, with the smaller ones as one. */
-const topsOf = (
-  tree: Retention.Tree,
-  usage: framer.DiskUsage,
-  most: number,
-): Item[] => {
+const topsOf = (tree: Retention.Tree, usage: framer.DiskUsage): Item[] => {
   let items = createItems(tree, usage).filter(holdsData);
   // A project tells nothing until there is another one.
   if (items.length === 1 && items[0].id?.type === "project")
     items = items[0].children.filter(holdsData);
-  if (items.length <= most) return items;
-  const smaller = items.slice(most);
+  if (items.length <= MOST_TOPS) return items;
+  const smaller = items.slice(MOST_TOPS);
   return [
-    ...items.slice(0, most),
+    ...items.slice(0, MOST_TOPS),
     {
       key: "smaller",
       name: nameSmaller(smaller),
@@ -166,14 +165,10 @@ interface Sizes {
   timestamps: ReadonlyMap<string, number>;
 }
 
-const loadSizes = async (
-  client: Client,
-  tree: Retention.Tree,
-  most: number,
-): Promise<Sizes> => {
+const loadSizes = async (client: Client, tree: Retention.Tree): Promise<Sizes> => {
   const usage = await client.diskUsage();
   const timestamps = await Promise.all(
-    topsOf(tree, usage, most).map(async ({ key, channels }) => {
+    topsOf(tree, usage).map(async ({ key, channels }) => {
       const { clocks } = await client.diskUsage(channels);
       return [key, clocks.size.valueOf()] as const;
     }),
@@ -186,19 +181,20 @@ const createDisk = (
   { usage, timestamps }: Sizes,
   colors: color.Color[],
 ): Disk => {
-  const items = topsOf(tree, usage, colors.length)
+  const items = topsOf(tree, usage)
     .map((item) => addTimestamps(item, timestamps.get(item.key) ?? 0))
     .sort(LARGEST_FIRST);
   // An item keeps its color when it outgrows another one.
-  const ids = items.flatMap(({ key, id }) => (id == null ? [] : [key])).sort();
+  const keys = items.flatMap(({ key, id }) => (id == null ? [] : [key])).sort();
+  const colorOf = ({ key, id }: Item): string =>
+    id == null || colors.length === 0
+      ? SMALLER_COLOR
+      : color.hex(colors[keys.indexOf(key) % colors.length]);
   const all = [...usage.channels, usage.clocks];
   const total = sum(all.map(({ size }) => size.valueOf()));
   const deleted = sum(all.map(({ deleted }) => deleted.valueOf()));
   const disk: Disk = {
-    tops: items.map((item) => ({
-      ...item,
-      color: item.id == null ? SMALLER_COLOR : color.hex(colors[ids.indexOf(item.key)]),
-    })),
+    tops: items.map((item) => ({ ...item, color: colorOf(item) })),
     total,
     deleted,
     stored: SavedData.storedIn(usage),
@@ -234,10 +230,8 @@ export const useDisk = (tree?: Retention.Tree): DiskResult => {
   const colors = Color.useSeriesValues();
   const visible = Session.Panel.useSelectIsTabVisible();
   const { value, error, retry } = SavedData.useLoaded(
-    client == null || tree == null || colors.length === 0
-      ? null
-      : `${colors.length} ${tree.shape}`,
-    async () => await loadSizes(client!, tree!, colors.length),
+    client == null || tree == null ? null : tree.shape,
+    async () => await loadSizes(client!, tree!),
     visible ? REFRESH : undefined,
   );
   if (tree == null || value == null) return { error, retry };

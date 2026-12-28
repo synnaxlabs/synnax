@@ -1,0 +1,56 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { TimeSpan } from "@synnaxlabs/x";
+import { renderHook, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import { SavedData } from "@/platform/saved-data";
+
+describe("useLoaded", () => {
+  const REFRESH = TimeSpan.milliseconds(5);
+
+  it("should load again after each answer when it refreshes", async () => {
+    let count = 0;
+    const load = async () => await Promise.resolve(++count);
+    const { result } = renderHook(() => SavedData.useLoaded("a", load, REFRESH));
+    await waitFor(() => expect(result.current.value).toBeGreaterThan(3));
+    expect(result.current.current).toBe(true);
+  });
+
+  it("should load once per key when it does not refresh", async () => {
+    const load = vi.fn(async () => await Promise.resolve(1));
+    const { result, rerender } = renderHook(
+      ({ key }) => SavedData.useLoaded(key, load),
+      { initialProps: { key: "a" } },
+    );
+    await waitFor(() => expect(result.current.value).toBe(1));
+    rerender({ key: "b" });
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(result.current.current).toBe(true));
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("should keep the last answer when a refresh fails, and go on", async () => {
+    let count = 0;
+    const load = async () => {
+      if (++count === 2) throw new Error("no answer");
+      return await Promise.resolve(count);
+    };
+    const values: Array<number | undefined> = [];
+    const { result } = renderHook(() => {
+      const loaded = SavedData.useLoaded("a", load, REFRESH);
+      values.push(loaded.value);
+      return loaded;
+    });
+    await waitFor(() => expect(result.current.value).toBeGreaterThan(2));
+    expect(result.current.error).toBeUndefined();
+    expect(values.slice(values.indexOf(1))).not.toContain(undefined);
+  });
+});

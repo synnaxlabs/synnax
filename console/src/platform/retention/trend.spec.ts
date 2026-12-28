@@ -1,0 +1,129 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { channel, DataType, type framer, type retention } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Size, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { waitFor } from "@testing-library/react";
+import { describe, expect, it, onTestFinished } from "vitest";
+
+import { createTestRange } from "@/platform/range/testutil";
+import { Retention } from "@/platform/retention";
+import { renderHookWithConsole } from "@/testutil";
+
+const client = createTestClient();
+
+/** Creates a channel with a sample a day up to now. Each one takes 16 B. */
+const createDaily = async (days: number): Promise<channel.Key> => {
+  const { key } = await client.channels.create({
+    name: uniqueName("daily"),
+    dataType: DataType.FLOAT64,
+  });
+  const now = TimeStamp.now();
+  const time = Array.from({ length: days }, (_, i) =>
+    now.sub(TimeSpan.days(days - 1 - i)),
+  );
+  await client.write(time[0], { time, [key]: time.map((_, i) => i) });
+  return key;
+};
+
+const createRule = async (
+  key: channel.Key,
+  init: Omit<retention.CreateInput, "target">,
+): Promise<void> => {
+  const target = channel.resourceID(key);
+  const rule = await client.retentionRules.create({ target, ...init });
+  onTestFinished(async () => await client.retentionRules.delete(rule.key));
+};
+
+const loadTrend = async (key: channel.Key): Promise<Retention.Trend> => {
+  const usage: framer.DiskUsage = await client.diskUsage([key]);
+  const { result } = await renderHookWithConsole(
+    () => Retention.useTrend(Retention.useTree().tree, usage),
+    { client },
+  );
+  return await waitFor(() => {
+    const { trend, error } = result.current;
+    if (error != null) throw error;
+    if (trend == null) throw new Error("no trend yet");
+    return trend;
+  });
+};
+
+/** Names the time until 16 B a day fill the room for the days. */
+const nameFill = (trend: Retention.Trend, days: number): string =>
+  Retention.nameFill(trend, Size.bytes(16 * days));
+
+describe("useTrend", () => {
+  it("should go on at the rate of the last days when no rule applies", async () => {
+    const trend = await loadTrend(await createDaily(40));
+    expect(Retention.nameGrowth(trend)).toBe("About 16 B of new data a day.");
+    expect(nameFill(trend, 1)).toBe("Full in about 1 day");
+    expect(nameFill(trend, 10)).toBe("Full in about 10 days");
+    expect(nameFill(trend, 21)).toBe("Full in about 3 weeks");
+    expect(nameFill(trend, 91)).toBe("Full in about 3 months");
+    expect(nameFill(trend, 1000)).toBe("Full in more than a year");
+  });
+
+  it("should count only the days that hold data", async () => {
+    const trend = await loadTrend(await createDaily(10));
+    expect(nameFill(trend, 20)).toBe("Full in about 3 weeks");
+  });
+
+  it("should not forecast from a few days of data", async () => {
+    const trend = await loadTrend(await createDaily(3));
+    expect(nameFill(trend, 10)).toBe("Not enough data yet for a forecast");
+  });
+
+  it("should say so when there is no new data", async () => {
+    const { key } = await client.channels.create({
+      name: uniqueName("old"),
+      dataType: DataType.FLOAT64,
+    });
+    const time = [TimeStamp.now().sub(TimeSpan.days(100))];
+    await client.write(time[0], { time, [key]: [1] });
+    const trend = await loadTrend(key);
+    expect(Retention.nameGrowth(trend)).toBe("No new data in the last 30 days.");
+    expect(nameFill(trend, 1)).toBe("Not filling up");
+  });
+
+  it("should stay level when a rule deletes as much as comes in", async () => {
+    const key = await createDaily(40);
+    await createRule(key, { keep: TimeSpan.days(10) });
+    const trend = await loadTrend(key);
+    expect(Retention.nameGrowth(trend)).toBe(
+      "About 16 B of new data a day. Retention rules delete 16 B a day.",
+    );
+    expect(nameFill(trend, 1)).toBe("Not filling up");
+  });
+
+  it("should grow until the data is as old as the rule lets it be", async () => {
+    const key = await createDaily(40);
+    await createRule(key, { keep: TimeSpan.days(60) });
+    const trend = await loadTrend(key);
+    expect(Retention.nameGrowth(trend)).toBe(
+      "About 16 B of new data a day. Retention rules will delete 16 B a day.",
+    );
+    expect(nameFill(trend, 10)).toBe("Full in about 10 days");
+    expect(nameFill(trend, 30)).toBe("Not filling up");
+  });
+
+  it("should count the data that an exception keeps", async () => {
+    const key = await createDaily(40);
+    const now = TimeStamp.now();
+    await createTestRange(client, {
+      timeRange: new TimeRange(now.sub(TimeSpan.days(50)), now.add(TimeSpan.DAY)),
+    });
+    await createRule(key, { keep: TimeSpan.days(10), keepLonger: [{}] });
+    const trend = await loadTrend(key);
+    expect(Retention.nameGrowth(trend)).toBe("About 16 B of new data a day.");
+    expect(nameFill(trend, 10)).toBe("Full in about 10 days");
+  });
+});
