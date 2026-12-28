@@ -116,8 +116,18 @@ func (s *streamAdapter) Close() error {
 }
 
 type Config struct {
-	Server           *lsp.Server
-	Stream           freighter.ServerStream[JSONRPCMessage, JSONRPCMessage]
+	// Server is the LSP server that handles the messages of Stream.
+	//
+	// [REQUIRED]
+	Server *lsp.Server
+	// Stream is the freighter stream that carries the JSON-RPC messages.
+	//
+	// [REQUIRED]
+	Stream freighter.ServerStream[JSONRPCMessage, JSONRPCMessage]
+	// MaxContentLength is the largest message in bytes that the transport reads or
+	// writes.
+	//
+	// [OPTIONAL] - Defaults to 10 MiB.
 	MaxContentLength int
 }
 
