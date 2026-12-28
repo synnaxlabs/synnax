@@ -8,6 +8,17 @@
 // included in the file licenses/APL.txt.
 
 export { useCanEdit } from "@/platform/retention/access";
+export { nameKeep } from "@/platform/retention/rule";
 export * from "@/platform/retention/RuleMenuItem";
+export {
+  ALL_CHANNELS,
+  type AppliedRule,
+  CORE,
+  type Node,
+  ruleOf,
+  type Target,
+  type Tree,
+  useTree,
+} from "@/platform/retention/tree";
+export * from "@/platform/retention/trend";
 export { useRuleModal } from "@/platform/retention/useRuleModal";
-export { ALL_CHANNELS } from "@/platform/retention/useScope";

@@ -10,7 +10,7 @@
 import type { channel, framer, Synnax } from "@synnaxlabs/client";
 import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
 import { errors, sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   binsOf,
@@ -46,7 +46,7 @@ export interface Piece extends View {
 /** The size of the data in one step of time. */
 export interface Bar extends View {
   size: number;
-  /** The part of size that is in the pieces of each kind. */
+  /** The part of size that is of each kind. */
   parts: ReadonlyMap<string, number>;
 }
 
@@ -129,8 +129,13 @@ const answer = async <T>(key: string, load: () => Promise<T>): Promise<Answer<T>
  * Loads a value for each key that settles, and keeps the last one while the next one
  * loads. Nothing outlives the component, because the size of saved data changes with
  * every write. A null key loads nothing.
+ * @param refresh - How long after each answer to load again. Absent for never.
  */
-export const useLoaded = <T>(key: string | null, load: () => Promise<T>): Loaded<T> => {
+export const useLoaded = <T>(
+  key: string | null,
+  load: () => Promise<T>,
+  refresh?: TimeSpan,
+): Loaded<T> => {
   const [state, setState] = useState<Answer<T>>();
   const [attempt, setAttempt] = useState(0);
   useAsyncEffect(
@@ -142,11 +147,21 @@ export const useLoaded = <T>(key: string | null, load: () => Promise<T>): Loaded
       await sleep.sleep(SETTLE);
       if (signal.aborted) return;
       const next = await answer(key, load);
-      if (!signal.aborted) setState(next);
+      if (signal.aborted) return;
+      // A refresh that fails takes nothing away.
+      setState((prev) =>
+        next.error != null && prev?.key === key ? { ...prev, ...next } : next,
+      );
     },
     [key, attempt],
   );
   const retry = () => setAttempt((n) => n + 1);
+  const delay = refresh?.milliseconds;
+  useEffect(() => {
+    if (delay == null || state == null) return;
+    const timer = setTimeout(() => setAttempt((n) => n + 1), delay);
+    return () => clearTimeout(timer);
+  }, [state, delay]);
   if (key == null || state == null) return { current: false, retry };
   const mine = state.key === key;
   return {

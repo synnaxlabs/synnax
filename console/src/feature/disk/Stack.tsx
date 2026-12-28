@@ -1,0 +1,140 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "@/feature/disk/Stack.css";
+
+import { Flex } from "@synnaxlabs/lyra/flex";
+import { useNow, useResize } from "@synnaxlabs/lyra/hooks";
+import { Telem } from "@synnaxlabs/lyra/telem";
+import { Synnax } from "@synnaxlabs/pluto";
+import { dimensions, type TimeRange } from "@synnaxlabs/x";
+import { type ReactElement, useState } from "react";
+
+import { type Disk, loadStack, nameSize } from "@/feature/disk/data";
+import { CSS } from "@/platform/css";
+import { SavedData } from "@/platform/saved-data";
+
+const B = "disk-stack";
+
+const HEADROOM = 1.08;
+const TOP = 4;
+const NO_BARS: SavedData.Bar[] = [];
+
+export interface StackProps extends Pick<Disk, "tops" | "total"> {
+  stored: TimeRange;
+  /** The key of the item under the pointer, here or in the rest of the page. */
+  lit?: string;
+  onLight: (key?: string) => void;
+}
+
+/** Shows the saved data over time, split by the items at the top. */
+export const Stack = ({
+  tops,
+  total,
+  stored,
+  lit,
+  onLight,
+}: StackProps): ReactElement => {
+  const client = Synnax.use();
+  const now = useNow(Telem.Text.nextMidnight);
+  const [size, setSize] = useState<dimensions.Dimensions>(dimensions.ZERO);
+  const [pointer, setPointer] = useState<SavedData.Point>();
+  const resizeRef = useResize<HTMLDivElement>((_, el) =>
+    setSize({ width: el.clientWidth, height: el.clientHeight }),
+  );
+  const layoutOf = (view: SavedData.View): SavedData.Layout =>
+    SavedData.createLayout(view, TOP, size.width, size.height);
+  const view = SavedData.viewFor(stored);
+  const { left, right } = layoutOf(view);
+  const keys = tops.map(({ key }) => key).join();
+  const { value, error, retry } = SavedData.useLoaded(
+    client == null || right <= left
+      ? null
+      : `${keys} ${total} ${view.start} ${view.end} ${right - left}`,
+    async () => await loadStack(client!, tops, view, right - left),
+  );
+  const bars = value?.bars ?? NO_BARS;
+  const layout = layoutOf(value?.view ?? view);
+  const most = Math.max(0, ...bars.map(({ size }) => size)) * HEADROOM;
+  let over: SavedData.Bar | undefined;
+  if (pointer != null && pointer.y <= layout.bottom)
+    over = bars.find((bar) => {
+      const { left, right } = SavedData.extentOf(layout, bar);
+      return pointer.x >= left && pointer.x < right;
+    });
+  /** The items whose parts are under that of the item, in each bar. */
+  const partOf = (index: number, { parts }: SavedData.Bar): [number, number] => {
+    let from = 0;
+    for (let i = 0; i < index; i++) from += parts.get(tops[i].key) ?? 0;
+    return [from, from + (parts.get(tops[index].key) ?? 0)];
+  };
+  return (
+    <Flex.Box y gap="medium" className={CSS.B(B)}>
+      <Flex.Box x align="center" gap="large">
+        <SavedData.Caption timeline={{ step: value?.step, error, retry }} />
+      </Flex.Box>
+      <div
+        ref={resizeRef}
+        role="group"
+        aria-label="Saved data over time"
+        className={CSS.BE(B, "surface")}
+        onPointerMove={({ currentTarget, clientX, clientY }) => {
+          const { left, top } = currentTarget.getBoundingClientRect();
+          setPointer({ x: clientX - left, y: clientY - top });
+        }}
+        onPointerLeave={() => setPointer(undefined)}
+      >
+        {value != null && (
+          <svg width={size.width} height={size.height}>
+            <SavedData.Axes timeline={{ layout, most }}>
+              {over != null && <SavedData.Over layout={layout} view={over} />}
+              {tops.map(({ key, color }, i) => (
+                <g
+                  key={key}
+                  className={CSS.cls(
+                    CSS.BE(B, "part"),
+                    lit != null && lit !== key && CSS.BEM(B, "part", "dimmed"),
+                  )}
+                  onPointerEnter={() => onLight(key)}
+                  onPointerLeave={() => onLight(undefined)}
+                >
+                  <SavedData.Bars
+                    timeline={{ layout, bars, most }}
+                    color={color}
+                    partOf={(bar) => partOf(i, bar)}
+                  />
+                </g>
+              ))}
+            </SavedData.Axes>
+          </svg>
+        )}
+        {over != null && value != null && (
+          <SavedData.Card timeline={{ pointer, size }} tall>
+            <strong className={CSS.BE(B, "line")}>
+              {SavedData.nameBin(over, value.step, now)}
+              {over.size > 0 && <b>{nameSize(over.size)}</b>}
+            </strong>
+            {over.size === 0 && <span>No saved data</span>}
+            {tops
+              .filter(({ key }) => (over.parts.get(key) ?? 0) > 0)
+              .toReversed()
+              .map(({ key, name, color }) => (
+                <SavedData.Swatch key={key} color={color}>
+                  <span className={CSS.BE(B, "line")}>
+                    {name}
+                    <b>{nameSize(over.parts.get(key) ?? 0)}</b>
+                  </span>
+                </SavedData.Swatch>
+              ))}
+          </SavedData.Card>
+        )}
+      </div>
+    </Flex.Box>
+  );
+};

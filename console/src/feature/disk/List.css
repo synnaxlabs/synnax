@@ -1,0 +1,117 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-disk-list__line {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 40rem 18rem;
+    align-items: center;
+    gap: 4rem;
+    height: 6rem;
+    padding: 0 2rem 0 3rem;
+
+    /* The name keeps its room. The number of channels goes first, then the bar. */
+    @container page-card (width < 110rem) {
+        grid-template-columns: minmax(0, 1fr) 26rem 14rem;
+        gap: 2rem;
+    }
+
+    @container page-card (width < 80rem) {
+        grid-template-columns: minmax(0, 1fr) 12rem 14rem;
+    }
+
+    & + & {
+        border-top: 1px solid var(--pluto-gray-l3);
+    }
+
+    &.console-disk-list__line--head {
+        height: 5rem;
+    }
+
+    &.console-disk-list__line--lit {
+        background: var(--pluto-gray-l2);
+    }
+}
+
+.console-disk-list__name {
+    min-width: 0;
+    height: 100%;
+    padding-left: calc(var(--console-disk-depth) * 3rem);
+}
+
+/* A bare button: the line around it is what lights up. */
+.console-disk-list__name--opens {
+    padding-block: 0;
+    padding-right: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.console-disk-list__caret {
+    display: flex;
+    flex: none;
+    width: 2.5rem;
+    font-size: 2rem;
+    color: var(--pluto-gray-l8);
+}
+
+.console-disk-list__swatch {
+    flex: none;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 0.5rem;
+    background: var(--console-disk-color);
+}
+
+.console-disk-list__count {
+    flex: none;
+    white-space: nowrap;
+
+    @container page-card (width < 110rem) {
+        display: none;
+    }
+}
+
+.console-disk-list__measure {
+    gap: 1.5rem;
+}
+
+.console-disk-list__share {
+    flex: 1 1 0;
+    height: 1.25rem;
+    border-radius: 0.5rem;
+    background: linear-gradient(
+        to right,
+        var(--console-disk-color) var(--console-disk-share),
+        var(--pluto-gray-l3) var(--console-disk-share)
+    );
+
+    @container page-card (width < 80rem) {
+        display: none;
+    }
+}
+
+.console-disk-list__size {
+    justify-self: end;
+    justify-content: flex-end;
+    width: 12rem;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.console-disk-list__rule {
+    justify-self: stretch;
+    justify-content: flex-start;
+    margin-left: -1.5rem;
+}

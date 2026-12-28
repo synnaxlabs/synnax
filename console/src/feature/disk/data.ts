@@ -1,0 +1,280 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { channel, framer, resource, Synnax as Client } from "@synnaxlabs/client";
+import { Color, Synnax } from "@synnaxlabs/pluto";
+import { color, compare, Size, type TimeRange, TimeSpan } from "@synnaxlabs/x";
+import pluralize from "pluralize";
+
+import type { Retention } from "@/platform/retention";
+import { SavedData } from "@/platform/saved-data";
+import { Session } from "@/session";
+
+/** Something that uses the disk, with the size of what it holds. */
+export interface Item {
+  key: string;
+  /** Absent for what can have no rule, such as timestamps. */
+  id?: resource.ID;
+  name: string;
+  /** In bytes. */
+  size: number;
+  /** Every channel inside. */
+  channels: channel.Key[];
+  /** The largest first. */
+  children: Item[];
+}
+
+/** An item at the top of the list, with its color on the whole page. */
+export interface Top extends Item {
+  color: string;
+}
+
+/** What fills the disk. The sizes are in bytes. */
+export interface Disk {
+  /** The largest first. */
+  tops: Top[];
+  /** The size of the saved data. */
+  total: number;
+  /** Deleted samples that still wait for their space. */
+  deleted: number;
+  /** The time from the first saved sample to the last. */
+  stored?: TimeRange;
+  /** Absent for a Core with no disk to fill. */
+  space?: Space;
+}
+
+export interface Space {
+  size: number;
+  free: number;
+  /** What the saved data can still take before the Core stops saving. */
+  room: number;
+  /** Files that hold no saved data. */
+  other: number;
+}
+
+export const OTHER_COLOR = "var(--pluto-gray-l7)";
+const SMALLER_COLOR = "var(--pluto-gray-l9)";
+
+export const nameSize = (size: number): string =>
+  new Size(Math.round(size)).toString("semantic");
+
+// Sizes that look the same on the page go by name, so that they do not trade places
+// with each sample.
+const LARGEST_FIRST = (a: Item, b: Item): number =>
+  Number(b.size.toPrecision(2)) - Number(a.size.toPrecision(2)) ||
+  compare.natural(a.name, b.name);
+
+const sum = (sizes: number[]): number => sizes.reduce((total, size) => total + size, 0);
+
+const createItems = (
+  { nodes }: Retention.Tree,
+  { channels }: framer.DiskUsage,
+): Item[] => {
+  const sizes = new Map(channels.map(({ key, size }) => [String(key), size.valueOf()]));
+  const inside = new Map<string, string[]>();
+  nodes.forEach(({ parent }, key) => {
+    const at = nodes.has(parent) ? parent : "";
+    const keys = inside.get(at);
+    if (keys == null) inside.set(at, [key]);
+    else keys.push(key);
+  });
+  const itemsIn = (key: string): Item[] =>
+    (inside.get(key) ?? []).map(createItem).sort(LARGEST_FIRST);
+  const createItem = (key: string): Item => {
+    const { id, name } = nodes.get(key)!;
+    if (id.type === "channel")
+      return {
+        key,
+        id,
+        name,
+        size: sizes.get(id.key) ?? 0,
+        channels: [Number(id.key)],
+        children: [],
+      };
+    const children = itemsIn(key);
+    return {
+      key,
+      id,
+      name,
+      size: sum(children.map(({ size }) => size)),
+      channels: children.flatMap(({ channels }) => channels),
+      children,
+    };
+  };
+  return itemsIn("");
+};
+
+const holdsData = ({ size }: Item): boolean => size > 0;
+
+const nameSmaller = (items: Item[]): string => {
+  const types = new Set(items.map(({ id }) => id?.type));
+  let what = "item";
+  if (types.size === 1)
+    if (types.has("group")) what = "folder";
+    else if (types.has("channel")) what = "channel";
+  return `${items.length.toLocaleString()} smaller ${pluralize(what, items.length)}`;
+};
+
+/** @returns the largest items at the top of the tree, with the smaller ones as one. */
+const topsOf = (
+  tree: Retention.Tree,
+  usage: framer.DiskUsage,
+  most: number,
+): Item[] => {
+  let items = createItems(tree, usage).filter(holdsData);
+  // A project tells nothing until there is another one.
+  if (items.length === 1 && items[0].id?.type === "project")
+    items = items[0].children.filter(holdsData);
+  if (items.length <= most) return items;
+  const smaller = items.slice(most);
+  return [
+    ...items.slice(0, most),
+    {
+      key: "smaller",
+      name: nameSmaller(smaller),
+      size: sum(smaller.map(({ size }) => size)),
+      channels: smaller.flatMap(({ channels }) => channels),
+      children: smaller,
+    },
+  ];
+};
+
+/** Adds the timestamps that the Core stores for the item and that no channel holds. */
+const addTimestamps = (item: Item, size: number): Item => {
+  if (size === 0) return item;
+  const sized = { ...item, size: item.size + size };
+  if (item.children.length === 0) return sized;
+  const timestamps: Item = {
+    key: `${item.key} timestamps`,
+    name: "Timestamps",
+    size,
+    channels: [],
+    children: [],
+  };
+  return { ...sized, children: [...item.children, timestamps].sort(LARGEST_FIRST) };
+};
+
+interface Sizes {
+  usage: framer.DiskUsage;
+  /** The size of the timestamps of each item at the top, by its key. */
+  timestamps: ReadonlyMap<string, number>;
+}
+
+const loadSizes = async (
+  client: Client,
+  tree: Retention.Tree,
+  most: number,
+): Promise<Sizes> => {
+  const usage = await client.diskUsage();
+  const timestamps = await Promise.all(
+    topsOf(tree, usage, most).map(async ({ key, channels }) => {
+      const { clocks } = await client.diskUsage(channels);
+      return [key, clocks.size.valueOf()] as const;
+    }),
+  );
+  return { usage, timestamps: new Map(timestamps) };
+};
+
+const createDisk = (
+  tree: Retention.Tree,
+  { usage, timestamps }: Sizes,
+  colors: color.Color[],
+): Disk => {
+  const items = topsOf(tree, usage, colors.length)
+    .map((item) => addTimestamps(item, timestamps.get(item.key) ?? 0))
+    .sort(LARGEST_FIRST);
+  // An item keeps its color when it outgrows another one.
+  const ids = items.flatMap(({ key, id }) => (id == null ? [] : [key])).sort();
+  const all = [...usage.channels, usage.clocks];
+  const total = sum(all.map(({ size }) => size.valueOf()));
+  const deleted = sum(all.map(({ deleted }) => deleted.valueOf()));
+  const disk: Disk = {
+    tops: items.map((item) => ({
+      ...item,
+      color: item.id == null ? SMALLER_COLOR : color.hex(colors[ids.indexOf(item.key)]),
+    })),
+    total,
+    deleted,
+    stored: SavedData.storedIn(usage),
+  };
+  if (usage.disk == null) return disk;
+  const [size, free, reserve] = [
+    usage.disk.size.valueOf(),
+    usage.disk.free.valueOf(),
+    usage.disk.reserve.valueOf(),
+  ];
+  disk.space = {
+    size,
+    free,
+    room: Math.max(0, free - reserve),
+    other: Math.max(0, size - free - total - deleted),
+  };
+  return disk;
+};
+
+const REFRESH = TimeSpan.seconds(10);
+
+export interface DiskResult {
+  /** Absent until it loads. */
+  disk?: Disk;
+  usage?: framer.DiskUsage;
+  error?: Error;
+  retry: () => void;
+}
+
+/** Reads what fills the disk, again and again while the tab shows. */
+export const useDisk = (tree?: Retention.Tree): DiskResult => {
+  const client = Synnax.use();
+  const colors = Color.useSeriesValues();
+  const visible = Session.Panel.useSelectIsTabVisible();
+  const { value, error, retry } = SavedData.useLoaded(
+    client == null || tree == null || colors.length === 0
+      ? null
+      : `${colors.length} ${tree.shape}`,
+    async () => await loadSizes(client!, tree!, colors.length),
+    visible ? REFRESH : undefined,
+  );
+  if (tree == null || value == null) return { error, retry };
+  return { disk: createDisk(tree, value, colors), usage: value.usage, retry };
+};
+
+/** The bars of the chart, with the part of each item by its key. */
+export interface Stack {
+  view: SavedData.View;
+  step: SavedData.Step;
+  bars: SavedData.Bar[];
+}
+
+/** Loads how much each item saved in each step of the time. */
+export const loadStack = async (
+  client: Client,
+  tops: Top[],
+  view: SavedData.View,
+  width: number,
+): Promise<Stack> => {
+  const loaded = await Promise.all(
+    tops.map(
+      async ({ channels }) =>
+        await SavedData.loadBars(client, channels, view, width, []),
+    ),
+  );
+  const [{ step, bars }] = loaded;
+  return {
+    view,
+    step,
+    bars: bars.map((bar, i) => {
+      const sizes = loaded.map(({ bars }) => bars[i].size);
+      return {
+        ...bar,
+        size: sum(sizes),
+        parts: new Map(tops.map(({ key }, j) => [key, sizes[j]])),
+      };
+    }),
+  };
+};
