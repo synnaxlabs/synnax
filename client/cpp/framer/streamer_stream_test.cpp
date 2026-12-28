@@ -138,17 +138,18 @@ TEST(StreamerStream, DecodesFirstFrameAfterMissedMarker) {
 }
 
 /// @brief it should retrieve no channels at the open, since it only decodes, and
-/// retrieve the channels of each set_channels call.
+/// retrieve and request the channels of each set_channels call.
 TEST(StreamerStream, RetrievesChannelsOnlyOnSetChannels) {
     const auto retrieve = channel_retrieve({CHANNEL});
-    const auto client = scripted_client(
-        script_of({}),
-        channel::Client(retrieve, nullptr)
-    );
-    auto streamer = ASSERT_NIL_P(client.open_streamer(StreamerConfig{.channels = {1}}));
+    const auto script = script_of({});
+    const auto client = scripted_client(script, channel::Client(retrieve, nullptr));
+    auto streamer = ASSERT_NIL_P(client.open_streamer(StreamerConfig{.channels = {2}}));
     ASSERT_EQ(retrieve->requests.size(), 0);
     ASSERT_NIL(streamer.set_channels({1}));
     ASSERT_EQ(retrieve->requests.size(), 1);
+    ASSERT_EQ(script->requests.size(), 2);
+    const auto &keys = script->requests.at(1).keys();
+    EXPECT_EQ(std::vector(keys.begin(), keys.end()), (std::vector<std::uint32_t>{1}));
 }
 
 /// @brief it should return the error that the stream ends with after the frames in
@@ -165,9 +166,10 @@ TEST(StreamerStream, CloseReturnsErrorAfterInFlightFrames) {
     ASSERT_NIL(close_with(freighter::ERR_EOF));
 }
 
-/// @brief it should call on_missed for a missed marker and return an empty frame.
+/// @brief it should call on_missed only for a missed marker, return an empty frame for
+/// it, and then return the error that ended the stream.
 TEST(StreamerStream, ReadCallsOnMissed) {
-    const auto script = script_of({missed_marker()});
+    const auto script = script_of({missed_marker(), Response()});
     const auto client = scripted_client(script);
     int missed = 0;
     auto streamer = ASSERT_NIL_P(
@@ -176,6 +178,9 @@ TEST(StreamerStream, ReadCallsOnMissed) {
     const auto frame = ASSERT_NIL_P(streamer.read());
     ASSERT_TRUE(script->requests.at(0).missed_requested());
     ASSERT_TRUE(frame.empty());
+    ASSERT_EQ(missed, 1);
+    ASSERT_NIL_P(streamer.read());
+    ASSERT_OCCURRED_AS_P(streamer.read(), freighter::ERR_EOF);
     ASSERT_EQ(missed, 1);
 }
 
