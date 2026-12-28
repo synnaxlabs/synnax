@@ -93,8 +93,7 @@ type openedSession struct {
 }
 
 // logIn logs in to the Core that client calls and returns a session that scope narrows.
-// It refuses a session without the scope, which a Core that does not
-// know scopes opens.
+// It refuses a session without the scope, which a Core that does not know scopes opens.
 func logIn(
 	ctx context.Context,
 	client *http.Client,

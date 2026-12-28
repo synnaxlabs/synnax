@@ -36,6 +36,8 @@ var _ = Describe("Pass", func() {
 	var (
 		address string
 		alice   user.User
+		// session is the login of Alice, with token.
+		session auth.Session
 		token   string
 		errs    = errors.NewCodec(
 			auth.ErrorProvider(),
@@ -61,7 +63,7 @@ var _ = Describe("Pass", func() {
 			)
 			return err
 		})).To(Succeed())
-		_, token = MustSucceed2(svc.Auth.LogIn(
+		session, token = MustSucceed2(svc.Auth.LogIn(
 			ctx,
 			auth.Proof{Variant: auth.APIKeyProof{
 				APIKeyCredentials: auth.APIKeyCredentials{Key: secret},
@@ -112,6 +114,19 @@ var _ = Describe("Pass", func() {
 			Expect(refusal(ctx, token, key.String()+"/channel/create")).
 				To(MatchError(link.ErrDown))
 		})
+
+	It("Should pass no call of a person who logged out", func(ctx SpecContext) {
+		key := createLink(ctx)
+		apitestutil.GrantRetrieve(ctx, db, svc, alice, link.ResourceID(key))
+		path := key.String() + "/channel/create"
+		Expect(refusal(ctx, token, path)).To(MatchError(link.ErrDown))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Auth.NewWriter(tx).Delete(ctx, session.Key)
+		})).To(Succeed())
+		Expect(refusal(ctx, token, path)).To(SatisfyAll(
+			MatchError(auth.ErrInvalidToken), Not(MatchError(link.ErrDown)),
+		))
+	})
 
 	It("Should keep the path escaped", func(ctx SpecContext) {
 		key := createLink(ctx)

@@ -121,7 +121,7 @@ func (g *guestSessions) bind(c *runningCore, mux *http.ServeMux) {
 			c.respond(w, http.StatusOK, map[string]any{"session": s})
 		},
 	))
-	mux.HandleFunc("POST /api/v1/auth/session/delete", serve(
+	deleteGuest := serve(
 		func(w http.ResponseWriter, r *http.Request, s auth.Session) {
 			var req struct {
 				Keys []auth.SessionKey `json:"keys"`
@@ -133,7 +133,16 @@ func (g *guestSessions) bind(c *runningCore, mux *http.ServeMux) {
 			g.Unlock()
 			c.respond(w, http.StatusOK, struct{}{})
 		},
-	))
+	)
+	mux.HandleFunc("POST /api/v1/auth/session/delete",
+		func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") != "Bearer "+*c.token.Load() {
+				deleteGuest(w, r)
+				return
+			}
+			c.token.Store(new("none"))
+			c.respond(w, http.StatusOK, struct{}{})
+		})
 	mux.HandleFunc("/api/v1/", serve(
 		func(w http.ResponseWriter, r *http.Request, _ auth.Session) { c.api(w, r) },
 	))
