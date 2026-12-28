@@ -142,6 +142,7 @@ const (
 	totalKey channel.Key = 5
 	smallKey channel.Key = 6
 	nameKey  channel.Key = 7
+	liveKey  channel.Key = 8
 )
 
 // held holds the channels that the channel lookup of the specs finds.
@@ -149,6 +150,7 @@ var held = map[channel.Key]icdv0.Channel{
 	timeKey:  {Name: "time", DataType: telem.TimestampT},
 	valueKey: {Name: "value", DataType: telem.Float64T},
 	stampKey: {Name: "stamp", DataType: telem.TimestampT, Virtual: true},
+	liveKey:  {Name: "live", DataType: telem.Float64T, Virtual: true},
 	levelKey: {Name: "level", DataType: telem.Float64T},
 	totalKey: {Name: "total", DataType: telem.Int64T},
 	smallKey: {Name: "small", DataType: telem.Int8T},
@@ -464,12 +466,15 @@ var _ = Describe("Read", func() {
 				),
 			)
 
-			DescribeTable("Should reject a channel that cannot take raw readings",
+			DescribeTable(
+				"Should reject a channel that cannot take raw readings",
 				func(ctx SpecContext, b icd.ReadBinding, msg string) {
 					Expect(check(ctx, readAt(0, plant.Key, readOf(status, b)))).
 						To(SatisfyAll(
 							MatchError(validate.ErrValidation),
-							MatchError("reads.0.messages.0.bindings.0.raw.channel: "+msg),
+							MatchError(
+								"reads.0.messages.0.bindings.0.raw.channel: "+msg,
+							),
 						))
 				},
 				Entry("a channel that does not hold numbers",
@@ -482,11 +487,13 @@ var _ = Describe("Read", func() {
 						"type int64",
 				),
 				Entry("a stored channel when the channel of the field is virtual",
-					saving(bind(sent, stampKey), valueKey),
-					"channel value stores its samples, but channel stamp is virtual, "+
+					saving(bind(temp, liveKey), valueKey),
+					"channel value stores its samples, but channel live is virtual, "+
 						"so its raw readings have no time",
 				),
-				Entry("the channel of the field", saving(bind(temp, valueKey), valueKey),
+				Entry(
+					"the channel of the field",
+					saving(bind(temp, valueKey), valueKey),
 					"channel 2 is also written by reads.0.messages.0.bindings.0.channel",
 				),
 			)
@@ -495,7 +502,9 @@ var _ = Describe("Read", func() {
 				ctx SpecContext,
 			) {
 				Expect(check(ctx, readAt(0, plant.Key, readOf(
-					status, saving(bind(temp, valueKey), levelKey), bind(flat, levelKey),
+					status,
+					saving(bind(temp, valueKey), levelKey),
+					bind(ticks, levelKey),
 				)))).To(MatchError(
 					"reads.0.messages.0.bindings.1.channel: channel 4 is also written " +
 						"by reads.0.messages.0.bindings.0.raw.channel",
@@ -921,9 +930,9 @@ var _ = Describe("Read", func() {
 					"a.raw.channel: channel 2 is also written by a.channel",
 				),
 				Entry("Should be virtual when the channel of the tag is",
-					stampKey, valueKey,
+					liveKey, valueKey,
 					"a.raw.channel: channel value stores its samples, but channel "+
-						"stamp is virtual, so its raw readings have no time",
+						"live is virtual, so its raw readings have no time",
 				),
 			)
 
