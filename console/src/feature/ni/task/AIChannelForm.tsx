@@ -40,7 +40,6 @@ import {
   type ExcitationSource,
   type ForceSensitivityUnits,
   type ForceUnits,
-  type PressureUnits,
   type ResistanceConfig,
   type RTDType,
   type ShuntResistorLoc,
@@ -50,7 +49,6 @@ import {
   TERMINAL_CONFIGS,
   type TerminalConfig,
   type ThermocoupleType,
-  type TorqueUnits,
   type VelocitySensitivityUnits,
   type VelocityUnits,
 } from "@/feature/ni/task/types";
@@ -243,13 +241,11 @@ const SensitivityField = Form.buildNumericField({
   inputProps: {},
 });
 
+// DAQmx has no kilogram-force units for an IEPE sensor.
 const FORCE_UNITS_NAMES = {
   Newtons: "Newtons",
   Pounds: "Pounds",
-  KilogramForce: "Kilograms",
-} as const satisfies Record<ForceUnits, string>;
-
-const IEPE_FORCE_UNITS_NAMES = record.omit(FORCE_UNITS_NAMES, "KilogramForce");
+} as const satisfies Partial<Record<ForceUnits, string>>;
 
 const ForceUnitsField = Form.buildSelectField<ForceUnits>({
   fieldProps: { label: "Force units" },
@@ -283,21 +279,6 @@ const ChargeUnitsField = Form.buildSelectField<ChargeUnits>({
   inputProps: {
     resourceName: "charge units",
     children: Task.selectItems(CHARGE_UNITS_NAMES),
-  },
-});
-
-const PRESSURE_UNITS_NAMES = {
-  Pascals: "Pascals",
-  PoundsPerSquareInch: "PSI",
-  Bar: "Bar",
-} as const satisfies Record<PressureUnits, string>;
-
-const PressureUnitsField = Form.buildSelectField<PressureUnits>({
-  fieldProps: { label: "Pressure units" },
-  inputProps: {
-    resourceName: "pressure units",
-    searchName: "unit",
-    children: Task.selectItems(PRESSURE_UNITS_NAMES),
   },
 });
 
@@ -354,21 +335,6 @@ const ThermocoupleTypeField = Form.buildSelectField<ThermocoupleType>({
     resourceName: "thermocouple type",
     searchName: "type",
     children: Task.selectItems(THERMOCOUPLE_TYPE_NAMES),
-  },
-});
-
-const TORQUE_UNITS_NAMES = {
-  NewtonMeters: "Newton meters",
-  InchOunces: "Inch ounces",
-  InchPounds: "Inch pounds",
-  FootPounds: "Foot pounds",
-} as const satisfies Record<TorqueUnits, string>;
-
-const TorqueUnitsField = Form.buildSelectField<TorqueUnits>({
-  fieldProps: { label: "Torque units" },
-  inputProps: {
-    resourceName: "torque units",
-    children: Task.selectItems(TORQUE_UNITS_NAMES),
   },
 });
 
@@ -638,57 +604,10 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
       />
     </>
   ),
-  ai_force_bridge_polynomial: ({ path }) => (
-    <>
-      <ForceUnitsField path={path.units} />
-      <BridgeFields path={path} />
-      <ForceUnitsField path={path.physicalUnits} label="Physical units" />
-      <ElectricalUnitsField path={path.electricalUnits} />
-      <Task.CoefficientsField path={path.forwardCoeffs} label="Forward coefficients" />
-      <Task.CoefficientsField path={path.reverseCoeffs} label="Reverse coefficients" />
-    </>
-  ),
-  ai_force_bridge_table: ({ path }) => (
-    <>
-      <ForceUnitsField path={path.units} />
-      <BridgeFields path={path} />
-      <ForceUnitsField path={path.physicalUnits} label="Physical units" />
-      <ElectricalUnitsField path={path.electricalUnits} />
-    </>
-  ),
-  ai_force_bridge_two_point_lin: ({ path }) => (
-    <>
-      <ForceUnitsField path={path.units} />
-      <ExcitSourceField
-        path={path.voltageExcitSource}
-        label="Voltage excitation source"
-      />
-      <Form.NumericField
-        path={path.voltageExcitVal}
-        label="Voltage excitation value"
-        inputProps={VOLTS}
-      />
-      <BridgeConfigField path={path.bridgeConfig} />
-      <Form.NumericField
-        path={path.nominalBridgeResistance}
-        label="Nominal bridge resistance"
-        inputProps={OHMS}
-      />
-      <ForceUnitsField path={path.physicalUnits} label="Physical units" />
-      <ElectricalUnitsField path={path.electricalUnits} />
-      <Form.NumericField path={path.firstPhysicalVal} label="Physical value one" />
-      <Form.NumericField path={path.secondPhysicalVal} label="Physical value two" />
-      <Form.NumericField path={path.firstElectricalVal} label="Electrical value one" />
-      <Form.NumericField path={path.secondElectricalVal} label="Electrical value two" />
-    </>
-  ),
   ai_force_iepe: ({ path }) => (
     <>
       <TerminalConfigField path={path} />
-      <ForceUnitsField
-        path={path.units}
-        inputProps={{ children: Task.selectItems(IEPE_FORCE_UNITS_NAMES) }}
-      />
+      <ForceUnitsField path={path.units} />
       <SensitivityField
         path={path.sensitivity}
         inputProps={{
@@ -744,50 +663,6 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
         label="Current excitation value"
         inputProps={AMPS}
       />
-    </>
-  ),
-  ai_pressure_bridge_polynomial: ({ path }) => (
-    <>
-      <PressureUnitsField path={path.units} />
-      <BridgeFields path={path} />
-      <PressureUnitsField path={path.physicalUnits} label="Physical units" />
-      <ElectricalUnitsField path={path.electricalUnits} />
-      <Task.CoefficientsField path={path.forwardCoeffs} label="Forward coefficients" />
-      <Task.CoefficientsField path={path.reverseCoeffs} label="Reverse coefficients" />
-    </>
-  ),
-  ai_pressure_bridge_table: ({ path }) => (
-    <>
-      <PressureUnitsField path={path.units} />
-      <BridgeConfigField path={path.bridgeConfig} />
-      <ExcitSourceField
-        path={path.voltageExcitSource}
-        label="Voltage excitation source"
-      />
-      <Form.NumericField
-        path={path.voltageExcitVal}
-        label="Voltage excitation value"
-        inputProps={VOLTS}
-      />
-      <Form.NumericField
-        path={path.nominalBridgeResistance}
-        label="Nominal bridge resistance"
-        inputProps={OHMS}
-      />
-      <PressureUnitsField path={path.physicalUnits} label="Physical units" />
-      <ElectricalUnitsField path={path.electricalUnits} />
-    </>
-  ),
-  ai_pressure_bridge_two_point_lin: ({ path }) => (
-    <>
-      <PressureUnitsField path={path.units} />
-      <BridgeFields path={path} />
-      <PressureUnitsField path={path.physicalUnits} label="Physical units" />
-      <ElectricalUnitsField path={path.electricalUnits} />
-      <Form.NumericField path={path.firstPhysicalVal} label="Physical value one" />
-      <Form.NumericField path={path.secondPhysicalVal} label="Physical value two" />
-      <Form.NumericField path={path.firstElectricalVal} label="Electrical value one" />
-      <Form.NumericField path={path.secondElectricalVal} label="Electrical value two" />
     </>
   ),
   ai_resistance: ({ path }) => (
@@ -891,36 +766,6 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
     </>
   ),
   ai_thermocouple: ThermocoupleForm,
-  ai_torque_bridge_polynomial: ({ path }) => (
-    <>
-      <TorqueUnitsField path={path.units} />
-      <BridgeFields path={path} />
-      <TorqueUnitsField path={path.physicalUnits} label="Physical units" />
-      <ElectricalUnitsField path={path.electricalUnits} />
-      <Task.CoefficientsField path={path.forwardCoeffs} label="Forward coefficients" />
-      <Task.CoefficientsField path={path.reverseCoeffs} label="Reverse coefficients" />
-    </>
-  ),
-  ai_torque_bridge_table: ({ path }) => (
-    <>
-      <TorqueUnitsField path={path.units} />
-      <BridgeFields path={path} />
-      <TorqueUnitsField path={path.physicalUnits} label="Physical units" />
-      <ElectricalUnitsField path={path.electricalUnits} />
-    </>
-  ),
-  ai_torque_bridge_two_point_lin: ({ path }) => (
-    <>
-      <TorqueUnitsField path={path.units} />
-      <BridgeFields path={path} />
-      <TorqueUnitsField path={path.physicalUnits} label="Physical units" />
-      <ElectricalUnitsField path={path.electricalUnits} />
-      <Form.NumericField path={path.firstPhysicalVal} label="Physical value one" />
-      <Form.NumericField path={path.secondPhysicalVal} label="Physical value two" />
-      <Form.NumericField path={path.firstElectricalVal} label="Electrical value one" />
-      <Form.NumericField path={path.secondElectricalVal} label="Electrical value two" />
-    </>
-  ),
   ai_velocity_iepe: ({ path }) => (
     <>
       <TerminalConfigField path={path} />

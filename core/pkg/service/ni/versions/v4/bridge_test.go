@@ -34,7 +34,9 @@ var _ = Describe("Bridge calibrations", func() {
 		}))
 		Expect(cfg.Channels[0].Variant).To(BeAssignableToTypeOf(v4.AIBridgeChannel{}))
 		Expect(cfg.Inline.Scales).To(HaveLen(1))
-		return cfg.Channels[0].Variant.(v4.AIBridgeChannel), cfg.Inline.Scales[0]
+		bridge, ok := cfg.Channels[0].Variant.(v4.AIBridgeChannel)
+		Expect(ok).To(BeTrue())
+		return bridge, cfg.Inline.Scales[0]
 	}
 	// line reads 2 mV/V at 100 N.
 	line := v3.TwoPointLin{
@@ -76,40 +78,28 @@ var _ = Describe("Bridge calibrations", func() {
 		ctx SpecContext,
 	) {
 		ch, s := migrate(ctx, v3.AIForceBridgeTwoPointLinChannel{
-			BaseAIChannel: v3.BaseAIChannel{
-				Key: "ai", Name: "Load cell", Channel: 12, Device: "dev", Port: 3,
-			},
-			MinMaxVal: v3.MinMaxVal{MinVal: 0, MaxVal: 50},
-			Bridge: v3.Bridge{
-				BridgeConfig:            v3.BridgeConfigHalfBridge,
-				NominalBridgeResistance: 350,
-			},
-			VoltageExcitation: v3.VoltageExcitation{
-				VoltageExcitSource: v3.ExcitationSourceInternal,
-				VoltageExcitVal:    2.5,
-			},
-			TwoPointLin:   line,
-			Units:         v3.ForceUnitsNewtons,
-			PhysicalUnits: v3.ForceUnitsNewtons,
+			Key: "ai", Name: "Load cell", Channel: 12, Device: "dev", Port: 3,
+			MinVal: 0, MaxVal: 50,
+			BridgeConfig:            v3.BridgeConfigHalfBridge,
+			NominalBridgeResistance: 350,
+			VoltageExcitSource:      v3.ExcitationSourceInternal,
+			VoltageExcitVal:         2.5,
+			TwoPointLin:             line,
+			Units:                   v3.ForceUnitsNewtons,
+			PhysicalUnits:           v3.ForceUnitsNewtons,
 		})
 		Expect(ch).To(Equal(v4.AIBridgeChannel{
-			BaseAIChannel: v4.BaseAIChannel{
-				Key:     "ai",
-				Name:    "Load cell",
-				Channel: 12,
-				Device:  new(legacy.TypedKey("dev")),
-				Port:    3,
-			},
-			MinMaxVal: v4.MinMaxVal{Range: spatial.ClosedBounds{Upper: 1}},
-			Bridge: v4.Bridge{
-				BridgeConfig:            v4.BridgeConfigHalfBridge,
-				NominalBridgeResistance: 350,
-			},
-			VoltageExcitation: v4.VoltageExcitation{
-				VoltageExcitSource: v4.ExcitationSourceInternal,
-				VoltageExcitVal:    2.5,
-			},
-			Units: v4.ElectricalUnitsMVoltsPerVolt,
+			Key:                     "ai",
+			Name:                    "Load cell",
+			Channel:                 12,
+			Device:                  new(legacy.TypedKey("dev")),
+			Port:                    3,
+			Range:                   spatial.ClosedBounds{Upper: 1},
+			BridgeConfig:            v4.BridgeConfigHalfBridge,
+			NominalBridgeResistance: 350,
+			VoltageExcitSource:      v4.ExcitationSourceInternal,
+			VoltageExcitVal:         2.5,
+			Units:                   v4.ElectricalUnitsMVoltsPerVolt,
 		}))
 		Expect(s).To(Equal(scale.Inline{
 			Channel: "ai",
@@ -159,32 +149,32 @@ var _ = Describe("Bridge calibrations", func() {
 			Expect(in.Range).To(Equal(spatial.ClosedBounds{Upper: 2}))
 		},
 		Entry("force", v3.AIForceBridgeTwoPointLinChannel{
-			MinMaxVal: v3.MinMaxVal{MaxVal: 22.4808943099710}, TwoPointLin: line,
+			MaxVal: 22.4808943099710, TwoPointLin: line,
 			PhysicalUnits: v3.ForceUnitsNewtons, Units: v3.ForceUnitsPounds,
 		}, "Pounds", 0.224808943099710),
 		Entry("force from kilograms", v3.AIForceBridgeTwoPointLinChannel{
-			MinMaxVal: v3.MinMaxVal{MaxVal: 980.665}, TwoPointLin: line,
+			MaxVal: 980.665, TwoPointLin: line,
 			PhysicalUnits: v3.ForceUnitsKilogramForce, Units: v3.ForceUnitsNewtons,
 		}, "Newtons", 9.80665),
 		Entry("pressure", v3.AIPressureBridgeTwoPointLinChannel{
-			MinMaxVal: v3.MinMaxVal{MaxVal: 6.89475729316836}, TwoPointLin: line,
+			MaxVal: 6.89475729316836, TwoPointLin: line,
 			PhysicalUnits: v3.PressureUnitsPoundsPerSquareInch,
 			Units:         v3.PressureUnitsBar,
 		}, "Bar", 0.0689475729316836),
 		Entry("pressure to pascals", v3.AIPressureBridgeTwoPointLinChannel{
-			MinMaxVal: v3.MinMaxVal{MaxVal: 1e7}, TwoPointLin: line,
+			MaxVal: 1e7, TwoPointLin: line,
 			PhysicalUnits: v3.PressureUnitsBar, Units: v3.PressureUnitsPascals,
 		}, "Pascals", 1e5),
 		Entry("torque", v3.AITorqueBridgeTwoPointLinChannel{
-			MinMaxVal: v3.MinMaxVal{MaxVal: 1200}, TwoPointLin: line,
+			MaxVal: 1200, TwoPointLin: line,
 			PhysicalUnits: v3.TorqueUnitsFootPounds, Units: v3.TorqueUnitsInchPounds,
 		}, "InchPounds", 12.0),
 		Entry("torque in ounces", v3.AITorqueBridgeTwoPointLinChannel{
-			MinMaxVal: v3.MinMaxVal{MaxVal: 1600}, TwoPointLin: line,
+			MaxVal: 1600, TwoPointLin: line,
 			PhysicalUnits: v3.TorqueUnitsInchPounds, Units: v3.TorqueUnitsInchOunces,
 		}, "InchOunces", 16.0),
 		Entry("torque in newton meters", v3.AITorqueBridgeTwoPointLinChannel{
-			MinMaxVal: v3.MinMaxVal{MaxVal: 135.5817948331400}, TwoPointLin: line,
+			MaxVal: 135.5817948331400, TwoPointLin: line,
 			PhysicalUnits: v3.TorqueUnitsFootPounds, Units: v3.TorqueUnitsNewtonMeters,
 		}, "NewtonMeters", 1.3558179483314),
 	)
@@ -202,7 +192,7 @@ var _ = Describe("Bridge calibrations", func() {
 		},
 		Entry("two lines",
 			v3.AIForceBridgeTwoPointLinChannel{
-				MinMaxVal:     v3.MinMaxVal{MinVal: 10, MaxVal: 210},
+				MinVal: 10, MaxVal: 210,
 				TwoPointLin:   line,
 				CustomScale:   doubled,
 				PhysicalUnits: v3.ForceUnitsNewtons,
@@ -215,7 +205,7 @@ var _ = Describe("Bridge calibrations", func() {
 		),
 		Entry("a table and a line",
 			v3.AIForceBridgeTableChannel{
-				MinMaxVal:     v3.MinMaxVal{MinVal: 10, MaxVal: 90},
+				MinVal: 10, MaxVal: 90,
 				Table:         table,
 				CustomScale:   doubled,
 				PhysicalUnits: v3.ForceUnitsNewtons,
@@ -229,7 +219,7 @@ var _ = Describe("Bridge calibrations", func() {
 		),
 		Entry("a polynomial and a line",
 			v3.AIForceBridgePolynomialChannel{
-				MinMaxVal:        v3.MinMaxVal{MinVal: 10, MaxVal: 110},
+				MinVal: 10, MaxVal: 110,
 				BridgePolynomial: polynomial,
 				CustomScale:      doubled,
 				PhysicalUnits:    v3.ForceUnitsNewtons,
@@ -239,7 +229,7 @@ var _ = Describe("Bridge calibrations", func() {
 		),
 		Entry("a line and a table",
 			v3.AIForceBridgeTwoPointLinChannel{
-				MinMaxVal:     v3.MinMaxVal{MinVal: 1, MaxVal: 4},
+				MinVal: 1, MaxVal: 4,
 				TwoPointLin:   line,
 				CustomScale:   squared,
 				PhysicalUnits: v3.ForceUnitsNewtons,
@@ -251,10 +241,8 @@ var _ = Describe("Bridge calibrations", func() {
 		),
 		Entry("a line that falls and a table",
 			v3.AIForceBridgeTwoPointLinChannel{
-				MinMaxVal: v3.MinMaxVal{MinVal: 1, MaxVal: 4},
-				TwoPointLin: v3.TwoPointLin{
-					SecondElectricalVal: 2, FirstPhysicalVal: 100,
-				},
+				MinVal: 1, MaxVal: 4,
+				SecondElectricalVal: 2, FirstPhysicalVal: 100,
 				CustomScale:   squared,
 				PhysicalUnits: v3.ForceUnitsNewtons,
 			},
@@ -265,10 +253,8 @@ var _ = Describe("Bridge calibrations", func() {
 		),
 		Entry("a polynomial that is a line and a table",
 			v3.AIForceBridgePolynomialChannel{
-				MinMaxVal: v3.MinMaxVal{MinVal: 1, MaxVal: 4},
-				BridgePolynomial: v3.BridgePolynomial{
-					ForwardCoeffs: []float64{0, 50}, ReverseCoeffs: []float64{0, 0.02},
-				},
+				MinVal: 1, MaxVal: 4,
+				ForwardCoeffs: []float64{0, 50}, ReverseCoeffs: []float64{0, 0.02},
 				CustomScale:   squared,
 				PhysicalUnits: v3.ForceUnitsNewtons,
 			},
@@ -279,12 +265,10 @@ var _ = Describe("Bridge calibrations", func() {
 		),
 		Entry("a line and a polynomial",
 			v3.AIForceBridgeTwoPointLinChannel{
-				MinMaxVal: v3.MinMaxVal{MinVal: 10, MaxVal: 110},
-				TwoPointLin: v3.TwoPointLin{
-					SecondElectricalVal: 2,
-					FirstPhysicalVal:    10,
-					SecondPhysicalVal:   110,
-				},
+				MinVal: 10, MaxVal: 110,
+				SecondElectricalVal: 2,
+				FirstPhysicalVal:    10,
+				SecondPhysicalVal:   110,
 				CustomScale: custom(v3.PolynomialScale{
 					ForwardCoeffs:  []float64{3, 2, 1},
 					ReverseCoeffs:  []float64{0, 1},
@@ -301,13 +285,15 @@ var _ = Describe("Bridge calibrations", func() {
 		ctx SpecContext,
 	) {
 		in, s := migrate(ctx, v3.AIForceBridgeTableChannel{
-			MinMaxVal:     v3.MinMaxVal{MinVal: 0, MaxVal: 4},
+			MinVal: 0, MaxVal: 4,
 			Table:         table,
 			CustomScale:   squared,
 			PhysicalUnits: v3.ForceUnitsNewtons,
 		})
 		Expect(in.Range).To(Equal(spatial.ClosedBounds{Upper: 2}))
-		points := s.Curve.Variant.(curve.TableCurve).Breakpoints
+		joined, ok := s.Curve.Variant.(curve.TableCurve)
+		Expect(ok).To(BeTrue())
+		points := joined.Breakpoints
 		Expect(points).To(HaveLen(1000))
 		Expect(points[0]).To(Equal(curve.Breakpoint{}))
 		Expect(points[999]).To(Equal(curve.Breakpoint{PreScaled: 2, Scaled: 4}))
@@ -323,7 +309,7 @@ var _ = Describe("Bridge calibrations", func() {
 
 	It("Should give a custom scale the units that it takes", func(ctx SpecContext) {
 		in, s := migrate(ctx, v3.AIForceBridgeTwoPointLinChannel{
-			MinMaxVal:     v3.MinMaxVal{MaxVal: 224.808943099710},
+			MaxVal:        224.808943099710,
 			TwoPointLin:   line,
 			PhysicalUnits: v3.ForceUnitsNewtons,
 			CustomScale: custom(v3.LinearScale{
@@ -344,7 +330,7 @@ var _ = Describe("Bridge calibrations", func() {
 			Expect(s.Curve).To(BeNil())
 		},
 		Entry("a calibration with one point", v3.AIForceBridgeTableChannel{
-			Table: v3.Table{ElectricalVals: []float64{1}, PhysicalVals: []float64{1}},
+			ElectricalVals: []float64{1}, PhysicalVals: []float64{1},
 		}),
 		Entry("a calibration with one point and a custom scale",
 			v3.AIForceBridgeTableChannel{
@@ -367,9 +353,9 @@ var _ = Describe("Bridge calibrations", func() {
 			},
 		),
 		Entry("a flat calibration and a table", v3.AIForceBridgeTwoPointLinChannel{
-			TwoPointLin:   v3.TwoPointLin{SecondElectricalVal: 2},
-			CustomScale:   squared,
-			PhysicalUnits: v3.ForceUnitsNewtons,
+			SecondElectricalVal: 2,
+			CustomScale:         squared,
+			PhysicalUnits:       v3.ForceUnitsNewtons,
 		}),
 	)
 })
