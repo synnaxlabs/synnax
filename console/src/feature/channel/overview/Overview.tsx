@@ -11,12 +11,7 @@ import "@/feature/channel/overview/Overview.css";
 
 import { channel, framer } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import {
-  Access,
-  Channel as PChannel,
-  Panel as PlutoPanel,
-  Value,
-} from "@synnaxlabs/pluto";
+import { Access, Channel, Panel as PlutoPanel, Value } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Open } from "@/feature/channel/open";
@@ -56,7 +51,7 @@ interface UsesProps extends ChannelProps {
 }
 
 const Uses = ({ ch, children }: UsesProps): ReactElement => {
-  const uses = PChannel.useResultMultiple({
+  const uses = Channel.useResultMultiple({
     where: { key: { in: [ch.key] } },
     includeUses: true,
   }).data?.[0]?.uses;
@@ -89,7 +84,7 @@ const Uses = ({ ch, children }: UsesProps): ReactElement => {
 };
 
 const Body = ({ channelKey }: { channelKey: channel.Key }): ReactElement => {
-  const ch = PChannel.use({ key: channelKey });
+  const ch = Channel.use({ key: channelKey });
   const canUpdate = Access.useUpdateGranted(channel.resourceID(channelKey));
   const canEdit = canUpdate && !ch.builtin;
   return (
