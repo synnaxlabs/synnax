@@ -35,6 +35,7 @@ var ReadConfigLadder = imex.Ladder[ReadConfig]{
 	Links: []imex.Link{
 		{Path: "device", Type: "opcua_server"},
 		{Path: "channels.*.channel", Type: "channel"},
+		{Path: "channels.*.scale", Type: "scale"},
 	},
 	Decode: decodeReadConfig,
 }

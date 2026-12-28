@@ -33,6 +33,7 @@ var AnalogReadConfigLadder = imex.Ladder[AnalogReadConfig]{
 	First:  v2.Version,
 	Latest: Latest,
 	Links: []imex.Link{
+		{Path: "channels.*.scale", Type: "scale"},
 		{Path: "channels.*.channel", Type: "channel"},
 		{Path: "channels.*.device", Type: "ni_device"},
 	},
@@ -82,6 +83,7 @@ var CounterReadConfigLadder = imex.Ladder[CounterReadConfig]{
 	First:  v2.Version,
 	Latest: Latest,
 	Links: []imex.Link{
+		{Path: "channels.*.scale", Type: "scale"},
 		{Path: "channels.*.channel", Type: "channel"},
 		{Path: "channels.*.device", Type: "ni_device"},
 	},
@@ -132,6 +134,12 @@ var AnalogWriteConfigLadder = imex.Ladder[AnalogWriteConfig]{
 	Latest: Latest,
 	Links: []imex.Link{
 		{Path: "channels.*.device", Type: "ni_device"},
+		{
+			Path:     "channels.*.scale",
+			Type:     "scale",
+			Union:    "channels.*.type",
+			Variants: []string{"ao_current", "ao_voltage"},
+		},
 		{
 			Path:     "channels.*.cmd_channel",
 			Type:     "channel",
