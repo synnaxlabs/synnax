@@ -37,6 +37,7 @@ var _ = Describe("Sync of a writer with many groups", func() {
 		disk = MustSucceed(fault.New(fault.Config{}))
 		calls = testutil.Intercept(disk)
 		db = mustOpenDBOnFS(ctx, calls, cesium.WithClockKeys((&clockLease{}).take))
+		db.SetRecordedClocks(nil)
 		data = make([]cesium.ChannelKey, groups)
 		cfg := cesium.WriterConfig{
 			Start: telem.SecondTS,
