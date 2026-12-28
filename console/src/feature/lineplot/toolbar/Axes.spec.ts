@@ -177,14 +177,14 @@ describe("lineplot/toolbar/Axes", () => {
     };
     commit("0");
     await waitFor(async () => {
-      const { axes } = await client.lineplots.retrieve(key);
+      const { axes } = await client.linePlots.retrieve(key);
       expect(axes.x1.tickSpacing).toBe(axis.MIN_TICK_SPACING.x);
     });
     fireEvent.click(screen.getByText("Y1"));
     await screen.findByText("Label direction");
     commit("-5");
     await waitFor(async () => {
-      const { axes } = await client.lineplots.retrieve(key);
+      const { axes } = await client.linePlots.retrieve(key);
       expect(axes.y1.tickSpacing).toBe(axis.MIN_TICK_SPACING.y);
     });
   });
