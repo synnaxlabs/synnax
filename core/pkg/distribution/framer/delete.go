@@ -7,35 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package deleter deletes time ranges of data from channels.
-package deleter
+package framer
 
 import (
 	"context"
-	"sync/atomic"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 )
-
-// Service is the distribution layer interface for deleting time ranges of data from
-// channels.
-type Service struct {
-	// resolver looks up the records of the channels of a delete. Set once at startup
-	// via SetChannelResolver; a delete of a channel that is not free fails until it is
-	// set.
-	resolver atomic.Pointer[channel.Resolver]
-	// clocks tells which clocks a delete can cut. Set once at startup via SetClocks; a
-	// delete of samples that a clock times fails until it is set.
-	clocks atomic.Pointer[Clocks]
-	cfg    ServiceConfig
-}
 
 // Clocks tells which clocks a delete can cut with the samples that they time.
 type Clocks interface {
@@ -44,82 +26,56 @@ type Clocks interface {
 	Unheld(ctx context.Context, clocks []cesium.ChannelKey) ([]cesium.ChannelKey, error)
 }
 
-// SetClocks injects what tells which clocks a delete can cut. It must be called before
-// deleting time ranges of samples that a clock times.
+// SetClocks injects what tells which clocks a delete of a time range can cut. It must
+// be called before deleting time ranges of samples that a clock times.
 func (s *Service) SetClocks(c Clocks) { s.clocks.Store(&c) }
 
-// SetChannelResolver injects the resolver that tells which channels of a delete are
-// virtual. It must be called before deleting time ranges of channels that are not free.
-func (s *Service) SetChannelResolver(r channel.Resolver) { s.resolver.Store(&r) }
-
-// ServiceConfig is the configuration for the Service.
-type ServiceConfig struct {
-	// TS is the storage-layer time-series database to delete data from.
-	//
-	// [REQUIRED]
-	TS *cesium.DB
-}
-
-var _ config.Config[ServiceConfig] = ServiceConfig{}
-
-// Validate validates the ServiceConfig.
-func (c ServiceConfig) Validate() error {
-	v := validate.New()
-	v.NotNil("ts", c.TS)
-	return v.Error()
-}
-
-// Override overrides the ServiceConfig with the other ServiceConfig.
-func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
-	c.TS = override.Nil(c.TS, other.TS)
-	return c
-}
-
-// NewService creates a new Service from the given ServiceConfig(s).
-func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(ServiceConfig{}, cfgs...)
-	if err != nil {
-		return nil, err
-	}
-	return &Service{cfg: cfg}, nil
-}
-
 // DeleteTimeRange deletes timeRanges in the specified channels, as
-// cesium.DB.DeleteTimeRange does. It is idempotent: a channel with no data in them is
-// skipped. Free and virtual channels have no stored data and are skipped.
+// cesium.DB.DeleteTimeRange does. It is idempotent, and skips a channel with no data in
+// them, and each free or virtual channel. It keeps the newest saved sample of a channel
+// that a writer records, and the writer goes on. It fails with control.ErrUnauthorized,
+// naming the writer, when a persist only writer holds part of a time range, and with
+// validate.ErrValidation, naming the channel, when a time range holds both samples that
+// a writer records and stored samples that are newer than them.
 func (s *Service) DeleteTimeRange(
 	ctx context.Context,
 	keys channel.Keys,
 	timeRanges ...telem.TimeRange,
 ) error {
-	stored, err := s.stored(ctx, keys)
-	if err != nil {
-		return err
+	stored, clocks, err := s.cut(ctx, keys, timeRanges)
+	if err == nil {
+		err = s.cfg.TS.DeleteTimeRange(ctx, stored.Uint32(), clocks, timeRanges...)
 	}
-	clocks, err := s.unheldClocks(ctx, stored, timeRanges)
-	if err != nil {
-		return err
-	}
-	return s.cfg.TS.DeleteTimeRange(ctx, stored.Uint32(), clocks, timeRanges...)
+	return s.writer.NameHolder(err)
 }
 
 // PreviewDelete returns what a DeleteTimeRange of keys over each of timeRanges takes
-// and frees, and how much of it lies in each of inside, by the estimate of
-// cesium.DB.PreviewDelete. It deletes nothing and never makes a write wait.
+// and frees, and how much of it lies in each of inside. It reads no sample, so the
+// sizes are estimates. It deletes nothing and never makes a write wait.
 func (s *Service) PreviewDelete(
 	ctx context.Context,
 	keys channel.Keys,
 	timeRanges, inside []telem.TimeRange,
-) (cesium.DeletePreview, error) {
-	stored, err := s.stored(ctx, keys)
+) (DeletePreview, error) {
+	stored, clocks, err := s.cut(ctx, keys, timeRanges)
 	if err != nil {
-		return cesium.DeletePreview{}, err
-	}
-	clocks, err := s.unheldClocks(ctx, stored, timeRanges)
-	if err != nil {
-		return cesium.DeletePreview{}, err
+		return DeletePreview{}, err
 	}
 	return s.cfg.TS.PreviewDelete(ctx, stored.Uint32(), clocks, timeRanges, inside)
+}
+
+// cut returns what a delete of timeRanges in keys cuts: the stored channels of keys,
+// and the clocks of their data that nothing else holds.
+func (s *Service) cut(
+	ctx context.Context,
+	keys channel.Keys,
+	timeRanges []telem.TimeRange,
+) (stored channel.Keys, clocks []cesium.ChannelKey, err error) {
+	if stored, err = s.stored(ctx, keys); err != nil {
+		return nil, nil, err
+	}
+	clocks, err = s.unheldClocks(ctx, stored, timeRanges)
+	return stored, clocks, err
 }
 
 // unheldClocks returns the clocks of the data of stored that a delete of timeRanges can

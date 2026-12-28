@@ -157,7 +157,6 @@ var _ = Describe("Text holders", func() {
 			Host:     n.Host,
 			Channel:  n.Channel,
 			Framer:   n.Framer,
-			Control:  n.Control,
 		}
 		StartRun(dist.DB.Run)
 		// The first open also migrates the store, so the second one gives the count of
