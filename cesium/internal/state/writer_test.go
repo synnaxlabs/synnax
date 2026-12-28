@@ -647,39 +647,37 @@ var _ = Describe("Writer", func() {
 			Expect(w.Commit(nil, first())).Error().To(Succeed())
 			n := MustSucceed(w.NewAlignment())
 			Expect(
-				w.Commit(nil, commit(1, n, 0, 50, 50, slot(clk, 24), slot(data, 12))),
-			).Error().
-				To(Succeed())
+				w.Commit(nil, commit(2, n, 0, 50, 60, slot(clk, 32), slot(data, 16))),
+			).To(Equal([]state.Backfill{{Key: 5}, {Key: 6}}))
 			n = MustSucceed(w.NewAlignment())
+			over := SatisfyAll(
+				conflict(),
+				MatchError(ContainSubstring("overlaps its stored data from 50 to 60")),
+			)
 			Expect(
-				w.Commit(nil, commit(1, n, 0, 50, 50, slot(clk, 32), slot(data, 16))),
-			).Error().
-				To(SatisfyAll(
-					conflict(),
-					MatchError(
-						ContainSubstring("overlaps its stored data from 50 to 50"),
-					),
-				))
+				w.Commit(nil, commit(1, n, 0, 50, 50, slot(clk, 40), slot(data, 20))),
+			).Error().To(over)
+			Expect(
+				w.Commit(nil, commit(2, n, 0, 55, 58, slot(clk, 48), slot(data, 24))),
+			).Error().To(over)
 		})
 
 		It("Should refuse a writer that starts inside stored data that a backfill "+
-			"wrote", func() {
+			"wrote, also once the log has it", func() {
 			Expect(w.Commit(nil, first())).Error().To(Succeed())
 			n := MustSucceed(w.NewAlignment())
-			Expect(
-				w.Commit(nil, commit(2, n, 0, 40, 60, slot(clk, 32), slot(data, 16))),
-			).Error().
-				To(Succeed())
+			backfill := commit(2, n, 0, 40, 60, slot(clk, 32), slot(data, 16))
+			Expect(w.Commit(nil, backfill)).Error().To(Succeed())
 			Expect(w.Close()).To(Succeed())
-			Expect(
-				s.OpenWriter(context.Background(), clockWriter(50, true, 5)),
-			).Error().
-				To(SatisfyAll(
-					conflict(),
-					MatchError(
-						ContainSubstring("inside its stored data from 40 to 60"),
-					),
-				))
+			inside := SatisfyAll(
+				conflict(),
+				MatchError(ContainSubstring("inside its stored data from 40 to 60")),
+			)
+			Expect(s.OpenWriter(context.Background(), clockWriter(50, true, 5))).
+				Error().To(inside)
+			durable(create(clk, 5, 5), create(data, 6, 5), first(), backfill)
+			Expect(s.OpenWriter(context.Background(), clockWriter(50, true, 5))).
+				Error().To(inside)
 		})
 
 		// sealAndGoOn commits first, seals both segments, and goes on with the stretch
@@ -3523,6 +3521,68 @@ var _ = Describe("Writer", func() {
 				Expect(segments(s.Channel(5))[0].Sealed).To(BeFalse())
 			},
 		)
+
+		It("Should seal at a switch every open segment of a key after a takeover and "+
+			"a close", func() {
+			start(head(5, 3), func(c *state.Config) {
+				c.Now = func() telem.TimeStamp { return 100 + 7*telem.DayTS + 1 }
+			})
+			on9 := func(start int64, bounded bool) *state.Writer {
+				GinkgoHelper()
+				cfg := clockWriter(start, bounded, 5)
+				cfg.Clock = 9
+				return open(cfg)
+			}
+			first, second := on9(100, false), on9(10, true)
+			// The clock stores the stamps that the commits of both writers use.
+			clock := open(clockWriter(10, false, 9))
+			ic, n := MustSucceed(clock.NewSegment(9)), MustSucceed(clock.NewAlignment())
+			cc := commit(2, n, 0, 10, 100, slot(ic, 16))
+			Expect(clock.Commit(nil, cc)).Error().To(Succeed())
+			ia := MustSucceed(first.NewSegment(5))
+			ib := MustSucceed(second.NewSegment(5))
+			ca := commit(1, n, 1, 100, 100, slot(ia, 8))
+			cb := commit(1, n, 0, 10, 10, slot(ib, 8))
+			Expect(first.Commit(nil, ca)).Error().To(Succeed())
+			Expect(second.Commit(nil, cb)).To(Equal([]state.Backfill{{Key: 5}}))
+			durable(create(ic, 9, 9), cc, create(ia, 5, 9), create(ib, 5, 9), ca, cb)
+			for _, w := range []*state.Writer{clock, first, second} {
+				Expect(w.Close()).To(Succeed())
+			}
+			later := on9(200, false)
+			_, ok := MustSucceed2(later.Held(5))
+			Expect(ok).To(BeTrue())
+			Expect(later.Close()).To(Succeed())
+			Expect(s.Switch(4)).To(Succeed())
+			Eventually(a.switched).Should(HaveLen(1))
+			Expect(a.seals()).To(ConsistOf(
+				HaveField("Segment", ia),
+				HaveField("Segment", ib),
+				HaveField("Segment", ic),
+			))
+		})
+
+		It("Should keep the state at a switch after the close of a writer whose "+
+			"commit was refused", func() {
+			open(clockWriter(100, false, 5))
+			w := open(clockWriter(50, true, 5))
+			id, n := MustSucceed(w.NewSegment(5)), MustSucceed(w.NewAlignment())
+			Expect(w.Commit(nil, commit(2, n, 0, 60, 120, slot(id, 16)))).Error().
+				To(SatisfyAll(
+					MatchError(claim.ErrHeld),
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"commit of key 5 from 60 to 120 reaches the claim of another "+
+							"writer from 100",
+					)),
+				))
+			Expect(w.Close()).To(Succeed())
+			Expect(s.Switch(4)).To(Succeed())
+			Eventually(a.switched).Should(HaveLen(1))
+			Expect(a.seals()).To(BeEmpty())
+			MustSucceed(s.Snapshot())
+			Expect(s.Err()).To(Succeed())
+		})
 
 		It("Should seal at a switch an unheld open segment with a durable Create and "+
 			"no commit, and give it out as dead once its seal is durable", func() {
