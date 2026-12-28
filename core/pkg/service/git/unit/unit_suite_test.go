@@ -34,6 +34,7 @@ import (
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -54,7 +55,9 @@ type env struct {
 	remote   *remote.Service
 	commit   *commit.Service
 	projects *project.Service
-	token    secret.Key
+	users    *user.Service
+	secrets  *secret.Service
+	certs    *certificate.Service
 }
 
 // openEnv opens the services that a unit service reads on a new database.
@@ -63,44 +66,49 @@ func openEnv(ctx context.Context) *env {
 	e := &env{db: DeferClose(gorp.Wrap(memkv.New()))}
 	StartRun(e.db.Run)
 	statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: e.db}))
-	secrets := secrettestutil.OpenService(ctx, e.db)
-	certs := MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
+	e.secrets = secrettestutil.OpenService(ctx, e.db)
+	e.certs = MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
 		DB:      e.db,
-		Secret:  secrets,
+		Secret:  e.secrets,
 		Status:  statuses,
 		Rack:    secrettestutil.CoreRack,
 		HostKey: 1,
 	}))
 	e.projects = MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: e.db}))
+	e.users = MustOpen(user.OpenService(ctx, user.ServiceConfig{DB: e.db}))
 	e.commit = MustOpen(commit.OpenService(ctx, commit.ServiceConfig{DB: e.db}))
 	e.git = MustOpen(git.OpenService(ctx, git.ServiceConfig{DB: e.db}))
 	e.remote = MustOpen(remote.OpenService(ctx, remote.ServiceConfig{
 		DB:          e.db,
 		Git:         e.git,
 		Status:      statuses,
-		Secret:      secrets,
-		Certificate: certs,
+		Secret:      e.secrets,
+		Certificate: e.certs,
 		Rack:        secrettestutil.CoreRack,
 	}))
-	e.storeToken(ctx, secrets)
 	return e
 }
 
-// storeToken stores the token that the remote of follow names.
-func (e *env) storeToken(ctx context.Context, secrets *secret.Service) {
+// secret stores value in a new secret and returns its key.
+func (e *env) secret(ctx context.Context, value string) secret.Key {
 	GinkgoHelper()
-	token := secret.Secret{Variant: secret.StoredSecret{
-		Base: secret.Base{Name: "Git token"},
+	s := secret.Secret{Variant: secret.StoredSecret{
+		Base: secret.Base{Name: uuid.New().String()},
 	}}
 	e.write(ctx, func(tx gorp.Tx) error {
-		return secrets.NewWriter(tx).Create(ctx, &token, []byte("token"))
+		return e.secrets.NewWriter(tx).Create(ctx, &s, []byte(value))
 	})
-	e.token = token.Base().Key
+	return s.Base().Key
 }
 
 func (e *env) config() unit.ServiceConfig {
 	return unit.ServiceConfig{
-		DB: e.db, Git: e.git, Remote: e.remote, Commit: e.commit,
+		DB:      e.db,
+		Git:     e.git,
+		Remote:  e.remote,
+		Commit:  e.commit,
+		Project: e.projects,
+		User:    e.users,
 	}
 }
 
@@ -136,7 +144,7 @@ func (e *env) follow(ctx context.Context, folder string) remote.Remote {
 				Variant: tls.SystemRootsServerTrust{},
 			}},
 			Username: "rig",
-			Token:    e.token,
+			Token:    e.secret(ctx, "token"),
 		}},
 	}
 	e.write(ctx, func(tx gorp.Tx) error {
