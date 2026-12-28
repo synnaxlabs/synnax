@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { Telem } from "@/telem";
 
@@ -50,12 +50,9 @@ describe("startOfDay", () => {
 });
 
 describe("toUTCDay and fromUTCDay", () => {
-  // Node on Windows does not go back to the host zone when TZ is deleted, so the host
-  // zone is set again by name.
-  let hostTZ: string;
-  beforeEach(() => {
-    hostTZ = process.env.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  });
+  // Node on Windows keeps the last time zone when TZ is deleted, so the cleanup sets
+  // the zone of the host by name.
+  const hostTZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
   afterEach(() => {
     process.env.TZ = hostTZ;
   });
