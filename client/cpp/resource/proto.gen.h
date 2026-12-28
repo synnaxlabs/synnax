@@ -78,7 +78,7 @@ type_to_pb(const std::string &cpp) {
         {TYPE_COMMIT, ::service::resource::pb::TYPE_COMMIT},
         {TYPE_SCALE, ::service::resource::pb::TYPE_SCALE},
         {TYPE_GIT_REMOTE, ::service::resource::pb::TYPE_GIT_REMOTE},
-        {TYPE_CLEANUP_RULE, ::service::resource::pb::TYPE_CLEANUP_RULE},
+        {TYPE_RETENTION_RULE, ::service::resource::pb::TYPE_RETENTION_RULE},
     };
     auto it = kMap.find(cpp);
     if (it == kMap.end())
@@ -193,8 +193,8 @@ type_from_pb(::service::resource::pb::Type pb) {
             return {TYPE_SCALE, x::errors::NIL};
         case ::service::resource::pb::TYPE_GIT_REMOTE:
             return {TYPE_GIT_REMOTE, x::errors::NIL};
-        case ::service::resource::pb::TYPE_CLEANUP_RULE:
-            return {TYPE_CLEANUP_RULE, x::errors::NIL};
+        case ::service::resource::pb::TYPE_RETENTION_RULE:
+            return {TYPE_RETENTION_RULE, x::errors::NIL};
         default:
             return {
                 {},

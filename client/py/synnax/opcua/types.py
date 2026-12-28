@@ -37,7 +37,10 @@ SecurityPolicy = Literal[
 
 
 class ReadTask(
-    task.StarterStopperMixin, task.JSONConfigMixin[ReadConfig], task.Protocol
+    task.StarterStopperMixin,
+    task.TareMixin,
+    task.JSONConfigMixin[ReadConfig],
+    task.Protocol,
 ):
     """A read task for sampling data from an OPC UA server and writing the data to a
     Synnax cluster. For detailed information on configuring and operating an OPC UA

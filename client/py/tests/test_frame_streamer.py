@@ -18,6 +18,7 @@ from unittest.mock import Mock
 import numpy as np
 import pandas as pd
 import pytest
+from pydantic import ValidationError
 
 import synnax as sy
 from freighter import EOF
@@ -538,6 +539,24 @@ class TestAsyncStreamerOpen:
             core.resume()
             assert not waiting
             assert opening.cancelled()
+            async with asyncio.timeout(5):
+                await core.closed.wait()
+
+    async def test_failed_open(self) -> None:
+        """Should free the connection at once when the answer to the open is not valid
+        and the Core then hangs."""
+        core = _StreamerCore()
+        async with connect(core) as client:
+            opening = asyncio.create_task(client.open_async_streamer([]))
+            async with asyncio.timeout(5):
+                await core.opened.wait()
+            await core.send({})
+            core.stall()
+            # Less than the time that the closing handshake waits for the Core.
+            _, waiting = await asyncio.wait([opening], timeout=5)
+            core.resume()
+            assert not waiting
+            assert isinstance(opening.exception(), ValidationError)
             async with asyncio.timeout(5):
                 await core.closed.wait()
 

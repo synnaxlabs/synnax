@@ -383,11 +383,9 @@ var _ = Describe("API keys", func() {
 				Expect(second.Key.Key).ToNot(Equal(first.Key.Key))
 			})
 
-			It(
-				"Should refuse a retry from a caller that lost create on the owner",
-				func(
-					ctx SpecContext,
-				) {
+			DescribeTable(
+				"Should refuse a retry from a caller that lost a grant on the owner",
+				func(ctx SpecContext, lost, kept access.Action) {
 					carol := createUser(ctx, "carol-"+uuid.New().String(), "p")
 					p := MustSucceed(rbactestutil.Grant(
 						ctx,
@@ -395,9 +393,10 @@ var _ = Describe("API keys", func() {
 						rbacSvc,
 						userSvc,
 						carol.Key,
-						[]access.Action{access.ActionCreate, access.ActionRetrieve},
+						[]access.Action{lost},
 						rackID,
 					))
+					grant(ctx, carol.Key, kept, rackID)
 					carolToken := logIn(ctx, passwordProof(carol.Name, "p"))
 					req := apiapikey.CreateRequest{Subject: rackID, Name: "driver"}
 					MustSucceed(send(ctx, carolToken, req))
@@ -407,6 +406,8 @@ var _ = Describe("API keys", func() {
 					Expect(send(ctx, carolToken, req)).
 						Error().To(MatchError(access.ErrDenied))
 				},
+				Entry("create", access.ActionCreate, access.ActionUpdate),
+				Entry("update", access.ActionUpdate, access.ActionCreate),
 			)
 
 			It("Should return a not found error for a deleted key", func(
@@ -540,20 +541,37 @@ var _ = Describe("API keys", func() {
 			Expect(create(ctx, engToken, bob.ResourceID())).Error().
 				To(MatchError(access.ErrDenied))
 		})
-		It("Should let a caller that may create on a user create a key for it", func(
-			ctx SpecContext,
-		) {
-			grant(ctx, bob.Key, access.ActionCreate, eng.ResourceID())
-			res := MustSucceed(create(ctx, bobToken, eng.ResourceID()))
-			Expect(res.Key.Subject).To(Equal(eng.ResourceID()))
-		})
-		It("Should deny a key for a user the caller may only update", func(
-			ctx SpecContext,
-		) {
-			grant(ctx, bob.Key, access.ActionUpdate, eng.ResourceID())
-			Expect(create(ctx, bobToken, eng.ResourceID())).Error().
-				To(MatchError(access.ErrDenied))
-		})
+		It(
+			"Should let a caller that may create and update a user create a key for it",
+			func(
+				ctx SpecContext,
+			) {
+				grant(ctx, bob.Key, access.ActionCreate, eng.ResourceID())
+				grant(ctx, bob.Key, access.ActionUpdate, eng.ResourceID())
+				res := MustSucceed(create(ctx, bobToken, eng.ResourceID()))
+				Expect(res.Key.Subject).To(Equal(eng.ResourceID()))
+			},
+		)
+		DescribeTable(
+			"Should deny a key for another subject to a caller with one grant",
+			func(ctx SpecContext, action access.Action, subject func() resource.ID) {
+				grant(ctx, bob.Key, action, subject())
+				Expect(create(ctx, bobToken, subject())).Error().
+					To(MatchError(access.ErrDenied))
+			},
+			Entry("create on a user", access.ActionCreate, func() resource.ID {
+				return eng.ResourceID()
+			}),
+			Entry("update on a user", access.ActionUpdate, func() resource.ID {
+				return eng.ResourceID()
+			}),
+			Entry("create on a rack", access.ActionCreate, func() resource.ID {
+				return rackID
+			}),
+			Entry("update on a rack", access.ActionUpdate, func() resource.ID {
+				return rackID
+			}),
+		)
 		It("Should deny a user without a role a key for a rack", func(ctx SpecContext) {
 			Expect(create(ctx, bobToken, rackID)).Error().
 				To(MatchError(access.ErrDenied))
