@@ -872,8 +872,11 @@ func (p *pacer) prev(
 	if !p.positioned {
 		return false, nil
 	}
+	// A Prev that reads nothing opens no pass of its own, so the next Next would go on
+	// with the one before it.
+	p.pass, p.pending = pass{}, framer.Frame{}
 	if p.prevStart <= p.bounds.Start {
-		p.cursor, p.pass, p.pending = p.bounds.Start, pass{}, framer.Frame{}
+		p.cursor = p.bounds.Start
 		return false, nil
 	}
 	if span == AutoSpan {

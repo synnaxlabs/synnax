@@ -621,10 +621,16 @@ var _ = Describe("StreamIterator", Ordered, func() {
 
 			DescribeTable(
 				"Should read the first span again after a Next and a Prev from the start",
-				func(ctx SpecContext, span telem.TimeSpan) {
+				func(
+					ctx SpecContext,
+					start telem.TimeStamp,
+					forward, back telem.TimeSpan,
+				) {
 					calculation := MustSucceed(
 						creator.Create(ctx, calctestutil.Calculation{
-							Name:       "reread_output_" + strconv.Itoa(int(span)),
+							Name: fmt.Sprintf(
+								"reread_output_%d_%d_%d", start, forward, back,
+							),
 							DataType:   telem.Float32T,
 							Expression: "return sensor_1",
 						}),
@@ -632,14 +638,14 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
 						Keys: []channel.Key{dataCh1.Key(), calculation.Key()},
 						Bounds: telem.TimeRange{
-							Start: telem.SecondTS,
+							Start: start,
 							End:   20 * telem.SecondTS,
 						},
 					}))
 					Expect(iter.SeekFirst()).To(BeTrue())
-					Expect(iter.Next(span)).To(BeTrue())
-					Expect(iter.Prev(span)).To(BeFalse())
-					Expect(iter.Next(span)).To(BeTrue())
+					Expect(iter.Next(forward)).To(BeTrue())
+					Expect(iter.Prev(back)).To(BeFalse())
+					Expect(iter.Next(forward)).To(BeTrue())
 					stored := iter.Value().Get(dataCh1.Key())
 					Expect(stored.Series).ToNot(BeEmpty())
 					Expect(stored.Series[0].ValueAt[float32](0)).To(Equal(float32(1)))
@@ -648,8 +654,22 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						To(MatchSeriesData(merged(stored.Series)))
 					Expect(iter.Close()).To(Succeed())
 				},
-				Entry("auto span", iterator.AutoSpan),
-				Entry("fixed span", 2*telem.Second),
+				Entry(
+					"auto span",
+					telem.SecondTS, iterator.AutoSpan, iterator.AutoSpan,
+				),
+				Entry(
+					"fixed span",
+					telem.SecondTS, 2*telem.Second, 2*telem.Second,
+				),
+				Entry(
+					"auto span with no sample at the start",
+					telem.TimeStamp(0), iterator.AutoSpan, iterator.AutoSpan,
+				),
+				Entry(
+					"fixed Next and auto Prev with no sample at the start",
+					telem.TimeStamp(0), 2*telem.Second, iterator.AutoSpan,
+				),
 			)
 
 			DescribeTable(
