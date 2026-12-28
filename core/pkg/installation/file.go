@@ -73,10 +73,7 @@ func read[T content](dir, name string) (*T, error) {
 		return nil, err
 	}
 	path := filepath.Join(dir, name)
-	// A write can replace the file at this moment.
-	data, err := xfs.RetryInUse(func() ([]byte, error) {
-		return os.ReadFile(filepath.Clean(path))
-	})
+	data, err := readFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -91,6 +88,14 @@ func read[T content](dir, name string) (*T, error) {
 		return nil, errors.Wrapf(err, "failed to read %s", path)
 	}
 	return &v, nil
+}
+
+// readFile returns the content of the file at path. It waits for a write that replaces
+// the file at that moment.
+func readFile(path string) ([]byte, error) {
+	return xfs.RetryInUse(func() ([]byte, error) {
+		return os.ReadFile(filepath.Clean(path))
+	})
 }
 
 func remove(dir, name string) error {
