@@ -21,7 +21,8 @@ import (
 )
 
 // FolderFilename is the name of the file that holds the true name of a folder of a
-// tree, when the name of its directory differs from it.
+// tree and its cleanup rule. A folder has the file when the name of its directory
+// differs from its own, or when it has a rule.
 const FolderFilename = "folder.json"
 
 const (

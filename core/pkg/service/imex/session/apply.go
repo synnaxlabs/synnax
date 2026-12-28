@@ -149,17 +149,7 @@ func (a *Applier) apply(
 	opts UnitOptions,
 	strict bool,
 ) (UnitResult, error) {
-	w := &unitApply{
-		services: a.cfg,
-		unit:     unit,
-		request:  opts,
-		strict:   strict,
-		types:    typesOf(unit.Path),
-		picks: lo.KeyBy(opts.Picks, func(p impact.UnitPick) string {
-			return p.Path
-		}),
-	}
-	w.res.Project = unit.Project
+	w := a.newUnitApply(unit, opts, strict)
 	base, err := w.readBase(ctx, tx)
 	if err != nil {
 		return UnitResult{}, err
@@ -206,6 +196,25 @@ func (a *Applier) apply(
 		return UnitResult{}, err
 	}
 	return w.finish()
+}
+
+func (a *Applier) newUnitApply(
+	unit ReadUnit,
+	opts UnitOptions,
+	strict bool,
+) *unitApply {
+	w := &unitApply{
+		services: a.cfg,
+		unit:     unit,
+		request:  opts,
+		strict:   strict,
+		types:    typesOf(unit.Path),
+		picks: lo.KeyBy(opts.Picks, func(p impact.UnitPick) string {
+			return p.Path
+		}),
+	}
+	w.res.Project = unit.Project
+	return w
 }
 
 // writeAll writes each line of w that applies. It moves the folders first, then writes

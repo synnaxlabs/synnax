@@ -479,23 +479,38 @@ func (r *records) folder(id resource.ID) (resource.Placed, error) {
 // ruleOf returns the cleanup rule of target, or that of the whole Core for the zero ID.
 // ok is false when it has none.
 func (r *records) ruleOf(target resource.ID) (rule resource.ID, ok bool, err error) {
-	if !r.listed.Contains(resource.TypeCleanupRule) {
-		all, err := r.resources.Placed(r.ctx, r.snap, resource.TypeCleanupRule)
-		if err != nil {
-			return resource.ID{}, false, err
-		}
-		clear(r.rules)
-		for _, p := range all {
-			var of resource.ID
-			if len(p.Places) > 0 {
-				of = p.Places[0]
-			}
-			r.rules[of] = p.ID
-		}
-		r.listed.Add(resource.TypeCleanupRule)
+	if err = r.listRules(); err != nil {
+		return resource.ID{}, false, err
 	}
 	rule, ok = r.rules[target]
 	return rule, ok, nil
+}
+
+// hasRule reports whether the Core has a cleanup rule.
+func (r *records) hasRule() (bool, error) {
+	err := r.listRules()
+	return len(r.rules) > 0, err
+}
+
+// listRules fills rules on the first call.
+func (r *records) listRules() error {
+	if r.listed.Contains(resource.TypeCleanupRule) {
+		return nil
+	}
+	all, err := r.resources.Placed(r.ctx, r.snap, resource.TypeCleanupRule)
+	if err != nil {
+		return err
+	}
+	clear(r.rules)
+	for _, p := range all {
+		var of resource.ID
+		if len(p.Places) > 0 {
+			of = p.Places[0]
+		}
+		r.rules[of] = p.ID
+	}
+	r.listed.Add(resource.TypeCleanupRule)
+	return nil
 }
 
 func isFolder(t resource.Type) bool {

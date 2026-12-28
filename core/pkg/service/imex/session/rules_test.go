@@ -140,6 +140,17 @@ var _ = Describe("Cleanup rules", func() {
 		}
 		return out
 	}
+	// projectNamed returns the key of the project of on with name, such as one that an
+	// apply made.
+	projectNamed := func(ctx SpecContext, on core, name string) *project.Key {
+		GinkgoHelper()
+		var made project.Project
+		Expect(on.Project.NewRetrieve().
+			Where(project.MatchNames(name)).
+			Entry(&made).
+			Exec(ctx, on.db)).To(Succeed())
+		return &made.Key
+	}
 	plan := func(
 		ctx SpecContext,
 		unit session.Unit,
@@ -305,6 +316,7 @@ var _ = Describe("Cleanup rules", func() {
 				"keep_longer": []}`,
 			))
 			files := filesOf(ctx, c, &p.Key)
+			Expect(files).ToNot(HaveKey("cleanup.json"))
 			Expect(files[standFolder+"/project.json"]).To(MatchJSON(
 				`{"version": 4, "type": "project", "cleanup_version": 0,
 				"name": "Stand 3", "cleanup": {"keep": "90d", "keep_longer": [
@@ -356,7 +368,8 @@ var _ = Describe("Cleanup rules", func() {
 			}, opts))
 			Expect(linePaths(res)).To(ContainElements(projectRule, siteRule, busRule))
 			Expect(filesOf(ctx, next, nil)).To(Equal(global))
-			Expect(filesOf(ctx, next, res.Project)).To(Equal(stand))
+			Expect(filesOf(ctx, next, projectNamed(ctx, next, "Stand 3"))).
+				To(Equal(stand))
 		})
 	})
 
@@ -371,10 +384,10 @@ var _ = Describe("Cleanup rules", func() {
 				))
 			},
 			Entry("no keep", func(files map[string]string) {
-				setRule(files, siteFile, map[string]any{"keep_longer": []any{}})
+				setSite(files, map[string]any{"keep_longer": []any{}})
 			}, "channels/site/folder.json: cleanup.keep: required"),
 			Entry("no keep_longer", func(files map[string]string) {
-				setRule(files, siteFile, map[string]any{"keep": "30d"})
+				setSite(files, map[string]any{"keep": "30d"})
 			}, "channels/site/folder.json: cleanup.keep_longer: required"),
 			Entry("a time that is no span", func(files map[string]string) {
 				setRule(files, standFolder+"/project.json", rule("30 days"))
@@ -383,21 +396,21 @@ var _ = Describe("Cleanup rules", func() {
 				setBusRule(files, rule("30m"))
 			}, `cleanup.keep: must be "forever" or at least one hour`),
 			Entry("no time in an entry", func(files map[string]string) {
-				setRule(files, siteFile, rule("30d", map[string]any{}))
+				setSite(files, rule("30d", map[string]any{}))
 			}, "folder.json: cleanup.keep_longer.0.keep: required"),
 			Entry("a label that is not there", func(files map[string]string) {
-				setRule(files, siteFile, rule(
+				setSite(files, rule(
 					"30d", map[string]any{"label": "Hot fire", "keep": "forever"},
 				))
 			}, "folder.json: cleanup.keep_longer.0.label"),
 			Entry("two entries with one label", func(files map[string]string) {
 				entry := map[string]any{"label": "Acceptance", "keep": "forever"}
-				setRule(files, siteFile, rule("30d", entry, entry))
-			}, "folder.json"),
+				setSite(files, rule("30d", entry, entry))
+			}, "folder.json: cleanup.keep_longer.1.label: another entry"),
 			Entry("a name in a rule", func(files map[string]string) {
 				r := rule("30d")
 				r["name"] = "Site"
-				setRule(files, siteFile, r)
+				setSite(files, r)
 			}, "cleanup.name"),
 			Entry("a field that no file holds", func(files map[string]string) {
 				change(files, siteFile, func(file map[string]any) {
@@ -405,13 +418,13 @@ var _ = Describe("Cleanup rules", func() {
 				})
 			}, "folder.json: cleanups"),
 			Entry("no version", func(files map[string]string) {
-				setRule(files, siteFile, rule("30d"))
+				setSite(files, rule("30d"))
 				change(files, siteFile, func(file map[string]any) {
 					delete(file, "cleanup_version")
 				})
 			}, "cleanup_version"),
 			Entry("a newer version", func(files map[string]string) {
-				setRule(files, siteFile, rule("30d"))
+				setSite(files, rule("30d"))
 				change(files, siteFile, func(file map[string]any) {
 					file["cleanup_version"] = 99
 				})
@@ -426,6 +439,12 @@ var _ = Describe("Cleanup rules", func() {
 				files[at] = `{"name": "spare"}`
 				setRule(files, at, rule("30d"))
 			}, "the folder holds no channel"),
+			Entry("a second rule of one folder", func(files map[string]string) {
+				setSite(files, rule("30d"))
+				at := standFolder + "/channels/spare/folder.json"
+				files[at] = `{"name": "site"}`
+				setRule(files, at, rule("60d"))
+			}, "holds a rule of the folder too"),
 			Entry("the rule of the whole Core in a project", func(
 				files map[string]string,
 			) {
@@ -507,7 +526,7 @@ var _ = Describe("Cleanup rules", func() {
 			MustSucceed(apply(ctx, unit, pick("cleanup.json", impact.UnitChoiceApply)))
 			Expect(kept(ctx, c)).To(Equal(map[resource.ID]string{{}: "7d"}))
 			delete(unit.Files, "cleanup.json")
-			unit.Base, unit.Commit = &unit.Commit, firstCommit
+			unit.Base, unit.Commit = new(unit.Commit), firstCommit
 			unit.BaseFiles["cleanup.json"] = strings.Replace(
 				unit.BaseFiles["cleanup.json"], "30d", "7d", 1,
 			)
@@ -528,10 +547,10 @@ var _ = Describe("Cleanup rules", func() {
 			for at, content := range filesOf(ctx, c, &p.Key) {
 				files[next.Replace(at)] = next.Replace(content)
 			}
-			res := MustSucceed(apply(ctx, session.Unit{
+			MustSucceed(apply(ctx, session.Unit{
 				Path: "projects/stand 4", Files: files, Commit: firstCommit,
 			}))
-			Expect(filesOf(ctx, c, res.Project)).To(Equal(files))
+			Expect(filesOf(ctx, c, projectNamed(ctx, c, "Stand 4"))).To(Equal(files))
 		})
 
 		It("Should keep the rules of targets with another name", func(ctx SpecContext) {
@@ -540,23 +559,13 @@ var _ = Describe("Cleanup rules", func() {
 			createRule(ctx, new(bus.ResourceID()), days(7))
 			record(ctx, bus)
 			unit := applied(ctx, &p.Key)
-			next := strings.NewReplacer("channels/site/", "channels/plant/")
-			files := make(map[string]string)
-			for at, text := range unit.Files {
-				files[next.Replace(at)] = text
-			}
-			unit.Files = files
-			change(files, standFolder+"/project.json", func(file map[string]any) {
+			change(unit.Files, standFolder+"/project.json", func(file map[string]any) {
 				file["name"] = "Stand 5"
 			})
-			change(files, standFolder+"/channels/plant/folder.json", func(
-				file map[string]any,
-			) {
+			change(unit.Files, siteFile, func(file map[string]any) {
 				file["name"] = "plant"
 			})
-			change(files, standFolder+"/channels/plant/channels.json", func(
-				file map[string]any,
-			) {
+			change(unit.Files, channelFile, func(file map[string]any) {
 				for _, e := range file["channels"].([]any) {
 					entry := e.(map[string]any)
 					if entry["name"] == "bus_voltage" {
@@ -565,14 +574,11 @@ var _ = Describe("Cleanup rules", func() {
 				}
 			})
 			before := kept(ctx, c)
-			from := busEntry
-			res := MustSucceed(apply(ctx, unit, impact.UnitPick{
-				Path: "channels/plant/channels.json#bus_volts", From: &from,
-			}))
+			res := MustSucceed(apply(ctx, unit))
 			Expect(linePaths(res)).To(ConsistOf(
 				"project.json",
-				"channels/plant",
-				"channels/plant/channels.json#bus_volts",
+				"channels/site",
+				"channels/site/channels.json#bus_volts",
 			))
 			Expect(kept(ctx, c)).To(Equal(before))
 		})
@@ -592,6 +598,41 @@ var _ = Describe("Cleanup rules", func() {
 			Expect(kept(ctx, c)).To(HaveKeyWithValue(bus.ResourceID(), "7d"))
 			Expect(filesOf(ctx, c, &p.Key)[channelFile]).
 				To(ContainSubstring("Main bus"))
+		})
+
+		It("Should keep the Core as it is for a rule whose folder stays out", func(
+			ctx SpecContext,
+		) {
+			unit := applied(ctx, &p.Key)
+			lab := standFolder + "/channels/lab"
+			unit.Files[lab+"/channels.json"] = unit.Files[channelFile]
+			change(unit.Files, lab+"/channels.json", func(file map[string]any) {
+				entry := file["channels"].([]any)[0].(map[string]any)
+				entry["name"], file["channels"] = "spare", []any{entry}
+			})
+			unit.Files[lab+"/folder.json"] = `{"name": "lab"}`
+			setRule(unit.Files, lab+"/folder.json", rule("30d"))
+			const at = "channels/lab/folder.json:cleanup"
+			out := pick("channels/lab/channels.json#spare", impact.UnitChoiceKeep)
+			Expect(plan(ctx, unit, out, pick(at, impact.UnitChoiceApply))).Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"folder.json: cleanup: needs its channel or folder too",
+					)),
+				))
+			res := MustSucceed(apply(ctx, unit, out))
+			Expect(line(res, at).Choice).To(HaveValue(Equal(impact.UnitChoiceKeep)))
+			Expect(kept(ctx, c)).To(BeEmpty())
+		})
+
+		It("Should refuse a pick for a rule that no tree has", func(ctx SpecContext) {
+			unit := applied(ctx, &p.Key)
+			Expect(plan(ctx, unit, pick(busRule, impact.UnitChoiceKeep))).Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(`no file is at "`+busRule+`"`)),
+				))
 		})
 
 		It("Should delete a label with its last use in a rule", func(ctx SpecContext) {
@@ -687,10 +728,12 @@ var _ = Describe("Cleanup rules", func() {
 			createRule(ctx, new(site.ResourceID()), days(30))
 			unit = applied(ctx, &p.Key)
 		})
-		// refusing allows all but the delete of the samples of the folder.
+		// refusing allows all but the delete of every sample, which the rule of a
+		// folder needs.
 		refusing := session.UnitOptions{
 			Allows: func(action access.Action, id resource.ID) bool {
-				return action != access.ActionDelete || id != site.ResourceID()
+				return action != access.ActionDelete ||
+					id != resource.ID{Type: resource.TypeFramer}
 			},
 		}
 		DescribeTable("Should refuse a subject without it",
@@ -729,7 +772,7 @@ var _ = Describe("Cleanup rules", func() {
 				unit.Files[channelFile], "Channel bus_voltage", "Main bus", 1,
 			)
 			MustSucceed(applyWith(ctx, c, unit, refusing))
-			unit.Base, unit.Commit = &unit.Commit, firstCommit
+			unit.Base, unit.Commit = new(unit.Commit), firstCommit
 			unit.BaseFiles = maps.Clone(unit.Files)
 			setSite(unit.Files, rule("60d"))
 			opts := refusing
@@ -771,7 +814,7 @@ var _ = Describe("Cleanup rules", func() {
 				Token:  res.Token,
 				Allows: all,
 			}))
-			unit.Base, unit.Commit = &unit.Commit, firstCommit
+			unit.Base, unit.Commit = new(unit.Commit), firstCommit
 			unit.BaseFiles = maps.Clone(unit.Files)
 			setSite(unit.Files, rule("7d"))
 			Expect(apply(ctx, unit)).Error().To(needsPick(siteRule))
@@ -918,6 +961,20 @@ var _ = Describe("Cleanup rules", func() {
 			from, at := busEntry, "channels/lab/channels.json#bus_voltage"
 			Expect(shortened(ctx, unit, impact.UnitPick{Path: at, From: &from})).
 				To(Equal([]string{at}))
+		})
+
+		It("Should be a channel and the shorter rule that it moves under", func(
+			ctx SpecContext,
+		) {
+			lab := createFolder(ctx, "lab", p.ResourceID())
+			c.createChannel(ctx, "spare", telem.Float32T, lab, &p.Key, nil)
+			createRule(ctx, new(lab.ResourceID()), days(30))
+			unit := applied(ctx, &p.Key)
+			moveBus(unit.Files, standFolder+"/channels/lab/channels.json")
+			setRule(unit.Files, standFolder+"/channels/lab/folder.json", rule("7d"))
+			from, at := busEntry, "channels/lab/channels.json#bus_voltage"
+			Expect(shortened(ctx, unit, impact.UnitPick{Path: at, From: &from})).
+				To(Equal([]string{at, "channels/lab/folder.json:cleanup"}))
 		})
 
 		It("Should count no channel that the apply deletes", func(ctx SpecContext) {

@@ -368,7 +368,8 @@ type CopyOptions struct {
 	// Retrievable reports whether the subject can retrieve a stored record. A file can
 	// name only such records and those of the copy. Nil means every record.
 	Retrievable func(resource.ID) bool
-	// Allows reports whether the subject can do action to the record with id.
+	// Allows reports whether the subject can do action to the record with id. Nil
+	// accepts nothing.
 	Allows func(action access.Action, id resource.ID) bool
 }
 

@@ -284,25 +284,9 @@ func (r *fileReader) readRecords(p string) error {
 			validate.ErrValidation, "a tree has no such file or folder",
 		)
 	}
-	env, err := decodeText(File{Text: r.files[p]})
+	env, format, err := r.readFormat(p, top)
 	if err != nil {
 		return err
-	}
-	if env, err = identify(r.registry, env, p); err != nil {
-		return err
-	}
-	format, err := r.registry.Format(env)
-	if err != nil {
-		return err
-	}
-	if format.Type != typ {
-		return validate.PathedError(errors.Wrapf(
-			validate.ErrValidation,
-			"folder %s holds files of type %s, and this file is a %s",
-			top,
-			typ,
-			env.Type,
-		), "type")
 	}
 	rec := fileRecord{file: p, typ: typ, folders: r.folderNames(p, folder, top)}
 	if format.List != "" {
@@ -323,6 +307,32 @@ func (r *fileReader) readRecords(p string) error {
 	}
 	unit.records = append(unit.records, rec)
 	return nil
+}
+
+// readFormat returns the file at p with its format. It returns a validation error when
+// the folder top holds files of another type.
+func (r *fileReader) readFormat(p, top string) (imex.Envelope, imex.Format, error) {
+	env, err := decodeText(File{Text: r.files[p]})
+	if err != nil {
+		return imex.Envelope{}, imex.Format{}, err
+	}
+	if env, err = identify(r.registry, env, p); err != nil {
+		return imex.Envelope{}, imex.Format{}, err
+	}
+	format, err := r.registry.Format(env)
+	if err != nil {
+		return imex.Envelope{}, imex.Format{}, err
+	}
+	if typ := folderTypes[top]; format.Type != typ {
+		return imex.Envelope{}, imex.Format{}, validate.PathedError(errors.Wrapf(
+			validate.ErrValidation,
+			"folder %s holds files of type %s, and this file is a %s",
+			top,
+			typ,
+			env.Type,
+		), "type")
+	}
+	return env, format, nil
 }
 
 // lifted returns rec in the form that lifter.lift gives its file. It returns rec as it

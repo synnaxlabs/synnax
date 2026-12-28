@@ -122,17 +122,7 @@ func copyStatuses(made session.Copy) []status.Status[any] {
 		})
 	}
 	if len(made.LeftOut) > 0 {
-		out = append(out, status.Status[any]{
-			Name:    made.Project.Name,
-			Variant: status.VariantWarning,
-			Message: "Imported without some cleanup rules",
-			Description: listed(
-				"The import left out the cleanup rules below, so this Core can keep "+
-					"the data of the project for another time than the files say.",
-				made.LeftOut,
-				leftOutLine,
-			),
-		})
+		out = append(out, leftOutStatus(made))
 	}
 	return out
 }
@@ -179,6 +169,21 @@ func startingStatus(made session.Copy) status.Status[any] {
 	}
 	st.Description = strings.Join(parts, "\n\n")
 	return st
+}
+
+// leftOutStatus returns the status that lists each cleanup rule that the copy left out.
+func leftOutStatus(made session.Copy) status.Status[any] {
+	return status.Status[any]{
+		Name:    made.Project.Name,
+		Variant: status.VariantWarning,
+		Message: "Imported without some cleanup rules",
+		Description: listed(
+			"The import left out the cleanup rules below, so this Core can keep the "+
+				"data of the project for a different time than the files say.",
+			made.LeftOut,
+			leftOutLine,
+		),
+	}
 }
 
 func offLine(s session.Starting) string {

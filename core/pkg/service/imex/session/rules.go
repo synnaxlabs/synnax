@@ -112,8 +112,7 @@ func checkHolder(text, kind string, fields ...string) error {
 	if err := json.Unmarshal([]byte(text), &file); err != nil {
 		return err
 	}
-	known := set.New(append(fields, rulePart.Field, rulePart.VersionField())...)
-	for name := range known {
+	for _, name := range append(fields, rulePart.Field, rulePart.VersionField()) {
 		delete(file, name)
 	}
 	return errors.Join(unknownFields(kind, file, map[string]any{})...)
@@ -467,12 +466,11 @@ func (w *unitApply) startKeepTest(
 	core unitRecords,
 	moves []folderMove,
 ) (*keepTest, error) {
-	if _, _, err := w.stored.recs.ruleOf(resource.ID{}); err != nil {
+	stored, err := w.stored.recs.hasRule()
+	if err != nil {
 		return nil, err
 	}
-	if len(w.stored.recs.rules) == 0 && !lo.SomeBy(rules, func(c *match) bool {
-		return c.target != nil
-	}) {
+	if !stored && !lo.SomeBy(rules, func(c *match) bool { return c.target != nil }) {
 		return nil, nil
 	}
 	if len(moves) == 0 && !lo.SomeBy(w.lines, func(l *unitLine) bool {
@@ -492,14 +490,13 @@ func (w *unitApply) startKeepTest(
 		q = q.Where(channel.MatchHasProject(false))
 	}
 	var channels []channel.Channel
-	if err := q.Entries(&channels).Exec(w.ctx, w.tx); err != nil {
+	if err = q.Entries(&channels).Exec(w.ctx, w.tx); err != nil {
 		return nil, err
 	}
 	if len(channels) == 0 {
 		return nil, nil
 	}
 	t.channels = channel.KeysFromChannels(channels)
-	var err error
 	t.before, err = w.services.CleanupRuntime.Applied(w.ctx, w.tx, t.channels...)
 	return t, err
 }
@@ -611,16 +608,18 @@ func (w *unitApply) newKeepCauses(t *keepTest) keepCauses {
 	return c
 }
 
-// of returns the lines that cause loss: those of the two rules, or for a channel that
-// went under another rule, its own line and those of the folders above it.
+// of returns the lines that cause loss: those of the two rules, and for a channel that
+// went under another rule with no delete or create of one, also its own line and those
+// of the folders above it.
 func (c keepCauses) of(loss runtime.Loss) []*unitLine {
 	lines := lo.Compact([]*unitLine{
 		c.deleted[loss.Before.Key], c.created[loss.After.Key],
 	})
+	moved := len(lines) == 0 && loss.Before.Key != loss.After.Key
 	if l := c.shortened[loss.After.Key]; l != nil {
-		return append(lines, l)
+		lines = append(lines, l)
 	}
-	if len(lines) > 0 {
+	if !moved {
 		return lines
 	}
 	key := channel.ResourceID(loss.Channel).Key

@@ -496,9 +496,9 @@ Driver writes two fields of an OPC UA server:
   rule writes after every other record and before the deletes, since it can name a new
   label or drop the last use of an old one. The Core finds the rule of each channel
   before the writes and after them. When the apply shortens how long the Core keeps the
-  data of a channel that holds some, the line that causes it says for how many channels,
-  and a person must pick it: a rule, a channel that moves under another rule, or a
-  folder that moves. The test runs again for the picked lines, since a line that a
+  data of a channel that holds some, each line that causes it says for how many
+  channels, and a person must pick it: a rule, a channel that moves under another rule,
+  or a folder that moves. The test runs again for the picked lines, since a line that a
   person leaves out can make another one shorten the time. A rule needs the right to
   delete the samples of its channels, as in the API (RFC 0144 §3.5).
 - **Units**: Each unit records the commit it last applied. A project apply that needs a

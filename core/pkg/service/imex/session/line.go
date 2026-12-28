@@ -55,7 +55,10 @@ func (w *unitApply) checkPicks(trees ...unitRecords) error {
 	known, picked := make(set.Set[string]), make(set.Set[string])
 	for _, tree := range trees {
 		for _, r := range tree.records {
-			known.Add(r.path, r.rulePath())
+			known.Add(r.path)
+			if r.rule != nil {
+				known.Add(r.rule.path)
+			}
 		}
 		for _, r := range tree.rules {
 			known.Add(r.path)
