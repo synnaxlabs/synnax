@@ -9,7 +9,7 @@
 
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { describe, expect, it, vi } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import type { Core } from "@/core";
 import { Native } from "@/native";
@@ -147,6 +147,25 @@ describe("Settings", () => {
     const all = container.querySelector(".manager-window") ?? container;
     expect(all.scrollHeight).toBeLessThanOrEqual(all.clientHeight);
     expect(all.scrollWidth).toBeLessThanOrEqual(all.clientWidth);
+  });
+
+  it("should keep each note in the card of its field", async () => {
+    const { container, getByRole, getByLabelText } = await openSettings(idle);
+    await getByRole("textbox", { name: "Port" }).fill("9091");
+    await userEvent.keyboard("{Enter}");
+    await getByRole("textbox", { name: "Free space to keep" }).fill("0");
+    await userEvent.keyboard("{Enter}");
+    await getByLabelText("Updates from the Console").click();
+    const notes = [...container.querySelectorAll(".manager-settings__note")];
+    expect(notes).toHaveLength(4);
+    let above = 0;
+    for (const note of notes) {
+      const card = note.closest(".manager-page__card")?.getBoundingClientRect();
+      const { top, bottom } = note.getBoundingClientRect();
+      expect(top, note.textContent).toBeGreaterThanOrEqual(above);
+      expect(bottom, note.textContent).toBeLessThanOrEqual(card?.bottom ?? 0);
+      above = bottom;
+    }
   });
 
   it("should cut no label, description, or note", async () => {
