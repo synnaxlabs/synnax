@@ -65,8 +65,9 @@ const RESERVED = new Set([
 const boundNames = (scopes: Scope.Scope[]): Set<string> => {
   const names = new Set<string>();
   for (const scope of scopes) {
-    for (const variable of scope.variables) names.add(variable.name);
-    // A global that the code reads without a declaration, such as a browser global.
+    // A configured global has no declaration. It counts only when the code reads it.
+    for (const variable of scope.variables)
+      if (variable.defs.length > 0) names.add(variable.name);
     for (const ref of scope.through) names.add(ref.identifier.name);
   }
   return names;
