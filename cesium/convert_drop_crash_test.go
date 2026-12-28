@@ -158,12 +158,8 @@ var _ = Describe("A crash during the delete of a converted channel", func() {
 	})
 	namesOf := func(fs xfs.FS, key cesium.ChannelKey) []string {
 		GinkgoHelper()
-		dir := channelKeyToPath(key)
-		if !MustSucceed(fs.Exists(dir)) {
-			return nil
-		}
 		var names []string
-		for _, info := range MustSucceed(fs.List(dir)) {
+		for _, info := range MustSucceed(listDir(fs, channelKeyToPath(key))) {
 			names = append(names, info.Name())
 		}
 		return names
