@@ -17,3 +17,5 @@ grep COUNTS "$O"/t-new-*
 for s in 0 1 2 3; do echo "old against new $s: $(diff "$O/t-old-$s" "$O/t-new-$s" | grep -c '^[<>]')"; done
 echo "old against old: $(diff "$O/t-old-0" "$O/t-again-0" | grep -c '^[<>]')"
 for b in store waitn; do echo "break $b: $(diff "$O/t-new-0" "$O/t-$b-0" | grep -c '^[<>]')"; done
+# A second writer that only persists stores older stamps behind a live one (Linked Cores).
+(cd ../core && go test -c -o "$O/dist" ./pkg/distribution/framer/writer && cd pkg/distribution/framer/writer && "$O/dist" -test.run='^TestWriter$' --ginkgo.no-color --ginkgo.focus='Backlog writer' > "$O/backlog" 2>&1; grep '^Ran [0-9]\|\[FAIL\]' "$O/backlog")
