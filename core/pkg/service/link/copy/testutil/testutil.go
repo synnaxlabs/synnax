@@ -13,6 +13,7 @@ package testutil
 import (
 	"context"
 	"net/http/httptest"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -33,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	transport "github.com/synnaxlabs/synnax/pkg/transport/http/framer"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -46,6 +48,10 @@ type Core struct {
 	Client *http.Client
 	// Errors decodes the errors of the Core.
 	Errors *errors.Codec
+	// ClusterKey is the cluster key of the Core.
+	ClusterKey uuid.UUID
+	// address is where a Core of Serve answers.
+	address net.Address
 }
 
 // Open opens a Core that runs until the end of the spec or of the suite.
@@ -53,7 +59,8 @@ func Open(ctx context.Context) Core {
 	GinkgoHelper()
 	node := testutil.NewNode(ctx)
 	c := Core{
-		DB: node.DB,
+		DB:         node.DB,
+		ClusterKey: node.Identity.Key,
 		Layer: MustOpenContext(layer.Open(ctx, node, service.LayerConfig{
 			RootCredentials: auth.Credentials{Username: "root", Password: "p"},
 		})),
