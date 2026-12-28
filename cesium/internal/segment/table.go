@@ -248,17 +248,26 @@ func (rd *Reader) Stamps(r io.ReaderAt, s Committed, dst []byte, pos int64) erro
 }
 
 // Search returns where ts falls among the n stamps from position first of the version 2
-// segment s in r, as a search of those stamps alone does: the position, from first, of
-// the stamp that is ts as lower and upper, or the positions before and after ts. It
-// reads and checks the footer and the fences of s first when rd does not hold them,
-// then one block of the table, and for a raw entry the block of its stamps that holds
-// ts.
+// or version 5 segment s in r, as a search of those stamps alone does: the position,
+// from first, of the stamp that is ts as lower and upper, or the positions before and
+// after ts. In a version 2 segment, it reads and checks the footer and the fences of s
+// first when rd does not hold them, then one block of the table, and for a raw entry
+// the block of its stamps that holds ts. In a version 5 segment, it reads the table and
+// the blocks as Reader.Unpack does.
 func (rd *Reader) Search(
 	r io.ReaderAt,
 	s Committed,
 	ts, first, n int64,
 ) (lower, upper int64, err error) {
-	pos, exact, err := rd.position(r, s, ts)
+	var (
+		pos   int64
+		exact bool
+	)
+	if s.Version == PackedVersion {
+		pos, exact, err = rd.positionPacked(r, s, ts, first, n)
+	} else {
+		pos, exact, err = rd.position(r, s, ts)
+	}
 	if err != nil {
 		return 0, 0, err
 	}

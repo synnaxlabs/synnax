@@ -53,6 +53,10 @@ const (
 	// type with keyframes. It is the raw format with the stream offset of the last
 	// keyframe in the trailer of each block. The type is of variable density.
 	KeyframeVersion uint16 = 4
+	// PackedVersion is the format version of a sealed segment that holds each block of
+	// its samples packed. The pointers into it keep the offsets of its raw samples. A
+	// sample takes 1, 2, 4, or 8 bytes.
+	PackedVersion uint16 = 5
 	// lengthSize is the size of the length that starts each variable-density sample.
 	lengthSize = 4
 	// stampSize is the size of a stamp of a clock segment.
