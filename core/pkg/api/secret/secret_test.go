@@ -919,7 +919,7 @@ var _ = Describe("Service", func() {
 				))
 			},
 		)
-		It("Should need update access on the task for a command that needs it",
+		It("Should need update access on the rack for a command that acts on it",
 			func(ctx SpecContext) {
 				scan := task.Task{
 					Type:   "opc_scan",
@@ -945,7 +945,7 @@ var _ = Describe("Service", func() {
 					ctx,
 					u.ResourceID(),
 					[]access.Action{access.ActionUpdate},
-					scan.ResourceID(),
+					rk.ResourceID(),
 				)
 				Expect(createGrant(uCtx, req)).Error().ToNot(HaveOccurred())
 			},

@@ -1035,7 +1035,7 @@ describe("OPCUA.Server.useConnectModal", () => {
       expect(downloads.anchors[0].download).toBe("driver-renewal.der");
     });
 
-    it("should not offer to regenerate the certificate to a user who cannot update tasks", async () => {
+    it("should not offer to regenerate the certificate to a user who cannot update the rack", async () => {
       const operator = await createTestClientWithRole(client, "Operator");
       const { scan } = await openWithDriverCertificate(operator);
       const loaded = await answerGetCertificate(scan);

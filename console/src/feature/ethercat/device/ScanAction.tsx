@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { status, task } from "@synnaxlabs/client";
+import { rack, status } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Access } from "@synnaxlabs/pluto";
@@ -25,7 +25,7 @@ const scanStatusDataZ = z
 /**
  * Turns off the DewesoftX filter on the adapters whose replies the last scan found it
  * blocks, once the user confirms. Renders nothing when the filter blocks none, or when
- * the user cannot update the scanner.
+ * the user cannot update the rack of the scanner.
  */
 export const ScanAction = ({
   scanner,
@@ -33,7 +33,9 @@ export const ScanAction = ({
   const confirm = Modals.useConfirm();
   const handleError = Status.useErrorHandler();
   const addStatus = Status.useAdder();
-  const canUpdate = Access.useUpdateGranted(task.resourceID(scanner.key));
+  const canUpdate = Access.useUpdateGranted(
+    scanner.rack == null ? rack.TYPE_RESOURCE_ID : rack.resourceID(scanner.rack),
+  );
   const { update, variant } = useDisableFilter({
     // The find view shows only a warning or an error from the scanner.
     afterSuccess: ({ data }) =>

@@ -224,7 +224,6 @@ ddeath
 deadcode
 dealias
 dealiased
-debe
 debouncer
 debouncers
 debugf

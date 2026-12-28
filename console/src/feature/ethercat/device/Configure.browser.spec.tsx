@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ethercat, rack, status, type Synnax, task } from "@synnaxlabs/client";
+import {
+  ethercat,
+  rack,
+  type resource,
+  status,
+  type Synnax,
+  task,
+} from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { caseconv, id, TimeStamp } from "@synnaxlabs/x";
@@ -1127,8 +1134,8 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
       ).toBeTruthy();
     });
 
-    it("should not offer the switch to a user who cannot update tasks", async () => {
-      const reader = await createTestClientWithGrants(client, {
+    const createEditor = async (update: resource.ID) =>
+      await createTestClientWithGrants(client, {
         retrieve: [
           ethercat.slave.TYPE_RESOURCE_ID,
           ethercat.master.TYPE_RESOURCE_ID,
@@ -1136,12 +1143,25 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
           status.TYPE_RESOURCE_ID,
           task.TYPE_RESOURCE_ID,
         ],
-        update: [ethercat.slave.TYPE_RESOURCE_ID],
+        update: [update],
       });
+
+    it("should offer the switch to a user who can update only devices", async () => {
       await setup({
         settings: createDewesoftXSettings(true),
         inputs: [STRAIN_ENTRY, STRAIN_SAMPLE_ENTRY],
-        as: reader,
+        as: await createEditor(ethercat.slave.TYPE_RESOURCE_ID),
+      });
+      expect(
+        await screen.findByRole("button", { name: "Switch to Synnax" }),
+      ).toBeTruthy();
+    });
+
+    it("should not offer the switch to a user who can update only tasks", async () => {
+      await setup({
+        settings: createDewesoftXSettings(true),
+        inputs: [STRAIN_ENTRY, STRAIN_SAMPLE_ENTRY],
+        as: await createEditor(task.TYPE_RESOURCE_ID),
       });
       expect(
         await screen.findByText("Only DewesoftX can use this device"),

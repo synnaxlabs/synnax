@@ -12,11 +12,13 @@ package framer
 import (
 	"context"
 	"encoding/json/v2"
+	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/file"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
@@ -27,7 +29,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -63,19 +64,51 @@ var probes = map[string]probe{
 	opcua.ScanTaskType: {target: resource.TypeOPCUAServer, fromArgs: opcuaFromArgs},
 }
 
-// updateOnly maps each task type to its commands that need update access on the task.
-// They change a device or the computer of the Driver, or read the files of that
-// computer, so create access on a target does not cover them.
-var updateOnly = map[string]set.Set[string]{
-	ethercat.ScanTaskType: set.New("set_standalone", "disable_dewesoft_filter"),
-	file.BrowserTaskType:  set.New("list"),
-	opcua.ScanTaskType:    set.New("regenerate_certificate"),
+// actsOn maps each task type to its commands that change, or read files from, something
+// that a record stands for: a device, or the Driver of a rack and its computer. Each
+// function returns the record. Create access on a target does not cover these commands.
+var actsOn = map[string]map[string]func(task.Task, task.Command) (resource.ID, error){
+	ethercat.ScanTaskType: {
+		"set_standalone":          slaveArg,
+		"disable_dewesoft_filter": rackOf,
+	},
+	file.BrowserTaskType: {"list": rackOf},
+	opcua.ScanTaskType:   {"regenerate_certificate": rackOf},
 }
 
-// NeedsTaskUpdate returns whether only a subject with update access on a task of the
-// given type may run cmd on it.
-func NeedsTaskUpdate(taskType string, cmd task.Command) bool {
-	return updateOnly[taskType].Contains(cmd.Type)
+// slaveArg returns the EtherCAT slave that the "device" argument of cmd names.
+func slaveArg(_ task.Task, cmd task.Command) (resource.ID, error) {
+	device, _ := cmd.Args["device"].(string)
+	key, err := uuid.Parse(device)
+	if err != nil {
+		return resource.ID{}, errors.Wrapf(
+			validate.ErrValidation,
+			"%s names no EtherCAT device: %q",
+			cmd.Type,
+			device,
+		)
+	}
+	return slave.ResourceID(key), nil
+}
+
+// rackOf returns the rack of t, or the type of all racks when t is on none.
+func rackOf(t task.Task, _ task.Command) (resource.ID, error) {
+	if t.Rack == nil {
+		return resource.ID{Type: resource.TypeRack}, nil
+	}
+	return t.Rack.ResourceID(), nil
+}
+
+// ActsOn returns the record that a subject needs update access on to run cmd on t, and
+// false when cmd needs none. It returns a validation error when cmd does not name its
+// record.
+func ActsOn(t task.Task, cmd task.Command) (resource.ID, bool, error) {
+	record, ok := actsOn[t.Type][cmd.Type]
+	if !ok {
+		return resource.ID{}, false, nil
+	}
+	id, err := record(t, cmd)
+	return id, err == nil, err
 }
 
 func isType(t string) func(task.Command) bool {
@@ -99,8 +132,8 @@ func httpFromArgs(cmd task.Command) bool {
 
 // mayNeedAccess returns whether cmd needs an access check on a task of some type.
 func mayNeedAccess(cmd task.Command) bool {
-	for taskType := range updateOnly {
-		if NeedsTaskUpdate(taskType, cmd) {
+	for _, cmds := range actsOn {
+		if _, ok := cmds[cmd.Type]; ok {
 			return true
 		}
 	}
@@ -130,11 +163,11 @@ func opcuaFromArgs(cmd task.Command) bool {
 }
 
 // checkCommands returns an error wrapping access.ErrDenied when fr holds a command that
-// the subject may not send. A command that NeedsTaskUpdate names needs update access on
-// the task. A command that connects to a target or sends a request that its arguments
-// give needs update access on the task or create access on the target type. Either
-// command needs update access on the task when the task does not exist. A sample on the
-// command channel that is not a command is a validation error.
+// the subject may not send. A command that ActsOn covers needs update access on the
+// record that it returns. A command that connects to a target or sends a request that
+// its arguments give needs update access on the task or create access on the target
+// type. Either command needs update access on the task when the task does not exist. A
+// sample on the command channel that is not a command is a validation error.
 func (s *Service) checkCommands(
 	ctx context.Context,
 	subject resource.ID,
@@ -156,10 +189,13 @@ func (s *Service) checkCommands(
 				return err
 			}
 			found := err == nil
+			record, acts, err := ActsOn(t, cmd)
+			if err != nil {
+				return err
+			}
 			p, ok := probes[t.Type]
 			probing := ok && p.fromArgs(cmd)
-			strict := !found || NeedsTaskUpdate(t.Type, cmd)
-			if !strict && !probing {
+			if found && !acts && !probing {
 				continue
 			}
 			if allowed == nil {
@@ -167,9 +203,15 @@ func (s *Service) checkCommands(
 					return err
 				}
 			}
+			if acts && !allowed[access.ActionUpdate](record) {
+				return access.Denied(subject, access.ActionUpdate, record)
+			}
+			if found && !probing {
+				continue
+			}
 			id := task.ResourceID(cmd.Task)
 			if allowed[access.ActionUpdate](id) ||
-				(!strict && allowed[access.ActionCreate](resource.ID{Type: p.target})) {
+				(found && allowed[access.ActionCreate](resource.ID{Type: p.target})) {
 				continue
 			}
 			return access.Denied(subject, access.ActionUpdate, id)

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type ethercat, status } from "@synnaxlabs/client";
+import { ethercat, status } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -15,14 +15,13 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Note } from "@synnaxlabs/lyra/note";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Task } from "@synnaxlabs/pluto";
+import { Access } from "@synnaxlabs/pluto";
 import type { ReactElement, ReactNode } from "react";
 
 import { useSetStandalone } from "@/feature/ethercat/device/queries";
 import { canSwitch, of } from "@/feature/ethercat/device/setup";
 import { isConnected } from "@/feature/ethercat/device/types";
 import { useRetrieve } from "@/feature/ethercat/slave/queries";
-import { SCAN_TYPE } from "@/feature/ethercat/types";
 import { Docs } from "@/platform/docs";
 
 const SETUP_DOCS = "hardware/ethercat/dewesoft#set-up-a-module-in-synnax";
@@ -61,8 +60,8 @@ interface SwitchNoteProps extends Omit<NoteBodyProps, "action"> {
 
 /**
  * A note that offers the switch of the slave to Synnax only when switchable and the
- * user can update the scan task. Adds the answer of the Driver to the statuses, and
- * shows why a switch failed.
+ * user can update the slave. Adds the answer of the Driver to the statuses, and shows
+ * why a switch failed.
  */
 const SwitchNote = ({
   slave,
@@ -70,7 +69,7 @@ const SwitchNote = ({
   children,
   ...rest
 }: SwitchNoteProps): ReactElement => {
-  const canUpdate = Task.useUpdateGranted({ rack: slave.rack, type: SCAN_TYPE });
+  const canUpdate = Access.useUpdateGranted(ethercat.slave.resourceID(slave.key));
   const addStatus = Status.useAdder();
   const {
     update,

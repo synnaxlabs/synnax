@@ -406,10 +406,11 @@ describe("Certificate.Field", () => {
     expect(screen.queryByText("New certificate")).toBeNull();
   });
 
-  it("offers no file browser to a user who cannot update tasks", async () => {
+  it("offers no file browser to a user who can update only tasks", async () => {
     const creator = await createTestClientWithGrants(client, {
       retrieve: [certificate.TYPE_RESOURCE_ID, task.TYPE_RESOURCE_ID],
       create: [certificate.TYPE_RESOURCE_ID],
+      update: [task.TYPE_RESOURCE_ID],
     });
     await awaitGranted(creator, certificate.TYPE_RESOURCE_ID);
     const files = await createFileRack(client);

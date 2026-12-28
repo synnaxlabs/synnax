@@ -113,7 +113,7 @@ describe("EtherCAT scan action", () => {
     ).toBeNull();
   });
 
-  it("should not offer to turn off the filter to a user who cannot update the scanner", async () => {
+  it("should not offer to turn off the filter to a user who cannot update the rack", async () => {
     const operator = await createTestClientWithRole(client, "Operator");
     await renderFind({ filtered: ["\\Device\\NPF_{0}"] }, operator);
     expect(screen.queryByText("Turn off DewesoftX filter")).toBeNull();
