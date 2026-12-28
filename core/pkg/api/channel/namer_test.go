@@ -16,12 +16,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/gorp"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/errors"
@@ -52,14 +50,7 @@ var _ = Describe("Namer", func() {
 			RBAC:            rbacSvc,
 			Instrumentation: alamos.New("namer", alamos.WithLogger(logger)),
 		}))
-		ch = channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.Float32T,
-			Virtual:  true,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		ch = createChannel(ctx, telem.Float32T)
 		chErr = errors.Wrap(
 			cesium.ChannelError{Key: uint32(ch.Key()), Err: errors.New("disk full")},
 			"write failed",

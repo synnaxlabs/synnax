@@ -765,7 +765,7 @@ const file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDesc =
 	"\n" +
 	"controller\x18\x02 \x01(\tR\n" +
 	"controller\x12\x1c\n" +
-	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xe4\x02\n" +
+	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xea\x02\n" +
 	"\n" +
 	"Controller\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
@@ -778,7 +778,8 @@ const file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDesc =
 	"\x06status\x18\b \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
 	"\x05group\x18\t \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
 	"\a_statusB\b\n" +
-	"\x06_group\"G\n" +
+	"\x06_groupJ\x04\b\n" +
+	"\x10\v\"G\n" +
 	"\tWhereList\x12:\n" +
 	"\x06values\x18\x01 \x03(\v2\".service.logix_controller.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -795,7 +796,7 @@ const file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDesc =
 	"\x02in\x18\x02 \x01(\v2(.service.logix_controller.pb.RackKeyListR\x02inB\x05\n" +
 	"\x03_eq\"&\n" +
 	"\fGroupKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\xf1\x03\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\xf7\x03\n" +
 	"\x05Where\x128\n" +
 	"\x03and\x18\x01 \x01(\v2&.service.logix_controller.pb.WhereListR\x03and\x126\n" +
 	"\x02or\x18\x02 \x01(\v2&.service.logix_controller.pb.WhereListR\x02or\x129\n" +
@@ -810,7 +811,8 @@ const file_core_pkg_service_logix_controller_pb_logix_controller_proto_rawDesc =
 	"\x05_nameB\a\n" +
 	"\x05_rackB\n" +
 	"\n" +
-	"\b_groupedB\xff\x01\n" +
+	"\b_groupedJ\x04\b\t\x10\n" +
+	"B\xff\x01\n" +
 	"\x1fcom.service.logix_controller.pbB\x14LogixControllerProtoP\x01Z<github.com/synnaxlabs/synnax/pkg/service/logix/controller/pb\xa2\x02\x03SLP\xaa\x02\x1aService.LogixController.Pb\xca\x02\x1aService\\LogixController\\Pb\xe2\x02&Service\\LogixController\\Pb\\GPBMetadata\xea\x02\x1cService::LogixController::Pbb\x06proto3"
 
 var (

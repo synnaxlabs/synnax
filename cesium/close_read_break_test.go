@@ -10,7 +10,6 @@
 package cesium_test
 
 import (
-	"context"
 	"math/rand/v2"
 	"os"
 	"slices"
@@ -21,7 +20,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -43,25 +41,6 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			names = append(names, info.Name())
 		}
 		return names, err
-	}
-	writeIdx := func(ctx context.Context, db *cesium.DB, s telem.TimeStamp) {
-		GinkgoHelper()
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: []cesium.ChannelKey{breakIdx},
-			Clock:    breakIdx,
-			Start:    s * telem.SecondTS,
-			Types: testutil.Types(testutil.Channel{
-				Key:      breakIdx,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			}),
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(
-			[]cesium.ChannelKey{breakIdx},
-			[]telem.Series{telem.NewSeriesSecondsTSV(s)},
-		), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
 	}
 
 	DescribeTable("Should remove the files of the key while an idle read of it stays "+
@@ -90,8 +69,8 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 		Eventually(func() int { return len(MustSucceed(db.Keys())) }).Should(Equal(1))
 		if covered {
 			// Two commits of the index make the log cover the record of the Delete.
-			writeIdx(ctx, db, 20)
-			writeIdx(ctx, db, 21)
+			breakWriteIdx(ctx, db, 20)
+			breakWriteIdx(ctx, db, 21)
 		}
 		Eventually(files).WithArguments(fs).Should(BeNil(), "the files of an idle read")
 		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeFalse())

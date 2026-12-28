@@ -456,9 +456,8 @@ func (r *reader) list() error {
 }
 
 // keep adds the channel of each kept directory of dirs, and each directory that it
-// skips with a warning, in rising order of key.
+// skips with a warning. dirs is in rising order of key.
 func (r *reader) keep(dirs []dir) {
-	slices.SortFunc(dirs, func(a, b dir) int { return cmp.Compare(a.key, b.key) })
 	r.names = make(map[uint32]string, len(dirs))
 	skip := func(d dir, cause error, msg string, fields ...zap.Field) {
 		r.w.warn(d.key, msg, fields...)
@@ -737,10 +736,10 @@ func decodePointer(b []byte) pointer {
 	}
 }
 
-// size returns the length of old data file n of key, as OldFS opens it. A missing file
-// has length zero.
+// size returns the length of old data file n of key, as names.OldFS opens it. A missing
+// file has length zero.
 func (h *handle) size(key uint32, n uint16) (int64, error) {
-	info, err := OldFS{FS: h.fs}.Stat(fileName(key, n))
+	info, err := names.OldFS{FS: h.fs}.Stat(fileName(key, n))
 	if errors.Is(err, os.ErrNotExist) {
 		return 0, nil
 	}
@@ -755,7 +754,7 @@ func (h *handle) size(key uint32, n uint16) (int64, error) {
 // can match either file.
 func (h *handle) warnBoth(key uint32, n uint16) error {
 	name := fileName(key, n)
-	for _, f := range []string{name, name + TempSuffix} {
+	for _, f := range []string{name, name + names.TempSuffix} {
 		if ok, err := h.fs.Exists(f); err != nil || !ok {
 			return err
 		}
@@ -765,7 +764,7 @@ func (h *handle) warnBoth(key uint32, n uint16) error {
 		"read a data file that an old compaction did not finish; its values can be "+
 			"wrong",
 		zap.String("file", name),
-		zap.String("copy", name+TempSuffix),
+		zap.String("copy", name+names.TempSuffix),
 	)
 	return nil
 }
@@ -810,8 +809,8 @@ func (r *reader) unreadFiles() []UnreadFile {
 	return files
 }
 
-// handle reads old data files of fs as OldFS opens them, and keeps the last file it
-// read open until the next one or close. It adds each cut to w. A handle serves one
+// handle reads old data files of fs as names.OldFS opens them, and keeps the last file
+// it read open until the next one or close. It adds each cut to w. A handle serves one
 // goroutine.
 type handle struct {
 	fs xfs.FS
@@ -875,7 +874,7 @@ func (h *handle) read(key uint32, file uint16, off int64, n int) ([]byte, error)
 		if err := h.close(); err != nil {
 			return nil, err
 		}
-		f, err := OldFS{FS: h.fs}.Open(fileName(key, file), os.O_RDONLY)
+		f, err := names.OldFS{FS: h.fs}.Open(fileName(key, file), os.O_RDONLY)
 		if err != nil {
 			return nil, err
 		}

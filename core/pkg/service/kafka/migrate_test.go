@@ -100,7 +100,8 @@ var _ = Describe("ICDMigration", func() {
 
 	It("Should move the staged records of each config into an ICD named after its task",
 		func(ctx SpecContext) {
-			key := stage(ctx, "Pump station")
+			name := uuid.New().String()
+			key := stage(ctx, name)
 			Expect(run(ctx)).To(Succeed())
 			Expect(asked).To(Equal([][]uuid.UUID{{key}}))
 			Expect(db.Get(v1.StagedRecordsKVKey(key))).Error().
@@ -116,7 +117,7 @@ var _ = Describe("ICDMigration", func() {
 				Where(icd.MatchKeys(records[0].ICD)).
 				Entry(&ic).
 				Exec(ctx, db)).To(Succeed())
-			Expect(ic.Name).To(Equal("Pump station"))
+			Expect(ic.Name).To(Equal(name))
 			Expect(ic.Messages).To(HaveLen(1))
 			Expect(ic.Messages[0].Name).To(Equal("pump"))
 		},
@@ -218,7 +219,8 @@ var _ = Describe("WriteICDMigration", func() {
 
 	It("Should move the staged channels of each config into targets of an ICD",
 		func(ctx SpecContext) {
-			key := stage(ctx, "Valves")
+			name := uuid.New().String()
+			key := stage(ctx, name)
 			Expect(run(ctx)).To(Succeed())
 			Expect(asked).To(Equal([][]uuid.UUID{{key}}))
 			Expect(db.Get(v1.StagedChannelsKVKey(key))).Error().
@@ -233,7 +235,7 @@ var _ = Describe("WriteICDMigration", func() {
 				Where(icd.MatchKeys(t.ICD)).
 				Entry(&ic).
 				Exec(ctx, db)).To(Succeed())
-			Expect(ic.Name).To(Equal("Valves"))
+			Expect(ic.Name).To(Equal(name))
 			Expect(ic.Messages).To(HaveLen(1))
 			Expect(t.Message.Message).To(Equal(ic.Messages[0].Key))
 			Expect(logs.FilterMessage("changed a Kafka task field to v1").All()).To(

@@ -63,7 +63,7 @@ Tombstone struct {
     project project.Key? {
         @doc value """
             is the project of a channel deleted from the top of the project. Absent for
-            a channel deleted from a group or from the Core-wide top.
+            a channel deleted from a group or from the top of the Global tier.
         """
     }
 
@@ -108,8 +108,15 @@ Channel struct {
         @doc value        "is the group the channel sits in, if any."
         @group namespaced
         @group scope      channel
+        @group tiered
         @ref kind         place
         @ref on_delete    detach
+    }
+    project     project.Key?   {
+        @doc value     "is the project that holds the channel. Absent when global."
+        @ref kind      place
+        @ref on_delete cascade
+        @ref owner
     }
 
     action Create {
@@ -260,6 +267,11 @@ APIChannel struct {
         @pb number 15
         @py omit
     }
+    project     project.Key?        {
+        @cpp omit
+        @doc value "is the project that holds the channel. Absent when global."
+        @pb number 16
+    }
 
     @cpp name      "Channel"
     @create
@@ -305,12 +317,41 @@ Direction enum {
     @ref directions
 }
 
+Point struct {
+    device   resource.ID? {
+        @doc value """
+            is the device. Absent when the task names none, or when the caller cannot
+            retrieve it.
+        """
+    }
+    address  string = "" {
+        @doc value """
+            names the place on the device, such as a port, a register, or a topic. Empty
+            when the task names only the device.
+        """
+    }
+    disabled bool = false {
+        @doc value "is whether the task skips the point."
+    }
+
+    @cpp omit
+    @doc value "is a place where a task reads or writes a channel."
+    @go output "core/pkg/api/channel"
+    @pb omit
+}
+
 Use struct {
     id        resource.ID {
         @doc value "is the record that uses the channel."
     }
     direction Direction   {
         @doc value "is how the record uses the channel."
+    }
+    points    Point[]     {
+        @doc value """
+            are the places where the record, a task, uses the channel, in the order of
+            its config. Empty for a record that names no place, such as a line plot.
+        """
     }
 
     @cpp omit
@@ -387,6 +428,10 @@ Where filter Channel {
             count.
         """
     }
+    projects    project.Key[]        {
+        @cpp omit
+        @doc value "matches the channels in any of the given projects."
+    }
 
     @doc value         "is a filter that selects channels."
     @go marshal
@@ -394,7 +439,7 @@ Where filter Channel {
     @go request_output "core/pkg/api/channel"
     @request project   project.Key """
         is the project to read each path of the where in, and each name of a strict
-        where: from the top of the project and of the Core-wide part. An absent project
+        where: from the top of the project and of the Global tier. An absent project
         reads them in every project. A project that does not exist fails as not found.
     """
     @request strict    """

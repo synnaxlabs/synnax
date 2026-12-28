@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type destructor, state as xstate, type xy } from "@synnaxlabs/x";
+import { type destructor, state, type xy } from "@synnaxlabs/x";
 import { type PointerEvent, type RefObject, useEffect, useRef, useState } from "react";
 
 import { context } from "@/context";
@@ -87,7 +87,7 @@ export interface Submenus {
   enter: (e: PointerEvent<HTMLElement>) => void;
   frame: (key: string) => {
     visible: boolean;
-    onVisibleChange: xstate.Setter<boolean>;
+    onVisibleChange: state.Setter<boolean>;
   };
 }
 
@@ -260,9 +260,9 @@ export const useSubmenus = (): Submenus => {
 
   const frame = (key: string) => ({
     visible: open === key,
-    onVisibleChange: (next: xstate.SetArg<boolean>) =>
+    onVisibleChange: (next: state.SetArg<boolean>) =>
       setState((prev) => {
-        const visible = xstate.resolve(next, prev.open === key);
+        const visible = state.resolve(next, prev.open === key);
         if (visible) return transition(prev, key);
         if (prev.open === key) return transition(prev, null);
         return prev;

@@ -9,11 +9,8 @@
 
 import "@/feature/channel/explorer/Explorer.css";
 
-import { channel, type group, impact, status, view } from "@synnaxlabs/client";
-import { Button } from "@synnaxlabs/lyra/button";
-import { Component } from "@synnaxlabs/lyra/component";
+import { channel, type resource, view } from "@synnaxlabs/client";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
-import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
@@ -22,32 +19,40 @@ import type { position } from "@synnaxlabs/lyra/position";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import {
-  Access,
-  Calculation,
-  Channel as PChannel,
-  Group as PGroup,
-  Telem,
-} from "@synnaxlabs/pluto";
-import { deep, location } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { Access, Channel as PChannel, Resource } from "@synnaxlabs/pluto";
+import { deep, destructor, location, search } from "@synnaxlabs/x";
+import { type ReactElement, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { ContextMenu } from "@/feature/channel/ContextMenu";
 import { TAB_TYPE } from "@/feature/channel/explorer/external";
 import { Filter } from "@/feature/channel/explorer/filter";
-import { ListSelection, TreeSelection } from "@/feature/channel/explorer/Inspector";
-import { Open } from "@/feature/channel/open";
-import { listTreeRoot } from "@/feature/channel/tree";
+import {
+  arrange,
+  channelKeysOf,
+  type Entry,
+  type EntryKey,
+  isHeadingKey,
+  type Line as ChannelLine,
+  recordIDs,
+  type Records,
+  settle,
+  toLines,
+} from "@/feature/channel/explorer/groups";
+import {
+  Heading,
+  HeadingMenu,
+  type HeadingMenuProps,
+  Pinned,
+} from "@/feature/channel/explorer/Heading";
+import { Line } from "@/feature/channel/explorer/Line";
+import { Provider } from "@/feature/channel/explorer/Values";
 import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
-import { Group } from "@/platform/group";
-import { Impact } from "@/platform/impact";
 import type { Panel } from "@/platform/panel";
-import { Tree } from "@/platform/tree";
 import { View } from "@/platform/view";
-import { Session } from "@/session";
+
+const B = "channel-explorer";
 
 // A checkable line holds its checkbox 12 px from its top and bottom edges.
 const ITEM_HEIGHT = 40;
@@ -56,32 +61,8 @@ const BY_NAME: channel.Order = { field: "name", descending: false };
 
 const WHERE_PATH = deep.path<{ where?: channel.Where }>().where;
 
-const toHit = (ch: channel.Channel) => Group.toHit("channel")(ch.payload);
-
-const useMatches: Tree.UseMatches<channel.Where> = (query) => [
-  Tree.toMatches(
-    PChannel.useResultList(
-      query == null
-        ? null
-        : {
-            searchTerm: query.term === "" ? undefined : query.term,
-            where: query.filter,
-            limit: query.limit,
-            order: query.term === "" ? BY_NAME : undefined,
-          },
-    ),
-    toHit,
-  ),
-];
-
-const useSearch = Tree.createSearch<channel.Where>({
-  noun: "channels",
-  useMatches,
-  usePlacement: Group.usePlacement,
-});
-
 /**
- * The empty state of both layouts. A filter offers to clear it. Otherwise, it offers to
+ * The empty state. A filter offers to clear it. Otherwise, it offers to
  * create a channel.
  */
 const NoChannels = (): ReactElement => {
@@ -112,246 +93,87 @@ const NoChannels = (): ReactElement => {
 
 const NO_CHANNELS = <NoChannels />;
 
-interface TreeLayoutProps {
-  inspecting: boolean;
-  where: channel.Where | undefined;
-  term: string;
-}
+interface ListMenuProps
+  extends Menu.ContextMenuMenuProps, Pick<HeadingMenuProps, "onOpenAll"> {}
 
-/**
- * Shows the channels under their groups, as the sidebar does. A filter or a search
- * shows only the matches, each under the groups that hold it.
- */
-const TreeLayout = ({ where, term, inspecting }: TreeLayoutProps): ReactElement => {
-  const search = useSearch(channel.TYPE_RESOURCE_ID, {
-    term,
-    filter: where,
-    layout: "groups",
-  });
-  View.useReportLoading(search.loading);
+const ListMenu = ({ keys, target, onOpenAll }: ListMenuProps): ReactElement => {
+  const [first] = keys;
+  if (first != null && isHeadingKey(first))
+    return <HeadingMenu itemKey={first} onOpenAll={onOpenAll} />;
   return (
-    <Flex.Box y grow empty className={CSS.BE("channel-explorer", "tree")}>
-      <Tree.Tree
-        root={channel.TYPE_RESOURCE_ID}
-        listRoot={listTreeRoot}
-        emptyContent={NO_CHANNELS}
-        emptyMatches={NO_CHANNELS}
-        search={search}
-        Selection={inspecting && !search.loading ? TreeSelection : undefined}
-      />
-    </Flex.Box>
-  );
-};
-
-interface GroupPathProps {
-  group: group.Key;
-}
-
-/** Shows the groups that hold a channel, and follows a rename or a move of each. */
-const GroupPath = ({ group }: GroupPathProps): ReactElement | null => {
-  const groups = PGroup.useResultAncestors({ keys: [group] }).data;
-  if (groups == null) return null;
-  return (
-    <Text.Text
-      level="small"
-      color={9}
-      overflow="fade"
-      className={CSS.BE("channel-explorer", "group")}
-    >
-      {Filter.groupPath(group, groups).join(" / ")}
-    </Text.Text>
-  );
-};
-
-const ICON_CLASS = CSS.BE("channel-explorer", "icon");
-
-const ListItem = (props: List.ItemProps<channel.Key>): ReactElement | null => {
-  const { itemKey } = props;
-  const ch = List.useItem<channel.Key, channel.Channel>(itemKey);
-  const calculation = ch?.payload.calculation;
-  const { data: calcStatus } = Calculation.useResultStatus(
-    calculation == null ? null : { key: calculation },
-  );
-  const canRename = Access.useUpdateGranted(channel.resourceID(itemKey));
-  const plan = Impact.useDialog();
-  const handleError = Status.useErrorHandler();
-  const open = Open.use();
-  const { term } = View.useSearch();
-  if (ch == null) return null;
-  const KindIcon = PChannel.resolveIcon(ch.payload);
-  const statusVariant = status.keepVariants(calcStatus?.variant, ["error", "warning"]);
-  const handleRename =
-    canRename && !ch.builtin
-      ? (name: string) =>
-          handleError(async () => {
-            const change = impact.renameChannel(itemKey, name);
-            const applied = await plan({ change, names: [ch.name] });
-            if (applied == null) Text.revert(List.itemNameID(itemKey), name);
-          }, `Failed to rename ${ch.name}`)
-      : undefined;
-  const name = (
-    <Text.MaybeEditable
-      id={List.itemNameID(itemKey)}
-      value={ch.name}
-      onChange={handleRename}
-      allowDoubleClick={false}
-      overflow="fade"
-      level="p"
-      weight={450}
-      className={CSS.BE("channel-explorer", "name")}
-      highlight={term === "" ? undefined : term}
+    <ContextMenu
+      keys={channelKeysOf(keys)}
+      onRename={({ key }) => Text.edit(List.itemNameID(first ?? key), target)}
+      extraMenuItems={
+        <>
+          <Menu.Divider />
+          <View.SelectAllItem />
+        </>
+      }
     />
   );
-  const dataType = (
-    <Text.Text
-      level="small"
-      color={9}
-      className={CSS.BE("channel-explorer", "data-type")}
-    >
-      {Telem.resolveDataTypeName(ch.dataType)}
-    </Text.Text>
-  );
-  const indicators = (
-    <>
-      {statusVariant != null && (
-        <Tooltip.Dialog location="left">
-          <Status.Summary
-            variant={statusVariant}
-            message={calcStatus?.message}
-            description={calcStatus?.description}
-            hideIcon
-            level="small"
-            weight={450}
-          />
-          <Status.Indicator variant={statusVariant} />
-        </Tooltip.Dialog>
-      )}
-      {ch.virtual && (
-        <Tooltip.Dialog location="left">
-          <Text.Text level="small">Virtual</Text.Text>
-          <Icon.Virtual color={9} aria-label="Virtual" className={ICON_CLASS} />
-        </Tooltip.Dialog>
-      )}
-    </>
-  );
-  return (
-    <Select.Item<channel.Key>
-      {...props}
-      role="listitem"
-      aria-label={ch.name}
-      checkable
-      className={CSS.BE("channel-explorer", "item")}
-      onDoubleClick={() =>
-        open({
-          key: channel.resourceID(itemKey).key,
-          id: channel.resourceID(itemKey),
-          name: ch.name,
-        })
-      }
-    >
-      <KindIcon color={10} className={ICON_CLASS} />
-      <Flex.Box
-        x
-        align="center"
-        grow
-        empty
-        className={CSS.BE("channel-explorer", "summary")}
-      >
-        {name}
-        {ch.group != null && <GroupPath group={ch.group} />}
-      </Flex.Box>
-      <Flex.Box x align="center" className={CSS.BE("channel-explorer", "meta")}>
-        {indicators}
-        {dataType}
-      </Flex.Box>
-    </Select.Item>
-  );
 };
 
-const listItem = Component.renderProp(ListItem);
-
-const ListMenu = ({ keys, target }: Menu.ContextMenuMenuProps): ReactElement => (
-  <ContextMenu
-    keys={keys.map(Number)}
-    onRename={({ key }) => Text.edit(List.itemNameID(key), target)}
-  />
-);
-
-const listMenu = Component.renderProp(ListMenu);
-
-interface ListLayoutProps {
-  list: PChannel.UseListReturn;
-}
-
-const ListLayout = ({ list }: ListLayoutProps): ReactElement => {
-  View.useReportLoading(list.variant === "loading");
-  if (list.variant === "error")
-    return (
-      <Status.Summary
-        className={CSS.BE("channel-explorer", "message")}
-        variant="error"
-        message="Failed to list channels"
-        description={list.status.description}
-      />
-    );
-  return (
-    <View.Items<channel.Key>
-      contextMenu={listMenu}
-      emptyContent={NO_CHANNELS}
-      className={CSS.BE("channel-explorer", "list")}
-      role="list"
-      aria-label="Channels"
-    >
-      {listItem}
-    </View.Items>
-  );
-};
-
-interface LayoutInfo {
+interface GroupingInfo {
   name: string;
   icon: Icon.ReactElement;
 }
 
-const LAYOUTS: Record<view.ChannelLayout, LayoutInfo> = {
-  tree: { name: "Tree", icon: <Icon.TreeView /> },
-  list: { name: "List", icon: <Icon.Menu /> },
+const GROUPINGS: Record<view.ChannelGrouping, GroupingInfo> = {
+  folder: { name: "Folder", icon: <Icon.Group /> },
+  device: { name: "Device", icon: <Icon.Device /> },
+  task: { name: "Task", icon: <Icon.Task /> },
+  none: { name: "No grouping", icon: <Icon.Menu /> },
 };
 
-const LAYOUT_NAME_CLASS = CSS.BE("channel-explorer", "layout-name");
+const GROUPING_NAME_CLASS = CSS.BE(B, "grouping-name");
 
-interface LayoutSelectProps {
-  value: view.ChannelLayout;
-  onChange: (value: view.ChannelLayout) => void;
+interface GroupingSelectProps {
+  value: view.ChannelGrouping;
+  onChange: (value: view.ChannelGrouping) => void;
   preview: boolean;
 }
 
-const LayoutSelect = ({
+const GroupingSelect = ({
   value,
   onChange,
   preview,
-}: LayoutSelectProps): ReactElement => (
-  <Select.Buttons<view.ChannelLayout>
-    size="medium"
+}: GroupingSelectProps): ReactElement => (
+  <Select.Simple<view.ChannelGrouping>
+    resourceName="grouping"
+    searchHidden
     value={value}
     onChange={onChange}
     preview={preview}
+    className={CSS.BE(B, "grouping")}
+    triggerProps={{
+      variant: "text",
+      size: "medium",
+      hideCaret: true,
+      textColor: 9,
+      className: CSS.BE(B, "grouping-trigger"),
+      "aria-label": "Group by",
+      tooltip: `Group by: ${GROUPINGS[value].name}`,
+      tooltipLocation: "bottom",
+    }}
   >
-    {view.CHANNEL_LAYOUTS.map((layout) => (
-      <Select.Item<view.ChannelLayout>
-        key={layout}
-        itemKey={layout}
-        size="medium"
-        className={CSS.BE("channel-explorer", "layout")}
-        aria-label={LAYOUTS[layout].name}
-        tooltip={LAYOUTS[layout].name}
-        tooltipLocation="bottom"
-        hideTooltip={View.textShown(LAYOUT_NAME_CLASS)}
+    {view.CHANNEL_GROUPINGS.map((grouping) => (
+      <Select.Item<view.ChannelGrouping>
+        key={grouping}
+        itemKey={grouping}
+        // A narrow toolbar hides the name in the trigger, and the menu keeps it.
+        label={
+          <>
+            {GROUPINGS[grouping].icon}
+            <span className={GROUPING_NAME_CLASS}>{GROUPINGS[grouping].name}</span>
+          </>
+        }
       >
-        {LAYOUTS[layout].icon}
-        <span className={LAYOUT_NAME_CLASS}>{LAYOUTS[layout].name}</span>
+        {GROUPINGS[grouping].icon}
+        {GROUPINGS[grouping].name}
       </Select.Item>
     ))}
-  </Select.Buttons>
+  </Select.Simple>
 );
 
 interface CreateMenuProps {
@@ -411,40 +233,159 @@ const CreateButton = (props: CreateMenuProps): ReactElement => (
   </Dialog.Frame>
 );
 
+/** @returns the last answer while the query for the next one is under way. */
+const useHeld = <T,>(data: T | undefined): T | undefined => {
+  const [held, setHeld] = useState(data);
+  if (data !== undefined && data !== held) setHeld(data);
+  return data ?? held;
+};
+
+const NONE: channel.Channel[] = [];
+
+const NO_RECORDS: resource.Resource[] = [];
+
+/** @returns the records that the channels name, or undefined while either loads. */
+const useRecords = (channels?: channel.Channel[]): Records | undefined => {
+  const ids = recordIDs(channels ?? NONE);
+  const { data, variant } = Resource.useResultMultiple(
+    ids.length === 0 ? null : { ids },
+  );
+  // The lines still list every channel when their names cannot load.
+  const none = variant === "error" || (channels != null && ids.length === 0);
+  const records = useHeld(none ? NO_RECORDS : data);
+  if (records == null) return undefined;
+  return new Map(records.map((record) => [record.key, record]));
+};
+
+// The entries come from one answer, so a change to any of them gives new entries.
+const subscribe = () => destructor.NOOP;
+
+const NO_MORE = (): void => {};
+
+const isSelectable = (key: EntryKey): boolean => !isHeadingKey(key);
+
+interface LinesProps {
+  grouping: view.ChannelGrouping;
+  onOpenChange: (key: string, open: boolean) => void;
+  onOpenAll: HeadingMenuProps["onOpenAll"];
+}
+
+const Lines = ({ grouping, onOpenChange, onOpenAll }: LinesProps): ReactElement => {
+  const { data } = List.useData<EntryKey>();
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    ref.current?.scrollTo({ top: 0 });
+  }, [grouping]);
+  const handleOpenChange = (key: string, open: boolean): void => {
+    // The heading stays under the pointer when its lines above the screen go away.
+    const box = ref.current;
+    const top = data.indexOf(key) * ITEM_HEIGHT;
+    if (!open && box != null && box.scrollTop > top) box.scrollTo({ top });
+    onOpenChange(key, open);
+  };
+  return (
+    <Provider>
+      <View.SelectAllKeys />
+      <View.Items<EntryKey>
+        ref={ref}
+        contextMenu={(props) => <ListMenu {...props} onOpenAll={onOpenAll} />}
+        emptyContent={NO_CHANNELS}
+        className={CSS.BE(B, "list")}
+        role="list"
+        aria-label="Channels"
+        top={<Pinned onOpenChange={handleOpenChange} />}
+      >
+        {({ key: _, itemKey, translate, ...rest }) =>
+          isHeadingKey(itemKey) ? (
+            <Heading
+              key={itemKey}
+              itemKey={itemKey}
+              onOpenChange={handleOpenChange}
+              translate={translate}
+            />
+          ) : (
+            <Line
+              key={itemKey}
+              itemKey={itemKey}
+              grouping={grouping}
+              translate={translate}
+              {...rest}
+            />
+          )
+        }
+      </View.Items>
+    </Provider>
+  );
+};
+
+interface SettleSelectionProps {
+  lines: readonly ChannelLine[];
+  grouping: view.ChannelGrouping;
+}
+
+/** Keeps the selection on lines that exist when the channels or the grouping change. */
+const SettleSelection = ({ lines, grouping }: SettleSelectionProps): null => {
+  const { setSelected } = Select.useContext<EntryKey>();
+  const selected = Select.useSelected<EntryKey>();
+  useEffect(() => {
+    if (selected.length === 0) return;
+    const next = settle(selected, lines, grouping);
+    if (next.length !== selected.length || next.some((key, i) => key !== selected[i]))
+      setSelected(next);
+  }, [lines, grouping]);
+  return null;
+};
+
 const Internal = (): ReactElement => {
   const { editable } = View.useContext();
   const { term } = View.useSearch();
   const initial = View.useInitialView("channel");
   const [where, setWhere] = useState(initial.where);
-  const [inspecting, setInspecting] = useState(false);
-  const visible = Session.Panel.useSelectIsTabVisible();
-  const [layout, setLayout] = View.useField("channel", "layout");
-  const list = PChannel.useList({
-    query: layout === "list" ? { where, order: BY_NAME } : null,
+  const [grouping, setGrouping] = View.useField("channel", "grouping");
+  const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
+  const result = PChannel.useResultList({
+    where,
+    order: BY_NAME,
+    includeUses: true,
+    includePath: true,
   });
+  const channels = useHeld(result.data);
+  const records = useRecords(channels);
+  View.useReportLoading(result.variant === "loading");
   const openCreate = Channel.useCreateModal();
   const openCalculated = Channel.useCalculatedModal();
   const canCreate = Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
+  const lines = records == null ? [] : toLines(channels ?? NONE, records);
+  const entries = arrange(lines, { grouping, term, closed });
+  const byKey = new Map(entries.map((entry) => [entry.key, entry]));
+  const getItem = List.createGetItem<EntryKey, Entry>(
+    (key) => byKey.get(key),
+    (keys) => keys.flatMap((key) => byKey.get(key) ?? []),
+  );
+  const handleOpenChange = (key: string, open: boolean): void =>
+    setClosed((prev) => {
+      const next = new Set(prev);
+      if (open) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  const handleOpenAll = (open: boolean): void =>
+    setClosed(new Set(open ? [] : entries.map(({ key }) => key).filter(isHeadingKey)));
   return (
     <View.Form
       type="channel"
-      {...list}
+      data={entries.map(({ key }) => key)}
+      getItem={getItem}
+      subscribe={subscribe}
+      answered={channels != null && records != null}
+      more={NO_MORE}
+      search={NO_MORE}
       onWhereChange={setWhere}
+      isSelectable={isSelectable}
       itemHeight={ITEM_HEIGHT}
     >
       <View.Toolbar properties={Filter.PROPERTIES}>
-        <LayoutSelect value={layout} onChange={setLayout} preview={!editable} />
-        <Button.Toggle
-          value={inspecting}
-          onChange={setInspecting}
-          variant="text"
-          size="medium"
-          aria-label="Inspector"
-          tooltip="Inspector"
-          tooltipLocation={location.BOTTOM_LEFT}
-        >
-          <Icon.Sidebar />
-        </Button.Toggle>
+        <GroupingSelect value={grouping} onChange={setGrouping} preview={!editable} />
         {canCreate && (
           <CreateButton
             onCreate={() => openCreate()}
@@ -452,16 +393,21 @@ const Internal = (): ReactElement => {
           />
         )}
       </View.Toolbar>
-      {layout === "tree" ? (
-        <TreeLayout where={where} term={term} inspecting={inspecting && visible} />
+      {result.variant === "error" ? (
+        <Status.Summary
+          className={CSS.BE(B, "message")}
+          variant="error"
+          message="Failed to list channels"
+          description={result.status.description}
+        />
       ) : (
-        <ListLayout list={list} />
+        <Lines
+          grouping={grouping}
+          onOpenChange={handleOpenChange}
+          onOpenAll={search.isBlank(term) ? handleOpenAll : undefined}
+        />
       )}
-      {inspecting &&
-        visible &&
-        layout === "list" &&
-        term === list.searchTerm &&
-        list.variant === "success" && <ListSelection list={list} />}
+      {records != null && <SettleSelection lines={lines} grouping={grouping} />}
     </View.Form>
   );
 };

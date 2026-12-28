@@ -31,6 +31,7 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Panel as PlutoPanel } from "@synnaxlabs/pluto";
+import { latestSample } from "@synnaxlabs/pluto/ether";
 import { caseconv, id, sync, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -48,7 +49,7 @@ import {
   type ReactElement,
   useImperativeHandle,
 } from "react";
-import { expect, onTestFailed, onTestFinished, TestRunner } from "vitest";
+import { describe, expect, it, onTestFailed, onTestFinished, TestRunner } from "vitest";
 import type { z } from "zod";
 
 import { Analytics } from "@/platform/analytics";
@@ -255,6 +256,8 @@ const DEFAULT_TASK_FORM_VALUES: TaskFormValues = {
 export interface CreatedPanel {
   /** The client whose cache holds the created panel doc. */
   client: Client;
+  /** The project of the panel, which the session selects. */
+  project: project.Key;
   panelKey: panel.Key;
   /** Keys of the tabs seeded into the panel's single leaf, in order. */
   tabKeys: panel.TabKey[];
@@ -276,17 +279,19 @@ export const createSelectedPanel = async (
     name: uniqueName("panel"),
     root: { variant: "leaf", tabs },
   });
-  await client.panels.create({ ...doc, project: await createPanelProject(client) });
+  const project = await createPanelProject(client);
+  await client.panels.create({ ...doc, project });
   // Prime the query cache the way the mosaic's retrieve does, and keep the
   // answer live for the test: unsubscribed answers go stale by design.
   onTestFinished(client.panels.watch(doc.key).onChange(() => {}));
   await client.panels.retrieve(doc.key);
   act(() => {
+    store.dispatch(Session.Project.select(project));
     store.dispatch(
       Session.Panel.select({ key: doc.key, windowKey: Drift.MAIN_WINDOW }),
     );
   });
-  return { client, panelKey: doc.key, tabKeys: tabs.map((t) => t.key) };
+  return { client, project, panelKey: doc.key, tabKeys: tabs.map((t) => t.key) };
 };
 
 /**
@@ -558,11 +563,20 @@ const renderTaskFormTabSteps = async (
   const as = options.as ?? client;
   const taskKey =
     options.taskKey ??
-    (options.task == null ? "" : (await client.tasks.create(options.task)).key);
+    (options.task == null
+      ? ""
+      : (await client.tasks.create(options.task, undefined, { renameIfTaken: true }))
+          .key);
   // The forwarder misses a status that the Core writes before its stream is live.
   if (forward != null) await waitForStreamLive(as.connection);
   const store = await createTestStore();
-  const { wrapper } = await createConsoleWrapper({ client: as, store });
+  const { wrapper } = await createConsoleWrapper({
+    client: as,
+    store,
+    // A running task shows the newest value of an input.
+    additionalRegistry: latestSample.REGISTRY,
+    telemetry: true,
+  });
   const tab: panel.Tab = {
     variant: "resource",
     key: uuid.create(),
@@ -999,4 +1013,28 @@ export const expectRedeployTooltip = async (text: string): Promise<void> => {
   await waitFor(async () =>
     expect((await screen.findByRole("tooltip")).textContent).toBe(text),
   );
+};
+
+/**
+ * Declares a spec for each form that a stale running task names its device in the
+ * tooltip of Redeploy.
+ */
+export const describeRedeploy = (client: Client, forms: Forms): void => {
+  describe("Redeploy", () => {
+    it.each(Object.entries(forms))(
+      "should name the device in the tooltip of an %s task",
+      async (type, Form) => {
+        const draft = await client.tasks.create({
+          name: uniqueName("redeploy"),
+          type,
+          config: {},
+        });
+        await renderTaskFormTab(Form, { client, taskKey: draft.key });
+        await reportTaskRunning(client, draft, "stale");
+        await expectRedeployTooltip(
+          "This task or its device changed since deploy. Redeploy to apply.",
+        );
+      },
+    );
+  });
 };

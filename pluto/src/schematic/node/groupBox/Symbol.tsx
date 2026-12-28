@@ -14,7 +14,7 @@ import type { ReactElement } from "react";
 import { CSS } from "@/css";
 import { Grid } from "@/schematic/node/common/grid";
 import type { Config } from "@/schematic/node/groupBox/config";
-import { useMembers } from "@/schematic/node/groupBox/context";
+import { Locked, useMembers } from "@/schematic/node/groupBox/context";
 import { Primitive } from "@/schematic/node/groupBox/Primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 
@@ -23,13 +23,12 @@ export const Symbol = ({
   name,
   selected,
   draggable,
-  locked = false,
-  onLockChange,
   config: { wall },
   position,
   onConfigChange,
 }: NodeProps<Config>): ReactElement => {
   const members = useMembers(nodeKey);
+  const { member: locked, onItem: toggleLock } = Locked.useItem(nodeKey);
   const controls = Grid.useControlsContext();
   // A container keeps the size of its wall, so a resize sets it. A group fits its
   // members.
@@ -57,17 +56,14 @@ export const Symbol = ({
       />
       {/* A group inside a locked group gets no chip. A locked box is not draggable
           but keeps its chip, so it can be unlocked. */}
-      {selected &&
-        controls &&
-        onLockChange != null &&
-        (locked || draggable !== false) && (
-          <button
-            className={CSS.cls("nodrag", CSS.BE("group-box", "lock"))}
-            onClick={() => onLockChange(!locked)}
-          >
-            {locked ? <Icon.Lock /> : <Icon.Unlock />}
-          </button>
-        )}
+      {selected && controls && (locked || draggable !== false) && (
+        <button
+          className={CSS.cls("nodrag", CSS.BE("group-box", "lock"))}
+          onClick={toggleLock}
+        >
+          {locked ? <Icon.Lock /> : <Icon.Unlock />}
+        </button>
+      )}
     </Grid.Grid>
   );
 };

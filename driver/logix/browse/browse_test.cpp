@@ -104,7 +104,7 @@ TEST_F(BrowseTest, Tags) {
         {
             .name = "Flags",
             .type = "BOOL",
-            .data_type = x::telem::UINT8_T,
+            .data_type = x::telem::BOOLEAN_T,
             .dims = {64},
         },
         {
@@ -116,7 +116,7 @@ TEST_F(BrowseTest, Tags) {
         {.name = "Motor", .structure = 0x123},
         {.name = "Motors", .structure = 0x123, .dims = {8}},
         {.name = "Note", .type = "STRING", .structure = 0xFCE},
-        {.name = "Ready", .type = "BOOL", .data_type = x::telem::UINT8_T},
+        {.name = "Ready", .type = "BOOL", .data_type = x::telem::BOOLEAN_T},
         {.name = "Uptime", .type = "LTIME"},
     };
     EXPECT_EQ(listing.items, expected);
@@ -211,12 +211,12 @@ TEST_F(BrowseTest, Members) {
     const auto listing = ASSERT_NIL_P(this->members(0x123));
     const std::vector<Item> expected{
         {.name = "Speed", .type = "REAL", .data_type = x::telem::FLOAT32_T},
-        {.name = "Running", .type = "BOOL", .data_type = x::telem::UINT8_T},
+        {.name = "Running", .type = "BOOL", .data_type = x::telem::BOOLEAN_T},
         {.name = "Axis", .structure = 0x124},
         {
             .name = "Faults",
             .type = "BOOL",
-            .data_type = x::telem::UINT8_T,
+            .data_type = x::telem::BOOLEAN_T,
             .dims = {32},
         },
         {

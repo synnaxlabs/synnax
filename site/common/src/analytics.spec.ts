@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import reactRenderer from "@astrojs/react/server.js";
-import { experimental_AstroContainer as AstroContainer } from "astro/container";
+import { experimental_AstroContainer } from "astro/container";
 import { type DOMWindow, JSDOM } from "jsdom";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -18,7 +18,7 @@ import Analytics from "./Analytics.astro";
 type Init = Parameters<PostHog["init"]>[1];
 
 const render = async (props: Record<string, unknown>): Promise<string> => {
-  const container = await AstroContainer.create();
+  const container = await experimental_AstroContainer.create();
   container.addServerRenderer({ name: "@astrojs/react", renderer: reactRenderer });
   return await container.renderToString(Analytics, { props });
 };

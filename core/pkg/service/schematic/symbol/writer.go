@@ -31,6 +31,7 @@ import (
 type Writer struct {
 	tx            gorp.Tx
 	table         *gorp.Table[Key, *Symbol]
+	named         group.NamedTable[Key, *Symbol]
 	dispatcher    actions.Dispatcher[Key, Action]
 	removeOrphans func(context.Context, gorp.Tx, Symbol) error
 }
@@ -42,11 +43,19 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to a symbol whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
 // Create creates the given symbol in s.Group, assigning a new key when s.Key is zero. A
 // symbol in a group takes the project of the group, or none when the group is
 // Core-wide. The commit carries a create action that holds the stored symbol. Create
-// returns an error wrapping validate.ErrValidation when a symbol with s.Key exists, the
-// group cannot hold a symbol, or s breaks a rule of the symbol model.
+// returns an error wrapping validate.ErrValidation when a symbol with s.Key exists,
+// another one has its name in its group or project, the group cannot hold a symbol, or
+// s breaks a rule of the symbol model.
 func (w Writer) Create(ctx context.Context, s *Symbol) error {
 	if err := s.Validate(); err != nil {
 		return err
@@ -67,7 +76,7 @@ func (w Writer) Create(ctx context.Context, s *Symbol) error {
 		}
 		s.Project = p
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(s).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, s); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, s.Key, NewCreateAction(CreatePayload{Symbol: *s}))
@@ -122,7 +131,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			return &next, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return nil, err
+		return nil, group.SiblingError(err)
 	}
 	if err := w.removeOrphans(ctx, w.tx, saved); err != nil {
 		return nil, err
@@ -183,28 +192,6 @@ func (w Writer) CreateMany(ctx context.Context, symbols *[]Symbol) error {
 		}
 	}
 	return nil
-}
-
-// SetGroup moves the symbols with keys into g, or out of their group when g is nil.
-// Each move applies a set of the group.
-func (w Writer) SetGroup(ctx context.Context, g *group.Key, keys ...Key) error {
-	set := NewSetAction(SetPayload{Path: []string{"group"}, Value: g})
-	for _, k := range keys {
-		if _, err := w.Apply(ctx, k, set); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// Rename renames the symbol with the given key by applying a set of the name.
-func (w Writer) Rename(ctx context.Context, key Key, name string) error {
-	_, err := w.Apply(
-		ctx,
-		key,
-		NewSetAction(SetPayload{Path: []string{"name"}, Value: name}),
-	)
-	return err
 }
 
 // Delete deletes the symbols with the given keys.

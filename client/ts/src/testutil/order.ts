@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { compare, uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import type Synnax from "@/client";
@@ -21,15 +22,13 @@ interface Named {
 interface NameOrdered<N> {
   create(records: N[]): Promise<unknown>;
   retrieve(params: { rack: number; order: { field: "name" } }): Promise<Named[]>;
-  watch(params: {
-    rack: number;
-    order: { field: "name"; descending: boolean };
-  }): query.list.List<Named, unknown>;
+  watch(params: { rack: number; order: NameOrder }): query.list.List<Named, unknown>;
 }
 
 /**
  * Describes the specs that order the records of a rack by name.
- * @param prefix - The prefix of the names of the racks that the specs create.
+ * @param prefix - The prefix of the names of the racks and records that the specs
+ * create.
  * @param createNew - Builds a new record with the name on the rack.
  * @param integrations - The integrations that the racks run.
  */
@@ -52,9 +51,14 @@ export const describeNameOrder = <N>(
 
     it("should retrieve records by name, ignoring case", async () => {
       const r = await client.racks.create({ name: `${prefix}-order`, integrations });
-      await createNamed(r.key, ["beta", "Alpha", "gamma"]);
+      const base = uniqueName(prefix);
+      await createNamed(r.key, [`${base} beta`, `${base} Alpha`, `${base} gamma`]);
       const got = await records.retrieve({ rack: r.key, order: { field: "name" } });
-      expect(got.map(({ name }) => name)).toEqual(["Alpha", "beta", "gamma"]);
+      expect(got.map(({ name }) => name)).toEqual([
+        `${base} Alpha`,
+        `${base} beta`,
+        `${base} gamma`,
+      ]);
     });
 
     it("should place a created record in a watched list by name", async () => {
@@ -62,17 +66,18 @@ export const describeNameOrder = <N>(
         name: `${prefix}-order-watch`,
         integrations,
       });
-      await createNamed(r.key, ["alpha", "Gamma"]);
+      const base = uniqueName(prefix);
+      await createNamed(r.key, [`${base} alpha`, `${base} Gamma`]);
       const list = records.watch({
         rack: r.key,
         order: { field: "name", descending: true },
       });
       onTestFinished(list.onChange(() => {}));
       await list.retrieve();
-      await createNamed(r.key, ["Beta"]);
+      await createNamed(r.key, [`${base} Beta`]);
       await expect
         .poll(() => list.getCached()?.records.map(({ name }) => name))
-        .toEqual(["Gamma", "Beta", "alpha"]);
+        .toEqual([`${base} Gamma`, `${base} Beta`, `${base} alpha`]);
     });
   });
 };

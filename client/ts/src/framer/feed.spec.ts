@@ -26,9 +26,11 @@ import type { channel } from "@/channel";
 import type { framer } from "@/framer";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
-import { UnexpectedError, UnsupportedError } from "@/index";
+import { reader as cacheReader } from "@/framer/cache/reader";
+import { AccessDeniedError, UnexpectedError, UnsupportedError } from "@/index";
 import {
   createTestClient,
+  ManualClock,
   newCalculatedChannel,
   newStoredChannel,
   SyntheticCore,
@@ -472,16 +474,16 @@ describe("Feed", () => {
       primary: a.key,
     });
     const calc = await client.channels.retrieve(output);
-    // From 3 s past a raw block boundary, the commit point has passed the boundary. A
-    // window no wider than two raw blocks draws only raw samples, and a 120 s window
-    // holds the block before the boundary for 50 s past the latest start.
+    // The feed takes the outputs before its commit point as final. Its clock stands 1 s
+    // past a raw block boundary until every sample is written, so the commit point is
+    // before each output. The boundary is one block back, so no stamp is in the future.
+    // A window no wider than two raw blocks draws only raw samples.
     const boundary = grid.tileRange({
       level: cacheBlock.RAW_LEVEL,
-      tile: cacheBlock.rawTile(TimeStamp.now()),
+      tile: cacheBlock.rawTile(TimeStamp.now()) - 1,
     }).start;
-    const since = boundary.span(TimeStamp.now());
-    if (since.lessThan(TimeSpan.seconds(3)))
-      await sleep.sleep(TimeSpan.seconds(3).sub(since));
+    const clock = new ManualClock(boundary.add(TimeSpan.SECOND));
+    await using fresh = client.openFeed({ now: clock.now });
     const at = (ms: number[]): TimeStamp[] =>
       ms.map((m) => boundary.add(TimeSpan.milliseconds(m)));
     // client.write only persists, so the writes open a writer that also streams.
@@ -504,9 +506,10 @@ describe("Feed", () => {
     const primary = [
       -2000, -1900, -1800, -1700, -1600, -1500, -1400, -1300, -1200, -1100,
     ];
-    const sub = feed.subscribe(raw([calc.key], dynamicWindow(TimeSpan.seconds(120))));
+    const sub = fresh.subscribe(raw([calc.key], dynamicWindow(TimeSpan.seconds(120))));
     try {
-      // The first reads land before the writes, so only the stream fills the block.
+      // The first reads land before the writes, so the outputs come from the stream and
+      // from the catch-up read that its first output starts.
       expect(await loaded(sub, calc.key)).toEqual([]);
       await write(
         b,
@@ -526,6 +529,7 @@ describe("Feed", () => {
       expect(history).toEqual([101, 102, 103, 104, 105, 206, 207, 208, 209, 210]);
       expect(valuesOf(sub, calc.key).slice(0, 5)).toEqual(history.slice(0, 5));
       await write(a, [100, 200], [11, 12]);
+      clock.advance(cacheReader.CALCULATION_COMMIT_MARGIN);
       await expect
         .poll(() => valuesOf(sub, calc.key).slice(0, 10), POLL)
         .toEqual(history);
@@ -951,6 +955,102 @@ describe("Feed", () => {
       expect(handler).not.toHaveBeenCalled();
       core.restart();
       await expect.poll(() => handler.mock.calls.length, POLL).toBeGreaterThan(0);
+    });
+
+    it("should report changes once a failed lookup of their channel lands", async () => {
+      const core = createCore();
+      let reachable = false;
+      await using direct = core.openFeed({
+        ...OPTIONS,
+        retrieveChannels: async (lookups) => {
+          if (!reachable) throw new Unreachable();
+          return await core.retrieveChannels(lookups);
+        },
+      });
+      const handler = vi.fn();
+      const { key } = core.data[0];
+      const change = new TimeRange(START, START.add(TimeSpan.SECOND));
+      direct.onHistoryChange(key, handler);
+      core.rewrite(key, change, 1);
+      reachable = true;
+      // The stream opens late, so it reports the change that it missed.
+      await expect.poll(() => handler.mock.calls.length, POLL).toBe(1);
+      core.rewrite(key, change, 1);
+      await expect.poll(() => handler.mock.calls.length, POLL).toBe(2);
+    });
+
+    it("should report the changes missed while the Core refused access", async () => {
+      const core = createCore();
+      const lookup = vi
+        .fn(core.retrieveChannels)
+        .mockRejectedValueOnce(new AccessDeniedError("no access"));
+      await using direct = core.openFeed({ ...OPTIONS, retrieveChannels: lookup });
+      const handler = vi.fn();
+      const { key } = core.data[0];
+      direct.onHistoryChange(key, handler);
+      await sleep.sleep(TimeSpan.milliseconds(5));
+      core.rewrite(key, new TimeRange(START, START.add(TimeSpan.SECOND)), 1);
+      direct.onHistoryChange(key, vi.fn());
+      await expect.poll(() => handler.mock.calls.length, POLL).toBe(1);
+    });
+
+    it("should report missed changes once to a handler that throws", async () => {
+      const core = createCore();
+      const lookup = vi
+        .fn(core.retrieveChannels)
+        .mockRejectedValueOnce(new Unreachable());
+      await using direct = core.openFeed({ ...OPTIONS, retrieveChannels: lookup });
+      const handler = vi.fn(() => {
+        throw new Error("handler failed");
+      });
+      direct.onHistoryChange(core.data[0].key, handler);
+      await expect.poll(() => handler.mock.calls.length, POLL).toBe(1);
+      // Outlasts the wait before a retry.
+      await sleep.sleep(TimeSpan.milliseconds(100));
+      expect(handler).toHaveBeenCalledOnce();
+      expect(lookup).toHaveBeenCalledTimes(2);
+    });
+
+    it("should wait for the next handler after the Core refuses access", async () => {
+      const core = createCore();
+      const { key } = core.data[0];
+      const lookup = vi.fn(async () => {
+        throw new AccessDeniedError("no access");
+      });
+      const sleepFn = vi.fn(async () => await new Promise<void>(() => {}));
+      await using direct = core.openFeed({
+        ...OPTIONS,
+        breaker: { sleepFn },
+        retrieveChannels: lookup,
+      });
+      // The refusal settles within a task, and the handler after it looks up again.
+      await expect
+        .poll(() => {
+          direct.onHistoryChange(key, vi.fn());
+          return lookup.mock.calls.length;
+        }, POLL)
+        .toBeGreaterThan(1);
+      expect(sleepFn).not.toHaveBeenCalled();
+    });
+
+    it("should not look their channel up again once the feed closes", async () => {
+      const core = createCore();
+      const lookup = vi.fn(async () => {
+        throw new Unreachable();
+      });
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const sleepFn = vi.fn(async () => await promise);
+      const direct = core.openFeed({
+        ...OPTIONS,
+        breaker: { sleepFn },
+        retrieveChannels: lookup,
+      });
+      direct.onHistoryChange(core.data[0].key, vi.fn());
+      await expect.poll(() => sleepFn.mock.calls.length, POLL).toBe(1);
+      await direct.close();
+      resolve();
+      await sleep.sleep(TimeSpan.milliseconds(5));
+      expect(lookup).toHaveBeenCalledOnce();
     });
 
     it("should refuse a handler once the feed closes", async () => {

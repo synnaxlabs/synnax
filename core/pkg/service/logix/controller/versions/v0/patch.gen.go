@@ -35,6 +35,8 @@ func (cv *Controller) Patch(c patch.Cursor) error {
 		return patch.List(&cv.Writes, c.Next())
 	case "group":
 		return patch.OptionalValue(&cv.Group, c.Next())
+	case "project":
+		return patch.OptionalValue(&cv.Project, c.Next())
 	default:
 		return c.UnknownField()
 	}

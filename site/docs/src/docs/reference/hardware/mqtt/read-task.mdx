@@ -628,7 +628,8 @@ A topic has these settings:
 
 The `qos` values are `"at_most_once"`, `"at_least_once"`, and `"exactly_once"`. Each of
 its `messages` has the key of the `message`, its `time`, and its `bindings`. A binding
-gives the key of a `field` and the `channel` that records it.
+gives the key of a `field` and the `channel` that records it. A binding of a number
+field can also give the key of a [scale](/reference/hardware/scales).
 
 In Python, these are `PlainReadEntry`, `sy.icd.ReadMessage`, and `sy.icd.ReadBinding`.
 In TypeScript, they are plain objects, and only the topic has a `type`, which is

@@ -116,51 +116,20 @@ var _ = Describe("Pointer log roll breaker", func() {
 })
 
 var _ = Describe("Pointer log seek breaker", func() {
-	DescribeTable(
-		"Should seek at or before the largest stamp",
-		func(ctx SpecContext, opts ...cesium.Option) {
-			db := MustSucceed(cesium.Open(
-				ctx,
-				"",
-				append([]cesium.Option{
-					cesium.WithFS(xfs.NewMem()),
-					cesium.WithRandom(rand.NewPCG(1, 2)),
-					cesium.WithLogFileSize(minLogFileSize),
-				}, opts...)...,
-			))
-			stop := StartRun(db.Run)
-			defer func() {
-				stop()
-				Expect(db.Close(ctx)).To(Succeed())
-			}()
-			idx, data := cesium.ChannelKey(1), cesium.ChannelKey(2)
-			keys := []cesium.ChannelKey{idx, data}
-			types := testutil.Types(
-				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-			)
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: keys,
-				Clock:    idx,
-				Start:    10 * telem.SecondTS,
-				Types:    types,
-			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(
-				keys,
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(10, 11),
-					telem.NewSeriesV[int64](10, 11),
-				},
-			), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
-			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
-				Channels: []cesium.ChannelKey{data},
-				Bounds:   telem.TimeRangeMax,
-			}))
-			defer func() { Expect(iter.Close()).To(Succeed()) }()
-			Expect(iter.SeekLE(ctx, telem.TimeStampMax)).To(BeTrue())
-		},
-		Entry("pointer log"),
-	)
+	It("Should seek at or before the largest stamp", func(ctx SpecContext) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem())
+		idx, data := cesium.ChannelKey(1), cesium.ChannelKey(2)
+		Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
+			[]cesium.ChannelKey{idx, data},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11),
+				telem.NewSeriesV[int64](10, 11),
+			},
+		), withIndex(idx, data, telem.Int64T)...)).To(Succeed())
+		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+			Channels: []cesium.ChannelKey{data},
+			Bounds:   telem.TimeRangeMax,
+		}))
+		Expect(iter.SeekLE(ctx, telem.TimeStampMax)).To(BeTrue())
+	})
 })

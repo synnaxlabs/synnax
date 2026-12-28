@@ -1699,7 +1699,7 @@ type Symbol struct {
 	Data Spec `json:"data" msgpack:"data"`
 	// Group is the group the symbol sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
-	// Project is the project that holds the symbol. Absent when Core-wide.
+	// Project is the project that holds the symbol. Absent when global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// Uses are the schematics that use the symbol and that the caller can read, filled
 	// only when a retrieve request asks for them.

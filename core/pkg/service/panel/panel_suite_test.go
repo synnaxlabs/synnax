@@ -82,7 +82,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      node.DB,
 		Channel: channelSvc,
-		Framer:  node.Framer,
 	}))
 	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:          node.DB,
@@ -112,10 +111,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{
 		DB: node.DB,
 	}))
-	proj = project.Project{Name: "panel-project"}
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return projectSvc.NewWriter(tx).Create(ctx, &proj)
-	})).To(Succeed())
 	plotSvc = MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
 		DB:      node.DB,
 		ImEx:    imex.NewService(),
@@ -135,6 +130,14 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Status: statusSvc,
 	})).RBAC
 })
+
+// Each spec gets a project of its own, because a name is unique in its project.
+var _ = BeforeEach(func(ctx SpecContext) {
+	proj = project.Project{Name: uuid.New().String()}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return projectSvc.NewWriter(tx).Create(ctx, &proj)
+	})).To(Succeed())
+}, OncePerOrdered)
 
 // fixedColor returns a fixed color reference to the hex color.
 func fixedColor(hex string) *color.Ref {

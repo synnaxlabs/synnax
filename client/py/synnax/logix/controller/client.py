@@ -19,6 +19,7 @@ from synnax.logix.controller.types_gen import (
     Controller,
     Cursor,
     Key,
+    Order,
     RetrieveRequest,
     RetrieveResponse,
     Where,
@@ -32,6 +33,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     controllers: list[Controller]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -47,23 +49,35 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, controllers: Controller) -> Controller: ...
+    def create(
+        self, controllers: Controller, *, rename_if_taken: bool = ...
+    ) -> Controller: ...
 
     @overload
-    def create(self, controllers: list[Controller]) -> list[Controller]: ...
+    def create(
+        self, controllers: list[Controller], *, rename_if_taken: bool = ...
+    ) -> list[Controller]: ...
 
     def create(
-        self, controllers: Controller | list[Controller]
+        self,
+        controllers: Controller | list[Controller],
+        *,
+        rename_if_taken: bool = False,
     ) -> Controller | list[Controller]:
         """Creates controllers. The Core gives each new controller a pending status.
 
         :param controllers: The controllers to create.
+        :param rename_if_taken: Whether a controller whose name is taken gets the first
+            free number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The stored controllers, without their statuses.
         :raises ValidationError: If a controller is invalid, its rack does not exist or
             does not run Logix, or another controller holds its key.
         """
         is_single = not isinstance(controllers, list)
-        req = _CreateRequest(controllers=normalize(controllers))
+        req = _CreateRequest(
+            controllers=normalize(controllers), rename_if_taken=rename_if_taken
+        )
         res = self._client.send("/logix/controller/create", req, _CreateResponse)
         return res.controllers[0] if is_single else res.controllers
 
@@ -164,6 +178,7 @@ class Client:
         where: Where | None = ...,
         keys: list[Key] | None = ...,
         search_term: str = ...,
+        order: Order | None = ...,
         limit: int | None = ...,
         after: Cursor | None = ...,
         include_status: bool = ...,
@@ -176,6 +191,7 @@ class Client:
         where: Where | None = None,
         keys: list[Key] | None = None,
         search_term: str = "",
+        order: Order | None = None,
         limit: int | None = None,
         after: Cursor | None = None,
         include_status: bool = False,
@@ -195,6 +211,7 @@ class Client:
         :param keys: Keeps controllers with one of these keys.
         :param search_term: Keeps the controllers whose names match, closest match
             first.
+        :param order: Sorts the controllers. With no order, they come in no set order.
         :param limit: The most controllers to return.
         :param after: Retrieves the controllers past this position in the order: the key
             of the last one on the page before, and its name when the order sorts by
@@ -216,6 +233,7 @@ class Client:
         req = RetrieveRequest(
             where=request_where(Where, filter.merge(where, flat), fields),
             search_term=search_term,
+            order=order,
             limit=limit,
             after=after,
             include_status=include_status,

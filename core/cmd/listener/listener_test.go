@@ -612,15 +612,26 @@ var _ = Describe("Listener", func() {
 			Expect(listeners[0].TLS).To(BeNil())
 		})
 
-		It("Should reject an unknown certificate source", func() {
-			Expect(listener.Configs{
-				{
-					Address: addr("localhost", 9090),
-					Cert:    listener.CertConfig{Source: "bogus"},
-				},
-			}.Resolve(prov, coreFC, false, false)).
-				Error().To(MatchError(ContainSubstring("unknown certificate source")))
-		})
+		DescribeTable("Should reject a missing or unknown certificate source",
+			func(source, message string) {
+				Expect(listener.Configs{
+					{
+						Address: addr("localhost", 9090),
+						Cert:    listener.CertConfig{Source: file.SourceType},
+					},
+					{
+						Address: addr("localhost", 9091),
+						Cert:    listener.CertConfig{Source: source},
+					},
+				}.Resolve(prov, coreFC, false, false)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("listeners_1.cert.source")),
+					MatchError(ContainSubstring(message)),
+				))
+			},
+			Entry("an unknown source", "bogus", "unknown certificate source"),
+			Entry("no source", "", "a certificate source is required"),
+		)
 
 		It(
 			"Should accept an advertised certificate covering the advertised host",

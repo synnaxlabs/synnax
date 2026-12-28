@@ -11,7 +11,11 @@ package writer_test
 
 import (
 	"context"
+	"path"
+	"regexp"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -29,6 +33,7 @@ import (
 	xcontrol "github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -83,6 +88,44 @@ const logFileSize = 8 << 20
 
 var testKeys, testClocks atomic.Uint32
 
+// openClockedDB opens a DB in fsys whose sessions read now as the time. Its close is
+// bounded, so a session that never closes fails its spec and does not stall the suite.
+func openClockedDB(
+	ctx context.Context,
+	fsys fs.FS,
+	now xtime.Clock,
+	opts ...cesium.Option,
+) *testDB {
+	GinkgoHelper()
+	db := newTestDBOn(ctx, fsys, newTestRelay(10_000), now, opts...)
+	DeferCleanup(func(ctx SpecContext) {
+		Expect(within(
+			"the close of the DB",
+			func() error { return db.DB.Close(ctx) },
+		)).To(Succeed())
+	})
+	StartRun(db.Run)
+	return db
+}
+
+// expectSeconds expects ts to hold a sample of key at each of seconds, whose value is
+// the second.
+func expectSeconds(
+	ctx context.Context,
+	ts *cesium.DB,
+	key channel.Key,
+	seconds []telem.TimeStamp,
+) {
+	GinkgoHelper()
+	Expect(storedValues(ctx, ts, telem.TimeRangeMax, uint32(key))).To(Equal(lo.Map(
+		seconds, func(t telem.TimeStamp, _ int) int64 { return int64(t) },
+	)))
+	Expect(storedTimes(ctx, ts, uint32(key))).To(Equal(lo.Map(
+		seconds,
+		func(t telem.TimeStamp, _ int) telem.TimeStamp { return t * telem.SecondTS },
+	)))
+}
+
 // newClockKeys returns n clock keys that name no channel, as the Core leases them.
 func newClockKeys(_ context.Context, n int) ([]cesium.ChannelKey, error) {
 	return lo.Times(n, func(int) cesium.ChannelKey {
@@ -95,43 +138,11 @@ func GenerateChannelKey() cesium.ChannelKey {
 	return uint32(channel.NewKey(1, channel.LocalKey(60_000+testKeys.Add(1))))
 }
 
-// readSecond returns the samples of data that a read on host of the second that starts
-// at second s returns.
-func readSecond(
-	ctx context.Context,
-	host testutil.Node,
-	data channel.Key,
-	s int,
-) []int64 {
-	GinkgoHelper()
-	series := MustSucceed(host.Storage.TS.Read(
-		ctx,
-		telem.NewRangeSeconds(s, s+1),
-		cesium.ChannelKey(data),
-	)).Get(cesium.ChannelKey(data))
-	out := make([]int64, 0, series.Len())
-	for _, s := range series.Series {
-		out = append(out, s.Unmarshal[int64]()...)
-	}
-	return out
-}
-
 // mustOpenDBOnFS opens a Cesium DB on fsys with opts, and a writer service over it. The
 // DB closes when the spec or container that opens it ends.
 func mustOpenDBOnFS(ctx context.Context, fsys fs.FS, opts ...cesium.Option) *testDB {
 	GinkgoHelper()
-	return openTestDB(ctx, fsys, opts...)
-}
-
-// mustOpenLogDBOnFS opens a test DB as mustOpenDBOnFS does.
-func mustOpenLogDBOnFS(ctx context.Context, fsys fs.FS) *testDB {
-	GinkgoHelper()
-	return openTestDB(ctx, fsys)
-}
-
-func openTestDB(ctx context.Context, fsys fs.FS, extra ...cesium.Option) *testDB {
-	GinkgoHelper()
-	return openTestDBOn(ctx, fsys, newTestRelay(10_000), extra...)
+	return openTestDBOn(ctx, fsys, newTestRelay(10_000), opts...)
 }
 
 // mustOpenRelayDB opens a test DB in memory whose writes go into a stream of buffer
@@ -148,7 +159,7 @@ func openTestDBOn(
 	extra ...cesium.Option,
 ) *testDB {
 	GinkgoHelper()
-	db := newTestDBOn(ctx, fsys, r, extra...)
+	db := newTestDBOn(ctx, fsys, r, xtime.Real, extra...)
 	DeferCloseContext(db.DB)
 	StartRun(db.Run)
 	return db
@@ -159,6 +170,7 @@ func newTestDBOn(
 	ctx context.Context,
 	fsys fs.FS,
 	r *testRelay,
+	now xtime.Clock,
 	extra ...cesium.Option,
 ) *testDB {
 	GinkgoHelper()
@@ -184,7 +196,7 @@ func newTestDBOn(
 		TS:           db,
 		Writes:       r,
 		RelayStopped: r.stopped,
-		Clock:        xtime.Real,
+		Clock:        now,
 		DiskFull:     tdb.full.Load,
 	}))
 	tdb.svc.SetChannelResolver(tdb)
@@ -428,20 +440,6 @@ func (db *testDB) openSession(
 	}))
 }
 
-// mustOpenWriter opens a framer writer on the channels of cfg that closes when the
-// spec ends. A writer that a spec fails closes with its validation error.
-func (db *testDB) mustOpenWriter(
-	ctx context.Context,
-	cfg storageConfig,
-) *storageWriter {
-	GinkgoHelper()
-	w := MustSucceed(db.OpenWriter(ctx, cfg))
-	DeferCleanup(func() {
-		Expect(w.Close()).To(Or(Succeed(), MatchError(validate.ErrValidation)))
-	})
-	return w
-}
-
 // Write writes fr through a writer of its own that starts at start, commits it, also
 // after a write refused for no control, and closes the writer.
 func (db *testDB) Write(
@@ -659,21 +657,6 @@ func (w *storageWriter) SetAuthority(cfg storageConfig) error {
 	})
 }
 
-// EndDomain ends the domains of clocks.
-func (w *storageWriter) EndDomain(
-	_ context.Context,
-	clocks ...cesium.ChannelKey,
-) error {
-	authorized, err := w.w.EndDomain(channel.KeysFromUint32(clocks))
-	if err != nil {
-		return err
-	}
-	if !authorized {
-		return errors.Wrap(xcontrol.ErrUnauthorized, "end domain refused")
-	}
-	return nil
-}
-
 // Close closes the writer.
 func (w *storageWriter) Close() error { return w.w.Close() }
 
@@ -687,4 +670,98 @@ func expectUnauthorized(_ cesium.Frame, err error) {
 // virtualChannel returns a virtual channel with the given key.
 func virtualChannel(key cesium.ChannelKey) cesiumtestutil.Channel {
 	return cesiumtestutil.Channel{Key: key, DataType: telem.Int64T, Virtual: true}
+}
+
+// controlRecorder holds each batch of control transfers that a service delivers.
+type controlRecorder struct {
+	mu      sync.Mutex
+	updates []writer.ControlUpdate
+}
+
+func (r *controlRecorder) record(_ context.Context, u writer.ControlUpdate) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.updates = append(r.updates, u)
+}
+
+func (r *controlRecorder) batches() []writer.ControlUpdate {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.updates)
+}
+
+// storedChannel returns the record of a stored int64 channel with no index.
+func storedChannel(key channel.Key) cesiumtestutil.Channel {
+	return cesiumtestutil.Channel{Key: uint32(key), DataType: telem.Int64T}
+}
+
+// controlConfig returns the configuration of a sync writer of the subject name that
+// starts at 10s with auth on keys and does not auto commit. The key of the subject is
+// not its name, so a spec sees a mix of the two.
+func controlConfig(
+	name string,
+	auth xcontrol.Authority,
+	keys ...channel.Key,
+) writer.Config {
+	return writer.Config{
+		ControlSubject:   xcontrol.Subject{Key: name + "-key", Name: name},
+		Keys:             keys,
+		Start:            10 * telem.SecondTS,
+		Authorities:      []xcontrol.Authority{auth},
+		EnableAutoCommit: new(false),
+		Sync:             new(true),
+	}
+}
+
+// domainDataFile matches the name of a domain data file of a channel.
+var domainDataFile = regexp.MustCompile(`^[0-9a-f]{16}\.seg$`)
+
+// errSegmentSyncFault is the error of a Sync of a segment file that a
+// segmentSyncFaultFS fails.
+var errSegmentSyncFault = errors.New("segment sync fault")
+
+// segmentSyncFaultFS fails each Sync of a segment file while failing is set.
+type segmentSyncFaultFS struct {
+	fs.FS
+	failing *atomic.Bool
+}
+
+func (f *segmentSyncFaultFS) Sub(name string) (fs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	return &segmentSyncFaultFS{FS: sub, failing: f.failing}, nil
+}
+
+func (f *segmentSyncFaultFS) Open(name string, flag int) (fs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil || !strings.HasSuffix(name, ".seg") {
+		return file, err
+	}
+	return segmentSyncFaultFile{File: file, failing: f.failing}, nil
+}
+
+type segmentSyncFaultFile struct {
+	fs.File
+	failing *atomic.Bool
+}
+
+func (f segmentSyncFaultFile) Sync() error {
+	if f.failing.Load() {
+		return errSegmentSyncFault
+	}
+	return f.File.Sync()
+}
+
+// dataSync matches the sync of a data file of key.
+func dataSync(key channel.Key) Match { return dataCalls(key, OpSync) }
+
+// dataCalls matches each of ops on a data file of key.
+func dataCalls(key channel.Key, ops ...Op) Match {
+	return func(c *Call) bool {
+		dir, file := path.Split(c.Path)
+		return slices.Contains(ops, c.Op) && domainDataFile.MatchString(file) &&
+			path.Base(dir) == strconv.FormatUint(uint64(key), 10)
+	}
 }

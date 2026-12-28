@@ -13,6 +13,7 @@ import * as z from "zod";
 
 import { actions } from "@/actions";
 import { group } from "@/group";
+import { project } from "@/project";
 import { query } from "@/query";
 import type { resource } from "@/resource";
 import type { status } from "@/status";
@@ -91,24 +92,30 @@ const strip = <S extends Stored>({
   ...record
 }: S & { status?: unknown }): S => record as S;
 
-/** Filters holds the generated filter functions of a resource that sits in groups. */
+/** The typed lines of a Where of a resource that has a group and a project. */
+const MEMBER_LINES = { ...group.MEMBER_LINES, ...project.MEMBER_LINES };
+
+/**
+ * Filters holds the generated filter functions of a resource that has a group and a
+ * project.
+ */
 export interface Filters<R, W, C, O> {
   cursor: (record: R, order?: O) => C;
   compareCursors: (a: C, b: C, order?: O) => number;
-  matches: (lines: typeof group.MEMBER_LINES, record: R, where?: W) => boolean;
-  serverComputed: (lines: typeof group.MEMBER_LINES, where?: W) => boolean;
+  matches: (lines: typeof MEMBER_LINES, record: R, where?: W) => boolean;
+  serverComputed: (lines: typeof MEMBER_LINES, where?: W) => boolean;
 }
 
 /**
- * @returns the request functions of {@link Spec} for a resource that sits in groups,
- * which check the group lines of a where against {@link group.MEMBER_LINES}.
+ * @returns the request functions of {@link Spec} for a resource that has a group and a
+ * project. They check the group and project lines of a where.
  */
 export const grouped = <R, W, C, O>(filters: Filters<R, W, C, O>) => ({
   list: { cursor: filters.cursor, compare: filters.compareCursors },
   matches: (record: R, req: { where?: W }) =>
-    filters.matches(group.MEMBER_LINES, record, req.where),
+    filters.matches(MEMBER_LINES, record, req.where),
   serverComputed: (req: { where?: W }) =>
-    filters.serverComputed(group.MEMBER_LINES, req.where),
+    filters.serverComputed(MEMBER_LINES, req.where),
 });
 
 /**
@@ -283,14 +290,14 @@ export class Client<
    * @throws {Error} if a resource does not parse, before any send.
    * @throws {ValidationError} if the Core refuses a resource.
    */
-  async create(record: New, opts?: query.WriteOptions): Promise<S & { status?: St }>;
+  async create(record: New, opts?: query.CreateOptions): Promise<S & { status?: St }>;
   async create(
     records: New[],
-    opts?: query.WriteOptions,
+    opts?: query.CreateOptions,
   ): Promise<(S & { status?: St })[]>;
   async create(
     records: New | New[],
-    opts: query.WriteOptions = {},
+    opts: query.CreateOptions = {},
   ): Promise<(S & { status?: St }) | (S & { status?: St })[]> {
     const { spec } = this;
     const isSingle = !Array.isArray(records);
@@ -308,7 +315,7 @@ export class Client<
     records: (S & { status?: St })[],
     inputs: I[],
     inputZ: z.ZodType<I>,
-    opts: query.WriteOptions,
+    opts: query.CreateOptions,
   ): Promise<(S & { status?: St })[]> {
     const { spec } = this;
     const rollbacks = [this.store.set(records.map(strip))];
@@ -321,10 +328,15 @@ export class Client<
           commit: async () =>
             await this.cfg.unary.send(
               `${spec.path}/create`,
-              { [spec.records]: inputs, dispatchKey },
+              {
+                [spec.records]: inputs,
+                dispatchKey,
+                renameIfTaken: opts.renameIfTaken,
+              },
               z.object({
                 [spec.records]: inputZ.array(),
                 dispatchKey: z.string().optional(),
+                renameIfTaken: z.boolean().optional(),
               }),
               z.object({ [spec.records]: spec.recordZ.array() }),
             ),

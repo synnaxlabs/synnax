@@ -185,6 +185,11 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/channel/count-limited",
 			),
 			Entry("unary frame delete", http.MethodPost, "/api/v1/frame/delete"),
+			Entry(
+				"unary frame delete outside ranges",
+				http.MethodPost,
+				"/api/v1/frame/delete/outside-ranges",
+			),
 			Entry("unary frame read", http.MethodPost, "/api/v1/frame/read"),
 			Entry(
 				"unary frame time ranges",
@@ -487,6 +492,31 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/ethercat/slave/delete",
 			),
 			Entry(
+				"unary Git remote create",
+				http.MethodPost,
+				"/api/v1/git/remote/create",
+			),
+			Entry(
+				"unary Git remote retrieve",
+				http.MethodPost,
+				"/api/v1/git/remote/retrieve",
+			),
+			Entry(
+				"unary Git remote dispatch",
+				http.MethodPost,
+				"/api/v1/git/remote/dispatch",
+			),
+			Entry(
+				"unary Git remote delete",
+				http.MethodPost,
+				"/api/v1/git/remote/delete",
+			),
+			Entry(
+				"unary Git unit retrieve",
+				http.MethodPost,
+				"/api/v1/git/unit/retrieve",
+			),
+			Entry(
 				"unary Sift environment create",
 				http.MethodPost,
 				"/api/v1/sift/environment/create",
@@ -568,6 +598,21 @@ var _ = Describe("HTTP", func() {
 				"unary certificate create",
 				http.MethodPost,
 				"/api/v1/certificate/create",
+			),
+			Entry(
+				"unary cleanup rule create",
+				http.MethodPost,
+				"/api/v1/cleanup/rule/create",
+			),
+			Entry(
+				"unary cleanup rule preview",
+				http.MethodPost,
+				"/api/v1/cleanup/rule/preview",
+			),
+			Entry(
+				"unary cleanup rule applied",
+				http.MethodPost,
+				"/api/v1/cleanup/rule/applied",
 			),
 		)
 

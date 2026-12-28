@@ -11,20 +11,20 @@ import type { channel, schematic } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { useResize } from "@synnaxlabs/lyra/hooks";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, primitive, xy } from "@synnaxlabs/x";
+import { box, xy } from "@synnaxlabs/x";
 import { type ReactElement, type RefCallback, useState } from "react";
 
-import { Channel } from "@/channel";
 import { Color } from "@/color";
+import { CSS } from "@/css";
 import { Lens } from "@/schematic/lens";
 import { Control } from "@/schematic/node/common/control";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Primitive } from "@/schematic/node/general/setpoint/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
-import { Command } from "@/vis/command";
-import { Setpoint as BaseSetpoint } from "@/vis/setpoint";
-import { Value as BaseValue } from "@/vis/value";
+import { control } from "@/telem/control/aether";
+import { Setpoint } from "@/vis/setpoint";
+import { Value } from "@/vis/value";
 
 // READOUT_INSET is the readout's margin, border, and padding.
 const READOUT_INSET = 10;
@@ -63,7 +63,7 @@ const useReadback = ({
     setCellWidth(el.offsetWidth),
   );
   const faded = Lens.useFaded(nodeKey);
-  const { stale, received } = BaseValue.use({
+  const { stale, received } = Value.use({
     aetherKey: `${nodeKey}-readback`,
     faded,
     level,
@@ -75,7 +75,7 @@ const useReadback = ({
       width: textInset + cellWidth,
     }),
     clip: true,
-    telem: BaseValue.stringSource({ channel }),
+    telem: telem.streamChannelValue({ channel }),
     minWidth: 0,
     stalenessTimeout,
   });
@@ -87,7 +87,6 @@ export const Symbol = (
 ): ReactElement => {
   const {
     nodeKey,
-    name,
     position,
     config: {
       orientation = "left",
@@ -97,16 +96,14 @@ export const Symbol = (
       stalenessTimeout,
       fillColor,
       size,
-      disabled,
       onClickDelay,
       inlineSize,
     },
   } = props;
   const resolve = Color.useResolve();
-  const sink = Command.numberSink(commandChannel);
+  const sink = control.setChannelValue({ channel: commandChannel });
   const source = telem.streamChannelValue({ channel: commandChannel });
-  const { set, value } = BaseSetpoint.use({ aetherKey: nodeKey, sink, source });
-  const deleted = Channel.useAnyDeleted([stateChannel, commandChannel]);
+  const { set, value } = Setpoint.use({ aetherKey: nodeKey, sink, source });
   const { stale, received, valueRef } = useReadback({
     nodeKey,
     position,
@@ -114,22 +111,16 @@ export const Symbol = (
     size,
     stalenessTimeout,
   });
-  const controlled = disabled ? [] : [commandChannel];
-  const { lost: taken, guard } = Control.usePart(nodeKey, name, controlled);
-  Lens.useReport(nodeKey, {
-    control: primitive.isNonZero(commandChannel) && !disabled,
-    reading: primitive.isNonZero(stateChannel),
-    lost: taken || Lens.isLost({ channel: stateChannel, stale, received, deleted }),
-  });
+  const { guard, disabled, ...field } = Control.useField(props, { stale, received });
   return (
-    <Control.Frame {...props} channels={controlled} deleted={deleted} stale={stale}>
+    <Control.Field {...props} {...field}>
       <Primitive.Setpoint
         onSend={guard(set)}
         value={value}
         units={units}
         fillColor={resolve(fillColor)}
         orientation={orientation}
-        disabled={disabled || deleted}
+        disabled={disabled}
         size={size}
         onClickDelay={onClickDelay}
         inlineSize={inlineSize}
@@ -139,6 +130,24 @@ export const Symbol = (
           )
         }
       />
-    </Control.Frame>
+    </Control.Field>
+  );
+};
+
+/** Renders the symbol in the symbol list, with its colors resolved for the theme. */
+export const Preview = ({
+  label: _label,
+  fillColor,
+  ...rest
+}: schematic.SetpointNodeConfig): ReactElement => {
+  const resolve = Color.useResolve();
+  return (
+    <Primitive.Setpoint
+      {...rest}
+      fillColor={resolve(fillColor)}
+      onSend={() => {}}
+      className={CSS.BM("setpoint", "preview")}
+      disabled
+    />
   );
 };

@@ -97,11 +97,12 @@ Base struct {
     project   project.Key?  {
         @cpp omit
         @doc value     """
-            is the project that holds the Arc. Absent when the Arc is Core-wide.
+            is the project that holds the Arc. Absent when the Arc is global.
         """
         @pb omit
         @ref kind      place
         @ref on_delete cascade
+        @ref owner
     }
 
     @doc value  "carries the fields that every Arc shares."

@@ -40,7 +40,7 @@ void expect_refused(const x::errors::Error &err, const std::string &text) {
 /// channel of a task can have.
 TEST(Value, NamesAndDataTypes) {
     const std::vector<std::tuple<Type, std::string, x::telem::DataType>> cases{
-        {Type::BOOL, "BOOL", x::telem::UINT8_T},
+        {Type::BOOL, "BOOL", x::telem::BOOLEAN_T},
         {Type::SINT, "SINT", x::telem::INT8_T},
         {Type::INT, "INT", x::telem::INT16_T},
         {Type::DINT, "DINT", x::telem::INT32_T},
@@ -51,7 +51,7 @@ TEST(Value, NamesAndDataTypes) {
         {Type::ULINT, "ULINT", x::telem::UINT64_T},
         {Type::REAL, "REAL", x::telem::FLOAT32_T},
         {Type::LREAL, "LREAL", x::telem::FLOAT64_T},
-        {Type::DWORD, "BOOL", x::telem::UINT8_T},
+        {Type::DWORD, "BOOL", x::telem::BOOLEAN_T},
     };
     for (const auto &[type, text, expected]: cases) {
         EXPECT_EQ(name(type), text);

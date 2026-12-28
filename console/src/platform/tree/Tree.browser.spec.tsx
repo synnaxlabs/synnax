@@ -55,6 +55,7 @@ import {
   createGroupItem,
   createScopeTree,
   createSearchTree,
+  createSpiedGroupItems,
   expandTreeRow,
   findTreeRow,
   getTreeRow,
@@ -814,19 +815,12 @@ describe("Tree.Tree", () => {
       const parentID = group.resourceID(parent.key);
       const childName = uniqueName("child");
       const child = await client.groups.create({ parent: parentID, name: childName });
-      const menuSpy = vi.fn();
-      const TreeContextMenu = (props: Tree.ContextMenuProps): ReactElement => {
-        menuSpy(props);
-        return <span>group service menu</span>;
-      };
-      const items: Tree.Items = {
-        group: createGroupItem({ ContextMenu: TreeContextMenu }),
-      };
+      const { items, menuSpy } = createSpiedGroupItems();
       await renderTree(parentID, items);
       await screen.findByText(childName);
       fireEvent.contextMenu(getTreeRow(childName));
       await waitFor(() => expect(screen.getByText("group service menu")).toBeTruthy());
-      const [props] = menuSpy.mock.calls[0] as [Tree.ContextMenuProps];
+      const [props] = menuSpy.mock.calls[0];
       expect(props.selection.ids).toHaveLength(1);
       expect(props.selection.ids[0].key).toBe(child.key);
       expect(resource.idsEqual(props.selection.rootID, parentID)).toBe(true);
@@ -847,14 +841,7 @@ describe("Tree.Tree", () => {
         parent: group.resourceID(outer.key),
         name: uniqueName("inner"),
       });
-      const menuSpy = vi.fn();
-      const TreeContextMenu = (props: Tree.ContextMenuProps): ReactElement => {
-        menuSpy(props);
-        return <span>group service menu</span>;
-      };
-      const items: Tree.Items = {
-        group: createGroupItem({ ContextMenu: TreeContextMenu }),
-      };
+      const { items, menuSpy } = createSpiedGroupItems();
       await renderLiveTree({ client, root: rootID, items });
       // A click on a folded group selects it and opens it.
       fireEvent.click(await findTreeRow(outer.name));
@@ -881,14 +868,7 @@ describe("Tree.Tree", () => {
         parent: parentID,
         name: uniqueName("survivor"),
       });
-      const menuSpy = vi.fn();
-      const TreeContextMenu = (props: Tree.ContextMenuProps): ReactElement => {
-        menuSpy(props);
-        return <span>group service menu</span>;
-      };
-      const items: Tree.Items = {
-        group: createGroupItem({ ContextMenu: TreeContextMenu }),
-      };
+      const { items, menuSpy } = createSpiedGroupItems();
       await renderLiveTree({ client, root: parentID, items });
       await screen.findByText(doomed.name);
       await screen.findByText(survivor.name);

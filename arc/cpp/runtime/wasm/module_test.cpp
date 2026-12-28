@@ -440,6 +440,12 @@ TEST(SampleFromBitsTest, ConvertsIntegerTypes) {
     );
     EXPECT_EQ(std::get<uint8_t>(u8_sample), 255);
 
+    const auto u32_sample = sample_from_bits(
+        4294967295,
+        arc::types::Type{.kind = arc::types::Kind::U32}
+    );
+    EXPECT_EQ(std::get<uint32_t>(u32_sample), 4294967295);
+
     const auto u64_sample = sample_from_bits(
         999,
         arc::types::Type{.kind = arc::types::Kind::U64}

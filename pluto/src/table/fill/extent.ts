@@ -11,7 +11,7 @@ import { math, type xy } from "@synnaxlabs/x";
 
 import type { Extent } from "@/table/fill/plan";
 import type { Block } from "@/table/layout";
-import { offsetOf } from "@/table/sizing";
+import { offsetOf, type Sizes } from "@/table/sizing";
 
 // How far the pointer goes into a row or column before the fill takes it, in px. The
 // press lands a little past the corner of the block, which must not count.
@@ -35,7 +35,7 @@ const reach = (sizes: number[], distance: number): number => {
  * table, each new row or column has the size of the one that it repeats.
  */
 export const extentAt = (
-  sizes: Record<"x" | "y", number[]>,
+  sizes: Sizes,
   { start, end }: Block,
   pointer: xy.XY,
 ): Extent => {
@@ -53,7 +53,7 @@ export const extentAt = (
   const { direction, own, before, after } = distanceOf(x) > distanceOf(y) ? x : y;
   const all = sizes[direction];
   if (before > after) {
-    const count = reach([...all.slice(0, start[direction])].reverse(), before);
+    const count = reach(all.slice(0, start[direction]).reverse(), before);
     return { direction, count: -Math.min(count, start[direction]) };
   }
   const rest = all.slice(end[direction] + 1);
