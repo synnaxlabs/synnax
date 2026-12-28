@@ -82,7 +82,7 @@ const ScannerState = ({
   if (!Rack.isReady(r))
     return (
       <State
-        variant="warning"
+        variant={Rack.isStarting(r) ? "loading" : "warning"}
         message={r.status?.message ?? "Driver not running"}
         description={r.status?.description}
       />
@@ -302,6 +302,7 @@ const View = ({
   const allRacks = PRack.useResultMultiple({}).data;
   const scope = allRacks?.find((r) => r.key === rackKey);
   const running = allRacks?.some(Rack.isReady) === true;
+  const starting = running ? undefined : allRacks?.find(Rack.isStarting)?.status;
   const racks = allRacks?.filter(
     (r) => r.integrations.includes(key) && (rackKey == null || r.key === rackKey),
   );
@@ -353,12 +354,13 @@ const View = ({
                   ? `${scope.name} does not have ${name} enabled`
                   : running
                     ? `Your Driver is running, but ${name} is off`
-                    : "No Driver is running"}
+                    : (starting?.message ?? "No Driver is running")}
               </Text.Text>
               <Text.Text level="small" color={9}>
                 {scope != null || running
                   ? `${name} is off when the Driver configuration disables it, or when the Driver's computer cannot run it. See the checks below.`
-                  : "Start the Synnax Driver on the computer the hardware connects to."}
+                  : (starting?.description ??
+                    "Start the Synnax Driver on the computer the hardware connects to.")}
               </Text.Text>
             </Flex.Box>
           </Pane.Pane>

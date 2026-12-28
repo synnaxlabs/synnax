@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { rack, task } from "@synnaxlabs/client";
+import { rack, status, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { treatment } from "@synnaxlabs/lyra/styletest";
@@ -91,6 +91,30 @@ describe("Device.useFindModal", () => {
     });
     expect(await screen.findByText("Failed to scan for devices")).toBeTruthy();
     expect(screen.getByText("Cannot open en1 for raw Ethernet access.")).toBeTruthy();
+  });
+
+  it("should show that the Driver of the rack is starting", async () => {
+    const hardware = createHardware();
+    const r = await client.racks.create({
+      name: uniqueName("rack"),
+      integrations: [hardware.key],
+    });
+    await client.statuses.set(
+      status.create<typeof rack.statusDetailsZ>({
+        owner: rack.resourceID(r.key),
+        name: r.name,
+        variant: "loading",
+        message: "Driver is starting",
+        description: "The Driver does not take commands yet.",
+        details: { running: false },
+      }),
+    );
+    await renderModalOpener(Device.useFindModal, [{ hardware, rack: r.key }], {
+      client,
+    });
+    const message = await screen.findByText("Driver is starting");
+    expect(message.querySelector(".lyra-icon--loading")).not.toBeNull();
+    expect(screen.getByText("The Driver does not take commands yet.")).toBeTruthy();
   });
 
   it("should show the scan action beside a scanner warning", async () => {

@@ -4,7 +4,7 @@ section: minor
 
 - See when a Driver is starting. After a restart, a Driver now shows "Driver is
   starting" until it takes commands. Before, it could still show "Driver is running"
-  from before the restart.
+  from before the restart. The dialogs that connect a device show it too.
 - In the TypeScript and Python clients, a command that waits for its reply now fails at
   once with "Driver is starting" when the Driver of the task is starting. Before,
   `executeCommandSync` and `execute_command_sync` sent a command that the Driver did not

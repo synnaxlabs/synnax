@@ -45,6 +45,20 @@ const createRackWithStatus = (variant: status.Variant, running: boolean) =>
     }),
   });
 
+const createStartingRack = (key: rack.Key, integrations: rack.Integration[]) =>
+  rack.payloadZ.parse({
+    key,
+    name: `Rack ${key}`,
+    role: uuid.create(),
+    integrations,
+    status: status.create<typeof rack.statusDetailsZ>({
+      variant: "loading",
+      message: "Driver is starting",
+      description: "The Driver does not take commands yet.",
+      details: { running: false },
+    }),
+  });
+
 describe("isReady", () => {
   it("should return true for a warning from a running Driver", () => {
     expect(Rack.isReady(createRackWithStatus("warning", true))).toBe(true);
@@ -56,6 +70,15 @@ describe("isReady", () => {
 
   it("should return false for an error from a running Driver", () => {
     expect(Rack.isReady(createRackWithStatus("error", true))).toBe(false);
+  });
+});
+
+describe("isStarting", () => {
+  it("should return true only while the status says that the Driver starts", () => {
+    expect(Rack.isStarting(createRackWithStatus("loading", false))).toBe(true);
+    expect(Rack.isStarting(createRackWithStatus("success", true))).toBe(false);
+    expect(Rack.isStarting(createRackWithStatus("warning", false))).toBe(false);
+    expect(Rack.isStarting(createRack(1, ["opc"], false))).toBe(false);
   });
 });
 
@@ -89,6 +112,21 @@ describe("getBlockedReason", () => {
     it("should block when the only rack with the integration is not running", () => {
       const racks = [createRack(1, ["opc"], false), createRack(2, [], true)];
       expect(Rack.getBlockedReason(racks, OPC)).toEqual({
+        message: "No running Driver has OPC UA enabled",
+        description: "Start a Driver with OPC UA enabled.",
+      });
+    });
+
+    it("should say that the only Driver with the integration is starting", () => {
+      const racks = [createStartingRack(1, ["opc"]), createRack(2, [], true)];
+      expect(Rack.getBlockedReason(racks, OPC)).toEqual({
+        message: "Driver is starting",
+        description: "The Driver does not take commands yet.",
+      });
+    });
+
+    it("should ask for a Driver when the one that starts lacks the integration", () => {
+      expect(Rack.getBlockedReason([createStartingRack(1, [])], OPC)).toEqual({
         message: "No running Driver has OPC UA enabled",
         description: "Start a Driver with OPC UA enabled.",
       });
@@ -168,6 +206,14 @@ describe("getBlockedReason", () => {
       expect(Rack.getBlockedReason([r], { ...OPC, rack: 1 })).toEqual({
         message: "Driver not running",
         description: "Start the Driver on Rack 1.",
+      });
+    });
+
+    it("should say that the Driver of a rack is starting", () => {
+      const racks = [createStartingRack(1, ["opc"])];
+      expect(Rack.getBlockedReason(racks, { ...OPC, rack: 1 })).toEqual({
+        message: "Driver is starting",
+        description: "The Driver does not take commands yet.",
       });
     });
 
