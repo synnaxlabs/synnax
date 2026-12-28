@@ -84,8 +84,11 @@ func (c core) applyTree(ctx SpecContext, dir string) []session.Unit {
 			res, err := applier.Apply(
 				ctx, tx, read, session.UnitOptions{Picks: racks[i]},
 			)
+			if err != nil {
+				return err
+			}
 			Expect(res.Lines).ToNot(BeEmpty())
-			return err
+			return nil
 		})
 	}
 	return units
