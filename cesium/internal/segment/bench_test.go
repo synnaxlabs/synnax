@@ -163,6 +163,7 @@ func benchReads(
 	size, n, step int,
 	read func(p []byte, off int64) error,
 ) {
+	b.Helper()
 	p, off := make([]byte, n), 0
 	b.SetBytes(int64(n))
 	b.ReportAllocs()
