@@ -90,8 +90,8 @@ func newAddCmd(cfg release.Config) *cobra.Command {
 // add adds the release file at path to the data directory dir. It opens the files as
 // the caller, because the owner of dir may not have access to them.
 func add(cfg release.Config, dir, path string) (file release.File, err error) {
-	name := filepath.Base(path)
-	if file, err = release.ParseName(name); err != nil || file.Product != release.Driver {
+	file, err = release.ParseName(filepath.Base(path))
+	if err != nil || file.Product != release.Driver {
 		return release.File{}, errors.Wrapf(
 			release.ErrName,
 			"%s is not a Driver release file. Its name must be as on the releases "+

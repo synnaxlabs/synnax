@@ -76,15 +76,28 @@ var _ = DescribeTable(
 )
 
 var _ = Describe("ParseName", func() {
-	DescribeTable("Should return the File of a name",
+	DescribeTable(
+		"Should return the File of a name",
 		func(name string, product release.Product, v string, p release.Platform) {
 			Expect(release.ParseName(name)).To(Equal(
 				release.File{Product: product, Version: v, Platform: p},
 			))
 		},
 		Entry(nil, "synnax-v0.64.0-linux", release.Core, "0.64.0", release.Linux),
-		Entry(nil, "synnax-v0.64.0-windows.exe", release.Core, "0.64.0", release.Windows),
-		Entry(nil, "synnax-driver-v0.64.0-macos", release.Driver, "0.64.0", release.MacOS),
+		Entry(
+			nil,
+			"synnax-v0.64.0-windows.exe",
+			release.Core,
+			"0.64.0",
+			release.Windows,
+		),
+		Entry(
+			nil,
+			"synnax-driver-v0.64.0-macos",
+			release.Driver,
+			"0.64.0",
+			release.MacOS,
+		),
 		Entry(
 			nil,
 			"synnax-driver-v0.64.0-nilinuxrt",

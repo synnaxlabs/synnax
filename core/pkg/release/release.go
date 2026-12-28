@@ -243,10 +243,10 @@ func ParseName(name string) (File, error) {
 	return File{}, errors.Wrapf(ErrName, "%s", name)
 }
 
-// Check checks the release file at path against the two signature files beside it, whose
-// names are path plus Ed25519Ext and MLDSAExt, and returns the File that its name gives.
-// It returns an error that wraps ErrName for another name, and ErrSignature when a
-// signature file is missing or does not match.
+// Check checks the release file at path against the two signature files beside it,
+// whose names are path plus Ed25519Ext and MLDSAExt, and returns the File that its name
+// gives. It returns an error that wraps ErrName for another name, and ErrSignature when
+// a signature file is missing or does not match.
 func Check(cfg Config, path string) (file File, err error) {
 	if file, err = ParseName(filepath.Base(path)); err != nil {
 		return File{}, err
@@ -291,8 +291,8 @@ func Download(ctx context.Context, cfg Config, file File, dst string) error {
 	return err
 }
 
-// DownloadSigned downloads file to dst as Download does, and writes its signatures to dst
-// plus Ed25519Ext and dst plus MLDSAExt, where Check finds them. On any error, it
+// DownloadSigned downloads file to dst as Download does, and writes its signatures to
+// dst plus Ed25519Ext and dst plus MLDSAExt, where Check finds them. On any error, it
 // removes the three.
 func DownloadSigned(
 	ctx context.Context,

@@ -78,9 +78,9 @@ var _ = Describe("Driver", func() {
 		))
 		for _, name := range []string{linux, macOS} {
 			for _, ext := range []string{"", release.Ed25519Ext, release.MLDSAExt} {
-				Expect(os.ReadFile(added(name) + ext)).To(Equal(
-					MustSucceed(os.ReadFile(filepath.Join(downloads, name+ext))),
-				))
+				want := filepath.Clean(filepath.Join(downloads, name+ext))
+				Expect(os.ReadFile(filepath.Clean(added(name) + ext))).
+					To(Equal(MustSucceed(os.ReadFile(want))))
 			}
 		}
 	})
@@ -110,12 +110,14 @@ var _ = Describe("Driver", func() {
 		Entry("ML-DSA", release.MLDSAExt),
 	)
 
-	DescribeTable("Should refuse a file that is not a Driver release", func(name string) {
-		Expect(add(save(name))).Error().To(SatisfyAll(
-			MatchError(release.ErrName),
-			MatchError(ContainSubstring("is not a Driver release file")),
-		))
-	},
+	DescribeTable(
+		"Should refuse a file that is not a Driver release",
+		func(name string) {
+			Expect(add(save(name))).Error().To(SatisfyAll(
+				MatchError(release.ErrName),
+				MatchError(ContainSubstring("is not a Driver release file")),
+			))
+		},
 		Entry("another name", "driver"),
 		Entry("a Core", "synnax-v0.64.0-linux"),
 	)

@@ -159,7 +159,8 @@ var _ = Describe("Core", func() {
 					func(w http.ResponseWriter, r *http.Request) {
 						fetches.Add(1)
 						http.NotFound(w, r)
-					}))
+					},
+				))
 				DeferCleanup(source.Close)
 				DeferCleanup(http.DefaultClient.CloseIdleConnections)
 				viper.Set(start.FlagNoDriverDownload, stopped)
@@ -177,10 +178,12 @@ var _ = Describe("Core", func() {
 				Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
 					Should(HaveField("Phase", installation.PhaseRunning))
 				state := MustSucceed(installation.ReadState(dir))
-				res := MustSucceed(http.Get(fmt.Sprintf(
+				res, err := http.Get(fmt.Sprintf(
 					"http://127.0.0.1:%d/driver/update/synnax-driver-v0.63.1-linux",
 					state.Addresses[0].Port,
-				)))
+				))
+				Expect(err).ToNot(HaveOccurred())
+				Expect(io.Copy(io.Discard, res.Body)).Error().ToNot(HaveOccurred())
 				Expect(res.Body.Close()).To(Succeed())
 				Expect(res.StatusCode).To(Equal(http.StatusNotFound))
 				Expect(fetches.Load()).To(BeEquivalentTo(want))

@@ -170,7 +170,10 @@ func (r *Releases) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 // version of the Core and the folder does not hold it.
 func (r *Releases) open(name string) (*os.File, error) {
 	file, err := release.ParseName(
-		strings.TrimSuffix(strings.TrimSuffix(name, release.Ed25519Ext), release.MLDSAExt),
+		strings.TrimSuffix(
+			strings.TrimSuffix(name, release.Ed25519Ext),
+			release.MLDSAExt,
+		),
 	)
 	if err != nil || file.Product != release.Driver {
 		return nil, os.ErrNotExist
@@ -217,8 +220,8 @@ type ReleaseFiles struct {
 }
 
 // AddRelease copies src, the files of file, to dirname, and checks the copy. The first
-// files in dirname stay when it already holds the ones of file. It returns an error that
-// wraps release.ErrSignature when a signature does not match.
+// files in dirname stay when it already holds the ones of file. It returns an error
+// that wraps release.ErrSignature when a signature does not match.
 func AddRelease(
 	cfg release.Config,
 	dirname string,
@@ -226,24 +229,28 @@ func AddRelease(
 	src ReleaseFiles,
 ) error {
 	return place(dirname, file, func(dst string) error {
-		if err := errors.Join(
-			copySynced(src.Binary, dst),
-			copySynced(src.Ed25519, dst+release.Ed25519Ext),
-			copySynced(src.MLDSA, dst+release.MLDSAExt),
+		dir, err := os.OpenRoot(filepath.Dir(dst))
+		if err != nil {
+			return err
+		}
+		name := filepath.Base(dst)
+		if err = errors.Join(
+			copySynced(dir, name, src.Binary),
+			copySynced(dir, name+release.Ed25519Ext, src.Ed25519),
+			copySynced(dir, name+release.MLDSAExt, src.MLDSA),
+			dir.Close(),
 		); err != nil {
 			return err
 		}
 		// The check reads the copy, so nobody can change the files after it.
-		_, err := release.Check(cfg, dst)
+		_, err = release.Check(cfg, dst)
 		return err
 	})
 }
 
-// copySynced copies src to a new file at dst, and waits for the disk.
-func copySynced(src io.Reader, dst string) error {
-	out, err := os.OpenFile(
-		filepath.Clean(dst), os.O_CREATE|os.O_WRONLY|os.O_EXCL, fs.UserRW,
-	)
+// copySynced copies src to a new file called name in dir, and waits for the disk.
+func copySynced(dir *os.Root, name string, src io.Reader) error {
+	out, err := dir.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_EXCL, fs.UserRW)
 	if err != nil {
 		return err
 	}
@@ -254,7 +261,7 @@ func copySynced(src io.Reader, dst string) error {
 }
 
 // setDir returns the folder of the binary of file and its signatures.
-func setDir(file release.File) string { return filepath.Join(file.Version, file.Name()) }
+func setDir(f release.File) string { return filepath.Join(f.Version, f.Name()) }
 
 // place calls fill with the path of the binary in a new temporary folder of dirname,
 // then renames that folder to the set of file. The rename puts all three files in place
@@ -285,9 +292,8 @@ func place(dirname string, file release.File, fill func(dst string) error) (err 
 	return err
 }
 
-// clean removes from the folder all but keptVersions of the versions that are older than
-// the one of the Core, and each temporary folder older than partialAge. A younger one
-// can belong to an Add or a download that goes on.
+// clean removes from the folder all but keptVersions of the versions that are older
+// than the one of the Core, and each temporary folder older than partialAge.
 func (r *Releases) clean() error {
 	entries, err := os.ReadDir(r.cfg.Dirname)
 	if errors.Is(err, os.ErrNotExist) {
@@ -300,17 +306,8 @@ func (r *Releases) clean() error {
 	for _, entry := range entries {
 		name := entry.Name()
 		if strings.HasPrefix(name, partialPrefix) {
-			info, err := entry.Info()
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			if err != nil {
+			if err = r.cleanPartial(entry); err != nil {
 				return err
-			}
-			if time.Since(info.ModTime()) > partialAge {
-				if err = os.RemoveAll(filepath.Join(r.cfg.Dirname, name)); err != nil {
-					return err
-				}
 			}
 		} else if version.Valid(name) &&
 			version.Compare(name, r.cfg.Version) < 0 {
@@ -324,4 +321,17 @@ func (r *Releases) clean() error {
 		}
 	}
 	return nil
+}
+
+// cleanPartial removes a temporary folder older than partialAge. A younger one can
+// belong to an AddRelease or a download that goes on.
+func (r *Releases) cleanPartial(entry os.DirEntry) error {
+	info, err := entry.Info()
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil || time.Since(info.ModTime()) <= partialAge {
+		return err
+	}
+	return os.RemoveAll(filepath.Join(r.cfg.Dirname, entry.Name()))
 }
