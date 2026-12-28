@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -249,7 +250,7 @@ var _ = Describe("Backlog writer", func() {
 
 	DescribeTable("Should keep the newest sample of a live writer from a delete until "+
 		"the writer closes",
-		func(ctx SpecContext, closes bool, kept ...int64) {
+		func(ctx SpecContext, closes bool, kept types.GomegaMatcher) {
 			cfg := config(10*telem.SecondTS, writer.ModePersistStream)
 			cfg.EnableAutoCommit = new(true)
 			cfg.AutoIndexPersistInterval = writer.AlwaysIndexPersistOnAutoCommit
@@ -265,13 +266,13 @@ var _ = Describe("Backlog writer", func() {
 				nil,
 				(5 * telem.SecondTS).Range(20*telem.SecondTS),
 			)).To(Succeed())
-			Expect(stored(ctx)).To(Equal(kept))
+			Expect(stored(ctx)).To(kept)
 			if !closes {
 				Expect(live.Close()).To(Succeed())
 			}
 		},
-		Entry("when it only ends its domain", false, int64(12)),
-		Entry("when it closes", true),
+		Entry("when it only ends its domain", false, Equal([]int64{12})),
+		Entry("when it closes", true, BeEmpty()),
 	)
 
 	It("Should stream a new domain index after the end of a domain, and from the next "+
