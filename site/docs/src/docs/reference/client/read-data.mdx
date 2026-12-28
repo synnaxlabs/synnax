@@ -522,7 +522,12 @@ Another task can close the iterator while a loop reads it. The loop then raises
   With no reduction, the iterator keeps all samples.
 </Field.Item>
 
-<Field.Item name="project" id="python-project" type="str | Project">
+<Field.Item
+  name="project"
+  id="python-project"
+  type="UUID | str | Project"
+  default="None"
+>
   The project to find each channel name in: its key, its name, or the `Project`. A name
   starts at the top of the project or of Global. Without it, a name that several
   projects hold fails with a `MultipleFoundError`. A channel key needs no project. See
