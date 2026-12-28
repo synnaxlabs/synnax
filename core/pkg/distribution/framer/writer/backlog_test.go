@@ -252,7 +252,7 @@ var _ = Describe("Backlog writer", func() {
 		func(ctx SpecContext, closes bool, kept ...int64) {
 			cfg := config(10*telem.SecondTS, writer.ModePersistStream)
 			cfg.EnableAutoCommit = new(true)
-			cfg.AutoIndexPersistInterval = new(writer.AlwaysIndexPersistOnAutoCommit)
+			cfg.AutoIndexPersistInterval = writer.AlwaysIndexPersistOnAutoCommit
 			live := MustSucceed(svc.Open(context.WithoutCancel(ctx), cfg))
 			Expect(live.Write(samples(live, 10, 11, 12))).To(BeTrue())
 			Expect(live.EndDomain(clocksOf(live, channel.Keys{data}))).To(BeTrue())
