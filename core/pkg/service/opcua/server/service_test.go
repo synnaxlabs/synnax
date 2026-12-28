@@ -89,7 +89,11 @@ var _ = Describe("Service", func() {
 		Expect(e.certs.NewWriter(tx).Create(ctx, &c, key)).To(Succeed())
 		return c.Base().Key
 	}
-	createFileCertificate := func(ctx context.Context, privateKey bool) certificate.Key {
+	createFileCertificate := func(
+		ctx context.Context,
+		rackKey rack.Key,
+		privateKey bool,
+	) certificate.Key {
 		GinkgoHelper()
 		var keyFile *string
 		if privateKey {
@@ -99,7 +103,7 @@ var _ = Describe("Service", func() {
 			Base:           certificate.Base{Name: uuid.New().String()},
 			Path:           "/etc/plc.pem",
 			PrivateKeyFile: keyFile,
-			Rack:           e.racks.EmbeddedKey,
+			Rack:           rackKey,
 		}}
 		Expect(e.certs.NewWriter(tx).Create(ctx, &c, nil)).To(Succeed())
 		return c.Base().Key
@@ -119,7 +123,6 @@ var _ = Describe("Service", func() {
 				cfg := server.ServiceConfig{
 					DB:          db,
 					Status:      e.status,
-					Secret:      e.secret,
 					Certificate: e.certs,
 				}
 				unset(&cfg)
@@ -128,7 +131,6 @@ var _ = Describe("Service", func() {
 			},
 			Entry("db", "db", func(c *server.ServiceConfig) { c.DB = nil }),
 			Entry("status", "status", func(c *server.ServiceConfig) { c.Status = nil }),
-			Entry("secret", "secret", func(c *server.ServiceConfig) { c.Secret = nil }),
 			Entry("certificate", "certificate", func(c *server.ServiceConfig) {
 				c.Certificate = nil
 			}),
@@ -137,7 +139,6 @@ var _ = Describe("Service", func() {
 		It("Should let a later config override an earlier one", func() {
 			cfg := server.ServiceConfig{DB: db}.Override(server.ServiceConfig{
 				Status:      e.status,
-				Secret:      e.secret,
 				Certificate: e.certs,
 			})
 			Expect(cfg.DB).To(BeIdenticalTo(db))
@@ -399,7 +400,11 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext, privateKey bool, matcher types.GomegaMatcher) {
 				s := newServer()
 				s.Connection.Auth = server.Auth{Variant: server.CertificateAuth{
-					Certificate: createFileCertificate(ctx, privateKey),
+					Certificate: createFileCertificate(
+						ctx,
+						e.racks.EmbeddedKey,
+						privateKey,
+					),
 				}}
 				Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(matcher)
 			},
@@ -630,23 +635,34 @@ var _ = Describe("Service", func() {
 
 	DescribeTable(
 		"Should refuse to delete a certificate that a server uses",
-		func(ctx SpecContext, privateKey bool, use func(*server.Connection, certificate.Key)) {
+		func(
+			ctx SpecContext,
+			path string,
+			privateKey bool,
+			use func(*server.Connection, certificate.Key),
+		) {
 			c := createCertificate(ctx, privateKey)
 			s := newServer()
 			use(&s.Connection, c)
 			Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 			Expect(e.certs.NewWriter(tx).Delete(ctx, c)).
 				To(MatchError(ContainSubstring(
-					"because opcua_server %s references it through "+
-						"connection.certificates",
+					"because opcua_server %s references it through connection.%s",
 					s.Key,
+					path,
 				)))
 		},
-		Entry("for a login", true, func(c *server.Connection, k certificate.Key) {
-			c.Auth = server.Auth{Variant: server.CertificateAuth{Certificate: k}}
-		}),
+		Entry(
+			"for a login",
+			"auth.certificate",
+			true,
+			func(c *server.Connection, k certificate.Key) {
+				c.Auth = server.Auth{Variant: server.CertificateAuth{Certificate: k}}
+			},
+		),
 		Entry(
 			"as the client certificate",
+			"security.client_certificate",
 			true,
 			func(c *server.Connection, k certificate.Key) {
 				var channel server.SecuredChannel
@@ -660,6 +676,7 @@ var _ = Describe("Service", func() {
 		),
 		Entry(
 			"as the pinned server certificate",
+			"security.server_trust.certificate",
 			false,
 			func(c *server.Connection, k certificate.Key) {
 				c.Security = signed(pinned(k))
@@ -690,6 +707,56 @@ var _ = Describe("Service", func() {
 			)),
 		))
 	})
+
+	DescribeTable(
+		"Should reject a certificate file of another rack",
+		func(
+			ctx SpecContext,
+			path string,
+			use func(*server.Connection, certificate.Key),
+		) {
+			other := rack.Rack{Name: "Other"}
+			Expect(e.racks.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+			s := newServer()
+			use(&s.Connection, createFileCertificate(ctx, other.Key, true))
+			Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("connection.%s: certificate", path)),
+				MatchError(ContainSubstring(
+					"is a file of rack %d, not of rack %d",
+					other.Key,
+					s.Rack,
+				)),
+			))
+		},
+		Entry(
+			"for a login",
+			"auth.certificate",
+			func(c *server.Connection, k certificate.Key) {
+				c.Auth = server.Auth{Variant: server.CertificateAuth{Certificate: k}}
+			},
+		),
+		Entry(
+			"as the client certificate",
+			"security.client_certificate",
+			func(c *server.Connection, k certificate.Key) {
+				var channel server.SecuredChannel
+				channel.SetDefaults()
+				channel.Policy = server.SecurityPolicyBasic256Sha256
+				channel.ClientCertificate = &k
+				c.Security = server.Security{
+					Variant: server.SignSecurity{SecuredChannel: channel},
+				}
+			},
+		),
+		Entry(
+			"as the pinned server certificate",
+			"security.server_trust.certificate",
+			func(c *server.Connection, k certificate.Key) {
+				c.Security = signed(pinned(k))
+			},
+		),
+	)
 
 	It("Should refuse to delete a rack that holds a server", func(ctx SpecContext) {
 		other := rack.Rack{Name: "Other"}

@@ -13,14 +13,15 @@ import (
 	"context"
 	crand "crypto/rand"
 	"encoding/binary"
-	jsonv2 "encoding/json/v2"
 	"math/rand/v2"
 	"time"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/recovery"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
+	"github.com/synnaxlabs/cesium/internal/store"
 	"github.com/synnaxlabs/x/encoding"
-	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/override"
@@ -36,44 +37,15 @@ type Option func(*options)
 const defaultChunkSize = 1 << 23
 
 type options struct {
-	alamos.Instrumentation
-	fs        xfs.FS
-	metaCodec encoding.Codec
+	store.EngineConfig
 	dirname   string
-	gcCfg     GCConfig
-	fileSize  telem.Size
+	gcCfg     rewrite.GCConfig
 	chunkSize int64
-	// errorHandler receives each error that no call returns.
-	errorHandler func(error)
-	// clearHandler receives the marker of each kind of fault that cleared.
-	clearHandler func(error)
-	// logFileSize is the size of each new log file.
-	logFileSize int64
-	// logDeleteReserve is the delete reserve of each log file.
-	logDeleteReserve int64
-	// partSize is the size of the sealed segment records in a head at which a switch
-	// moves them to a part, or zero for the default of the checkpoint owner.
-	partSize int64
-	clock    xtime.Clock
-	random   rand.Source
-	executor func(f func())
-	// steps runs each step of the owners of the DB. It is nil without WithExecutor, so
-	// that each owner runs its steps on its own goroutine.
-	steps func(f func())
 	// clockKeys returns new clock keys. It is nil without WithClockKeys.
 	clockKeys func(ctx context.Context, n int) ([]ChannelKey, error)
-	// identity is the database identity that the caller holds, or 0 when it holds none.
-	identity uint64
-	// identityStore has the caller store the identity that Open draws.
-	identityStore func(id uint64) error
 	// conversionProgress receives the progress of a conversion of the old layout. It is
 	// nil without WithConversionProgress.
 	conversionProgress func(done, total int) error
-	// version0Room returns the free space that a copy of an old data file may use. It
-	// is nil without WithVersion0Rewritable.
-	version0Room func() telem.Size
-	// readsChecked makes each data read of the pointer log check its blocks.
-	readsChecked bool
 }
 
 func (o *options) Report() alamos.Report { return alamos.Report{"dirname": o.dirname} }
@@ -92,43 +64,36 @@ func newOptions(dirname string, opts ...Option) (*options, error) {
 	return o, nil
 }
 
-// newMetaCodec returns the default codec of channel metadata. It matches object names
-// case-insensitively because databases written before Channel.Virtual and
-// Channel.Concurrency carried json tags stored them under their Go field names.
-func newMetaCodec() encoding.Codec {
-	return json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true))
-}
-
 // maxSegmentSize is the largest file size cap. A segment holds at most 4 GiB. One of a
 // type with keyframes can reach twice the cap, and a commit can take a segment past
 // that.
 const maxSegmentSize = 1 << 30
 
 func mergeAndValidateOptions(o *options) error {
-	o.metaCodec = override.Nil[encoding.Codec](newMetaCodec(), o.metaCodec)
-	o.fs = override.Nil(xfs.Default, o.fs)
-	o.clock = override.Nil(xtime.Real, o.clock)
-	if o.random == nil {
+	o.MetaCodec = override.Nil[encoding.Codec](recovery.NewMetaCodec(), o.MetaCodec)
+	o.FS = override.Nil(xfs.Default, o.FS)
+	o.Clock = override.Nil(xtime.Real, o.Clock)
+	if o.Random == nil {
 		var entropy [16]byte
 		if _, err := crand.Read(entropy[:]); err != nil {
 			return err
 		}
-		o.random = rand.NewPCG(
+		o.Random = rand.NewPCG(
 			binary.LittleEndian.Uint64(entropy[:8]),
 			binary.LittleEndian.Uint64(entropy[8:]),
 		)
 	}
-	o.steps = o.executor
-	if o.executor == nil {
-		o.executor = func(f func()) { go f() }
+	o.Steps = o.Executor
+	if o.Executor == nil {
+		o.Executor = func(f func()) { go f() }
 	}
-	if o.identityStore == nil {
-		o.identityStore = func(uint64) error { return nil }
+	if o.IdentityStore == nil {
+		o.IdentityStore = func(uint64) error { return nil }
 	}
 	if err := mergeLogSizes(o); err != nil {
 		return err
 	}
-	gcCfg := GCConfig{
+	gcCfg := rewrite.GCConfig{
 		TryInterval: 30 * time.Second,
 		Threshold:   0.2,
 		Rate:        16 << 20,
@@ -136,58 +101,58 @@ func mergeAndValidateOptions(o *options) error {
 	if err := gcCfg.Validate(); err != nil {
 		return err
 	}
-	o.gcCfg = gcCfg
-	o.fileSize = override.Numeric(1*telem.Gigabyte, o.fileSize)
-	if o.fileSize > maxSegmentSize {
+	o.gcCfg, o.Threshold = gcCfg, gcCfg.Threshold
+	o.FileSize = override.Numeric(1*telem.Gigabyte, o.FileSize)
+	if o.FileSize > maxSegmentSize {
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"file size cap %d is above the limit of %d bytes",
-			o.fileSize,
+			o.FileSize,
 			maxSegmentSize,
 		)
 	}
-	if o.errorHandler == nil {
-		o.errorHandler = func(err error) {
+	if o.ErrorHandler == nil {
+		o.ErrorHandler = func(err error) {
 			o.L.Error("cesium background error", zap.Error(err))
 		}
 	}
-	if o.clearHandler == nil {
-		o.clearHandler = func(error) {}
+	if o.ClearHandler == nil {
+		o.ClearHandler = func(error) {}
 	}
 	v := validate.New()
 	v.Positive("chunk_size", o.chunkSize)
-	v.GreaterThanEq("part_size", o.partSize, 0)
+	v.GreaterThanEq("part_size", o.PartSize, 0)
 	return v.Error()
 }
 
 // mergeLogSizes sets the defaults of the log file size and delete reserve of o, and
 // validates them.
 func mergeLogSizes(o *options) error {
-	o.logFileSize = override.Numeric(int64(log.FileSize), o.logFileSize)
-	o.logDeleteReserve = override.Numeric(
+	o.LogFileSize = override.Numeric(int64(log.FileSize), o.LogFileSize)
+	o.LogDeleteReserve = override.Numeric(
 		int64(log.DeleteReserve),
-		o.logDeleteReserve,
+		o.LogDeleteReserve,
 	)
-	if o.logDeleteReserve < log.MinDeleteReserve ||
-		o.logDeleteReserve > log.MaxDeleteReserve ||
-		o.logDeleteReserve%log.BlockSize != 0 {
+	if o.LogDeleteReserve < log.MinDeleteReserve ||
+		o.LogDeleteReserve > log.MaxDeleteReserve ||
+		o.LogDeleteReserve%log.BlockSize != 0 {
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"log delete reserve %d is not a whole number of %d-byte blocks from %d "+
 				"to %d bytes",
-			o.logDeleteReserve,
+			o.LogDeleteReserve,
 			log.BlockSize,
 			log.MinDeleteReserve,
 			log.MaxDeleteReserve,
 		)
 	}
-	least := log.MinFileSizeAt(o.logDeleteReserve)
-	if o.logFileSize < least || o.logFileSize%log.BlockSize != 0 {
+	least := log.MinFileSizeAt(o.LogDeleteReserve)
+	if o.LogFileSize < least || o.LogFileSize%log.BlockSize != 0 {
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"log file size %d is not a whole number of %d-byte blocks of at least %d "+
 				"bytes",
-			o.logFileSize,
+			o.LogFileSize,
 			log.BlockSize,
 			least,
 		)
@@ -197,28 +162,28 @@ func mergeLogSizes(o *options) error {
 
 // WithFS sets the file system that Cesium will use to store data. This defaults to the
 // OS file system.
-func WithFS(fs xfs.FS) Option { return func(o *options) { o.fs = fs } }
+func WithFS(fs xfs.FS) Option { return func(o *options) { o.FS = fs } }
 
 // WithClock sets the clock that Cesium reads the time from. It must be monotonic. This
 // defaults to the system clock.
-func WithClock(clock xtime.Clock) Option { return func(o *options) { o.clock = clock } }
+func WithClock(clock xtime.Clock) Option { return func(o *options) { o.Clock = clock } }
 
 // WithRandom sets the source of every random choice of the DB, such as its identity.
 // This defaults to a source that starts from random bytes of the operating system.
-func WithRandom(src rand.Source) Option { return func(o *options) { o.random = src } }
+func WithRandom(src rand.Source) Option { return func(o *options) { o.Random = src } }
 
 // WithExecutor sets the executor that runs each step of the owners of the DB and each
 // sync of its segment files. It must run every function it gets, and no function may
 // wait for another that it runs. Without it, each owner runs its steps on its own
 // goroutine, and each other function runs on a new goroutine.
 func WithExecutor(exec func(f func())) Option {
-	return func(o *options) { o.executor = exec }
+	return func(o *options) { o.Executor = exec }
 }
 
 // WithIdentity sets the database identity that the caller holds, which
 // WithIdentityStore or DB.Identity gave it at an earlier Open, or 0 when it holds none.
 // Open refuses with ErrIdentity a root whose newest head names another database.
-func WithIdentity(id uint64) Option { return func(o *options) { o.identity = id } }
+func WithIdentity(id uint64) Option { return func(o *options) { o.Identity = id } }
 
 // WithIdentityStore sets the function that stores the database identity for the caller.
 // An Open that makes a database or converts the old layout calls it with the identity
@@ -227,7 +192,7 @@ func WithIdentity(id uint64) Option { return func(o *options) { o.identity = id 
 // next Open accepts. Open fails with the error of store. By default, Open stores
 // nothing, and the caller reads DB.Identity.
 func WithIdentityStore(store func(id uint64) error) Option {
-	return func(o *options) { o.identityStore = store }
+	return func(o *options) { o.IdentityStore = store }
 }
 
 // WithConversionProgress sets the function that receives the progress of an Open that
@@ -254,7 +219,7 @@ func WithClockKeys(
 // reads. The readers of the DB share a cache of up to 64 MiB of checked blocks, so a
 // point read in a cached block reads and checks nothing again. Without it, a data read
 // reads only the bytes it needs, checks nothing, and uses no cache.
-func WithReadsChecked() Option { return func(o *options) { o.readsChecked = true } }
+func WithReadsChecked() Option { return func(o *options) { o.ReadsChecked = true } }
 
 // WithVersion0Rewritable lets the garbage collection copy each data file of the old
 // layout into the files of new data, then remove it. A delete from an old data file
@@ -264,12 +229,16 @@ func WithReadsChecked() Option { return func(o *options) { o.readsChecked = true
 // returns, which must return at once. Without the option, an old data file goes only
 // once a delete leaves it with no sample.
 func WithVersion0Rewritable(room func() telem.Size) Option {
-	return func(o *options) { o.version0Room = room }
+	return func(o *options) { o.Version0Room = room }
 }
 
-// WithGCConfig sets the garbage collection configuration for the DB. See the GCConfig
-// struct for more details.
-func WithGCConfig(gcCfg GCConfig) Option { return func(o *options) { o.gcCfg = gcCfg } }
+// WithGCConfig sets the garbage collection configuration for the DB. See
+// rewrite.GCConfig for more details.
+func WithGCConfig(
+	gcCfg rewrite.GCConfig,
+) Option {
+	return func(o *options) { o.gcCfg = gcCfg }
+}
 
 // WithInstrumentation sets the instrumentation the DB will use for logging, tracing,
 // etc. Defaults to noop instrumentation.
@@ -282,7 +251,7 @@ func WithInstrumentation(i alamos.Instrumentation) Option {
 // goes on up to the next keyframe, or to twice the cap. Open refuses a cap above 1 GiB.
 // Defaults to 1 GB.
 func WithFileSizeCap(size telem.Size) Option {
-	return func(o *options) { o.fileSize = size }
+	return func(o *options) { o.FileSize = size }
 }
 
 // WithErrorHandler sets the handler of the errors that no call returns, such as a
@@ -290,7 +259,7 @@ func WithFileSizeCap(size telem.Size) Option {
 // that the DB survives. Open, writers, and background routines call it, so it must not
 // block or call into the DB. Defaults to logging the error.
 func WithErrorHandler(h func(error)) Option {
-	return func(o *options) { o.errorHandler = h }
+	return func(o *options) { o.ErrorHandler = h }
 }
 
 // WithClearHandler sets the handler of the faults of the error handler that cleared. It
@@ -299,13 +268,13 @@ func WithErrorHandler(h func(error)) Option {
 // have failed before it. Background routines call it, so it must not block or call into
 // the DB. Defaults to none.
 func WithClearHandler(h func(error)) Option {
-	return func(o *options) { o.clearHandler = h }
+	return func(o *options) { o.ClearHandler = h }
 }
 
 // WithLogFileSize sets the size of each new log file, a whole number of 4 KiB blocks of
 // at least 8 times the log delete reserve. Defaults to 64 MiB.
 func WithLogFileSize(size telem.Size) Option {
-	return func(o *options) { o.logFileSize = int64(size) }
+	return func(o *options) { o.LogFileSize = int64(size) }
 }
 
 // WithLogDeleteReserve sets the space at the end of each log file that only deletes,
@@ -315,13 +284,13 @@ func WithLogFileSize(size telem.Size) Option {
 // does not open. Reserves under 1 MiB are for tests: the take-back of a writer of about
 // 2,000 or more channels may not fit in 64 KiB. Defaults to 1 MiB.
 func WithLogDeleteReserve(size telem.Size) Option {
-	return func(o *options) { o.logDeleteReserve = int64(size) }
+	return func(o *options) { o.LogDeleteReserve = int64(size) }
 }
 
 // WithPartSize sets the size of the sealed segment records in a head of the pointer log
 // layout at which a switch of the log moves them to a part. Defaults to 8 MiB.
 func WithPartSize(size telem.Size) Option {
-	return func(o *options) { o.partSize = int64(size) }
+	return func(o *options) { o.PartSize = int64(size) }
 }
 
 // WithChunkSize sets the most samples, summed over an iterator's channels, that one

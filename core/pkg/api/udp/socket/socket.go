@@ -137,7 +137,7 @@ func (s *Service) Create(
 		WithDispatchKey(req.DispatchKey).
 		WithRenameIfTaken(req.RenameIfTaken)
 	for i := range req.Sockets {
-		req.Sockets[i] = withoutStatus(req.Sockets[i])
+		req.Sockets[i].Status = nil
 		if err := w.Create(ctx, &req.Sockets[i]); err != nil {
 			return CreateResponse{}, err
 		}
@@ -184,12 +184,6 @@ func (s *Service) Retrieve(
 		res.Sockets[i].Status = st
 	}
 	return res, nil
-}
-
-// withoutStatus drops a status the client sent, because the Core owns each status.
-func withoutStatus(sk socket.Socket) socket.Socket {
-	sk.Status = nil
-	return sk
 }
 
 // DispatchRequest carries an action sequence to apply to one socket.

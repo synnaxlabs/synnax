@@ -26,7 +26,7 @@ class Bridge(Analog):
         excitation_value (float): Voltage excitation value
     """
 
-    chan_type = "Bridge"
+    chan_type = "Bridge (load cell, pressure, torque)"
 
     def __init__(
         self,

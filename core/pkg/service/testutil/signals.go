@@ -47,6 +47,8 @@ type Signals struct {
 	Node disttestutil.Node
 	// Status stores the statuses of the service under test.
 	Status *status.Service
+	// Group stores the groups of the service under test.
+	Group *group.Service
 	// Rack holds the embedded rack, where test records can sit.
 	Rack *rack.Service
 	// Channel holds the change channels that the Provider declares.
@@ -87,7 +89,6 @@ func OpenSignals(ctx context.Context) *Signals {
 		calculation.ServiceConfig{
 			DB:      node.DB,
 			Channel: channelSvc,
-			Framer:  node.Framer,
 		},
 	))
 	graph := testutil.MustOpen(calcgraph.Open(ctx, calcgraph.Config{
@@ -112,6 +113,7 @@ func OpenSignals(ctx context.Context) *Signals {
 	return &Signals{
 		Node:     node,
 		Status:   stat,
+		Group:    groups,
 		Rack:     rackSvc,
 		Channel:  channelSvc,
 		Framer:   framerSvc,

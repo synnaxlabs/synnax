@@ -33,7 +33,7 @@ var _ = Describe("Service", func() {
 	Describe("Run", func() {
 		var svc *calculation.Service
 		BeforeEach(func(ctx SpecContext) {
-			svc = DeferClose(MustSucceed(calculation.OpenService(ctx, config)))
+			svc = DeferClose(MustSucceed(calculation.OpenService(config)))
 		})
 		// open creates a calculation of twice base, and requests it from svc.
 		open := func(ctx context.Context) (
@@ -81,7 +81,7 @@ var _ = Describe("Service", func() {
 			compiling, release := make(chan struct{}), make(chan struct{})
 			block := sync.OnceFunc(func() { close(compiling); <-release })
 			unblock := sync.OnceFunc(func() { close(release) })
-			blocked := openService(ctx, calculation.ServiceConfig{
+			blocked := openService(calculation.ServiceConfig{
 				Compile: compileWith(func(
 					_ channel.Key,
 					compile func() (compiler.Module, error),
@@ -202,7 +202,6 @@ var _ = Describe("Service", func() {
 		}
 		// open runs during, when set, before a compile reports a change.
 		open := func(
-			ctx context.Context,
 			retryDelay telem.TimeSpan,
 			during func(),
 			targets ...channel.Channel,
@@ -210,7 +209,7 @@ var _ = Describe("Service", func() {
 			GinkgoHelper()
 			c := &changingService{changed: make(chan struct{}, 10)}
 			keys := channel.KeysFromChannels(targets)
-			c.Service = openService(ctx, calculation.ServiceConfig{
+			c.Service = openService(calculation.ServiceConfig{
 				RetryDelay: retryDelay,
 				Compile: compileWith(func(
 					output channel.Key,
@@ -237,7 +236,7 @@ var _ = Describe("Service", func() {
 			steady := calculate(ctx, "return %s * 2", base)
 			target := calculate(ctx, "return %s * 3", base)
 			closed := calculate(ctx, "return %s * 4", base)
-			svc := open(ctx, retryDelay, nil, target, closed)
+			svc := open(retryDelay, nil, target, closed)
 			w := openSource(ctx, []channel.Channel{base})
 			out := openStream(steady, target, closed)
 			svc.changes.Store(1)
@@ -263,7 +262,7 @@ var _ = Describe("Service", func() {
 			) {
 				const retryDelay = 500 * telem.Millisecond
 				target := calculate(ctx, "return %s * 2", virtual(ctx, telem.Int64T))
-				svc := open(ctx, retryDelay, sync.OnceFunc(func() {
+				svc := open(retryDelay, sync.OnceFunc(func() {
 					defer GinkgoRecover()
 					during(ctx, target)
 				}), target)
@@ -291,7 +290,7 @@ var _ = Describe("Service", func() {
 		) {
 			base := virtual(ctx, telem.Int64T)
 			target := calculate(ctx, "return %s * 2", base)
-			svc := open(ctx, 500*telem.Millisecond, nil, target)
+			svc := open(500*telem.Millisecond, nil, target)
 			w := openSource(ctx, []channel.Channel{base})
 			out := openStream(target)
 			svc.changes.Store(1)
@@ -309,7 +308,7 @@ var _ = Describe("Service", func() {
 				const retryDelay = 300 * telem.Millisecond
 				base := virtual(ctx, telem.Int64T)
 				target := calculate(ctx, "return %s * 2", base)
-				svc := open(ctx, retryDelay, nil, target)
+				svc := open(retryDelay, nil, target)
 				openRequest(ctx, svc.Service, target)
 				w := openSource(ctx, []channel.Channel{base})
 				out := openStream(target)

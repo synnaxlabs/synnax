@@ -27,7 +27,7 @@ describe("Framer Commands", () => {
     });
     await openCommandPalette();
     await selectCommand("Delete data");
-    expect(await screen.findByText("Select channels to delete")).toBeTruthy();
+    expect(await screen.findByText("This cannot be undone.")).toBeTruthy();
   });
 });
 

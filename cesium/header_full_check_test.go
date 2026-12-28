@@ -375,6 +375,18 @@ func (i *headerImages) take() {
 	}
 }
 
+// finish takes the last images and returns all of them. i takes no more, and drops its
+// list, because the rules of the disk keep i to the end of the spec.
+func (i *headerImages) finish() []headerImage {
+	GinkgoHelper()
+	i.take()
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	list := i.list
+	i.list, i.armed = nil, func() bool { return false }
+	return list
+}
+
 const headerClock = cesium.ChannelKey(1)
 
 var headerChannel = testutil.Channel{
@@ -726,13 +738,7 @@ func (c headerCase) reopen(
 		Expect(err).To(MatchError(syscall.EIO))
 	}
 	// The power fails while the next process still holds the DB.
-	im.take()
-	im.mu.Lock()
-	list := im.list
-	// The rules keep im to the end of the spec.
-	im.list = nil
-	im.armed = func() bool { return false }
-	im.mu.Unlock()
+	list := im.finish()
 	if err == nil {
 		Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 	}
@@ -762,10 +768,7 @@ func (c headerCase) run(ctx context.Context) headerResult {
 	images := fstestutil.Intercept(disk)
 	images.After(fstestutil.Changes, im.take)
 	db, err := openHeaderDB(ctx, triedNextFS{
-		FS: headerFaultFS{
-			FS: images,
-			h:  h,
-		},
+		FS:    headerFaultFS{FS: images, h: h},
 		armed: armed,
 		tried: sync.OnceFunc(func() { close(tried) }),
 	}, opts...)

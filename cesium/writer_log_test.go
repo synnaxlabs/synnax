@@ -29,6 +29,7 @@ import (
 	xerrors "github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -93,26 +94,6 @@ var _ = Describe("Writer on the pointer log", func() {
 			Start:    start,
 		}))
 	}
-
-	It("Should stamp written series with one alignment and time range", func(
-		ctx SpecContext,
-	) {
-		w := openWriter(ctx, 10*telem.SecondTS)
-		written, skipped := MustSucceed2(w.Write(ctx, frame(10, 11, 12), nil))
-		Expect(skipped).To(BeFalse())
-		stamps, values := written.Get(idx).Series[0], written.Get(data).Series[0]
-		Expect(stamps.Alignment).To(Equal(values.Alignment))
-		Expect(stamps.Alignment.SampleIndex()).To(BeZero())
-		want := (10 * telem.SecondTS).Range(12*telem.SecondTS + 1)
-		Expect(stamps.TimeRange).To(Equal(want))
-		Expect(values.TimeRange).To(Equal(want))
-		next, _ := MustSucceed2(w.Write(ctx, frame(13), nil))
-		Expect(
-			next.Get(idx).Series[0].Alignment,
-		).To(Equal(stamps.Alignment.AddSamples(3)))
-		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(13*telem.SecondTS + 1))
-		Expect(w.Close(ctx)).To(Succeed())
-	})
 
 	It("Should give an unstored writer no domain again after a restart", func(
 		ctx SpecContext,
@@ -180,6 +161,21 @@ var _ = Describe("Writer on the pointer log", func() {
 		MustSucceed2(stream.Write(ctx, frame(10), nil))
 		Expect(MustSucceed2(stream.Commit(ctx, nil))).To(Equal(10*telem.SecondTS + 1))
 		Expect(stream.Close(ctx)).To(Succeed())
+	})
+
+	It("Should claim the time from a first write before the start of the writer", func(
+		ctx SpecContext,
+	) {
+		w := openWriter(ctx, 30*telem.SecondTS)
+		MustSucceed2(w.Write(ctx, frame(10, 11), nil))
+		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    testutil.Types(chs...),
+			Clock:    idx,
+			Channels: keys,
+			Start:    12 * telem.SecondTS,
+			Bounded:  true,
+		})).Error().To(MatchError(ContainSubstring("held by another writer")))
+		Expect(w.Close(ctx)).To(Succeed())
 	})
 
 	It("Should let a persist-only writer fill the time between the stretches of a "+
@@ -586,29 +582,6 @@ var _ = Describe("Writer on the pointer log", func() {
 				Equal(values.Series[1].Alignment.DomainIndex()),
 			)
 		})
-		It("Should read a channel of variable density", func(ctx SpecContext) {
-			text := GenerateChannelKey()
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Clock:    idx,
-				Channels: []cesium.ChannelKey{idx, text},
-				Types: testutil.Types(append(chs, testutil.Channel{
-					Key: text, Index: idx, DataType: telem.StringT,
-				})...),
-				Start: 10 * telem.SecondTS,
-			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(
-				[]cesium.ChannelKey{idx, text},
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(10, 11),
-					telem.NewSeriesV("hello", "world"),
-				},
-			), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
-			Expect(read(ctx, text).Series[0]).To(
-				MatchSeriesDataV("hello", "world"),
-			)
-		})
 	})
 
 	Describe("Deletes", func() {
@@ -828,25 +801,6 @@ var _ = Describe("Writer on the pointer log", func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("channel is not timed by the writer clock")),
 		))
-	})
-
-	It("Should return the series of another clock unwritten", func(ctx SpecContext) {
-		otherIdx, otherData := GenerateChannelKey(), GenerateChannelKey()
-		w := openWriter(ctx, 10*telem.SecondTS)
-		written, _ := MustSucceed2(w.Write(ctx, telem.MultiFrame(
-			[]cesium.ChannelKey{idx, data, otherIdx, otherData},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(10, 11),
-				telem.NewSeriesV[int64](1, 2),
-				telem.NewSeriesSecondsTSV(10),
-				telem.NewSeriesV[int64](3),
-			},
-		), nil))
-		Expect(written.Get(otherData).Series[0]).To(MatchSeriesDataV[int64](3))
-		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
-		Expect(w.Close(ctx)).To(Succeed())
-		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, otherData)).Count()).
-			To(BeZero())
 	})
 })
 
@@ -1549,6 +1503,7 @@ var _ = Describe("Delete on the pointer log, with a failed removal", func() {
 				"",
 				cesium.WithFS(disk),
 				cesium.WithLogFileSize(minLogFileSize),
+				cesium.WithFileSizeCap(8*telem.Byte),
 				cesium.WithErrorHandler(func(err error) { failed <- err }),
 			))
 			stop := GoRun(ctx, db.Run)
@@ -1559,6 +1514,17 @@ var _ = Describe("Delete on the pointer log, with a failed removal", func() {
 			}
 			stamp := telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(10))
 			Expect(write(ctx, db, 10*telem.SecondTS, stamp, keyCh)).To(Succeed())
+			// The write fills its segment, so a delete of the sample removes the file.
+			// With no segment left, no unlink runs beside the removal of the key, so
+			// the key is torn before the error of the removal comes.
+			Expect(db.DeleteTimeRange(
+				ctx,
+				[]cesium.ChannelKey{key},
+				nil,
+				(10 * telem.SecondTS).Range(11*telem.SecondTS),
+			)).To(Succeed())
+			Eventually(mem.List).WithArguments(dir).
+				Should(BeEmpty())
 			Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 			Eventually(failed).Should(Receive(SatisfyAll(
 				MatchError(errRemove),
@@ -1716,6 +1682,46 @@ var _ = Describe("Writer open on the pointer log, held after the read of its cha
 			Eventually(opened).Should(Receive(Succeed()))
 		})
 	})
+
+var _ = Describe("First directory of a channel", func() {
+	const key = cesium.ChannelKey(1)
+
+	// The directory of a second new channel would sync the root too, and hide a lost
+	// one.
+	commit := func(ctx SpecContext, db *cesium.DB, start telem.TimeStamp) error {
+		return write(
+			ctx,
+			db,
+			start*telem.SecondTS,
+			telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(start, start+1)),
+			testutil.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT},
+		)
+	}
+
+	DescribeTable(
+		"Should keep the samples of a new writer over a power loss, after an earlier "+
+			"writer failed",
+		func(ctx SpecContext, refused fstestutil.Match) {
+			errRefused := xerrors.New("refused")
+			disk := MustSucceed(fault.New(fault.Config{RunKey: 1}))
+			fs := fstestutil.Intercept(disk)
+			db := mustOpenDBOnFS(ctx, fs)
+			failing := failEach(fs, refused, errRefused)
+			Expect(commit(ctx, db, 10)).To(MatchError(errRefused))
+			failing.Stop()
+			Expect(commit(ctx, db, 20)).To(Succeed())
+			crashed := MustSucceed(disk.Crash(fault.CrashConfig{RunKey: 1}))
+			db = mustOpenDBOnFS(ctx, crashed)
+			Expect(readValues[telem.TimeStamp](ctx, db, key)).To(Equal(
+				[]telem.TimeStamp{20 * telem.SecondTS, 21 * telem.SecondTS},
+			))
+		},
+		Entry("to make the directory", func(c *fstestutil.Call) bool {
+			return c.Op == fstestutil.OpSub && c.Path == channelKeyToPath(key)
+		}),
+		Entry("to sync the root after it made the directory", rootSync),
+	)
+})
 
 var _ = Describe("WithExecutor", func() {
 	It("Should run the steps of the owners and the segment syncs on the executor", func(

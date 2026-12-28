@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -79,7 +80,7 @@ var _ = Describe("Check: a rewrite whose Replace the log refuses", func() {
 					cesium.WithFS(fs),
 					heldIdentity(fs),
 					cesium.WithClock(fake),
-					cesium.WithGCConfig(cesium.GCConfig{Rate: 1 << 20}),
+					cesium.WithGCConfig(rewrite.GCConfig{Rate: 1 << 20}),
 				))
 			}
 			stamp := func(i int) telem.TimeStamp {

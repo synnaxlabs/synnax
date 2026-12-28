@@ -115,14 +115,6 @@ var _ = Describe("Change", func() {
 		// follows holds the content of the config file at each call of Follow.
 		follows []string
 	)
-	freePort := func() uint16 {
-		GinkgoHelper()
-		held := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
-		addr, ok := held.Addr().(*net.TCPAddr)
-		Expect(ok).To(BeTrue())
-		Expect(held.Close()).To(Succeed())
-		return uint16(addr.Port)
-	}
 	read := func() string {
 		GinkgoHelper()
 		return string(MustSucceed(os.ReadFile(filepath.Clean(path))))
@@ -162,7 +154,7 @@ var _ = Describe("Change", func() {
 			const config = "# Ask Ana before a change.\ndata: /data\n" +
 				"listen: %s:%d # the test cell\ninsecure: true\n"
 			write(fmt.Sprintf(config, "test-cell-2", 9090))
-			port := freePort()
+			port := FreePort()
 			Expect(set(ctx, port)).To(Succeed())
 			Expect(read()).To(Equal(fmt.Sprintf(config, "test-cell-2", port)))
 			Expect(restarts).To(Equal([]string{read()}))
@@ -172,7 +164,7 @@ var _ = Describe("Change", func() {
 	DescribeTable("Should change the port of each form of an address",
 		func(ctx SpecContext, config string) {
 			write(fmt.Sprintf(config, 9090))
-			port := freePort()
+			port := FreePort()
 			Expect(set(ctx, port)).To(Succeed())
 			Expect(read()).To(MatchYAML(fmt.Sprintf(config, port)))
 		},
@@ -188,7 +180,7 @@ var _ = Describe("Change", func() {
 	DescribeTable("Should change nothing in a file with no single port",
 		func(ctx SpecContext, config, message string) {
 			write(config)
-			Expect(set(ctx, freePort())).To(MatchError(ContainSubstring(message)))
+			Expect(set(ctx, FreePort())).To(MatchError(ContainSubstring(message)))
 			Expect(read()).To(Equal(config))
 			Expect(restarts).To(BeEmpty())
 		},
@@ -208,7 +200,7 @@ var _ = Describe("Change", func() {
 	)
 
 	It("Should return an error when there is no file", func(ctx SpecContext) {
-		Expect(set(ctx, freePort())).To(MatchError(os.ErrNotExist))
+		Expect(set(ctx, FreePort())).To(MatchError(os.ErrNotExist))
 		Expect(restarts).To(BeEmpty())
 	})
 
@@ -244,7 +236,7 @@ var _ = Describe("Change", func() {
 		write("listen: localhost:9090\n")
 		cfg.Save = func([]byte) error { return errors.New("the disk is full") }
 		Expect(
-			set(ctx, freePort()),
+			set(ctx, FreePort()),
 		).To(MatchError(ContainSubstring("the disk is full")))
 		Expect(restarts).To(BeEmpty())
 	})
@@ -316,7 +308,7 @@ var _ = Describe("Change", func() {
 		It(
 			"Should put the old file back and restart the Core with it",
 			func(ctx SpecContext) {
-				port := freePort()
+				port := FreePort()
 				Expect(set(ctx, port)).To(MatchError(fmt.Sprintf(
 					"the Core has port 9090 again: the restart with port %d failed: "+
 						"no license",
@@ -334,7 +326,7 @@ var _ = Describe("Change", func() {
 			"Should say when the Core does not start with the old port either",
 			func(ctx SpecContext) {
 				failures = append(failures, errors.New("port 9090 is in use"))
-				Expect(set(ctx, freePort())).To(MatchError(And(
+				Expect(set(ctx, FreePort())).To(MatchError(And(
 					HavePrefix(
 						"port 9090 is back, but the Core does not start with it: "+
 							"port 9090 is in use. ",
@@ -353,7 +345,7 @@ var _ = Describe("Change", func() {
 				}
 				return save(data)
 			}
-			Expect(set(ctx, freePort())).To(MatchError(And(
+			Expect(set(ctx, FreePort())).To(MatchError(And(
 				HavePrefix(
 					"failed to put port 9090 back in "+path+": the disk is full. ",
 				),

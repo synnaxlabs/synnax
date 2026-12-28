@@ -85,8 +85,11 @@ Environment struct {
         @patch
     }
     api_key   secret.Key?  {
-        @doc value "is the secret that holds the Sift API key, if any."
+        @doc value     "is the secret that holds the Sift API key, if any."
         @patch
+        @ref kind      use
+        @ref on_delete restrict
+        @ref same      rack
     }
     status    Status?      {
         @doc value  "is the current connection status of the environment."
@@ -109,6 +112,7 @@ Environment struct {
         @patch
         @ref kind      place
         @ref on_delete cascade
+        @ref owner
     }
 
     action Create {

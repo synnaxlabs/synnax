@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
 	"github.com/synnaxlabs/synnax/pkg/api/icd/pb"
 	icdpb "github.com/synnaxlabs/synnax/pkg/service/icd/pb"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/errors"
 )
 
@@ -59,7 +60,7 @@ func (createRequestTranslator) Backward(
 ) (icd.CreateRequest, error) {
 	icds, err := icdpb.ICDSFromPB(req.Icds)
 	if err != nil {
-		return icd.CreateRequest{}, err
+		return icd.CreateRequest{}, common.Invalid(err, "icds")
 	}
 	return icd.CreateRequest{ICDs: icds}, nil
 }

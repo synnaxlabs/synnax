@@ -353,7 +353,9 @@ describe("Schematic.Node.createConfig", () => {
   });
 
   it("should reject an unknown variant", () => {
-    expect(() => Node.createConfig({ variant: "not-a-symbol" } as never)).toThrow();
+    expect(() => Node.createConfig({ variant: "not-a-symbol" } as never)).toThrow(
+      "No matching discriminator",
+    );
   });
 });
 
@@ -593,7 +595,7 @@ describe("Schematic.Node.changeConfig", () => {
     const config = Node.createConfig({ variant: "tank" });
     expect(() =>
       Node.changeConfig(config, { variant: "not-a-symbol" } as never),
-    ).toThrow();
+    ).toThrow("No matching discriminator");
   });
 });
 

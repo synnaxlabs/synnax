@@ -17,15 +17,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/calculator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	"github.com/synnaxlabs/x/address"
-	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
 
@@ -83,29 +80,6 @@ type groupConfig struct {
 	restartInterval telem.TimeSpan
 }
 
-var _ config.Config[groupConfig] = (*groupConfig)(nil)
-
-func (c groupConfig) Override(other groupConfig) groupConfig {
-	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
-	c.framer = override.Nil(c.framer, other.framer)
-	c.writer = override.Nil(c.writer, other.writer)
-	c.calculators = override.Slice(c.calculators, other.calculators)
-	c.replaces = override.Slice(c.replaces, other.replaces)
-	c.report = override.Nil(c.report, other.report)
-	c.restartInterval = override.Numeric(c.restartInterval, other.restartInterval)
-	return c
-}
-
-func (c groupConfig) Validate() error {
-	v := validate.New()
-	v.NotNil("framer", c.framer)
-	v.NotNil("writer", c.writer)
-	v.NotEmptySlice("calculators", c.calculators)
-	v.NotNil("report", c.report)
-	v.Positive("restart_interval", c.restartInterval)
-	return v.Error()
-}
-
 const (
 	defaultPipelineBufferSize                 = 500
 	streamerAddr              address.Address = "streamer"
@@ -123,12 +97,7 @@ var errNotOpened = errors.New("calculation group stopped before it opened")
 // calculator that moves keeps its state and the order of its frames. When openGroup
 // fails, the calculators stay open. The replaced groups then still run, unless ctx
 // ended, the relay stopped, or the pipeline stopped after it took their place.
-func openGroup(ctx context.Context, cfgs ...groupConfig) (*group, error) {
-	cfg, err := config.New(groupConfig{}, cfgs...)
-	if err != nil {
-		return nil, err
-	}
-
+func openGroup(ctx context.Context, cfg groupConfig) (*group, error) {
 	strm, wrt, err := openStreams(ctx, cfg)
 	if err != nil {
 		return nil, err

@@ -182,6 +182,31 @@ export const renderSuspendable = async (
 };
 
 /**
+ * Warms the store through use, then expects a new render of use to show the name of
+ * the record at once, without suspending.
+ */
+export const expectCachedRender = async <K,>(
+  use: Renamable<K>["use"],
+  wrapper: FC<PropsWithChildren>,
+  key: K,
+  name: string,
+): Promise<void> => {
+  const useRecord = () => use({ key });
+  const warm = await renderHookSuspended(useRecord, { wrapper });
+  await waitFor(() => expect(warm.result.current).toBeDefined());
+  const Display = (): ReactElement => (
+    <span data-testid="name">{use({ key })?.name}</span>
+  );
+  const utils = await renderSuspendable(
+    <Display />,
+    wrapper,
+    <span data-testid="fallback" />,
+  );
+  expect(utils.queryByTestId("fallback")).toBeNull();
+  expect(utils.queryByTestId("name")?.textContent).toBe(name);
+};
+
+/**
  * Renders a component that calls only useHook in a suspense boundary, and waits until
  * the hook resolves. A suspending hook that other hooks follow trips a React 19
  * concurrent replay warning, so the component calls no other hook.

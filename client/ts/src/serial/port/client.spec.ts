@@ -13,7 +13,6 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
-import { resource } from "@/resource";
 import { serial } from "@/serial";
 import {
   createTestClient,
@@ -21,7 +20,7 @@ import {
   expectGroupMove,
   expectLive,
   expectProjectMove,
-  subscribeSearch,
+  expectSearchRename,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -331,17 +330,16 @@ describe("Serial port", async () => {
     it("should rename a port in a subscribed search", async () => {
       const token = `serial${Math.random().toString(36).slice(2)}`;
       const s = await create(token);
-      const params = { searchTerm: token, types: ["serial_port" as const] };
-      expect(await client.resources.search(params)).toHaveLength(1);
-      const list = await subscribeSearch(client, params);
-      await client.serial.ports.dispatch(
-        s.key,
-        serial.port.set({ path: ["name"], value: `${token} renamed` }),
+      await expectSearchRename(
+        client,
+        serial.port.resourceID(s.key),
+        token,
+        async (to) =>
+          await client.serial.ports.dispatch(
+            s.key,
+            serial.port.set({ path: ["name"], value: to }),
+          ),
       );
-      const key = resource.idToString(serial.port.resourceID(s.key));
-      await expect
-        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
-        .toBe(`${token} renamed`);
     });
   });
 

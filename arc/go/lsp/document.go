@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unicode/utf16"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/ir"
@@ -105,7 +106,7 @@ func (c *tokenCache) of(content string) contentTokens {
 // pathAt returns the dotted or quoted name whose text holds pos, in code or in a
 // placeholder of a format string.
 func (d *document) pathAt(pos protocol.Position) (pathToken, bool) {
-	lexed := d.tokens.of(d.displayContent())
+	lexed := d.tokens.of(d.Content)
 	if p, ok := pathTokenAt(lexed.paths, pos); ok {
 		return p, true
 	}
@@ -141,10 +142,6 @@ func (d *document) stored() bool {
 	return d.metadata != nil && d.metadata.stored
 }
 
-func (d *document) displayContent() string {
-	return d.Content
-}
-
 func (d *document) toDocPosition(pos protocol.Position) protocol.Position {
 	if !d.isBlock() {
 		return pos
@@ -169,33 +166,20 @@ func (d *document) toDocLocation(loc *protocol.Location) *protocol.Location {
 	}
 }
 
-func (d *document) toDocLocations(locs []protocol.Location) []protocol.Location {
-	if locs == nil {
-		return nil
-	}
-	result := make([]protocol.Location, len(locs))
-	for i, loc := range locs {
-		result[i] = *d.toDocLocation(&loc)
-	}
-	return result
-}
-
 func (d *document) getWordAtPosition(pos protocol.Position) string {
-	return lsp.GetWordAtPosition(d.displayContent(), pos, d.wordChars)
+	return lsp.GetWordAtPosition(d.Content, pos, d.wordChars)
 }
 
 func (d *document) getWordRangeAtPosition(pos protocol.Position) *protocol.Range {
-	return lsp.GetWordRangeAtPosition(d.displayContent(), pos, d.wordChars)
+	return lsp.GetWordRangeAtPosition(d.Content, pos, d.wordChars)
 }
 
 func (d *document) findScopeAtPosition(pos protocol.Position) *symbol.Symbol {
 	return findScopeAt(d.IR.Symbols, d.isBlock(), pos)
 }
 
-// findScopeAt is the snapshot-friendly form of (*Document).findScopeAtPosition:
-// it operates on a symbol tree and isBlock flag passed in by the caller so
-// handlers can snapshot doc fields under the server lock and then resolve a
-// scope without touching the live Document.
+// findScopeAt returns the scope of symbols at pos, in a block document when isBlock is
+// true.
 func findScopeAt(
 	symbols *symbol.Symbol,
 	isBlock bool,
@@ -230,19 +214,55 @@ func (d *document) declaredHere(sym *symbol.Symbol) *symbol.Symbol {
 	return sym
 }
 
+// toRunes converts the character of pos from the UTF-16 units that LSP clients count to
+// the runes that ANTLR counts.
+func (d *document) toRunes(pos protocol.Position) protocol.Position {
+	return runePosition(d.Content, pos)
+}
+
+// runeRange converts the characters of r in content from UTF-16 units to runes.
+func runeRange(content string, r protocol.Range) protocol.Range {
+	return protocol.Range{
+		Start: runePosition(content, r.Start),
+		End:   runePosition(content, r.End),
+	}
+}
+
+// runePosition is the inverse of utf16Position, and also keeps the distance of a
+// position past the end of its line.
+func runePosition(content string, pos protocol.Position) protocol.Position {
+	line, ok := lsp.GetLine(content, pos.Line)
+	if !ok {
+		return pos
+	}
+	var units, extra uint32
+	for _, r := range line {
+		if units >= pos.Character {
+			break
+		}
+		n := uint32(utf16.RuneLen(r))
+		units += n
+		extra += n - 1
+	}
+	pos.Character -= extra
+	return pos
+}
+
+// resolveSymbolAtPosition returns the symbol at pos, a position of an LSP client.
 func (d *document) resolveSymbolAtPosition(
 	ctx context.Context,
 	pos protocol.Position,
 ) (*symbol.Symbol, error) {
-	scope := d.findScopeAtPosition(pos)
+	at := d.toRunes(pos)
+	scope := d.findScopeAtPosition(at)
 	if scope == nil {
 		return nil, nil
 	}
-	if param, argument := d.argumentAt(ctx, pos); argument {
+	if param, argument := d.argumentAt(ctx, at); argument {
 		return d.declaredHere(param), nil
 	}
 	// A dotted name that names a channel is one symbol, whichever segment holds pos.
-	if p, ok := d.pathAt(pos); ok {
+	if p, ok := d.pathAt(at); ok {
 		sym, err := scope.ResolveName(ctx, p.name, symbol.WithoutUsageTracking)
 		// The words of a quoted name are no names of their own.
 		if p.name.Quoted {
@@ -251,7 +271,7 @@ func (d *document) resolveSymbolAtPosition(
 		if err == nil && sym.Kind == symbol.KindChannel {
 			return sym, nil
 		}
-		if member := copyMember(ctx, scope, p.prefixAt(pos)); member != nil {
+		if member := copyMember(ctx, scope, p.prefixAt(at)); member != nil {
 			return d.declaredHere(member), nil
 		}
 	}
@@ -261,7 +281,7 @@ func (d *document) resolveSymbolAtPosition(
 	}
 	return scope.ResolveName(
 		ctx,
-		parser.Name{Head: word, Callee: d.calleeAt(pos)},
+		parser.Name{Head: word, Callee: d.calleeAt(at)},
 		symbol.WithoutUsageTracking,
 		symbol.AsDeclared,
 	)
@@ -327,7 +347,7 @@ func (d *document) argumentAt(
 // identifierAt returns the identifier that holds pos or ends there, as its index in the
 // tokens of the code or of a placeholder of a format string, or -1 when none does.
 func (d *document) identifierAt(pos protocol.Position) ([]antlr.Token, int) {
-	lexed := d.tokens.of(d.displayContent())
+	lexed := d.tokens.of(d.Content)
 	for _, tokens := range append([][]antlr.Token{lexed.tokens}, lexed.placeholders...) {
 		for i, t := range tokens {
 			if t.GetTokenType() != parser.ArcLexerIDENTIFIER {

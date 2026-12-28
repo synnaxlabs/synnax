@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { dimensions as base } from "@synnaxlabs/x";
+import type { dimensions } from "@synnaxlabs/x";
 
 /** Derives integer pixel dimensions from a canvas TextMetrics result. */
-export const dimensionsFromMetrics = (metrics: TextMetrics): base.Dimensions => ({
+export const dimensionsFromMetrics = (metrics: TextMetrics): dimensions.Dimensions => ({
   width: Math.trunc(
     Math.abs(metrics.actualBoundingBoxLeft) + Math.abs(metrics.actualBoundingBoxRight),
   ),
