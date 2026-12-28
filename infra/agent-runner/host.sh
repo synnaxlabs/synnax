@@ -28,7 +28,9 @@ EOF
 # the entries used last under a cap, and under a lower cap when less than a fifth of
 # the disk is free. Go refreshes the time of an entry it uses at most once an hour, and
 # a go command can use an entry until it ends, so entries used since an hour before the
-# oldest running go command started stay.
+# oldest running go command started stay. A go command that starts during the trim
+# refreshes the entries it uses, so the last find checks the time again. It fails on an
+# entry that another trim removed first.
 go_cache=/home/runner/.cache/go-build
 if [ -d "$go_cache" ]; then
     cap_gib=80
@@ -36,13 +38,18 @@ if [ -d "$go_cache" ]; then
         cap_gib=40
     fi
     keep=$(ps -eo etimes=,comm= | awk '
-        $2 ~ /^(go|gopls|golangci-lint)$/ && $1 > oldest { oldest = $1 }
+        $2 ~ /^(go|gopls|golangci-lint|custom-gcl)$/ && $1 > oldest { oldest = $1 }
         END { print oldest + 3660 }')
+    old=$(($(date +%s) - keep))
     find "$go_cache" -ignore_readdir_race -type f -printf '%T@ %s %p\n' \
         | sort -rn | awk \
-        -v cap=$((cap_gib * 1024 * 1024 * 1024)) -v old=$(($(date +%s) - keep)) \
+        -v cap=$((cap_gib * 1024 * 1024 * 1024)) -v old="$old" \
         '{ total += $2 } total > cap && $1 < old { print $3 }' \
-        | xargs -r rm -f
+        | xargs -r sh -c '
+            old=$1
+            shift
+            find "$@" -maxdepth 0 ! -newermt "@$old" -delete' _ "$old" \
+        || true
 fi
 
 # provision.sh writes the Bazel disk cache cap only on a new seat, so this sets it on

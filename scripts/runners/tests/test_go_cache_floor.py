@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import os
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -94,7 +95,7 @@ class TestGoCacheFloor:
         assert result.returncode == 0, result.stderr
         assert sorted(p.name for p in cache.iterdir()) == ["entry2-a", "entry3-a"]
 
-    @pytest.mark.parametrize("command", ["go", "gopls", "golangci-lint"])
+    @pytest.mark.parametrize("command", ["go", "gopls", "golangci-lint", "custom-gcl"])
     def test_should_keep_the_entries_that_the_oldest_go_command_can_have_used(
         self, tmp_path: Path, cache: Path, command: str
     ) -> None:
@@ -103,6 +104,24 @@ class TestGoCacheFloor:
         assert result.returncode == 0, result.stderr
         assert "cannot restore the floor" in result.stdout
         assert len(list(cache.iterdir())) == 4
+
+    def test_should_keep_an_entry_that_a_go_command_uses_during_the_trim(
+        self, tmp_path: Path, cache: Path
+    ) -> None:
+        write_ps(tmp_path)
+        # The script sorts the entries after it lists them and before it removes them.
+        sort = tmp_path / "bin/sort"
+        sort.write_text(
+            f"#!/bin/sh\ntouch '{cache}/entry0-a'\nexec {shutil.which('sort')} \"$@\"\n"
+        )
+        sort.chmod(0o755)
+        result = run(tmp_path, 1022, "1", "live")
+        assert result.returncode == 0, result.stderr
+        assert sorted(p.name for p in cache.iterdir()) == [
+            "entry0-a",
+            "entry2-a",
+            "entry3-a",
+        ]
 
     def test_should_fail_when_df_fails(self, tmp_path: Path, cache: Path) -> None:
         result = run(tmp_path, None, "1")

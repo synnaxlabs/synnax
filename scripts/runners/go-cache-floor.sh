@@ -33,7 +33,7 @@ free_mb() {
 # an entry marked up to an hour before the command started.
 if [ "$keep_minutes" = live ]; then
     keep_minutes=$(ps -eo etimes=,comm= | awk '
-        $2 ~ /^(go|gopls|golangci-lint)$/ && $1 > oldest {oldest = $1}
+        $2 ~ /^(go|gopls|golangci-lint|custom-gcl)$/ && $1 > oldest {oldest = $1}
         END {print int(oldest / 60) + 61}')
 fi
 
@@ -50,6 +50,9 @@ if ((total < need)); then
     echo "::warning::The Go build cache cannot restore the floor: $before MB free"
     exit 0
 fi
+# A go command that starts during the trim refreshes the entries it uses, so find checks
+# the age again. It fails on an entry that another trim removed first.
 awk -v need="$need" 'sum < need {print $3; sum += $2}' <<< "$entries" \
-    | xargs -r -d '\n' rm -f --
+    | xargs -r -d '\n' bash -c 'find "${@:2}" -maxdepth 0 $1 -delete' _ "${age[*]}" \
+    || true
 echo "Trimmed the Go build cache: $before MB free, now $(free_mb) MB"
