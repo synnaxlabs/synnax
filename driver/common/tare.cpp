@@ -64,7 +64,7 @@ void subtract(x::telem::Series &series, const double offset) {
         return;
     }
     const auto values = x::telem::convert(series, x::telem::FLOAT64_T).first;
-    values.sub_inplace(offset);
+    values.map_inplace([offset](const double v) { return std::round(v - offset); });
     series = x::telem::saturate(values, dt).first;
 }
 }
