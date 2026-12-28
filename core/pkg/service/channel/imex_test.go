@@ -185,7 +185,10 @@ var _ = Describe("ImEx", func() {
 
 		It("Should refuse a version that no export wrote", func(ctx SpecContext) {
 			Expect(svc.Lift(ctx, read(`{
-				"version": 99, "type": "channel", "name": "pt_1"
+				"version": 99,
+				"type": "channel",
+				"name": "pt_1",
+				"data_type": "float32"
 			}`))).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				WithTransform(pathOf, Equal([]string{"version"})),
