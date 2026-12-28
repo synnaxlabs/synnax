@@ -44,7 +44,12 @@ import {
   STRAIN_ENTRY,
   STRAIN_SAMPLE_ENTRY,
 } from "@/feature/ethercat/testutil";
-import { createScale, pickScale } from "@/platform/scale/testutil";
+import {
+  createScale,
+  expectRawChannel,
+  pickScale,
+  saveRawReading,
+} from "@/platform/scale/testutil";
 import {
   awaitEditableForm,
   awaitTare,
@@ -332,6 +337,29 @@ describe("Read", () => {
       });
       expect(saved.config.channels[0]).toMatchObject({ scale: SCALE.key });
     });
+  });
+
+  it("should save the raw readings of an entry beside its scaled values", async () => {
+    const slave = await createRackSlave(testRack.key, {
+      identifier: createIdentifier(),
+      pdos: createPDOs(),
+    });
+    const entry = EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY);
+    const { container, draft } = await renderRead({
+      ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
+      channels: [{ ...entry, scale: SCALE.key }],
+    });
+    fireEvent.click(await screen.findByRole("option", { name: /0x6000:01/ }));
+    await saveRawReading();
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      EtherCAT.Task.READ_SCHEMAS,
+    );
+    const [input] = config.channels;
+    if (input.type !== "entry") throw new Error("expected an entry");
+    await expectRawChannel(client, input);
   });
 
   it("should calibrate a picked entry that the Driver calibrates", async () => {

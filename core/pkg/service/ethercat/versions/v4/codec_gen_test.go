@@ -111,6 +111,7 @@ var _ = Describe("Codec", func() {
 				DataType:        new(telem.DataType("test_3")),
 				Calibrated:      false,
 				Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+				Raw:             new(scale.RawReadings{Channel: channel.Key(8)}),
 			}}),
 			Entry("unresolved variant", v4.ReadChannel{Variant: v4.UnresolvedReadChannel{
 				BaseReadChannel: fullyPopulatedBaseReadChannel,
@@ -143,18 +144,19 @@ var _ = Describe("Codec", func() {
 						DataType:        new(telem.DataType("test_9")),
 						Calibrated:      false,
 						Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
+						Raw:             new(scale.RawReadings{Channel: channel.Key(14)}),
 					}},
 				},
 				StartupParameters: []v4.SlaveStartupParameters{
 					{
-						Device: new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+						Device: new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
 						Parameters: []v4.StartupParameter{
 							{
-								Index:    16,
-								SubIndex: 17,
-								DataType: telem.DataType("test_17"),
-								Value:    18.5,
-								Name:     "test_19",
+								Index:    18,
+								SubIndex: 19,
+								DataType: telem.DataType("test_19"),
+								Value:    20.5,
+								Name:     "test_21",
 							},
 						},
 					},
@@ -331,6 +333,7 @@ func BenchmarkEncodeDecodeReadChannel(b *testing.B) {
 		DataType:        new(telem.DataType("test_3")),
 		Calibrated:      false,
 		Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+		Raw:             new(scale.RawReadings{Channel: channel.Key(8)}),
 	}}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -362,18 +365,19 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 				DataType:        new(telem.DataType("test_9")),
 				Calibrated:      false,
 				Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
+				Raw:             new(scale.RawReadings{Channel: channel.Key(14)}),
 			}},
 		},
 		StartupParameters: []v4.SlaveStartupParameters{
 			{
-				Device: new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+				Device: new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
 				Parameters: []v4.StartupParameter{
 					{
-						Index:    16,
-						SubIndex: 17,
-						DataType: telem.DataType("test_17"),
-						Value:    18.5,
-						Name:     "test_19",
+						Index:    18,
+						SubIndex: 19,
+						DataType: telem.DataType("test_19"),
+						Value:    20.5,
+						Name:     "test_21",
 					},
 				},
 			},
@@ -579,6 +583,7 @@ func FuzzDecodeReadChannel(f *testing.F) {
 			DataType:        new(telem.DataType("test_3")),
 			Calibrated:      false,
 			Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+			Raw:             new(scale.RawReadings{Channel: channel.Key(8)}),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -635,18 +640,19 @@ func FuzzDecodeReadConfig(f *testing.F) {
 					DataType:        new(telem.DataType("test_9")),
 					Calibrated:      false,
 					Scale:           new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
+					Raw:             new(scale.RawReadings{Channel: channel.Key(14)}),
 				}},
 			},
 			StartupParameters: []v4.SlaveStartupParameters{
 				{
-					Device: new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+					Device: new(slave.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
 					Parameters: []v4.StartupParameter{
 						{
-							Index:    16,
-							SubIndex: 17,
-							DataType: telem.DataType("test_17"),
-							Value:    18.5,
-							Name:     "test_19",
+							Index:    18,
+							SubIndex: 19,
+							DataType: telem.DataType("test_19"),
+							Value:    20.5,
+							Name:     "test_21",
 						},
 					},
 				},

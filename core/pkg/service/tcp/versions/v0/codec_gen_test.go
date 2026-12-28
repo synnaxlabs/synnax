@@ -61,30 +61,31 @@ var _ = Describe("Codec", func() {
 										Channel:  channel.Key(15),
 										DataType: new(telem.DataType("test_15")),
 										Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
+										Raw:      new(scale.RawReadings{}),
 									},
 								},
 							},
 						},
 						StartRequest: new(icd.WriteMessage{
-							Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812"),
+							Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567813"),
 							Bindings: []icd.WriteBinding{
 								{Variant: icd.ChannelWriteBinding{
 									WriteBaseBinding: icd.WriteBaseBinding{
-										Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
+										Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"),
 									},
-									Channel:  channel.Key(22),
-									DataType: new(telem.DataType("test_22")),
+									Channel:  channel.Key(23),
+									DataType: new(telem.DataType("test_23")),
 								}},
 							},
 						}),
 						Requests: []bus.Request{
 							{
-								Key: "test_24",
+								Key: "test_25",
 								Message: icd.WriteMessage{
-									Message:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"),
+									Message:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"),
 									Bindings: []icd.WriteBinding{{Variant: icd.ChannelWriteBinding{}}},
 								},
-								Rate: telem.Rate(28.5),
+								Rate: telem.Rate(29.5),
 							},
 						},
 					},
@@ -187,30 +188,31 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 								Channel:  channel.Key(15),
 								DataType: new(telem.DataType("test_15")),
 								Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
+								Raw:      new(scale.RawReadings{}),
 							},
 						},
 					},
 				},
 				StartRequest: new(icd.WriteMessage{
-					Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812"),
+					Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567813"),
 					Bindings: []icd.WriteBinding{
 						{Variant: icd.ChannelWriteBinding{
 							WriteBaseBinding: icd.WriteBaseBinding{
-								Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
+								Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"),
 							},
-							Channel:  channel.Key(22),
-							DataType: new(telem.DataType("test_22")),
+							Channel:  channel.Key(23),
+							DataType: new(telem.DataType("test_23")),
 						}},
 					},
 				}),
 				Requests: []bus.Request{
 					{
-						Key: "test_24",
+						Key: "test_25",
 						Message: icd.WriteMessage{
-							Message:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"),
+							Message:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"),
 							Bindings: []icd.WriteBinding{{Variant: icd.ChannelWriteBinding{}}},
 						},
-						Rate: telem.Rate(28.5),
+						Rate: telem.Rate(29.5),
 					},
 				},
 			},
@@ -294,30 +296,31 @@ func FuzzDecodeReadConfig(f *testing.F) {
 									Channel:  channel.Key(15),
 									DataType: new(telem.DataType("test_15")),
 									Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
+									Raw:      new(scale.RawReadings{}),
 								},
 							},
 						},
 					},
 					StartRequest: new(icd.WriteMessage{
-						Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812"),
+						Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567813"),
 						Bindings: []icd.WriteBinding{
 							{Variant: icd.ChannelWriteBinding{
 								WriteBaseBinding: icd.WriteBaseBinding{
-									Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
+									Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"),
 								},
-								Channel:  channel.Key(22),
-								DataType: new(telem.DataType("test_22")),
+								Channel:  channel.Key(23),
+								DataType: new(telem.DataType("test_23")),
 							}},
 						},
 					}),
 					Requests: []bus.Request{
 						{
-							Key: "test_24",
+							Key: "test_25",
 							Message: icd.WriteMessage{
-								Message:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781a"),
+								Message:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781b"),
 								Bindings: []icd.WriteBinding{{Variant: icd.ChannelWriteBinding{}}},
 							},
-							Rate: telem.Rate(28.5),
+							Rate: telem.Rate(29.5),
 						},
 					},
 				},

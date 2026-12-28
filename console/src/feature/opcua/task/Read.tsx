@@ -230,7 +230,7 @@ const TaskForm: FC = createForm<ReadChannel>({
   convertNodeToChannel,
   getChannelKeyAndID,
   contextMenuItems: Task.readChannelContextMenuItem,
-  getScalePath: (channel) => channel.scale,
+  getScaling: ({ scale, raw }) => ({ path: scale, rawPath: raw }),
   children: timeItem,
   resolve,
   timed: true,
@@ -358,5 +358,6 @@ export const Read = Task.wrapForm({
   schemas: READ_SCHEMAS,
   deployConfigZ: deployReadConfigZ,
   onConfigure,
+  inputs: ({ channels }) => Task.readInputs(channels),
   useRedeployTooltip,
 });

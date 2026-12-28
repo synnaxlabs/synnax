@@ -371,7 +371,7 @@ Resistance struct {
     @go marshal
 }
 
-BaseAIChannel struct extends Scaled {
+BaseAIChannel struct extends ScaledInput {
     key      string = create {
         @doc value "uniquely identifies the channel within the task."
         @key
@@ -804,7 +804,7 @@ ZIndex struct {
     @go marshal
 }
 
-BaseCIChannel struct extends Scaled {
+BaseCIChannel struct extends ScaledInput {
     key      string = create {
         @doc value "uniquely identifies the channel within the task."
         @key
@@ -1391,4 +1391,13 @@ Scaled struct {
     @go marshal
     @py hand
     @py include "client/py/synnax/ni/scaled"
+}
+
+ScaledInput struct extends Scaled {
+    raw scale.RawReadings? {
+        @doc value "says where the task saves the readings, if it does."
+    }
+
+    @doc value  "holds the scale of an input and where its readings are saved."
+    @go marshal
 }

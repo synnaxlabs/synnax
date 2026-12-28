@@ -74,6 +74,7 @@ export const createRead = <D extends FormDevice, Config extends ConfigZ<ReadConf
     Content,
     configure: async (client, { entries }, dev) =>
       await ICD.configureEntries(client, entries, dev, dev.read),
+    inputs: ({ entries }) => ICD.readInputs(entries),
     useRedeployTooltip,
   });
 };
