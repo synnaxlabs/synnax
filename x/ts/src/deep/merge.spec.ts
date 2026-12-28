@@ -101,6 +101,12 @@ describe("deepMerge", () => {
       const schema = z.object({ a: z.number(), b: z.object({ c: z.number() }) });
       expect(deep.overrideValidItems(base, override, schema)).toEqual(expected);
     });
+    it("should replace a class instance whole", () => {
+      const date = new Date(5);
+      const schema = z.object({ date: z.date() });
+      const out = deep.overrideValidItems({ date: new Date(1) }, { date }, schema);
+      expect(out.date).toEqual(date);
+    });
   });
   it("should work correctly with refinements", () => {
     const base = {

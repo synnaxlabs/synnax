@@ -59,14 +59,14 @@ const mergeValidFields = (base: any, override: any, schema: any): any => {
       }
       shape = shape.def?.shape;
     }
-    if (narrow.isObject(value) && schema?.shape?.[key] != null)
+    if (narrow.isPlainObject(value) && schema?.shape?.[key] != null)
       out[key] = mergeValidFields(out[key] || {}, value, schema.shape[key]);
   }
   return out;
 };
 
 /**
- * Writes each field of the override that the schema accepts over the base. Nested
+ * Writes each field of the override that the schema accepts over the base. Nested plain
  * objects merge field by field.
  *
  * @returns the merged value. The base and its nested objects stay unchanged.
