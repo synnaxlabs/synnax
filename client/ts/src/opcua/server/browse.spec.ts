@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { caseconv, DataType, id, uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { NotFoundError } from "@/index";
@@ -57,7 +58,7 @@ const createScan = async (): Promise<{
   const rack = await client.racks.create({ name: "opcua-browse-test" });
   const server = await client.opcua.servers.create({
     rack: rack.key,
-    name: "PLC",
+    name: uniqueName("PLC"),
     connection: { endpoint: "opc.tcp://localhost:4840" },
   });
   const scan = await client.tasks.create({
@@ -142,7 +143,7 @@ describe("OPC UA server browse", () => {
     const rack = await client.racks.create({ name: "opcua-browse-test" });
     const server = await client.opcua.servers.create({
       rack: rack.key,
-      name: "PLC",
+      name: uniqueName("PLC"),
       connection: { endpoint: "opc.tcp://localhost:4840" },
     });
     await expect(client.opcua.servers.browse(server)).rejects.toThrow(NotFoundError);
