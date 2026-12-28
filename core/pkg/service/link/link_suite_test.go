@@ -29,7 +29,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
-	xtime "github.com/synnaxlabs/x/time"
 )
 
 func TestLink(t *testing.T) {
@@ -58,7 +57,6 @@ func openServices(
 	stat *status.Service,
 	racks *rack.Service,
 	sigs *signals.Provider,
-	clock xtime.Clock,
 	cfgs ...link.ServiceConfig,
 ) services {
 	GinkgoHelper()
@@ -67,7 +65,6 @@ func openServices(
 		Status:  stat,
 		Access:  new(rbac.Service),
 		Signals: sigs,
-		Clock:   clock,
 	}
 	for _, c := range cfgs {
 		cfg = cfg.Override(c)

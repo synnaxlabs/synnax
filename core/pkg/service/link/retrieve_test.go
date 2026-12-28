@@ -30,7 +30,7 @@ var _ = Describe("Retrieve", func() {
 	BeforeEach(func(ctx SpecContext) {
 		env := racktestutil.OpenServices(ctx)
 		db = env.DB
-		s := openServices(ctx, db, env.Status, env.Rack, nil, nil)
+		s := openServices(ctx, db, env.Status, env.Rack, nil)
 		svc = s.link
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			apiKey := s.createSecret(ctx, tx)

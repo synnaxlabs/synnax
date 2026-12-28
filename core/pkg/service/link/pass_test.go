@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
+	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -149,7 +150,7 @@ func (g *guestSessions) bind(c *runningCore, mux *http.ServeMux) {
 }
 
 var _ = Describe("Pass", func() {
-	const secret = "sys_the-token-of-alice"
+	const login = "sys_of-alice"
 	var (
 		a, b  *runningCore
 		key   link.Key
@@ -160,6 +161,7 @@ var _ = Describe("Pass", func() {
 		address string
 	)
 	echo := func(w http.ResponseWriter, r *http.Request) {
+		GinkgoHelper()
 		defer GinkgoRecover()
 		MustSucceed(w.Write(MustSucceed(httputil.DumpRequest(r, true))))
 	}
@@ -206,17 +208,10 @@ var _ = Describe("Pass", func() {
 			ctx, method, address+path, strings.NewReader(body),
 		))
 	}
-	// answer is an answer of Core B, read to its end.
-	type answer struct {
-		*http.Response
-		body string
-	}
-	send := func(req *http.Request) answer {
+	send := func(req *http.Request) httptestutil.Response {
 		GinkgoHelper()
 		// The default client follows a redirect.
-		res := MustSucceed(http.DefaultTransport.RoundTrip(req))
-		defer func() { Expect(res.Body.Close()).To(Succeed()) }()
-		return answer{Response: res, body: string(MustSucceed(io.ReadAll(res.Body)))}
+		return MustSucceed(httptestutil.Send(http.DefaultTransport.RoundTrip, req))
 	}
 	// refusal returns the error that a call to path gets.
 	refusal := func(ctx context.Context, path string) error {
@@ -224,7 +219,7 @@ var _ = Describe("Pass", func() {
 		got := send(newRequest(ctx, http.MethodPost, path, ""))
 		Expect(got.StatusCode).To(Equal(http.StatusBadRequest))
 		var payload errors.Payload
-		Expect(json.Codec.Decode([]byte(got.body), &payload)).To(Succeed())
+		Expect(json.Codec.Decode(got.Body, &payload)).To(Succeed())
 		return errors.NewCodec(
 			link.ErrorProvider(),
 			validate.ErrorProvider(),
@@ -233,7 +228,7 @@ var _ = Describe("Pass", func() {
 			freighter.ErrorProvider(),
 		).Decode(payload)
 	}
-	call := func(ctx context.Context) answer {
+	call := func(ctx context.Context) httptestutil.Response {
 		GinkgoHelper()
 		return send(newRequest(ctx, http.MethodPost, "channel/retrieve", "{}"))
 	}
@@ -256,10 +251,9 @@ var _ = Describe("Pass", func() {
 			}
 		}
 		dialer := &ws.Dialer{Subprotocols: []string{"synnax.v1"}}
-		c, _, err := fhttptestutil.Dial(
+		c, _ := MustSucceed2(fhttptestutil.Dial(
 			ctx, dialer, "ws"+strings.TrimPrefix(address, "http")+"frame/stream", nil,
-		)
-		Expect(err).ToNot(HaveOccurred())
+		))
 		DeferCleanup(func() {
 			Expect(c.Close()).To(Or(Succeed(), MatchError(ContainSubstring("closed"))))
 		})
@@ -279,7 +273,7 @@ var _ = Describe("Pass", func() {
 			req.Header.Set("Content-Type", "text/csv")
 			got := send(req)
 			Expect(got.StatusCode).To(Equal(http.StatusOK))
-			Expect(got.body).To(SatisfyAll(
+			Expect(string(got.Body)).To(SatisfyAll(
 				HavePrefix("PUT /api/v1/a%2Fb/c%20d?x=1&y=%2F HTTP/1.1\r\n"),
 				ContainSubstring("Content-Type: text/csv\r\n"),
 				HaveSuffix("the body"),
@@ -290,27 +284,27 @@ var _ = Describe("Pass", func() {
 			func(ctx SpecContext, put func(*http.Request)) {
 				req := newRequest(ctx, http.MethodGet, "file", "")
 				put(req)
-				Expect(send(req).body).To(SatisfyAll(
+				Expect(string(send(req).Body)).To(SatisfyAll(
 					ContainSubstring("Authorization: Bearer guest-"),
-					Not(ContainSubstring(secret)),
+					Not(ContainSubstring(login)),
 				))
 			},
 			Entry("from a header", func(r *http.Request) {
-				r.Header.Set("Authorization", "Bearer "+secret)
+				r.Header.Set("Authorization", "Bearer "+login)
 			}),
 			Entry("from a cookie", func(r *http.Request) {
-				r.Header.Add("Cookie", "synnax-session-9090="+secret)
+				r.Header.Add("Cookie", "synnax-session-9090="+login)
 			}),
 			Entry("from a subprotocol", func(r *http.Request) {
 				r.Header.Set(
-					"Sec-WebSocket-Protocol", "synnax.v1, synnax.token."+secret,
+					"Sec-WebSocket-Protocol", "synnax.v1, synnax.token."+login,
 				)
 			}),
 			Entry("from a query param", func(r *http.Request) {
-				r.URL.RawQuery = "freighterctxauthorization=Bearer%20" + secret
+				r.URL.RawQuery = "freighterctxauthorization=Bearer%20" + login
 			}),
 			Entry("from a cookie in a query param", func(r *http.Request) {
-				r.URL.RawQuery = "freighterctxCookie=synnax-session-9090%3D" + secret
+				r.URL.RawQuery = "freighterctxCookie=synnax-session-9090%3D" + login
 			}),
 		)
 
@@ -360,7 +354,7 @@ var _ = Describe("Pass", func() {
 			}
 			got := send(newRequest(ctx, http.MethodGet, "file", ""))
 			Expect(got.StatusCode).To(Equal(http.StatusFound))
-			Expect(got.body).To(Equal("<script>act()</script>"))
+			Expect(string(got.Body)).To(Equal("<script>act()</script>"))
 			delete(got.Header, "Date")
 			Expect(got.Header).To(Equal(http.Header{
 				"Content-Type":            {"text/html"},
@@ -379,15 +373,27 @@ var _ = Describe("Pass", func() {
 				<-release
 				MustSucceed(io.WriteString(w, "second"))
 			}
-			res := MustSucceed(http.DefaultTransport.RoundTrip(
+			// read returns what came before release closed, and what came after.
+			read := func(req *http.Request) (first, rest []byte, err error) {
+				res, err := http.DefaultTransport.RoundTrip(req)
+				if err != nil {
+					return nil, nil, err
+				}
+				defer func() { err = errors.Combine(err, res.Body.Close()) }()
+				first = make([]byte, len("first"))
+				_, err = io.ReadFull(res.Body, first)
+				close(release)
+				if err != nil {
+					return nil, nil, err
+				}
+				rest, err = io.ReadAll(res.Body)
+				return first, rest, err
+			}
+			first, rest := MustSucceed2(read(
 				newRequest(ctx, http.MethodGet, "file", ""),
 			))
-			defer func() { Expect(res.Body.Close()).To(Succeed()) }()
-			first := make([]byte, 5)
-			MustSucceed(io.ReadFull(res.Body, first))
 			Expect(string(first)).To(Equal("first"))
-			close(release)
-			Expect(io.ReadAll(res.Body)).To(BeEquivalentTo("second"))
+			Expect(string(rest)).To(Equal("second"))
 		})
 
 		It("Should hold an error of the other Core unchanged", func(ctx SpecContext) {

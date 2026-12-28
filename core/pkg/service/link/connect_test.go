@@ -163,6 +163,27 @@ func openCore(ctx SpecContext, name string) *runningCore {
 		createUser(ctx, tx, c.user)
 		return c.core.NewWriter(tx).Rename(ctx, name)
 	})).To(Succeed())
+	mux := c.routes(name)
+	c.server = httptest.NewUnstartedServer(mux)
+	c.line = &cuttable{Listener: c.server.Listener}
+	c.server.Listener = c.line
+	c.server.Start()
+	DeferCleanup(c.server.Close)
+	linked := &http.Server{Handler: mux, ReadHeaderTimeout: time.Minute}
+	served := make(chan error, 1)
+	go func() { served <- linked.Serve(c.link.Listener()) }()
+	DeferCleanup(func() {
+		Expect(linked.Close()).To(Succeed())
+		Eventually(served).Should(Receive(Or(
+			MatchError(http.ErrServerClosed), MatchError(net.ErrClosed),
+		)))
+	})
+	return c
+}
+
+// routes returns the routes of c, the Core with the given name.
+func (c *runningCore) routes(name string) http.Handler {
+	GinkgoHelper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/connectivity/check", c.check)
 	mux.HandleFunc("POST /api/v1/auth/session/create", c.logIn)
@@ -179,21 +200,7 @@ func openCore(ctx SpecContext, name string) *runningCore {
 		case <-r.Context().Done():
 		}
 	})
-	c.server = httptest.NewUnstartedServer(mux)
-	c.line = &cuttable{Listener: c.server.Listener}
-	c.server.Listener = c.line
-	c.server.Start()
-	DeferCleanup(c.server.Close)
-	linked := &http.Server{Handler: mux, ReadHeaderTimeout: time.Minute}
-	served := make(chan error, 1)
-	go func() { served <- linked.Serve(c.link.Listener()) }()
-	DeferCleanup(func() {
-		Expect(linked.Close()).To(Succeed())
-		Eventually(served).Should(Receive(Or(
-			MatchError(http.ErrServerClosed), MatchError(net.ErrClosed),
-		)))
-	})
-	return c
+	return mux
 }
 
 func (*runningCore) respond(w http.ResponseWriter, code int, body any) {
