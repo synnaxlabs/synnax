@@ -304,10 +304,8 @@ var _ = Describe("Handle", func() {
 				},
 			)
 
-			// Only a race of the waiting syncs with the mark finds a mark that comes
-			// too
-			// late, so the spec tries often, and the reads keep the lock of the budget
-			// busy.
+			// Only a race with the waiting syncs shows a mark that comes too late, so
+			// the spec tries often, and the reads keep the lock of the budget busy.
 			It("Should not sync a handle again when many syncs wait for a failed one",
 				func() {
 					busy := MustSucceed(newBudget(2).Create(fs, "busy.seg"))
