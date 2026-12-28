@@ -26,7 +26,6 @@ apibus
 apicalculation
 apicertificate
 apichannel
-apicleanup
 apicolor
 apicontrol
 apicontroller
@@ -54,6 +53,7 @@ apirack
 apiranger
 apiremote
 apiresource
+apiretention
 apirole
 apiscale
 apischematic
@@ -170,7 +170,6 @@ ches
 choco
 cigps
 ckpt
-cleanupruntime
 clks
 closability
 closables
@@ -789,6 +788,7 @@ respan
 retarget
 retargeted
 retargets
+retentionruntime
 rigetti
 rngs
 rnode
@@ -909,12 +909,12 @@ suspendable
 svcarc
 svcauth
 svcchannel
-svccleanup
 svccontroller
 svcdevice
 svcframer
 svclayer
 svcnode
+svcretention
 svcs
 svcscale
 svcserver
