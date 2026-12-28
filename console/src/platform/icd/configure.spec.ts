@@ -442,6 +442,20 @@ describe("planMessage", () => {
     expect(plan.fields[0].dataType).toBe("string");
   });
 
+  it("should drop the raw readings of a field that no longer holds numbers", async () => {
+    const raw = { channel: 5 };
+    const text = createBound({ note: 0 }, undefined, { type: "string" });
+    text.source.messages[0].bindings[0].raw = raw;
+    const number = createBound({ count: 0 }, undefined, { type: "integer" });
+    number.source.messages[0].bindings[0].raw = raw;
+    const [dropped, kept] = [
+      await planMessage(text, uniqueName("src")),
+      await planMessage(number, uniqueName("src")),
+    ];
+    expect(dropped.fields[0].binding.raw).toBeUndefined();
+    expect(kept.fields[0].binding.raw).toEqual(raw);
+  });
+
   it("should plan a new channel when the stored channel was deleted", async () => {
     const prefix = uniqueName("src");
     const old = await client.channels.create({

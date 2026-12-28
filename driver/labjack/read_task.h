@@ -134,6 +134,8 @@ struct InputChan {
     const synnax::channel::Key synnax_key;
     /// @brief the scale of the readings, if any.
     std::optional<synnax::scale::Key> scale;
+    /// @brief where the task saves the readings, if it does.
+    std::optional<synnax::scale::RawReadings> raw;
 
     explicit InputChan(const ::synnax::labjack::BaseReadChannel &cfg):
         enabled(!cfg.disabled), port(cfg.port), synnax_key(cfg.channel) {}
@@ -201,6 +203,7 @@ struct ThermocoupleChan final : InputChan {
                                       "NaN until the voltage is in range.",
         } {
         this->scale = cfg.scale;
+        this->raw = cfg.raw;
     }
 
     /// @brief returns the register that reads the CJC on the model. A T8 has a
@@ -288,6 +291,7 @@ struct AIChan final : InputChan {
     explicit AIChan(const ::synnax::labjack::AnalogReadChannel &cfg):
         InputChan(cfg), range(cfg.range), neg_chan(cfg.neg_chan.value_or(LJM_GND)) {
         this->scale = cfg.scale;
+        this->raw = cfg.raw;
     }
 
     x::errors::Error apply(
@@ -492,9 +496,15 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         this->inputs.reserve(this->channels.size());
         for (size_t i = 0; i < this->channels.size(); ++i)
             this->inputs.push_back(
-                {.ch = std::move(sy_channels[i]), .scale = this->channels[i]->scale}
+                {.ch = std::move(sy_channels[i]),
+                 .scale = this->channels[i]->scale,
+                 .raw = this->channels[i]->raw}
             );
-        if (const auto scale_err = common::bind_curves(client->scales, this->inputs)) {
+        if (const auto scale_err = common::bind_inputs(
+                client->channels,
+                client->scales,
+                this->inputs
+            )) {
             parser.field_err("channels", scale_err.data());
             return;
         }

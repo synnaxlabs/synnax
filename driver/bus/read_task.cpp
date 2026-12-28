@@ -100,7 +100,11 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     auto [claim, claim_err] = claims.claim(device, task);
     if (claim_err) return {common::ConfigureResult{}, claim_err};
     auto bound = resources.inputs_of(entries);
-    if (const auto err = common::bind_curves(ctx->client->scales, bound))
+    if (const auto err = common::bind_inputs(
+            ctx->client->channels,
+            ctx->client->scales,
+            bound
+        ))
         return {common::ConfigureResult{}, err};
     return {
         common::ConfigureResult{

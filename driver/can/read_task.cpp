@@ -207,7 +207,11 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     );
     if (requester_err) return {common::ConfigureResult{}, requester_err};
     auto bound = resources.inputs_of(entries);
-    if (const auto err = common::bind_curves(ctx->client->scales, bound))
+    if (const auto err = common::bind_inputs(
+            ctx->client->channels,
+            ctx->client->scales,
+            bound
+        ))
         return {common::ConfigureResult{}, err};
     return {
         common::ConfigureResult{

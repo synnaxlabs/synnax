@@ -80,8 +80,8 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
   const overlapping = useOverlaps(path.config.channels, itemKey);
   const planned = Task.usePlannedName(ch.key);
   const [scaling, setScaling] = useState(false);
-  const scalePath = isVariableDensityReadChannel(ch)
-    ? deep.variant(entry, "type", ch.type).scale
+  const scalable = isVariableDensityReadChannel(ch)
+    ? deep.variant(entry, "type", ch.type)
     : undefined;
   const defaultName =
     planned ??
@@ -124,8 +124,12 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
         )}
       </List.Cell>
       <List.Cell>
-        {scalePath != null && (
-          <Scale.Toggle path={scalePath} open={scaling} onOpenChange={setScaling} />
+        {scalable != null && (
+          <Scale.Toggle
+            path={scalable.scale}
+            open={scaling}
+            onOpenChange={setScaling}
+          />
         )}
       </List.Cell>
     </Task.Views.ListChannelItem>
@@ -133,11 +137,14 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
   return (
     <>
       {item}
-      {scaling && scalePath != null && (
+      {scaling && scalable != null && (
         <Scale.Drawer
-          path={scalePath}
+          path={scalable.scale}
+          rawPath={scalable.raw}
           channel={ch.channel}
-          defaultName={defaultName ?? ""}
+          defaultName={
+            planned ?? (primitive.isNonZero(ch.name) ? ch.name : (defaultName ?? ""))
+          }
           channels={path.config.channels}
         />
       )}
@@ -147,7 +154,6 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
 
 const createMapChannel = (type: ReadChannel["type"], address: number): ReadChannel => ({
   ...READ_CHANNEL_SCHEMAS[type].parse({ type, address }),
-  ...Task.READ_CHANNEL_OVERRIDE,
   key: id.create(),
 });
 
@@ -303,5 +309,6 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "modbus_read",
   onConfigure,
+  inputs: ({ channels }) => Task.readInputs(channels),
   useRedeployTooltip,
 });

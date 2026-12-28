@@ -1015,7 +1015,10 @@ class ReadingSource final : public Source {
     size_t reads = 0;
 
     [[nodiscard]] synnax::framer::WriterConfig writer_config() const override {
-        return synnax::framer::WriterConfig();
+        return one_group_writer_config(
+            {this->input.ch},
+            synnax::framer::WriterMode::PersistStream
+        );
     }
 
     [[nodiscard]] std::vector<Input> inputs() const override { return {this->input}; }
@@ -1105,6 +1108,55 @@ TEST(TestCommonReadTask, testScalesThenTaresThenConverts) {
     EXPECT_EQ(writes.at(0).at<std::int16_t>(1, 0), 0);
     EXPECT_EQ(writes.at(1).at<std::int16_t>(1, 0), 4);
     EXPECT_EQ(writes.at(2).at<std::int16_t>(1, 0), 1);
+}
+
+/// @brief it should save a reading before the scale and the tare, in the time group of
+/// the channel, for a frame with a temporary read error too.
+TEST(TestCommonReadTask, testSavesReadingsBeforeTheScaleAndTheTare) {
+    x::breaker::Breaker cancel;
+    const auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
+    synnax::task::Task t;
+    t.key = x::uuid::create();
+    const auto ctx = create_context();
+    auto breaker_config = x::breaker::default_config("raw");
+    breaker_config.base_interval = x::telem::MILLISECOND;
+    ReadTask read_task(
+        t,
+        ctx,
+        breaker_config,
+        std::make_unique<ReadingSource>(
+            Input{
+                .ch = {.key = 1, .name = "PT-1", .data_type = x::telem::FLOAT32_T},
+                .curve = x::curve::LinearCurve{.slope = 10, .offset = 1},
+                .raw_ch =
+                    synnax::channel::Channel{
+                        .key = 2,
+                        .name = "PT-1_raw",
+                        .data_type = x::telem::FLOAT64_T,
+                    },
+            },
+            std::vector<std::pair<double, x::errors::Error>>{
+                {0.5, errors::TEMPORARY_HARDWARE_ERROR},
+                {0.75, x::errors::NIL},
+            }
+        ),
+        factory
+    );
+    synnax::task::Command tare{.type = "tare"};
+    read_task.exec(tare, cancel);
+    read_task.start("start_cmd", cancel);
+    x::defer::defer stop([&] { read_task.stop("", false); });
+    ASSERT_EVENTUALLY_GE(factory->writes->size(), 2);
+    read_task.stop("stop_cmd", true);
+    using Keys = std::vector<synnax::channel::Key>;
+    EXPECT_EQ(factory->config.channels, (Keys{1, 2}));
+    EXPECT_EQ(factory->config.time_groups, (std::vector<Keys>{{1, 2}}));
+    EXPECT_EQ(factory->config.data_types.at(2), x::telem::FLOAT64_T);
+    const auto &writes = *factory->writes;
+    EXPECT_EQ(writes.at(0).at<float>(1, 0), 0);
+    EXPECT_EQ(writes.at(0).at<double>(2, 0), 0.5);
+    EXPECT_EQ(writes.at(1).at<float>(1, 0), 2.5F);
+    EXPECT_EQ(writes.at(1).at<double>(2, 0), 0.75);
 }
 
 /// @brief it should warn while the task runs that an integer channel drops the fraction
