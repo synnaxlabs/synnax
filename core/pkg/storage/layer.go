@@ -346,20 +346,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		}
 	}
 
-	cache, cacheCloser, err := openPebbleCache(cfg)
-	if !ok(err, cacheCloser) {
+	if err = l.openMetadata(cfg, kvFS, ok); !ok(err, nil) {
 		return nil, err
 	}
-
-	if l.KV, err = openKV(cfg, kvFS, cache); !ok(err, l.KV) {
-		return nil, err
-	}
-	l.Gorp = gorp.Wrap(
-		l.KV,
-		gorp.WithCodec(encoding.NewDecodeFallbackCodec(orc.Codec, msgpack.Codec)),
-		gorp.WithInstrumentation(cfg.Child("gorp")),
-		gorp.WithWaitWarning(cfg.GorpWaitWarning),
-	)
 
 	ts, err = openOrRepairTS(ctx, cfg, tsFS, l.KV, backups, update)
 	if !ok(err, nil) {
@@ -687,6 +676,29 @@ func (cfg LayerConfig) report(err error) {
 	if cfg.ErrorHandler != nil {
 		cfg.ErrorHandler(err)
 	}
+}
+
+// openMetadata opens the key-value store of cfg on fs and the Gorp DB over it. It gives
+// ok the closer of each part that it opens, and stops when ok returns false.
+func (s *Layer) openMetadata(
+	cfg LayerConfig,
+	fs vfs.FS,
+	ok func(err error, c io.Closer) bool,
+) error {
+	cache, cacheCloser, err := openPebbleCache(cfg)
+	if !ok(err, cacheCloser) {
+		return err
+	}
+	if s.KV, err = openKV(cfg, fs, cache); !ok(err, s.KV) {
+		return err
+	}
+	s.Gorp = gorp.Wrap(
+		s.KV,
+		gorp.WithCodec(encoding.NewDecodeFallbackCodec(orc.Codec, msgpack.Codec)),
+		gorp.WithInstrumentation(cfg.Child("gorp")),
+		gorp.WithWaitWarning(cfg.GorpWaitWarning),
+	)
+	return nil
 }
 
 // openOrRepairTS opens the time-series data of cfg on fs. When Cesium refuses it, it
