@@ -10,6 +10,7 @@
 package ni_test
 
 import (
+	"context"
 	"encoding/json/v2"
 	"maps"
 	"math"
@@ -26,6 +27,7 @@ import (
 	v2 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -490,6 +492,85 @@ var _ = Describe("Service", func() {
 				To(MatchError(ContainSubstring("must be less than or equal to 31")))
 		})
 	})
+
+	Describe("Scales", func() {
+		var key scale.Key
+		BeforeEach(func(ctx SpecContext) {
+			key = MustSucceed(scaletestutil.Create(ctx, db, scales, "V"))
+		})
+		set := func(ctx context.Context, value any, path ...string) {
+			GinkgoHelper()
+			Expect(scaletestutil.Set(ctx, db, scales, key, value, path...)).
+				To(Succeed())
+		}
+		create := func(
+			ctx context.Context, store config.Store, chs ...any,
+		) task.Key {
+			GinkgoHelper()
+			return MustSucceed(
+				tasks.Create(ctx, store, msgpack.EncodedJSON{"channels": chs}),
+			)
+		}
+		input := func(typ string, disabled bool) map[string]any {
+			return map[string]any{
+				"key": "in", "type": typ, "port": 3,
+				"scale": key, "disabled": disabled,
+			}
+		}
+
+		DescribeTable("Should change the config hash with the curve that an enabled "+
+			"channel uses",
+			func(ctx SpecContext, store func() config.Store, typ string) {
+				used := create(ctx, store(), input(typ, false))
+				unused := create(ctx, store(), input(typ, true))
+				before := MustSucceed(store().Hash(ctx, db, used))
+				beforeUnused := MustSucceed(store().Hash(ctx, db, unused))
+				set(ctx, "Renamed "+uuid.New().String(), "name")
+				Expect(store().Hash(ctx, db, used)).To(Equal(before))
+				set(ctx, 250, "curve", "slope")
+				Expect(store().Hash(ctx, db, used)).ToNot(Equal(before))
+				Expect(store().Hash(ctx, db, unused)).To(Equal(beforeUnused))
+			},
+			Entry(
+				"analog", func() config.Store { return svc.AnalogRead }, "ai_voltage",
+			),
+			Entry(
+				"counter",
+				func() config.Store { return svc.CounterRead },
+				"ci_frequency",
+			),
+		)
+
+		DescribeTable("Should refuse the start of a task that reads in another unit",
+			func(
+				ctx SpecContext,
+				store func() config.Store,
+				typ, unit, message string,
+			) {
+				set(ctx, unit, "input_unit")
+				key := create(ctx, store(), input(typ, false))
+				Expect(store().Check(ctx, db, key)).To(Succeed())
+				set(ctx, "psi", "input_unit")
+				Expect(store().Check(ctx, db, key)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message)),
+				))
+			},
+			Entry("a voltage",
+				func() config.Store { return svc.AnalogRead },
+				"ai_voltage", "V", "ai3 reads in V, but its scale",
+			),
+			Entry("a current",
+				func() config.Store { return svc.AnalogRead },
+				"ai_current", "A", "ai3 reads in A, but its scale",
+			),
+			Entry("a frequency",
+				func() config.Store { return svc.CounterRead },
+				"ci_frequency", "Hz", "ctr3 reads in Hz, but its scale",
+			),
+		)
+	})
+
 	Describe("Explicit zeros", func() {
 		It("Should keep a linear custom scale slope of 0", func(ctx SpecContext) {
 			key := MustSucceed(tasks.Create(ctx, svc.AnalogWrite, msgpack.EncodedJSON{

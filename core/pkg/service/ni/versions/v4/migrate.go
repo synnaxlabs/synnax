@@ -234,9 +234,9 @@ func MigrateCounterReadConfig(
 	return cfg, nil
 }
 
-// MigrateAIChannel gives a channel that had a custom scale the units and the range of
-// its
-// reading. The scale itself goes to the inline scales of the config.
+// MigrateAIChannel lifts a v3 analog input channel to v4. A channel that had a custom
+// scale takes the units and the range of its reading, and its scale goes to the inline
+// scales of the config.
 func MigrateAIChannel(ctx context.Context, old v3.AIChannel) (AIChannel, error) {
 	ch, err := autoMigrateAIChannel(ctx, old)
 	if err != nil {
@@ -248,7 +248,7 @@ func MigrateAIChannel(ctx context.Context, old v3.AIChannel) (AIChannel, error) 
 
 // MigrateCIChannel lifts a v3 counter input channel to v4. A frequency or period
 // measurement time in seconds becomes a span of at least 1 ns, and one that is not a
-// positive number takes the default.
+// positive number takes the default. A custom scale moves as in MigrateAIChannel.
 func MigrateCIChannel(ctx context.Context, old v3.CIChannel) (CIChannel, error) {
 	ch, err := autoMigrateCIChannel(ctx, old)
 	if err != nil {
