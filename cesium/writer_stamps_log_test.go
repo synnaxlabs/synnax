@@ -1436,13 +1436,11 @@ var _ = Describe("A Sync of a writer of data against an idle clock", func() {
 				DataType: telem.Int64T,
 			})
 		}
-		// A bounded writer, so that a writer of data can take the clock beside it.
 		clock = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Types:    testutil.Types(chs...),
 			Clock:    idx,
 			Channels: []cesium.ChannelKey{idx, src},
 			Start:    telem.SecondTS,
-			Bounded:  true,
 		}))
 		stamps := make([]telem.TimeStamp, 2000)
 		for i := range stamps {

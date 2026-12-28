@@ -2733,11 +2733,15 @@ var _ = Describe("Writer Behavior", func() {
 					Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
 				})
 
-				It(
+				DescribeTable(
 					"Should refuse a series of a clock that the writer does not write, and "+
 						"store nothing after the samples before it",
-					func(ctx SpecContext) {
+					func(ctx SpecContext, skipped bool) {
 						stored := GenerateChannelKey()
+						var skip func(cesium.ChannelKey) bool
+						if skipped {
+							skip = skipping(stored)
+						}
 						chs := withIndex(stored, data, telem.Float32T)
 						clock := openFrom(ctx, db, stored, 10, chs, stored)
 						MustSucceed2(clock.Write(ctx, telem.UnaryFrame(
@@ -2751,6 +2755,14 @@ var _ = Describe("Writer Behavior", func() {
 							data,
 							telem.NewSeriesV[float32](1, 2),
 						), nil))
+						// The writer does not see a series that the frame excludes.
+						mustWrite(ctx, w, telem.MultiFrame(
+							[]cesium.ChannelKey{stored, data},
+							[]telem.Series{
+								telem.NewSeriesSecondsTSV(20),
+								telem.NewSeriesV[float32](3),
+							},
+						).ExcludeKeys([]cesium.ChannelKey{stored}))
 						mustCommit(ctx, w)
 						refused := SatisfyAll(
 							MatchError(validate.ErrValidation),
@@ -2764,9 +2776,9 @@ var _ = Describe("Writer Behavior", func() {
 							[]cesium.ChannelKey{stored, data},
 							[]telem.Series{
 								telem.NewSeriesSecondsTSV(20),
-								telem.NewSeriesV[float32](3),
+								telem.NewSeriesV[float32](4),
 							},
-						), nil)).Error().To(refused)
+						), skip)).Error().To(refused)
 						Expect(w.Close(ctx)).To(refused)
 						fr := MustSucceed(
 							db.Read(ctx, telem.TimeRangeMax, stored, data),
@@ -2775,8 +2787,10 @@ var _ = Describe("Writer Behavior", func() {
 							10*telem.SecondTS, 11*telem.SecondTS, 12*telem.SecondTS,
 						)))
 						Expect(fr.Get(data).Series).
-							To(ConsistOf(MatchSeriesDataV[float32](1, 2)))
+							To(ConsistOf(MatchSeriesDataV[float32](1, 2, 3)))
 					},
+					Entry("with no skip", false),
+					Entry("with a skip of the clock", true),
 				)
 
 				Specify("Index error across many channels", func(ctx SpecContext) {
