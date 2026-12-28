@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from synnax.git import remote
+from synnax.git import remote, unit
 from synnax.git.client import Client
 
-__all__ = ["Client", "remote"]
+__all__ = ["Client", "remote", "unit"]

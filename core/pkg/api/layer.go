@@ -48,6 +48,7 @@ import (
 	ethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/api/git/remote"
+	"github.com/synnaxlabs/synnax/pkg/api/git/unit"
 	"github.com/synnaxlabs/synnax/pkg/api/group"
 	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
@@ -430,6 +431,9 @@ type Transport struct {
 	GitRemoteDispatch freighter.UnaryServer[remote.DispatchRequest, struct{}]
 	GitRemoteDelete   freighter.UnaryServer[remote.DeleteRequest, struct{}]
 
+	// GIT UNIT
+	GitUnitRetrieve freighter.UnaryServer[unit.RetrieveRequest, unit.RetrieveResponse]
+
 	// SIFT ENVIRONMENT
 	SiftEnvironmentCreate freighter.UnaryServer[
 		environment.CreateRequest,
@@ -673,6 +677,7 @@ type Layer struct {
 
 	SiftEnvironment *environment.Service
 	GitRemote       *remote.Service
+	GitUnit         *unit.Service
 	TCPServer       *tcpserver.Service
 	UDPSocket       *udpsocket.Service
 	SerialPort      *serialport.Service
@@ -1007,6 +1012,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.GitRemoteRetrieve,
 		t.GitRemoteDispatch,
 		t.GitRemoteDelete,
+		t.GitUnitRetrieve,
 
 		// SIFT ENVIRONMENT
 		t.SiftEnvironmentCreate,
@@ -1535,6 +1541,13 @@ func (l *Layer) BindTo(t Transport) {
 	t.GitRemoteDispatch.BindHandler(bind.Write(l.binder, l.GitRemote.Dispatch))
 	t.GitRemoteDelete.BindHandler(bind.Write(l.binder, l.GitRemote.Delete))
 
+	// GIT UNIT
+	bind.RetrieveHandler(
+		l.binder,
+		t.GitUnitRetrieve,
+		l.GitUnit.RetrieveHandler(l.binder),
+	)
+
 	// SIFT ENVIRONMENT
 	bind.Create(
 		l.binder,
@@ -2048,6 +2061,11 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	if l.GitRemote, err = remote.NewService(remote.ServiceConfig{
 		Remote: cfg.Service.GitRemote,
+	}); err != nil {
+		return nil, err
+	}
+	if l.GitUnit, err = unit.NewService(unit.ServiceConfig{
+		Unit: cfg.Service.GitUnit,
 	}); err != nil {
 		return nil, err
 	}

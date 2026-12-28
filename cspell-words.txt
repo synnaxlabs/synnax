@@ -63,6 +63,7 @@ apisymbol
 apitable
 apitask
 apitestutil
+apiunit
 apiuser
 apivideo
 apiview
@@ -76,6 +77,7 @@ arcparser
 arcstatus
 arctask
 arctext
+arctransport
 arctypes
 arcversions
 argjson

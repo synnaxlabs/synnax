@@ -8,7 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 from freighter import UnaryClient
-from synnax.git import remote
+from synnax.git import remote, unit
 
 
 class Client:
@@ -16,6 +16,9 @@ class Client:
 
     remotes: remote.Client
     """Connects the Core to the Git repository of its configuration."""
+    units: unit.Client
+    """Tells how far each project, and the Global tier, is behind Git."""
 
     def __init__(self, *, client: UnaryClient) -> None:
         self.remotes = remote.Client(client=client)
+        self.units = unit.Client(client=client)

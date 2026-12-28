@@ -512,6 +512,11 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/git/remote/delete",
 			),
 			Entry(
+				"unary Git unit retrieve",
+				http.MethodPost,
+				"/api/v1/git/unit/retrieve",
+			),
+			Entry(
 				"unary Sift environment create",
 				http.MethodPost,
 				"/api/v1/sift/environment/create",
