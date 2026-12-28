@@ -206,10 +206,13 @@ class TestModbusReadTask:
             },
         ],
     )
-    def test_parse_modbus_read_task(self, test_data: dict[str, object]) -> None:
+    def test_parse_modbus_read_task(self, test_data: dict[str, Any]) -> None:
         """Test that ReadConfig can parse various channel configurations."""
         input_data = test_data["data"]
-        sy.modbus.ReadConfig.model_validate(input_data)
+        config = sy.modbus.ReadConfig.model_validate(input_data)
+        assert [ch.type for ch in config.channels] == [
+            ch["type"] for ch in input_data["channels"]
+        ]
 
     @pytest.mark.parametrize("task", [sy.modbus.ReadTask(), sy.modbus.WriteTask()])
     def test_write_bindings_requires_server(
@@ -486,10 +489,13 @@ class TestModbusWriteTask:
             },
         ],
     )
-    def test_parse_modbus_write_task(self, test_data: dict[str, object]) -> None:
+    def test_parse_modbus_write_task(self, test_data: dict[str, Any]) -> None:
         """Test that WriteConfig can parse various channel configurations."""
         input_data = test_data["data"]
-        sy.modbus.WriteConfig.model_validate(input_data)
+        config = sy.modbus.WriteConfig.model_validate(input_data)
+        assert [ch.type for ch in config.channels] == [
+            ch["type"] for ch in input_data["channels"]
+        ]
 
     def test_write_task_disabled_channels(self) -> None:
         """Test that disabled channels are handled correctly."""
