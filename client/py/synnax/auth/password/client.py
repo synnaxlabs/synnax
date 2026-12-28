@@ -14,13 +14,13 @@ from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
 from synnax import resource
+from synnax.access.session import Session
 from synnax.auth.password.actions_gen import (
     Action,
     SetUsernamePayload,
     set_username,
 )
 from synnax.auth.password.types_gen import Key, Password
-from synnax.auth.types_gen import Session
 from synnax.exceptions import AuthError, NotFoundError, ValidationError
 from synnax.util import DispatchRequest
 from x.sensitive import SensitiveModel
