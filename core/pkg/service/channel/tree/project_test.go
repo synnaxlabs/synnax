@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
+	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -650,6 +651,32 @@ var _ = Describe("Projects", Ordered, func() {
 			)))
 			Expect(stored(ctx, calc.Output).Project).To(BeNil())
 			Expect(stored(ctx, input.Key()).Project).To(BeNil())
+		})
+
+		It("Should keep the cleanup rules of a channel and a folder", func(
+			ctx SpecContext,
+		) {
+			ch := channelAt(ctx, stand3, UniqueChannelName())
+			g := folderAt(ctx, stand3, UniqueChannelName())
+			rules := []cleanup.Rule{
+				{Target: new(ch.ResourceID()), Keep: new(telem.Hour)},
+				{Target: new(g.ResourceID()), Keep: new(2 * telem.Hour)},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Cleanup.NewWriter(tx).CreateMany(ctx, &rules)
+			})).To(Succeed())
+			planned := MustSucceed(apply(ctx, svc.MoveToTier(
+				[]channel.Key{ch.Key()}, []group.Key{g.Key}, nil,
+			)))
+			Expect(planned.Entries).To(BeEmpty())
+			Expect(stored(ctx, ch.Key()).Project).To(BeNil())
+			Expect(parentOf(ctx, g)).To(BeNil())
+			var kept []cleanup.Rule
+			Expect(layer.Cleanup.NewRetrieve().
+				Where(cleanup.MatchTargets(ch.ResourceID(), g.ResourceID())).
+				Entries(&kept).
+				Exec(ctx, db)).To(Succeed())
+			Expect(kept).To(ConsistOf(rules[0], rules[1]))
 		})
 
 		// showIn makes the reader a schematic of the project p.
