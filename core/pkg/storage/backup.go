@@ -248,7 +248,7 @@ func (b *Backups) writeBackup(name string, dirs, files []string) error {
 	if err := writeArchive(b.fs, partial, dirs, files); err != nil {
 		return err
 	}
-	if err := b.fs.Rename(partial, archive); err != nil {
+	if err := xfs.Replace(b.fs, partial, archive); err != nil {
 		return err
 	}
 	return b.fs.SyncDir(backupsDir)

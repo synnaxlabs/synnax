@@ -571,7 +571,7 @@ func (b *Backups) replaceKV(src xfs.FS) error {
 	}
 	for _, info := range restored {
 		name := info.Name()
-		if err = live.Rename(path.Join(stagedDir, name), name); err != nil {
+		if err = xfs.Replace(live, path.Join(stagedDir, name), name); err != nil {
 			return err
 		}
 	}
