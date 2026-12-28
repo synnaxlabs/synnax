@@ -205,6 +205,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: 250000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           fetch-depth: 2
           persist-credentials: false
@@ -788,6 +791,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: 250000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
 
@@ -823,6 +829,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: 250000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
 
@@ -868,6 +877,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: 250000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
 
@@ -979,6 +991,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: 250000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
 
@@ -1133,6 +1148,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: 250000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
 
@@ -1226,6 +1244,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: 250000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
 
@@ -1248,6 +1269,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: 250000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
 
@@ -1269,6 +1293,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: 250000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
 
@@ -1513,6 +1540,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: 250000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
 
@@ -1601,6 +1631,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: 250000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
 
@@ -1792,6 +1825,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: 250000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
 
@@ -1874,6 +1910,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: 250000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           fetch-depth: 2
           persist-credentials: false
@@ -1913,6 +1952,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: 250000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
 

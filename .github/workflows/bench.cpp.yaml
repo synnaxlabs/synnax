@@ -120,12 +120,18 @@ jobs:
     steps:
       - name: Checkout the head
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: 250000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           path: head
           persist-credentials: false
 
       - name: Checkout the base
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: 250000
+          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           path: base
           ref: ${{ inputs.base }}

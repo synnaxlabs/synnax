@@ -139,3 +139,44 @@ class TestSparseCheckoutRetries:
                     f"steps.{tries[n - 1]['id']}.outcome == 'failure'"
                 }
                 assert theirs == {t for t in conditions(first) if STATUS.search(t)}
+
+
+def gate_workflows() -> list[str]:
+    """Finds ci.yaml and each workflow that it calls, directly or through another."""
+    found = ["ci.yaml"]
+    for name in found:
+        workflow = yaml.safe_load((WORKFLOWS / name).read_text())
+        for spec in workflow["jobs"].values():
+            uses = str(spec.get("uses", ""))
+            called = uses.removeprefix("./.github/workflows/")
+            if called != uses and called not in found:
+                found.append(called)
+    return found
+
+
+def full_checkouts() -> list[tuple[str, str, int]]:
+    found = []
+    for name in gate_workflows():
+        workflow = yaml.safe_load((WORKFLOWS / name).read_text())
+        for job, spec in workflow["jobs"].items():
+            for i, step in enumerate(spec.get("steps") or []):
+                sparse = (step.get("with") or {}).get("sparse-checkout")
+                if is_checkout(step) and not sparse:
+                    found.append((name, job, i))
+    return found
+
+
+class TestFullCheckoutStalls:
+    """GitHub stalls a fetch at times, for up to 10 minutes. Git then stops a fetch that
+    moves under 250 KB/s for 60 s, and actions/checkout fetches again on a new
+    connection. The step sets the limit, because a called workflow does not get the
+    caller's env, and the variables override the limit of fetch_history.sh."""
+
+    @pytest.mark.parametrize(("workflow", "job", "index"), full_checkouts())
+    def test_should_stop_a_stalled_fetch(
+        self, workflow: str, job: str, index: int
+    ) -> None:
+        steps = yaml.safe_load((WORKFLOWS / workflow).read_text())["jobs"][job]["steps"]
+        env = steps[index].get("env") or {}
+        assert env.get("GIT_HTTP_LOW_SPEED_LIMIT") == 250000
+        assert env.get("GIT_HTTP_LOW_SPEED_TIME") == 60
