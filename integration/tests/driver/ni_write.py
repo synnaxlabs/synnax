@@ -261,10 +261,9 @@ def _send_oob_and_assert_state_kept(
 ) -> None:
     """Send out-of-bounds values and verify the state channels keep the old values.
 
-    The task skips a command outside the range of its channel and shows a warning.
-    This helper writes OOB command values,
-    then reads the state channels and asserts the state does NOT match the
-    commanded OOB values.
+    The task skips a command outside the range of its channel and shows a warning. This
+    helper writes OOB command values, then reads the state channels and asserts the
+    state does NOT match the commanded OOB values.
     """
     commanded = [
         ch for ch in tsk.config.channels if not isinstance(ch, sy.ni.AOFuncGenChannel)

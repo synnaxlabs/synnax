@@ -319,11 +319,7 @@ var _ = Describe("Custom scales", func() {
 			),
 			Entry("a table",
 				v3.TableScale{
-					PreScaledVals: []float64{
-						0,
-						5,
-						10,
-					},
+					PreScaledVals:  []float64{0, 5, 10},
 					ScaledVals:     []float64{0, 100, 500},
 					PreScaledUnits: v3.UnitsVolts,
 					ScaledUnits:    "psi",
@@ -358,8 +354,7 @@ var _ = Describe("Custom scales", func() {
 					To(HaveField("MinMaxVal.Range", readings))
 				c := *cfg.Inline.Scales[0].Curve
 				Expect(c.Validate()).To(Succeed())
-				Expect(MustBeOK(typed[curve.TableCurve](c.Variant)).Breakpoints).
-					To(HaveLen(1000))
+				Expect(c.Variant).To(HaveField("Breakpoints", HaveLen(1000)))
 				By("Giving the volts of 0.62.1 for each command in the range")
 				commands := []float64{0, 1, 123.4, 250, 499, 500}
 				volts := slices.Clone(commands)
@@ -407,9 +402,3 @@ var _ = Describe("Custom scales", func() {
 		})
 	})
 })
-
-// typed returns v as a T, or false when it is not one.
-func typed[T any](v any) (T, bool) {
-	t, ok := v.(T)
-	return t, ok
-}
