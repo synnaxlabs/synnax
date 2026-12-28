@@ -7,9 +7,14 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import os
+import signal
 import subprocess
+import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from scripts_common import stub_env, write_stubs
@@ -28,8 +33,13 @@ FUSER = """#!/usr/bin/env bash
 echo "$1:" >&2
 printf ' %s' $FUSER_OUT
 """
+# Answers the freeze, which asks for the age, with a line for each ID.
 PS = """#!/usr/bin/env bash
-echo "$4 S process-$4"
+if [[ $2 == *etimes* ]]; then
+    for pid in ${4//,/ }; do cat "$HITL_GUARD_PROC/$pid/ps"; done
+else
+    echo "$4 S process-$4"
+fi
 """
 TOP = """#!/usr/bin/env bash
 printf '%s\\n' "$TOP_OUT"
@@ -69,6 +79,9 @@ class Harness:
         self.loadavg = path / "loadavg"
         self.set_load("0.50")
         self.pause_file = self.dir / "hitl.pause"
+        self.proc = path / "proc"
+        self.proc.mkdir()
+        self.processes: list[subprocess.Popen[bytes]] = []
         self.env = stub_env(
             bin_dir,
             HELD=str(self.held),
@@ -77,7 +90,10 @@ class Harness:
             TOP_OUT="",
             HITL_GUARD_DIR=str(self.dir),
             HITL_GUARD_LOADAVG=str(self.loadavg),
+            HITL_GUARD_PROC=str(self.proc),
             HITL_GUARD_INTERVAL="0.1",
+            HITL_GUARD_FREEZE_INTERVAL="0.1",
+            SSH_CONNECTION="10.0.0.1 50000 10.0.0.9 22",
             # Longer than a test, so no timer removes a pause while one runs.
             HITL_GUARD_EXPIRY="60",
         )
@@ -87,6 +103,39 @@ class Harness:
 
     def hold(self, slot: str) -> None:
         (self.held / slot).touch()
+
+    def start(
+        self,
+        client: str | None,
+        name: str = "go",
+        *,
+        age: int = 60,
+        stat: str = "S",
+        exe: str = "/usr/bin/go",
+        cwd: str = "/home/me",
+        parent: int = 1,
+    ) -> int:
+        """Starts a process that the SSH login from client, if any, owns."""
+        process = subprocess.Popen(["sleep", "60"])
+        self.processes.append(process)
+        entry = self.proc / str(process.pid)
+        entry.mkdir()
+        login = f"SSH_CONNECTION={client} 40000 10.0.0.9 22\0" if client else ""
+        (entry / "environ").write_text(f"TOKEN=hidden\0{login}HOME=/home/me\0")
+        (entry / "ps").write_text(f"{process.pid} {age} {stat} {name}\n")
+        (entry / "exe").symlink_to(exe)
+        (entry / "cwd").symlink_to(cwd)
+        # The parent is field 4, and the start is field 22.
+        fields = " ".join(["S", str(parent), *["0"] * 17, "100", "0"])
+        (entry / "stat").write_text(f"{process.pid} (a (b) c) {fields}\n")
+        return process.pid
+
+    def wait_for(self, pid: int, *, stopped: bool) -> None:
+        """Waits until the process is stopped, or until it runs."""
+        deadline = time.monotonic() + 10
+        while is_stopped(pid) != stopped:
+            assert time.monotonic() < deadline, f"stopped is not {stopped}"
+            time.sleep(0.05)
 
     def run(self, *args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
@@ -98,9 +147,22 @@ class Harness:
         )
 
 
+def is_stopped(pid: int) -> bool:
+    ps = subprocess.run(
+        ["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True
+    )
+    return ps.stdout.strip().startswith("T")
+
+
 @pytest.fixture
-def harness(tmp_path: Path) -> Harness:
-    return Harness(tmp_path)
+def harness(tmp_path: Path) -> Iterator[Harness]:
+    harness = Harness(tmp_path)
+    yield harness
+    # The loop of a freeze ends with its pause.
+    harness.pause_file.unlink(missing_ok=True)
+    for process in harness.processes:
+        process.kill()
+        process.wait()
 
 
 class TestPause:
@@ -131,6 +193,113 @@ class TestPause:
         result = harness.run("pause", "42-1")
         assert result.returncode == 0, result.stderr
         assert not (tmp_path / "missing").exists()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="needs the grep of server-2")
+class TestFreeze:
+    def test_stops_the_processes_of_other_logins_until_the_release(
+        self, harness: Harness
+    ) -> None:
+        build = harness.start("10.0.0.2")
+        test = harness.start("10.0.0.1")
+        service = harness.start(None)
+        harness.run("pause", "42-1")
+        result = harness.run("freeze", "42-1")
+        assert result.returncode == 0, result.stderr
+        assert "Stopped 1 processes until run 42-1 ends: 1 go" in result.stdout
+        harness.wait_for(build, stopped=True)
+        assert not any(map(is_stopped, (test, service)))
+        harness.run("release", "42-1")
+        harness.wait_for(build, stopped=False)
+
+    @pytest.mark.parametrize(
+        "process",
+        [
+            {"name": "vim", "stat": "Sl+"},
+            {"name": "tmux: server"},
+            {"name": "rsync"},
+            {"name": "run_slot.sh", "exe": "/usr/bin/bash"},
+            {"name": "node", "exe": "/home/me/.vscode-server/bin/node"},
+        ],
+    )
+    def test_leaves_a_session_alone(
+        self, harness: Harness, process: dict[str, Any]
+    ) -> None:
+        session = harness.start("10.0.0.2", **process)
+        build = harness.start("10.0.0.2")
+        harness.run("pause", "42-1")
+        harness.run("freeze", "42-1")
+        harness.wait_for(build, stopped=True)
+        assert not is_stopped(session)
+
+    def test_stops_only_the_builds_of_an_editor(self, harness: Harness) -> None:
+        editor = harness.start("10.0.0.2", exe="/home/me/.cursor-server/bin/node")
+        shell = harness.start("10.0.0.2", exe="/usr/bin/bash", parent=editor)
+        language_server = harness.start("10.0.0.2", name="clangd", parent=editor)
+        build = harness.start("10.0.0.2", parent=shell)
+        harness.run("pause", "42-1")
+        harness.run("freeze", "42-1")
+        harness.wait_for(build, stopped=True)
+        assert not is_stopped(language_server)
+
+    def test_leaves_a_factory_bench_job_alone(self, harness: Harness) -> None:
+        job = harness.start("10.0.0.2", cwd=f"{harness.dir}/wt/1-2/cesium")
+        build = harness.start("10.0.0.2")
+        harness.run("pause", "42-1")
+        harness.run("freeze", "42-1")
+        harness.wait_for(build, stopped=True)
+        assert not is_stopped(job)
+
+    def test_stops_a_process_that_starts_later(self, harness: Harness) -> None:
+        harness.run("pause", "42-1")
+        harness.run("freeze", "42-1")
+        harness.wait_for(harness.start("10.0.0.2"), stopped=True)
+
+    def test_leaves_a_new_process_alone(self, harness: Harness) -> None:
+        old = harness.start("10.0.0.2")
+        new = harness.start("10.0.0.2", age=4)
+        harness.run("pause", "42-1")
+        harness.run("freeze", "42-1")
+        harness.wait_for(old, stopped=True)
+        assert not is_stopped(new)
+
+    def test_continues_the_processes_when_the_pause_expires(
+        self, harness: Harness
+    ) -> None:
+        build = harness.start("10.0.0.2")
+        harness.run("pause", "42-1")
+        harness.env["HITL_GUARD_EXPIRY"] = "1"
+        harness.run("freeze", "42-1")
+        harness.wait_for(build, stopped=True)
+        harness.wait_for(build, stopped=False)
+
+    def test_continues_no_later_process_with_the_same_id(
+        self, harness: Harness
+    ) -> None:
+        listed, later = harness.start("10.0.0.2"), harness.start("10.0.0.2")
+        for pid in (listed, later):
+            os.kill(pid, signal.SIGSTOP)
+            harness.wait_for(pid, stopped=True)
+        # Both processes started at 100.
+        (harness.dir / "hitl.frozen.42-1").write_text(
+            f"{later} 99 go\n{listed} 100 go\n"
+        )
+        harness.run("release", "42-1")
+        harness.wait_for(listed, stopped=False)
+        assert is_stopped(later)
+
+    @pytest.mark.parametrize("case", ["no pause", "no login"])
+    def test_stops_nothing_without_a_pause_or_a_login(
+        self, harness: Harness, case: str
+    ) -> None:
+        build = harness.start("10.0.0.2")
+        if case == "no login":
+            harness.run("pause", "42-1")
+            harness.env["SSH_CONNECTION"] = ""
+        result = harness.run("freeze", "42-1")
+        assert result.returncode == 0, result.stderr
+        assert "nothing is frozen" in result.stdout
+        assert not is_stopped(build)
 
 
 class TestWait:
@@ -232,7 +401,7 @@ class TestRelease:
 
 class TestUsage:
     @pytest.mark.parametrize(
-        "args", [[], ["pause"], ["wait"], ["wait", "soon"], ["resume"]]
+        "args", [[], ["pause"], ["freeze"], ["wait"], ["wait", "soon"], ["resume"]]
     )
     def test_rejects_bad_arguments(self, harness: Harness, args: list[str]) -> None:
         assert harness.run(*args).returncode == 2

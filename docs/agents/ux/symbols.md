@@ -350,6 +350,11 @@
   has no fixed place beside them. A cell has no unknown badge: a sample that matches no
   entry shows as its number. With no data it shows the dashes of a readout, and so does
   the state beside a setpoint or a select.
+- A table cell shows the stale badge as a 12 px tab in its top left corner, on a solid
+  background, and the text keeps its color and place. It is smaller than the badge of a
+  symbol and stays inside the cell, because the cell beside it is another value. A cell
+  with a deleted channel says so and has no stale badge. Rejected: a staleness color,
+  because it looks the same as a color that a person picks or a redline.
 - Each band has a Normal toggle, off by default. A band with a color that is not marked
   normal marks its values as off nominal. A table has no toggle, because nothing there
   reads it.
@@ -1048,6 +1053,10 @@
   copy.
 - The press zone of a line is 18 screen px wide, the size of the tee grip, so near a
   junction the grip takes the press.
+- A click on a connection point selects its symbol. A drag on it draws a line, or moves
+  the end of the line it holds. Its press zone keeps its size on screen outside the
+  symbol and reaches 3 px of the drawing into it, so a small symbol stays easy to click
+  and move.
 - A loose tee shows open pipe arms. Drag it by its body. The first two pipes replace the
   arms they join. The third pipe hides any unused arm on a block tee.
 - A loose cross shows four open arms. Once a pipe joins it, the cross shows only

@@ -24,7 +24,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 	"uuid"
@@ -66,6 +65,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/file"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/history"
+	"github.com/synnaxlabs/synnax/pkg/service/git"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -340,6 +340,8 @@ type Layer struct {
 	Project *project.Service
 	// Commit is for working with the commit that each unit last applied.
 	Commit *commit.Service
+	// Git is for working with the Git repository of the Core.
+	Git *git.Service
 	// Bundle exports and imports projects as bundles.
 	Bundle *bundle.Service
 	// Schematic is for working with schematic visualizations.
@@ -445,6 +447,8 @@ type Layer struct {
 	Arc *arc.Service
 	// TaskHolders names the tables whose records stand for a task.
 	TaskHolders *taskconfig.Holders
+	// TaskPoints finds where a task uses each of its channels.
+	TaskPoints taskconfig.PointsFunc
 	// Metrics is used for collecting host machine metrics and publishing them over
 	// channels
 	Metrics *metrics.Service
@@ -641,6 +645,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Video.MoveGroups,
 				l.Table.MoveGroups,
 				l.Color.MoveGroups,
+				l.Channel.MoveGroups,
 				l.Schematic.Symbol.MoveGroups,
 			} {
 				if err := move(ctx, tx, groups, top); err != nil {
@@ -663,6 +668,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				return l.Channel.NewWriter(tx).DeleteTombstones(ctx, groups...)
 			},
 		},
+		Builtins: []group.Key{color.SeriesPalette},
 	}); !ok(err, l.Group) {
 		return nil, err
 	}
@@ -750,8 +756,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Instrumentation: cfg.Child("calculation"),
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
-		Framer:          cfg.Distribution.Framer,
-		ErrorHandler:    cfg.ErrorHandler,
 	}); !ok(err, l.Calculation) {
 		return nil, err
 	}
@@ -1263,6 +1267,12 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Commit) {
 		return nil, err
 	}
+	if l.Git, err = git.OpenService(ctx, git.ServiceConfig{
+		Instrumentation: cfg.Child("git"),
+		DB:              cfg.Distribution.DB,
+	}); !ok(err, l.Git) {
+		return nil, err
+	}
 	imports := indexImport{
 		ins:          cfg.Child("import"),
 		framer:       cfg.Distribution.Framer,
@@ -1633,6 +1643,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if !ok(err, nil) {
 		return nil, err
 	}
+	l.TaskPoints = taskConfigs.Points
 	if l.Task, err = task.OpenService(ctx, task.ServiceConfig{
 		Instrumentation: cfg.Child("task"),
 		DB:              cfg.Distribution.DB,
@@ -1819,13 +1830,15 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			newTimeNameMigration(l.Arc, timeUses),
 			newPathMigration(l.Status),
 			l.Calculation.ClockMigration(calculation.ClockMigrationConfig{
-				Status:   l.Status,
-				Name:     holderName(l.Resource, l.TaskHolders),
-				RecordOf: l.TaskHolders.RecordOf,
-				Uses:     timeUses,
-				Views:    channelViews,
-				Stream:   streamedChannels,
-				Unlist:   unlistStreamed(l.Sift.Stream),
+				Status:       l.Status,
+				Framer:       cfg.Distribution.Framer,
+				ErrorHandler: cfg.ErrorHandler,
+				Name:         holderName(l.Resource, l.TaskHolders),
+				RecordOf:     l.TaskHolders.RecordOf,
+				Uses:         timeUses,
+				Views:        channelViews,
+				Stream:       streamedChannels,
+				Unlist:       unlistStreamed(l.Sift.Stream),
 			}),
 			indexRetirement{
 				storage:      cfg.Storage.TS,
@@ -1841,6 +1854,30 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				unlist:       unlistStreamed(l.Sift.Stream),
 			}.migration(),
 			newGraphMigration(l.Arc, l.Status),
+			newDuplicateNameMigration(
+				l.Status,
+				l.Project,
+				l.Group,
+				l.Schematic,
+				l.Schematic.Symbol,
+				l.LinePlot,
+				l.Log,
+				l.Table,
+				l.Video,
+				l.Panel,
+				l.Enumeration,
+				l.ICD,
+				l.Color,
+				l.Task,
+				l.Label,
+				l.RBAC.Role,
+				l.RBAC.Policy,
+				l.Secret,
+				l.Certificate,
+				// A chassis keeps a name that a module of it has too.
+				l.NI.Devices,
+				l.NI.Chassis,
+			),
 		),
 	}); !ok(err, nil) {
 		return nil, err
@@ -1862,6 +1899,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	if err = deleteRetiredChannels(
 		ctx,
+		cfg.Instrumentation,
 		cfg.Distribution.DB,
 		l.Channel,
 	); !ok(err, nil) {
@@ -2011,7 +2049,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeChannel: channelDeleter(l.Channel, l.Tree),
 			resource.TypeTask:    taskDeleter(l.Task, l.TaskStopper),
 			resource.TypeArc:     arcDeleter(l.Arc),
-			resource.TypeProject: projectDeleter(l.Project),
+			resource.TypeProject: projectDeleter(l.Project, l.Tree),
 		},
 	}); err != nil {
 		return nil, err
@@ -2179,7 +2217,7 @@ func holderName(
 		holder gorp.Target,
 	) (string, error) {
 		id := holders.RecordOf(holder)
-		noun := strings.ReplaceAll(string(id.Type), "_", " ")
+		noun := resource.Noun(id.Type)
 		if !res.Provides(id.Type) {
 			return noun, nil
 		}
@@ -2305,10 +2343,10 @@ func arcText(svc *arc.Service) tree.TextHolder {
 			ctx context.Context,
 			snap gorp.Snapshot,
 			id resource.ID,
-		) (string, bool, error) {
+		) (resolver.Text, bool, error) {
 			key, err := keyOf(id)
 			if err != nil {
-				return "", false, err
+				return resolver.Text{}, false, err
 			}
 			return svc.ReadText(ctx, snap, key)
 		},
@@ -2374,10 +2412,10 @@ func calculationText(svc *calculation.Service) tree.TextHolder {
 			ctx context.Context,
 			snap gorp.Snapshot,
 			id resource.ID,
-		) (string, bool, error) {
+		) (resolver.Text, bool, error) {
 			key, err := resource.ParseUUIDKey(id)
 			if err != nil {
-				return "", false, err
+				return resolver.Text{}, false, err
 			}
 			return svc.ReadText(ctx, snap, key)
 		},
@@ -2496,9 +2534,27 @@ func arcDeleter(svc *arc.Service) impact.Deleter {
 	}
 }
 
+// planProjectDelete returns the effects of the delete of the projects keys, less those
+// on tombstones, and the keys of those tombstones.
+func planProjectDelete(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	svc *project.Service,
+	keys []project.Key,
+) (gorp.DeleteEffects, []channel.Key, error) {
+	effects, err := svc.PlanDelete(ctx, snap, keys)
+	if err != nil {
+		return gorp.DeleteEffects{}, nil, err
+	}
+	var dead []channel.Key
+	effects.Cascades, dead, err = channel.WithoutTombstones(effects.Cascades)
+	return effects, dead, err
+}
+
 // projectDeleter returns the impact.Deleter of projects. The delete of a project takes
-// every record that the project holds.
-func projectDeleter(svc *project.Service) impact.Deleter {
+// every record that the project holds, and the tombstones of its deleted channels,
+// which t lists.
+func projectDeleter(svc *project.Service, t *tree.Service) impact.Deleter {
 	keysOf := func(ids []resource.ID) ([]project.Key, error) {
 		keys := make([]project.Key, len(ids))
 		for i, id := range ids {
@@ -2519,7 +2575,7 @@ func projectDeleter(svc *project.Service) impact.Deleter {
 			if err != nil {
 				return nil, gorp.DeleteEffects{}, err
 			}
-			effects, err := svc.PlanDelete(ctx, snap, keys)
+			effects, _, err := planProjectDelete(ctx, snap, svc, keys)
 			return ids, effects, err
 		},
 		Delete: func(
@@ -2533,6 +2589,22 @@ func projectDeleter(svc *project.Service) impact.Deleter {
 				return err
 			}
 			return svc.NewWriter(tx).Delete(ctx, keys...)
+		},
+		Entries: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			removed []resource.ID,
+			_ gorp.DeleteEffects,
+		) ([]impact.Entry, error) {
+			keys, err := keysOf(removed)
+			if err != nil {
+				return nil, err
+			}
+			_, dead, err := planProjectDelete(ctx, snap, svc, keys)
+			if err != nil {
+				return nil, err
+			}
+			return t.TombstoneEntries(ctx, snap, dead...)
 		},
 	}
 }

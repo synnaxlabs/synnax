@@ -40,8 +40,8 @@ func rangeView(name string) view.View {
 func channelView(name string) view.View {
 	return view.View{
 		Variant: view.ChannelView{
-			Base:   view.Base{Key: uuid.New(), Name: name},
-			Layout: view.ChannelLayoutTree,
+			Base:     view.Base{Key: uuid.New(), Name: name},
+			Grouping: view.ChannelGroupingFolder,
 		},
 	}
 }
@@ -143,7 +143,7 @@ var _ = Describe("View", func() {
 							Name:    &filter.String{Contains: new("pt")},
 							Virtual: new(false),
 						},
-						Layout: view.ChannelLayoutList,
+						Grouping: view.ChannelGroupingDevice,
 					}}
 					Expect(w.Create(ctx, &s)).To(Succeed())
 					var retrieved view.View
@@ -167,7 +167,7 @@ var _ = Describe("View", func() {
 						Where: &channel.Where{
 							Name: &filter.String{Regex: new("(")},
 						},
-						Layout: view.ChannelLayoutTree,
+						Grouping: view.ChannelGroupingFolder,
 					},
 					"where.name.regex: error parsing regexp: missing closing )",
 				),
@@ -177,14 +177,14 @@ var _ = Describe("View", func() {
 						Where: &channel.Where{Or: []channel.Where{
 							{Key: &filter.Set[channel.Key]{}},
 						}},
-						Layout: view.ChannelLayoutTree,
+						Grouping: view.ChannelGroupingFolder,
 					},
 					"where.or.0.key: no operator set",
 				),
 				Entry(
-					"with an invalid layout",
-					view.ChannelView{Layout: "grid"},
-					"layout: invalid layout: grid",
+					"with an invalid grouping",
+					view.ChannelView{Grouping: "grid"},
+					"grouping: invalid grouping: grid",
 				),
 			)
 			It("Should reject a view with no name", func(ctx SpecContext) {

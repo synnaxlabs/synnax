@@ -165,7 +165,7 @@ Port struct {
     }
     project project.Key?              {
         @doc value """
-            is the project that holds the port. Absent when the port is Core-wide.
+            is the project that holds the port. Absent when the port is global.
         """
     }
 

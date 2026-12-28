@@ -103,7 +103,9 @@ func String(name string) string {
 		return name
 	}
 
-	if strings.HasSuffix(lower, "fe") {
+	// Words such as "knife" and "life" take -ves. Others, such as "safe" and "cafe",
+	// take -s.
+	if strings.HasSuffix(lower, "ife") {
 		base := name[:len(name)-2]
 		return base + matchSuffixCase(name, "ves")
 	}

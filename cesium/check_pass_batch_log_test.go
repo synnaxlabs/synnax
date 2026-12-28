@@ -22,6 +22,7 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -256,9 +257,8 @@ var _ = Describe("Check pass with many cuts in a segment, on the pointer log", f
 			cesium.WithInstrumentation(ins),
 			cesium.WithClock(fake),
 			cesium.WithLogDeleteReserve(log.MinDeleteReserve),
-			// The clock stands still, so no read may cost 1 ns at the rate.
 			cesium.WithGCConfig(
-				cesium.GCConfig{Rate: 1 << 60, TryInterval: tryInterval},
+				rewrite.GCConfig{Rate: unpaced, TryInterval: tryInterval},
 			),
 		)
 		Eventually(disk.waiting).Should(Receive())

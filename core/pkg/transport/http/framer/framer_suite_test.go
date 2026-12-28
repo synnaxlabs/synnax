@@ -66,6 +66,7 @@ func openServices(ctx context.Context, node testutil.Node) {
 		Channel:     svc.Channel,
 		Calculation: svc.Calculation,
 		Holders:     svc.TaskHolders,
+		TaskPoints:  svc.TaskPoints,
 		Impact:      svc.Impact,
 		Tree:        svc.Tree,
 	}))

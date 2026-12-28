@@ -33,6 +33,7 @@ type Writer struct {
 	status     status.Writer
 	statuses   *status.Service
 	table      *gorp.Table[Key, *Master]
+	named      group.NamedTable[Key, *Master]
 	dispatcher actions.Dispatcher[Key, Action]
 	// onProjectSet is Service.onProjectSet.
 	onProjectSet func(ctx context.Context, tx gorp.Tx, key Key, proj project.Key) error
@@ -42,6 +43,13 @@ type Writer struct {
 // broadcasts it emits, so the client that sent the write recognizes its own echo.
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "PLC (1)", to a master whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
 	return w
 }
 
@@ -73,10 +81,9 @@ func validateMaster(m Master) error {
 
 // Create stores m and writes a pending status when it has none. An existing status
 // takes the name and rack of m. A master with a nil key gets a new one. It returns a
-// validation error when m is invalid, repeats a slave key, its rack does not exist, or
-// a master with its key exists.
-// After the transaction commits, Create broadcasts a create action that carries the
-// stored master.
+// validation error when m is invalid, repeats a slave key, its name is taken, its rack
+// does not exist, or a master with its key exists. After the transaction commits,
+// Create broadcasts a create action that carries the stored master.
 func (w Writer) Create(ctx context.Context, m *Master) error {
 	if m.Key == uuid.Nil() {
 		m.Key = uuid.New()
@@ -87,7 +94,7 @@ func (w Writer) Create(ctx context.Context, m *Master) error {
 	if err := w.checkGroup(ctx, *m); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(m).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, m); err != nil {
 		return err
 	}
 	if err := w.setStatus(ctx, *m); err != nil {
@@ -100,9 +107,10 @@ func (w Writer) Create(ctx context.Context, m *Master) error {
 // Apply applies the actions to the master stored under key and attaches them to the
 // transaction of w, so its commit broadcasts them with the dispatch key of w. Each
 // action edits only its path, so concurrent edits to different fields both survive. A
-// move into a project takes the slaves of the master with it. Apply returns an error
-// wrapping validate.ErrValidation when an action is a create or the result is invalid,
-// and an error wrapping query.ErrNotFound when no master is stored under key.
+// move into a project takes the slaves of the master with it, and fails when the name
+// of one is taken there. Apply returns an error wrapping validate.ErrValidation when an
+// action is a create or the result is invalid or has a taken name, and an error
+// wrapping query.ErrNotFound when no master is stored under key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err := w.update(ctx, key, func(m Master) (Master, error) {
 		return Reduce(m, acts...)
@@ -146,7 +154,7 @@ func (w Writer) update(
 			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return group.SiblingError(err)
 	}
 	if left {
 		w.leaveGroup(key)

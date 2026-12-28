@@ -342,6 +342,29 @@ class TestSyncStream:
         with pytest.raises(Unreachable):
             stream.receive()
 
+    def test_received_keep_alives(self, server: tuple[URL, _Server]) -> None:
+        """Should not count a keep-alive as a response."""
+        url, _ = server
+        stream = _sync(url).stream("", Empty, Empty)
+        end = time.monotonic() + 5 * _INTERVAL
+        while time.monotonic() < end:
+            assert not stream.received()
+            time.sleep(_INTERVAL / 5)
+        stream.close()
+
+    def test_received_stall(self, server: tuple[URL, _Server]) -> None:
+        """Should return True once the link stalls, so that receive raises."""
+        url, s = server
+        stream = _sync(url).stream("", Empty, Empty)
+        s.live.clear()
+        deadline = time.monotonic() + 10 * _TIMEOUT
+        while not stream.received():
+            assert time.monotonic() < deadline, "the stream reported no stall"
+            time.sleep(_POLL)
+        with pytest.raises(Unreachable):
+            stream.receive()
+        assert not stream.received()
+
     def test_stall_early_wake(
         self, server: tuple[URL, _Server], monkeypatch: pytest.MonkeyPatch
     ) -> None:

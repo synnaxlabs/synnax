@@ -7,29 +7,28 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type project, query, table } from "@synnaxlabs/client";
+import { type project, table } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { deep, id, map, verbs, type xy } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
-import { Synnax } from "@/synnax";
 import { Cell } from "@/table/cells";
 import { formatOf } from "@/table/format";
 import { findCellPosition, layoutOf } from "@/table/layout";
 import { Scope } from "@/table/scope";
-
-const BASE_ROW_SIZE = table.rowZ.parse({}).size;
-const BASE_COL_SIZE = table.columnZ.parse({}).size;
 
 const RESOURCE_NAME = "table";
 const PLURAL_RESOURCE_NAME = "tables";
 
 export type RetrieveQuery = table.RetrieveSingleParams;
 
-export const { use, useEnsure, useTombstone, createSelector } = Flux.createRetrieve<
-  RetrieveQuery,
-  table.Table
->({
+export const {
+  use,
+  useEnsure,
+  useTombstone,
+  useRead: useReadBase,
+  createSelector,
+} = Flux.createRetrieve<RetrieveQuery, table.Table>({
   name: RESOURCE_NAME,
   retrieve: async ({ client, query }) => await client.tables.retrieve(query.key),
   onChange: ({ client, query }, handler) =>
@@ -64,17 +63,13 @@ export const useName = Scope.bindHook(createSelector(({ name }) => name));
 
 // Value equality keeps the layout's reference stable across edits that change only a
 // cell config.
-export const useRows = Scope.bindHook(
-  createSelector(({ rows }) => layoutOf(rows), deep.equal),
-);
+export const useRows = Scope.bindHook(createSelector(layoutOf, deep.equal));
 
 export const useColumns = Scope.bindHook(createSelector(({ columns }) => columns));
 
 // Value equality keeps the reference stable across edits that change only a cell config
 // or a size, so they redraw no line.
-export const useFormats = Scope.bindHook(
-  createSelector(({ rows }) => formatOf(rows), deep.equal),
-);
+export const useFormats = Scope.bindHook(createSelector(formatOf, deep.equal));
 
 export const useGridlines = Scope.bindHook(
   createSelector(({ gridlines }) => gridlines),
@@ -155,13 +150,7 @@ export const useCells = Scope.bindHook(
 );
 
 /** @returns a function that reads the table as it is now, for an edit to act on. */
-export const useGetCurrent = ({ key }: KeyParams): (() => table.Table | undefined) => {
-  const client = Synnax.use();
-  return () => {
-    const cached = client?.tables.watch(key).getCached();
-    return query.isLive(cached) ? cached : undefined;
-  };
-};
+export const useRead = Scope.bindHook(useReadBase);
 
 // useSetChanged returns a function that lists the actions writing only the fields of
 // each cell config that differ between base and next. A cell that no row holds yields
@@ -171,12 +160,14 @@ const useSetChangedBase = ({
 }: KeyParams): ((
   changes: Array<Omit<table.SetChangedArgs, "row">>,
 ) => table.Action[]) => {
-  const getCurrent = useGetCurrent({ key });
+  const getCurrent = useRead({ key });
   return (changes) => {
-    const rows = getCurrent()?.rows ?? [];
+    const rows = new Map(
+      getCurrent()?.rows.flatMap(({ key, cells }) => cells.map((c) => [c.key, key])),
+    );
     return changes.flatMap((c) => {
-      const row = rowOf(rows, c.key);
-      return row == null ? [] : table.setChanged({ ...c, row: row.key });
+      const row = rows.get(c.key);
+      return row == null ? [] : table.setChanged({ ...c, row });
     });
   };
 };
@@ -206,13 +197,7 @@ const createDefaultLayout = (): Pick<table.New, "rows" | "columns"> => {
     { key: id.create(), config },
     { key: id.create(), config },
   ];
-  return {
-    rows: [
-      { size: BASE_ROW_SIZE, cells: cells() },
-      { size: BASE_ROW_SIZE, cells: cells() },
-    ],
-    columns: [{ size: BASE_COL_SIZE }, { size: BASE_COL_SIZE }],
-  };
+  return { rows: [{ cells: cells() }, { cells: cells() }], columns: [{}, {}] };
 };
 
 const { useUpdate: useCreateBase } = Flux.createUpdate<CreateParams, table.Table>({
@@ -220,6 +205,7 @@ const { useUpdate: useCreateBase } = Flux.createUpdate<CreateParams, table.Table
   verbs: verbs.CREATE,
   update: async ({ client, data, onOptimisticComplete }) =>
     await client.tables.create(data, {
+      renameIfTaken: true,
       onOptimistic: async ([optimistic]) => await onOptimisticComplete(optimistic),
     }),
 });

@@ -182,8 +182,7 @@ class Master(BaseModel):
             is its index.
         status: Is the current operational status of the master.
         group: Is the group the master sits in, if any.
-        project: Is the project that holds the master. Absent when the master is
-            Core-wide.
+        project: Is the project that holds the master. Absent when the master is global.
     """
 
     key: Key = Field(default_factory=uuid4)
