@@ -2534,7 +2534,9 @@ func planProjectDelete(
 
 // projectDeleter returns the impact.Deleter of projects. The delete of a project takes
 // every record that the project holds, and the tombstones of its deleted channels,
-// which t lists.
+// which t lists. impact.Service first deletes the channels, tasks, and Arcs of the
+// project through their own deleters, so the data of the channels goes too. Delete
+// cascades only the records that are left.
 func projectDeleter(svc *project.Service, t *tree.Service) impact.Deleter {
 	keysOf := func(ids []resource.ID) ([]project.Key, error) {
 		keys := make([]project.Key, len(ids))
