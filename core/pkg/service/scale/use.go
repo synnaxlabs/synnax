@@ -92,6 +92,33 @@ func (s *Service) CheckUnits(
 	return nil
 }
 
+// HashReferences returns the config.ServiceConfig.HashReferences of a config of type C
+// that references only scales. usesOf returns the uses by its enabled channels.
+func (s *Service) HashReferences[C any](
+	usesOf func(*C) []Use,
+) func(context.Context, gorp.Snapshot, *C, *content.Hash) error {
+	return func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		c *C,
+		h *content.Hash,
+	) error {
+		return s.Hash(ctx, snap, h, lo.Map(
+			usesOf(c), func(u Use, _ int) Key { return u.Scale },
+		)...)
+	}
+}
+
+// CheckReferences returns the config.ServiceConfig.CheckReferences of a config of type
+// C, which calls CheckUnits. usesOf returns the uses by its enabled channels.
+func (s *Service) CheckReferences[C any](
+	usesOf func(*C) []Use,
+) func(context.Context, gorp.Snapshot, *C) error {
+	return func(ctx context.Context, snap gorp.Snapshot, c *C) error {
+		return s.CheckUnits(ctx, snap, usesOf(c))
+	}
+}
+
 // portUnits holds the units of a port that package units does not know. No two of them
 // are the same unit.
 var portUnits = set.New(

@@ -1349,9 +1349,7 @@ struct Input {
     std::string daqmx_name;
     /// @brief the key of the Synnax channel acquired data is written to.
     synnax::channel::Key synnax_key = 0;
-    /// @brief the resolved Synnax channel, bound by the owning task.
-    synnax::channel::Channel ch;
-    /// @brief the physical device location, bound by the owning task.
+    /// @brief the physical device location, set by the owning task.
     std::string dev_loc;
     /// @brief the parsed wire configuration.
     InputUnion channel;
@@ -1362,11 +1360,6 @@ struct Input {
     std::optional<synnax::scale::RawReadings> raw;
     /// @brief the settings that change the readings.
     x::json::json settings;
-
-    void bind_remote_info(const synnax::channel::Channel &c, const std::string &loc) {
-        this->ch = c;
-        this->dev_loc = loc;
-    }
 
     [[nodiscard]] x::errors::Error
     apply(const std::shared_ptr<daqmx::SugaredAPI> &dmx, TaskHandle task_handle) const {

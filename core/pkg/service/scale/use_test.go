@@ -84,6 +84,36 @@ var _ = Describe("Use", func() {
 		})
 	})
 
+	Describe("A config of a task", func() {
+		type config struct{ uses []scale.Use }
+		usesOf := func(c *config) []scale.Use { return c.uses }
+
+		It("Should hash the scales that the config uses, in order", func(
+			ctx SpecContext,
+		) {
+			other := scale.Scale{Name: "LC-203", InputUnit: "mV/V", Curve: line}
+			Expect(createOne(ctx, w, &other)).To(Succeed())
+			var want, got content.Hash = content.NewHash(), content.NewHash()
+			Expect(svc.Hash(ctx, tx, &want, other.Key, pt104.Key)).To(Succeed())
+			Expect(svc.HashReferences(usesOf)(ctx, tx, &config{uses: []scale.Use{
+				{Name: "port AIN1", Scale: other.Key},
+				{Name: "port AIN0", Scale: pt104.Key},
+			}}, &got)).To(Succeed())
+			Expect(got.Sum()).To(Equal(want.Sum()))
+		})
+
+		It("Should refuse a config that uses a scale on a port in another unit", func(
+			ctx SpecContext,
+		) {
+			check := svc.CheckReferences(usesOf)
+			use := scale.Use{Name: "port AIN0", Unit: "V", Scale: pt104.Key}
+			Expect(check(ctx, tx, &config{uses: []scale.Use{use}})).To(Succeed())
+			use.Unit = "K"
+			Expect(check(ctx, tx, &config{uses: []scale.Use{use}})).
+				To(MatchError(validate.ErrValidation))
+		})
+	})
+
 	Describe("CheckUnits", func() {
 		check := func(ctx context.Context, unit string) error {
 			return svc.CheckUnits(ctx, tx, []scale.Use{

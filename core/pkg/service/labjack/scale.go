@@ -18,7 +18,6 @@ import (
 	v4 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
-	"github.com/synnaxlabs/x/content"
 )
 
 // ScaleMigration returns the migration that moves the scales that a read config held
@@ -127,35 +126,6 @@ func scaledOutputs(c *WriteConfig) []scale.Use {
 			Scale: *v.Scale,
 		}, true
 	})
-}
-
-// hashScales returns the config.ServiceConfig.HashReferences of a config of type C. It
-// writes the curve of each scale of an enabled channel. scaledOf returns the enabled
-// channels of a config that use a scale.
-func (s *Service) hashScales[C any](
-	scaledOf func(*C) []scale.Use,
-) func(context.Context, gorp.Snapshot, *C, *content.Hash) error {
-	return func(
-		ctx context.Context,
-		snap gorp.Snapshot,
-		c *C,
-		h *content.Hash,
-	) error {
-		return s.scales.Hash(ctx, snap, h, lo.Map(
-			scaledOf(c), func(u scale.Use, _ int) scale.Key { return u.Scale },
-		)...)
-	}
-}
-
-// checkScales returns the config.ServiceConfig.CheckReferences of a config of type C.
-// It fails when the port of an enabled channel is in another unit than its scale takes.
-// scaledOf returns the enabled channels of a config that use a scale.
-func (s *Service) checkScales[C any](
-	scaledOf func(*C) []scale.Use,
-) func(context.Context, gorp.Snapshot, *C) error {
-	return func(ctx context.Context, snap gorp.Snapshot, c *C) error {
-		return s.scales.CheckUnits(ctx, snap, scaledOf(c))
-	}
 }
 
 // analogUnit is the unit of the port of an analog channel.

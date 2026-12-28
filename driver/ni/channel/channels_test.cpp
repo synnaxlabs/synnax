@@ -37,7 +37,7 @@ void apply_channel(
     const std::string &device = "cDAQ1Mod2"
 ) {
     ASSERT_NE(chan, nullptr);
-    chan->bind_remote_info(synnax::channel::Channel(), device);
+    chan->dev_loc = device;
     const auto dmx = mock_dmx(mock);
     ASSERT_NIL(chan->apply(dmx, nullptr));
     const auto calls = mock->calls_to(fn);

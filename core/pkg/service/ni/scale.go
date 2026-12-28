@@ -253,12 +253,12 @@ func scaledAnalogOutputs(c *AnalogWriteConfig) []scale.Use {
 }
 
 // hashScales returns the config.ServiceConfig.HashReferences of a config of type C. It
-// writes what hashDevices writes, and then the curve of each scale of an enabled
-// channel. scaledOf returns the enabled channels of a config that use a scale.
+// writes what hashDevices writes, and then the scales of the uses that usesOf returns.
 func (s *Service) hashScales[C any](
 	hashDevices func(context.Context, gorp.Snapshot, *C, *content.Hash) error,
-	scaledOf func(*C) []scale.Use,
+	usesOf func(*C) []scale.Use,
 ) func(context.Context, gorp.Snapshot, *C, *content.Hash) error {
+	hash := s.scales.HashReferences(usesOf)
 	return func(
 		ctx context.Context,
 		snap gorp.Snapshot,
@@ -268,19 +268,6 @@ func (s *Service) hashScales[C any](
 		if err := hashDevices(ctx, snap, c, h); err != nil {
 			return err
 		}
-		return s.scales.Hash(ctx, snap, h, lo.Map(
-			scaledOf(c), func(u scale.Use, _ int) scale.Key { return u.Scale },
-		)...)
-	}
-}
-
-// checkScales returns the config.ServiceConfig.CheckReferences of a config of type C.
-// It fails when the port of an enabled channel is in another unit than its scale takes.
-// scaledOf returns the enabled channels of a config that use a scale.
-func (s *Service) checkScales[C any](
-	scaledOf func(*C) []scale.Use,
-) func(context.Context, gorp.Snapshot, *C) error {
-	return func(ctx context.Context, snap gorp.Snapshot, c *C) error {
-		return s.scales.CheckUnits(ctx, snap, scaledOf(c))
+		return hash(ctx, snap, c, h)
 	}
 }

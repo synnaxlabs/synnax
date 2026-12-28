@@ -19,7 +19,8 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v4"
 	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
-	"github.com/synnaxlabs/x/curve"
+	live "github.com/synnaxlabs/x/curve"
+	curve "github.com/synnaxlabs/x/curve/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -375,10 +376,10 @@ var _ = Describe("Custom scales", func() {
 				By("Giving the volts of 0.62.1 for each command in the range")
 				commands := []float64{0, 1, 123.4, 250, 499, 500}
 				volts := slices.Clone(commands)
-				curve.Evaluate(curve.Curve{Variant: curve.PolynomialCurve{
+				live.Evaluate(curve.Curve{Variant: curve.PolynomialCurve{
 					Coeffs: custom.ReverseCoeffs,
 				}}, volts)
-				curve.Evaluate(c, volts)
+				live.Evaluate(c, volts)
 				for i, command := range commands {
 					Expect(volts[i]).To(BeNumerically("~", command, 1e-3))
 				}
