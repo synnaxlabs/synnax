@@ -9,3 +9,4 @@
 
 export * from "@/git/client";
 export { gitRemote as remote } from "@/git/remote";
+export { gitUnit as unit } from "@/git/unit";
