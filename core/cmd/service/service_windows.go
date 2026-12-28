@@ -468,10 +468,11 @@ func status() (StatusInfo, error) {
 	} else if !errors.Is(err, scm.ErrNotInstalled) {
 		return StatusInfo{}, err
 	}
-	if err := info.readCopies(); err != nil {
+	var err error
+	if info.Copies, err = installation.FindCopies(StateDir()); err != nil {
 		return StatusInfo{}, err
 	}
-	if err := info.readState(installation.StateDir()); err != nil {
+	if err = info.readState(StateDir()); err != nil {
 		return StatusInfo{}, err
 	}
 	return info, nil

@@ -13,6 +13,7 @@ package service
 
 import (
 	"cmp"
+	"io/fs"
 	"time"
 
 	"github.com/samber/lo"
@@ -47,10 +48,24 @@ type StatusInfo struct {
 	Hold *installation.Hold
 	// Update is the last update that `synnax update` wrote, or nil when there is none.
 	Update *installation.Update
-	// LogCopy is the path of the copy of the log that each user can read. It is empty
-	// where the Core makes none.
-	LogCopy string
+	// Copies are the paths of the copies that each user can read. They are empty where
+	// the Core makes none.
+	Copies installation.CopyPaths
 	configInfo
+}
+
+// readableConfig returns what the config file sets. For a user who cannot read that
+// file, it reads the copy.
+func (i *StatusInfo) readableConfig() configInfo {
+	if i.Copies.Config == "" || !errors.Is(i.ConfigError, fs.ErrPermission) {
+		return i.configInfo
+	}
+	config := readConfigInfo(i.Copies.Config)
+	if config.ConfigError != nil {
+		return i.configInfo
+	}
+	config.ConfigPath = i.ConfigPath
+	return config
 }
 
 // readState sets the fields that come from the state folder dir. The caller sets
@@ -98,10 +113,10 @@ func FormatStatus(c *cobra.Command, info StatusInfo) {
 			formatCore(c, *info.Core, info.ProcessID > 0)
 		}
 	}
-	formatConfig(c, info.configInfo)
+	formatConfig(c, info.readableConfig())
 	// The last errors help to find why the Core does not run.
 	if info.Installed && info.ProcessID == 0 {
-		lines, err := readRecentLogs(cmp.Or(info.LogCopy, info.LogFile), 10)
+		lines, err := readRecentLogs(cmp.Or(info.Copies.Log, info.LogFile), 10)
 		if err == nil && len(lines) > 0 {
 			c.Println()
 			c.Println("Recent warnings/errors:")

@@ -65,7 +65,6 @@ func supportFile() ([]byte, error) {
 	}
 	files, err := installation.SupportFile(sources, installation.SupportFileConfig{
 		StateDir: StateDir(),
-		Data:     info.DataDir,
 		Describe: func() (string, error) { return describe(info), statusErr },
 	})
 	if err != nil {

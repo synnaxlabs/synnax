@@ -234,7 +234,7 @@ func status() (StatusInfo, error) {
 		info.ProcessID = state.Process
 		info.State = phaseText(state.Phase)
 	}
-	if err = info.readCopies(); err != nil {
+	if info.Copies, err = installation.FindCopies(StateDir()); err != nil {
 		return StatusInfo{}, err
 	}
 	if err = info.readState(core().StateDir()); err != nil {

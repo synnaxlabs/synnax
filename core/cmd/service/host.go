@@ -16,7 +16,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"time"
 
@@ -256,36 +255,21 @@ func launchConfig() launch.Config {
 const supportFileNote = " Every user can run the command, and only an administrator " +
 	"gets the list of backups."
 
-// readCopies sets what comes from the copies that the Core makes for each user of the
-// computer: the log, and the settings when only an administrator can read the config
-// file.
-func (i *StatusInfo) readCopies() error {
-	copies, err := installation.FindCopies(StateDir())
-	if err != nil {
-		return err
-	}
-	i.LogCopy = copies.Log
-	if copies.Config == "" || !errors.Is(i.ConfigError, fs.ErrPermission) {
-		return nil
-	}
-	if info := readConfigInfo(copies.Config); info.ConfigError == nil {
-		info.ConfigPath = i.ConfigPath
-		i.configInfo = info
-	}
-	return nil
-}
-
 // supportSources returns where the support file finds the files of the Core. They are
 // the copies that each user can read, so the command needs no administrator.
-func supportSources(StatusInfo) (installation.SupportFileConfig, error) {
+func supportSources(info StatusInfo) (installation.SupportFileConfig, error) {
 	copies, err := installation.FindCopies(StateDir())
+	if err != nil {
+		return installation.SupportFileConfig{}, err
+	}
 	return installation.SupportFileConfig{
 		ConfigPath: copies.Config,
+		Data:       info.readableConfig().DataDir,
 		ReadLog: func(limit int) ([]byte, error) {
 			return installation.ReadLog(copies.Log, limit)
 		},
 		CrashLogPath: copies.CrashLog,
-	}, err
+	}, nil
 }
 
 // hold stops the Core service for the given administrator, and blocks each start until

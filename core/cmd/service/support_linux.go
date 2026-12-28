@@ -40,6 +40,7 @@ func supportSources(info StatusInfo) (installation.SupportFileConfig, error) {
 	}
 	cfg := installation.SupportFileConfig{
 		ConfigPath: info.ConfigPath,
+		Data:       info.DataDir,
 		ReadLog: func(limit int) ([]byte, error) {
 			return readLog(info.LogFile, limit)
 		},
