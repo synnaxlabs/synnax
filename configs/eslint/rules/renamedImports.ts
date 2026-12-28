@@ -124,7 +124,14 @@ export const renamedImports: Rule.RuleModule = {
         const { imported, local } = node;
         const name =
           imported.type === "Identifier" ? imported.name : String(imported.value);
-        if (name === local.name || RESERVED.has(name) || !IDENTIFIER.test(name)) return;
+        // A leading _ marks an import that the file keeps without reading it.
+        if (
+          name === local.name ||
+          local.name.startsWith("_") ||
+          RESERVED.has(name) ||
+          !IDENTIFIER.test(name)
+        )
+          return;
         const [variable] = context.sourceCode.getDeclaredVariables(node);
         specifiers.push({ node, name, variable });
       },

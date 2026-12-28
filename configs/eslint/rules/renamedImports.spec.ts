@@ -39,6 +39,7 @@ tester.run("renamed-imports", renamedImports, {
     'import { delete as del } from "a";\nexport const d = del;',
     'import { "a-b" as ab } from "a";\nexport const x = ab;',
     'export { Tree as Base } from "a";',
+    'import { type resource as _resource } from "a";\nexport const r = 1;',
     'import * as Base from "a";\nexport const b = Base;',
     'import Base from "a";\nexport const b = Base;',
   ],
