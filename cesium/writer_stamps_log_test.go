@@ -444,7 +444,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		writeClock(ctx, 10, 11)
 		w := openData(ctx, 10*telem.SecondTS)
 		MustSucceed2(w.Write(ctx, values(1, 2), nil))
-		clock, stamps := liveClock(ctx, 12)
+		clock, _ := liveClock(ctx, 12)
 		mustWrite(ctx, clock, telem.UnaryFrame(
 			idx,
 			telem.NewSeriesSecondsTSV(12, 13),
