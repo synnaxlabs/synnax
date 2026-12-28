@@ -38,10 +38,7 @@ export interface UnnamedLink extends z.infer<typeof unnamedLinkZ> {}
 const exportedFilesZSchema = z.object({
   /** files maps the path of each file from the root of the tree to its text. */
   files: caseconv.preserveKeys(z.record(z.string(), z.string()).default(() => ({}))),
-  /**
-   * unnamed are the links that the files leave out. An apply to the same Core keeps
-   * them.
-   */
+  /** unnamed are the links that the files leave out. */
   unnamed: unnamedLinkZ.array().default(() => []),
 });
 type ExportedFilesZSchema = typeof exportedFilesZSchema;
