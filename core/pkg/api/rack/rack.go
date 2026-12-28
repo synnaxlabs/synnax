@@ -303,18 +303,20 @@ var (
 	)
 )
 
-// WriteLog adds entries to the log of the rack that calls it. Any other subject gets an
-// error that wraps access.ErrDenied, and an embedded rack gets a validation error.
+// WriteLog adds entries to the log of the rack that calls it. Any other subject, a
+// narrowed session of a rack included, gets an error that wraps access.ErrDenied. An
+// embedded rack gets a validation error.
 func (s *Service) WriteLog(
 	ctx context.Context,
 	snap bind.Snapshot,
 	req WriteLogRequest,
 ) (struct{}, error) {
 	subject := auth.GetSubject(ctx)
-	if subject.Type != resource.TypeRack {
+	id := subject.ID()
+	if id.Type != resource.TypeRack || !subject.Is(id) {
 		return struct{}{}, errLogSubject
 	}
-	key, err := rack.KeyFromResourceID(subject)
+	key, err := rack.KeyFromResourceID(id)
 	if err != nil {
 		return struct{}{}, err
 	}
@@ -337,7 +339,7 @@ func (s *Service) RetrieveLog(
 	id := req.Key.ResourceID()
 	if !snap.Rights().Allows(access.ActionUpdate, id) {
 		return RetrieveLogResponse{}, access.Denied(
-			auth.GetSubject(ctx),
+			snap.Rights().Subject(),
 			access.ActionUpdate,
 			id,
 		)

@@ -17,7 +17,9 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -39,6 +41,17 @@ var _ = Describe("Log", func() {
 			return svc.Rack.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())
 	})
+
+	// scopeOf returns a scope that allows actions on each record of the type typ.
+	scopeOf := func(typ resource.Type, actions ...access.Action) *auth.Scope {
+		return &auth.Scope{
+			Name: "Through Core B",
+			Permissions: []auth.Permission{{
+				Types:   []resource.Type{typ},
+				Actions: actions,
+			}},
+		}
+	}
 
 	Describe("WriteLog", func() {
 		It("Should add the entries to the log of the calling rack", func(
@@ -65,6 +78,17 @@ var _ = Describe("Log", func() {
 				MatchError(access.ErrDenied),
 				MatchError(ContainSubstring("only a rack can write its log")),
 			))
+			Expect(svc.Rack.Log(r.Key)).To(BeEmpty())
+		})
+
+		It("Should refuse a narrowed session of the rack", func(ctx SpecContext) {
+			Expect(writeLog(
+				SessionCtx(ctx, auth.Session{
+					Subject: r.ResourceID(),
+					Scope:   scopeOf(resource.TypeRack, access.AllActions...),
+				}),
+				apirack.WriteLogRequest{Entries: entries},
+			)).Error().To(MatchError(access.ErrDenied))
 			Expect(svc.Rack.Log(r.Key)).To(BeEmpty())
 		})
 
@@ -107,6 +131,42 @@ var _ = Describe("Log", func() {
 				AuthedCtx(ctx, u),
 				apirack.RetrieveLogRequest{Key: r.Key},
 			)).Error().To(Denied(u, access.ActionUpdate, r.ResourceID()))
+		})
+
+		Describe("In a narrowed session of a user with update on the rack", func() {
+			read := func(
+				ctx SpecContext,
+				scope *auth.Scope,
+			) (apirack.RetrieveLogResponse, error) {
+				GinkgoHelper()
+				u := CreateUser(ctx, db, svc)
+				grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
+				return retrieveLog(
+					SessionCtx(
+						ctx,
+						auth.Session{Subject: u.ResourceID(), Scope: scope},
+					),
+					apirack.RetrieveLogRequest{Key: r.Key},
+				)
+			}
+			DescribeTable("Should refuse a scope without update on racks",
+				func(ctx SpecContext, scope *auth.Scope) {
+					Expect(read(ctx, scope)).Error().To(MatchError(access.ErrDenied))
+				},
+				Entry("no permission", &auth.Scope{Name: "Through Core B"}),
+				Entry("another type",
+					scopeOf(resource.TypeChannel, access.AllActions...),
+				),
+				Entry("only retrieve on racks",
+					scopeOf(resource.TypeRack, access.ActionRetrieve),
+				),
+			)
+			It("Should return the log to a scope with update on racks", func(
+				ctx SpecContext,
+			) {
+				Expect(read(ctx, scopeOf(resource.TypeRack, access.ActionUpdate))).
+					To(Equal(apirack.RetrieveLogResponse{Entries: entries}))
+			})
 		})
 
 		It("Should return a not found error for a missing rack", func(
