@@ -252,10 +252,10 @@ deploy, a copy, and a config file do not carry it, and it never marks a task as 
   read loop, so a slow Core never delays a sample. When the write fails, the command
   answers with the error and the old tare stays, so the Core always holds the tare that
   runs.
-- The Core ignores `tares` on any other write, as it does `config_hash`, and a new task
-  starts with none. Every write of a task reads and writes it in one Gorp transaction.
-  Gorp runs one of those at a time (`OpenTx` in `gorp/gorp.go`), so an edit of a scale
-  or a name cannot write old entries back.
+- Only the tare commands change `tares`. A new task starts with none, and the Core
+  refuses an action that sets them. Every write of a task reads and writes it in one
+  Gorp transaction. Gorp runs one of those at a time (`OpenTx` in `gorp/gorp.go`), so an
+  edit of a scale or a name cannot write old entries back.
 - A task applies the entries from its first sample, also when it starts on its own after
   a restart of the Driver. When it replaces a live instance, which can store a tare
   during the build, it reads the task again. If that read fails, the task shows a
