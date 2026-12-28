@@ -264,4 +264,8 @@ class TestOpenLink:
         with fresh_client.links.open(key) as opened:
             copied = pickle.loads(pickle.dumps(opened))
             assert copied.auth.subject == opened.auth.subject
+            parent = copied._arguments["_linked"].client
+            assert parent.auth.authenticated
             copied.close()
+            assert not parent.auth.authenticated
+            assert fresh_client.auth.authenticated

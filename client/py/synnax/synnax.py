@@ -714,6 +714,9 @@ class Synnax(framer.Client):
             self.auth.log_out()
         except (Unreachable, Timeout):
             pass
+        linked: _Linked | None = self._arguments["_linked"]
+        if linked is not None and linked.is_copy:
+            linked.client.close()
 
     def __enter__(self) -> Self:
         return self
@@ -762,6 +765,12 @@ class _Linked:
 
     client: Synnax
     key: link.Key
+    # Whether client came from the same pickle, so nobody else can close it.
+    is_copy: bool = False
+
+    @override
+    def __reduce__(self) -> tuple[Any, ...]:
+        return _Linked, (self.client, self.key, True)
 
 
 def _configure_transport(

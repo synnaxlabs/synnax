@@ -62,8 +62,8 @@ var _ = Describe("DropCredentials", func() {
 		Entry("a cookie", "freighterctxCookie=abc&x=1", "x=1"),
 		Entry(
 			"another param of freighter",
-			"freighterctxtitle=a",
-			"freighterctxtitle=a",
+			"freighterctxkeep=a",
+			"freighterctxkeep=a",
 		),
 		Entry(
 			"a param with the name of a header",

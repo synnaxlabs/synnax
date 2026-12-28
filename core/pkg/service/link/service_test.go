@@ -150,6 +150,8 @@ var _ = Describe("Service", func() {
 			Entry("certificate", "certificate", func(c *link.ServiceConfig) {
 				c.Certificate = nil
 			}),
+			Entry("access", "access", func(c *link.ServiceConfig) { c.Access = nil }),
+			Entry("user", "user", func(c *link.ServiceConfig) { c.User = nil }),
 		)
 
 		It("Should reject a config without the rack of the Core", func(
