@@ -72,6 +72,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/ranger/kv"
 	apiresource "github.com/synnaxlabs/synnax/pkg/api/resource"
 	rtspcamera "github.com/synnaxlabs/synnax/pkg/api/rtsp/camera"
+	"github.com/synnaxlabs/synnax/pkg/api/scale"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/api/secret"
@@ -329,6 +330,12 @@ type Transport struct {
 		struct{},
 		enumeration.RetrieveBuiltinsResponse,
 	]
+	// SCALE
+	ScaleCreate   freighter.UnaryServer[scale.CreateRequest, scale.CreateResponse]
+	ScaleRetrieve freighter.UnaryServer[scale.RetrieveRequest, scale.RetrieveResponse]
+	ScaleDelete   freighter.UnaryServer[scale.DeleteRequest, struct{}]
+	// ScaleDispatch applies path actions to a scale.
+	ScaleDispatch freighter.UnaryServer[scale.DispatchRequest, scale.DispatchResponse]
 	// RACK
 	RackCreate   freighter.UnaryServer[rack.CreateRequest, rack.CreateResponse]
 	RackRetrieve freighter.UnaryServer[rack.RetrieveRequest, rack.RetrieveResponse]
@@ -620,6 +627,7 @@ type Layer struct {
 	Label           *label.Service
 	Color           *color.Service
 	Enumeration     *enumeration.Service
+	Scale           *scale.Service
 	Calculation     *calculation.Service
 	Rack            *rack.Service
 	Task            *task.Service
@@ -663,13 +671,19 @@ func (l *Layer) BindTo(t Transport) {
 		instrumentation = lo.Must(
 			alamos.Middleware(alamos.Config{Instrumentation: l.config.Instrumentation}),
 		)
-		rec      = recovery.Middleware(l.config.Instrumentation, fault.Guard{})
-		gate     = license.Middleware(l.config.Service.License)
-		restrict = restrictMiddleware(
+		rec   = recovery.Middleware(l.config.Instrumentation, fault.Guard{})
+		gate  = license.Middleware(l.config.Service.License)
+		links = linkMiddleware(
 			l.config.Distribution.DB,
 			l.config.Service.Resource,
 			l.config.Service.RBAC,
 			l.config.Service.TaskHolders,
+		)
+		clash = clashMiddleware(
+			l.config.Distribution.DB,
+			l.config.Service.Resource,
+			l.config.Service.RBAC,
+			l.config.Instrumentation,
 		)
 		names              = channelNamesMiddleware(l.namer)
 		insecureMiddleware = []freighter.Middleware{rec, instrumentation}
@@ -677,7 +691,8 @@ func (l *Layer) BindTo(t Transport) {
 		gatedMiddleware    = append(
 			slices.Clone(secureMiddleware),
 			gate,
-			restrict,
+			links,
+			clash,
 			names,
 		)
 	)
@@ -884,6 +899,12 @@ func (l *Layer) BindTo(t Transport) {
 		t.EnumerationReplace,
 		t.EnumerationDispatch,
 		t.EnumerationRetrieveBuiltins,
+
+		// SCALE
+		t.ScaleCreate,
+		t.ScaleRetrieve,
+		t.ScaleDelete,
+		t.ScaleDispatch,
 
 		// RACK
 		t.RackCreate,
@@ -1344,6 +1365,12 @@ func (l *Layer) BindTo(t Transport) {
 	t.EnumerationDispatch.BindHandler(bind.Write(l.binder, l.Enumeration.Dispatch))
 	t.EnumerationRetrieveBuiltins.BindHandler(l.Enumeration.RetrieveBuiltins)
 
+	// SCALE
+	bind.Create(l.binder, t.ScaleCreate, l.Scale.Create, l.Scale.Replay())
+	bind.Retrieve(l.binder, t.ScaleRetrieve, l.Scale.Retrieve)
+	t.ScaleDelete.BindHandler(bind.Write(l.binder, l.Scale.Delete))
+	t.ScaleDispatch.BindHandler(bind.Write(l.binder, l.Scale.Dispatch))
+
 	// RACK
 	bind.Create(l.binder, t.RackCreate, l.Rack.Create, l.Rack.Replay())
 	bind.Retrieve(l.binder, t.RackRetrieve, l.Rack.Retrieve)
@@ -1745,6 +1772,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Channel:     cfg.Service.Channel,
 		Calculation: cfg.Service.Calculation,
 		Holders:     cfg.Service.TaskHolders,
+		TaskPoints:  cfg.Service.TaskPoints,
 		Impact:      cfg.Service.Impact,
 		Tree:        cfg.Service.Tree,
 	}); err != nil {
@@ -1856,6 +1884,11 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	if l.Enumeration, err = enumeration.NewService(enumeration.ServiceConfig{
 		Enumeration: cfg.Service.Enumeration,
+	}); err != nil {
+		return nil, err
+	}
+	if l.Scale, err = scale.NewService(scale.ServiceConfig{
+		Scale: cfg.Service.Scale,
 	}); err != nil {
 		return nil, err
 	}

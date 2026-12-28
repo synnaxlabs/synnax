@@ -134,7 +134,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if s.Servers, err = server.OpenService(ctx, server.ServiceConfig{
 		DB:              cfg.DB,
 		Status:          cfg.Status,
-		Secret:          cfg.Secret,
 		Certificate:     cfg.Certificate,
 		Signals:         cfg.Signals,
 		Instrumentation: cfg.Instrumentation,
@@ -183,6 +182,7 @@ func writeServiceConfig(
 	return config.ServiceConfig[WriteConfig, *WriteConfig]{
 		DB:              cfg.DB,
 		References:      writeConfigReferences(),
+		Points:          writePoints,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "opc_write",
 		Migrations: []gorp.Migration{
@@ -204,6 +204,7 @@ func readServiceConfig(
 	return config.ServiceConfig[ReadConfig, *ReadConfig]{
 		DB:              cfg.DB,
 		References:      readConfigReferences(),
+		Points:          readPoints,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "opc_read",
 		Rates:           readRates,

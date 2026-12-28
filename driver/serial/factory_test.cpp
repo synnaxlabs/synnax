@@ -57,7 +57,7 @@ protected:
         const auto rack = ASSERT_NIL_P(this->client->racks.create("serial_factory"));
         this->port = synnax::serial::port::Port{
             .rack = rack.key,
-            .name = "serial port",
+            .name = make_unique_name("serial port"),
             .path = this->path(),
         };
         ASSERT_NIL(this->client->serial.ports.create(this->port));

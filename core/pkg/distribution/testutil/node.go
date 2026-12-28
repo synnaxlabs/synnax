@@ -14,6 +14,7 @@ package testutil
 import (
 	"context"
 	"io"
+	"slices"
 
 	"github.com/onsi/ginkgo/v2"
 	"github.com/synnaxlabs/cesium"
@@ -55,9 +56,16 @@ func (n Node) CreateChannels(
 	ctx context.Context,
 	channels []channel.Channel,
 ) ([]channel.Channel, error) {
-	allocated, err := n.Channel.Allocate(ctx, channels)
-	if err != nil {
-		return nil, err
+	allocated := slices.Clone(channels)
+	for i, ch := range allocated {
+		if ch.Key().Assigned() {
+			continue
+		}
+		keys, err := n.Channel.Allocate(ctx, 1, ch.Key().Free())
+		if err != nil {
+			return nil, err
+		}
+		allocated[i].RawKey = keys[0]
 	}
 	n.records.add(allocated)
 	return allocated, nil

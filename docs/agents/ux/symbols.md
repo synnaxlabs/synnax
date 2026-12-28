@@ -1053,6 +1053,10 @@
   copy.
 - The press zone of a line is 18 screen px wide, the size of the tee grip, so near a
   junction the grip takes the press.
+- A click on a connection point selects its symbol. A drag on it draws a line, or moves
+  the end of the line it holds. Its press zone keeps its size on screen outside the
+  symbol and reaches 3 px of the drawing into it, so a small symbol stays easy to click
+  and move.
 - A loose tee shows open pipe arms. Drag it by its body. The first two pipes replace the
   arms they join. The third pipe hides any unused arm on a block tee.
 - A loose cross shows four open arms. Once a pipe joins it, the cross shows only

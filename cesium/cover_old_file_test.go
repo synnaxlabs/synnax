@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -29,6 +30,8 @@ import (
 type logFirst struct {
 	steppedOnce, endedOnce sync.Once
 	stepped, ended         chan struct{}
+	// held is whether an unlink waited for the orphan pass.
+	held atomic.Bool
 }
 
 func (o *logFirst) exec(f func()) {
@@ -39,12 +42,13 @@ func (o *logFirst) exec(f func()) {
 			f()
 			o.steppedOnce.Do(func() { close(o.stepped) })
 		}()
-	case strings.Contains(name, "(*engine).unlinkLater."):
+	case strings.Contains(name, "(*Engine).unlinkLater."):
+		o.held.Store(true)
 		go func() {
 			<-o.ended
 			f()
 		}()
-	case strings.Contains(name, "(*engine).orphanPass."):
+	case strings.Contains(name, "(*Engine).orphanPass."):
 		go func() {
 			<-o.stepped
 			f()
@@ -87,6 +91,7 @@ var _ = Describe("Old data files at a restart", func() {
 		)
 		Eventually(exec.ended).Should(BeClosed())
 		closeDB()
+		Expect(exec.held.Load()).To(BeTrue())
 		Expect(disk.Exists("1/1.domain")).To(BeTrue())
 		db, closeDB = openConverted(ctx, disk)
 		Expect(bytesOf(ctx, db, keys)).To(Equal(map[cesium.ChannelKey][]byte{

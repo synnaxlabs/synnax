@@ -12,6 +12,7 @@ import { useCombinedStateAndRef, useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { type box, deep } from "@synnaxlabs/x";
 import { type RefObject, useEffect, useState } from "react";
 
+import { useDrag } from "@/table/drag";
 import { extentAt } from "@/table/fill/extent";
 import type { Extent } from "@/table/fill/plan";
 import { useFill } from "@/table/fill/useFill";
@@ -74,7 +75,8 @@ export const use = ({
     if (cells != null && deep.equal(stateRef.current.selected, selected))
       onSelect(cells);
   };
-  const press = Cursor.useDrag({
+  const press = useDrag({
+    ref,
     // The table keeps the focus, so its keys still act on the selection.
     preventDefault: true,
     onStart: () => {

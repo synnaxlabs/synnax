@@ -12,13 +12,14 @@ package cesium
 import (
 	"context"
 
+	"github.com/synnaxlabs/cesium/internal/read"
 	"github.com/synnaxlabs/x/telem"
 )
 
 // isVariable reports whether channel j holds samples of a variable type in the load of
 // the step.
 func (i *Iterator) isVariable(j int) bool {
-	return i.view.chs[j].variable()
+	return i.view.Chs[j].Variable()
 }
 
 // shareBytes returns the most bytes that a chunk takes from each channel with samples
@@ -65,7 +66,7 @@ func (i *Iterator) cutToBytes(
 // several clocks joins them under one cap. In a limited read, a cap holds only for the
 // channels with samples of variable types, as the other chunks count points.
 func (i *Iterator) capAuto(ctx context.Context, prev bool) {
-	i.view.load()
+	i.view.Load()
 	size, ok := i.shareBytes()
 	if !ok {
 		// A delete can take the last sample of a variable type.
@@ -83,13 +84,13 @@ func (i *Iterator) capAuto(ctx context.Context, prev bool) {
 		if u.Error() != nil {
 			i.report(u)
 		} else if n < u.AutoChunkSize {
-			caps.lower(i.view.chs[j], n)
+			caps.lower(i.view.Chs[j], n)
 		}
 	}
 	for spread := len(caps) > 0; spread; {
 		spread = false
 		for j := range i.internal {
-			if n := i.capOf(j, caps); n > 0 && caps.lower(i.view.chs[j], n) {
+			if n := i.capOf(j, caps); n > 0 && caps.lower(i.view.Chs[j], n) {
 				spread = true
 			}
 		}
@@ -105,7 +106,7 @@ func (i *Iterator) capOf(j int, caps clockCaps) int64 {
 		return 0
 	}
 	var n int64
-	for _, clocks := range i.view.chs[j].names() {
+	for _, clocks := range i.view.Chs[j].Names() {
 		for _, clock := range clocks {
 			if held, ok := caps[clock]; ok && (n == 0 || held < n) {
 				n = held
@@ -119,9 +120,9 @@ func (i *Iterator) capOf(j int, caps clockCaps) int64 {
 type clockCaps map[ChannelKey]int64
 
 // lower lowers the cap of each clock of k to n, and reports whether it changed one.
-func (c clockCaps) lower(k viewKey, n int64) bool {
+func (c clockCaps) lower(k read.ViewKey, n int64) bool {
 	changed := false
-	for _, clocks := range k.names() {
+	for _, clocks := range k.Names() {
 		for _, clock := range clocks {
 			if held, ok := c[clock]; !ok || n < held {
 				c[clock], changed = n, true

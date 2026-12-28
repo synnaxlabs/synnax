@@ -15,14 +15,13 @@ import { type ReactElement, useRef } from "react";
 
 import { Channel } from "@/channel";
 import { Color } from "@/color";
-import { useHasCoil } from "@/schematic/assembly/coilHosts";
-import { COIL_MIN_HEIGHT, fitCoil } from "@/schematic/assembly/geometry";
 import { Flow } from "@/schematic/flow";
 import { Lens } from "@/schematic/lens";
 import { Border } from "@/schematic/node/common/border";
 import { Scale } from "@/schematic/node/common/scale";
 import { Shell } from "@/schematic/node/common/shell";
 import type { NodeProps } from "@/schematic/node/spec";
+import { Coil } from "@/schematic/node/vessels/coil";
 import {
   Drawing,
   type Geometry,
@@ -74,7 +73,7 @@ const Body = (props: BodyProps): ReactElement => {
   });
   const showsLevel = live === true && !deleted;
   // The node's box holds the supports below the tank, which keep their height.
-  const hasCoil = useHasCoil(nodeKey);
+  const hasCoil = Coil.useIsHost(nodeKey);
   const below = floor(shape, supports);
   const start = useRef({ box: dimensions, tank: dimensions });
   return (
@@ -85,7 +84,7 @@ const Body = (props: BodyProps): ReactElement => {
         allowRotate: false,
         resizeHandles: config.jacketCoverage == null ? undefined : [],
         keepAspectRatio: shape === "sphere",
-        minHeight: (hasCoil ? COIL_MIN_HEIGHT : MIN_HEIGHT) + below,
+        minHeight: (hasCoil ? Coil.MIN_TANK_HEIGHT : MIN_HEIGHT) + below,
         foot: below,
         onResizeStart: (from) => {
           start.current = { box: from, tank: dimensions };
@@ -102,7 +101,7 @@ const Body = (props: BodyProps): ReactElement => {
               ? Math.round((width * tank.height) / tank.width)
               : height - below,
           };
-          const size = hasCoil ? fitCoil(next, shape) : next;
+          const size = hasCoil ? Coil.growTank(next, shape) : next;
           onConfigChange({ dimensions: size });
           return { width: size.width, height: size.height + below };
         },

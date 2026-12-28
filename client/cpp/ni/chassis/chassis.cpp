@@ -42,13 +42,15 @@ Client::dispatch(const Key &key, const std::vector<Action> &actions) const {
     return this->dispatch_client->send("/ni/chassis/dispatch", req).second;
 }
 
-x::errors::Error Client::create(std::vector<Chassis> &chassis) const {
+x::errors::Error
+Client::create(std::vector<Chassis> &chassis, const CreateOptions &options) const {
     grpc::ni_chassis::CreateRequest req;
     for (const auto &dev: chassis) {
         auto [pb, err] = dev.to_proto();
         if (err) return err;
         *req.add_chassis() = std::move(pb);
     }
+    req.set_rename_if_taken(options.rename_if_taken);
     auto [res, err] = this->create_client->send("/ni/chassis/create", req);
     if (err) return err;
     if (res.chassis_size() != static_cast<int>(chassis.size()))
@@ -57,14 +59,16 @@ x::errors::Error Client::create(std::vector<Chassis> &chassis) const {
         auto [key, key_err] = x::uuid::UUID::parse(res.chassis(i).key());
         if (key_err) return key_err;
         chassis[i].key = key;
+        chassis[i].name = res.chassis(i).name();
     }
     return x::errors::NIL;
 }
 
-x::errors::Error Client::create(Chassis &chassis) const {
+x::errors::Error Client::create(Chassis &chassis, const CreateOptions &options) const {
     std::vector list{chassis};
-    if (const auto err = this->create(list)) return err;
+    if (const auto err = this->create(list, options)) return err;
     chassis.key = list[0].key;
+    chassis.name = list[0].name;
     return x::errors::NIL;
 }
 

@@ -22,6 +22,9 @@ Auth union on type {
     bearer {
         token secret.Key {
             @doc value         "is the secret that holds the bearer token."
+            @ref kind          use
+            @ref on_delete     restrict
+            @ref same          rack
             @validate required
         }
 
@@ -37,6 +40,9 @@ Auth union on type {
             @doc value        """
                 is the secret that holds the password. Absent for no password.
             """
+            @ref kind         use
+            @ref on_delete    restrict
+            @ref same         rack
             @validate non_nil
         }
 
@@ -45,6 +51,9 @@ Auth union on type {
     api_key_header {
         key    secret.Key {
             @doc value         "is the secret that holds the API key."
+            @ref kind          use
+            @ref on_delete     restrict
+            @ref same          rack
             @validate required
         }
         header string     {
@@ -58,6 +67,9 @@ Auth union on type {
     api_key_query_param {
         key       secret.Key {
             @doc value         "is the secret that holds the API key."
+            @ref kind          use
+            @ref on_delete     restrict
+            @ref same          rack
             @validate required
         }
         parameter string     {

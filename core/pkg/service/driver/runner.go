@@ -467,6 +467,14 @@ func (r *Runner) Report(ctx context.Context, message string, err error) {
 	}
 }
 
+// SetBackground shows w while the task runs with no warning or error of its own. An
+// empty w stops showing it, and so does a stop. Any goroutine of a run can call it.
+func (r *Runner) SetBackground(ctx context.Context, w Warning) {
+	if err := r.status.SetBackground(ctx, w); err != nil {
+		r.cfg.L.Error("failed to write task background warning", zap.Error(err))
+	}
+}
+
 // describe returns the text of err for a status: the description of a Failure, or err
 // with its channels named.
 func (r *Runner) describe(ctx context.Context, err error) string {

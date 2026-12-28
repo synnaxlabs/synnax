@@ -36,9 +36,9 @@ def problems_of(problems: list[sy.PathError]) -> list[tuple[str, str]]:
     return [(".".join(p.path), str(p.error)) for p in problems]
 
 
-def create_icd(name: str = "ICD") -> sy.ICD:
+def create_icd(name: str | None = None) -> sy.ICD:
     return sy.ICD(
-        name=name,
+        name=name if name is not None else f"ICD {uuid4()}",
         messages=[
             sy.icd.Message(
                 name="Status",
@@ -68,8 +68,9 @@ def create_icd(name: str = "ICD") -> sy.ICD:
 class TestICD:
     def test_create(self, client: sy.Synnax) -> None:
         """Should create an ICD with a CAN message."""
-        ic = client.icds.create(create_icd())
-        assert ic.name == "ICD"
+        name = f"ICD {uuid4()}"
+        ic = client.icds.create(create_icd(name))
+        assert ic.name == name
         assert len(ic.messages) == 1
         msg = ic.messages[0]
         assert msg.name == "Status"
@@ -97,7 +98,7 @@ class TestICD:
     def test_create_in_project(self, client: sy.Synnax) -> None:
         """Should create an ICD in a project and retrieve it by that project."""
         project = client.projects.create(name=str(uuid4()))
-        ic = client.icds.create(name="Flow meter", project=project.key)
+        ic = client.icds.create(name=f"Flow meter {uuid4()}", project=project.key)
         assert ic.project == project.key
         assert client.icds.retrieve(projects=project.key) == [ic]
 
@@ -117,7 +118,7 @@ class TestICD:
         ]
         ic = client.icds.create(
             sy.icd.ICD(
-                name="Vessel",
+                name=f"Vessel {uuid4()}",
                 messages=[
                     sy.icd.Message(
                         name=identifier.transport.type,
@@ -151,7 +152,7 @@ class TestICD:
         present = sy.icd.PresentJSONMatch(pointer="/fault")
         ic = client.icds.create(
             sy.ICD(
-                name="JSON",
+                name=f"JSON {uuid4()}",
                 messages=[
                     sy.icd.Message(
                         name="Reading",
@@ -247,7 +248,7 @@ class TestICD:
             sy.icd.BytesJSONField(name="raw", pointer="/raw", default="AQI="),
         ]
         ic = client.icds.create(
-            name="Defaults",
+            name=f"Defaults {uuid4()}",
             messages=[
                 sy.icd.Message(
                     name="Reading", payload=sy.icd.JSONPayload(fields=fields)
@@ -277,7 +278,7 @@ class TestICD:
         ]
         text = '{"id": 9007199254740993}'
         ic = client.icds.create(
-            name="Exact",
+            name=f"Exact {uuid4()}",
             messages=[
                 sy.icd.Message(
                     name="Frame",
@@ -308,7 +309,7 @@ class TestICD:
     def test_create_text(self, client: sy.Synnax) -> None:
         """Should create a message with a text payload."""
         ic = client.icds.create(
-            name="Sensor",
+            name=f"Sensor {uuid4()}",
             messages=[
                 sy.icd.Message(
                     name="Line",
@@ -473,17 +474,20 @@ class TestICD:
 
     def test_create_from_kwargs(self, client: sy.Synnax) -> None:
         """Should create an ICD from keyword arguments."""
+        name = f"Kwargs {uuid4()}"
         ic = client.icds.create(
-            name="Kwargs",
+            name=name,
             messages=[sy.icd.Message(name="Mode", payload=sy.icd.BinaryPayload())],
         )
-        assert ic.name == "Kwargs"
+        assert ic.name == name
         assert [m.name for m in ic.messages] == ["Mode"]
 
     def test_create_multiple(self, client: sy.Synnax) -> None:
         """Should create multiple ICDs."""
-        icds = client.icds.create([create_icd("A"), create_icd("B")])
-        assert [ic.name for ic in icds] == ["A", "B"]
+        a = f"A {uuid4()}"
+        b = f"B {uuid4()}"
+        icds = client.icds.create([create_icd(a), create_icd(b)])
+        assert [ic.name for ic in icds] == [a, b]
         assert icds[0].key != icds[1].key
 
     def test_create_existing_key(self, client: sy.Synnax) -> None:
@@ -497,7 +501,7 @@ class TestICD:
         """Should store an ICD with problems that a check finds."""
         ic = client.icds.create(
             sy.ICD(
-                name="Duplicates",
+                name=f"Duplicates {uuid4()}",
                 messages=[
                     sy.icd.Message(name="Mode", payload=sy.icd.BinaryPayload()),
                     sy.icd.Message(name="Mode", payload=sy.icd.BinaryPayload()),
@@ -555,9 +559,11 @@ class TestICD:
 
     def test_retrieve_by_keys(self, client: sy.Synnax) -> None:
         """Should retrieve multiple ICDs by key."""
-        icds = client.icds.create([create_icd("A"), create_icd("B")])
+        a = f"A {uuid4()}"
+        b = f"B {uuid4()}"
+        icds = client.icds.create([create_icd(a), create_icd(b)])
         retrieved = client.icds.retrieve(keys=[ic.key for ic in icds])
-        assert sorted(ic.name for ic in retrieved) == ["A", "B"]
+        assert sorted(ic.name for ic in retrieved) == [a, b]
 
     def test_retrieve_order(self, client: sy.Synnax) -> None:
         """Should page through ICDs by name without regard to case."""
@@ -598,7 +604,7 @@ class TestICD:
         """Should retrieve the tasks that use an ICD."""
         target = create_write_target(client)
         task = sy.tcp.WriteTask(
-            name="Write",
+            name=f"Write {uuid4()}",
             device=task_targets.tcp_server(),
             targets=[target],
         )
@@ -609,10 +615,11 @@ class TestICD:
 
     def test_rename(self, client: sy.Synnax) -> None:
         """Should rename an ICD."""
+        name = f"Renamed {uuid4()}"
         ic = client.icds.create(create_icd())
-        client.icds.rename(ic.key, "Renamed")
+        client.icds.rename(ic.key, name)
         retrieved = client.icds.retrieve(key=ic.key)
-        assert retrieved.name == "Renamed"
+        assert retrieved.name == name
         assert retrieved.messages == ic.messages
 
     def test_dispatch(self, client: sy.Synnax) -> None:
@@ -640,14 +647,16 @@ class TestICD:
 
     def test_delete_multiple(self, client: sy.Synnax) -> None:
         """Should delete multiple ICDs."""
-        icds = client.icds.create([create_icd("A"), create_icd("B")])
+        icds = client.icds.create(
+            [create_icd(f"A {uuid4()}"), create_icd(f"B {uuid4()}")]
+        )
         keys = [ic.key for ic in icds]
         client.icds.delete(keys)
         assert client.icds.retrieve(keys=keys) == []
 
     def test_import_dbc(self, client: sy.Synnax) -> None:
         """Should import the messages of a DBC file."""
-        ic = client.icds.create(name="Vehicle")
+        ic = client.icds.create(name=f"Vehicle {uuid4()}")
         imported = client.icds.import_file(DBC, "dbc", key=ic.key)
         assert imported.key == ic.key
         msg = next(m for m in imported.messages if m.name == "EngineStatus")
@@ -667,21 +676,21 @@ class TestICD:
         # Four '?' bytes encode to a '/' in every alignment.
         data = DBC + b' SG_ flags : 24|8@1+ (1,0) [0|255] "????" Vector__XXX\n'
         assert "/" in base64.b64encode(data).decode()
-        ic = client.icds.create(name="Vehicle")
+        ic = client.icds.create(name=f"Vehicle {uuid4()}")
         imported = client.icds.import_file(data, "dbc", key=ic.key)
         msg = next(m for m in imported.messages if m.name == "EngineStatus")
         assert [f.name for f in msg.payload.fields] == ["rpm", "temp", "flags"]
 
     def test_import_keeps_keys(self, client: sy.Synnax) -> None:
         """Should keep message keys when the same file is imported again."""
-        ic = client.icds.create(name="Vehicle")
+        ic = client.icds.create(name=f"Vehicle {uuid4()}")
         first = client.icds.import_file(DBC, "dbc", key=ic.key)
         second = client.icds.import_file(DBC, "dbc", key=ic.key)
         assert [m.key for m in first.messages] == [m.key for m in second.messages]
 
     def test_import_invalid(self, client: sy.Synnax) -> None:
         """Should reject a file that does not parse."""
-        ic = client.icds.create(name="Broken")
+        ic = client.icds.create(name=f"Broken {uuid4()}")
         with pytest.raises(sy.ValidationError, match="line 1, column 5: expected int"):
             client.icds.import_file(b"BO_ not a message", "dbc", key=ic.key)
 
