@@ -123,12 +123,12 @@ func (r textRecords) read(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	id resource.ID,
-) (resolver.Text, bool, error) {
-	key, err := resource.ParseUUIDKey(id)
-	if err != nil {
-		return resolver.Text{}, false, err
-	}
-	return r.ReadText(ctx, snap, key)
+) (t resolver.Text, ok bool, err error) {
+	err = withKey(id, func(key uuid.UUID) error {
+		t, ok, err = r.ReadText(ctx, snap, key)
+		return err
+	})
+	return t, ok, err
 }
 
 func (r textRecords) analyze(
@@ -137,24 +137,24 @@ func (r textRecords) analyze(
 	lookups *resolver.Lookups,
 	id resource.ID,
 	src string,
-) (func(line, column int) *symbol.Symbol, bool, error) {
-	key, err := resource.ParseUUIDKey(id)
-	if err != nil {
-		return nil, false, err
-	}
-	return r.AnalyzeText(ctx, snap, lookups, key, src)
+) (scopeAt func(line, column int) *symbol.Symbol, parsed bool, err error) {
+	err = withKey(id, func(key uuid.UUID) error {
+		scopeAt, parsed, err = r.AnalyzeText(ctx, snap, lookups, key, src)
+		return err
+	})
+	return scopeAt, parsed, err
 }
 
 func (r textRecords) kept(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	id resource.ID,
-) ([]channel.Key, error) {
-	key, err := resource.ParseUUIDKey(id)
-	if err != nil {
-		return nil, err
-	}
-	return r.KeptChannels(ctx, snap, key)
+) (kept []channel.Key, err error) {
+	err = withKey(id, func(key uuid.UUID) error {
+		kept, err = r.KeptChannels(ctx, snap, key)
+		return err
+	})
+	return kept, err
 }
 
 func (r textRecords) editID(
@@ -163,9 +163,17 @@ func (r textRecords) editID(
 	id resource.ID,
 	edits []text.Edit,
 ) error {
+	return withKey(id, func(key uuid.UUID) error {
+		return r.edit(ctx, tx, key, edits)
+	})
+}
+
+// withKey calls f with the key of id. It returns a validation error, and does not call
+// f, when the key of id is not a UUID.
+func withKey(id resource.ID, f func(uuid.UUID) error) error {
 	key, err := resource.ParseUUIDKey(id)
 	if err != nil {
 		return err
 	}
-	return r.edit(ctx, tx, key, edits)
+	return f(key)
 }
