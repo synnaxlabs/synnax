@@ -144,11 +144,22 @@ const (
 	errorsPage = "https://docs.synnaxlabs.com/reference/control/arc/reference/errors"
 )
 
-// translateDiagnostics converts diags to protocol diagnostics. Each one with a code
-// links to the entry of its code on the errors page.
-func translateDiagnostics(diags diagnostics.Diagnostics) []protocol.Diagnostic {
+// translateDiagnostics converts diags of content to protocol diagnostics, with ranges
+// in the UTF-16 units of LSP clients. Each one with a code links to the entry of its
+// code on the errors page.
+func translateDiagnostics(
+	diags diagnostics.Diagnostics,
+	content string,
+) []protocol.Diagnostic {
 	translated := lsp.TranslateDiagnostics(diags, translateSource)
+	lines := strings.Split(content, "\n")
 	for i, d := range diags {
+		translated[i].Range = utf16Range(lines, translated[i].Range)
+		for j, note := range translated[i].RelatedInformation {
+			translated[i].RelatedInformation[j].Location.Range = utf16Range(
+				lines, note.Location.Range,
+			)
+		}
 		if d.Code != "" {
 			translated[i].CodeDescription.Href = uri.URI(
 				errorsPage + "#" + strings.ToLower(string(d.Code)),
@@ -616,7 +627,7 @@ func (s *Server) analyze(
 // diagnostic and no IR.
 func failedAnalysis(err error) ([]protocol.Diagnostic, ir.IR, diagnostics.Diagnostics) {
 	docDiag := failure(err)
-	return translateDiagnostics(docDiag), ir.IR{}, docDiag
+	return translateDiagnostics(docDiag, ""), ir.IR{}, docDiag
 }
 
 // failure returns the one error diagnostic of err.
@@ -649,7 +660,7 @@ func (s *Server) analyzeFunctionBlock(
 	t, parseDiag := parser.ParseBody(content, cfg)
 	if parseDiag != nil {
 		docDiag := *parser.UnwrapDiagnostics(parseDiag, content)
-		return translateDiagnostics(docDiag), ir.IR{}, docDiag
+		return translateDiagnostics(docDiag, content), ir.IR{}, docDiag
 	}
 	root, check, err := s.documentRoot(ctx, docURI)
 	if err != nil {
@@ -665,7 +676,7 @@ func (s *Server) analyzeFunctionBlock(
 			checkAnalysis(ctx, check, tokens, content, docIR, true)...,
 		)
 	}
-	return translateDiagnostics(docDiag), docIR, docDiag
+	return translateDiagnostics(docDiag, content), docIR, docDiag
 }
 
 // analyzeProgram analyzes content as a program, or as a module when module is true.
@@ -679,7 +690,7 @@ func (s *Server) analyzeProgram(
 ) ([]protocol.Diagnostic, ir.IR, diagnostics.Diagnostics) {
 	t, diag := text.Parse(text.Text{Raw: content}, cfg)
 	if diag != nil {
-		return translateDiagnostics(*diag), ir.IR{}, *diag
+		return translateDiagnostics(*diag, content), ir.IR{}, *diag
 	}
 	root, check, err := s.documentRoot(ctx, docURI)
 	if err != nil {
@@ -703,7 +714,7 @@ func (s *Server) analyzeProgram(
 	if len(docDiag) == 0 {
 		return nil, docIR, nil
 	}
-	return translateDiagnostics(docDiag), docIR, docDiag
+	return translateDiagnostics(docDiag, content), docIR, docDiag
 }
 
 // checkAnalysis returns the diagnostics of check. analysis is the analysis of content,

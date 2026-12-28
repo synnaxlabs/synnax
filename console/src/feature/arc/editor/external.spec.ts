@@ -41,8 +41,7 @@ describe("Arc.TABS restore", () => {
     const corpse = query.requireCorpse(client.arcs.watch(a.key).getCached());
     expect(corpse.reads).toEqual([input.key]);
     expect(corpse.writes).toEqual([output.key]);
-    const proj = await client.projects.create({ name: uniqueName("restore") });
-    await restore({ client, project: proj.key, resource: arc.resourceID(a.key) });
+    await restore({ client, resource: arc.resourceID(a.key) });
     const restored = await createTestClient().arcs.retrieve(a.key);
     expect(restored.name).toEqual(a.name);
   });

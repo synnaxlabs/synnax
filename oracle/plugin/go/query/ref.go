@@ -47,7 +47,7 @@ type refInfo struct {
 	// OnDelete is "Restrict", "Cascade", "Detach", "Inline", or "Weak".
 	OnDelete string
 	// TargetGoType is the Go type of the entries of the one target table, set when
-	// OnDelete is "Inline".
+	// OnDelete is "Inline" or the @ref has a same.
 	TargetGoType string
 	// Kind is "Place" or "Use".
 	Kind string
@@ -71,7 +71,16 @@ type refInfo struct {
 	Zero string
 	// RetargetBody is the body of the reference's Retarget function.
 	RetargetBody string
+	// CheckBody is the body of the reference's Check function, or empty when the @ref
+	// has no same.
+	CheckBody string
+	// Input is the input that CheckBody reads, or zero when it reads a field of the
+	// entry.
+	Input refInput
 }
+
+// checks reports whether the reference gets a Check.
+func (r refInfo) checks() bool { return r.CheckBody != "" }
 
 // HoldsNone reports whether an entry can hold no target through the field.
 func (r refInfo) HoldsNone() bool { return r.IsOptional || r.IsSlice || r.Zero != "" }
@@ -217,10 +226,11 @@ var refExpressions = set.New(
 	"unique",
 	"acyclic",
 	"direction",
+	sameExpr,
 )
 
 // singleRefExpressions are the @ref expressions that hold one value.
-var singleRefExpressions = set.New("on_delete", "kind", "direction")
+var singleRefExpressions = set.New("on_delete", "kind", "direction", sameExpr)
 
 // flagRefExpressions are the @ref expressions that hold no value.
 var flagRefExpressions = set.New("owner", "unique", "acyclic")
@@ -241,11 +251,7 @@ func extractRef(
 	fail := func(problem string) (refInfo, error) {
 		return refInfo{}, refError(typ, field, problem)
 	}
-	elem := field.Type
-	isSlice := elem.Name == "Array" && len(elem.TypeArgs) == 1
-	if isSlice {
-		elem = elem.TypeArgs[0]
-	}
+	elem, isSlice := refElem(field)
 	onDelete, kind, problem := refMode(field)
 	if problem != "" {
 		return fail(problem)
@@ -281,6 +287,9 @@ func extractRef(
 			resolution.TypeRef{Name: record.QualifiedName},
 			ctx,
 		)
+	}
+	if problem := addSameCheck(&info, typ, field, rt, table, r, ctx); problem != "" {
+		return fail(problem)
 	}
 	if info.Acyclic && !slices.Contains(info.Tables, ownTable) {
 		return fail("can be acyclic only when it references its own type")
@@ -326,6 +335,15 @@ func checkOneOwner(typ resolution.Type, refs []refInfo) error {
 		first = ref.FieldName
 	}
 	return nil
+}
+
+// refElem returns the type of each reference in field, which is the element type of an
+// array, and whether field is an array.
+func refElem(field resolution.Field) (elem resolution.TypeRef, isSlice bool) {
+	if field.Type.Name == "Array" && len(field.Type.TypeArgs) == 1 {
+		return field.Type.TypeArgs[0], true
+	}
+	return field.Type, false
 }
 
 // refError returns the error of the @ref field of typ with problem.

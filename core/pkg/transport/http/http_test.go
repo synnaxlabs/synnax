@@ -492,6 +492,31 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/ethercat/slave/delete",
 			),
 			Entry(
+				"unary Git remote create",
+				http.MethodPost,
+				"/api/v1/git/remote/create",
+			),
+			Entry(
+				"unary Git remote retrieve",
+				http.MethodPost,
+				"/api/v1/git/remote/retrieve",
+			),
+			Entry(
+				"unary Git remote dispatch",
+				http.MethodPost,
+				"/api/v1/git/remote/dispatch",
+			),
+			Entry(
+				"unary Git remote delete",
+				http.MethodPost,
+				"/api/v1/git/remote/delete",
+			),
+			Entry(
+				"unary Git unit retrieve",
+				http.MethodPost,
+				"/api/v1/git/unit/retrieve",
+			),
+			Entry(
 				"unary Sift environment create",
 				http.MethodPost,
 				"/api/v1/sift/environment/create",

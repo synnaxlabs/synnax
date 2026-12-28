@@ -27,6 +27,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/claim"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
@@ -726,7 +727,7 @@ var _ = Describe("Video files", func() {
 				watch,
 				cesium.WithClock(clock),
 				cesium.WithFileSizeCap(300*telem.Kilobyte),
-				cesium.WithGCConfig(cesium.GCConfig{Threshold: 0.1, Rate: unpaced}),
+				cesium.WithGCConfig(rewrite.GCConfig{Threshold: 0.1, Rate: unpaced}),
 			)
 			awaitSwitchArmed(clock)
 			w := openWriter(ctx, db, 0, idx, video)

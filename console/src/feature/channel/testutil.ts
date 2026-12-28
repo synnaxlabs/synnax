@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  type arc,
   channel,
   DataType,
   NotFoundError,
@@ -51,6 +52,57 @@ export const createCalculation = async (client: Synnax): Promise<resource.ID> =>
   const { calculation } = (await createTestCalculatedChannel(client)).payload;
   assertDefined(calculation);
   return { type: "calculation", key: calculation };
+};
+
+/**
+ * Creates a calculation whose input is deleted, and waits for the error status that
+ * the Core then writes to it.
+ * @returns the output channel of the calculation and the description of its status.
+ */
+export const createFailedCalculation = async (
+  client: Synnax,
+): Promise<{
+  output: channel.Channel;
+  description: string;
+}> => {
+  const source = await createVirtualChannel(client);
+  const calc = await client.calculations.create({
+    name: uniqueName("calc"),
+    expression: `return ${source.name} * 2`,
+  });
+  await client.channels.delete(source.key);
+  const description = await waitFor(async () => {
+    const { status } = await client.calculations.retrieve({
+      key: calc.key,
+      includeStatus: true,
+    });
+    expect(status?.variant).toEqual("error");
+    expect(status?.description).toBeTruthy();
+    return status?.description ?? "";
+  });
+  return { output: await client.channels.retrieve(calc.output), description };
+};
+
+/** Returns the text of a program that names the channel at path. */
+export const programText = (path: string): string =>
+  `func a() f64 {\n    return ${path}\n}`;
+
+/** Creates a program whose text names the channel at path. */
+export const createProgram = async (client: Synnax, path: string): Promise<arc.Arc> =>
+  await client.arcs.create({
+    name: uniqueName("program"),
+    type: "automation",
+    source: { mode: "text", text: { raw: programText(path) } },
+  });
+
+/** Reads the text that the Core stores for the program. */
+export const readProgram = async (
+  client: Synnax,
+  program: arc.Arc,
+): Promise<string> => {
+  const { source } = await client.arcs.retrieve(program.key);
+  if (source.mode !== "text") throw new Error("expected a program written as text");
+  return source.text.raw;
 };
 
 /** Creates a Modbus read task, on a rack and server of its own, that reads channels. */
@@ -121,15 +173,14 @@ const waitForShown = async (): Promise<void> =>
   });
 
 /**
- * Opens the delete dialog of channels from the channel tree menu, as client, and waits
- * until it shows. extra renders beside the menu, such as a feed of the statuses that
- * the dialog adds.
+ * Opens the channel tree menu of channels, as client, and returns its Delete item.
+ * extra renders beside the menu, such as a feed of the statuses that the dialog adds.
  */
-export const openDelete = async (
+export const findDeleteItem = async (
   client: Synnax,
   channels: channel.Channel[],
   extra?: ReactNode,
-): Promise<void> => {
+): Promise<HTMLElement> => {
   const menu = Channel.TREE_ITEMS.channel.ContextMenu;
   assertDefined(menu);
   await renderTreeContextMenu(menu, {
@@ -139,7 +190,17 @@ export const openDelete = async (
     ),
     extra,
   });
-  fireEvent.click(await screen.findByText("Delete"));
+  return await screen.findByText("Delete");
+};
+
+/**
+ * Opens the delete dialog of channels from the menu of findDeleteItem, and waits until
+ * it shows.
+ */
+export const openDelete = async (
+  ...args: Parameters<typeof findDeleteItem>
+): Promise<void> => {
+  fireEvent.click(await findDeleteItem(...args));
   await waitForShown();
 };
 

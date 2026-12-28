@@ -29,11 +29,3 @@
     flex-shrink: 0;
     margin-left: auto;
 }
-
-.console-range-menu__plot {
-    max-width: 40rem;
-}
-
-.console-range-menu__added {
-    margin-left: auto;
-}
