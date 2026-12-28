@@ -39,8 +39,8 @@ const (
 type segEntry struct {
 	key  uint32
 	seal sealState
-	// sealRetried is true once the state logged the Seal of the segment again at once
-	// after a refusal, so a later refusal of it waits for the next log.
+	// sealRetried is true once retrySeal logged the Seal of the segment, so a later
+	// refusal of it waits for a delete or the next log.
 	sealRetried bool
 	vis         Segment
 	visSpan     span

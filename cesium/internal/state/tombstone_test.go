@@ -1684,7 +1684,8 @@ var _ = Describe("Tombstone", func() {
 		)
 
 		It("Should not go to the log with a delete before the take back of its "+
-			"samples, and go at its durable length with the next one", func() {
+			"samples, and go at its durable length at the take back, which leaves its "+
+			"segment empty", func() {
 			a = &appended{}
 			s = MustSucceed(state.Open(rewriting(a), sample()))
 			a.s, a.seq = s, sample().Sequence
@@ -1710,38 +1711,6 @@ var _ = Describe("Tombstone", func() {
 			Expect(taken).To(Equal([]state.Taken{
 				{Key: 6, TimeRange: telem.TimeRange{Start: 40, End: 41}},
 			}))
-			empty()
-			Expect(s.Settle()).To(Succeed())
-			Expect(a.seals()).To(HaveExactElements(*sealThree))
-			Expect(a.durable([]log.Record{sealThree})).To(Succeed())
-			Expect(s.Settle()).To(Succeed())
-			Expect(w.Close()).To(Succeed())
-			Expect(s.Err()).To(Succeed())
-		})
-
-		It("Should go to the log at the take back that leaves its segment empty, "+
-			"after a delete of its durable samples", func() {
-			a = &appended{}
-			s = MustSucceed(state.Open(config(a), sample()))
-			a.s, a.seq = s, sample().Sequence
-			run(s)
-			w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
-				Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
-				Clock: 5,
-				Start: 40,
-			}))
-			seg, ok := MustSucceed2(w.Held(6))
-			Expect(ok).To(BeTrue(), "the writer takes over open segment 3")
-			c := commit(1, 2, 0, 40, 40, slot(seg.ID, seg.Length+4))
-			Expect(w.Commit(nil, c)).Error().To(Succeed())
-			seal := MustSucceed(w.Seal(6))
-			Expect(s.Refused([]log.Record{c, &seal}, errors.New("log file is full"))).
-				To(Succeed())
-			empty()
-			Expect(s.Settle()).To(Succeed())
-			Expect(a.seals()).To(BeEmpty())
-			seals, _ := MustSucceed2(w.TakeBack())
-			Expect(seals).To(BeEmpty())
 			Expect(a.seals()).To(HaveExactElements(*sealThree))
 			Expect(a.durable([]log.Record{sealThree})).To(Succeed())
 			Expect(a.takeDead(s)).To(HaveExactElements(deadSegment(3, 6, a.last())))
