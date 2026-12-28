@@ -284,6 +284,18 @@ var _ = Describe("Caller and Listener", func() {
 		Expect(c.post(ctx, "/ping")).Error().To(SatisfyAll(
 			MatchError(conn.ErrDown), Not(MatchError(freighter.ErrInterrupted)),
 		))
+		Expect(c.caller.Dial(ctx, "tcp", "any")).Error().To(MatchError(conn.ErrDown))
+	})
+
+	It("Should open a plain connection to the server", func(ctx SpecContext) {
+		dialed, accepted, _ := open(ctx, conn.DialConfig{})
+		c := startCore(http.HandlerFunc(echo))
+		c.connect(dialed, accepted)
+		plain := DeferClose(MustSucceed(c.caller.Dial(ctx, "tcp", "any")))
+		Expect(io.WriteString(
+			plain, "POST /ping HTTP/1.0\r\nContent-Length: 4\r\n\r\nopen",
+		)).To(BeNumerically(">", 0))
+		Expect(string(MustSucceed(io.ReadAll(plain)))).To(HaveSuffix("OPEN"))
 	})
 
 	It("Should not know the outcome of a request that the end of the connection cut",

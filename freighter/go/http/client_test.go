@@ -12,12 +12,15 @@ package http_test
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	fhttp "github.com/synnaxlabs/freighter/http"
+	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -119,5 +122,137 @@ var _ = Describe("Client", func() {
 			Entry("a refusal without an error", http.StatusBadRequest, "no",
 				"400 Bad Request"),
 		)
+	})
+
+	Describe("Stream", func() {
+		type stream = freighter.ServerStream[greetRequest, greetResponse]
+		// serveGreets returns a client whose connections go to conns.
+		serveGreets := func(
+			handle func(context.Context, stream) error,
+			middleware ...freighter.Middleware,
+		) (client *fhttp.Client, conns chan net.Conn) {
+			GinkgoHelper()
+			codec := errors.NewCodec(
+				freighter.ErrorProvider(),
+				validate.ErrorProvider(),
+			)
+			router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{Errors: codec}))
+			server := router.NewStreamServer[greetRequest, greetResponse]("/greet")
+			server.Use(middleware...)
+			server.BindHandler(handle)
+			conns = make(chan net.Conn, 1)
+			return MustSucceed(fhttp.NewClient(fhttp.ClientConfig{
+				Transport: transport,
+				Errors:    codec,
+				URL:       "http://" + string(serveRouter(router)),
+				Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
+					conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+					if err == nil {
+						conns <- conn
+					}
+					return conn, err
+				},
+			})), conns
+		}
+		// greet answers each request until the client sends no more.
+		greet := func(ctx context.Context, s stream) error {
+			token, _ := freighter.MDFromContext(ctx).Get("Authorization")
+			text, _ := token.(string)
+			for {
+				req, err := s.Receive()
+				if errors.Is(err, io.EOF) {
+					return nil
+				}
+				if err != nil {
+					return err
+				}
+				if err := s.Send(
+					greetResponse{Text: "Hello " + req.Name, Token: text},
+				); err != nil {
+					return err
+				}
+			}
+		}
+		start := func(
+			ctx context.Context, client *fhttp.Client,
+		) freighter.ClientStream[greetRequest, greetResponse] {
+			GinkgoHelper()
+			return MustSucceed(client.Stream[greetRequest, greetResponse](
+				ctx, "/greet", "a-token", json.Codec,
+			))
+		}
+
+		It("Should exchange messages with a token until both sides end", func(
+			ctx SpecContext,
+		) {
+			client, _ := serveGreets(greet)
+			s := start(ctx, client)
+			for _, name := range []string{"Core A", "Core B"} {
+				Expect(s.Send(greetRequest{Name: name})).To(Succeed())
+				Expect(s.Receive()).To(Equal(
+					greetResponse{Text: "Hello " + name, Token: "Bearer a-token"},
+				))
+			}
+			Expect(s.CloseSend()).To(Succeed())
+			Expect(s.CloseSend()).To(Succeed())
+			Expect(s.Send(greetRequest{})).To(MatchError(freighter.ErrStreamClosed))
+			Expect(s.Receive()).Error().To(MatchError(io.EOF))
+			Expect(s.Receive()).Error().To(MatchError(io.EOF))
+		})
+
+		It("Should return the error with which the server ends", func(ctx SpecContext) {
+			client, _ := serveGreets(func(context.Context, stream) error {
+				return validate.ErrValidation
+			})
+			s := start(ctx, client)
+			Expect(s.Receive()).Error().To(MatchError(validate.ErrValidation))
+			Expect(s.Send(greetRequest{})).To(MatchError(io.EOF))
+		})
+
+		It("Should return the error with which the server refuses the stream", func(
+			ctx SpecContext,
+		) {
+			client, _ := serveGreets(greet, freighter.MiddlewareFunc(func(
+				ctx freighter.Context, _ freighter.Next,
+			) (freighter.Context, error) {
+				return ctx, validate.ErrValidation
+			}))
+			Expect(client.Stream[greetRequest, greetResponse](
+				ctx, "/greet", "", json.Codec,
+			)).Error().To(MatchError(validate.ErrValidation))
+		})
+
+		It("Should never take a cut for the end of the server", func(ctx SpecContext) {
+			client, conns := serveGreets(greet)
+			s := start(ctx, client)
+			var conn net.Conn
+			Eventually(conns).Should(Receive(&conn))
+			Expect(conn.Close()).To(Succeed())
+			Expect(s.Receive()).Error().To(SatisfyAll(
+				MatchError(freighter.ErrStreamClosed), Not(MatchError(io.EOF)),
+			))
+		})
+
+		It("Should end with its context, on both sides", func(ctx SpecContext) {
+			ended := make(chan error, 1)
+			client, _ := serveGreets(func(ctx context.Context, s stream) error {
+				err := greet(ctx, s)
+				ended <- err
+				return err
+			})
+			streamCtx, cancel := context.WithCancel(ctx)
+			s := start(streamCtx, client)
+			cancel()
+			Expect(s.Receive()).Error().To(MatchError(context.Canceled))
+			Expect(s.Send(greetRequest{})).To(MatchError(context.Canceled))
+			Eventually(ended).Should(Receive(MatchError(context.Canceled)))
+		})
+
+		It("Should name an answer that opens no stream", func(ctx SpecContext) {
+			client, _ := serveGreets(greet)
+			Expect(client.Stream[greetRequest, greetResponse](
+				ctx, "/nowhere", "", json.Codec,
+			)).Error().To(MatchError(ContainSubstring("404 Not Found")))
+		})
 	})
 })
