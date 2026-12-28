@@ -512,8 +512,8 @@ var _ = Describe("Cutover", func() {
 			return true
 		}
 		// move stores a read config with chs, opens the service, moves the scales of
-		// the config as the Core does once the tasks open, and returns the channels
-		// of the config by key.
+		// the config as the Core does once the tasks open, and returns the channels of
+		// the config by key.
 		move := func(
 			ctx context.Context,
 			chs ...labjackv3.ReadChannel,

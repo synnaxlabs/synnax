@@ -30,8 +30,8 @@ The work is seven pull requests.
   date. A new calibration means a search through the tasks that use the sensor.
 - **The reading is lost**: Synnax stores only the scaled value. A wrong scale that
   clips, or that gives one value for two readings, cannot be undone later.
-- **A tare is lost**: The Driver holds it in memory (`driver/transform/transform.h`), so
-  a deploy or a restart of the Driver removes it with no word.
+- **A tare is lost**: The Driver holds it in memory (`driver/common/tare.h`), so a
+  deploy or a restart of the Driver removes it with no word.
 
 ## 2 Principles
 
@@ -356,4 +356,4 @@ scale would not clear a tare.
 | 4     | Read NI bridge sensors as a bridge and scale | `schemas/synnax`, `driver/ni`, `core/pkg/service/ni`, `client`, `console/src/feature/ni`, `site/docs`                                                                                                                                                  | 3          |
 | 5     | Scale NI and LabJack analog outputs          | `schemas/synnax`, `x/cpp/curve`, `driver/ni`, `driver/labjack`, `core/pkg/service`, `client`, `console/src/feature`, `site/docs`                                                                                                                       | 3          |
 | 6     | Save the raw reading of an input             | `schemas/synnax`, `driver/common`, `core/pkg/service`, `client`, `console/src/platform/scale`, `console/src/feature`, `site/docs`                                                                                                                      | 3          |
-| 7     | Keep a tare after a deploy or a restart      | `schemas/synnax`, `core/pkg/service/task`, `core/pkg/api/task`, `core/pkg/transport`, `client`, `driver/transform`, `driver/common`, `console/src/platform/task`, `site/docs`                                                                          | 3          |
+| 7     | Keep a tare after a deploy or a restart      | `schemas/synnax`, `core/pkg/service/task`, `core/pkg/api/task`, `core/pkg/transport`, `client`, `driver/common`, `console/src/platform/task`, `site/docs`                                                                                              | 3          |

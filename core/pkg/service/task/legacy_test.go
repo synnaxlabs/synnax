@@ -174,9 +174,9 @@ type legacyICD struct {
 	rebuilt func(config map[string]any)
 }
 
-// rebuiltEndpoints removes the reads of each endpoint. The import
-// moves the fields into an ICD, adds the reads of a read endpoint, and disables an
-// endpoint whose fields are all disabled.
+// rebuiltEndpoints removes the reads of each endpoint. The import moves the fields into
+// an ICD, adds the reads of a read endpoint, and disables an endpoint whose fields are
+// all disabled.
 func rebuiltEndpoints(config map[string]any) {
 	for _, ep := range as[[]any](config["endpoints"]) {
 		delete(as[map[string]any](ep), "messages")
@@ -185,8 +185,7 @@ func rebuiltEndpoints(config map[string]any) {
 }
 
 // rebuiltKafka returns a rebuilt function that removes the list to which the import
-// adds
-// an entry for each record or channel.
+// adds an entry for each record or channel.
 func rebuiltKafka(list string) func(config map[string]any) {
 	return func(config map[string]any) { delete(config, list) }
 }

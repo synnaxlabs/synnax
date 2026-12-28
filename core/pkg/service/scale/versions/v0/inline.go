@@ -90,9 +90,9 @@ func curveOf(old task.Scale) *curve.Curve {
 }
 
 // NewStageMigration returns the migration named name that stages the scales that
-// scalesOf returns for each stored config, as JSON under prefix plus the config key.
-// It must run before the migration that drops them from the config. config.
-// StagedMigration moves them into records.
+// scalesOf returns for each stored config, as JSON under prefix plus the config key. It
+// must run before the migration that drops them from the config. Then a
+// config.StagedMigration moves them into records.
 func NewStageMigration[T any, E interface {
 	*T
 	gorp.Entry[uuid.UUID]
