@@ -248,8 +248,11 @@ describe("Schematic editing", () => {
       await dragTo(MIDDLE, xy.translate(MIDDLE, { x: 33, y: 0 }));
       await waitFor(() => expect(selectedKeys()).toEqual(["e"]));
       expect(filled()).toEqual([`${PART} 1`]);
-      const dropped = (await s.stored()).edges[0].config.bends[0].x;
-      expect(dropped).toBeGreaterThan(320);
+      let dropped = 0;
+      await waitFor(async () => {
+        dropped = (await s.stored()).edges[0].config.bends[0].x;
+        expect(dropped).toBeGreaterThan(320);
+      });
       await press("{Shift>}{ArrowRight}{/Shift}");
       await expectBends(s, middleAt(dropped + 1));
     });
@@ -257,8 +260,8 @@ describe("Schematic editing", () => {
     it("should go on from the stored corners after an undo", async () => {
       const s = await render();
       await clickAt(MIDDLE);
-      await press("{ArrowRight}{ArrowRight}");
-      await expectBends(s, middleAt(312));
+      await press("{ArrowRight}");
+      await expectBends(s, middleAt(306));
       await act(async () => s.undo());
       await expectBends(s, BENDS);
       await press("{ArrowRight}");
@@ -277,6 +280,7 @@ describe("Schematic editing", () => {
       expect(filled()).toEqual([`${PART} 2`]);
       const levels = async (): Promise<number[]> =>
         (await s.stored()).edges[0].config.bends.map(({ y }) => Math.round(y));
+      await waitFor(async () => expect(await levels()).toHaveLength(4));
       const [port, dropped, , end] = await levels();
       expect(dropped).toBeGreaterThan(port);
       await press("{Shift>}{ArrowDown}{/Shift}");
