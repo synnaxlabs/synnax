@@ -272,12 +272,7 @@ describe("channels of a device", () => {
       await newStoredChannel(client),
       await newStoredChannel(client),
     ];
-    // A sample from the future stays fresh however long the spec takes.
-    const [later, before] = [
-      TimeStamp.now().add(TimeSpan.hours(1)),
-      TimeStamp.now().sub(TimeSpan.minutes(5)),
-    ];
-    await client.write(later, fresh.key, 42.25, { time: later });
+    const before = TimeStamp.now().sub(TimeSpan.minutes(5));
     await client.write(before, old.key, 17.25, { time: before });
     await createReadTask(on, device, [
       { port: "AIN0", channel: fresh },
@@ -285,11 +280,19 @@ describe("channels of a device", () => {
     ]);
     await renderRecords(toResource(device));
     await open(device.name);
-    const colorOf = (el: HTMLElement): string => getComputedStyle(el).color;
-    const value = colorOf(await screen.findByText("42.3"));
-    expect(value).toBe(colorOf(screen.getByText("AIN0")));
-    expect(value).not.toBe(colorOf(screen.getByText(fresh.name)));
-    expect(value).not.toBe(colorOf(await screen.findByText("17.3")));
+    const colorOf = (text: string): string =>
+      getComputedStyle(screen.getByText(text)).color;
+    await screen.findByText("17.3");
+    // Each try writes a new sample, so a slow machine never leaves it old.
+    await expect
+      .poll(async () => {
+        const time = TimeStamp.now();
+        await client.write(time, fresh.key, 42.25, { time });
+        return screen.queryByText("42.3") != null && colorOf("42.3");
+      })
+      .toBe(colorOf("AIN0"));
+    expect(colorOf(fresh.name)).not.toBe(colorOf("AIN0"));
+    expect(colorOf("17.3")).not.toBe(colorOf("AIN0"));
   });
 
   it("should show a channel under each device that uses it", async () => {
