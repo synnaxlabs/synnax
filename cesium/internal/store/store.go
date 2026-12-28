@@ -45,8 +45,6 @@ const (
 	logSwitchInterval = 24 * time.Hour
 	// restartRetryInterval is the wait between two tries of a refused recovery entry.
 	restartRetryInterval = time.Second
-	// StampSize is the stream bytes of one stamp of a clock.
-	StampSize = 8
 )
 
 // Engine is the pointer log layout of a DB: the state owner, the log owner, the
@@ -343,6 +341,7 @@ func (e *Engine) resume(r *recovery.Recovery) (err error) {
 		Generation:    r.Gen,
 		Sequence:      r.First,
 		DeleteReserve: e.Reserve,
+		Clock:         e.Clock,
 		After:         e.State.Done(),
 	}
 	if r.Fresh {

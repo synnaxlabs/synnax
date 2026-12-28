@@ -309,22 +309,8 @@ func (rp *repairer) listGone(h held) {
 		Key:       h.key,
 		Segment:   h.seg.ID,
 		file:      h.seg.File,
-		TimeRange: timeRangeOf(h.seg.Pointers),
+		TimeRange: h.seg.Pointers.TimeRange(),
 	})
-}
-
-// timeRangeOf returns the time range of the samples of ptrs, or the zero range when
-// they hold none.
-func timeRangeOf(ptrs state.Pointers) telem.TimeRange {
-	var out telem.TimeRange
-	for _, p := range ptrs.All() {
-		tr := p.First.Range(p.Last + 1)
-		if !out.IsZero() {
-			tr = out.Union(tr)
-		}
-		out = tr
-	}
-	return out
 }
 
 // Reasons of the extents of data that leave the state because their clock lacks

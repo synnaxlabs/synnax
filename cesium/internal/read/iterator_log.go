@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
-	"github.com/synnaxlabs/cesium/internal/store"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/invariants"
@@ -1369,11 +1368,11 @@ func (r *logReader) ReadAt(p []byte, off int64) (int, error) {
 	at := int64(r.offset) + off
 	var err error
 	if r.seg.Version == segment.ProgressionVersion {
-		if at%store.StampSize != 0 || n%store.StampSize != 0 {
+		if at%segment.StampSize != 0 || n%segment.StampSize != 0 {
 			return 0, errors.Newf("read of %d bytes at offset %d of a version 2 "+
 				"segment holds no whole stamps", n, at)
 		}
-		err = r.reader().Stamps(r.file.ReaderAt, r.seg, p[:n], at/store.StampSize)
+		err = r.reader().Stamps(r.file.ReaderAt, r.seg, p[:n], at/segment.StampSize)
 	} else if r.lender != nil {
 		err = r.lender.rd.Read(r.file.ReaderAt, r.seg, p[:n], at)
 	} else if fileOff, ok := r.seg.BlockOffset(at, n); !ok {
@@ -1452,8 +1451,8 @@ func (r *logReader) Search(
 		r.file.ReaderAt,
 		r.seg,
 		int64(stamp),
-		int64(r.offset)/store.StampSize,
-		int64(r.size)/store.StampSize,
+		int64(r.offset)/segment.StampSize,
+		int64(r.size)/segment.StampSize,
 	)
 }
 

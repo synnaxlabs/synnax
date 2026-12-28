@@ -1299,11 +1299,7 @@ func (s *State) sealVisible(w *Writer, seg *segEntry) log.Seal {
 		return !s.sealPending(o)
 	})
 	w.sealing = append(w.sealing, seg)
-	return log.Seal{
-		Segment: seg.vis.ID,
-		Length:  seg.vis.Length,
-		TailCRC: seg.vis.TailCRC,
-	}
+	return seg.sealRecord()
 }
 
 // Seal seals the open segment that w holds for key at its committed length, and returns
@@ -1506,11 +1502,7 @@ func (s *State) takeBackSealed(
 		ch.toDurable(seg)
 		resealDurable(w, ch, seg)
 		if !unknown && !seg.sealDue {
-			seals = append(seals, log.Seal{
-				Segment: seg.vis.ID,
-				Length:  seg.vis.Length,
-				TailCRC: seg.vis.TailCRC,
-			})
+			seals = append(seals, seg.sealRecord())
 			w.sealing = append(w.sealing, seg)
 		}
 	}
@@ -1568,11 +1560,7 @@ func (r *switchRequest) run(s *State) {
 		case seg.dur.created && s.core.intents.Contains(seg.key):
 		case seg.sealDue:
 			seg.sealDue = false
-			seals = append(seals, log.Seal{
-				Segment: seg.vis.ID,
-				Length:  seg.vis.Length,
-				TailCRC: seg.vis.TailCRC,
-			})
+			seals = append(seals, seg.sealRecord())
 		case seg.holder != nil || seg.vis.Sealed:
 		case !seg.dur.created:
 			s.discard(seg)
@@ -1628,11 +1616,7 @@ func (s *State) sealUnheld(seg *segEntry) log.Seal {
 	ch := s.core.channels[seg.key]
 	ch.seal(seg)
 	ch.publish()
-	return log.Seal{
-		Segment: seg.vis.ID,
-		Length:  seg.vis.Length,
-		TailCRC: seg.vis.TailCRC,
-	}
+	return seg.sealRecord()
 }
 
 // discard takes seg, which has no durable byte, out of the state, for the database to

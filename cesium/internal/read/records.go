@@ -175,6 +175,22 @@ func SegmentsReaching(
 	return segs, true, nil
 }
 
+// SegmentReaching returns the segment id of SegmentsReaching, and false when it holds
+// none.
+func SegmentReaching(
+	e *store.Engine,
+	key channel.Key,
+	id uint64,
+	first, last telem.TimeStamp,
+) (state.Segment, bool, error) {
+	segs, _, err := SegmentsReaching(e, key, first, last)
+	i := slices.IndexFunc(segs, func(s state.Segment) bool { return s.ID == id })
+	if i < 0 {
+		return state.Segment{}, false, err
+	}
+	return segs[i], true, nil
+}
+
 // CopySize returns the size of the file of a raw copy of live stream bytes of seg, a
 // version 0 segment of key.
 func CopySize(

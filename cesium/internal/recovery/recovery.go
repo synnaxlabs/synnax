@@ -688,7 +688,7 @@ func (r *Recovery) nextFrame(v *logBytes, end int64, sequence uint64, prev uint3
 	bool,
 	error,
 ) {
-	starts := []int64{end, (end + log.BlockSize - 1) &^ (log.BlockSize - 1)}
+	starts := []int64{end, log.NextBlock(end)}
 	if starts[1] == end {
 		starts = starts[:1]
 	}
@@ -1104,7 +1104,7 @@ func (r *Recovery) StoppedClean() bool {
 
 // frameStart returns the offset of the first whole block after the last valid frame.
 func (r *Recovery) frameStart() int64 {
-	return (r.Pos.End + log.BlockSize - 1) &^ (log.BlockSize - 1)
+	return log.NextBlock(r.Pos.End)
 }
 
 // Restart writes and syncs the first frame after an open. A plain mark after a clean

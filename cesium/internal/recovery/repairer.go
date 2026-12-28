@@ -510,7 +510,7 @@ func (r *Recovery) lostOf(bf BadFrame, off, at int64) ([]RepairRecord, error) {
 		return nil, err
 	}
 	count, entries, ok := log.DecodeUnchecked(b)
-	if block := (off + log.BlockSize - 1) &^ (log.BlockSize - 1); !ok && block < at {
+	if block := log.NextBlock(off); !ok && block < at {
 		count, entries, ok = log.DecodeUnchecked(b[block-off:])
 	}
 	if !ok {

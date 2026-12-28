@@ -705,7 +705,7 @@ func (l *Log) writeFrame(start int64) error {
 // block of the log.
 func (l *Log) mark(clean bool) {
 	l.frame = Frame{Sequence: l.tail.seq, PrevCRC: l.tail.prevCRC, Clean: clean}
-	start := (l.tail.lastEnd + BlockSize - 1) &^ (BlockSize - 1)
+	start := NextBlock(l.tail.lastEnd)
 	if start+int64(l.frame.Size()) > l.size {
 		return
 	}

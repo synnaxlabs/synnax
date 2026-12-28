@@ -33,8 +33,7 @@ const (
 	Version2 version = 2
 	// Version3 renames the metadata's is_index member, which earlier versions stored
 	// under the Go field name.
-	Version3       version = 3
-	VersionCurrent         = Version3
+	Version3 version = 3
 )
 
 // Channel is a logical collection of telemetry samples across a time-range. The data

@@ -47,6 +47,11 @@ func (s *segEntry) unused() bool {
 	return s.holder == nil && s.dur.created && s.vis.Pointers.Len() == 0
 }
 
+// sealRecord returns the Seal of s at its visible length.
+func (s *segEntry) sealRecord() log.Seal {
+	return log.Seal{Segment: s.vis.ID, Length: s.vis.Length, TailCRC: s.vis.TailCRC}
+}
+
 // trimCommits drops the commits of s that start below end, the alignment after the
 // samples of a durable commit. Commits apply in order, so a durable record covers each.
 func (s *segEntry) trimCommits(end telem.Alignment) {
