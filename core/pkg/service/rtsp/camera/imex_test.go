@@ -51,7 +51,7 @@ var _ = Describe("Imports", func() {
 			env.Rack.EmbeddedKey,
 			rack.NewSetAction(rack.SetPayload{
 				Path:  []string{"integrations"},
-				Value: []string{camera.Integration},
+				Value: []rack.Integration{rack.IntegrationRTSP},
 			}),
 		)).To(Succeed())
 		d := defaults.Fill(camera.Camera{
