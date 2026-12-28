@@ -18,12 +18,14 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "wasmtime.hh"
 
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/mem/local_shared.h"
+#include "x/cpp/telem/sample_value.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
 
@@ -587,7 +589,7 @@ class Derivative : public runtime::node::Node {
     runtime::state::Node state;
     types::Kind kind;
     size_t input_idx;
-    double prev_value = 0.0;
+    x::telem::SampleValue prev_value = 0.0;
     int64_t prev_timestamp_ns = 0;
     bool has_prev = false;
 
@@ -651,6 +653,20 @@ public:
     }
 
 private:
+    /// @brief returns a - b. It subtracts 64-bit integers exactly and rounds once,
+    /// since a double cannot hold every one of them.
+    template<typename T>
+    static double diff(const T a, const T b) {
+        if constexpr (std::is_integral_v<T> && sizeof(T) == sizeof(uint64_t)) {
+            // The unsigned difference cannot overflow.
+            const auto ua = static_cast<uint64_t>(a);
+            const auto ub = static_cast<uint64_t>(b);
+            return a >= b ? static_cast<double>(ua - ub)
+                          : -static_cast<double>(ub - ua);
+        } else
+            return static_cast<double>(a) - static_cast<double>(b);
+    }
+
     template<typename T>
     void compute(
         const runtime::state::Series &input_data,
@@ -662,8 +678,9 @@ private:
         auto &output_time = this->state.output_time(0);
         output->resize(n);
         output_time->resize(n);
+        T prev = this->has_prev ? std::get<T>(this->prev_value) : T{};
         for (int64_t i = 0; i < n; i++) {
-            const auto current_val = static_cast<double>(input_data->at<T>(i));
+            const auto current_val = input_data->at<T>(static_cast<int>(i));
             const auto current_ts = input_time->at<int64_t>(static_cast<int>(i));
             output_time->set(static_cast<int>(i), current_ts);
             if (!this->has_prev) {
@@ -678,13 +695,14 @@ private:
                 else
                     output->set(
                         static_cast<int>(i),
-                        (current_val - this->prev_value) / dt_seconds
+                        diff(current_val, prev) / dt_seconds
                     );
             }
-            this->prev_value = current_val;
+            prev = current_val;
             this->prev_timestamp_ns = current_ts;
             this->has_prev = true;
         }
+        this->prev_value = prev;
         output->alignment = input_data->alignment;
         output->time_range = input_data->time_range;
         output_time->alignment = input_data->alignment;

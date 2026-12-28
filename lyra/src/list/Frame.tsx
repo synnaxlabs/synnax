@@ -562,11 +562,12 @@ const StaticFrame = <
   const scrollToIndex = (index: number, direction?: location.Y) => {
     const container = itemsElRef.current;
     if (container == null) return;
-    const dirMultiplier = direction === "top" ? 1 : -1;
+    let step = 0;
+    if (direction != null) step = direction === "top" ? 1 : -1;
     let scrollTo: number;
-    const idealHover = index + dirMultiplier;
+    const idealHover = index + step;
     if (bounds.contains({ lower: 0, upper: container.children.length }, idealHover))
-      scrollTo = index + dirMultiplier;
+      scrollTo = idealHover;
     else scrollTo = index;
     const child = container.children[scrollTo] as HTMLElement | undefined;
     child?.scrollIntoView({

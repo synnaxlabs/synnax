@@ -105,6 +105,33 @@ var _ = Describe("Converted segments in parts", func() {
 		closeDB()
 	}
 
+	It("Should keep the file until a delete takes each segment that names it", func(
+		ctx SpecContext,
+	) {
+		for deleted := bound; deleted < n; deleted += bound {
+			db, closeDB := openConverted(ctx, disk)
+			Expect(db.DeleteTimeRange(
+				ctx,
+				keys,
+				nil,
+				stamps[deleted-bound].Range(stamps[deleted]),
+			)).To(Succeed())
+			closeDB()
+			Expect(disk.Exists(file)).To(BeTrue())
+			db, closeDB = openConverted(ctx, disk)
+			Expect(bytesOf(ctx, db, keys)[1]).
+				To(Equal(telem.NewSeries(stamps[deleted:]).Data))
+			closeDB()
+		}
+		db, closeDB := openConverted(ctx, disk)
+		Expect(db.DeleteTimeRange(ctx, keys, nil, telem.TimeRangeMax)).To(Succeed())
+		Eventually(disk.Exists).
+			WithArguments(file).
+			WithTimeout(10 * time.Second).
+			Should(BeFalse())
+		closeDB()
+	})
+
 	It(
 		"Should wait for the part scan before deleting one of three segments",
 		func(ctx SpecContext) {

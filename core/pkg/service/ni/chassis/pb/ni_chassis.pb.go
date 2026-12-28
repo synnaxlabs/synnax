@@ -701,7 +701,7 @@ var File_core_pkg_service_ni_chassis_pb_ni_chassis_proto protoreflect.FileDescri
 
 const file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_rawDesc = "" +
 	"\n" +
-	"/core/pkg/service/ni/chassis/pb/ni_chassis.proto\x12\x15service.ni_chassis.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\"\xfe\x01\n" +
+	"/core/pkg/service/ni/chassis/pb/ni_chassis.proto\x12\x15service.ni_chassis.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\"\x84\x02\n" +
 	"\aChassis\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
@@ -712,7 +712,8 @@ const file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_rawDesc = "" +
 	"\x06status\x18\a \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
 	"\x05group\x18\b \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
 	"\a_statusB\b\n" +
-	"\x06_group\"A\n" +
+	"\x06_groupJ\x04\b\t\x10\n" +
+	"\"A\n" +
 	"\tWhereList\x124\n" +
 	"\x06values\x18\x01 \x03(\v2\x1c.service.ni_chassis.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -729,7 +730,7 @@ const file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_rawDesc = "" +
 	"\x02in\x18\x02 \x01(\v2\".service.ni_chassis.pb.RackKeyListR\x02inB\x05\n" +
 	"\x03_eq\"&\n" +
 	"\fGroupKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\x95\x05\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\x9b\x05\n" +
 	"\x05Where\x122\n" +
 	"\x03and\x18\x01 \x01(\v2 .service.ni_chassis.pb.WhereListR\x03and\x120\n" +
 	"\x02or\x18\x02 \x01(\v2 .service.ni_chassis.pb.WhereListR\x02or\x123\n" +
@@ -751,7 +752,7 @@ const file_core_pkg_service_ni_chassis_pb_ni_chassis_proto_rawDesc = "" +
 	"\x06_modelB\a\n" +
 	"\x05_rackB\n" +
 	"\n" +
-	"\b_grouped\"=\n" +
+	"\b_groupedJ\x04\b\f\x10\r\"=\n" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x18\n" +
 	"\achassis\x18\x02 \x01(\tR\achassis\"q\n" +

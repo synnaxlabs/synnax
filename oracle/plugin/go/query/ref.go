@@ -47,12 +47,14 @@ type refInfo struct {
 	// OnDelete is "Restrict", "Cascade", "Detach", "Inline", or "Weak".
 	OnDelete string
 	// TargetGoType is the Go type of the entries of the one target table, set when
-	// OnDelete is "Inline".
+	// OnDelete is "Inline" or the @ref has a same.
 	TargetGoType string
 	// Kind is "Place" or "Use".
 	Kind string
 	// Direction is how the holder uses its targets, which the reference's Tag holds.
 	Direction refdomain.Direction
+	// Owner is true when the target owns the entry.
+	Owner bool
 	// Unique is true when at most one entry may hold each target.
 	Unique bool
 	// Acyclic is true when a chain of references within the table may not return to
@@ -69,7 +71,16 @@ type refInfo struct {
 	Zero string
 	// RetargetBody is the body of the reference's Retarget function.
 	RetargetBody string
+	// CheckBody is the body of the reference's Check function, or empty when the @ref
+	// has no same.
+	CheckBody string
+	// Input is the input that CheckBody reads, or zero when it reads a field of the
+	// entry.
+	Input refInput
 }
+
+// checks reports whether the reference gets a Check.
+func (r refInfo) checks() bool { return r.CheckBody != "" }
 
 // HoldsNone reports whether an entry can hold no target through the field.
 func (r refInfo) HoldsNone() bool { return r.IsOptional || r.IsSlice || r.Zero != "" }
@@ -194,10 +205,10 @@ func newResourceTypes(table *resolution.Table) resourceTypes {
 		fields, _ := resolution.RecordFields(typ, table)
 		for _, f := range fields {
 			if plugindomain.HasDomainFromField(f, "key") {
-				if _, ok := rt.byKey[f.Type.Name]; ok {
-					rt.conflicts[f.Type.Name] = name
-				} else {
+				if held, ok := rt.byKey[f.Type.Name]; !ok {
 					rt.byKey[f.Type.Name] = name
+				} else if held != name {
+					rt.conflicts[f.Type.Name] = name
 				}
 				break
 			}
@@ -211,16 +222,18 @@ var refExpressions = set.New(
 	"on_delete",
 	"kind",
 	"types",
+	"owner",
 	"unique",
 	"acyclic",
 	"direction",
+	sameExpr,
 )
 
 // singleRefExpressions are the @ref expressions that hold one value.
-var singleRefExpressions = set.New("on_delete", "kind", "direction")
+var singleRefExpressions = set.New("on_delete", "kind", "direction", sameExpr)
 
 // flagRefExpressions are the @ref expressions that hold no value.
-var flagRefExpressions = set.New("unique", "acyclic")
+var flagRefExpressions = set.New("owner", "unique", "acyclic")
 
 // extractRef returns the reference that field of typ holds. inElem is true when a
 // detach can drop the array element or map entry that holds field, or reset the union
@@ -238,11 +251,7 @@ func extractRef(
 	fail := func(problem string) (refInfo, error) {
 		return refInfo{}, refError(typ, field, problem)
 	}
-	elem := field.Type
-	isSlice := elem.Name == "Array" && len(elem.TypeArgs) == 1
-	if isSlice {
-		elem = elem.TypeArgs[0]
-	}
+	elem, isSlice := refElem(field)
 	onDelete, kind, problem := refMode(field)
 	if problem != "" {
 		return fail(problem)
@@ -279,10 +288,62 @@ func extractRef(
 			ctx,
 		)
 	}
+	if problem := addSameCheck(&info, typ, field, rt, table, r, ctx); problem != "" {
+		return fail(problem)
+	}
 	if info.Acyclic && !slices.Contains(info.Tables, ownTable) {
 		return fail("can be acyclic only when it references its own type")
 	}
+	if problem := ownerProblem(info, ownTable); problem != "" {
+		return fail(problem)
+	}
 	return info, nil
+}
+
+// ownerProblem returns what keeps the target of info from owning its entries, a record
+// of ownTable, or "" when nothing does or info names no owner.
+func ownerProblem(info refInfo, ownTable string) string {
+	switch {
+	case !info.Owner:
+		return ""
+	case info.Kind != "Place":
+		return "needs kind place to name the owner"
+	case info.IsSlice || info.IsID || strings.Contains(info.FieldName, "."):
+		return "needs to hold one key, directly on the record, to name the owner"
+	case slices.Contains(info.Tables, ownTable):
+		return "cannot name an owner of its own type"
+	}
+	return ""
+}
+
+// checkOneOwner errors when more than one of refs, the references of typ, names the
+// owner of the record.
+func checkOneOwner(typ resolution.Type, refs []refInfo) error {
+	first := ""
+	for _, ref := range refs {
+		if !ref.Owner {
+			continue
+		}
+		if first != "" {
+			return errors.Newf(
+				"%s: @ref fields %s and %s both name the owner, and a record has one",
+				typ.QualifiedName,
+				first,
+				ref.FieldName,
+			)
+		}
+		first = ref.FieldName
+	}
+	return nil
+}
+
+// refElem returns the type of each reference in field, which is the element type of an
+// array, and whether field is an array.
+func refElem(field resolution.Field) (elem resolution.TypeRef, isSlice bool) {
+	if field.Type.Name == "Array" && len(field.Type.TypeArgs) == 1 {
+		return field.Type.TypeArgs[0], true
+	}
+	return field.Type, false
 }
 
 // refError returns the error of the @ref field of typ with problem.
@@ -304,6 +365,7 @@ func newRefInfo(
 		StructField: naming.LowerFirst(naming.GetFieldName(field)),
 		OnDelete:    onDelete,
 		Kind:        kind,
+		Owner:       plugindomain.HasExprFromField(field, "ref", "owner"),
 		Unique:      plugindomain.HasExprFromField(field, "ref", "unique"),
 		Acyclic:     plugindomain.HasExprFromField(field, "ref", "acyclic"),
 		IsOptional:  field.Optional && !isSlice,

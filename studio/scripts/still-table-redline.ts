@@ -48,7 +48,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     for (const row of ["1", "2", "3", "4"])
       await resize(session, `Resize row ${row}`, { x: 0, y: 12 });
 
-    const { setText, setValue } = cells(session, COLUMNS);
+    const { setText, setReadout } = cells(session, COLUMNS);
     const toolbar = drawer(page);
     // The first added band takes the warning color and the second the error color.
     // Bands sort by threshold, so the error band moves up before the warning band.
@@ -84,7 +84,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     const names = ["Tank", "Feed", "Pump"];
     for (const [i, source] of sources.entries()) {
       await setText(i + 1, 0, names[i]);
-      await setValue(i + 1, 1, source.channels[0]);
+      await setReadout(i + 1, 1, source.channels[0]);
       await setRedline();
     }
 

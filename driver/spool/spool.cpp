@@ -151,7 +151,6 @@ std::pair<std::string, x::errors::Error> encode_header(const Header &header) {
         pb.add_data_types(header.data_types[i].name());
     }
     auto *subject = pb.mutable_subject();
-    subject->set_key(header.subject.key);
     subject->set_name(header.subject.name);
     subject->set_group(header.subject.group);
     pb.set_task(bytes_of(header.task));
@@ -169,10 +168,7 @@ std::pair<Header, x::errors::Error> decode_header(const std::string &payload) {
         return {{}, x::errors::Error(CORRUPT, "header is not valid")};
     Header header{
         .channels = {pb.channels().begin(), pb.channels().end()},
-        .subject =
-            {.key = pb.subject().key(),
-             .name = pb.subject().name(),
-             .group = pb.subject().group()},
+        .subject = {.name = pb.subject().name(), .group = pb.subject().group()},
         .rack = pb.rack(),
         .created = x::telem::Timestamp(pb.created()),
         .version = pb.version(),
@@ -889,51 +885,249 @@ group_channel(const x::telem::Frame &fr, const std::uint32_t group) {
     return variable;
 }
 
-std::vector<ChannelTime> frame_times(const x::telem::Frame &fr) {
-    std::vector<ChannelTime> out;
-    if (fr.times == nullptr || fr.groups == nullptr) return out;
-    std::unordered_map<std::uint32_t, x::telem::Timestamp> times;
-    for (const auto &t: *fr.times)
-        if (!t.series.empty())
-            times.emplace(t.group, x::telem::Timestamp(t.series.at<std::int64_t>(0)));
-    out.reserve(fr.size());
-    for (std::size_t i = 0; i < fr.size(); i++)
-        if (const auto it = times.find(fr.groups->at(i)); it != times.end())
-            out.push_back({.channel = fr.channels->at(i), .time = it->second});
+namespace {
+/// @returns the samples of series from from to to.
+x::telem::Series
+slice(const x::telem::Series &series, const std::size_t from, const std::size_t to) {
+    if (from == 0 && to >= series.size()) return series.shallow_copy();
+    const auto &type = series.data_type();
+    if (type.is_variable()) {
+        const auto all = series.strings();
+        const auto end = std::min(to, all.size());
+        return x::telem::Series(
+            std::vector<std::string>(
+                all.begin() + static_cast<std::ptrdiff_t>(std::min(from, end)),
+                all.begin() + static_cast<std::ptrdiff_t>(end)
+            ),
+            type
+        );
+    }
+    const auto end = std::min(to, series.size());
+    const auto begin = std::min(from, end);
+    x::telem::Series out(type, end - begin);
+    out.write(
+        reinterpret_cast<const std::uint8_t *>(series.data()) + begin * type.density(),
+        end - begin
+    );
     return out;
 }
 
-std::pair<std::vector<bool>, x::errors::Error> held_frames(
-    const std::vector<std::vector<ChannelTime>> &frames,
-    const std::function<std::pair<std::vector<x::telem::Timestamp>, x::errors::Error>(
-        std::uint32_t channel,
-        x::telem::TimeRange bounds
-    )> &read
+/// @brief the series of a frame in one time group on which the Core stores the same
+/// times.
+struct AlikeSeries {
+    std::uint32_t group = x::telem::NO_GROUP;
+    /// @brief the position of the stored times in the lists of HeldTimes.
+    std::size_t list = 0;
+    const x::telem::Series *time = nullptr;
+    std::vector<std::uint32_t> channels;
+    std::vector<std::size_t> positions;
+
+    [[nodiscard]] x::telem::Timestamp time_at(const std::size_t i) const {
+        return x::telem::Timestamp(this->time->at<std::int64_t>(static_cast<int>(i)));
+    }
+
+    /// @returns the samples from from to to of the series in fr, the frame that holds
+    /// them, with their times.
+    [[nodiscard]] x::telem::Frame samples(
+        const x::telem::Frame &fr,
+        const std::size_t from,
+        const std::size_t to
+    ) const {
+        x::telem::Frame out(this->positions.size());
+        for (const auto p: this->positions)
+            out.emplace(fr.channels->at(p), slice(fr.series->at(p), from, to));
+        out.groups = std::make_unique<std::vector<std::uint32_t>>(
+            this->positions.size(),
+            this->group
+        );
+        out.emplace_time(this->group, slice(*this->time, from, to));
+        return out;
+    }
+};
+
+/// @returns the series of fr that have a time, with those of one time group and one
+/// list together.
+/// @param list_of the position of the list of each channel.
+std::vector<AlikeSeries> alike_series(
+    const x::telem::Frame &fr,
+    const std::unordered_map<std::uint32_t, std::size_t> &list_of
 ) {
-    std::map<std::uint32_t, x::telem::TimeRange> bounds;
+    std::map<std::pair<std::uint32_t, std::size_t>, AlikeSeries> alike;
+    for (std::size_t i = 0; fr.groups != nullptr && i < fr.size(); i++) {
+        const auto group = fr.groups->at(i);
+        const auto *time = fr.time(group);
+        if (time == nullptr || time->empty() || fr.series->at(i).empty()) continue;
+        const auto key = fr.channels->at(i);
+        const auto list = list_of.at(key);
+        auto &series = alike[{group, list}];
+        series.group = group;
+        series.list = list;
+        series.time = time;
+        series.channels.push_back(key);
+        series.positions.push_back(i);
+    }
+    std::vector<AlikeSeries> out;
+    out.reserve(alike.size());
+    for (auto &[_, series]: alike) {
+        std::ranges::sort(series.channels);
+        out.push_back(std::move(series));
+    }
+    return out;
+}
+}
+
+std::vector<ChannelTime> frame_times(const x::telem::Frame &fr) {
+    std::vector<ChannelTime> out;
+    if (fr.times == nullptr || fr.groups == nullptr) return out;
+    std::unordered_map<std::uint32_t, x::telem::TimeRange> times;
+    for (const auto &t: *fr.times)
+        if (!t.series.empty())
+            times.emplace(
+                t.group,
+                x::telem::TimeRange(
+                    x::telem::Timestamp(t.series.at<std::int64_t>(0)),
+                    x::telem::Timestamp(t.series.at<std::int64_t>(-1))
+                )
+            );
+    out.reserve(fr.size());
+    for (std::size_t i = 0; i < fr.size(); i++)
+        if (const auto it = times.find(fr.groups->at(i)); it != times.end())
+            out.push_back({
+                .channel = fr.channels->at(i),
+                .first = it->second.start,
+                .last = it->second.end,
+            });
+    return out;
+}
+
+bool MissingRun::writes(const std::uint32_t channel) const {
+    return std::ranges::binary_search(this->channels, channel);
+}
+
+std::pair<HeldTimes, x::errors::Error> HeldTimes::read(
+    const std::vector<std::vector<ChannelTime>> &frames,
+    const std::function<
+        std::pair<StoredTimes, x::errors::Error>(const ChannelBounds &bounds)> &read
+) {
+    ChannelBounds bounds;
     for (const auto &times: frames)
-        for (const auto &[channel, t]: times) {
-            const x::telem::TimeRange span{t, t + x::telem::TimeSpan(1)};
-            const auto [it, added] = bounds.try_emplace(channel, span);
+        for (const auto &t: times) {
+            const x::telem::TimeRange span{t.first, t.last + x::telem::TimeSpan(1)};
+            const auto [it, added] = bounds.try_emplace(t.channel, span);
             if (added) continue;
             it->second.start = std::min(it->second.start, span.start);
             it->second.end = std::max(it->second.end, span.end);
         }
-    std::map<std::uint32_t, std::vector<x::telem::Timestamp>> stored;
-    for (const auto &[channel, range]: bounds) {
-        auto [found, err] = read(channel, range);
-        if (err) return {{}, err};
-        stored[channel] = std::move(found);
+    HeldTimes out;
+    if (bounds.empty()) return {std::move(out), x::errors::NIL};
+    auto [stored, err] = read(bounds);
+    if (err) return {HeldTimes(), err};
+    for (const auto &[channel, _]: bounds) {
+        auto &found = stored[channel];
+        const auto same = std::ranges::find(out.lists, found);
+        out.list_of[channel] = static_cast<std::size_t>(same - out.lists.begin());
+        if (same == out.lists.end()) out.lists.push_back(std::move(found));
     }
-    std::vector<bool> held;
-    held.reserve(frames.size());
-    for (const auto &times: frames)
-        held.push_back(
-            !times.empty() && std::ranges::all_of(times, [&](const ChannelTime &t) {
-                return std::ranges::binary_search(stored.at(t.channel), t.time);
-            })
-        );
-    return {std::move(held), x::errors::NIL};
+    return {std::move(out), x::errors::NIL};
+}
+
+HeldPart HeldTimes::part(const std::vector<ChannelTime> &times) const {
+    bool all = !times.empty();
+    bool some = false;
+    for (const auto &t: times) {
+        const auto &held = this->lists[this->list_of.at(t.channel)];
+        const auto first = std::ranges::lower_bound(held, t.first);
+        some = some || (first != held.end() && *first <= t.last);
+        all = all && first != held.end() && *first == t.first &&
+              std::ranges::binary_search(held, t.last);
+    }
+    if (all) return HeldPart::ALL;
+    return some ? HeldPart::SOME : HeldPart::NONE;
+}
+
+std::vector<MissingRun> HeldTimes::missing(
+    const std::vector<x::telem::Frame> &frames,
+    const std::size_t from,
+    const std::size_t to
+) const {
+    // The last run of each channel, and the number of stored samples before it.
+    struct Last {
+        std::size_t run = 0;
+        std::size_t before = 0;
+        bool operator==(const Last &) const = default;
+    };
+    std::unordered_map<std::uint32_t, Last> last;
+    std::vector<MissingRun> runs;
+    const auto add = [&](const std::vector<std::uint32_t> &channels,
+                         const std::size_t before,
+                         MissingRun::Part part) {
+        const auto it = last.find(channels.front());
+        // A run that is not the last one of each channel would put its samples out of
+        // order.
+        const bool joins = it != last.end() && it->second.before == before &&
+                           runs[it->second.run].channels == channels &&
+                           std::ranges::all_of(channels, [&](const auto channel) {
+                               return last.at(channel) == it->second;
+                           });
+        if (joins) {
+            runs[it->second.run].parts.push_back(std::move(part));
+            return;
+        }
+        for (const auto channel: channels)
+            last[channel] = {.run = runs.size(), .before = before};
+        auto &run = runs.emplace_back(MissingRun{.channels = channels, .parts = {}});
+        run.parts.push_back(std::move(part));
+    };
+    for (std::size_t f = from; f < to; f++)
+        for (const auto &series: alike_series(frames[f], this->list_of)) {
+            const auto &held = this->lists[series.list];
+            const auto count = series.time->size();
+            for (std::size_t i = 0; i < count;) {
+                const auto start = series.time_at(i);
+                const auto next = std::ranges::lower_bound(held, start);
+                if (next != held.end() && *next == start) {
+                    i++;
+                    continue;
+                }
+                auto end = i + 1;
+                while (end < count &&
+                       (next == held.end() || series.time_at(end) < *next))
+                    end++;
+                add(series.channels,
+                    static_cast<std::size_t>(next - held.begin()),
+                    {.frame = f,
+                     .start = start,
+                     .samples = series.samples(frames[f], i, end)});
+                i = end;
+            }
+        }
+    return runs;
+}
+
+std::pair<std::set<std::size_t>, x::errors::Error> write_missing(
+    std::vector<MissingRun> runs,
+    const std::function<std::pair<bool, x::errors::Error>(
+        const MissingRun &run,
+        std::span<MissingRun::Part> parts
+    )> &write
+) {
+    std::set<std::size_t> lost;
+    for (auto &run: runs) {
+        const std::span<MissingRun::Part> parts(run.parts);
+        const auto [stored, err] = write(run, parts);
+        if (err) return {{}, err};
+        if (stored) continue;
+        for (std::size_t i = 0; i < parts.size(); i++) {
+            // A run of one part is the write that the Core refused.
+            if (parts.size() > 1) {
+                const auto [alone, a_err] = write(run, parts.subspan(i, 1));
+                if (a_err) return {{}, a_err};
+                if (alone) continue;
+            }
+            lost.insert(parts[i].frame);
+        }
+    }
+    return {std::move(lost), x::errors::NIL};
 }
 
 std::pair<std::uint64_t, x::errors::Error>
@@ -1224,8 +1418,7 @@ Reader::Reader(Spool &spool, const std::uint64_t key): spool(spool), key(key) {}
 Reader::~Reader() {
     if (!this->counted) return;
     std::lock_guard lock(this->spool.mu);
-    const auto it = this->spool.readers.find(this->key);
-    if (--it->second == 0) this->spool.readers.erase(it);
+    if (auto *segment = this->spool.find(this->key)) segment->readers--;
 }
 
 std::pair<std::optional<x::telem::Frame>, x::errors::Error> Reader::read() {
@@ -1279,19 +1472,19 @@ std::uint64_t Reader::offset() const {
 
 void Reader::mark_sent() {
     std::lock_guard lock(this->spool.mu);
-    auto &mark = this->spool.sent[this->key];
-    mark = std::max(mark, this->pos);
+    if (auto *segment = this->spool.find(this->key))
+        segment->sent = std::max(segment->sent.value_or(0), this->pos);
 }
 
 bool Reader::sent(const std::uint64_t end) const {
     std::lock_guard lock(this->spool.mu);
-    const auto it = this->spool.sent.find(this->key);
-    return it != this->spool.sent.end() && end <= it->second;
+    const auto *segment = this->spool.find(this->key);
+    return segment != nullptr && segment->sent && end <= *segment->sent;
 }
 
 void Reader::clear_sent() {
     std::lock_guard lock(this->spool.mu);
-    this->spool.sent.erase(this->key);
+    if (auto *segment = this->spool.find(this->key)) segment->sent.reset();
 }
 
 x::errors::Error Reader::commit(const std::uint64_t offset) {
@@ -1320,6 +1513,12 @@ std::pair<std::unique_ptr<Spool>, x::errors::Error> Spool::open(Config cfg) {
     if (const auto err = spool->remove_temp_files()) return {nullptr, err};
     auto [paths, ls_err] = list(spool->cfg.dir);
     if (ls_err) return {nullptr, ls_err};
+    const auto set_aside = [&](const std::filesystem::path &path,
+                               const x::errors::Error &cause) {
+        auto [bad, err] = spool->set_aside_files(path, cause);
+        if (bad) spool->bad.push_back(std::move(*bad));
+        return err;
+    };
     std::vector<std::uint64_t> keys;
     for (const auto &path: paths) {
         // Keys of set-aside segments stay taken, so a new segment never collides.
@@ -1336,7 +1535,7 @@ std::pair<std::unique_ptr<Spool>, x::errors::Error> Spool::open(Config cfg) {
             continue;
         }
         const auto cause = x::errors::Error(CORRUPT, "invalid segment name " + stem);
-        if (const auto err = spool->set_aside_files(path, cause)) return {nullptr, err};
+        if (const auto err = set_aside(path, cause)) return {nullptr, err};
     }
     for (const auto key: keys) {
         const auto path = spool->segment_path(key);
@@ -1350,8 +1549,7 @@ std::pair<std::unique_ptr<Spool>, x::errors::Error> Spool::open(Config cfg) {
         if (!err) std::tie(header, err) = read_header(*file);
         if (is_bad(err)) {
             file.reset();
-            if (const auto s_err = spool->set_aside_files(path, err))
-                return {nullptr, s_err};
+            if (const auto s_err = set_aside(path, err)) return {nullptr, s_err};
             continue;
         }
         if (err) return {nullptr, err};
@@ -1365,15 +1563,14 @@ std::pair<std::unique_ptr<Spool>, x::errors::Error> Spool::open(Config cfg) {
         if (!end) {
             if (const auto r_err = spool->recover(path)) {
                 if (!is_bad(r_err)) return {nullptr, r_err};
-                if (const auto s_err = spool->set_aside_files(path, r_err))
-                    return {nullptr, s_err};
+                if (const auto s_err = set_aside(path, r_err)) return {nullptr, s_err};
                 continue;
             }
             size = std::filesystem::file_size(path, ec);
             if (ec) return {nullptr, fs_error("failed to stat segment", ec)};
         }
         spool->used += size;
-        spool->closed[key] = size;
+        spool->closed[key] = {.size = size};
     }
     for (const auto key: keys)
         spool->next_key = std::max(spool->next_key, key + 1);
@@ -1468,14 +1665,13 @@ void Spool::release(const std::uint64_t bytes) {
 
 void Spool::close(const std::uint64_t key, const std::uint64_t size, const bool held) {
     std::lock_guard lock(this->mu);
-    this->closed[key] = size;
-    if (held) this->held.insert(key);
+    this->closed[key] = {.size = size, .held = held};
 }
 
 void Spool::share(const std::uint64_t key) {
     {
         std::lock_guard lock(this->mu);
-        this->held.erase(key);
+        if (auto *segment = this->find(key)) segment->held = false;
     }
     this->segment_order.give(key, Order::DRAINER);
 }
@@ -1490,10 +1686,9 @@ std::vector<std::uint64_t> Spool::claim(
         // The drainer handles a segment that cannot open.
         if (err || !header || !match(*header)) continue;
         std::lock_guard lock(this->mu);
-        if (!this->closed.contains(key) || this->held.contains(key) ||
-            this->readers.contains(key))
-            continue;
-        this->held.insert(key);
+        auto *segment = this->find(key);
+        if (segment == nullptr || segment->held || segment->readers > 0) continue;
+        segment->held = true;
         claimed.push_back(key);
     }
     for (const auto key: claimed)
@@ -1506,13 +1701,12 @@ x::errors::Error Spool::remove_files(const std::uint64_t key) {
     return this->cfg.disk.remove(this->offset_path(key));
 }
 
-x::errors::Error Spool::set_aside_files(
+std::pair<std::optional<BadSegment>, x::errors::Error> Spool::set_aside_files(
     const std::filesystem::path &segment,
-    const x::errors::Error &cause,
-    const std::optional<std::uint64_t> key
-) {
+    const x::errors::Error &cause
+) const {
     auto [bad_path, err] = rename_aside(segment);
-    if (err) return err;
+    if (err) return {std::nullopt, err};
     auto offset = segment;
     offset.replace_extension(OFFSET_EXT);
     std::error_code ec;
@@ -1522,11 +1716,7 @@ x::errors::Error Spool::set_aside_files(
     else if (found)
         err = rename_aside(offset).second;
     if (!err) err = this->cfg.disk.sync_dir(this->cfg.dir);
-    if (key) this->segment_order.remove_segment(*key);
-    std::lock_guard lock(this->mu);
-    if (key) this->forget_locked(*key);
-    this->bad.push_back({.path = std::move(bad_path), .cause = cause});
-    return err;
+    return {BadSegment{.path = std::move(bad_path), .cause = cause}, err};
 }
 
 x::errors::Error Spool::remove_temp_files() const {
@@ -1595,8 +1785,8 @@ std::vector<std::uint64_t> Spool::segments() const {
     std::lock_guard lock(this->mu);
     std::vector<std::uint64_t> keys;
     keys.reserve(this->closed.size());
-    for (const auto &[key, _]: this->closed)
-        if (!this->held.contains(key)) keys.push_back(key);
+    for (const auto &[key, segment]: this->closed)
+        if (!segment.held) keys.push_back(key);
     return keys;
 }
 
@@ -1642,12 +1832,13 @@ Spool::open_reader(const std::uint64_t key, const bool shared, const bool counte
     if (!header) return {nullptr, x::errors::Error(CORRUPT, "segment has no header")};
     {
         std::lock_guard lock(this->mu);
-        if (shared && this->held.contains(key))
+        auto &segment = this->closed.at(key);
+        if (shared && segment.held)
             return {
                 nullptr,
                 x::errors::Error(HELD, "segment " + std::to_string(key) + " is held")
             };
-        if (counted) this->readers[key]++;
+        if (counted) segment.readers++;
     }
     auto reader = std::unique_ptr<Reader>(new Reader(*this, key));
     reader->counted = counted;
@@ -1707,6 +1898,7 @@ x::errors::Error Spool::remove(const std::uint64_t key) {
     this->offsets.erase(key);
     const auto err = this->remove_files(key);
     if (err && this->has_file(key)) return err;
+    std::lock_guard mu_lock(this->mu);
     this->forget(key);
     return err;
 }
@@ -1716,20 +1908,13 @@ bool Spool::has_file(const std::uint64_t key) const {
     return std::filesystem::exists(this->segment_path(key), ec) || ec;
 }
 
-void Spool::forget(const std::uint64_t key) {
-    this->segment_order.remove_segment(key);
-    std::lock_guard lock(this->mu);
-    this->forget_locked(key);
+Spool::Segment *Spool::find(const std::uint64_t key) {
+    const auto it = this->closed.find(key);
+    return it == this->closed.end() ? nullptr : &it->second;
 }
 
-void Spool::forget_locked(const std::uint64_t key) {
-    const auto it = this->closed.find(key);
-    if (it == this->closed.end()) return;
-    this->used -= it->second;
-    this->closed.erase(it);
-    this->held.erase(key);
-    this->cut_segments.erase(key);
-    this->sent.erase(key);
+void Spool::forget(const std::uint64_t key) {
+    this->used -= this->closed.extract(key).mapped().size;
 }
 
 x::errors::Error
@@ -1741,9 +1926,13 @@ Spool::set_aside(const std::uint64_t key, const x::errors::Error &cause) {
             "segment " + std::to_string(key) + " is not closed"
         );
     this->offsets.erase(key);
-    const auto err = this->set_aside_files(this->segment_path(key), cause, key);
-    if (err && this->has_file(key)) return err;
+    auto [renamed, err] = this->set_aside_files(this->segment_path(key), cause);
+    if (!renamed && this->has_file(key)) return err;
+    this->segment_order.remove_segment(key);
+    // One lock for both, so no caller sees the segment in both lists.
+    std::lock_guard mu_lock(this->mu);
     this->forget(key);
+    if (renamed) this->bad.push_back(std::move(*renamed));
     return err;
 }
 
@@ -1754,7 +1943,9 @@ std::vector<BadSegment> Spool::bad_segments() const {
 
 void Spool::count_cut(const std::uint64_t key, const std::uint64_t bytes) {
     std::lock_guard lock(this->mu);
-    if (this->cut_segments.insert(key).second) this->cut_count += bytes;
+    auto *segment = this->find(key);
+    if (segment != nullptr && std::exchange(segment->cut, true)) return;
+    this->cut_count += bytes;
 }
 
 std::uint64_t Spool::refused() const {

@@ -28,6 +28,16 @@ export const blockActivation = (e: {
 };
 
 /**
+ * True when an input method owns the key, such as an Enter that picks a word. Safari
+ * marks some of these keys only with the keyCode.
+ */
+export const isComposing = (
+  e: Pick<KeyboardEvent, "isComposing" | "keyCode">,
+): boolean =>
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
+  e.isComposing || e.keyCode === 229;
+
+/**
  * True when the target accepts text entry, so the keystroke belongs to it. A target
  * inside an editing host counts, such as markup pasted into it.
  */

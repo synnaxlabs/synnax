@@ -28,6 +28,7 @@ import { jsxFilenameExtension } from "./rules/jsxFilenameExtension";
 import { namedHookCallers } from "./rules/namedHookCallers";
 import { namedHookValues } from "./rules/namedHookValues";
 import { reactCompiler } from "./rules/reactCompiler";
+import { renamedImports } from "./rules/renamedImports";
 import { zodImports } from "./rules/zodImports";
 
 // ESLint matches files only by glob, so a rule skips Aether worker code itself.
@@ -44,6 +45,7 @@ const synnax: ESLint.Plugin = {
     "named-hook-callers": skipWorkers(namedHookCallers),
     "named-hook-values": skipWorkers(namedHookValues),
     "react-compiler": skipWorkers(reactCompiler),
+    "renamed-imports": renamedImports,
     "zod-imports": zodImports,
   },
 };
@@ -124,6 +126,27 @@ export const reactCompiled: Linter.Config = {
         selector:
           "CallExpression[callee.object.name='React'][callee.property.name=/^use(Memo|Callback)$/]",
         message: MEMO_MESSAGE,
+      },
+    ],
+  },
+};
+
+/**
+ * Bans every forEach call in a package that uses for...of loops. The selector has no
+ * type information, so it also matches a class's own forEach method. Give such a class
+ * an iterator before a package that calls the method adds this config.
+ */
+export const forOf: Linter.Config = {
+  // Generated code keeps its own selector list.
+  ignores: ["**/*.gen.ts"],
+  rules: {
+    // A later config replaces the rule's whole selector list, so this one repeats it.
+    "no-restricted-syntax": [
+      "error",
+      ...RESTRICTED_SYNTAX,
+      {
+        selector: "CallExpression[callee.property.name='forEach']",
+        message: "Use for...of.",
       },
     ],
   },
@@ -210,6 +233,8 @@ const config: Linter.Config[] = [
       "synnax/alias-imports": "error",
       "synnax/barrel-imports": "error",
       "synnax/jsx-filename-extension": "error",
+      // A warning until the existing aliases without a collision are gone.
+      "synnax/renamed-imports": "warn",
       "synnax/zod-imports": "error",
       "new-cap": ["error", { capIsNew: false }],
       "no-constant-condition": ["error", { checkLoops: false }],

@@ -11,7 +11,14 @@
 
 package ranger
 
-import "github.com/synnaxlabs/synnax/pkg/service/ranger/versions"
+import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger/versions"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
+)
 
 // Key is a unique identifier for a range, represented as a UUID.
 type Key = versions.Key
@@ -19,6 +26,13 @@ type Key = versions.Key
 // Range is a user-defined region of time in the Synnax cluster. Ranges act as a method
 // for labeling and categorizing telemetry data within specific time periods.
 type Range = versions.Range
+
+// Configuration is the configuration of the Core at one time: the commit of each unit.
+// A unit is one project, or the Global tier.
+type Configuration = versions.Configuration
+
+// UnitCommit is the commit that a unit had applied when a range recorded it.
+type UnitCommit = versions.UnitCommit
 
 // Where is a filter that selects ranges.
 type Where = versions.Where
@@ -57,3 +71,100 @@ type KeyRef = versions.KeyRef
 
 // WindowRef is a window carried inline: rolling or fixed.
 type WindowRef = versions.WindowRef
+
+// AttachWarningType is the "type" value that selects a variant of AttachWarning.
+type AttachWarningType string
+
+// NoCommitAttachWarningType means that a unit has applied no commit, so the range does
+// not record it.
+const NoCommitAttachWarningType AttachWarningType = "no_commit"
+
+// AttachWarningVariant is implemented by every AttachWarning variant.
+type AttachWarningVariant interface {
+	isAttachWarningVariant()
+}
+
+// NoCommitAttachWarning means that a unit has applied no commit, so the range does not
+// record it.
+type NoCommitAttachWarning struct {
+	// Project is the project that is the unit. Absent for the Global tier.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+}
+
+func (NoCommitAttachWarning) isAttachWarningVariant() {}
+
+// AttachWarning is a part of the configuration that an attach could not record.
+type AttachWarning struct {
+	Variant AttachWarningVariant
+}
+
+// MarshalJSONTo encodes the active variant with its "type" tag injected.
+func (u AttachWarning) MarshalJSONTo(enc *jsontext.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.WriteToken(jsontext.Null)
+	case NoCommitAttachWarning:
+		return json.MarshalEncode(enc, struct {
+			Type AttachWarningType `json:"type"`
+			NoCommitAttachWarning
+		}{Type: NoCommitAttachWarningType, NoCommitAttachWarning: v})
+	default:
+		return errors.Newf("AttachWarning: unknown variant %T", v)
+	}
+}
+
+// UnmarshalJSONFrom decodes the variant selected by the "type" field.
+func (u *AttachWarning) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if data.Kind() == 'n' {
+		u.Variant = nil
+		return nil
+	}
+	opts := dec.Options()
+	var disc struct {
+		Type AttachWarningType `json:"type"`
+	}
+	if err := json.Unmarshal(
+		data, &disc, opts, json.RejectUnknownMembers(false),
+	); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case NoCommitAttachWarningType:
+		var v struct {
+			Type AttachWarningType `json:"type"`
+			NoCommitAttachWarning
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.NoCommitAttachWarning
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"AttachWarning: unknown type %q",
+			disc.Type,
+		)
+	}
+	return nil
+}
+
+// Type returns the type of the active variant, or an empty type when there is none.
+func (u AttachWarning) Type() AttachWarningType {
+	switch u.Variant.(type) {
+	case NoCommitAttachWarning:
+		return NoCommitAttachWarningType
+	}
+	return ""
+}
+
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u AttachWarning) Validate() error {
+	v := validate.New()
+	v.Ternary("type", u.Variant == nil, "required")
+	return v.Error()
+}

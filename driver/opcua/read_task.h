@@ -39,6 +39,7 @@
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/common/input.h"
 #include "driver/common/last_stored.h"
 #include "driver/common/read_task.h"
 #include "driver/errors/errors.h"
@@ -74,24 +75,12 @@ struct InputChan {
     InputNode node;
     /// @brief the channel that the value of the node goes to.
     const synnax::channel::Key synnax_key;
-    /// @brief the channel of synnax_key, which the task retrieves from the Core.
-    synnax::channel::Channel ch;
 
     InputChan(const ::synnax::opcua::ReadChannel &parsed, x::json::Parser &parser):
         node(parser, parsed.field), synnax_key(parsed.channel) {
         if (this->synnax_key == 0)
             parser.field_err("channel", "channel must be specified");
     }
-
-    // synnax_key is const.
-    InputChan(InputChan &&other) noexcept:
-        node(std::move(other.node)),
-        synnax_key(other.synnax_key),
-        ch(std::move(other.ch)) {}
-
-    InputChan(const InputChan &) = delete;
-    InputChan &operator=(const InputChan &) = delete;
-    InputChan &operator=(InputChan &&) = delete;
 };
 
 struct ReadTaskConfig : common::BaseReadTaskConfig {
@@ -104,6 +93,8 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     const bool nan_fill_enabled;
     /// @brief the enabled channels to read from the server.
     std::vector<std::unique_ptr<InputChan>> channels;
+    /// @brief the input of each of channels, by position.
+    std::vector<common::Input> inputs;
     /// @brief the number of samples to read on each iteration.
     const size_t samples_per_chan;
     /// @brief the node that gives the time of each read, or nothing when the Driver
@@ -112,15 +103,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// @brief the name of the time node in warnings: its node name, else its node id.
     std::string time_name;
 
-    ReadTaskConfig(ReadTaskConfig &&other) noexcept:
-        common::BaseReadTaskConfig(std::move(other)),
-        device_key(other.device_key),
-        sampling(other.sampling),
-        nan_fill_enabled(other.nan_fill_enabled),
-        channels(std::move(other.channels)),
-        samples_per_chan(other.samples_per_chan),
-        time(std::move(other.time)),
-        time_name(std::move(other.time_name)) {}
+    ReadTaskConfig(ReadTaskConfig &&) noexcept = default;
 
     ReadTaskConfig(const ReadTaskConfig &) = delete;
 
@@ -157,20 +140,20 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
 
     /// @returns the name of node i in warnings.
     [[nodiscard]] const std::string &node_name(const std::size_t i) const {
-        if (i < this->channels.size()) return this->channels[i]->ch.name;
+        if (i < this->channels.size()) return this->inputs[i].ch.name;
         return this->time_name;
     }
 
     /// @returns whether the time of each read times channel i. A virtual channel has no
     /// stored time.
     [[nodiscard]] bool timed(const std::size_t i) const {
-        return !this->channels[i]->ch.is_virtual;
+        return !this->inputs[i].ch.is_virtual;
     }
 
     /// @returns whether the time of each read times any channel.
     [[nodiscard]] bool any_timed() const {
-        return std::ranges::any_of(this->channels, [](const auto &ch) {
-            return !ch->ch.is_virtual;
+        return std::ranges::any_of(this->inputs, [](const auto &input) {
+            return !input.ch.is_virtual;
         });
     }
 
@@ -201,6 +184,7 @@ private:
             if (this->array() && !parsed.field.empty())
                 cp.field_err("field", "array sampling cannot read structure fields");
             channels.push_back(std::make_unique<InputChan>(parsed, cp));
+            this->inputs.push_back({.scale = parsed.scale});
         });
         if (const auto t = parser.field<std::optional<::synnax::opcua::TimeNode>>(
                 "time"
@@ -235,23 +219,17 @@ private:
             return;
         }
         for (std::size_t i = 0; i < sy_channels.size(); i++)
-            this->channels[i]->ch = std::move(sy_channels[i]);
+            this->inputs[i].ch = std::move(sy_channels[i]);
+        if (const auto scale_err = common::bind_curves(client->scales, this->inputs))
+            parser.field_err("channels", scale_err.data());
     }
 
 public:
-    [[nodiscard]] std::vector<synnax::channel::Channel> sy_channels() const {
-        std::vector<synnax::channel::Channel> chs;
-        chs.reserve(this->channels.size());
-        for (const auto &ch: this->channels)
-            chs.push_back(ch->ch);
-        return chs;
-    }
-
     /// @brief the config of the writer of the task, whose stored channels form one time
     /// group.
     [[nodiscard]] synnax::framer::WriterConfig writer_config() const {
         return common::one_group_writer_config(
-            this->sy_channels(),
+            common::channels_of(this->inputs),
             common::data_saving_writer_mode(this->data_saving_disabled)
         );
     }
@@ -554,12 +532,14 @@ protected:
         return std::nullopt;
     }
 
-    /// @returns the NaN that replaces a bad value of channel i, or nothing when NaN
+    /// @returns the NaN that replaces a bad reading of channel i, or nothing when NaN
     /// fill is off or the channel's data type holds no NaN, which skips every timed
     /// channel, or the channel alone when it is not timed.
     [[nodiscard]] std::optional<x::telem::SampleValue> fill(const std::size_t i) const {
-        if (!this->cfg.nan_fill_enabled) return std::nullopt;
-        return nan(this->cfg.channels[i]->ch.data_type);
+        const auto &input = this->cfg.inputs[i];
+        if (!this->cfg.nan_fill_enabled || !nan(input.ch.data_type).has_value())
+            return std::nullopt;
+        return nan(input.read_type());
     }
 
     /// @brief sets the last time to the last one stored in any timed channel, once per
@@ -736,8 +716,8 @@ public:
         return BaseReadTaskSource::start(cmd_key, cancel);
     }
 
-    [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override {
-        return this->cfg.sy_channels();
+    [[nodiscard]] std::vector<common::Input> inputs() const override {
+        return this->cfg.inputs;
     }
 
     common::ReadResult
@@ -775,11 +755,11 @@ public:
             );
         };
         for (std::size_t i = 0; i < n; ++i) {
-            const auto &ch = this->cfg.channels[i]->ch;
-            auto series = read_array(i, ch.data_type);
+            const auto read_type = this->cfg.inputs[i].read_type();
+            auto series = read_array(i, read_type);
             if (!series.has_value())
                 if (const auto fill = this->fill(i); fill.has_value()) {
-                    series.emplace(ch.data_type, this->array_size);
+                    series.emplace(read_type, this->array_size);
                     for (std::size_t j = 0; j < this->array_size; ++j)
                         series->write(*fill);
                 }
@@ -872,7 +852,7 @@ class UnaryReadTaskSource final : public BaseReadTaskSource {
             );
         };
         for (std::size_t i = 0; i < n; ++i) {
-            auto sample = read_sample(i, this->cfg.channels[i]->ch.data_type);
+            auto sample = read_sample(i, this->cfg.inputs[i].read_type());
             if (!sample.has_value()) sample = this->fill(i);
             if (!sample.has_value() && this->cfg.timed(i)) skipped = true;
             values.push_back(std::move(sample));
@@ -942,18 +922,15 @@ public:
             if (!this->samples[i].empty())
                 fr.emplace(
                     this->cfg.channels[i]->synnax_key,
-                    telem::to_series(
-                        this->cfg.channels[i]->ch.data_type,
-                        this->samples[i]
-                    )
+                    telem::to_series(this->cfg.inputs[i].read_type(), this->samples[i])
                 );
         if (!this->stamps.empty()) fr.emplace_time(0, x::telem::Series(this->stamps));
         res.warning = quality.warning();
         return res;
     }
 
-    [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override {
-        return this->cfg.sy_channels();
+    [[nodiscard]] std::vector<common::Input> inputs() const override {
+        return this->cfg.inputs;
     }
 };
 }

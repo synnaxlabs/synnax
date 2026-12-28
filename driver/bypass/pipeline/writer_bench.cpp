@@ -20,6 +20,7 @@
 #include "driver/bypass/bypass.h"
 #include "driver/bypass/pipeline/writer.h"
 #include "driver/control/state.h"
+#include "driver/control/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
 
 namespace {
@@ -132,13 +133,15 @@ public:
 /// @brief the cost of a write that hands its frame to the writer, as the acquisition
 /// pipeline does. Each iteration fills the frame with new series. Args: channels per
 /// frame, control updates per second, whether a subscriber reads, and whether the
-/// channels share an index and write as one time group with one time per frame.
-BENCHMARK_DEFINE_F(WriterBench, WriteAndClear)(benchmark::State &state) {
+/// channels write as one time group with one time per frame.
+BENCHMARK_DEFINE_F(WriterBench, WriteAndSwap)(benchmark::State &state) {
     const auto rig = this->current();
     const auto t = state.thread_index();
     const auto channels = static_cast<uint32_t>(state.range(0));
     const bool grouped = state.range(3) != 0;
-    synnax::framer::WriterConfig cfg{.subject = writer_subject(t)};
+    synnax::framer::WriterConfig cfg{
+        .subject = driver::control::testutil::writer_subject(writer_subject(t))
+    };
     if (grouped) {
         cfg.time_groups.emplace_back();
         for (uint32_t ch = 0; ch < channels; ch++)
@@ -166,13 +169,14 @@ BENCHMARK_DEFINE_F(WriterBench, WriteAndClear)(benchmark::State &state) {
                     std::vector<x::telem::Timestamp>{x::telem::Timestamp(1)}
                 )
             );
-        auto err = writer.write_and_clear(frame);
+        auto err = writer.write_and_swap(frame);
         benchmark::DoNotOptimize(err);
+        frame.clear();
     }
     state.SetItemsProcessed(state.iterations());
 }
 
-BENCHMARK_REGISTER_F(WriterBench, WriteAndClear)
+BENCHMARK_REGISTER_F(WriterBench, WriteAndSwap)
     ->ArgsProduct({{10, 100, 1000}, {0, 100}, {0, 1}, {0, 1}})
     ->Threads(1)
     ->Threads(4)

@@ -255,10 +255,10 @@ var _ = Describe("Import plans", func() {
 				tx gorp.Tx,
 				keys []channel.Key,
 			) (resource.ID, error) {
-				t := table.Table{Name: "Pressures", Project: &proj.Key}
+				t := defaults.Fill(table.Table{Name: "Pressures", Project: &proj.Key})
 				t.Columns = []table.Column{{Key: "column", Size: 72}}
 				for i, k := range keys {
-					var cell table.ValueCellConfig
+					var cell table.ReadoutCellConfig
 					cell.SetDefaults()
 					cell.Channel = k
 					t.Rows = append(t.Rows, table.Row{
@@ -283,7 +283,7 @@ var _ = Describe("Import plans", func() {
 				var keys []channel.Key
 				for _, r := range t.Rows {
 					for _, c := range r.Cells {
-						cfg, ok := c.Config.Variant.(table.ValueCellConfig)
+						cfg, ok := c.Config.Variant.(table.ReadoutCellConfig)
 						Expect(ok).To(BeTrue())
 						keys = append(keys, cfg.Channel)
 					}
@@ -572,7 +572,7 @@ var _ = Describe("Import plans", func() {
 			k := kinds["schematic"]
 			var env imex.Envelope
 			Expect(json.Unmarshal([]byte(exportRaw(ctx, k)), &env)).To(Succeed())
-			imp := session.NewImport(ctx, l.ImEx, l.Channel, db, readAll)
+			imp := session.NewImport(ctx, l.ImEx, l.Channel, db, uuid.Nil(), readAll)
 			write := MustSucceed(imp.Decode(env, "Pressures.json"))
 			Expect(imp.Err()).To(Succeed())
 			var id resource.ID

@@ -31,6 +31,7 @@ __lazy_modules__ = [
     "synnax.project",
     "synnax.rack",
     "synnax.ranger",
+    "synnax.scale",
     "synnax.schematic",
     "synnax.status",
     "synnax.synnax",
@@ -44,6 +45,7 @@ __lazy_modules__ = [
     "synnax.view",
     "x",
     "x.color",
+    "x.curve",
     "x.exceptions",
 ]
 
@@ -53,9 +55,11 @@ from synnax import (
     calculation,
     can,
     channel,
+    cleanup,
     color,
     enumeration,
     ethercat,
+    git,
     group,
     http,
     impact,
@@ -65,6 +69,7 @@ from synnax import (
     license,
     lineplot,
     log,
+    logix,
     modbus,
     mqtt,
     ni,
@@ -73,6 +78,7 @@ from synnax import (
     pagerduty,
     resource,
     rtsp,
+    scale,
     serial,
     sift,
     status,
@@ -80,6 +86,7 @@ from synnax import (
     tls,
     udp,
     video,
+    vis,
     websocket,
 )
 from synnax.access.policy import Policy
@@ -103,6 +110,7 @@ from synnax.exceptions import (
     Busy,
     ConfigurationError,
     ControlError,
+    DiskFullError,
     ExpiredLicense,
     ExpiredToken,
     InProgressError,
@@ -119,7 +127,6 @@ from synnax.exceptions import (
     ProviderLinked,
     QueryError,
     RouteError,
-    SamplesDroppedError,
     SessionEnded,
     TooLargeError,
     UnauthorizedError,
@@ -190,7 +197,7 @@ from synnax.user import User
 from synnax.version import VERSION
 from synnax.video import Video
 from synnax.view import View
-from x import filter as filter
+from x import curve as curve, filter as filter
 from x.color import Color
 from x.exceptions import ContiguityError, Error
 
@@ -226,6 +233,7 @@ __all__ = [
     "CrudeTimestamp",
     "DataType",
     "Density",
+    "DiskFullError",
     "Edge",
     "Error",
     "ExpiredLicense",
@@ -269,7 +277,6 @@ __all__ = [
     "Role",
     "RouteError",
     "SampleValue",
-    "SamplesDroppedError",
     "Schematic",
     "Series",
     "SessionEnded",
@@ -306,11 +313,14 @@ __all__ = [
     "calculation",
     "can",
     "channel",
+    "cleanup",
     "color",
     "convert_time_units",
+    "curve",
     "elapsed_seconds",
     "enumeration",
     "ethercat",
+    "git",
     "group",
     "http",
     "impact",
@@ -320,6 +330,7 @@ __all__ = [
     "license",
     "lineplot",
     "log",
+    "logix",
     "modbus",
     "mqtt",
     "ni",
@@ -329,6 +340,7 @@ __all__ = [
     "poll",
     "resource",
     "rtsp",
+    "scale",
     "serial",
     "sift",
     "sleep",
@@ -337,5 +349,6 @@ __all__ = [
     "tls",
     "udp",
     "video",
+    "vis",
     "websocket",
 ]

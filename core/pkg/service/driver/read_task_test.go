@@ -19,12 +19,15 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	distcontrol "github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/breaker"
@@ -278,6 +281,17 @@ var _ = Describe("ReadTask", func() {
 			},
 		)
 
+		It("Should control its channels as the task", func(ctx SpecContext) {
+			rt := open(breaker.InfiniteRetries)
+			Expect(rt.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+			Eventually(func() ([]distcontrol.State, error) {
+				return node.Control.Retrieve(ctx, dataCh.Key())
+			}).Should(ConsistOf(HaveField("Subject", And(
+				HaveField("Name", t.Name),
+				HaveField("Source", framer.SubjectReference(t.ResourceID())),
+			))))
+		})
+
 		It("Should write a frame that the source returns during a stop",
 			func(ctx SpecContext) {
 				rt := open(breaker.InfiniteRetries)
@@ -469,6 +483,70 @@ var _ = Describe("ReadTask", func() {
 		})
 	})
 
+	Describe("Scaler", func() {
+		var (
+			scaler    *scale.Scaler
+			converter *scale.Converter
+			rt        *driver.ReadTask
+		)
+		BeforeEach(func(ctx SpecContext) {
+			// The scale has a slope of 125.
+			key := MustSucceed(scaletestutil.Create(ctx, db, scales, ""))
+			scaler = MustSucceed(scales.NewScaler(ctx, db, []scale.Key{key}))
+			converter = MustSucceed(scaler.Converter(key, "PT", telem.Int8T))
+			rt = MustSucceed(driver.NewReadTask(driver.ReadTaskConfig{
+				Source: src,
+				DB:     db, Status: statusSvc,
+				Framer:   framerSvc,
+				Channel:  channelSvc,
+				Channels: channel.Keys{dataCh.Key()},
+				Task:     t,
+				Scaler:   scaler,
+			}))
+			DeferCleanup(func(ctx SpecContext) { Expect(rt.Stop(ctx)).To(Succeed()) })
+			StartRun(rt.Run)
+		})
+		expectMessage := func(ctx context.Context, message string) {
+			GinkgoHelper()
+			Eventually(func(g Gomega) {
+				stat := retrieve(ctx)
+				g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+				g.Expect(stat.Message).To(Equal(message))
+				g.Expect(stat.Details.Running).To(BeTrue())
+			}).Should(Succeed())
+		}
+		const lossy, misfit = "Scaled values lose their fraction",
+			"Scaled values do not fit"
+
+		It("Should show the warning of the scaler from the start of each run", func(
+			ctx SpecContext,
+		) {
+			Expect(rt.Start(ctx, driver.NoCommand)).To(Succeed())
+			expectMessage(ctx, lossy)
+			converter.Convert(telem.NewSeriesV(10.0).Data)
+			src.results <- samples(1)
+			expectMessage(ctx, misfit)
+			src.results <- samples(2)
+			Eventually(src.results).Should(BeEmpty())
+			expectMessage(ctx, misfit)
+			Expect(rt.Stop(ctx)).To(Succeed())
+			Expect(rt.Start(ctx, driver.NoCommand)).To(Succeed())
+			expectMessage(ctx, lossy)
+		})
+
+		It("Should hide the warning of the scaler behind one of the source", func(
+			ctx SpecContext,
+		) {
+			Expect(rt.Start(ctx, driver.NoCommand)).To(Succeed())
+			degraded := samples(1)
+			degraded.err = errors.Mark(errors.New("dropped 4"), driver.ErrDegraded)
+			src.results <- degraded
+			expectMessage(ctx, "Failed to read some data")
+			src.results <- samples(2)
+			expectMessage(ctx, lossy)
+		})
+	})
+
 	Describe("Source errors", func() {
 		It("Should warn on a temporary error and recover on the next read",
 			func(ctx SpecContext) {
@@ -604,8 +682,7 @@ var _ = Describe("ReadTask", func() {
 					g.Expect(stat.Message).To(Equal("Failed to run task"))
 					g.Expect(stat.Description).To(Equal(fmt.Sprintf(
 						"channel %s: has no time in the write. Add \"time\", or "+
-							"open the writer with arrival_timed or time_of: "+
-							"validation error",
+							"open the writer with arrival_timed: validation error",
 						name(dataCh),
 					)))
 					g.Expect(stat.Details.Running).To(BeFalse())

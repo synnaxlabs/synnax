@@ -89,7 +89,7 @@ const Create = ({ close, group }: Modals.ContentProps<CreateParams, void>) => {
               </Select.Buttons>
             </Input.Item>
             <Form.Field path={path.dataType} label="Data type" grow>
-              {(p) => <Telem.SelectDataType {...p} full="x" />}
+              {(p) => <Telem.SelectDataType {...p} hideDataTypes={[]} full="x" />}
             </Form.Field>
           </Flex.Box>
           <Form.Field path={path.group} label="Folder">

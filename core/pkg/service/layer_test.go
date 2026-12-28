@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
@@ -75,6 +76,7 @@ import (
 	lineplotv0 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	logv0 "github.com/synnaxlabs/synnax/pkg/service/log/versions/v0"
+	logixcontroller "github.com/synnaxlabs/synnax/pkg/service/logix/controller"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
@@ -162,6 +164,19 @@ func markApplied(ctx context.Context, db *gorp.DB, namespace string, keys ...str
 	})).To(Succeed())
 }
 
+// forgetApplied records in db that the migration with key of namespace has not run.
+func forgetApplied(ctx context.Context, db *gorp.DB, namespace, key string) {
+	GinkgoHelper()
+	applied := []byte("gorp.migration." + namespace)
+	raw, closer := MustSucceed2(db.Get(applied))
+	var keys []string
+	Expect(json.Unmarshal(raw, &keys)).To(Succeed())
+	Expect(closer.Close()).To(Succeed())
+	Expect(keys).To(ContainElement(key))
+	Expect(db.Set(ctx, applied, MustSucceed(json.Marshal(lo.Without(keys, key))))).
+		To(Succeed())
+}
+
 // storeRetrievePolicy stores, on a store that has not opened a layer, a policy that
 // lets a new role retrieve objects.
 func storeRetrievePolicy(
@@ -246,7 +261,7 @@ func storeReadConfigV4(
 		return err
 	}
 	var cfg httpv4.ReadConfig
-	if err = json.Unmarshal(b, &cfg); err != nil {
+	if err := json.Unmarshal(b, &cfg); err != nil {
 		return err
 	}
 	cfg.Key = key
@@ -308,10 +323,8 @@ var _ = Describe("Layer", func() {
 		newIndices := func(n int) []channel.Channel {
 			return lo.Times(n, func(int) channel.Channel {
 				return channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.TimestampT,
-					IsIndex:     true,
-					Leaseholder: 1,
+					Name:     UniqueChannelName(),
+					DataType: telem.TimestampT,
 				}
 			})
 		}
@@ -340,10 +353,8 @@ var _ = Describe("Layer", func() {
 			unlimited := MustSucceed(svclayer.Open(ctx, node))
 			created = lo.Times(5, func(int) channel.Channel {
 				return channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.TimestampT,
-					IsIndex:     true,
-					Leaseholder: 1,
+					Name:     UniqueChannelName(),
+					DataType: telem.TimestampT,
 				}
 			})
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -421,10 +432,8 @@ var _ = Describe("Layer", func() {
 				})).To(Succeed())
 				Expect(limitStatus(ctx)).To(BeEmpty())
 				next := channel.Channel{
-					Name:        UniqueChannelName(),
-					DataType:    telem.TimestampT,
-					IsIndex:     true,
-					Leaseholder: 1,
+					Name:     UniqueChannelName(),
+					DataType: telem.TimestampT,
 				}
 				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					return layer.Channel.NewWriter(tx).Create(ctx, &next)
@@ -433,10 +442,8 @@ var _ = Describe("Layer", func() {
 
 		It("Should refuse a new channel", func(ctx SpecContext) {
 			next := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
-				Leaseholder: 1,
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
 			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Create(ctx, &next)
@@ -663,8 +670,7 @@ var _ = Describe("Layer", func() {
 			layer := MustSucceed(svclayer.Open(ctx, testutil.NewNode(ctx)))
 			lifetimes := lifetime.NewStack()
 			serviceLife := layer.Start(ctx, lifetimes)
-			Expect(lifetimes.Await(ctx, layer.Driver.Ready(), layer.Signals.Ready())).
-				To(BeTrue())
+			Expect(layer.AwaitReady(ctx, lifetimes)).To(BeTrue())
 			Expect(serviceLife.Err()).To(Succeed())
 			Expect(lifetimes.Stop(ctx)).To(Succeed())
 			Expect(lifetimes.Closed("driver")).To(BeTrue())
@@ -681,6 +687,17 @@ var _ = Describe("Layer", func() {
 			Eventually(lifetimes.Failed()).Should(BeClosed())
 			Expect(lifetimes.Stop(ctx)).
 				To(MatchError(ContainSubstring("driver: run called twice")))
+		})
+	})
+
+	Describe("AwaitReady", func() {
+		It("Should not report a Layer that never starts as ready", func(
+			ctx SpecContext,
+		) {
+			layer := MustOpenContext(svclayer.Open(ctx, testutil.NewNode(ctx)))
+			ended, cancel := context.WithCancel(ctx)
+			cancel()
+			Expect(layer.AwaitReady(ended, lifetime.NewStack())).To(BeFalse())
 		})
 	})
 
@@ -713,10 +730,8 @@ var _ = Describe("Layer", func() {
 			layer := MustOpenContext(svclayer.Open(ctx, node))
 			StartRun(layer.Run)
 			ch := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
-				Leaseholder: 1,
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
 			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
@@ -1074,7 +1089,9 @@ var _ = Describe("Layer", func() {
 			))), &env)).To(Succeed())
 			var id resource.ID
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				id, err = layer.ImEx.Import(ctx, tx, env, imex.ImportOptions{})
+				id, err = layer.ImEx.Import(
+					ctx, tx, env, imex.ImportOptions{RenameIfTaken: true},
+				)
 				return err
 			})).To(Succeed())
 			read(uuid.MustParse(id.Key))
@@ -1515,6 +1532,53 @@ var _ = Describe("Layer", func() {
 			Expect(svclayer.Open(ctx, node, service.LayerConfig{
 				RootCredentials: auth.Credentials{Username: "root"},
 			})).Error().To(MatchError(ContainSubstring("root_password_file")))
+		})
+	})
+
+	Describe("First setup", func() {
+		var (
+			node testutil.Node
+			cfg  service.LayerConfig
+		)
+		BeforeEach(func(ctx SpecContext) {
+			node = testutil.NewNode(ctx)
+			cfg = service.LayerConfig{
+				RootCredentials:  auth.Credentials{Username: "root"},
+				RootPasswordFile: filepath.Join(GinkgoT().TempDir(), "root-password"),
+			}
+		})
+		// report opens a layer, and returns the first report of its setup, or nil when
+		// nothing is left.
+		report := func(ctx SpecContext) *installation.Setup {
+			GinkgoHelper()
+			l := MustOpenContext(svclayer.Open(ctx, node, cfg))
+			watched, stop := context.WithCancel(ctx)
+			defer stop()
+			var left *installation.Setup
+			Expect(l.Setup.Watch(watched, func(s *installation.Setup) {
+				left = s
+				stop()
+			})).To(Succeed())
+			return left
+		}
+		It("Should be left while the generated password logs in", func(
+			ctx SpecContext,
+		) {
+			Expect(report(ctx)).To(Equal(&installation.Setup{Username: "root"}))
+		})
+		It("Should not be left with a password in the start settings", func(
+			ctx SpecContext,
+		) {
+			cfg.RootCredentials.Password = "p"
+			Expect(os.WriteFile(cfg.RootPasswordFile, []byte("p"), 0o600)).To(Succeed())
+			Expect(report(ctx)).To(BeNil())
+		})
+		It("Should not be left when no person can log in with a password", func(
+			ctx SpecContext,
+		) {
+			cfg.AuthMethods = []auth.Method{auth.MethodAPIKey}
+			Expect(report(ctx)).To(BeNil())
+			Expect(cfg.RootPasswordFile).To(BeAnExistingFile())
 		})
 	})
 
@@ -1960,10 +2024,13 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Arc", resource.TypeArc),
 		Entry("Calculation", resource.TypeCalculation),
 		Entry("Channel", resource.TypeChannel),
+		Entry("CleanupRule", resource.TypeCleanupRule),
 		Entry("Color", resource.TypeColor),
+		Entry("Commit", resource.TypeCommit),
 		Entry("Enumeration", resource.TypeEnumeration),
 		Entry("EtherCATMaster", resource.TypeEtherCATMaster),
 		Entry("EtherCATSlave", resource.TypeEtherCATSlave),
+		Entry("GitRemote", resource.TypeGitRemote),
 		Entry("Group", resource.TypeGroup),
 		Entry("HTTPServer", resource.TypeHTTPServer),
 		Entry("KafkaCluster", resource.TypeKafkaCluster),
@@ -1971,6 +2038,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("LabjackDevice", resource.TypeLabjackDevice),
 		Entry("Lineplot", resource.TypeLineplot),
 		Entry("Log", resource.TypeLog),
+		Entry("LogixController", resource.TypeLogixController),
 		Entry("MqttBroker", resource.TypeMqttBroker),
 		Entry("ModbusServer", resource.TypeModbusServer),
 		Entry("NiChassis", resource.TypeNIChassis),
@@ -1984,6 +2052,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Range", resource.TypeRange),
 		Entry("Role", resource.TypeRole),
 		Entry("RTSPCamera", resource.TypeRTSPCamera),
+		Entry("Scale", resource.TypeScale),
 		Entry("Schematic", resource.TypeSchematic),
 		Entry("SchematicSymbol", resource.TypeSchematicSymbol),
 		Entry("SerialPort", resource.TypeSerialPort),
@@ -2205,6 +2274,28 @@ var _ = Describe("Resource search", Ordered, func() {
 		})).To(ConsistOf(c.ResourceID()))
 	})
 
+	It("Should find Logix controllers by name", func(ctx SpecContext) {
+		c := logixcontroller.Controller{
+			Key:     uuid.New(),
+			Rack:    layer.Rack.EmbeddedKey,
+			Name:    "Turbine PLC",
+			Address: net.Address{Host: "turbine"},
+			Path:    "1,0",
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.NewCreate[logixcontroller.Key, *logixcontroller.Controller]().
+				Entry(&c).
+				Exec(ctx, tx)
+		})).To(Succeed())
+		res := MustSucceed(layer.Resource.Search(ctx, db, resource.SearchQuery{
+			Term:  "turbine",
+			Types: []resource.Type{resource.TypeLogixController},
+		}))
+		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+			return r.ID
+		})).To(ConsistOf(c.ResourceID()))
+	})
+
 	It("Should find Modbus servers by name", func(ctx SpecContext) {
 		s := modbusserver.Server{
 			Key:  uuid.New(),
@@ -2268,7 +2359,7 @@ var _ = Describe("Group moves", Ordered, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Log.NewWriter(tx).Create(ctx, &lg)
 		})).To(Succeed())
-		tb := table.Table{Name: "Table", Group: &g.Key}
+		tb := defaults.Fill(table.Table{Name: "Table", Group: &g.Key})
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Table.NewWriter(tx).Create(ctx, &tb)
 		})).To(Succeed())

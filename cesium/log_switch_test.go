@@ -39,18 +39,17 @@ var _ = Describe("Timed switch of the pointer log", func() {
 		keys := []cesium.ChannelKey{idx, data}
 		session := func(ctx context.Context, stamp telem.TimeStamp) {
 			GinkgoHelper()
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: keys,
-				Clock:    idx,
-				Start:    stamp,
-				Types:    testutil.Types(withIndex(idx, data, telem.Int64T)...),
-			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeries([]telem.TimeStamp{stamp}),
-				telem.NewSeriesV[int64](1),
-			}), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
+			Expect(commitOn(
+				ctx,
+				db,
+				idx,
+				stamp,
+				testutil.Types(withIndex(idx, data, telem.Int64T)...),
+				telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeries([]telem.TimeStamp{stamp}),
+					telem.NewSeriesV[int64](1),
+				}),
+			)).To(Succeed())
 		}
 		count := func(dir, suffix string) int {
 			GinkgoHelper()

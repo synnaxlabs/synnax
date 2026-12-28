@@ -2617,6 +2617,24 @@ var _ = Describe("C++ PB Plugin", func() {
 		})
 
 		Context("generic struct instance field", func() {
+			It("Should convert the parent fields of a generic struct", func() {
+				resp := MustGenerate(`
+					@cpp output "x/cpp/status"
+					@pb output "x/go/status/pb"
+
+					Base struct {
+						name string
+					}
+
+					Gen struct<T> extends Base {
+						item T
+					}
+				`, "status", loader, pbPlugin)
+				ExpectContent(resp, "proto.gen.h").ToContain(
+					"pb::Gen pb;\n    pb.set_name(this->name);",
+					"Gen<T> cpp;\n    cpp.name = pb.name();",
+				)
+			})
 			DescribeTable(
 				"Should convert a use through its own message unless an Any holds it",
 				func(arg, expected string) {

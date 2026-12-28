@@ -21,6 +21,7 @@
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/enumeration/types.gen.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/scale/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
@@ -628,6 +629,9 @@ struct ReadBinding {
     /// field. Absent takes the default of the field's kind. The Core ignores it once
     /// the channel exists.
     std::optional<::x::telem::DataType> data_type;
+    /// @brief scale is the key of the scale that turns the reading into the value of
+    /// the channel, if any.
+    std::optional<::synnax::scale::Key> scale;
 
     static ReadBinding parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { icd, Synnax } from "@synnaxlabs/client";
+import type { icd, scale, Synnax } from "@synnaxlabs/client";
 import { ICD as PICD } from "@synnaxlabs/pluto";
 import { array, DataType, type deep, map, unique } from "@synnaxlabs/x";
 
@@ -147,27 +147,30 @@ export const fillsOnRead = (field: icd.JSONField): boolean => {
 export const givesTime = (field?: Field): boolean =>
   field != null && "type" in field && field.type === "timestamp" && !fillsOnRead(field);
 
-/** @returns the data types that a channel of field cannot take. */
-export const hiddenDataTypes = (field: Field): DataType[] =>
-  DataType.ALL.filter((dt) => !converts(field, dt.toString()));
+/** @returns the data types that a channel of field, read through a scale, refuses. */
+export const hiddenDataTypes = (field: Field, through?: scale.Key): DataType[] =>
+  DataType.ALL.filter((dt) => !converts(field, dt.toString(), through));
+
+/** @returns the scale of each binding of sources that has one. */
+export const scalesOf = (sources: Pick<ReadSource, "messages">[]): scale.Key[] =>
+  sources.flatMap(({ messages }) =>
+    messages.flatMap(({ bindings }) =>
+      bindings.flatMap((b) => (b.scale == null ? [] : [b.scale])),
+    ),
+  );
 
 /**
  * @returns read, timed by the field of next, or on arrival when next is undefined. The
- * new time field and the old one each keep their data channel and lose a binding to no
+ * new time field and the old one each keep their channel and lose a binding to no
  * channel. The new one keeps a binding when the read would bind nothing without it.
- *
- * @param indexed - Whether the old time field writes an index channel of an older
- * release. It loses that binding, or it would still time the channels on the index.
  */
 export const withTime = (
   read: icd.ReadMessage,
   next: icd.FieldKey | undefined,
-  indexed: boolean,
 ): icd.ReadMessage => {
-  const bindings = read.bindings.filter(({ field, channel }) => {
-    if (field === next) return channel !== 0;
-    return field !== read.time || (channel !== 0 && !indexed);
-  });
+  const bindings = read.bindings.filter(
+    ({ field, channel }) => channel !== 0 || (field !== next && field !== read.time),
+  );
   if (next == null) return { message: read.message, bindings };
   if (bindings.length === 0) bindings.push({ field: next, channel: 0 });
   return { message: read.message, time: next, bindings };

@@ -12,6 +12,7 @@ package start
 import (
 	"context"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"os/signal"
@@ -29,12 +30,15 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start/internal/stdin"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	xsignal "github.com/synnaxlabs/x/signal"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -46,6 +50,10 @@ type Options struct {
 	// algorithm allows, so specs that start many Cores run fast. A weak hash is easy to
 	// crack, so a Core never sets it.
 	WeakPasswordHashes bool
+	// Service returns the service of the operating system that this process is, or nil
+	// when it is none. It is nil on a system where the start command is never a
+	// service.
+	Service func() (*Service, error)
 }
 
 func (o Options) coreConfig() CoreConfig {
@@ -108,40 +116,81 @@ func stopCore(
 	}, xsignal.WithKey("force_exit"))
 }
 
-func run(cmd *cobra.Command, opts Options) error {
+func run(cmd *cobra.Command, opts Options) (err error) {
 	cmd.SilenceUsage = true
 	cmd.SilenceErrors = true
-	ins, err := instrumentation.Configure()
+	var (
+		service    *Service
+		serviceErr error
+		log        installation.LogBuffer
+		copies     []io.Writer
+	)
+	if opts.Service != nil {
+		service, serviceErr = opts.Service()
+	}
+	if service != nil && viper.GetString(instrumentation.FlagLogFilePath) == "" {
+		copies = append(copies, &log)
+	}
+	ins, closeLog, err := instrumentation.Configure(copies...)
 	if err != nil {
 		return err
 	}
+	defer func() { err = errors.Combine(err, closeLog()) }()
+	if serviceErr != nil {
+		ins.L.Warn("failed to look for the service of the Core", zap.Error(serviceErr))
+	}
+	cfg, restarts := opts.coreConfig(), NewRestarts()
+	if service != nil {
+		hosted, err := service.hosted(ins, &log, restarts)
+		if err != nil {
+			ins.L.Warn("clients cannot see the service of the Core", zap.Error(err))
+		} else {
+			cfg = cfg.Override(hosted)
+		}
+	}
+	return serve(cmd.Context(), ins, cfg, restarts)
+}
 
+// watchStdin returns a channel that gets a value when stdin asks the Core to stop, with
+// a keyword in place of Ctrl+C. A read from stdin cannot be interrupted, so its
+// goroutine stays until the program exits.
+func watchStdin() <-chan struct{} {
+	c := make(chan struct{}, 1)
+	go stdin.Watch(os.Stdin, viper.GetBool(FlagStopOnStdinClose), func() {
+		select {
+		case c <- struct{}{}:
+		default:
+		}
+	})
+	return c
+}
+
+// serve runs a Core with overrides that logs to ins until it fails, a person stops it,
+// or restarts gets a request.
+func serve(
+	ctx context.Context,
+	ins alamos.Instrumentation,
+	overrides CoreConfig,
+	restarts Restarts,
+) error {
 	// sigC holds two signals, so a second signal sent right after the first is kept.
 	sigC := make(chan os.Signal, 2)
 	signal.Notify(sigC, os.Interrupt, syscall.SIGTERM)
 
 	sCtx, cancel := xsignal.WithCancel(
-		cmd.Context(),
+		ctx,
 		xsignal.WithInstrumentation(ins),
 	)
 	defer cancel()
 
-	// Listen for a custom stop keyword that can be used in place of a Ctrl+C signal.
-	// A read from stdin cannot be interrupted, so this goroutine runs until exit.
-	stdinC := make(chan struct{}, 1)
-	go stdin.Watch(os.Stdin, viper.GetBool(FlagStopOnStdinClose), func() {
-		select {
-		case stdinC <- struct{}{}:
-		default:
-		}
-	})
+	stdinC := watchStdin()
 
 	cfg, err := GetCoreConfigFromViper(ins, defaultServiceConfigPath)
 	if err != nil {
 		ins.L.Error("invalid configuration", zap.Error(err))
 		return err
 	}
-	core, err := New(cfg, opts.coreConfig())
+	core, err := New(cfg, overrides)
 	if err != nil {
 		ins.L.Error("invalid configuration", zap.Error(err))
 		return err
@@ -152,7 +201,11 @@ func run(cmd *cobra.Command, opts Options) error {
 	forceCtx, forceCancel := xsignal.Isolated(xsignal.WithInstrumentation(ins))
 	forceExit := xsignal.NewHardShutdown(forceCtx, forceCancel)
 
+	restart := false
 	select {
+	case <-restarts:
+		restart = true
+		stopCore(ins, core, forceCtx, sigC, 1)
 	case <-sigC:
 		stopCore(ins, core, forceCtx, sigC, 1)
 	case <-stdinC:
@@ -174,6 +227,9 @@ func run(cmd *cobra.Command, opts Options) error {
 		return err
 	}
 	ins.L.Info("\033[34mSynnax has shut down\033[0m")
+	if restart {
+		return ErrRestart
+	}
 	return nil
 }
 
@@ -191,7 +247,7 @@ func readLicenseKey() (string, error) {
 	if err != nil {
 		return "", errors.Wrapf(err, "failed to read the --%s file", FlagLicenseFile)
 	}
-	return strings.TrimSpace(string(b)), nil
+	return strings.TrimSpace(string(encoding.TrimBOM(b))), nil
 }
 
 // GetCoreConfigFromViper builds a CoreConfig from the current viper configuration over
@@ -202,8 +258,8 @@ func GetCoreConfigFromViper(
 	ins alamos.Instrumentation,
 	serviceConfigPath string,
 ) (CoreConfig, error) {
-	factoryCfg := cert.BuildCertFactoryConfig(ins)
-	listeners, err := listener.Parse()
+	factoryCfg := cert.BuildCertFactoryConfig(viper.GetViper(), ins)
+	listeners, err := listener.Parse(viper.GetViper())
 	if err != nil {
 		return CoreConfig{}, errors.Mark(err, validate.ErrValidation)
 	}
@@ -219,40 +275,33 @@ func GetCoreConfigFromViper(
 	if err != nil {
 		return CoreConfig{}, err
 	}
-	durations, err := durationsFromViper()
-	if err != nil {
+	cfg := configFromFlags(ins)
+	if err = setDurations(&cfg); err != nil {
 		return CoreConfig{}, err
 	}
-	taskWorkerCount, err := taskWorkerCountFromViper()
-	if err != nil {
+	if cfg.taskWorkerCount, err = taskWorkerCountFromViper(); err != nil {
 		return CoreConfig{}, err
 	}
-	oidcProviders, err := parseOIDCProviders()
-	if err != nil {
+	if cfg.oidcProviders, err = parseOIDCProviders(); err != nil {
 		return CoreConfig{}, err
 	}
 	if viper.GetBool(FlagDisableChannelNameValidation) {
 		return CoreConfig{}, errDisableChannelNameValidation
 	}
-	fips, err := fipsFromViper(ins, serviceConfigPath)
-	if err != nil {
+	if cfg.fips, err = fipsFromViper(ins, serviceConfigPath); err != nil {
 		return CoreConfig{}, err
 	}
-	cfg := configFromFlags(ins)
-	cfg.fips = fips
+	cfg.serviceConfigPath = serviceConfigPath
 	cfg.licenseKey = licenseKey
 	cfg.listeners = listeners
 	cfg.certFactoryConfig = factoryCfg
 	cfg.secretsKey = secretsKey
-	cfg.slowConsumerTimeout = durations[FlagSlowConsumerTimeout]
-	cfg.sessionIdleTimeout = durations[FlagSessionIdleTimeout]
-	cfg.idempotencyTTL = durations[FlagIdempotencyTTL]
-	cfg.apiKeyMaxLifetime = durations[FlagKeyMaxLifetime]
-	cfg.taskOpTimeout = durations[FlagTaskOpTimeout]
-	cfg.taskPollInterval = durations[FlagTaskPollInterval]
-	cfg.taskShutdownTimeout = durations[FlagTaskShutdownTimeout]
-	cfg.taskWorkerCount = taskWorkerCount
-	cfg.oidcProviders = oidcProviders
+	// The default depends on the size of the disk, so only a set flag counts.
+	if viper.IsSet(FlagDiskReserve) {
+		cfg.diskReserve = new(
+			telem.Size(viper.GetInt64(FlagDiskReserve)) * telem.Megabyte,
+		)
+	}
 	return defaultCoreConfig().Override(cfg), nil
 }
 
@@ -308,25 +357,27 @@ func secretsKeyFromViper() (secret.EncryptionKey, error) {
 	return key, nil
 }
 
-// durationsFromViper returns the value of each duration flag, by flag name.
-func durationsFromViper() (map[string]time.Duration, error) {
-	durations := make(map[string]time.Duration)
-	for _, flag := range []string{
-		FlagSlowConsumerTimeout,
-		FlagSessionIdleTimeout,
-		FlagIdempotencyTTL,
-		FlagKeyMaxLifetime,
-		FlagTaskOpTimeout,
-		FlagTaskPollInterval,
-		FlagTaskShutdownTimeout,
+// setDurations sets each duration of cfg to the value of its flag.
+func setDurations(cfg *CoreConfig) error {
+	for _, d := range []struct {
+		flag string
+		dst  *time.Duration
+	}{
+		{FlagSlowConsumerTimeout, &cfg.slowConsumerTimeout},
+		{FlagSessionIdleTimeout, &cfg.sessionIdleTimeout},
+		{FlagIdempotencyTTL, &cfg.idempotencyTTL},
+		{FlagKeyMaxLifetime, &cfg.apiKeyMaxLifetime},
+		{FlagTaskOpTimeout, &cfg.taskOpTimeout},
+		{FlagTaskPollInterval, &cfg.taskPollInterval},
+		{FlagTaskShutdownTimeout, &cfg.taskShutdownTimeout},
 	} {
-		d, err := duration.Parse(viper.GetString(flag))
+		v, err := duration.Parse(viper.GetString(d.flag))
 		if err != nil {
-			return nil, errors.Wrapf(err, "invalid --%s", flag)
+			return errors.Wrapf(err, "invalid --%s", d.flag)
 		}
-		durations[flag] = d
+		*d.dst = v
 	}
-	return durations, nil
+	return nil
 }
 
 // taskWorkerCountFromViper returns the task worker count flag, which must fit in a

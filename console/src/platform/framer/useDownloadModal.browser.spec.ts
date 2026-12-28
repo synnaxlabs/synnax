@@ -29,6 +29,7 @@ vi.mock("@/session/runtime", async (importOriginal) => {
   return await mockRuntimeEngine(importOriginal, mocks);
 });
 
+import { searchChooser } from "@/platform/channel/testutil";
 import { Framer } from "@/platform/framer";
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
 import {
@@ -38,6 +39,7 @@ import {
   hideSaveFilePicker,
   installSaveFilePicker,
   removeSaveFilePicker,
+  resizePage,
 } from "@/testutil";
 
 const SLOW_DOWNLOAD_WARNING =
@@ -143,6 +145,31 @@ describe("useDownloadModal", () => {
         ...screen.getAllByText("Jul 9, 2020"),
       ])
         expect(day.closest("button")?.className).toContain("lyra-btn--preview");
+    });
+
+    describe("card of the time ranges", () => {
+      const openAt = async (
+        width: number,
+        height: number,
+        timeRanges: TimeRange[],
+      ): Promise<HTMLElement> => {
+        await resizePage(width, height);
+        await openDownloadModal({ timeRanges, channels: [], name: "My Plot" });
+        return (await screen.findByText("Download data for My Plot")).parentElement!;
+      };
+
+      it("scrolls when its time ranges outgrow it", async () => {
+        const card = await openAt(1280, 800, Array<TimeRange>(40).fill(MARCH_RANGE));
+        expect(card.scrollHeight).toBeGreaterThan(card.clientHeight);
+        expect(getComputedStyle(card).overflowY).toBe("auto");
+      });
+
+      it("stays whole in a small window, where the cards scroll together", async () => {
+        const card = await openAt(800, 500, [MARCH_RANGE]);
+        expect(card.scrollHeight).toBe(card.clientHeight);
+        const cards = card.parentElement!;
+        expect(cards.scrollHeight).toBeGreaterThan(cards.clientHeight);
+      });
     });
 
     it("keeps the modal open when the download fails without a client", async () => {
@@ -351,14 +378,15 @@ describe("useDownloadModal", () => {
       expect(rows.slice(1).map((r) => Number(r.split(",").at(-1)))).toEqual([1, 2]);
     });
 
-    it("lists stored and calculated channels, and no other virtual channel", async () => {
+    it("lists stored and calculated channels, and no video or other virtual channel", async () => {
       const client = createTestClient();
       const prefix = uniqueName("csv_dl_list");
-      const [data] = await client.channels.create([
+      const [data, video] = await client.channels.create([
         {
           name: `${prefix}_data`,
           dataType: DataType.FLOAT64,
         },
+        { name: `${prefix}_video`, dataType: DataType.VIDEO },
       ]);
       const plain = await client.channels.create({
         name: `${prefix}_plain`,
@@ -374,13 +402,12 @@ describe("useDownloadModal", () => {
         { timeRanges: [TIME_RANGE], channels: [], name: "export" },
         { client },
       );
-      fireEvent.click(await screen.findByText("Select channels to download"));
-      fireEvent.change(await screen.findByPlaceholderText("Search channels..."), {
-        target: { value: prefix },
-      });
-      expect(await screen.findByText(data.name)).toBeTruthy();
-      expect(await screen.findByText(calculated.name)).toBeTruthy();
-      expect(screen.queryByText(plain.name)).toBeNull();
+      await searchChooser(prefix);
+      const check = (name: string) => ({ name: `Select ${name}` });
+      expect(await screen.findByRole("checkbox", check(data.name))).toBeTruthy();
+      expect(screen.getByRole("checkbox", check(calculated.name))).toBeTruthy();
+      expect(screen.queryByRole("checkbox", check(plain.name))).toBeNull();
+      expect(screen.queryByRole("checkbox", check(video.name))).toBeNull();
     });
   });
 });

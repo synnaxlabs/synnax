@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(
   (): { engine: "web" | "tauri"; files: Map<string, string> } => ({
@@ -63,10 +63,10 @@ const client = createTestClient();
 await preloadForms(NI.Task.FORMS);
 
 // Drafts carry no key; the created row mints its own.
-const ZERO_DRAFT: task.New<NI.Task.AnalogReadSchemas> = {
-  name: "NI analog read task",
-  type: NI.Task.ANALOG_READ_TYPE,
-  config: NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
+const ZERO_DRAFT: task.New<NI.Task.AnalogWriteSchemas> = {
+  name: "NI analog write task",
+  type: NI.Task.ANALOG_WRITE_TYPE,
+  config: NI.Task.ANALOG_WRITE_SCHEMAS.config.parse({}),
 };
 
 /** Puts a CSV file at the path that the next file dialog picks. */
@@ -80,28 +80,30 @@ beforeEach(() => {
   mocks.engine = "tauri";
 });
 
-type VoltageChannel = Extract<NI.Task.AIChannel, { type: "ai_voltage" }>;
+type VoltageChannel = Extract<NI.Task.AOChannel, { type: "ao_voltage" }>;
 
 const createChannel = (customScale: NI.Task.Scale): VoltageChannel => ({
-  ...(NI.Task.createAIChannel("ai_voltage") as VoltageChannel),
+  ...(NI.Task.createAOChannel("ao_voltage") as VoltageChannel),
   key: id.create(),
   port: 0,
   customScale,
 });
 
 const renderWithScale = async (customScale: NI.Task.Scale) => {
-  const config: task.Payload<NI.Task.AnalogReadSchemas>["config"] = {
-    ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
+  const config: task.Payload<NI.Task.AnalogWriteSchemas>["config"] = {
+    ...NI.Task.ANALOG_WRITE_SCHEMAS.config.parse({}),
     channels: [createChannel(customScale)],
   };
   const draft = await client.tasks.create(
     { ...ZERO_DRAFT, config },
-    NI.Task.ANALOG_READ_SCHEMAS,
+    NI.Task.ANALOG_WRITE_SCHEMAS,
+    { renameIfTaken: true },
   );
-  return await renderNITaskForm(NI.Task.FORMS[NI.Task.ANALOG_READ_TYPE], {
+  const result = await renderNITaskForm(NI.Task.FORMS[NI.Task.ANALOG_WRITE_TYPE], {
     client,
     taskKey: draft.key,
   });
+  return { ...result, draft };
 };
 
 describe("CustomScaleForm", () => {
@@ -115,6 +117,44 @@ describe("CustomScaleForm", () => {
     await selectFromDropdown("Linear", "Map");
     await waitFor(() => expect(screen.getByText("Pre-scaled min")).toBeTruthy());
     expect(screen.queryByText("Slope")).toBeNull();
+    await selectFromDropdown("Map", "Polynomial");
+    await waitFor(() =>
+      expect(screen.getAllByText("Forward coefficients").length).toBeGreaterThan(0),
+    );
+  });
+
+  it("should store coefficients added and removed in the polynomial editor", async () => {
+    const { draft } = await renderWithScale({
+      ...(NI.Task.createScale("polynomial") as Extract<
+        NI.Task.Scale,
+        { type: "polynomial" }
+      >),
+      forwardCoeffs: [1, 2, 3],
+    });
+    await screen.findByText("Forward coefficients");
+    const forward = getInputTable("Forward coefficients");
+    expect(forward.rows).toHaveLength(3);
+    fireEvent.click(getIconButton(forward.rows[1], "close"));
+    await waitFor(() =>
+      expect(getInputTable("Forward coefficients").rows).toHaveLength(2),
+    );
+    fireEvent.click(getInputTable("Reverse coefficients").add);
+    await waitFor(() =>
+      expect(getInputTable("Reverse coefficients").rows).toHaveLength(1),
+    );
+    commitFieldInput(getInputTable("Reverse coefficients").cell(0), "7.5");
+    await waitFor(async () => {
+      const { config } = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: NI.Task.ANALOG_WRITE_SCHEMAS,
+      });
+      const [channel] = config.channels;
+      assert(channel.type === "ao_voltage");
+      assert(channel.customScale.type === "polynomial");
+      // The middle coefficient goes, not the last one.
+      expect(channel.customScale.forwardCoeffs).toEqual([1, 3]);
+      expect(channel.customScale.reverseCoeffs).toEqual([7.5]);
+    });
   });
 
   it("should populate the column selects from a loaded table CSV", async () => {

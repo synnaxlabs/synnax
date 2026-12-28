@@ -8,15 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { panel } from "@synnaxlabs/client";
-import type { Locator } from "playwright";
 
 import { capture, fixtures } from "@/index";
 
 import {
   fitOperator,
-  openOperator,
   operationsLayout,
-  startColdflow,
+  stageOperator,
   zoomPressures,
 } from "./common/coldflow";
 
@@ -63,22 +61,9 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     const { page } = session;
     await arrange(client);
     await capture.logIn(session, world.project);
-    const leaf = (text: string): Locator =>
-      page.locator(".pluto-mosaic__leaf:visible").filter({ hasText: text }).first();
-    const diagram = page.locator(".pluto-diagram:visible").first();
+    await stageOperator(session, world, client);
 
-    await openOperator(session);
-    await capture.control(diagram, "edit-off").click();
-    await fitOperator(session);
-
-    await startColdflow(session, world, client);
-    const table = leaf("Thermocouples").locator(".console-table").first();
-    await capture.contextMenu(session, table, "Align table to top left");
-    session.endZoom();
-    // Released, the schematic's controls fade out instead of staying pinned.
-    await capture.control(diagram, "circle").click();
-
-    await capture.openToolbar(session, "visualize");
+    await capture.openToolbar(session, "visualization");
     const toolbar = page.locator(".console-nav__drawer.lyra--location-left").first();
     const handle = toolbar.locator(".lyra-resize__handle").first();
     const from = await handle.boundingBox();

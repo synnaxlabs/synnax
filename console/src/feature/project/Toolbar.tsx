@@ -9,10 +9,9 @@
 
 import { project, type resource } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Access } from "@synnaxlabs/pluto";
+import { Access, Project } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { LISTED_TYPES } from "@/feature/project/tree";
 import { Empty } from "@/platform/empty";
 import type { Nav } from "@/platform/nav";
 import { Panel } from "@/platform/panel";
@@ -21,7 +20,10 @@ import { Toolbar } from "@/platform/toolbar";
 import { Tree } from "@/platform/tree";
 import { Session } from "@/session";
 
-const TYPE_IDS: resource.ID[] = LISTED_TYPES.map((type) => ({ type, key: "" }));
+const TYPE_IDS: resource.ID[] = Project.VISUALIZATION_TYPES.map((type) => ({
+  type,
+  key: "",
+}));
 
 // The same test as the picker's: a tab can open, and one type can be created.
 const useCanCreate = (): boolean => {
@@ -61,7 +63,7 @@ const Content = (): ReactElement => {
     <Toolbar.Content>
       <Toolbar.Header>
         <Toolbar.Title>
-          <Icon.Visualize />
+          <Icon.Visualization />
           Visualizations
         </Toolbar.Title>
         <Actions />
@@ -81,7 +83,7 @@ const Content = (): ReactElement => {
 export const TOOLBAR: Nav.Toolbar = {
   // Windows store the open toolbar and custom shortcuts by this key.
   key: "project",
-  icon: <Icon.Visualize />,
+  icon: <Icon.Visualization />,
   content: <Content />,
   tooltip: "Visualizations",
   name: "visualizations",

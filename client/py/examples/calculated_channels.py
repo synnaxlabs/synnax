@@ -52,9 +52,7 @@ with (
         time = frame.time("stream_write_data_1").to_numpy()
         data_1 = frame["stream_write_data_1"].to_numpy()
         data_2 = frame["stream_write_data_2"].to_numpy()
-        # Square
         squared = data_1**2
-        # Average
         avg = (data_1 + data_2) / 2
         writer.write(
             {

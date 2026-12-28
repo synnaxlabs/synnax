@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
@@ -40,9 +39,7 @@ import (
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -59,9 +56,7 @@ var _ = Describe("Routes", Ordered, func() {
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		node := testutil.NewNode(ctx)
-		db = node.DB
-		layer = MustOpenContext(svclayer.Open(ctx, node))
+		layer, db = openLayer(ctx)
 		StartRun(layer.Arc.Run)
 		var svc *apiimpact.Service
 		svc, binder = openRoutes(db, layer)
@@ -84,18 +79,7 @@ var _ = Describe("Routes", Ordered, func() {
 	createTask := func(ctx SpecContext, ch channel.Key) task.Task {
 		GinkgoHelper()
 		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
-		tsk := task.Task{
-			Name: "modbus_read",
-			Type: "modbus_read",
-			Config: msgpack.EncodedJSON{
-				"device": dev.Key,
-				"channels": []any{map[string]any{
-					"type":    "coil",
-					"key":     "coil-1",
-					"channel": ch,
-				}},
-			},
-		}
+		tsk := modbustestutil.NewReadTask(dev.Key, ch)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
 				return err
@@ -213,6 +197,7 @@ var _ = Describe("Routes", Ordered, func() {
 		tr := MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
 			Channel:  layer.Channel,
 			Group:    layer.Group,
+			Cleanup:  layer.Cleanup,
 			RecordOf: layer.TaskHolders.RecordOf,
 			DB:       db,
 			TextHolders: map[resource.Type]tree.TextHolder{
@@ -540,8 +525,7 @@ var _ = Describe("Routes", Ordered, func() {
 		codec := errors.NewCodec(apiimpact.ErrorProvider())
 		decoded := codec.Decode(codec.Encode(changed, false))
 		Expect(decoded).To(MatchError("the records that the change touches changed"))
-		got, ok := errors.AsType[impact.PlanChangedError](decoded)
-		Expect(ok).To(BeTrue())
+		got := MustBeOK(errors.AsType[impact.PlanChangedError](decoded))
 		Expect(got.Plan).To(Equal(changed.Plan))
 	})
 })

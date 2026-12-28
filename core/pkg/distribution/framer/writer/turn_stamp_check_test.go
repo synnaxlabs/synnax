@@ -51,7 +51,7 @@ var _ = Describe("Check: the stamps of sessions that take turns on control", fun
 				holders = []*writer.Writer{a, a, b, b, a, a}
 				base    = map[*writer.Writer]int64{a: 100, b: 200}
 			)
-			Expect(a.Clocks[keys[0]]).ToNot(Equal(b.Clocks[keys[0]]))
+			Expect(a.Clocks()[keys[0]]).ToNot(Equal(b.Clocks()[keys[0]]))
 			giveB := func(authority control.Authority) {
 				GinkgoHelper()
 				Expect(b.SetAuthority(writer.Config{

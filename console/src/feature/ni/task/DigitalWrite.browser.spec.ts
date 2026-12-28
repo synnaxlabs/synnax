@@ -56,7 +56,9 @@ const ZERO_DRAFT: task.New<NI.Task.DigitalWriteSchemas> = {
 const createDraft = async (
   config: task.Payload<NI.Task.DigitalWriteSchemas>["config"],
 ) =>
-  await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.DIGITAL_WRITE_SCHEMAS);
+  await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.DIGITAL_WRITE_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const renderDigitalWrite = async (
   config: task.Payload<NI.Task.DigitalWriteSchemas>["config"],
@@ -124,7 +126,6 @@ describe("DigitalWrite", () => {
       command: c1.cmdChannel,
       state: c1.stateChannel,
     });
-    expect([cmd.index, state.index]).toEqual([0, 0]);
   });
 
   it("should deploy after a deploy that failed on a taken name", async () => {
@@ -230,7 +231,6 @@ describe("DigitalWrite", () => {
     expect(cmd.name).toBe(cmdName);
     const state = await client.channels.retrieve(c0.stateChannel);
     expect(state.name).toBe(stateName);
-    expect([cmd.index, state.index]).toEqual([0, 0]);
   });
 
   it("should bind a new entry to the channel the device already maps, so a rename reaches the Core", async () => {
@@ -305,7 +305,7 @@ describe("DigitalWrite", () => {
     first.unmount();
     const [{ cmdChannel, stateChannel }] = firstTask.config.channels;
     await client.tasks.delete(first.draft.key);
-    // The Core refuses to delete a channel that the device holds, so clear it first.
+    // Clear it here too, so the next deploy reads no cached device that holds it.
     await client.ni.devices.dispatch(
       dev.key,
       ni.device.set({

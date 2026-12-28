@@ -66,6 +66,9 @@ type ServiceConfig struct {
 	// DeleteMembers maps a scope to the hook that each delete of its groups runs first.
 	// A delete of a group whose scope has no hook removes only an empty group.
 	DeleteMembers map[resource.Type]DeleteMembers
+	// Builtins holds the groups that the Core ships. Each one keeps its name in
+	// Service.NumberDuplicateNames.
+	Builtins []Key
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -77,6 +80,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.MoveMembers = override.Nil(c.MoveMembers, other.MoveMembers)
 	c.NameRules = override.Nil(c.NameRules, other.NameRules)
 	c.DeleteMembers = override.Nil(c.DeleteMembers, other.DeleteMembers)
+	c.Builtins = override.Slice(c.Builtins, other.Builtins)
 	return c
 }
 
@@ -97,7 +101,7 @@ type Service struct {
 	signals io.Closer
 	table   *gorp.Table[Key, *Group]
 	indexes indexes
-	// siblings holds the index of the names of the groups of each namespaced scope.
+	// siblings holds the index of the names of the groups of each scope.
 	siblings map[resource.Type]siblingIndex
 	state    *actions.State[Key, Action]
 }
@@ -253,6 +257,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
 		tx:         tx,
 		table:      s.table,
+		named:      s.named,
 		onMove:     s.cfg.MoveMembers,
 		rules:      s.cfg.NameRules,
 		onDelete:   s.cfg.DeleteMembers,
@@ -291,12 +296,15 @@ func (s *Service) Close() error {
 }
 
 type Writer struct {
-	tx         gorp.Tx
-	table      *gorp.Table[Key, *Group]
-	onMove     MoveMembers
-	rules      map[resource.Type]NameRule
-	onDelete   map[resource.Type]DeleteMembers
-	dispatcher actions.Dispatcher[Key, Action]
+	tx    gorp.Tx
+	table *gorp.Table[Key, *Group]
+	// named returns the table of a scope, which numbers a taken name.
+	named         func(resource.Type) NamedTable[Key, *Group]
+	renameIfTaken bool
+	onMove        MoveMembers
+	rules         map[resource.Type]NameRule
+	onDelete      map[resource.Type]DeleteMembers
+	dispatcher    actions.Dispatcher[Key, Action]
 }
 
 // WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
@@ -306,25 +314,34 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to a group whose name is taken. A scope with a
+// name rule still refuses the name.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.renameIfTaken = rename
+	return w
+}
+
 // Create creates g, assigning a new key when g.Key is zero. A group with a parent takes
 // the parent's scope, and a scope that differs from the parent's is a validation error.
+// A group of Tiered members that gives its scope can also sit directly under a project.
 // A project group with no parent is a validation error, as a project group sits only
 // under a project. The commit carries a create action that holds the stored group.
 // Create returns an error wrapping validate.ErrValidation when a group with g.Key
-// exists.
+// exists, or another one has its name in its parent.
 func (w Writer) Create(ctx context.Context, g *Group) error {
 	if g.Key == uuid.Nil() {
 		g.Key = uuid.New()
 	}
 	if g.Parent != nil {
-		scope, err := w.parentScope(ctx, *g.Parent)
+		scope, err := w.parentScope(ctx, *g.Parent, g.Scope)
 		if err != nil {
 			return err
 		}
 		if g.Scope == "" {
 			g.Scope = scope
 		}
-		if err = checkScope(*g, scope); err != nil {
+		if err := checkScope(*g, scope); err != nil {
 			return err
 		}
 	}
@@ -339,11 +356,14 @@ func (w Writer) insert(ctx context.Context, g *Group) error {
 	if err := g.Validate(); err != nil {
 		return err
 	}
-	if err := checkTopLevel(*g); err != nil {
+	if err := checkProjectParent(*g); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(g).Exec(ctx, w.tx); err != nil {
-		return SiblingError(err)
+	named := w.named(g.Scope)
+	_, ruled := w.rules[g.Scope]
+	named.RenameIfTaken = w.renameIfTaken && !ruled
+	if err := named.Create(ctx, w.tx, g); err != nil {
+		return err
 	}
 	w.dispatcher.Attach(w.tx, g.Key, NewCreateAction(CreatePayload{Group: *g}))
 	return nil
@@ -370,23 +390,27 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			}
 			// A name that the upgrade kept stays writable while it does not change.
 			if next.Name != g.Name {
-				if err = checkName(w.rules, &next); err != nil {
+				if err := checkName(w.rules, &next); err != nil {
 					return nil, err
 				}
 			}
 			stored = next.Name
-			if err = next.Validate(); err != nil {
+			if err := next.Validate(); err != nil {
 				return nil, err
 			}
 			if sameID(g.Parent, next.Parent) {
 				return &next, nil
 			}
-			if err = checkTopLevel(next); err != nil {
+			if err = checkProjectParent(next); err != nil {
 				return nil, err
 			}
 			var scope resource.Type
 			if next.Parent != nil {
-				if scope, err = w.parentScope(ctx, *next.Parent); err != nil {
+				if scope, err = w.parentScope(
+					ctx,
+					*next.Parent,
+					next.Scope,
+				); err != nil {
 					return nil, err
 				}
 			}
@@ -394,7 +418,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				return nil, err
 			}
 			if next.Parent != nil {
-				if err = checkScope(next, scope); err != nil {
+				if err := checkScope(next, scope); err != nil {
 					return nil, err
 				}
 			}
@@ -449,9 +473,10 @@ func checkName(rules map[resource.Type]NameRule, g *Group) error {
 
 // SetParent moves the groups with keys under parent, or to the top level when parent is
 // nil, by applying a set parent action to each. Each group's scope must match the scope
-// of parent, and a project group cannot move to the top level. A group that holds a
-// rack or device cannot move under a new top parent. A move under a new top parent runs
-// the MoveMembers hook.
+// of parent, except that a group of Tiered members can also move under a project. A
+// project group cannot move to the top level. A group that holds a rack or device
+// cannot move under a new top parent. A move under a new top parent runs the
+// MoveMembers hook.
 func (w Writer) SetParent(ctx context.Context, parent *resource.ID, keys ...Key) error {
 	act := NewSetParentAction(SetParentPayload{Parent: parent})
 	for _, k := range keys {
@@ -462,14 +487,19 @@ func (w Writer) SetParent(ctx context.Context, parent *resource.ID, keys ...Key)
 	return nil
 }
 
-// parentScope returns the scope a group takes under parent: the scope of a parent
-// group, project for a project, and device for a rack.
+// parentScope returns the scope that a group of the given scope takes under parent: the
+// scope of a parent group, and device for a rack. Under a project, a group of a tiered
+// scope keeps its scope, and any other group takes project.
 func (w Writer) parentScope(
 	ctx context.Context,
 	parent resource.ID,
+	scope resource.Type,
 ) (resource.Type, error) {
 	switch parent.Type {
 	case resource.TypeProject:
+		if tieredScope(scope) {
+			return scope, nil
+		}
 		return resource.TypeProject, nil
 	case resource.TypeRack:
 		return resource.TypeDevice, nil
@@ -501,8 +531,10 @@ func (w Writer) parentScope(
 		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
 		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
 		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
-		resource.TypeSiftEnvironment,
+		resource.TypeCommit, resource.TypeSiftEnvironment, resource.TypeGitRemote,
+		resource.TypeCleanupRule,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
+		resource.TypeScale,
 		resource.TypeMqttBroker,
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,
@@ -510,6 +542,7 @@ func (w Writer) parentScope(
 		resource.TypeSerialPort,
 		resource.TypeCANBus,
 		resource.TypeWebsocketServer,
+		resource.TypeLogixController,
 		resource.TypeRTSPCamera,
 		resource.TypeCalculation:
 		fallthrough
@@ -522,9 +555,9 @@ func (w Writer) parentScope(
 	}
 }
 
-// checkTopLevel returns a validation error when g is a project group with no parent, as
-// a project group sits only under a project.
-func checkTopLevel(g Group) error {
+// checkProjectParent returns a validation error when g is a project group with no
+// parent, as a project group sits only under a project.
+func checkProjectParent(g Group) error {
 	if g.Parent != nil || g.Scope != resource.TypeProject {
 		return nil
 	}

@@ -12,6 +12,7 @@ import { filter } from "@synnaxlabs/x";
 import type { Key, Payload, Where } from "@/channel/types.gen";
 import type { Lines } from "@/channel/where.gen";
 import { group } from "@/group";
+import { project } from "@/project";
 
 /**
  * @returns the typed lines of a channel Where. The built-in line checks the keys that
@@ -20,12 +21,14 @@ import { group } from "@/group";
  */
 export const createLines = (builtins: () => Set<Key> | null): Lines => ({
   ...group.MEMBER_LINES,
+  ...project.MEMBER_LINES,
   get builtin() {
     const keys = builtins();
     if (keys == null) return null;
     return (ch: Payload, value: filter.Bool) =>
       filter.matchesSet(value, keys.has(ch.key));
   },
+  leaseholder: (ch, value) => filter.matchesSet(value, ch.leaseholder),
   virtual: (ch, value) => ch.virtual === value,
   calculated: (ch, value) => ch.calculated === value,
   path: null,

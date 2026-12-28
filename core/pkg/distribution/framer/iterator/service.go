@@ -177,9 +177,27 @@ func (s *Service) ClockGroups(
 	if err != nil {
 		return nil, err
 	}
-	return lo.Map(stored, func(group []cesium.ChannelKey, _ int) channel.Keys {
+	return keysOfGroups(stored), nil
+}
+
+// LatestClockGroups returns keys in groups by the clock of the newest sample of each
+// key. The keys with no sample, and those whose newest sample storage cannot read, form
+// the last group. The other groups are in the order of their first key.
+func (s *Service) LatestClockGroups(
+	ctx context.Context,
+	keys channel.Keys,
+) ([]channel.Keys, error) {
+	stored, err := s.cfg.TS.LatestClockGroups(ctx, keys.Uint32())
+	if err != nil {
+		return nil, err
+	}
+	return keysOfGroups(stored), nil
+}
+
+func keysOfGroups(groups [][]cesium.ChannelKey) []channel.Keys {
+	return lo.Map(groups, func(group []cesium.ChannelKey, _ int) channel.Keys {
 		return channel.KeysFromUint32(group)
-	}), nil
+	})
 }
 
 // NewStream returns an iterator for reading historical data from channels. The returned

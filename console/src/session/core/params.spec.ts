@@ -30,6 +30,7 @@ import { Core } from "@/session/core";
 import { TLS_PROXY_ERROR, TLS_PROXY_REASON } from "@/testutil";
 
 const PROXY = "http://127.0.0.1:5000/secret";
+const CA = "a1".repeat(32);
 const ADDRESS = { host: "core.lan", port: 9090, insecure: false };
 
 describe("reachParamsOf", () => {
@@ -54,6 +55,22 @@ describe("reachParamsOf", () => {
   it("should reach a CNSA 2.0 Core directly when no proxy runs", () => {
     expect(Core.reachParamsOf({ ...ADDRESS, cnsa2: true })).toEqual(ADDRESS);
   });
+
+  it("should name the accepted CA of a Core to the proxy", () => {
+    mocks.tlsProxy = PROXY;
+    expect(Core.reachParamsOf({ ...ADDRESS, ca: CA })).toEqual({
+      ...ADDRESS,
+      tlsProxy: `${PROXY}/ca=${CA}`,
+    });
+  });
+
+  it("should let the CA file of the proxy decide for a CNSA 2.0 Core", () => {
+    mocks.tlsProxy = PROXY;
+    expect(Core.reachParamsOf({ ...ADDRESS, cnsa2: true, ca: CA })).toEqual({
+      ...ADDRESS,
+      tlsProxy: PROXY,
+    });
+  });
 });
 
 describe("proxyStatusOf", () => {
@@ -63,7 +80,7 @@ describe("proxyStatusOf", () => {
 
   it("should give why the proxy did not start for a CNSA 2.0 Core", () => {
     mocks.tlsProxyError = TLS_PROXY_ERROR;
-    expect(Core.proxyStatusOf(true)).toMatchObject({
+    expect(Core.proxyStatusOf({ cnsa2: true })).toMatchObject({
       variant: "error",
       message: "CNSA 2.0 proxy not running",
       description: TLS_PROXY_REASON,
@@ -71,14 +88,25 @@ describe("proxyStatusOf", () => {
     });
   });
 
-  it("should give no status for a Core without CNSA 2.0", () => {
+  it("should give why the proxy did not start for a Core with an accepted CA", () => {
+    mocks.tlsProxyError = { kind: "other", error: "address in use" };
+    expect(Core.proxyStatusOf({ ca: CA })).toMatchObject({
+      variant: "error",
+      message: "TLS proxy not running",
+      description:
+        "The Console's TLS proxy did not start. It failed with this error: address " +
+        "in use. Restart the Console after you fix it.",
+    });
+  });
+
+  it("should give no status for a Core that needs no proxy", () => {
     mocks.tlsProxyError = TLS_PROXY_ERROR;
-    expect(Core.proxyStatusOf(false)).toBeUndefined();
+    expect(Core.proxyStatusOf({ cnsa2: false })).toBeUndefined();
     expect(Core.proxyStatusOf()).toBeUndefined();
   });
 
   it("should give no status when the proxy did not fail", () => {
-    expect(Core.proxyStatusOf(true)).toBeUndefined();
+    expect(Core.proxyStatusOf({ cnsa2: true })).toBeUndefined();
   });
 });
 
@@ -98,7 +126,7 @@ describe("proxyReasonOf", () => {
 
   it("should name a missing CA file", () => {
     mocks.tlsProxyError = { kind: "missing", ...FILE, error: "not found" };
-    expect(Core.proxyReasonOf(true)).toEqual([
+    expect(Core.proxyReasonOf({ cnsa2: true })).toEqual([
       START,
       { text: "The CA file " },
       ...FILE_PARTS,
@@ -110,7 +138,7 @@ describe("proxyReasonOf", () => {
 
   it("should give the cause of a CA file the Console cannot read", () => {
     mocks.tlsProxyError = { kind: "unreadable", ...FILE, error: "bad base64." };
-    expect(Core.proxyReasonOf(true)).toEqual([
+    expect(Core.proxyReasonOf({ cnsa2: true })).toEqual([
       START,
       { text: "The Console cannot read the CA file " },
       ...FILE_PARTS,
@@ -121,7 +149,7 @@ describe("proxyReasonOf", () => {
 
   it("should give the error of another failure", () => {
     mocks.tlsProxyError = { kind: "other", error: "address in use" };
-    expect(Core.proxyStatusOf(true)?.description).toEqual(
+    expect(Core.proxyStatusOf({ cnsa2: true })?.description).toEqual(
       "The Console's CNSA 2.0 proxy did not start. It failed with this error: " +
         "address in use. Restart the Console after you fix it.",
     );

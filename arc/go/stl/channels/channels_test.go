@@ -176,7 +176,7 @@ var _ = Describe("Channel", func() {
 					result := rt.Call(ctx, "channels", "read_str", testutil.U32(3))
 					rh := testutil.AsU32(result[0])
 					Expect(rh).ToNot(BeZero())
-					Expect(MustBeOk(ss.Get(rh))).To(Equal("hello world"))
+					Expect(MustBeOK(ss.Get(rh))).To(Equal("hello world"))
 				},
 			)
 
@@ -1735,6 +1735,80 @@ var _ = Describe("Channel", func() {
 				Expect(firesOn(ctx, src)).To(BeTrue(), "%v must fire", value)
 				Expect(emittedValue("s0")).To(Equal(value))
 			}
+
+			// timeAt returns the times of clock 99 from the alignment at of stretch
+			// domain,
+			// one second after another from second.
+			timeAt := func(domain, at uint32, seconds ...telem.TimeStamp) telem.Series {
+				return onClock(
+					aligned(telem.NewSeriesSecondsTSV(seconds...), st(domain, at)),
+					99,
+				)
+			}
+			valuesAt := func(domain, at uint32, values ...float32) telem.Series {
+				return onClock(aligned(telem.NewSeriesV(values...), st(domain, at)), 99)
+			}
+
+			DescribeTable(
+				"Should give samples that come after their stamps those stamps",
+				func(
+					ctx SpecContext,
+					frames [][]telem.Series,
+					values telem.Series,
+					with []telem.Series,
+					seconds ...telem.TimeStamp,
+				) {
+					src := newSource("s0", 10)
+					for _, times := range frames {
+						for _, time := range times {
+							// A neighbor on the clock keeps its times in the state.
+							neighbor := telem.NewSeriesV(make([]float32, time.Len())...)
+							neighbor.Alignment, neighbor.Clock = time.Alignment, 99
+							fr := telem.UnaryFrame[uint32](12, neighbor)
+							channelState.Ingest(fr.Append(99, time))
+						}
+						channelState.ClearReads()
+					}
+					fr := telem.UnaryFrame[uint32](10, values)
+					for _, time := range with {
+						fr = fr.Append(99, time)
+					}
+					channelState.Ingest(fr)
+					Expect(firesOn(ctx, src)).To(BeTrue())
+					Expect(
+						progState.Node("s0").OutputTime(0).Unmarshal[telem.TimeStamp](),
+					).To(Equal(telem.NewSeriesSecondsTSV(seconds...).Unmarshal[telem.TimeStamp]()))
+				},
+				Entry("after an average, which is at its last sample",
+					[][]telem.Series{{timeAt(1, 0, 1, 2, 3)}, {timeAt(1, 2, 3)}},
+					valuesAt(1, 0, 1, 2, 3), nil,
+					telem.TimeStamp(1), telem.TimeStamp(2), telem.TimeStamp(3)),
+				Entry("after an average in the frame of the stamps",
+					[][]telem.Series{{timeAt(1, 0, 1, 2, 3), timeAt(1, 2, 3)}},
+					valuesAt(1, 0, 1, 2, 3), nil,
+					telem.TimeStamp(1), telem.TimeStamp(2), telem.TimeStamp(3)),
+				Entry("after a window that ends before the newest stamps",
+					[][]telem.Series{
+						{timeAt(1, 0, 1, 2, 3)},
+						{timeAt(1, 3, 4, 5, 6)},
+						{timeAt(1, 2, 3)},
+					},
+					valuesAt(1, 3, 4, 5, 6), nil,
+					telem.TimeStamp(4), telem.TimeStamp(5), telem.TimeStamp(6)),
+				Entry("when an average came before the stamps it ends with",
+					[][]telem.Series{{timeAt(1, 2, 3)}, {timeAt(1, 0, 1, 2, 3)}},
+					valuesAt(1, 0, 1, 2, 3), nil,
+					telem.TimeStamp(1), telem.TimeStamp(2), telem.TimeStamp(3)),
+				Entry("on a new stretch with fewer stamps",
+					[][]telem.Series{{timeAt(1, 0, 1, 2, 3)}, {timeAt(2, 0, 7)}},
+					valuesAt(2, 0, 7), nil, telem.TimeStamp(7)),
+				Entry("when older stamps come again in two parts",
+					[][]telem.Series{{timeAt(1, 6, 7, 8, 9)}},
+					valuesAt(1, 0, 1, 2, 3, 4, 5, 6),
+					[]telem.Series{timeAt(1, 0, 1, 2, 3), timeAt(1, 3, 4, 5, 6)},
+					telem.TimeStamp(1), telem.TimeStamp(2), telem.TimeStamp(3),
+					telem.TimeStamp(4), telem.TimeStamp(5), telem.TimeStamp(6)),
+			)
 
 			It(
 				"Should fire on each sample of a stored session after a stream-only session",

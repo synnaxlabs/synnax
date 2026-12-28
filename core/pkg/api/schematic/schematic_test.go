@@ -484,11 +484,11 @@ var _ = Describe("Create in a group", func() {
 				resource.ID{Type: resource.TypeSchematic},
 			)
 			grantUpdateOn(ctx, u.ResourceID(), proj.ResourceID())
-			dest = project.Project{Name: "Create destination"}
+			dest = project.Project{Name: uuid.New().String()}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return projectSvc.NewWriter(tx).Create(ctx, &dest)
 			})).To(Succeed())
-			g = group.Group{Name: "Create destination", Parent: new(dest.ResourceID())}
+			g = group.Group{Name: uuid.New().String(), Parent: new(dest.ResourceID())}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return groupSvc.NewWriter(tx).Create(ctx, &g)
 			})).To(Succeed())
@@ -496,7 +496,7 @@ var _ = Describe("Create in a group", func() {
 		create := func(ctx SpecContext, carried *project.Key) (apischematic.CreateResponse, error) {
 			return create(AuthedCtx(ctx, u), apischematic.CreateRequest{
 				Schematics: []schematic.Schematic{
-					{Project: carried, Name: "Elsewhere", Group: &g.Key},
+					{Project: carried, Name: uuid.New().String(), Group: &g.Key},
 				},
 			})
 		}
@@ -585,7 +585,7 @@ var _ = Describe("Delete", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = newUser(ctx)
-		sc = createSchematic(ctx, "Deleted")
+		sc = createSchematic(ctx, uuid.New().String())
 	})
 	deleteAs := func(ctx SpecContext) (struct{}, error) {
 		return del(AuthedCtx(ctx, u), apischematic.DeleteRequest{
@@ -647,9 +647,9 @@ var _ = Describe("Dispatch of a move", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = newUser(ctx)
-		target = createSchematic(ctx, "Moved")
-		g = createGroup(ctx, "Source")
-		dest = project.Project{Name: "Destination"}
+		target = createSchematic(ctx, uuid.New().String())
+		g = createGroup(ctx, uuid.New().String())
+		dest = project.Project{Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return projectSvc.NewWriter(tx).Create(ctx, &dest)
 		})).To(Succeed())

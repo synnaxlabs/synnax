@@ -74,7 +74,9 @@ func createLabels(ctx context.Context, n int) []label.Label {
 	base := uuid.New()
 	labels := make([]label.Label, n)
 	for i := range labels {
-		labels[i] = label.Label{Key: base, Name: "label", Color: labelColor}
+		labels[i] = label.Label{
+			Key: base, Name: uuid.New().String(), Color: labelColor,
+		}
 		labels[i].Key[15] = byte(i)
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -120,6 +122,24 @@ var _ = Describe("Read", func() {
 		grant(ctx, u, access.ActionRetrieve, labels[1].ResourceID())
 		res := MustSucceed(read(AuthedCtx(ctx, u), labelQuery{keys: labelKeys(labels)}))
 		Expect(labelKeys(res)).To(Equal([]label.Key{labels[1].Key}))
+	})
+
+	It("Should pass retrieve the rights of the subject", func(ctx SpecContext) {
+		u := newUser(ctx)
+		labels := createLabels(ctx, 2)
+		seen, hidden := labels[0].ResourceID(), labels[1].ResourceID()
+		grant(ctx, u, access.ActionRetrieve, seen)
+		Expect(bind.Read(
+			binder,
+			func(_ context.Context, snap bind.Snapshot, _ string) ([]bool, error) {
+				rights := snap.Rights()
+				return []bool{
+					rights.Allows(access.ActionRetrieve, seen),
+					rights.Allows(access.ActionUpdate, seen),
+					rights.Allows(access.ActionRetrieve, hidden),
+				}, nil
+			},
+		)(AuthedCtx(ctx, u), "request")).To(Equal([]bool{true, false, false}))
 	})
 
 	It("Should fill the limit with the matches that the subject can retrieve", func(

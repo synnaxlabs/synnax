@@ -72,7 +72,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Where(channel.MatchNames(name)).
 			Entry(&ch).
 			Exec(ctx, env.Node.DB)).To(Succeed())
-		check := MustBeOk(env.Provider.Records()[ch.Key()].Check(sample))
+		check := MustBeOK(env.Provider.Records()[ch.Key()].Check(sample))
 		Expect(check(func(id resource.ID) bool { return id == subject })).To(BeTrue())
 		Expect(check(func(id resource.ID) bool { return id != subject })).To(BeFalse())
 	}

@@ -11,13 +11,13 @@ package labjack
 
 import (
 	"context"
-	"encoding/json/v2"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -69,9 +69,11 @@ func (s *Service) legacyMigration(
 			if err != nil {
 				return err
 			}
+			var renames legacy.Renames
 			for _, d := range rows {
 				if err := s.move(
 					ctx, tx, ins, statuses, channels, d, paired[legacy.TypedKey(d.Key)],
+					&renames,
 				); err != nil {
 					return err
 				}
@@ -79,7 +81,7 @@ func (s *Service) legacyMigration(
 					return err
 				}
 			}
-			return nil
+			return renames.Report(ctx, tx, ins, statuses)
 		},
 	)
 }
@@ -156,32 +158,16 @@ func (s *Service) move(
 	channels *channel.Service,
 	d legacy.Device,
 	paired map[channel.Key]set.Set[string],
+	renames *legacy.Renames,
 ) error {
-	next, err := typedDevice(d)
+	next, unknown, err := typedDevice(d)
 	if err != nil {
-		legacy.Drop(ins, d, err.Error())
-		return nil
+		return legacy.Drop(ctx, tx, ins, statuses, d, err.Error())
 	}
 	if err = s.dropChannels(ctx, tx, ins, channels, d, &next); err != nil {
 		return err
 	}
-	if shared := resolvePins(&next); len(shared) > 0 {
-		ins.L.Warn(
-			"dropped LabJack ports whose pin has another role",
-			zap.String("key", d.Key),
-			zap.String("name", d.Name),
-			zap.Strings("ports", shared),
-		)
-	}
-	for _, pc := range dropRepeats(&next, paired) {
-		ins.L.Warn(
-			"dropped a LabJack port that repeats the channel of another port",
-			zap.String("key", d.Key),
-			zap.String("name", d.Name),
-			zap.String("port", pc.Port),
-			zap.Uint32("channel", uint32(pc.Channel)),
-		)
-	}
+	dropPorts(ins, d, &next, paired)
 	var found []device.Device
 	if err = s.Devices.NewRetrieve().
 		Where(device.MatchSerials(next.Serial)).
@@ -189,7 +175,7 @@ func (s *Service) move(
 		Exec(ctx, tx); err != nil {
 		return err
 	}
-	w := s.Devices.NewWriter(tx)
+	w := s.Devices.NewWriter(tx).WithRenameIfTaken(true)
 	next.Key = legacy.TypedKey(d.Key)
 	if next.Group, err = legacy.KeepGroup(
 		ctx, tx, ins, d, resource.TypeLabjackDevice, next.Rack.ResourceID(),
@@ -198,46 +184,95 @@ func (s *Service) move(
 	}
 	if err = w.Create(ctx, &next); err != nil {
 		if errors.Is(err, validate.ErrValidation) {
-			legacy.Drop(ins, d, err.Error())
-			return nil
+			return legacy.Drop(ctx, tx, ins, statuses, d, err.Error())
 		}
 		return err
 	}
+	renames.Add(next.ResourceID(), d.Name, next.Name)
+	d.Name = next.Name
 	if len(found) > 0 && found[0].Key != next.Key {
 		if err = w.Delete(ctx, found[0].Key); err != nil {
 			return err
 		}
+	}
+	if err = legacy.ReportPorts(ctx, tx, statuses, d, unknown); err != nil {
+		return err
 	}
 	return legacy.CarryStatus[device.StatusDetails](
 		ctx, tx, statuses, d.Key, next.ResourceID(),
 	)
 }
 
-func optional(k channel.Key) *channel.Key {
-	if k == 0 {
-		return nil
+// dropPorts drops from next, the typed form of d, each port whose pin has another role
+// and each port that repeats a channel, and logs them. paired holds the ports that a
+// channel is paired with.
+func dropPorts(
+	ins alamos.Instrumentation,
+	d legacy.Device,
+	next *device.Device,
+	paired map[channel.Key]set.Set[string],
+) {
+	if shared := resolvePins(next); len(shared) > 0 {
+		ins.L.Warn(
+			"dropped LabJack ports whose pin has another role",
+			zap.String("key", d.Key),
+			zap.String("name", d.Name),
+			zap.Strings("ports", shared),
+		)
 	}
-	return &k
+	for _, pc := range dropRepeats(next, paired) {
+		ins.L.Warn(
+			"dropped a LabJack port that repeats the channel of another port",
+			zap.String("key", d.Key),
+			zap.String("name", d.Name),
+			zap.String("port", pc.Port),
+			zap.Uint32("channel", uint32(pc.Channel)),
+		)
+	}
 }
 
-func inputs[P ~string](channels map[string]channel.Key) map[P]channel.Key {
+// modelPort is the type of the ports of one kind that a model has.
+type modelPort interface {
+	~string
+	IsValid() bool
+}
+
+// inputs converts legacy inputs. It leaves out each port that the model does not have,
+// and adds it to unknown.
+func inputs[P modelPort](
+	channels map[string]channel.Key,
+	unknown *[]string,
+) map[P]channel.Key {
 	out := make(map[P]channel.Key, len(channels))
 	for port, ch := range channels {
-		out[P(port)] = ch
+		if P(port).IsValid() {
+			out[P(port)] = ch
+		} else {
+			*unknown = append(*unknown, port)
+		}
 	}
 	return out
 }
 
 // outputs converts legacy command and state pairs. A pair with no command channel is
-// not configured, so it is left out.
-func outputs[P ~string](pairs map[string]legacyPair) map[P]channel.CommandStatePair {
+// not configured, so it is left out. It treats a port that the model does not have as
+// inputs does.
+func outputs[P modelPort](
+	pairs map[string]legacyPair,
+	unknown *[]string,
+) map[P]channel.CommandStatePair {
 	out := make(map[P]channel.CommandStatePair, len(pairs))
 	for port, p := range pairs {
-		if p.Command != 0 {
-			out[P(port)] = channel.CommandStatePair{
-				Command: p.Command,
-				State:   optional(p.State),
-			}
+		if p.Command == 0 {
+			continue
+		}
+		if !P(port).IsValid() {
+			*unknown = append(*unknown, port)
+			continue
+		}
+		out[P(port)] = channel.CommandStatePair{
+			Command: p.Command,
+			State:   lo.EmptyableToPtr(p.State),
 		}
 	}
 	return out
@@ -270,25 +305,22 @@ func mux80[P ~string](channels map[P]channel.Key) bool {
 }
 
 // typedDevice converts the legacy device d into a LabJack device with no key. An
-// identifier that a 0.62 Core would refuse is cleared.
-func typedDevice(d legacy.Device) (device.Device, error) {
+// identifier that a 0.62 Core would refuse is cleared. It also returns the ports that
+// it leaves out because the model does not have them.
+func typedDevice(d legacy.Device) (device.Device, []string, error) {
 	var p legacyProperties
-	b, err := json.Marshal(d.Properties)
-	if err != nil {
-		return device.Device{}, err
-	}
-	if err = json.Unmarshal(b, &p); err != nil {
-		return device.Device{}, errors.Wrap(err, "properties do not decode")
+	if err := legacy.Decode(d, &p); err != nil {
+		return device.Device{}, nil, err
 	}
 	serial, err := strconv.ParseUint(d.Key, 10, 32)
 	if err != nil {
-		return device.Device{}, errors.Wrapf(
+		return device.Device{}, nil, errors.Wrapf(
 			validate.ErrValidation, "key %q is not a serial number", d.Key,
 		)
 	}
 	model, ok := legacyModels[d.Model]
 	if !ok {
-		return device.Device{}, errors.Wrapf(
+		return device.Device{}, nil, errors.Wrapf(
 			validate.ErrValidation, "unknown model %q", d.Model,
 		)
 	}
@@ -302,32 +334,33 @@ func typedDevice(d legacy.Device) (device.Device, error) {
 	if legacyIdentifier.MatchString(p.Identifier) {
 		next.Identifier = p.Identifier
 	}
+	var unknown []string
 	switch model {
 	case device.ModelT4:
 		next.Ports.Variant = device.T4Ports{
-			AnalogInput:   inputs[device.T4AnalogInputPort](p.AI.Channels),
-			AnalogOutput:  outputs[device.AnalogOutputPort](p.AO.Channels),
-			DigitalInput:  inputs[device.T4DigitalPort](p.DI.Channels),
-			DigitalOutput: outputs[device.T4DigitalPort](p.DO.Channels),
+			AnalogInput:   inputs[device.T4AnalogInputPort](p.AI.Channels, &unknown),
+			AnalogOutput:  outputs[device.AnalogOutputPort](p.AO.Channels, &unknown),
+			DigitalInput:  inputs[device.T4DigitalPort](p.DI.Channels, &unknown),
+			DigitalOutput: outputs[device.T4DigitalPort](p.DO.Channels, &unknown),
 		}
 	case device.ModelT7:
 		next.Ports.Variant = device.T7Ports{
-			AnalogInput:   inputs[device.T7AnalogInputPort](p.AI.Channels),
-			AnalogOutput:  outputs[device.AnalogOutputPort](p.AO.Channels),
-			DigitalInput:  inputs[device.T7DigitalPort](p.DI.Channels),
-			DigitalOutput: outputs[device.T7DigitalPort](p.DO.Channels),
+			AnalogInput:   inputs[device.T7AnalogInputPort](p.AI.Channels, &unknown),
+			AnalogOutput:  outputs[device.AnalogOutputPort](p.AO.Channels, &unknown),
+			DigitalInput:  inputs[device.T7DigitalPort](p.DI.Channels, &unknown),
+			DigitalOutput: outputs[device.T7DigitalPort](p.DO.Channels, &unknown),
 		}
 	case device.ModelT8:
 		next.Ports.Variant = device.T8Ports{
-			AnalogInput:   inputs[device.T8AnalogInputPort](p.AI.Channels),
-			AnalogOutput:  outputs[device.AnalogOutputPort](p.AO.Channels),
-			DigitalInput:  inputs[device.T8DigitalPort](p.DI.Channels),
-			DigitalOutput: outputs[device.T8DigitalPort](p.DO.Channels),
+			AnalogInput:   inputs[device.T8AnalogInputPort](p.AI.Channels, &unknown),
+			AnalogOutput:  outputs[device.AnalogOutputPort](p.AO.Channels, &unknown),
+			DigitalInput:  inputs[device.T8DigitalPort](p.DI.Channels, &unknown),
+			DigitalOutput: outputs[device.T8DigitalPort](p.DO.Channels, &unknown),
 		}
 	default:
 		panic(errors.Newf("labjack: unknown model %q", model))
 	}
-	return next, nil
+	return next, unknown, nil
 }
 
 // resolvePins removes the ports that a 0.62 Console leaves behind when a pin takes
@@ -396,29 +429,33 @@ func dropMissing(
 	d *device.Device,
 	exists func(channel.Key) (bool, error),
 ) (bool, error) {
-	var results [2]bool
-	var err error
 	switch p := d.Ports.Variant.(type) {
 	case device.T4Ports:
-		if results[0], err = dropCommands(p.AnalogOutput, exists); err != nil {
-			return false, err
-		}
-		results[1], err = dropCommands(p.DigitalOutput, exists)
+		return dropOutputs(p.AnalogOutput, p.DigitalOutput, exists)
 	case device.T7Ports:
-		if results[0], err = dropCommands(p.AnalogOutput, exists); err != nil {
-			return false, err
-		}
-		results[1], err = dropCommands(p.DigitalOutput, exists)
+		return dropOutputs(p.AnalogOutput, p.DigitalOutput, exists)
 	case device.T8Ports:
-		if results[0], err = dropCommands(p.AnalogOutput, exists); err != nil {
-			return false, err
-		}
-		results[1], err = dropCommands(p.DigitalOutput, exists)
+		return dropOutputs(p.AnalogOutput, p.DigitalOutput, exists)
 	}
+	return false, nil
+}
+
+// dropOutputs removes each analog and digital output whose command channel does not
+// exist. It reports whether it removed one.
+func dropOutputs[A, D comparable](
+	analog map[A]channel.CommandStatePair,
+	digital map[D]channel.CommandStatePair,
+	exists func(channel.Key) (bool, error),
+) (bool, error) {
+	droppedAnalog, err := dropCommands(analog, exists)
 	if err != nil {
 		return false, err
 	}
-	return results[0] || results[1], nil
+	droppedDigital, err := dropCommands(digital, exists)
+	if err != nil {
+		return false, err
+	}
+	return droppedAnalog || droppedDigital, nil
 }
 
 func dropCommands[P comparable](
@@ -515,6 +552,8 @@ func (p portPairs) addWrite(c WriteConfig) {
 // into their tables, it decodes each inline config as its table decodes a legacy
 // config, and skips one that does not decode.
 func pairedPorts(ctx context.Context, tx gorp.Tx) (portPairs, error) {
+	// The devices have no typed row to read a model from yet, and the pairs need none.
+	ctx = v4.WithFitDeferred(ctx)
 	tasks, err := taskversions.Unmigrated(ctx, tx)
 	if err != nil {
 		return nil, err

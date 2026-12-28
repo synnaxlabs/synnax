@@ -66,6 +66,11 @@ enum Type {
   TYPE_WEBSOCKET_SERVER = 46;
   TYPE_RTSP_CAMERA = 47;
   TYPE_VIDEO = 48;
+  TYPE_LOGIX_CONTROLLER = 49;
+  TYPE_COMMIT = 50;
+  TYPE_SCALE = 51;
+  TYPE_GIT_REMOTE = 52;
+  TYPE_CLEANUP_RULE = 53;
 }
 
 // ID is a unique identifier for a Resource. An example:

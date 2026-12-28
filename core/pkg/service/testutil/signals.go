@@ -11,6 +11,7 @@ package testutil
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"time"
 	"uuid"
@@ -34,6 +35,7 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/signal"
+	"github.com/synnaxlabs/x/telem"
 	telemtestutil "github.com/synnaxlabs/x/telem/testutil"
 	"github.com/synnaxlabs/x/testutil"
 )
@@ -45,6 +47,8 @@ type Signals struct {
 	Node disttestutil.Node
 	// Status stores the statuses of the service under test.
 	Status *status.Service
+	// Group stores the groups of the service under test.
+	Group *group.Service
 	// Rack holds the embedded rack, where test records can sit.
 	Rack *rack.Service
 	// Channel holds the change channels that the Provider declares.
@@ -69,15 +73,7 @@ func OpenSignals(ctx context.Context) *Signals {
 	stat := testutil.MustOpen(
 		status.OpenService(ctx, status.ServiceConfig{DB: node.DB}),
 	)
-	roleSvc := testutil.MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: node.DB}))
-	rackSvc := testutil.MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-		DB:      node.DB,
-		HostKey: node.Identity.HostKey,
-		Status:  stat,
-		DriverRole: testutil.MustSucceed(
-			racktestutil.CreateDriverRole(ctx, node.DB, roleSvc),
-		),
-	}))
+	rackSvc := openRacks(ctx, node, stat)
 	channelSvc := testutil.MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
@@ -93,7 +89,6 @@ func OpenSignals(ctx context.Context) *Signals {
 		calculation.ServiceConfig{
 			DB:      node.DB,
 			Channel: channelSvc,
-			Framer:  node.Framer,
 		},
 	))
 	graph := testutil.MustOpen(calcgraph.Open(ctx, calcgraph.Config{
@@ -118,11 +113,30 @@ func OpenSignals(ctx context.Context) *Signals {
 	return &Signals{
 		Node:     node,
 		Status:   stat,
+		Group:    groups,
 		Rack:     rackSvc,
 		Channel:  channelSvc,
 		Framer:   framerSvc,
 		Provider: provider,
 	}
+}
+
+// openRacks opens the rack service of node, with a role for its Drivers.
+func openRacks(
+	ctx context.Context,
+	node disttestutil.Node,
+	stat *status.Service,
+) *rack.Service {
+	ginkgo.GinkgoHelper()
+	roleSvc := testutil.MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: node.DB}))
+	return testutil.MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+		DB:      node.DB,
+		HostKey: node.Identity.HostKey,
+		Status:  stat,
+		DriverRole: testutil.MustSucceed(
+			racktestutil.CreateDriverRole(ctx, node.DB, roleSvc),
+		),
+	}))
 }
 
 // Run starts the Provider and returns once it writes.
@@ -185,8 +199,8 @@ func ReceiveJSON[T any](responses confluence.Outlet[framer.StreamerResponse]) T 
 	return v
 }
 
-// ReceiveSetKey waits for the next frame on the set channel that responses streams and
-// returns the key of the record it sets.
+// ReceiveSetKey waits for the next frame on the set or action channel that responses
+// streams and returns the key of its record.
 func ReceiveSetKey(responses confluence.Outlet[framer.StreamerResponse]) uuid.UUID {
 	ginkgo.GinkgoHelper()
 	return ReceiveJSON[struct {
@@ -237,6 +251,54 @@ func ExpectDispatchedActions(
 	applied := ReceiveJSON[batch](acts)
 	gomega.Expect(applied.Key).To(gomega.Equal(key))
 	gomega.Expect(applied.DispatchKey).To(gomega.Equal("dk-1"))
+}
+
+// ExpectCreateOnChannelDelete expects the action channel with the given name to carry
+// the create of an entry, with no dispatch key, when a channel that the entry holds is
+// deleted. entry returns an entry with a key that holds ch.
+func ExpectCreateOnChannelDelete[E gorp.Entry[uuid.UUID]](
+	ctx context.Context,
+	s *Signals,
+	actions string,
+	entry func(ch channel.Key) E,
+) {
+	ginkgo.GinkgoHelper()
+	ch := channel.Channel{
+		Name:     channeltestutil.UniqueChannelName(),
+		DataType: telem.Float64T,
+		Virtual:  true,
+	}
+	gomega.Expect(s.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return s.Channel.NewWriter(tx).Create(ctx, &ch)
+	})).To(gomega.Succeed())
+	e := entry(ch.Key())
+	gomega.Expect(s.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return gorp.NewCreate[uuid.UUID, E]().Entry(e).Exec(ctx, tx)
+	})).To(gomega.Succeed())
+	ginkgo.DeferCleanup(func(ctx ginkgo.SpecContext) {
+		gomega.Expect(s.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.NewDelete[uuid.UUID, E]().
+				Where(gorp.MatchKeys[uuid.UUID, E](e.GorpKey())).
+				Exec(ctx, tx)
+		})).To(gomega.Succeed())
+	})
+	acts := s.OpenStreamer(ctx, actions)
+	gomega.Expect(s.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return s.Channel.NewWriter(tx).Delete(ctx, ch.Key(), false)
+	})).To(gomega.Succeed())
+	batch := ReceiveJSON[struct {
+		Key         uuid.UUID        `json:"key"`
+		DispatchKey string           `json:"dispatch_key"`
+		Actions     []jsontext.Value `json:"actions"`
+	}](acts)
+	gomega.Expect(batch.Key).To(gomega.Equal(e.GorpKey()))
+	gomega.Expect(batch.DispatchKey).To(gomega.BeEmpty())
+	gomega.Expect(batch.Actions).To(gomega.HaveLen(1))
+	gomega.Expect(string(batch.Actions[0])).To(gomega.SatisfyAll(
+		gomega.ContainSubstring(`"type":"create"`),
+		gomega.ContainSubstring(e.GorpKey().String()),
+		gomega.Not(gomega.ContainSubstring(ch.Key().String())),
+	))
 }
 
 // EntryWriter writes the entries of a service whose writer stamps dispatch keys onto

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type icd } from "@synnaxlabs/client";
+import { channel, type icd, type scale } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
@@ -33,7 +33,7 @@ import {
   type MessagePlan,
   newChannelName,
 } from "@/platform/icd/configure";
-import { converts, defaultDataType } from "@/platform/icd/dataType";
+import { converts, defaultDataType, takesScale } from "@/platform/icd/dataType";
 import { BinaryField, FieldsStatus, JSONField, TextField } from "@/platform/icd/Fields";
 import { type FormatForm, useFormats } from "@/platform/icd/Formats";
 import { FormattedField, orError, parseUnsigned } from "@/platform/icd/FormattedField";
@@ -52,6 +52,7 @@ import {
   withTime,
   writeFields,
 } from "@/platform/icd/read";
+import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
 
 export interface AddFieldProps {
@@ -132,16 +133,8 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
   // An edit of the ICD can give the time field another type.
   const lost =
     held != null && time == null ? fields.find(({ key }) => key === held) : undefined;
-  // The old time field keeps a data channel, but not an index channel of an older
-  // release, so the choice waits for its channel.
-  const bound = Channel.useResult(
-    timeBinding == null || timeBinding.channel === 0
-      ? null
-      : { key: timeBinding.channel },
-  );
-  const pending = bound.variant === "loading";
   const setTime = (next: string | undefined) =>
-    set(readPath, withTime(get(readPath).value, next, bound.data?.isIndex === true));
+    set(readPath, withTime(get(readPath).value, next));
   const handleMode = (mode: TimingMode) =>
     setTime(mode === "payload" ? timeable.at(0)?.key : undefined);
   const invalid = time != null && !givesTime(time);
@@ -165,7 +158,6 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
         <Select.Buttons<TimingMode>
           value={held == null ? "source" : "payload"}
           onChange={handleMode}
-          disabled={pending}
         >
           <Select.Item<TimingMode> itemKey="source">{sourceLabel}</Select.Item>
           <Select.Item<TimingMode> itemKey="payload" disabled={timeable.length === 0}>
@@ -189,7 +181,6 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
             onChange={setTime}
             resourceName="field"
             allowNone={false}
-            disabled={pending}
           >
             {timestamps.map((field) => (
               <Select.Item<string>
@@ -236,6 +227,8 @@ export interface FieldDetailsProps {
   format: FormatForm;
   /** The prefix of the names of the channels that deploying creates. */
   prefix: string;
+  /** The scale of each input of the task that has one. */
+  scales: scale.Key[];
 }
 
 interface FieldSectionProps {
@@ -276,6 +269,8 @@ const STALE_DATA_TYPE_HELP = "This field no longer fits this data type. Pick ano
 interface StaleChannelProps {
   channel: channel.Key;
   field: Field;
+  /** The scale that the task reads the field through, if any. */
+  through?: scale.Key;
 }
 
 /**
@@ -285,15 +280,16 @@ interface StaleChannelProps {
 const StaleChannel = ({
   channel: key,
   field,
+  through,
 }: StaleChannelProps): ReactElement | null => {
   const { data } = Channel.useResultDataType({ key });
-  if (data == null || converts(field, data.toString())) return null;
+  if (data == null || converts(field, data.toString(), through)) return null;
   return <Text.Text status="warning">{STALE_CHANNEL_HELP}</Text.Text>;
 };
 
 /**
  * The format of a field, which each edit saves to the ICD at once, then the channel
- * that the task reads it into.
+ * that the task reads it into, and the scale that it goes through.
  */
 export const FieldDetails: FC<FieldDetailsProps> = ({
   path,
@@ -301,6 +297,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   field,
   format,
   prefix,
+  scales,
   children,
 }) => {
   const readPath = path.messages[read];
@@ -316,11 +313,13 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   });
   const i = bindings.findIndex(({ field: key }) => key === field.key);
   const binding = i < 0 ? undefined : bindings[i];
+  const scalable = takesScale(formatted);
+  const through = scalable ? binding?.scale : undefined;
   const staleDataType =
     binding?.channel === 0 &&
     binding.dataType != null &&
     binding.dataType !== "" &&
-    !converts(formatted, binding.dataType);
+    !converts(formatted, binding.dataType, through);
   const preview =
     binding == null
       ? undefined
@@ -354,11 +353,15 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
               <Task.Payload.DataTypeField
                 path={readPath.bindings[i].dataType}
                 channel={preview.channel}
-                defaultDataType={defaultDataType(formatted)}
-                hideDataTypes={hiddenDataTypes(formatted)}
+                defaultDataType={defaultDataType(formatted, through)}
+                hideDataTypes={hiddenDataTypes(formatted, through)}
               />
               {binding != null && binding.channel !== 0 && (
-                <StaleChannel channel={binding.channel} field={formatted} />
+                <StaleChannel
+                  channel={binding.channel}
+                  field={formatted}
+                  through={through}
+                />
               )}
               {staleDataType && (
                 <Text.Text status="error">{STALE_DATA_TYPE_HELP}</Text.Text>
@@ -366,6 +369,15 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
             </>
           )}
         </PForm.Section>
+        {scalable && binding != null && preview != null && (
+          <Scale.Section
+            path={readPath.bindings[i].scale}
+            channel={binding.channel}
+            defaultName={preview.defaultName}
+            unit={formatted.units}
+            scales={scales}
+          />
+        )}
       </PForm.Sections>
     </Flex.Box>
   );
