@@ -136,7 +136,10 @@ var _ = Describe("Connect", func() {
 			Expect(dial(ctx, token)).Error().To(MatchError(auth.ErrInvalidToken))
 		},
 		Entry("a key that is deleted", func(ctx SpecContext, tx gorp.Tx) error {
-			return svc.APIKey.NewWriter(tx).Delete(ctx, key.Key)
+			if err := svc.APIKey.NewWriter(tx).Delete(ctx, key.Key); err != nil {
+				return err
+			}
+			return svc.Auth.NewWriter(tx).RevokeCredential(ctx, key.Key)
 		}),
 		Entry("a user that is deleted", func(ctx SpecContext, tx gorp.Tx) error {
 			return svc.User.NewWriter(tx).Delete(ctx, visitor)

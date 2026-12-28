@@ -59,19 +59,24 @@ func openServices(
 	racks *rack.Service,
 	sigs *signals.Provider,
 	clock xtime.Clock,
+	cfgs ...link.ServiceConfig,
 ) services {
 	GinkgoHelper()
+	cfg := link.ServiceConfig{
+		DB:      db,
+		Status:  stat,
+		Access:  new(rbac.Service),
+		Signals: sigs,
+		Clock:   clock,
+	}
+	for _, c := range cfgs {
+		cfg = cfg.Override(c)
+	}
 	return openServicesFor(
 		ctx,
 		MustOpen(user.OpenService(ctx, user.ServiceConfig{DB: db})),
 		racks,
-		link.ServiceConfig{
-			DB:      db,
-			Status:  stat,
-			Access:  new(rbac.Service),
-			Signals: sigs,
-			Clock:   clock,
-		},
+		cfg,
 	)
 }
 

@@ -15,6 +15,7 @@ import (
 	"net"
 	nethttp "net/http"
 	"reflect"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -55,17 +56,24 @@ const (
 
 // peer keeps one stored link connected while Run holds it.
 type peer struct {
-	link   Link
+	// link gets a new name while the peer lives. A new route or secret ends the peer.
+	link   atomic.Pointer[Link]
 	caller *conn.Caller
 	// ctx ends when the link changes, when it is deleted, or when Run ends.
 	ctx    context.Context
 	cancel context.CancelFunc
 	// refusal is the ErrRelease for which the link is not connected, or nil.
 	refusal atomic.Pointer[error]
-	// done closes when the peer dials no more.
+	// done closes when the peer dials no more. It is nil when the other Core dials.
 	done chan struct{}
 	// guests are the sessions of the people here on the other Core.
 	guests guests
+}
+
+// canHold reports whether p can stay connected for l.
+func (p *peer) canHold(l Link) bool {
+	held := p.link.Load()
+	return held.Secret == l.Secret && reflect.DeepEqual(held.Route, l.Route)
 }
 
 // Run keeps each stored link connected until ctx ends. Call it once.
@@ -81,7 +89,9 @@ func (s *Service) Run(ctx context.Context) error {
 		default:
 		}
 	})()
-	defer s.keep(ctx, nil)
+	var dialing sync.WaitGroup
+	defer dialing.Wait()
+	defer s.keep(ctx, &dialing, nil)
 	for {
 		select {
 		case <-ctx.Done():
@@ -95,46 +105,53 @@ func (s *Service) Run(ctx context.Context) error {
 			}
 			return errors.Wrap(err, "read the links")
 		}
-		s.keep(ctx, links)
+		s.keep(ctx, &dialing, links)
 	}
 }
 
-// keep starts a peer for each link that is new or changed, and stops every other one
-// that is not in links.
-func (s *Service) keep(ctx context.Context, links []Link) {
+// keep starts a peer for each of links that has none which can hold it, and ends every
+// other peer. It does not wait for one that ends, because a dead line can hold it up
+// while calls over the other links wait for the lock.
+func (s *Service) keep(ctx context.Context, dialing *sync.WaitGroup, links []Link) {
 	wanted := make(map[Key]Link, len(links))
 	for _, l := range links {
 		wanted[l.Key] = l
 	}
 	s.peers.Lock()
 	defer s.peers.Unlock()
+	ending := make(map[Key]<-chan struct{})
 	for key, p := range s.peers.byKey {
-		if l, ok := wanted[key]; ok && reflect.DeepEqual(l, p.link) {
+		if l, ok := wanted[key]; ok && p.canHold(l) {
+			p.link.Store(&l)
 			delete(wanted, key)
 			continue
 		}
 		p.cancel()
-		<-p.done
+		if p.done != nil {
+			ending[key] = p.done
+		}
 		delete(s.peers.byKey, key)
 	}
 	for key, l := range wanted {
-		p := &peer{
-			link: l, caller: conn.NewCaller(s.cfg.Instrumentation),
-			done: make(chan struct{}),
-		}
+		p := &peer{caller: conn.NewCaller(s.cfg.Instrumentation)}
+		p.link.Store(&l)
 		p.ctx, p.cancel = context.WithCancel(ctx)
 		p.guests.bySession = make(map[auth.SessionKey]*guest)
 		s.peers.byKey[key] = p
 		route, isDialing := l.Route.Variant.(DialRoute)
 		if !isDialing {
 			s.report(p, errWaiting)
-			close(p.done)
 			continue
 		}
-		go func() {
+		p.done = make(chan struct{})
+		dialing.Go(func() {
 			defer close(p.done)
+			// The other Core refuses a second connection of one link.
+			if ended, ok := ending[key]; ok {
+				<-ended
+			}
 			s.dialUntilStopped(p, route)
-		}()
+		})
 	}
 }
 
@@ -241,7 +258,7 @@ func (s *Service) logIn(
 	if err != nil {
 		return "", err
 	}
-	if err := checkRelease(ctx, client, p.link.Name, version.Get()); err != nil {
+	if err := checkRelease(ctx, client, p.link.Load().Name, version.Get()); err != nil {
 		return "", err
 	}
 	name, ok, err := s.cfg.Core.Name(ctx, s.cfg.DB)
@@ -251,13 +268,14 @@ func (s *Service) logIn(
 	if !ok {
 		return "", errNameless
 	}
-	session, err := s.openSession(ctx, client, p.link.Secret, auth.Scope{Name: name})
+	session, err := s.openSession(
+		ctx, client, p.link.Load().Secret, auth.Scope{Name: name},
+	)
 	return session.token, err
 }
 
 // openSession logs in to the Core that client calls with the API key that the secret
-// with
-// key holds.
+// with key holds.
 func (s *Service) openSession(
 	ctx context.Context,
 	client *http.Client,
@@ -353,7 +371,7 @@ func (s *Service) answering(u user.Key) (*peer, bool) {
 	s.peers.Lock()
 	defer s.peers.Unlock()
 	for _, p := range s.peers.byKey {
-		if r, ok := p.link.Route.Variant.(AnswerRoute); ok && r.User == u {
+		if r, ok := p.link.Load().Route.Variant.(AnswerRoute); ok && r.User == u {
 			return p, true
 		}
 	}
@@ -404,7 +422,7 @@ func (p *peer) RoundTrip(r *nethttp.Request) (*nethttp.Response, error) {
 	if refusal := p.refusal.Load(); refusal != nil && errors.Is(err, conn.ErrDown) {
 		return nil, *refusal
 	}
-	return nil, nameError(err, p.link.Name)
+	return nil, nameError(err, p.link.Load().Name)
 }
 
 // report sets the status of the link of p: connected, or why it is not.
@@ -418,12 +436,12 @@ func (s *Service) report(p *peer, cause error) {
 		p.refusal.Store(nil)
 	}
 	st := Status{
-		Owner:   new(p.link.ResourceID()),
-		Name:    p.link.Name,
+		Owner:   new(p.link.Load().ResourceID()),
+		Name:    p.link.Load().Name,
 		Time:    telem.NewTimeStamp(s.cfg.Clock.Now()),
 		Variant: status.VariantSuccess,
 		Message: "Connected",
-		Details: StatusDetails{Link: p.link.Key, Connected: true},
+		Details: StatusDetails{Link: p.link.Load().Key, Connected: true},
 	}
 	if cause != nil {
 		st.Variant, st.Message = status.VariantWarning, messageDown

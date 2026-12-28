@@ -280,7 +280,7 @@ func (s *Service) openGuest(p *peer, scope auth.Scope) (openedSession, error) {
 	if err != nil {
 		return openedSession{}, err
 	}
-	session, err := s.openSession(ctx, client, p.link.Secret, scope)
+	session, err := s.openSession(ctx, client, p.link.Load().Secret, scope)
 	switch {
 	case err == nil:
 		return session, nil
@@ -288,11 +288,11 @@ func (s *Service) openGuest(p *peer, scope auth.Scope) (openedSession, error) {
 		return openedSession{}, err
 	case errors.Is(err, auth.ErrAuth):
 		return openedSession{}, errors.Wrapf(
-			ErrDown, "%s refused the key of this Core", p.link.Name,
+			ErrDown, "%s refused the key of this Core", p.link.Load().Name,
 		)
 	default:
 		return openedSession{}, errors.Wrapf(
-			ErrDown, "failed to log in to %s: %s", p.link.Name, err.Error(),
+			ErrDown, "failed to log in to %s: %s", p.link.Load().Name, err.Error(),
 		)
 	}
 }
@@ -312,7 +312,7 @@ func (s *Service) checkGuest(ctx context.Context, p *peer, g *guest) error {
 		return err
 	}
 	return errors.Wrapf(
-		ErrDown, "failed to reach %s: %s", p.link.Name, err.Error(),
+		ErrDown, "failed to reach %s: %s", p.link.Load().Name, err.Error(),
 	)
 }
 

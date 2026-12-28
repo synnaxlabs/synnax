@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
 	. "github.com/synnaxlabs/x/testutil"
+	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -151,7 +152,7 @@ var _ = Describe("Service", func() {
 		)
 
 		It("Should let a later config override an earlier one", func() {
-			cfg := link.ServiceConfig{DB: db}.Override(services.cfg)
+			cfg := link.ServiceConfig{DB: db, Clock: xtime.Real}.Override(services.cfg)
 			Expect(cfg.Core).To(BeIdenticalTo(services.core))
 			Expect(cfg.Validate()).To(Succeed())
 		})
@@ -264,18 +265,17 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			env := racktestutil.OpenServices(ctx)
-			insecure := openServices(ctx, env.DB, env.Status, env.Rack, nil, nil)
-			Expect(insecure.link.Close()).To(Succeed())
-			open := MustOpen(link.OpenService(ctx, insecure.cfg, link.ServiceConfig{
-				PlaintextServed: new(true),
-			}))
+			insecure := openServices(
+				ctx, env.DB, env.Status, env.Rack, nil, nil,
+				link.ServiceConfig{PlaintextServed: new(true)},
+			)
 			insecureTx := DeferClose(env.DB.OpenTx())
 			l := link.Link{
 				Name:   "Core A",
 				Route:  dial(plaintext, true),
 				Secret: insecure.createSecret(ctx, insecureTx),
 			}
-			Expect(open.NewWriter(insecureTx).Create(ctx, &l)).To(Succeed())
+			Expect(insecure.link.NewWriter(insecureTx).Create(ctx, &l)).To(Succeed())
 		})
 	})
 

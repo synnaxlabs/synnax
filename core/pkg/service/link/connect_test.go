@@ -31,6 +31,7 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -80,6 +81,20 @@ func (l *cuttable) cut() {
 	l.conns = nil
 }
 
+// gatedClock is a clock whose next Now waits for the gate that is set, if any.
+type gatedClock struct {
+	*timetestutil.Clock
+	gate atomic.Pointer[chan struct{}]
+}
+
+// Now implements xtime.Clock.
+func (c *gatedClock) Now() time.Time {
+	if gate := c.gate.Swap(nil); gate != nil {
+		<-*gate
+	}
+	return c.Clock.Now()
+}
+
 // runningCore is a link service behind the routes that a link needs of a Core.
 type runningCore struct {
 	services
@@ -88,7 +103,7 @@ type runningCore struct {
 	access *rbac.Service
 	server *httptest.Server
 	line   *cuttable
-	clock  *timetestutil.Clock
+	clock  *gatedClock
 	user   user.Key
 	// version is the release that the connectivity check gives.
 	version atomic.Pointer[string]
@@ -117,10 +132,11 @@ func openCore(ctx SpecContext, name string) *runningCore {
 	acc := MustOpen(rbactestutil.Open(ctx, rbactestutil.Config{
 		DB: db, Status: stat, User: users,
 	}))
-	clock := timetestutil.NewClock(time.Now())
+	clock := &gatedClock{Clock: timetestutil.NewClock(time.Now())}
 	c := &runningCore{
 		services: openServicesFor(ctx, users, acc.Rack, link.ServiceConfig{
 			DB: db, Status: stat, Access: acc.RBAC, Clock: clock,
+			PlaintextServed: new(true),
 		}),
 		clock:  clock,
 		db:     db,
@@ -162,7 +178,9 @@ func openCore(ctx SpecContext, name string) *runningCore {
 	go func() { served <- linked.Serve(c.link.Listener()) }()
 	DeferCleanup(func() {
 		Expect(linked.Close()).To(Succeed())
-		Eventually(served).Should(Receive(MatchError(http.ErrServerClosed)))
+		Eventually(served).Should(Receive(Or(
+			MatchError(http.ErrServerClosed), MatchError(net.ErrClosed),
+		)))
 	})
 	return c
 }
@@ -261,6 +279,13 @@ func (c *runningCore) answer(ctx context.Context, name string) link.Key {
 	return c.create(ctx, name, link.Route{Variant: link.AnswerRoute{User: c.user}})
 }
 
+func (c *runningCore) apply(ctx context.Context, key link.Key, acts ...link.Action) {
+	GinkgoHelper()
+	Expect(c.db.WithTx(ctx, func(tx gorp.Tx) error {
+		return c.link.NewWriter(tx).Apply(ctx, key, acts...)
+	})).To(Succeed())
+}
+
 func (c *runningCore) remove(ctx context.Context, key link.Key) {
 	GinkgoHelper()
 	Expect(c.db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -352,7 +377,9 @@ var _ = Describe("Connections", func() {
 			key := b.dial(ctx, a, "Core A", false)
 			b.keep()
 			Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
-			Expect(a.scope.Load()).To(HaveValue(Equal(auth.Scope{Name: "Core B"})))
+			Expect(a.scope.Load()).To(HaveValue(SatisfyAll(
+				HaveField("Name", "Core B"), HaveField("Permissions", BeEmpty()),
+			)))
 		})
 
 		It("Should refuse a session that is not narrowed", func(ctx SpecContext) {
@@ -432,6 +459,77 @@ var _ = Describe("Connections", func() {
 			Entry("soon, when it had settled", 10*time.Second, time.Second),
 			Entry("later, when it ended at once", 9*time.Second, 2*time.Second),
 		)
+
+		// call sends a request over a link of b that a holds, and returns its error.
+		call := func(ctx SpecContext, key link.Key) <-chan error {
+			GinkgoHelper()
+			ended := make(chan error, 1)
+			go func() {
+				_, err := b.get(ctx, key, "/hold")
+				ended <- err
+			}()
+			Eventually(a.held).Should(Receive())
+			return ended
+		}
+
+		It("Should keep a link connected through a new name", func(ctx SpecContext) {
+			key := b.dial(ctx, a, "Core A", false)
+			b.keep()
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+			ended := call(ctx, key)
+			b.apply(ctx, key, link.NewSetAction(link.SetPayload{
+				Path: []string{"name"}, Value: "Core C",
+			}))
+			Consistently(ended).ShouldNot(Receive())
+			Expect(b.get(ctx, key, "/name")).To(Equal("Core A"))
+			a.line.cut()
+			Eventually(ended).Should(Receive(
+				MatchError(ContainSubstring("the link to Core C ended")),
+			))
+		}, SpecTimeout(20*time.Second))
+
+		It("Should connect again with a new secret", func(ctx SpecContext) {
+			key := b.dial(ctx, a, "Core A", false)
+			b.keep()
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+			ended := call(ctx, key)
+			var changed secret.Key
+			Expect(b.db.WithTx(ctx, func(tx gorp.Tx) error {
+				changed = b.createSecret(ctx, tx)
+				return nil
+			})).To(Succeed())
+			b.apply(ctx, key, link.NewSetAction(link.SetPayload{
+				Path: []string{"secret"}, Value: changed,
+			}))
+			Eventually(ended).Should(Receive(MatchError(freighter.ErrInterrupted)))
+			Eventually(func() (string, error) {
+				return b.get(ctx, key, "/name")
+			}).Should(Equal("Core A"))
+		}, SpecTimeout(20*time.Second))
+
+		It("Should pass calls over the other links while one ends slowly",
+			func(ctx SpecContext) {
+				c := openCore(ctx, "Core C")
+				toA := b.dial(ctx, a, "Core A", false)
+				toC := b.dial(ctx, c, "Core C", false)
+				b.keep()
+				for _, key := range []link.Key{toA, toC} {
+					Eventually(b.statusOf).WithArguments(ctx, key).
+						Should(beConnected())
+				}
+				ended := call(ctx, toA)
+				gate := make(chan struct{})
+				DeferCleanup(func() { close(gate) })
+				b.clock.gate.Store(&gate)
+				b.remove(ctx, toA)
+				Eventually(ended).Should(Receive(MatchError(freighter.ErrInterrupted)))
+				named := make(chan string, 1)
+				go func() {
+					defer GinkgoRecover()
+					named <- MustSucceed(b.get(ctx, toC, "/name"))
+				}()
+				Eventually(named).Should(Receive(Equal("Core C")))
+			}, SpecTimeout(20*time.Second))
 
 		It("Should end the connection of a link that is deleted",
 			func(ctx SpecContext) {
