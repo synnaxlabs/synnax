@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
@@ -158,5 +159,6 @@ func newErrorCodec() *errors.Codec {
 		validate.ErrorProvider(),
 		auth.ErrorProvider(),
 		cesium.ErrorProvider(),
+		storage.ErrorProvider(),
 	)
 }
