@@ -63,7 +63,8 @@ const LINES: Lines = {
  *
  * create gives each new link a status. It throws a ValidationError if a link is invalid
  * or its key or name exists, if this Core has no name, if another link has its user, or
- * if it names a secret or a certificate that the Core does not store itself.
+ * if it names a secret or a certificate that does not exist or is a file of a rack
+ * other than this Core's own.
  */
 export class Client extends statused.Client<
   typeof schemas.multiZ,
