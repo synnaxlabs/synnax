@@ -22,8 +22,7 @@ import (
 type ExportedFiles struct {
 	// Files maps the path of each file from the root of the tree to its text.
 	Files map[string]string `json:"files" msgpack:"files"`
-	// Unnamed are the links that the files leave out. An apply to the same Core keeps
-	// them.
+	// Unnamed are the links that the files leave out.
 	Unnamed []UnnamedLink `json:"unnamed" msgpack:"unnamed"`
 }
 
