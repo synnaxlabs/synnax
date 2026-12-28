@@ -16,8 +16,8 @@ import {
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { assert, describe, expect, it } from "vitest";
 
 import { Sift } from "@/feature/sift";
 import { createRack, createSiftEnvironment } from "@/feature/sift/testutil";
@@ -262,6 +262,23 @@ describe("Sift stream form", () => {
       Sift.Task.STREAM_SCHEMAS,
     );
     expect(deployed.config.labels).toEqual([hotfire.key]);
+  });
+
+  it("should stack the channels and the runs in a narrow form, each whole", async () => {
+    const { container } = await renderStream();
+    const box = container.firstElementChild;
+    assert(box instanceof HTMLElement);
+    const channels = screen.getByRole("tree", { name: "Channels" });
+    const runs = screen.getByText("Runs");
+    const boundsOf = (el: HTMLElement) => el.getBoundingClientRect();
+    expect(boundsOf(runs).left).toBeGreaterThan(boundsOf(channels).right);
+    box.style.width = "600px";
+    box.style.height = "500px";
+    await waitFor(() =>
+      expect(boundsOf(runs).top).toBeGreaterThan(boundsOf(channels).bottom),
+    );
+    const details = runs.closest<HTMLElement>(".console-sift-stream__details")!;
+    expect(details.scrollHeight).toBe(details.clientHeight);
   });
 
   it("should save the channels that the user picks", async () => {

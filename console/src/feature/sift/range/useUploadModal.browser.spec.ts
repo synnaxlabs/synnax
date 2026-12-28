@@ -38,7 +38,12 @@ import { createRunningRack } from "@/platform/device/testutil";
 import { renderModalOpener } from "@/platform/modals/testutil";
 import { createTestRange } from "@/platform/range/testutil";
 import { answerNextCommand, type CommandAnswer } from "@/platform/task/testutil";
-import { CaptureStatuses, findDialogTriggerByText, pickOption } from "@/testutil";
+import {
+  CaptureStatuses,
+  findDialogTriggerByText,
+  pickOption,
+  resizePage,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -127,6 +132,18 @@ describe("Sift.Range.useUploadModal", () => {
   beforeAll(async () => {
     await createSiftEnvironment(client);
     await createSiftEnvironment(client);
+  });
+
+  it("should stack the environment and the asset at the same size", async () => {
+    await resizePage(1280, 800);
+    const rng = await createRange();
+    await openModal(rng.name, rng.key);
+    const environment = (await screen.findByText("Sift environment")).parentElement!;
+    const asset = screen.getByText("Asset").parentElement!;
+    const [above, below] = [environment, asset].map((el) => el.getBoundingClientRect());
+    expect(above.height).toBe(below.height);
+    expect(above.width).toBe(below.width);
+    expect(above.bottom).toBeLessThan(below.top);
   });
 
   it("should pick the device when it is the only one the user can see", async () => {
