@@ -65,6 +65,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/file"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/history"
+	"github.com/synnaxlabs/synnax/pkg/service/git"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -96,6 +97,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
@@ -339,6 +341,8 @@ type Layer struct {
 	Project *project.Service
 	// Commit is for working with the commit that each unit last applied.
 	Commit *commit.Service
+	// Git is for working with the Git repository of the Core.
+	Git *git.Service
 	// Bundle exports and imports projects as bundles.
 	Bundle *bundle.Service
 	// Schematic is for working with schematic visualizations.
@@ -362,9 +366,11 @@ type Layer struct {
 	Color *color.Service
 	// Enumeration stores enumerations.
 	Enumeration *enumeration.Service
-	Rack        *rack.Service
-	Task        *task.Service
-	Device      *device.Service
+	// Scale stores the scales of sensors.
+	Scale  *scale.Service
+	Rack   *rack.Service
+	Task   *task.Service
+	Device *device.Service
 	// NI owns the NI chassis, devices, and stored configuration records of the NI task
 	// types.
 	NI *ni.Service
@@ -688,6 +694,12 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Enumeration) {
 		return nil, err
 	}
+	if l.Scale, err = scale.OpenService(ctx, scale.ServiceConfig{
+		Instrumentation: cfg.Child("scale"),
+		DB:              cfg.Distribution.DB,
+	}); !ok(err, l.Scale) {
+		return nil, err
+	}
 	if l.Status, err = status.OpenService(
 		ctx,
 		status.ServiceConfig{
@@ -938,6 +950,27 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			Name:     "sy_enumeration_action_set",
 			Actions:  l.Enumeration.Actions(),
 			Resource: enumeration.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishTable(
+		ctx,
+		signals.TableConfig[scale.Key, *scale.Scale]{
+			SetName:    "sy_scale_set",
+			DeleteName: "sy_scale_delete",
+			Changes:    l.Scale.Changes,
+			Resource:   scale.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishActions(
+		ctx,
+		signals.ActionConfig[scale.Key, scale.Action]{
+			Name:     "sy_scale_action_set",
+			Actions:  l.Scale.Actions(),
+			Resource: scale.ResourceID,
 		},
 	); !ok(err, nil) {
 		return nil, err
@@ -1257,6 +1290,12 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Instrumentation: cfg.Child("commit"),
 		DB:              cfg.Distribution.DB,
 	}); !ok(err, l.Commit) {
+		return nil, err
+	}
+	if l.Git, err = git.OpenService(ctx, git.ServiceConfig{
+		Instrumentation: cfg.Child("git"),
+		DB:              cfg.Distribution.DB,
+	}); !ok(err, l.Git) {
 		return nil, err
 	}
 	imports := indexImport{
@@ -1754,6 +1793,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeRack:            l.Rack.Resources(),
 			resource.TypeRange:           l.Ranger.Resources(),
 			resource.TypeRole:            l.RBAC.Role.Resources(),
+			resource.TypeScale:           l.Scale.Resources(),
 			resource.TypeSchematic:       l.Schematic.Resources(),
 			resource.TypeSchematicSymbol: l.Schematic.Symbol.Resources(),
 			resource.TypeSecret:          l.Secret.Resources(),

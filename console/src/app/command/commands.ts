@@ -41,6 +41,7 @@ import { Code } from "@/platform/code";
 import { FileBrowser } from "@/platform/file-browser";
 import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
+import { View } from "@/platform/view";
 import { Window } from "@/platform/window";
 import { Session } from "@/session";
 
@@ -87,6 +88,7 @@ export const GROUPS: Group[] = [
   // The nav menu provides each toggle for the whole window.
   { name: "Toolbars", commands: Toolbars.COMMANDS, everywhere: true },
   { name: TOOLBAR_ITEMS_GROUP, commands: Tree.COMMANDS },
+  { name: "Explorers", commands: View.COMMANDS },
   {
     name: "Dialogs",
     commands: Modals.COMMANDS,

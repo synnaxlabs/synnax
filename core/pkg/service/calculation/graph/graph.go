@@ -624,13 +624,9 @@ func (g *Graph) handleFolderChanges(
 	latest map[group.Key]group.Group,
 ) {
 	g.reconcile(ctx, func(p *pass) error {
-		folders, err := g.subtree(ctx, p.tx, slices.Collect(maps.Keys(latest)))
-		if err != nil {
-			return err
-		}
 		var channels []channel.Channel
-		if err = g.cfg.Channel.NewRetrieve().
-			Where(channel.MatchGroups(folders...)).
+		if err := g.cfg.Channel.NewRetrieve().
+			Where(channel.MatchWithin(slices.Collect(maps.Keys(latest))...)).
 			Entries(&channels).
 			Exec(ctx, p.tx); err != nil {
 			return err
@@ -641,35 +637,6 @@ func (g *Graph) handleFolderChanges(
 		}
 		return p.apply(ctx, changes)
 	})
-}
-
-// subtree returns keys and the key of each folder under them, as tx holds them. It
-// stops at a folder that it already passed, since an upgraded store can hold a cycle of
-// folders.
-func (g *Graph) subtree(
-	ctx context.Context,
-	tx gorp.Tx,
-	keys []group.Key,
-) ([]group.Key, error) {
-	passed := set.New(keys...)
-	for level := keys; len(level) > 0; {
-		var children []group.Group
-		if err := g.cfg.Group.NewRetrieve().
-			Where(group.MatchParents(group.ResourceIDs(level)...)).
-			Entries(&children).
-			Exec(ctx, tx); err != nil {
-			return nil, err
-		}
-		var next []group.Key
-		for _, c := range children {
-			if !passed.Contains(c.Key) {
-				passed.Add(c.Key)
-				next = append(next, c.Key)
-			}
-		}
-		level = next
-	}
-	return passed.Slice(), nil
 }
 
 // reconcile brings the Graph up to date with the changes that apply gives to a pass. It
