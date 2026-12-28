@@ -61,6 +61,7 @@ cc_library(
         "common.h",
         "data_types.h",
         "factory.h",
+        "raw.h",
         "read_task.h",
         "sample_clock.h",
         "scaler.h",
@@ -132,6 +133,7 @@ cc_test(
         "data_types_test.cpp",
         "input_test.cpp",
         "output_test.cpp",
+        "raw_test.cpp",
         "read_task_test.cpp",
         "sample_clock_test.cpp",
         "scaler_test.cpp",
@@ -197,6 +199,24 @@ cc_test(
         "//x/cpp/defer",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "input_core_test",
+    srcs = ["input_core_test.cpp"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
+    deps = [
+        ":input",
+        "//client/cpp/scale/testutil",
+        "//client/cpp/testutil",
+        "//driver/errors",
+        "//x/cpp/curve",
+        "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],
 )

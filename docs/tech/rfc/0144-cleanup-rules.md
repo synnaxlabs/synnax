@@ -209,9 +209,10 @@ whole Core, so a forgotten target is an error. With no `keep_longer`, the client
 ### 3.5 Access
 
 A rule has its own resource type, `cleanup_rule`. Owners and Engineers edit rules, and
-Operators and Viewers see them. A save or a preview also needs the right to delete
-samples: those of the channel, or, for a wider target, those of every channel, since
-channels join it later.
+Operators and Viewers see them. The save, delete, or preview of a rule also needs the
+right to delete samples: those of the channel, or, for a wider target, those of every
+channel, since channels join it later. A delete needs it because a wider rule can take
+over and delete the data sooner.
 
 The type goes in the lists of `rbac/builtin/builtin.go`. The upgrade from v0.62 replaces
 each built-in role with its shipped values, so that is enough before v0.63.0 ships. A
@@ -233,6 +234,8 @@ the rules and deletes nothing.
 - A pass sees only what is there when it starts. A range, a label, or a move of a
   channel that comes and goes between two passes gets no 24 hours.
 - A rule that a person shortens deletes nothing for 24 hours, also what was due before.
+- An ungroup of a folder deletes its rule, and a move puts a channel under another one.
+  Neither asks for the right to delete samples (§3.5). The 24 hours of §3.3 cover both.
 - An export of a project leaves its rules out.
 - The Console has no screen for the rules yet. That is a later plan.
 
