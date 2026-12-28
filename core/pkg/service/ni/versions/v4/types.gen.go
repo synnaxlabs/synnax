@@ -561,8 +561,16 @@ type Resistance = v3.Resistance
 // CustomScale applies a user-defined scale to the raw measurement.
 type CustomScale = v3.CustomScale
 
+// Scaled holds the scale of an input.
+type Scaled struct {
+	// Scale is the key of the scale that turns the reading into the value of the
+	// channel, if any.
+	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
+}
+
 // BaseAIChannel carries the fields every NI analog input channel shares.
 type BaseAIChannel struct {
+	Scaled
 	// Key uniquely identifies the channel within the task.
 	Key string `json:"key" msgpack:"key"`
 	// Name is the human-readable channel name.
@@ -575,9 +583,6 @@ type BaseAIChannel struct {
 	Port uint16 `json:"port" msgpack:"port"`
 	// Device is the key of the device the channel belongs to, if any.
 	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
-	// Scale is the key of the scale that turns the reading into the value of the
-	// channel, if any.
-	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
 }
 
 // AIChannelVariant is implemented by every AIChannel variant.
@@ -875,6 +880,9 @@ func (a AIStrainGaugeChannel) Validate() error {
 
 // AITempBuiltinChannel reads temperature from the device's built-in sensor.
 type AITempBuiltinChannel struct {
+	// Scale is the key of the scale that turns the reading into the value of the
+	// channel, if any.
+	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
 	// Key uniquely identifies the channel within the task.
 	Key string `json:"key" msgpack:"key"`
 	// Name is the human-readable channel name.
@@ -885,9 +893,6 @@ type AITempBuiltinChannel struct {
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Device is the key of the device the channel belongs to, if any.
 	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
-	// Scale is the key of the scale that turns the reading into the value of the
-	// channel, if any.
-	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
 	// Units are the units of the temperature measurement.
 	Units TemperatureUnits `json:"units" msgpack:"units"`
 }
@@ -1866,6 +1871,7 @@ type ZIndex = v3.ZIndex
 
 // BaseCIChannel carries the fields every NI counter input channel shares.
 type BaseCIChannel struct {
+	Scaled
 	// Key uniquely identifies the channel within the task.
 	Key string `json:"key" msgpack:"key"`
 	// Name is the human-readable channel name.
@@ -1878,9 +1884,6 @@ type BaseCIChannel struct {
 	Port uint16 `json:"port" msgpack:"port"`
 	// Device is the key of the device the counter belongs to, if any.
 	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
-	// Scale is the key of the scale that turns the reading into the value of the
-	// channel, if any.
-	Scale *scale.Key `json:"scale,omitzero" msgpack:"scale,omitempty"`
 }
 
 // CIChannelVariant is implemented by every CIChannel variant.

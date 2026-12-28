@@ -997,6 +997,12 @@ const TagDetails: FC<TagDetailsProps> = ({ path, device }) => {
   const entries = PForm.useFieldValue(root.config.entries);
   const plan = useContext(TagPlansContext).get(entry.key);
   const planned = plan == null ? undefined : Task.newChannelName(plan, entry.key);
+  const { set } = PForm.useContext();
+  // A new channel keeps the fraction of its scaled values. The user can pick another
+  // data type after.
+  const handleScaled = () => {
+    if (entry.channel === 0) set(path.dataType, "float64");
+  };
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
       <PForm.Sections>
@@ -1023,6 +1029,7 @@ const TagDetails: FC<TagDetailsProps> = ({ path, device }) => {
             channel={entry.channel}
             defaultName={sparkplugChannelName(device.name, entry)}
             scales={scalesOf(entries)}
+            onScaled={handleScaled}
           />
         )}
       </PForm.Sections>

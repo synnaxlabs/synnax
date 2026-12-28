@@ -108,6 +108,8 @@ export interface SectionProps {
   range?: closedBounds.ClosedBounds;
   /** The scale of each input of the task that has one. */
   scales: scale.Key[];
+  /** Called when the user gives a scale to an input that had none. */
+  onScaled?: () => void;
 }
 
 /**
@@ -121,6 +123,7 @@ export const Section = ({
   unit = "",
   range = DEFAULT_RANGE,
   scales,
+  onScaled,
 }: SectionProps): ReactElement => {
   const { set, remove } = Form.useContext();
   const picked = Form.useFieldValue(path, { optional: true }) ?? undefined;
@@ -137,8 +140,12 @@ export const Section = ({
   const current = picked == null ? undefined : result.data;
   const handleChange = (next?: scale.Key): void => {
     if (created != null && created.key === picked) setDiscarded(created);
-    if (next == null) remove(path);
-    else set(path, next);
+    if (next == null) {
+      remove(path);
+      return;
+    }
+    set(path, next);
+    if (picked == null) onScaled?.();
   };
   const { update: create } = Scale.useCreate({
     afterSuccess: ({ data }) => {
