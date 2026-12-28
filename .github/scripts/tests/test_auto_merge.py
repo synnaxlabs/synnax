@@ -35,6 +35,13 @@ def execute(
     )
 
 
+ENABLE = ["pr", "merge", "7", "--repo", "synnaxlabs/synnax", "--auto", "--squash"]
+TIMEOUT = FakeGH.failure(
+    "GraphQL: Pull request Unable to determine if workflow can be created or updated "
+    "due to timeout; `workflows` scope may be required. (enablePullRequestAutoMerge)"
+)
+
+
 def merges(gh: FakeGH) -> list[list[str]]:
     """Returns the gh pr merge calls so far."""
     return [c for c in gh.calls() if c[:2] == ["pr", "merge"]]
@@ -310,6 +317,79 @@ class TestAutoMerge:
             "::error::The synnax-claude-code App has no workflows permission"
         )
         assert "without `workflows` permission" in out.stderr
+
+    def test_retries_a_timeout(self, gh: FakeGH, env: dict[str, str]) -> None:
+        """Should turn auto-merge on at the third try after GitHub times out twice."""
+        gh.serve("api graphql", queue(None))
+        gh.serve("api */pulls/7", pull(["review/bot"]))
+        gh.serve_each("pr merge", TIMEOUT, TIMEOUT, {})
+        out = execute(env, check=True, ENABLE_DELAY="0")
+        assert out.stdout.strip() == "enabled"
+        assert merges(gh) == [ENABLE] * 3
+
+    def test_fails_after_three_timeouts(self, gh: FakeGH, env: dict[str, str]) -> None:
+        """Should exit 1 with GitHub's error when each of the three tries times out."""
+        gh.serve("api graphql", queue(None))
+        gh.serve("api */pulls/7", pull(["review/bot"]))
+        gh.serve_each("pr merge", TIMEOUT)
+        out = execute(env, ENABLE_DELAY="0")
+        assert out.returncode == 1
+        assert out.stdout == ""
+        assert "due to timeout" in out.stderr
+        assert "timed out on all 3 tries" in out.stderr
+        assert merges(gh) == [ENABLE] * 3
+
+    def test_tries_another_error_one_time(
+        self, gh: FakeGH, env: dict[str, str]
+    ) -> None:
+        """Should fail at once, with no retry, on an error that is not the timeout."""
+        gh.serve("api graphql", queue(None))
+        gh.serve("api */pulls/7", pull(["review/bot"]))
+        gh.serve_each("pr merge", FakeGH.failure("GraphQL: Something else"), {})
+        out = execute(env, ENABLE_DELAY="0")
+        assert out.returncode == 1
+        assert merges(gh) == [ENABLE]
+
+    @pytest.mark.parametrize("timeouts", [1, 3])
+    @pytest.mark.parametrize(
+        ("now", "decision"),
+        [
+            (pull(["review/bot"], enabled_by=BOT), "unchanged"),
+            (
+                pull(["review/bot"], enabled_by=BOT, state="closed"),
+                "unchanged: the pull request is closed",
+            ),
+        ],
+    )
+    def test_accepts_a_timed_out_try_that_landed(
+        self,
+        gh: FakeGH,
+        env: dict[str, str],
+        timeouts: int,
+        now: dict[str, Any],
+        decision: str,
+    ) -> None:
+        """Should succeed with no further try when a try that timed out, the last one
+        included, turned auto-merge on or the pull request merged since."""
+        gh.serve("api graphql", queue(None))
+        before = [pull(["review/bot"])] * timeouts
+        gh.serve_each("api */pulls/7", *before, now)
+        gh.serve_each("pr merge", TIMEOUT)
+        out = execute(env, check=True, ENABLE_DELAY="0")
+        assert out.stdout.strip() == decision
+        assert merges(gh) == [ENABLE] * timeouts
+
+    def test_obeys_a_hold_added_after_a_timeout(
+        self, gh: FakeGH, env: dict[str, str]
+    ) -> None:
+        """Should not try again when the pull request got a hold label meanwhile."""
+        gh.serve("api graphql", queue(None))
+        held = pull(["review/bot", "hold"])
+        gh.serve_each("api */pulls/7", pull(["review/bot"]), held)
+        gh.serve_each("pr merge", TIMEOUT)
+        out = execute(env, check=True, ENABLE_DELAY="0")
+        assert out.stdout.strip() == "held"
+        assert merges(gh) == [ENABLE]
 
     def test_retries_an_empty_read(
         self, gh: FakeGH, env: dict[str, str], run: Run
