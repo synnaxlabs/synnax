@@ -4,6 +4,9 @@ You are on a fresh clone of `main` of the Synnax monorepo. Nobody watches this s
 so do not ask questions. Your job: find conventions that the prose rules state but no
 linter checks, and turn the clearest ones into blocking lint rules.
 
+`AGENT_DEADLINE` holds the Unix time at which this session is stopped, and a stopped
+session loses its report. Stop work 15 minutes before it, and write the report.
+
 ## Read first
 
 1. `AGENTS.md`, `CONTRIBUTING.md`, `scripts/AGENTS.md`, `docs/agents/testing.md`, and
@@ -81,6 +84,9 @@ in its PR description, and stop there.
 
 When the fix PRs have merged and no violation remains, open the last PR, which turns the
 rule on as blocking. Update the prose rule to name the linter that now enforces it.
+
+Never wait for a PR to merge. When only open fix PRs are left, write the report and name
+the rule as in flight. Step 1 of the next run turns it on.
 
 ## PR rules
 
