@@ -90,7 +90,7 @@ describe("LoadPoints", () => {
   it("should take another column of the file", async () => {
     const { key } = await openTable();
     await load("volts,psi,bar\n1,10,100\n2,20,200\n");
-    fireEvent.click(await screen.findByRole("button", { name: /^Values/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Scaled/ }));
     fireEvent.click(await screen.findByRole("option", { name: "bar" }));
     await awaitPoints(key, [
       [1, 100],
