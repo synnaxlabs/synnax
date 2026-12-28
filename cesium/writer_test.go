@@ -2733,6 +2733,51 @@ var _ = Describe("Writer Behavior", func() {
 					Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
 				})
 
+				It(
+					"Should refuse a series of a clock that the writer does not write, and "+
+						"store nothing after the samples before it",
+					func(ctx SpecContext) {
+						stored := GenerateChannelKey()
+						chs := withIndex(stored, data, telem.Float32T)
+						clock := openFrom(ctx, db, stored, 10, chs, stored)
+						MustSucceed2(clock.Write(ctx, telem.UnaryFrame(
+							stored,
+							telem.NewSeriesSecondsTSV(10, 11, 12),
+						), nil))
+						mustCommit(ctx, clock)
+						Expect(clock.Close(ctx)).To(Succeed())
+						w := openFrom(ctx, db, stored, 10, chs, data)
+						MustSucceed2(w.Write(ctx, telem.UnaryFrame(
+							data,
+							telem.NewSeriesV[float32](1, 2),
+						), nil))
+						mustCommit(ctx, w)
+						refused := SatisfyAll(
+							MatchError(validate.ErrValidation),
+							MatchError(ContainSubstring(
+								"channel <%d>: the writer does not write its clock",
+								stored,
+							)),
+						)
+						Expect(w.Write(ctx, telem.MultiFrame(
+							[]cesium.ChannelKey{stored, data},
+							[]telem.Series{
+								telem.NewSeriesSecondsTSV(20),
+								telem.NewSeriesV[float32](3),
+							},
+						), nil)).Error().To(refused)
+						Expect(w.Close(ctx)).To(refused)
+						fr := MustSucceed(
+							db.Read(ctx, telem.TimeRangeMax, stored, data),
+						)
+						Expect(fr.Get(stored).Series).To(ConsistOf(MatchSeriesDataV(
+							10*telem.SecondTS, 11*telem.SecondTS, 12*telem.SecondTS,
+						)))
+						Expect(fr.Get(data).Series).
+							To(ConsistOf(MatchSeriesDataV[float32](1, 2)))
+					},
+				)
+
 				Specify("Index error across many channels", func(ctx SpecContext) {
 					var (
 						idxKey   = GenerateChannelKey()

@@ -947,7 +947,6 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			"stamps of its commits",
 		func(
 			ctx SpecContext,
-			take bool,
 			call func(ctx context.Context, w *cesium.Writer) error,
 		) {
 			openOn := func(
@@ -987,12 +986,6 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			Expect(clock.Close(ctx)).To(MatchError(errSyncFault))
 			faults.segmentSyncs.Store(false)
 			Expect(stored(ctx)).To(BeEmpty())
-			if take {
-				MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-					telem.NewSeriesSecondsTSV(12),
-					telem.NewSeriesV[int64](12),
-				}), nil))
-			}
 			tookBack := SatisfyAll(
 				MatchError(index.ErrDiscontinuous),
 				MatchError(ContainSubstring("clock %d took back the stamps", idx)),
@@ -1002,10 +995,8 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			Expect(calls).To(BeZero())
 			Expect(stored(ctx)).To(BeEmpty())
 		},
-		Entry("in Sync", false, syncWriter),
-		Entry("in Close", false, closeWriter),
-		Entry("in Sync, after it took the clock", true, syncWriter),
-		Entry("in Close, after it took the clock", true, closeWriter),
+		Entry("in Sync", syncWriter),
+		Entry("in Close", closeWriter),
 	)
 
 	It("Should fail the commit of samples whose stamps the clock took back after the "+
