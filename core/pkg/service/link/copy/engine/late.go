@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -247,6 +248,11 @@ func (s *lateSender) write(
 			whole, err = false, nil
 		}
 		err = errors.Combine(errors.Skip(err, io.EOF), w.Close())
+		if errors.Is(err, storage.ErrDiskFull) {
+			// The live samples still stream there, so the attempt goes on.
+			s.onRefuse(writer.Response{Unsaved: true}, nil)
+			whole, err = false, nil
+		}
 	}()
 	for _, tr := range slices.SortedFunc(
 		maps.Keys(reads),

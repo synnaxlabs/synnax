@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	transport "github.com/synnaxlabs/synnax/pkg/transport/http/framer"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/net"
@@ -57,7 +58,11 @@ type Core struct {
 // Open opens a Core that runs until the end of the spec or of the suite.
 func Open(ctx context.Context) Core {
 	GinkgoHelper()
-	node := testutil.NewNode(ctx)
+	return open(ctx, testutil.NewNode(ctx))
+}
+
+func open(ctx context.Context, node testutil.Node) Core {
+	GinkgoHelper()
 	c := Core{
 		DB:         node.DB,
 		ClusterKey: node.Identity.Key,
@@ -65,7 +70,10 @@ func Open(ctx context.Context) Core {
 			RootCredentials: auth.Credentials{Username: "root", Password: "p"},
 		})),
 		Errors: errors.NewCodec(
-			freighter.ErrorProvider(), cesium.ErrorProvider(), validate.ErrorProvider(),
+			freighter.ErrorProvider(),
+			cesium.ErrorProvider(),
+			storage.ErrorProvider(),
+			validate.ErrorProvider(),
 		),
 	}
 	StartRun(c.Framer.Run)
