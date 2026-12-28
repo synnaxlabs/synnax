@@ -62,6 +62,52 @@ func XYsFromPB(pbs []*XY) ([]spatial.XY, error) {
 	return result, nil
 }
 
+// EndpointsToPB converts Endpoints to Endpoints.
+func EndpointsToPB(r spatial.Endpoints) (*Endpoints, error) {
+	pb := &Endpoints{
+		Lower: r.Lower,
+		Upper: r.Upper,
+	}
+	return pb, nil
+}
+
+// EndpointsFromPB converts Endpoints to Endpoints.
+func EndpointsFromPB(pb *Endpoints) (spatial.Endpoints, error) {
+	var r spatial.Endpoints
+	if pb == nil {
+		return r, nil
+	}
+	r.Lower = pb.Lower
+	r.Upper = pb.Upper
+	return r, nil
+}
+
+// EndpointsListToPB converts a slice of Endpoints to Endpoints.
+func EndpointsListToPB(rs []spatial.Endpoints) ([]*Endpoints, error) {
+	result := make([]*Endpoints, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = EndpointsToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// EndpointsListFromPB converts a slice of Endpoints to Endpoints.
+func EndpointsListFromPB(pbs []*Endpoints) ([]spatial.Endpoints, error) {
+	result := make([]spatial.Endpoints, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = EndpointsFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
 // XLocationToPB converts spatial.XLocation to XLocation.
 func XLocationToPB(v spatial.XLocation) (XLocation, error) {
 	switch v {

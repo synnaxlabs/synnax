@@ -10,10 +10,8 @@
 package checkpoint
 
 import (
-	"io"
 	"maps"
 	"os"
-	"reflect"
 	"slices"
 
 	"github.com/synnaxlabs/cesium/internal/log"
@@ -153,19 +151,6 @@ func (p *part) mismatch() error {
 	return partFormat.corrupt("part %d is not the part that its head names", p.ID)
 }
 
-// Only a bare EOF means the file ended. A joined error carries another failure.
-func bareEOF(err error) bool {
-	return reflect.ValueOf(io.EOF).Equal(reflect.ValueOf(err))
-}
-
-func readFullAt(f xfs.File, b []byte, off uint64) error {
-	_, err := f.ReadAt(b, int64(off))
-	if err != nil && bareEOF(err) {
-		return io.ErrUnexpectedEOF
-	}
-	return err
-}
-
 // missingPart returns the error of a read of the part id, which a head names and the
 // root lacks.
 func missingPart(id uint64) error {
@@ -180,12 +165,8 @@ func (f *format) load(
 	name string,
 	file uint64,
 ) (h Header, b []byte, err error) {
-	var handle xfs.File
-	open := func() (err error) {
-		handle, err = fs.Open(name, os.O_RDONLY)
-		return err
-	}
-	if err = again(open(), open); err != nil {
+	handle, err := openFile(fs, name)
+	if err != nil {
 		return Header{}, nil, err
 	}
 	defer func() {
@@ -204,56 +185,8 @@ func (f *format) load(
 			return h, b, err
 		}
 	}
-	h, err = f.checkFile(handle, b, file)
+	h, err = f.check(handle, b, file)
 	return h, b, err
-}
-
-func (f *format) checkFile(handle xfs.File, b []byte, file uint64) (Header, error) {
-	readRange := func(lo, hi uint64) error {
-		if lo == hi {
-			return nil
-		}
-		return readFullAt(handle, b[lo:hi], lo)
-	}
-	h, err := f.decodeSector(b, file)
-	if errors.Is(err, place.ErrCorrupt) || errors.Is(err, ErrIncomplete) {
-		if err = readRange(0, min(sectorSize, uint64(len(b)))); err != nil {
-			return Header{}, err
-		}
-		h, err = f.decodeSector(b, file)
-	}
-	if err != nil {
-		return Header{}, err
-	}
-	if err = f.checkChunks(b, h, readRange); err != nil {
-		return Header{}, err
-	}
-	return h, nil
-}
-
-// checkChunks checks the chunk table and each chunk of b, the file of h. It reads a
-// range that fails its check again with readRange, and checks it once more.
-func (f *format) checkChunks(
-	b []byte,
-	h Header,
-	readRange func(lo, hi uint64) error,
-) error {
-	err := again(f.checkChunkTable(b, h), func() error {
-		if err := readRange(h.chunks, h.length); err != nil {
-			return err
-		}
-		return f.checkChunkTable(b, h)
-	})
-	for i := uint64(0); err == nil && i < chunkCount(h); i++ {
-		lo, hi := chunkRange(h, i)
-		err = again(f.checkChunk(b, h, i), func() error {
-			if err := readRange(lo, hi); err != nil {
-				return err
-			}
-			return f.checkChunk(b, h, i)
-		})
-	}
-	return err
 }
 
 // readParts reads and checks the head of generation in the root fs, as Read does, and
@@ -276,15 +209,6 @@ func readParts(fs xfs.FS, generation uint64) (set.Set[uint64], error) {
 		ids.Add(p.ID)
 	}
 	return ids, nil
-}
-
-// again returns nil when err is nil, and else the result of retry. A failed read and a
-// failed check each get one second try, and only the second failure decides.
-func again(err error, retry func() error) error {
-	if err != nil {
-		return retry()
-	}
-	return nil
 }
 
 // prepareLog makes the file of the log of generation next in the root fs when it is

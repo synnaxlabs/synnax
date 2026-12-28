@@ -12,7 +12,6 @@ package channel_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -100,16 +99,18 @@ var _ = Describe("Resources", func() {
 		)).Keys).To(Equal([]resource.ID{quokka.ResourceID()}))
 	})
 
-	It("Should leave built-in channels out of a list", func(ctx SpecContext) {
-		hidden := create(ctx, "hydrazine", true)
-		tank := create(ctx, "hydrazine_tank", false)
-		ids := lo.Map(
-			MustSucceed(svc.Resources().List(ctx, db, 10000, nil)),
-			func(r resource.Resource, _ int) resource.ID { return r.ID },
-		)
-		Expect(ids).To(ContainElement(tank.ResourceID()))
-		Expect(ids).ToNot(ContainElement(hidden.ResourceID()))
-	})
+	It(
+		"Should list each channel by its name, but no built-in one",
+		func(ctx SpecContext) {
+			hidden := create(ctx, "hydrazine", true)
+			tank := create(ctx, "hydrazine_tank", false)
+			listed := MustSucceed(svc.Resources().List(ctx, db, 10000, nil))
+			Expect(listed).To(ContainElement(
+				resource.Resource{ID: tank.ResourceID(), Name: tank.Name},
+			))
+			Expect(listed).ToNot(ContainElement(HaveField("ID", hidden.ResourceID())))
+		},
+	)
 
 	It("Should mark a channel that the Core keeps, and list it", func(
 		ctx SpecContext,
@@ -134,24 +135,6 @@ var _ = Describe("Resources", func() {
 			resource.Placed{ID: cpu.ResourceID(), Name: "cpu", Internal: true},
 			resource.Placed{ID: pt.ResourceID(), Name: "pt_01"},
 		))
-	})
-
-	It("Should name each channel by its name", func(ctx SpecContext) {
-		ch := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.Float64T,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, ch.Key(), false)
-			})).To(Succeed())
-		})
-		id := channel.ResourceID(ch.Key())
-		Expect(svc.Resources().Retrieve(ctx, db, []resource.ID{id})).
-			To(Equal([]resource.Resource{{ID: id, Name: ch.Name}}))
 	})
 
 	It("Should return a validation error for a malformed key", func(ctx SpecContext) {
@@ -188,13 +171,6 @@ var _ = Describe("Resources", func() {
 			db,
 			[]resource.ID{missing, ch.ResourceID()},
 		)).To(Equal([]resource.Resource{{ID: ch.ResourceID(), Name: ch.Name}}))
-	})
-
-	It("Should list each channel by its name", func(ctx SpecContext) {
-		ch := create(ctx, "oxidizer", false)
-		Expect(svc.Resources().List(ctx, db, 10000, nil)).To(ContainElement(
-			resource.Resource{ID: ch.ResourceID(), Name: ch.Name},
-		))
 	})
 })
 
