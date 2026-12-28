@@ -55,8 +55,8 @@ var _ = Describe("Custom scales", func() {
 				scale.InlineList{Scales: []scale.Inline{{
 					Channel:    "ai",
 					Curve:      &curve.Curve{Variant: expected},
-					InputUnit:  "Volts",
-					OutputUnit: "psi",
+					RawUnit:    "Volts",
+					ScaledUnit: "psi",
 				}}},
 			)))
 		},
@@ -75,8 +75,8 @@ var _ = Describe("Custom scales", func() {
 				PreScaledUnits: v3.UnitsVolts, ScaledUnits: "psi",
 			},
 			curve.MapCurve{
-				PreScaled: spatial.ClosedBounds{Lower: 0.5, Upper: 4.5},
-				Scaled:    spatial.Endpoints{Lower: 0, Upper: 500},
+				Raw:    spatial.ClosedBounds{Lower: 0.5, Upper: 4.5},
+				Scaled: spatial.Endpoints{Lower: 0, Upper: 500},
 			},
 		),
 		Entry("a table",
@@ -85,7 +85,7 @@ var _ = Describe("Custom scales", func() {
 				PreScaledUnits: v3.UnitsVolts, ScaledUnits: "psi",
 			},
 			curve.TableCurve{Breakpoints: []curve.Breakpoint{
-				{PreScaled: 0, Scaled: 0}, {PreScaled: 5, Scaled: 100},
+				{Raw: 0, Scaled: 0}, {Raw: 5, Scaled: 100},
 			}},
 		),
 		Entry("a polynomial",
@@ -241,7 +241,7 @@ var _ = Describe("Custom scales", func() {
 				}},
 			})
 			Expect(cfg.Inline.Scales).To(HaveExactElements(
-				HaveField("InputUnit", unit),
+				HaveField("RawUnit", unit),
 			))
 		},
 		Entry("in volts", false, "Volts"),
@@ -309,8 +309,8 @@ var _ = Describe("Custom scales", func() {
 					scale.InlineList{Scales: []scale.Inline{{
 						Channel:    "ao",
 						Curve:      &curve.Curve{Variant: expected},
-						InputUnit:  "Volts",
-						OutputUnit: "psi",
+						RawUnit:    "Volts",
+						ScaledUnit: "psi",
 					}}},
 				)))
 				Expect(cfg.Channels[0].Variant).
@@ -330,8 +330,8 @@ var _ = Describe("Custom scales", func() {
 					PreScaledUnits: v3.UnitsVolts, ScaledUnits: "psi",
 				},
 				curve.MapCurve{
-					PreScaled: spatial.ClosedBounds{Lower: 1, Upper: 5},
-					Scaled:    spatial.Endpoints{Lower: 500, Upper: 0},
+					Raw:    spatial.ClosedBounds{Lower: 1, Upper: 5},
+					Scaled: spatial.Endpoints{Lower: 500, Upper: 0},
 				},
 				spatial.ClosedBounds{Lower: 1, Upper: 5},
 			),
@@ -343,9 +343,9 @@ var _ = Describe("Custom scales", func() {
 					ScaledUnits:    "psi",
 				},
 				curve.TableCurve{Breakpoints: []curve.Breakpoint{
-					{PreScaled: 0, Scaled: 0},
-					{PreScaled: 5, Scaled: 100},
-					{PreScaled: 10, Scaled: 500},
+					{Raw: 0, Scaled: 0},
+					{Raw: 5, Scaled: 100},
+					{Raw: 10, Scaled: 500},
 				}},
 				spatial.ClosedBounds{Lower: 0, Upper: 10},
 			),

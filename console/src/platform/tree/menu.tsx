@@ -111,13 +111,23 @@ export const useMenu = ({
     // A selected node's own children do not count, since an action on the node carries
     // them along. Flat search results show both at the same depth.
     const contained = store.getContained(keys);
-    const top = Tree.getAllNodesOfMinDepth(
-      Tree.filterShape(state.shape, (key) => keys.includes(key) && !contained.has(key)),
+    const { keys: top } = Tree.filterShape(
+      state.shape,
+      (key) => keys.includes(key) && !contained.has(key),
     );
+    const ancestors = top.map((key) => store.getAncestors(key));
     const parents = unique.by(
-      top.map((key) => store.getAncestors(key)[0]),
+      ancestors.map(([parent]) => parent),
       (id) => resource.idToString(id),
     );
+    const ancestorKeys = ancestors.map((list) => new Set(resource.idToString(list)));
+    // The top is empty when each selected resource was deleted while the menu is open.
+    const ancestorID =
+      ancestors[0]?.find((id) =>
+        ancestorKeys.every((keys) => keys.has(resource.idToString(id))),
+      ) ?? root;
+    // A record that shows under several parents counts once, at its first node.
+    const topNodes = unique.by(top, (key) => resource.idToString(Store.parseKey(key)));
     // A record can show under several parents, so its ID gives the clicked node.
     const nodes = new Map(
       keys.map((key) => [resource.idToString(Store.parseKey(key)), key]),
@@ -134,8 +144,10 @@ export const useMenu = ({
       selection: {
         rootID: root,
         parentID: parents.length === 1 ? parents[0] : null,
+        ancestorID,
         ids,
-        top: Store.parseKeys(top),
+        top: topNodes.map(Store.parseKey),
+        topAncestors: topNodes.map((key) => store.getAncestors(key)),
       },
       state: { ...state, getResource },
       client,

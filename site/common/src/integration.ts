@@ -10,7 +10,14 @@
 import path from "node:path";
 
 import { layers, lyraLayers } from "@synnaxlabs/vite-plugin";
-import type { AstroIntegration, AstroUserConfig, HookParameters } from "astro";
+import type {
+  AstroIntegration,
+  AstroIntegrationLogger,
+  AstroUserConfig,
+  HookParameters,
+} from "astro";
+
+import { retryDownloads } from "./download";
 
 const ROUTES = ["favicon.ico", "favicon.svg", "robots.txt"];
 
@@ -27,10 +34,11 @@ const REPO = path.resolve(import.meta.dirname, "../../..");
  * Serves the favicons and the robots.txt that every Synnax site shares, and the
  * `/consent` route that the analytics banner asks. Adds the `client:interaction`
  * directive, which hydrates an island on its first click. Sets the Vite options every
- * site needs to build Lyra.
+ * site needs to build Lyra. Retries a CDN image that fails to download in a build.
  */
-export const integration = () =>
-  ({
+export const integration = () => {
+  const original = globalThis.fetch;
+  return {
     name: "@synnaxlabs/site-common",
     hooks: {
       "astro:config:setup": ({
@@ -77,5 +85,20 @@ export const integration = () =>
       }: Pick<HookParameters<"astro:config:done">, "injectTypes">) => {
         injectTypes({ filename: "types.d.ts", content: TYPES });
       },
+      // Astro downloads remote images with the global fetch and takes no other.
+      "astro:build:start": ({
+        logger,
+      }: {
+        logger: Pick<AstroIntegrationLogger, "warn">;
+      }) => {
+        globalThis.fetch = retryDownloads({
+          fetch: original,
+          warn: (message) => logger.warn(message),
+        });
+      },
+      "astro:build:generated": () => {
+        globalThis.fetch = original;
+      },
     },
-  }) satisfies AstroIntegration;
+  } satisfies AstroIntegration;
+};

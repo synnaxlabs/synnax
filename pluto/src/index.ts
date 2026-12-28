@@ -39,6 +39,7 @@ export { Project } from "@/project";
 export { Rack } from "@/rack";
 export { Ranger } from "@/ranger";
 export { Resource } from "@/resource";
+export { Retention } from "@/retention";
 export { Scale } from "@/scale";
 export { Schematic } from "@/schematic";
 export { Scope } from "@/scope";

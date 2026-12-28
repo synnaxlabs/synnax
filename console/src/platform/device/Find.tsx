@@ -223,37 +223,44 @@ const RackCard = ({
   devices,
   scanned,
   onConfigure,
-}: RackCardProps): ReactElement => (
-  <Pane.Pane>
-    <Pane.Header level="p">
-      <Header.Title weight={500} color={11}>
-        <Icon.Rack />
-        {r.name}
-      </Header.Title>
-      <Header.Actions>
-        {devices.length > 0 && (
-          <Text.Text level="small" color={9}>
-            {strings.count(devices.length, "device")}
-          </Text.Text>
-        )}
-        <PRack.StatusIndicator status={r.status} />
-      </Header.Actions>
-    </Pane.Header>
-    <ScannerState rack={r} scanner={scanner} name={name} ScanAction={ScanAction} />
-    {scanned && <ScanResult devices={devices} name={name} />}
-    {devices.map((d) => (
-      <DeviceItem
-        key={d.key}
-        device={d}
-        modelNames={modelNames}
-        onConfigure={onConfigure}
-      />
-    ))}
-    {devices.length === 0 && isScanning(r, scanner) && (
-      <State variant="loading" message={`Looking for ${name} hardware`} />
-    )}
-  </Pane.Pane>
-);
+}: RackCardProps): ReactElement => {
+  const unknown = Synnax.useUnknownStatus(r.status);
+  return (
+    <Pane.Pane>
+      <Pane.Header level="p">
+        <Header.Title weight={500} color={11}>
+          <Icon.Rack />
+          {r.name}
+        </Header.Title>
+        <Header.Actions>
+          {devices.length > 0 && (
+            <Text.Text level="small" color={9}>
+              {strings.count(devices.length, "device")}
+            </Text.Text>
+          )}
+          <PRack.StatusIndicator status={r.status} />
+        </Header.Actions>
+      </Pane.Header>
+      {unknown != null ? (
+        <State {...unknown} />
+      ) : (
+        <ScannerState rack={r} scanner={scanner} name={name} ScanAction={ScanAction} />
+      )}
+      {unknown == null && scanned && <ScanResult devices={devices} name={name} />}
+      {devices.map((d) => (
+        <DeviceItem
+          key={d.key}
+          device={d}
+          modelNames={modelNames}
+          onConfigure={onConfigure}
+        />
+      ))}
+      {unknown == null && devices.length === 0 && isScanning(r, scanner) && (
+        <State variant="loading" message={`Looking for ${name} hardware`} />
+      )}
+    </Pane.Pane>
+  );
+};
 
 interface ChecksProps {
   checks: string[];
@@ -300,9 +307,8 @@ const View = ({
 }: ViewProps): ReactElement => {
   const { key, name, title, icon, scanType, checks, location } = hardware;
   const allRacks = PRack.useResultMultiple({}).data;
-  const scope = allRacks?.find((r) => r.key === rackKey);
-  const running = allRacks?.some(Rack.isReady) === true;
-  const starting = running ? undefined : allRacks?.find(Rack.isStarting)?.status;
+  const unreachable = Synnax.useUnreachable();
+  const off = Rack.getOffReason(allRacks ?? [], { name, rack: rackKey, unreachable });
   const racks = allRacks?.filter(
     (r) => r.integrations.includes(key) && (rackKey == null || r.key === rackKey),
   );
@@ -350,17 +356,10 @@ const View = ({
             >
               <Icon.Tile>{icon}</Icon.Tile>
               <Text.Text level="p" weight={500} color={11}>
-                {scope != null
-                  ? `${scope.name} does not have ${name} enabled`
-                  : running
-                    ? `Your Driver is running, but ${name} is off`
-                    : (starting?.message ?? "No Driver is running")}
+                {off.message}
               </Text.Text>
               <Text.Text level="small" color={9}>
-                {scope != null || running
-                  ? `${name} is off when the Driver configuration disables it, or when the Driver's computer cannot run it. See the checks below.`
-                  : (starting?.description ??
-                    "Start the Synnax Driver on the computer the hardware connects to.")}
+                {off.description}
               </Text.Text>
             </Flex.Box>
           </Pane.Pane>

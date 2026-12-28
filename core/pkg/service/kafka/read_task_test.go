@@ -25,7 +25,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	distcontrol "github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -180,12 +179,11 @@ var _ = Describe("Read task", func() {
 			Topics: oneTopic(newTopic(), stampedRecords(ctx, data)),
 		})
 		start(ctx, dt, t)
-		Eventually(func() ([]distcontrol.State, error) {
-			return controlSvc.Retrieve(ctx, data.Key())
-		}).Should(ConsistOf(HaveField("Subject", And(
-			HaveField("Name", t.Name),
-			HaveField("Source", framer.SubjectReference(t.ResourceID())),
-		))))
+		Eventually(framerSvc.ControlStates).Should(ContainElement(SatisfyAll(
+			HaveField("Resource", data.Key()),
+			HaveField("Subject.Name", t.Name),
+			HaveField("Subject.Source", framer.SubjectReference(t.ResourceID())),
+		)))
 	})
 
 	It("Should write the fields of a text record", func(ctx SpecContext) {

@@ -15,7 +15,7 @@
     "name": "map that goes on past both points",
     "curve": {
       "type": "map",
-      "pre_scaled": { "lower": 0.5, "upper": 2.5 },
+      "raw": { "lower": 0.5, "upper": 2.5 },
       "scaled": { "lower": 0, "upper": 500 }
     },
     "readings": [0.5, 1.5, 2.5, 3.5, 0, null],
@@ -25,7 +25,7 @@
     "name": "map that falls",
     "curve": {
       "type": "map",
-      "pre_scaled": { "lower": 0, "upper": 10 },
+      "raw": { "lower": 0, "upper": 10 },
       "scaled": { "lower": 100, "upper": -100 }
     },
     "readings": [0, 2.5, 10, 12],
@@ -36,9 +36,9 @@
     "curve": {
       "type": "table",
       "breakpoints": [
-        { "pre_scaled": 0, "scaled": 0 },
-        { "pre_scaled": 1, "scaled": 20 },
-        { "pre_scaled": 4, "scaled": 50 }
+        { "raw": 0, "scaled": 0 },
+        { "raw": 1, "scaled": 20 },
+        { "raw": 4, "scaled": 50 }
       ]
     },
     "readings": [-1, 0, 0.5, 1, 2.5, 4, 9, null],
@@ -49,9 +49,9 @@
     "curve": {
       "type": "table",
       "breakpoints": [
-        { "pre_scaled": -2, "scaled": 8 },
-        { "pre_scaled": 0, "scaled": -8 },
-        { "pre_scaled": 2, "scaled": 8 }
+        { "raw": -2, "scaled": 8 },
+        { "raw": 0, "scaled": -8 },
+        { "raw": 2, "scaled": 8 }
       ]
     },
     "readings": [-3, -1, 0, 1, 3],

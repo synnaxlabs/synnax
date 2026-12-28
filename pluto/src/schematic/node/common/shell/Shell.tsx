@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
+import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import type { location } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
@@ -15,6 +16,7 @@ import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
 import { Indicator } from "@/schematic/node/common/indicator";
 import { Label } from "@/schematic/node/common/label";
+import { Places } from "@/schematic/node/common/places";
 import type { NodeProps } from "@/schematic/node/spec";
 
 type ShellConfig = Pick<schematic.LabeledConfig, "label" | "places">;
@@ -25,7 +27,7 @@ export interface ShellProps
       NodeProps<ShellConfig>,
       "nodeKey" | "name" | "onNameChange" | "onConfigChange" | "selected" | "config"
     >,
-    Partial<Indicator.BadgesProps> {
+    Partial<Indicator.Problems> {
   /** grid is how the body turns, resizes, and holds its items. */
   grid?: Omit<
     Grid.GridProps,
@@ -52,30 +54,41 @@ export const Shell = ({
   selected,
   config: { label, places },
   grid,
-  stale = false,
-  unknown,
+  stale = [],
+  unknown = [],
   deleted = false,
-  labelLocation,
+  labelLocation = "top",
   leading,
   children,
-}: ShellProps): ReactElement => (
-  <Grid.Grid
-    {...grid}
-    nodeKey={nodeKey}
-    editable={selected}
-    places={places}
-    onPlacesChange={onConfigChange}
-  >
-    {leading}
-    <Label.Label
-      config={label}
-      name={name}
-      onChange={onConfigChange}
-      onNameChange={onNameChange}
-      location={labelLocation}
-    />
-    <Indicator.Corner stale={stale} unknown={unknown} />
-    {deleted && <Deleted.Item />}
-    {children}
-  </Grid.Grid>
-);
+}: ShellProps): ReactElement => {
+  // A symbol draws again on each live value, so the label keeps its problems until one
+  // changes.
+  const problems = useMemoDeepEqual({ stale, unknown });
+  const indicated = Indicator.isShown(problems);
+  const named = Label.drawnText(label, name) !== "";
+  const inside = Places.isLabelInside(places, labelLocation, grid?.allowCenter);
+  return (
+    <Grid.Grid
+      {...grid}
+      nodeKey={nodeKey}
+      editable={selected}
+      places={places}
+      onPlacesChange={onConfigChange}
+    >
+      {leading}
+      <Label.Label
+        config={label}
+        name={name}
+        onChange={onConfigChange}
+        onNameChange={onNameChange}
+        location={labelLocation}
+      >
+        {indicated && !inside && <Indicator.Named {...problems} />}
+      </Label.Label>
+      {indicated && named && inside && <Indicator.Named {...problems} beside="body" />}
+      {indicated && !named && <Indicator.Unnamed {...problems} />}
+      {deleted && <Deleted.Item />}
+      {children}
+    </Grid.Grid>
+  );
+};

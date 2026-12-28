@@ -98,8 +98,8 @@ func (s *Service) liftScales(
 	}
 	return s.scales.LiftInline(ctx, snap, ins, s.channels, task, &scale.InlineList{
 		Scales: lo.Map(list.Scales, func(in scale.Inline, _ int) scale.Inline {
-			in.InputUnit = unitSymbol(in.InputUnit)
-			in.OutputUnit = unitSymbol(in.OutputUnit)
+			in.RawUnit = unitSymbol(in.RawUnit)
+			in.ScaledUnit = unitSymbol(in.ScaledUnit)
 			return in
 		}),
 	}, inputs)

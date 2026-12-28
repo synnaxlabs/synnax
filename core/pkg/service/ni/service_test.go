@@ -538,10 +538,10 @@ var _ = Describe("Service", func() {
 				store func() config.Store,
 				typ, unit, message string,
 			) {
-				set(ctx, unit, "input_unit")
+				set(ctx, unit, "raw_unit")
 				key := create(ctx, store(), port(typ, false))
 				Expect(store().Check(ctx, db, key)).To(Succeed())
-				set(ctx, "psi", "input_unit")
+				set(ctx, "psi", "raw_unit")
 				Expect(store().Check(ctx, db, key)).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(message)),
