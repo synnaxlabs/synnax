@@ -51,6 +51,7 @@ import (
 func (c core) applyTree(ctx SpecContext, dir string) []session.Unit {
 	GinkgoHelper()
 	c.createSecret(ctx, "PLC password", "hunter2")
+	c.createSecret(ctx, "pagerduty alert routing key", "0123456789abcdef")
 	stand := c.createProject(ctx, "Stand 3")
 	units := []session.Unit{
 		{Files: map[string]string{}, Commit: firstCommit},
