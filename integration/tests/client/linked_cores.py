@@ -17,6 +17,7 @@ from threading import Event
 from uuid import uuid4
 
 import numpy as np
+from websockets.exceptions import ConnectionClosedError
 
 import synnax as sy
 from framework import cores
@@ -162,7 +163,7 @@ class _LinkedCores(TestCase):
                 link.Link(
                     name="Toward the person",
                     route=link.DialRoute(
-                        address=address, transport=plaintext, serve=True
+                        address=address, transport=plaintext, two_way=True
                     ),
                     secret=self._key(near, host, far),
                 )
@@ -280,10 +281,8 @@ class _Faults(_LinkedCores):
             self._break("hang_near", client, self.near.stall, self.near.resume)
             self._break("hang_far", client, self.far.stall, self.far.resume)
             self._break("cut_far", client, self.far.sever, self.far.restore)
-            self._check_logins(1)
-            with client.open_streamer(VALVE):
-                self._log_out()
-                self._check_logins(0)
+            self._check_logins()
+            self._check_log_out(client)
         with self._open() as client:
             middle = self._cores[1]
             self._break("kill_middle", client, middle.kill, middle.start)
@@ -314,23 +313,31 @@ class _Faults(_LinkedCores):
             s.scope is not None and ", through " in s.scope.name for s in sessions
         )
 
-    def _check_logins(self, want: int) -> None:
-        """Fails unless the person has want sessions on each Core of the way."""
+    def _check_logins(self) -> None:
+        """Fails unless the person has one session on each Core of the way."""
         counts: list[int] = []
 
         def right() -> bool | None:
             counts[:] = [self._logins(*guest) for guest in self._guests]
-            return counts == [want, want] or None
+            return counts == [1, 1] or None
 
         if not sy.poll(right, timeout=CONNECT_TIMEOUT, interval=0.1):
-            self.fail(f"The person has {counts} sessions in place of {want} on each")
+            self.fail(f"The person has {counts} sessions in place of 1 on each")
 
-    def _log_out(self) -> None:
-        """Ends the session of the person at Core C."""
+    def _check_log_out(self, client: sy.Synnax) -> None:
+        """Ends the session of the person at Core C. Fails unless that ends what they
+        stream from Core A."""
+        # Not in a with statement: the close of a stream that was cut raises.
+        streamer = client.open_streamer(VALVE)
         own = self.c.auth.session
         assert own is not None
         sessions = self.c.auth.sessions.retrieve([own.subject])
         self.c.auth.sessions.delete(*[s.key for s in sessions if s.key != own.key])
+        try:
+            streamer.read(timeout=CONNECT_TIMEOUT)
+        except ConnectionClosedError:
+            return
+        self.fail("A stream went on after the person logged out")
 
 
 class LinkedCoresDial(_Faults):
