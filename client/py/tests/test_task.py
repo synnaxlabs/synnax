@@ -23,6 +23,7 @@ from tests.channel import create_stored
 from tests.conftest import HOST, PORT
 from tests.driver import Driver, read_command, read_commands, set_reply
 from tests.rack import create_silent_racks
+from tests.test_labjack_device import new_device
 from tests.user import create_user
 from x import filter, net
 from x.strings import random_name
@@ -181,6 +182,18 @@ class TestTaskClient:
         assert task.internal
         assert client.tasks.retrieve(key=task.key).internal
 
+    def test_ignore_tares(self, client: sy.Synnax) -> None:
+        """Should create a task with no tares, since only its Driver writes them."""
+        ch = create_stored(client, sy.DataType.FLOAT64)
+        tare = sy.task.Tare(
+            channel=ch.key, offset=0.4, input="in", time=sy.TimeStamp.now()
+        )
+        task = client.tasks.create(
+            sy.Task(name=f"test {uuid4()}", type="pagerduty_alert", tares=[tare])
+        )
+        assert task.tares == []
+        assert client.tasks.retrieve(key=task.key).tares == []
+
     def test_rename(
         self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
     ) -> None:
@@ -272,6 +285,24 @@ class TestTaskClient:
         create_using(create_icd())
         res = client.tasks.retrieve(icds=[used.key])
         assert {t.key for t in res} == {first.key, second.key}
+
+    def test_retrieve_by_devices(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should keep only the tasks whose config uses one of the given devices."""
+
+        def create_reading() -> tuple[sy.labjack.device.Device, sy.Task]:
+            device = client.labjack.devices.create(new_device(rack))
+            task = client.tasks.create(
+                name=f"Read {uuid4()}",
+                type="labjack_read",
+                rack=rack.key,
+                config={"device": str(device.key)},
+            )
+            return device, task
+
+        left, on_left = create_reading()
+        create_reading()
+        res = client.tasks.retrieve(devices=[sy.labjack.device.resource_id(left.key)])
+        assert [t.key for t in res] == [on_left.key]
 
     def test_retrieve_without_status(self, client: sy.Synnax) -> None:
         """Should leave the status unset when it is not asked for."""
@@ -499,7 +530,7 @@ class TestTaskClient:
 
         assert_eventually(check)
 
-    def test_execute_command_sync(self, client: sy.Synnax) -> None:
+    def test_execute_command_sync(self, client: sy.Synnax, rack: sy.Rack) -> None:
         t = Driver(
             _reply_to_next_command,
             client,
@@ -507,8 +538,12 @@ class TestTaskClient:
             "Command executed.",
             "",
         )
-        tsk = client.tasks.create(name=f"test {uuid4()}", type="pagerduty_alert")
-        tsk.execute_command_sync("test", args={"key": "value"})
+        tsk = client.tasks.create(
+            name=f"test {uuid4()}", type="pagerduty_alert", rack=rack.key
+        )
+        status = tsk.execute_command_sync("test", args={"key": "value"})
+        assert status.variant == sy.status.VARIANT_SUCCESS
+        assert status.message == "Command executed."
         t.join()
 
     def test_execute_command_sync_timeout_is_a_deadline(
@@ -649,12 +684,14 @@ class TestTaskClient:
         t.join()
 
     def test_stop_returns_when_the_stop_status_carries_an_error(
-        self, client: sy.Synnax
+        self, client: sy.Synnax, rack: sy.Rack
     ) -> None:
         """stop() returns on an error status, which carries an earlier error of the
         task."""
         tsk = sy.pagerduty.AlertTask(
-            client.tasks.create(name=f"test {uuid4()}", type="pagerduty_alert")
+            client.tasks.create(
+                name=f"test {uuid4()}", type="pagerduty_alert", rack=rack.key
+            )
         )
         t = Driver(
             _reply_to_next_command,
@@ -680,6 +717,57 @@ class TestTaskClient:
             _reply_to_next_command, client, sy.status.VARIANT_SUCCESS, "Done", ""
         )
         getattr(tsk, command)(timeout=5)
+        t.join()
+
+    @pytest.mark.parametrize("command", ["tare", "clear_tare"])
+    @pytest.mark.parametrize("channels", [[], [1048577, 1048578]])
+    def test_tare_sends_the_channels_and_waits_for_the_driver(
+        self,
+        client: sy.Synnax,
+        silent_rack: sy.Rack,
+        command: str,
+        channels: list[int],
+    ) -> None:
+        """tare() and clear_tare() send the keys of the channels, none for all of them,
+        and return when the driver sends a success status."""
+        tsk = sy.modbus.ReadTask(
+            client.tasks.create(
+                name=f"test {uuid4()}", type="modbus_read", rack=silent_rack.key
+            )
+        )
+        received: list[sy.task.Command] = []
+
+        def reply(ready: threading.Event) -> None:
+            received.append(read_command(client, ready))
+            set_reply(client, received[0], sy.status.VARIANT_SUCCESS, "Tared", "")
+
+        t = Driver(reply)
+        getattr(tsk, command)(channels, timeout=5)
+        t.join()
+        [cmd] = received
+        assert cmd.type == command
+        assert cmd.args == {"keys": channels}
+
+    @pytest.mark.parametrize("command", ["tare", "clear_tare"])
+    def test_tare_raises_when_the_driver_refuses_it(
+        self, client: sy.Synnax, silent_rack: sy.Rack, command: str
+    ) -> None:
+        """tare() and clear_tare() raise the error status that the driver sends."""
+        tsk = sy.modbus.ReadTask(
+            client.tasks.create(
+                name=f"test {uuid4()}", type="modbus_read", rack=silent_rack.key
+            )
+        )
+        t = Driver(
+            _reply_to_next_command,
+            client,
+            sy.status.VARIANT_ERROR,
+            "Failed to tare",
+            "The task is not running.",
+        )
+        with pytest.raises(RuntimeError) as err:
+            getattr(tsk, command)(timeout=5)
+        assert str(err.value) == "Failed to tare: The task is not running."
         t.join()
 
     def test_execute_command_sync_ends_when_no_final_status_follows_a_loading_reply(

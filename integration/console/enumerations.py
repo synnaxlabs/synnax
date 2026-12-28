@@ -19,7 +19,7 @@ from console.color import pick as pick_color
 from console.layout import LayoutClient
 from synnax import enumeration
 
-_ITEM_SELECTOR = ".console-enumeration-settings__item"
+_ITEM_SELECTOR = ".console-collection-table__item"
 _NAME_LABEL = re.compile(r"^Name \d+$")
 _SEARCH_PLACEHOLDER = "Search enumerations"
 _POLL_MS = 100

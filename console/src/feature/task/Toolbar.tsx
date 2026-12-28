@@ -199,8 +199,10 @@ const TaskListItem = ({
   const details = task_?.status?.details;
   let variant = Connection.useKnownStatus(task_?.status)?.variant;
   const icon = getIcon(task_?.type ?? "");
-  const isLoading = task_?.status?.variant === "loading";
   const isRunning = details?.running === true;
+  // A deploy of a running task leaves Stop enabled, which cancels the deploy.
+  const isDeploying = PlatformTask.useDeploys().isActive(itemKey) && !isRunning;
+  const isLoading = task_?.status?.variant === "loading" || isDeploying;
   const isDrifted = task_ != null && task.drifted(task_.payload);
   const config = task_?.config;
   const dataSaving =

@@ -230,9 +230,7 @@ class NIAnalogReadScaled(NIAnalogReadTaskCase):
                 )
             )
 
-            # Execute tare on all channels (async — tare doesn't send an ACK)
-            self.tsk._internal.execute_command("tare", args={"keys": channel_keys})
-            self.log("  Tare command sent")
+            self.tsk.tare(channel_keys)
 
             largest = max(channel_keys, key=lambda k: abs(pre_avgs[k]))
             with self.client.open_streamer([largest]) as streamer:

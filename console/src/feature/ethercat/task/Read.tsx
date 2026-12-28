@@ -314,7 +314,9 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
 };
 
 const useRedeployTooltip = () =>
-  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(path.config.channels)));
+  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(path.config.channels)), {
+    deploysDevice: true,
+  });
 
 export const Read = Task.wrapForm({
   Properties,
@@ -323,5 +325,6 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "ethercat_read",
   onConfigure,
+  inputs: ({ channels }) => Task.readInputs(channels),
   useRedeployTooltip,
 });

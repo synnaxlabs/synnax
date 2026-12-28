@@ -502,7 +502,9 @@ later. A reader sees only the commits of projects that they can retrieve.
 
 At attach, the Core warns when a deployed task or Arc program differs from its commit.
 It also warns for each unit that has no stored commit, or whose records differ from it,
-as they do before a push.
+as they do before a push. An attach waits at most 4 s for the Git host, because the
+Python client gives up on a request after 5 s. A Core that follows no repository has
+nowhere to fetch a commit from, so it does not warn of one that it lacks.
 
 The Console opens an old version read-only from the Core's repository, with the shared
 records as they were. A channel renamed since then is found by following each rename
@@ -519,9 +521,9 @@ Console edits and keeps them. A restored record gets a new key, a channel includ
 (§6.16). Running tasks change only on a deploy. Old files lift through every later
 format migration.
 
-At attach, the Core fetches each commit that it does not hold and keeps a Git ref to it,
-so a later squash merge or a deleted branch does not lose it. The attach warns when it
-cannot fetch one.
+At attach, the Core fetches each commit that it does not hold. It never deletes a Git
+object, so a later squash merge or a deleted branch does not lose the commit. The attach
+warns when it cannot fetch one.
 
 ### 4.7 Git in the Core
 
@@ -548,11 +550,14 @@ Milestone 2 adds a Git repository to the Core.
   because an open one stops every other metadata write. So a fetch, a pull, or a push
   does its network work first. The transaction that then moves the ref checks that the
   ref is still where the work read it, and the work starts again if not. After a few
-  attempts it stops, and the Core raises a status that names the ref. A commit starts
-  from the tree at the head of the branch and replaces only the files that the person
-  checked. So two teams that commit at the same moment make two commits in order.
+  attempts it stops, and the Core raises a status that names the ref. The last
+  transaction of a push does not start again, because the host has the commits by then.
+  It moves each ref that is still where the push read it. A commit starts from the tree
+  at the head of the branch and replaces only the files that the person checked. So two
+  teams that commit at the same moment make two commits in order.
 - **Fetch**: The Core fetches about every 60 s to show new commits for each unit. A
-  fetch changes no records and no running tasks.
+  fetch changes no records and no running tasks. It stores the commits of a download
+  last, so a commit that the Core holds always has its files.
 - **Behind**: After its start, a fetch, or an apply, the Core compares the files of each
   unit at its stored commit with the followed branch. A hidden file and a file that is
   not JSON, such as a README, do not count at the top of a unit, because an apply passes
@@ -576,14 +581,14 @@ Milestone 2 adds a Git repository to the Core.
   other change to the unit since the stored one. For a unit with no stored commit, this
   holds when the branch had no files of the unit. A range attached next then holds it.
   In every other case the stored commit stays: before the push, while a pull request is
-  open, and when the branch held another change. The next pull then keeps the Console
-  edits that are not on the branch, since only the Core changed them. It finds the
-  merged ones equal, so they do not conflict. If the stored commit moved before the
-  merge, that pull would undo the edits.
+  open, when the branch held another change, and when the answer of the host to a push
+  was lost. The next pull then keeps the Console edits that are not on the branch, since
+  only the Core changed them. It finds the merged ones equal, so they do not conflict.
+  If the stored commit moved before the merge, that pull would undo the edits.
 - **Review**: Review happens in pull requests on the Git host. The Core adds no approval
   step.
 - **Stored commits**: The Core stores commit hashes, never branch names. So it never
-  rewrites a commit, and it keeps a ref to each commit that it stores.
+  rewrites a commit. It never deletes a Git object, so a stored commit needs no ref.
 
 ## 5 Implementation phases
 
@@ -634,7 +639,7 @@ a tree from the last stable release.
 | 23    | Connect the Core to a Git host with a scoped credential   | `schemas/synnax`, `core/pkg/service/git/remote`, `core/pkg/api/git/remote`, `client/ts`, `client/py`                                                                                           | 22                           |
 | 24    | Show how far each unit is behind Git                      | `core/pkg/service/git`, `core/pkg/service/commit`, `core/pkg/api`, `schemas/synnax`, `client/ts`, `client/py`, `console/src`                                                                   | 23                           |
 | 25    | Pull a unit through the plan in the Console               | `console/src`, `core/pkg/api/imex`                                                                                                                                                             | 24                           |
-| 26    | Commit and push changed records from the Console          | `core/pkg/service/git`, `console/src`                                                                                                                                                          | 23                           |
+| 26    | Commit and push changed records from the Console          | `schemas/synnax`, `core/pkg/service/git`, `core/pkg/api`, `client/ts`, `client/py`, `console/src`                                                                                              | 23                           |
 | 27    | Attach the commit of every unit to a range                | `schemas/synnax/ranger.oracle`, `core/pkg/service/ranger`, `console/src`                                                                                                                       | 17, 23                       |
 | 28    | Open and restore an old version                           | `core/pkg/service/git`, `core/pkg/service/imex`, `core/pkg/service/channel`, `console/src`                                                                                                     | 25, 26, 27                   |
 

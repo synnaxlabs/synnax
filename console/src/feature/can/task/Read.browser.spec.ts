@@ -7,19 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { can } from "@synnaxlabs/client";
+import { type bus, can, icd } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
-import { assertDefined } from "@synnaxlabs/x/testutil";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { CAN } from "@/feature/can";
 import { createBus, createBusRack } from "@/feature/can/testutil";
-import { expectRefused, typeText } from "@/platform/icd/testutil";
+import { createEntry, expectRefused, typeText } from "@/platform/icd/testutil";
 import {
   awaitEditableForm,
   clickListButton,
+  deployAndAwaitTask,
   findDetailsButton,
   preloadForms,
   renderTaskFormTab,
@@ -31,29 +32,38 @@ const client = createTestClient();
 
 const NO_CAN_ID = "Message has no CAN identifier";
 
-/** The key of the task that the last call to addEntry opened. */
+/** The key of the task that the last call to renderRead opened. */
 let taskKey = "";
+
+/** Opens a new CAN read task with entries on a new bus with props. */
+const renderRead = async (
+  props: Partial<can.bus.New> = {},
+  entries: bus.ReadEntry[] = [],
+) => {
+  const dev = await createBus(client, (await createBusRack(client)).key, props);
+  const draft = await client.tasks.create(
+    {
+      name: `read task ${id.create()}`,
+      type: CAN.Task.READ_TYPE,
+      config: CAN.Task.READ_SCHEMAS.config.parse({ device: dev.key, entries }),
+    },
+    CAN.Task.READ_SCHEMAS,
+  );
+  taskKey = draft.key;
+  const { container } = await renderTaskFormTab(CAN.Task.FORMS[CAN.Task.READ_TYPE], {
+    client,
+    taskKey: draft.key,
+  });
+  await awaitEditableForm();
+  return { container, dev };
+};
 
 /**
  * Opens a new CAN read task on a bus with props, adds an entry, and returns the entry's
  * tree item.
  */
 const addEntry = async (props: Partial<can.bus.New> = {}): Promise<HTMLElement> => {
-  const dev = await createBus(client, (await createBusRack(client)).key, props);
-  const draft = await client.tasks.create(
-    {
-      name: `read task ${id.create()}`,
-      type: CAN.Task.READ_TYPE,
-      config: CAN.Task.READ_SCHEMAS.config.parse({ device: dev.key, entries: [] }),
-    },
-    CAN.Task.READ_SCHEMAS,
-  );
-  taskKey = draft.key;
-  await renderTaskFormTab(CAN.Task.FORMS[CAN.Task.READ_TYPE], {
-    client,
-    taskKey: draft.key,
-  });
-  await awaitEditableForm();
+  const { dev } = await renderRead(props);
   await clickListButton("Add entry");
   return await screen.findByRole("treeitem", { name: new RegExp(dev.name) });
 };
@@ -69,6 +79,32 @@ const awaitRequest = async () =>
   });
 
 describe("CAN read task form", () => {
+  it("should start after an edit of the bus in the same session", async () => {
+    const payload = icd.binaryPayloadZ.parse({
+      format: "binary",
+      identifier: { type: "can", id: 0x100 },
+      fields: [icd.binaryFieldZ.parse({ name: "pressure", kind: "unsigned" })],
+    });
+    const { container, dev } = await renderRead({}, [
+      await createEntry(client, payload),
+    ]);
+    await client.can.buses.dispatch(
+      dev.key,
+      can.bus.set({ path: ["name"], value: uniqueName("can_bus") }),
+    );
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      taskKey,
+      CAN.Task.READ_SCHEMAS,
+    );
+    const { channel } = config.entries[0].messages[0].bindings[0];
+    const { reads } = await client.can.buses.retrieve({ key: dev.key });
+    expect(
+      Object.values(reads).flatMap(({ channels }) => Object.values(channels)),
+    ).toEqual([channel]);
+  });
+
   it("should make a request from a typed CAN ID and bytes", async () => {
     await addEntry();
     await typeText(/^Add request bytes/, "7df#02 01 0D");

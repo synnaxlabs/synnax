@@ -36,7 +36,7 @@ describe("Hardware Task Types", () => {
       stateChannelName: z.string().default(""),
     });
     const ZERO_CHANNEL = { disabled: false, key: "" };
-    const ZERO_READ_CHANNEL = { ...ZERO_CHANNEL, ...Task.READ_CHANNEL_OVERRIDE };
+    const ZERO_READ_CHANNEL = { ...ZERO_CHANNEL, channel: 0, name: "" };
     const ZERO_WRITE_CHANNEL = { ...ZERO_CHANNEL, ...Task.WRITE_CHANNEL_OVERRIDE };
     const channelsArrayZ = z.array(channelZ).check(Task.validateChannels);
     const readChannelsArrayZ = z.array(readChannelZ).check(Task.validateReadChannels);

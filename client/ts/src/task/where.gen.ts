@@ -13,6 +13,7 @@ import * as z from "zod";
 
 import { project } from "@/project";
 import { rack } from "@/rack";
+import { resource } from "@/resource";
 import {
   type Cursor,
   keyZ,
@@ -28,7 +29,7 @@ import {
 export type Lines = filter.Lines<
   Payload,
   Where,
-  "onRack" | "arcs" | "icds" | "projects"
+  "onRack" | "arcs" | "icds" | "devices" | "projects"
 >;
 
 const matcher = /* @__PURE__ */ filter.createMatcher<
@@ -75,6 +76,8 @@ const inputsShape = {
   arcs: filter.listInputZ(z.uuid()).exactOptional(),
   /** icds matches the tasks that use any of the ICDs with the given keys. */
   icds: filter.listInputZ(z.uuid()).exactOptional(),
+  /** devices matches the tasks that use any of the given devices. */
+  devices: filter.listInputZ(resource.idZ).exactOptional(),
   /** projects matches the tasks in any of the given projects. */
   projects: filter.listInputZ(project.keyZ).exactOptional(),
 };
@@ -121,6 +124,7 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
         "internal",
         "arcs",
         "icds",
+        "devices",
         "projects",
       ]),
     );

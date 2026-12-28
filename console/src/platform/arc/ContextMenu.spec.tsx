@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type arc, type Synnax as Client, task } from "@synnaxlabs/client";
+import { type arc, type Synnax, task } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -25,7 +25,7 @@ const client = createTestClient();
 const roles = new RoleClients(client);
 
 // Only the keys reach the menu, as from a surface that holds no Arc.
-const renderMenu = async (a: arc.Arc, as: Client = client): Promise<void> => {
+const renderMenu = async (a: arc.Arc, as: Synnax = client): Promise<void> => {
   await renderResourceMenu(<Arc.ContextMenu keys={[a.key]} onRename={() => {}} />, {
     client: as,
   });

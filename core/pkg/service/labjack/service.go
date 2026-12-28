@@ -65,12 +65,15 @@ type ServiceConfig struct {
 	// record of each scale that an old config held for a channel. A record takes the
 	// name of its task when Channel is nil.
 	//
-	// [REQUIRED when Legacy is set]
+	// [REQUIRED] when Legacy is set.
 	Channel *channel.Service
 	// Scale stores the scales that read channels use.
 	//
 	// [REQUIRED]
 	Scale *scale.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -212,8 +215,8 @@ func (s *Service) readServiceConfig(
 		SetEntryKey:     (*ReadConfig).SetKey,
 		PatchEntry:      (*ReadConfig).Patch,
 		HashEntry:       (*ReadConfig).HashContent,
-		HashReferences:  s.hashScales(scaledInputs),
-		CheckReferences: s.checkScales(scaledInputs),
+		HashReferences:  s.scales.HashReferences(scaledInputs),
+		CheckReferences: s.scales.CheckReferences(scaledInputs),
 		HashedTables:    scale.HashedTables(),
 		ResolveEntry: func(
 			ctx context.Context,
@@ -329,8 +332,8 @@ func (s *Service) writeServiceConfig(
 		SetEntryKey:     (*WriteConfig).SetKey,
 		PatchEntry:      (*WriteConfig).Patch,
 		HashEntry:       (*WriteConfig).HashContent,
-		HashReferences:  s.hashScales(scaledOutputs),
-		CheckReferences: s.checkScales(scaledOutputs),
+		HashReferences:  s.scales.HashReferences(scaledOutputs),
+		CheckReferences: s.scales.CheckReferences(scaledOutputs),
 		HashedTables:    scale.HashedTables(),
 		ValidateEntry:   (*WriteConfig).Validate,
 	}

@@ -19,10 +19,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
-	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -35,7 +35,7 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 		db       *gorp.DB
 		channels *channel.Service
 		groups   *group.Service
-		rules    *cleanup.Service
+		rules    *retention.Service
 		svc      *tree.Service
 	)
 	BeforeAll(func(ctx SpecContext) {
@@ -57,11 +57,11 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 			},
 		}))
 		channels = openChannels(ctx, node, db, groups)
-		rules = MustOpen(cleanup.OpenService(ctx, cleanup.ServiceConfig{DB: db}))
+		rules = MustOpen(retention.OpenService(ctx, retention.ServiceConfig{DB: db}))
 		svc = MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
 			Channel:     channels,
 			Group:       groups,
-			Cleanup:     rules,
+			Retention:   rules,
 			RecordOf:    recordOf,
 			DB:          db,
 			TextHolders: map[resource.Type]tree.TextHolder{},
