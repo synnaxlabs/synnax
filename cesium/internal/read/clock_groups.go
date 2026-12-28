@@ -134,7 +134,7 @@ func groupKeys[ID comparable](
 // tr, in memory or in parts, or of all of its segments when tr is zero. A part that it
 // cannot read goes to the error handler, and the clocks of key in parts stay out.
 func clocksIn(e *store.Engine, key channel.Key, tr telem.TimeRange) []channel.Key {
-	ch := e.State.Channel(key)
+	ch := e.LoadChannel(key)
 	if ch == nil || (!tr.IsZero() && tr.Start == tr.End) {
 		return nil
 	}

@@ -1132,17 +1132,19 @@ func (e *Engine) NextPointer(
 	from telem.TimeStamp,
 ) (state.Ref, bool, error) {
 	ch := e.State.Channel(key)
+	if ch != nil && ch.PartedLast >= from {
+		count := e.Register()
+		defer e.Unregister(count)
+		ch = e.LoadChannel(key)
+	}
 	if ch == nil || ch.Last() < from {
 		return state.Ref{}, false, nil
 	}
-	if ch.PartedLast < from {
-		next, ok := nextHeld(ch, from)
-		return next, ok, nil
+	next, found := nextHeld(ch, from)
+	if ch.Oldest == 0 || ch.PartedLast < from {
+		return next, found, nil
 	}
-	count := e.Register()
-	defer e.Unregister(count)
-	_, next, ok, err := e.loadNext(key, from)
-	return next, ok, err
+	return e.Ckpt.Cache().Next(ch, from, next)
 }
 
 // PartAfter confirms a possible backfill against parts alone. A failed read goes to the
@@ -1168,26 +1170,6 @@ func (e *Engine) LoadChannel(key channel.Key) *state.Channel {
 	var chs [1]*state.Channel
 	e.State.Load([]channel.Key{key}, chs[:])
 	return chs[0]
-}
-
-// loadNext searches both the retained pointers and the parts under the caller's count.
-func (e *Engine) loadNext(
-	key channel.Key,
-	from telem.TimeStamp,
-) (*state.Channel, state.Ref, bool, error) {
-	ch := e.LoadChannel(key)
-	if ch == nil || ch.Last() < from {
-		return ch, state.Ref{}, false, nil
-	}
-	next, found := nextHeld(ch, from)
-	if ch.Oldest == 0 || ch.PartedLast < from {
-		return ch, next, found, nil
-	}
-	next, found, err := e.Ckpt.Cache().Next(ch, from, next)
-	if err != nil {
-		return nil, state.Ref{}, false, err
-	}
-	return ch, next, found, nil
 }
 
 // nextHeld returns the pointer that NextPointer returns, of those of the segments that
