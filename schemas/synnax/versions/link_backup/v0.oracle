@@ -1,0 +1,38 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/link/v0"
+import "schemas/synnax/versions/task/v5"
+import "schemas/x/versions/telem/v0"
+
+TaskConfig struct extends task.StartConfig {
+    link     link.Key             {
+        @doc value """
+            is the link to the Core whose backups this Core keeps. A link has at most
+            one backup task.
+        """
+    }
+    interval telem.TimeSpan = 24h {
+        @doc value    "is the time from the start of one backup to the next."
+        @validate min 1h
+    }
+    keep     uint32 = 7           {
+        @doc value    "is the number of backups to keep. A new one replaces the oldest."
+        @validate min 1
+    }
+
+    @doc value  """
+        configures a link backup task, which keeps the newest backups of a linked Core
+        on this one.
+    """
+    @go entry   "link_backup_config"
+    @go imex    body
+    @go marshal
+    @go migrate
+}

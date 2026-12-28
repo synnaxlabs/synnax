@@ -79,18 +79,8 @@ func (c checkpoints) path() string {
 // The check reserves nothing, so it cannot see what other writes take during the
 // backup.
 func (c checkpoints) checkRoom() error {
-	usage, err := c.kvFS.GetDiskUsage(c.kvFS.PathJoin(c.cfg.Dirname, kvDir))
-	if errors.Is(err, vfs.ErrUnsupported) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	needed := diskReserve(c.cfg, usage) + c.db.Metrics().DiskSpaceUsage()
-	if usage.AvailBytes < needed {
-		return backupRoomError{needed: needed, available: usage.AvailBytes}
-	}
-	return nil
+	dir := c.kvFS.PathJoin(c.cfg.Dirname, kvDir)
+	return checkRoom(c.cfg, c.kvFS, dir, c.db.Metrics().DiskSpaceUsage())
 }
 
 func (c checkpoints) write(ctx context.Context, w io.Writer) error {

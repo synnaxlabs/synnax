@@ -82,6 +82,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
+	linkbackup "github.com/synnaxlabs/synnax/pkg/service/link/backup"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/logix"
 	"github.com/synnaxlabs/synnax/pkg/service/metrics"
@@ -350,6 +351,9 @@ type Layer struct {
 	Project *project.Service
 	// Link stores the links of this Core to other Cores.
 	Link *link.Service
+	// LinkBackup keeps the backups of linked Cores, and owns the stored configuration
+	// records of the link_backup task type.
+	LinkBackup *linkbackup.Service
 	// Commit is for working with the commit that each unit last applied.
 	Commit *commit.Service
 	// RangeConfiguration attaches the configuration of the Core to ranges.
@@ -1789,12 +1793,20 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.File) {
 		return nil, err
 	}
+	if l.LinkBackup, err = linkbackup.OpenService(ctx, linkbackup.ServiceConfig{
+		Instrumentation: cfg.Child("link_backup"),
+		DB:              cfg.Distribution.DB,
+		Storage:         cfg.Storage,
+	}); !ok(err, l.LinkBackup) {
+		return nil, err
+	}
 	configStores := slices.Concat(
 		l.NI.Stores(), l.OPCUA.Stores(), l.LabJack.Stores(), l.Modbus.Stores(),
 		l.EtherCAT.Stores(), l.HTTP.Stores(), l.Kafka.Stores(), l.ArcTask.Stores(),
 		l.RackTask.Stores(), l.PagerDuty.Stores(), l.MQTT.Stores(), l.Sift.Stores(),
 		l.File.Stores(), l.Serial.Stores(), l.TCP.Stores(), l.UDP.Stores(),
 		l.CAN.Stores(), l.WebSocket.Stores(), l.RTSP.Stores(), l.Logix.Stores(),
+		l.LinkBackup.Stores(),
 	)
 	taskConfigs, err := taskconfig.NewRegistry(configStores...)
 	if !ok(err, nil) {
@@ -2108,6 +2120,17 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if !ok(err, nil) {
 		return nil, err
 	}
+	backupFactory, err := linkbackup.NewFactory(linkbackup.FactoryConfig{
+		Instrumentation: cfg.Child("link_backup"),
+		DB:              cfg.Distribution.DB,
+		Status:          l.Status,
+		Channel:         l.Channel,
+		Link:            l.Link,
+		Backup:          l.LinkBackup,
+	})
+	if !ok(err, nil) {
+		return nil, err
+	}
 	kafkaFactory, err := kafka.NewFactory(kafka.FactoryConfig{
 		Instrumentation: cfg.Child("kafka"),
 		DB:              cfg.Distribution.DB,
@@ -2211,6 +2234,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			l.siftFactory,
 			fileFactory,
 			rtspFactory,
+			backupFactory,
 		},
 		HostKey: cfg.Distribution.Identity.HostKey,
 	}); !ok(err, l.Driver) {

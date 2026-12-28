@@ -63,6 +63,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/link"
+	linkbackup "github.com/synnaxlabs/synnax/pkg/api/link/backup"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
 	logixcontroller "github.com/synnaxlabs/synnax/pkg/api/logix/controller"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
@@ -460,6 +461,14 @@ type Transport struct {
 	LinkRetrieve freighter.UnaryServer[link.RetrieveRequest, link.RetrieveResponse]
 	LinkDispatch freighter.UnaryServer[link.DispatchRequest, struct{}]
 	LinkDelete   freighter.UnaryServer[link.DeleteRequest, struct{}]
+	// LinkBackupRetrieve lists the backups of linked Cores that the Core keeps.
+	LinkBackupRetrieve freighter.UnaryServer[struct{}, linkbackup.RetrieveResponse]
+	// LinkBackupDownload answers with one of those backups.
+	LinkBackupDownload freighter.UnaryServer[
+		linkbackup.DownloadRequest,
+		linkbackup.DownloadResponse,
+	]
+	LinkBackupDelete freighter.UnaryServer[linkbackup.DeleteRequest, struct{}]
 	// LinkConnect is the route over which another Core opens a link. The transport
 	// binds its handler, which needs the request itself.
 	LinkConnect freighter.Transport
@@ -726,6 +735,7 @@ type Layer struct {
 	config          config.LayerConfig
 
 	Link            *link.Service
+	LinkBackup      *linkbackup.Service
 	SiftEnvironment *environment.Service
 	GitRemote       *remote.Service
 	GitUnit         *unit.Service
@@ -1080,6 +1090,9 @@ func (l *Layer) BindTo(t Transport) {
 		t.LinkRetrieve,
 		t.LinkDispatch,
 		t.LinkDelete,
+		t.LinkBackupRetrieve,
+		t.LinkBackupDownload,
+		t.LinkBackupDelete,
 		t.LinkConnect,
 		t.LinkPass,
 
@@ -1635,6 +1648,9 @@ func (l *Layer) BindTo(t Transport) {
 	bind.Retrieve(l.binder, t.LinkRetrieve, l.Link.Retrieve)
 	t.LinkDispatch.BindHandler(bind.Write(l.binder, l.Link.Dispatch))
 	t.LinkDelete.BindHandler(bind.Write(l.binder, l.Link.Delete))
+	t.LinkBackupRetrieve.BindHandler(l.LinkBackup.Retrieve)
+	t.LinkBackupDownload.BindHandler(l.LinkBackup.Download)
+	t.LinkBackupDelete.BindHandler(l.LinkBackup.Delete)
 
 	// GIT REMOTE
 	bind.Create(l.binder, t.GitRemoteCreate, l.GitRemote.Create, l.GitRemote.Replay())
@@ -2189,6 +2205,14 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Access: cfg.Service.RBAC,
 		Link:   cfg.Service.Link,
 		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.LinkBackup, err = linkbackup.NewService(linkbackup.ServiceConfig{
+		Instrumentation: cfg.Child("link_backup"),
+		DB:              cfg.Distribution.DB,
+		Backup:          cfg.Service.LinkBackup,
+		RBAC:            cfg.Service.RBAC,
 	}); err != nil {
 		return nil, err
 	}

@@ -156,6 +156,23 @@ func diskReserve(cfg LayerConfig, usage vfs.DiskUsage) uint64 {
 	return min(maxDiskReserve, usage.TotalBytes/diskReserveShare)
 }
 
+// checkRoom returns an error that wraps ErrDiskFull when size more bytes would take the
+// disk that holds dir below the reserve. A file system that has no disk has room.
+func checkRoom(cfg LayerConfig, fs vfs.FS, dir string, size uint64) error {
+	usage, err := fs.GetDiskUsage(dir)
+	if errors.Is(err, vfs.ErrUnsupported) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	needed := diskReserve(cfg, usage) + size
+	if usage.AvailBytes < needed {
+		return backupRoomError{needed: needed, available: usage.AvailBytes}
+	}
+	return nil
+}
+
 // copyRoom returns the space of the disk that holds dir that a copy of old telemetry
 // may use: the free space above twice the reserve, so that what a recording saves
 // during the copy does not bring the disk to the reserve. It is negative with less free

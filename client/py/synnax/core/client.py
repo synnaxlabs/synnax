@@ -7,12 +7,10 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
-from pathlib import Path
-
 from pydantic import BaseModel
 
 from freighter import Empty, FileTransport, UnaryClient
+from synnax.util import check_backup_path
 from x.fs import FilePath
 
 
@@ -54,8 +52,5 @@ class Client:
         :raises AccessDenied: If the caller lacks permission to create a backup.
         :raises DiskFullError: If the disk of the Core has no room for a backup.
         """
-        if Path(dest).suffix.lower() != ".tar":
-            raise ValueError(
-                f"the path of a backup must end in .tar, not {os.fspath(dest)!r}"
-            )
+        check_backup_path(dest)
         self._file_transport.download("/core/backup", Empty(), dest=dest)

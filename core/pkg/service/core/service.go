@@ -26,6 +26,10 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// BackupResourceKey is the key of the built-in resource that access control checks for
+// each backup that this Core makes or keeps.
+const BackupResourceKey = "backup"
+
 // ServiceConfig is the configuration for opening a [Service].
 type ServiceConfig struct {
 	// DB stores the name.

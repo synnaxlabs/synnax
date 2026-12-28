@@ -12,8 +12,8 @@ from typing import Any, Literal, overload
 
 from pydantic import BaseModel, Field
 
-from freighter import Empty, UnaryClient
-from synnax.link import actions_gen
+from freighter import Empty, FileTransport, UnaryClient
+from synnax.link import actions_gen, backup
 from synnax.link.types_gen import (
     Cursor,
     Key,
@@ -50,14 +50,18 @@ class Client[C]:
     client of a whole Core that open returns."""
 
     _client: UnaryClient
+    backups: backup.Client
+    """The client of the backups that this Core keeps of the linked Cores."""
 
     def __init__(
         self,
         *,
         client: UnaryClient,
+        file_transport: FileTransport,
         connect: Callable[[Key], C],
     ) -> None:
         self._client = client
+        self.backups = backup.Client(client=client, file_transport=file_transport)
         self._connect = connect
 
     def open(self, link: Key | str) -> C:

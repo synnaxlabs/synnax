@@ -8,8 +8,10 @@
 #  included in the file licenses/APL.txt.
 
 import pickle
+import tarfile
 import time
 from collections.abc import Iterator
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -284,3 +286,42 @@ class TestOpenLink:
             copied.close()
             assert not parent.auth.authenticated
             assert fresh_client.auth.authenticated
+
+    def test_backups(
+        self, client: sy.Synnax, linked: sy.Synnax, key: link.Key, tmp_path: Path
+    ) -> None:
+        """Should list, download, and delete the backups that a task makes."""
+
+        def of_link(caller: sy.Synnax) -> list[link.backup.Backup]:
+            return [b for b in caller.links.backups.retrieve() if b.link == key]
+
+        task = client.tasks.configure(
+            link.backup.Task(
+                name=f"Backups {uuid4()}", link=key, keep=1, auto_start=True
+            )
+        )
+        dest = tmp_path / "backup.tar"
+        try:
+            task.start()
+            until = time.monotonic() + 20
+            while len(of_link(client)) == 0:
+                assert time.monotonic() < until, "the task made no backup"
+                time.sleep(0.05)
+            [stored] = of_link(client)
+            assert stored.name == client.links.retrieve(key).name
+            assert of_link(linked) == [stored]
+            with pytest.raises(sy.AccessDenied):
+                linked.links.backups.download(stored, dest)
+            with pytest.raises(ValueError, match=r"must end in \.tar"):
+                client.links.backups.download(stored, tmp_path / "backup.zip")
+            client.links.backups.download(stored, dest)
+            assert dest.stat().st_size == stored.size
+            with tarfile.open(dest) as archive:
+                names = archive.getnames()
+            assert any(name.startswith("kv/MANIFEST-") for name in names)
+        finally:
+            client.tasks.delete(task.key)
+            client.links.backups.delete([*of_link(client)])
+        assert of_link(client) == []
+        with pytest.raises(sy.NotFoundError):
+            client.links.backups.download(stored, dest)

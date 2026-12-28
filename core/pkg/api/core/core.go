@@ -94,7 +94,9 @@ var (
 	// objectID names the Core as an access control object.
 	objectID = resource.ID{Type: resource.TypeBuiltin, Key: "core"}
 	// backupID names the backups of the Core as an access control object.
-	backupID = resource.ID{Type: resource.TypeBuiltin, Key: "backup"}
+	backupID = resource.ID{
+		Type: resource.TypeBuiltin, Key: core.BackupResourceKey,
+	}
 )
 
 // RenameRequest is a request to name the Core.

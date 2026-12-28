@@ -1,0 +1,79 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+from pydantic import BaseModel
+
+from freighter import Empty, FileTransport, UnaryClient
+from synnax.link.backup.types_gen import Backup, Key
+from synnax.util import check_backup_path
+from x.fs import FilePath
+from x.lists import normalize
+
+
+class _RetrieveResponse(BaseModel):
+    backups: list[Backup]
+
+
+class _DeleteRequest(BaseModel):
+    backups: list[Key]
+
+
+class Client:
+    """Lists, downloads, and deletes the backups that this Core keeps of the Cores that
+    its links lead to. A task of the type ``link_backup`` makes them."""
+
+    _client: UnaryClient
+    _file_transport: FileTransport
+
+    def __init__(self, client: UnaryClient, file_transport: FileTransport) -> None:
+        self._client = client
+        self._file_transport = file_transport
+
+    def retrieve(self) -> list[Backup]:
+        """Lists the backups of every link, those of one link together and the oldest
+        first. A backup stays when its task or its link is deleted.
+
+        :raises AccessDenied: If the caller lacks permission to retrieve backups.
+        """
+        return self._client.send(
+            "/link/backup/retrieve", Empty(), _RetrieveResponse
+        ).backups
+
+    def download(self, backup: Key, dest: FilePath) -> None:
+        """Downloads a backup, and writes it to dest as a tar archive. It holds the
+        password hashes and the encrypted secrets of the linked Core, so keep it as safe
+        as that Core itself.
+
+        :param backup: The backup to download, such as one that retrieve returns.
+        :param dest: The path to write the archive to. It must have a ``.tar``
+            extension. The write is atomic: a failure leaves an existing dest as it was.
+        :raises ValueError: If dest does not end in ``.tar``.
+        :raises AccessDenied: If the caller lacks permission to create a backup, or
+            calls through a link.
+        :raises NotFoundError: If this Core keeps no such backup.
+        """
+        check_backup_path(dest)
+        self._file_transport.download("/link/backup/download", _key(backup), dest=dest)
+
+    def delete(self, backups: Key | list[Key]) -> None:
+        """Deletes backups, and ignores those that do not exist. When the newest backup
+        of a link goes, its task makes a new one at once.
+
+        :param backups: The backup to delete, or a list of them.
+        :raises AccessDenied: If the caller lacks permission to delete backups.
+        """
+        self._client.send(
+            "/link/backup/delete",
+            _DeleteRequest(backups=[_key(b) for b in normalize(backups)]),
+            Empty,
+        )
+
+
+def _key(backup: Key) -> Key:
+    return Key(link=backup.link, time=backup.time)

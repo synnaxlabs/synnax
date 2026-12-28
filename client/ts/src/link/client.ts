@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { FileTransport } from "@synnaxlabs/freighter";
+
 import type Synnax from "@/client";
 import { createOf, reduceAll } from "@/link/actions";
 import {
@@ -15,6 +17,7 @@ import {
   dispatchResZ,
   scopedActionZ,
 } from "@/link/actions.gen";
+import { backup } from "@/link/backup";
 import {
   type Key,
   keyZ,
@@ -50,6 +53,7 @@ const schemas = statused.createSchemas(keyZ, retrieveRequestZ, retrieveInputZ);
 export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
 export interface ClientConfig extends statused.Config {
+  file: FileTransport;
   /** Creates a client of the Core that the link with the key leads to. */
   connect: (key: Key) => Synnax;
 }
@@ -74,6 +78,8 @@ export class Client extends statused.Client<
   New,
   "links"
 > {
+  /** The client of the backups that this Core keeps of the linked Cores. */
+  readonly backups: backup.Client;
   private readonly connect: ClientConfig["connect"];
 
   constructor(cfg: ClientConfig) {
@@ -99,6 +105,7 @@ export class Client extends statused.Client<
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },
     });
+    this.backups = new backup.Client(cfg);
     this.connect = cfg.connect;
   }
 

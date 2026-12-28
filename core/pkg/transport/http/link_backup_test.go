@@ -1,0 +1,261 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package http_test
+
+import (
+	"archive/tar"
+	"bytes"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
+	apibackup "github.com/synnaxlabs/synnax/pkg/api/link/backup"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
+	"github.com/synnaxlabs/synnax/pkg/service/core"
+	"github.com/synnaxlabs/synnax/pkg/service/link"
+	"github.com/synnaxlabs/synnax/pkg/service/link/backup"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
+	httptestutil "github.com/synnaxlabs/x/http/testutil"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/lifetime"
+	xnet "github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+// linkedCore is a whole Core behind its own server.
+type linkedCore struct {
+	*service.Layer
+	server  *httptest.Server
+	creds   auth.Credentials
+	storage storagetestutil.Layer
+}
+
+// openLinkedCore opens a Core with the given name, and runs its services, its tasks,
+// and its server until the spec ends.
+func openLinkedCore(ctx SpecContext, name string) linkedCore {
+	GinkgoHelper()
+	c := linkedCore{
+		creds:   auth.Credentials{Username: "root", Password: "root"},
+		storage: DeferClose(storagetestutil.OpenLayer(GinkgoT().Context())),
+	}
+	dist := distribution.LayerConfig{Storage: c.storage.Layer}
+	api, svc := openLicensed(ctx, c.creds, dist)
+	c.Layer = svc
+	router := bindRouter(api)
+	c.server = httptest.NewServer(router)
+	DeferCleanup(c.server.Close)
+	// The other Core calls through the connection of the link, as a server of a whole
+	// Core serves it.
+	linked := &http.Server{Handler: router, ReadHeaderTimeout: time.Minute}
+	served := make(chan error, 1)
+	go func() { served <- linked.Serve(svc.Link.Listener()) }()
+	DeferCleanup(func() {
+		Expect(linked.Close()).To(Succeed())
+		Eventually(served).Should(Receive(Or(
+			MatchError(http.ErrServerClosed), MatchError(net.ErrClosed),
+		)))
+	})
+	lifetimes := lifetime.NewStack()
+	svc.Start(GinkgoT().Context(), lifetimes)
+	DeferCleanup(func(ctx SpecContext) {
+		Expect(lifetimes.Stop(ctx)).To(Succeed())
+	})
+	Expect(svc.AwaitReady(ctx, lifetimes)).To(BeTrue())
+	c.write(ctx, func(tx gorp.Tx) error {
+		return svc.Core.NewWriter(tx).Rename(ctx, name)
+	})
+	return c
+}
+
+func (c linkedCore) write(ctx SpecContext, f func(gorp.Tx) error) {
+	GinkgoHelper()
+	Expect(c.storage.Gorp.WithTx(ctx, f)).To(Succeed())
+}
+
+// post sends body to path as the administrator of c.
+func (c linkedCore) post(path, accept string, body any) httptestutil.Response {
+	GinkgoHelper()
+	var login session.CreateResponse
+	res := postJSON(
+		c.server.Config.Handler,
+		"/api/v1/auth/session/create",
+		nil,
+		session.CreateRequest{Proof: auth.Proof{
+			Variant: auth.PasswordProof{Credentials: c.creds},
+		}},
+	)
+	Expect(json.Unmarshal(res.Body, &login)).To(Succeed())
+	return postJSON(c.server.Config.Handler, path, map[string]string{
+		"Authorization": "Bearer " + login.Token,
+		"Accept":        accept,
+	}, body)
+}
+
+// linkTo links c to other as the administrator of other, and returns the link of c.
+func (c linkedCore) linkTo(ctx SpecContext, other linkedCore) link.Key {
+	GinkgoHelper()
+	var root user.User
+	Expect(other.User.NewRetrieve().
+		Where(user.MatchRootUser(true)).
+		Entry(&root).
+		Exec(ctx, other.storage.Gorp)).To(Succeed())
+	var apiKey string
+	other.write(ctx, func(tx gorp.Tx) (err error) {
+		_, apiKey, err = other.APIKey.NewWriter(tx).Create(
+			ctx, root.ResourceID(), "Core B", apikey.Expiry{
+				Variant: apikey.LongestExpiry{},
+			},
+		)
+		return err
+	})
+	store := func(c linkedCore, name, key string, v link.RouteVariant) link.Key {
+		GinkgoHelper()
+		l := link.Link{Name: name, Route: link.Route{Variant: v}}
+		c.write(ctx, func(tx gorp.Tx) error {
+			s := secret.Secret{Variant: secret.StoredSecret{
+				Base: secret.Base{Name: name},
+			}}
+			if err := c.Secret.NewWriter(tx).Create(ctx, &s, []byte(key)); err != nil {
+				return err
+			}
+			l.Secret = s.Base().Key
+			return c.Link.NewWriter(tx).Create(ctx, &l)
+		})
+		return l.Key
+	}
+	store(other, "Core B", "unused", link.AnswerRoute{User: root.Key})
+	return store(c, "Core A", apiKey, link.DialRoute{
+		Address: MustSucceed(xnet.Parse(
+			strings.TrimPrefix(other.server.URL, "http://"),
+		)),
+		Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
+	})
+}
+
+var _ = Describe("Link backup", func() {
+	It("Should keep a backup of a linked Core that opens as that Core", func(
+		ctx SpecContext,
+	) {
+		coreA := openLinkedCore(ctx, "Core A")
+		coreB := openLinkedCore(ctx, "Core B")
+		key := coreB.linkTo(ctx, coreA)
+
+		By("Making the first backup when the task starts")
+		coreB.write(ctx, func(tx gorp.Tx) error {
+			return coreB.Task.NewWriter(tx).Create(ctx, &task.Task{
+				Name: "Backups of Core A",
+				Type: backup.TaskType,
+				Config: MustSucceed(msgpack.NewEncodedJSON(backup.TaskConfig{
+					StartConfig: task.StartConfig{AutoStart: true},
+					Link:        key,
+					Interval:    24 * telem.Hour,
+					Keep:        2,
+				})),
+			})
+		})
+		var stored []backup.Backup
+		retrieve := func() ([]backup.Backup, error) {
+			var res apibackup.RetrieveResponse
+			got := coreB.post(
+				"/api/v1/link/backup/retrieve", "application/json", struct{}{},
+			)
+			err := json.Unmarshal(got.Body, &res)
+			return res.Backups, err
+		}
+		Eventually(retrieve).WithTimeout(30 * time.Second).
+			WithPolling(100 * time.Millisecond).
+			Should(And(HaveLen(1), HaveEach(HaveField("Name", "Core A"))))
+		stored = MustSucceed(retrieve())
+		Expect(stored[0].Link).To(Equal(key))
+
+		By("Downloading it from the Core that is left")
+		got := coreB.post(
+			"/api/v1/link/backup/download", "application/x-tar", stored[0].Key,
+		)
+		Expect(got.StatusCode).To(Equal(http.StatusOK), string(got.Body))
+		Expect(got.Header.Get("Content-Type")).To(Equal("application/x-tar"))
+		Expect(got.Body).To(HaveLen(int(stored[0].Size)))
+		Expect(storage.CheckBackup(bytes.NewReader(got.Body))).
+			To(Equal(stored[0].Version))
+
+		By("Opening it in a new data folder")
+		dir := GinkgoT().TempDir()
+		unpackBackup(dir, got.Body)
+		restored := DeferClose(storagetestutil.OpenLayer(
+			GinkgoT().Context(),
+			storage.LayerConfig{Dirname: dir, InMemory: new(false)},
+		))
+		node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: restored.Layer})
+		cores := MustOpen(core.OpenService(ctx, core.ServiceConfig{
+			DB: node.DB, Storage: restored.Layer, Key: node.Identity.Key,
+		}))
+		Expect(node.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+			name, named, err := cores.Name(ctx, snap)
+			Expect(named).To(BeTrue())
+			Expect(name).To(Equal("Core A"))
+			return err
+		})).To(Succeed())
+
+		By("Deleting it")
+		got = coreB.post(
+			"/api/v1/link/backup/delete",
+			"application/json",
+			apibackup.DeleteRequest{Backups: []backup.Key{stored[0].Key}},
+		)
+		Expect(got.StatusCode).To(Equal(http.StatusOK), string(got.Body))
+		Expect(retrieve()).To(BeEmpty())
+		got = coreB.post(
+			"/api/v1/link/backup/download", "application/x-tar", stored[0].Key,
+		)
+		Expect(got.StatusCode).To(Equal(http.StatusBadRequest))
+		Expect(got.Header.Get("Content-Type")).To(Equal("application/json"))
+	}, SpecTimeout(time.Minute))
+})
+
+// unpackBackup writes the files of the archive to dir.
+func unpackBackup(dir string, archive []byte) {
+	GinkgoHelper()
+	to := MustSucceed(xfs.Default.Sub(dir))
+	r := tar.NewReader(bytes.NewReader(archive))
+	for {
+		h, err := r.Next()
+		if errors.Is(err, io.EOF) {
+			return
+		}
+		name := filepath.FromSlash(MustSucceed(h, err).Name)
+		if h.FileInfo().IsDir() {
+			MustSucceed(to.Sub(name))
+			continue
+		}
+		MustSucceed(to.Sub(filepath.Dir(name)))
+		Expect(xfs.WriteFile(to, name, MustSucceed(io.ReadAll(r)))).To(Succeed())
+	}
+}

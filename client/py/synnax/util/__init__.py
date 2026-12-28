@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from synnax.util.backup import check_backup_path
 from synnax.util.key import parse_key
 from synnax.util.request import DeleteRequest, DispatchRequest, SetAction
 from synnax.util.retrieve import request_where, returns_one, sole, sole_or_none
@@ -15,6 +16,7 @@ __all__ = [
     "DeleteRequest",
     "DispatchRequest",
     "SetAction",
+    "check_backup_path",
     "parse_key",
     "request_where",
     "returns_one",

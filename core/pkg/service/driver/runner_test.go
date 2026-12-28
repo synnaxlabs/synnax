@@ -839,4 +839,26 @@ var _ = Describe("Runner", func() {
 			},
 		)
 	})
+
+	Describe("ReportState", func() {
+		It("Should take the place of an error and of a warning", func(ctx SpecContext) {
+			r := open(waitRun)
+			Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+			r.ReportError(ctx, "Failed to send event", "outage")
+			r.ReportState(
+				ctx, status.VariantWarning, "Not sent", "offline",
+				msgpack.EncodedJSON{"sent": 1.0},
+			)
+			stat := retrieve(ctx)
+			Expect(stat.Variant).To(Equal(status.VariantWarning))
+			Expect(stat.Details.Data).To(Equal(msgpack.EncodedJSON{"sent": 1.0}))
+			r.Report(ctx, "", nil)
+			Expect(retrieve(ctx).Message).To(Equal("Failed to send event"))
+			r.ReportState(ctx, status.VariantSuccess, "Sent", "", nil)
+			stat = retrieve(ctx)
+			Expect(stat.Variant).To(Equal(status.VariantSuccess))
+			Expect(stat.Message).To(Equal("Sent"))
+			Expect(stat.Details.Running).To(BeTrue())
+		})
+	})
 })

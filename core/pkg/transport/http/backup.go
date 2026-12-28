@@ -14,11 +14,16 @@ import (
 	"io"
 
 	"github.com/synnaxlabs/freighter/http"
-	"github.com/synnaxlabs/synnax/pkg/api/core"
 	"github.com/synnaxlabs/x/errors"
 )
 
-// backupEncoder writes a core.BackupResponse as a tar archive.
+// archive is a response that writes a tar archive. An error before the first byte means
+// that it has none.
+type archive interface {
+	Write(ctx context.Context, w io.Writer) error
+}
+
+// backupEncoder writes an archive.
 type backupEncoder struct{}
 
 var _ http.Encoder = backupEncoder{}
@@ -26,10 +31,10 @@ var _ http.Encoder = backupEncoder{}
 // ContentType implements http.Encoder.
 func (backupEncoder) ContentType() string { return "application/x-tar" }
 
-// EncodeStream implements http.Encoder. It makes the backup, so a backup that fails
+// EncodeStream implements http.Encoder. The archive starts here, so one that fails
 // before its first byte is still an ordinary error response.
 func (backupEncoder) EncodeStream(ctx context.Context, w io.Writer, value any) error {
-	res, ok := value.(core.BackupResponse)
+	res, ok := value.(archive)
 	if !ok {
 		return errors.Newf("[api.Backup] cannot encode a value of type %T", value)
 	}
