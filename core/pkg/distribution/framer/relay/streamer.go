@@ -323,7 +323,17 @@ func (f *forwarding) run(ctx context.Context) error {
 			if !ok {
 				return f.finish(ctx)
 			}
-			if err := f.sendFrame(ctx, r); err != nil {
+			f.received++
+			filtered := f.filter(&r)
+			if filtered.Empty() {
+				continue
+			}
+			if err := signal.SendUnderContext(ctx, f.Out.Inlet(), Response{
+				Frame:   filtered,
+				Group:   r.Group,
+				Aligned: r.Aligned,
+				Applied: f.applied,
+			}); err != nil {
 				return err
 			}
 		}
@@ -365,9 +375,8 @@ func (f *forwarding) updateKeys(ctx context.Context, req Request) error {
 	return f.relay.sendDemand(ctx, d)
 }
 
-// sendFrame sends the part of r that the streamer wants, or nothing when r holds none.
-func (f *forwarding) sendFrame(ctx context.Context, r Response) error {
-	f.received++
+// filter returns the part of the frame of r that the streamer wants.
+func (f *forwarding) filter(r *Response) frame.Frame {
 	// A frame buffered before a key update can hold channels the streamer no longer
 	// wants, and samples of an added channel whose clocks it was not owed when it
 	// accepted the frame. So it gets the keys that both sets hold.
@@ -376,12 +385,7 @@ func (f *forwarding) sendFrame(ctx context.Context, r Response) error {
 	if r.accepted != ks {
 		keys = keys.Difference(keys.Difference(r.accepted.keys))
 	}
-	kept := dropRepeats(&r, keys, ks.untimed)
-	filtered := kept.KeepTimed(keys, ks.untimed, r.owed)
-	if filtered.Empty() {
-		return nil
-	}
-	return f.send(ctx, Response{Frame: filtered, Group: r.Group, Aligned: r.Aligned})
+	return dropRepeats(r, keys, ks.untimed).KeepTimed(keys, ks.untimed, r.owed)
 }
 
 // finish sends the missed marker that is due once the responses have closed. It returns
