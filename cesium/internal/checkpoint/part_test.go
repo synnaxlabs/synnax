@@ -618,6 +618,8 @@ var _ = Describe("Parts", func() {
 		switchTo(2, withSealed(sealed(1, 10)), partFile)
 		switchTo(3, withKills(withSealed(), 2, 1), partFile)
 		Expect(ids(load(3))).To(Equal([]uint64{100}))
+		// A recovery that falls back to the older head still loads the part.
+		Expect(ids(load(2))).To(Equal([]uint64{1, 100}))
 		switchTo(4, withSealed(), partFile)
 	})
 

@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -65,7 +66,9 @@ var _ = Describe("Check: prepare after a failed sync", func() {
 		It("Should leave a durable log file of its size once Prepare succeeds after "+
 			"a failed sync, run key "+itoa(int(key)), func() {
 			disk := MustSucceed(fault.New(fault.Config{RunKey: key}))
-			next := prepare(&headFault{FS: disk, failSync: log.Name(4)})
+			fs := Intercept(disk)
+			failSync(fs, named(log.Name(4)), 1)
+			next := prepare(fs)
 			Expect(next()).To(MatchError(errSync))
 			Expect(next()).To(Succeed())
 			durable(disk, key)

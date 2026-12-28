@@ -18,14 +18,15 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
-	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -33,30 +34,6 @@ import (
 )
 
 var errKeptRead = errors.New("part read fault of the check")
-
-// keptFS is the root of a database in which the open for a read of some parts fails.
-type keptFS struct {
-	xfs.FS
-	mu sync.Mutex
-	// unread holds the file names of those parts, and is guarded by mu.
-	unread set.Set[string]
-}
-
-func (f *keptFS) Open(name string, flag int) (xfs.File, error) {
-	f.mu.Lock()
-	fails := flag&os.O_CREATE == 0 && f.unread.Contains(name)
-	f.mu.Unlock()
-	if fails {
-		return nil, errKeptRead
-	}
-	return f.FS.Open(name, flag)
-}
-
-func (f *keptFS) fail(names set.Set[string]) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.unread = names
-}
 
 // keptParted is a call of OnParted.
 type keptParted struct {
@@ -303,8 +280,11 @@ func readKeptHead(fs xfs.FS, generation uint64) (keptHead, error) {
 // keptRun is an owner and the state that it checkpoints, on a disk whose crash images
 // im takes.
 type keptRun struct {
-	disk  *fault.FS
-	fs    *keptFS
+	disk *fault.FS
+	// fs is the disk as the owner sees it. The open for a read of each part that fails
+	// names fails.
+	fs    *Interceptor
+	fails atomic.Pointer[set.Set[string]]
 	rng   *rand.Rand
 	state *keptState
 	owner *checkpoint.Owner
@@ -328,14 +308,11 @@ type keptRun struct {
 func newKeptRun(runKey uint64, model *cutModel) (*keptRun, *cutImages) {
 	GinkgoHelper()
 	disk := MustSucceed(fault.New(fault.Config{}))
-	for g := uint64(1); g <= cutGenerations; g++ {
-		f := MustSucceed(disk.Open(log.Name(g), os.O_CREATE|os.O_RDWR))
-		Expect(f.Close()).To(Succeed())
-	}
+	createLogs(disk)
 	im := &cutImages{disk: disk, runKey: runKey}
-	return &keptRun{
+	r := &keptRun{
 		disk: disk,
-		fs:   &keptFS{FS: cutFS{FS: disk, im: im}},
+		fs:   Intercept(disk),
 		rng:  rand.New(rand.NewPCG(runKey, 0x4be9)),
 		state: &keptState{
 			cutModel: model,
@@ -350,7 +327,16 @@ func newKeptRun(runKey uint64, model *cutModel) (*keptRun, *cutImages) {
 		unread: map[uint64]set.Set[string]{},
 		wrote:  map[string]uint64{},
 		tables: set.New[string](),
-	}, im
+	}
+	r.fs.After(Changes, im.take)
+	r.fs.Add(On(OpOpen), func(c *Call, next func() error) error {
+		names := r.fails.Load()
+		if names != nil && c.Flag&os.O_CREATE == 0 && names.Contains(c.Path) {
+			return errKeptRead
+		}
+		return next()
+	})
+	return r, im
 }
 
 func (r *keptRun) start(cfg checkpoint.Config) {
@@ -420,7 +406,7 @@ func (r *keptRun) next(generation uint64, unread set.Set[string]) (keptHead, cut
 	GinkgoHelper()
 	s, view := r.state.snap(generation)
 	r.unread[generation] = unread
-	r.fs.fail(unread)
+	r.fails.Store(&unread)
 	r.owner.Head(generation, s)
 	var p keptParted
 	Eventually(r.parted).Should(Receive(&p))
@@ -555,7 +541,7 @@ var _ = Describe("Check: switches that cannot read some parts, over cut, buried,
 			}
 			Expect(len(im.list)).To(BeNumerically(">", 50))
 			Expect(failures).To(BeEmpty(), "%d images", len(im.list))
-		}, cutEntries())
+		}, cutEntries(cutRunKeys, ""))
 
 	DescribeTable(
 		"Should take a key whose range ends at an unread part with no sample "+
