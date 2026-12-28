@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type access, user } from "@synnaxlabs/client";
+import { type access, NotFoundError, user } from "@synnaxlabs/client";
 import {
   createEmptyRole,
   createTestClient,
@@ -114,7 +114,7 @@ describe("User queries", () => {
         expect(result.current.variant).toEqual("success");
       });
 
-      await expect(client.users.retrieve(testUser.key)).rejects.toThrow();
+      await expect(client.users.retrieve(testUser.key)).rejects.toThrow(NotFoundError);
     });
 
     it("should delete multiple users", async () => {
@@ -137,8 +137,8 @@ describe("User queries", () => {
         expect(result.current.variant).toEqual("success");
       });
 
-      await expect(client.users.retrieve(user1.key)).rejects.toThrow();
-      await expect(client.users.retrieve(user2.key)).rejects.toThrow();
+      await expect(client.users.retrieve(user1.key)).rejects.toThrow(NotFoundError);
+      await expect(client.users.retrieve(user2.key)).rejects.toThrow(NotFoundError);
     });
   });
 
