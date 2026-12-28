@@ -16,6 +16,7 @@ import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
 import { Indicator } from "@/schematic/node/common/indicator";
 import { Label } from "@/schematic/node/common/label";
+import { Places } from "@/schematic/node/common/places";
 import type { NodeProps } from "@/schematic/node/spec";
 
 type ShellConfig = Pick<schematic.LabeledConfig, "label" | "places">;
@@ -56,7 +57,7 @@ export const Shell = ({
   stale = [],
   unknown = [],
   deleted = false,
-  labelLocation,
+  labelLocation = "top",
   leading,
   children,
 }: ShellProps): ReactElement => {
@@ -65,6 +66,7 @@ export const Shell = ({
   const problems = useMemoDeepEqual({ stale, unknown });
   const indicated = Indicator.isShown(problems);
   const named = Label.drawnText(label, name) !== "";
+  const inside = Places.isLabelInside(places, labelLocation, grid?.allowCenter);
   return (
     <Grid.Grid
       {...grid}
@@ -81,8 +83,9 @@ export const Shell = ({
         onNameChange={onNameChange}
         location={labelLocation}
       >
-        {indicated && <Indicator.Named {...problems} />}
+        {indicated && !inside && <Indicator.Named {...problems} />}
       </Label.Label>
+      {indicated && named && inside && <Indicator.Named {...problems} beside="body" />}
       {indicated && !named && <Indicator.Unnamed {...problems} />}
       {deleted && <Deleted.Item />}
       {children}

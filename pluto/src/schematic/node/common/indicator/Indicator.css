@@ -34,7 +34,7 @@
 
 /* The label holds it, so it follows the name and runs along a vertical one. It sits
    before the name. */
-.pluto-node-indicator--named {
+.pluto-node-indicator--beside-name {
     inset-block: 0;
     inset-inline-end: calc(100% + var(--gap));
     block-size: max-content;
@@ -48,7 +48,7 @@
         .lyra--direction-x > :not(.lyra--direction-y, :first-child),
         .lyra--direction-y > .lyra--direction-y:not(:first-child)
     )
-    > .pluto-node-indicator--named {
+    > .pluto-node-indicator--beside-name {
     inset-inline: calc(100% + var(--gap)) auto;
 }
 
@@ -61,7 +61,7 @@
         .lyra--direction-y.lyra--location-top > .lyra--direction-y:not(:first-child),
         .lyra--direction-y.lyra--location-bottom > .lyra--direction-y:not(:last-child)
     )
-    > .pluto-node-indicator--named {
+    > .pluto-node-indicator--beside-name {
     inset-block: auto calc(100% + var(--gap));
     inset-inline: 0;
     inline-size: max-content;
@@ -76,12 +76,12 @@
         .lyra--direction-y.lyra--location-left
             > .lyra--direction-y:not(:first-child, :last-child)
     )
-    > .pluto-node-indicator--named {
+    > .pluto-node-indicator--beside-name {
     inset-block: calc(100% + var(--gap)) auto;
 }
 
 /* Beside the body as drawn, which can sit inside the box of its node. */
-.pluto-node-indicator--unnamed {
+.pluto-node-indicator--beside-body {
     top: var(--pluto-grid-center-y);
     left: calc(100% - var(--pluto-grid-inset-right, 0px) + var(--gap));
     transform: translateY(-50%);

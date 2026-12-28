@@ -21,7 +21,7 @@
    its foot. */
 .pluto-grid__item,
 .pluto-grid__rotate,
-.pluto-node-indicator--unnamed {
+.pluto-node-indicator--beside-body {
     --pluto-grid-center-x: calc(
         50% + (var(--pluto-grid-inset-left, 0px) - var(--pluto-grid-inset-right, 0px)) /
             2

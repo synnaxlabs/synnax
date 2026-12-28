@@ -71,17 +71,30 @@ export const Provider = ({ children }: PropsWithChildren): ReactElement => {
   return <Context value={store}>{children}</Context>;
 };
 
+export interface NamedProps extends Problems {
+  /** What the badges sit beside. Defaults to the name. */
+  beside?: "name" | "body";
+}
+
 /**
  * Named shows the badges of a symbol beside its name, on the side away from the symbol.
- * Render it in the item that holds the name. It takes no room, so a badge that comes or
- * goes moves nothing.
+ * Render it in the item that holds the name. A name inside the drawing has no room
+ * beside it, so render it beside the body there. It takes no room, so a badge that
+ * comes or goes moves nothing.
  */
-export const Named = ({ stale, unknown }: Problems): ReactElement => {
+export const Named = ({
+  stale,
+  unknown,
+  beside = "name",
+}: NamedProps): ReactElement => {
   const store = use(Context);
   useLayoutEffect(() => store?.add({ stale, unknown }), [store, stale, unknown]);
   return (
     <div
-      className={CSS.cls(CSS.B("node-indicator"), CSS.BM("node-indicator", "named"))}
+      className={CSS.cls(
+        CSS.B("node-indicator"),
+        CSS.BM("node-indicator", `beside-${beside}`),
+      )}
     >
       <Badges stale={stale.length > 0} unknown={unknown.length > 0} />
     </div>
@@ -109,7 +122,10 @@ export const Unnamed = ({ stale, unknown }: Problems): ReactElement | null => {
   if (!showsStale && !showsUnknown) return null;
   return (
     <div
-      className={CSS.cls(CSS.B("node-indicator"), CSS.BM("node-indicator", "unnamed"))}
+      className={CSS.cls(
+        CSS.B("node-indicator"),
+        CSS.BM("node-indicator", "beside-body"),
+      )}
     >
       <Badges stale={showsStale} unknown={showsUnknown} />
     </div>

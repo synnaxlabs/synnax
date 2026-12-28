@@ -135,6 +135,29 @@ describe("Indicator", () => {
       },
     );
 
+    it.each<[string, HostProps, location.Outer]>([
+      ["at the right of the body", {}, "right"],
+      [
+        "at the left of the body when an item is on the right",
+        { neighbor: "right" },
+        "left",
+      ],
+    ])("should go %s for a name inside it", async (_, props, expected) => {
+      const inside: PlacesInput = { items: [{ item: "label", side: "center" }] };
+      const ways: HostProps[] = [
+        { places: inside, grid: { allowCenter: true } },
+        { labelLocation: "center" },
+      ];
+      for (const given of ways) {
+        const { unmount } = await renderThemed(
+          <Host {...props} {...given} stale={[1]} />,
+        );
+        expect(document.querySelectorAll(INDICATOR)).toHaveLength(1);
+        expectBeside(BODY, expected);
+        await unmount();
+      }
+    });
+
     it("should show both badges beside the name", async () => {
       await renderThemed(<Host stale={[1]} unknown={[2]} />);
       expect(document.querySelectorAll(`${INDICATOR} [role="img"]`)).toHaveLength(2);

@@ -242,6 +242,8 @@
   another item is there, they take the free end of the name. They follow the name when a
   person moves it. They take no room, so a badge that comes or goes moves nothing. Their
   ground is solid, and a click on one goes to the symbol.
+- A name inside the drawing, as in an instrument bubble, has no room beside it, so its
+  badges sit at the right of the body, or on a side with no item.
 - A symbol that shows no name shows no badge when a named symbol of the schematic shows
   the same problem of the same channel. Otherwise its badge sits at the right of the
   body, or on a side with no item.
