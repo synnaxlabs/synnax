@@ -60,19 +60,12 @@ var (
 		Port:     4,
 		Device:   new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 	}
-	fullyPopulatedCustomScale = v4.CustomScale{
-		CustomScale: v4.Scale{Variant: v4.LinearScale{
-			Slope:          2.5,
-			YIntercept:     3.5,
-			PreScaledUnits: v4.Units("Volts"),
-			ScaledUnits:    "test_5",
-		}},
-	}
 	fullyPopulatedCommandedAOChannel = v4.CommandedAOChannel{
-		CmdChannel:       channel.Key(2),
-		StateChannel:     channel.Key(3),
-		CmdChannelName:   "test_3",
-		StateChannelName: "test_4",
+		Scale:            new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+		CmdChannel:       channel.Key(3),
+		StateChannel:     channel.Key(4),
+		CmdChannelName:   "test_4",
+		StateChannelName: "test_5",
 	}
 	fullyPopulatedBaseCIChannel = v4.BaseCIChannel{
 		Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
@@ -285,7 +278,6 @@ var _ = Describe("Codec", func() {
 			Entry("ao_current variant", v4.AOChannel{Variant: v4.AOCurrentChannel{
 				BaseAOChannel:      fullyPopulatedBaseAOChannel,
 				MinMaxVal:          fullyPopulatedMinMaxVal,
-				CustomScale:        fullyPopulatedCustomScale,
 				CommandedAOChannel: fullyPopulatedCommandedAOChannel,
 			}}),
 			Entry("ao_func_gen variant", v4.AOChannel{Variant: v4.AOFuncGenChannel{
@@ -298,7 +290,6 @@ var _ = Describe("Codec", func() {
 			Entry("ao_voltage variant", v4.AOChannel{Variant: v4.AOVoltageChannel{
 				BaseAOChannel:      fullyPopulatedBaseAOChannel,
 				MinMaxVal:          fullyPopulatedMinMaxVal,
-				CustomScale:        fullyPopulatedCustomScale,
 				CommandedAOChannel: fullyPopulatedCommandedAOChannel,
 			}}),
 		)
@@ -371,7 +362,6 @@ var _ = Describe("Codec", func() {
 					{Variant: v4.AOCurrentChannel{
 						BaseAOChannel:      fullyPopulatedBaseAOChannel,
 						MinMaxVal:          fullyPopulatedMinMaxVal,
-						CustomScale:        fullyPopulatedCustomScale,
 						CommandedAOChannel: fullyPopulatedCommandedAOChannel,
 					}},
 				},
@@ -584,6 +574,27 @@ var _ = Describe("Codec", func() {
 			Entry("builtin variant", v4.CJC{Variant: v4.BuiltinCJC{}}),
 			Entry("const_val variant", v4.CJC{Variant: v4.ConstValCJC{Val: 1.5}}),
 			Entry("chan variant", v4.CJC{Variant: v4.ChanCJC{Port: 2}}),
+		)
+	})
+	Describe("CommandedAOChannel", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v4.CommandedAOChannel) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v4.CommandedAOChannel
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", fullyPopulatedCommandedAOChannel),
+			Entry("zero values", v4.CommandedAOChannel{
+				Scale:            nil,
+				CmdChannel:       channel.Key(0),
+				StateChannel:     channel.Key(0),
+				CmdChannelName:   "",
+				StateChannelName: "",
+			}),
 		)
 	})
 	Describe("CounterReadConfig", func() {
@@ -909,7 +920,6 @@ func BenchmarkEncodeDecodeAOChannel(b *testing.B) {
 	seed := v4.AOChannel{Variant: v4.AOCurrentChannel{
 		BaseAOChannel:      fullyPopulatedBaseAOChannel,
 		MinMaxVal:          fullyPopulatedMinMaxVal,
-		CustomScale:        fullyPopulatedCustomScale,
 		CommandedAOChannel: fullyPopulatedCommandedAOChannel,
 	}}
 	w := orc.NewWriter(0)
@@ -968,7 +978,6 @@ func BenchmarkEncodeDecodeAnalogWriteConfig(b *testing.B) {
 			{Variant: v4.AOCurrentChannel{
 				BaseAOChannel:      fullyPopulatedBaseAOChannel,
 				MinMaxVal:          fullyPopulatedMinMaxVal,
-				CustomScale:        fullyPopulatedCustomScale,
 				CommandedAOChannel: fullyPopulatedCommandedAOChannel,
 			}},
 		},
@@ -1075,6 +1084,23 @@ func BenchmarkEncodeDecodeCJC(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v4.CJC
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeCommandedAOChannel(b *testing.B) {
+	seed := fullyPopulatedCommandedAOChannel
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v4.CommandedAOChannel
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -1656,7 +1682,6 @@ func FuzzDecodeAOChannel(f *testing.F) {
 		seed := v4.AOChannel{Variant: v4.AOCurrentChannel{
 			BaseAOChannel:      fullyPopulatedBaseAOChannel,
 			MinMaxVal:          fullyPopulatedMinMaxVal,
-			CustomScale:        fullyPopulatedCustomScale,
 			CommandedAOChannel: fullyPopulatedCommandedAOChannel,
 		}}
 		w := orc.NewWriter(0)
@@ -1683,7 +1708,6 @@ func FuzzDecodeAOChannel(f *testing.F) {
 		seed := v4.AOChannel{Variant: v4.AOVoltageChannel{
 			BaseAOChannel:      fullyPopulatedBaseAOChannel,
 			MinMaxVal:          fullyPopulatedMinMaxVal,
-			CustomScale:        fullyPopulatedCustomScale,
 			CommandedAOChannel: fullyPopulatedCommandedAOChannel,
 		}}
 		w := orc.NewWriter(0)
@@ -1800,7 +1824,6 @@ func FuzzDecodeAnalogWriteConfig(f *testing.F) {
 				{Variant: v4.AOCurrentChannel{
 					BaseAOChannel:      fullyPopulatedBaseAOChannel,
 					MinMaxVal:          fullyPopulatedMinMaxVal,
-					CustomScale:        fullyPopulatedCustomScale,
 					CommandedAOChannel: fullyPopulatedCommandedAOChannel,
 				}},
 			},
@@ -2231,6 +2254,51 @@ func FuzzDecodeCJC(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v4.CJC
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeCommandedAOChannel(f *testing.F) {
+	{
+		seed := fullyPopulatedCommandedAOChannel
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v4.CommandedAOChannel{
+			Scale:            nil,
+			CmdChannel:       channel.Key(0),
+			StateChannel:     channel.Key(0),
+			CmdChannelName:   "",
+			StateChannelName: "",
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v4.CommandedAOChannel
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v4.CommandedAOChannel
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

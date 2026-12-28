@@ -400,8 +400,7 @@ TEST(ChannelsTest, ParseAOVoltageChan) {
         {"channel", 0},
         {"cmd_channel", 0},
         {"state_channel", 0},
-        {"range", {{"lower", 0}, {"upper", 1}}},
-        {"custom_scale", {{"type", "none"}}}
+        {"range", {{"lower", 0}, {"upper", 1}}}
     };
     x::json::Parser p(j);
     const auto chan = channel::parse_output(p, "ni_analog_write");
@@ -1020,54 +1019,6 @@ INSTANTIATE_TEST_SUITE_P(
     [](const ::testing::TestParamInfo<RangeCase> &info) { return info.param.type; }
 );
 
-class OutputScaleTest : public ::testing::TestWithParam<RangeCase> {};
-
-/// @brief it should create the custom scale of an output once, and name the same scale
-/// each time the output is applied.
-TEST_P(OutputScaleTest, CreatesScaleOnce) {
-    const auto &[type, fn] = GetParam();
-    x::json::json j = {
-        {"type", type},
-        {"key", "channel_a"},
-        {"port", 0},
-        {"range", {{"lower", -2}, {"upper", 3}}},
-        {"custom_scale",
-         {{"type", "linear"},
-          {"slope", 2.0},
-          {"y_intercept", 1.0},
-          {"pre_scaled_units", "Volts"},
-          {"scaled_units", "Pascals"}}},
-        {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
-    };
-    x::json::Parser p(j);
-    const auto chan = parse_output(p, "ni_analog_write");
-    ASSERT_NIL(p.error());
-    ASSERT_NE(chan, nullptr);
-    chan->bind_remote_info(synnax::channel::Channel(), "cDAQ1Mod2");
-    std::shared_ptr<daqmx::MockAPI> mock;
-    const auto dmx = mock_dmx(mock);
-    ASSERT_NIL(chan->apply(dmx, nullptr));
-    ASSERT_NIL(chan->apply(dmx, nullptr));
-    const auto scales = mock->calls_to("CreateLinScale");
-    ASSERT_EQ(scales.size(), 1);
-    const auto calls = mock->calls_to(fn);
-    ASSERT_EQ(calls.size(), 2);
-    for (const auto &call: calls) {
-        EXPECT_EQ(call["args"]["customScaleName"], scales[0]["args"]["name"]);
-        EXPECT_EQ(call["args"]["units"], DAQmx_Val_FromCustomScale);
-    }
-}
-
-INSTANTIATE_TEST_SUITE_P(
-    Types,
-    OutputScaleTest,
-    ::testing::Values(
-        RangeCase{"ao_current", "CreateAOCurrentChan"},
-        RangeCase{"ao_voltage", "CreateAOVoltageChan"}
-    ),
-    [](const ::testing::TestParamInfo<RangeCase> &info) { return info.param.type; }
-);
-
 /// @brief an input, the DAQmx function that creates it, and its DAQmx units.
 struct InputScaleCase {
     std::string reader;
@@ -1126,5 +1077,52 @@ INSTANTIATE_TEST_SUITE_P(
         }
     ),
     [](const ::testing::TestParamInfo<InputScaleCase> &info) { return info.param.type; }
+);
+
+/// @brief an output, the DAQmx function that creates it, and its DAQmx units.
+struct OutputScaleCase {
+    std::string type;
+    std::string fn;
+    int32 units;
+};
+
+class OutputScaleTest : public ::testing::TestWithParam<OutputScaleCase> {};
+
+/// @brief it should keep the scale of an output for the task, and let DAQmx write the
+/// output in its own units.
+TEST_P(OutputScaleTest, WritesInItsOwnUnits) {
+    const auto &[type, fn, units] = GetParam();
+    const auto scale = x::uuid::create();
+    x::json::json j = {
+        {"type", type},
+        {"key", "channel_a"},
+        {"port", 0},
+        {"range", {{"lower", 1}, {"upper", 3}}},
+        {"scale", scale.to_string()}
+    };
+    x::json::Parser p(j);
+    const auto chan = parse_output(p, "ni_analog_write");
+    ASSERT_NIL(p.error());
+    nlohmann::json call;
+    std::shared_ptr<daqmx::MockAPI> mock;
+    ASSERT_NO_FATAL_FAILURE(apply_channel(chan, fn, call, mock));
+    EXPECT_EQ(chan->scale, scale);
+    EXPECT_EQ(call["args"]["units"], units);
+    EXPECT_EQ(call["args"]["minVal"], 1);
+    EXPECT_EQ(call["args"]["maxVal"], 3);
+    EXPECT_FALSE(call["args"].contains("customScaleName"));
+    EXPECT_EQ(mock->calls.size(), 1);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Types,
+    OutputScaleTest,
+    ::testing::Values(
+        OutputScaleCase{"ao_current", "CreateAOCurrentChan", DAQmx_Val_Amps},
+        OutputScaleCase{"ao_voltage", "CreateAOVoltageChan", DAQmx_Val_Volts}
+    ),
+    [](const ::testing::TestParamInfo<OutputScaleCase> &info) {
+        return info.param.type;
+    }
 );
 }

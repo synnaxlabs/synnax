@@ -216,10 +216,44 @@ var _ = Describe("Service", func() {
 			key := create(ctx, tc)
 			Expect(svc.Read.Check(ctx, db, key)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("port AIN2 reads in K, but its scale")),
+				MatchError(ContainSubstring("port AIN2 is in K, but its scale")),
 			))
 			set(ctx, "K", "input_unit")
 			Expect(svc.Read.Check(ctx, db, key)).To(Succeed())
+		})
+
+		Describe("Outputs", func() {
+			createOutput := func(ctx context.Context, disabled bool) task.Key {
+				GinkgoHelper()
+				return MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+					"device": dev.Key.String(), "channels": []any{map[string]any{
+						"key": "ao", "type": "analog", "port": "DAC0",
+						"scale": pt104, "disabled": disabled,
+					}},
+				}))
+			}
+
+			It("Should change the config hash with the curve that an enabled channel "+
+				"uses", func(ctx SpecContext) {
+				used, unused := createOutput(ctx, false), createOutput(ctx, true)
+				before := MustSucceed(svc.Write.Hash(ctx, db, used))
+				beforeUnused := MustSucceed(svc.Write.Hash(ctx, db, unused))
+				set(ctx, 250, "curve", "slope")
+				Expect(svc.Write.Hash(ctx, db, used)).ToNot(Equal(before))
+				Expect(svc.Write.Hash(ctx, db, unused)).To(Equal(beforeUnused))
+			})
+
+			It("Should refuse the start of a task that writes in another unit", func(
+				ctx SpecContext,
+			) {
+				key := createOutput(ctx, false)
+				Expect(svc.Write.Check(ctx, db, key)).To(Succeed())
+				set(ctx, "K", "input_unit")
+				Expect(svc.Write.Check(ctx, db, key)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("port DAC0 is in V, but its scale")),
+				))
+			})
 		})
 	})
 

@@ -139,6 +139,7 @@ class AnalogWriteChannel(BaseWriteChannel):
 
     type: Literal["analog"] = "analog"
     port: str = "DAC0"
+    scale: scale_.Key | None = None
 
 
 class DigitalWriteChannel(BaseWriteChannel):

@@ -205,7 +205,7 @@ describe("Read", () => {
     await renderRead({ client, taskKey: draft.key });
     fireEvent.click(await findChannelListItem("AIN0"));
     expect(
-      await screen.findByText(`${volts.name} takes V, but this input reads °C`),
+      await screen.findByText(`${volts.name} takes V, but this signal is in °C`),
     ).toBeTruthy();
   });
 

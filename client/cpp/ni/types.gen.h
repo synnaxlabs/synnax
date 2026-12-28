@@ -36,21 +36,20 @@ struct DIChannel;
 struct DOChannel;
 struct WriteConfig;
 struct ScanConfig;
-struct CommandedAOChannel;
 struct Scaled;
 struct DigitalReadConfig;
 struct DigitalWriteConfig;
 struct BaseAIChannel;
 struct BaseCIChannel;
+struct CommandedAOChannel;
 struct CurrentExcitation;
 struct VoltageExcitation;
 struct Bridge;
 struct Resistance;
 struct ZIndex;
-struct CustomScale;
+struct AnalogWriteConfig;
 struct AnalogReadConfig;
 struct CounterReadConfig;
-struct AnalogWriteConfig;
 
 constexpr const char *EXCITATION_SOURCE_INTERNAL = "Internal";
 constexpr const char *EXCITATION_SOURCE_EXTERNAL = "External";
@@ -68,35 +67,6 @@ constexpr const char *Z_INDEX_PHASE_A_HIGH_B_HIGH = "AHighBHigh";
 constexpr const char *Z_INDEX_PHASE_A_HIGH_B_LOW = "AHighBLow";
 constexpr const char *Z_INDEX_PHASE_A_LOW_B_HIGH = "ALowBHigh";
 constexpr const char *Z_INDEX_PHASE_A_LOW_B_LOW = "ALowBLow";
-
-constexpr const char *UNITS_VOLTS = "Volts";
-constexpr const char *UNITS_AMPS = "Amps";
-constexpr const char *UNITS_DEG_F = "DegF";
-constexpr const char *UNITS_DEG_C = "DegC";
-constexpr const char *UNITS_DEG_R = "DegR";
-constexpr const char *UNITS_KELVINS = "Kelvins";
-constexpr const char *UNITS_STRAIN = "Strain";
-constexpr const char *UNITS_OHMS = "Ohms";
-constexpr const char *UNITS_HZ = "Hz";
-constexpr const char *UNITS_SECONDS = "Seconds";
-constexpr const char *UNITS_METERS = "Meters";
-constexpr const char *UNITS_INCHES = "Inches";
-constexpr const char *UNITS_DEGREES = "Degrees";
-constexpr const char *UNITS_RADIANS = "Radians";
-constexpr const char *UNITS_G = "g";
-constexpr const char *UNITS_METERS_PER_SECOND_SQUARED = "MetersPerSecondSquared";
-constexpr const char *UNITS_NEWTONS = "Newtons";
-constexpr const char *UNITS_POUNDS = "Pounds";
-constexpr const char *UNITS_KILOGRAM_FORCE = "KilogramForce";
-constexpr const char *UNITS_POUNDS_PER_SQUARE_INCH = "PoundsPerSquareInch";
-constexpr const char *UNITS_BAR = "Bar";
-constexpr const char *UNITS_PASCALS = "Pascals";
-constexpr const char *UNITS_VOLTS_PER_VOLT = "VoltsPerVolt";
-constexpr const char *UNITS_M_VOLTS_PER_VOLT = "mVoltsPerVolt";
-constexpr const char *UNITS_NEWTON_METERS = "NewtonMeters";
-constexpr const char *UNITS_INCH_POUNDS = "InchPounds";
-constexpr const char *UNITS_INCH_OUNCES = "InchOunces";
-constexpr const char *UNITS_FOOT_POUNDS = "FootPounds";
 
 constexpr const char *ACCEL_SENSITIVITY_UNITS_M_VOLTS_PER_G = "mVoltsPerG";
 constexpr const char *ACCEL_SENSITIVITY_UNITS_VOLTS_PER_G = "VoltsPerG";
@@ -213,8 +183,8 @@ constexpr const char
 
 /// @brief MinMaxVal bounds the expected signal range.
 struct MinMaxVal {
-    /// @brief range is the expected range of the signal. An input has it in the unit of
-    /// its reading, before its scale, and an output in the unit of its command.
+    /// @brief range is the expected range of the signal, in the unit of the port, such
+    /// as volts. The scale of the channel does not change it.
     ::x::spatial::ClosedBounds range = {.lower = 0, .upper = 1};
 
     static MinMaxVal parse(x::json::Parser parser);
@@ -321,26 +291,10 @@ struct ScanConfig : public ::synnax::task::ScanConfig {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief CommandedAOChannel carries the command and state channels of a commanded
-/// analog output.
-struct CommandedAOChannel {
-    /// @brief cmd_channel is the Synnax channel commands are read from.
-    ::synnax::channel::Key cmd_channel = ::synnax::channel::Key(0);
-    /// @brief state_channel is the Synnax channel the output state is written to.
-    ::synnax::channel::Key state_channel = ::synnax::channel::Key(0);
-    /// @brief cmd_channel_name is the human-readable name of the command channel.
-    std::string cmd_channel_name = "";
-    /// @brief state_channel_name is the human-readable name of the state channel.
-    std::string state_channel_name = "";
-
-    static CommandedAOChannel parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief Scaled holds the scale of an input.
+/// @brief Scaled holds the scale of a port.
 struct Scaled {
-    /// @brief scale is the key of the scale that turns the reading into the value of
-    /// the channel, if any.
+    /// @brief scale is the key of the scale that turns the value of the port into the
+    /// value of the channel, if any. An output uses it backwards.
     std::optional<::synnax::scale::Key> scale;
 
     static Scaled parse(x::json::Parser parser);
@@ -438,88 +392,21 @@ struct BaseCIChannel : public Scaled {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief LinearScale maps raw values to engineering units with a slope and intercept.
-struct LinearScale {
-    std::string type = "linear";
-    /// @brief slope is the multiplier applied to the raw value.
-    double slope = 1;
-    /// @brief y_intercept is the offset added after scaling.
-    double y_intercept = 0;
-    /// @brief pre_scaled_units are the units of the raw value before scaling.
-    std::string pre_scaled_units = UNITS_VOLTS;
-    /// @brief scaled_units are the units of the value after scaling.
-    std::string scaled_units = "Volts";
+/// @brief CommandedAOChannel carries the command and state channels of a commanded
+/// analog output.
+struct CommandedAOChannel : public Scaled {
+    /// @brief cmd_channel is the Synnax channel commands are read from.
+    ::synnax::channel::Key cmd_channel = ::synnax::channel::Key(0);
+    /// @brief state_channel is the Synnax channel the output state is written to.
+    ::synnax::channel::Key state_channel = ::synnax::channel::Key(0);
+    /// @brief cmd_channel_name is the human-readable name of the command channel.
+    std::string cmd_channel_name = "";
+    /// @brief state_channel_name is the human-readable name of the state channel.
+    std::string state_channel_name = "";
 
-    static LinearScale parse(x::json::Parser parser);
+    static CommandedAOChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
-
-/// @brief MapScale maps a raw range linearly onto a scaled range.
-struct MapScale {
-    std::string type = "map";
-    /// @brief pre_scaled_min is the lower bound of the raw input range.
-    double pre_scaled_min = 0;
-    /// @brief pre_scaled_max is the upper bound of the raw input range.
-    double pre_scaled_max = 1;
-    /// @brief scaled_min is the lower bound of the scaled output range.
-    double scaled_min = 0;
-    /// @brief scaled_max is the upper bound of the scaled output range.
-    double scaled_max = 1;
-    /// @brief pre_scaled_units are the units of the raw value before scaling.
-    std::string pre_scaled_units = UNITS_VOLTS;
-    /// @brief scaled_units are the units of the value after scaling.
-    std::string scaled_units = "Volts";
-
-    static MapScale parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief TableScale maps raw values to engineering units via a lookup table.
-struct TableScale {
-    std::string type = "table";
-    /// @brief pre_scaled_vals are the raw breakpoints, monotonically increasing.
-    std::vector<double> pre_scaled_vals = {};
-    /// @brief scaled_vals are the engineering-unit values at each breakpoint.
-    std::vector<double> scaled_vals = {};
-    /// @brief pre_scaled_units are the units of the raw values before scaling.
-    std::string pre_scaled_units = UNITS_VOLTS;
-    /// @brief scaled_units are the units of the values after scaling.
-    std::string scaled_units = "Volts";
-
-    static TableScale parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief PolynomialScale maps raw values to engineering units with a polynomial.
-struct PolynomialScale {
-    std::string type = "polynomial";
-    /// @brief forward_coeffs are the coefficients mapping pre-scaled to scaled values.
-    std::vector<double> forward_coeffs = {};
-    /// @brief reverse_coeffs are the coefficients mapping scaled to pre-scaled values.
-    std::vector<double> reverse_coeffs = {};
-    /// @brief pre_scaled_units are the units of the raw value before scaling.
-    std::string pre_scaled_units = UNITS_VOLTS;
-    /// @brief scaled_units are the units of the value after scaling.
-    std::string scaled_units = "Volts";
-
-    static PolynomialScale parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief NoneScale applies no scaling; the raw value is used directly.
-struct NoneScale {
-    std::string type = "none";
-
-    static NoneScale parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief Scale determines how raw sensor values are transformed to engineering units.
-using Scale = std::
-    variant<LinearScale, MapScale, TableScale, PolynomialScale, NoneScale>;
-
-Scale parse_scale(x::json::Parser parser);
-[[nodiscard]] x::json::json to_json(const Scale &value);
 
 /// @brief CurrentExcitation configures the current excitation supplied to a sensor.
 struct CurrentExcitation {
@@ -581,14 +468,54 @@ struct ZIndex {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief CustomScale applies a user-defined scale to the raw measurement.
-struct CustomScale {
-    /// @brief custom_scale is the scale applied to the raw measurement.
-    Scale custom_scale = Scale{std::in_place_type<NoneScale>};
+/// @brief AOCurrentChannel drives a current output.
+struct AOCurrentChannel : public BaseAOChannel,
+                          public MinMaxVal,
+                          public CommandedAOChannel {
+    std::string type = ::synnax::ni::device::AO_CHANNEL_TYPE_AO_CURRENT;
 
-    static CustomScale parse(x::json::Parser parser);
+    static AOCurrentChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
+
+/// @brief AOFuncGenChannel generates a waveform from task start to task stop, with no
+/// commands.
+struct AOFuncGenChannel : public BaseAOChannel {
+    std::string type = ::synnax::ni::device::AO_CHANNEL_TYPE_AO_FUNC_GEN;
+    /// @brief wave_type selects the waveform to generate.
+    std::string wave_type = WAVE_TYPE_SINE;
+    /// @brief frequency is the waveform frequency, in Hertz.
+    double frequency = 0;
+    /// @brief amplitude is the waveform amplitude.
+    double amplitude = 0;
+    /// @brief offset is the waveform DC offset.
+    double offset = 0;
+
+    static AOFuncGenChannel parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief AOVoltageChannel drives a voltage output.
+struct AOVoltageChannel : public BaseAOChannel,
+                          public MinMaxVal,
+                          public CommandedAOChannel {
+    std::string type = ::synnax::ni::device::AO_CHANNEL_TYPE_AO_VOLTAGE;
+
+    static AOVoltageChannel parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief AOChannel is a single NI analog output channel. The type field selects the
+/// output mode and the fields that accompany it.
+using AOChannel = std::variant<AOCurrentChannel, AOFuncGenChannel, AOVoltageChannel>;
+
+AOChannel parse_ao_channel(x::json::Parser parser);
+[[nodiscard]] x::json::json to_json(const AOChannel &value);
+
+/// @brief returns the fields every variant of the union shares.
+[[nodiscard]] inline const BaseAOChannel &base(const AOChannel &value) {
+    return std::visit([](const auto &v) -> const BaseAOChannel & { return v; }, value);
+}
 
 /// @brief AIVoltageChannel reads a voltage.
 struct AIVoltageChannel : public BaseAIChannel, public MinMaxVal, public Terminal {
@@ -723,8 +650,8 @@ struct AIStrainGaugeChannel : public BaseAIChannel,
 /// @brief AITempBuiltinChannel reads temperature from the device's built-in sensor.
 struct AITempBuiltinChannel {
     std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_TEMP_BUILTIN;
-    /// @brief scale is the key of the scale that turns the reading into the value of
-    /// the channel, if any.
+    /// @brief scale is the key of the scale that turns the value of the port into the
+    /// value of the channel, if any. An output uses it backwards.
     std::optional<::synnax::scale::Key> scale;
     /// @brief key uniquely identifies the channel within the task.
     std::string key;
@@ -1162,56 +1089,14 @@ CIChannel parse_ci_channel(x::json::Parser parser);
     return std::visit([](const auto &v) -> const BaseCIChannel & { return v; }, value);
 }
 
-/// @brief AOCurrentChannel drives a current output.
-struct AOCurrentChannel : public BaseAOChannel,
-                          public MinMaxVal,
-                          public CustomScale,
-                          public CommandedAOChannel {
-    std::string type = ::synnax::ni::device::AO_CHANNEL_TYPE_AO_CURRENT;
+/// @brief AnalogWriteConfig configures an NI analog write task.
+struct AnalogWriteConfig : public WriteConfig {
+    /// @brief channels are the analog output channels the task drives.
+    std::vector<AOChannel> channels;
 
-    static AOCurrentChannel parse(x::json::Parser parser);
+    static AnalogWriteConfig parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
-
-/// @brief AOFuncGenChannel generates a waveform from task start to task stop, with no
-/// commands.
-struct AOFuncGenChannel : public BaseAOChannel {
-    std::string type = ::synnax::ni::device::AO_CHANNEL_TYPE_AO_FUNC_GEN;
-    /// @brief wave_type selects the waveform to generate.
-    std::string wave_type = WAVE_TYPE_SINE;
-    /// @brief frequency is the waveform frequency, in Hertz.
-    double frequency = 0;
-    /// @brief amplitude is the waveform amplitude.
-    double amplitude = 0;
-    /// @brief offset is the waveform DC offset.
-    double offset = 0;
-
-    static AOFuncGenChannel parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief AOVoltageChannel drives a voltage output.
-struct AOVoltageChannel : public BaseAOChannel,
-                          public MinMaxVal,
-                          public CustomScale,
-                          public CommandedAOChannel {
-    std::string type = ::synnax::ni::device::AO_CHANNEL_TYPE_AO_VOLTAGE;
-
-    static AOVoltageChannel parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief AOChannel is a single NI analog output channel. The type field selects the
-/// output mode and the fields that accompany it.
-using AOChannel = std::variant<AOCurrentChannel, AOFuncGenChannel, AOVoltageChannel>;
-
-AOChannel parse_ao_channel(x::json::Parser parser);
-[[nodiscard]] x::json::json to_json(const AOChannel &value);
-
-/// @brief returns the fields every variant of the union shares.
-[[nodiscard]] inline const BaseAOChannel &base(const AOChannel &value) {
-    return std::visit([](const auto &v) -> const BaseAOChannel & { return v; }, value);
-}
 
 /// @brief AnalogReadConfig configures an NI analog read task. Each channel carries its
 /// own device.
@@ -1230,15 +1115,6 @@ struct CounterReadConfig : public ::synnax::task::ReadConfig {
     std::vector<CIChannel> channels;
 
     static CounterReadConfig parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief AnalogWriteConfig configures an NI analog write task.
-struct AnalogWriteConfig : public WriteConfig {
-    /// @brief channels are the analog output channels the task drives.
-    std::vector<AOChannel> channels;
-
-    static AnalogWriteConfig parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 }

@@ -21,19 +21,20 @@ import (
 	"go.uber.org/zap"
 )
 
-// InlineInput is an input of a task config that a config from before scales were
-// records could scale.
+// InlineInput is an input or an output of a task config that a config from before
+// scales were records could scale.
 type InlineInput struct {
-	// Key is the key of the input within its config.
+	// Key is the key of the input or the output within its config.
 	Key string
-	// Channel is the channel that the input writes, or 0 for none.
+	// Channel is the channel that an input writes, or the command channel of an output,
+	// or 0 for none.
 	Channel channel.Key
-	// Unit is the unit that the input reads in, or empty when the config does not say.
-	// The record takes it when its scale names no input unit of its own.
+	// Unit is the unit of the port, or empty when the config does not say. The record
+	// takes it when its scale names no input unit of its own.
 	Unit string
-	// Use points the input at the scale with key.
+	// Use points the input or the output at the scale with key.
 	Use func(key Key)
-	// Disable excludes the input from its task.
+	// Disable excludes the input or the output from its task.
 	Disable func()
 }
 
@@ -74,10 +75,10 @@ func (s *Service) LiftInline(
 		if old.Curve == nil {
 			in.Disable()
 			ins.L.Warn(
-				"disabled an input of a task because its scale was not finished",
+				"disabled a port of a task because its scale was not finished",
 				zap.String("task", task),
 				zap.String("channel", name),
-				zap.String("input", in.Key),
+				zap.String("key", in.Key),
 			)
 			continue
 		}
