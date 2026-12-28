@@ -157,7 +157,10 @@ var _ = Describe("Accept", func() {
 		r.Header.Set("Upgrade", "websocket")
 		w := &httptest.ResponseRecorder{Body: new(bytes.Buffer)}
 		Expect(conn.Accept(w, r)).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation), MatchError(ContainSubstring("Upgrade")),
+			MatchError(
+				validate.ErrValidation,
+			),
+			MatchError(ContainSubstring("upgrade: must be")),
 		))
 	})
 

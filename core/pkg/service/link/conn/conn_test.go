@@ -226,10 +226,12 @@ var _ = Describe("Conn", func() {
 				sender, reader = dialed, accepted
 			}
 			go sendTimes(sender, size, 5*time.Millisecond)
-			go func() {
+			var failing sync.WaitGroup
+			failing.Go(func() {
 				time.Sleep(300 * time.Millisecond)
 				fail(l)
-			}()
+			})
+			DeferCleanup(failing.Wait)
 			ages, err := receiveAges(reader, size)
 			Expect(err).To(MatchError(conn.ErrStale))
 			Expect(ages).ToNot(BeEmpty())

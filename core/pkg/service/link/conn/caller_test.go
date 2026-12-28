@@ -52,7 +52,9 @@ func startCore(handler http.Handler) *core {
 	go func() { stopped <- srv.Serve(c.lis) }()
 	DeferCleanup(func() {
 		Expect(srv.Close()).To(Succeed())
-		Eventually(stopped).Should(Receive(MatchError(http.ErrServerClosed)))
+		Eventually(stopped).Should(Receive(Or(
+			MatchError(http.ErrServerClosed), MatchError(net.ErrClosed),
+		)))
 	})
 	return c
 }
@@ -102,6 +104,16 @@ func echo(w http.ResponseWriter, r *http.Request) {
 	defer GinkgoRecover()
 	b := MustSucceed(io.ReadAll(r.Body))
 	Expect(w.Write([]byte(strings.ToUpper(string(b))))).To(Equal(len(b)))
+}
+
+// hold closes acted once it has read a request, and waits until its client goes away.
+func hold(acted chan<- struct{}) http.HandlerFunc {
+	return func(_ http.ResponseWriter, r *http.Request) {
+		defer GinkgoRecover()
+		Expect(io.Copy(io.Discard, r.Body)).To(BeNumerically(">", 0))
+		close(acted)
+		<-r.Context().Done()
+	}
 }
 
 var _ = Describe("Caller and Listener", func() {
@@ -185,10 +197,7 @@ var _ = Describe("Caller and Listener", func() {
 			mux := http.NewServeMux()
 			mux.HandleFunc("/ping", echo)
 			acted := make(chan struct{})
-			mux.HandleFunc("/act", func(_ http.ResponseWriter, r *http.Request) {
-				close(acted)
-				<-r.Context().Done()
-			})
+			mux.HandleFunc("/act", hold(acted))
 			c := startCore(mux)
 			dialed, accepted, l := open(ctx, conn.DialConfig{})
 			c.connect(dialed, accepted)
@@ -216,10 +225,7 @@ var _ = Describe("Caller and Listener", func() {
 		mux := http.NewServeMux()
 		mux.HandleFunc("/ping", echo)
 		acted := make(chan struct{})
-		mux.HandleFunc("/act", func(_ http.ResponseWriter, r *http.Request) {
-			close(acted)
-			<-r.Context().Done()
-		})
+		mux.HandleFunc("/act", hold(acted))
 		c := startCore(mux)
 		dialed, accepted, _ := open(ctx, conn.DialConfig{})
 		c.connect(dialed, accepted)
@@ -245,9 +251,9 @@ var _ = Describe("Caller and Listener", func() {
 				}
 			}
 		})
-		mux.HandleFunc("/hold", func(_ http.ResponseWriter, r *http.Request) {
-			<-r.Context().Done()
-		})
+		// A server does not see that a client went away while it does not read.
+		released := make(chan struct{})
+		mux.HandleFunc("/hold", func(http.ResponseWriter, *http.Request) { <-released })
 		c := startCore(mux)
 		dialed, accepted, _ := open(ctx, conn.DialConfig{})
 		c.connect(dialed, accepted)
@@ -270,6 +276,7 @@ var _ = Describe("Caller and Listener", func() {
 			})
 		}
 		DeferCleanup(func() {
+			close(released)
 			stop()
 			uploads.Wait()
 		})

@@ -57,6 +57,7 @@ func openServices(
 	racks *rack.Service,
 	sigs *signals.Provider,
 	clock xtime.Clock,
+	cfgs ...link.ServiceConfig,
 ) (s services) {
 	GinkgoHelper()
 	s.secrets = secrettestutil.OpenService(
@@ -85,7 +86,7 @@ func openServices(
 		Signals:     sigs,
 		Clock:       clock,
 	}
-	s.link = MustOpen(link.OpenService(ctx, s.cfg))
+	s.link = MustOpen(link.OpenService(ctx, append(cfgs, s.cfg)...))
 	return s
 }
 

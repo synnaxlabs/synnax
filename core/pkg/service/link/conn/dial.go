@@ -131,7 +131,7 @@ func requestUpgrade(
 func Accept(w http.ResponseWriter, r *http.Request) (*Conn, error) {
 	if !strings.EqualFold(r.Header.Get("Upgrade"), protocol) {
 		return nil, validate.PathedError(
-			errors.Newf("must be %s", protocol), "Upgrade",
+			errors.Wrapf(validate.ErrValidation, "must be %s", protocol), "Upgrade",
 		)
 	}
 	carrier, buffered, err := http.NewResponseController(w).Hijack()
