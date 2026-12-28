@@ -142,7 +142,10 @@ const LineItem = (props: Tree.ItemRenderProps<string>): ReactElement | null => {
   return (
     <Tree.Item
       {...props}
-      className={CSS.cls(CSS.BE(B, "line"), root && CSS.BEM(B, "line", "root"))}
+      className={CSS.cls(
+        CSS.BE(B, "line"),
+        root && !preview && CSS.BEM(B, "line", "root"),
+      )}
     >
       {!preview && (
         <Input.Checkbox

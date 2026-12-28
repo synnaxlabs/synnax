@@ -41,7 +41,7 @@
     min-height: 0;
 }
 
-/* The first line has no caret, so it takes the space of one. */
+/* The first line has no caret, so its checkbox takes the space of one to line up. */
 .console-channel-chooser__line--root {
     padding-left: 4rem;
 }
