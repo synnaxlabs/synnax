@@ -18,7 +18,9 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/core"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/hookkv"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -37,8 +39,8 @@ var _ = Describe("ServiceConfig", func() {
 	})
 
 	DescribeTable("Should refuse a config with no",
-		func(clear func(*core.ServiceConfig), field string) {
-			clear(&valid)
+		func(unset func(*core.ServiceConfig), field string) {
+			unset(&valid)
 			Expect(valid.Validate()).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(field)),
@@ -82,6 +84,19 @@ var _ = Describe("Service", func() {
 		name, ok := MustSucceed2(svc.Name(ctx, db))
 		Expect(name).To(BeEmpty())
 		Expect(ok).To(BeFalse())
+	})
+
+	It("Should return the error of a read that fails", func(ctx SpecContext) {
+		store := hookkv.New()
+		db := DeferClose(gorp.Wrap(store))
+		svc := MustOpen(core.OpenService(ctx, core.ServiceConfig{
+			DB:  db,
+			Key: uuid.New(),
+		}))
+		tx := DeferClose(db.OpenTx())
+		errRead := errors.New("the disk is gone")
+		DeferCleanup(store.FailOp(hookkv.OpGet, nil, errRead))
+		Expect(svc.Name(ctx, tx)).Error().To(MatchError(errRead))
 	})
 
 	It("Should return the last name that the Core was given", func(ctx SpecContext) {

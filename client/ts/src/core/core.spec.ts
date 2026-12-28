@@ -10,7 +10,7 @@
 import { id } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import { AccessDeniedError, ValidationError } from "@/errors";
+import { AccessDeniedError, ValidationError } from "@/index";
 import { createTestClient, createTestClientWithPolicy } from "@/testutil";
 
 const client = createTestClient();
@@ -31,7 +31,7 @@ describe("core", () => {
       ["empty", ""],
       ["too long", "a".repeat(257)],
     ])("should refuse a name that is %s", async (_, name) => {
-      await expect(client.core.rename(name)).rejects.toThrow(ValidationError);
+      await expect(client.core.rename(name)).rejects.toSatisfy(ValidationError.matches);
     });
 
     it("should need update on the Core", async () => {

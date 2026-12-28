@@ -39,31 +39,16 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/kv"
 	xnet "github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/testutil/hookkv"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
 // maxWait is the longest wait before a Core dials again.
 const maxWait = 10 * time.Second
-
-// unreadableKV is a kv.DB whose reads fail while failing is true.
-type unreadableKV struct {
-	kv.DB
-	failing atomic.Bool
-}
-
-// OpenIterator implements kv.DB.
-func (d *unreadableKV) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
-	if d.failing.Load() {
-		return nil, errors.New("the disk is gone")
-	}
-	return d.DB.OpenIterator(opts)
-}
 
 // cuttable is a net.Listener whose connections cut can end.
 type cuttable struct {
@@ -113,7 +98,7 @@ func (c *gatedClock) Now() time.Time {
 type runningCore struct {
 	services
 	db     *gorp.DB
-	disk   *unreadableKV
+	disk   *hookkv.DB
 	status *status.Service
 	access *rbac.Service
 	server *httptest.Server
@@ -145,7 +130,7 @@ type runningCore struct {
 // openCore opens a Core with the given name. Its routes run until the spec ends.
 func openCore(ctx SpecContext, name string) *runningCore {
 	GinkgoHelper()
-	disk := &unreadableKV{DB: memkv.New()}
+	disk := hookkv.New()
 	db := DeferClose(gorp.Wrap(disk))
 	StartRun(db.Run)
 	channeltestutil.OpenGroups(ctx, db)
@@ -531,10 +516,12 @@ var _ = Describe("Connections", func() {
 
 		It("Should connect once it can read the links again", func(ctx SpecContext) {
 			key := b.dial(ctx, a, "Core A", false)
-			b.disk.failing.Store(true)
+			restore := b.disk.FailOp(
+				hookkv.OpIterate, nil, errors.New("the disk is gone"),
+			)
 			b.keep()
 			Expect(waitOf()).To(Equal(time.Second))
-			b.disk.failing.Store(false)
+			restore()
 			b.clock.Advance(time.Second)
 			Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
 		})
