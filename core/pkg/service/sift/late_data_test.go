@@ -422,18 +422,32 @@ var _ = Describe("Late data", func() {
 			expectSent(ctx, 4+len(otherPoints()))
 		})
 
-	It("Should send nothing for a delete behind its position", func(ctx SpecContext) {
+	type deleteFunc = func(
+		svc *framer.Service,
+		ctx context.Context,
+		keys channel.Keys,
+		tr telem.TimeRange,
+		keep ...telem.TimeRange,
+	) error
+	DescribeTable("Should send nothing for a delete behind its position", func(
+		ctx SpecContext,
+		del deleteFunc,
+	) {
 		startLive(ctx)
 		store(ctx, 5, 6, 7)
 		expectOnce(5.0, 6.0, 7.0, 10.0, 11.0)
-		Expect(framerSvc.DeleteTimeRange(
+		Expect(del(
+			framerSvc,
 			ctx,
 			channel.Keys{ch.Key()},
 			at(6).Range(at(7)),
 		)).To(Succeed())
 		expectOnce(5.0, 6.0, 7.0, 10.0, 11.0)
 		Eventually(fillsOf).WithArguments(ctx).Should(BeEmpty())
-	})
+	},
+		Entry("that a client asked for", (*framer.Service).DeleteTimeRange),
+		Entry("of expired samples", (*framer.Service).ExpireTimeRange),
+	)
 
 	It("Should leave out a channel whose late data has a type that Sift cannot take",
 		func(ctx SpecContext) {

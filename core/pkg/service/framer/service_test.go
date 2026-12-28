@@ -594,6 +594,41 @@ var _ = Describe("Service", func() {
 			})
 	})
 
+	Describe("ExpireTimeRange", func() {
+		It("Should delete the samples outside the times to keep, and report them as "+
+			"expired",
+			func(ctx SpecContext) {
+				ch := createStored(ctx)
+				write(ctx, ch, 1)
+				write(ctx, ch, 4)
+				var changes []framer.HistoryChange
+				DeferCleanup(framerSvc.OnHistoryChange(
+					func(_ context.Context, c framer.HistoryChange) {
+						changes = append(changes, c)
+					},
+				))
+				Expect(framerSvc.ExpireTimeRange(
+					ctx,
+					channel.Keys{ch.Key()},
+					telem.NewRangeSeconds(1, 6),
+					telem.NewRangeSeconds(2, 5),
+				)).To(Succeed())
+				Expect(stored(ctx, ch)).To(Equal([]float32{2, 3, 1, 3}))
+				Expect(changes).To(ConsistOf(
+					framer.HistoryChange{
+						Key:       ch.Key(),
+						TimeRange: telem.NewRangeSeconds(1, 2),
+						Kind:      framer.HistoryExpired,
+					},
+					framer.HistoryChange{
+						Key:       ch.Key(),
+						TimeRange: telem.NewRangeSeconds(5, 6),
+						Kind:      framer.HistoryExpired,
+					},
+				))
+			})
+	})
+
 	Describe("DeleteTimeRange", func() {
 		It("Should delete samples within the given range", func(ctx SpecContext) {
 			ch := createStored(ctx)

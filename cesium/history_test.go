@@ -294,9 +294,18 @@ var _ = Describe("History", func() {
 				},
 			)
 
-			It(
+			DescribeTable(
 				"Should signal a delete on each channel it removes data from",
-				func(ctx SpecContext) {
+				func(
+					ctx SpecContext,
+					del func(
+						db *cesium.DB,
+						ctx context.Context,
+						keys, clocks []cesium.ChannelKey,
+						timeRanges ...telem.TimeRange,
+					) error,
+					kind cesium.HistoryKind,
+				) {
 					idxKey := GenerateChannelKey()
 					dataKey := GenerateChannelKey()
 					Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
@@ -308,7 +317,8 @@ var _ = Describe("History", func() {
 					), withIndex(idxKey, dataKey, telem.Int64T)...)).To(Succeed())
 					changes := observeHistory(db)
 					tr := (11 * telem.SecondTS).Range(13 * telem.SecondTS)
-					Expect(db.DeleteTimeRange(
+					Expect(del(
+						db,
 						ctx,
 						[]cesium.ChannelKey{idxKey, dataKey},
 						nil, tr,
@@ -320,15 +330,26 @@ var _ = Describe("History", func() {
 						cesium.HistoryChange{
 							Key:       idxKey,
 							TimeRange: tr,
-							Kind:      cesium.HistoryDeleted,
+							Kind:      kind,
 						},
 						cesium.HistoryChange{
 							Key:       dataKey,
 							TimeRange: tr,
-							Kind:      cesium.HistoryDeleted,
+							Kind:      kind,
 						},
 					))
+					Expect(changes).ToNot(Receive())
 				},
+				Entry(
+					"with DeleteTimeRange",
+					(*cesium.DB).DeleteTimeRange,
+					cesium.HistoryDeleted,
+				),
+				Entry(
+					"with ExpireTimeRange",
+					(*cesium.DB).ExpireTimeRange,
+					cesium.HistoryExpired,
+				),
 			)
 
 			It(
