@@ -998,7 +998,7 @@ var _ = Describe("Repair", func() {
 	It("Should keep each valid frame that is larger than a window of reads", func(
 		ctx SpecContext,
 	) {
-		more := make([]cesium.ChannelKey, 2000)
+		more := make([]cesium.ChannelKey, 4500)
 		for i := range more {
 			more[i] = GenerateChannelKey()
 		}
