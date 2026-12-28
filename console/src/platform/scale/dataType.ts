@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { scale } from "@synnaxlabs/client";
 import { payload } from "@synnaxlabs/x";
 
 const NUMBERS: ReadonlySet<payload.Kind> = new Set(["float", "integer", "unsigned"]);
@@ -16,3 +17,15 @@ export const holdsScaled = (dataType: string): boolean => {
   const kind = payload.kindOf(dataType);
   return kind != null && NUMBERS.has(kind);
 };
+
+interface TypedInput {
+  dataType: string;
+  scale?: scale.Key;
+}
+
+/**
+ * @returns whether the form of an input shows its scaling. A deploy refuses a scale on
+ * an input that holds no numbers, so that scale shows until the user removes it.
+ */
+export const shows = ({ dataType, scale }: TypedInput): boolean =>
+  scale != null || holdsScaled(dataType);

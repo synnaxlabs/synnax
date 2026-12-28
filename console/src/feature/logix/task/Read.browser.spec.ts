@@ -391,6 +391,25 @@ describe("Logix read task form", () => {
     expect(screen.queryByRole("region", { name: /^Scaling of/ })).toBeNull();
   });
 
+  it("should let the user remove the scale of a tag that holds no number", async () => {
+    const s = await createScale(client);
+    const controller = await createController(client);
+    const draft = await createDraft(client, controller.key, [
+      createChannel("Open", { dataType: "boolean", scale: s.key }),
+    ]);
+    await renderRead(draft.key);
+    fireEvent.click(await screen.findByRole("button", { name: `Scaling: ${s.name}` }));
+    await pickScale("No scale");
+    await waitFor(async () => {
+      const { config } = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: Logix.Task.READ_SCHEMAS,
+      });
+      expect(config.channels[0].scale).toBeUndefined();
+    });
+    expect(screen.queryByRole("button", { name: /^Scaling:/ })).toBeNull();
+  });
+
   it("should tare a float channel from its button while the task runs", async () => {
     const controller = await createController(client);
     const { key: channel } = await client.channels.create({

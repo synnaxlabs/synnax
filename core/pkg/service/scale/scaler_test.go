@@ -69,27 +69,32 @@ var _ = Describe("Scaler", func() {
 			"value that fits. Check the scale, or use a float64 channel."
 	)
 
+	const (
+		none   = ""
+		whole  = "Scaled values lose their fraction"
+		misfit = "Scaled values do not fit"
+	)
 	DescribeTable("Convert",
-		func(dt telem.DataType, v float64, expected telem.Series, fits bool) {
+		func(dt telem.DataType, v float64, expected telem.Series, warns string) {
 			sample := converter("PT", dt).Convert(reading(v))
 			Expect(sample).To(Equal(expected.Data))
 			message, _ := scaler.Warning()
-			Expect(message == "Scaled values do not fit").To(Equal(!fits))
+			Expect(message).To(Equal(warns))
 		},
 		Entry("a float64 channel",
-			telem.Float64T, 0.75, telem.NewSeriesV(31.25), true),
+			telem.Float64T, 0.75, telem.NewSeriesV(31.25), none),
 		Entry("a float32 channel",
-			telem.Float32T, 0.75, telem.NewSeriesV[float32](31.25), true),
+			telem.Float32T, 0.75, telem.NewSeriesV[float32](31.25), none),
 		Entry("an integer channel",
-			telem.Int16T, 0.75, telem.NewSeriesV[int16](31), true),
+			telem.Int16T, 0.75, telem.NewSeriesV[int16](31), whole),
 		Entry("a value over the range of the channel",
-			telem.Int8T, 10.0, telem.NewSeriesV[int8](127), false),
+			telem.Int8T, 10.0, telem.NewSeriesV[int8](127), misfit),
 		Entry("a value under the range of the channel",
-			telem.Uint8T, 0.0, telem.NewSeriesV[uint8](0), false),
+			telem.Uint8T, 0.0, telem.NewSeriesV[uint8](0), misfit),
 		Entry("a reading that is not a number, in a float channel",
-			telem.Float64T, math.NaN(), telem.NewSeriesV(math.NaN()), true),
+			telem.Float64T, math.NaN(), telem.NewSeriesV(math.NaN()), none),
 		Entry("a reading that is not a number, in an integer channel",
-			telem.Int8T, math.NaN(), telem.NewSeriesV[int8](0), false),
+			telem.Int8T, math.NaN(), telem.NewSeriesV[int8](0), misfit),
 	)
 
 	It("Should reject a scale that does not exist", func(ctx SpecContext) {

@@ -26,7 +26,6 @@ export type ReadChannel = labjack.ReadChannel;
 export type ReadChannelType = labjack.ReadChannelType;
 export const READ_CHANNEL_SCHEMAS = labjack.READ_CHANNEL_SCHEMAS;
 
-// The scale union has no schema default, so analog and thermocouple seed it explicitly.
 export const createReadChannel = <T extends ReadChannelType>(
   type: T,
 ): Extract<ReadChannel, { type: T }> => READ_CHANNEL_SCHEMAS[type].parse({ type });

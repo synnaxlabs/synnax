@@ -44,6 +44,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -511,8 +512,8 @@ var _ = Describe("Cutover", func() {
 			return true
 		}
 		// move stores a read config with chs, opens the service, moves the scales of
-		// the config as the Core does once the tasks open, and returns the channels
-		// of the config by key.
+		// the config as the Core does once the tasks open, and returns the channels of
+		// the config by key.
 		move := func(
 			ctx context.Context,
 			chs ...labjackv3.ReadChannel,
@@ -627,11 +628,13 @@ var _ = Describe("Cutover", func() {
 					analog("plain", 0, taskv2.NoneScale{}),
 					analog("done", 0, taskv2.LinearScale{Slope: 2}),
 				)
-				for key, disabled := range map[string]bool{
-					"open": true, "plain": false, "done": false,
-				} {
-					Expect(got[key].Base().Disabled).To(Equal(disabled), key)
+				disabled := set.New[string]()
+				for key, ch := range got {
+					if ch.Base().Disabled {
+						disabled.Add(key)
+					}
 				}
+				Expect(disabled).To(Equal(set.New("open")))
 				Expect(got["open"].Variant).To(HaveField("Scale", BeNil()))
 				Expect(got["plain"].Variant).To(HaveField("Scale", BeNil()))
 				Expect(stored(ctx)).To(HaveLen(1))
