@@ -493,6 +493,16 @@ TEST(TestSeries, testSampleUUID) {
     ASSERT_EQ(ids.last().alignment, Alignment(2, 6));
 }
 
+/// @brief it should step the alignment of sample i by the alignment multiple.
+TEST(TestSeries, testSampleAlignmentMultiple) {
+    Series s(std::vector<std::int32_t>{1, 2, 3, 4});
+    s.alignment = Alignment(2, 10);
+    s.alignment_multiple = 3;
+    ASSERT_EQ(s.sample(0).alignment, Alignment(2, 10));
+    ASSERT_EQ(s.sample(2).alignment, Alignment(2, 16));
+    ASSERT_EQ(s.last().alignment, Alignment(2, 19));
+}
+
 /// @brief it should count a negative i from the end, and throw out of bounds.
 TEST(TestSeries, testSampleBounds) {
     const Series s{std::vector<std::string>{"a", "bc"}};
