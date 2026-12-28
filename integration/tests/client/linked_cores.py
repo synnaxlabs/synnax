@@ -30,6 +30,8 @@ from synnax import link, tls
 from x import net
 
 VALVE = "valve_cmd"
+PRESSURE = "pressure"
+DOUBLED = "pressure_doubled"
 # The time between two clicks of the operator.
 CLICK = 0.01
 # A connection hands over nothing that left the other Core more than 1 s ago, and a
@@ -300,7 +302,7 @@ class _Faults(_LinkedCores):
             self._break(
                 "short_hang", client, self.near.stall, self.near.resume, SHORT_HANG
             )
-            self._break("cut_far", client, self.far.sever, self.far.restore)
+            self._check_streamers(client)
             self._check_logins()
             self._check_log_out(client)
         with self._open() as client:
@@ -325,6 +327,38 @@ class _Faults(_LinkedCores):
         self._check(what, operator, valve)
         if len(operator.errors()) == 0:
             self.fail(f"{what}: the person was not told that the link ended")
+
+    def _check_streamers(self, client: sy.Synnax) -> None:
+        """Cuts a link while the person watches a stored and a calculated channel of
+        Core A. Fails unless both streamers end with an error, and go on once the person
+        opens them again."""
+        self.a.channels.create(name=PRESSURE, data_type="float64")
+        self.a.calculations.create(name=DOUBLED, expression=f"return {PRESSURE} * 2")
+        names = (PRESSURE, DOUBLED)
+        # Not in a with statement: the close of a streamer that was cut raises.
+        watched = {name: client.open_streamer(name) for name in names}
+        self._check_samples(watched)
+        self._break("cut_far", client, self.far.sever, self.far.restore)
+        for name, streamer in watched.items():
+            try:
+                frame = streamer.read(timeout=OLDEST_COMMAND)
+            except Exception as e:
+                if not _is_link_error(e):
+                    raise
+                self.log(f"The streamer of {name} ended: {type(e).__name__}: {e}")
+            else:
+                self.fail(f"The streamer of {name} gave {frame} after the cut")
+        self._check_samples({name: client.open_streamer(name) for name in names})
+
+    def _check_samples(self, streamers: dict[str, sy.Streamer]) -> None:
+        """Writes a sample at Core A. Fails unless each streamer reads its value."""
+        now = sy.Timestamp.now()
+        with self.a.open_writer(now, PRESSURE) as writer:
+            writer.write({"time": now, PRESSURE: 2.0})
+            for name, want in ((PRESSURE, 2.0), (DOUBLED, 4.0)):
+                frame = streamers[name].read(timeout=CONNECT_TIMEOUT)
+                if frame is None or list(frame[name]) != [want]:
+                    self.fail(f"The streamer of {name} gave {frame} in place of {want}")
 
     @staticmethod
     def _logins(core: sy.Synnax, guest: sy.User) -> int:
