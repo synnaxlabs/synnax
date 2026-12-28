@@ -28,8 +28,9 @@ var _ = Describe("Imports", func() {
 	Describe("NewNotFoundError", func() {
 		DescribeTable("Should name the device and the place that must hold it",
 			func(opts imex.ImportOptions, place string) {
-				err := hardware.NewNotFoundError("T7", resource.TypeLabjackDevice, opts)
-				Expect(err).To(SatisfyAll(
+				Expect(hardware.NewNotFoundError(
+					"T7", resource.TypeLabjackDevice, opts,
+				)).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
 						`name: no LabJack device named "T7" is in `+place+
