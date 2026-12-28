@@ -239,6 +239,7 @@ Reads one input entry at its CoE address.
 | `data_type`          |         | A number type of the same size as the entry.                                                    |
 | `calibrated`         | `false` | Records physical values. See [Dewesoft](/reference/hardware/ethercat/dewesoft#physical-values). |
 | `scale`              |         | The key of a [scale](/reference/hardware/scales). Absent writes the value of the entry.         |
+| `raw`                |         | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.     |
 
 </Channel.Type>
 
@@ -252,7 +253,7 @@ A task from an earlier release can also hold an `unresolved` channel
 
 An entry channel can use a [scale](/reference/hardware/scales) to turn its raw value
 into engineering units. The Console creates a `float64` channel for it, apart from the
-raw channel, and its name ends in `_scaled`.
+channel of the same entry with no scale, and its name ends in `_scaled`.
 
 Some Dewesoft modules send raw counts. The Driver turns them into
 [physical values](/reference/hardware/ethercat/dewesoft#physical-values) before the

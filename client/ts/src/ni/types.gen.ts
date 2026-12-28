@@ -524,7 +524,91 @@ export interface DigitalWriteConfigZ extends DigitalWriteConfigZSchema {}
 export const digitalWriteConfigZ: DigitalWriteConfigZ = digitalWriteConfigZSchema;
 export interface DigitalWriteConfig extends z.infer<typeof digitalWriteConfigZ> {}
 
-const baseAIChannelZSchema = scaledZ.extend({
+const commandedAOChannelZSchema = scaledZ.extend({
+  cmdChannel: channel.keyZ.default(0),
+  stateChannel: channel.keyZ.default(0),
+  cmdChannelName: z.string().default(""),
+  stateChannelName: z.string().default(""),
+});
+type CommandedAOChannelZSchema = typeof commandedAOChannelZSchema;
+export interface CommandedAOChannelZ extends CommandedAOChannelZSchema {}
+export const commandedAOChannelZ: CommandedAOChannelZ = commandedAOChannelZSchema;
+export interface CommandedAOChannel extends z.infer<typeof commandedAOChannelZ> {}
+
+const scaledInputZSchema = scaledZ.extend({
+  raw: zod.nullToUndefined(scale.rawReadingsZ),
+});
+type ScaledInputZSchema = typeof scaledInputZSchema;
+export interface ScaledInputZ extends ScaledInputZSchema {}
+export const scaledInputZ: ScaledInputZ = scaledInputZSchema;
+export interface ScaledInput extends z.infer<typeof scaledInputZ> {}
+
+const aoCurrentChannelZSchema = baseAOChannelZ
+  .extend(minMaxValZ.shape)
+  .extend(commandedAOChannelZ.shape)
+  .extend({
+    type: z.literal("ao_current"),
+  });
+type AOCurrentChannelZSchema = typeof aoCurrentChannelZSchema;
+export interface AOCurrentChannelZ extends AOCurrentChannelZSchema {}
+/** AOCurrentChannel drives a current output. */
+export const aoCurrentChannelZ: AOCurrentChannelZ = aoCurrentChannelZSchema;
+export interface AOCurrentChannel extends z.infer<typeof aoCurrentChannelZ> {}
+
+const aoFuncGenChannelZSchema = baseAOChannelZ.extend({
+  type: z.literal("ao_func_gen"),
+  /** waveType selects the waveform to generate. */
+  waveType: waveTypeZ.default("Sine"),
+  /** frequency is the waveform frequency, in Hertz. */
+  frequency: z.number().gt(0),
+  /** amplitude is the waveform amplitude. */
+  amplitude: z.number().default(0),
+  /** offset is the waveform DC offset. */
+  offset: z.number().default(0),
+});
+type AOFuncGenChannelZSchema = typeof aoFuncGenChannelZSchema;
+export interface AOFuncGenChannelZ extends AOFuncGenChannelZSchema {}
+/**
+ * AOFuncGenChannel generates a waveform from task start to task stop, with no commands.
+ */
+export const aoFuncGenChannelZ: AOFuncGenChannelZ = aoFuncGenChannelZSchema;
+export interface AOFuncGenChannel extends z.infer<typeof aoFuncGenChannelZ> {}
+
+const aoVoltageChannelZSchema = baseAOChannelZ
+  .extend(minMaxValZ.shape)
+  .extend(commandedAOChannelZ.shape)
+  .extend({
+    type: z.literal("ao_voltage"),
+  });
+type AOVoltageChannelZSchema = typeof aoVoltageChannelZSchema;
+export interface AOVoltageChannelZ extends AOVoltageChannelZSchema {}
+/** AOVoltageChannel drives a voltage output. */
+export const aoVoltageChannelZ: AOVoltageChannelZ = aoVoltageChannelZSchema;
+export interface AOVoltageChannel extends z.infer<typeof aoVoltageChannelZ> {}
+
+const aoChannelZSchema = z.discriminatedUnion("type", [
+  aoCurrentChannelZ,
+  aoFuncGenChannelZ,
+  aoVoltageChannelZ,
+]);
+type AOChannelZSchema = typeof aoChannelZSchema;
+export interface AOChannelZ extends AOChannelZSchema {}
+/**
+ * AOChannel is a single NI analog output channel. The type field selects the output
+ * mode and the fields that accompany it.
+ */
+export const aoChannelZ: AOChannelZ = aoChannelZSchema;
+export type AOChannel = AOCurrentChannel | AOFuncGenChannel | AOVoltageChannel;
+
+export const AO_CHANNEL_SCHEMAS: {
+  [K in niDevice.AOChannelType]: z.ZodType<Extract<AOChannel, { type: K }>>;
+} = {
+  ao_current: aoCurrentChannelZ,
+  ao_func_gen: aoFuncGenChannelZ,
+  ao_voltage: aoVoltageChannelZ,
+};
+
+const baseAIChannelZSchema = scaledInputZ.extend({
   key: z.string().default(id.create),
   name: z.string().default(""),
   disabled: z.boolean().default(false),
@@ -537,7 +621,7 @@ export interface BaseAIChannelZ extends BaseAIChannelZSchema {}
 export const baseAIChannelZ: BaseAIChannelZ = baseAIChannelZSchema;
 export interface BaseAIChannel extends z.infer<typeof baseAIChannelZ> {}
 
-const baseCIChannelZSchema = scaledZ.extend({
+const baseCIChannelZSchema = scaledInputZ.extend({
   key: z.string().default(id.create),
   name: z.string().default(""),
   disabled: z.boolean().default(false),
@@ -550,16 +634,13 @@ export interface BaseCIChannelZ extends BaseCIChannelZSchema {}
 export const baseCIChannelZ: BaseCIChannelZ = baseCIChannelZSchema;
 export interface BaseCIChannel extends z.infer<typeof baseCIChannelZ> {}
 
-const commandedAOChannelZSchema = scaledZ.extend({
-  cmdChannel: channel.keyZ.default(0),
-  stateChannel: channel.keyZ.default(0),
-  cmdChannelName: z.string().default(""),
-  stateChannelName: z.string().default(""),
+const analogWriteConfigZSchema = writeConfigZ.extend({
+  channels: aoChannelZ.array().default(() => []),
 });
-type CommandedAOChannelZSchema = typeof commandedAOChannelZSchema;
-export interface CommandedAOChannelZ extends CommandedAOChannelZSchema {}
-export const commandedAOChannelZ: CommandedAOChannelZ = commandedAOChannelZSchema;
-export interface CommandedAOChannel extends z.infer<typeof commandedAOChannelZ> {}
+type AnalogWriteConfigZSchema = typeof analogWriteConfigZSchema;
+export interface AnalogWriteConfigZ extends AnalogWriteConfigZSchema {}
+export const analogWriteConfigZ: AnalogWriteConfigZ = analogWriteConfigZSchema;
+export interface AnalogWriteConfig extends z.infer<typeof analogWriteConfigZ> {}
 
 const aiVoltageChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
@@ -1293,71 +1374,6 @@ export const CI_CHANNEL_SCHEMAS: {
   ci_duty_cycle: ciDutyCycleChannelZ,
 };
 
-const aoCurrentChannelZSchema = baseAOChannelZ
-  .extend(minMaxValZ.shape)
-  .extend(commandedAOChannelZ.shape)
-  .extend({
-    type: z.literal("ao_current"),
-  });
-type AOCurrentChannelZSchema = typeof aoCurrentChannelZSchema;
-export interface AOCurrentChannelZ extends AOCurrentChannelZSchema {}
-/** AOCurrentChannel drives a current output. */
-export const aoCurrentChannelZ: AOCurrentChannelZ = aoCurrentChannelZSchema;
-export interface AOCurrentChannel extends z.infer<typeof aoCurrentChannelZ> {}
-
-const aoFuncGenChannelZSchema = baseAOChannelZ.extend({
-  type: z.literal("ao_func_gen"),
-  /** waveType selects the waveform to generate. */
-  waveType: waveTypeZ.default("Sine"),
-  /** frequency is the waveform frequency, in Hertz. */
-  frequency: z.number().gt(0),
-  /** amplitude is the waveform amplitude. */
-  amplitude: z.number().default(0),
-  /** offset is the waveform DC offset. */
-  offset: z.number().default(0),
-});
-type AOFuncGenChannelZSchema = typeof aoFuncGenChannelZSchema;
-export interface AOFuncGenChannelZ extends AOFuncGenChannelZSchema {}
-/**
- * AOFuncGenChannel generates a waveform from task start to task stop, with no commands.
- */
-export const aoFuncGenChannelZ: AOFuncGenChannelZ = aoFuncGenChannelZSchema;
-export interface AOFuncGenChannel extends z.infer<typeof aoFuncGenChannelZ> {}
-
-const aoVoltageChannelZSchema = baseAOChannelZ
-  .extend(minMaxValZ.shape)
-  .extend(commandedAOChannelZ.shape)
-  .extend({
-    type: z.literal("ao_voltage"),
-  });
-type AOVoltageChannelZSchema = typeof aoVoltageChannelZSchema;
-export interface AOVoltageChannelZ extends AOVoltageChannelZSchema {}
-/** AOVoltageChannel drives a voltage output. */
-export const aoVoltageChannelZ: AOVoltageChannelZ = aoVoltageChannelZSchema;
-export interface AOVoltageChannel extends z.infer<typeof aoVoltageChannelZ> {}
-
-const aoChannelZSchema = z.discriminatedUnion("type", [
-  aoCurrentChannelZ,
-  aoFuncGenChannelZ,
-  aoVoltageChannelZ,
-]);
-type AOChannelZSchema = typeof aoChannelZSchema;
-export interface AOChannelZ extends AOChannelZSchema {}
-/**
- * AOChannel is a single NI analog output channel. The type field selects the output
- * mode and the fields that accompany it.
- */
-export const aoChannelZ: AOChannelZ = aoChannelZSchema;
-export type AOChannel = AOCurrentChannel | AOFuncGenChannel | AOVoltageChannel;
-
-export const AO_CHANNEL_SCHEMAS: {
-  [K in niDevice.AOChannelType]: z.ZodType<Extract<AOChannel, { type: K }>>;
-} = {
-  ao_current: aoCurrentChannelZ,
-  ao_func_gen: aoFuncGenChannelZ,
-  ao_voltage: aoVoltageChannelZ,
-};
-
 const analogReadConfigZSchema = task.readConfigZ
   .extend({
     channels: aiChannelZ.array().default(() => []),
@@ -1399,11 +1415,3 @@ type CounterReadConfigZSchema = typeof counterReadConfigZSchema;
 export interface CounterReadConfigZ extends CounterReadConfigZSchema {}
 export const counterReadConfigZ: CounterReadConfigZ = counterReadConfigZSchema;
 export interface CounterReadConfig extends z.infer<typeof counterReadConfigZ> {}
-
-const analogWriteConfigZSchema = writeConfigZ.extend({
-  channels: aoChannelZ.array().default(() => []),
-});
-type AnalogWriteConfigZSchema = typeof analogWriteConfigZSchema;
-export interface AnalogWriteConfigZ extends AnalogWriteConfigZSchema {}
-export const analogWriteConfigZ: AnalogWriteConfigZ = analogWriteConfigZSchema;
-export interface AnalogWriteConfig extends z.infer<typeof analogWriteConfigZ> {}

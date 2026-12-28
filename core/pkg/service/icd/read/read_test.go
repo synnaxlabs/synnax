@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/errors"
@@ -143,6 +144,7 @@ const (
 	totalKey channel.Key = 5
 	smallKey channel.Key = 6
 	nameKey  channel.Key = 7
+	liveKey  channel.Key = 8
 )
 
 // held holds the channels that the channel lookup of the specs finds.
@@ -150,6 +152,7 @@ var held = map[channel.Key]icdv0.Channel{
 	timeKey:  {Name: "time", DataType: telem.TimestampT},
 	valueKey: {Name: "value", DataType: telem.Float64T},
 	stampKey: {Name: "stamp", DataType: telem.TimestampT, Virtual: true},
+	liveKey:  {Name: "live", DataType: telem.Float64T, Virtual: true},
 	levelKey: {Name: "level", DataType: telem.Float64T},
 	totalKey: {Name: "total", DataType: telem.Int64T},
 	smallKey: {Name: "small", DataType: telem.Int8T},
@@ -169,6 +172,12 @@ func framed(rd read.Read) read.Read {
 // scaled returns b with a scale.
 func scaled(b icd.ReadBinding) icd.ReadBinding {
 	b.Scale = new(uuid.New())
+	return b
+}
+
+// saving returns b with its raw readings saved to the channel with key.
+func saving(b icd.ReadBinding, key channel.Key) icd.ReadBinding {
+	b.Raw = &scale.RawReadings{Channel: key}
 	return b
 }
 
@@ -458,6 +467,65 @@ var _ = Describe("Read", func() {
 				Entry("on an integer channel", temp, totalKey),
 				Entry("with a scale of its own on an integer channel", ticks, totalKey),
 			)
+
+			DescribeTable("Should accept a field that saves its raw readings",
+				func(ctx SpecContext, b icd.ReadBinding) {
+					Expect(check(ctx, readAt(0, plant.Key, readOf(status, b)))).
+						To(Succeed())
+				},
+				Entry("to a float channel", saving(bind(temp, valueKey), levelKey)),
+				Entry("to a channel that a client has yet to create",
+					saving(bind(temp, valueKey), 0),
+				),
+				Entry("from a field read through a scale into an integer channel",
+					saving(scaled(bind(temp, totalKey)), levelKey),
+				),
+			)
+
+			DescribeTable(
+				"Should reject a channel that cannot take raw readings",
+				func(ctx SpecContext, b icd.ReadBinding, msg string) {
+					Expect(check(ctx, readAt(0, plant.Key, readOf(status, b)))).
+						To(SatisfyAll(
+							MatchError(validate.ErrValidation),
+							MatchError(
+								"reads.0.messages.0.bindings.0.raw.channel: "+msg,
+							),
+						))
+				},
+				Entry("a channel that does not hold numbers",
+					saving(bind(state, nameKey), nameKey),
+					"channel name of data type string cannot take raw readings",
+				),
+				Entry("a channel that the field does not suit",
+					saving(scaled(bind(temp, valueKey)), totalKey),
+					"field temp of kind float cannot read into channel total of data "+
+						"type int64",
+				),
+				Entry("a stored channel when the channel of the field is virtual",
+					saving(bind(temp, liveKey), valueKey),
+					"channel value stores its samples, but channel live is virtual, "+
+						"so its raw readings have no time",
+				),
+				Entry(
+					"the channel of the field",
+					saving(bind(temp, valueKey), valueKey),
+					"channel 2 is also written by reads.0.messages.0.bindings.0.channel",
+				),
+			)
+
+			It("Should reject the channel of the raw readings of another field", func(
+				ctx SpecContext,
+			) {
+				Expect(check(ctx, readAt(0, plant.Key, readOf(
+					status,
+					saving(bind(temp, valueKey), levelKey),
+					bind(ticks, levelKey),
+				)))).To(MatchError(
+					"reads.0.messages.0.bindings.1.channel: channel 4 is also written " +
+						"by reads.0.messages.0.bindings.0.raw.channel",
+				))
+			})
 
 			It("Should accept a read of binary messages and a read of text messages",
 				func(ctx SpecContext) {
@@ -852,6 +920,42 @@ var _ = Describe("Read", func() {
 				))
 			})
 
+			DescribeTable("The channel of the raw readings",
+				func(ctx SpecContext, key, rawKey channel.Key, msg string) {
+					tag := tagAt("a", key)
+					tag.Raw = &scale.RawReadings{Channel: rawKey}
+					err := tagChecker(ctx, tag).
+						Tag(tag, func(telem.DataType) bool { return true })
+					if msg == "" {
+						Expect(err).ToNot(HaveOccurred())
+						return
+					}
+					Expect(err).To(SatisfyAll(
+						MatchError(validate.ErrValidation), MatchError(msg),
+					))
+				},
+				Entry("Should be able to hold numbers", valueKey, levelKey, ""),
+				Entry("Should be able to be one that a client has yet to create",
+					valueKey, channel.Key(0), "",
+				),
+				Entry("Should not hold text", valueKey, nameKey,
+					"a.raw.channel: channel name of data type string cannot take raw "+
+						"readings",
+				),
+				Entry("Should not belong to a tag that holds text", nameKey, valueKey,
+					"a.raw.channel: channel name of data type string has no raw "+
+						"readings, because it does not hold numbers",
+				),
+				Entry("Should not be the channel of the tag", valueKey, valueKey,
+					"a.raw.channel: channel 2 is also written by a.channel",
+				),
+				Entry("Should be virtual when the channel of the tag is",
+					liveKey, valueKey,
+					"a.raw.channel: channel value stores its samples, but channel "+
+						"live is virtual, so its raw readings have no time",
+				),
+			)
+
 			It("Should reject a channel that another binding or tag writes", func(
 				ctx SpecContext,
 			) {
@@ -869,17 +973,43 @@ var _ = Describe("Read", func() {
 				ctx SpecContext,
 			) {
 				tag := tagAt("a", valueKey)
-				ch, converter := MustSucceed2(tagChecker(ctx, tag).BindTag(tag))
-				Expect(ch).To(Equal(held[valueKey]))
-				Expect(converter).To(BeNil())
+				Expect(tagChecker(ctx, tag).BindTag(tag)).
+					To(Equal(read.BoundTag{Channel: held[valueKey]}))
 			})
+
+			It("Should return the channel of the raw readings of a tag", func(
+				ctx SpecContext,
+			) {
+				tag := tagAt("a", valueKey)
+				tag.Raw = &scale.RawReadings{Channel: levelKey}
+				Expect(tagChecker(ctx, tag).BindTag(tag)).To(Equal(read.BoundTag{
+					Channel: held[valueKey], Raw: new(held[levelKey]),
+				}))
+			})
+
+			DescribeTable("Should reject raw readings with no channel to take them",
+				func(ctx SpecContext, key channel.Key, msg string) {
+					tag := tagAt("a", valueKey)
+					tag.Raw = &scale.RawReadings{Channel: key}
+					Expect(tagChecker(ctx, tag).BindTag(tag)).Error().To(SatisfyAll(
+						MatchError(validate.ErrValidation), MatchError(msg),
+					))
+				},
+				Entry("a channel that a client has yet to create", channel.Key(0),
+					"a.raw.channel: the tag saves its raw readings, but has no "+
+						"channel for them",
+				),
+				Entry("a channel that does not exist", channel.Key(99),
+					"a.raw.channel: channel 99 does not exist",
+				),
+			)
 
 			It("Should return the converter of a scaled tag", func(ctx SpecContext) {
 				tag := scaledTag(ctx, "a", totalKey)
 				c := tagChecker(ctx, tag)
-				ch, converter := MustSucceed2(c.BindTag(tag))
-				Expect(ch).To(Equal(held[totalKey]))
-				Expect(converter.Convert(telem.NewSeriesV(0.5).Data)).
+				bound := MustSucceed(c.BindTag(tag))
+				Expect(bound.Channel).To(Equal(held[totalKey]))
+				Expect(bound.Converter.Convert(telem.NewSeriesV(0.5).Data)).
 					To(Equal(telem.NewSeriesV[int64](62).Data))
 				message, _ := c.Scaler().Warning()
 				Expect(message).To(Equal("Scaled values lose their fraction"))
@@ -919,6 +1049,21 @@ var _ = Describe("Read", func() {
 				nil,
 			)).Error().ToNot(HaveOccurred())
 			Expect(asked).To(HaveExactElements(ConsistOf(levelKey, valueKey)))
+		})
+
+		It("Should look up the channels of the raw readings", func(ctx SpecContext) {
+			rd := readAt(0, plant.Key, readOf(
+				status,
+				saving(bind(temp, valueKey), levelKey),
+				saving(bind(flat, totalKey), 0),
+			))
+			raw := scale.RawReadings{Channel: smallKey}
+			Expect(resolver.NewChecker(
+				ctx, db, []read.Read{rd}, []read.Tag{{Raw: &raw}}, nil, nil,
+			)).Error().ToNot(HaveOccurred())
+			Expect(asked).To(HaveExactElements(
+				ConsistOf(valueKey, levelKey, totalKey, smallKey),
+			))
 		})
 
 		It("Should name the read in the error of a message that the ICD lacks",
@@ -1171,6 +1316,15 @@ var _ = Describe("Read", func() {
 				readOf(status, bind(temp, valueKey), bind(ts, timeKey)),
 			))
 			Expect(asked).To(Equal([][]channel.Key{{valueKey, timeKey}}))
+		})
+
+		It("Should look up the channel of the raw readings after its own", func(
+			ctx SpecContext,
+		) {
+			sum(ctx, readAt(0, plant.Key, readOf(
+				status, saving(bind(temp, valueKey), levelKey), bind(ts, timeKey),
+			)))
+			Expect(asked).To(Equal([][]channel.Key{{valueKey, levelKey, timeKey}}))
 		})
 
 		It("Should change when a binding names a channel of another data type", func(
