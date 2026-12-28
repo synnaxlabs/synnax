@@ -125,6 +125,10 @@ func (w *Writer) failUnlessLate(err error) error {
 	return w.fail(err)
 }
 
+// syncWidth is the most groups of a writer that one Sync syncs at once. Their entries
+// share the syncs of the log.
+const syncWidth = 16
+
 // Sync makes the commits of the writer durable. It first waits until the stamps of its
 // commits against the stored stamps of its clock are durable, and ends with an error
 // that wraps ctx.Err() when ctx ends first: its commits then stay visible, and a later
@@ -140,13 +144,9 @@ func (w *Writer) Sync(ctx context.Context) error {
 	if err := w.check(); err != nil {
 		return err
 	}
-	// A group that fails does not keep the groups after it from turning durable.
 	var ended, failed error
-	for _, g := range w.groups {
-		if w.closed {
-			break
-		}
-		if err := g.sync(ctx); waitEnded(err) {
+	for _, err := range w.syncGroups(ctx) {
+		if waitEnded(err) {
 			ended = errors.Join(ended, err)
 		} else {
 			failed = errors.Join(failed, err)
@@ -156,6 +156,48 @@ func (w *Writer) Sync(ctx context.Context) error {
 		return w.fail(errors.Join(failed, ended))
 	}
 	return ended
+}
+
+// syncGroups syncs each group, up to syncWidth at once, and returns the error of each.
+// A group that a move made syncs after the group that its keys left, since the log must
+// hold their older samples first. A group that fails keeps no other from its sync. The
+// caller holds the lock, which syncGroups releases meanwhile.
+func (w *Writer) syncGroups(ctx context.Context) []error {
+	var (
+		// A move inserts its group behind the group that its keys left.
+		groups = w.groups
+		errs   = make([]error, len(groups))
+		// next is the first group that no goroutine took. The lock guards it.
+		next int
+	)
+	work := func() {
+		for next < len(groups) && !w.closed {
+			i := next
+			next++
+			for next < len(groups) && groups[next].moved() {
+				next++
+			}
+			for end := next; i < end && !w.closed; i++ {
+				errs[i] = groups[i].sync(ctx)
+			}
+		}
+	}
+	if len(groups) == 1 {
+		work()
+		return errs
+	}
+	w.lock.release(func() {
+		var wg sync.WaitGroup
+		for range min(syncWidth, len(groups)) {
+			wg.Go(func() {
+				w.lock.Lock()
+				defer w.lock.Unlock()
+				work()
+			})
+		}
+		wg.Wait()
+	})
+	return errs
 }
 
 // SyncClock makes the commits of the writer on clock durable, as Sync does for every
