@@ -51,6 +51,7 @@ apirack
 apiranger
 apiresource
 apirole
+apiscale
 apischematic
 apisecret
 apiserver
@@ -389,6 +390,7 @@ grpcframer
 grpcicd
 grpclogixcontroller
 grpcmaster
+grpcscale
 grpcserver
 grpcslave
 grpcstatus
@@ -607,6 +609,7 @@ ntdll
 objcopy
 oici
 oidctestutil
+oidx
 okalias
 okdot
 oldlayout
@@ -761,6 +764,7 @@ samps
 sarif
 satteri
 sayf
+scalepb
 schem
 schemadiff
 schematicv
@@ -849,6 +853,7 @@ svcframer
 svclayer
 svcnode
 svcs
+svcscale
 svcserver
 svctestutil
 swaggo
@@ -996,6 +1001,7 @@ unstreamed
 untaken
 unthemed
 untimed
+unuse
 unvalidated
 upserts
 uptrace

@@ -308,6 +308,7 @@ import {
   TbRowInsertBottom,
   TbRowInsertTop,
   TbRowRemove,
+  TbRuler2,
   TbShape,
   TbStack2,
   TbStack2Filled,
@@ -748,6 +749,7 @@ export const Waveform = wrapSVGIcon(PiWaveformBold, "waveform");
 export const Terminal = wrapSVGIcon(IoTerminal, "terminal");
 export const TerminalOutline = wrapSVGIcon(IoTerminalOutline, "terminal-outline");
 export const Map = wrapSVGIcon(MdOutlineMap, "map");
+export const Scale = wrapSVGIcon(TbRuler2, "scale");
 export const Linear = wrapSVGIcon(MdOutlineLinearScale, "linear");
 export const None = wrapSVGIcon(TbCircleDashed, "none");
 export const Arc = wrapSVGIcon(TbChartArcs, "arc");
@@ -958,6 +960,7 @@ const icons = {
   New,
   Constant,
   Enumeration,
+  Scale,
   Terminal,
   TerminalOutline,
   Arc,

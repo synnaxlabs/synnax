@@ -2050,6 +2050,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Range", resource.TypeRange),
 		Entry("Role", resource.TypeRole),
 		Entry("RTSPCamera", resource.TypeRTSPCamera),
+		Entry("Scale", resource.TypeScale),
 		Entry("Schematic", resource.TypeSchematic),
 		Entry("SchematicSymbol", resource.TypeSchematicSymbol),
 		Entry("SerialPort", resource.TypeSerialPort),
