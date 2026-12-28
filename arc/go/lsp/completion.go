@@ -442,7 +442,13 @@ func (s *Server) Completion(
 	}
 	prefix := line[start:col]
 
-	items := s.getCompletionItems(ctx, doc, prefix, params.Position)
+	items := s.getCompletionItems(ctx, doc, prefix, doc.toRunes(params.Position))
+	lines := strings.Split(displayContent, "\n")
+	for _, item := range items {
+		if edit, ok := item.TextEdit.(*protocol.TextEdit); ok {
+			edit.Range = utf16Range(lines, edit.Range)
+		}
+	}
 
 	return &protocol.CompletionList{
 		IsIncomplete: false,
@@ -671,8 +677,9 @@ func withoutDotBefore(content string, pos protocol.Position) (string, bool) {
 			offset += len(line)
 			continue
 		}
-		col := lsp.CharacterToByte(line, pos.Character)
-		if col == 0 || col > len(line) || line[col-1] != '.' {
+		runes := []rune(line)
+		col := len(string(runes[:min(int(pos.Character), len(runes))]))
+		if col == 0 || line[col-1] != '.' {
 			return "", false
 		}
 		return content[:offset+col-1] + content[offset+col:], true
