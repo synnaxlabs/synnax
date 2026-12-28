@@ -255,8 +255,9 @@ type Unsent struct {
 
 // Unsent returns what each task still copies, whether or not it works. A task that
 // never reached the other Core copies nothing yet.
-func (f *Factory) Unsent(ctx context.Context) (unsent []Unsent, err error) {
-	return unsent, f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+func (f *Factory) Unsent(ctx context.Context) ([]Unsent, error) {
+	var unsent []Unsent
+	if err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		for _, p := range f.progress.all() {
 			found, err := p.unsent(ctx, snap)
 			if err != nil {
@@ -265,5 +266,8 @@ func (f *Factory) Unsent(ctx context.Context) (unsent []Unsent, err error) {
 			unsent = append(unsent, found...)
 		}
 		return nil
-	})
+	}); err != nil {
+		return nil, err
+	}
+	return unsent, nil
 }

@@ -260,18 +260,18 @@ func (t *copyTask) prepare(
 func (t *copyTask) resolve(ctx context.Context) (
 	here []copied, stored channelSet, err error,
 ) {
-	return here, stored, t.factoryCfg.DB.WithSnapshot(
-		ctx, func(snap gorp.Snapshot) error {
-			here, stored, err = resolve(
-				ctx,
-				snap,
-				t.factoryCfg.Channel,
-				t.factoryCfg.ClusterKey,
-				t.cfg.Sources,
-			)
-			return err
-		},
-	)
+	err = t.factoryCfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		var err error
+		here, stored, err = resolve(
+			ctx,
+			snap,
+			t.factoryCfg.Channel,
+			t.factoryCfg.ClusterKey,
+			t.cfg.Sources,
+		)
+		return err
+	})
+	return here, stored, err
 }
 
 // places returns where the copies of missing go.
