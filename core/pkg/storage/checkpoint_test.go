@@ -24,6 +24,7 @@ import (
 	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
@@ -261,6 +262,14 @@ var _ = Describe("WriteBackup", func() {
 	})
 })
 
+// beInvalidBackup matches an error that storage.ErrInvalidBackup marks.
+func beInvalidBackup() types.GomegaMatcher {
+	return MatchError(
+		func(err error) bool { return errors.Is(err, storage.ErrInvalidBackup) },
+		"storage.ErrInvalidBackup",
+	)
+}
+
 var _ = Describe("CheckBackup", func() {
 	// archive returns a tar archive of entries. An entry with no type is a file.
 	archive := func(entries ...archiveEntry) []byte {
@@ -295,8 +304,7 @@ var _ = Describe("CheckBackup", func() {
 		var b bytes.Buffer
 		Expect(l.WriteBackup(ctx, &b)).To(Succeed())
 		half := bytes.NewReader(b.Bytes()[:b.Len()/2])
-		Expect(storage.CheckBackup(half)).Error().
-			To(MatchError(storage.ErrInvalidBackup))
+		Expect(storage.CheckBackup(half)).Error().To(beInvalidBackup())
 		Expect(storage.CheckBackup(&b)).To(Equal(expected))
 	},
 		Entry("of a release", "0.63.0", "0.63.0"),
@@ -311,7 +319,7 @@ var _ = Describe("CheckBackup", func() {
 		entries := bytes.LastIndexByte(whole, '\n') + 1
 		for end := range entries {
 			Expect(storage.CheckBackup(bytes.NewReader(whole[:end]))).Error().
-				To(MatchError(storage.ErrInvalidBackup), "cut off at %d", end)
+				To(beInvalidBackup(), "cut off at %d", end)
 		}
 		Expect(storage.CheckBackup(bytes.NewReader(whole[:entries]))).
 			To(Equal("0.63.0"))
@@ -324,7 +332,7 @@ var _ = Describe("CheckBackup", func() {
 	) {
 		Expect(storage.CheckBackup(bytes.NewReader(archive(entries...)))).Error().
 			To(SatisfyAll(
-				MatchError(storage.ErrInvalidBackup),
+				beInvalidBackup(),
 				MatchError(ContainSubstring(message)),
 			))
 	},
@@ -364,7 +372,7 @@ var _ = Describe("CheckBackup", func() {
 
 	It("Should refuse a file that is not an archive", func() {
 		Expect(storage.CheckBackup(strings.NewReader(strings.Repeat("text", 1000)))).
-			Error().To(MatchError(storage.ErrInvalidBackup))
+			Error().To(beInvalidBackup())
 	})
 
 	It("Should take a backup of a newer Core that holds more files", func() {
@@ -373,15 +381,17 @@ var _ = Describe("CheckBackup", func() {
 		)))).To(Equal("9.0.0"))
 	})
 
-	It("Should return the error of the reader", func() {
-		broken := errors.New("broken")
+	DescribeTable("the error of the reader", func(broken error) {
 		whole := archive(table, version)
 		Expect(storage.CheckBackup(io.MultiReader(
 			bytes.NewReader(whole[:1024]),
 			iotest.ErrReader(broken),
 		))).Error().To(SatisfyAll(
 			MatchError(broken),
-			Not(MatchError(storage.ErrInvalidBackup)),
+			Not(beInvalidBackup()),
 		))
-	})
+	},
+		Entry("of a file that does not read", syscall.EIO),
+		Entry("of a download that stops", io.ErrUnexpectedEOF),
+	)
 })

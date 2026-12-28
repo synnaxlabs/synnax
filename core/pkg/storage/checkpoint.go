@@ -54,11 +54,13 @@ const maxVersionSize = 256
 // CheckBackup reads to its end an archive that Layer.WriteBackup wrote, and returns the
 // version of the data in it, or UnknownVersion when no Core recorded one. It returns
 // ErrInvalidBackup for an archive that is cut off, that holds no key-value store or no
-// valid version, or that holds an entry that would unpack outside of its directory. It
+// valid version, or that holds an entry that would unpack outside of its directory. An
+// error of r, such as a download that stops, is not an ErrInvalidBackup. CheckBackup
 // does not open the key-value store.
 func CheckBackup(r io.Reader) (string, error) {
 	var (
-		tr       = tar.NewReader(r)
+		src      = &backupReader{r: r}
+		tr       = tar.NewReader(src)
 		recorded string
 		holdsKV  bool
 	)
@@ -68,7 +70,7 @@ func CheckBackup(r io.Reader) (string, error) {
 			break
 		}
 		if err != nil {
-			return "", archiveError(err)
+			return "", src.mark(err)
 		}
 		entry, err := entryPath(hdr)
 		if err != nil {
@@ -80,16 +82,13 @@ func CheckBackup(r io.Reader) (string, error) {
 		if entry == versionFile {
 			data, err := io.ReadAll(io.LimitReader(tr, maxVersionSize))
 			if err != nil {
-				return "", archiveError(err)
+				return "", src.mark(err)
 			}
 			if recorded, err = parseVersion(data); err != nil {
 				return "", errors.Mark(err, ErrInvalidBackup)
 			}
 		}
 		holdsKV = holdsKV || path.Dir(entry) == kvDir
-		if _, err = io.Copy(io.Discard, tr); err != nil {
-			return "", archiveError(err)
-		}
 	}
 	if recorded == "" {
 		return "", errors.Wrapf(ErrInvalidBackup, "no %s at the end", versionFile)
@@ -100,13 +99,29 @@ func CheckBackup(r io.Reader) (string, error) {
 	return recorded, nil
 }
 
-// archiveError marks err as ErrInvalidBackup when the archive causes it, and not the
-// reader of the archive.
-func archiveError(err error) error {
-	if errors.IsAny(err, tar.ErrHeader, io.ErrUnexpectedEOF) {
-		return errors.Mark(err, ErrInvalidBackup)
+// backupReader reads an archive from r and keeps the error of r, because a tar.Reader
+// returns io.ErrUnexpectedEOF both for an archive that is cut off and for a download
+// that stops. It is no io.Seeker, so a tar.Reader reads what it skips.
+type backupReader struct {
+	r   io.Reader
+	err error
+}
+
+// Read implements io.Reader.
+func (b *backupReader) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		b.err = err
 	}
-	return err
+	return n, err
+}
+
+// mark marks err, an error of the tar.Reader, as ErrInvalidBackup unless r caused it.
+func (b *backupReader) mark(err error) error {
+	if b.err != nil {
+		return err
+	}
+	return errors.Mark(err, ErrInvalidBackup)
 }
 
 // checkpoints makes the backups of a data directory in use.
