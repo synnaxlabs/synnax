@@ -378,7 +378,7 @@ type PolynomialScale = versions.PolynomialScale
 // NoneScale applies no scaling; the raw value is used directly.
 type NoneScale = versions.NoneScale
 
-// MinMaxVal bounds the expected signal range in scaled units.
+// MinMaxVal bounds the expected signal range.
 type MinMaxVal = versions.MinMaxVal
 
 // Terminal configures the terminal wiring of an analog input channel.

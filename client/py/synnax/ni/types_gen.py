@@ -16,7 +16,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field, model_validator
 
-from synnax import channel as channel_, task
+from synnax import channel as channel_, scale as scale_, task
 from synnax.ni import device as device_
 from synnax.ni.range import MinMaxVal
 from x import spatial, telem
@@ -565,6 +565,8 @@ class BaseAIChannel(BaseModel):
         channel: Is the Synnax channel that raw samples are written to.
         port: Is the physical port the channel reads from.
         device: Is the key of the device the channel belongs to, if any.
+        scale: Is the key of the scale that turns the reading into the value of the
+            channel, if any.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
@@ -573,6 +575,7 @@ class BaseAIChannel(BaseModel):
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     port: int = Field(default=0, ge=0, le=65535)
     device: device_.Key | None = None
+    scale: scale_.Key | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -605,6 +608,8 @@ class BaseCIChannel(BaseModel):
         channel: Is the Synnax channel that raw samples are written to.
         port: Is the physical counter the channel uses.
         device: Is the key of the device the counter belongs to, if any.
+        scale: Is the key of the scale that turns the reading into the value of the
+            channel, if any.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
@@ -613,6 +618,7 @@ class BaseCIChannel(BaseModel):
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     port: int = Field(default=0, ge=0, le=65535)
     device: device_.Key | None = None
+    scale: scale_.Key | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -823,6 +829,168 @@ Scale = Annotated[
 ]
 
 
+class CIFrequencyChannel(BaseCIChannel, MinMaxVal):
+    """Measures signal frequency."""
+
+    type: Literal["ci_frequency"] = "ci_frequency"
+    units: CIFreqUnits = "Hz"
+    edge: CIEdge = "Rising"
+    meas_method: CIMeasMethod = "DynamicAvg"
+    meas_time: telem.TimeSpan = Field(
+        default=telem.TimeSpan(6000), ge=1, le=9007199254740991
+    )
+    range: spatial.ClosedBounds = Field(
+        default_factory=lambda: spatial.ClosedBounds(lower=2, upper=100)
+    )
+    divisor: int = Field(default=4, ge=1, le=4294967295)
+    terminal: str = ""
+
+
+class CIEdgeCountChannel(BaseCIChannel):
+    """Counts signal edges."""
+
+    type: Literal["ci_edge_count"] = "ci_edge_count"
+    active_edge: CIEdge = "Rising"
+    count_direction: CICountDirection = "CountUp"
+    initial_count: int = Field(default=0, ge=0, le=4294967295)
+    terminal: str = ""
+
+
+class CIPeriodChannel(BaseCIChannel, MinMaxVal):
+    """Measures signal period."""
+
+    type: Literal["ci_period"] = "ci_period"
+    units: CITimeUnits = "Seconds"
+    starting_edge: CIEdge = "Rising"
+    meas_method: CIMeasMethod = "DynamicAvg"
+    meas_time: telem.TimeSpan = Field(
+        default=telem.TimeSpan(1000000), ge=1, le=9007199254740991
+    )
+    range: spatial.ClosedBounds = Field(
+        default_factory=lambda: spatial.ClosedBounds(lower=0.000001, upper=0.100000)
+    )
+    divisor: int = Field(default=4, ge=1, le=4294967295)
+    terminal: str = ""
+
+
+class CIPulseWidthChannel(BaseCIChannel, MinMaxVal):
+    """Measures pulse width."""
+
+    type: Literal["ci_pulse_width"] = "ci_pulse_width"
+    units: CITimeUnits = "Seconds"
+    starting_edge: CIEdge = "Rising"
+    terminal: str = ""
+    range: spatial.ClosedBounds = Field(
+        default_factory=lambda: spatial.ClosedBounds(lower=0.000001, upper=0.100000)
+    )
+
+
+class CISemiPeriodChannel(BaseCIChannel, MinMaxVal):
+    """Measures semi-period."""
+
+    type: Literal["ci_semi_period"] = "ci_semi_period"
+    units: CITimeUnits = "Seconds"
+    terminal: str = ""
+    range: spatial.ClosedBounds = Field(
+        default_factory=lambda: spatial.ClosedBounds(lower=0.000001, upper=0.100000)
+    )
+
+
+class CITwoEdgeSepChannel(BaseCIChannel, MinMaxVal):
+    """Measures the separation between two edges."""
+
+    type: Literal["ci_two_edge_sep"] = "ci_two_edge_sep"
+    units: CITimeUnits = "Seconds"
+    first_edge: CIEdge = "Rising"
+    second_edge: CIEdge = "Falling"
+    first_terminal: str = ""
+    second_terminal: str = ""
+    range: spatial.ClosedBounds = Field(
+        default_factory=lambda: spatial.ClosedBounds(lower=0.000001, upper=1)
+    )
+
+
+class CIVelocityLinearChannel(BaseCIChannel, MinMaxVal):
+    """Measures linear velocity from an encoder."""
+
+    type: Literal["ci_velocity_linear"] = "ci_velocity_linear"
+    units: CILinearVelocityUnits = "m/s"
+    decoding_type: CIDecodingType = "X4"
+    dist_per_pulse: float = 0.001000
+    terminal_a: str = ""
+    terminal_b: str = ""
+    range: spatial.ClosedBounds = Field(
+        default_factory=lambda: spatial.ClosedBounds(lower=0, upper=1)
+    )
+
+
+class CIVelocityAngularChannel(BaseCIChannel, MinMaxVal):
+    """Measures angular velocity from an encoder."""
+
+    type: Literal["ci_velocity_angular"] = "ci_velocity_angular"
+    units: CIAngularVelocityUnits = "RPM"
+    decoding_type: CIDecodingType = "X4"
+    pulses_per_rev: int = Field(default=24, ge=1, le=4294967295)
+    terminal_a: str = ""
+    terminal_b: str = ""
+    range: spatial.ClosedBounds = Field(
+        default_factory=lambda: spatial.ClosedBounds(lower=0, upper=1)
+    )
+
+
+class CIPositionLinearChannel(BaseCIChannel, ZIndex):
+    """Measures linear position from an encoder."""
+
+    type: Literal["ci_position_linear"] = "ci_position_linear"
+    units: CILinearPositionUnits = "Meters"
+    decoding_type: CIDecodingType = "X4"
+    dist_per_pulse: float = 0.000001
+    initial_pos: float = 0
+    terminal_a: str = ""
+    terminal_b: str = ""
+
+
+class CIPositionAngularChannel(BaseCIChannel, ZIndex):
+    """Measures angular position from an encoder."""
+
+    type: Literal["ci_position_angular"] = "ci_position_angular"
+    units: CIAngularPositionUnits = "Degrees"
+    decoding_type: CIDecodingType = "X4"
+    pulses_per_rev: int = Field(default=24, ge=1, le=4294967295)
+    initial_angle: float = 0
+    terminal_a: str = ""
+    terminal_b: str = ""
+
+
+class CIDutyCycleChannel(BaseCIChannel, MinMaxVal):
+    """Measures the duty cycle of a signal."""
+
+    type: Literal["ci_duty_cycle"] = "ci_duty_cycle"
+    active_edge: CIEdge = "Rising"
+    terminal: str = ""
+    range: spatial.ClosedBounds = Field(
+        default_factory=lambda: spatial.ClosedBounds(lower=2, upper=10000)
+    )
+
+
+# Is a single NI counter input channel. The type field selects the measurement
+# mode and the fields that accompany it.
+CIChannel = Annotated[
+    CIFrequencyChannel
+    | CIEdgeCountChannel
+    | CIPeriodChannel
+    | CIPulseWidthChannel
+    | CISemiPeriodChannel
+    | CITwoEdgeSepChannel
+    | CIVelocityLinearChannel
+    | CIVelocityAngularChannel
+    | CIPositionLinearChannel
+    | CIPositionAngularChannel
+    | CIDutyCycleChannel,
+    Field(discriminator="type"),
+]
+
+
 class DigitalReadConfig(task.ReadConfig):
     """Configures an NI digital read task.
 
@@ -865,24 +1033,14 @@ class DigitalWriteConfig(WriteConfig):
         return hash(self.key)
 
 
-class CustomScale(BaseModel):
-    """Applies a user-defined scale to the raw measurement.
-
-    Attributes:
-        custom_scale: Is the scale applied to the raw measurement.
-    """
-
-    custom_scale: Scale = Field(default_factory=lambda: NoneScale(type="none"))
-
-
-class AIVoltageChannel(BaseAIChannel, MinMaxVal, Terminal, CustomScale):
+class AIVoltageChannel(BaseAIChannel, MinMaxVal, Terminal):
     """Reads a voltage."""
 
     type: Literal["ai_voltage"] = "ai_voltage"
 
 
 class AIAccelChannel(
-    BaseAIChannel, MinMaxVal, Terminal, Sensitivity, CurrentExcitation, CustomScale
+    BaseAIChannel, MinMaxVal, Terminal, Sensitivity, CurrentExcitation
 ):
     """Reads acceleration from an accelerometer."""
 
@@ -891,14 +1049,14 @@ class AIAccelChannel(
     sensitivity_units: AccelSensitivityUnits = "mVoltsPerG"
 
 
-class AIBridgeChannel(BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, CustomScale):
+class AIBridgeChannel(BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation):
     """Reads a generic bridge-based sensor."""
 
     type: Literal["ai_bridge"] = "ai_bridge"
     units: ElectricalUnits = "mVoltsPerVolt"
 
 
-class AICurrentChannel(BaseAIChannel, MinMaxVal, Terminal, CustomScale):
+class AICurrentChannel(BaseAIChannel, MinMaxVal, Terminal):
     """Reads a current."""
 
     type: Literal["ai_current"] = "ai_current"
@@ -907,7 +1065,7 @@ class AICurrentChannel(BaseAIChannel, MinMaxVal, Terminal, CustomScale):
 
 
 class AIForceBridgeTableChannel(
-    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, Table, CustomScale
+    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, Table
 ):
     """Reads force from a bridge with a calibration table."""
 
@@ -917,7 +1075,7 @@ class AIForceBridgeTableChannel(
 
 
 class AIForceBridgeTwoPointLinChannel(
-    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, TwoPointLin, CustomScale
+    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, TwoPointLin
 ):
     """Reads force from a bridge with two-point linear calibration."""
 
@@ -927,7 +1085,7 @@ class AIForceBridgeTwoPointLinChannel(
 
 
 class AIForceIEPEChannel(
-    BaseAIChannel, MinMaxVal, Terminal, Sensitivity, CurrentExcitation, CustomScale
+    BaseAIChannel, MinMaxVal, Terminal, Sensitivity, CurrentExcitation
 ):
     """Reads force from an IEPE sensor."""
 
@@ -936,7 +1094,7 @@ class AIForceIEPEChannel(
     sensitivity_units: ForceSensitivityUnits = "mVoltsPerNewton"
 
 
-class AIMicrophoneChannel(BaseAIChannel, Terminal, CurrentExcitation, CustomScale):
+class AIMicrophoneChannel(BaseAIChannel, Terminal, CurrentExcitation):
     """Reads sound pressure from a microphone."""
 
     type: Literal["ai_microphone"] = "ai_microphone"
@@ -945,7 +1103,7 @@ class AIMicrophoneChannel(BaseAIChannel, Terminal, CurrentExcitation, CustomScal
 
 
 class AIPressureBridgeTableChannel(
-    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, Table, CustomScale
+    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, Table
 ):
     """Reads pressure from a bridge with a calibration table."""
 
@@ -955,7 +1113,7 @@ class AIPressureBridgeTableChannel(
 
 
 class AIPressureBridgeTwoPointLinChannel(
-    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, TwoPointLin, CustomScale
+    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, TwoPointLin
 ):
     """Reads pressure from a bridge with two-point linear calibration."""
 
@@ -966,9 +1124,7 @@ class AIPressureBridgeTwoPointLinChannel(
     physical_units: PressureUnits = "PoundsPerSquareInch"
 
 
-class AIResistanceChannel(
-    BaseAIChannel, MinMaxVal, Resistance, CurrentExcitation, CustomScale
-):
+class AIResistanceChannel(BaseAIChannel, MinMaxVal, Resistance, CurrentExcitation):
     """Reads a resistance."""
 
     type: Literal["ai_resistance"] = "ai_resistance"
@@ -983,7 +1139,7 @@ class AIRTDChannel(BaseAIChannel, MinMaxVal, Resistance, CurrentExcitation):
     r0: float = 0
 
 
-class AIStrainGaugeChannel(BaseAIChannel, MinMaxVal, VoltageExcitation, CustomScale):
+class AIStrainGaugeChannel(BaseAIChannel, MinMaxVal, VoltageExcitation):
     """Reads strain from a strain gauge."""
 
     type: Literal["ai_strain_gauge"] = "ai_strain_gauge"
@@ -1004,6 +1160,7 @@ class AITempBuiltinChannel(BaseModel):
     disabled: bool = False
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     device: device_.Key | None = None
+    scale: scale_.Key | None = None
     units: TemperatureUnits = "DegC"
 
 
@@ -1017,7 +1174,7 @@ class AIThermocoupleChannel(BaseAIChannel, MinMaxVal):
 
 
 class AITorqueBridgeTableChannel(
-    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, Table, CustomScale
+    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, Table
 ):
     """Reads torque from a bridge with a calibration table."""
 
@@ -1027,7 +1184,7 @@ class AITorqueBridgeTableChannel(
 
 
 class AITorqueBridgeTwoPointLinChannel(
-    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, TwoPointLin, CustomScale
+    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, TwoPointLin
 ):
     """Reads torque from a bridge with two-point linear calibration."""
 
@@ -1037,7 +1194,7 @@ class AITorqueBridgeTwoPointLinChannel(
 
 
 class AIVelocityIEPEChannel(
-    BaseAIChannel, MinMaxVal, Terminal, Sensitivity, CurrentExcitation, CustomScale
+    BaseAIChannel, MinMaxVal, Terminal, Sensitivity, CurrentExcitation
 ):
     """Reads velocity from an IEPE sensor."""
 
@@ -1047,7 +1204,7 @@ class AIVelocityIEPEChannel(
 
 
 class AIAccel4WireDCVoltageChannel(
-    BaseAIChannel, MinMaxVal, Terminal, Sensitivity, VoltageExcitation, CustomScale
+    BaseAIChannel, MinMaxVal, Terminal, Sensitivity, VoltageExcitation
 ):
     """Reads acceleration from a 4-wire DC-voltage accelerometer."""
 
@@ -1057,9 +1214,7 @@ class AIAccel4WireDCVoltageChannel(
     scaled_by_excitation: bool = False
 
 
-class AIAccelChargeChannel(
-    BaseAIChannel, MinMaxVal, Terminal, Sensitivity, CustomScale
-):
+class AIAccelChargeChannel(BaseAIChannel, MinMaxVal, Terminal, Sensitivity):
     """Reads acceleration from a charge-mode accelerometer."""
 
     type: Literal["ai_accel_charge"] = "ai_accel_charge"
@@ -1067,14 +1222,14 @@ class AIAccelChargeChannel(
     sensitivity_units: AccelChargeSensitivityUnits = "PicoCoulombsPerG"
 
 
-class AIChargeChannel(BaseAIChannel, MinMaxVal, Terminal, CustomScale):
+class AIChargeChannel(BaseAIChannel, MinMaxVal, Terminal):
     """Reads a raw charge."""
 
     type: Literal["ai_charge"] = "ai_charge"
     units: ChargeUnits = "Coulombs"
 
 
-class AICurrentRMSChannel(BaseAIChannel, MinMaxVal, Terminal, CustomScale):
+class AICurrentRMSChannel(BaseAIChannel, MinMaxVal, Terminal):
     """Reads RMS current."""
 
     type: Literal["ai_current_rms"] = "ai_current_rms"
@@ -1083,7 +1238,7 @@ class AICurrentRMSChannel(BaseAIChannel, MinMaxVal, Terminal, CustomScale):
 
 
 class AIForceBridgePolynomialChannel(
-    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, BridgePolynomial, CustomScale
+    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, BridgePolynomial
 ):
     """Reads force from a bridge with polynomial calibration."""
 
@@ -1092,7 +1247,7 @@ class AIForceBridgePolynomialChannel(
     physical_units: ForceUnits = "Newtons"
 
 
-class AIFreqVoltageChannel(BaseAIChannel, MinMaxVal, CustomScale):
+class AIFreqVoltageChannel(BaseAIChannel, MinMaxVal):
     """Reads frequency from a voltage signal."""
 
     type: Literal["ai_freq_voltage"] = "ai_freq_voltage"
@@ -1101,7 +1256,7 @@ class AIFreqVoltageChannel(BaseAIChannel, MinMaxVal, CustomScale):
 
 
 class AIPressureBridgePolynomialChannel(
-    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, BridgePolynomial, CustomScale
+    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, BridgePolynomial
 ):
     """Reads pressure from a bridge with polynomial calibration."""
 
@@ -1132,7 +1287,7 @@ class AIThermistorVExChannel(BaseAIChannel, MinMaxVal, Resistance, VoltageExcita
 
 
 class AITorqueBridgePolynomialChannel(
-    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, BridgePolynomial, CustomScale
+    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, BridgePolynomial
 ):
     """Reads torque from a bridge with polynomial calibration."""
 
@@ -1141,15 +1296,13 @@ class AITorqueBridgePolynomialChannel(
     physical_units: TorqueUnits = "NewtonMeters"
 
 
-class AIVoltageRMSChannel(BaseAIChannel, MinMaxVal, Terminal, CustomScale):
+class AIVoltageRMSChannel(BaseAIChannel, MinMaxVal, Terminal):
     """Reads RMS voltage."""
 
     type: Literal["ai_voltage_rms"] = "ai_voltage_rms"
 
 
-class AIVoltageWithExcitChannel(
-    BaseAIChannel, MinMaxVal, Terminal, VoltageExcitation, CustomScale
-):
+class AIVoltageWithExcitChannel(BaseAIChannel, MinMaxVal, Terminal, VoltageExcitation):
     """Reads a voltage with excitation."""
 
     type: Literal["ai_voltage_with_excit"] = "ai_voltage_with_excit"
@@ -1194,196 +1347,42 @@ AIChannel = Annotated[
 ]
 
 
-class CIFrequencyChannel(BaseCIChannel, CustomScale, MinMaxVal):
-    """Measures signal frequency."""
+class CustomScale(BaseModel):
+    """Applies a user-defined scale to the raw measurement.
 
-    type: Literal["ci_frequency"] = "ci_frequency"
-    units: CIFreqUnits = "Hz"
-    edge: CIEdge = "Rising"
-    meas_method: CIMeasMethod = "DynamicAvg"
-    meas_time: telem.TimeSpan = Field(
-        default=telem.TimeSpan(6000), ge=1, le=9007199254740991
-    )
-    range: spatial.ClosedBounds = Field(
-        default_factory=lambda: spatial.ClosedBounds(lower=2, upper=100)
-    )
-    divisor: int = Field(default=4, ge=1, le=4294967295)
-    terminal: str = ""
+    Attributes:
+        custom_scale: Is the scale applied to the raw measurement.
+    """
+
+    custom_scale: Scale = Field(default_factory=lambda: NoneScale(type="none"))
 
 
-class CIEdgeCountChannel(BaseCIChannel):
-    """Counts signal edges."""
+class CounterReadConfig(task.ReadConfig):
+    """Configures an NI counter read task. Each channel carries its own device.
 
-    type: Literal["ci_edge_count"] = "ci_edge_count"
-    active_edge: CIEdge = "Rising"
-    count_direction: CICountDirection = "CountUp"
-    initial_count: int = Field(default=0, ge=0, le=4294967295)
-    terminal: str = ""
+    Attributes:
+        channels: Are the counter input channels the task acquires.
+    """
 
+    channels: list[CIChannel] = Field(default_factory=list)
 
-class CIPeriodChannel(BaseCIChannel, CustomScale, MinMaxVal):
-    """Measures signal period."""
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
 
-    type: Literal["ci_period"] = "ci_period"
-    units: CITimeUnits = "Seconds"
-    starting_edge: CIEdge = "Rising"
-    meas_method: CIMeasMethod = "DynamicAvg"
-    meas_time: telem.TimeSpan = Field(
-        default=telem.TimeSpan(1000000), ge=1, le=9007199254740991
-    )
-    range: spatial.ClosedBounds = Field(
-        default_factory=lambda: spatial.ClosedBounds(lower=0.000001, upper=0.100000)
-    )
-    divisor: int = Field(default=4, ge=1, le=4294967295)
-    terminal: str = ""
-
-
-class CIPulseWidthChannel(BaseCIChannel, CustomScale, MinMaxVal):
-    """Measures pulse width."""
-
-    type: Literal["ci_pulse_width"] = "ci_pulse_width"
-    units: CITimeUnits = "Seconds"
-    starting_edge: CIEdge = "Rising"
-    terminal: str = ""
-    range: spatial.ClosedBounds = Field(
-        default_factory=lambda: spatial.ClosedBounds(lower=0.000001, upper=0.100000)
-    )
-
-
-class CISemiPeriodChannel(BaseCIChannel, CustomScale, MinMaxVal):
-    """Measures semi-period."""
-
-    type: Literal["ci_semi_period"] = "ci_semi_period"
-    units: CITimeUnits = "Seconds"
-    terminal: str = ""
-    range: spatial.ClosedBounds = Field(
-        default_factory=lambda: spatial.ClosedBounds(lower=0.000001, upper=0.100000)
-    )
-
-
-class CITwoEdgeSepChannel(BaseCIChannel, CustomScale, MinMaxVal):
-    """Measures the separation between two edges."""
-
-    type: Literal["ci_two_edge_sep"] = "ci_two_edge_sep"
-    units: CITimeUnits = "Seconds"
-    first_edge: CIEdge = "Rising"
-    second_edge: CIEdge = "Falling"
-    first_terminal: str = ""
-    second_terminal: str = ""
-    range: spatial.ClosedBounds = Field(
-        default_factory=lambda: spatial.ClosedBounds(lower=0.000001, upper=1)
-    )
-
-
-class CIVelocityLinearChannel(BaseCIChannel, CustomScale, MinMaxVal):
-    """Measures linear velocity from an encoder."""
-
-    type: Literal["ci_velocity_linear"] = "ci_velocity_linear"
-    units: CILinearVelocityUnits = "m/s"
-    decoding_type: CIDecodingType = "X4"
-    dist_per_pulse: float = 0.001000
-    terminal_a: str = ""
-    terminal_b: str = ""
-    range: spatial.ClosedBounds = Field(
-        default_factory=lambda: spatial.ClosedBounds(lower=0, upper=1)
-    )
-
-
-class CIVelocityAngularChannel(BaseCIChannel, CustomScale, MinMaxVal):
-    """Measures angular velocity from an encoder."""
-
-    type: Literal["ci_velocity_angular"] = "ci_velocity_angular"
-    units: CIAngularVelocityUnits = "RPM"
-    decoding_type: CIDecodingType = "X4"
-    pulses_per_rev: int = Field(default=24, ge=1, le=4294967295)
-    terminal_a: str = ""
-    terminal_b: str = ""
-    range: spatial.ClosedBounds = Field(
-        default_factory=lambda: spatial.ClosedBounds(lower=0, upper=1)
-    )
-
-
-class CIPositionLinearChannel(BaseCIChannel, CustomScale, ZIndex):
-    """Measures linear position from an encoder."""
-
-    type: Literal["ci_position_linear"] = "ci_position_linear"
-    units: CILinearPositionUnits = "Meters"
-    decoding_type: CIDecodingType = "X4"
-    dist_per_pulse: float = 0.000001
-    initial_pos: float = 0
-    terminal_a: str = ""
-    terminal_b: str = ""
-
-
-class CIPositionAngularChannel(BaseCIChannel, CustomScale, ZIndex):
-    """Measures angular position from an encoder."""
-
-    type: Literal["ci_position_angular"] = "ci_position_angular"
-    units: CIAngularPositionUnits = "Degrees"
-    decoding_type: CIDecodingType = "X4"
-    pulses_per_rev: int = Field(default=24, ge=1, le=4294967295)
-    initial_angle: float = 0
-    terminal_a: str = ""
-    terminal_b: str = ""
-
-
-class CIDutyCycleChannel(BaseCIChannel, CustomScale, MinMaxVal):
-    """Measures the duty cycle of a signal."""
-
-    type: Literal["ci_duty_cycle"] = "ci_duty_cycle"
-    active_edge: CIEdge = "Rising"
-    terminal: str = ""
-    range: spatial.ClosedBounds = Field(
-        default_factory=lambda: spatial.ClosedBounds(lower=2, upper=10000)
-    )
-
-
-# Is a single NI counter input channel. The type field selects the measurement
-# mode and the fields that accompany it.
-CIChannel = Annotated[
-    CIFrequencyChannel
-    | CIEdgeCountChannel
-    | CIPeriodChannel
-    | CIPulseWidthChannel
-    | CISemiPeriodChannel
-    | CITwoEdgeSepChannel
-    | CIVelocityLinearChannel
-    | CIVelocityAngularChannel
-    | CIPositionLinearChannel
-    | CIPositionAngularChannel
-    | CIDutyCycleChannel,
-    Field(discriminator="type"),
-]
-
-
-class AOCurrentChannel(BaseAOChannel, MinMaxVal, CustomScale, CommandedAOChannel):
-    """Drives a current output."""
-
-    type: Literal["ao_current"] = "ao_current"
-
-
-class AOFuncGenChannel(BaseAOChannel):
-    """Generates a waveform from task start to task stop, with no commands."""
-
-    type: Literal["ao_func_gen"] = "ao_func_gen"
-    wave_type: WaveType = "Sine"
-    frequency: float = Field(gt=0, allow_inf_nan=False)
-    amplitude: float = 0
-    offset: float = 0
-
-
-class AOVoltageChannel(BaseAOChannel, MinMaxVal, CustomScale, CommandedAOChannel):
-    """Drives a voltage output."""
-
-    type: Literal["ao_voltage"] = "ao_voltage"
-
-
-# Is a single NI analog output channel. The type field selects the output mode and
-# the fields that accompany it.
-AOChannel = Annotated[
-    AOCurrentChannel | AOFuncGenChannel | AOVoltageChannel,
-    Field(discriminator="type"),
-]
+    @model_validator(mode="after")
+    def _check_max_samples_per_read(self) -> Self:
+        if self.stream_rate <= 0:
+            return self
+        counted = sum(1 for c in self.channels if not c.disabled)
+        samples = (self.sample_rate / self.stream_rate) // 1 * max(counted, 1)
+        if not samples <= 100000000:
+            raise ValueError(
+                "sample_rate: must be at most 100,000,000 times the stream rate, "
+                "divided by the number of channels that are not disabled, or by 1 when "
+                "there are none"
+            )
+        return self
 
 
 class AnalogReadConfig(task.ReadConfig):
@@ -1414,32 +1413,34 @@ class AnalogReadConfig(task.ReadConfig):
         return self
 
 
-class CounterReadConfig(task.ReadConfig):
-    """Configures an NI counter read task. Each channel carries its own device.
+class AOCurrentChannel(BaseAOChannel, MinMaxVal, CustomScale, CommandedAOChannel):
+    """Drives a current output."""
 
-    Attributes:
-        channels: Are the counter input channels the task acquires.
-    """
+    type: Literal["ao_current"] = "ao_current"
 
-    channels: list[CIChannel] = Field(default_factory=list)
 
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
+class AOFuncGenChannel(BaseAOChannel):
+    """Generates a waveform from task start to task stop, with no commands."""
 
-    @model_validator(mode="after")
-    def _check_max_samples_per_read(self) -> Self:
-        if self.stream_rate <= 0:
-            return self
-        counted = sum(1 for c in self.channels if not c.disabled)
-        samples = (self.sample_rate / self.stream_rate) // 1 * max(counted, 1)
-        if not samples <= 100000000:
-            raise ValueError(
-                "sample_rate: must be at most 100,000,000 times the stream rate, "
-                "divided by the number of channels that are not disabled, or by 1 when "
-                "there are none"
-            )
-        return self
+    type: Literal["ao_func_gen"] = "ao_func_gen"
+    wave_type: WaveType = "Sine"
+    frequency: float = Field(gt=0, allow_inf_nan=False)
+    amplitude: float = 0
+    offset: float = 0
+
+
+class AOVoltageChannel(BaseAOChannel, MinMaxVal, CustomScale, CommandedAOChannel):
+    """Drives a voltage output."""
+
+    type: Literal["ao_voltage"] = "ao_voltage"
+
+
+# Is a single NI analog output channel. The type field selects the output mode and
+# the fields that accompany it.
+AOChannel = Annotated[
+    AOCurrentChannel | AOFuncGenChannel | AOVoltageChannel,
+    Field(discriminator="type"),
+]
 
 
 class AnalogWriteConfig(WriteConfig):

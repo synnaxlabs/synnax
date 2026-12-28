@@ -183,6 +183,7 @@ func MigrateAnalogReadConfig(
 	for i := range cfg.Channels {
 		cfg.Channels[i].Variant = defaultRange(cfg.Channels[i].Variant)
 	}
+	cfg.Inline = analogScales(old)
 	return cfg, nil
 }
 
@@ -229,7 +230,19 @@ func MigrateCounterReadConfig(
 	for i := range cfg.Channels {
 		cfg.Channels[i].Variant = defaultRange(cfg.Channels[i].Variant)
 	}
+	cfg.Inline = counterScales(old)
 	return cfg, nil
+}
+
+// MigrateAIChannel gives a channel that had a custom scale the units and the range of its
+// reading. The scale itself goes to the inline scales of the config.
+func MigrateAIChannel(ctx context.Context, old v3.AIChannel) (AIChannel, error) {
+	ch, err := autoMigrateAIChannel(ctx, old)
+	if err != nil {
+		return AIChannel{}, err
+	}
+	ch.Variant = unscale(old.Variant, ch.Variant)
+	return ch, nil
 }
 
 // MigrateCIChannel lifts a v3 counter input channel to v4. A frequency or period
@@ -250,6 +263,7 @@ func MigrateCIChannel(ctx context.Context, old v3.CIChannel) (CIChannel, error) 
 		n.MeasTime = migrateMeasTime(o.MeasTime, telem.Millisecond)
 		ch.Variant = n
 	}
+	ch.Variant = unscale(old.Variant, ch.Variant)
 	return ch, nil
 }
 
@@ -373,6 +387,9 @@ func embedded[B any](variant any, name string) (B, bool) {
 func logRange(l changeLog, old, migrated any) {
 	o, ok := embedded[v3.MinMaxVal](old, "MinMaxVal")
 	if !ok || (o.MinVal == 0 && o.MaxVal == 0) {
+		return
+	}
+	if _, scaled := inputScaleOf(old); scaled {
 		return
 	}
 	n, ok := embedded[MinMaxVal](migrated, "MinMaxVal")

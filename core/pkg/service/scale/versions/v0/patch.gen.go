@@ -25,6 +25,8 @@ func (i *Inline) HashContent(h *content.Hash) {
 		h.Bool(true)
 		i.Curve.HashContent(h)
 	}
+	h.String(i.InputUnit)
+	h.String(i.OutputUnit)
 }
 
 // Patch applies the path action at c, which is not done, to the value.
