@@ -1683,28 +1683,38 @@ var _ = Describe("Pause moves", func() {
 			fs = calls
 			start(ctx)
 			create()
-			w := open(ctx, cesium.WriterConfig{}, d1, d2)
-			step(ctx, w, d1, d2)
-			pause(ctx, w, 63, keys(d1), d2)
-			step(ctx, w, d2)
+			w := open(ctx, cesium.WriterConfig{}, d1, d2, d3)
+			step(ctx, w, d1, d2, d3)
+			// d1 moves twice, first with d3, so it leaves samples in two groups.
+			fr := pause(ctx, w, 64, keys(d1, d3), d2)
+			Expect(clockOf(fr, d1)).To(Equal(firstLeased + 1))
+			Expect(clockOf(fr, d3)).To(Equal(firstLeased + 1))
+			pause(ctx, w, 63, keys(d1), d2, d3)
+			step(ctx, w, d2, d3)
 			mustCommit(ctx, w)
 			left := all(ctx, d1)
-			moved := clockOf(step(ctx, w, d1, d2), d1)
-			Expect(moved).To(Equal(firstLeased + 1))
+			moved := clockOf(step(ctx, w, d1, d2, d3), d1)
+			Expect(moved).To(Equal(firstLeased + 2))
 			mustCommit(ctx, w)
 			var (
 				once  sync.Once
 				image *fault.FS
 				begun = make(chan struct{})
 			)
-			// The sync of the old clock gives that of the move time to go first.
-			calls.Add(syncsIn(d2), func(_ *fstestutil.Call, next func() error) error {
-				select {
-				case <-begun:
-				case <-time.After(200 * time.Millisecond):
-				}
-				return next()
-			})
+			// The syncs of the groups that d1 left give that of its last one time to go
+			// first.
+			for _, key := range keys(d2, d3) {
+				calls.Add(
+					syncsIn(key),
+					func(_ *fstestutil.Call, next func() error) error {
+						select {
+						case <-begun:
+						case <-time.After(200 * time.Millisecond):
+						}
+						return next()
+					},
+				)
+			}
 			calls.Add(
 				syncsIn(moved),
 				func(_ *fstestutil.Call, next func() error) error {
