@@ -74,6 +74,8 @@ type plan struct {
 	lost telem.Size
 	// heldUntil is when a delete that is too large may start, or zero when it may now.
 	heldUntil telem.TimeStamp
+	// err is the error that ended the work of the pass for the rule.
+	err error
 }
 
 // started reports whether the rule deletes at now.
@@ -107,14 +109,16 @@ func (s *Service) pass(ctx context.Context) error {
 		needs, needsErr = s.cfg.Needs(ctx)
 	}
 	for _, p := range plans {
-		if err = s.hold(ctx, &p, tooLarge, now); err != nil {
-			return err
-		}
 		res := result{plan: p}
-		if p.started(now) && p.heldUntil == 0 && len(p.deletes) > 0 {
-			// A pass that cannot tell what still needs data deletes none.
-			if res.err = needsErr; res.err == nil {
-				s.delete(ctx, &res, needs, now)
+		if res.err == nil {
+			if err = s.hold(ctx, &res.plan, tooLarge, now); err != nil {
+				return err
+			}
+			if res.started(now) && res.heldUntil == 0 && len(res.deletes) > 0 {
+				// A pass that cannot tell what still needs data deletes none.
+				if res.err = needsErr; res.err == nil {
+					s.delete(ctx, &res, needs, now)
+				}
 			}
 		}
 		if err = ctx.Err(); err != nil {
@@ -174,9 +178,7 @@ func (s *Service) plan(ctx context.Context, now telem.TimeStamp) ([]plan, error)
 		if !exists {
 			continue
 		}
-		if err = s.measure(ctx, &p, now); err != nil {
-			return nil, err
-		}
+		p.err = s.measure(ctx, &p, now)
 		stored = append(stored, p)
 	}
 	return stored, nil
@@ -324,8 +326,6 @@ type result struct {
 	waitsFor []string
 	// refused holds the error of each channel that refused its delete.
 	refused []error
-	// err is the error that ended the delete.
-	err error
 }
 
 // delete deletes what the plan of res deletes in the channels that have been under the

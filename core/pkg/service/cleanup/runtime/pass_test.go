@@ -772,6 +772,51 @@ var _ = Describe("Run", func() {
 			Expect(statusOf(ctx, key)).To(HaveField("Variant", status.VariantSuccess))
 		})
 
+	DescribeTable("Should go on with the other rules when storage fails for one",
+		func(ctx SpecContext, inDelete bool) {
+			var (
+				broken = f.createChannel(ctx, nil, 40)
+				ch     = f.createChannel(ctx, nil, 40)
+				keys   = f.createRules(ctx,
+					cleanup.Rule{Target: new(broken.ResourceID()), Keep: new(30 * day)},
+					cleanup.Rule{Target: new(ch.ResourceID()), Keep: new(30 * day)},
+				)
+				failing bool
+			)
+			f.createChannel(ctx, nil, 100)
+			// A pass asks for the needs after it measures what each rule deletes.
+			f.cfg.Needs = func(context.Context) ([]runtime.Need, error) {
+				if failing {
+					f.broken = broken.Key()
+				}
+				return nil, nil
+			}
+			start()
+			failing = true
+			if !inDelete {
+				f.broken = broken.Key()
+			}
+			advance(day)
+			Expect(stored(ctx, ch)).To(Equal(from(29, 1)))
+			Expect(statusOf(ctx, keys[1])).To(
+				HaveField("Variant", status.VariantSuccess),
+			)
+			Expect(statusOf(ctx, keys[0])).To(SatisfyAll(
+				HaveField("Variant", status.VariantError),
+				HaveField("Message", "Failed to delete old data"),
+				HaveField("Description", ContainSubstring("disk fault")),
+			))
+			f.broken, failing = 0, false
+			advance(telem.Hour)
+			Expect(stored(ctx, broken)).To(Equal(from(29, 1)))
+			Expect(statusOf(ctx, keys[0])).To(
+				HaveField("Variant", status.VariantSuccess),
+			)
+		},
+		Entry("while it measures what the rule deletes", false),
+		Entry("while it deletes", true),
+	)
+
 	It("Should delete from the other channels when one refuses", func(ctx SpecContext) {
 		var (
 			folder = f.createFolder(ctx, f.createProject(ctx))

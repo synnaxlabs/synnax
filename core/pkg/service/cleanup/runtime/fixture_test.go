@@ -11,12 +11,14 @@ package runtime_test
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -33,6 +35,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
@@ -52,7 +55,31 @@ type fixture struct {
 	needs []runtime.Need
 	// diskFull is what cfg.DiskFull returns.
 	diskFull bool
-	cfg      runtime.ServiceConfig
+	// broken is the channel that storage fails to read, or zero for none.
+	broken channel.Key
+	cfg    runtime.ServiceConfig
+}
+
+// Resolve implements the resolver of the framer, which fails for broken.
+func (f *fixture) Resolve(
+	ctx context.Context, keys distchannel.Keys,
+) (map[channel.Key]distchannel.Channel, error) {
+	if f.broken != 0 && slices.Contains(keys, f.broken) {
+		return nil, errors.New("disk fault")
+	}
+	var channels []channel.Channel
+	if err := f.services.Channel.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		SkipMissingKeys().
+		Entries(&channels).
+		Exec(ctx, f.cfg.DB); err != nil {
+		return nil, err
+	}
+	return lo.SliceToMap(
+		channels, func(ch channel.Channel) (channel.Key, distchannel.Channel) {
+			return ch.Key(), ch.Distribution()
+		},
+	), nil
 }
 
 func openFixture(ctx context.Context) *fixture {
@@ -90,6 +117,7 @@ func openFixture(ctx context.Context) *fixture {
 			ChannelGraph: f.services.ChannelGraph,
 		})),
 	}
+	node.Framer.SetChannelResolver(f)
 	return f
 }
 

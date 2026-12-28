@@ -156,7 +156,9 @@ nothing from before.
 - **A clock that goes back**: A stored time after now counts as now.
 - **A channel that refuses**: A refusal names its channel, such as one that a persist
   only writer holds. The pass leaves that channel out, asks again for the rest of the
-  group, and names it in the status. An error with no channel ends the pass.
+  group, and names it in the status.
+- **An error with no channel**: It ends the work of the pass for that rule, whose status
+  says why. The other rules go on.
 - **Recording channels**: A delete keeps the newest sample of a recording channel, and
   the recording goes on.
 - **Time channels**: The delete takes the stamps that no channel uses any more. No rule
@@ -181,7 +183,8 @@ nothing from before.
   `has_target=False` finds that of the whole Core.
 - **Status**: One for each rule, which the rule owns. It says what the last delete took
   and when, what waits, for whom, and until when, and each channel that refused. Before
-  `starts`, it says what the rule will take. The Core never reads it back.
+  `starts`, it says what the rule will take. The Core never reads it back, so the first
+  pass after a restart no longer tells of a delete before it. The log does.
 - **Log**: One line for each delete, with the rule, the count of channels, the times,
   and the size. A delete by a person has no rule in its line.
 
