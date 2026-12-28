@@ -11,7 +11,7 @@ import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
-import { NotFoundError, ValidationError } from "@/index";
+import { NotFoundError } from "@/index";
 import { link } from "@/link";
 import { query } from "@/query";
 import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
@@ -63,7 +63,7 @@ describe("Link", () => {
           route: { type: "dial", address: { host: "core-a.example.com" } },
           secret: uuid.create(),
         }),
-      ).rejects.toThrow(ValidationError);
+      ).rejects.toThrow("does not exist");
     });
   });
 
