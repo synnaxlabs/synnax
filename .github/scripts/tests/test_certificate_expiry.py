@@ -90,55 +90,69 @@ class TestCheck:
     ) -> None:
         ok, lines = check(env, now=expires - timedelta(days=45))
         assert not ok
-        assert all(len(line.removeprefix("::error::")) <= MAX_CAUSE for line in lines)
-        assert lines[0] == (
-            f"::error::{APPLICATION} certificate: expires {expires:%Y-%m-%d}, 45 days "
-            "left. Replace it, then update APPLE_CERTIFICATE and its password."
-        )
+        state = f"expires {expires:%Y-%m-%d}, 45 days left"
+        assert lines == [
+            f"{APPLICATION} certificate: {state}",
+            f"{INSTALLER} certificate: {state}",
+            f"::error::Renew these secrets: APPLE_CERTIFICATE ({state}), "
+            f"APPLE_INSTALLER_CERTIFICATE ({state})",
+        ]
+        assert len(lines[-1].removeprefix("::error::")) <= MAX_CAUSE
 
     def test_should_fail_at_the_expiry(
         self, env: dict[str, str], expires: datetime
     ) -> None:
         ok, lines = check(env, now=expires)
         assert not ok
-        assert f"certificate: expired {expires:%Y-%m-%d}. Replace" in lines[0]
+        assert f"APPLE_CERTIFICATE (expired {expires:%Y-%m-%d})" in lines[-1]
 
     @pytest.mark.parametrize(
-        ("change", "problem"),
+        ("suffix", "value", "problem"),
         [
-            ({"APPLE_CERTIFICATE": ""}, "the secret APPLE_CERTIFICATE has no value"),
-            (
-                {"APPLE_CERTIFICATE_PASSWORD": ""},
-                "the secret APPLE_CERTIFICATE_PASSWORD has no value",
-            ),
-            ({"APPLE_CERTIFICATE": "a"}, "it is not base64"),
-            ({"APPLE_CERTIFICATE": "aaaa"}, "openssl pkcs12 cannot read it"),
-            (
-                {"APPLE_CERTIFICATE_PASSWORD": "wrong"},
-                "openssl pkcs12 cannot read it, or its password is wrong",
-            ),
+            ("", "", "has no value"),
+            ("_PASSWORD", "", "its password has no value"),
+            ("", "a", "is not base64"),
+            ("", "aaaa", "cannot be read with its password"),
+            ("_PASSWORD", "wrong", "cannot be read with its password"),
         ],
     )
-    def test_should_fail_for_a_certificate_it_cannot_read(
+    def test_should_name_every_certificate_it_cannot_read(
         self,
         env: dict[str, str],
         expires: datetime,
-        change: dict[str, str],
+        suffix: str,
+        value: str,
         problem: str,
     ) -> None:
         now = expires - timedelta(days=60)
-        ok, lines = check({**env, **change}, now=now)
+        ok, lines = check({**env, f"APPLE_CERTIFICATE{suffix}": value}, now=now)
         assert not ok
-        assert lines[0].startswith(f"::error::{APPLICATION} certificate: {problem}")
+        assert lines[0] == f"{APPLICATION} certificate: {problem}"
         assert lines[1].startswith(f"{INSTALLER} certificate: expires ")
+        error = "::error::Renew these secrets: APPLE_CERTIFICATE"
+        assert lines[2:] == [f"{error} ({problem})"]
 
-    def test_should_fail_for_a_certificate_of_the_other_type(
+        both = {f"{secret}{suffix}": value for secret in CERTIFICATES}
+        ok, lines = check({**env, **both}, now=now)
+        assert not ok
+        assert lines[2:] == [
+            f"{error} ({problem}), APPLE_INSTALLER_CERTIFICATE ({problem})"
+        ]
+        assert len(lines[2].removeprefix("::error::")) <= MAX_CAUSE
+
+    def test_should_fail_for_certificates_of_the_other_type(
         self, env: dict[str, str], expires: datetime
     ) -> None:
-        swapped = {**env, "APPLE_INSTALLER_CERTIFICATE": env["APPLE_CERTIFICATE"]}
+        swapped = {
+            **env,
+            "APPLE_CERTIFICATE": env["APPLE_INSTALLER_CERTIFICATE"],
+            "APPLE_INSTALLER_CERTIFICATE": env["APPLE_CERTIFICATE"],
+        }
         ok, lines = check(swapped, now=expires - timedelta(days=60))
         assert not ok
-        assert f"it holds no {INSTALLER} certificate" in lines[1]
+        assert lines[0] == f"{APPLICATION} certificate: holds no {APPLICATION}"
+        assert lines[1] == f"{INSTALLER} certificate: holds no {INSTALLER}"
+        assert len(lines[2].removeprefix("::error::")) <= MAX_CAUSE
 
 
 class TestScript:
@@ -158,8 +172,8 @@ class TestScript:
         )
         assert result.returncode == code
         assert result.stderr == ""
-        assert len(result.stdout.splitlines()) == 2
-        assert result.stdout.startswith("::error::") == bool(code)
+        assert len(result.stdout.splitlines()) == 2 + code
+        assert result.stdout.count("::error::") == code
         for private in (OWNER, "TEAM", PASSWORD, application[:40]):
             assert private not in result.stdout
         assert list(work.iterdir()) == []

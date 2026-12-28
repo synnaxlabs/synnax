@@ -13,7 +13,8 @@
 be read.
 
 Prints one line for each certificate, with its type and its expiry only: the subject
-names a person or a team, and the logs are public.
+names a person or a team, and the logs are public. One error line then names every
+secret that needs a person.
 
 Usage: certificate_expiry.py. Reads each secret in CERTIFICATES, a base64-encoded .p12,
 from the environment variable of the same name, and its password from <name>_PASSWORD.
@@ -44,7 +45,7 @@ _PEM = re.compile(
 def _openssl(args: list[str], data: bytes, env: Mapping[str, str]) -> bytes:
     run = subprocess.run(["openssl", *args], input=data, env=env, capture_output=True)
     if run.returncode != 0:
-        raise ValueError(f"openssl {args[0]} cannot read it, or its password is wrong")
+        raise ValueError("cannot be read with its password")
     return run.stdout
 
 
@@ -52,13 +53,14 @@ def expiry(secret: str, kind: str, env: Mapping[str, str]) -> datetime:
     """Returns when the first certificate of kind in the .p12 of secret expires. Raises
     ValueError, with no part of the secret, when there is none."""
     password = f"{secret}_PASSWORD"
-    for name in (secret, password):
-        if not env.get(name):
-            raise ValueError(f"the secret {name} has no value")
+    if not env.get(secret):
+        raise ValueError("has no value")
+    if not env.get(password):
+        raise ValueError("its password has no value")
     try:
         p12 = base64.b64decode(env[secret])
     except binascii.Error:
-        raise ValueError("it is not base64") from None
+        raise ValueError("is not base64") from None
     # Keychain Access encrypts a .p12 with ciphers that OpenSSL 3 reads only with
     # -legacy.
     args = ["pkcs12", "-legacy", "-clcerts", "-nokeys", "-passin", f"env:{password}"]
@@ -70,36 +72,37 @@ def expiry(secret: str, kind: str, env: Mapping[str, str]) -> datetime:
             end = text.partition("notAfter=")[2].splitlines()[0]
             found.append(datetime.fromtimestamp(ssl.cert_time_to_seconds(end), UTC))
     if not found:
-        raise ValueError(f"it holds no {kind} certificate")
+        raise ValueError(f"holds no {kind}")
     return min(found)
 
 
-def judge(name: str, expires: datetime, *, now: datetime) -> tuple[bool, str]:
-    """Returns whether the credential needs no person yet, and the line that says so."""
+def judge(expires: datetime, *, now: datetime) -> tuple[bool, str]:
+    """Returns whether the credential needs no person yet, and its state."""
     left = expires - now
     day = f"{expires:%Y-%m-%d}"
     if left <= timedelta():
-        return False, f"{name}: expired {day}"
-    return left > WARN, f"{name}: expires {day}, {left.days} days left"
+        return False, f"expired {day}"
+    return left > WARN, f"expires {day}, {left.days} days left"
 
 
 def check(env: Mapping[str, str], *, now: datetime) -> tuple[bool, list[str]]:
-    """Returns whether no certificate needs a person, and one line for each."""
-    ok = True
+    """Returns whether no certificate needs a person, and one line for each. When one
+    does, a last line names every secret to renew."""
     lines = []
+    renew = []
     for secret, kind in CERTIFICATES.items():
-        name = f"{kind} certificate"
         try:
-            good, line = judge(name, expiry(secret, kind, env), now=now)
+            good, state = judge(expiry(secret, kind, env), now=now)
         except ValueError as e:
-            good, line = False, f"{name}: {e}"
+            good, state = False, str(e)
+        lines.append(f"{kind} certificate: {state}")
         if not good:
-            # The Slack digest of triage_failures.py cuts an error at MAX_CAUSE.
-            line += f". Replace it, then update {secret} and its password."
-            line = f"::error::{line}"
-        ok = ok and good
-        lines.append(line)
-    return ok, lines
+            renew.append(f"{secret} ({state})")
+    if renew:
+        # The Slack digest shows only the first error of a job, cut at MAX_CAUSE of
+        # triage_failures.py.
+        lines.append(f"::error::Renew these secrets: {', '.join(renew)}")
+    return not renew, lines
 
 
 def main() -> None:
