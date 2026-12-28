@@ -11,8 +11,6 @@ package git
 
 import (
 	"context"
-	"slices"
-	"strings"
 
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
@@ -56,18 +54,25 @@ type Reader struct {
 // Head returns the hash of the commit at the head of branch. It returns an error
 // wrapping query.ErrNotFound when the repository has no such branch.
 func (r Reader) Head(ctx context.Context, branch string) (Hash, error) {
-	name := plumbing.NewBranchReferenceName(branch).String()
+	hash, err := r.ref(ctx, plumbing.NewBranchReferenceName(branch).String())
+	if err == nil && hash == "" {
+		err = errors.Wrapf(query.ErrNotFound, "no branch has the name %q", branch)
+	}
+	return hash, err
+}
+
+// ref returns the hash that the ref with name holds, or none when there is no such ref.
+func (r Reader) ref(ctx context.Context, name string) (Hash, error) {
 	var stored Ref
 	entry := &stored
-	if err := r.refs.NewRetrieve().
+	err := r.refs.NewRetrieve().
 		Where(gorp.MatchKeys[string, *Ref](name)).
 		Entry(&entry).
-		Exec(ctx, r.snap); errors.Is(err, query.ErrNotFound) {
-		return "", errors.Wrapf(query.ErrNotFound, "no branch has the name %q", branch)
-	} else if err != nil {
-		return "", err
+		Exec(ctx, r.snap)
+	if errors.Is(err, query.ErrNotFound) {
+		return "", nil
 	}
-	return entry.Hash, nil
+	return entry.Hash, err
 }
 
 // Retrieve returns the commit with hash. It returns an error wrapping query.ErrNotFound
@@ -110,21 +115,13 @@ func (r Reader) Files(
 	if err != nil {
 		return nil, err
 	}
-	s, files, at := r.store(ctx), make(map[string]string), c.TreeHash
-	if folder != "" {
-		for name := range strings.SplitSeq(folder, "/") {
-			tree, err := s.tree(at)
-			if err != nil {
-				return nil, err
-			}
-			i := slices.IndexFunc(tree.Entries, func(e object.TreeEntry) bool {
-				return e.Name == name && e.Mode == filemode.Dir
-			})
-			if i < 0 {
-				return files, nil
-			}
-			at = tree.Entries[i].Hash
-		}
+	s, files := r.store(ctx), make(map[string]string)
+	at, err := findFolder(s.tree, c.TreeHash, folder)
+	if err != nil {
+		return nil, err
+	}
+	if at.IsZero() {
+		return files, nil
 	}
 	if err = s.readFolder(files, at, folder); err != nil {
 		return nil, err
