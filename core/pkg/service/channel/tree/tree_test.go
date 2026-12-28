@@ -12,12 +12,12 @@ package tree_test
 import (
 	"bytes"
 	"context"
-	"sync/atomic"
 	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -145,15 +145,20 @@ var _ = Describe("Service", Ordered, func() {
 	})
 
 	Describe("Prepare of Rename", func() {
-		It("Should return no pass when it fails to read the text of a holder", func(
+		var (
+			errRead = errors.New("read failed")
+			id      = resource.ID{Type: "holder", Key: "a"}
+		)
+		DescribeTable("Should return no pass when it fails to read a holder", func(
 			ctx SpecContext,
+			fail func(h *tree.TextHolder),
 		) {
-			ch := create(ctx, UniqueChannelName(), e.createFolder(ctx, nil))
-			var (
-				errRead = errors.New("read failed")
-				failing atomic.Bool
-				id      = resource.ID{Type: "holder", Key: "a"}
-			)
+			ch := e.createChannel(ctx, UniqueChannelName(), nil)
+			scope := symbol.NewRoot(nil, []*symbol.Symbol{{
+				Name: ch.Name,
+				Kind: symbol.KindChannel,
+				ID:   int(ch.Key()),
+			}})
 			holder := tree.TextHolder{
 				Written: func(
 					_ context.Context,
@@ -170,26 +175,51 @@ var _ = Describe("Service", Ordered, func() {
 					gorp.Snapshot,
 					resource.ID,
 				) (resolver.Text, bool, error) {
-					if failing.Load() {
-						return resolver.Text{}, false, errRead
-					}
 					return resolver.Text{Source: "x := " + ch.Name}, true, nil
 				},
+				Analyze: func(
+					context.Context,
+					gorp.Snapshot,
+					*resolver.Lookups,
+					resource.ID,
+					string,
+				) (func(line, column int) *symbol.Symbol, bool, error) {
+					return func(int, int) *symbol.Symbol { return scope }, true, nil
+				},
 			}
-			failingSvc := MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
+			holders := map[resource.Type]tree.TextHolder{id.Type: holder}
+			svc := MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
 				Channel:     e.channels,
 				Group:       e.groups,
 				Cleanup:     e.rules,
 				RecordOf:    recordOf,
 				DB:          e.db,
-				TextHolders: map[resource.Type]tree.TextHolder{id.Type: holder},
+				TextHolders: holders,
 			}))
-			failing.Store(true)
-			Expect(failingSvc.Prepare(
-				ctx, failingSvc.Rename(ch.Key(), UniqueChannelName()),
-			)).
+			fail(&holder)
+			holders[id.Type] = holder
+			Expect(svc.Prepare(ctx, svc.Rename(ch.Key(), UniqueChannelName()))).
 				Error().To(MatchError(errRead))
-		})
+		},
+			Entry("its text", func(h *tree.TextHolder) {
+				h.Read = func(
+					context.Context,
+					gorp.Snapshot,
+					resource.ID,
+				) (resolver.Text, bool, error) {
+					return resolver.Text{}, false, errRead
+				}
+			}),
+			Entry("the channels of its last compile", func(h *tree.TextHolder) {
+				h.Kept = func(
+					context.Context,
+					gorp.Snapshot,
+					resource.ID,
+				) ([]channel.Key, error) {
+					return nil, errRead
+				}
+			}),
+		)
 	})
 
 	Describe("PlanDelete", func() {
