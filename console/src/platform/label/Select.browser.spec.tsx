@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { label, type Synnax as Client } from "@synnaxlabs/client";
+import { label, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -39,7 +39,7 @@ const openAndSearch = async (term: string): Promise<void> => {
   });
 };
 
-const renderSelect = async (ui: ReactElement, as: Client = client) => {
+const renderSelect = async (ui: ReactElement, as: Synnax = client) => {
   const { wrapper } = await createConsoleWrapper({ client: as });
   // As in the Console, the policies load before the select can ask them.
   return await renderSuspended(
@@ -215,7 +215,7 @@ describe("Label.Select permissions", () => {
 
   // A search that lists a label but names none shows the create option to a subject who
   // may create, so its absence proves the gate and not a list still in flight.
-  const renderPicker = async (as: Client): Promise<string> => {
+  const renderPicker = async (as: Synnax): Promise<string> => {
     const token = uniqueToken();
     const { name } = await createTestLabel(client, {
       name: `${token} listed`,
@@ -262,7 +262,7 @@ describe("Label.Select edit", () => {
 
   const renderAndSearch = async (
     listed: label.Label,
-    as: Client = client,
+    as: Synnax = client,
   ): Promise<ReturnType<typeof vi.fn>> => {
     const onChange = vi.fn();
     await renderSelect(<Label.SelectMultiple value={[]} onChange={onChange} />, as);

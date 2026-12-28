@@ -111,6 +111,7 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			func(ctx SpecContext) {
 				grouped := x.createIn(ctx, UniqueChannelName(), folder)
 				again := createAgain(ctx, grouped.Name, nil)
+				Expect(again.Key().Assigned()).To(BeTrue())
 				Expect(again.Key()).ToNot(Equal(grouped.Key()))
 				Expect(again.Group).To(BeNil())
 			})
@@ -256,8 +257,12 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			Expect(x.write(ctx, func(w channel.Writer) error {
 				return w.Declare(ctx, &builtin)
 			})).To(Succeed())
-			Expect(x.svc.CheckRename(ctx, x.db, live.Key(), "", nil)).
-				To(MatchError(validate.ErrValidation))
+			required := SatisfyAll(
+				refusedAt(0),
+				MatchError(ContainSubstring("name: required")),
+			)
+			Expect(x.rename(ctx, live.Key(), "")).To(required)
+			Expect(x.svc.CheckRename(ctx, x.db, live.Key(), "", nil)).To(required)
 			Expect(x.svc.CheckRename(
 				ctx, x.db, builtin.Key(), UniqueChannelName(), nil,
 			)).To(MatchError(ContainSubstring("can't rename built-in channel")))

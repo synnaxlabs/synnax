@@ -24,13 +24,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Channels in projects", func() {
 	var (
+		x                    fixture
 		stand3, stand4       project.Project
 		pressure, facility   string
 		pt                   string
@@ -45,44 +45,28 @@ var _ = Describe("Channels in projects", func() {
 	}
 	// folder stores a channel folder with no check, since the suite holds no group
 	// service.
-	folder := func(ctx SpecContext, name string, parent *resource.ID) group.Group {
+	folder := func(ctx SpecContext, name string, parent *resource.ID) *group.Key {
 		GinkgoHelper()
 		g := group.Group{
 			Key: uuid.New(), Name: name, Scope: resource.TypeChannel, Parent: parent,
 		}
 		Expect(gorp.WrapWriter[group.Key, *group.Group](db).Set(ctx, &g)).To(Succeed())
-		return g
+		return &g.Key
 	}
-	create := func(ctx SpecContext, name string, g group.Group) channel.Channel {
-		GinkgoHelper()
-		ch := channel.Channel{
-			Name: name, DataType: telem.Float32T, Virtual: true, Group: &g.Key,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+	// inProject returns a virtual channel at the top of p, or in Global when p is nil.
+	inProject := func(name string, p *project.Key) channel.Channel {
+		ch := virtualIn(name, nil)
+		ch.Project = p
 		return ch
 	}
-	// tryCreate creates ch, a virtual channel, with opts.
-	tryCreate := func(
-		ctx SpecContext,
-		ch *channel.Channel,
-		opts ...channel.CreateOption,
-	) error {
-		ch.DataType, ch.Virtual = telem.Float32T, true
-		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, ch, opts...)
-		})
-	}
-	// createTop creates a channel at the top of p.
 	createTop := func(
 		ctx SpecContext,
 		name string,
 		p project.Project,
 	) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{Name: name, Project: &p.Key}
-		Expect(tryCreate(ctx, &ch)).To(Succeed())
+		ch := inProject(name, &p.Key)
+		Expect(x.create(ctx, &ch)).To(Succeed())
 		return ch
 	}
 	path := func(names ...string) string { return strings.Join(names, ".") }
@@ -90,12 +74,13 @@ var _ = Describe("Channels in projects", func() {
 		return func(id resource.ID) bool { return !slices.Contains(ids, id) }
 	}
 	BeforeEach(func(ctx SpecContext) {
+		x = fixture{db: db, svc: svc}
 		stand3, stand4 = createProject(ctx), createProject(ctx)
 		pressure, facility = UniqueChannelName(), UniqueChannelName()
 		pt = UniqueChannelName()
-		in3 = create(ctx, pt, folder(ctx, pressure, new(stand3.ResourceID())))
-		in4 = create(ctx, pt, folder(ctx, pressure, new(stand4.ResourceID())))
-		atFacility = create(ctx, pt, folder(ctx, facility, nil))
+		in3 = x.createIn(ctx, pt, folder(ctx, pressure, new(stand3.ResourceID())))
+		in4 = x.createIn(ctx, pt, folder(ctx, pressure, new(stand4.ResourceID())))
+		atFacility = x.createIn(ctx, pt, folder(ctx, facility, nil))
 	})
 
 	Describe("KeysByPaths", func() {
@@ -120,11 +105,15 @@ var _ = Describe("Channels in projects", func() {
 		It("Should find a path that one project holds with no project", func(
 			ctx SpecContext,
 		) {
-			sensors := folder(ctx, UniqueChannelName(), new(stand4.ResourceID()))
-			inner := folder(ctx, "inner", new(sensors.ResourceID()))
-			ch := create(ctx, pt, inner)
+			outer := UniqueChannelName()
+			sensors := folder(ctx, outer, new(stand4.ResourceID()))
+			ch := x.createIn(
+				ctx,
+				pt,
+				folder(ctx, "inner", new(group.ResourceID(*sensors))),
+			)
 			Expect(svc.KeysByPaths(ctx, db, nil, nil, []string{
-				path(sensors.Name, inner.Name, pt),
+				path(outer, "inner", pt),
 			})).To(Equal(channel.Keys{ch.Key()}))
 		})
 
@@ -220,10 +209,12 @@ var _ = Describe("Channels in projects", func() {
 		}
 
 		It("Should match a path in every unit without it", func(ctx SpecContext) {
-			Expect(
-				find(ctx, svc.NewRetrieve(), path(pressure, pt), path(facility, pt)),
-			).
-				To(ConsistOf(in3.Key(), in4.Key(), atFacility.Key()))
+			Expect(find(
+				ctx,
+				svc.NewRetrieve(),
+				path(pressure, pt),
+				path(facility, pt),
+			)).To(ConsistOf(in3.Key(), in4.Key(), atFacility.Key()))
 		})
 
 		It("Should match a path in the project and in the Core-wide part", func(
@@ -251,11 +242,12 @@ var _ = Describe("Channels in projects", func() {
 		It("Should apply after Where", func(ctx SpecContext) {
 			var chs []channel.Channel
 			Expect(svc.NewRetrieve().
-				Where(channel.MatchPaths(path(pressure, pt))).
+				Where(channel.MatchPaths(path(pressure, pt), path(facility, pt))).
 				InUnit(stand4.Key).
 				Entries(&chs).
 				Exec(ctx, db)).To(Succeed())
-			Expect(channel.KeysFromChannels(chs)).To(ConsistOf(in4.Key()))
+			Expect(channel.KeysFromChannels(chs)).
+				To(ConsistOf(in4.Key(), atFacility.Key()))
 		})
 	})
 
@@ -373,12 +365,9 @@ var _ = Describe("Channels in projects", func() {
 		DescribeTable(
 			"Should refuse a second channel of a name that the place cannot hold",
 			func(ctx SpecContext, first, second func() *project.Key) {
-				Expect(tryCreate(ctx, &channel.Channel{
-					Name: name, Project: first(),
-				})).To(Succeed())
-				Expect(tryCreate(ctx, &channel.Channel{
-					Name: name, Project: second(),
-				})).To(MatchError(validate.ErrValidation))
+				Expect(x.createMany(ctx, inProject(name, first()))).To(Succeed())
+				Expect(x.createMany(ctx, inProject(name, second()))).
+					To(MatchError(validate.ErrValidation))
 			},
 			Entry(
 				"in one project",
@@ -401,34 +390,21 @@ var _ = Describe("Channels in projects", func() {
 			ctx SpecContext,
 		) {
 			channels := []channel.Channel{
-				{
-					Name:     name,
-					DataType: telem.Float32T,
-					Virtual:  true,
-					Project:  &stand3.Key,
-				},
-				{
-					Name:     name,
-					DataType: telem.Float32T,
-					Virtual:  true,
-					Project:  &stand4.Key,
-				},
+				inProject(name, &stand3.Key), inProject(name, &stand4.Key),
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).CreateMany(ctx, &channels)
+			Expect(x.write(ctx, func(w channel.Writer) error {
+				return w.CreateMany(ctx, &channels)
 			})).To(Succeed())
 			Expect(channels[0].Key()).ToNot(Equal(channels[1].Key()))
 		})
 
 		It("Should find the channel of the project by name", func(ctx SpecContext) {
 			ch3 := createTop(ctx, name, stand3)
-			found := channel.Channel{Name: name, Project: &stand3.Key}
-			Expect(tryCreate(ctx, &found, channel.RetrieveIfNameExists())).
-				To(Succeed())
+			found := inProject(name, &stand3.Key)
+			Expect(x.create(ctx, &found, channel.RetrieveIfNameExists())).To(Succeed())
 			Expect(found.Key()).To(Equal(ch3.Key()))
-			made := channel.Channel{Name: name, Project: &stand4.Key}
-			Expect(tryCreate(ctx, &made, channel.RetrieveIfNameExists())).
-				To(Succeed())
+			made := inProject(name, &stand4.Key)
+			Expect(x.create(ctx, &made, channel.RetrieveIfNameExists())).To(Succeed())
 			Expect(made.Key()).ToNot(Equal(ch3.Key()))
 			Expect(made.Project).To(HaveValue(Equal(stand4.Key)))
 		})
@@ -439,13 +415,9 @@ var _ = Describe("Channels in projects", func() {
 			createTop(ctx, name, stand3)
 			other3 := createTop(ctx, UniqueChannelName(), stand3)
 			other4 := createTop(ctx, UniqueChannelName(), stand4)
-			rename := func(ch channel.Channel) error {
-				return db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Rename(ctx, ch.Key(), name, false)
-				})
-			}
-			Expect(rename(other3)).To(MatchError(validate.ErrValidation))
-			Expect(rename(other4)).To(Succeed())
+			Expect(x.rename(ctx, other3.Key(), name)).
+				To(MatchError(validate.ErrValidation))
+			Expect(x.rename(ctx, other4.Key(), name)).To(Succeed())
 		})
 	})
 
@@ -453,8 +425,9 @@ var _ = Describe("Channels in projects", func() {
 		ctx SpecContext,
 	) {
 		name := UniqueChannelName()
-		ch := channel.Channel{Name: name, Group: in3.Group, Project: &stand4.Key}
-		Expect(tryCreate(ctx, &ch)).To(MatchError(SatisfyAll(
+		ch := inProject(name, &stand4.Key)
+		ch.Group = in3.Group
+		Expect(x.create(ctx, &ch)).To(MatchError(SatisfyAll(
 			ContainSubstring("0.group"),
 			ContainSubstring(
 				"group %s is not in project %s", *in3.Group, stand4.Key,
@@ -468,10 +441,9 @@ var _ = Describe("Channels in projects", func() {
 	It("Should take a create that names the project of its group", func(
 		ctx SpecContext,
 	) {
-		ch := channel.Channel{
-			Name: UniqueChannelName(), Group: in3.Group, Project: &stand3.Key,
-		}
-		Expect(tryCreate(ctx, &ch)).To(Succeed())
+		ch := inProject(UniqueChannelName(), &stand3.Key)
+		ch.Group = in3.Group
+		Expect(x.create(ctx, &ch)).To(Succeed())
 		Expect(ch.Project).To(HaveValue(Equal(stand3.Key)))
 	})
 

@@ -30,9 +30,18 @@ import (
 
 // ServiceConfig is the configuration for creating a Service.
 type ServiceConfig struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
+	// Signals publishes changes to the panels.
+	//
+	// [OPTIONAL]
 	Signals *signals.Provider
-	DB      *gorp.DB
+	// DB is the database that stores the panels.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}

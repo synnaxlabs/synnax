@@ -7,13 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  panel,
-  project,
-  query,
-  schematic,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
+import { panel, project, query, schematic, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { type Flux, Schematic } from "@synnaxlabs/pluto";
@@ -187,7 +181,7 @@ describe("Panel tab", () => {
   describe("createEditableTabName", () => {
     const renderName = async (
       mount: (Name: Panel.TabName) => ReactElement = (Name) => <Name />,
-      as: Client = client,
+      as: Synnax = client,
       overrides: Partial<Panel.EditableTabNameService> = {},
     ) => {
       const project = (await client.projects.create({ name: uniqueName("proj") })).key;

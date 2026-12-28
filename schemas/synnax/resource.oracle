@@ -145,6 +145,15 @@ Type enum {
     commit           = "commit" {
         @doc value "identifies the commit that a unit last applied."
     }
+    scale            = "scale" {
+        @doc value "identifies a scale."
+    }
+    git_remote       = "git_remote" {
+        @doc value "identifies the Git repository that the Core reads."
+    }
+    cleanup_rule     = "cleanup_rule" {
+        @doc value "identifies a cleanup rule."
+    }
 
     @doc value           "is the type of the resource."
     @pb legacy_numbers

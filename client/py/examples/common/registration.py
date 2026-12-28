@@ -7,7 +7,9 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""The prompts and output of the example scripts that delete hardware from Synnax."""
+"""The prompts and output of the example scripts that connect hardware to Synnax and
+delete it from Synnax.
+"""
 
 import sys
 from collections.abc import Callable, Sequence
@@ -20,6 +22,71 @@ def _exit(lines: Sequence[str], code: int) -> NoReturn:
     for line in [*lines, _RULE]:
         print(line)
     sys.exit(code)
+
+
+def _answer(prompt: str) -> str:
+    print(f"{prompt} [Y/N]: ", end="", flush=True)
+    try:
+        return input().strip().lower()
+    except (KeyboardInterrupt, EOFError):
+        print("\n")
+        return "n"
+
+
+def connect[R](
+    *,
+    title: str,
+    noun: str,
+    target: str,
+    details: Sequence[str],
+    find: Callable[[], R | None],
+    describe: Callable[[R], Sequence[str]],
+    create: Callable[[], Sequence[str]],
+    manual: Sequence[str],
+) -> NoReturn:
+    """Connects the hardware with create once the user confirms, then exits. find gives
+    the hardware when it is already connected, and describe gives the lines that show
+    it. create gives the lines that show the new hardware. manual gives the Console
+    steps to print when the user declines or create fails.
+    """
+    for line in [_RULE, title, _RULE, *details, ""]:
+        print(line)
+    found = find()
+    if found is not None:
+        _exit(
+            [
+                f"✓ {noun.capitalize()} already connected!",
+                *describe(found),
+                "",
+                f"No action needed - {noun} is ready to use.",
+            ],
+            0,
+        )
+    print(f"{noun.capitalize()} not found")
+    print()
+    if _answer("Would you like to connect automatically?") in ("", "y", "yes"):
+        print()
+        print(f"Connecting to {target}...")
+        try:
+            created = create()
+        except Exception as e:
+            print(f"✗ Failed to connect {noun}: {e}")
+            print()
+            print("Please try connecting manually (see instructions below).")
+        else:
+            _exit(
+                [
+                    f"✓ {noun.capitalize()} connected successfully!",
+                    *created,
+                    "",
+                    f"{noun.capitalize()} is ready to use.",
+                ],
+                0,
+            )
+    _exit(
+        ["", "To connect manually:", "1. Open the Synnax Console", *manual],
+        1,
+    )
 
 
 def delete[R](
@@ -51,13 +118,7 @@ def delete[R](
         )
     for line in [f"{noun.capitalize()} found:", *describe(found), ""]:
         print(line)
-    print(f"Are you sure you want to delete this {noun}? [Y/N]: ", end="", flush=True)
-    try:
-        response = input().strip().lower()
-    except (KeyboardInterrupt, EOFError):
-        print("\n")
-        response = "n"
-    if response not in ("y", "yes"):
+    if _answer(f"Are you sure you want to delete this {noun}?") not in ("y", "yes"):
         _exit(["", f"Deletion cancelled - {noun} preserved."], 0)
     print()
     print(f"Deleting {noun}...")

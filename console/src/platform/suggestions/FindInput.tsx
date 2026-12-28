@@ -14,13 +14,8 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import {
-  type KeyboardEvent,
-  type MouseEvent,
-  type ReactElement,
-  useRef,
-  useState,
-} from "react";
+import { preventDefault } from "@synnaxlabs/lyra/util";
+import { type KeyboardEvent, type ReactElement, useRef, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { List, move, Option } from "@/platform/suggestions/Suggestions";
@@ -38,7 +33,7 @@ export interface Found {
 export type Note = Pick<Status.Status, "variant" | "message" | "description">;
 
 export interface FindInputProps
-  extends Input.Control<string>, Pick<Input.TextProps, "placeholder" | "autoFocus"> {
+  extends Input.Control<string>, Pick<Input.TextProps, "placeholder"> {
   /** Names the button that looks, such as "Find ports". */
   findLabel: string;
   /** Names the list for assistive technology. */
@@ -62,7 +57,6 @@ export const FindInput = ({
   value,
   onChange,
   placeholder,
-  autoFocus,
   findLabel,
   listLabel,
   blocked,
@@ -123,7 +117,6 @@ export const FindInput = ({
         value={value}
         onChange={handleChange}
         placeholder={placeholder}
-        autoFocus={autoFocus}
         readOnly={pickOnly}
         disabled={pickOnly && blocked != null}
         spellCheck={false}
@@ -140,7 +133,7 @@ export const FindInput = ({
           aria-label={findLabel}
           disabled={blocked != null}
           status={loading ? "loading" : undefined}
-          onMouseDown={(e: MouseEvent) => e.preventDefault()}
+          onMouseDown={preventDefault}
           onClick={() => {
             ref.current?.focus();
             show();

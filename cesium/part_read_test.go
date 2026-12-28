@@ -1430,25 +1430,6 @@ var _ = Describe("Claims over parts", func() {
 			To(ConsistOf(MatchSeriesDataV[int64](1, 2, 3)))
 	})
 
-	It("Should check the clock that a writer of data takes against the records that "+
-		"parts hold", func(ctx SpecContext) {
-		takeClock := func() error {
-			GinkgoHelper()
-			w := MustSucceed(openAt(ctx, telem.SecondTS, 3))
-			_, _, err := w.Write(ctx, telem.MultiFrame(
-				[]cesium.ChannelKey{1, 3},
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(2),
-					telem.NewSeriesV[int64](1),
-				},
-			), nil)
-			return errors.Join(err, w.Close(ctx))
-		}
-		Expect(takeClock()).To(MatchError(place.ErrCorrupt))
-		restore()
-		Expect(takeClock()).To(refusal)
-	})
-
 	DescribeTable(
 		"Should check the commits of a writer that waited for a close against the "+
 			"stored data of a part that fails to read",

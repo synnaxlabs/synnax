@@ -22,7 +22,7 @@ import {
   type Handlers,
 } from "@/view/actions.gen";
 import {
-  channelLayoutZ,
+  channelGroupingZ,
   rangeLayoutZ,
   rangeSortZ,
   statusSortZ,
@@ -51,7 +51,7 @@ const DOCUMENTS: Record<Type, z.ZodObject> = {
   channel: z.object({
     ...BASE,
     where: zod.nullToUndefined(channel.whereZ),
-    layout: channelLayoutZ,
+    grouping: channelGroupingZ,
   }),
 };
 

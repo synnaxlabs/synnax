@@ -11,6 +11,8 @@ package cesium
 
 import (
 	"context"
+
+	"github.com/synnaxlabs/cesium/internal/recovery"
 )
 
 // Repair finds the bad frames of the logs of the root dirname on the pointer log
@@ -54,5 +56,40 @@ func Repair(
 	if err = openFS(o); err != nil {
 		return Report{}, err
 	}
-	return repairRoot(ctx, &o.rootConfig, confirm)
+	return recovery.RepairRoot(ctx, &o.RootConfig, confirm)
 }
+
+// Report is what a repair of the pointer log layout found in a root, and what it did.
+type Report = recovery.Report
+
+// BadFrame is a bad frame of a log, which a valid frame or a later log follows.
+type BadFrame = recovery.BadFrame
+
+// BadPart is a part of the checkpoint that a repair cannot read.
+type BadPart = recovery.BadPart
+
+// Unread is a channel of a bad part with live records that a repair does not read.
+type Unread = recovery.Unread
+
+// BadFile is a head, a log, or a part file that a repair does not load, or a log that
+// is missing, with each missing log right after it.
+type BadFile = recovery.BadFile
+
+// CommittedError is the error of a repair that failed after its commit point.
+type CommittedError = recovery.CommittedError
+
+// Revived is what a repair loads of a key from the parts older than its oldest log.
+type Revived = recovery.Revived
+
+// RepairExtent is an extent of samples of a segment that a repair lists.
+type RepairExtent = recovery.RepairExtent
+
+// RepairFile is a segment file that a repair lists, or a version 0 segment in an old
+// data file, which other segments share.
+type RepairFile = recovery.RepairFile
+
+// RepairSegment is a segment that a repair lists.
+type RepairSegment = recovery.RepairSegment
+
+// RepairRecord is a record of a log that a repair lists.
+type RepairRecord = recovery.RepairRecord
