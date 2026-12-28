@@ -168,7 +168,10 @@ func (a *Applier) apply(
 		return UnitResult{}, err
 	}
 	moves := moveFolders(base, unit.files, core)
-	m := newMatcher(base, unit.files, core)
+	m, err := newMatcher(base, unit.files, core)
+	if err != nil {
+		return UnitResult{}, err
+	}
 	if err = w.pair(m); err != nil {
 		return UnitResult{}, err
 	}

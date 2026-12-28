@@ -450,10 +450,11 @@ Driver writes two fields of an OPC UA server:
   path, are a rename. So a suffix that moves is never a rename: when `Mod1` is deleted,
   `mod1 (1).json` becomes `mod1.json`, and `mod1` still pairs with itself. In a
   `channels.json` or a `colors.json`, one entry that is gone and one new entry that
-  differ only in the name are a rename. When one folder is gone and one new folder holds
-  the same names, or when the `name` in a `folder.json` changes, the plan shows one
-  folder rename. When more than one pair fits, or when a file also moves, the plan shows
-  a delete and a create with a "Pair as rename" choice.
+  differ only in the name are a rename. A calculation is one too when its expression
+  differs only in the new names of the channels that it reads. When one folder is gone
+  and one new folder holds the same names, or when the `name` in a `folder.json`
+  changes, the plan shows one folder rename. When more than one pair fits, or when a
+  file also moves, the plan shows a delete and a create with a "Pair as rename" choice.
 - **Deletes**: Apply deletes a record only when its file was in the base and is gone
   now. A record with no file is kept. A delete of a record changed in the Core since the
   base is a conflict. Deletes go through the RFC 0119 delete plan, and a delete that

@@ -10,10 +10,12 @@
 package session
 
 import (
+	"cmp"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"maps"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -82,6 +84,43 @@ func contentOf(text string, beside *string) (string, error) {
 	}
 	// Git can check a file out with the line breaks of Windows.
 	return string(content) + "\n" + strings.ReplaceAll(*beside, "\r\n", "\n"), nil
+}
+
+// channelPath matches each word of an expression that can be the path of a channel.
+var channelPath = regexp.MustCompile(`[\pL\pN_.]+`)
+
+// follow returns the content of r once its calculation reads each channel by its new
+// path. moved maps the old path of each renamed channel to the new one.
+func (r *unitRecord) follow(moved map[string]string) (string, error) {
+	if r.part == nil {
+		return r.content, nil
+	}
+	expression, _ := r.part.env.Field(expressionField)
+	renamed := channelPath.ReplaceAllStringFunc(expression, func(p string) string {
+		return cmp.Or(moved[p], p)
+	})
+	if renamed == expression {
+		return r.content, nil
+	}
+	var fields, part map[string]jsontext.Value
+	if err := json.Unmarshal([]byte(r.content), &fields); err != nil {
+		return "", err
+	}
+	if err := json.Unmarshal(fields[r.part.in.Field], &part); err != nil {
+		return "", err
+	}
+	var err error
+	if part[expressionField], err = json.Marshal(renamed); err != nil {
+		return "", err
+	}
+	if fields[r.part.in.Field], err = json.Marshal(part); err != nil {
+		return "", err
+	}
+	text, err := json.Marshal(fields)
+	if err != nil {
+		return "", err
+	}
+	return contentOf(string(text), nil)
 }
 
 // same reports whether r and other hold the same record at the same place. An item of
@@ -335,7 +374,7 @@ func byPlace(recs []*unitRecord) map[string]*unitRecord {
 // newMatcher pairs the records of base, target, and core, whose folders have the same
 // names. Two records at one place are a pair, and so are a record of base with no file
 // and the one new record that it became.
-func newMatcher(base, target, core []*unitRecord) *matcher {
+func newMatcher(base, target, core []*unitRecord) (*matcher, error) {
 	m := &matcher{lone: byPlace(base), unfiled: byPlace(core)}
 	for _, t := range target {
 		at := t.place()
@@ -345,8 +384,7 @@ func newMatcher(base, target, core []*unitRecord) *matcher {
 		delete(m.lone, at)
 		delete(m.unfiled, at)
 	}
-	m.pairRenames()
-	return m
+	return m, m.pairRenames()
 }
 
 // renameKey is equal for two records when one can be the other under a new name: the
@@ -356,29 +394,55 @@ type renameKey struct {
 	file, content string
 }
 
-func renameKeyOf(r *unitRecord) renameKey {
+// renameKeyOf returns the key of r after the renames in moved, which follow describes.
+func renameKeyOf(r *unitRecord, moved map[string]string) (renameKey, error) {
 	key := renameKey{typ: r.typ, file: r.filePath()}
+	var err error
 	if r.entry != nil {
-		key.content = r.content
+		key.content, err = r.follow(moved)
 	}
-	return key
+	return key, err
 }
 
 // pairRenames pairs each record whose file is gone with the one new record that it
-// became. The Core can have no record at the new place.
-func (m *matcher) pairRenames() {
+// became. The Core can have no record at the new place. A calculation can get a new
+// name together with a channel that it reads, so each round of pairs can give more.
+func (m *matcher) pairRenames() error {
 	fresh := make(map[renameKey][]*match)
 	for _, c := range m.matches {
 		if c.base == nil && c.core == nil {
-			key := renameKeyOf(c.target)
+			key, err := renameKeyOf(c.target, nil)
+			if err != nil {
+				return c.target.at(err)
+			}
 			fresh[key] = append(fresh[key], c)
 		}
 	}
-	for key, from := range lo.GroupBy(lo.Values(m.lone), renameKeyOf) {
-		if to := fresh[key]; len(from) == 1 && len(to) == 1 {
+	moved := make(map[string]string)
+	for paired := true; paired; {
+		paired = false
+		gone := make(map[renameKey][]*unitRecord)
+		for _, b := range m.lone {
+			key, err := renameKeyOf(b, moved)
+			if err != nil {
+				return b.at(err)
+			}
+			gone[key] = append(gone[key], b)
+		}
+		for key, from := range gone {
+			to := fresh[key]
+			if len(from) != 1 || len(to) != 1 {
+				continue
+			}
 			m.pairBase(to[0], from[0])
+			delete(fresh, key)
+			if key.typ == resource.TypeChannel {
+				moved[from[0].path()] = to[0].target.path()
+				paired = true
+			}
 		}
 	}
+	return nil
 }
 
 // pairBase makes b, a record whose file is gone, the base of c. The record of the Core
