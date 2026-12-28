@@ -67,6 +67,21 @@ var _ = Describe("Check pass cuts that a claim holds", func() {
 		Expect(dataOf(ctx, p.DB, passKeys)).To(Equal(old.without(2)))
 	})
 
+	It("Should report nothing at a stop between two rounds", func(ctx SpecContext) {
+		disk := MustSucceed(fault.New(fault.Config{}))
+		old := writePassRoot(disk)
+		loseStamps(disk, 2)
+		disk.Writeback()
+		var errs errorLog
+		p := holdPass(ctx, disk, errs.handler())
+		w := MustSucceed(writerOn(ctx, p.DB, passIdx, old.stamps[0], false, lateKey))
+		p.expectHeld()
+		Expect(w.Close(ctx)).To(Succeed())
+		Eventually(p.fake.Pending).Should(Equal(p.base + 1))
+		p.close()
+		p.expectQuiet(&errs)
+	})
+
 	It("Should cut the spans of each entry after one that a claim holds, and the "+
 		"others in the next round", func(ctx SpecContext) {
 		// The second pointer of the index has 1,400 groups of three samples whose
