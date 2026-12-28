@@ -154,29 +154,32 @@ def gate_workflows() -> list[str]:
     return found
 
 
-def full_checkouts() -> list[tuple[str, str, int]]:
+def jobs_with_full_checkouts() -> list[tuple[str, str]]:
     found = []
     for name in gate_workflows():
         workflow = yaml.safe_load((WORKFLOWS / name).read_text())
         for job, spec in workflow["jobs"].items():
-            for i, step in enumerate(spec.get("steps") or []):
-                sparse = (step.get("with") or {}).get("sparse-checkout")
-                if is_checkout(step) and not sparse:
-                    found.append((name, job, i))
+            if any(
+                is_checkout(step)
+                and not (step.get("with") or {}).get("sparse-checkout")
+                for step in spec.get("steps") or []
+            ):
+                found.append((name, job))
     return found
 
 
-class TestFullCheckoutStalls:
-    """GitHub stalls a fetch at times, for up to 10 minutes. Git then stops a fetch that
-    moves under 250 KB/s for 60 s, and actions/checkout fetches again on a new
-    connection. The step sets the limit, because a called workflow does not get the
-    caller's env, and the variables override the limit of fetch_history.sh."""
+class TestFullCheckoutTime:
+    """Some runners get a slow connection to GitHub: a full checkout then takes up to 10
+    minutes, and a new attempt on the same runner is slow too. The job needs the time to
+    wait for it and still do its work."""
 
-    @pytest.mark.parametrize(("workflow", "job", "index"), full_checkouts())
-    def test_should_stop_a_stalled_fetch(
-        self, workflow: str, job: str, index: int
+    @pytest.mark.parametrize(("workflow", "job"), jobs_with_full_checkouts())
+    def test_should_leave_the_job_time_for_a_slow_checkout(
+        self, workflow: str, job: str
     ) -> None:
-        steps = yaml.safe_load((WORKFLOWS / workflow).read_text())["jobs"][job]["steps"]
-        env = steps[index].get("env") or {}
-        assert env.get("GIT_HTTP_LOW_SPEED_LIMIT") == 250000
-        assert env.get("GIT_HTTP_LOW_SPEED_TIME") == 60
+        spec = yaml.safe_load((WORKFLOWS / workflow).read_text())["jobs"][job]
+        limit = spec["timeout-minutes"]
+        # An expression picks a limit from the inputs, so its smallest number counts.
+        if isinstance(limit, str):
+            limit = min(int(n) for n in re.findall(r"(?:&&|\|\|) (\d+)\b", limit))
+        assert limit >= 20

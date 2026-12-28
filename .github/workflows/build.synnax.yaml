@@ -226,13 +226,10 @@ jobs:
       console_tauri_matrix: ${{ steps.set-console-tauri-matrix.outputs.matrix }}
       tauri_macos_matrix: ${{ steps.set-console-tauri-matrix.outputs.macos }}
       tauri_windows_matrix: ${{ steps.set-console-tauri-matrix.outputs.windows }}
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: 250000
-          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -398,9 +395,6 @@ jobs:
     steps: &build_steps
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: 250000
-          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
 
@@ -1182,7 +1176,7 @@ jobs:
       ${{ !cancelled() && !failure() && inputs.sign_binaries && inputs.release_tag != ''
       && (inputs.core || inputs.driver) }}
     environment: release-signing
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions: &sign_permissions
       contents: write
     runs-on: ubuntu-latest
@@ -1195,9 +1189,6 @@ jobs:
       - &sign_checkout
         name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: 250000
-          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
 
@@ -1265,7 +1256,7 @@ jobs:
     needs: *sign_needs
     if: *sign_if
     environment: release-signing
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions: *sign_permissions
     runs-on: ubuntu-latest
     env:
@@ -1454,9 +1445,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: 250000
-          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
 

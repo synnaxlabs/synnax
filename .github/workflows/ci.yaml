@@ -202,12 +202,9 @@ jobs:
       x_go: ${{ steps.filter.outputs.x_go }}
       x_py: ${{ steps.filter.outputs.x_py }}
       x_ts: ${{ steps.filter.outputs.x_ts }}
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: 250000
-          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           fetch-depth: 2
           persist-credentials: false
@@ -791,9 +788,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: 250000
-          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
 
@@ -825,13 +819,10 @@ jobs:
       inputs.full || needs.changes.outputs.dead_code_py == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'dead-code-py')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: 250000
-          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
 
@@ -877,9 +868,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: 250000
-          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
 
@@ -987,13 +975,10 @@ jobs:
       matrix:
         package: [console, manager]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: 250000
-          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
 
@@ -1144,13 +1129,10 @@ jobs:
       GOPROXY: https://proxy.golang.org|direct
       MODULES: >-
         alamos/go arc/go cesium core freighter/go freighter/integration gorp oracle x/go
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: 250000
-          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
 
@@ -1240,13 +1222,10 @@ jobs:
       inputs.full || needs.changes.outputs.exports_py == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'exports-py')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: 250000
-          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
 
@@ -1265,13 +1244,10 @@ jobs:
       inputs.full || needs.changes.outputs.suppressions_py == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'suppressions-py')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: 250000
-          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
 
@@ -1289,13 +1265,10 @@ jobs:
       inputs.full || needs.changes.outputs.release_notes == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'release-notes')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: 250000
-          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
 
@@ -1536,13 +1509,10 @@ jobs:
       inputs.full || needs.changes.outputs.knip == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'knip')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: 250000
-          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
 
@@ -1631,9 +1601,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: 250000
-          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
 
@@ -1821,13 +1788,10 @@ jobs:
       inputs.full || needs.changes.outputs.spec0_py == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'spec0-py')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: 250000
-          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
 
@@ -1906,13 +1870,10 @@ jobs:
     name: Spelling
     needs: changes
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: 250000
-          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           fetch-depth: 2
           persist-credentials: false
@@ -1948,13 +1909,10 @@ jobs:
       inputs.full || needs.changes.outputs.stylelint == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'stylelint')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        env:
-          GIT_HTTP_LOW_SPEED_LIMIT: 250000
-          GIT_HTTP_LOW_SPEED_TIME: 60
         with:
           persist-credentials: false
 
