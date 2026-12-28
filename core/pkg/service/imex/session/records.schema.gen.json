@@ -1330,6 +1330,10 @@
           "type": "string",
           "default": ""
         },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
+        },
         "scale": {
           "description": "scale is the key of the scale that turns the reading into the value of the channel, if any.",
           "type": "string"
@@ -3990,6 +3994,10 @@
           "type": "string",
           "format": "uuid"
         },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
+        },
         "scale": {
           "description": "scale is the key of the scale that turns the reading into the value of the channel, if any.",
           "type": "string"
@@ -5292,6 +5300,10 @@
           "default": 10,
           "exclusiveMinimum": 0
         },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
+        },
         "scale": {
           "description": "scale is the key of the scale that turns the reading into the value of the channel, if any.",
           "type": "string"
@@ -5394,6 +5406,10 @@
           "description": "port is the physical port the channel reads from (e.g. 'AIN0', 'DIO4').",
           "type": "string",
           "default": ""
+        },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
         },
         "scale": {
           "description": "scale is the key of the scale that turns the reading into the value of the channel, if any.",
@@ -6314,6 +6330,10 @@
           "type": "string",
           "default": ""
         },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
+        },
         "scale": {
           "description": "scale is the key of the scale that turns the reading into the value of the channel, if any.",
           "type": "string"
@@ -6719,6 +6739,10 @@
           "type": "string",
           "default": ""
         },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
+        },
         "scale": {
           "description": "scale is the key of the scale that turns the reading into the value of the channel, if any.",
           "type": "string"
@@ -6875,6 +6899,10 @@
           "description": "name is the human-readable channel name.",
           "type": "string",
           "default": ""
+        },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
         },
         "scale": {
           "description": "scale is the key of the scale that turns the reading into the value of the channel, if any.",
@@ -7652,6 +7680,10 @@
           "type": "string",
           "default": ""
         },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
+        },
         "scale": {
           "description": "scale is the key of the scale that turns the reading into the value of the channel, if any.",
           "type": "string"
@@ -8390,6 +8422,10 @@
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
         },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
+        },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
           "type": "string"
@@ -8462,6 +8498,10 @@
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
+        },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
         },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
@@ -8551,6 +8591,10 @@
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
         },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
+        },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
           "type": "string"
@@ -8634,6 +8678,10 @@
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
         },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
+        },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
           "type": "string"
@@ -8701,6 +8749,10 @@
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
+        },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
         },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
@@ -8770,6 +8822,10 @@
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
         },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
+        },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
           "type": "string"
@@ -8837,6 +8893,10 @@
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
+        },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
         },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
@@ -8910,6 +8970,10 @@
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
+        },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
         },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
@@ -8989,6 +9053,10 @@
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
         },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
+        },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
           "type": "string"
@@ -9063,6 +9131,10 @@
           "minimum": 0,
           "maximum": 65535
         },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
+        },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
           "type": "string"
@@ -9130,6 +9202,10 @@
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
+        },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
         },
         "resistance_config": {
           "$ref": "#/$defs/ni.ResistanceConfig",
@@ -9203,6 +9279,10 @@
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
+        },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
         },
         "resistance_config": {
           "$ref": "#/$defs/ni.ResistanceConfig",
@@ -9297,6 +9377,10 @@
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
         },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
+        },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
           "type": "string"
@@ -9353,6 +9437,10 @@
           "description": "name is the human-readable channel name.",
           "type": "string",
           "default": ""
+        },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
         },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
@@ -9437,6 +9525,10 @@
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
         },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
+        },
         "resistance_config": {
           "$ref": "#/$defs/ni.ResistanceConfig",
           "description": "resistance_config selects the number of wires used for the resistance measurement.",
@@ -9520,6 +9612,10 @@
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
         },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
+        },
         "resistance_config": {
           "$ref": "#/$defs/ni.ResistanceConfig",
           "description": "resistance_config selects the number of wires used for the resistance measurement.",
@@ -9597,6 +9693,10 @@
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
         },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
+        },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
           "type": "string"
@@ -9669,6 +9769,10 @@
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
+        },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
         },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
@@ -9743,6 +9847,10 @@
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
         },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
+        },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
           "type": "string"
@@ -9800,6 +9908,10 @@
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
+        },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
         },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
@@ -9863,6 +9975,10 @@
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected range of the signal, in the unit of the port, such as volts. The scale of the channel does not change it."
+        },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
         },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
@@ -10508,6 +10624,10 @@
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected duty-cycle frequency range."
         },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
+        },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
           "type": "string"
@@ -10578,6 +10698,10 @@
           "default": 0,
           "minimum": 0,
           "maximum": 65535
+        },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
         },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
@@ -10664,6 +10788,10 @@
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected frequency range."
         },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
+        },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
           "type": "string"
@@ -10749,6 +10877,10 @@
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected period range, in the selected units."
         },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
+        },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
           "type": "string"
@@ -10829,6 +10961,10 @@
           "default": 24,
           "minimum": 1,
           "maximum": 4294967295
+        },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
         },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
@@ -10929,6 +11065,10 @@
           "minimum": 0,
           "maximum": 65535
         },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
+        },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
           "type": "string"
@@ -11017,6 +11157,10 @@
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected pulse width range, in the selected units."
         },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
+        },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
           "type": "string"
@@ -11084,6 +11228,10 @@
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected semi-period range, in the selected units."
+        },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
         },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
@@ -11157,6 +11305,10 @@
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected separation range, in the selected units."
+        },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
         },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
@@ -11238,6 +11390,10 @@
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected velocity range."
         },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
+        },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
           "type": "string"
@@ -11315,6 +11471,10 @@
         "range": {
           "$ref": "#/$defs/spatial.ClosedBounds",
           "description": "range is the expected velocity range."
+        },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
         },
         "scale": {
           "description": "scale is the key of the scale that turns the value of the port into the value of the channel, if any. An output uses it backwards.",
@@ -11974,6 +12134,10 @@
           "description": "node_name is the browse name of the OPC UA node.",
           "type": "string",
           "default": ""
+        },
+        "raw": {
+          "$ref": "#/$defs/scale.RawReadings",
+          "description": "raw says where the task saves the readings, if it does."
         },
         "scale": {
           "description": "scale is the key of the scale that turns the reading into the value of the channel, if any.",
@@ -12708,6 +12872,20 @@
           "default": 0.2,
           "exclusiveMinimum": 0,
           "maximum": 1000000000
+        }
+      },
+      "additionalProperties": false
+    },
+    "scale.RawReadings": {
+      "description": "RawReadings says where a task saves the readings of an input, before the scale and the tare.",
+      "type": "object",
+      "properties": {
+        "channel": {
+          "description": "channel is the channel that the readings are written to. Zero until it exists.",
+          "type": [
+            "string",
+            "integer"
+          ]
         }
       },
       "additionalProperties": false
