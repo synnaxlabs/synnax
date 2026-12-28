@@ -25,7 +25,7 @@ import {
   MUX80_ADDRESS_LINES,
   type Properties,
 } from "@/feature/labjack/device/types";
-import type { Device as PlatformDevice } from "@/platform/device";
+import type { Device } from "@/platform/device";
 import type { Task } from "@/platform/task";
 
 /** A LabJack device that a task configures, with its channels as generic properties. */
@@ -41,7 +41,7 @@ export interface Target {
 const toPair = ({
   command,
   state,
-}: channel.CommandStatePair): PlatformDevice.CommandStatePair => ({
+}: channel.CommandStatePair): Device.CommandStatePair => ({
   command,
   state: state ?? 0,
 });
@@ -49,7 +49,7 @@ const toPair = ({
 const fromPair = ({
   command,
   state,
-}: PlatformDevice.CommandStatePair): channel.CommandStatePair => ({
+}: Device.CommandStatePair): channel.CommandStatePair => ({
   command,
   state: primitive.isZero(state) ? undefined : state,
 });
@@ -75,7 +75,7 @@ const toProperties = ({ identifier, ports }: labjack.device.Device): Properties 
 // A pair gets its command channel after its state channel, so a configure that fails
 // between the two leaves a pair with no command, which the typed table refuses.
 const commanded = (
-  pairs: Record<string, PlatformDevice.CommandStatePair>,
+  pairs: Record<string, Device.CommandStatePair>,
 ): Record<string, channel.CommandStatePair> =>
   mapValues(
     Object.fromEntries(

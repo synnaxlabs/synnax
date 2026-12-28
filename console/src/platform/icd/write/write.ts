@@ -16,7 +16,7 @@ import {
 } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Status } from "@synnaxlabs/lyra/status";
-import { ICD as PICD, Synnax as PSynnax, Task as PTask } from "@synnaxlabs/pluto";
+import { ICD, Synnax as PSynnax, Task as PTask } from "@synnaxlabs/pluto";
 import {
   bounds,
   DataType,
@@ -383,7 +383,7 @@ export const send = async ({
     { ...message, payload: { ...message.payload, fields: fields.map(sendWriteTime) } },
     bound,
   );
-  const { payload } = PICD.formPath.messages[message.key];
+  const { payload } = ICD.formPath.messages[message.key];
   const held = deep.variant(payload, "format", "json").fields;
   const paths = fields
     .filter((f) => takesWriteTime(f) && !write.bindings.some((b) => b.field === f.key))
@@ -683,7 +683,7 @@ export const useOthers = <C extends DeviceConfig>(
   const type = Form.useFieldValue(Task.formPath.type);
   const tasks = PTask.useMultiple({ where: { type: { eq: type } } });
   const configs = othersOf(tasks, { task: key, device }, params);
-  const icds = PICD.useMultiple({ keys: icdsOf(configs, params) });
+  const icds = ICD.useMultiple({ keys: icdsOf(configs, params) });
   const messages: Messages = new Map(icds.map((i) => [i.key, i.messages]));
   return configs.flatMap((config) => params.targetsOf(config, messages));
 };

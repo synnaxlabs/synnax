@@ -13,6 +13,7 @@
 package driver
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/rand"
@@ -99,84 +100,140 @@ const apiKeyName = "Embedded Driver"
 type Config struct {
 	// Insecure sets whether not to use TLS for communication. If insecure is set to
 	// true, TrustAnchorsPEM is ignored.
+	//
+	// [REQUIRED]
 	Insecure *bool `json:"insecure"`
 	// Enabled is used to enable or disable the embedded Driver.
+	//
+	// [OPTIONAL] - Defaults to true.
 	Enabled *bool `json:"enabled"`
 	// Debug sets whether to enable debug logging.
+	//
+	// [OPTIONAL] - Defaults to false.
 	Debug *bool `json:"debug"`
 	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// Keys creates and checks the API key the Driver logs in with as its rack.
+	//
+	// [REQUIRED] - Unless the Driver is disabled or FS holds no binary.
 	Keys *apikey.Service `json:"-"`
 	// DB is the database that Keys stores the API key in.
+	//
+	// [REQUIRED] - Unless the Driver is disabled or FS holds no binary.
 	DB *gorp.DB `json:"-"`
 	// License is the license of the Core. An unlicensed Core refuses the Driver's rack,
 	// so Open then waits only until the Driver prints its first log line. When a
 	// license activates, the Driver restarts to register at once.
+	//
+	// [REQUIRED] - Unless the Driver is disabled or FS holds no binary.
 	License *license.Service `json:"-"`
 	// TrustAnchorsPEM holds the PEM certificates the Driver verifies the Core against.
 	// Not required if the Core serves a certificate the system trust store already
 	// recognizes. When set, they replace the system trust store for the Driver.
+	//
+	// [OPTIONAL]
 	TrustAnchorsPEM []byte `json:"trust_anchors_pem"`
 	// Address is the reachable address of the Core for the Driver to connect to. Its
 	// port is required.
+	//
+	// [REQUIRED] - Unless the Driver is disabled or FS holds no binary.
 	Address net.Address `json:"address"`
 	// ParentDirname is the parent directory in which the Driver will create a 'driver'
 	// directory to extract and execute the Driver binary and extract configuration
 	// files into.
+	//
+	// [REQUIRED] - Unless the Driver is disabled or FS holds no binary.
 	ParentDirname string `json:"parent_dirname"`
 	// FS is the filesystem containing the Driver binary. The binary is read from this
 	// filesystem at the OS-specific name (driver / driver.exe), extracted to disk under
 	// BinaryDirname, and executed. When FS holds no binary, Open returns a no-op
-	// Driver. Defaults to the files that the build embeds.
+	// Driver.
+	//
+	// [OPTIONAL] - Defaults to the files that the build embeds.
 	FS fs.FS `json:"-"`
 	// BinaryDirname is the directory that keeps extracted Driver binaries between
 	// starts. Several Cores on one host may share it.
+	//
+	// [REQUIRED] - Unless the Driver is disabled or FS holds no binary.
 	BinaryDirname string `json:"-"`
 	// BinaryFS is the file system that holds BinaryDirname.
+	//
+	// [OPTIONAL] - Defaults to xfs.Default.
 	BinaryFS xfs.FS `json:"-"`
 	// EnabledIntegrations are the only integrations that the Driver runs, when it holds
 	// any. Open leaves out, with a warning, one that the Driver does not run on this
 	// platform.
+	//
+	// [OPTIONAL] - Defaults to each integration that the Driver runs on this platform.
 	EnabledIntegrations []string `json:"enabled_integrations"`
 	// DisabledIntegrations are integrations that the Driver does not run.
+	//
+	// [OPTIONAL]
 	DisabledIntegrations []string `json:"disabled_integrations"`
 	// StartTimeout sets the maximum acceptable time to wait for the Driver to bootup
 	// successfully before timing out and returning a failed startup error.
+	//
+	// [OPTIONAL] - Defaults to 10s.
 	StartTimeout time.Duration `json:"start_timeout"`
 	// StopTimeout is the time to wait for the Driver to exit gracefully after sending
 	// STOP before escalating to a forceful kill.
+	//
+	// [OPTIONAL] - Defaults to 10s.
 	StopTimeout time.Duration `json:"stop_timeout"`
 	// RestartBaseInterval is the initial backoff before restarting the Driver after an
 	// unexpected exit; it grows exponentially with each consecutive failure. Core-side
 	// supervision only, not forwarded to the Driver.
+	//
+	// [OPTIONAL] - Defaults to 2s.
 	RestartBaseInterval time.Duration `json:"-"`
 	// RestartMaxRetries caps consecutive restarts after unexpected exits before the
 	// supervisor gives up. The counter resets after a healthy run (see
 	// RestartHealthyUptime).
+	//
+	// [OPTIONAL] - Defaults to 100.
 	RestartMaxRetries int `json:"-"`
 	// RestartHealthyUptime is the minimum run time after which an exit is treated as a
 	// healthy run rather than a crash loop, resetting the restart counter.
+	//
+	// [OPTIONAL] - Defaults to 1m.
 	RestartHealthyUptime time.Duration `json:"-"`
 	// PipeRestartInterval is how long the Core waits before it restarts a reader of the
 	// Driver's output that panicked. Core-side only, not forwarded to the Driver.
+	//
+	// [OPTIONAL] - Defaults to 1s.
 	PipeRestartInterval time.Duration `json:"-"`
 	// TaskOpTimeout sets the duration before reporting stuck task operations.
+	//
+	// [OPTIONAL] - Defaults to 60s.
 	TaskOpTimeout time.Duration `json:"task_op_timeout"`
 	// TaskPollInterval sets the interval between task timeout checks.
+	//
+	// [OPTIONAL] - Defaults to 1s.
 	TaskPollInterval time.Duration `json:"task_poll_interval"`
 	// TaskShutdownTimeout sets the max time to wait for task workers during shutdown.
+	//
+	// [OPTIONAL] - Defaults to 30s.
 	TaskShutdownTimeout time.Duration `json:"task_shutdown_timeout"`
 	// KeyDirname is the owner-only directory that keeps the Driver's persisted state,
 	// API key included, between starts. It must outlive the process and belong to this
 	// node. When empty, each start creates a new key.
+	//
+	// [OPTIONAL]
 	KeyDirname string `json:"-"`
 	// RackKey is the key of the rack that the Driver logs in as.
+	//
+	// [REQUIRED] - Unless the Driver is disabled or FS holds no binary.
 	RackKey rack.Key `json:"rack_key"`
 	// SecretsDir is the absolute path of the secrets folder of the rack, which the
 	// Driver reads file secrets from. Empty for none.
+	//
+	// [OPTIONAL]
 	SecretsDir string `json:"secrets_dir"`
 	// TaskWorkerCount sets the number of worker threads for task operations.
+	//
+	// [OPTIONAL] - Defaults to 4.
 	TaskWorkerCount uint8 `json:"task_worker_count"`
 }
 
@@ -880,8 +937,7 @@ func (d *Driver) resolveKey(ctx context.Context) error {
 	if d.cfg.KeyDirname == "" {
 		return nil
 	}
-	err = os.Remove(filepath.Join(d.cfg.KeyDirname, legacyKeyFilename))
-	return errors.Skip(err, fs.ErrNotExist)
+	return xfs.RemoveFile(filepath.Join(d.cfg.KeyDirname, legacyKeyFilename))
 }
 
 // replaceKey creates an API key for the Driver's rack and deletes the rack's other
@@ -976,17 +1032,7 @@ func (d *Driver) writeState(state, conn map[string]any) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(d.statePath(), b)
-}
-
-// writeFileAtomic replaces the file at path with data, so an interrupted write leaves
-// the old file in place.
-func writeFileAtomic(path string, data []byte) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, xfs.UserRW); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return xfs.ReplaceFile(d.statePath(), bytes.NewReader(b), xfs.UserRW)
 }
 
 func (d *Driver) workDir() string { return filepath.Join(d.cfg.ParentDirname, "driver") }
@@ -1148,7 +1194,7 @@ func writeBinary(binFS xfs.FS, name string, data []byte) error {
 	}
 	_, err = f.Write(data)
 	if err = errors.Combine(err, f.Close()); err == nil {
-		if err = binFS.Rename(tmp, name); err == nil {
+		if err = xfs.Replace(binFS, tmp, name); err == nil {
 			return nil
 		}
 		// On Windows, a rename onto a binary that another Core runs fails.
@@ -1156,7 +1202,7 @@ func writeBinary(binFS xfs.FS, name string, data []byte) error {
 			err = nil
 		}
 	}
-	return errors.Combine(err, binFS.Remove(tmp))
+	return errors.Combine(err, xfs.Remove(binFS, tmp))
 }
 
 // removeOldBinaries removes the Driver binaries in binFS other than keep. It leaves

@@ -26,6 +26,7 @@ Method enum {
 
 SessionKey = uuid {
     @doc value "is a unique identifier for a session."
+    @py output "client/py/synnax/access/session"
 }
 
 Permission struct {
@@ -39,6 +40,7 @@ Permission struct {
     @cpp omit
     @doc value  "lets a session act on every record of some types."
     @go marshal
+    @py output  "client/py/synnax/access/session"
 }
 
 Scope struct {
@@ -59,6 +61,7 @@ Scope struct {
         API key, or session, and changes no user, role, or policy.
     """
     @go marshal
+    @py output  "client/py/synnax/access/session"
 }
 
 Session struct {
@@ -117,6 +120,7 @@ Session struct {
     @go entry
     @go marshal
     @go migrate
+    @py output  "client/py/synnax/access/session"
     @retrieve
 }
 

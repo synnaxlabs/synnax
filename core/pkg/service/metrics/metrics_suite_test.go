@@ -16,12 +16,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
-	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	framertestutil "github.com/synnaxlabs/synnax/pkg/service/framer/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -48,32 +46,12 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	dist = testutil.NewNode(ctx)
-	groupSvc = channeltestutil.OpenGroups(ctx, dist.DB)
-	MustOpen(label.OpenService(ctx, label.ServiceConfig{
-		DB: dist.DB,
-	}))
-	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
-		DB: dist.DB,
-	}))
-	channelSvc = channeltestutil.OpenService(ctx, dist, statusSvc, groupSvc)
-	calcSvc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-		DB:      dist.DB,
-		Channel: channelSvc,
-	}))
-	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
-		DB:          dist.DB,
-		Calculation: calcSvc,
-		Channel:     channelSvc,
-		Status:      statusSvc,
-		Group:       groupSvc,
-	}))
-	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
-		DB:           dist.DB,
-		Framer:       dist.Framer,
-		Channel:      channelSvc,
-		Calculation:  calcSvc,
-		ChannelGraph: channelGraph,
-	}))
+	svcs := framertestutil.OpenServices(ctx, dist)
+	groupSvc = svcs.Group
+	statusSvc = svcs.Status
+	channelSvc = svcs.Channel
+	calcSvc = svcs.Calculation
+	framerSvc = svcs.OpenFramer(ctx, dist)
 	StartRun(framerSvc.Run)
 })
 

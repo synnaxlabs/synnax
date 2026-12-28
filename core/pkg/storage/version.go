@@ -194,8 +194,14 @@ func (b *Backups) readVersion() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return parseVersion(data)
+}
+
+// parseVersion returns the version that data, the content of a version file, holds. A
+// file from a backup can hold UnknownVersion.
+func parseVersion(data []byte) (string, error) {
 	recorded := strings.TrimSpace(string(data))
-	if !version.Valid(recorded) {
+	if recorded != UnknownVersion && !version.Valid(recorded) {
 		return "", errors.Newf("invalid version %q in %s", recorded, versionFile)
 	}
 	return recorded, nil

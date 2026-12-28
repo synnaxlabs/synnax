@@ -273,6 +273,23 @@ var _ = Describe("Client", func() {
 					To(BeEquivalentTo("application/x-tar for Bearer a-token"))
 			})
 
+		It("Should end bytes that the server cuts short with an error",
+			func(ctx SpecContext) {
+				_, addr := serve(http.HandlerFunc(func(
+					w http.ResponseWriter, _ *http.Request,
+				) {
+					defer GinkgoRecover()
+					w.Header().Set("Content-Length", "8")
+					MustSucceed(io.WriteString(w, "half"))
+				}), true)
+				body := DeferClose(MustSucceed(open("http://"+string(addr)).Download(
+					ctx, "/file", "", "application/x-tar", greetRequest{},
+				)))
+				got, err := io.ReadAll(body)
+				Expect(err).To(MatchError(io.ErrUnexpectedEOF))
+				Expect(string(got)).To(Equal("half"))
+			})
+
 		It("Should return the error of the server", func(ctx SpecContext) {
 			router := MustSucceed(fhttp.NewRouter(
 				fhttp.RouterConfig{Errors: errorCodec()},

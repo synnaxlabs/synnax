@@ -77,7 +77,7 @@ import {
 } from "@/feature/mqtt/task/types";
 import { wrapForm } from "@/feature/mqtt/task/wrapForm";
 import { CSS } from "@/platform/css";
-import type { Device as PlatformDevice } from "@/platform/device";
+import type { Device } from "@/platform/device";
 import { Empty } from "@/platform/empty";
 import { ICD } from "@/platform/icd";
 import { Scale } from "@/platform/scale";
@@ -997,6 +997,8 @@ const TagDetails: FC<TagDetailsProps> = ({ path, device }) => {
   const entries = PForm.useFieldValue(root.config.entries);
   const plan = useContext(TagPlansContext).get(entry.key);
   const planned = plan == null ? undefined : Task.newChannelName(plan, entry.key);
+  const defaultName = planned ?? sparkplugChannelName(device.name, entry);
+  const name = planned ?? (primitive.isNonZero(entry.name) ? entry.name : defaultName);
   const { set } = PForm.useContext();
   // A new channel keeps the fraction of its scaled values. The user can pick another
   // data type after.
@@ -1013,7 +1015,7 @@ const TagDetails: FC<TagDetailsProps> = ({ path, device }) => {
           <Task.ChannelNameField
             channel={entry.channel}
             namePath={path.name}
-            defaultName={planned ?? sparkplugChannelName(device.name, entry)}
+            defaultName={defaultName}
             plannedName={planned}
             skipped={entry.disabled}
           />
@@ -1026,8 +1028,9 @@ const TagDetails: FC<TagDetailsProps> = ({ path, device }) => {
         {Scale.shows(entry) && (
           <Scale.Section
             path={path.scale}
+            rawPath={path.raw}
             channel={entry.channel}
-            defaultName={sparkplugChannelName(device.name, entry)}
+            defaultName={name}
             scales={scalesOf(entries)}
             onScaled={handleScaled}
           />
@@ -1445,7 +1448,7 @@ const Plans = ({ device, children }: PlansProps): ReactElement => {
   );
 };
 
-const Content = ({ device }: PlatformDevice.TaskFormContentProps<StoredBroker>) => {
+const Content = ({ device }: Device.TaskFormContentProps<StoredBroker>) => {
   const entries = PForm.useFieldValue(root.config.entries);
   const [selected, setSelected] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string[]>(() =>
@@ -1602,5 +1605,9 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "mqtt_read",
   onConfigure,
+  inputs: ({ entries }) => [
+    ...ICD.readInputs(entries.filter(isPlain)),
+    ...Task.readInputs(entries.filter((e) => e.type === "sparkplug")),
+  ],
   useRedeployTooltip,
 });
