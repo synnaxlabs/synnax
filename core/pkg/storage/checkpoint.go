@@ -164,7 +164,8 @@ func (c checkpoints) path() string {
 // backup.
 func (c checkpoints) checkRoom() error {
 	dir := c.kvFS.PathJoin(c.cfg.Dirname, kvDir)
-	return checkRoom(c.cfg, c.kvFS, dir, c.db.Metrics().DiskSpaceUsage())
+	size := c.db.Metrics().DiskSpaceUsage()
+	return checkRoom(c.cfg, c.kvFS, dir, diskReserve, size)
 }
 
 func (c checkpoints) write(ctx context.Context, w io.Writer) error {

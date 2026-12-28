@@ -64,6 +64,9 @@ func TestBackup(t *testing.T) {
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
+// reserve is the free space at which the storage of a Core stops saving.
+const reserve = telem.Gigabyte
+
 // smallDisk is a file system on a disk whose free space a spec sets.
 type smallDisk struct {
 	vfs.FS
@@ -92,7 +95,8 @@ func open(ctx SpecContext, name string) openCore {
 	}
 	c.disk.free.Store(uint64(telem.Terabyte))
 	c.storage = DeferClose(storagetestutil.OpenLayer(
-		GinkgoT().Context(), storage.LayerConfig{KVFS: c.disk, TSFS: c.fs},
+		GinkgoT().Context(),
+		storage.LayerConfig{KVFS: c.disk, TSFS: c.fs, DiskReserve: new(reserve)},
 	))
 	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: c.storage.Layer})
 	c.db = node.DB

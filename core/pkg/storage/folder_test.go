@@ -55,18 +55,18 @@ var _ = Describe("CheckRoom", func() {
 		}))
 	}
 
-	DescribeTable("Should compare the free space with the size and the reserve",
+	DescribeTable("Should compare the free space with the size and twice the reserve",
 		func(ctx SpecContext, free telem.Size, matcher OmegaMatcher) {
 			fs := &spaceFS{FS: vfs.NewMem(), free: telem.Terabyte}
 			l := open(ctx, fs)
 			fs.set(free, nil)
 			Expect(l.CheckRoom(size)).To(matcher)
 		},
-		Entry("with just enough", 140*telem.Megabyte, Succeed()),
-		Entry("with one byte too few", 140*telem.Megabyte-1, SatisfyAll(
+		Entry("with just enough", 240*telem.Megabyte, Succeed()),
+		Entry("with one byte too few", 240*telem.Megabyte-1, SatisfyAll(
 			MatchError(storage.ErrDiskFull),
-			MatchError("a backup needs 140 MB of free space, and the disk of the "+
-				"Core has 139 MB"),
+			MatchError("a backup needs 240 MB of free space, and the disk of the "+
+				"Core has 239 MB"),
 		)),
 	)
 

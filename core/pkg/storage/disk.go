@@ -156,9 +156,23 @@ func diskReserve(cfg LayerConfig, usage vfs.DiskUsage) uint64 {
 	return min(maxDiskReserve, usage.TotalBytes/diskReserveShare)
 }
 
+// backgroundReserve returns the free space of a disk with usage that a write nobody
+// waits for leaves: twice the reserve, so that what a recording saves at the same time
+// does not bring the disk to the reserve, where saving stops.
+func backgroundReserve(cfg LayerConfig, usage vfs.DiskUsage) uint64 {
+	return 2 * diskReserve(cfg, usage)
+}
+
 // checkRoom returns an error that wraps ErrDiskFull when size more bytes would take the
-// disk that holds dir below the reserve. A file system that has no disk has room.
-func checkRoom(cfg LayerConfig, fs vfs.FS, dir string, size uint64) error {
+// disk that holds dir below what reserve returns: diskReserve or backgroundReserve. A
+// file system that has no disk has room.
+func checkRoom(
+	cfg LayerConfig,
+	fs vfs.FS,
+	dir string,
+	reserve func(LayerConfig, vfs.DiskUsage) uint64,
+	size uint64,
+) error {
 	usage, err := fs.GetDiskUsage(dir)
 	if errors.Is(err, vfs.ErrUnsupported) {
 		return nil
@@ -166,7 +180,7 @@ func checkRoom(cfg LayerConfig, fs vfs.FS, dir string, size uint64) error {
 	if err != nil {
 		return err
 	}
-	needed := diskReserve(cfg, usage) + size
+	needed := reserve(cfg, usage) + size
 	if usage.AvailBytes < needed {
 		return backupRoomError{needed: needed, available: usage.AvailBytes}
 	}
@@ -174,9 +188,8 @@ func checkRoom(cfg LayerConfig, fs vfs.FS, dir string, size uint64) error {
 }
 
 // copyRoom returns the space of the disk that holds dir that a copy of old telemetry
-// may use: the free space above twice the reserve, so that what a recording saves
-// during the copy does not bring the disk to the reserve. It is negative with less free
-// space than that, and 0 when the read of the free space fails.
+// may use: the free space above backgroundReserve. It is negative with less free space
+// than that, and 0 when the read of the free space fails.
 func copyRoom(cfg LayerConfig, fs vfs.FS, dir string) telem.Size {
 	usage, err := fs.GetDiskUsage(dir)
 	if err != nil {
@@ -184,7 +197,7 @@ func copyRoom(cfg LayerConfig, fs vfs.FS, dir string) telem.Size {
 			"wait for their copy", zap.Error(err))
 		return 0
 	}
-	return telem.Size(usage.AvailBytes) - 2*telem.Size(diskReserve(cfg, usage))
+	return telem.Size(usage.AvailBytes) - telem.Size(backgroundReserve(cfg, usage))
 }
 
 // openDisk returns a watch of the disk that holds dir, after its first reading. It

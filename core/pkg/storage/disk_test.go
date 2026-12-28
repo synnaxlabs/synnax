@@ -224,6 +224,16 @@ var _ = Describe("Free space of the disk", func() {
 		Expect(l.WriteBackup(ctx, &archive)).To(Succeed())
 	})
 
+	It("Should go on saving when it has no room for a file of another layer", func(
+		ctx SpecContext,
+	) {
+		disk.free = gb + gb/2
+		l := open(ctx)
+		Expect(l.CheckRoom(0)).To(MatchError(storage.ErrDiskFull))
+		read(0)
+		Expect(l.DiskFull()).To(BeFalse())
+	})
+
 	It("Should check the disk of the key-value store before a backup", func(
 		ctx SpecContext,
 	) {

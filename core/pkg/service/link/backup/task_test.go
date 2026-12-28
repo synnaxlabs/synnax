@@ -327,13 +327,15 @@ var _ = Describe("Task", func() {
 			}, status.VariantError, "Failed to back up Core A",
 				"Core A sent a backup that is not whole."),
 			Entry("when this Core has no room", func() {
-				b.disk.free.Store(0)
+				b.disk.free.Store(uint64(2 * reserve))
 				a.set(func(w http.ResponseWriter, _ *http.Request) {
 					defer GinkgoRecover()
 					MustSucceed(w.Write(newArchive()))
 				})
 			}, status.VariantError, "Failed to back up Core A",
-				"This Core has no room: a backup needs"),
+				"This Core has no room: a backup needs 2064 MB of free space, and the "+
+					"disk of the Core has 2000 MB. Free space on this Core, or delete "+
+					"old backups."),
 			Entry("when the other Core has no room", func() {
 				a.refuseWith(errors.Wrap(storage.ErrDiskFull, "a backup needs 9 MB"))
 			}, status.VariantError, "Failed to back up Core A",
@@ -348,7 +350,8 @@ var _ = Describe("Task", func() {
 		It("Should ask for no backup that has no room", func(ctx SpecContext) {
 			begin(ctx, true)
 			settle()
-			b.disk.free.Store(uint64(list()[0].Size) - 1)
+			// One backup more leaves over one reserve, so this Core would still save.
+			b.disk.free.Store(uint64(2*reserve+list()[0].Size) - 1)
 			pass(interval)
 			Expect(a.asked.Load()).To(BeEquivalentTo(1))
 			Expect(times()).To(HaveExactElements(start))

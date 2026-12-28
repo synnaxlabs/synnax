@@ -288,8 +288,8 @@ func (s *Service) prune(b Backup, keep uint32) error {
 	return nil
 }
 
-// archiveWriter is a file that ends a write before it takes the disk below the reserve
-// of the storage. Its errors are marked with errHere.
+// archiveWriter is a file that ends a write before it takes the room that checkRoom
+// keeps. Its errors are marked with errHere.
 type archiveWriter struct {
 	xfs.File
 	checkRoom func(telem.Size) error
