@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
@@ -1053,6 +1054,40 @@ var _ = Describe("Copier", func() {
 				MatchError(ContainSubstring(
 					"projects/stand 3/lineplots/valves.json: lines.0.y_channel: "+
 						`no channel is at "valve_1"`,
+				)),
+			))
+		})
+
+		It("Should name each graph Arc that reads a channel that is not there", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			key := createChannel(ctx, c, "valve_1")
+			for _, name := range []string{"interlock", "purge"} {
+				a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+					Name:    name,
+					Project: &p.Key,
+					Source: arc.Source{Variant: arc.GraphSource{Graph: graph.Graph{
+						Nodes: graph.Nodes{{Key: "on"}},
+						Inputs: map[string]msgpack.EncodedJSON{
+							"on": {"type": "on", "channel": key},
+						},
+					}}},
+				}}}
+				c.write(ctx, func(tx gorp.Tx) error {
+					return c.Arc.NewWriter(tx).Create(ctx, &a)
+				})
+			}
+			next := openCore(ctx)
+			Expect(create(
+				ctx, next, export(ctx, c, p.Key), session.CopyOptions{},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					`projects/stand 3/arc/interlock.json: no channel is at "valve_1"`,
+				)),
+				MatchError(ContainSubstring(
+					`projects/stand 3/arc/purge.json: no channel is at "valve_1"`,
 				)),
 			))
 		})
