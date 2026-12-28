@@ -239,7 +239,7 @@ var _ = Describe("Schema", Ordered, func() {
 		Expect(check(text)).To(MatchError(ContainSubstring(message)))
 	},
 		Entry("with a format that no export writes today", `{"format":2}`,
-			"value must be"),
+			"at '': 'const' failed"),
 		Entry("with no field", `{}`, "missing property 'name'"),
 		Entry("of a folder with another field", `{"name":"Feed","color":"red"}`,
 			"additional properties 'color' not allowed"),
