@@ -41,7 +41,6 @@
     "@synnaxlabs/arc": "catalog:",
     "@synnaxlabs/lyra": "catalog:",
     "@synnaxlabs/vite-plugin": "catalog:",
-    "@synnaxlabs/x": "catalog:",
     "astro": "catalog:",
     "shiki": "catalog:"
   },
