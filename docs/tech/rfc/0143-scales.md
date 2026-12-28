@@ -177,9 +177,9 @@ channel list of HBK's test software, which shows the sensor and the zero value b
 each reading.
 
 - **New scale** makes a record in place, named after the channel. The form saves as the
-  user types, so the input uses the record at once, and a closed form leaves no stray
-  one. When the input stops using a scale that nobody edited, because the user picks
-  another, turns scaling off, or removes the input, the Console deletes it.
+  user types, so the input uses the record at once. When the user picks another scale or
+  none before an edit to the new one, the Console deletes it. A new scale stays in the
+  Library when its input is removed.
 - The Library lists scales with their unit, serial number, and due date. Search finds a
   scale by its serial number.
 - A date past due shows a warning in the Library and in the form. It never blocks a
