@@ -47,6 +47,13 @@ std::uint64_t byte_size(const x::telem::Frame &fr) {
 /// @brief the authority of a drain writer. Any live writer takes control from it.
 constexpr x::control::Authority DRAIN_AUTHORITY = 0;
 
+/// @brief the samples of variable types that a step of a read asks for first, summed
+/// over the channels. Samples of 4 KiB fit in a gRPC message.
+constexpr std::int64_t VARIABLE_CHUNK = 1000;
+
+/// @brief the factor by which a read cuts its steps after a message was too large.
+constexpr std::int64_t SMALLER_CHUNK = 32;
+
 /// @returns false when the Core refuses the frames for good, so the drainer drops
 /// them. A refusal for control that an old live writer still holds, a login or access
 /// refusal that an operator can fix, and every error that is not a refusal, send the
@@ -93,7 +100,8 @@ keep_channels(const Header &header, const Reader &reader, x::telem::Frame &fr) {
 
 /// @brief adds to times the times that the Core stores on each channel of left, within
 /// its range. Ends once half of the channels or fewer have more samples, so the caller
-/// can read those in larger chunks, or once none has.
+/// can read those in larger chunks, or once none has. After an error, left and times
+/// hold what the read got to, so another call goes on from there.
 /// @param chunk the samples of each channel that one step reads.
 /// @param left set to the channels that can have more samples, with the ranges to read.
 x::errors::Error read_part(
@@ -137,18 +145,47 @@ x::errors::Error read_part(
         std::erase_if(left, [&found](const auto &l) {
             return !found.contains(l.first);
         });
-        // The Core never splits a run of equal times between two steps.
-        for (auto &[channel, range]: left)
-            if (const auto at = times.find(channel);
-                at != times.end() && !at->second.empty())
-                range.start = std::ranges::max(at->second) + x::telem::TimeSpan(1);
-        std::erase_if(left, [](const auto &l) {
-            return l.second.start >= l.second.end;
-        });
         break;
     }
+    // The Core never splits a run of equal times between two steps.
+    for (auto &[channel, range]: left)
+        if (const auto at = times.find(channel);
+            at != times.end() && !at->second.empty())
+            range.start = std::ranges::max(at->second) + x::telem::TimeSpan(1);
+    std::erase_if(left, [](const auto &l) { return l.second.start >= l.second.end; });
     const auto c_err = iter.close();
     return s_err ? s_err : c_err;
+}
+
+/// @brief adds to times the times that the Core stores on each channel of left, within
+/// its range.
+/// @param shared the samples that one step reads, summed over the channels. The read
+/// cuts it when a message is larger than the 4 MiB that gRPC takes.
+x::errors::Error read_channels(
+    const synnax::framer::Client &client,
+    std::int64_t shared,
+    const std::shared_ptr<freighter::Canceler> &canceler,
+    ChannelBounds left,
+    StoredTimes &times
+) {
+    while (!left.empty()) {
+        const auto count = static_cast<std::int64_t>(left.size());
+        const auto chunk = std::max<std::int64_t>(1, shared / count);
+        const auto err = read_part(client, chunk, canceler, left, times);
+        if (!err) continue;
+        if (!err.matches(freighter::RESOURCE_EXHAUSTED)) return err;
+        if (chunk > 1) {
+            shared = std::max<std::int64_t>(1, shared / SMALLER_CHUNK);
+            continue;
+        }
+        if (count == 1) return err;
+        // One sample of each channel is too much, so a message holds one sample.
+        for (const auto &one: left)
+            if (const auto one_err = read_channels(client, 1, canceler, {one}, times))
+                return one_err;
+        break;
+    }
+    return x::errors::NIL;
 }
 
 }
@@ -160,27 +197,20 @@ std::pair<StoredTimes, x::errors::Error> read_times(
     const std::shared_ptr<freighter::Canceler> &canceler
 ) {
     StoredTimes times;
-    ChannelBounds fixed;
-    for (const auto &[channel, range]: bounds) {
-        if (!types.at(channel).is_variable()) {
-            fixed.emplace(channel, range);
-            continue;
-        }
-        // A gRPC message holds at most 4 MiB, and one text can be long, so a message
-        // holds one text.
-        ChannelBounds text{{channel, range}};
-        if (const auto err = read_part(client, 1, canceler, text, times))
-            return {{}, err};
-    }
-    // One iterator reads every other channel, as each iterator costs round trips. The
-    // channels share a chunk, so the message stays as small as for one channel.
-    constexpr std::int64_t shared = synnax::framer::IteratorConfig{}.chunk_size;
-    while (!fixed.empty()) {
-        const auto count = static_cast<std::int64_t>(fixed.size());
-        const auto chunk = std::max<std::int64_t>(1, shared / count);
-        if (const auto err = read_part(client, chunk, canceler, fixed, times))
-            return {{}, err};
-    }
+    ChannelBounds fixed, variable;
+    for (const auto &[channel, range]: bounds)
+        (types.at(channel).is_variable() ? variable : fixed).emplace(channel, range);
+    // One iterator reads all channels of a kind, as each iterator costs round trips.
+    const auto read_all = [&](ChannelBounds left, const std::int64_t shared) {
+        return read_channels(client, shared, canceler, std::move(left), times);
+    };
+    if (const auto err = read_all(std::move(variable), VARIABLE_CHUNK))
+        return {{}, err};
+    if (const auto err = read_all(
+            std::move(fixed),
+            synnax::framer::IteratorConfig{}.chunk_size
+        ))
+        return {{}, err};
     for (auto &[_, stamps]: times)
         std::ranges::sort(stamps);
     return {std::move(times), x::errors::NIL};

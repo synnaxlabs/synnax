@@ -9,6 +9,7 @@
 
 import numpy as np
 from examples.modbus import ModbusSim
+from examples.modbus.server import STRING_START
 
 import synnax as sy
 from framework import wait
@@ -146,6 +147,10 @@ class OutageManyChannels(ModbusOutageCase):
             self.core.channels.create(name=name, data_type=sy.DataType.UINT8)
             for name in names
         ]
+        text = self.core.channels.create(
+            name="outage_many_text", data_type=sy.DataType.STRING
+        )
+        names.append(text.name)
         device = self.core.modbus.servers.create(
             ModbusSim.create_server(self.core, self.rack.key)
         )
@@ -160,6 +165,11 @@ class OutageManyChannels(ModbusOutageCase):
                         channel=channel.key, address=0, data_type=sy.DataType.UINT8
                     )
                     for channel in channels
+                ]
+                + [
+                    sy.modbus.InputRegisterStringReadChannel(
+                        channel=text.key, address=STRING_START, length=6
+                    )
                 ],
             )
         )
