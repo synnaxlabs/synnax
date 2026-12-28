@@ -13,4 +13,8 @@ import type { Lines } from "@/task/where.gen";
  * The typed lines of a task Where. Only the Core can check which Arc a task runs and
  * which ICDs it uses.
  */
-export const LINES: Lines = { arcs: null, icds: null };
+export const LINES: Lines = {
+  onRack: (task, onRack) => (task.rack != null) === onRack,
+  arcs: null,
+  icds: null,
+};

@@ -1517,8 +1517,9 @@ describe("use connection changes", () => {
 
 describe("useTombstone", () => {
   it("reads a deletion as a value and clears it once the record returns", async () => {
+    const name = `Tombstone Label ${id.create()}`;
     const lbl = await client.labels.create({
-      name: "Tombstone Label",
+      name,
       color: { type: "fixed", value: color.construct("#000000") },
     });
     let cached: query.Cached<label.Label> | undefined = lbl;
@@ -1542,7 +1543,7 @@ describe("useTombstone", () => {
       cached = new query.Deleted(lbl, TimeStamp.now());
       handler?.(cached);
     });
-    expect(result.current?.name).toEqual("Tombstone Label");
+    expect(result.current?.name).toEqual(name);
 
     // The restore heals the read on its own: no boundary reset, no refetch.
     act(() => {
@@ -1550,6 +1551,54 @@ describe("useTombstone", () => {
       handler?.(cached);
     });
     expect(result.current).toBeNull();
+  });
+});
+
+describe("useRead", () => {
+  interface Data {
+    name: string;
+  }
+
+  const LIVE: Data = { name: "cached" };
+
+  const renderRead = (getCached?: () => query.Cached<Data> | undefined) => {
+    const retrieve = vi.fn(async (): Promise<Data> => ({ name: "fetched" }));
+    const { useRead } = Flux.createRetrieve<{ key: string }, Data>({
+      name: "Resource",
+      retrieve,
+      onChange: () => () => {},
+      getCached,
+    });
+    const hook = renderHook(() => useRead({ key: "a" }), {
+      wrapper: Wrapper,
+      onCaughtError: quiet,
+    });
+    return { ...hook, retrieve };
+  };
+
+  it("reads the answer that the cache holds at the call, without a fetch", () => {
+    const cache: { answer?: Data } = {};
+    const { result, retrieve } = renderRead(() => cache.answer);
+    expect(result.current()).toBeUndefined();
+    cache.answer = LIVE;
+    expect(result.current()).toBe(LIVE);
+    expect(retrieve).not.toHaveBeenCalled();
+  });
+
+  it("returns undefined for a deleted answer", () => {
+    const { result } = renderRead(() => new query.Deleted(LIVE, TimeStamp.now()));
+    expect(result.current()).toBeUndefined();
+  });
+
+  it("keeps the reader's identity across renders of an equal query", () => {
+    const { result, rerender } = renderRead(() => LIVE);
+    const read = result.current;
+    rerender();
+    expect(result.current).toBe(read);
+  });
+
+  it("throws for a definition with no cache", () => {
+    expect(() => renderRead()).toThrow("Cannot read Resource: no getCached defined.");
   });
 });
 

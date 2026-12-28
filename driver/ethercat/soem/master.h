@@ -157,6 +157,11 @@ class Master final : public master::Master {
         /// @brief the wait before the next clock restore of each slave in
         /// dc_restore_errors, keyed by position. A slave in OP leaves it.
         std::unordered_map<uint16_t, ClockRetry> clock_retries;
+        /// @brief the next slave that the round of recover() can rebuild. The round is
+        /// over when it is past the last slave.
+        int next_rebuild = std::numeric_limits<int>::max();
+        /// @brief whether the round of recover() rebuilt a slave.
+        bool rebuilt = false;
         /// @brief the slaves with a clock that came back without a clock restore. No
         /// restore reads the clock of one.
         std::set<uint16_t> unrestored_clocks;
@@ -219,7 +224,12 @@ public:
     /// @brief shares only atomics with receive() and send().
     std::vector<slave::Health> check(const x::breaker::Breaker &breaker) override;
 
-    void recover(const x::breaker::Breaker &breaker) override;
+    /// @brief starts a round with the steps that do not block, such as the requests for
+    /// OP, for all slaves. After that, each call rebuilds one slave, in the order of
+    /// the positions.
+    /// @returns true after a rebuild. After a request it returns false, so a slave gets
+    /// time to reach OP, and the caller sees it there, before a rebuild blocks.
+    bool recover(const x::breaker::Breaker &breaker) override;
 
     x::errors::Error write(
         uint16_t position,
@@ -310,7 +320,7 @@ private:
     std::optional<std::vector<uint8_t>> read_object(uint16_t pos, uint16_t index);
 
     /// @brief returns the model of the slave at pos, or nullopt when the slave does not
-    /// give the modules it detects.
+    /// give the modules it detects, or counts more than an object can hold.
     std::optional<Model> read_model(uint16_t pos);
 
     /// @brief reads an SII category of the slave at pos, without its length word.
@@ -451,15 +461,25 @@ private:
     /// slave to EC_STATE_NONE.
     void update_lost(uint16_t pos);
 
-    /// @brief takes one recovery step for a slave that is not in OP, following the SOEM
-    /// ecatcheck sample: acknowledge an error, request OP, reset and reconfigure, or
-    /// restore a slave that lost power. A slave in SAFE-OP whose clock restore failed
-    /// goes back to PRE-OP, not to OP. Takes no step for a slave that rejected a
-    /// startup parameter, so it stays in PRE-OP until the next activation. After a
-    /// failed clock restore, the next one waits from 100 ms, twice as long after each
-    /// failure up to 10 s, and the wait starts again at 100 ms once the slave reaches
-    /// OP. A wait for the clock of a DC slave ends once breaker stops.
-    void recover_slave(uint16_t pos, const x::breaker::Breaker &breaker);
+    /// @brief takes the recovery step of a slave in SAFE-OP, following the SOEM
+    /// ecatcheck sample: acknowledge an error or request OP. A slave whose clock
+    /// restore failed goes back to PRE-OP, not to OP. Does not wait for the slave.
+    /// @returns whether it asked the slave for a state.
+    bool request_recovery(uint16_t pos);
+
+    /// @brief takes the recovery step of a slave below SAFE-OP or a lost one, following
+    /// the SOEM ecatcheck sample: reset and reconfigure, or restore a slave that lost
+    /// power. Takes no step for a slave that rejected a startup parameter, so it stays
+    /// in PRE-OP until the next activation. After a failed clock restore, the next one
+    /// waits from 100 ms, twice as long after each failure up to 10 s, and the wait
+    /// starts again at 100 ms once the slave reaches OP. A wait for the clock of a DC
+    /// slave ends once breaker stops.
+    /// @returns whether it took a step.
+    bool rebuild_slave(uint16_t pos, const x::breaker::Breaker &breaker);
+
+    /// @brief rebuilds the next slave of the round that needs it.
+    /// @returns whether there was one.
+    bool rebuild_next(const x::breaker::Breaker &breaker);
 
     /// @brief builds the outcome for enabled slaves that did not reach a state. It is a
     /// refusal when a slave refuses the state with an AL status code that a new start

@@ -373,7 +373,7 @@ func (h *history) persist(
 ) (err error) {
 	w, err := h.framer.OpenWriter(ctx, framer.WriterConfig{
 		ControlSubject:    h.subject,
-		Keys:              tag.keys(),
+		Keys:              channel.Keys{tag.channel},
 		Start:             start,
 		Mode:              framer.WriterModePersistOnly,
 		ErrOnUnauthorized: new(true),
@@ -383,12 +383,8 @@ func (h *history) persist(
 		return err
 	}
 	defer func() { err = errors.Combine(err, w.Close()) }()
-	clock := tag.index
-	if clock == 0 {
-		clock = w.Clocks()[tag.channel]
-	}
 	authorized, err := w.Write(frame.NewMulti(
-		channel.Keys{clock, tag.channel},
+		channel.Keys{w.Clocks()[tag.channel], tag.channel},
 		[]telem.Series{stamps, data},
 	))
 	if err == nil && !authorized {

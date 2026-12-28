@@ -293,7 +293,7 @@ TEST_F(ArgsTest, TestMixedFormatArguments) {
     const auto name = parser.field<std::string>("--name");
     const auto count = parser.field<int>("--count");
     const auto verbose = parser.flag("--verbose");
-    const auto debug = parser.flag("--debug");
+    const auto debug = parser.field<bool>("--debug");
 
     ASSERT_NIL(parser.error());
     ASSERT_EQ(name, "test");
@@ -323,7 +323,7 @@ TEST_F(ArgsTest, TestPrefixHandling) {
 
 /// @brief it should correctly parse single letter flags with various prefixes.
 TEST_F(ArgsTest, TestSingleLetterFlags) {
-    auto [argc, argv] = make_args({"program", "-v", "--f", "-x=true"});
+    auto [argc, argv] = make_args({"program", "-v", "--f", "-x=true", "-y=3"});
     parser = Parser(argc, argv);
 
     ASSERT_TRUE(parser.flag("v"));
@@ -332,10 +332,78 @@ TEST_F(ArgsTest, TestSingleLetterFlags) {
     ASSERT_TRUE(parser.flag("f"));
     ASSERT_TRUE(parser.flag("-f"));
     ASSERT_TRUE(parser.flag("--f"));
-    ASSERT_TRUE(parser.flag("x"));
+    ASSERT_FALSE(parser.flag("x"));
+    ASSERT_EQ(parser.field<int>("y"), 3);
 
     ASSERT_NIL(parser.error());
     cleanup(argc, argv);
+}
+
+/// @brief it should not read a name of more than one letter after one dash.
+TEST_F(ArgsTest, TestSingleDashLongName) {
+    parser = Parser(
+        std::vector<std::string>{"program", "-port", "1", "-host=a", "-debug"}
+    );
+    EXPECT_EQ(parser.field<int>("port", 9090), 9090);
+    EXPECT_EQ(parser.field<std::string>("host", "localhost"), "localhost");
+    EXPECT_FALSE(parser.flag("--debug"));
+    ASSERT_NIL(parser.error());
+}
+
+/// @brief it should accept every argument that a call read, in each form.
+TEST_F(ArgsTest, TestRejectUnreadAcceptsRead) {
+    parser = Parser(
+        std::vector<std::string>{
+            "program",
+            "start",
+            "--port",
+            "9091",
+            "--host=a",
+            "-s",
+            "--offset",
+            "-1",
+            "-f=b",
+            "--debug",
+        }
+    );
+    EXPECT_EQ(parser.at(1, "missing"), "start");
+    EXPECT_EQ(parser.field<int>("port"), 9091);
+    EXPECT_EQ(parser.field<std::string>("host"), "a");
+    EXPECT_TRUE(parser.flag("--standalone", "-s"));
+    EXPECT_EQ(parser.field<int>("offset"), -1);
+    EXPECT_EQ(parser.field<std::string>("f"), "b");
+    EXPECT_TRUE(parser.flag("debug"));
+    parser.reject_unread();
+    ASSERT_NIL(parser.error());
+}
+
+/// @brief it should reject the first argument that no call read, or that has the wrong
+/// form, with no value in the error.
+TEST_F(ArgsTest, TestRejectUnread) {
+    const std::vector<std::pair<std::vector<std::string>, std::string>> cases = {
+        {{"-port", "9091"}, "-port: unknown option, use --port"},
+        {{"-port=9091"}, "-port: unknown option, use --port"},
+        {{"-debug"}, "-debug: unknown option, use --debug"},
+        {{"--prot=9091"}, "--prot: unknown option"},
+        {{"--api_key", "secret"}, "--api_key: unknown option"},
+        {{"-x"}, "-x: unknown option"},
+        {{"--debug=false"}, "--debug: takes no value"},
+        {{"--debug", "false"}, "--debug: unexpected argument after it"},
+        {{"--api-key", "secret", "more"}, "--api-key: unexpected argument after it"},
+        {{"extra"}, "the command: unexpected argument after it"},
+        {{"--port"}, "--port: needs a value"},
+    };
+    for (const auto &[given, expected]: cases) {
+        std::vector<std::string> argv{"program"};
+        argv.insert(argv.end(), given.begin(), given.end());
+        parser = Parser(argv);
+        parser.field<std::string>("port", "");
+        parser.field<std::string>("api_key", "");
+        EXPECT_EQ(parser.flag("debug"), given[0] == "--debug");
+        parser.reject_unread();
+        ASSERT_EQ(parser.errors.size(), 1) << given[0];
+        EXPECT_EQ(parser.error().data(), expected);
+    }
 }
 
 /// @brief it should handle null pointer arguments gracefully.
@@ -411,7 +479,7 @@ TEST_F(ArgsTest, TestWeirdArgumentNames) {
     ASSERT_EQ(parser.field<std::string>("space"), "");
     ASSERT_EQ(parser.field<std::string>("-"), "-");
     ASSERT_TRUE(parser.flag("----"));
-    ASSERT_TRUE(parser.flag("- -"));
+    ASSERT_FALSE(parser.flag("- -"));
     ASSERT_TRUE(parser.flag("--"));
 
     EXPECT_FALSE(parser.ok());

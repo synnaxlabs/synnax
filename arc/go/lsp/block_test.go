@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/lsp"
+	. "github.com/synnaxlabs/arc/lsp/testutil"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
@@ -53,14 +54,9 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 				ID:   3,
 			},
 		}
-		server = MustSucceed(
-			lsp.New(
-				lsp.Config{
-					NewRoot: func() *symbol.Symbol { return NewRoot(nil, channels...) },
-				},
-			),
-		)
-		server.SetClient(&MockClient{})
+		server, _ = SetupTestServer(lsp.Config{
+			NewRoot: func() *symbol.Symbol { return NewRoot(nil, channels...) },
+		})
 	})
 
 	Describe("Hover", func() {

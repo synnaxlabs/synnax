@@ -20,6 +20,7 @@
 #include "driver/bypass/bypass.h"
 #include "driver/bypass/pipeline/writer.h"
 #include "driver/control/state.h"
+#include "driver/control/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
 
 namespace {
@@ -45,12 +46,6 @@ synnax::channel::Key base_key(const int thread) {
     return static_cast<synnax::channel::Key>(1 + thread * 1000);
 }
 
-/// @returns the key of the index of the channels of the writer on thread, above the
-/// data keys of every thread.
-synnax::channel::Key index_key(const int thread) {
-    return static_cast<synnax::channel::Key>(1'000'000 + thread);
-}
-
 /// @brief the bus and control mirror that every writer thread of one run shares.
 struct Rig {
     std::shared_ptr<driver::bypass::Bus> bus = std::make_shared<driver::bypass::Bus>();
@@ -67,24 +62,12 @@ struct Rig {
         const bool grouped,
         int threads) {
         std::vector<synnax::channel::Key> all;
-        std::vector<synnax::channel::Channel> records;
         for (int t = 0; t < threads; t++) {
             for (uint32_t c = 0; c < channels; c++) {
                 all.push_back(base_key(t) + c);
-                synnax::channel::Channel ch;
-                ch.key = base_key(t) + c;
-                if (grouped) ch.index = index_key(t);
-                records.push_back(ch);
                 this->states->apply(transfer(base_key(t) + c, writer_subject(t)));
             }
-            if (!grouped) continue;
-            synnax::channel::Channel index;
-            index.key = index_key(t);
-            index.is_index = true;
-            index.index = index.key;
-            records.push_back(index);
         }
-        this->bus->register_channels(records);
         if (subscribed) {
             this->sub = this->bus->subscribe(all);
             this->drainer = std::thread([this] {
@@ -150,13 +133,15 @@ public:
 /// @brief the cost of a write that hands its frame to the writer, as the acquisition
 /// pipeline does. Each iteration fills the frame with new series. Args: channels per
 /// frame, control updates per second, whether a subscriber reads, and whether the
-/// channels share an index and write as one time group with one time per frame.
+/// channels write as one time group with one time per frame.
 BENCHMARK_DEFINE_F(WriterBench, WriteAndClear)(benchmark::State &state) {
     const auto rig = this->current();
     const auto t = state.thread_index();
     const auto channels = static_cast<uint32_t>(state.range(0));
     const bool grouped = state.range(3) != 0;
-    synnax::framer::WriterConfig cfg{.subject = writer_subject(t)};
+    synnax::framer::WriterConfig cfg{
+        .subject = driver::control::testutil::writer_subject(writer_subject(t))
+    };
     if (grouped) {
         cfg.time_groups.emplace_back();
         for (uint32_t ch = 0; ch < channels; ch++)

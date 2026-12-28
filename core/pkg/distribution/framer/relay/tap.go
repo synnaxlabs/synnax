@@ -194,12 +194,12 @@ func (f *writeTap) filter(req Response, keys *set.Set[channel.Key]) Response {
 	// A key that leaves the demand clears the clocks it is owed, so that the owed
 	// clocks of one streamer survive a change to the keys of another.
 	if keys != f.owedFor {
-		f.owed.retain(*keys)
+		f.owed.retain(*keys, nil)
 		f.owedFor = keys
 	}
 	f.kept = f.owed.settle(req.Frame, f.kept[:0])
 	req.Frame = req.Frame.KeepTimed(*keys, nil, f.kept)
-	req.ahead, f.ends = findPast(req.Frame, nil, f.ends)
+	req.ahead, f.ends = findPast(req.Frame, f.ends)
 	f.owed.owe(req.ahead, *keys, nil)
 	return req
 }

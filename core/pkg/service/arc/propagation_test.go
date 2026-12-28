@@ -40,6 +40,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 	// resynced waits for actual to reach a state that a debounced resync writes. A
 	// loaded CI runner can take over a second to compile.
 	resynced := func(actual any) AsyncAssertion {
+		GinkgoHelper()
 		return Eventually(actual).WithTimeout(5 * time.Second)
 	}
 	textSource := func(raw string) arc.Source {
@@ -148,8 +149,9 @@ var _ = Describe("Change propagation", Ordered, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		for name, dt := range map[string]telem.DataType{
-			"pt_trig": telem.Uint8T,
-			"pt_out":  telem.Int64T,
+			"pt_trig":  telem.Uint8T,
+			"pt_out":   telem.Int64T,
+			"pt_relay": telem.Int64T,
 		} {
 			ch := &channel.Channel{Name: name, Virtual: true, DataType: dt}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -266,6 +268,126 @@ var _ = Describe("Change propagation", Ordered, func() {
 				50*time.Millisecond,
 				5*time.Millisecond,
 			).Should(Equal(before))
+		})
+	})
+
+	Describe("Channel changes", func() {
+		const compare = "func f() i64 {\n\tif pt_in > 2 {\n\t\treturn 1\n\t}\n" +
+			"\treturn 0\n}\n"
+		var in, out channel.Channel
+		retype := func(ctx SpecContext, key channel.Key, dt telem.DataType) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).ChangeDataType(ctx, key, dt)
+			})).To(Succeed())
+		}
+		BeforeEach(func(ctx SpecContext) {
+			in = channel.Channel{Name: "pt_in", Virtual: true, DataType: telem.Int64T}
+			out = channel.Channel{
+				Name:     "pt_result",
+				Virtual:  true,
+				DataType: telem.Int64T,
+			}
+			chs := []*channel.Channel{&in, &out}
+			for _, ch := range chs {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, ch)
+				})).To(Succeed())
+			}
+			DeferCleanup(func(ctx SpecContext) {
+				for _, ch := range chs {
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return channelSvc.NewWriter(tx).Delete(ctx, ch.Key(), true)
+					})).To(Succeed())
+				}
+			})
+		})
+
+		DescribeTable(
+			"Should drift an automation until a channel's data type goes back",
+			func(ctx SpecContext, raw string, changed func() channel.Key) {
+				a := createArc(ctx, arc.TypeAutomation, "pt_a", raw)
+				key := deploy(ctx, a)
+				before := settledHash(ctx, key)
+				retype(ctx, changed(), telem.Float32T)
+				resynced(configHash(ctx, key)).ShouldNot(Equal(before))
+				retype(ctx, changed(), telem.Int64T)
+				resynced(configHash(ctx, key)).Should(Equal(before))
+			},
+			Entry(
+				"that it reads",
+				compare+"pt_in -> f() -> pt_out",
+				func() channel.Key { return in.Key() },
+			),
+			Entry(
+				"that it writes",
+				"func g() {\n\tpt_result = 3\n}\npt_trig -> g()",
+				func() channel.Key { return out.Key() },
+			),
+			Entry(
+				"in a flow that then does not compile",
+				"pt_in -> pt_result",
+				func() channel.Key { return in.Key() },
+			),
+		)
+
+		It("Should drift an automation whose module reads the channel", func(
+			ctx SpecContext,
+		) {
+			createArc(ctx, arc.TypeModule, "pt_m", "export "+compare)
+			a := createArc(
+				ctx,
+				arc.TypeAutomation,
+				"pt_a",
+				"import pt_m\n\npt_trig -> pt_m.f() -> pt_out",
+			)
+			key := deploy(ctx, a)
+			before := settledHash(ctx, key)
+			retype(ctx, in.Key(), telem.Float32T)
+			resynced(configHash(ctx, key)).ShouldNot(Equal(before))
+		})
+
+		It("Should drift an automation until a channel's name goes back", func(
+			ctx SpecContext,
+		) {
+			a := createArc(
+				ctx,
+				arc.TypeAutomation,
+				"pt_a",
+				compare+"pt_in -> f() -> pt_out",
+			)
+			key := deploy(ctx, a)
+			before := settledHash(ctx, key)
+			rename := func(name string) {
+				GinkgoHelper()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Rename(ctx, in.Key(), name, false)
+				})).To(Succeed())
+			}
+			rename("pt_in_2")
+			resynced(configHash(ctx, key)).ShouldNot(Equal(before))
+			rename("pt_in")
+			resynced(configHash(ctx, key)).Should(Equal(before))
+		})
+
+		It("Should show the compile error of a flow until the type goes back", func(
+			ctx SpecContext,
+		) {
+			server := MustSucceed(svc.NewLSP(lspConfig))
+			DeferCleanup(func() { Expect(server.Shutdown(ctx)).To(Succeed()) })
+			client := &MockClient{}
+			server.SetClient(client)
+			OpenArcDocument(
+				server,
+				ctx,
+				uri.URI("file:///pt_a.arc"),
+				"pt_in -> pt_result",
+			)
+			Expect(client.Diagnostics()).To(BeEmpty())
+			retype(ctx, in.Key(), telem.Float32T)
+			Eventually(client.Diagnostics).ShouldNot(BeEmpty())
+			retype(ctx, in.Key(), telem.Int64T)
+			Eventually(client.Diagnostics).Should(BeEmpty())
 		})
 	})
 
@@ -472,7 +594,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 			move(ctx, b, l2.Key)
 			a := createArc(ctx, arc.TypeModule, "pt_a", "import pt_l1.pt_l2.pt_b\n\n"+
 				"export func value() {t u8} i64 { return pt_b.value() + 1 }\n\n"+
-				"export stage relay() { pt_b.doubled + 1 -> pt_out }")
+				"export stage relay() { pt_b.doubled + 1 -> pt_relay }")
 			move(ctx, a, l1.Key)
 			auto := createArc(
 				ctx,

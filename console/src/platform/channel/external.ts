@@ -7,6 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export {
+  type Branch,
+  keysIn,
+  keysOf,
+  leavesOf,
+  nameChoices,
+} from "@/platform/channel/choices";
+export { Chooser, useChoices, useSizes } from "@/platform/channel/Chooser";
+export { DescriptionInput } from "@/platform/channel/DescriptionField";
+export { FolderSelect } from "@/platform/channel/FolderSelect";
+export { MoveToFolder } from "@/platform/channel/MoveToFolder";
 export * from "@/platform/channel/useCalculatedModal";
 export * from "@/platform/channel/useCreateModal";
-export * from "@/platform/channel/useEditModal";
+export { useMoveToFolder } from "@/platform/channel/useMoveToFolder";

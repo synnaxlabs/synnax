@@ -7,10 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, uuid } from "@synnaxlabs/x";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { id, Series, uuid } from "@synnaxlabs/x";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { channel } from "@/channel";
+import { framer } from "@/framer";
 import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { label } from "@/label";
@@ -18,7 +19,13 @@ import { lineplot } from "@/lineplot";
 import { query } from "@/query";
 import { resource } from "@/resource";
 import { status } from "@/status";
-import { createTestClient, subscribeSearch, waitForStreamLive } from "@/testutil";
+import {
+  createStreamedCache,
+  createTestClient,
+  expectLive,
+  subscribeSearch,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -118,9 +125,9 @@ describe("Resource", () => {
     it("should rename a resource in a subscribed search", async () => {
       const token = randomToken();
       const proj = await client.projects.create({ name: randomToken() });
-      const plot = await client.lineplots.create({ project: proj.key, name: token });
+      const plot = await client.linePlots.create({ project: proj.key, name: token });
       const read = await subscribe({ searchTerm: token, types: ["lineplot"] });
-      await client.lineplots.rename(plot.key, `${token} renamed`);
+      await client.linePlots.rename(plot.key, `${token} renamed`);
       const key = resource.idToString(lineplot.resourceID(plot.key));
       await expect
         .poll(() => read()?.find((r) => r.key === key)?.name)
@@ -131,12 +138,12 @@ describe("Resource", () => {
       const token = randomToken();
       const other = randomToken();
       const proj = await client.projects.create({ name: randomToken() });
-      const plot = await client.lineplots.create({ project: proj.key, name: token });
+      const plot = await client.linePlots.create({ project: proj.key, name: token });
       const id = lineplot.resourceID(plot.key);
       await client.resources.retrieve(id);
       const read = await subscribe({ searchTerm: other, types: ["lineplot"] });
       expect(read()).toEqual([]);
-      await client.lineplots.rename(plot.key, `${other} plot`);
+      await client.linePlots.rename(plot.key, `${other} plot`);
       await expect.poll(() => read()?.map((r) => r.id)).toContainEqual(id);
     });
 
@@ -167,10 +174,10 @@ describe("Resource", () => {
     it("should show a rename made after the last unsubscribe", async () => {
       const token = randomToken();
       const proj = await client.projects.create({ name: randomToken() });
-      const plot = await client.lineplots.create({ project: proj.key, name: token });
+      const plot = await client.linePlots.create({ project: proj.key, name: token });
       const params: resource.SearchParams = { searchTerm: token, types: ["lineplot"] };
       const { list, inGrace } = await subscribeThenLeave(params);
-      await client.lineplots.rename(plot.key, `${token} renamed`);
+      await client.linePlots.rename(plot.key, `${token} renamed`);
       await expect
         .poll(async () => (await list.retrieve()).records[0]?.name, inGrace())
         .toEqual(`${token} renamed`);
@@ -189,9 +196,9 @@ describe("Resource", () => {
     it("should drop a deleted resource from a subscribed search", async () => {
       const token = randomToken();
       const proj = await client.projects.create({ name: randomToken() });
-      const plot = await client.lineplots.create({ project: proj.key, name: token });
+      const plot = await client.linePlots.create({ project: proj.key, name: token });
       const read = await subscribe({ searchTerm: token, types: ["lineplot"] });
-      await client.lineplots.delete(plot.key);
+      await client.linePlots.delete(plot.key);
       await expect.poll(() => read()).toEqual([]);
     });
   });
@@ -215,7 +222,7 @@ describe("Resource", () => {
   describe("watch an ID", () => {
     it("should call the handler with the new name of a renamed resource", async () => {
       const proj = await client.projects.create({ name: randomToken() });
-      const plot = await client.lineplots.create({
+      const plot = await client.linePlots.create({
         project: proj.key,
         name: randomToken(),
       });
@@ -227,15 +234,42 @@ describe("Resource", () => {
       onTestFinished(off);
       await client.resources.retrieve(id);
       await waitForStreamLive(client.connection);
-      await client.lineplots.rename(plot.key, "renamed");
+      await client.linePlots.rename(plot.key, "renamed");
       await expect.poll(() => latest?.name).toEqual("renamed");
+    });
+
+    it("should show a rename that arrives during the first read", async () => {
+      const target: resource.ID = { type: "range", key: uuid.create() };
+      const named = (name: string) => ({
+        resources: [{ key: resource.idToString(target), id: target, name }],
+      });
+      const { promise: read, resolve: land } = Promise.withResolvers<unknown>();
+      const send = vi.fn().mockReturnValueOnce(read).mockResolvedValue(named("new"));
+      const { cache, push } = createStreamedCache();
+      const resources = new resource.Client({
+        unary: { send, use: vi.fn() },
+        cache,
+        channels: { range: { set: "range_set", delete: "range_delete" } } as Record<
+          resource.Type,
+          resource.Channels | null
+        >,
+      });
+      await cache.ensureStreaming();
+      const live = resources.watch(target);
+      onTestFinished(live.onChange(() => {}));
+      const retrieved = live.retrieve();
+      await expect.poll(() => send.mock.calls.length).toBe(1);
+      await push(new framer.Frame({ range_set: new Series([{ key: target.key }]) }));
+      land(named("old"));
+      await retrieved;
+      await expect.poll(() => expectLive(live.getCached()).name).toBe("new");
     });
   });
 
   describe("a list of IDs", () => {
     it("should call the handler with the new name of a renamed resource", async () => {
       const proj = await client.projects.create({ name: randomToken() });
-      const plot = await client.lineplots.create({
+      const plot = await client.linePlots.create({
         project: proj.key,
         name: randomToken(),
       });
@@ -247,13 +281,13 @@ describe("Resource", () => {
       onTestFinished(off);
       await client.resources.retrieve(ids);
       await waitForStreamLive(client.connection);
-      await client.lineplots.rename(plot.key, "renamed");
+      await client.linePlots.rename(plot.key, "renamed");
       await expect.poll(() => latest?.map((r) => r.name)).toEqual(["renamed"]);
     });
 
     it("should drop a deleted resource from the answer", async () => {
       const proj = await client.projects.create({ name: randomToken() });
-      const plot = await client.lineplots.create({
+      const plot = await client.linePlots.create({
         project: proj.key,
         name: randomToken(),
       });
@@ -265,7 +299,7 @@ describe("Resource", () => {
       onTestFinished(off);
       await client.resources.retrieve(ids);
       await waitForStreamLive(client.connection);
-      await client.lineplots.delete(plot.key);
+      await client.linePlots.delete(plot.key);
       await expect.poll(() => latest).toEqual([]);
     });
 

@@ -18,22 +18,27 @@ from pydantic import BaseModel, Field
 
 from synnax import icd as icd_
 from x import telem
-from x.codec import Bytes
 
 
-class Poll(BaseModel):
-    """Is a query that a read task sends at a fixed rate.
+class Request(BaseModel):
+    """Is an ICD message that a read task sends to a device at a fixed rate.
 
     Attributes:
-        query: Is the request that the device must receive before it answers. The task
-            frames it with the framing of the ICD.
-        rate: Is how often the task sends the query, in Hertz.
+        key: Uniquely identifies the request within its entry.
+        message: Is the ICD message that the task sends, and the value of each open
+            field. The messages that the ICD names as its replies answer it.
+        rate: Is how often the task sends the request, in Hertz.
     """
 
-    query: Bytes = Field(min_length=1)
+    key: str = Field(default_factory=lambda: str(uuid4()))
+    message: icd_.WriteMessage
     rate: telem.Rate = Field(
         default=telem.Rate(1), gt=0, le=1000000000, allow_inf_nan=False
     )
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
 
 
 class WriteTarget(BaseModel):
@@ -68,19 +73,19 @@ class ReadEntry(BaseModel):
         icd: Is the key of the ICD that holds the messages of the entry.
         messages: Are the messages the device sends. Each frame is read as the message
             whose match rule it meets.
-        start_request: Is the request that the device must receive once each time the
-            connection opens, before it sends, such as a subscribe message. The task
-            frames it with the framing of the ICD. Empty when the device needs none.
-        poll: Is the query that asks the device to send. Absent when the device sends on
-            its own.
+        start_request: Is the ICD message that the device must receive once each time
+            the connection opens, before it sends, such as a subscribe message. The task
+            frames it with the framing of the ICD. Absent when the device needs none.
+        requests: Are the requests that ask the device to send. The task sends one at a
+            time. Empty when the device sends on its own.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
     disabled: bool = False
     icd: icd_.Key
     messages: list[icd_.ReadMessage] = Field(default_factory=list)
-    start_request: Bytes = b""
-    poll: Poll | None = None
+    start_request: icd_.WriteMessage | None = None
+    requests: list[Request] = Field(default_factory=list)
 
     @_override
     def __hash__(self) -> int:

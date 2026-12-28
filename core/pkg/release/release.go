@@ -240,23 +240,7 @@ func Download(ctx context.Context, cfg Config, file File, dst string) (err error
 		return err
 	}
 	defer func() { err = errors.Combine(err, body.Close()) }()
-	ed25519Statements, err := fetchStatements(
-		ctx,
-		url,
-		".ed25519",
-		"Ed25519",
-		cfg.StallTimeout,
-	)
-	if err != nil {
-		return err
-	}
-	mldsaStatements, err := fetchStatements(
-		ctx,
-		url,
-		".mldsa",
-		"ML-DSA",
-		cfg.StallTimeout,
-	)
+	signed, err := fetchSignatures(ctx, url, cfg.StallTimeout)
 	if err != nil {
 		return err
 	}
@@ -273,19 +257,43 @@ func Download(ctx context.Context, cfg Config, file File, dst string) (err error
 			err = errors.Combine(err, os.Remove(dst))
 		}
 	}()
-	_, err = io.Copy(f, io.TeeReader(body, hash))
+	if _, err = io.Copy(f, io.TeeReader(body, hash)); err == nil {
+		// A rename can outlive a power loss that drops the content.
+		err = f.Sync()
+	}
 	if err = errors.Combine(err, f.Close()); err != nil {
 		return err
 	}
 	want := Statement{File: name, Version: file.Version}
 	copy(want.SHA512[:], hash.Sum(nil))
-	if err = verifyStatement(ed25519Keys, ed25519Statements, want); err != nil {
+	if err = verifyStatement(ed25519Keys, signed.ed25519, want); err != nil {
 		return errors.Wrapf(err, "%s", url)
 	}
-	if err = verifyStatement(mldsaKeys, mldsaStatements, want); err != nil {
+	if err = verifyStatement(mldsaKeys, signed.mldsa, want); err != nil {
 		return errors.Wrapf(err, "%s", url)
 	}
 	return nil
+}
+
+// signatures holds the statements of each signature of a file.
+type signatures struct{ ed25519, mldsa []byte }
+
+// fetchSignatures returns the statements of both signatures of the file at url. It
+// fails as fetchStatements does.
+func fetchSignatures(
+	ctx context.Context,
+	url string,
+	stall time.Duration,
+) (signatures, error) {
+	ed25519, err := fetchStatements(ctx, url, ".ed25519", "Ed25519", stall)
+	if err != nil {
+		return signatures{}, err
+	}
+	mldsa, err := fetchStatements(ctx, url, ".mldsa", "ML-DSA", stall)
+	if err != nil {
+		return signatures{}, err
+	}
+	return signatures{ed25519: ed25519, mldsa: mldsa}, nil
 }
 
 // fetchStatements returns the body of the signature file at url plus ext, which holds

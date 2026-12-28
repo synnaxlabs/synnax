@@ -14,7 +14,7 @@ import {
   query,
   type ranger,
 } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import {
   bounds,
@@ -60,7 +60,7 @@ import {
 } from "vitest";
 
 import { Aether } from "@/aether";
-import { aether } from "@/aether/aether";
+import type { aether } from "@/aether/aether";
 import { Channel } from "@/channel";
 import { LinePlot } from "@/lineplot";
 import { lineplot } from "@/lineplot/aether";
@@ -70,7 +70,7 @@ import { tooltip } from "@/lineplot/tooltip/aether";
 import { Ranger } from "@/ranger";
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import { aetherTest, createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
 import type { Viewport } from "@/viewport";
 import { grid } from "@/vis/grid";
 import { line } from "@/vis/line/aether";
@@ -113,12 +113,6 @@ const createGLRecorder = (): canvasTest.Recorder => {
   (recorder as { gl: unknown }).gl = canvasTest.createGL().gl;
   return recorder;
 };
-
-// all lists c and every component under it.
-const all = (c: aether.Component): aether.Component[] => [
-  c,
-  ...(c instanceof aether.Composite ? c.children.flatMap(all) : []),
-];
 
 interface SourceProps {
   items: Haul.Item[];
@@ -170,7 +164,7 @@ describe("LinePlot", () => {
 
   const createPlot = async (lines: lineplotClient.Line[] = []): Promise<string> => {
     const project = await client.projects.create({ name: `lineplot_${uuid.create()}` });
-    const { key } = await client.lineplots.create({
+    const { key } = await client.linePlots.create({
       project: project.key,
       name: "plot",
     });
@@ -315,7 +309,7 @@ describe("LinePlot", () => {
     };
 
     const stored = (key: string): lineplotClient.LinePlot | undefined => {
-      const plot = client.lineplots.watch(key).getCached();
+      const plot = client.linePlots.watch(key).getCached();
       return query.isLive(plot) ? plot : undefined;
     };
 
@@ -363,7 +357,9 @@ describe("LinePlot", () => {
         }),
       ]);
       const leaf = await waitFor(() => {
-        const found = roots.flatMap(all).find((c) => c instanceof rule.Rule);
+        const found = roots
+          .flatMap(aetherTest.flatten)
+          .find((c) => c instanceof rule.Rule);
         assert(found instanceof rule.Rule);
         return found;
       });
@@ -400,7 +396,7 @@ describe("LinePlot", () => {
       });
     });
 
-    const components = (): aether.Component[] => roots.flatMap(all);
+    const components = (): aether.Component[] => roots.flatMap(aetherTest.flatten);
 
     // setX sets the x1 channel and kind and then sets lines, as a change of x1 drops
     // each line whose channel is on no y axis.
@@ -437,18 +433,9 @@ describe("LinePlot", () => {
       x?: channel.Key;
       update: (next: Partial<LinePlot.LinePlotProps>) => void;
     }> => {
-      const index = await client.channels.create({
-        name: id.create(),
-        dataType: "timestamp",
-        isIndex: true,
-      });
       const lines = await Promise.all(
         labels.map(async (label, i) => {
-          const data = await client.channels.create({
-            name: id.create(),
-            dataType: "float32",
-            index: index.key,
-          });
+          const data = await newStoredChannel(client, DataType.FLOAT32);
           return { ...LINE, key: `${LINE.key}${i || ""}`, yChannel: data.key, label };
         }),
       );
@@ -456,11 +443,8 @@ describe("LinePlot", () => {
       let x: channel.Key | undefined;
       if (relative) await setRelative(key, lines);
       else if (xChannel) {
-        ({ key: x } = await client.channels.create({
-          name: id.create(),
-          dataType: "float32",
-          index: index.key,
-        }));
+        const ch = await newStoredChannel(client, DataType.FLOAT32);
+        x = ch.key;
         await setX(key, { channel: x, kind: { type: "value" } }, lines);
       }
       const plot = (p: Partial<LinePlot.LinePlotProps>): ReactElement => (
@@ -656,15 +640,17 @@ describe("LinePlot", () => {
       await renderTraces({ enableTooltip: false }, { relative: false });
       // Each render with the wrapper mounts a root of its own.
       const plotRoot = roots.find((r) =>
-        all(r).some((c) => c instanceof range.Provider),
+        aetherTest.flatten(r).some((c) => c instanceof range.Provider),
       );
       assert(plotRoot != null);
-      const [provider] = all(plotRoot).filter(
-        (c): c is range.Provider => c instanceof range.Provider,
-      );
-      const [{ pointer }] = all(plotRoot).filter(
-        (c): c is canvasTest.RenderProvider => c instanceof canvasTest.RenderProvider,
-      );
+      const [provider] = aetherTest
+        .flatten(plotRoot)
+        .filter((c): c is range.Provider => c instanceof range.Provider);
+      const [{ pointer }] = aetherTest
+        .flatten(plotRoot)
+        .filter(
+          (c): c is canvasTest.RenderProvider => c instanceof canvasTest.RenderProvider,
+        );
       const strip = document.querySelector(".pluto-lineplot-range-provider");
       assert(strip != null);
       fireEvent.pointerMove(strip, { clientX: 40, clientY: 10 });
@@ -679,12 +665,14 @@ describe("LinePlot", () => {
       viewport: Element;
     } => {
       const plotRoot = roots.find((r) =>
-        all(r).some((c) => c instanceof lineplot.LinePlot),
+        aetherTest.flatten(r).some((c) => c instanceof lineplot.LinePlot),
       );
       assert(plotRoot != null);
-      const [{ pointer }] = all(plotRoot).filter(
-        (c): c is canvasTest.RenderProvider => c instanceof canvasTest.RenderProvider,
-      );
+      const [{ pointer }] = aetherTest
+        .flatten(plotRoot)
+        .filter(
+          (c): c is canvasTest.RenderProvider => c instanceof canvasTest.RenderProvider,
+        );
       const viewport = document.querySelector(".pluto-line-plot__viewport");
       assert(viewport != null);
       return { pointer, viewport };
@@ -1033,7 +1021,7 @@ describe("LinePlot", () => {
       );
       const plot = await waitFor(() => {
         const found = roots
-          .flatMap(all)
+          .flatMap(aetherTest.flatten)
           .find((c): c is lineplot.LinePlot => c instanceof lineplot.LinePlot);
         if (found == null) throw new Error("no plot");
         return found;
@@ -1051,7 +1039,7 @@ describe("LinePlot", () => {
         return box.left(region) + seam * box.width(region);
       };
       const [{ pointer }] = roots
-        .flatMap(all)
+        .flatMap(aetherTest.flatten)
         .filter(
           (c): c is canvasTest.RenderProvider => c instanceof canvasTest.RenderProvider,
         );
@@ -1084,7 +1072,7 @@ describe("LinePlot", () => {
       // label.
       const ticksY = (): { ticks: number; label: number } => {
         const x1Axis = roots
-          .flatMap(all)
+          .flatMap(aetherTest.flatten)
           .find(
             (c): c is lineplot.XAxis =>
               c instanceof lineplot.XAxis && c.state.axisKey === "x1",
@@ -1620,20 +1608,15 @@ describe("LinePlot", () => {
         timeRange: { start, end: start.add(TimeSpan.seconds(1)) },
       });
       projectKey = (await client.projects.create({ name: id.create() })).key;
-      const index = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
       channels = await client.channels.create([
-        { name: id.create(), dataType: DataType.FLOAT32, index: index.key },
-        { name: id.create(), dataType: DataType.FLOAT32, index: index.key },
+        { name: id.create(), dataType: DataType.FLOAT32 },
+        { name: id.create(), dataType: DataType.FLOAT32 },
       ]);
     });
 
     const renderPlot = async (items: Haul.Item[], editable = true) => {
       const onSuccessfulDrop = vi.fn();
-      const plot = await client.lineplots.create({
+      const plot = await client.linePlots.create({
         project: projectKey,
         name: id.create(),
       });

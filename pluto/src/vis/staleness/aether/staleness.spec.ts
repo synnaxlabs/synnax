@@ -7,16 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Theming } from "@synnaxlabs/lyra/theming";
-import {
-  color,
-  type CrudeTimeSpan,
-  type state,
-  TimeSpan,
-  TimeStamp,
-} from "@synnaxlabs/x";
+import { type CrudeTimeSpan, type state, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { aetherTest } from "@/aether/testutil";
@@ -372,6 +365,17 @@ describe("staleness", () => {
 
   // Arrival state belongs to the source that produced it. A leaf that swaps sources has
   // never read a sample from the new one, so it must start over as empty.
+  describe("received", () => {
+    it("should say when the first sample of a source arrives", () => {
+      const { leaf, swapSource } = mount();
+      expect(leaf.state.received).toBe(false);
+      leaf.received();
+      expect(leaf.state.received).toBe(true);
+      swapSource(0);
+      expect(leaf.state.received).toBe(false);
+    });
+  });
+
   describe("source swap", () => {
     it("should not carry the old source's arrivals into the new one", () => {
       const { leaf, swapSource } = mountLive({ timeouts: [5] });
@@ -605,33 +609,13 @@ describe("staleness", () => {
 
     // A non-positive timeout would pin a source stale from its first sample onward.
     it.each([0, -1])("should reject a non-positive timeout of %s", (t) => {
-      expect(() => staleness.stateZ.parse({ stalenessTimeout: t })).toThrow();
-    });
-  });
-
-  describe("resolveColor", () => {
-    const theme = Theming.themeZ.parse(Theming.SYNNAX_THEMES.synnaxDark);
-
-    it("should resolve a set color to itself", () => {
-      expect(staleness.resolveColor("#ff0000", theme)).toEqual(
-        color.construct("#ff0000"),
-      );
-    });
-
-    it("should resolve a null color to the theme warning shade", () => {
-      expect(staleness.resolveColor(undefined, theme)).toEqual(theme.colors.warning.m1);
-    });
-
-    it("should honor a configured color", () => {
-      expect(staleness.resolveColor("#FF0000", theme)).toEqual(
-        color.construct("#FF0000"),
-      );
+      expect(() => staleness.stateZ.parse({ stalenessTimeout: t })).toThrow(z.ZodError);
     });
   });
 
   describe("Provider", () => {
     it("should require a sweep interval", () => {
-      expect(() => staleness.Provider.z.parse({})).toThrow();
+      expect(() => staleness.Provider.z.parse({})).toThrow(z.ZodError);
     });
 
     // TimeSpan.z alone would read this as nanoseconds, leaving a sweep so short it pegs

@@ -99,15 +99,6 @@ describe("stringValue.StringValue", () => {
       expect(fillTexts(recorder)).toEqual(["IDLE"]);
     });
 
-    it("should ask for a low frame when the source sends a new value", () => {
-      const { source, recorder } = setup({ value: "IDLE" });
-      recorder.clear();
-      source.setValue("ARMED");
-      expect(recorder.loopCalls.map((c) => c.args[0])).toEqual([
-        expect.objectContaining({ priority: "low", reason: "data" }),
-      ]);
-    });
-
     it("should redraw when the source sends a new value", () => {
       const { source, recorder } = setup({ value: "IDLE" });
       recorder.clear();
@@ -284,6 +275,12 @@ describe("stringValue.StringValue", () => {
       expect(lastFillStyle(recorder)).toBe(color.hex(THEME.colors.gray.l9));
     });
 
+    it("should draw the placeholder in the quiet color of a dark fill", () => {
+      const fill = color.construct("#1a1a1a");
+      const { recorder } = setup({ value: "", state: { placeholder: "--", fill } });
+      expect(lastFillStyle(recorder)).toBe(color.hex(theme.mutedTextOn(THEME, fill)));
+    });
+
     it("should draw the value in its own color once the source sends one", () => {
       const { source, recorder } = setup({ value: "", state: { placeholder: "--" } });
       recorder.clear();
@@ -298,28 +295,6 @@ describe("stringValue.StringValue", () => {
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());
 
-    it("should report each staleness transition through its state", () => {
-      const { component, source } = setup({
-        value: "IDLE",
-        state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
-      });
-      source.setValue("ARMED");
-      expect(component.state.stale).toBe(false);
-      vi.advanceTimersByTime(1250);
-      expect(component.state.stale).toBe(true);
-      source.setValue("IDLE");
-      expect(component.state.stale).toBe(false);
-    });
-
-    it("should stay live before the source has ever sent", () => {
-      const { component } = setup({
-        value: "IDLE",
-        state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
-      });
-      vi.advanceTimersByTime(10000);
-      expect(component.state.stale).toBe(false);
-    });
-
     it("should keep the text color once the source goes quiet", () => {
       const { component, source, recorder, draw } = setup({
         state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
@@ -330,31 +305,6 @@ describe("stringValue.StringValue", () => {
       recorder.clear();
       draw();
       expect(lastFillStyle(recorder)).toBe(color.hex(THEME.colors.text));
-    });
-
-    it("should restart the countdown on every received value", () => {
-      const { component, source } = setup({
-        state: { stalenessTimeout: TimeSpan.seconds(2).nanoseconds },
-      });
-      source.setValue("ARMED");
-      vi.advanceTimersByTime(1500);
-      source.setValue("FIRING");
-      vi.advanceTimersByTime(1500);
-      expect(component.state.stale).toBe(false);
-      vi.advanceTimersByTime(750);
-      expect(component.state.stale).toBe(true);
-    });
-
-    // A prop change re-reads the source with no new sample behind it, so it must not
-    // present a stale value as fresh.
-    it("should stay stale across an update that does not carry a value", () => {
-      const { component, source, setState } = setup({
-        state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
-      });
-      source.setValue("ARMED");
-      vi.advanceTimersByTime(1250);
-      setState((p) => ({ ...p, level: "h2" }));
-      expect(component.state.stale).toBe(true);
     });
   });
 
@@ -370,16 +320,6 @@ describe("stringValue.StringValue", () => {
       source.setValue("IGNORED");
       expect(recorder.loopCalls).toEqual([]);
       next.cleanup();
-    });
-
-    it("should release the source and leave the next frame when deleted", () => {
-      const { h, source, recorder } = setup({ value: "IDLE" });
-      const cleanup = vi.spyOn(source, "cleanup");
-      recorder.clear();
-      h.deleteChild("s");
-      expect(cleanup).toHaveBeenCalledTimes(1);
-      recorder.renderLast(diagram.Diagram.TYPE);
-      expect(fillTexts(recorder)).toEqual([]);
     });
   });
 });

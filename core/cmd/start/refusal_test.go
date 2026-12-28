@@ -19,15 +19,16 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	. "github.com/synnaxlabs/x/testutil"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -39,7 +40,11 @@ func storeArgon2idUser(ctx context.Context, dir string, unreadable bool) {
 	GinkgoHelper()
 	layer := MustSucceed(storage.OpenLayer(
 		ctx,
-		storage.LayerConfig{Dirname: dir, Version: version.Get()},
+		storage.LayerConfig{
+			Dirname:     dir,
+			Version:     version.Get(),
+			LogFileSize: LogFileSize,
+		},
 	))
 	secretsKey := MustSucceed(secret.LoadEncryptionKey(
 		alamos.Instrumentation{},
@@ -100,11 +105,7 @@ func runWithArgon2idUser(
 		viper.Set(start.FlagFIPS, *fips)
 	}
 
-	core, logs := observer.New(zapcore.InfoLevel)
-	logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-		ZapLogger: zap.New(core),
-	}))
-	ins := alamos.New("start", alamos.WithLogger(logger))
+	ins, logs := ObservedInstrumentation(zapcore.InfoLevel)
 	cfg := MustSucceed(start.GetCoreConfigFromViper(ins, ""))
 	second := MustSucceed(start.New(append([]start.CoreConfig{cfg}, cfgs...)...))
 	errs = runCore(ctx, second)

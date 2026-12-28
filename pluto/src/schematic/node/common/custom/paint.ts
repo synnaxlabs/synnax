@@ -11,12 +11,17 @@ import type { color as clientColor, enumeration, schematic } from "@synnaxlabs/c
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { bounds, color } from "@synnaxlabs/x";
+import { color } from "@synnaxlabs/x";
 
 import { Color } from "@/color";
 import { Enumeration } from "@/enumeration";
-import { AT_REST, isValve } from "@/schematic/node/common/custom/builtin";
-import { Options } from "@/schematic/node/common/options";
+import { isValve } from "@/schematic/node/common/custom/builtin";
+import {
+  applies,
+  drawn,
+  matched,
+  type Readings,
+} from "@/schematic/node/common/custom/state";
 
 /** Paint is the stroke, fill, and visibility that one look gives a set of shapes. */
 export interface Paint {
@@ -27,17 +32,9 @@ export interface Paint {
   hidden?: boolean;
 }
 
-/**
- * StateValues is the value of every state of a symbol, or the value of each state by
- * its key. A state with no value in the map has no source, and a NaN value is a source
- * with no data. Both read the default entry, or the lower bound of a number state.
- */
-export type StateValues = number | ReadonlyMap<string, number>;
-
 /** PaintContext holds what a look needs to resolve its colors. */
-export interface PaintContext {
-  /** value is the value of the states of the symbol. */
-  value: StateValues;
+interface PaintContext {
+  readings: Readings;
   resolve: (ref: clientColor.Ref) => color.Color | undefined;
   enumerations: ReadonlyMap<enumeration.Key, enumeration.Enumeration>;
   /** nodeColor is the color that `node` paint draws. */
@@ -102,38 +99,6 @@ const banded = (
   field === "stroke" ||
   (builtin && (type === "entry" || type === "node" || type === "color"));
 
-/**
- * @returns the value of the state after its match. A number state with no value, or a
- * NaN value, reads its lower bound. An enumeration state with no value, or a NaN value,
- * reads its default entry, which needs no match.
- */
-export const matched = (state: schematic.symbol.State, value: StateValues): number => {
-  const v = typeof value === "number" ? value : value.get(state.key);
-  if (v == null || Number.isNaN(v))
-    return state.type === "enumeration" ? state.default : state.bounds.lower;
-  if (state.type !== "enumeration" || state.match.type === "exact") return v;
-  const { lower, upper } = state.match.bounds;
-  return v >= lower && v < upper ? 1 : 0;
-};
-
-/**
- * @returns the value that state draws at value. Driven equipment whose channel has no
- * data draws at rest, in the looks of its rest entry. Any other state draws its match.
- */
-export const drawn = (state: schematic.symbol.State, value: StateValues): number => {
-  const rest =
-    state.type === "enumeration" && state.enumeration != null
-      ? AT_REST.get(state.enumeration)
-      : undefined;
-  const v = typeof value === "number" ? value : value.get(state.key);
-  return rest != null && v != null && Number.isNaN(v) ? rest : matched(state, value);
-};
-
-// sourced says whether state has a source in value. A number is the value of every
-// state.
-const sourced = (state: schematic.symbol.State, value: StateValues): boolean =>
-  typeof value === "number" || value.has(state.key);
-
 const entryColor = (
   state: schematic.symbol.State | undefined,
   ctx: PaintContext,
@@ -144,7 +109,7 @@ const entryColor = (
     state.enumeration == null
       ? []
       : (ctx.enumerations.get(state.enumeration)?.entries ?? []);
-  const value = drawn(state, ctx.value);
+  const value = drawn(state, ctx.readings.get(state.key)?.value);
   const entry =
     entries.find((e) => e.value === value) ??
     entries.find((e) => e.value === state.default);
@@ -152,11 +117,11 @@ const entryColor = (
   return own ?? ctx.defaultEntryColor;
 };
 
-// The detail lines of built-in symbols draw contrast at 90% opacity. The steep ramp
-// matches --pluto-symbol-contrast.
+// The detail lines of built-in symbols draw contrast at 90% opacity. The switch from
+// white to black matches --pluto-symbol-contrast.
 const contrastColor = (c: color.Color): color.Color => {
   const [l] = color.oklch(c);
-  return color.fromOKLCH([bounds.clamp(bounds.DECIMAL, (0.6 - l) * 100), 0, 0, 0.9]);
+  return color.fromOKLCH([l < 0.6 ? 1 : 0, 0, 0, 0.9]);
 };
 
 const baseColor = (
@@ -198,20 +163,6 @@ const resolvePaint = (
   return show(field, paint.type);
 };
 
-/**
- * @returns whether look applies when the states of a symbol are at value. A look on a
- * state that states lacks never applies.
- */
-export const applies = (
-  look: schematic.symbol.Look,
-  states: ReadonlyMap<string, schematic.symbol.State>,
-  value: StateValues,
-): boolean => {
-  if (look.when == null) return true;
-  const state = states.get(look.when.state);
-  return state != null && look.when.values.includes(drawn(state, value));
-};
-
 /** StatelessParams is what a drawing knows about one of its states. */
 export interface StatelessParams {
   /** builtin marks a drawing that ships with Pluto. */
@@ -224,8 +175,8 @@ export interface StatelessParams {
 
 /**
  * @returns whether a drawing shows no state for state: the state of a built-in valve
- * with no source and no default that its node sets. Such a valve draws hollow in its
- * color, whatever color its default entry has.
+ * with no source and no default that its node sets. Such a valve draws in its color,
+ * with only its medium, whatever color its default entry has.
  */
 export const isStateless = (
   state: schematic.symbol.State,
@@ -245,7 +196,7 @@ const statelessOf = (
     states.flatMap((s) =>
       isStateless(s, {
         builtin,
-        sourced: sourced(s, ctx.value),
+        sourced: ctx.readings.has(s.key),
         defaulted: ctx.defaulted?.has(s.key) === true,
       })
         ? [s.key]
@@ -273,7 +224,7 @@ const resolveLooks = (
     .filter(
       (look) =>
         (look.when == null || !stateless.has(look.when.state)) &&
-        applies(look, states, ctx.value),
+        applies(look, states, ctx.readings),
     )
     .map((look) => ({
       part: look.part,
@@ -283,8 +234,8 @@ const resolveLooks = (
     }));
 };
 
-// resolvePaints returns the paints of spec at ctx.value as band shows them, in the
-// order that they apply.
+// resolvePaints returns the paints of spec as band shows them, in the order that they
+// apply.
 const resolvePaints = (
   spec: schematic.symbol.Spec,
   ctx: PaintContext,
@@ -318,14 +269,14 @@ const enumerationKeys = (
   );
 
 /**
- * @returns the context that resolves the looks of spec, with no value, or undefined
+ * @returns the context that resolves the looks of spec, with no readings, or undefined
  * while the enumerations of its states load. An entry with no color draws nodeColor,
  * else the theme gray. An enumeration that fails to load gives its entries no color.
  */
 const usePaintContext = (
   spec: Pick<schematic.symbol.Spec, "states"> | undefined,
   nodeColor?: color.Crude,
-): Omit<PaintContext, "value"> | undefined => {
+): Omit<PaintContext, "readings"> | undefined => {
   const resolve = Color.useResolve();
   const t = Theming.use();
   const enumerations = useEnumerations(spec);
@@ -351,56 +302,40 @@ const useEnumerations = (
   return new Map((res.variant === "success" ? res.data : []).map((e) => [e.key, e]));
 };
 
-/**
- * @returns whether a state that has a value in value and a loaded enumeration finds no
- * entry of that enumeration after its match. It is false while the enumerations load.
- */
-export const useUnmatched = (
-  spec: Pick<schematic.symbol.Spec, "states"> | undefined,
-  value: StateValues,
-): boolean => {
-  const enumerations = useEnumerations(spec);
-  if (spec == null || enumerations == null || typeof value === "number") return false;
-  return spec.states.some((state) => {
-    if (state.type !== "enumeration" || state.enumeration == null) return false;
-    if (!value.has(state.key)) return false;
-    const loaded = enumerations.get(state.enumeration);
-    if (loaded == null) return false;
-    const v = matched(state, value);
-    return !loaded.entries.some((e) => e.value === v);
-  });
-};
-
-/** What a readout of a state shows. */
-export interface EntryNames {
-  /**
-   * The name of the entry that the value selects, or null when none matches. Blank with
-   * no state, with no data, and while the enumeration loads.
-   */
-  name: string | null;
-  /** The names of every entry of the enumeration. Empty while it loads. */
-  names: string[];
+/** Found is what the reading of an enumeration state finds in its enumeration. */
+export interface Found {
+  /** enumeration is absent on a state that has none, or when it fails to load. */
+  enumeration?: enumeration.Enumeration;
+  /** entry is the entry that the value selects, or null when no entry matches. It is
+   * absent while the state has no data. */
+  entry?: enumeration.Entry | null;
 }
 
-const NO_NAMES: EntryNames = { name: "", names: [] };
-
-/** Returns the names that the enumeration of state gives a readout. */
-export const useEntryNames = (
-  state: schematic.symbol.State | undefined,
-  value: StateValues,
-): EntryNames => {
-  const enumerations = useEnumerations(state == null ? undefined : { states: [state] });
-  if (state?.type !== "enumeration" || enumerations == null) return NO_NAMES;
-  const entries =
-    (state.enumeration == null
-      ? undefined
-      : enumerations.get(state.enumeration)?.entries) ?? [];
-  const names = entries.map(Options.optionName);
-  const v = typeof value === "number" ? value : value.get(state.key);
-  if (v == null || Number.isNaN(v)) return { name: "", names };
-  const selected = matched(state, value);
-  const entry = entries.find((e) => e.value === selected);
-  return { name: entry == null ? null : Options.optionName(entry), names };
+/**
+ * @returns what each enumeration state of spec finds, by the key of the state. It is
+ * empty while the enumerations load.
+ */
+export const useEntries = (
+  spec: Pick<schematic.symbol.Spec, "states"> | undefined,
+  readings: Readings,
+): ReadonlyMap<string, Found> => {
+  const enumerations = useEnumerations(spec);
+  const found = new Map<string, Found>();
+  if (spec == null || enumerations == null) return found;
+  for (const state of spec.states) {
+    if (state.type !== "enumeration") continue;
+    const own =
+      state.enumeration == null ? undefined : enumerations.get(state.enumeration);
+    const value = readings.get(state.key)?.value ?? NaN;
+    if (Number.isNaN(value)) {
+      found.set(state.key, { enumeration: own });
+      continue;
+    }
+    const v = matched(state, value);
+    const entry = own?.entries.find((e) => e.value === v) ?? null;
+    found.set(state.key, { enumeration: own, entry });
+  }
+  return found;
 };
 
 const NO_PAINTS: Paint[] = [];
@@ -413,7 +348,7 @@ export interface UsePaintsParams {
   nodeColor?: color.Crude;
   /**
    * builtin marks a drawing that ships with Pluto. It bands its entry, node, and color
-   * fills, and a valve with no source draws hollow unless its node sets its default.
+   * fills, and a valve with no source shows no state unless its node sets its default.
    */
   builtin?: boolean;
   /** defaulted holds the keys of the states whose node sets their default. */
@@ -421,13 +356,13 @@ export interface UsePaintsParams {
 }
 
 /**
- * @returns the paints of spec at value as the theme shows them, kept equal across
+ * @returns the paints of spec at readings as the theme shows them, kept equal across
  * renders until a color that they draw changes, or none while spec loads. It loads the
  * enumerations of the states and the named colors.
  */
 export const usePaints = (
   spec: schematic.symbol.Spec | undefined,
-  value: StateValues,
+  readings: Readings,
   { nodeColor, builtin = false, defaulted }: UsePaintsParams = {},
 ): Paint[] => {
   const ctx = usePaintContext(spec, nodeColor);
@@ -435,6 +370,6 @@ export const usePaints = (
   return useMemoDeepEqual(
     spec == null || ctx == null
       ? NO_PAINTS
-      : resolvePaints(spec, { ...ctx, value, defaulted }, { theme: t, builtin }),
+      : resolvePaints(spec, { ...ctx, readings, defaulted }, { theme: t, builtin }),
   );
 };

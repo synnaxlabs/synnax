@@ -20,6 +20,7 @@ import { Tooltip as Base } from "@synnaxlabs/lyra/tooltip";
 import { type destructor, primitive, strings, TimeSpan } from "@synnaxlabs/x";
 import {
   createContext,
+  type PropsWithChildren,
   type ReactElement,
   type ReactNode,
   use,
@@ -39,27 +40,41 @@ export const ReadoutText = ({ label }: { label: string }): ReactElement => (
   </Text.Text>
 );
 
-/**
- * Hides the hover tooltip of a schematic. The schematic gives it, and it returns a
- * destructor that shows the tooltip again.
- */
-export type Hide = () => destructor.Destructor;
+// hide hides the hover tooltip, and returns a destructor that shows it again.
+const HideContext = createContext<(() => destructor.Destructor) | null>(null);
+HideContext.displayName = "Tooltip.HideContext";
 
-/** Gives the nodes of a schematic the {@link Hide} of its hover tooltip. */
-export const HideProvider = createContext<Hide | null>(null);
-HideProvider.displayName = "Tooltip.HideProvider";
+const HiddenContext = createContext(false);
+HiddenContext.displayName = "Tooltip.HiddenContext";
+
+/** Provider lets the parts of a schematic hide its hover tooltip. */
+export const Provider = ({ children }: PropsWithChildren): ReactElement => {
+  const [hiders, setHiders] = useState(0);
+  const hide = (): destructor.Destructor => {
+    setHiders((n) => n + 1);
+    return () => setHiders((n) => n - 1);
+  };
+  return (
+    <HideContext value={hide}>
+      <HiddenContext value={hiders > 0}>{children}</HiddenContext>
+    </HideContext>
+  );
+};
 
 /**
  * Hides the hover tooltip of the schematic around the caller while hidden is true, such
  * as while a node shows a menu where the tooltip would cover it.
  */
 export const useHidden = (hidden: boolean): void => {
-  const hide = use(HideProvider);
+  const hide = use(HideContext);
   useEffect(() => {
     if (!hidden || hide == null) return;
     return hide();
   }, [hidden, hide]);
 };
+
+/** useIsHidden returns whether a part of the schematic hides its hover tooltip. */
+export const useIsHidden = (): boolean => use(HiddenContext);
 
 export interface PanelProps {
   anchor: HTMLElement;
@@ -90,7 +105,6 @@ const FIELD_ROWS: { field: Field; label?: string }[] = [
 const SPAN_FIELDS = new Set<Field>(["onClickDelay", "stalenessTimeout"]);
 
 const kindIcon = (ch: channel.Channel): Icon.FC | null => {
-  if (ch.isIndex) return Icon.Time;
   if (ch.calculated) return Icon.Calculation;
   if (ch.virtual) return Icon.Virtual;
   return null;
@@ -131,7 +145,7 @@ const FrameDivider = (): ReactElement => (
 // channel with no known sample, such as a command channel that stores nothing, has no
 // age to show.
 const SampleAge = ({ channel }: SampleAgeProps): ReactElement | null => {
-  const time = LatestSample.use({ channel });
+  const time = LatestSample.use({ channel })?.time;
   // The hook counts on the local clock, so the stamp moves by the measured skew.
   const { clockSkew } = Synnax.useConnectionStatus().details;
   const since = Telem.Text.useTimeSpanSince(time?.add(clockSkew) ?? 0).toString(

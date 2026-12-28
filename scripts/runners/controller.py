@@ -142,7 +142,7 @@ from gate import (
     DRAIN_TIMEOUT,
     GATE_CMD,
     GATE_ENABLED,
-    GATE_ENABLED_INDEX,
+    GATE_ENABLED_TIME,
     GATE_LOG,
     Gate,
 )
@@ -152,9 +152,9 @@ from jobs import Jobs
 from log import Log
 from logins import SEAT_ROLE, Logins
 from pools import (
-    POOL_INDEX,
+    POOL_TIME,
     POOLS,
-    WAIT_INDEX,
+    WAIT_TIME,
     PoolReport,
     count_channels,
     pool_counts,
@@ -162,13 +162,13 @@ from pools import (
     pool_waits,
     wait_channels,
 )
-from publisher import Publisher, on_change
+from publisher import Publisher, Stamped, on_change
 from registry import RunnerRegistry
 from reruns import STATE_FILE as RERUNS_FILE, Reruns
 from scaler import (
     SCALER_CMD,
     SCALER_ENABLED,
-    SCALER_ENABLED_INDEX,
+    SCALER_ENABLED_TIME,
     SCALER_LOG,
     START_GRACE,
     Scaler,
@@ -178,8 +178,8 @@ from subscription import Subscription
 from uptime import Uptime
 from webhook import Webhook
 
-GH_INDEX = "gh_time"
-EC2_INDEX = "ec2_time"
+GH_TIME = "gh_time"
+EC2_TIME = "ec2_time"
 HEARTBEAT = "runner_controller_heartbeat"
 LOG = "runner_controller_log"
 WEBHOOK_PORT = 9091
@@ -260,12 +260,7 @@ class Controller:
         self.webhook = webhook
         self.reruns = reruns
         self.pool = ThreadPoolExecutor(8)
-        self.gh_index = channels.index(GH_INDEX)
-        self.ec2_index = channels.index(EC2_INDEX)
-        self.pools_index = channels.index(POOL_INDEX)
-        self.waits_index = channels.index(WAIT_INDEX)
         self.known: set[str] = set()
-        self.cost_index = channels.index(QUERY_TIME)
         # What the writer carries, so a fetch that adds a type retargets first.
         self.cost_channels: set[str] = set()
         self.uptime = Uptime(client=client, channels=channels, report=log.error)
@@ -328,15 +323,15 @@ class Controller:
             for r, v in instance_status(self.known, found=found).items()
         }
         self.uptime.update(states, found=found, now=now)
-        frame = on_change(GH_INDEX, last=self.last_gh, current=values, now=now) or {}
-        frame |= (
-            on_change(EC2_INDEX, last=self.last_ec2, current=ec2_values, now=now) or {}
-        )
+        samples = [
+            *on_change(GH_TIME, last=self.last_gh, current=values, now=now),
+            *on_change(EC2_TIME, last=self.last_ec2, current=ec2_values, now=now),
+        ]
         if cost:
             self.cost_pending = cost
         if self.cost_pending:
-            frame |= {QUERY_TIME: now, **self.cost_pending}
-        if frame and self.status.write(frame):
+            samples.append(Stamped(QUERY_TIME, at=now, values=self.cost_pending))
+        if samples and self.status.write_stamped(samples):
             self.last_gh, self.last_ec2, self.cost_pending = values, ec2_values, {}
         self.events.write(events)
         self.gate.step(self.known)
@@ -399,32 +394,22 @@ class Controller:
         self.known = self.runners.snapshot()
         cost = self.cost.channels()
         self.cost_channels = set(cost)
-        self.channels.data(index=self.gh_index, channels=gh_channels(self.known))
-        self.channels.data(index=self.cost_index, channels=cost)
+        groups = {
+            GH_TIME: gh_channels(self.known),
+            EC2_TIME: ec2_channels(self.known),
+            QUERY_TIME: cost,
+            POOL_TIME: count_channels(),
+            WAIT_TIME: wait_channels(),
+        }
+        for time, channels in groups.items():
+            self.channels.timed(time, channels=channels)
         for name, expression in self.cost.calculated(found).items():
             self.channels.calculated(name, expression=expression)
         self.uptime.retarget(self.known)
-        self.channels.data(index=self.ec2_index, channels=ec2_channels(self.known))
-        self.channels.data(index=self.pools_index, channels=count_channels())
-        self.channels.data(index=self.waits_index, channels=wait_channels())
         for name in command_channels(self.known):
-            index = self.channels.index(f"{name}_time")
-            self.channels.data(index=index, channels={name: sy.DataType.BOOLEAN})
+            self.channels.timed(f"{name}_time", channels={name: sy.DataType.BOOLEAN})
         self.channels.agent(self.known)
-        self.status.retarget(
-            [
-                GH_INDEX,
-                *gh_channels(self.known),
-                EC2_INDEX,
-                *ec2_channels(self.known),
-                QUERY_TIME,
-                *cost,
-                POOL_INDEX,
-                *count_channels(),
-                WAIT_INDEX,
-                *wait_channels(),
-            ]
-        )
+        self.status.retarget_timed(groups)
         self.events.retarget(self.known)
 
     def reset(self) -> None:
@@ -537,10 +522,7 @@ def main() -> None:
         client=client, channels=channels, name=HEARTBEAT, value=health.healthy
     )
     channels.virtual(SCALER_CMD, data_type=sy.DataType.BOOLEAN)
-    channels.data(
-        index=channels.index(f"{GATE_CMD}_time"),
-        channels={GATE_CMD: sy.DataType.BOOLEAN},
-    )
+    channels.timed(f"{GATE_CMD}_time", channels={GATE_CMD: sy.DataType.BOOLEAN})
     gate = Gate(
         client=client,
         channels=channels,
@@ -567,7 +549,7 @@ def main() -> None:
                 channels=channels,
                 name=SCALER_ENABLED,
                 value=lambda: scaler.enabled,
-                index=SCALER_ENABLED_INDEX,
+                time=SCALER_ENABLED_TIME,
             ),
             "scaler",
         ),
@@ -578,7 +560,7 @@ def main() -> None:
                 channels=channels,
                 name=GATE_ENABLED,
                 value=lambda: gate.enabled,
-                index=GATE_ENABLED_INDEX,
+                time=GATE_ENABLED_TIME,
             ),
             "gate",
         ),

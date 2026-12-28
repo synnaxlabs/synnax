@@ -1,0 +1,96 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+###############################################################################
+# libplctag BUILD Configuration
+#
+# This builds libplctag from source for Windows, macOS, Linux, and NI Linux Real-Time.
+# Synnax uses it under the Mozilla Public License 2.0 (libplctag/LICENSE-1.MPL).
+###############################################################################
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_python//python:py_binary.bzl", "py_binary")
+load("//vendor/open62541:codegen.bzl", "generate")
+
+# Version header - generated from upstream template
+genrule(
+    name = "generate_version_h",
+    srcs = ["libplctag/src/libplctag/lib/version.h.in"],
+    outs = ["generated/libplctag/lib/version.h"],
+    cmd = """
+sed -e 's/@libplctag_VERSION_MAJOR@/2/g' \
+    -e 's/@libplctag_VERSION_MINOR@/7/g' \
+    -e 's/@libplctag_VERSION_PATCH@/3/g' \
+    -e 's/@VERSION@/2.7.3/g' \
+    $(execpath libplctag/src/libplctag/lib/version.h.in) > $@
+""",
+)
+
+py_binary(
+    name = "patch",
+    srcs = ["patch.py"],
+)
+
+generate(
+    name = "eip_cip",
+    srcs = ["libplctag/src/libplctag/protocols/ab/eip_cip.c"],
+    outs = ["src_patched/eip_cip.c"],
+    arguments = [
+        "$(execpath libplctag/src/libplctag/protocols/ab/eip_cip.c)",
+        "{out}",
+    ],
+    stem = "eip_cip.c",
+    tool = ":patch",
+)
+
+cc_library(
+    name = "libplctag",
+    srcs = glob(
+        [
+            "libplctag/src/libplctag/**/*.c",
+            "libplctag/src/libplctag/**/*.h",
+            "libplctag/src/platform/*.c",
+            "libplctag/src/utils/*.c",
+            "libplctag/src/utils/*.h",
+        ],
+        exclude = [
+            "libplctag/src/libplctag/lib/libplctag.h",
+            "libplctag/src/libplctag/protocols/ab/eip_cip.c",
+        ],
+    ) + [
+        "src_patched/eip_cip.c",
+        ":generate_version_h",
+    ] + select({
+        "@platforms//os:windows": glob(["libplctag/src/platform/windows/*"]),
+        "//conditions:default": glob(["libplctag/src/platform/posix/*"]),
+    }),
+    hdrs = ["libplctag/src/libplctag/lib/libplctag.h"],
+    copts = select({
+        "@platforms//os:windows": [
+            "/Ivendor/libplctag/libplctag/src/platform/windows",
+        ],
+        "//conditions:default": [
+            "-Ivendor/libplctag/libplctag/src/platform/posix",
+        ],
+    }),
+    defines = ["LIBPLCTAG_STATIC=1"],
+    includes = [
+        "generated",
+        "libplctag/src",
+    ],
+    linkopts = select({
+        "@platforms//os:windows": ["ws2_32.lib"],
+        "//conditions:default": ["-lpthread"],
+    }),
+    local_defines = select({
+        "@platforms//os:linux": ["_GNU_SOURCE"],
+        "//conditions:default": [],
+    }),
+    visibility = ["//visibility:public"],
+)

@@ -12,7 +12,6 @@ from examples.modbus import ModbusSim
 
 import synnax as sy
 from framework import wait
-from framework.utils import create_time_index
 from tests.driver.outage_case import (
     Fault,
     ModbusOutageCase,
@@ -68,8 +67,7 @@ class _OutageData(ModbusOutageCase):
             (MODBUS, sy.DataType.UINT8),
             (COPY, sy.DataType.UINT8),
         ):
-            index = create_time_index(self.core, f"{name}_time")
-            self.core.channels.create(name=name, data_type=data_type, index=index.key)
+            self.core.channels.create(name=name, data_type=data_type)
 
     def run(self) -> None:
         device = self.core.modbus.servers.create(
@@ -120,8 +118,8 @@ class _OutageData(ModbusOutageCase):
 
         def check() -> None:
             for channel in (COUNTER, MODBUS, COPY):
-                frame = self.core.read(window, [f"{channel}_time", channel])
-                times = frame[f"{channel}_time"].to_numpy()
+                frame = self.core.read(window, [channel])
+                times = frame.time(channel).to_numpy()
                 if channel == COUNTER:
                     counts = frame[channel].to_numpy().astype(np.int64)
                     missing[channel] = check_run(channel, times, counts, outage=outage)

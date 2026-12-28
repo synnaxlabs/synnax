@@ -24,6 +24,8 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
+	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -87,24 +89,29 @@ type waitDB struct {
 	samples int
 	clock   *timetestutil.Clock
 	db      *cesium.DB
-	stop    func()
-	nudges  int
-	mu      sync.Mutex
-	errs    []error
+	// taken sees the heads of the last open.
+	taken  *heads
+	stop   func()
+	nudges int
+	mu     sync.Mutex
+	errs   []error
 }
 
 func (w *waitDB) open(ctx context.Context) {
 	GinkgoHelper()
+	watch, taken := watchHeads()
+	w.taken = taken
 	w.db = MustSucceed(cesium.Open(
 		ctx,
 		"",
+		watch,
 		cesium.WithFS(w.fs),
 		heldIdentity(w.fs),
 		cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 		cesium.WithLogFileSize(8*log.MinDeleteReserve),
 		cesium.WithFileSizeCap(1),
 		cesium.WithClock(w.clock),
-		cesium.WithGCConfig(cesium.GCConfig{Threshold: 0.1, Rate: w.rate}),
+		cesium.WithGCConfig(rewrite.GCConfig{Threshold: 0.1, Rate: w.rate}),
 		cesium.WithErrorHandler(func(err error) {
 			w.mu.Lock()
 			w.errs = append(w.errs, err)
@@ -162,12 +169,7 @@ func (w *waitDB) write(ctx context.Context, commits ...int) {
 
 func (w *waitDB) read(ctx context.Context) []float64 {
 	GinkgoHelper()
-	fr := MustSucceed(w.db.Read(ctx, telem.TimeRangeMax, waitData))
-	out := make([]float64, 0, 4*waitSamples)
-	for _, s := range fr.Get(waitData).Series {
-		out = append(out, s.Unmarshal[float64]()...)
-	}
-	return out
+	return readValues[float64](ctx, w.db, waitData)
 }
 
 // nudge commits one sample to the nudge channel, so the live log holds an entry and a
@@ -176,31 +178,26 @@ func (w *waitDB) nudge(ctx context.Context) {
 	GinkgoHelper()
 	w.nudges++
 	stamp := telem.TimeStamp(10_000+w.nudges) * telem.SecondTS
-	wr := MustSucceed(w.db.OpenWriter(ctx, cesium.WriterConfig{
-		Channels: []cesium.ChannelKey{waitNudge},
-		Clock:    waitNudge,
-		Start:    stamp,
-		Types:    testutil.Types(waitChannels...),
-	}))
-	MustSucceed2(wr.Write(ctx, telem.MultiFrame(
-		[]cesium.ChannelKey{waitNudge},
-		[]telem.Series{telem.NewSeries([]telem.TimeStamp{stamp})},
-	), nil))
-	MustSucceed2(wr.Commit(ctx, nil))
-	Expect(wr.Close(ctx)).To(Succeed())
+	Expect(commitOn(
+		ctx, w.db, waitNudge, stamp, testutil.Types(waitChannels...),
+		telem.MultiFrame(
+			[]cesium.ChannelKey{waitNudge},
+			[]telem.Series{telem.NewSeries([]telem.TimeStamp{stamp})},
+		),
+	)).To(Succeed())
 }
 
-// switchHead moves the clock past the switch interval after a nudge, and waits for a
-// new head. A rewrite that waits on its rate across it does not go on.
+// switchHead moves the clock past the switch interval after a nudge, and waits until
+// the state takes the parts of a new head. A rewrite that waits on its rate across it
+// does not go on.
 func (w *waitDB) switchHead(ctx context.Context) {
 	GinkgoHelper()
 	// A switch that a clock move asked for while the log held no entry goes on at the
 	// nudge, so the head that it writes counts as new.
-	before := waitNewest(w.disk)
+	before := w.taken.count()
 	w.nudge(ctx)
 	w.clock.Advance(25 * time.Hour)
-	Eventually(func() uint64 { return waitNewest(w.disk) }).
-		Should(BeNumerically(">", before))
+	Eventually(w.taken.count).Should(BeNumerically(">", before))
 }
 
 // drain moves the clock until every rewrite ends and the files of the dead segments
@@ -269,11 +266,22 @@ func waitSegments(files map[string]int64) int {
 
 // waitNewest returns the generation of the newest head that reads whole.
 func waitNewest(fs xfs.FS) uint64 {
+	newest, _ := readNewest(fs)
+	return newest
+}
+
+// readNewest returns the generation and the state of the newest head that reads whole,
+// or a nil state when none does. The DB can remove a head once it writes a newer one,
+// so the state comes from the same read that found the head.
+func readNewest(fs xfs.FS) (uint64, *state.Snapshot) {
 	entries, err := fs.List("")
 	if err != nil {
-		return 0
+		return 0, nil
 	}
-	var newest uint64
+	var (
+		newest uint64
+		snap   *state.Snapshot
+	)
 	for _, e := range entries {
 		hex, ok := strings.CutSuffix(e.Name(), ".head")
 		if !ok {
@@ -283,11 +291,11 @@ func waitNewest(fs xfs.FS) uint64 {
 		if err != nil || g <= newest {
 			continue
 		}
-		if _, _, err = checkpoint.Read(fs, g); err == nil {
-			newest = g
+		if _, s, err := checkpoint.Read(fs, g); err == nil {
+			newest, snap = g, s
 		}
 	}
-	return newest
+	return newest, snap
 }
 
 // openWaiting opens a DB with three commits, where the rewrite of the data segment of
@@ -300,7 +308,7 @@ func openWaiting(ctx context.Context) (*waitDB, map[string]int64) {
 	w := &waitDB{
 		disk:  disk,
 		fs:    disk,
-		rate:  rewriteFast,
+		rate:  unpaced,
 		clock: timetestutil.NewClock(time.Unix(1_000_000, 0)),
 	}
 	w.open(ctx)

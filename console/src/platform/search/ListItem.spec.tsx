@@ -20,7 +20,7 @@ const taskStatus = (
   status.create<ReturnType<typeof task.statusDetailsZ>>({
     variant,
     message: "Starting task",
-    details: { running, cmd: "", configHash: "", rack: 0 },
+    details: { running, cmd: "", configHash: "" },
   });
 
 const summaryOf = (s: task.Payload["status"]): string | null =>

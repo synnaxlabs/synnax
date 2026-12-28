@@ -36,7 +36,7 @@ var _ = Describe("FieldProcessor", func() {
 		item := req.Resolutions.MustGet("test.Item")
 		form, ok := item.Form.(resolution.StructForm)
 		Expect(ok).To(BeTrue())
-		f := MustBeOk(form.Field(field))
+		f := MustBeOK(form.Field(field))
 		fp := &json.FieldProcessor{
 			Includes:   mgr,
 			FilePath:   item.FilePath,

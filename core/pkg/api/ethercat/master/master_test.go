@@ -10,6 +10,7 @@
 package master_test
 
 import (
+	"context"
 	"strconv"
 	"uuid"
 
@@ -60,15 +61,7 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any master, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, testutil.Writes(), masterType, statusType)
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionUpdate},
-			r.ResourceID(),
-		)
+		testutil.GrantWrites(ctx, db, svc, u, masterType, r.ResourceID())
 	}
 	retrieveMaster := func(ctx SpecContext, key master.Key) master.Master {
 		GinkgoHelper()
@@ -87,14 +80,7 @@ var _ = Describe("Service", func() {
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionRetrieve},
-			masterType,
-		)
+		testutil.GrantRetrieve(ctx, db, svc, u, masterType)
 	}
 	createMaster := func(ctx SpecContext, overrides ...func(*master.Master)) master.Master {
 		GinkgoHelper()
@@ -140,6 +126,24 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItRenamesIfTaken(func(
+			ctx context.Context, name string, renameIfTaken bool,
+		) (string, error) {
+			testutil.GrantWrites(
+				ctx, db, svc, u, masterType, svc.Rack.EmbeddedKey.ResourceID(),
+			)
+			record := newMaster()
+			record.Key, record.Name = uuid.Nil(), name
+			res, err := create(testutil.AuthedCtx(ctx, u), apimaster.CreateRequest{
+				Masters:       []master.Master{record},
+				RenameIfTaken: renameIfTaken,
+			})
+			if err != nil {
+				return "", err
+			}
+			return res.Masters[0].Name, nil
+		})
+
 		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(

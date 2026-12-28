@@ -48,16 +48,21 @@ std::pair<Writer, x::errors::Error> Client::open_writer(
     if (!net_writer->send(req).ok()) net_writer->close_send();
     auto [res, res_exc] = net_writer->receive();
     auto writer = Writer(std::move(net_writer), cfg, std::move(codec));
-    if (res_exc || cfg.time_groups.empty()) return {std::move(writer), res_exc};
-    const auto groups = cfg.time_groups.size();
+    writer.opened_subject_key = res.subject_key();
+    const bool sourced = cfg.time_of != 0;
+    if (res_exc || (cfg.time_groups.empty() && !sourced))
+        return {std::move(writer), res_exc};
+    const auto groups = sourced ? 1 : cfg.time_groups.size();
     const auto clocks = static_cast<std::size_t>(res.clocks_size());
     if (clocks != groups) {
         auto err = writer.close(
             x::errors::Error(
                 x::errors::VALIDATION,
-                "the writer declares " + std::to_string(groups) +
-                    " time groups, but the Core sent " + std::to_string(clocks) +
-                    " clocks. A Core older than this client cannot take time groups"
+                "the writer declares " +
+                    (sourced ? "time_of" : std::to_string(groups) + " time groups") +
+                    ", but the Core sent " + std::to_string(clocks) +
+                    " clocks. A Core older than this client cannot take " +
+                    (sourced ? "time_of" : "time groups")
             )
         );
         return {std::move(writer), err};
@@ -125,6 +130,7 @@ x::errors::Error WriterConfig::to_proto(grpc::framer::WriterConfig *f) const {
     auto &types = *f->mutable_data_types();
     for (const auto &[key, dt]: this->data_types)
         types[key] = dt.name();
+    f->set_skips_late(static_cast<bool>(this->on_late));
     return x::errors::NIL;
 }
 
@@ -150,10 +156,28 @@ std::pair<CommitResult, x::errors::Error> Writer::commit_result() {
     return {CommitResult::from_proto(res), x::errors::NIL};
 }
 
+LateSamples LateSamples::from_proto(const grpc::framer::LateSamples &pb) {
+    return LateSamples{
+        .clock = pb.clock(),
+        .keys = {pb.keys().begin(), pb.keys().end()},
+        .samples = pb.samples(),
+        .stamp = x::telem::Timestamp(pb.stamp()),
+        .last = x::telem::Timestamp(pb.last()),
+        .outcome = static_cast<LateOutcome>(pb.outcome()),
+    };
+}
+
+void Writer::report_late(const grpc::framer::WriterResponse &res) const {
+    if (!this->cfg.on_late) return;
+    for (const auto &late: res.late())
+        this->cfg.on_late(LateSamples::from_proto(late));
+}
+
 CommitResult CommitResult::from_proto(const grpc::framer::WriterResponse &res) {
     return CommitResult{
         .end = x::telem::Timestamp(res.end()),
         .authorized = !res.unauthorized(),
+        .unsaved = res.unsaved(),
     };
 }
 
@@ -214,6 +238,7 @@ x::errors::Error Writer::close(const x::errors::Error &err) {
                                                                  : recv_err;
         else
             this->end_err = x::errors::Error(res.error());
+        this->report_late(res);
     }
     this->close_err = this->end_err;
     return this->close_err.skip(WRITER_CLOSED);
@@ -223,6 +248,7 @@ void Writer::wait() {
     std::lock_guard lock(*this->recv_mu);
     grpc::framer::WriterResponse res;
     while (!this->end_err && this->stream->read(res)) {
+        this->report_late(res);
         this->end_err = x::errors::Error(res.error());
         if (this->end_err) {
             this->pending->failed.store(true, std::memory_order_release);
@@ -289,6 +315,7 @@ Writer::exec(grpc::framer::WriterRequest &req, const bool ack) {
             read_lock.unlock();
             return {res, this->close(res_err)};
         }
+        this->report_late(res);
         if (auto err = x::errors::Error(res.error())) {
             read_lock.unlock();
             return {res, this->close(err)};

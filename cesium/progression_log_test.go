@@ -15,13 +15,12 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strconv"
-	"strings"
-	"sync"
 	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -37,8 +36,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 		checked   bool
 		db        *cesium.DB
 		stop      func()
-		errsMu    sync.Mutex
-		errs      []error
+		errs      *errorLog
 		idx, data cesium.ChannelKey
 	)
 	BeforeEach(func() {
@@ -49,12 +47,8 @@ var _ = Describe("Progressions on the pointer log", func() {
 		opts := []cesium.Option{
 			cesium.WithFS(fs),
 			heldIdentity(fs),
-			cesium.WithGCConfig(cesium.GCConfig{Rate: rate}),
-			cesium.WithErrorHandler(func(err error) {
-				errsMu.Lock()
-				defer errsMu.Unlock()
-				errs = append(errs, err)
-			}),
+			cesium.WithGCConfig(rewrite.GCConfig{Rate: rate}),
+			errs.handler(),
 		}
 		if checked {
 			opts = append(opts, cesium.WithReadsChecked())
@@ -68,13 +62,8 @@ var _ = Describe("Progressions on the pointer log", func() {
 		Expect(db.Close(ctx)).To(Succeed())
 		open(ctx)
 	}
-	reported := func() []error {
-		errsMu.Lock()
-		defer errsMu.Unlock()
-		return slices.Clone(errs)
-	}
 	BeforeEach(func() {
-		mem, rate, checked, errs = xfs.NewMem(), 1<<30, false, nil
+		mem, rate, checked, errs = xfs.NewMem(), 1<<30, false, &errorLog{}
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		fs = countFS{
 			FS:      mem,
@@ -88,15 +77,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 	})
 	// files returns the sizes of the segment files of key.
 	files := func(key cesium.ChannelKey) func() []int64 {
-		return func() []int64 {
-			var out []int64
-			for _, e := range MustSucceed(mem.List(strconv.FormatUint(uint64(key), 10))) {
-				if strings.HasSuffix(e.Name(), ".seg") {
-					out = append(out, e.Size())
-				}
-			}
-			return out
-		}
+		return func() []int64 { return segmentSizes(mem, key) }
 	}
 	// fill writes stamps to the clock and their positions to data, per stamps a write,
 	// and leaves the segments open.
@@ -132,24 +113,16 @@ var _ = Describe("Progressions on the pointer log", func() {
 		GinkgoHelper()
 		keys := []cesium.ChannelKey{idx, data}
 		last := stamps[len(stamps)-1] + (1<<22)*telem.SecondTS
-		w := MustSucceed(db.OpenWriter(
-			ctx,
-			cesium.WriterConfig{
-				Channels: keys,
-				Clock:    idx,
-				Start:    last,
-				Types:    testutil.Types(withIndex(idx, data, telem.Int64T)...),
-			},
-		))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(
-			keys,
-			[]telem.Series{
-				telem.NewSeries([]telem.TimeStamp{last}),
-				telem.NewSeries([]int64{-1}),
-			},
-		), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
+		Expect(commitOn(
+			ctx, db, idx, last, testutil.Types(withIndex(idx, data, telem.Int64T)...),
+			telem.MultiFrame(
+				keys,
+				[]telem.Series{
+					telem.NewSeries([]telem.TimeStamp{last}),
+					telem.NewSeries([]int64{-1}),
+				},
+			),
+		)).To(Succeed())
 	}
 	// write writes stamps as fill does, and seals their segments.
 	write := func(ctx context.Context, stamps []telem.TimeStamp, per int) {
@@ -255,7 +228,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 				reopen(ctx)
 				_, v, _ = read(ctx, stamps[20_000].Range(stamps[20_100]))
 				Expect(v).To(Equal(want))
-				Expect(reported()).To(BeEmpty())
+				Expect(errs.sent()).To(BeEmpty())
 			})
 
 			It("Should encode a clock with a dead middle range, and read it as before",
@@ -283,7 +256,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 					_, v, _ = read(ctx, stamps[9_990].Range(stamps[30_010]))
 					Expect(v).To(HaveLen(20))
 					Expect(v[10]).To(BeEquivalentTo(30_000))
-					Expect(reported()).To(BeEmpty())
+					Expect(errs.sent()).To(BeEmpty())
 				})
 
 			It(
@@ -311,7 +284,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 					Eventually(files(idx)).Should(Equal([]int64{8}))
 					_, v, _ = read(ctx, telem.TimeRangeMax)
 					Expect(v).To(Equal([]int64{-1}))
-					Expect(reported()).To(BeEmpty())
+					Expect(errs.sent()).To(BeEmpty())
 				},
 			)
 		})
@@ -336,7 +309,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 		Eventually(files(data)).Should(ContainElement(int64(65_540)))
 		Expect(fs.reads.Load()).To(BeZero())
 		Expect(files(idx)()).To(Equal(before))
-		Expect(reported()).To(BeEmpty())
+		Expect(errs.sent()).To(BeEmpty())
 	})
 
 	// writeHalf writes the stamps of irregular, deletes the middle half of them from
@@ -370,7 +343,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 		Expect(s).To(Equal(s1))
 		Expect(v).To(Equal(v1))
 		Expect(a).To(Equal(a1))
-		Expect(reported()).To(BeEmpty())
+		Expect(errs.sent()).To(BeEmpty())
 	})
 
 	It(
@@ -395,7 +368,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 			Eventually(files(data)).Should(ContainElement(int64(65_540)))
 			Expect(fs.creates.Load()).To(BeEquivalentTo(5))
 			Expect(files(idx)()).To(kept)
-			Expect(reported()).To(BeEmpty())
+			Expect(errs.sent()).To(BeEmpty())
 		},
 	)
 })

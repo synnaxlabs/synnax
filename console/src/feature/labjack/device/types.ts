@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, rack } from "@synnaxlabs/client";
+import { type channel, type labjack, rack } from "@synnaxlabs/client";
 import { bounds, type record } from "@synnaxlabs/x";
 
 import type { Device } from "@/platform/device";
@@ -29,6 +29,13 @@ export const T8_MODEL = "LJM_dtT8";
 export type T8Model = typeof T8_MODEL;
 
 export type Model = T4Model | T7Model | T8Model;
+
+/** The model of each model name in the typed device table. */
+export const MODELS: Record<labjack.device.Model, Model> = {
+  t4: T4_MODEL,
+  t7: T7_MODEL,
+  t8: T8_MODEL,
+};
 
 /** A connector on an accessory board, such as X3 of a Mux80. */
 export interface Connector {

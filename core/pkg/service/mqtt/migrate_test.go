@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -34,6 +35,7 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -45,7 +47,6 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("ReadMigration", func() {
@@ -90,6 +91,9 @@ var _ = Describe("ReadMigration", func() {
 				DB:          db,
 				ImEx:        imex.NewService(),
 				Enumeration: enumerations,
+				Scale: MustOpen(
+					scale.OpenService(ctx, scale.ServiceConfig{DB: db}),
+				),
 			}))
 			roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
 			racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
@@ -103,13 +107,11 @@ var _ = Describe("ReadMigration", func() {
 				db,
 				secret.ServiceConfig{EncryptionKey: secret.NewEncryptionKey()},
 			)
-			core, logs := observer.New(zapcore.WarnLevel)
+			ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 			groups := channeltestutil.OpenGroups(ctx, db)
 			MustOpen(mqtt.OpenService(ctx, mqtt.ServiceConfig{
-				Instrumentation: alamos.New("test", alamos.WithLogger(MustSucceed(
-					alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
-				))),
-				DB: db,
+				Instrumentation: ins,
+				DB:              db,
 				Channel: MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 					Channel: node.Channel,
 					TS:      node.Storage.TS,
@@ -150,7 +152,7 @@ var _ = Describe("ReadMigration", func() {
 				ctx,
 				db,
 				enumerations,
-				MustBeOk(p, ok).Fields[0],
+				MustBeOK(p, ok).Fields[0],
 				"Tank: level",
 				enumeration.Entry{Value: 1, Name: "LOW"},
 				enumeration.Entry{Value: 2, Name: "HIGH"},
@@ -230,7 +232,8 @@ var _ = Describe("ICDMigration", func() {
 
 	It("Should move the staged targets of each config into an ICD named after its task",
 		func(ctx SpecContext) {
-			key := stage(ctx, "Valves")
+			name := uuid.New().String()
+			key := stage(ctx, name)
 			Expect(run(ctx)).To(Succeed())
 			Expect(asked).To(Equal([][]uuid.UUID{{key}}))
 			Expect(db.Get(v3.StagedTargetsKVKey(key))).Error().
@@ -246,7 +249,7 @@ var _ = Describe("ICDMigration", func() {
 				Where(icd.MatchKeys(plain.ICD)).
 				Entry(&ic).
 				Exec(ctx, db)).To(Succeed())
-			Expect(ic.Name).To(Equal("Valves"))
+			Expect(ic.Name).To(Equal(name))
 			Expect(ic.Messages).To(HaveLen(1))
 			Expect(ic.Messages[0].Name).To(Equal("plant/valve/set"))
 		},
@@ -272,7 +275,7 @@ var _ = Describe("ICDMigration", func() {
 			ctx,
 			db,
 			enumerationSvc,
-			MustBeOk(p, ok).Fields[0],
+			MustBeOK(p, ok).Fields[0],
 			"Valves: value",
 			enumeration.Entry{Value: 1, Name: "OPEN"},
 			enumeration.Entry{Value: 0, Name: "SHUT"},

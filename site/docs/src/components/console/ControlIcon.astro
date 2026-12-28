@@ -1,0 +1,72 @@
+---
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { Icon } from "@synnaxlabs/lyra/icon";
+
+interface Props {
+    variant:
+        | "yours"
+        | "yours-absolute"
+        | "automation"
+        | "automation-absolute"
+        | "person"
+        | "free";
+}
+
+const { variant } = Astro.props;
+const Glyph = variant.startsWith("automation") ? Icon.Code : Icon.User;
+---
+
+<span class:list={["control-icon", `control-icon--${variant}`]}>
+    {variant !== "free" && (
+        <Glyph style={{ width: "12px", height: "12px", color: "inherit" }} />
+    )}
+</span>
+
+<style>
+    .control-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+        width: 20px;
+        height: 20px;
+        border: 1px solid var(--pluto-gray-l6);
+        border-radius: var(--pluto-border-radius-small);
+        background: var(--pluto-gray-l1);
+        vertical-align: middle;
+    }
+
+    .control-icon--yours {
+        border-color: transparent;
+        background: transparent;
+        color: var(--pluto-primary-z);
+    }
+
+    .control-icon--yours-absolute {
+        border-color: var(--pluto-primary-z);
+        background: var(--pluto-primary-z);
+        color: var(--pluto-text-on-primary);
+    }
+
+    .control-icon--automation {
+        color: var(--pluto-secondary-z);
+    }
+
+    .control-icon--automation-absolute {
+        border-color: var(--pluto-secondary-z);
+        background: var(--pluto-secondary-z);
+        color: var(--pluto-gray-l0);
+    }
+
+    .control-icon--person {
+        color: var(--pluto-warning-z);
+    }
+</style>

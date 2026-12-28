@@ -29,6 +29,16 @@ func (cb *CommandBinding) Patch(c patch.Cursor) error {
 func (cb *CommandBinding) PatchKey() string { return cb.Key }
 
 // Patch applies the path action at c, which is not done, to the value.
+func (csc *ControlStateConfig) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "hidden":
+		return patch.Value(&csc.Hidden, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
 func (e *Edge) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "z_index":
@@ -72,10 +82,6 @@ func (lc *LabelConfig) Patch(c patch.Cursor) error {
 	case "level":
 		return patch.Defaulted(&lc.Level, c.Next(), func(def *LabelConfig) {
 			lc.Level = def.Level
-		})
-	case "orientation":
-		return patch.Defaulted(&lc.Orientation, c.Next(), func(def *LabelConfig) {
-			lc.Orientation = def.Orientation
 		})
 	case "direction":
 		return patch.Defaulted(&lc.Direction, c.Next(), func(def *LabelConfig) {
@@ -123,12 +129,22 @@ func (n *Node) Patch(c patch.Cursor) error {
 func (n *Node) PatchKey() string { return n.Key }
 
 // Patch applies the path action at c, which is not done, to the value.
+func (p *Places) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "items":
+		return patch.Value(&p.Items, c.Next())
+	case "sides":
+		return patch.Value(&p.Sides, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
 func (rc *ReadoutConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "hidden":
 		return patch.OptionalValue(&rc.Hidden, c.Next())
-	case "orientation":
-		return patch.OptionalValue(&rc.Orientation, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -1050,6 +1066,13 @@ func (bnc *BoxNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&bnc.LabeledConfig.Orientation, c.Next(), func(def *BoxNodeConfig) {
 			bnc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
 		})
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&bnc.LabeledConfig.Places, c, func(def *BoxNodeConfig) {
+				bnc.LabeledConfig.Places = def.LabeledConfig.Places
+			})
+		}
+		return bnc.LabeledConfig.Places.Patch(c)
 	case "stroke_color":
 		if c = c.Next(); c.Done() || bnc.StrokeColor == nil {
 			return patch.OptionalValue(&bnc.StrokeColor, c)
@@ -1091,44 +1114,51 @@ func (bnc *ButtonNodeConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "label":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&bnc.LabeledConfig.Label, c, func(def *ButtonNodeConfig) {
-				bnc.LabeledConfig.Label = def.LabeledConfig.Label
+			return patch.Defaulted(&bnc.ButtonSymbolConfig.LabeledConfig.Label, c, func(def *ButtonNodeConfig) {
+				bnc.ButtonSymbolConfig.LabeledConfig.Label = def.ButtonSymbolConfig.LabeledConfig.Label
 			})
 		}
-		return bnc.LabeledConfig.Label.Patch(c)
+		return bnc.ButtonSymbolConfig.LabeledConfig.Label.Patch(c)
 	case "orientation":
-		return patch.Defaulted(&bnc.LabeledConfig.Orientation, c.Next(), func(def *ButtonNodeConfig) {
-			bnc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
+		return patch.Defaulted(&bnc.ButtonSymbolConfig.LabeledConfig.Orientation, c.Next(), func(def *ButtonNodeConfig) {
+			bnc.ButtonSymbolConfig.LabeledConfig.Orientation = def.ButtonSymbolConfig.LabeledConfig.Orientation
 		})
-	case "size":
-		return patch.Defaulted(&bnc.Size, c.Next(), func(def *ButtonNodeConfig) {
-			bnc.Size = def.Size
-		})
-	case "on_click_delay":
-		return patch.Value(&bnc.OnClickDelay, c.Next())
-	case "command_channel":
-		return patch.Value(&bnc.CommandChannel, c.Next())
-	case "mode":
-		return patch.Defaulted(&bnc.Mode, c.Next(), func(def *ButtonNodeConfig) {
-			bnc.Mode = def.Mode
-		})
-	case "fill_color":
-		if c = c.Next(); c.Done() || bnc.FillColor == nil {
-			return patch.OptionalValue(&bnc.FillColor, c)
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&bnc.ButtonSymbolConfig.LabeledConfig.Places, c, func(def *ButtonNodeConfig) {
+				bnc.ButtonSymbolConfig.LabeledConfig.Places = def.ButtonSymbolConfig.LabeledConfig.Places
+			})
 		}
-		next := *bnc.FillColor
+		return bnc.ButtonSymbolConfig.LabeledConfig.Places.Patch(c)
+	case "command_channel":
+		return patch.Value(&bnc.ButtonSymbolConfig.ButtonConfig.CommandConfig.CommandChannel, c.Next())
+	case "on_click_delay":
+		return patch.Value(&bnc.ButtonSymbolConfig.ButtonConfig.CommandConfig.OnClickDelay, c.Next())
+	case "fill_color":
+		if c = c.Next(); c.Done() || bnc.ButtonSymbolConfig.ButtonConfig.CommandConfig.FillColor == nil {
+			return patch.OptionalValue(&bnc.ButtonSymbolConfig.ButtonConfig.CommandConfig.FillColor, c)
+		}
+		next := *bnc.ButtonSymbolConfig.ButtonConfig.CommandConfig.FillColor
 		if err := next.Patch(c); err != nil {
 			return err
 		}
-		bnc.FillColor = &next
+		bnc.ButtonSymbolConfig.ButtonConfig.CommandConfig.FillColor = &next
 		return nil
+	case "mode":
+		return patch.Defaulted(&bnc.ButtonSymbolConfig.ButtonConfig.Mode, c.Next(), func(def *ButtonNodeConfig) {
+			bnc.ButtonSymbolConfig.ButtonConfig.Mode = def.ButtonSymbolConfig.ButtonConfig.Mode
+		})
+	case "size":
+		return patch.Defaulted(&bnc.ButtonSymbolConfig.Size, c.Next(), func(def *ButtonNodeConfig) {
+			bnc.ButtonSymbolConfig.Size = def.ButtonSymbolConfig.Size
+		})
 	case "control":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&bnc.Control, c, func(def *ButtonNodeConfig) {
-				bnc.Control = def.Control
+			return patch.Defaulted(&bnc.ButtonSymbolConfig.Control, c, func(def *ButtonNodeConfig) {
+				bnc.ButtonSymbolConfig.Control = def.ButtonSymbolConfig.Control
 			})
 		}
-		return bnc.Control.Patch(c)
+		return bnc.ButtonSymbolConfig.Control.Patch(c)
 	default:
 		return c.UnknownField()
 	}
@@ -1148,6 +1178,13 @@ func (cnc *CircleNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&cnc.LabeledConfig.Orientation, c.Next(), func(def *CircleNodeConfig) {
 			cnc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
 		})
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&cnc.LabeledConfig.Places, c, func(def *CircleNodeConfig) {
+				cnc.LabeledConfig.Places = def.LabeledConfig.Places
+			})
+		}
+		return cnc.LabeledConfig.Places.Patch(c)
 	case "radius":
 		return patch.Defaulted(&cnc.Radius, c.Next(), func(def *CircleNodeConfig) {
 			cnc.Radius = def.Radius
@@ -1184,57 +1221,64 @@ func (gnc *GaugeNodeConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "label":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&gnc.LabeledConfig.Label, c, func(def *GaugeNodeConfig) {
-				gnc.LabeledConfig.Label = def.LabeledConfig.Label
+			return patch.Defaulted(&gnc.GaugeSymbolConfig.LabeledConfig.Label, c, func(def *GaugeNodeConfig) {
+				gnc.GaugeSymbolConfig.LabeledConfig.Label = def.GaugeSymbolConfig.LabeledConfig.Label
 			})
 		}
-		return gnc.LabeledConfig.Label.Patch(c)
+		return gnc.GaugeSymbolConfig.LabeledConfig.Label.Patch(c)
 	case "orientation":
-		return patch.Defaulted(&gnc.LabeledConfig.Orientation, c.Next(), func(def *GaugeNodeConfig) {
-			gnc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
+		return patch.Defaulted(&gnc.GaugeSymbolConfig.LabeledConfig.Orientation, c.Next(), func(def *GaugeNodeConfig) {
+			gnc.GaugeSymbolConfig.LabeledConfig.Orientation = def.GaugeSymbolConfig.LabeledConfig.Orientation
 		})
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&gnc.GaugeSymbolConfig.LabeledConfig.Places, c, func(def *GaugeNodeConfig) {
+				gnc.GaugeSymbolConfig.LabeledConfig.Places = def.GaugeSymbolConfig.LabeledConfig.Places
+			})
+		}
+		return gnc.GaugeSymbolConfig.LabeledConfig.Places.Patch(c)
 	case "channel":
-		return patch.Value(&gnc.NumericTelemConfig.Channel, c.Next())
+		return patch.Value(&gnc.GaugeSymbolConfig.NumericTelemConfig.Channel, c.Next())
 	case "rolling_average":
-		return patch.Defaulted(&gnc.NumericTelemConfig.RollingAverage, c.Next(), func(def *GaugeNodeConfig) {
-			gnc.NumericTelemConfig.RollingAverage = def.NumericTelemConfig.RollingAverage
+		return patch.Defaulted(&gnc.GaugeSymbolConfig.NumericTelemConfig.RollingAverage, c.Next(), func(def *GaugeNodeConfig) {
+			gnc.GaugeSymbolConfig.NumericTelemConfig.RollingAverage = def.GaugeSymbolConfig.NumericTelemConfig.RollingAverage
 		})
 	case "precision":
-		return patch.OptionalValue(&gnc.NumericTelemConfig.Precision, c.Next())
+		return patch.OptionalValue(&gnc.GaugeSymbolConfig.NumericTelemConfig.Precision, c.Next())
 	case "notation":
-		return patch.Defaulted(&gnc.NumericTelemConfig.Notation, c.Next(), func(def *GaugeNodeConfig) {
-			gnc.NumericTelemConfig.Notation = def.NumericTelemConfig.Notation
+		return patch.Defaulted(&gnc.GaugeSymbolConfig.NumericTelemConfig.Notation, c.Next(), func(def *GaugeNodeConfig) {
+			gnc.GaugeSymbolConfig.NumericTelemConfig.Notation = def.GaugeSymbolConfig.NumericTelemConfig.Notation
 		})
 	case "staleness_timeout":
-		return patch.Defaulted(&gnc.StalenessConfig.StalenessTimeout, c.Next(), func(def *GaugeNodeConfig) {
-			gnc.StalenessConfig.StalenessTimeout = def.StalenessConfig.StalenessTimeout
+		return patch.Defaulted(&gnc.GaugeSymbolConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *GaugeNodeConfig) {
+			gnc.GaugeSymbolConfig.StalenessConfig.StalenessTimeout = def.GaugeSymbolConfig.StalenessConfig.StalenessTimeout
 		})
 	case "stroke_color":
-		if c = c.Next(); c.Done() || gnc.StrokeColor == nil {
-			return patch.OptionalValue(&gnc.StrokeColor, c)
+		if c = c.Next(); c.Done() || gnc.GaugeSymbolConfig.StrokeColor == nil {
+			return patch.OptionalValue(&gnc.GaugeSymbolConfig.StrokeColor, c)
 		}
-		next := *gnc.StrokeColor
+		next := *gnc.GaugeSymbolConfig.StrokeColor
 		if err := next.Patch(c); err != nil {
 			return err
 		}
-		gnc.StrokeColor = &next
+		gnc.GaugeSymbolConfig.StrokeColor = &next
 		return nil
 	case "bounds":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&gnc.Bounds, c, func(def *GaugeNodeConfig) {
-				gnc.Bounds = def.Bounds
+			return patch.Defaulted(&gnc.GaugeSymbolConfig.Bounds, c, func(def *GaugeNodeConfig) {
+				gnc.GaugeSymbolConfig.Bounds = def.GaugeSymbolConfig.Bounds
 			})
 		}
-		return gnc.Bounds.Patch(c)
+		return gnc.GaugeSymbolConfig.Bounds.Patch(c)
 	case "bar_width":
-		return patch.Defaulted(&gnc.BarWidth, c.Next(), func(def *GaugeNodeConfig) {
-			gnc.BarWidth = def.BarWidth
+		return patch.Defaulted(&gnc.GaugeSymbolConfig.BarWidth, c.Next(), func(def *GaugeNodeConfig) {
+			gnc.GaugeSymbolConfig.BarWidth = def.GaugeSymbolConfig.BarWidth
 		})
 	case "units":
-		return patch.Value(&gnc.Units, c.Next())
+		return patch.Value(&gnc.GaugeSymbolConfig.Units, c.Next())
 	case "level":
-		return patch.Defaulted(&gnc.Level, c.Next(), func(def *GaugeNodeConfig) {
-			gnc.Level = def.Level
+		return patch.Defaulted(&gnc.GaugeSymbolConfig.Level, c.Next(), func(def *GaugeNodeConfig) {
+			gnc.GaugeSymbolConfig.Level = def.GaugeSymbolConfig.Level
 		})
 	default:
 		return c.UnknownField()
@@ -1246,59 +1290,66 @@ func (inc *InputNodeConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "label":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&inc.LabeledConfig.Label, c, func(def *InputNodeConfig) {
-				inc.LabeledConfig.Label = def.LabeledConfig.Label
+			return patch.Defaulted(&inc.InputSymbolConfig.LabeledConfig.Label, c, func(def *InputNodeConfig) {
+				inc.InputSymbolConfig.LabeledConfig.Label = def.InputSymbolConfig.LabeledConfig.Label
 			})
 		}
-		return inc.LabeledConfig.Label.Patch(c)
+		return inc.InputSymbolConfig.LabeledConfig.Label.Patch(c)
 	case "orientation":
-		return patch.Defaulted(&inc.LabeledConfig.Orientation, c.Next(), func(def *InputNodeConfig) {
-			inc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
+		return patch.Defaulted(&inc.InputSymbolConfig.LabeledConfig.Orientation, c.Next(), func(def *InputNodeConfig) {
+			inc.InputSymbolConfig.LabeledConfig.Orientation = def.InputSymbolConfig.LabeledConfig.Orientation
 		})
-	case "staleness_timeout":
-		return patch.Defaulted(&inc.StalenessConfig.StalenessTimeout, c.Next(), func(def *InputNodeConfig) {
-			inc.StalenessConfig.StalenessTimeout = def.StalenessConfig.StalenessTimeout
-		})
-	case "size":
-		return patch.Defaulted(&inc.Size, c.Next(), func(def *InputNodeConfig) {
-			inc.Size = def.Size
-		})
-	case "command_channel":
-		return patch.Value(&inc.CommandChannel, c.Next())
-	case "state_channel":
-		return patch.Value(&inc.StateChannel, c.Next())
-	case "dimensions":
+	case "places":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&inc.Dimensions, c, func(def *InputNodeConfig) {
-				inc.Dimensions = def.Dimensions
+			return patch.Defaulted(&inc.InputSymbolConfig.LabeledConfig.Places, c, func(def *InputNodeConfig) {
+				inc.InputSymbolConfig.LabeledConfig.Places = def.InputSymbolConfig.LabeledConfig.Places
 			})
 		}
-		return inc.Dimensions.Patch(c)
+		return inc.InputSymbolConfig.LabeledConfig.Places.Patch(c)
+	case "command_channel":
+		return patch.Value(&inc.InputSymbolConfig.SettableConfig.CommandConfig.CommandChannel, c.Next())
+	case "on_click_delay":
+		return patch.Value(&inc.InputSymbolConfig.SettableConfig.CommandConfig.OnClickDelay, c.Next())
 	case "fill_color":
-		if c = c.Next(); c.Done() || inc.FillColor == nil {
-			return patch.OptionalValue(&inc.FillColor, c)
+		if c = c.Next(); c.Done() || inc.InputSymbolConfig.SettableConfig.CommandConfig.FillColor == nil {
+			return patch.OptionalValue(&inc.InputSymbolConfig.SettableConfig.CommandConfig.FillColor, c)
 		}
-		next := *inc.FillColor
+		next := *inc.InputSymbolConfig.SettableConfig.CommandConfig.FillColor
 		if err := next.Patch(c); err != nil {
 			return err
 		}
-		inc.FillColor = &next
+		inc.InputSymbolConfig.SettableConfig.CommandConfig.FillColor = &next
 		return nil
-	case "disabled":
-		return patch.Value(&inc.Disabled, c.Next())
-	case "inline_size":
-		return patch.Defaulted(&inc.InlineSize, c.Next(), func(def *InputNodeConfig) {
-			inc.InlineSize = def.InlineSize
+	case "staleness_timeout":
+		return patch.Defaulted(&inc.InputSymbolConfig.SettableConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *InputNodeConfig) {
+			inc.InputSymbolConfig.SettableConfig.StalenessConfig.StalenessTimeout = def.InputSymbolConfig.SettableConfig.StalenessConfig.StalenessTimeout
 		})
-	case "on_click_delay":
-		return patch.Value(&inc.OnClickDelay, c.Next())
-	case "control":
+	case "state_channel":
+		return patch.Value(&inc.InputSymbolConfig.SettableConfig.StateChannel, c.Next())
+	case "disabled":
+		return patch.Value(&inc.InputSymbolConfig.Disabled, c.Next())
+	case "size":
+		return patch.Defaulted(&inc.InputSymbolConfig.Size, c.Next(), func(def *InputNodeConfig) {
+			inc.InputSymbolConfig.Size = def.InputSymbolConfig.Size
+		})
+	case "dimensions":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&inc.Control, c, func(def *InputNodeConfig) {
-				inc.Control = def.Control
+			return patch.Defaulted(&inc.InputSymbolConfig.Dimensions, c, func(def *InputNodeConfig) {
+				inc.InputSymbolConfig.Dimensions = def.InputSymbolConfig.Dimensions
 			})
 		}
-		return inc.Control.Patch(c)
+		return inc.InputSymbolConfig.Dimensions.Patch(c)
+	case "control":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&inc.InputSymbolConfig.Control, c, func(def *InputNodeConfig) {
+				inc.InputSymbolConfig.Control = def.InputSymbolConfig.Control
+			})
+		}
+		return inc.InputSymbolConfig.Control.Patch(c)
+	case "inline_size":
+		return patch.Defaulted(&inc.InputSymbolConfig.InlineSize, c.Next(), func(def *InputNodeConfig) {
+			inc.InputSymbolConfig.InlineSize = def.InputSymbolConfig.InlineSize
+		})
 	default:
 		return c.UnknownField()
 	}
@@ -1354,6 +1405,13 @@ func (oprnc *OffPageReferenceNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&oprnc.LabeledConfig.Orientation, c.Next(), func(def *OffPageReferenceNodeConfig) {
 			oprnc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
 		})
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&oprnc.LabeledConfig.Places, c, func(def *OffPageReferenceNodeConfig) {
+				oprnc.LabeledConfig.Places = def.LabeledConfig.Places
+			})
+		}
+		return oprnc.LabeledConfig.Places.Patch(c)
 	case "fill_color":
 		if c = c.Next(); c.Done() || oprnc.FillColor == nil {
 			return patch.OptionalValue(&oprnc.FillColor, c)
@@ -1392,6 +1450,13 @@ func (pnc *PolygonNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&pnc.LabeledConfig.Orientation, c.Next(), func(def *PolygonNodeConfig) {
 			pnc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
 		})
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&pnc.LabeledConfig.Places, c, func(def *PolygonNodeConfig) {
+				pnc.LabeledConfig.Places = def.LabeledConfig.Places
+			})
+		}
+		return pnc.LabeledConfig.Places.Patch(c)
 	case "num_sides":
 		return patch.Defaulted(&pnc.NumSides, c.Next(), func(def *PolygonNodeConfig) {
 			pnc.NumSides = def.NumSides
@@ -1436,54 +1501,61 @@ func (snc *SelectNodeConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "label":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&snc.LabeledConfig.Label, c, func(def *SelectNodeConfig) {
-				snc.LabeledConfig.Label = def.LabeledConfig.Label
+			return patch.Defaulted(&snc.SelectSymbolConfig.LabeledConfig.Label, c, func(def *SelectNodeConfig) {
+				snc.SelectSymbolConfig.LabeledConfig.Label = def.SelectSymbolConfig.LabeledConfig.Label
 			})
 		}
-		return snc.LabeledConfig.Label.Patch(c)
+		return snc.SelectSymbolConfig.LabeledConfig.Label.Patch(c)
 	case "orientation":
-		return patch.Defaulted(&snc.LabeledConfig.Orientation, c.Next(), func(def *SelectNodeConfig) {
-			snc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
+		return patch.Defaulted(&snc.SelectSymbolConfig.LabeledConfig.Orientation, c.Next(), func(def *SelectNodeConfig) {
+			snc.SelectSymbolConfig.LabeledConfig.Orientation = def.SelectSymbolConfig.LabeledConfig.Orientation
 		})
-	case "staleness_timeout":
-		return patch.Defaulted(&snc.StalenessConfig.StalenessTimeout, c.Next(), func(def *SelectNodeConfig) {
-			snc.StalenessConfig.StalenessTimeout = def.StalenessConfig.StalenessTimeout
-		})
-	case "size":
-		return patch.Defaulted(&snc.Size, c.Next(), func(def *SelectNodeConfig) {
-			snc.Size = def.Size
-		})
-	case "command_channel":
-		return patch.Value(&snc.CommandChannel, c.Next())
-	case "state_channel":
-		return patch.Value(&snc.StateChannel, c.Next())
-	case "fill_color":
-		if c = c.Next(); c.Done() || snc.FillColor == nil {
-			return patch.OptionalValue(&snc.FillColor, c)
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&snc.SelectSymbolConfig.LabeledConfig.Places, c, func(def *SelectNodeConfig) {
+				snc.SelectSymbolConfig.LabeledConfig.Places = def.SelectSymbolConfig.LabeledConfig.Places
+			})
 		}
-		next := *snc.FillColor
+		return snc.SelectSymbolConfig.LabeledConfig.Places.Patch(c)
+	case "command_channel":
+		return patch.Value(&snc.SelectSymbolConfig.SelectConfig.SettableConfig.CommandConfig.CommandChannel, c.Next())
+	case "on_click_delay":
+		return patch.Value(&snc.SelectSymbolConfig.SelectConfig.SettableConfig.CommandConfig.OnClickDelay, c.Next())
+	case "fill_color":
+		if c = c.Next(); c.Done() || snc.SelectSymbolConfig.SelectConfig.SettableConfig.CommandConfig.FillColor == nil {
+			return patch.OptionalValue(&snc.SelectSymbolConfig.SelectConfig.SettableConfig.CommandConfig.FillColor, c)
+		}
+		next := *snc.SelectSymbolConfig.SelectConfig.SettableConfig.CommandConfig.FillColor
 		if err := next.Patch(c); err != nil {
 			return err
 		}
-		snc.FillColor = &next
+		snc.SelectSymbolConfig.SelectConfig.SettableConfig.CommandConfig.FillColor = &next
 		return nil
-	case "enumeration":
-		return patch.OptionalValue(&snc.Enumeration, c.Next())
-	case "inline_size":
-		return patch.Defaulted(&snc.InlineSize, c.Next(), func(def *SelectNodeConfig) {
-			snc.InlineSize = def.InlineSize
+	case "staleness_timeout":
+		return patch.Defaulted(&snc.SelectSymbolConfig.SelectConfig.SettableConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *SelectNodeConfig) {
+			snc.SelectSymbolConfig.SelectConfig.SettableConfig.StalenessConfig.StalenessTimeout = def.SelectSymbolConfig.SelectConfig.SettableConfig.StalenessConfig.StalenessTimeout
 		})
+	case "state_channel":
+		return patch.Value(&snc.SelectSymbolConfig.SelectConfig.SettableConfig.StateChannel, c.Next())
+	case "enumeration":
+		return patch.OptionalValue(&snc.SelectSymbolConfig.SelectConfig.Enumeration, c.Next())
 	case "disabled":
-		return patch.Value(&snc.Disabled, c.Next())
-	case "on_click_delay":
-		return patch.Value(&snc.OnClickDelay, c.Next())
+		return patch.Value(&snc.SelectSymbolConfig.Disabled, c.Next())
+	case "size":
+		return patch.Defaulted(&snc.SelectSymbolConfig.Size, c.Next(), func(def *SelectNodeConfig) {
+			snc.SelectSymbolConfig.Size = def.SelectSymbolConfig.Size
+		})
 	case "control":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&snc.Control, c, func(def *SelectNodeConfig) {
-				snc.Control = def.Control
+			return patch.Defaulted(&snc.SelectSymbolConfig.Control, c, func(def *SelectNodeConfig) {
+				snc.SelectSymbolConfig.Control = def.SelectSymbolConfig.Control
 			})
 		}
-		return snc.Control.Patch(c)
+		return snc.SelectSymbolConfig.Control.Patch(c)
+	case "inline_size":
+		return patch.Defaulted(&snc.SelectSymbolConfig.InlineSize, c.Next(), func(def *SelectNodeConfig) {
+			snc.SelectSymbolConfig.InlineSize = def.SelectSymbolConfig.InlineSize
+		})
 	default:
 		return c.UnknownField()
 	}
@@ -1503,6 +1575,13 @@ func (snc *ScaleNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&snc.LabeledConfig.Orientation, c.Next(), func(def *ScaleNodeConfig) {
 			snc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
 		})
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&snc.LabeledConfig.Places, c, func(def *ScaleNodeConfig) {
+				snc.LabeledConfig.Places = def.LabeledConfig.Places
+			})
+		}
+		return snc.LabeledConfig.Places.Patch(c)
 	case "channel":
 		return patch.Value(&snc.ScaleIndicatorConfig.NumericTelemConfig.Channel, c.Next())
 	case "rolling_average":
@@ -1593,61 +1672,68 @@ func (snc *SetpointNodeConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "label":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&snc.LabeledConfig.Label, c, func(def *SetpointNodeConfig) {
-				snc.LabeledConfig.Label = def.LabeledConfig.Label
+			return patch.Defaulted(&snc.SetpointSymbolConfig.LabeledConfig.Label, c, func(def *SetpointNodeConfig) {
+				snc.SetpointSymbolConfig.LabeledConfig.Label = def.SetpointSymbolConfig.LabeledConfig.Label
 			})
 		}
-		return snc.LabeledConfig.Label.Patch(c)
+		return snc.SetpointSymbolConfig.LabeledConfig.Label.Patch(c)
 	case "orientation":
-		return patch.Defaulted(&snc.LabeledConfig.Orientation, c.Next(), func(def *SetpointNodeConfig) {
-			snc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
+		return patch.Defaulted(&snc.SetpointSymbolConfig.LabeledConfig.Orientation, c.Next(), func(def *SetpointNodeConfig) {
+			snc.SetpointSymbolConfig.LabeledConfig.Orientation = def.SetpointSymbolConfig.LabeledConfig.Orientation
 		})
-	case "staleness_timeout":
-		return patch.Defaulted(&snc.StalenessConfig.StalenessTimeout, c.Next(), func(def *SetpointNodeConfig) {
-			snc.StalenessConfig.StalenessTimeout = def.StalenessConfig.StalenessTimeout
-		})
-	case "size":
-		return patch.Defaulted(&snc.Size, c.Next(), func(def *SetpointNodeConfig) {
-			snc.Size = def.Size
-		})
-	case "command_channel":
-		return patch.Value(&snc.CommandChannel, c.Next())
-	case "state_channel":
-		return patch.Value(&snc.StateChannel, c.Next())
-	case "dimensions":
+	case "places":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&snc.Dimensions, c, func(def *SetpointNodeConfig) {
-				snc.Dimensions = def.Dimensions
+			return patch.Defaulted(&snc.SetpointSymbolConfig.LabeledConfig.Places, c, func(def *SetpointNodeConfig) {
+				snc.SetpointSymbolConfig.LabeledConfig.Places = def.SetpointSymbolConfig.LabeledConfig.Places
 			})
 		}
-		return snc.Dimensions.Patch(c)
+		return snc.SetpointSymbolConfig.LabeledConfig.Places.Patch(c)
+	case "command_channel":
+		return patch.Value(&snc.SetpointSymbolConfig.SetpointConfig.SettableConfig.CommandConfig.CommandChannel, c.Next())
+	case "on_click_delay":
+		return patch.Value(&snc.SetpointSymbolConfig.SetpointConfig.SettableConfig.CommandConfig.OnClickDelay, c.Next())
 	case "fill_color":
-		if c = c.Next(); c.Done() || snc.FillColor == nil {
-			return patch.OptionalValue(&snc.FillColor, c)
+		if c = c.Next(); c.Done() || snc.SetpointSymbolConfig.SetpointConfig.SettableConfig.CommandConfig.FillColor == nil {
+			return patch.OptionalValue(&snc.SetpointSymbolConfig.SetpointConfig.SettableConfig.CommandConfig.FillColor, c)
 		}
-		next := *snc.FillColor
+		next := *snc.SetpointSymbolConfig.SetpointConfig.SettableConfig.CommandConfig.FillColor
 		if err := next.Patch(c); err != nil {
 			return err
 		}
-		snc.FillColor = &next
+		snc.SetpointSymbolConfig.SetpointConfig.SettableConfig.CommandConfig.FillColor = &next
 		return nil
-	case "units":
-		return patch.Value(&snc.Units, c.Next())
-	case "disabled":
-		return patch.Value(&snc.Disabled, c.Next())
-	case "inline_size":
-		return patch.Defaulted(&snc.InlineSize, c.Next(), func(def *SetpointNodeConfig) {
-			snc.InlineSize = def.InlineSize
+	case "staleness_timeout":
+		return patch.Defaulted(&snc.SetpointSymbolConfig.SetpointConfig.SettableConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *SetpointNodeConfig) {
+			snc.SetpointSymbolConfig.SetpointConfig.SettableConfig.StalenessConfig.StalenessTimeout = def.SetpointSymbolConfig.SetpointConfig.SettableConfig.StalenessConfig.StalenessTimeout
 		})
-	case "on_click_delay":
-		return patch.Value(&snc.OnClickDelay, c.Next())
-	case "control":
+	case "state_channel":
+		return patch.Value(&snc.SetpointSymbolConfig.SetpointConfig.SettableConfig.StateChannel, c.Next())
+	case "units":
+		return patch.Value(&snc.SetpointSymbolConfig.SetpointConfig.Units, c.Next())
+	case "disabled":
+		return patch.Value(&snc.SetpointSymbolConfig.Disabled, c.Next())
+	case "size":
+		return patch.Defaulted(&snc.SetpointSymbolConfig.Size, c.Next(), func(def *SetpointNodeConfig) {
+			snc.SetpointSymbolConfig.Size = def.SetpointSymbolConfig.Size
+		})
+	case "dimensions":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&snc.Control, c, func(def *SetpointNodeConfig) {
-				snc.Control = def.Control
+			return patch.Defaulted(&snc.SetpointSymbolConfig.Dimensions, c, func(def *SetpointNodeConfig) {
+				snc.SetpointSymbolConfig.Dimensions = def.SetpointSymbolConfig.Dimensions
 			})
 		}
-		return snc.Control.Patch(c)
+		return snc.SetpointSymbolConfig.Dimensions.Patch(c)
+	case "control":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&snc.SetpointSymbolConfig.Control, c, func(def *SetpointNodeConfig) {
+				snc.SetpointSymbolConfig.Control = def.SetpointSymbolConfig.Control
+			})
+		}
+		return snc.SetpointSymbolConfig.Control.Patch(c)
+	case "inline_size":
+		return patch.Defaulted(&snc.SetpointSymbolConfig.InlineSize, c.Next(), func(def *SetpointNodeConfig) {
+			snc.SetpointSymbolConfig.InlineSize = def.SetpointSymbolConfig.InlineSize
+		})
 	default:
 		return c.UnknownField()
 	}
@@ -1667,6 +1753,13 @@ func (tbnc *TextBoxNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&tbnc.LabeledConfig.Orientation, c.Next(), func(def *TextBoxNodeConfig) {
 			tbnc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
 		})
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&tbnc.LabeledConfig.Places, c, func(def *TextBoxNodeConfig) {
+				tbnc.LabeledConfig.Places = def.LabeledConfig.Places
+			})
+		}
+		return tbnc.LabeledConfig.Places.Patch(c)
 	case "text_color":
 		if c = c.Next(); c.Done() || tbnc.TextColor == nil {
 			return patch.OptionalValue(&tbnc.TextColor, c)
@@ -1712,43 +1805,49 @@ func (rnc *ReadoutNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&rnc.LabeledConfig.Orientation, c.Next(), func(def *ReadoutNodeConfig) {
 			rnc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
 		})
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&rnc.LabeledConfig.Places, c, func(def *ReadoutNodeConfig) {
+				rnc.LabeledConfig.Places = def.LabeledConfig.Places
+			})
+		}
+		return rnc.LabeledConfig.Places.Patch(c)
 	case "channel":
-		return patch.Value(&rnc.NumericTelemConfig.Channel, c.Next())
+		return patch.Value(&rnc.ReadoutConfig.NumericTelemConfig.Channel, c.Next())
 	case "rolling_average":
-		return patch.Defaulted(&rnc.NumericTelemConfig.RollingAverage, c.Next(), func(def *ReadoutNodeConfig) {
-			rnc.NumericTelemConfig.RollingAverage = def.NumericTelemConfig.RollingAverage
+		return patch.Defaulted(&rnc.ReadoutConfig.NumericTelemConfig.RollingAverage, c.Next(), func(def *ReadoutNodeConfig) {
+			rnc.ReadoutConfig.NumericTelemConfig.RollingAverage = def.ReadoutConfig.NumericTelemConfig.RollingAverage
 		})
 	case "precision":
-		return patch.OptionalValue(&rnc.NumericTelemConfig.Precision, c.Next())
+		return patch.OptionalValue(&rnc.ReadoutConfig.NumericTelemConfig.Precision, c.Next())
 	case "notation":
-		return patch.Defaulted(&rnc.NumericTelemConfig.Notation, c.Next(), func(def *ReadoutNodeConfig) {
-			rnc.NumericTelemConfig.Notation = def.NumericTelemConfig.Notation
+		return patch.Defaulted(&rnc.ReadoutConfig.NumericTelemConfig.Notation, c.Next(), func(def *ReadoutNodeConfig) {
+			rnc.ReadoutConfig.NumericTelemConfig.Notation = def.ReadoutConfig.NumericTelemConfig.Notation
 		})
 	case "staleness_timeout":
-		return patch.Defaulted(&rnc.StalenessConfig.StalenessTimeout, c.Next(), func(def *ReadoutNodeConfig) {
-			rnc.StalenessConfig.StalenessTimeout = def.StalenessConfig.StalenessTimeout
+		return patch.Defaulted(&rnc.ReadoutConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *ReadoutNodeConfig) {
+			rnc.ReadoutConfig.StalenessConfig.StalenessTimeout = def.ReadoutConfig.StalenessConfig.StalenessTimeout
 		})
 	case "enumeration":
-		return patch.OptionalValue(&rnc.Enumeration, c.Next())
-	case "stroke_color":
-		if c = c.Next(); c.Done() || rnc.StrokeColor == nil {
-			return patch.OptionalValue(&rnc.StrokeColor, c)
+		return patch.OptionalValue(&rnc.ReadoutConfig.Enumeration, c.Next())
+	case "units":
+		return patch.Value(&rnc.ReadoutConfig.Units, c.Next())
+	case "redline":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&rnc.ReadoutConfig.Redline, c, func(def *ReadoutNodeConfig) {
+				rnc.ReadoutConfig.Redline = def.ReadoutConfig.Redline
+			})
 		}
-		next := *rnc.StrokeColor
-		if err := next.Patch(c); err != nil {
-			return err
-		}
-		rnc.StrokeColor = &next
-		return nil
+		return rnc.ReadoutConfig.Redline.Patch(c)
 	case "text_color":
-		if c = c.Next(); c.Done() || rnc.TextColor == nil {
-			return patch.OptionalValue(&rnc.TextColor, c)
+		if c = c.Next(); c.Done() || rnc.ReadoutConfig.TextColor == nil {
+			return patch.OptionalValue(&rnc.ReadoutConfig.TextColor, c)
 		}
-		next := *rnc.TextColor
+		next := *rnc.ReadoutConfig.TextColor
 		if err := next.Patch(c); err != nil {
 			return err
 		}
-		rnc.TextColor = &next
+		rnc.ReadoutConfig.TextColor = &next
 		return nil
 	case "fill_color":
 		if c = c.Next(); c.Done() || rnc.FillColor == nil {
@@ -1760,15 +1859,16 @@ func (rnc *ReadoutNodeConfig) Patch(c patch.Cursor) error {
 		}
 		rnc.FillColor = &next
 		return nil
-	case "redline":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&rnc.Redline, c, func(def *ReadoutNodeConfig) {
-				rnc.Redline = def.Redline
-			})
+	case "stroke_color":
+		if c = c.Next(); c.Done() || rnc.StrokeColor == nil {
+			return patch.OptionalValue(&rnc.StrokeColor, c)
 		}
-		return rnc.Redline.Patch(c)
-	case "units":
-		return patch.Value(&rnc.Units, c.Next())
+		next := *rnc.StrokeColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		rnc.StrokeColor = &next
+		return nil
 	case "inline_size":
 		return patch.OptionalValue(&rnc.InlineSize, c.Next())
 	case "level":
@@ -1794,6 +1894,13 @@ func (cnc *CylinderNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&cnc.LabeledConfig.Orientation, c.Next(), func(def *CylinderNodeConfig) {
 			cnc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
 		})
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&cnc.LabeledConfig.Places, c, func(def *CylinderNodeConfig) {
+				cnc.LabeledConfig.Places = def.LabeledConfig.Places
+			})
+		}
+		return cnc.LabeledConfig.Places.Patch(c)
 	case "scale":
 		return patch.Defaulted(&cnc.ScaledConfig.Scale, c.Next(), func(def *CylinderNodeConfig) {
 			cnc.ScaledConfig.Scale = def.ScaledConfig.Scale
@@ -1854,6 +1961,13 @@ func (tnc *TankNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&tnc.LabeledConfig.Orientation, c.Next(), func(def *TankNodeConfig) {
 			tnc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
 		})
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&tnc.LabeledConfig.Places, c, func(def *TankNodeConfig) {
+				tnc.LabeledConfig.Places = def.LabeledConfig.Places
+			})
+		}
+		return tnc.LabeledConfig.Places.Patch(c)
 	case "channel":
 		return patch.Value(&tnc.Channel, c.Next())
 	case "rolling_average":
@@ -2020,6 +2134,13 @@ func (snc *SymbolNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&snc.LabeledConfig.Orientation, c.Next(), func(def *SymbolNodeConfig) {
 			snc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
 		})
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&snc.LabeledConfig.Places, c, func(def *SymbolNodeConfig) {
+				snc.LabeledConfig.Places = def.LabeledConfig.Places
+			})
+		}
+		return snc.LabeledConfig.Places.Patch(c)
 	case "scale":
 		return patch.Defaulted(&snc.ScaledConfig.Scale, c.Next(), func(def *SymbolNodeConfig) {
 			snc.ScaledConfig.Scale = def.ScaledConfig.Scale

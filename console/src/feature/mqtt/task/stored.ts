@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, mqtt, type Synnax } from "@synnaxlabs/client";
+import { type channel, icd, mqtt, type Synnax } from "@synnaxlabs/client";
 import { caseconv, deep } from "@synnaxlabs/x";
 
 import { sparkplugPropertiesKey } from "@/feature/mqtt/task/sparkplug";
@@ -18,7 +18,8 @@ const NAMESPACE = "spBv1.0/";
 /**
  * The channels that a broker binds, in the shape that the task forms plan with: reads
  * by the key of a topic and message, or of a tag, then by pointer; and command channels
- * by the key of a topic and field, or of a tag.
+ * by the key of a topic and field, or of a tag. The whole message of a topic has the
+ * key of an empty field.
  */
 export interface StoredProperties {
   read: Record<string, Task.ReadChannelProps>;
@@ -39,9 +40,7 @@ const plainKey = (topic: string, key: string): string => `${topic}#${key}`;
 /** @returns the topic and key of a plain key, or null when key is not one. */
 const parsePlain = (key: string): [string, string] | null => {
   const at = key.lastIndexOf("#");
-  return at <= 0 || at === key.length - 1
-    ? null
-    : [key.slice(0, at), key.slice(at + 1)];
+  return at <= 0 ? null : [key.slice(0, at), key.slice(at + 1)];
 };
 
 interface ParsedTag {
@@ -57,6 +56,23 @@ const parseTag = (key: string): ParsedTag | null => {
   const [group, edgeNode, device, ...tag] = key.slice(NAMESPACE.length).split("/");
   if (tag.length === 0 || group === "" || edgeNode === "") return null;
   return { group, edgeNode, device, tag: tag.join("/") };
+};
+
+type ParsedKey =
+  { type: "plain"; topic: string; key: string } | ({ type: "sparkplug" } & ParsedTag);
+
+/**
+ * @returns the topic and key, or the tag IDs, of a key, or null when it names neither.
+ * A plain topic can be in the Sparkplug B namespace, so a key that ends in the UUID of
+ * a message or field is plain.
+ */
+const parseKey = (key: string): ParsedKey | null => {
+  const plain = parsePlain(key);
+  if (plain != null && icd.fieldKeyZ.safeParse(plain[1]).success)
+    return { type: "plain", topic: plain[0], key: plain[1] };
+  const tag = parseTag(key);
+  if (tag != null) return { type: "sparkplug", ...tag };
+  return plain == null ? null : { type: "plain", topic: plain[0], key: plain[1] };
 };
 
 /** @returns the key of the topic and message, or of the tag, that r reads. */
@@ -79,7 +95,9 @@ const storedOf = ({
   const write: Record<string, channel.Key> = {};
   for (const w of writes) {
     const key =
-      w.type === "plain" ? plainKey(w.topic, w.field) : sparkplugPropertiesKey(w);
+      w.type === "sparkplug"
+        ? sparkplugPropertiesKey(w)
+        : plainKey(w.topic, w.type === "plain" ? w.field : "");
     write[key] ??= w.channel;
   }
   const edge: Record<string, channel.Key> = {};
@@ -112,29 +130,31 @@ export const bindingsOf = ({
 }: StoredProperties): Pick<mqtt.broker.Broker, "reads" | "writes" | "edgeCommands"> => {
   const reads: mqtt.broker.Read[] = [];
   for (const [key, { channels }] of Object.entries(read)) {
-    const tag = parseTag(key);
-    if (tag != null) {
+    const parsed = parseKey(key);
+    if (parsed == null) continue;
+    if (parsed.type === "sparkplug") {
       const ch = channels[""] ?? Object.values(channels)[0] ?? 0;
-      if (ch !== 0) reads.push({ type: "sparkplug", ...tag, channel: ch });
+      if (ch !== 0) reads.push({ ...parsed, channel: ch });
       continue;
     }
-    const plain = parsePlain(key);
-    if (plain == null) continue;
-    const [topic, message] = plain;
+    const { topic, key: message } = parsed;
     for (const [pointer, ch] of Object.entries(channels))
       if (ch !== 0) reads.push({ type: "plain", topic, message, pointer, channel: ch });
   }
   const writes: mqtt.broker.Write[] = [];
   for (const [key, ch] of Object.entries(write)) {
     if (ch === 0) continue;
-    const tag = parseTag(key);
-    if (tag != null) {
-      writes.push({ type: "sparkplug", ...tag, channel: ch });
-      continue;
-    }
-    const plain = parsePlain(key);
-    if (plain != null)
-      writes.push({ type: "plain", topic: plain[0], field: plain[1], channel: ch });
+    const parsed = parseKey(key);
+    if (parsed?.type === "sparkplug") writes.push({ ...parsed, channel: ch });
+    else if (parsed?.key === "")
+      writes.push({ type: "message", topic: parsed.topic, channel: ch });
+    else if (parsed != null)
+      writes.push({
+        type: "plain",
+        topic: parsed.topic,
+        field: parsed.key,
+        channel: ch,
+      });
   }
   const edgeCommands: mqtt.broker.EdgeCommand[] = [];
   for (const [key, ch] of Object.entries(edge)) {

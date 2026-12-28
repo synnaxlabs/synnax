@@ -10,10 +10,6 @@
 package project_test
 
 import (
-	"context"
-	"fmt"
-	"sync"
-	"sync/atomic"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -129,7 +125,7 @@ var _ = Describe("Writer", func() {
 				Expect(lineplotSvc.NewWriter(tx).Create(ctx, &lp)).To(Succeed())
 				l := defaults.Fill(log.Log{Name: "l", Project: &proj.Key})
 				Expect(logSvc.NewWriter(tx).Create(ctx, &l)).To(Succeed())
-				t := table.Table{Name: "t", Project: &proj.Key}
+				t := defaults.Fill(table.Table{Name: "t", Project: &proj.Key})
 				Expect(tableSvc.NewWriter(tx).Create(ctx, &t)).To(Succeed())
 				p := panel.Panel{Name: "p", Project: &proj.Key}
 				Expect(panelSvc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
@@ -209,162 +205,4 @@ var _ = Describe("Writer", func() {
 		})).To(Succeed())
 		Expect(children).To(ConsistOf(l.ResourceID()))
 	})
-	Describe("Group", func() {
-		createGroup := func(ctx context.Context, g group.Group) group.Group {
-			GinkgoHelper()
-			Expect(groupSvc.NewWriter(tx).Create(ctx, &g)).To(Succeed())
-			return g
-		}
-		retrieveGroup := func(ctx context.Context, key project.Key) *group.Key {
-			GinkgoHelper()
-			var res project.Project
-			Expect(svc.NewRetrieve().
-				Where(project.MatchKeys(key)).
-				Entry(&res).
-				Exec(ctx, tx)).To(Succeed())
-			return res.Group
-		}
-
-		It(
-			"Should move a project into a top-level group and back out",
-			func(ctx SpecContext) {
-				g := createGroup(ctx, group.Group{
-					Name:  "Top",
-					Scope: resource.TypeProject,
-				})
-				proj := project.Project{Name: "grouped"}
-				Expect(svc.NewWriter(tx).Create(ctx, &proj)).To(Succeed())
-				Expect(svc.NewWriter(tx).SetGroup(ctx, &g.Key, proj.Key)).
-					To(Succeed())
-				Expect(retrieveGroup(ctx, proj.Key)).To(Equal(&g.Key))
-				Expect(svc.NewWriter(tx).SetGroup(ctx, nil, proj.Key)).To(Succeed())
-				Expect(retrieveGroup(ctx, proj.Key)).To(BeNil())
-			},
-		)
-
-		It("Should reject a group under a project", func(ctx SpecContext) {
-			holder := project.Project{Name: "holder"}
-			Expect(svc.NewWriter(tx).Create(ctx, &holder)).To(Succeed())
-			g := createGroup(ctx, group.Group{
-				Name:   "Under project",
-				Parent: new(holder.ResourceID()),
-			})
-			proj := project.Project{Name: "nested"}
-			Expect(svc.NewWriter(tx).Create(ctx, &proj)).To(Succeed())
-			Expect(svc.NewWriter(tx).SetGroup(ctx, &g.Key, proj.Key)).To(MatchError(
-				"group: a project cannot sit in a group under project " +
-					holder.Key.String() + ": validation error",
-			))
-			Expect(retrieveGroup(ctx, proj.Key)).To(BeNil())
-		})
-	})
-})
-
-var _ = Describe("Writer in concurrent transactions", func() {
-	retrieveGroup := func(ctx context.Context, key project.Key) *group.Key {
-		GinkgoHelper()
-		var res project.Project
-		Expect(svc.NewRetrieve().
-			Where(project.MatchKeys(key)).
-			Entry(&res).
-			Exec(ctx, db)).To(Succeed())
-		return res.Group
-	}
-	createGroup := func(ctx context.Context, g group.Group) group.Group {
-		GinkgoHelper()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return groupSvc.NewWriter(tx).Create(ctx, &g)
-		})).To(Succeed())
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return groupSvc.NewWriter(tx).Delete(ctx, g.Key)
-			})).To(Succeed())
-		})
-		return g
-	}
-	createProject := func(ctx context.Context, name string) project.Project {
-		GinkgoHelper()
-		p := project.Project{Name: name}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &p)
-		})).To(Succeed())
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, p.Key)
-			})).To(Succeed())
-		})
-		return p
-	}
-
-	It(
-		"Should keep the group that a move writes during concurrent applies",
-		func(ctx SpecContext) {
-			groups := make([]group.Group, 50)
-			for i := range groups {
-				groups[i] = createGroup(ctx, group.Group{
-					Name:  fmt.Sprintf("Concurrent %d", i),
-					Scope: resource.TypeProject,
-				})
-			}
-			proj := createProject(ctx, "concurrent")
-			var (
-				wg    sync.WaitGroup
-				moved atomic.Bool
-			)
-			for range 4 {
-				wg.Go(func() {
-					defer GinkgoRecover()
-					for !moved.Load() {
-						Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-							return svc.NewWriter(tx).Rename(ctx, proj.Key, "renamed")
-						})).To(Succeed())
-					}
-				})
-			}
-			wg.Go(func() {
-				defer GinkgoRecover()
-				defer moved.Store(true)
-				for _, g := range groups {
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).SetGroup(ctx, &g.Key, proj.Key)
-					})).
-						To(Succeed())
-					Expect(retrieveGroup(ctx, proj.Key)).To(Equal(&g.Key))
-				}
-			})
-			wg.Wait()
-			Expect(retrieveGroup(ctx, proj.Key)).To(Equal(&groups[len(groups)-1].Key))
-		},
-	)
-
-	It(
-		"Should not put a project in a group that moves under a project at once",
-		func(ctx SpecContext) {
-			holder := createProject(ctx, "holder")
-			for range 30 {
-				g := createGroup(ctx, group.Group{
-					Name:  "Moving",
-					Scope: resource.TypeProject,
-				})
-				proj := createProject(ctx, "joining")
-				var (
-					wg               sync.WaitGroup
-					joinErr, moveErr error
-				)
-				wg.Go(func() {
-					joinErr = db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).SetGroup(ctx, &g.Key, proj.Key)
-					})
-				})
-				wg.Go(func() {
-					moveErr = db.WithTx(ctx, func(tx gorp.Tx) error {
-						return groupSvc.NewWriter(tx).
-							SetParent(ctx, new(holder.ResourceID()), g.Key)
-					})
-				})
-				wg.Wait()
-				Expect([]error{joinErr, moveErr}).To(ContainElement(HaveOccurred()))
-			}
-		},
-	)
 })

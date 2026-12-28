@@ -19,7 +19,6 @@ import { type ReactElement, type RefObject, useRef, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
-import { CycleField } from "@/platform/icd/CycleField";
 import {
   AddField,
   MessageError,
@@ -42,6 +41,7 @@ import {
 } from "@/platform/icd/payload";
 import type { Messages } from "@/platform/icd/read";
 import { addHomeMessages, createNumbered, removeMade } from "@/platform/icd/sources";
+import { SpanField } from "@/platform/icd/SpanField";
 import {
   commandTargets,
   othersParams,
@@ -167,7 +167,7 @@ const TargetDetails = ({ target: key, onAddField, made }: TargetDetailsProps) =>
           />
           <MessageError message={message} written />
           <Write.ChannelError path={path.message.bindings} message={message} />
-          <CycleField
+          <SpanField
             path={path.period}
             label="Period"
             placeholder="On command"

@@ -13,7 +13,6 @@ import { filter, spatial, uuid, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { color } from "@/color";
-import { group } from "@/group";
 import { project } from "@/project";
 import { resource } from "@/resource";
 import { user } from "@/user";
@@ -68,8 +67,6 @@ export type Where = {
   or?: Where[];
   not?: Where;
   key?: filter.Set<typeof keyZ>;
-  groups?: group.Key[];
-  grouped?: boolean;
   projects?: project.Key[];
   owners?: user.Key[];
   owned?: boolean;
@@ -78,10 +75,6 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
     /** key selects by key. */
     key: filter.setZ(keyZ).optional(),
-    /** groups matches the panels in any of the given groups. */
-    groups: zod.nullToUndefined(group.keyZ.array()),
-    /** grouped matches the panels in a group, or in no group when false. */
-    grouped: z.boolean().optional(),
     /** projects matches the panels in any of the given projects. */
     projects: zod.nullToUndefined(project.keyZ.array()),
     /** owners matches the drafts of any of the given users. */
@@ -247,8 +240,6 @@ const panelZSchema = z.object({
    * the theme picks it.
    */
   color: zod.nullToUndefined(color.refZ),
-  /** group is the group the panel sits in, if any. */
-  group: group.keyZ.optional(),
   /** project is the project that holds the panel. */
   project: project.keyZ.optional(),
   /** owner is the user whose draft the panel is. Nil for a shared panel. */

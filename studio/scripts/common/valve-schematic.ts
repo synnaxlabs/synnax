@@ -85,7 +85,10 @@ export const frameLegend = async (
   session: capture.CaptureSession,
   valve: Locator,
 ): Promise<{ x: number; y: number }> => {
-  await session.zoom([session.page.locator(".pluto-legend-entry").first(), valve], 1.6);
+  await session.zoom(
+    [session.page.locator(".pluto-control-legend__entry").first(), valve],
+    1.6,
+  );
   const body = await valve.boundingBox();
   if (body == null) throw new Error("valve is hidden");
   return { x: body.x + body.width / 2 + 180, y: body.y + body.height + 120 };

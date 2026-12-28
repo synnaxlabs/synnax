@@ -121,21 +121,7 @@ std::pair<common::Warning, x::errors::Error> Sender::write(
     x::errors::Error error;
     x::errors::Error refused;
     this->refused_channels.clear();
-    for (auto &d: this->deliveries) {
-        icd::Writer::Result res;
-        if (d.period.has_value())
-            res = d.writer.keep(fr);
-        else if (!transport_err)
-            res = d.writer.write(
-                fr,
-                [&](const auto payload) {
-                    if (closed) return closed;
-                    const auto [bytes, err] = this->frame(d, payload);
-                    if (err) return err;
-                    return transport->write(bytes, d.kind, transport::WRITE_TIMEOUT);
-                },
-                taken
-            );
+    const auto record = [&](const icd::Writer::Result &res) {
         if (!refused) refused = res.refused;
         for (const auto ch: res.refused_channels)
             if (!std::ranges::contains(this->refused_channels, ch))
@@ -144,7 +130,23 @@ std::pair<common::Warning, x::errors::Error> Sender::write(
             transport_err = res.error;
         else if (!error)
             error = res.error;
-    }
+    };
+    for (auto &d: this->deliveries)
+        if (!d.period.has_value() && !transport_err)
+            record(d.writer.write(
+                fr,
+                [&](const auto payload) {
+                    if (closed) return closed;
+                    const auto [bytes, err] = this->frame(d, payload);
+                    if (err) return err;
+                    return transport->write(bytes, d.kind, transport::WRITE_TIMEOUT);
+                },
+                taken
+            ));
+    // These go last, so that they keep no command of a write that closes the transport.
+    for (auto &d: this->deliveries)
+        if (d.period.has_value())
+            record(d.writer.keep(fr, transport_err ? transport_err : closed));
     common::Warning warning;
     if (refused)
         warning = {.message = "Skipped invalid command", .description = refused.data()};

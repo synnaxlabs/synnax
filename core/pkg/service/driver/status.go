@@ -24,6 +24,20 @@ import (
 	"go.uber.org/zap"
 )
 
+// Background is a source of a background warning. A source earlier in this order shows
+// over a later one.
+type Background uint8
+
+const (
+	// BackgroundBlockedWrites is for writes that the controller of a channel blocks.
+	BackgroundBlockedWrites Background = iota
+	// BackgroundGaps is for samples that the task did not save.
+	BackgroundGaps
+	// BackgroundScaling is for a channel that does not hold its scaled values exactly.
+	BackgroundScaling
+	backgroundSources
+)
+
 // StatusHandler is the authority on a live task instance's status. It retains the
 // last status the instance sent so a command that needs no work can be answered by
 // re-sending it, without reading the server. Safe for concurrent use.
@@ -43,8 +57,8 @@ type StatusHandler struct {
 		description string
 		data        msgpack.EncodedJSON
 	}
-	// background is the warning that SetBackground shows.
-	background Warning
+	// background holds the warning of each source, indexed by Background.
+	background [backgroundSources]Warning
 }
 
 // NewStatusHandler seeds a handler for a fresh instance of t: success variant, not
@@ -62,7 +76,7 @@ func NewStatusHandler(db *gorp.DB, svc *status.Service, t task.Task) *StatusHand
 // Send records a status transition and writes it, answering cmdKey (NoCommand for
 // unsolicited updates). It replaces the prior description, so an empty one clears it,
 // and clears the data of a prior warning. A status that does not run clears the
-// background warning.
+// background warnings.
 func (h *StatusHandler) Send(
 	ctx context.Context,
 	cmdKey string,
@@ -80,32 +94,51 @@ func (h *StatusHandler) Send(
 	h.stat.Details.Running = running
 	h.stat.Details.Cmd = cmdKey
 	if !running {
-		h.background = Warning{}
+		h.background = [backgroundSources]Warning{}
 	}
 	return h.write(ctx, h.stamp())
 }
 
-// SetBackground shows w while the instance runs with no warning or error of its own. An
-// empty w stops showing it. A warning or error of the instance hides it, and clearing
-// that warning does not clear it. It does nothing while the instance does not run, or
-// when w has the text of the current one. A failed write leaves the current one, so the
-// next call writes w again.
-func (h *StatusHandler) SetBackground(ctx context.Context, w Warning) error {
+// SetBackground sets the background warning of source to w. The first source in
+// Background order with a warning shows while the instance runs with no warning or
+// error of its own. An empty w clears the warning of source. A warning or error of the
+// instance hides it, and clearing that warning does not clear it. It does nothing while
+// the instance does not run, or when w has the text of the current one. A failed write
+// leaves the current one, so the next call writes w again.
+func (h *StatusHandler) SetBackground(
+	ctx context.Context,
+	source Background,
+	w Warning,
+) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if !h.stat.Details.Running ||
-		(h.background.Message == w.Message && h.background.Description == w.Description) {
+	prev := h.background[source]
+	if !h.stat.Details.Running || prev.sameText(w) {
 		return nil
 	}
-	prev := h.background
-	h.background = w
+	shown := h.shownBackground()
+	h.background[source] = w
+	if h.shownBackground().sameText(shown) {
+		return nil
+	}
 	stat := h.stamp()
 	stat.Details.Cmd = NoCommand
 	if err := h.write(ctx, stat); err != nil {
-		h.background = prev
+		h.background[source] = prev
 		return err
 	}
 	return nil
+}
+
+// shownBackground returns the warning of the first source that has one, or an empty
+// one. Requires mu.
+func (h *StatusHandler) shownBackground() Warning {
+	for _, w := range h.background {
+		if w.Message != "" {
+			return w
+		}
+	}
+	return Warning{}
 }
 
 // Warn records an unsolicited warning, leaving the running state as it was. A warning
@@ -240,12 +273,12 @@ func (h *StatusHandler) stamp() task.Status {
 // write stores stat with the background warning over it, when stat runs with no
 // warning or error. Requires mu.
 func (h *StatusHandler) write(ctx context.Context, stat task.Status) error {
-	if h.background.Message != "" &&
+	if w := h.shownBackground(); w.Message != "" &&
 		stat.Details.Running &&
 		stat.Variant == status.VariantSuccess {
 		stat.Variant = status.VariantWarning
-		stat.Message = h.background.Message
-		stat.Description = h.background.Description
+		stat.Message = w.Message
+		stat.Description = w.Description
 	}
 	return h.store(ctx, stat)
 }
@@ -307,7 +340,8 @@ func (r ConfigReporter) Report(
 		}
 		if rErr == nil {
 			stat.Name = prev.Name
-			if prev.Details.Running && prev.Details.Rack == t.Rack {
+			if prev.Details.Running && prev.Details.Rack != nil && t.Rack != nil &&
+				*prev.Details.Rack == *t.Rack {
 				stat.Details = prev.Details
 				stat.Message = "Failed to deploy changes"
 				stat.Description = "The task still runs its last deployed config. " +

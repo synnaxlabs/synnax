@@ -17,9 +17,7 @@ import type { ReactElement } from "react";
 import { formPath, INITIAL_VALUES, useForm } from "@/feature/udp/socket/form";
 import { INTEGRATION_KEY } from "@/feature/udp/socket/types";
 import { Address } from "@/platform/address";
-import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
-import { Rack } from "@/platform/rack";
 
 const remotePath = formPath.remote;
 const shownRemote = deep.present(remotePath);
@@ -63,38 +61,24 @@ const RemoteFields = () => {
   );
 };
 
+const useConnectForm = PlatformDevice.createUseConnectForm({
+  useForm,
+  integration: INTEGRATION_KEY,
+  name: "UDP",
+  initialValues: INITIAL_VALUES,
+});
+
 /** The connect form of a typed UDP socket. Closes with the key of the socket. */
-export const Connect = ({
-  deviceKey,
-  rack: defaultRack,
-  close,
-  onBack,
-}: PlatformDevice.ConnectProps): ReactElement => {
-  const { capture } = Analytics.use();
-  const result = useForm({
-    query: deviceKey == null ? null : { key: deviceKey },
-    initialValues: { ...INITIAL_VALUES, rack: defaultRack ?? 0 },
-    afterSave: ({ get }) => {
-      if (deviceKey == null)
-        capture("device_connected", { integration: INTEGRATION_KEY });
-      close(get(formPath.key).value);
-    },
-  });
-  const rackKey = Form.useFieldValue(formPath.rack, { ctx: result.form });
-  const reason = Rack.useBlockedReason({
-    integration: INTEGRATION_KEY,
-    name: "UDP",
-    rack: rackKey,
-  });
+export const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
+  const result = useConnectForm(props);
   return (
     <PlatformDevice.ConnectForm
       {...result}
       icon={<Icon.Network />}
       header={HEADER}
       namePlaceholder="Device name"
-      reason={reason}
-      onCancel={() => close()}
-      onBack={onBack}
+      onCancel={() => props.close()}
+      onBack={props.onBack}
     >
       <Form.Section title="Local">
         <Flex.Box x>

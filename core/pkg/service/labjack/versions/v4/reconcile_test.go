@@ -15,7 +15,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v4"
-	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 )
 
 var _ = Describe("ReconcileReadChannels", func() {
@@ -24,7 +23,6 @@ var _ = Describe("ReconcileReadChannels", func() {
 			BaseReadChannel: v4.BaseReadChannel{Key: port, Port: port},
 			Range:           rng,
 			NegChan:         negChan,
-			Scale:           task.Scale{Variant: task.NoneScale{}},
 		}}
 	}
 	thermocouple := func(port string, negChan *uint16) v4.ReadChannel {

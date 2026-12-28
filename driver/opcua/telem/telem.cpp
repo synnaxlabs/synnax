@@ -178,19 +178,6 @@ std::pair<x::telem::Timestamp, x::errors::Error> to_timestamp(const UA_DateTime 
 }
 
 namespace {
-const std::vector NUMERIC_TYPES = {
-    x::telem::FLOAT64_T,
-    x::telem::FLOAT32_T,
-    x::telem::INT64_T,
-    x::telem::INT32_T,
-    x::telem::INT16_T,
-    x::telem::INT8_T,
-    x::telem::UINT64_T,
-    x::telem::UINT32_T,
-    x::telem::UINT16_T,
-    x::telem::UINT8_T,
-};
-
 /// @brief writes samples to the series. A variable-length series holds no spare room
 /// for new samples, so it is built again with them.
 size_t
@@ -313,8 +300,7 @@ std::pair<size_t, x::errors::Error> ua_array_write_to_series(
         };
 
     if (const auto src = to_data_type(val->type);
-        src.has_value() && src->matches(NUMERIC_TYPES) &&
-        series.data_type().matches(NUMERIC_TYPES))
+        src.has_value() && src->is_number() && series.data_type().is_number())
         return {series.write_casted(val->data, size, *src), x::errors::NIL};
 
     // Converts every element before it writes one, so a bad element writes nothing.

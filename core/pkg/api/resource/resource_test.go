@@ -82,7 +82,7 @@ var _ = Describe("Resource", func() {
 			func(ctx SpecContext) {
 				tsk := task.Task{
 					Type: pagerduty.AlertTaskType,
-					Rack: svc.Rack.EmbeddedKey,
+					Rack: new(svc.Rack.EmbeddedKey),
 					Name: term,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

@@ -14,14 +14,10 @@ from examples.mqtt_sim.server import (
 )
 
 import synnax as sy
+from framework.utils import create_channel
 from synnax import mqtt
 from tests.driver.mqtt_task import MQTTReadTaskCase, create_plain_entry
-from tests.driver.task import (
-    create_channel,
-    create_index,
-    create_scalar_and_timed,
-    create_sensor_bindings,
-)
+from tests.driver.task import create_scalar_and_timed, create_sensor_bindings
 
 
 class MQTTReadJSON(MQTTReadTaskCase):
@@ -68,14 +64,12 @@ class MQTTReadMultipleTopics(MQTTReadTaskCase):
 def _sparkplug_entry(
     client: sy.Synnax, tag: str, *, data_type: sy.DataType, device: str = ""
 ) -> mqtt.SparkplugReadEntry:
-    """Creates the channel of a tag of the simulator, on an index of its own."""
-    idx = create_index(client, f"mqtt_sparkplug_{tag}_time")
+    """Creates the channel of a simulator tag and returns the entry of the tag."""
     ch = create_channel(
         client,
         name=f"mqtt_sparkplug_{tag}",
         data_type=data_type,
-        index=idx.key,
-    )
+    ).key
     return mqtt.SparkplugReadEntry(
         group=SPARKPLUG_GROUP,
         edge_node=SPARKPLUG_EDGE_NODE,

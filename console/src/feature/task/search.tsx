@@ -101,7 +101,7 @@ const Fields = ({ tsk }: { tsk: task.Task }): ReactElement => {
             ),
         },
         { value: task.drifted(tsk.payload) ? <Search.Drifted /> : null },
-        { value: tsk.rack === 0 ? null : <Search.RackName rackKey={tsk.rack} /> },
+        { value: tsk.rack == null ? null : <Search.RackName rackKey={tsk.rack} /> },
         {
           value:
             channels == null ? null : (

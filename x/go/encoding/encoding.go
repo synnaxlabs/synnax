@@ -13,6 +13,7 @@
 package encoding
 
 import (
+	"bytes"
 	"io"
 	"reflect"
 
@@ -51,6 +52,10 @@ type Codec interface {
 	Decoder
 	Encoder
 }
+
+// TrimBOM returns text without the UTF-8 byte order marks at its start. Windows
+// programs add one to text that they save or pipe, and Windows PowerShell can add two.
+func TrimBOM(text []byte) []byte { return bytes.TrimLeft(text, "\ufeff") }
 
 // SugarDecodingError names the type that value points to in a decoding error. The
 // result wraps base, so errors.Is matches base and the errors it wraps.

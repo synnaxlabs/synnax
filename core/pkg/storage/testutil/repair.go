@@ -38,7 +38,7 @@ var frameMagic = []byte("CPLF")
 
 // PointerLog returns the config of the data directory dir on the pointer log layout.
 func PointerLog(dir string) storage.LayerConfig {
-	return storage.LayerConfig{Dirname: dir, Version: "0.0.0"}
+	return storage.LayerConfig{Dirname: dir, Version: "0.0.0", LogFileSize: LogFileSize}
 }
 
 // WriteSynced writes one commit of stamps at each of seconds to channel IndexKey of the

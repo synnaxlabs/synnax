@@ -98,6 +98,7 @@ func repairAndOpen(
 	cfg LayerConfig,
 	fs xfs.FS,
 	db kv.DB,
+	backups *Backups,
 	held uint64,
 	damage error,
 ) (*cesium.DB, error) {
@@ -140,7 +141,7 @@ func repairAndOpen(
 			"repaired the time-series files, and failed to set their damaged files aside",
 		))
 	}
-	return openTS(ctx, cfg, fs, db)
+	return openTS(ctx, cfg, fs, db, backups)
 }
 
 // oldLayoutMsg says why a data directory on the old storage layout has nothing to
@@ -363,15 +364,15 @@ func (d stoppedData) checkRepair() error {
 	if err != nil {
 		return err
 	}
-	_, version, pending, err := backups.pendingUpdate()
+	pending, err := backups.pendingUpdate()
 	if err != nil {
 		return err
 	}
-	if pending {
+	if pending != nil {
 		return errors.Mark(errors.Newf(
 			"An update of the data to Core %s did not commit. Start the Core on the "+
 				"data to undo it, then run `synnax repair` again.",
-			version,
+			pending.version,
 		), ErrRefused)
 	}
 	state, err := backups.UpdateState(d.cfg.Version)

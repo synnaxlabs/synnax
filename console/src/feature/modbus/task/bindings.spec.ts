@@ -21,19 +21,13 @@ import { createModbusServer } from "@/feature/modbus/testutil";
 const client = createTestClient();
 
 const createChannels = async (count: number, dataType = DataType.UINT16) => {
-  const index = await client.channels.create({
-    name: uniqueName("modbus_time"),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-  });
   const channels = await client.channels.create(
     Array.from({ length: count }, () => ({
       name: uniqueName("modbus"),
       dataType,
-      index: index.key,
     })),
   );
-  return { index: index.key, channels: channels.map(({ key }) => key) };
+  return { channels: channels.map(({ key }) => key) };
 };
 
 const holdingRead = (address: number) =>
@@ -115,7 +109,7 @@ describe("Modbus task bindings", () => {
   });
 
   describe("bind", () => {
-    it("should keep the read of another index at the same value", async () => {
+    it("should keep the read of another channel at the same value", async () => {
       const server = await createModbusServer(client);
       const fast = await createChannels(1);
       const slow = await createChannels(1);

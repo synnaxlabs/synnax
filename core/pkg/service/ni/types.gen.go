@@ -166,32 +166,6 @@ const (
 	ForceSensitivityUnitsMVoltsPerPound ForceSensitivityUnits = versions.ForceSensitivityUnitsMVoltsPerPound
 )
 
-// PressureUnits are the engineering units for a pressure measurement.
-type PressureUnits = versions.PressureUnits
-
-const (
-	// PressureUnitsPoundsPerSquareInch is pounds per square inch.
-	PressureUnitsPoundsPerSquareInch PressureUnits = versions.PressureUnitsPoundsPerSquareInch
-	// PressureUnitsPascals is pascals.
-	PressureUnitsPascals PressureUnits = versions.PressureUnitsPascals
-	// PressureUnitsBar is bar.
-	PressureUnitsBar PressureUnits = versions.PressureUnitsBar
-)
-
-// TorqueUnits are the engineering units for a torque measurement.
-type TorqueUnits = versions.TorqueUnits
-
-const (
-	// TorqueUnitsNewtonMeters is newton meters.
-	TorqueUnitsNewtonMeters TorqueUnits = versions.TorqueUnitsNewtonMeters
-	// TorqueUnitsInchOunces is inch-ounces.
-	TorqueUnitsInchOunces TorqueUnits = versions.TorqueUnitsInchOunces
-	// TorqueUnitsInchPounds is inch-pounds.
-	TorqueUnitsInchPounds TorqueUnits = versions.TorqueUnitsInchPounds
-	// TorqueUnitsFootPounds is foot-pounds.
-	TorqueUnitsFootPounds TorqueUnits = versions.TorqueUnitsFootPounds
-)
-
 // ResistanceConfig selects the number of wires used for a resistance measurement.
 type ResistanceConfig = versions.ResistanceConfig
 
@@ -378,7 +352,7 @@ type PolynomialScale = versions.PolynomialScale
 // NoneScale applies no scaling; the raw value is used directly.
 type NoneScale = versions.NoneScale
 
-// MinMaxVal bounds the expected signal range in scaled units.
+// MinMaxVal bounds the expected signal range.
 type MinMaxVal = versions.MinMaxVal
 
 // Terminal configures the terminal wiring of an analog input channel.
@@ -396,18 +370,8 @@ type VoltageExcitation = versions.VoltageExcitation
 // Bridge configures the wiring and nominal resistance of a bridge-based sensor.
 type Bridge = versions.Bridge
 
-// BridgePolynomial scales bridge electrical output to physical units with a polynomial.
-type BridgePolynomial = versions.BridgePolynomial
-
 // Resistance configures the wiring of a resistance measurement.
 type Resistance = versions.Resistance
-
-// Table scales bridge electrical output to physical units with a lookup table.
-type Table = versions.Table
-
-// TwoPointLin scales bridge electrical output to physical units between two calibration
-// points.
-type TwoPointLin = versions.TwoPointLin
 
 // CustomScale applies a user-defined scale to the raw measurement.
 type CustomScale = versions.CustomScale
@@ -434,25 +398,11 @@ type AIBridgeChannel = versions.AIBridgeChannel
 // AICurrentChannel reads a current.
 type AICurrentChannel = versions.AICurrentChannel
 
-// AIForceBridgeTableChannel reads force from a bridge with a calibration table.
-type AIForceBridgeTableChannel = versions.AIForceBridgeTableChannel
-
-// AIForceBridgeTwoPointLinChannel reads force from a bridge with two-point linear
-// calibration.
-type AIForceBridgeTwoPointLinChannel = versions.AIForceBridgeTwoPointLinChannel
-
 // AIForceIEPEChannel reads force from an IEPE sensor.
 type AIForceIEPEChannel = versions.AIForceIEPEChannel
 
 // AIMicrophoneChannel reads sound pressure from a microphone.
 type AIMicrophoneChannel = versions.AIMicrophoneChannel
-
-// AIPressureBridgeTableChannel reads pressure from a bridge with a calibration table.
-type AIPressureBridgeTableChannel = versions.AIPressureBridgeTableChannel
-
-// AIPressureBridgeTwoPointLinChannel reads pressure from a bridge with two-point linear
-// calibration.
-type AIPressureBridgeTwoPointLinChannel = versions.AIPressureBridgeTwoPointLinChannel
 
 // AIResistanceChannel reads a resistance.
 type AIResistanceChannel = versions.AIResistanceChannel
@@ -468,13 +418,6 @@ type AITempBuiltinChannel = versions.AITempBuiltinChannel
 
 // AIThermocoupleChannel reads temperature from a thermocouple.
 type AIThermocoupleChannel = versions.AIThermocoupleChannel
-
-// AITorqueBridgeTableChannel reads torque from a bridge with a calibration table.
-type AITorqueBridgeTableChannel = versions.AITorqueBridgeTableChannel
-
-// AITorqueBridgeTwoPointLinChannel reads torque from a bridge with two-point linear
-// calibration.
-type AITorqueBridgeTwoPointLinChannel = versions.AITorqueBridgeTwoPointLinChannel
 
 // AIVelocityIEPEChannel reads velocity from an IEPE sensor.
 type AIVelocityIEPEChannel = versions.AIVelocityIEPEChannel
@@ -492,25 +435,14 @@ type AIChargeChannel = versions.AIChargeChannel
 // AICurrentRMSChannel reads RMS current.
 type AICurrentRMSChannel = versions.AICurrentRMSChannel
 
-// AIForceBridgePolynomialChannel reads force from a bridge with polynomial calibration.
-type AIForceBridgePolynomialChannel = versions.AIForceBridgePolynomialChannel
-
 // AIFreqVoltageChannel reads frequency from a voltage signal.
 type AIFreqVoltageChannel = versions.AIFreqVoltageChannel
-
-// AIPressureBridgePolynomialChannel reads pressure from a bridge with polynomial
-// calibration.
-type AIPressureBridgePolynomialChannel = versions.AIPressureBridgePolynomialChannel
 
 // AIThermistorIExChannel reads temperature from a current-excited thermistor.
 type AIThermistorIExChannel = versions.AIThermistorIExChannel
 
 // AIThermistorVExChannel reads temperature from a voltage-excited thermistor.
 type AIThermistorVExChannel = versions.AIThermistorVExChannel
-
-// AITorqueBridgePolynomialChannel reads torque from a bridge with polynomial
-// calibration.
-type AITorqueBridgePolynomialChannel = versions.AITorqueBridgePolynomialChannel
 
 // AIVoltageRMSChannel reads RMS voltage.
 type AIVoltageRMSChannel = versions.AIVoltageRMSChannel
@@ -776,3 +708,6 @@ const (
 // CommandedAOChannel carries the command and state channels of a commanded analog
 // output.
 type CommandedAOChannel = versions.CommandedAOChannel
+
+// Scaled holds the scale of an input.
+type Scaled = versions.Scaled

@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/status/pb"
 	svcstatus "github.com/synnaxlabs/synnax/pkg/service/status"
 	statuspb "github.com/synnaxlabs/synnax/pkg/service/status/pb"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/errors"
 	xpb "github.com/synnaxlabs/x/pb"
 	"github.com/synnaxlabs/x/telem"
@@ -85,7 +86,7 @@ func (setRequestTranslator) Backward(
 ) (status.SetRequest, error) {
 	statuses, err := statuspb.StatusesFromPB(msg.Statuses, xpb.AnyFromPBAny)
 	if err != nil {
-		return status.SetRequest{}, err
+		return status.SetRequest{}, common.Invalid(err, "statuses")
 	}
 	return status.SetRequest{Statuses: statuses}, nil
 }
