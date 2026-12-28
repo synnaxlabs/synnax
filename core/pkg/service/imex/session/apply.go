@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -301,14 +302,16 @@ func (w *unitApply) checkUnchanged(m *matcher) error {
 	var (
 		now       = w.tree()
 		unchanged []fileRecord
+		envelopes []imex.Envelope
 		wrong     []error
 	)
 	for _, c := range m.matches {
 		if c.target.typ == resource.TypeProject || !c.target.same(c.core) {
 			continue
 		}
+		env, err := w.open(c.target.fileRecord)
 		unchanged = append(unchanged, c.target.fileRecord)
-		_, err := w.open(c.target.fileRecord)
+		envelopes = append(envelopes, env)
 		if err == nil && c.target.typ == resource.TypeArc {
 			err = checkText(now, c)
 		}
@@ -316,7 +319,16 @@ func (w *unitApply) checkUnchanged(m *matcher) error {
 			wrong = append(wrong, c.target.at(err))
 		}
 	}
-	return errors.Join(append(wrong, w.checkChannels(unchanged))...)
+	wrong = append(wrong, w.checkChannels(unchanged))
+	if err := errors.Join(wrong...); err != nil {
+		return err
+	}
+	for i, rec := range unchanged {
+		if _, err := w.decode(rec, envelopes[i]); err != nil {
+			wrong = append(wrong, rec.at(err))
+		}
+	}
+	return errors.Join(wrong...)
 }
 
 // checkText returns a validation error when the text of the Arc of c, whose file did
