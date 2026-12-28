@@ -61,6 +61,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/ranger/kv"
 	apiresource "github.com/synnaxlabs/synnax/pkg/api/resource"
 	rtspcamera "github.com/synnaxlabs/synnax/pkg/api/rtsp/camera"
+	"github.com/synnaxlabs/synnax/pkg/api/scale"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/api/secret"
@@ -718,6 +719,24 @@ func Bind(layer *api.Layer, router *http.Router) {
 			struct{},
 			enumeration.RetrieveBuiltinsResponse,
 		](router, "/api/v1/enumeration/retrieve-builtins"),
+
+		// SCALE
+		ScaleCreate: unary[scale.CreateRequest, scale.CreateResponse](
+			router,
+			"/api/v1"+api.PathScaleCreate,
+		),
+		ScaleRetrieve: unary[scale.RetrieveRequest, scale.RetrieveResponse](
+			router,
+			"/api/v1/scale/retrieve",
+		),
+		ScaleDelete: unary[scale.DeleteRequest, struct{}](
+			router,
+			"/api/v1"+api.PathScaleDelete,
+		),
+		ScaleDispatch: unary[scale.DispatchRequest, scale.DispatchResponse](
+			router,
+			"/api/v1"+api.PathScaleDispatch,
+		),
 
 		// RACK
 		RackCreate: unary[rack.CreateRequest, rack.CreateResponse](

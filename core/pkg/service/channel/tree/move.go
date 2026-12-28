@@ -187,14 +187,6 @@ func (s *Service) dispatchEdit(
 	return channelEdit{prev: prev, next: next}, err
 }
 
-// sameGroup reports whether a and b name the same folder, or both name none.
-func sameGroup(a, b *group.Key) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	return *a == *b
-}
-
 // healing is the plan of the heals of a move, and what applying it leaves.
 type healing struct {
 	// heals are the heals that the move makes.

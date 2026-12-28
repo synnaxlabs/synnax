@@ -13,6 +13,7 @@ import (
 	"encoding/json/v2"
 	"io"
 	"slices"
+	"strconv"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -428,16 +429,14 @@ var _ = Describe("Links", Ordered, func() {
 			Expect(r.TakeErr()).To(Succeed())
 		})
 
-		DescribeTable("Should read a path that the importer cannot retrieve as "+
-			"missing", func(ctx SpecContext, path func() string) {
-			r := reader(ctx)
-			Expect(read(r, `{"channel": "`+path()+`"}`).Channel).To(BeZero())
-			Expect(r.Err()).To(MatchError(ContainSubstring(`"` + path() + `"`)))
-		},
-			Entry("a hidden channel", func() string { return hidden.Name }),
-			Entry("a channel in a hidden folder", func() string {
-				return stand + "." + hush + "." + inSecret.Name
-			}),
+		It(
+			"Should read the path of a hidden channel as missing",
+			func(ctx SpecContext) {
+				r := reader(ctx)
+				Expect(read(r, `{"channel": "`+hidden.Name+`"}`).Channel).To(BeZero())
+				quoted := strconv.Quote(hidden.Name)
+				Expect(r.Err()).To(MatchError(ContainSubstring(quoted)))
+			},
 		)
 
 		It("Should resolve each path once", func(ctx SpecContext) {
@@ -522,52 +521,168 @@ var _ = Describe("Links", Ordered, func() {
 			Expect(r.Err()).To(Succeed())
 		})
 	})
+
+	Describe("Paths of exported links", func() {
+		export := func(ctx SpecContext, snap gorp.Snapshot, v linkHolder) []byte {
+			GinkgoHelper()
+			return MustSucceed(json.Marshal(v, svc.LinkWriter(ctx, snap, nil)))
+		}
+		load := func(ctx SpecContext, data []byte) (linkHolder, error) {
+			GinkgoHelper()
+			r := svc.NewLinkReader(ctx, db, uuid.Nil(), nil)
+			var v linkHolder
+			Expect(json.Unmarshal(data, &v, r.Options())).To(Succeed())
+			return v, r.Err()
+		}
+
+		It("Should read the channels of folders of one name back to their keys",
+			func(ctx SpecContext) {
+				shared, a := UniqueChannelName(), UniqueChannelName()
+				b := UniqueChannelName()
+				var top, inA, inB channel.Channel
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					aKey := createFolder(ctx, tx, groupSvc, a, nil)
+					bKey := createFolder(ctx, tx, groupSvc, b, nil)
+					top = create(tx, ctx, new(
+						createFolder(ctx, tx, groupSvc, shared, nil),
+					))
+					inA = create(tx, ctx, new(
+						createFolder(ctx, tx, groupSvc, shared, &aKey),
+					))
+					inB = create(tx, ctx, new(
+						createFolder(ctx, tx, groupSvc, shared, &bKey),
+					))
+					return nil
+				})).To(Succeed())
+				keys := []channel.Key{top.Key(), inA.Key(), inB.Key()}
+				data := export(ctx, db, linkHolder{List: keys})
+				Expect(data).To(MatchJSON(`{"channel": 0, "list": [` +
+					strconv.Quote(shared+"."+top.Name) + `, ` +
+					strconv.Quote(a+"."+shared+"."+inA.Name) + `, ` +
+					strconv.Quote(b+"."+shared+"."+inB.Name) + `]}`))
+				Expect(load(ctx, data)).To(Equal(linkHolder{List: keys}))
+			},
+		)
+
+		It("Should refuse a file whose channel was renamed after its export",
+			func(ctx SpecContext) {
+				a := UniqueChannelName()
+				var ch channel.Channel
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					aKey := createFolder(ctx, tx, groupSvc, a, nil)
+					ch = create(tx, ctx, &aKey)
+					return nil
+				})).To(Succeed())
+				data := export(ctx, db, linkHolder{Channel: ch.Key()})
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					w := svc.NewWriter(tx)
+					return w.Rename(ctx, ch.Key(), UniqueChannelName(), false)
+				})).To(Succeed())
+				f, err := load(ctx, data)
+				Expect(f).To(Equal(linkHolder{}))
+				Expect(err).To(MatchError(validate.ErrValidation))
+				Expect(err).To(MatchError(ContainSubstring(
+					"no channel is at " + strconv.Quote(a+"."+ch.Name),
+				)))
+			},
+		)
+
+		It("Should refuse a file whose channel moved to a new folder after its export",
+			func(ctx SpecContext) {
+				a, b := UniqueChannelName(), UniqueChannelName()
+				var (
+					ch   channel.Channel
+					bKey group.Key
+				)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					aKey := createFolder(ctx, tx, groupSvc, a, nil)
+					ch = create(tx, ctx, &aKey)
+					bKey = createFolder(ctx, tx, groupSvc, b, nil)
+					return nil
+				})).To(Succeed())
+				data := export(ctx, db, linkHolder{Channel: ch.Key()})
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).SetGroup(ctx, &bKey, ch.Key())
+				})).To(Succeed())
+				f, err := load(ctx, data)
+				Expect(f).To(Equal(linkHolder{}))
+				Expect(err).To(MatchError(ContainSubstring(
+					"no channel is at " + strconv.Quote(a+"."+ch.Name),
+				)))
+				moved := export(ctx, db, linkHolder{Channel: ch.Key()})
+				Expect(load(ctx, moved)).To(Equal(linkHolder{Channel: ch.Key()}))
+			},
+		)
+
+		It("Should read paths through a folder inside a folder of the same name",
+			func(ctx SpecContext) {
+				a := UniqueChannelName()
+				var outer, inner channel.Channel
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					outerKey := createFolder(ctx, tx, groupSvc, a, nil)
+					outer = create(tx, ctx, &outerKey)
+					inner = create(tx, ctx, new(
+						createFolder(ctx, tx, groupSvc, a, &outerKey),
+					))
+					return nil
+				})).To(Succeed())
+				nested := strconv.Quote(a + "." + a + "." + inner.Name)
+				data := []byte(`{"list": [` + nested + `, ` +
+					strconv.Quote(a+"."+outer.Name) + `, ` + nested + `]}`)
+				Expect(load(ctx, data)).To(Equal(linkHolder{
+					List: []channel.Key{inner.Key(), outer.Key(), inner.Key()},
+				}))
+			},
+		)
+
+		It("Should write a folder rename and a move only through the transaction that "+
+			"holds them", func(ctx SpecContext) {
+			a, b := UniqueChannelName(), UniqueChannelName()
+			renamed := UniqueChannelName()
+			var (
+				inA, toB   channel.Channel
+				aKey, bKey group.Key
+			)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				aKey = createFolder(ctx, tx, groupSvc, a, nil)
+				bKey = createFolder(ctx, tx, groupSvc, b, nil)
+				inA = create(tx, ctx, &aKey)
+				toB = create(tx, ctx, &aKey)
+				return nil
+			})).To(Succeed())
+			tx := db.OpenTx()
+			DeferClose(tx)
+			Expect(groupSvc.NewWriter(tx).Rename(ctx, aKey, renamed)).To(Succeed())
+			Expect(svc.NewWriter(tx).SetGroup(ctx, &bKey, toB.Key())).To(Succeed())
+			f := linkHolder{List: []channel.Key{inA.Key(), toB.Key()}}
+			Expect(export(ctx, tx, f)).To(MatchJSON(`{"channel": 0, "list": [` +
+				strconv.Quote(renamed+"."+inA.Name) + `, ` +
+				strconv.Quote(b+"."+toB.Name) + `]}`))
+			Expect(export(ctx, db, f)).To(MatchJSON(`{"channel": 0, "list": [` +
+				strconv.Quote(a+"."+inA.Name) + `, ` +
+				strconv.Quote(a+"."+toB.Name) + `]}`))
+		})
+	})
 })
 
 var _ = Describe("Links of names of digits only", Ordered, func() {
 	var (
-		db       *gorp.DB
-		svc      *channel.Service
+		x        fixture
 		channels map[string]channel.Channel
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		node := testutil.NewNode(ctx)
-		db = node.DB
-		cfg, groupSvc := serviceConfig(ctx, node, node.DB)
-		svc = MustOpen(channel.OpenService(ctx, cfg))
-		channels = make(map[string]channel.Channel)
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			g := group.Group{Name: "Years", Scope: resource.TypeChannel}
-			if err := groupSvc.NewWriter(tx).Create(ctx, &g); err != nil {
-				return err
-			}
-			for _, c := range []struct {
-				path, name string
-				group      *group.Key
-			}{
-				{path: "2024", name: "2024"},
-				{path: "007", name: "007"},
-				{path: "99999999999", name: "99999999999"},
-				{path: "Years.2025", name: "2025", group: &g.Key},
-			} {
-				ch := channel.Channel{
-					Name:     c.name,
-					DataType: telem.Float32T,
-					Virtual:  true,
-					Group:    c.group,
-				}
-				if err := svc.NewWriter(tx).Create(ctx, &ch); err != nil {
-					return err
-				}
-				channels[c.path] = ch
-			}
-			return nil
-		})).To(Succeed())
+		x = openFixture(ctx)
+		channels = map[string]channel.Channel{
+			"2024":        x.createIn(ctx, "2024", nil),
+			"007":         x.createIn(ctx, "007", nil),
+			"99999999999": x.createIn(ctx, "99999999999", nil),
+			"Years.2025":  x.createIn(ctx, "2025", x.folder(ctx, "Years", nil)),
+		}
 		// Other channels hold the keys that "2024" and "007" would read as, so a reader
 		// that took them as keys would bind the wrong channel.
 		for _, local := range []channel.LocalKey{2024, 7} {
-			Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(
+			Expect(gorp.WrapWriter[channel.Key, *channel.Channel](x.db).Set(
 				ctx,
 				&channel.Channel{
 					RawKey:   channel.Key(local),
@@ -586,10 +701,10 @@ var _ = Describe("Links of names of digits only", Ordered, func() {
 		ch := channels[path]
 		data := MustSucceed(json.Marshal(
 			linkHolder{Channel: ch.Key()},
-			svc.LinkWriter(ctx, db, nil),
+			x.svc.LinkWriter(ctx, x.db, nil),
 		))
 		Expect(data).To(MatchJSON(`{"channel": "` + path + `"}`))
-		r := svc.NewLinkReader(ctx, db, uuid.Nil(), nil)
+		r := x.svc.NewLinkReader(ctx, x.db, uuid.Nil(), nil)
 		var v linkHolder
 		Expect(json.Unmarshal(data, &v, r.Options())).To(Succeed())
 		Expect(v.Channel).To(Equal(ch.Key()))
