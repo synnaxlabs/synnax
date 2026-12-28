@@ -122,6 +122,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	exec = bind.Write(binder, apiLayer.Batch.Exec)
 	router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{Errors: errs}))
 	thttp.Bind(apiLayer, router)
+	StartRun(router.Run)
 	app = router
 	var login session.CreateResponse
 	Expect(post("", "/api/v1/auth/session/create", session.CreateRequest{

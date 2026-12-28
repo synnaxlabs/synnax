@@ -14,20 +14,22 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
+	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Idempotency keys", func() {
-	It("Should reject a key on a route that is not a create", func() {
+	// sendKeyed returns the error of a request to path that carries a key.
+	sendKeyed := func(path string) error {
+		GinkgoHelper()
 		req := httptest.NewRequest(
-			http.MethodPost,
-			"/api/v1/rack/retrieve",
-			bytes.NewReader([]byte("{}")),
+			http.MethodPost, path, bytes.NewReader([]byte("{}")),
 		)
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Accept", "application/json")
@@ -37,6 +39,17 @@ var _ = Describe("Idempotency keys", func() {
 		body := MustSucceed(io.ReadAll(res.Body))
 		Expect(res.Body.Close()).To(Succeed())
 		Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
-		Expect(decodeError(body)).To(MatchError(validate.ErrValidation))
+		return decodeError(body)
+	}
+
+	It("Should reject a key on a route that is not a create", func() {
+		Expect(sendKeyed("/api/v1/rack/retrieve")).
+			To(MatchError(validate.ErrValidation))
+	})
+
+	It("Should leave the key of a passed call to the other Core", func() {
+		// The call gets as far as the link, which does not exist.
+		Expect(sendKeyed("/api/v1/link/" + uuid.New().String() + "/label/create")).
+			To(MatchError(query.ErrNotFound))
 	})
 })

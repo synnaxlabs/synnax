@@ -1653,7 +1653,11 @@ func (l *Layer) BindTo(t Transport) {
 	// IMPORT/EXPORT
 	t.ImExImport.BindHandler(bind.WriteRights(l.binder, l.ImEx.Import))
 	bind.Retrieve(l.binder, t.ImExExport, l.ImEx.Export)
-	l.binder.RejectKeys(t.all()...)
+	// Only the Core that owns a route knows whether it takes a key, so a call that a
+	// link passes on keeps its key.
+	keyless := t
+	keyless.LinkPass = nil
+	l.binder.RejectKeys(keyless.all()...)
 }
 
 // all returns every server of t.
