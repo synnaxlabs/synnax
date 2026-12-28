@@ -271,16 +271,19 @@ func (s *Service) tooLarge(ctx context.Context, plans []plan) (bool, error) {
 }
 
 // hold sets how long p waits because the rules together delete too much, and stores it.
-// Only a pass that sized every rule can tell that they no longer do.
+// Only a pass that sized every rule can end a wait early.
 func (s *Service) hold(
 	ctx context.Context,
 	p *plan,
 	tooLarge, allSized bool,
 	now telem.TimeStamp,
 ) error {
-	held := p.coverage.Held
+	var (
+		held  = p.coverage.Held
+		waits = held != nil && held.Add(cleanup.Grace) > now
+	)
 	switch {
-	case len(p.deletes) == 0, !tooLarge && allSized:
+	case len(p.deletes) == 0, !tooLarge && (allSized || !waits):
 		p.coverage.Held = nil
 	case tooLarge && held == nil:
 		p.coverage.Held = &now

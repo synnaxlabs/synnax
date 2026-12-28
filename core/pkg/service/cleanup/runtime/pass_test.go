@@ -690,6 +690,35 @@ var _ = Describe("Run", func() {
 				Expect(stored(ctx, ch)).To(Equal(from(17, 1)))
 			})
 
+		It("Should wait for the next large delete while storage fails for one rule",
+			func(ctx SpecContext) {
+				var (
+					broken = f.createChannel(ctx, nil, 10)
+					ch     = f.createChannel(ctx, nil, 60)
+				)
+				f.createRules(ctx, lo.Map(
+					[]channel.Channel{broken, ch},
+					func(c channel.Channel, _ int) cleanup.Rule {
+						return cleanup.Rule{
+							Target: new(c.ResourceID()), Keep: new(59 * day),
+						}
+					},
+				)...)
+				f.node.Framer.SetChannelResolver(f)
+				start()
+				advance(day)
+				f.broken = broken.Key()
+				advance(35 * day)
+				advance(day)
+				Expect(stored(ctx, ch)).To(Equal(from(22, 1)))
+				advance(day)
+				Expect(stored(ctx, ch)).To(Equal(from(21, 1)))
+				advance(17 * day)
+				Expect(stored(ctx, ch)).To(Equal(from(21, 1)))
+				advance(day)
+				Expect(stored(ctx, ch)).To(Equal(from(3, 1)))
+			})
+
 		It("Should wait together with a new rule", func(ctx SpecContext) {
 			ch := f.createChannel(ctx, nil, 40)
 			key := f.createRules(ctx, cleanup.Rule{Keep: new(5 * day)})[0]
