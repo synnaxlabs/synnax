@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/read"
-	"github.com/synnaxlabs/cesium/internal/recovery"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/internal/store"
@@ -71,19 +70,17 @@ var _ = Describe("Records", func() {
 		Expect(file.Close()).To(Succeed())
 		e, _ = MustSucceed2(store.OpenEngine(
 			&store.EngineConfig{
-				RootConfig: recovery.RootConfig{
-					FS:               fs,
-					Clock:            xtime.Real,
-					Random:           rand.NewPCG(1, 2),
-					Executor:         func(f func()) { go f() },
-					IdentityStore:    func(uint64) error { return nil },
-					LogFileSize:      log.MinFileSizeAt(log.MinDeleteReserve),
-					LogDeleteReserve: log.MinDeleteReserve,
-					Threshold:        0.2,
-				},
-				ErrorHandler: func(error) {},
-				ClearHandler: func(error) {},
-				PartSize:     1,
+				FS:               fs,
+				Clock:            xtime.Real,
+				Random:           rand.NewPCG(1, 2),
+				Executor:         func(f func()) { go f() },
+				IdentityStore:    func(uint64) error { return nil },
+				LogFileSize:      log.MinFileSizeAt(log.MinDeleteReserve),
+				LogDeleteReserve: log.MinDeleteReserve,
+				Threshold:        0.2,
+				ErrorHandler:     func(error) {},
+				ClearHandler:     func(error) {},
+				PartSize:         1,
 			},
 			func(uint64, int) (*state.Snapshot, []store.UnreadFile, error) {
 				return &state.Snapshot{

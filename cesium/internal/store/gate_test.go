@@ -17,7 +17,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/log"
-	"github.com/synnaxlabs/cesium/internal/recovery"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/internal/store"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -34,17 +33,15 @@ var _ = Describe("AppendGate", func() {
 	BeforeEach(func() {
 		e, _ := MustSucceed2(store.OpenEngine(
 			&store.EngineConfig{
-				RootConfig: recovery.RootConfig{
-					FS:               xfs.NewMem(),
-					Clock:            xtime.Real,
-					Random:           rand.NewPCG(1, 2),
-					Executor:         func(f func()) { go f() },
-					IdentityStore:    func(uint64) error { return nil },
-					LogFileSize:      log.MinFileSizeAt(log.MinDeleteReserve),
-					LogDeleteReserve: log.MinDeleteReserve,
-				},
-				ErrorHandler: func(error) {},
-				ClearHandler: func(error) {},
+				FS:               xfs.NewMem(),
+				Clock:            xtime.Real,
+				Random:           rand.NewPCG(1, 2),
+				Executor:         func(f func()) { go f() },
+				IdentityStore:    func(uint64) error { return nil },
+				LogFileSize:      log.MinFileSizeAt(log.MinDeleteReserve),
+				LogDeleteReserve: log.MinDeleteReserve,
+				ErrorHandler:     func(error) {},
+				ClearHandler:     func(error) {},
 			},
 			nil,
 		))
@@ -63,12 +60,12 @@ var _ = Describe("AppendGate", func() {
 		It("Should end the ctx at the close, and not before", func(ctx SpecContext) {
 			bound, release := gate.Bind(ctx)
 			defer release()
-			Expect(bound.Err()).ToNot(HaveOccurred())
+			Expect(bound.Err()).To(Succeed())
 			Expect(gate.ClosingStarted()).To(BeFalse())
 			stop()
 			Expect(gate.ClosingStarted()).To(BeTrue())
 			Eventually(bound.Done()).Should(BeClosed())
-			Expect(ctx.Err()).ToNot(HaveOccurred())
+			Expect(ctx.Err()).To(Succeed())
 		})
 
 		It("Should end a ctx that it binds after the close", func(ctx SpecContext) {
