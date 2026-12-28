@@ -26,18 +26,10 @@ const B = "retention-rule";
 const FOREVER = "forever";
 const ABOVE = "above";
 
-/** A time to keep data, undefined for forever, or the time of the rule above. */
-export type Choice = TimeSpan | typeof ABOVE | undefined;
+const keyOf = (keep?: TimeSpan): string => keep?.hash() ?? FOREVER;
 
-const keyOf = (choice: Choice): string => {
-  if (choice === ABOVE) return ABOVE;
-  return choice?.hash() ?? FOREVER;
-};
-
-const choiceOf = (key: string): Choice => {
-  if (key === ABOVE) return ABOVE;
-  return key === FOREVER ? undefined : new TimeSpan(BigInt(key));
-};
+const keepOf = (key: string): TimeSpan | undefined =>
+  key === FOREVER ? undefined : new TimeSpan(BigInt(key));
 
 const PRESETS: string[] = [
   ...[7, 30, 90, 180, 365, 730].map((days) => keyOf(TimeSpan.days(days))),
@@ -61,14 +53,21 @@ const keepItem = Component.renderProp(KeepItem);
 
 const KEEP_DIALOG_PROPS = { className: CSS.BE(B, "times") };
 
+/** The option to follow the rule above. */
+export interface AboveOption {
+  name: string;
+  selected: boolean;
+  onSelect: () => void;
+}
+
+/** Props for {@link KeepSelect}. A time that is undefined is forever. */
 export interface KeepSelectProps {
   "aria-label": string;
-  value: Choice;
-  onChange: (choice: Choice) => void;
-  /** Names a time, where undefined is forever. */
+  value?: TimeSpan;
+  onChange: (keep?: TimeSpan) => void;
   nameOf: (keep?: TimeSpan) => string;
-  /** The name of the choice to follow the rule above. Absent with no such rule. */
-  above?: string;
+  /** Absent when no rule is above. */
+  above?: AboveOption;
   disabled?: boolean;
   preview?: boolean;
 }
@@ -84,10 +83,10 @@ export const KeepSelect = ({
   preview,
 }: KeepSelectProps): ReactElement => {
   const [term, setTerm] = useState("");
-  const createEntry = (key: string): Entry => {
-    const choice = choiceOf(key);
-    return { key, name: choice === ABOVE ? (above ?? "") : nameOf(choice) };
-  };
+  const createEntry = (key: string): Entry => ({
+    key,
+    name: above != null && key === ABOVE ? above.name : nameOf(keepOf(key)),
+  });
   const text = term.trim().toLowerCase();
   const typed = parseKeep(text);
   const presets = (above == null ? PRESETS : [ABOVE, ...PRESETS])
@@ -99,7 +98,7 @@ export const KeepSelect = ({
       ...presets.map(({ key }) => key),
     ]),
   ];
-  const selected = keyOf(value);
+  const selected = above?.selected === true ? ABOVE : keyOf(value);
   const entries = new Map([selected, ...shown].map((key) => [key, createEntry(key)]));
   const getItem = List.createGetItem<string, Entry | undefined>(
     (key) => entries.get(key),
@@ -109,7 +108,10 @@ export const KeepSelect = ({
     <Select.Single<string, Entry | undefined>
       resourceName="time"
       value={selected}
-      onChange={(key: string) => onChange(choiceOf(key))}
+      onChange={(key: string) => {
+        if (key === ABOVE) above?.onSelect();
+        else onChange(keepOf(key));
+      }}
       data={shown}
       getItem={getItem}
       onSearch={setTerm}
@@ -123,7 +125,6 @@ export const KeepSelect = ({
       className={CSS.BE(B, "select")}
       triggerProps={{ "aria-label": ariaLabel }}
       dialogProps={KEEP_DIALOG_PROPS}
-      emptyContent="No such time. The shortest one is 1 hour."
       footer={
         <Text.Text level="small" color={9} className={CSS.BE(B, "typed")}>
           Or type a time, such as 45 days

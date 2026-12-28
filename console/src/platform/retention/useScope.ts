@@ -89,8 +89,10 @@ const createScope = (
   if (above != null)
     scope.above = { rule: byTarget.get(above)!, name: names.get(above) ?? "" };
   byTarget.forEach((_, id) => {
-    if (id !== mine && climb(id, (at) => at === mine) != null)
-      scope.inside.push(names.get(id) ?? "");
+    const name = names.get(id);
+    // A virtual channel can have a rule, but it holds no data for a rule to delete.
+    if (name == null || id === mine) return;
+    if (climb(id, (at) => at === mine) != null) scope.inside.push(name);
   });
   return scope;
 };

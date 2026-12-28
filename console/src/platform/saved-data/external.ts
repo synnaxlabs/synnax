@@ -31,7 +31,6 @@ export * from "@/platform/saved-data/marks";
 export {
   clamp,
   nameTime,
-  snap,
   toTimeRange,
   union,
   type View,

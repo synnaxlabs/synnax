@@ -21,12 +21,6 @@ const HANDLE_WIDTH = 6;
 const HANDLE_HEIGHT = 28;
 const MIN_HEIGHT = 2;
 
-/** The colors of what the timelines draw, the same in each of them. */
-export const COLORS = {
-  stays: "var(--pluto-primary-z)",
-  goes: "var(--pluto-error-z)",
-} as const;
-
 /** Sets the color of the marks in an element. */
 export const colored = (color?: string): CSSProperties =>
   ({ "--console-saved-data-color": color }) as CSSProperties;

@@ -20,8 +20,14 @@ import {
   EDGES,
   type Handles,
   placeChips,
+  snap,
 } from "@/platform/framer/deletion/edges";
-import { BarMarks, IN_RANGES, RangeMarks } from "@/platform/framer/deletion/marks";
+import {
+  BarMarks,
+  COLORS,
+  IN_RANGES,
+  RangeMarks,
+} from "@/platform/framer/deletion/marks";
 import { SavedData } from "@/platform/saved-data";
 
 /** How close in pixels the pointer takes an edge or a handle. */
@@ -140,7 +146,7 @@ export const Timeline = ({
       ...ranges.map((r) => r.timeRange),
       ...bars.map(SavedData.toTimeRange),
     ];
-    return SavedData.snap(
+    return snap(
       Math.min(Math.max(SavedData.timeAt(layout, x), whole.start), whole.end),
       edges.flatMap(({ start, end }) => [start, end]),
       REACH * SavedData.perPixel(layout),
@@ -222,7 +228,7 @@ export const Timeline = ({
             key={edge}
             layout={layout}
             x={x}
-            color={SavedData.COLORS.goes}
+            color={COLORS.goes}
             lit={lit === edge}
           />
         );
@@ -232,12 +238,10 @@ export const Timeline = ({
         chosen != null && (
           <>
             <Text.Text level="small" color={9}>
-              <SavedData.Swatch color={SavedData.COLORS.goes}>
-                Will be deleted
-              </SavedData.Swatch>
+              <SavedData.Swatch color={COLORS.goes}>Will be deleted</SavedData.Swatch>
             </Text.Text>
             <Text.Text level="small" color={9}>
-              <SavedData.Swatch color={SavedData.COLORS.stays}>Stays</SavedData.Swatch>
+              <SavedData.Swatch color={COLORS.stays}>Stays</SavedData.Swatch>
             </Text.Text>
           </>
         )

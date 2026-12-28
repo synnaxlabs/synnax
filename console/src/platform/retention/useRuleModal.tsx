@@ -11,7 +11,6 @@ import "@/platform/retention/Rule.css";
 
 import {
   DisconnectedError,
-  framer,
   type ranger,
   retention,
   type Synnax as Client,
@@ -24,17 +23,14 @@ import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { Access, Color, Label, Synnax } from "@synnaxlabs/pluto";
-import { color, type Size, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+import { Color, Label, Synnax } from "@synnaxlabs/pluto";
+import { color, type Size, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
-import {
-  loadOutcome,
-  type Outcome as Data,
-  useSource,
-} from "@/platform/retention/data";
+import { useCanEdit } from "@/platform/retention/access";
+import { type Effect, loadEffect, useSource } from "@/platform/retention/data";
 import { Form } from "@/platform/retention/Form";
 import { nameStart, Outcome } from "@/platform/retention/Outcome";
 import {
@@ -56,17 +52,17 @@ import { SavedData } from "@/platform/saved-data";
 interface Edited {
   /** Whether the target has no rule of its own. It then follows the one above. */
   follows: boolean;
+  /** Takes no part while the target follows a rule above it. */
   draft: Draft;
 }
 
 const NO_RULE: Draft = { exceptions: [] };
-const NO_DATA: Data = { sizes: new Map(), losers: [] };
+const NO_DATA: Effect = { sizes: new Map(), losses: [] };
 
-const startOf = (scope?: Scope): Edited => {
-  if (scope?.own != null) return { follows: false, draft: draftOf(scope.own) };
-  if (scope?.above != null) return { follows: true, draft: draftOf(scope.above.rule) };
-  return { follows: true, draft: DEFAULT_DRAFT };
-};
+const startOf = (scope?: Scope): Edited =>
+  scope?.own == null
+    ? { follows: true, draft: DEFAULT_DRAFT }
+    : { follows: false, draft: draftOf(scope.own) };
 
 /** What the Core says of the next pass of a rule. */
 interface Plan {
@@ -173,19 +169,17 @@ const RetentionRule = ({
   const clock = useClock();
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
-  const canCreate = Access.useCreateGranted(retention.TYPE_RESOURCE_ID);
-  // The Core lets only a user who can delete saved data have a rule do it.
-  const canDelete = Access.useDeleteGranted(framer.TYPE_RESOURCE_ID);
-  const canEdit = canCreate && canDelete;
+  const canEdit = useCanEdit();
   const [opened] = useState(() => clock());
   const [edited, setEdited] = useState<Edited>();
   const [lit, setLit] = useState<Fate>();
   const [hovered, setHovered] = useState<ranger.Key>();
 
   const { scope, error: scopeError } = useScope(target);
-  const current = edited ?? startOf(scope);
-  const { follows, draft } = current;
   const { own, above } = scope ?? {};
+  const current = edited ?? startOf(scope);
+  const { follows } = current;
+  const draft = follows && above != null ? draftOf(above.rule) : current.draft;
   const applied = follows && above == null ? NO_RULE : draft;
   const { colors, nameOf } = useLook(applied);
 
@@ -197,22 +191,28 @@ const RetentionRule = ({
   );
   const { starts: next } = plan.value ?? {};
   const starts = next?.after(opened) === true ? next : undefined;
-  const at = Number((starts ?? opened).valueOf());
+  const deletesAt = starts ?? opened;
+  const at = Number(deletesAt.valueOf());
 
   const { source, error, retry } = useSource(scope?.channels);
   const { stored, ranges = [] } = source ?? {};
-  let pieces: SavedData.Piece[] = [];
-  if (stored != null) {
-    const { start, end } = SavedData.viewOf(stored);
-    pieces = split(applied, at, { start, end: Math.max(end, at) }, ranges);
-  }
+  // The data gets older until the rule deletes, so the time to show goes on to then.
+  const all =
+    stored == null
+      ? undefined
+      : new TimeRange(stored.start, TimeStamp.max(stored.end, deletesAt));
+  const pieces = all == null ? [] : split(applied, at, SavedData.viewOf(all), ranges);
   const result = SavedData.useLoaded(
     client == null || pieces.length === 0
       ? null
-      : `${scope?.channels.join()} ${pieces.map((p) => `${p.start} ${p.kind}`).join()}`,
-    async () => await loadOutcome(client!, scope!.channels, pieces, ranges),
+      : [
+          scope?.channels.join(),
+          ...pieces.map((p) => `${p.start} ${p.kind}`),
+          ...ranges.map((r) => `${r.key} ${r.name} ${r.timeRange.toString()}`),
+        ].join(),
+    async () => await loadEffect(client!, scope!.channels, pieces, ranges),
   );
-  const outcome = source != null && stored == null ? NO_DATA : result.value;
+  const effect = source != null && stored == null ? NO_DATA : result.value;
 
   const change = (next: Draft): void => setEdited({ follows: false, draft: next });
   const handleKeep = (fate: Fate, keep?: TimeSpan): void => {
@@ -223,8 +223,7 @@ const RetentionRule = ({
         exceptions: draft.exceptions.map((e) => (e.id === fate ? { ...e, keep } : e)),
       });
   };
-  const handleFollow = (): void =>
-    setEdited({ follows: true, draft: above == null ? draft : draftOf(above.rule) });
+  const handleFollow = (): void => setEdited({ follows: true, draft });
 
   const changed = follows
     ? own != null
@@ -270,7 +269,7 @@ const RetentionRule = ({
               draft={draft}
               ranges={ranges}
               pieces={pieces}
-              outcome={outcome}
+              effect={effect}
               colors={colors}
               preview={!canEdit}
               onLight={setLit}
@@ -297,10 +296,10 @@ const RetentionRule = ({
             {source != null && stored == null && (
               <SavedData.Blank>These channels have no saved data yet</SavedData.Blank>
             )}
-            {scope != null && stored != null && (
+            {scope != null && all != null && (
               <Timeline
                 channels={scope.channels}
-                stored={stored}
+                all={all}
                 at={at}
                 draft={applied}
                 pieces={pieces}
@@ -318,7 +317,7 @@ const RetentionRule = ({
         }
         outcome={
           <Outcome
-            outcome={outcome}
+            effect={effect}
             keep={applied.keep}
             first={plan.value?.size}
             starts={starts}

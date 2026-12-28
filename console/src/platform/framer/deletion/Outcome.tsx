@@ -224,7 +224,7 @@ const Losses = ({
           </Text.Text>
         )}
       </SavedData.Total>
-      <SavedData.Losers heading={heading} onHover={onHover}>
+      <SavedData.RangeLosses heading={heading} onHover={onHover}>
         {count === 0 &&
           (range == null ? "No range loses data." : "No other range loses data.")}
         {ranges.map(({ key, name, size }) => {
@@ -250,7 +250,7 @@ const Losses = ({
             {pluralize("range", all.hiddenRanges, true)} that you cannot see
           </Text.Text>
         )}
-      </SavedData.Losers>
+      </SavedData.RangeLosses>
     </SavedData.Outcome>
   );
 };

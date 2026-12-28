@@ -111,19 +111,6 @@ export const pan = ({ start, end }: View, all: View, by: number): View => {
   return { start: start + moved, end: end + moved };
 };
 
-/** The time of the edge that is closest within reach, or else a whole millisecond. */
-export const snap = (time: number, edges: TimeStamp[], reach: number): TimeStamp => {
-  let closest = reach;
-  let snapped: TimeStamp | undefined;
-  for (const edge of edges) {
-    const distance = Math.abs(Number(edge.valueOf()) - time);
-    if (distance >= closest) continue;
-    closest = distance;
-    snapped = edge;
-  }
-  return snapped ?? toTimeStamp(Math.round(time / MILLISECOND) * MILLISECOND);
-};
-
 /** The time that one bar stands for: a whole second, hour, day, and so on. */
 export interface Step {
   size: number;

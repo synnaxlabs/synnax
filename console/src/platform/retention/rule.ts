@@ -9,6 +9,7 @@
 
 import type { label, retention } from "@synnaxlabs/client";
 import { compare, TimeSpan, uuid } from "@synnaxlabs/x";
+import pluralize from "pluralize";
 
 import { SavedData } from "@/platform/saved-data";
 
@@ -188,7 +189,7 @@ export const nameKeep = (keep: TimeSpan): string => {
   const { name, size } =
     UNITS.find(({ size }) => span % size === 0) ?? UNITS[UNITS.length - 1];
   const count = Math.round((span / size) * 10) / 10;
-  return `${count} ${name}${count === 1 ? "" : "s"}`;
+  return pluralize(name, count, true);
 };
 
 const BARE_NUMBER = /^\s*\d+(\.\d+)?\s*$/;

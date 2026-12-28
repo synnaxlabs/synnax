@@ -9,30 +9,25 @@
 
 import type { ranger } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Size, type TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+import { Size, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import type { ReactElement } from "react";
 
-import type { Outcome as Data } from "@/platform/retention/data";
+import type { Effect } from "@/platform/retention/data";
 import { nameKeep } from "@/platform/retention/rule";
 import { SavedData } from "@/platform/saved-data";
 
-const CLOCK = new Intl.DateTimeFormat("en-US", {
-  hourCycle: "h23",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
 /** Names a time of the next day: "today at 14:05", or "tomorrow at 14:05". */
 export const nameStart = (starts: TimeStamp, now: TimeStamp): string => {
-  const [day, today] = [starts, now].map((time) => time.toString("date", "local"));
-  return `${day === today ? "today" : "tomorrow"} at ${CLOCK.format(starts.date())}`;
+  const day = Telem.Text.describeDay(starts, now).toLowerCase();
+  return `${day} at ${Telem.Text.formatTime(starts, TimeSpan.MINUTE)}`;
 };
 
 export interface OutcomeProps {
   /** Absent until the saved data is read. */
-  outcome?: Data;
+  effect?: Effect;
   /** The time that the rule keeps data. Absent when it deletes nothing. */
   keep?: TimeSpan;
   /** The size that the rule deletes when it starts, as the Core says it. */
@@ -40,7 +35,7 @@ export interface OutcomeProps {
   /** When the rule starts to delete. Absent when it already does. */
   starts?: TimeStamp;
   now: TimeStamp;
-  /** What failed on the way to the outcome, if its error is set. */
+  /** What failed on the way to the effect, if its error is set. */
   failure: Pick<SavedData.FailureProps, "message" | "retry"> & { error?: Error };
   hovered?: ranger.Key;
   onHover: (key?: ranger.Key) => void;
@@ -48,7 +43,7 @@ export interface OutcomeProps {
 
 /** Shows what the rule deletes when it starts, and the ranges that lose data. */
 export const Outcome = ({
-  outcome,
+  effect,
   keep,
   first,
   starts,
@@ -65,7 +60,7 @@ export const Outcome = ({
         </SavedData.Blank>
       </SavedData.Outcome>
     );
-  if (outcome == null) return <SavedData.Outcome />;
+  if (effect == null) return <SavedData.Outcome />;
   if (keep == null)
     return (
       <SavedData.Outcome>
@@ -74,12 +69,12 @@ export const Outcome = ({
         </SavedData.Total>
       </SavedData.Outcome>
     );
-  const { sizes, losers } = outcome;
+  const { sizes, losses } = effect;
   const size = (starts == null ? undefined : first) ?? sizes.get("goes") ?? Size.ZERO;
   const later = `data is deleted when it gets older than ${nameKeep(keep)}.`;
   let when = "in the next 24 hours";
   if (starts != null) when = nameStart(starts, now);
-  const lost = losers.reduce((sum, { size }) => sum.add(size), Size.ZERO);
+  const lost = losses.reduce((sum, { size }) => sum.add(size), Size.ZERO);
   return (
     <SavedData.Outcome>
       {size.isZero ? (
@@ -97,19 +92,19 @@ export const Outcome = ({
           <Text.Text level="small" color={9}>{`After that, ${later}`}</Text.Text>
         </SavedData.Total>
       )}
-      <SavedData.Losers
+      <SavedData.RangeLosses
         heading={
-          losers.length === 0 ? undefined : (
+          losses.length === 0 ? undefined : (
             <Text.Text weight={500} status="warning">
               <Icon.Warning />
-              {`${pluralize("range", losers.length, true)} ${losers.length === 1 ? "loses" : "lose"} ${lost.toString("semantic")}`}
+              {`${pluralize("range", losses.length, true)} ${losses.length === 1 ? "loses" : "lose"} ${lost.toString("semantic")}`}
             </Text.Text>
           )
         }
         onHover={onHover}
       >
-        {losers.length === 0 && "No range loses data."}
-        {losers.map(({ range: { key, name, timeRange }, size }) => (
+        {losses.length === 0 && "No range loses data."}
+        {losses.map(({ range: { key, name, timeRange }, size }) => (
           <SavedData.RangeLine
             key={key}
             rangeKey={key}
@@ -124,7 +119,7 @@ export const Outcome = ({
             </Text.Text>
           </SavedData.RangeLine>
         ))}
-      </SavedData.Losers>
+      </SavedData.RangeLosses>
     </SavedData.Outcome>
   );
 };

@@ -17,6 +17,12 @@ const B = "delete-data";
 /** The kind of the pieces that the ranges cover. */
 export const IN_RANGES = "ranges";
 
+/** The colors of what the delete takes and what it leaves. */
+export const COLORS = {
+  stays: "var(--pluto-primary-z)",
+  goes: "var(--pluto-error-z)",
+} as const;
+
 const MAX_LINES = 60;
 
 export interface RangeMarksProps {
@@ -57,7 +63,7 @@ export const RangeMarks = ({
           key={view.start}
           layout={layout}
           view={view}
-          color={SavedData.COLORS.goes}
+          color={COLORS.goes}
         />
       ))}
       {lined.map(({ range: { key, start, end, color } }) => (
@@ -110,13 +116,13 @@ export const BarMarks = ({
       </defs>
       <SavedData.Bars
         timeline={timeline}
-        color={SavedData.COLORS.stays}
+        color={COLORS.stays}
         partOf={({ size }) => [0, size]}
       />
       <g clipPath={`url(#${clip})`}>
         <SavedData.Bars
           timeline={timeline}
-          color={SavedData.COLORS.goes}
+          color={COLORS.goes}
           partOf={({ size, parts }) => [
             keepRanges ? (parts.get(IN_RANGES) ?? 0) : 0,
             size,

@@ -12,13 +12,14 @@ import {
   framer,
   group,
   label,
+  project,
   ranger,
   resource,
   retention,
 } from "@synnaxlabs/client";
 import { createTestClient, failRequests } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
@@ -45,16 +46,24 @@ const client = createTestClient();
 
 type Target = Parameters<ReturnType<typeof Retention.useRuleModal>>[0];
 
-const open = async (
+/** Opens the dialog, and does not wait for what it reads. */
+const show = async (
   target: Target,
   options: RenderModalOpenerOptions = {},
 ): Promise<ModalOpenerHandle<void>> => {
   // The browser opens at the size of a phone, where the timeline sits below the form.
   await resizePage(1440, 900);
-  const handle = await renderModalOpener(Retention.useRuleModal, [target], {
+  return await renderModalOpener(Retention.useRuleModal, [target], {
     client,
     ...options,
   });
+};
+
+const open = async (
+  target: Target,
+  options?: RenderModalOpenerOptions,
+): Promise<ModalOpenerHandle<void>> => {
+  const handle = await show(target, options);
   await screen.findByText(/^Applies to/);
   return handle;
 };
@@ -112,6 +121,12 @@ const triggers = (name: string): HTMLElement[] =>
 
 const openList = (name: string, nth: number): void => {
   fireEvent.click(triggers(name)[nth]);
+};
+
+/** Types a time in the open list. */
+const typeTime = async (text: string): Promise<void> => {
+  const field = await screen.findByPlaceholderText("Search times...");
+  fireEvent.change(field, { target: { value: text } });
 };
 
 /** Picks a time or ranges in the nth list with the name. */
@@ -185,6 +200,28 @@ describe("useRuleModal", () => {
     expect((await findRule(target)).keep?.equals(TimeSpan.days(45))).toBe(true);
   });
 
+  it.each([
+    ["45", "45 days"],
+    ["6 months", "180 days"],
+    ["2y", "2 years"],
+    ["36h", "36 hours"],
+  ])("should read the time %s as %s", async (text, name) => {
+    const { ch } = await createTestSavedData(client);
+    await open(targetOf(ch));
+    openList(AGE, 0);
+    await typeTime(text);
+    fireEvent.click(await screen.findByRole("option", { name }));
+    await waitFor(() => expect(triggers(AGE)[0].textContent).toContain(name));
+  });
+
+  it("should not offer a time that is too short for a rule", async () => {
+    const { ch } = await createTestSavedData(client);
+    await open(targetOf(ch));
+    openList(AGE, 0);
+    await typeTime("30 minutes");
+    expect(await screen.findByText('No times match "30 minutes"')).toBeTruthy();
+  });
+
   it("should name the ranges that lose data without an exception", async () => {
     const { ch, between } = await createTestSavedData(client);
     const { name } = await createTestRange(client, { timeRange: between(3, 5) });
@@ -194,13 +231,30 @@ describe("useRuleModal", () => {
     expect(await screen.findByText("Keeps 32 B in 1 range")).toBeTruthy();
     expect(await screen.findByText("128 B")).toBeTruthy();
     expect(screen.getByText("No range loses data.")).toBeTruthy();
+    // Any range stays forever, so another exception has nothing to add.
+    expect(screen.queryByText("Add exception")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Remove exception" }));
+    expect(await screen.findByText("Add exception")).toBeTruthy();
     const heading = await screen.findByText("1 range loses 32 B");
     expect(heading).toBeTruthy();
     expect(screen.getAllByText(name).length).toBeGreaterThan(0);
     expect(await screen.findByText("160 B")).toBeTruthy();
     await press("Create rule");
     expect((await findRule(target)).keepLonger).toEqual([]);
+  });
+
+  it("should follow the ranges that lose data while it is open", async () => {
+    const { ch, between } = await createTestSavedData(client);
+    const target = targetOf(ch);
+    await createRule(target, { keep: TimeSpan.days(30), keepLonger: [] });
+    await open(target);
+    expect(await screen.findByText("No range loses data.")).toBeTruthy();
+    const { key } = await createTestRange(client, { timeRange: between(3, 5) });
+    expect(await screen.findByText("1 range loses 32 B")).toBeTruthy();
+    const name = uniqueName("renamed");
+    await client.ranges.rename(key, name);
+    // The timeline and the list both name the range.
+    await waitFor(() => expect(screen.getAllByText(name)).toHaveLength(2));
   });
 
   it("should keep the ranges with a label for a time of their own", async () => {
@@ -241,6 +295,25 @@ describe("useRuleModal", () => {
     expect(await screen.findByText("Keeps 48 B in 1 range")).toBeTruthy();
     expect(
       screen.getByText("Changes nothing. Another exception keeps these ranges longer."),
+    ).toBeTruthy();
+  });
+
+  it("should say why an exception changes nothing", async () => {
+    const [{ ch, between }, tag] = await Promise.all([
+      createTestSavedData(client),
+      createTestLabel(client),
+    ]);
+    await createTestRange(client, { timeRange: between(2, 5) });
+    await open(targetOf(ch));
+    await pick(AGE, "30 days");
+    await pick(KEEP, "Keep 7 days");
+    expect(
+      await screen.findByText("Changes nothing. All data stays this long."),
+    ).toBeTruthy();
+    await pick(KEEP, "Keep forever");
+    await pick(RANGES, tag.name);
+    expect(
+      await screen.findByText("No range with this label has data here yet."),
     ).toBeTruthy();
   });
 
@@ -332,6 +405,36 @@ describe("useRuleModal", () => {
     ).toBeTruthy();
     await press("Create rule");
     expect((await findRule(target)).keep).toBeUndefined();
+  });
+
+  it("should follow the rule of the project that holds the channel", async () => {
+    const { key, name } = await client.projects.create({ name: uniqueName("project") });
+    const { ch } = await createTestSavedData(client, { project: key });
+    await createRule(
+      { id: project.resourceID(key), name },
+      { keep: TimeSpan.days(90) },
+    );
+    await open(targetOf(ch));
+    expect(triggers(AGE)[0].textContent).toContain(`Same as ${name}: 90 days`);
+    expect(await screen.findByText("160 B")).toBeTruthy();
+  });
+
+  it("should follow a change to the rule of the folder that the user picked", async () => {
+    const folder = await createFolder();
+    const { ch } = await createTestSavedData(client, { group: folder.id.key });
+    const { key } = await createRule(folder, { keep: TimeSpan.days(90) });
+    const target = targetOf(ch);
+    await createRule(target);
+    await open(target);
+    await pick(AGE, `Same as ${folder.name}`);
+    expect(await screen.findByText(/gets older than 90 days\.$/)).toBeTruthy();
+    const other = createTestClient();
+    await other.retentionRules.retrieve({ key });
+    await other.retentionRules.dispatch(
+      key,
+      retention.set({ path: ["keep"], value: Number(TimeSpan.days(60).valueOf()) }),
+    );
+    expect(await screen.findByText(/gets older than 60 days\.$/)).toBeTruthy();
   });
 
   it("should go back to the rule of the folder", async () => {
@@ -430,6 +533,23 @@ describe("useRuleModal", () => {
     expect(screen.queryByText("Failed to read the saved data")).toBeNull();
   });
 
+  it.each([
+    ["the retention rules", "/retention/rule/retrieve"],
+    ["the saved data", "/range/retrieve"],
+  ])(
+    "should say why it cannot read %s, which it reads again alone",
+    async (what, target) => {
+      const { ch } = await createTestSavedData(client);
+      // Another client can hold an answer from an earlier spec.
+      const own = createTestClient();
+      failRequests(own, target, new Error("the records are gone"));
+      await show(targetOf(ch), { client: own });
+      expect(await screen.findByText(`Failed to read ${what}`)).toBeTruthy();
+      expect(screen.getByText(/the records are gone$/)).toBeTruthy();
+      expect(screen.queryByText("Try again")).toBeNull();
+    },
+  );
+
   it("should say that it failed to save the rule", async () => {
     const { ch } = await createTestSavedData(client);
     const { extra, statuses } = captureStatuses();
@@ -474,6 +594,7 @@ describe("useRuleModal", () => {
     await open(target, { client: reader });
     expect(await screen.findByText("Keeps 32 B in 1 range")).toBeTruthy();
     expect(await screen.findByText("128 B")).toBeTruthy();
+    expect(screen.getByText("will be deleted in the next 24 hours")).toBeTruthy();
     expect(findButton("Close")).toBeTruthy();
     expect(screen.queryByText("Save")).toBeNull();
     expect(screen.queryByText("Add exception")).toBeNull();
@@ -503,10 +624,14 @@ describe("useRuleModal", () => {
       return targetOf(ch);
     };
 
-    /** Finds the limit as a user does: the pointer goes over it, and it says so. */
-    const findLimit = async (): Promise<Limit> => {
+    const findSurface = async (): Promise<HTMLElement> => {
       await screen.findByText(/^Saved data per/);
-      const surface = screen.getByRole("group", { name: "Saved data over time" });
+      return screen.getByRole("group", { name: "Saved data over time" });
+    };
+
+    /** Finds the oldest limit as a user does: the pointer goes over it. */
+    const findLimit = async (): Promise<Limit> => {
+      const surface = await findSurface();
       const { left, top, width, height } = surface.getBoundingClientRect();
       const at = (part: number) => ({
         ...POINTER,
@@ -544,6 +669,68 @@ describe("useRuleModal", () => {
         const { keep } = await client.retentionRules.retrieve({ key });
         expect(keep?.equals(TimeSpan.days(shown))).toBe(true);
       });
+    });
+
+    it("should set only the time of the exception whose limit the user drags", async () => {
+      const target = await createHistory();
+      const { key } = await createRule(target, {
+        keep: TimeSpan.days(30),
+        keepLonger: [{ keep: TimeSpan.days(60) }],
+      });
+      await open(target);
+      const { drag } = await findLimit();
+      drag(0.1);
+      const shown = await waitFor(() => {
+        const [select] = triggers(KEEP);
+        const days = Number(/Keep (\d+) days/.exec(select.textContent)?.[1]);
+        expect(days).toBeGreaterThan(60);
+        return days;
+      });
+      await press("Save");
+      await waitFor(async () => {
+        const { keep, keepLonger } = await client.retentionRules.retrieve({ key });
+        expect(keepLonger[0].keep?.equals(TimeSpan.days(shown))).toBe(true);
+        expect(keep?.equals(TimeSpan.days(30))).toBe(true);
+      });
+    });
+
+    it("should name what the rule does to each stretch of data", async () => {
+      const target = await createHistory();
+      const now = TimeStamp.now();
+      await createTestRange(client, {
+        timeRange: new TimeRange(
+          now.sub(TimeSpan.days(95)),
+          now.sub(TimeSpan.days(75)),
+        ),
+      });
+      await createRule(target, { keep: TimeSpan.days(50), keepLonger: [{}] });
+      await open(target);
+      expect(await screen.findByText("Will be deleted")).toBeTruthy();
+      expect(screen.getByText("Newer than 50 days")).toBeTruthy();
+      expect(screen.getByText("Any range, kept forever")).toBeTruthy();
+    });
+
+    it("should say that no data is old enough to delete", async () => {
+      const target = await createHistory();
+      await open(target);
+      await pick(AGE, "180 days");
+      expect(await screen.findByText("Nothing to delete")).toBeTruthy();
+      expect(screen.getByText("All of the saved data stays for now.")).toBeTruthy();
+    });
+
+    it("should zoom with the wheel, and not scroll the page", async () => {
+      await open(await createHistory());
+      const surface = await findSurface();
+      const { left, width } = surface.getBoundingClientRect();
+      const step = screen.getByText(/^Saved data per/).textContent;
+      const scrolls = fireEvent.wheel(surface, {
+        clientX: left + width / 2,
+        deltaY: -500,
+      });
+      expect(scrolls).toBe(false);
+      await waitFor(() =>
+        expect(screen.getByText(/^Saved data per/).textContent).not.toEqual(step),
+      );
     });
 
     it("should keep the data for good past the oldest sample", async () => {

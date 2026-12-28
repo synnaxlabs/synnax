@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { TimeStamp } from "@synnaxlabs/x";
+
 import { SavedData } from "@/platform/saved-data";
 
 /** An end of the time to delete, with a handle on the timeline. */
@@ -22,6 +24,19 @@ export interface EdgeChip {
   edge: Edge;
   left: number;
 }
+
+/** The time of the edge that is closest within reach, or else a whole millisecond. */
+export const snap = (time: number, edges: TimeStamp[], reach: number): TimeStamp => {
+  let closest = reach;
+  let snapped: TimeStamp | undefined;
+  for (const edge of edges) {
+    const distance = Math.abs(Number(edge.valueOf()) - time);
+    if (distance >= closest) continue;
+    closest = distance;
+    snapped = edge;
+  }
+  return snapped ?? TimeStamp.milliseconds(Math.round(time / 1e6));
+};
 
 const CHIP_GAP = 4;
 

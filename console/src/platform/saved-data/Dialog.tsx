@@ -9,7 +9,7 @@
 
 import "@/platform/saved-data/Dialog.css";
 
-import type { ranger } from "@synnaxlabs/client";
+import { type ranger, status } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Modal } from "@synnaxlabs/lyra/modal";
@@ -85,7 +85,8 @@ export const Failure = ({
     <Status.Summary
       variant="error"
       message={message}
-      description={error.message}
+      // The message of a failed query says only which query it was, not why it failed.
+      description={status.fromException(error, message).description}
       center={false}
     />
     {retry != null && (
@@ -117,15 +118,19 @@ export const Total = ({ title, children }: TotalProps): ReactElement => (
   </Flex.Box>
 );
 
-export interface LosersProps extends PropsWithChildren {
+export interface RangeLossesProps extends PropsWithChildren {
   /** Absent when no range loses data. */
   heading?: ReactNode;
   onHover: (key?: ranger.Key) => void;
 }
 
 /** The ranges that lose data, one {@link RangeLine} for each, or a note with none. */
-export const Losers = ({ heading, onHover, children }: LosersProps): ReactElement => (
-  <Flex.Box y gap="medium" className={CSS.BE(B, "losers")}>
+export const RangeLosses = ({
+  heading,
+  onHover,
+  children,
+}: RangeLossesProps): ReactElement => (
+  <Flex.Box y gap="medium" className={CSS.BE(B, "losses")}>
     {heading == null ? (
       <Text.Text color={9}>{children}</Text.Text>
     ) : (

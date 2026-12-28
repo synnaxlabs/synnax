@@ -16,7 +16,7 @@ import pluralize from "pluralize";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
-import type { Outcome } from "@/platform/retention/data";
+import type { Effect } from "@/platform/retention/data";
 import {
   ANY_RANGE,
   createException,
@@ -28,7 +28,7 @@ import {
   type LabeledRange,
   nameKeep,
 } from "@/platform/retention/rule";
-import { type Choice, KeepSelect, RangesSelect } from "@/platform/retention/selects";
+import { KeepSelect, RangesSelect } from "@/platform/retention/selects";
 import type { Scope } from "@/platform/retention/useScope";
 import { SavedData } from "@/platform/saved-data";
 
@@ -55,7 +55,7 @@ export interface FormProps {
   ranges: LabeledRange[];
   /** What the draft does to the saved data, in order of time. */
   pieces: SavedData.Piece[];
-  outcome?: Outcome;
+  effect?: Effect;
   colors: ReadonlyMap<Fate, string>;
   /** Whether the user can only look at the rule. */
   preview: boolean;
@@ -71,7 +71,7 @@ export const Form = ({
   draft,
   ranges,
   pieces,
-  outcome,
+  effect,
   colors,
   preview,
   onLight,
@@ -79,13 +79,11 @@ export const Form = ({
   onFollow,
 }: FormProps): ReactElement => {
   const { own, above } = scope;
-  let choice: Choice = draft.keep;
-  if (follows) choice = above == null ? undefined : "above";
   const deletes = draft.keep != null && (!follows || above != null);
-  const handleChoose = (next: Choice): void => {
+  const handleKeep = (keep?: TimeSpan): void => {
     // With no rule above, a rule that never deletes is the same as no rule.
-    if (next === "above" || (next == null && above == null)) onFollow();
-    else onChange({ ...draft, keep: next });
+    if (keep == null && above == null) onFollow();
+    else onChange({ ...draft, keep });
   };
   let hint = "No rule applies here. The Core keeps all of this data.";
   if (!follows && above != null)
@@ -102,15 +100,19 @@ export const Form = ({
         <Text.Text color={10}>Delete data older than</Text.Text>
         <KeepSelect
           aria-label="Delete data older than"
-          value={choice}
+          value={follows ? undefined : draft.keep}
           nameOf={nameAge}
           above={
             above == null
               ? undefined
-              : `Same as ${above.name}: ${nameAge(above.rule.keep).toLowerCase()}`
+              : {
+                  name: `Same as ${above.name}: ${nameAge(above.rule.keep).toLowerCase()}`,
+                  selected: follows,
+                  onSelect: onFollow,
+                }
           }
           preview={preview}
-          onChange={handleChoose}
+          onChange={handleKeep}
         />
         {!deletes && (
           <Text.Text level="small" color={9}>
@@ -123,7 +125,7 @@ export const Form = ({
           draft={draft}
           ranges={ranges}
           pieces={pieces}
-          outcome={outcome}
+          effect={effect}
           colors={colors}
           disabled={follows}
           preview={preview}
@@ -140,7 +142,7 @@ interface ExceptionsProps extends Pick<
   | "draft"
   | "ranges"
   | "pieces"
-  | "outcome"
+  | "effect"
   | "colors"
   | "preview"
   | "onLight"
@@ -153,7 +155,7 @@ const Exceptions = ({
   draft,
   ranges,
   pieces,
-  outcome,
+  effect,
   colors,
   disabled,
   preview,
@@ -201,9 +203,7 @@ const Exceptions = ({
                 nameOf={nameLonger}
                 disabled={disabled}
                 preview={preview}
-                onChange={(next) => {
-                  if (next !== "above") update({ keep: next });
-                }}
+                onChange={(next) => update({ keep: next })}
               />
               {editable && (
                 <Button.Button
@@ -221,7 +221,7 @@ const Exceptions = ({
             <Text.Text level="small" color={9} className={CSS.BE(B, "effect")}>
               <SavedData.Swatch color={colors.get(id)}>
                 {problemOf(exception, draft, ranges) ??
-                  describeKept(exception, pieces, ranges, outcome)}
+                  describeKept(exception, pieces, ranges, effect)}
               </SavedData.Swatch>
             </Text.Text>
           </div>
@@ -261,10 +261,10 @@ const describeKept = (
   exception: Exception,
   pieces: SavedData.Piece[],
   ranges: LabeledRange[],
-  outcome?: Outcome,
+  effect?: Effect,
 ): string => {
-  if (outcome == null) return "";
-  const size = outcome.sizes.get(exception.id);
+  if (effect == null) return "";
+  const size = effect.sizes.get(exception.id);
   if (size == null) return "Keeps nothing now";
   const { length } = keptBy(exception, ranges, pieces);
   return `Keeps ${size.toString("semantic")} in ${pluralize("range", length, true)}`;

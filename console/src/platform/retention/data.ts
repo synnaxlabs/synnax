@@ -26,7 +26,8 @@ export interface SourceResult {
   /** Absent until it loads. */
   source?: Source;
   error?: Error;
-  retry: () => void;
+  /** Absent when what failed tries again by itself. */
+  retry?: () => void;
 }
 
 const NO_CHANNELS: Source = { ranges: [] };
@@ -64,8 +65,7 @@ export const useSource = (channels?: channel.Key[]): SourceResult => {
   );
   if (channels?.length === 0) return { source: NO_CHANNELS, retry: usage.retry };
   if (usage.error != null) return { error: usage.error, retry: usage.retry };
-  if (near.variant === "error")
-    return { error: near.status.details.error, retry: usage.retry };
+  if (near.variant === "error") return { error: near.status.details.error };
   if (held.error != null) return { error: held.error, retry: held.retry };
   const { retry } = usage;
   if (usage.value == null) return { retry };
@@ -77,50 +77,50 @@ export const useSource = (channels?: channel.Key[]): SourceResult => {
   return { source: { stored, ranges }, retry };
 };
 
-/** A range that a rule takes data from. */
-export interface Loser {
+/** What a rule takes from a range. */
+export interface RangeLoss {
   range: LabeledRange;
   size: Size;
 }
 
 /** What a rule does to the saved data. */
-export interface Outcome {
+export interface Effect {
   /** The size of the data with each fate that some of it has. */
   sizes: ReadonlyMap<Fate, Size>;
-  /** The largest loss first. */
-  losers: Loser[];
+  /** The largest first. */
+  losses: RangeLoss[];
 }
 
 const LARGEST_FIRST = compare.reverse(
-  compare.by<Loser, number>(({ size }) => size.valueOf(), compare.numbers),
+  compare.by<RangeLoss, number>(({ size }) => size.valueOf(), compare.numbers),
 );
 
-export const loadOutcome = async (
+export const loadEffect = async (
   client: Client,
   channels: channel.Key[],
   pieces: SavedData.Piece[],
   ranges: LabeledRange[],
-): Promise<Outcome> => {
-  const losses = ranges.flatMap((range) =>
+): Promise<Effect> => {
+  const lost = ranges.flatMap((range) =>
     inside(pieces, SavedData.viewOf(range.timeRange))
       .filter(({ kind }) => kind === "goes")
       .map((part) => ({ range, part })),
   );
   const { timeRanges } = await client.diskUsage(
     channels,
-    [...pieces, ...losses.map(({ part }) => part)].map(SavedData.toTimeRange),
+    [...pieces, ...lost.map(({ part }) => part)].map(SavedData.toTimeRange),
   );
   const sizes = new Map<Fate, Size>();
   pieces.forEach(({ kind }, i) => {
     if (timeRanges[i].isZero) return;
     sizes.set(kind, (sizes.get(kind) ?? Size.ZERO).add(timeRanges[i]));
   });
-  const losers = new Map<ranger.Key, Loser>();
-  losses.forEach(({ range }, i) => {
+  const losses = new Map<ranger.Key, RangeLoss>();
+  lost.forEach(({ range }, i) => {
     const size = timeRanges[pieces.length + i];
     if (size.isZero) return;
-    const { size: before } = losers.get(range.key) ?? { size: Size.ZERO };
-    losers.set(range.key, { range, size: before.add(size) });
+    const { size: before } = losses.get(range.key) ?? { size: Size.ZERO };
+    losses.set(range.key, { range, size: before.add(size) });
   });
-  return { sizes, losers: [...losers.values()].sort(LARGEST_FIRST) };
+  return { sizes, losses: [...losses.values()].sort(LARGEST_FIRST) };
 };

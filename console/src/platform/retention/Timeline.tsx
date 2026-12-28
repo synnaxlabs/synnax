@@ -11,7 +11,7 @@ import type { channel, ranger } from "@synnaxlabs/client";
 import { useNow } from "@synnaxlabs/lyra/hooks";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Size, TimeRange, TimeSpan } from "@synnaxlabs/x";
+import { Size, type TimeRange, TimeSpan } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { CSS } from "@/platform/css";
@@ -53,8 +53,8 @@ const keepAt = (layout: SavedData.Layout, at: number, x: number): TimeSpan => {
 
 export interface TimelineProps {
   channels: channel.Key[];
-  /** The time from the first saved sample to the last. */
-  stored: TimeRange;
+  /** The time from the first saved sample to the last, or to when the rule deletes. */
+  all: TimeRange;
   /** When the rule deletes for the first time, or now when it already does. */
   at: number;
   draft: Draft;
@@ -76,7 +76,7 @@ export interface TimelineProps {
 /** Shows the saved data over time, in the color of what the rule does to it. */
 export const Timeline = ({
   channels,
-  stored,
+  all,
   at,
   draft,
   pieces,
@@ -92,10 +92,9 @@ export const Timeline = ({
   const now = useNow(Telem.Text.nextMidnight);
   const [dragged, setDragged] = useState<Fate>();
   const fates = new Map(ranges.map((r) => [r.key, fateOf(draft, r, pieces)]));
-  const { end } = SavedData.toTimeRange({ start: at, end: at });
   const timeline = SavedData.useTimeline({
     channels,
-    all: SavedData.viewFor(new TimeRange(stored.start, end)),
+    all: SavedData.viewFor(all),
     ranges: ranges.map((r) => ({ ...r, color: colors.get(fates.get(r.key)!) })),
     pieces,
   });

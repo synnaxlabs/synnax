@@ -96,7 +96,6 @@ export const useTimeline = ({
   const [view, setView] = useState(home);
   const [size, setSize] = useState<dimensions.Dimensions>(dimensions.ZERO);
   const [pointer, setPointer] = useState<Point>();
-  const [surface, setSurface] = useState<HTMLDivElement | null>(null);
   const motion = useRef(0);
   // A dialog scales in, so its box on screen starts out smaller than its layout.
   const resizeRef = useResize<HTMLDivElement>((_, el) =>
@@ -153,12 +152,12 @@ export const useTimeline = ({
     });
   });
   // React adds its wheel handlers as passive, and those cannot stop the scroll.
-  useEffect(() => {
-    if (surface == null) return;
-    const handleWheel = (e: WheelEvent) => wheelRef.current(e, surface);
-    surface.addEventListener("wheel", handleWheel, { passive: false });
-    return () => surface.removeEventListener("wheel", handleWheel);
-  }, [surface, wheelRef]);
+  const surfaceRef: RefCallback<HTMLDivElement> = (el) => {
+    if (el == null) return;
+    const handleWheel = (e: WheelEvent): void => wheelRef.current(e, el);
+    el.addEventListener("wheel", handleWheel, { passive: false });
+    return () => el.removeEventListener("wheel", handleWheel);
+  };
 
   const drawn = drawRanges(layout, strip.ranges);
   const zoomed = view.start > all.start || view.end < all.end;
@@ -190,6 +189,6 @@ export const useTimeline = ({
     barAt,
     setPointer,
     resizeRef,
-    surfaceRef: setSurface,
+    surfaceRef,
   };
 };

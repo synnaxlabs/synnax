@@ -180,8 +180,8 @@ nothing from before.
 - **Console**: One dialog, from the menu of a channel, folder, or project, and from a
   command for the whole Core. It shows the saved data on a timeline, colored by what the
   rule does to it, and each range that loses data. A target with no rule of its own
-  shows the rule that it follows. A person who may not edit rules sees the same dialog
-  with no preview.
+  shows the rule that it follows. A person who may not edit rules can open the dialog,
+  and changes nothing in it.
 - **Preview**: `client.retention_rules.preview` takes what `create` takes, so the rule
   need not be saved. It takes the place of the rule that its target has. The preview
   returns when the rule starts, the size that it deletes at that time, the space that

@@ -57,7 +57,7 @@
     border-right: 1px solid var(--pluto-gray-l4);
 }
 
-.console-saved-data-dialog__losers {
+.console-saved-data-dialog__losses {
     flex: 1 1 0;
     min-width: 0;
     min-height: 0;
