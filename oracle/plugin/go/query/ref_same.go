@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/samber/lo"
+	refdomain "github.com/synnaxlabs/oracle/domain/ref"
 	plugindomain "github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/matcher"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
@@ -58,7 +59,7 @@ func addSameCheck(
 	info *refInfo,
 	typ resolution.Type,
 	field resolution.Field,
-	rt resourceTypes,
+	targets refdomain.Targets,
 	table *resolution.Table,
 	r *resolver.Resolver,
 	ctx *resolver.Context,
@@ -77,7 +78,7 @@ func addSameCheck(
 	if info.OnDelete == "Weak" {
 		return "cannot be weak for same"
 	}
-	record := rt.records[info.Tables[0]]
+	record := targets.Record(info.Tables[0])
 	target, variants, problem := sameField(record, name, table)
 	if problem != "" {
 		return problem

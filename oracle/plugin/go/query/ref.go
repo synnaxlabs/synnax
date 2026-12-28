@@ -241,7 +241,15 @@ func extractRef(
 			ctx,
 		)
 	}
-	if problem := addSameCheck(&info, typ, field, rt, table, r, ctx); problem != "" {
+	if problem := addSameCheck(
+		&info,
+		typ,
+		field,
+		targets,
+		table,
+		r,
+		ctx,
+	); problem != "" {
 		return fail(problem)
 	}
 	if info.Acyclic && !slices.Contains(info.Tables, ownTable) {
