@@ -25,6 +25,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -114,6 +116,30 @@ var _ = Describe("Session", func() {
 						Key:    "syk_secret",
 					}},
 				)),
+			).To(Equal(session.CreateRequest{Proof: svcauth.Proof{
+				Variant: svcauth.APIKeyProof{
+					APIKeyCredentials: svcauth.APIKeyCredentials{Key: "syk_secret"},
+				},
+			}}))
+		})
+		// The spec writes the bytes by hand, so a schema change that moves a field
+		// fails.
+		It("Should read the API key login of a Driver of another minor", func(
+			ctx SpecContext,
+		) {
+			text := func(b []byte, field protowire.Number, v string) []byte {
+				return protowire.AppendString(
+					protowire.AppendTag(b, field, protowire.BytesType),
+					v,
+				)
+			}
+			proof := text(text(nil, 1, "api_key"), 4, "syk_secret")
+			proof = text(proof, 99, "new in the next minor")
+			b := text(text(nil, 1, string(proof)), 99, "new in the next minor")
+			var req grpcauth.SessionCreateRequest
+			Expect(proto.Unmarshal(b, &req)).To(Succeed())
+			Expect(
+				MustSucceed(create.RequestTranslator.Backward(ctx, &req)),
 			).To(Equal(session.CreateRequest{Proof: svcauth.Proof{
 				Variant: svcauth.APIKeyProof{
 					APIKeyCredentials: svcauth.APIKeyCredentials{Key: "syk_secret"},

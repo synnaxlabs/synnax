@@ -20,6 +20,7 @@ import type { ReactElement } from "react";
 
 import { Device } from "@/feature/device";
 import { useLogModal } from "@/feature/rack/useLogModal";
+import { useUpdateModal } from "@/feature/rack/useUpdateModal";
 import { Arc } from "@/platform/arc";
 import { ContextMenu } from "@/platform/context-menu";
 import { Credential } from "@/platform/credential";
@@ -108,21 +109,28 @@ const IntegrationItems = ({ rackKey }: IntegrationItemsProps): ReactElement => {
   );
 };
 
-interface LogItemProps {
+interface StandaloneItemsProps {
   rackKey: rack.Key;
 }
 
-/** The lines of an embedded Driver are in the log of its Core. */
-const LogItem = ({ rackKey }: LogItemProps): ReactElement | null => {
+/** An embedded Driver has the log and the release of its Core. */
+const StandaloneItems = ({ rackKey }: StandaloneItemsProps): ReactElement | null => {
   Rack.useEnsure({ key: rackKey });
   const embedded = Rack.useResult({ key: rackKey }).data?.embedded ?? true;
   const openLog = useLogModal();
+  const openUpdate = useUpdateModal();
   if (embedded) return null;
   return (
-    <Menu.Item itemKey="log" onClick={() => openLog({ rackKey })}>
-      <Icon.Log />
-      Show log
-    </Menu.Item>
+    <>
+      <Menu.Item itemKey="log" onClick={() => openLog({ rackKey })}>
+        <Icon.Log />
+        Show log
+      </Menu.Item>
+      <Menu.Item itemKey="update" onClick={() => openUpdate({ rackKey })}>
+        <Icon.Refresh />
+        Update or restart
+      </Menu.Item>
+    </>
   );
 };
 
@@ -180,7 +188,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
             <Icon.Lock />
             Manage sign-in
           </Menu.Item>
-          <LogItem rackKey={rackKey} />
+          <StandaloneItems rackKey={rackKey} />
         </>
       )}
       <Menu.Divider />

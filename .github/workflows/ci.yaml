@@ -152,6 +152,7 @@ jobs:
       drift: ${{ steps.filter.outputs.drift }}
       driver: ${{ steps.filter.outputs.driver }}
       driver_build: ${{ steps.filter.outputs.driver_build }}
+      driver_service: ${{ steps.filter.outputs.driver_service }}
       eslint_config: ${{ steps.filter.outputs.eslint_config }}
       exports_go: ${{ steps.filter.outputs.exports_go }}
       exports_py: ${{ steps.filter.outputs.exports_py }}
@@ -1068,6 +1069,14 @@ jobs:
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  driver-service:
+    name: Driver service
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.driver_service == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'driver-service')
+    uses: ./.github/workflows/test.driver-service.yaml
 
   # The EtherCAT bus and the CAN session run on their own threads, libplctag calls back
   # from its own thread, a streamer can set its channels while it reads, and the Arc loop
@@ -2229,6 +2238,7 @@ jobs:
       - docs-site
       - drift
       - driver
+      - driver-service
       - driver-tsan
       - eslint-config
       - exports-go

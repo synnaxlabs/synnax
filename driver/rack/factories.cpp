@@ -61,9 +61,6 @@ void configure_opcua(
     );
 }
 
-constexpr auto MISMATCH_DESCRIPTION = "Install the Driver release that matches the "
-                                      "Core, then restart the Driver.";
-
 std::string mismatch_message(const std::string &core_version) {
     return "Driver " + std::string(driver::version::get()) + " cannot work with Core " +
            core_version;
@@ -106,13 +103,13 @@ void configure_state(const Config &config, FactoryList &factories) {
         return;
     }
     const auto message = mismatch_message(*config.incompatible_core_version);
-    LOG(ERROR) << message << ". " << MISMATCH_DESCRIPTION;
+    LOG(ERROR) << message << ". " << config.update_advice;
     factories.push_back(
         std::make_unique<status::Factory>(
             status::Health{
                 .variant = synnax::status::VARIANT_ERROR,
                 .message = message,
-                .description = MISMATCH_DESCRIPTION,
+                .description = config.update_advice,
             },
             std::vector<std::shared_ptr<status::Alert>>{},
             std::vector{config.outbox_lost_alert},
@@ -123,6 +120,7 @@ void configure_state(const Config &config, FactoryList &factories) {
 
 void configure_mismatch(
     const std::string &core_version,
+    const Config &config,
     const std::string &integration_name,
     FactoryList &factories
 ) {
@@ -130,7 +128,7 @@ void configure_mismatch(
     factories.push_back(
         std::make_unique<UnavailableFactory>(
             integration_name,
-            mismatch_message(core_version) + ". " + MISMATCH_DESCRIPTION,
+            mismatch_message(core_version) + ". " + config.update_advice,
             "",
             true
         )

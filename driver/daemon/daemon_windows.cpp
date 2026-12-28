@@ -29,6 +29,7 @@
 #include "x/cpp/shutdown/shutdown.h"
 
 #include "driver/daemon/daemon.h"
+#include "driver/update/updater.h"
 
 namespace fs = std::filesystem;
 
@@ -59,7 +60,7 @@ x::errors::Error windows_error(const std::string &action, const DWORD code) {
     LocalFree(text);
     while (!msg.empty() && (msg.back() == '\n' || msg.back() == '\r'))
         msg.pop_back();
-    return x::errors::Error(action + ": " + msg);
+    return x::errors::Error(x::errors::UNEXPECTED, action + ": " + msg);
 }
 
 x::errors::Error windows_error(const std::string &action) {
@@ -169,11 +170,16 @@ x::errors::Error configure(const Handle &service) {
         return windows_error("failed to set the service description");
     SC_ACTION actions[] = {
         {SC_ACTION_RESTART, 5000},
-        {SC_ACTION_RESTART, 30000},
-        {SC_ACTION_RESTART, 60000},
+        {SC_ACTION_RESTART, 10000},
+        {SC_ACTION_RESTART, 20000},
     };
     SERVICE_FAILURE_ACTIONSW failure{};
-    failure.dwResetPeriod = 86400;
+    // Windows starts again at the first wait when two failures are further apart than
+    // this many seconds, with the wait between them. So it must be more than the
+    // longest wait, or a crash loop loses the longer waits. It must also be less than
+    // the first wait plus update::Config::min_uptime, or a restart that a person asks
+    // for gets them.
+    failure.dwResetPeriod = 30;
     failure.cActions = 3;
     failure.lpsaActions = actions;
     if (ChangeServiceConfig2W(service.h, SERVICE_CONFIG_FAILURE_ACTIONS, &failure) == 0)
@@ -233,6 +239,40 @@ x::errors::Error install_binary(const fs::path &path) {
         return x::errors::Error("failed to copy binary: " + msg);
     }
     return x::errors::NIL;
+}
+
+/// @brief where the binary that runs goes, as Windows can rename it but not replace it.
+fs::path old_binary_path(const fs::path &binary) {
+    fs::path old = binary;
+    old += ".old";
+    return old;
+}
+
+/// @brief puts release in the place of binary, which can run now.
+x::errors::Error replace_binary(const fs::path &release, const fs::path &binary) {
+    constexpr DWORD flags = MOVEFILE_WRITE_THROUGH;
+    // After an update with no restart, the binary that runs is already at old, so
+    // nothing uses this one. Windows refuses this move while it runs.
+    if (MoveFileExW(
+            release.c_str(),
+            binary.c_str(),
+            flags | MOVEFILE_REPLACE_EXISTING
+        ) != 0)
+        return x::errors::NIL;
+    const auto old = old_binary_path(binary);
+    if (MoveFileExW(binary.c_str(), old.c_str(), MOVEFILE_REPLACE_EXISTING) == 0)
+        return windows_error("failed to move the old binary");
+    if (MoveFileExW(release.c_str(), binary.c_str(), flags) != 0) return x::errors::NIL;
+    auto err = windows_error("failed to move the new binary");
+    if (MoveFileExW(old.c_str(), binary.c_str(), flags) == 0)
+        // Without a binary, the service cannot start again.
+        return x::errors::Error(
+            update::UNKNOWN_OUTCOME,
+            err.data() + ", and " +
+                windows_error("failed to put the old one back").data() +
+                ". Run `synnax-driver install` with a Driver from the Synnax releases."
+        );
+    return err;
 }
 
 /// @brief the state of the service while the service manager runs it.
@@ -498,5 +538,58 @@ x::errors::Error status() {
 
 x::errors::Error load_env() {
     return x::errors::NIL;
+}
+
+std::string platform() {
+    return "windows";
+}
+
+x::errors::Error can_update() {
+    const auto [binary, err] = binary_path();
+    if (err) return err;
+    std::error_code ec;
+    // Only the service manager calls service_main, which sets the handle.
+    const bool is_service = running != nullptr && running->handle != nullptr;
+    if (is_service && fs::equivalent(executable_path(), binary, ec) && !ec)
+        return x::errors::NIL;
+    return x::errors::Error(
+        x::errors::UNEXPECTED,
+        "The Driver does not run as a service, so nothing starts it again. Run "
+        "`synnax-driver install` as an administrator."
+    );
+}
+
+fs::path update_dir() {
+    // Only an administrator can write here, so no user can change a file after its
+    // check.
+    return binary_path().first.parent_path() / "update";
+}
+
+x::errors::Error clear_update() {
+    const auto [binary, err] = binary_path();
+    if (err) return err;
+    std::error_code ec;
+    fs::remove_all(update_dir(), ec);
+    if (!ec) fs::remove(old_binary_path(binary), ec);
+    if (ec)
+        return x::errors::Error(
+            x::errors::UNEXPECTED,
+            "failed to delete an old update: " + ec.message()
+        );
+    return x::errors::NIL;
+}
+
+x::errors::Error
+install_update(const fs::path &release, x::breaker::Breaker & /*breaker*/) {
+    const auto [binary, err] = binary_path();
+    if (err) return err;
+    return replace_binary(release, binary);
+}
+
+x::errors::Error serve_update() {
+    return x::errors::Error(
+        x::errors::UNEXPECTED,
+        "the Driver replaces its own binary here"
+    );
 }
 }

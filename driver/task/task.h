@@ -701,6 +701,11 @@ public:
     /// this Manager, so the Manager must not be freed until it returns.
     [[nodiscard]] bool detached_worker_running() const;
 
+    /// @returns the key and name of each task that runs or starts now. Leaves out the
+    /// internal tasks, such as scanners. Safe to call from another thread.
+    [[nodiscard]] std::vector<std::pair<synnax::task::Key, std::string>>
+    running_tasks();
+
 private:
     /// @brief the rack this manager belongs to.
     synnax::rack::Rack rack;

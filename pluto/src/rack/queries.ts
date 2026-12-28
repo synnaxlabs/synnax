@@ -89,6 +89,24 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   },
 });
 
+export interface RequestUpdateParams extends Pick<
+  rack.update.Request,
+  "version" | "tasks"
+> {
+  key: rack.Key;
+}
+
+/** Asks a Driver to update to a version, or to restart when it has that version. */
+export const { useUpdate: useRequestUpdate } = Flux.createUpdate<RequestUpdateParams>({
+  name: RESOURCE_NAME,
+  verbs: verbs.UPDATE,
+  update: async ({ client, data }) => {
+    const { key, ...request } = data;
+    await client.racks.requestUpdate(key, request);
+    return data;
+  },
+});
+
 export interface CreateParams {
   name: string;
 }

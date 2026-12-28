@@ -18,6 +18,7 @@ package rack
 import (
 	context "context"
 	pb "github.com/synnaxlabs/synnax/pkg/api/rack/pb"
+	pb1 "github.com/synnaxlabs/synnax/pkg/service/rack/update/pb"
 	grpc "google.golang.org/grpc"
 	codes "google.golang.org/grpc/codes"
 	status "google.golang.org/grpc/status"
@@ -523,6 +524,110 @@ var RackWriteLogService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Exec",
 			Handler:    _RackWriteLogService_Exec_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "core/pkg/transport/grpc/rack/rack.proto",
+}
+
+const (
+	RackCheckUpdateService_Exec_FullMethodName = "/grpc.rack.RackCheckUpdateService/Exec"
+)
+
+// RackCheckUpdateServiceClient is the client API for RackCheckUpdateService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// Drivers and Cores of other minors use this service, so its name stays.
+type RackCheckUpdateServiceClient interface {
+	Exec(ctx context.Context, in *pb1.Check, opts ...grpc.CallOption) (*pb1.Answer, error)
+}
+
+type rackCheckUpdateServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewRackCheckUpdateServiceClient(cc grpc.ClientConnInterface) RackCheckUpdateServiceClient {
+	return &rackCheckUpdateServiceClient{cc}
+}
+
+func (c *rackCheckUpdateServiceClient) Exec(ctx context.Context, in *pb1.Check, opts ...grpc.CallOption) (*pb1.Answer, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(pb1.Answer)
+	err := c.cc.Invoke(ctx, RackCheckUpdateService_Exec_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// RackCheckUpdateServiceServer is the server API for RackCheckUpdateService service.
+// All implementations should embed UnimplementedRackCheckUpdateServiceServer
+// for forward compatibility.
+//
+// Drivers and Cores of other minors use this service, so its name stays.
+type RackCheckUpdateServiceServer interface {
+	Exec(context.Context, *pb1.Check) (*pb1.Answer, error)
+}
+
+// UnimplementedRackCheckUpdateServiceServer should be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedRackCheckUpdateServiceServer struct{}
+
+func (UnimplementedRackCheckUpdateServiceServer) Exec(context.Context, *pb1.Check) (*pb1.Answer, error) {
+	return nil, status.Error(codes.Unimplemented, "method Exec not implemented")
+}
+func (UnimplementedRackCheckUpdateServiceServer) testEmbeddedByValue() {}
+
+// UnsafeRackCheckUpdateServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to RackCheckUpdateServiceServer will
+// result in compilation errors.
+type UnsafeRackCheckUpdateServiceServer interface {
+	mustEmbedUnimplementedRackCheckUpdateServiceServer()
+}
+
+func RegisterRackCheckUpdateServiceServer(s grpc.ServiceRegistrar, srv RackCheckUpdateServiceServer) {
+	// If the following call panics, it indicates UnimplementedRackCheckUpdateServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&RackCheckUpdateService_ServiceDesc, srv)
+}
+
+func _RackCheckUpdateService_Exec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(pb1.Check)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RackCheckUpdateServiceServer).Exec(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RackCheckUpdateService_Exec_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RackCheckUpdateServiceServer).Exec(ctx, req.(*pb1.Check))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// RackCheckUpdateService_ServiceDesc is the grpc.ServiceDesc for RackCheckUpdateService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var RackCheckUpdateService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "grpc.rack.RackCheckUpdateService",
+	HandlerType: (*RackCheckUpdateServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "Exec",
+			Handler:    _RackCheckUpdateService_Exec_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

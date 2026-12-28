@@ -267,6 +267,29 @@ void Manager::stop(const std::shared_ptr<freighter::Canceler> &calls) {
     this->stopped.notify_all();
 }
 
+std::vector<std::pair<synnax::task::Key, std::string>> Manager::running_tasks() {
+    const auto starts = [](const synnax::task::Command &cmd) {
+        return cmd.type == synnax::task::START_CMD_TYPE;
+    };
+    std::vector<std::pair<synnax::task::Key, std::string>> out;
+    const std::lock_guard lock{this->mu};
+    for (const auto &[key, entry]: this->entries) {
+        const auto latest = this->statuses->latest(key);
+        const bool running = latest.has_value() && latest->details.running;
+        const bool starting = (entry->op != nullptr && starts(entry->op->cmd)) ||
+                              std::ranges::any_of(this->op_queue, [&](const Op &op) {
+                                  return op.task_key == key && starts(op.cmd);
+                              });
+        const std::lock_guard entry_lock{entry->mu};
+        const auto &row = entry->row;
+        // Every Driver queues a fetch for a start of a task it does not know.
+        const bool ours = row.rack == this->rack.key;
+        if (!row.internal && (running || (starting && ours)))
+            out.emplace_back(key, row.name);
+    }
+    return out;
+}
+
 x::errors::Error Manager::run(const std::function<void()> &on_started) {
     x::errors::Error err = x::errors::NIL;
     if (!this->exit_early) {

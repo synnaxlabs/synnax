@@ -176,8 +176,13 @@ func (r *Releases) open(name string) (*os.File, error) {
 	if err != nil || file.Product != release.Driver {
 		return nil, os.ErrNotExist
 	}
-	path := filepath.Join(setDir(file), name)
-	f, err := os.OpenInRoot(r.cfg.Dirname, path)
+	// Another process can put the set in place at this moment.
+	open := func() (*os.File, error) {
+		return fs.RetryInUse(func() (*os.File, error) {
+			return os.OpenInRoot(r.cfg.Dirname, filepath.Join(setDir(file), name))
+		})
+	}
+	f, err := open()
 	if !errors.Is(err, os.ErrNotExist) {
 		return f, err
 	}
@@ -192,7 +197,7 @@ func (r *Releases) open(name string) (*os.File, error) {
 	}); err != nil {
 		return nil, err
 	}
-	return os.OpenInRoot(r.cfg.Dirname, path)
+	return open()
 }
 
 // download downloads the set of the Core's own version for platform, unless the folder

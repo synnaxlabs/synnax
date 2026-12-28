@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/rack/update"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -42,6 +43,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Rack *rack.Service
+	// Update holds the updates of the standalone Drivers.
+	//
+	// [REQUIRED]
+	Update *update.Service
 	// Task stores and retrieves tasks.
 	//
 	// [REQUIRED]
@@ -61,6 +66,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Rack = override.Nil(c.Rack, other.Rack)
+	c.Update = override.Nil(c.Update, other.Update)
 	c.Task = override.Nil(c.Task, other.Task)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
@@ -71,6 +77,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 func (c ServiceConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("rack", c.Rack)
+	v.NotNil("update", c.Update)
 	v.NotNil("task", c.Task)
 	v.NotNil("status", c.Status)
 	v.NotNil("rbac", c.RBAC)
@@ -80,6 +87,7 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	access *rbac.Service
 	rack   *rack.Service
+	update *update.Service
 	task   *task.Service
 	status *status.Service
 }
@@ -91,6 +99,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	}
 	return &Service{
 		rack:   cfg.Rack,
+		update: cfg.Update,
 		task:   cfg.Task,
 		status: cfg.Status,
 		access: cfg.RBAC,
@@ -311,16 +320,8 @@ func (s *Service) WriteLog(
 	snap bind.Snapshot,
 	req WriteLogRequest,
 ) (struct{}, error) {
-	subject := auth.GetSubject(ctx)
-	id := subject.ID()
-	if id.Type != resource.TypeRack || !subject.Is(id) {
-		return struct{}{}, errLogSubject
-	}
-	key, err := rack.KeyFromResourceID(id)
+	key, err := s.callingRack(ctx, snap, errLogSubject, errLogEmbedded)
 	if err != nil {
-		return struct{}{}, err
-	}
-	if err := s.checkLog(ctx, snap, key); err != nil {
 		return struct{}{}, err
 	}
 	s.rack.AppendLog(key, req.Entries...)
@@ -336,25 +337,54 @@ func (s *Service) RetrieveLog(
 	snap bind.Snapshot,
 	req RetrieveLogRequest,
 ) (RetrieveLogResponse, error) {
-	id := req.Key.ResourceID()
-	if !snap.Rights().Allows(access.ActionUpdate, id) {
-		return RetrieveLogResponse{}, access.Denied(
-			snap.Rights().Subject(),
-			access.ActionUpdate,
-			id,
-		)
-	}
-	if err := s.checkLog(ctx, snap, req.Key); err != nil {
+	if err := s.checkUpdatable(ctx, snap, req.Key, errLogEmbedded); err != nil {
 		return RetrieveLogResponse{}, err
 	}
 	return RetrieveLogResponse{Entries: s.rack.Log(req.Key)}, nil
 }
 
-// checkLog returns an error when the rack with key does not exist or is embedded.
-func (s *Service) checkLog(
+// callingRack returns the key of the rack that calls. It returns errSubject for any
+// other subject, a narrowed session of a rack included, and errEmbedded for an embedded
+// rack.
+func (s *Service) callingRack(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	errSubject, errEmbedded error,
+) (rack.Key, error) {
+	subject := auth.GetSubject(ctx)
+	id := subject.ID()
+	if id.Type != resource.TypeRack || !subject.Is(id) {
+		return 0, errSubject
+	}
+	key, err := rack.KeyFromResourceID(id)
+	if err != nil {
+		return 0, err
+	}
+	return key, s.checkStandalone(ctx, snap, key, errEmbedded)
+}
+
+// checkUpdatable returns an error when the caller has no update on the rack with key,
+// and the errors of checkStandalone.
+func (s *Service) checkUpdatable(
+	ctx context.Context,
+	snap bind.Snapshot,
+	key rack.Key,
+	errEmbedded error,
+) error {
+	id := key.ResourceID()
+	if !snap.Rights().Allows(access.ActionUpdate, id) {
+		return access.Denied(snap.Rights().Subject(), access.ActionUpdate, id)
+	}
+	return s.checkStandalone(ctx, snap, key, errEmbedded)
+}
+
+// checkStandalone returns query.ErrNotFound when the rack with key does not exist, and
+// errEmbedded when it is embedded.
+func (s *Service) checkStandalone(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key rack.Key,
+	errEmbedded error,
 ) error {
 	var r rack.Rack
 	if err := s.rack.NewRetrieve().
@@ -364,7 +394,7 @@ func (s *Service) checkLog(
 		return err
 	}
 	if r.Embedded {
-		return errLogEmbedded
+		return errEmbedded
 	}
 	return nil
 }

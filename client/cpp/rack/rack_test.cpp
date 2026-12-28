@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <chrono>
 #include <set>
 #include <sstream>
 #include <string>
@@ -18,6 +19,7 @@
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 namespace synnax::rack {
 // NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): one seed per suite,
@@ -339,6 +341,84 @@ TEST(RackTests, testWriteLogAsRack) {
     ASSERT_EQ(entries[0].at("level"), "warn");
     ASSERT_EQ(entries[0].at("logger"), "ethercat");
     ASSERT_EQ(entries[0].at("message"), "slow bus");
+    ASSERT_NIL(client.api_keys.del({key.key.key}));
+}
+
+namespace {
+std::chrono::system_clock::time_point in_ten_seconds() {
+    return std::chrono::system_clock::now() + std::chrono::seconds(10);
+}
+}
+
+/// @brief it should give up an update check at its deadline.
+TEST(RackTests, testCheckUpdateDeadline) {
+    const auto client = new_test_client();
+    ASSERT_NIL_P(client.racks.create("deadline rack"));
+    ASSERT_OCCURRED_AS_P(
+        client.racks.check_update(
+            {},
+            std::chrono::system_clock::now() - std::chrono::seconds(1)
+        ),
+        freighter::TIMEOUT
+    );
+}
+
+/// @brief it should refuse an update check from a client that is not a rack.
+TEST(RackTests, testCheckUpdateRefusesUser) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS_P(
+        client.racks.check_update(
+            {
+                .version = "0.63.0",
+                .platform = "linux",
+                .instance = x::uuid::create(),
+            },
+            in_ten_seconds()
+        ),
+        auth::ERR_ACCESS_DENIED
+    );
+}
+
+/// @brief it should get the request of a person for the rack that the client is logged
+/// in as, until a new instance checks.
+TEST(RackTests, testCheckUpdateAsRack) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("updated rack"));
+    const auto key = ASSERT_NIL_P(
+        client.api_keys.create("update key", resource_id(rack.key))
+    );
+    auto cfg = test_client_config();
+    cfg.username.clear();
+    cfg.password.clear();
+    cfg.api_key = key.token;
+    const synnax::Synnax as_rack(cfg);
+    update::Check check{
+        .version = "0.63.0",
+        .platform = "linux",
+        .instance = x::uuid::create(),
+        .updatable = true,
+    };
+    ASSERT_FALSE(ASSERT_NIL_P(as_rack.racks.check_update(check, in_ten_seconds()))
+                     .request.has_value());
+    const auto task = x::uuid::create();
+    ASSERT_NIL_P(post_api(
+        "/rack/update/request",
+        x::json::json{
+            {"key", rack.key},
+            {"version", check.version},
+            {"tasks", {task.to_string()}},
+        }
+    ));
+    const auto request = ASSERT_NIL_P(
+                             as_rack.racks.check_update(check, in_ten_seconds())
+    )
+                             .request;
+    ASSERT_TRUE(request.has_value());
+    ASSERT_EQ(request.value().version, check.version);
+    ASSERT_EQ(request.value().tasks, std::vector{task});
+    check.instance = x::uuid::create();
+    ASSERT_FALSE(ASSERT_NIL_P(as_rack.racks.check_update(check, in_ten_seconds()))
+                     .request.has_value());
     ASSERT_NIL(client.api_keys.del({key.key.key}));
 }
 }

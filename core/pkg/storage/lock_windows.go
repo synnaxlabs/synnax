@@ -11,13 +11,8 @@
 
 package storage
 
-import (
-	"github.com/synnaxlabs/x/errors"
-	"golang.org/x/sys/windows"
-)
+import xfs "github.com/synnaxlabs/x/io/fs"
 
 // heldByOtherProcess returns true when err is the error of a lock that another process
 // holds.
-func heldByOtherProcess(err error) bool {
-	return errors.Is(err, windows.ERROR_SHARING_VIOLATION)
-}
+func heldByOtherProcess(err error) bool { return xfs.IsInUse(err) }

@@ -1,0 +1,91 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Updates a stand-in Driver through its systemd units on a hosted runner, which GitHub
+# deletes after the job.
+name: Test - Driver service
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  BAZEL_REMOTE_CACHE_FLAGS:
+    --remote_cache=${{ vars.BAZEL_REMOTE_CACHE_GRPC_URL }}
+    --remote_cache_compression=true
+
+jobs:
+  build:
+    name: Build
+    if:
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-cpp-bot
+    timeout-minutes: 60
+    outputs:
+      artifact: ${{ steps.build.outputs.artifact }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Clean build caches
+        run: integration/scripts/clean_build_caches.sh 25
+
+      - name: Update submodules
+        run: .github/scripts/update_submodules.sh
+
+      - name: Setup Bazel
+        uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
+        with:
+          bazelisk-cache: false
+          disk-cache: false
+          repository-cache: false
+
+      - name: Build the stand-in Driver
+        id: build
+        run: |
+          read -ra args <<< "$BAZEL_REMOTE_CACHE_FLAGS"
+          bazel build --jobs=2 "${args[@]}" //driver/daemon:service_test_driver
+          cp bazel-bin/driver/daemon/service_test_driver "$RUNNER_TEMP"
+          echo "artifact=driver-service-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the stand-in Driver
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ steps.build.outputs.artifact }}
+          path: ${{ runner.temp }}/service_test_driver
+          retention-days: 3
+          if-no-files-found: error
+
+  test:
+    name: Test
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Download the stand-in Driver
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: ${{ runner.temp }}
+
+      - name: Update through the service
+        run: |
+          chmod +x "$RUNNER_TEMP/service_test_driver"
+          sudo .github/scripts/test_driver_service.sh \
+            "$RUNNER_TEMP/service_test_driver" driver/update/testdata

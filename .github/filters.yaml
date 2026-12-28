@@ -619,6 +619,13 @@ macos_installer:
   - core/pkg/service/setup/**
   - manager/src-tauri/**
 
+# The systemd units of the Driver service, and the update that goes through them.
+driver_service:
+  - .github/scripts/test_driver_service.sh
+  - .github/workflows/test.driver-service.yaml
+  - driver/daemon/**
+  - driver/update/**
+
 # Like macos_installer.
 windows_installer:
   - .github/scripts/EnVar.dll

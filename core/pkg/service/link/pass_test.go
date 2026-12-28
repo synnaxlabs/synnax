@@ -506,11 +506,11 @@ var _ = Describe("Pass", func() {
 		It("Should cut a name that is too long for the other Core", func(
 			ctx SpecContext,
 		) {
-			person := strings.Repeat("é", 250)
+			person := strings.Repeat("é", 245)
 			session.Scope = &auth.Scope{Name: person}
 			call(ctx)
 			Expect(a.guests.scopes()).To(ConsistOf(SatisfyAll(
-				HaveField("Name", person+", thro"),
+				HaveField("Name", person+", through C"),
 				HaveField("Validate()", Succeed()),
 			)))
 		})
@@ -549,9 +549,10 @@ var _ = Describe("Pass", func() {
 				defer cancel()
 				canceled := make(chan error, 1)
 				go func() {
+					// Core B sees that a caller is gone only after it read the body.
 					_, err := httptestutil.Send(
 						http.DefaultTransport.RoundTrip,
-						newRequest(first, http.MethodPost, "channel/retrieve", "{}"),
+						newRequest(first, http.MethodPost, "channel/retrieve", ""),
 					)
 					canceled <- err
 				}()

@@ -27,6 +27,7 @@ using FactoryList = std::vector<std::unique_ptr<task::Factory>>;
 /// Core sends.
 void configure_mismatch(
     const std::string &core_version,
+    const Config &config,
     const std::string &integration_name,
     FactoryList &factories
 );
@@ -44,6 +45,7 @@ void configure_integration(
     if (config.incompatible_core_version) {
         configure_mismatch(
             *config.incompatible_core_version,
+            config,
             integration_name,
             factories
         );
