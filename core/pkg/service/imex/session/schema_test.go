@@ -30,12 +30,12 @@ import (
 )
 
 var _ = Describe("Schema", Ordered, func() {
-	ShouldNotLeakGoroutines()
 	var (
 		c      core
 		schema *jsonschema.Schema
 	)
 	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
 		c = openCore(ctx)
 		text := MustSucceed(json.Marshal(MustSucceed(session.Schema(c.ImEx))))
 		compiler := jsonschema.NewCompiler()
