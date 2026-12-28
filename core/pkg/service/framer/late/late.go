@@ -238,3 +238,20 @@ func (f *Fills) Confirm(through map[uint64]telem.TimeStamp) {
 		f.taken[key] = t
 	}
 }
+
+// ConfirmFrom drops the part from the time in from on of each fill in from, by key.
+func (f *Fills) ConfirmFrom(from map[uint64]telem.TimeStamp) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for key, ts := range from {
+		t, ok := f.taken[key]
+		if !ok {
+			continue
+		}
+		if t.TimeRange.End = min(t.TimeRange.End, ts); ts <= t.TimeRange.Start {
+			delete(f.taken, key)
+			continue
+		}
+		f.taken[key] = t
+	}
+}

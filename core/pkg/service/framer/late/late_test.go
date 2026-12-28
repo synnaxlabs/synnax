@@ -191,6 +191,27 @@ var _ = Describe("Fills", func() {
 		})
 	})
 
+	Describe("ConfirmFrom", func() {
+		It("Should drop the part of a fill from the confirmed time on", func() {
+			fills.Start(at(0), fill(a, 10, 20))
+			_, ahead := fills.Take(nil)
+			fills.ConfirmFrom(map[uint64]telem.TimeStamp{ahead[0].Key: at(15)})
+			Expect(fills.All()).To(ConsistOf(fill(a, 10, 15)))
+			fills.ConfirmFrom(map[uint64]telem.TimeStamp{ahead[0].Key: at(18)})
+			Expect(fills.All()).To(ConsistOf(fill(a, 10, 15)))
+			fills.ConfirmFrom(map[uint64]telem.TimeStamp{ahead[0].Key: at(10)})
+			Expect(fills.All()).To(BeEmpty())
+		})
+
+		It("Should keep a later fill of the same span", func() {
+			fills.Start(at(0), fill(a, 10, 20))
+			_, ahead := fills.Take(nil)
+			Expect(fills.Add(fill(a, 10, 20))).To(BeTrue())
+			fills.ConfirmFrom(map[uint64]telem.TimeStamp{ahead[0].Key: at(10)})
+			Expect(fills.All()).To(ConsistOf(fill(a, 10, 20)))
+		})
+	})
+
 	Describe("Restart", func() {
 		It("Should return the unconfirmed part of each taken fill again", func() {
 			fills.Start(at(0), fill(a, 10, 20))
