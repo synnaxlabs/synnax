@@ -27,6 +27,33 @@ from x.strings import random_name
 from x.testutil import assert_eventually, untyped
 
 
+class TestConfiguration:
+    def test_commit_that_the_core_did_not_compare(self) -> None:
+        """Should read an absent ``modified`` as None, not as False."""
+        commit = {"hash": "3b4f" * 10, "path": "global"}
+        assert ranger.UnitCommit.model_validate(commit).modified is None
+        assert (
+            ranger.UnitCommit.model_validate({**commit, "modified": False}).modified
+            is False
+        )
+
+    def test_attach_warnings(self) -> None:
+        """Should read each warning of the records and the tasks of a unit."""
+        project, task = uuid4(), uuid4()
+        adapter: pydantic.TypeAdapter[ranger.AttachWarning] = pydantic.TypeAdapter(
+            ranger.AttachWarning
+        )
+        assert adapter.validate_python(
+            {"type": "modified", "project": str(project)}
+        ) == ranger.ModifiedAttachWarning(project=project)
+        assert adapter.validate_python(
+            {"type": "not_compared", "reason": "Attach the configuration again."}
+        ) == ranger.NotComparedAttachWarning(reason="Attach the configuration again.")
+        assert adapter.validate_python(
+            {"type": "changed_since_deploy", "tasks": [str(task)]}
+        ) == ranger.ChangedSinceDeployAttachWarning(tasks=[task])
+
+
 class TestWhere:
     def test_partial_record(self) -> None:
         key = uuid4()

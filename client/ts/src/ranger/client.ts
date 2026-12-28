@@ -542,11 +542,12 @@ export class Client extends query.Retriever<
 
   /**
    * Attaches the configuration of the Core to the range: the commit that each unit last
-   * applied. A unit is one project, or the Global tier. It replaces the configuration
-   * that the range had.
-   * @returns a warning for each unit that has applied no commit, and for each one whose
-   * commit the Core could not fetch from the Git host. It leaves out the units that you
-   * cannot retrieve.
+   * applied, and whether the records of the unit differed from it. A unit is one
+   * project, or the Global tier. It replaces the configuration that the range had.
+   * @returns a warning for each unit that has applied no commit, whose commit the Core
+   * could not fetch from the Git host, whose records differ from its commit, that the
+   * Core did not compare, or whose tasks run an older config. It leaves out the units
+   * and tasks that you cannot retrieve.
    * @throws {NotFoundError} if no range has the key.
    * @throws {ValidationError} if no unit has applied a commit.
    */

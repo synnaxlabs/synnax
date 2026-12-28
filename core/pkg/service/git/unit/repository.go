@@ -203,11 +203,21 @@ func (r *repository) read(
 	if hash == "" {
 		return nil, nil
 	}
-	root := path.Join(r.folder, folder)
-	files, err := r.git.Files(ctx, hash, root)
-	if errors.Is(err, query.ErrNotFound) {
-		return nil, nil
-	}
+	t, err := readTree(ctx, r.git, hash, r.folder, folder)
+	return t, errors.Skip(err, query.ErrNotFound)
+}
+
+// readTree returns the files that the commit hash has in folder of the configuration in
+// root, by their paths from folder. It returns an error wrapping query.ErrNotFound when
+// the Core does not hold the commit.
+func readTree(
+	ctx context.Context,
+	r git.Reader,
+	hash git.Hash,
+	root, folder string,
+) (tree, error) {
+	root = path.Join(root, folder)
+	files, err := r.Files(ctx, hash, root)
 	if err != nil {
 		return nil, err
 	}

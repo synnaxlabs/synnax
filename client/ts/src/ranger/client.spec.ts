@@ -41,7 +41,10 @@ describe("ranger.Client", () => {
   describe("configuration", () => {
     const configuration: ranger.Configuration = {
       time: TimeStamp.seconds(3),
-      commits: [{ hash: "3b4f".repeat(10), path: "global" }],
+      commits: [
+        { hash: "3b4f".repeat(10), path: "global", modified: false },
+        { project: uuid.create(), hash: "22a4".repeat(10), path: "projects/stand_3" },
+      ],
     };
     const createPayload = (): ranger.Payload =>
       ranger.payloadZ.parse({
@@ -56,6 +59,9 @@ describe("ranger.Client", () => {
       const warnings: ranger.AttachWarning[] = [
         { type: "no_commit", project },
         { type: "commit_missing", hash: "3b4f".repeat(10), reason: "Try again later." },
+        { type: "modified", project },
+        { type: "not_compared", reason: "Attach the configuration again." },
+        { type: "changed_since_deploy", project, tasks: [uuid.create()] },
       ];
       const send = vi
         .fn()

@@ -398,6 +398,56 @@ when the Core knows that page. The `message` of `refused` gives the reason of th
 
 <Divider.Divider x />
 
+## Record the configuration of a test
+
+Attach the configuration to a [range](/reference/ranges) when a test starts. The range
+then holds the last commit of each project and of the Global tier. For each one it also
+holds `modified`, which says whether the records in Synnax differed from that commit.
+`modified` has no value when the Core did not compare them. A second attach replaces the
+first.
+
+<Client.Tabs exclude={["console"]}>
+  <Fragment slot="python">
+
+```python
+hotfire = client.ranges.retrieve(name="Hotfire 12")
+for warning in hotfire.attach_configuration():
+    print(warning.type, warning.project or "Global")
+
+hotfire = client.ranges.retrieve(key=hotfire.key)
+for unit in hotfire.configuration.commits:
+    print(unit.project or "Global", unit.hash, unit.modified)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+const hotfire = await client.ranges.retrieve("Hotfire 12");
+for (const { type, project } of await hotfire.attachConfiguration())
+  console.log(type, project ?? "Global");
+
+const { configuration } = await client.ranges.retrieve(hotfire.key);
+for (const { project, hash, modified } of configuration?.commits ?? [])
+  console.log(project ?? "Global", hash, modified);
+```
+
+  </Fragment>
+</Client.Tabs>
+
+An attach returns a warning for each part of the configuration that the commits do not
+show:
+
+| Warning                | Meaning                                                                                                                                                             |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `no_commit`            | The project never applied or pushed a commit, so the range has none for it.                                                                                         |
+| `commit_missing`       | The Core does not hold the commit and could not fetch it. The `reason` says why.                                                                                    |
+| `modified`             | The records differ from the commit. [Commit and push](#commit-your-changes) them, then attach again.                                                                |
+| `not_compared`         | The Core did not compare the records with the commit. The `reason` says why.                                                                                        |
+| `changed_since_deploy` | The `tasks` run an older configuration than the one in Synnax. Deploy them to run the new one. A change to a record that a task uses, such as a device, counts too. |
+
+<Divider.Divider x />
+
 ## Change or remove the connection
 
 Change a field with an action. The Core then fetches at once.

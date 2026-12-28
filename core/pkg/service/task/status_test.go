@@ -12,6 +12,7 @@ package task_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
@@ -98,4 +99,45 @@ var _ = Describe("Sentences", func() {
 			"The cluster has no brokers.\nThe CA certificate requires TLS.",
 		),
 	)
+})
+
+var _ = Describe("Drifted", func() {
+	details := func() task.StatusDetails {
+		return task.StatusDetails{
+			Running: true, ConfigHash: "current", Rack: new(rack.Key(65_538)),
+		}
+	}
+	DescribeTable("Should report whether a redeploy would change the instance",
+		func(change func(*task.StatusDetails), drifted bool) {
+			stored := task.Task{ConfigHash: "current", Rack: new(rack.Key(65_538))}
+			s := task.Status{Details: details()}
+			change(&s.Details)
+			Expect(task.Drifted(stored, &s)).To(Equal(drifted))
+		},
+		Entry("the same config and rack", func(*task.StatusDetails) {}, false),
+		Entry(
+			"an older config",
+			func(d *task.StatusDetails) { d.ConfigHash = "old" },
+			true,
+		),
+		Entry(
+			"another rack",
+			func(d *task.StatusDetails) { d.Rack = new(rack.Key(65_539)) },
+			true,
+		),
+		Entry("no rack", func(d *task.StatusDetails) { d.Rack = nil }, true),
+		Entry(
+			"an older config of a task that does not run",
+			func(d *task.StatusDetails) { d.Running, d.ConfigHash = false, "old" },
+			false,
+		),
+		Entry(
+			"an instance whose config is unknown",
+			func(d *task.StatusDetails) { d.ConfigHash = "" },
+			false,
+		),
+	)
+	It("Should be false for a task with no status", func() {
+		Expect(task.Drifted(task.Task{ConfigHash: "current"}, nil)).To(BeFalse())
+	})
 })

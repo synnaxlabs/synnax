@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/configuration"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
@@ -302,9 +303,9 @@ func (s *Service) enforceUpdate(
 	})
 }
 
-// PrepareAttachConfiguration fetches the commits that an attach records and the Core
-// does not hold. See configuration.Service.Prepare. It returns access.ErrDenied, and
-// fetches nothing, when the subject cannot update the range.
+// PrepareAttachConfiguration does the slow work of an attach. See
+// configuration.Service.Prepare. It returns access.ErrDenied, and does no work, when
+// the subject cannot update the range.
 func (s *Service) PrepareAttachConfiguration(
 	ctx context.Context,
 	req AttachConfigurationRequest,
@@ -312,16 +313,16 @@ func (s *Service) PrepareAttachConfiguration(
 	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		return s.enforceUpdate(ctx, snap, req.Key)
 	}); err != nil {
-		return nil, err
+		return configuration.Prepared{}, err
 	}
 	return s.configuration.Prepare(ctx)
 }
 
 // AttachConfiguration stores the commit that each unit of the Core last applied on a
-// range. Run PrepareAttachConfiguration first to fetch the commits. It checks its own
-// access: the subject needs update on the range, and no access to the units, so that a
-// range records every unit whoever attaches. The response leaves out the units that the
-// subject cannot retrieve.
+// range. Run PrepareAttachConfiguration first. It checks its own access: the subject
+// needs update on the range, and no access to the units, so that a range records every
+// unit whoever attaches. The response leaves out the units and tasks that the subject
+// cannot retrieve.
 func (s *Service) AttachConfiguration(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -354,11 +355,32 @@ func (s *Service) AttachConfiguration(
 	}
 	hideCommits(&ranges[0], allowed)
 	return AttachConfigurationResponse{
-		Range: ranges[0],
-		Warnings: lo.Filter(warnings, func(w ranger.AttachWarning, _ int) bool {
-			return visibleUnit(unitOf(w), allowed)
-		}),
+		Range:    ranges[0],
+		Warnings: visibleWarnings(warnings, allowed),
 	}, nil
+}
+
+// visibleWarnings returns warnings without the units and the tasks that allowed
+// refuses.
+func visibleWarnings(
+	warnings []ranger.AttachWarning,
+	allowed func(resource.ID) bool,
+) []ranger.AttachWarning {
+	return lo.FilterMap(warnings, func(
+		w ranger.AttachWarning,
+		_ int,
+	) (ranger.AttachWarning, bool) {
+		if changed, ok := w.Variant.(ranger.ChangedSinceDeployAttachWarning); ok {
+			changed.Tasks = lo.Filter(changed.Tasks, func(k task.Key, _ int) bool {
+				return allowed(task.ResourceID(k))
+			})
+			if len(changed.Tasks) == 0 {
+				return w, false
+			}
+			w.Variant = changed
+		}
+		return w, visibleUnit(unitOf(w), allowed)
+	})
 }
 
 // unitOf returns the project of the unit that w is about, or nil for the Global tier.
@@ -367,6 +389,12 @@ func unitOf(w ranger.AttachWarning) *project.Key {
 	case ranger.NoCommitAttachWarning:
 		return v.Project
 	case ranger.CommitMissingAttachWarning:
+		return v.Project
+	case ranger.ModifiedAttachWarning:
+		return v.Project
+	case ranger.NotComparedAttachWarning:
+		return v.Project
+	case ranger.ChangedSinceDeployAttachWarning:
 		return v.Project
 	default:
 		panic(errors.Newf("unknown attach warning %T", v))

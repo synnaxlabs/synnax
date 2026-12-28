@@ -66,6 +66,13 @@ UnitCommit struct {
             no repository.
         """
     }
+    modified bool?       {
+        @doc value """
+            is true when the records of the unit differed from the commit just before
+            the attach. A record with no file in the commit counts. Absent when the Core
+            did not compare them.
+        """
+    }
 
     @doc value  "is the commit that a unit had applied when a range recorded it."
     @go marshal

@@ -10,6 +10,7 @@
 import "schemas/synnax/color"
 import "schemas/synnax/label"
 import "schemas/synnax/project"
+import "schemas/synnax/task"
 import "schemas/x/filter"
 import "schemas/x/patch"
 import "schemas/x/telem"
@@ -196,9 +197,48 @@ AttachWarning union on type {
             hold it, so nobody can open that version from the range.
         """
     }
+    modified {
+        project project.Key? {
+            @doc value "is the project that is the unit. Absent for the Global tier."
+        }
+
+        @doc value """
+            means that the records of a unit differ from the commit that the range
+            records.
+        """
+    }
+    not_compared {
+        project project.Key? {
+            @doc value "is the project that is the unit. Absent for the Global tier."
+        }
+        reason  string       {
+            @doc value "says why the Core did not compare the unit and what to do now."
+        }
+
+        @doc value """
+            means that the Core could not tell whether the records of a unit differ from
+            the commit that the range records.
+        """
+    }
+    changed_since_deploy {
+        project project.Key? {
+            @doc value "is the project that is the unit. Absent for the Global tier."
+        }
+        tasks   task.Key[]   {
+            @doc value "are the running tasks that a new deploy would change."
+        }
+
+        @doc value """
+            means that tasks of a unit run a config from before the one that the range
+            records.
+        """
+    }
 
     @cpp omit
-    @doc value "is a part of the configuration that an attach could not record or keep."
+    @doc value """
+        is a way in which the commits that an attach recorded are not the whole
+        configuration of the Core at that time.
+    """
     @pb omit
 }
 

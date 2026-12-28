@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -27,6 +28,18 @@ func NewStatusDetails(t Task, running bool) StatusDetails {
 		ConfigHash: t.ConfigHash,
 		Rack:       t.Rack,
 	}
+}
+
+// Drifted reports whether the live instance of t differs from the stored task: it runs,
+// and its config or its rack is not the one of t. A redeploy would then change it. An
+// instance that does not run never drifts, and neither does one whose status has no
+// config hash, because what it runs is unknown. status is nil when t has none.
+func Drifted(t Task, status *Status) bool {
+	if status == nil || !status.Details.Running || status.Details.ConfigHash == "" {
+		return false
+	}
+	return status.Details.ConfigHash != t.ConfigHash ||
+		lo.FromPtr(status.Details.Rack) != lo.FromPtr(t.Rack)
 }
 
 // Describe returns the text of err for the description of a task status. A validation

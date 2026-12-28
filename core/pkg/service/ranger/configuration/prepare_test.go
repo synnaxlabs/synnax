@@ -27,6 +27,25 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// modified returns a warning that the records of a unit differ from its commit.
+func modified(p *project.Key) ranger.AttachWarning {
+	return ranger.AttachWarning{Variant: ranger.ModifiedAttachWarning{Project: p}}
+}
+
+// notCompared matches a warning that the Core did not compare a unit.
+func notCompared(p *project.Key, reason string) OmegaMatcher {
+	return HaveField("Variant", SatisfyAll(
+		BeAssignableToTypeOf(ranger.NotComparedAttachWarning{}),
+		HaveField("Project", Equal(p)),
+		HaveField("Reason", ContainSubstring(reason)),
+	))
+}
+
+const (
+	noFolder  = "Its commit does not have the folder of the configuration."
+	meanwhile = "It was applied during the attach."
+)
+
 // commitMissing matches a warning that the Core does not hold the commit of a unit.
 func commitMissing(p *project.Key, hash, reason string) OmegaMatcher {
 	return HaveField("Variant", SatisfyAll(
@@ -55,7 +74,7 @@ var _ = Describe("Prepare", func() {
 	}
 	// held reports whether the Core holds the commit.
 	held := func(ctx context.Context, hash git.Hash) (bool, error) {
-		missing, err := gitSvc.NewReader(db).Missing(ctx, hash)
+		missing, err := l.Git.NewReader(db).Missing(ctx, hash)
 		return len(missing) == 0, err
 	}
 
@@ -68,8 +87,10 @@ var _ = Describe("Prepare", func() {
 		setCommit(ctx, commit.Commit{
 			Project: stand3, Hash: hash, Path: "projects/stand_3",
 		})
-		Expect(attach(ctx, createRange(ctx))).To(BeEmpty())
-		Expect(gitSvc.NewReader(db).Files(ctx, hash, "")).To(Equal(map[string]string{
+		Expect(attach(ctx, createRange(ctx))).To(HaveExactElements(
+			Equal(modified(nil)), notCompared(stand3, noFolder),
+		))
+		Expect(l.Git.NewReader(db).Files(ctx, hash, "")).To(Equal(map[string]string{
 			"ranges.json": "[]", "channels.json": "{}",
 		}))
 		Expect(requests.Load()).To(BeNumerically(">", 0))
@@ -81,7 +102,7 @@ var _ = Describe("Prepare", func() {
 		follow(ctx, repository.ServeHTTPS(countRequests), "")
 		var hash git.Hash
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			hash, err = gitSvc.NewWriter(tx).Commit(ctx, "main", git.Change{
+			hash, err = l.Git.NewWriter(tx).Commit(ctx, "main", git.Change{
 				Author:  git.Author{Name: "Ana Ruiz", Email: "ana@example.com"},
 				Message: "Change the stand",
 				Files:   map[string]string{"channels.json": "{}"},
@@ -89,7 +110,9 @@ var _ = Describe("Prepare", func() {
 			return err
 		})).To(Succeed())
 		setCommit(ctx, commit.Commit{Hash: hash})
-		Expect(attach(ctx, createRange(ctx))).To(BeEmpty())
+		Expect(attach(ctx, createRange(ctx))).To(Equal(
+			[]ranger.AttachWarning{modified(nil)},
+		))
 		Expect(requests.Load()).To(BeZero())
 	})
 
