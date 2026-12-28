@@ -97,6 +97,44 @@ var _ = Describe("SetupTestServerWithClient", func() {
 	)
 })
 
+var _ = Describe("Channel", func() {
+	It("should build a channel symbol of the given ID, name, and type", func() {
+		ch := Channel(7, "tank_pt", types.F64())
+		Expect(ch.ID).To(Equal(7))
+		Expect(ch.Name).To(Equal("tank_pt"))
+		Expect(ch.Kind).To(Equal(symbol.KindChannel))
+		Expect(ch.Type).To(Equal(types.Chan(types.F64())))
+	})
+})
+
+var _ = Describe("SetupChannelServer", func() {
+	It("should resolve the channels it gets", func(ctx SpecContext) {
+		server, uri, client := SetupChannelServer(Channel(1, "sensor", types.F32()))
+		OpenArcDocument(server, ctx, uri, "func test() { x := sensor }")
+		Expect(client.Diagnostics()).To(BeEmpty())
+		completions := Completion(server, ctx, uri, 0, 25)
+		Expect(completions).ToNot(BeNil())
+		Expect(HasCompletion(completions.Items, "sensor")).To(BeTrue())
+	})
+
+	It("should hold the standard library", func(ctx SpecContext) {
+		server, uri, client := SetupChannelServer()
+		OpenArcDocument(
+			server,
+			ctx,
+			uri,
+			"func test(s str) i64 {\n    return len(s)\n}",
+		)
+		Expect(client.Diagnostics()).To(BeEmpty())
+	})
+
+	It("should report a channel it does not get", func(ctx SpecContext) {
+		server, uri, client := SetupChannelServer(Channel(1, "sensor", types.F32()))
+		OpenArcDocument(server, ctx, uri, "func test() { x := other }")
+		Expect(client.Diagnostics()).To(HaveLen(1))
+	})
+})
+
 var _ = Describe("OpenArcDocument", func() {
 	It(
 		"should open a document that subsequent LSP operations can query",

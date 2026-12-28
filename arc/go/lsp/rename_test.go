@@ -71,6 +71,7 @@ var _ = Describe("Rename", func() {
 
 	// openGlobal opens a document that reads a global variable of the root.
 	openGlobal := func(ctx SpecContext) {
+		GinkgoHelper()
 		open(ctx, lsp.Config{NewRoot: func() *symbol.Symbol {
 			return NewRoot(nil, symbol.Symbol{
 				Name: "myGlobal",
@@ -386,6 +387,7 @@ func main() {
 		// openLen opens a document that reads a channel named len and calls the len
 		// func.
 		openLen := func(ctx SpecContext, onRename lsp.OnRename) {
+			GinkgoHelper()
 			open(ctx, lsp.Config{
 				NewRoot: func() *symbol.Symbol {
 					return NewRoot(StaticResolver{{
