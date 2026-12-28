@@ -38,7 +38,7 @@ var _ = Describe("Secrets key reset", func() {
 		newKey = secret.EncryptionKey{2}
 		root   = auth.Credentials{Username: "root", Password: "seldon"}
 		// newRoot is the root password in the start settings of the reset.
-		newRoot = auth.Credentials{Username: "root", Password: "trantor"}
+		newRoot = auth.Credentials{Username: "root", Password: "empire"}
 		alice   = auth.Credentials{Username: "alice", Password: "terminus"}
 		// stored is the secret that the broker names.
 		stored secret.Secret

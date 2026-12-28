@@ -143,6 +143,7 @@ caplog
 capsys
 caretless
 casn
+CBOM
 ccontext
 cdab
 cdaq
@@ -166,6 +167,7 @@ checkpointer
 ches
 choco
 cigps
+CISA
 ckpt
 clks
 closability
@@ -322,6 +324,8 @@ fhttp
 fhttptestutil
 fieldtest
 findstr
+fipsinstall
+fipsmodule
 flatnonzero
 flippable
 flowmeters
@@ -416,6 +420,7 @@ handleid
 handlepos
 hascomponent
 hasdc
+hashers
 headerimage
 headerless
 healthpb
@@ -549,6 +554,7 @@ marshalers
 massflow
 masterpb
 mbar
+Mbed
 mbedtls
 mbxprot
 megasecond
