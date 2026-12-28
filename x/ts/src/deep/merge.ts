@@ -12,6 +12,7 @@ import type { z } from "zod";
 import type { Partial } from "@/deep/partial";
 import { narrow } from "@/narrow";
 import type { record } from "@/record";
+import { zod } from "@/zod";
 
 const merge = (base: unknown, source: unknown): unknown => {
   if (!narrow.isObject(base) || !narrow.isObject(source)) return base;
@@ -40,6 +41,8 @@ const WRAPPERS = new Set(["optional", "nullable", "default", "prefault", "readon
 const mergeValidFields = (base: any, override: any, schema: any): any => {
   if (WRAPPERS.has(schema.def?.type))
     return mergeValidFields(base, override, schema.def.innerType);
+  if (zod.isNullToUndefinedPipe(schema))
+    return mergeValidFields(base, override, schema.def.in);
   if (schema.def?.type === "union")
     return schema.def.options.reduce(
       (merged: any, option: any) => mergeValidFields(merged, override, option),

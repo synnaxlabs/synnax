@@ -9,6 +9,16 @@
 
 import type { z } from "zod";
 
+const toUndefined = <T>(value: T | null): T | undefined => value ?? undefined;
+
+/**
+ * @returns whether a schema is the pipe inside a {@link nullToUndefined} schema. Its
+ * output has the shape of its input, unlike the output of other transforms.
+ */
+export const isNullToUndefinedPipe = (schema: z.ZodType): schema is z.ZodPipe =>
+  schema.type === "pipe" &&
+  ((schema as z.ZodPipe).def.out as z.ZodTransform).def.transform === toUndefined;
+
 export const nullToUndefined = <Z extends z.ZodType>(
   schema: Z,
 ): z.ZodOptional<
@@ -19,5 +29,5 @@ export const nullToUndefined = <Z extends z.ZodType>(
 > =>
   schema
     .nullable()
-    .transform((s) => s ?? undefined)
+    .transform(toUndefined<z.infer<Z>>)
     .optional();
