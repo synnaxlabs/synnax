@@ -101,7 +101,7 @@ class TestLinkClient:
 
 
 class _Calls:
-    """A middleware that counts the requests that a client sends to list sessions."""
+    """A middleware that counts the requests that a client sends to create a channel."""
 
     def __init__(self) -> None:
         self.count = 0
@@ -110,9 +110,16 @@ class _Calls:
         self, ctx: freighter.Context, next: freighter.Next
     ) -> freighter.Context:
         # The HTTP transport puts the URL in protocol, so check both fields.
-        if "/auth/session/retrieve" in ctx.target + ctx.protocol:
+        if "/channel/create" in ctx.target + ctx.protocol:
             self.count += 1
         return next(ctx)
+
+
+def _call(client: sy.Synnax) -> sy.Channel:
+    """Makes one call that no cache answers."""
+    return client.channels.create(
+        name=f"call_{uuid4().hex}", data_type=sy.DataType.FLOAT32, virtual=True
+    )
 
 
 @pytest.mark.link
@@ -149,13 +156,12 @@ class TestOpenLink:
             )
         )
         until = time.monotonic() + 10
-        while time.monotonic() < until:
-            got = client.links.retrieve(created.key, include_status=True)
-            assert got.status is not None
-            if got.status.message == "Connected":
-                return created.key
+        status = client.links.retrieve(created.key, include_status=True).status
+        while status is None or status.message != "Connected":
+            assert time.monotonic() < until, f"the link did not connect: {status}"
             time.sleep(0.05)
-        pytest.fail(f"the link did not connect: {got.status}")
+            status = client.links.retrieve(created.key, include_status=True).status
+        return created.key
 
     @pytest.fixture
     def linked(self, fresh_client: sy.Synnax, key: link.Key) -> Iterator[sy.Synnax]:
@@ -217,12 +223,12 @@ class TestOpenLink:
         login of the client that opened the link."""
         calls = _Calls()
         linked._transport.use(calls)
-        linked.auth.sessions.retrieve()
+        _call(linked)
         assert calls.count == 1
         assert fresh_client.auth.session is not None
         before = fresh_client.auth.session.key
         self._end_sessions(client, visitor)
-        linked.auth.sessions.retrieve()
+        _call(linked)
         assert calls.count == 3
         assert fresh_client.auth.renew().key == before
 
@@ -235,10 +241,10 @@ class TestOpenLink:
         visitor: sy.User,
     ) -> None:
         """Should open a link whose last session ended."""
-        linked.auth.sessions.retrieve()
+        _call(linked)
         self._end_sessions(client, visitor)
         with fresh_client.links.open(key) as again:
-            assert len(again.auth.sessions.retrieve()) > 0
+            assert _call(again).key != 0
 
     def test_close(self, fresh_client: sy.Synnax, key: link.Key) -> None:
         """Should keep the login of the client that opened the link."""

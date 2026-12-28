@@ -379,7 +379,7 @@ class Synnax(framer.Client):
         }
         self._registry = registry
         self._transport = transport
-        self.auth = auth_client
+        self.auth: auth.Client = auth_client
         self.connectivity = connectivity
         self._build_lock = threading.RLock()
         self._instrumentation = instrumentation
