@@ -645,6 +645,32 @@ var _ = Describe("Cutover", func() {
 				To(Equal([][2]channel.Key{{bit[2], 0}}))
 		})
 
+		It("Should switch off an output whose command a later one has, then fill", func(
+			ctx SpecContext,
+		) {
+			cfg := labjackv3.WriteConfig{
+				Key: uuid.New(),
+				Channels: []labjackv3.WriteChannel{
+					out("DAC1", float[1], float[2]), out("DAC0", float[1], 0),
+					out("FIO3", 0, 0), out("FIO5", 0, 0),
+				},
+			}
+			cfg.Device = serial
+			putWrite(ctx, cfg)
+			openObserved(ctx)
+			var c labjack.WriteConfig
+			Expect(gorp.BindValue(
+				gorp.NewRetrieve[uuid.UUID, *labjack.WriteConfig]().
+					Where(gorp.MatchKeys[uuid.UUID, *labjack.WriteConfig](cfg.Key)),
+				&c,
+			).Exec(ctx, node.DB)).To(Succeed())
+			Expect(lo.Map(c.Channels, func(ch labjack.WriteChannel, _ int) bool {
+				return ch.Base().Disabled
+			})).To(Equal([]bool{true, false, false, false}))
+			Expect(c.Channels[0].Base().CmdChannel).To(Equal(float[1]))
+			Expect(c.Channels[2].Base().CmdChannel).To(Equal(bit[2]))
+		})
+
 		It("Should fill the tasks of a device that the cutover drops", func(
 			ctx SpecContext,
 		) {
