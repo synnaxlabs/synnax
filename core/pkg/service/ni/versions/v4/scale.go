@@ -143,8 +143,9 @@ func outputScaleOf(variant any) (channelScale, bool) {
 	}
 	steps := []step{custom.step}
 	s := channelScale{
-		Inline:   scale.Inline{InputUnit: custom.input, OutputUnit: custom.output},
-		readings: readingsOf(steps, limits),
+		InputUnit:  custom.input,
+		OutputUnit: custom.output,
+		readings:   readingsOf(steps, limits),
 	}
 	s.Channel, _ = embedded[string](variant, "Key")
 	s.Curve = compose(steps, s.readings)
@@ -197,9 +198,9 @@ func customScaleOf(variant any) (customScale, bool) {
 	return customScale{}, false
 }
 
-// unscale returns migrated, the v4 form of a channel whose v3 form had the scale s, with
-// the units and the range of its port. In v3, a scale named the units of the port again
-// and DAQmx used those, and the range was in scaled units.
+// unscale returns migrated, the v4 form of a channel whose v3 form had the scale s,
+// with the units and the range of its port. In v3, a scale named the units of the port
+// again and DAQmx used those, and the range was in scaled units.
 func unscale[V any](s channelScale, migrated V) V {
 	ptr := reflect.New(reflect.TypeOf(migrated))
 	ptr.Elem().Set(reflect.ValueOf(migrated))

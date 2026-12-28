@@ -121,7 +121,11 @@ func scaledOutputs(c *WriteConfig) []scale.Input {
 		if !ok || v.Scale == nil || v.Disabled {
 			return scale.Input{}, false
 		}
-		return scale.Input{Name: "port " + v.Port, Unit: analogUnit, Scale: *v.Scale}, true
+		return scale.Input{
+			Name:  "port " + v.Port,
+			Unit:  analogUnit,
+			Scale: *v.Scale,
+		}, true
 	})
 }
 
