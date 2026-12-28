@@ -309,6 +309,18 @@ func parseWithContext[T any](
 	if exceeded != nil {
 		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
 	}
+	// Only the program rule ends at EOF, so the parse of any other rule can stop before
+	// the end of source.
+	if next := stream.LT(1); diag.Ok() && next.GetTokenType() != antlr.TokenEOF {
+		errLis.SyntaxError(
+			nil,
+			next,
+			next.GetLine(),
+			next.GetColumn(),
+			"extraneous input '"+next.GetText()+"' expecting <EOF>",
+			nil,
+		)
+	}
 	if !diag.Ok() {
 		return zeroT, diag
 	}
