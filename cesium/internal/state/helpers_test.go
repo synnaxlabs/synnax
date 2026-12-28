@@ -424,10 +424,9 @@ func (h *hookErrs) err() error {
 	return errors.Join(h.errs...)
 }
 
-// runLogged runs a state with no data over log 1 of fs, a prepared file, which takes
-// its
-// entries. prepare makes each next log file. stop stops both, and expects no error of
-// their hooks. It also runs at the end of the spec.
+// runLogged runs a state with no data over log 1 of fs, a prepared file that takes the
+// entries of the state. prepare makes each next log file. stop stops both, and expects
+// no error of their hooks. The end of the spec calls it too.
 func runLogged(
 	fs xfs.FS,
 	prepare func(next uint64) error,

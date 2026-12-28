@@ -3520,11 +3520,8 @@ var _ = Describe("Writer", func() {
 			ic, n := MustSucceed(clock.NewSegment(9)), MustSucceed(clock.NewAlignment())
 			cc := commit(2, n, 0, 10, 100, slot(ic, 16))
 			Expect(clock.Commit(nil, cc)).Error().To(Succeed())
-			ia, ib := MustSucceed(
-				first.NewSegment(5),
-			), MustSucceed(
-				second.NewSegment(5),
-			)
+			ia := MustSucceed(first.NewSegment(5))
+			ib := MustSucceed(second.NewSegment(5))
 			ca := commit(1, n, 1, 100, 100, slot(ia, 8))
 			cb := commit(1, n, 0, 10, 10, slot(ib, 8))
 			Expect(first.Commit(nil, ca)).Error().To(Succeed())
