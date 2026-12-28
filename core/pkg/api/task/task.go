@@ -233,8 +233,6 @@ type ProvisionRequest struct {
 	Key task.Key `json:"key"`
 	// Actions are edits to apply to the stored task first.
 	Actions []task.Action `json:"actions"`
-	// DispatchKey is stamped onto the broadcasts so the sender skips its echo.
-	DispatchKey string `json:"dispatch_key"`
 }
 
 // ProvisionResponse holds the task as it is stored.
@@ -256,7 +254,7 @@ func (s *Service) Provision(
 	tx gorp.Tx,
 	req ProvisionRequest,
 ) (res ProvisionResponse, err error) {
-	w := s.provision.NewWriter(tx).WithDispatchKey(req.DispatchKey)
+	w := s.provision.NewWriter(tx)
 	hasKey := req.Key != (task.Key{})
 	switch {
 	case hasKey == (req.Task != nil):

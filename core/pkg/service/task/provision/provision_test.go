@@ -10,13 +10,16 @@
 package provision_test
 
 import (
+	"context"
 	"math/rand/v2"
 	"reflect"
+	"strconv"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
@@ -25,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -161,8 +165,8 @@ func plan(ctx SpecContext, t task.Task) (slots []task.ChannelSlot, err error) {
 	return slots, err
 }
 
-// set returns the action that sets the field at path of the config.
-func set(value any, path ...string) task.Action {
+// setAt returns the action that sets the field at path of the config.
+func setAt(value any, path ...string) task.Action {
 	return task.NewSetAction(task.SetPayload{
 		Path: append([]string{"config"}, path...), Value: value,
 	})
@@ -320,8 +324,8 @@ var _ = Describe("Service", func() {
 			after := MustSucceed(apply(
 				ctx,
 				t.Key,
-				set("AIN5", "channels", "a", "port"),
-				set(other, "device"),
+				setAt("AIN5", "channels", "a", "port"),
+				setAt(other, "device"),
 			))
 			Expect(keyAt(after, "a", "channel")).To(Equal(before.Key()))
 			Expect(retrieveChannel(ctx, before.Key())).To(Equal(before))
@@ -334,7 +338,7 @@ var _ = Describe("Service", func() {
 			Expect(create(ctx, &t)).To(Succeed())
 			old := keyAt(t, "a", "channel")
 			after := MustSucceed(apply(
-				ctx, t.Key, set([]entry{analog("b", "AIN0")}, "channels"),
+				ctx, t.Key, setAt([]entry{analog("b", "AIN0")}, "channels"),
 			))
 			added := retrieveChannel(ctx, keyAt(after, "b", "channel"))
 			Expect(added.Key()).ToNot(Equal(old))
@@ -347,7 +351,7 @@ var _ = Describe("Service", func() {
 			t := readTask(dev, digital("a", "DIO4"))
 			Expect(create(ctx, &t)).To(Succeed())
 			key := keyAt(t, "a", "channel")
-			after := MustSucceed(apply(ctx, t.Key, set(
+			after := MustSucceed(apply(ctx, t.Key, setAt(
 				[]entry{analog("a", "AIN0", entry{"channel": key})}, "channels",
 			)))
 			Expect(keyAt(after, "a", "channel")).To(Equal(key))
@@ -387,7 +391,7 @@ var _ = Describe("Service", func() {
 			Expect(create(ctx, &t)).To(Succeed())
 			Expect(keyAt(t, "a", "channel")).To(BeZero())
 			after := MustSucceed(
-				apply(ctx, t.Key, set(false, "channels", "a", "disabled")),
+				apply(ctx, t.Key, setAt(false, "channels", "a", "disabled")),
 			)
 			Expect(retrieveChannel(ctx, keyAt(after, "a", "channel")).Name).
 				To(Equal(id + "_AIN0"))
@@ -398,10 +402,41 @@ var _ = Describe("Service", func() {
 		) {
 			t := readTask(dev, analog("a", "AIN0"))
 			Expect(create(ctx, &t)).To(Succeed())
-			after := MustSucceed(apply(ctx, t.Key, set(25, "sample_rate")))
+			after := MustSucceed(apply(ctx, t.Key, setAt(25, "sample_rate")))
 			Expect(after.Config).
 				To(HaveKeyWithValue("sample_rate", BeNumerically("==", 25)))
 			Expect(keyAt(after, "a", "channel")).To(Equal(keyAt(t, "a", "channel")))
+		})
+
+		It("Should make the channels of a large task in one commit", func(
+			ctx SpecContext,
+		) {
+			const count = 1000
+			entries := make([]entry, count)
+			for i := range entries {
+				entries[i] = analog(
+					"k"+strconv.Itoa(i), "AIN0", entry{"name": id + "_" + strconv.Itoa(i)},
+				)
+			}
+			t := readTask(dev)
+			Expect(create(ctx, &t)).To(Succeed())
+			tasksHeard := &Recorder[task.Key, task.Action]{}
+			DeferCleanup(tasks.OnAction(tasksHeard.Record))
+			commits := make(set.Set[uint64])
+			DeferCleanup(db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+				commits.Add(c.Seq)
+			}))
+			after := MustSucceed(apply(ctx, t.Key, setAt(entries, "channels")))
+			Expect(commits).To(HaveLen(1))
+			// The edit of the caller, then the keys of the channels.
+			heard := tasksHeard.Snapshot()
+			Expect(heard).To(HaveLen(2))
+			Expect(heard[1].DispatchKey).To(BeEmpty())
+			for _, i := range []int{0, count / 2, count - 1} {
+				key := keyAt(after, "k"+strconv.Itoa(i), "channel")
+				Expect(retrieveChannel(ctx, key).Name).
+					To(Equal(id + "_" + strconv.Itoa(i)))
+			}
 		})
 
 		Describe("One channel in two entries", func() {

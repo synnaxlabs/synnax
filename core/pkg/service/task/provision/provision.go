@@ -82,25 +82,18 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 func (s *Service) NewWriter(tx gorp.Tx) Writer { return Writer{svc: s, tx: tx} }
 
 // Writer deploys the configs of tasks in one transaction.
+//
+// The key of each new channel reaches every client as a normal edit of the task, also
+// the client that asked for the deploy. So an undo there cannot take the key away.
 type Writer struct {
-	svc         *Service
-	tx          gorp.Tx
-	dispatchKey string
-}
-
-// WithDispatchKey returns a Writer that stamps dispatchKey onto each broadcast of the
-// task, so that the sender skips its echo.
-func (w Writer) WithDispatchKey(dispatchKey string) Writer {
-	w.dispatchKey = dispatchKey
-	return w
+	svc *Service
+	tx  gorp.Tx
 }
 
 // Create creates t as task.Writer.Create does, then makes the channels that its config
 // leaves out. It sets t to the stored task.
 func (w Writer) Create(ctx context.Context, t *task.Task) error {
-	if err := w.svc.cfg.Task.NewWriter(w.tx).
-		WithDispatchKey(w.dispatchKey).
-		Create(ctx, t); err != nil {
+	if err := w.svc.cfg.Task.NewWriter(w.tx).Create(ctx, t); err != nil {
 		return err
 	}
 	status := t.Status
@@ -126,7 +119,7 @@ func (w Writer) Apply(
 	key task.Key,
 	acts ...task.Action,
 ) (task.Task, error) {
-	tasks := w.svc.cfg.Task.NewWriter(w.tx).WithDispatchKey(w.dispatchKey)
+	tasks := w.svc.cfg.Task.NewWriter(w.tx)
 	if len(acts) > 0 {
 		if _, err := tasks.Apply(ctx, key, acts...); err != nil {
 			return task.Task{}, err
