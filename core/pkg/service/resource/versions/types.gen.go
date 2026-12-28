@@ -112,7 +112,7 @@ const (
 	TypeScale Type = v0.TypeScale
 	// TypeGitRemote identifies the Git repository that the Core reads.
 	TypeGitRemote Type = v0.TypeGitRemote
-	// TypeRetentionRule identifies a cleanup rule.
+	// TypeRetentionRule identifies a retention rule.
 	TypeRetentionRule Type = v0.TypeRetentionRule
 	// TypeCoreLink identifies a link to another Core.
 	TypeCoreLink Type = v0.TypeCoreLink
