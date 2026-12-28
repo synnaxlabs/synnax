@@ -904,10 +904,10 @@ skips, the files that it sets aside, and the channels that can lack samples of a
 part, then asks. It deletes no file: it adds `.unrecovered` to the name of each segment
 file that it cannot use, and `.damaged` to the name of each bad log or part. The next
 start of the Core can delete the data that the repair cannot place. To keep it, copy the
-files that the list names before you answer. With no other damage, it skips a record
-that breaks a rule only when no sample depends on it, and fails otherwise. It also
-repairs a part that does not read when the Core can start, and it changes nothing when
-it finds no damage.
+files that the list names before you answer. When no damage comes before a record that
+breaks a rule, it skips only a Seal, which closes a segment file and holds no sample,
+and fails on any other. It also repairs a part that does not read when the Core can
+start, and it changes nothing when it finds no damage.
 
 The command refuses while an update of the data has not finished. Start the Core to undo
 the update, then run the command again. When damaged data fails an update to a new

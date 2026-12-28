@@ -1381,7 +1381,7 @@ var _ = Describe("Repair", func() {
 		}
 	}
 
-	It("Should skip a record that the state refuses, and keep every sample",
+	It("Should skip a Seal that the state refuses, and keep every sample",
 		func(ctx SpecContext) {
 			write(ctx, []telem.TimeStamp{10, 11}, []telem.TimeStamp{12},
 				[]telem.TimeStamp{13})
@@ -1552,13 +1552,15 @@ var _ = Describe("Repair", func() {
 			"not from 1 to below the limit",
 		),
 		Entry("a Tombstone", before(&log.Tombstone{Key: 1, Start: 9, End: 3}),
-			"Tombstone", ""),
+			"Tombstone", "which holds no segment"),
 		Entry(
 			"a Replace",
 			before(&log.Replace{Old: 1 << 40, New: 1<<40 + 1, Length: 8}),
 			"Replace",
-			"",
+			"which is not sealed",
 		),
+		Entry("a Kept", before(&log.Kept{Segment: 1 << 40}), "Kept",
+			"which is not sealed"),
 		Entry("a Check", before(&log.Check{Segment: 1 << 40, Key: 1}), "Check",
 			"which no create made"),
 		Entry("a Reserve", before(&log.Reserve{Segments: 1, Alignments: 1}), "Reserve",

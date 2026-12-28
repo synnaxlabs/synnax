@@ -35,17 +35,10 @@ func ChangeLog(
 	change func(log.Record) []log.Record,
 ) {
 	GinkgoHelper()
-	f := MustSucceed(fs.Open(log.Name(generation), os.O_RDWR))
-	defer func() { Expect(f.Close()).To(Succeed()) }()
-	b := make([]byte, MustSucceed(f.Stat()).Size())
-	MustSucceed(f.ReadAt(b, 0))
-	db := MustBeOK(log.HeaderDB(b))
-	h := MustSucceed(log.DecodeHeader(b, db, generation, 0))
-	out, prev := b[:log.FramesStart:log.FramesStart], h.CRC()
-	end := int64(log.FramesStart)
-	for at := log.NextMagic(b, 0, end); at >= 0; at = log.NextMagic(b, 0, end) {
-		fr := MustSucceed(log.DecodeFrame(b[at:], db, generation, uint64(at)))
-		end = at + int64(fr.Size())
+	h, frames, _ := readLog(fs, generation)
+	room := int(h.Size) - log.FramesStart
+	out, prev := make([]byte, 0, room), h.CRC()
+	for _, fr := range frames {
 		var changed []byte
 		for entries := fr.Entries; len(entries) > 0; {
 			var (
@@ -61,38 +54,52 @@ func ChangeLog(
 			changed = append(changed, e.Bytes()...)
 		}
 		fr.Entries, fr.PrevCRC = changed, prev
-		start := len(out)
-		out = fr.Append(out, db, generation, uint64(start))
-		prev = MustSucceed(
-			log.DecodeFrame(out[start:], db, generation, uint64(start)),
-		).CRC
+		out = fr.Append(out, h.DB, generation, uint64(log.FramesStart+len(out)))
+		prev = fr.CRC
 	}
-	Expect(len(out)).To(BeNumerically("<=", len(b)))
-	MustSucceed(f.WriteAt(append(out, make([]byte, len(b)-len(out))...), 0))
-	Expect(f.Sync()).To(Succeed())
+	Expect(len(out)).To(BeNumerically("<=", room))
+	// Zeros cover what is left of the old frames.
+	writeLog(fs, generation, log.FramesStart, out[:room])
 }
 
 // AppendRecord appends an entry that holds only r to the pointer log generation of fs,
 // the root of a closed DB.
 func AppendRecord(fs xfs.FS, generation uint64, r log.Record) {
 	GinkgoHelper()
-	f := MustSucceed(fs.Open(log.Name(generation), os.O_RDWR))
-	defer func() { Expect(f.Close()).To(Succeed()) }()
-	b := make([]byte, MustSucceed(f.Stat()).Size())
-	MustSucceed(f.ReadAt(b, 0))
-	db := MustBeOK(log.HeaderDB(b))
-	h := MustSucceed(log.DecodeHeader(b, db, generation, 0))
-	end, next := int64(log.FramesStart), log.Frame{
-		Count: 1, Sequence: h.Sequence, PrevCRC: h.CRC(),
-	}
-	for at := log.NextMagic(b, 0, end); at >= 0; at = log.NextMagic(b, 0, end) {
-		fr := MustSucceed(log.DecodeFrame(b[at:], db, generation, uint64(at)))
-		end = at + int64(fr.Size())
-		next.Sequence, next.PrevCRC = fr.Sequence+uint64(fr.Count), fr.CRC
+	h, frames, end := readLog(fs, generation)
+	next := log.Frame{Count: 1, Sequence: h.Sequence, PrevCRC: h.CRC()}
+	if len(frames) > 0 {
+		last := frames[len(frames)-1]
+		next.Sequence, next.PrevCRC = last.Sequence+uint64(last.Count), last.CRC
 	}
 	var e log.Entry
 	e.Add(r)
 	next.Entries = e.Bytes()
-	MustSucceed(f.WriteAt(next.Append(nil, db, generation, uint64(end)), end))
+	writeLog(fs, generation, end, next.Append(nil, h.DB, generation, uint64(end)))
+}
+
+// readLog returns the header of the pointer log generation of fs, its frames in order,
+// and the end of the last one.
+func readLog(fs xfs.FS, generation uint64) (log.Header, []log.Frame, int64) {
+	GinkgoHelper()
+	b := MustSucceed(xfs.ReadFile(fs, log.Name(generation)))
+	h := MustSucceed(log.DecodeHeader(b, MustBeOK(log.HeaderDB(b)), generation, 0))
+	var (
+		frames []log.Frame
+		end    = int64(log.FramesStart)
+	)
+	for at := log.NextMagic(b, 0, end); at >= 0; at = log.NextMagic(b, 0, end) {
+		fr := MustSucceed(log.DecodeFrame(b[at:], h.DB, generation, uint64(at)))
+		frames, end = append(frames, fr), at+int64(fr.Size())
+	}
+	return h, frames, end
+}
+
+// writeLog writes b at offset at of the pointer log generation of fs.
+func writeLog(fs xfs.FS, generation uint64, at int64, b []byte) {
+	GinkgoHelper()
+	f := MustSucceed(fs.Open(log.Name(generation), os.O_RDWR))
+	defer func() { Expect(f.Close()).To(Succeed()) }()
+	MustSucceed(f.WriteAt(b, at))
 	Expect(f.Sync()).To(Succeed())
 }

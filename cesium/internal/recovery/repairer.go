@@ -345,11 +345,10 @@ func bury(s *state.Snapshot) []RepairSegment {
 	return out
 }
 
-// find reads the logs: it applies each entry before the first bad frame to the state,
-// as an open does, but skips and lists each Seal that the state refuses, and lists the
-// bad frames and their records. With a bad part, the state lacks the records of that
-// part, which an entry can name, so find applies each record alone, as after a bad
-// frame, once it knows every later entry.
+// find reads the logs: it applies each entry before the first bad frame to the state
+// with replay, and lists the bad frames and their records. With a bad part, the state
+// lacks the records of that part, which an entry can name, so find applies each record
+// alone, as after a bad frame, once it knows every later entry.
 func (rp *repairer) find(ctx context.Context) error {
 	rp.gap, rp.all, rp.since = newLater(), newLater(), newLater()
 	strict := len(rp.rep.BadParts) == 0
@@ -364,27 +363,7 @@ func (rp *repairer) find(ctx context.Context) error {
 				if !strict {
 					return nil
 				}
-				skipped, err := rp.state.ReplayEach(sequence, records)
-				if err != nil {
-					return err
-				}
-				for _, s := range skipped {
-					rec := recordOf(sequence, s.Record)
-					// A Seal adds no sample. Without another record, a later Commit can
-					// take the wrong bytes, or a channel does not read.
-					if _, ok := s.Record.(*log.Seal); !ok {
-						return errors.Wrapf(
-							s.Reason,
-							"a repair cannot skip the %s of entry %d",
-							rec.Kind,
-							sequence,
-						)
-					}
-					rec.Reason = s.Reason.Error()
-					rp.rep.Skipped = append(rp.rep.Skipped, rec)
-					rp.rep.Refused = true
-				}
-				return nil
+				return rp.replay(sequence, records)
 			}
 			if gap == 1 {
 				rp.gap.add(records)
@@ -420,6 +399,32 @@ func (rp *repairer) find(ctx context.Context) error {
 			rp.rep.BadFiles,
 			BadFile{File: log.Name(l.generation), Reason: l.reason},
 		)
+	}
+	return nil
+}
+
+// replay applies the records of the entry of sequence, which no damage comes before, as
+// an open does, but skips and lists each Seal that the state refuses, since a Seal adds
+// no sample. It fails on any other refused record: without it, a later Commit can take
+// the wrong bytes, or a channel does not read.
+func (rp *repairer) replay(sequence uint64, records []log.Record) error {
+	skipped, err := rp.state.ReplayEach(sequence, records)
+	if err != nil {
+		return err
+	}
+	for _, s := range skipped {
+		rec := recordOf(sequence, s.Record)
+		if _, ok := s.Record.(*log.Seal); !ok {
+			return errors.Wrapf(
+				s.Reason,
+				"a repair cannot skip the %s of entry %d",
+				rec.Kind,
+				sequence,
+			)
+		}
+		rec.Reason = s.Reason.Error()
+		rp.rep.Skipped = append(rp.rep.Skipped, rec)
+		rp.rep.Refused = true
 	}
 	return nil
 }
@@ -603,6 +608,8 @@ func recordOf(sequence uint64, rec log.Record) RepairRecord {
 		}
 	case *log.Replace:
 		out.Kind = "Replace"
+	case *log.Kept:
+		out.Kind = "Kept"
 	case *log.Drop:
 		out.Kind, out.Key = "Drop", rec.Key
 	case *log.Restart:
