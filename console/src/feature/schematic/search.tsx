@@ -25,27 +25,12 @@ const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
     .filter(primitive.isNonZero);
   const reads = nodes.flatMap(({ config }) => Schematic.Node.channelsOf(config));
   return (
-    <Search.Fields
-      fields={[
-        {
-          value: (
-            <Search.Entry icon={ICON}>
-              {strings.count(nodes.length, "symbol")}
-            </Search.Entry>
-          ),
-        },
-        {
-          label: "Controls",
-          value: controls.length > 0 ? <Search.ChannelList keys={controls} /> : null,
-        },
-        {
-          label: "Reads",
-          value: reads.length > 0 ? <Search.ChannelList keys={reads} /> : null,
-        },
-        {
-          value: project != null ? <Search.ProjectName projectKey={project} /> : null,
-        },
-      ]}
+    <Search.ControlFields
+      icon={ICON}
+      summary={strings.count(nodes.length, "symbol")}
+      controls={controls}
+      reads={reads}
+      project={project}
     />
   );
 };
