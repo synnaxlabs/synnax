@@ -50,7 +50,8 @@ class UnitCommit(BaseModel):
             that is deleted later keeps its place.
         hash: Is the hash of the commit.
         path: Is the folder of the unit at that commit, from the root of the repository.
-            Empty for the root.
+            Empty for the root. It starts at the root of the tree when the Core followed
+            no repository.
     """
 
     project: Annotated[project_.Key, AfterValidator(validate.non_nil_uuid)] | None = (

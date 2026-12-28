@@ -47,7 +47,8 @@ const unitCommitZSchema = z.object({
     .regex(/^([0-9a-f]{40}|[0-9a-f]{64})$/u, "must be a full commit hash"),
   /**
    * path is the folder of the unit at that commit, from the root of the repository.
-   * Empty for the root.
+   * Empty for the root. It starts at the root of the tree when the Core followed no
+   * repository.
    */
   path: z.string(),
 });

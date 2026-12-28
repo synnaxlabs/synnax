@@ -96,7 +96,8 @@ type UnitCommit struct {
 	// Hash is the hash of the commit.
 	Hash string `json:"hash" msgpack:"hash"`
 	// Path is the folder of the unit at that commit, from the root of the repository.
-	// Empty for the root.
+	// Empty for the root. It starts at the root of the tree when the Core followed no
+	// repository.
 	Path string `json:"path" msgpack:"path"`
 }
 
