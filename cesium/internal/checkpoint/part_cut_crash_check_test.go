@@ -714,9 +714,8 @@ func cutFaultPlanOf(runKey, generation uint64, rng *rand.Rand) cutFaultPlan {
 }
 
 // fixedCut is the cutStates of three switches. Head 2 writes part 1. Head 3 kills two
-// of
-// its three segments, so it writes part 1 again as part 2. Switch 4 removes head 2, and
-// no head that stays names part 1.
+// of its three segments, so it writes part 1 again as part 2. Switch 4 removes head 2,
+// and no head that stays names part 1.
 func fixedCut(generation uint64) (*state.Snapshot, cutView) {
 	var s *state.Snapshot
 	switch generation {

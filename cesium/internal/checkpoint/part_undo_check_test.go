@@ -65,8 +65,7 @@ func loadIDs(fs xfs.FS, generation uint64) []uint64 {
 
 // failHeads fails the second sync of each head file whose name match accepts, which
 // follows the write of its header sector, and each remove of it. It returns the count
-// of
-// the removes that failed.
+// of the removes that failed.
 func failHeads(fs *Interceptor, match func(name string) bool) *atomic.Int32 {
 	GinkgoHelper()
 	refused := &atomic.Int32{}
