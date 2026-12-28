@@ -15,6 +15,7 @@ import (
 	apirack "github.com/synnaxlabs/synnax/pkg/api/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/rack/update"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 )
@@ -23,6 +24,7 @@ var _ = Describe("ServiceConfig", func() {
 	full := func() apirack.ServiceConfig {
 		return apirack.ServiceConfig{
 			Rack:   &rack.Service{},
+			Update: &update.Service{},
 			Task:   &task.Service{},
 			Status: &status.Service{},
 			RBAC:   &rbac.Service{},
@@ -47,6 +49,11 @@ var _ = Describe("ServiceConfig", func() {
 				"rack: must be non-nil",
 			),
 			Entry(
+				"update",
+				func(c *apirack.ServiceConfig) { c.Update = nil },
+				"update: must be non-nil",
+			),
+			Entry(
 				"task",
 				func(c *apirack.ServiceConfig) { c.Task = nil },
 				"task: must be non-nil",
@@ -69,6 +76,7 @@ var _ = Describe("ServiceConfig", func() {
 			cfg := full()
 			merged := apirack.ServiceConfig{}.Override(cfg)
 			Expect(merged.Rack).To(BeIdenticalTo(cfg.Rack))
+			Expect(merged.Update).To(BeIdenticalTo(cfg.Update))
 			Expect(merged.Task).To(BeIdenticalTo(cfg.Task))
 			Expect(merged.Status).To(BeIdenticalTo(cfg.Status))
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))

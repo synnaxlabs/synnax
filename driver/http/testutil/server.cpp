@@ -43,6 +43,7 @@ struct Server::Impl {
     std::string cert_path;
     std::string key_path;
     std::string client_ca_path;
+    std::string key_exchange_groups;
     int port = 0;
     mutable std::mutex mu;
     std::vector<ReceivedRequest> requests;
@@ -83,11 +84,18 @@ struct Server::Impl {
 
     void create_server() {
         if (this->secure) {
-            this->svr = std::make_unique<httplib::SSLServer>(
+            auto server = std::make_unique<httplib::SSLServer>(
                 this->cert_path.c_str(),
                 this->key_path.c_str(),
                 this->client_ca_path.empty() ? nullptr : this->client_ca_path.c_str()
             );
+            if (!this->key_exchange_groups.empty() &&
+                SSL_CTX_set1_groups_list(
+                    static_cast<SSL_CTX *>(server->tls_context()),
+                    this->key_exchange_groups.c_str()
+                ) != 1)
+                throw std::runtime_error("unknown TLS key exchange group");
+            this->svr = std::move(server);
         } else {
             this->svr = std::make_unique<httplib::Server>();
         }
@@ -182,6 +190,7 @@ Server::Server(const ServerConfig &config): impl(std::make_unique<Impl>()) {
     this->impl->cert_path = config.cert_path;
     this->impl->key_path = config.key_path;
     this->impl->client_ca_path = config.client_ca_path;
+    this->impl->key_exchange_groups = config.key_exchange_groups;
     this->impl->routes = config.routes;
     this->impl->create_server();
 }

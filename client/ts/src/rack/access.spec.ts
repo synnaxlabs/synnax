@@ -124,5 +124,20 @@ describe("rack", () => {
       const { key } = await client.racks.create({ name: "test" });
       await expect(userClient.racks.retrieveLog(key)).resolves.toEqual([]);
     });
+
+    it("should deny the update of a Driver to a caller who may only read the rack", async () => {
+      const userClient = await createTestClientWithPolicy(client, {
+        name: "test",
+        objects: [rack.resourceID(0)],
+        actions: ["retrieve"],
+      });
+      const { key } = await client.racks.create({ name: "test" });
+      await expect(userClient.racks.retrieveUpdate(key)).rejects.toSatisfy(
+        AccessDeniedError.matches,
+      );
+      await expect(
+        userClient.racks.requestUpdate(key, { version: "0.63.0", tasks: [] }),
+      ).rejects.toSatisfy(AccessDeniedError.matches);
+    });
   });
 });

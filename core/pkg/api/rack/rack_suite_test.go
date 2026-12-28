@@ -22,6 +22,7 @@ import (
 	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/rack/update"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -53,6 +54,12 @@ var (
 		apirack.RetrieveLogRequest,
 		apirack.RetrieveLogResponse,
 	]
+	checkUpdate    freighter.UnaryHandler[update.Check, update.Answer]
+	requestUpdate  freighter.UnaryHandler[apirack.RequestUpdateRequest, struct{}]
+	retrieveUpdate freighter.UnaryHandler[
+		apirack.RetrieveUpdateRequest,
+		apirack.RetrieveUpdateResponse,
+	]
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
@@ -63,6 +70,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	grant = apitestutil.NewGrant(db, svc)
 	apiSvc = MustSucceed(apirack.NewService(apirack.ServiceConfig{
 		Rack:   svc.Rack,
+		Update: svc.RackUpdate,
 		Task:   svc.Task,
 		Status: svc.Status,
 		RBAC:   svc.RBAC,
@@ -77,6 +85,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 	writeLog = bind.Read(binder, apiSvc.WriteLog)
 	retrieveLog = bind.Read(binder, apiSvc.RetrieveLog)
+	checkUpdate = bind.Read(binder, apiSvc.CheckUpdate)
+	requestUpdate = bind.Read(binder, apiSvc.RequestUpdate)
+	retrieveUpdate = bind.Read(binder, apiSvc.RetrieveUpdate)
 })
 
 var grant apitestutil.GrantFunc

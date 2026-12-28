@@ -7,16 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package installation
+#pragma once
 
-import (
-	"github.com/synnaxlabs/x/errors"
-	"golang.org/x/sys/windows"
-)
+#include <filesystem>
 
-// isBeingReplaced reports whether err is the error of a read that meets a write.
-// Windows lets no program open a file while a rename replaces it, for some
-// milliseconds.
-func isBeingReplaced(err error) bool {
-	return errors.Is(err, windows.ERROR_SHARING_VIOLATION)
+#include <sys/types.h>
+
+namespace driver::daemon {
+/// @returns whether the parent of pid is the supervisor of the Driver service on NI
+/// Linux Real-Time, whose PID the init script writes to pid_file.
+bool supervised(pid_t pid, const std::filesystem::path &pid_file);
 }
