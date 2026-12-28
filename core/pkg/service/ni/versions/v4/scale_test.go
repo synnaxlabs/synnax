@@ -183,15 +183,11 @@ var _ = Describe("Custom scales", func() {
 		Entry("an RMS voltage", v3.AIVoltageRMSChannel{MaxVal: 1, CustomScale: flat},
 			spatial.ClosedBounds{Lower: 0, Upper: 10}),
 		Entry("a voltage with excitation",
-			v3.AIVoltageWithExcitChannel{
-				MinMaxVal: v3.MinMaxVal{MaxVal: 1}, CustomScale: flat,
-			},
+			v3.AIVoltageWithExcitChannel{MaxVal: 1, CustomScale: flat},
 			spatial.ClosedBounds{Lower: -10, Upper: 10}),
 		Entry("a voltage divided by its excitation",
 			v3.AIVoltageWithExcitChannel{
-				MinMaxVal:          v3.MinMaxVal{MaxVal: 1},
-				CustomScale:        flat,
-				ScaledByExcitation: true,
+				MaxVal: 1, CustomScale: flat, ScaledByExcitation: true,
 			},
 			spatial.ClosedBounds{Lower: -1, Upper: 1}),
 	)
