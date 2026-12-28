@@ -145,6 +145,9 @@ Type enum {
     commit           = "commit" {
         @doc value "identifies the commit that a unit last applied."
     }
+    scale            = "scale" {
+        @doc value "identifies a scale."
+    }
     core_link        = "core_link" {
         @doc value "identifies a link to another Core."
     }

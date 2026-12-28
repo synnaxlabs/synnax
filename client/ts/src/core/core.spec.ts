@@ -10,6 +10,7 @@
 import { id } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
+import { core } from "@/core";
 import { AccessDeniedError, ValidationError } from "@/index";
 import { createTestClient, createTestClientWithPolicy } from "@/testutil";
 
@@ -41,6 +42,24 @@ describe("core", () => {
         actions: ["retrieve"],
       });
       await expect(reader.core.rename("Core B")).rejects.toThrow(AccessDeniedError);
+    });
+  });
+
+  describe("retrieveBackup", () => {
+    it("should return a tar archive of the key-value store", async () => {
+      const stream = await client.core.retrieveBackup();
+      const archive = new Uint8Array(await new Response(stream).arrayBuffer());
+      // The first field of a tar archive is the name of its first entry.
+      expect(new TextDecoder().decode(archive.slice(0, 3))).toBe("kv/");
+    });
+
+    it("should need create on the backups", async () => {
+      const reader = await createTestClientWithPolicy(client, {
+        name: "test",
+        objects: [core.BACKUP_RESOURCE_ID],
+        actions: ["retrieve"],
+      });
+      await expect(reader.core.retrieveBackup()).rejects.toThrow(AccessDeniedError);
     });
   });
 });

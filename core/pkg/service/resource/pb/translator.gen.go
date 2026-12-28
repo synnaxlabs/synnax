@@ -173,6 +173,8 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_LOGIX_CONTROLLER, nil
 	case resource.TypeCommit:
 		return Type_TYPE_COMMIT, nil
+	case resource.TypeScale:
+		return Type_TYPE_SCALE, nil
 	case resource.TypeCoreLink:
 		return Type_TYPE_CORE_LINK, nil
 	default:
@@ -283,6 +285,8 @@ func TypeFromPB(v Type) (resource.Type, error) {
 		return resource.TypeLogixController, nil
 	case Type_TYPE_COMMIT:
 		return resource.TypeCommit, nil
+	case Type_TYPE_SCALE:
+		return resource.TypeScale, nil
 	case Type_TYPE_CORE_LINK:
 		return resource.TypeCoreLink, nil
 	default:

@@ -146,8 +146,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	s = &Service{
-		cfg:     cfg,
-		indexes: newIndexes(),
+		cfg: cfg,
+		// The Core connects itself, so a link has no rack that could read a file.
+		indexes: newIndexes(0),
 		state:   actions.NewState[Key, Action](cfg.DB),
 		errs:    newErrorCodec(),
 
@@ -158,14 +159,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Link]{
-		DB:      cfg.DB,
-		Name:    tableName,
-		Indexes: s.indexes.all(),
-		References: append(
-			s.indexes.references(),
-			secretReference(cfg.Secret),
-			certificateReference(cfg.Certificate),
-		),
+		DB:              cfg.DB,
+		Name:            tableName,
+		Indexes:         s.indexes.all(),
+		References:      s.indexes.references(),
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
 		return nil, err

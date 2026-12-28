@@ -96,7 +96,9 @@ var _ = Describe("Listener of a Server", func() {
 		)
 		StartRun(router.Run)
 		lis := conn.NewListener(Instrumentation("listener"))
-		srv := MustSucceed(server.Serve(server.Config{
+		served := make(chan error, 1)
+		DeferCleanup(func() { Eventually(served).Should(Receive()) })
+		srv := MustOpenContext(server.Open(ctx, server.Config{
 			Listeners: []server.Listener{{
 				Address:  xnet.Address{Host: "127.0.0.1", Port: new(uint16(0))},
 				TLS:      &tls.Config{},
@@ -111,12 +113,8 @@ var _ = Describe("Listener of a Server", func() {
 			},
 			Connections: lis,
 		}))
-		served := make(chan error, 1)
+		StartRun(srv.Run)
 		go func() { served <- lis.Serve(serving) }()
-		DeferCleanup(func() {
-			Expect(srv.Close()).To(Succeed())
-			Eventually(served).Should(Receive())
-		})
 
 		streams := &http.Transport{
 			Protocols: http2Only(),

@@ -10,7 +10,9 @@
 package storage_test
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"path/filepath"
 	"sync"
 	"syscall"
@@ -36,7 +38,10 @@ type spaceFS struct {
 	mu    sync.Mutex
 	free  telem.Size
 	total telem.Size
-	err   error
+	// kvFree is the free space of the disk of the key-value store when that store has a
+	// disk of its own, and 0 when it shares one with the telemetry.
+	kvFree telem.Size
+	err    error
 	// reads counts the readings for the directory of the telemetry. Pebble reads the
 	// space for its own.
 	reads   int
@@ -50,8 +55,12 @@ func (f *spaceFS) GetDiskUsage(dir string) (vfs.DiskUsage, error) {
 	if filepath.Base(dir) == "cesium" {
 		f.reads++
 	}
+	free := f.free
+	if filepath.Base(dir) == "kv" && f.kvFree > 0 {
+		free = f.kvFree
+	}
 	return vfs.DiskUsage{
-		AvailBytes: uint64(f.free),
+		AvailBytes: uint64(free),
 		TotalBytes: uint64(f.total),
 	}, f.err
 }
@@ -194,6 +203,42 @@ var _ = Describe("Free space of the disk", func() {
 		Expect(raised).To(ConsistOf(
 			storage.DiskFullError{Since: telem.NewTimeStamp(start)},
 		))
+	})
+
+	It("Should refuse a backup that could bring the disk to the reserve", func(
+		ctx SpecContext,
+	) {
+		disk.free = gb + 1
+		l := open(ctx)
+		Expect(l.DiskFull()).To(BeFalse())
+		var archive bytes.Buffer
+		Expect(l.WriteBackup(ctx, &archive)).To(SatisfyAll(
+			MatchError(storage.ErrDiskFull),
+			MatchError(MatchRegexp(
+				`^a backup needs 100[1-9] MB of free space, `+
+					`and the disk of the Core has 1000 MB$`,
+			)),
+		))
+		Expect(archive.Len()).To(BeZero())
+		disk.set(2*gb, nil)
+		Expect(l.WriteBackup(ctx, &archive)).To(Succeed())
+	})
+
+	It("Should check the disk of the key-value store before a backup", func(
+		ctx SpecContext,
+	) {
+		disk.free = 500 * gb
+		disk.kvFree = gb + 1
+		l := open(ctx)
+		Expect(l.WriteBackup(ctx, io.Discard)).To(MatchError(storage.ErrDiskFull))
+	})
+
+	It("Should refuse a backup when it cannot read the free space", func(
+		ctx SpecContext,
+	) {
+		l := open(ctx)
+		disk.set(500*gb, syscall.EIO)
+		Expect(l.WriteBackup(ctx, io.Discard)).To(MatchError(syscall.EIO))
 	})
 
 	It("Should keep its state over a reading that fails", func(ctx SpecContext) {

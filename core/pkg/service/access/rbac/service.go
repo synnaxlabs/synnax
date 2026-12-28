@@ -249,6 +249,7 @@ func (s *Service) roleOf(
 		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
 		resource.TypeCommit, resource.TypeCoreLink, resource.TypeSiftEnvironment,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
+		resource.TypeScale,
 		resource.TypeMqttBroker,
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,

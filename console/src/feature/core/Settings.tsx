@@ -16,6 +16,7 @@ import { Synnax } from "@synnaxlabs/pluto";
 import { url } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { Backup } from "@/feature/core/Backup";
 import { Connection } from "@/platform/connection";
 import { CSS } from "@/platform/css";
 import { Page } from "@/platform/page";
@@ -23,7 +24,7 @@ import { Settings as PlatformSettings } from "@/platform/settings";
 import { Version } from "@/platform/version";
 import { Session } from "@/session";
 
-/** The connected Core: its address, connection status, and version. */
+/** The connected Core: its address, connection status, and version, and a backup. */
 export const Settings = (): ReactElement | null => {
   const status = Synnax.useConnectionStatus();
   const { variant, details } = status;
@@ -55,6 +56,7 @@ export const Settings = (): ReactElement | null => {
           </Text.Text>
         </PlatformSettings.Entry>
       )}
+      <Backup />
     </Page.Card>
   );
 };

@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -97,7 +98,9 @@ func openServicesFor(
 		HostKey: 1,
 	}))
 	s.core = MustOpen(core.OpenService(ctx, core.ServiceConfig{
-		DB: db, Key: uuid.New(),
+		DB:      db,
+		Storage: DeferClose(storagetestutil.OpenLayer(ctx)).Layer,
+		Key:     uuid.New(),
 	}))
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return s.core.NewWriter(tx).Rename(ctx, "Core B")

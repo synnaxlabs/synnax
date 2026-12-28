@@ -228,16 +228,21 @@ var _ = Describe("Writer that skips late samples", func() {
 			Describe(
 				"When a channel comes back from a writer of another clock",
 				func() {
-					// takeBack writes a sample at 10 s with a writer, and one at 20 s
-					// with another one that takes data over to a clock of its own. It
-					// then gives data back with the function, and returns the first
-					// writer.
+					// takeBack writes a sample at 10 s with a writer that commits each
+					// write when commits is true, and one at 20 s with another one that
+					// takes data over to a clock of its own. It then gives data back
+					// with the function, and returns the first writer.
 					type giveBack = func(ctx context.Context, w, other *cesium.Writer)
-					takeBack := func(ctx context.Context, back giveBack) *cesium.Writer {
+					takeBack := func(
+						ctx context.Context,
+						back giveBack,
+						commits bool,
+					) *cesium.Writer {
 						GinkgoHelper()
 						theirs := GenerateChannelKey()
 						cfg := config(5 * s)
 						cfg.SkipsLate, cfg.Inheriting = true, true
+						cfg.EnableAutoCommit = new(commits)
 						w := MustSucceed(db.OpenWriter(ctx, cfg))
 						mustWrite(ctx, w, at(10*s))
 						other := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -300,7 +305,7 @@ var _ = Describe("Writer that skips late samples", func() {
 					DescribeTable(
 						"Should refuse a late write, and store the next one",
 						func(ctx SpecContext, back giveBack, late ...telem.TimeStamp) {
-							w := takeBack(ctx, back)
+							w := takeBack(ctx, back, true)
 							Expect(w.Write(ctx, at(late...), nil)).Error().
 								To(matchLate(late[0], 20*s))
 							mustWrite(ctx, w, at(25*s))
@@ -320,7 +325,7 @@ var _ = Describe("Writer that skips late samples", func() {
 					DescribeTable(
 						"Should store samples before and after those of the other writer",
 						func(ctx SpecContext, back giveBack) {
-							w := takeBack(ctx, back)
+							w := takeBack(ctx, back, true)
 							mustWrite(ctx, w, at(15*s))
 							mustWrite(ctx, w, at(16*s))
 							mustWrite(ctx, w, at(25*s))
@@ -332,6 +337,23 @@ var _ = Describe("Writer that skips late samples", func() {
 						},
 						Entry("after a close", free),
 						Entry("after a takeover", take),
+					)
+
+					It(
+						"Should not commit a waiting sample at a write past the samples "+
+							"of the other writer that skips its channel",
+						func(ctx SpecContext) {
+							w := takeBack(ctx, take, false)
+							mustWrite(ctx, w, at(15*s))
+							fr, skipped := MustSucceed2(w.Write(
+								ctx,
+								at(25*s),
+								func(k cesium.ChannelKey) bool { return k == data },
+							))
+							Expect(skipped).To(BeTrue())
+							Expect(fr.Get(data).Series).To(BeEmpty())
+							expectStored(ctx, w, []int64{10, 15}, []int64{10, 20})
+						},
 					)
 				},
 			)

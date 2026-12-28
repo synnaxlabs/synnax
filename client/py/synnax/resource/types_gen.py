@@ -113,6 +113,8 @@ TYPE_LOGIX_CONTROLLER: Literal["logix_controller"] = "logix_controller"
 
 TYPE_COMMIT: Literal["commit"] = "commit"
 
+TYPE_SCALE: Literal["scale"] = "scale"
+
 TYPE_CORE_LINK: Literal["core_link"] = "core_link"
 
 
@@ -167,5 +169,6 @@ Type = Literal[
     "video",
     "logix_controller",
     "commit",
+    "scale",
     "core_link",
 ]
