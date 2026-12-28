@@ -34,8 +34,7 @@ const (
 	keepaliveMinTime = 5 * time.Second
 	// An HTTP device of the Driver takes responses of up to 16 MiB, so a frame with one
 	// of them fits. A task with several endpoints puts all their responses in one
-	// frame,
-	// which can be larger. The Driver drops such a frame and goes on.
+	// frame, which can be larger. The Driver drops such a frame and goes on.
 	defaultMessageSizeLimit = 32 << 20
 )
 
