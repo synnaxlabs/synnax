@@ -208,7 +208,7 @@ var _ = Describe("Free space of the disk", func() {
 		Expect(l.WriteBackup(ctx, &archive)).To(SatisfyAll(
 			MatchError(storage.ErrDiskFull),
 			MatchError(MatchRegexp(
-				`needs 100[1-9] MB of free space, and the disk has 1000 MB`,
+				`^a backup needs 100[1-9] MB of free space, and the disk has 1000 MB$`,
 			)),
 		))
 		Expect(archive.Len()).To(BeZero())

@@ -22,7 +22,6 @@ import (
 	"github.com/cockroachdb/pebble/v2/vfs"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
-	"github.com/synnaxlabs/x/telem"
 )
 
 // checkpointsDir is the directory in the key-value store that holds a copy of the store
@@ -73,16 +72,10 @@ func (c checkpoints) checkRoom() error {
 		return err
 	}
 	needed := diskReserve(c.cfg, usage) + c.db.Metrics().DiskSpaceUsage()
-	if usage.AvailBytes >= needed {
-		return nil
+	if usage.AvailBytes < needed {
+		return backupRoomError{needed: needed, available: usage.AvailBytes}
 	}
-	const megabyte = uint64(telem.Megabyte)
-	return errors.Wrapf(
-		ErrDiskFull,
-		"a backup needs %d MB of free space, and the disk has %d MB",
-		(needed+megabyte-1)/megabyte,
-		usage.AvailBytes/megabyte,
-	)
+	return nil
 }
 
 func (c checkpoints) write(ctx context.Context, w io.Writer) (err error) {
