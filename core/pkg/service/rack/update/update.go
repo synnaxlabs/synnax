@@ -93,7 +93,7 @@ func (s *Service) Request(key rack.Key, req Request) error {
 	now := s.now()
 	r, ok := s.mu.racks[key]
 	if !ok || r.checked.Span(now) > maxCheckAge {
-		return errors.Wrapf(validate.ErrValidation, "the Driver is not connected")
+		return errors.Wrap(validate.ErrValidation, "the Driver is not connected")
 	}
 	r.expire(now)
 	if r.requested != nil {
@@ -104,7 +104,7 @@ func (s *Service) Request(key rack.Key, req Request) error {
 		)
 	}
 	if !r.check.Updatable {
-		return errors.Wrapf(validate.ErrValidation, "the Driver cannot update itself")
+		return errors.Wrap(validate.ErrValidation, "the Driver cannot update itself")
 	}
 	if req.Version != r.check.Version &&
 		(s.version == nil || req.Version != *s.version) {

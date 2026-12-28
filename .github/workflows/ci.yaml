@@ -151,8 +151,8 @@ jobs:
       docs: ${{ steps.filter.outputs.docs }}
       drift: ${{ steps.filter.outputs.drift }}
       driver: ${{ steps.filter.outputs.driver }}
-      driver_service: ${{ steps.filter.outputs.driver_service }}
       driver_build: ${{ steps.filter.outputs.driver_build }}
+      driver_service: ${{ steps.filter.outputs.driver_service }}
       eslint_config: ${{ steps.filter.outputs.eslint_config }}
       exports_go: ${{ steps.filter.outputs.exports_go }}
       exports_py: ${{ steps.filter.outputs.exports_py }}

@@ -57,8 +57,7 @@ var (
 
 // CheckUpdate records the update check of the rack that calls it, and returns the
 // answer to its Driver. Any other subject, a narrowed session of a rack included, gets
-// an error
-// that wraps access.ErrDenied. An embedded rack gets a validation error.
+// an error that wraps access.ErrDenied. An embedded rack gets a validation error.
 func (s *Service) CheckUpdate(
 	ctx context.Context,
 	snap bind.Snapshot,

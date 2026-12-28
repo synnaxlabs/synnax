@@ -86,7 +86,11 @@ Failure create_failure(
     const x::errors::Error &err,
     const std::string &next
 ) {
-    return {.message = message, .description = err.data() + ". " + next};
+    const auto &cause = err.data();
+    return {
+        .message = message,
+        .description = cause + (cause.ends_with('.') ? " " : ". ") + next,
+    };
 }
 }
 

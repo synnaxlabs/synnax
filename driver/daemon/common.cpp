@@ -45,10 +45,10 @@ x::errors::Error errno_error(const std::string &action) {
     return x::errors::Error(INSTALL_ERROR, action + ": " + std::strerror(errno));
 }
 
-/// @brief copies all of in to out, retrying short writes.
 /// @brief far above the size of a Driver, so a file that grows cannot fill the disk.
 constexpr ssize_t MAX_BINARY_SIZE = 1L << 30;
 
+/// @brief copies all of in to out, retrying short writes.
 bool copy_all(const int in, const int out) {
     char buf[65536];
     ssize_t n = 0, copied = 0;

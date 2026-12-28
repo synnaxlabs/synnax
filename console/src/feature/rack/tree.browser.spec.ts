@@ -707,7 +707,7 @@ describe("rack update", () => {
 
   it.each([
     { state: { check: undefined, waiting: true }, text: "Waiting for the Driver" },
-    { state: { check: undefined }, text: "Driver not connected" },
+    { state: { check: undefined }, text: "Driver does not check for updates" },
     {
       state: { check: { ...CHECK, updatable: false } },
       text: "Driver cannot update or restart itself",
@@ -718,6 +718,19 @@ describe("rack update", () => {
     const dialog = await openUpdate(r);
     expect(await screen.findByText(text)).toBeTruthy();
     expect(dialog.textContent).not.toContain("Restart only");
+  });
+
+  it("should ask nothing when it cannot read the tasks of the Driver", async () => {
+    const r = await createRack();
+    answerUpdates({});
+    answerRoute("/api/v1/task/retrieve", () =>
+      Response.json({ type: "validation", data: "no tasks" }, { status: 400 }),
+    );
+    const dialog = await openUpdate(r);
+    expect(
+      await screen.findByText("Failed to read the tasks of the Driver"),
+    ).toBeTruthy();
+    expect(dialog.textContent).not.toContain("Update and restart");
   });
 
   it("should follow an update, and name the tasks that do not run after it", async () => {

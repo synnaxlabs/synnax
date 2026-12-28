@@ -886,7 +886,7 @@ class Rack {
     );
 
     /// @brief returns the updater of a Driver that logs in as its rack. client reaches
-    /// the Core whatever its minor is.
+    /// the Core whatever its minor is. The updater reads cfg, which must outlive it.
     std::unique_ptr<update::Updater> new_updater(
         const Config &cfg,
         const std::shared_ptr<synnax::Synnax> &client,

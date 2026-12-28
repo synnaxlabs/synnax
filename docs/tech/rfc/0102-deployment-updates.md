@@ -241,13 +241,14 @@ At each connect, a Driver on another minor than the Core's Driver, or on an olde
 downloads the Core's Driver, checks both signatures, and replaces itself, as the Console
 does (§3.3). A newer Driver hotfix stays. By itself, it updates only while no task runs
 and before the tasks that start on their own. A Core update ends each Driver's stream,
-so the Driver stops its tasks and reconnects (`driver/task/manager.cpp:201`,
-`driver/rack/rack.cpp:38-53`). The version check and the update run at that connect,
-before any task starts again. On the same minor, the tasks wait at most 30 s for the
-release to be ready. Then the Driver goes on with its version and tries again at its
-next connect. The tasks also wait for the install of a release that is ready, which
-gives up after 90 s on Linux. A Driver that is not the binary its service starts never
-updates, so it cannot start again on its old version without end.
+and the Driver reconnects with its tasks still running (`driver/rack/rack.cpp`). The
+version check and the update run at that connect, before any other task starts. A Driver
+with a running task waits for a person, and its rack status names the way in the Console
+when the minors differ. On the same minor, the tasks wait at most 30 s for the release
+to be ready. Then the Driver goes on with its version and tries again at its next
+connect. The tasks also wait for the install of a release that is ready, which gives up
+after 90 s on Linux. A Driver that is not the binary its service starts never updates,
+so it cannot start again on its old version without end.
 
 A person can also update or restart a Driver from the Console. The Driver asks its Core
 every 5 s for such a request, also when their minors differ. The request names the tasks

@@ -90,12 +90,12 @@ const CONNECTING: View = {
   description: "The Core started a moment ago, and the Driver may still connect.",
 };
 
-const DISCONNECTED: View = {
+const NOT_CHECKING: View = {
   variant: "error",
-  message: "Driver not connected",
+  message: "Driver does not check for updates",
   description:
-    "The Driver does not ask this Core for updates. Start it, or update it at its " +
-    "computer when it runs a release before v0.64, or logs in with a password.",
+    "It is stopped, it logs in with a password, or it runs a release before v0.64. " +
+    "Start it, or update it at its computer.",
 };
 
 const NOT_UPDATABLE: View = {
@@ -138,11 +138,9 @@ const Update = ({
   close,
 }: Modals.ContentProps<UpdateModalParams, void>): ReactElement => {
   const name = Rack.useResult({ key: rackKey }).data?.name ?? "Driver";
-  const tasks =
-    Task.useResultMultiple({
-      where: { rack: { eq: rackKey }, internal: { eq: false } },
-    }).data ?? [];
-  const running = tasks.filter((t) => t.status?.details.running === true);
+  const { data: tasks, status: tasksStatus } = Task.useResultMultiple({
+    where: { rack: { eq: rackKey }, internal: { eq: false } },
+  });
   const read = async (client: Client): Promise<rack.update.State> =>
     await client.racks.retrieveUpdate(rackKey);
   const { data, error, refresh } = Core.usePoll(read);
@@ -179,6 +177,16 @@ const Update = ({
   }
   const { check, ended } = data;
   if (requested != null) return frame(progress(requested, check));
+  // Without its tasks, the dialog would say that none runs.
+  if (tasks == null) {
+    if (tasksStatus.variant !== "error") return frame(CHECKING);
+    return frame({
+      variant: "error",
+      message: "Failed to read the tasks of the Driver",
+      description: tasksStatus.description ?? tasksStatus.message,
+    });
+  }
+  const running = tasks.filter((t) => t.status?.details.running === true);
   if (ended != null && ended.failure == null && ended.request.key === seen) {
     const stopped = tasks.filter(
       (t) => ended.request.tasks.includes(t.key) && !running.includes(t),
@@ -197,7 +205,7 @@ const Update = ({
       ),
     );
   }
-  if (check == null) return frame(data.waiting ? CONNECTING : DISCONNECTED);
+  if (check == null) return frame(data.waiting ? CONNECTING : NOT_CHECKING);
   if (!check.updatable) return frame(NOT_UPDATABLE);
 
   const release =

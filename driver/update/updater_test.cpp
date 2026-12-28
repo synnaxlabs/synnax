@@ -138,16 +138,18 @@ TEST_F(UpdaterTest, PrepareFails) {
     Updater updater(this->config());
     ASSERT_EVENTUALLY_EQ(this->failure_message(), "Could not get version 0.64.0 ready");
     updater.stop();
+    EXPECT_EQ(this->failure->description, "it does not start. No task was stopped.");
     const std::vector<std::string> want = {"prepare 0.64.0"};
     EXPECT_EQ(this->get_calls(), want);
 }
 
 /// @brief it should stop no task when the binary stays the old one.
 TEST_F(UpdaterTest, InstallFails) {
-    this->install_err = x::errors::Error("test", "the disk is full");
+    this->install_err = x::errors::Error("test", "The disk is full.");
     Updater updater(this->config());
     ASSERT_EVENTUALLY_EQ(this->failure_message(), "Could not install version 0.64.0");
     updater.stop();
+    EXPECT_EQ(this->failure->description, "The disk is full. No task was stopped.");
     EXPECT_FALSE(this->has_restarted());
 }
 
