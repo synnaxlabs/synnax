@@ -63,6 +63,10 @@ type peer struct {
 	cancel context.CancelFunc
 	// refusal is the ErrRelease for which the link is not connected, or nil.
 	refusal atomic.Pointer[error]
+	// token is the login for each try to dial, until the other Core refuses it. Only
+	// the goroutine that dials uses it. A login for each try would store a session on
+	// the other Core each time.
+	token string
 	// done closes when the peer dials no more. It is nil when the other Core dials.
 	done chan struct{}
 }
@@ -76,16 +80,23 @@ func (p *peer) canHold(l Link) bool {
 // Run keeps each stored link connected until ctx ends. Call it once.
 func (s *Service) Run(ctx context.Context) error {
 	changed := make(chan struct{}, 1)
-	changed <- struct{}{}
-	defer s.table.Observe().OnChange(func(
-		context.Context,
-		gorp.TxReader[Key, *Link],
-	) {
+	notify := func() {
 		select {
 		case changed <- struct{}{}:
 		default:
 		}
+	}
+	notify()
+	defer s.table.Observe().OnChange(func(
+		context.Context,
+		gorp.TxReader[Key, *Link],
+	) {
+		notify()
 	})()
+	retry, err := s.newRetry()
+	if err != nil {
+		return err
+	}
 	var dialing sync.WaitGroup
 	defer dialing.Wait()
 	defer s.keep(ctx, &dialing, nil)
@@ -100,23 +111,73 @@ func (s *Service) Run(ctx context.Context) error {
 			if ctx.Err() != nil {
 				return nil
 			}
-			return errors.Wrap(err, "read the links")
+			s.cfg.L.Error("failed to read the links", zap.Error(err))
+			if !retry.Wait(ctx) {
+				return nil
+			}
+			notify()
+			continue
 		}
+		retry.Reset()
 		s.keep(ctx, &dialing, links)
 	}
 }
 
+// newRetry returns the breaker that waits before this Core tries again.
+func (s *Service) newRetry() (breaker.Breaker, error) {
+	return breaker.NewBreaker(breaker.Config{
+		BaseInterval: time.Second,
+		Scale:        2,
+		MaxInterval:  maxRetryInterval,
+		MaxRetries:   breaker.InfiniteRetries,
+		Clock:        s.cfg.Clock,
+	})
+}
+
 // keep starts a peer for each of links that has none which can hold it, and ends every
-// other peer. It does not wait for one that ends, because a dead line can hold it up
-// while calls over the other links wait for the lock.
+// other peer. It does not wait for one that ends, because a dead line can hold it up.
 func (s *Service) keep(ctx context.Context, dialing *sync.WaitGroup, links []Link) {
+	wanted, ending := s.endPeers(links)
+	for key, l := range wanted {
+		p := &peer{caller: conn.NewCaller(s.cfg.Instrumentation)}
+		p.link.Store(&l)
+		p.ctx, p.cancel = context.WithCancel(ctx)
+		route, isDialing := l.Route.Variant.(DialRoute)
+		// The stored status can still say that the link is connected. Nothing else can
+		// report on p before it is in the map.
+		if isDialing {
+			p.done = make(chan struct{})
+			s.report(p, errConnecting)
+		} else {
+			s.report(p, errWaiting)
+		}
+		s.peers.Lock()
+		s.peers.byKey[key] = p
+		s.peers.Unlock()
+		if !isDialing {
+			continue
+		}
+		dialing.Go(func() {
+			defer close(p.done)
+			// The other Core refuses a second connection of one link.
+			if ended, ok := ending[key]; ok {
+				<-ended
+			}
+			s.dialUntilStopped(p, route)
+		})
+	}
+}
+
+// endPeers ends each peer that can hold none of links. It returns the links that need a
+// new peer, and what closes when an ended peer dials no more.
+func (s *Service) endPeers(links []Link) (map[Key]Link, map[Key]<-chan struct{}) {
 	wanted := make(map[Key]Link, len(links))
 	for _, l := range links {
 		wanted[l.Key] = l
 	}
+	ending := make(map[Key]<-chan struct{})
 	s.peers.Lock()
 	defer s.peers.Unlock()
-	ending := make(map[Key]<-chan struct{})
 	for key, p := range s.peers.byKey {
 		if l, ok := wanted[key]; ok && p.canHold(l) {
 			p.link.Store(&l)
@@ -129,36 +190,11 @@ func (s *Service) keep(ctx context.Context, dialing *sync.WaitGroup, links []Lin
 		}
 		delete(s.peers.byKey, key)
 	}
-	for key, l := range wanted {
-		p := &peer{caller: conn.NewCaller(s.cfg.Instrumentation)}
-		p.link.Store(&l)
-		p.ctx, p.cancel = context.WithCancel(ctx)
-		s.peers.byKey[key] = p
-		route, isDialing := l.Route.Variant.(DialRoute)
-		if !isDialing {
-			s.report(p, errWaiting)
-			continue
-		}
-		p.done = make(chan struct{})
-		dialing.Go(func() {
-			defer close(p.done)
-			// The other Core refuses a second connection of one link.
-			if ended, ok := ending[key]; ok {
-				<-ended
-			}
-			s.dialUntilStopped(p, route)
-		})
-	}
+	return wanted, ending
 }
 
 func (s *Service) dialUntilStopped(p *peer, route DialRoute) {
-	retry, err := breaker.NewBreaker(breaker.Config{
-		BaseInterval: time.Second,
-		Scale:        2,
-		MaxInterval:  maxRetryInterval,
-		MaxRetries:   breaker.InfiniteRetries,
-		Clock:        s.cfg.Clock,
-	})
+	retry, err := s.newRetry()
 	if err != nil {
 		s.report(p, err)
 		return
@@ -194,13 +230,15 @@ func (s *Service) dial(p *peer, route DialRoute, onUp func()) error {
 		}
 		scheme = "https://"
 	}
-	token, err := s.introduce(opening, p, scheme+cfg.Address, cfg.TLS)
-	if err != nil {
+	if err := s.introduce(opening, p, scheme+cfg.Address, cfg.TLS); err != nil {
 		return err
 	}
-	cfg.Header = nethttp.Header{"Authorization": {"Bearer " + token}}
+	cfg.Header = nethttp.Header{"Authorization": {"Bearer " + p.token}}
 	calls, err := conn.Dial(opening, cfg)
 	if err != nil {
+		if errors.Is(err, auth.ErrAuth) {
+			p.token = ""
+		}
 		return err
 	}
 	g, ctx := errgroup.WithContext(p.ctx)
@@ -227,36 +265,48 @@ func (s *Service) dial(p *peer, route DialRoute, onUp func()) error {
 	return g.Wait()
 }
 
-// introduce checks the release of the Core at url and logs in to it, and returns the
+// introduce checks the release of the Core at url, and logs in to it when p has no
 // token.
 func (s *Service) introduce(
 	ctx context.Context,
 	p *peer,
 	url string,
 	tlsCfg *tls.Config,
-) (string, error) {
+) error {
 	transport := &nethttp.Transport{TLSClientConfig: tlsCfg}
 	defer transport.CloseIdleConnections()
-	return s.logIn(ctx, p, url, transport)
+	client, err := s.reach(ctx, p, url, transport)
+	if err != nil || p.token != "" {
+		return err
+	}
+	p.token, err = s.logIn(ctx, p, client)
+	return err
 }
 
-// logIn logs in to the Core that transport reaches with the key of the link of p. The
-// session can only show which Core this is.
-func (s *Service) logIn(
+// reach returns a client of the Core that transport reaches, once it runs a release
+// that this one can work with.
+func (s *Service) reach(
 	ctx context.Context,
 	p *peer,
 	url string,
 	transport nethttp.RoundTripper,
-) (string, error) {
+) (*http.Client, error) {
 	client, err := http.NewClient(http.ClientConfig{
 		Transport: transport, Errors: s.errs, URL: url,
 	})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	if err := checkRelease(ctx, client, p.link.Load().Name, version.Get()); err != nil {
-		return "", err
-	}
+	return client, checkRelease(ctx, client, p.link.Load().Name, version.Get())
+}
+
+// logIn logs in to the Core that client calls with the key of the link of p. The
+// session can only show which Core this is.
+func (s *Service) logIn(
+	ctx context.Context,
+	p *peer,
+	client *http.Client,
+) (string, error) {
 	name, ok, err := s.cfg.Core.Name(ctx, s.cfg.DB)
 	if err != nil {
 		return "", err
@@ -315,7 +365,11 @@ func (s *Service) Accept(
 	err = p.caller.Use(c, func() error {
 		ctx, cancel := context.WithTimeout(p.ctx, openTimeout)
 		defer cancel()
-		if _, err := s.logIn(ctx, p, "http://core", p.caller); err != nil {
+		client, err := s.reach(ctx, p, "http://core", p.caller)
+		if err != nil {
+			return err
+		}
+		if _, err := s.logIn(ctx, p, client); err != nil {
 			return err
 		}
 		s.report(p, nil)
@@ -417,7 +471,7 @@ func (s *Service) report(p *peer, cause error) {
 	}
 	if cause != nil {
 		st.Variant, st.Message = status.VariantWarning, messageDown
-		st.Description = cause.Error()
+		st.Description = describe(cause, st.Name)
 		st.Details.Connected = false
 	}
 	if err := s.cfg.DB.WithTx(p.ctx, func(tx gorp.Tx) error {

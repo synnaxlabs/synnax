@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
-	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/set"
@@ -181,11 +180,6 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		named:      s.indexes.named(s.table),
 		dispatcher: s.state.Dispatcher(),
 	}
-}
-
-// Observe returns an observable that notifies callers of changes to links.
-func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, *Link]] {
-	return s.table.Observe()
 }
 
 // Idempotency returns the idempotency index of links.
