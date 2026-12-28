@@ -69,7 +69,7 @@ func Schema(registry *imex.Service) (jsonschema.Schema, error) {
 			return jsonschema.Schema{}, err
 		}
 	}
-	proj := object(map[string]*jsonschema.Schema{nameField: text()}, nameField)
+	proj := object(map[string]*jsonschema.Schema{nameField: nonEmpty()}, nameField)
 	if err := errors.Join(
 		b.setHeaders(proj, string(resource.TypeProject), projectversions.Latest),
 		b.add(string(resource.TypeProject), proj),
@@ -179,7 +179,7 @@ func (b *schemaBuilder) record(
 	})
 	maps.Copy(rec.Properties, format.Added)
 	if _, ok := rec.Properties[nameField]; !ok {
-		rec.Properties[nameField] = text()
+		rec.Properties[nameField] = nonEmpty()
 	}
 	require(rec, nameField)
 	if len(format.Builtins) > 0 {
@@ -330,7 +330,7 @@ func (b *schemaBuilder) addTypeless() error {
 		If: &jsonschema.Schema{Properties: map[string]*jsonschema.Schema{
 			typeField: never, formatField: never,
 		}},
-		Then: object(map[string]*jsonschema.Schema{nameField: text()}, nameField),
+		Then: object(map[string]*jsonschema.Schema{nameField: nonEmpty()}, nameField),
 	})
 	return nil
 }
@@ -348,8 +348,8 @@ func object(
 	}
 }
 
-// text returns the schema of a text that is not empty.
-func text() *jsonschema.Schema {
+// nonEmpty returns the schema of a text that is not empty.
+func nonEmpty() *jsonschema.Schema {
 	return &jsonschema.Schema{
 		Types: jsonschema.Types{jsonschema.TypeString}, MinLength: new(int64(1)),
 	}
