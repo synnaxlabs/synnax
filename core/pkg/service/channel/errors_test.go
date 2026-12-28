@@ -15,7 +15,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -28,20 +27,11 @@ import (
 var _ = Describe("NameErrors", func() {
 	var ch, other channel.Channel
 	BeforeEach(func(ctx SpecContext) {
-		ch = channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.Float64T,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		other = channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.Float32T,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &other)
-		})).To(Succeed())
+		x := fixture{db: db, svc: svc}
+		ch = channel.Channel{Name: UniqueChannelName(), DataType: telem.Float64T}
+		Expect(x.create(ctx, &ch)).To(Succeed())
+		other = channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
+		Expect(x.create(ctx, &other)).To(Succeed())
 	})
 	channelErr := func(key channel.Key) error {
 		return cesium.ChannelError{
@@ -140,46 +130,32 @@ var _ = Describe("NameErrors", func() {
 		))
 	})
 
-	It("Should name each channel of a channel error inside another", func(
-		ctx SpecContext,
-	) {
-		err := cesium.ChannelError{
-			Key: uint32(ch.Key()),
-			Err: errors.Wrap(channelErr(other.Key()), "cannot delete the channel"),
-		}
-		Expect(svc.NameErrors(ctx, err, nil)).To(MatchError(fmt.Sprintf(
-			"channel %q: cannot delete the channel: channel %q: bad write: "+
-				"validation error",
-			ch.Name,
-			other.Name,
-		)))
-	})
-
-	It("Should name a data channel and then its clock for a failed read of its stamps",
-		func(ctx SpecContext) {
-			err := cesium.ChannelError{
-				Key: uint32(other.Key()),
+	DescribeTable("Should name each channel of a channel error inside another",
+		func(ctx SpecContext, wrap func() error, text string) {
+			Expect(svc.NameErrors(ctx, wrap(), nil)).
+				To(MatchError(fmt.Sprintf(text, ch.Name, other.Name)))
+		},
+		Entry("of Cesium, with text between them", func() error {
+			return cesium.ChannelError{
+				Key: uint32(ch.Key()),
+				Err: errors.Wrap(channelErr(other.Key()), "cannot delete the channel"),
+			}
+		}, "channel %q: cannot delete the channel: channel %q: bad write: "+
+			"validation error"),
+		// A failed read of the stamps of ch, whose clock is other.
+		Entry("of Cesium, with no text between them", func() error {
+			return cesium.ChannelError{
+				Key: uint32(ch.Key()),
 				Err: cesium.ChannelError{
-					Key: uint32(ch.Key()),
+					Key: uint32(other.Key()),
 					Err: errors.New("has no stamps for the samples in the range"),
 				},
 			}
-			Expect(svc.NameErrors(ctx, err, nil)).To(MatchError(fmt.Sprintf(
-				"channel %q: channel %q: has no stamps for the samples in the range",
-				other.Name,
-				ch.Name,
-			)))
-		})
-
-	It("Should name each channel of a Cesium channel error inside a distribution one",
-		func(ctx SpecContext) {
-			err := distchannel.Error{Key: other.Key(), Err: channelErr(ch.Key())}
-			Expect(svc.NameErrors(ctx, err, nil)).To(MatchError(fmt.Sprintf(
-				"channel %q: channel %q: bad write: validation error",
-				other.Name,
-				ch.Name,
-			)))
-		})
+		}, "channel %q: channel %q: has no stamps for the samples in the range"),
+		Entry("of the distribution layer", func() error {
+			return distchannel.Error{Key: ch.Key(), Err: channelErr(other.Key())}
+		}, "channel %q: channel %q: bad write: validation error"),
+	)
 
 	It("Should name the error inside a path error", func(ctx SpecContext) {
 		err := validate.PathedError(channelErr(other.Key()), "index")
