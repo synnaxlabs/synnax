@@ -705,6 +705,14 @@ describe("channels of a device", () => {
       expect(count.getBoundingClientRect().right).toBeLessThanOrEqual(rectOf().left);
     });
 
+    it("should show the alias of an NI device as its location", async () => {
+      const on = await createRack();
+      const device = await createTypedNIDevice(client, on.key, { alias: "Dev7" });
+      await renderRecords(Tree.toResource("ni_device")(device));
+      const line = await findTreeRow(device.name);
+      expect(await within(line).findByText("Dev7")).toBeVisible();
+    });
+
     it("should count the ports of an NI device", async () => {
       const on = await createRack();
       const device = await createTypedNIDevice(client, on.key);
