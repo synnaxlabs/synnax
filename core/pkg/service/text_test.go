@@ -135,9 +135,7 @@ var _ = Describe("Text holders", func() {
 				n.DB,
 				[]resource.ID{channel.ResourceID(ch.Key())},
 				gorp.DeleteEffects{Weak: []gorp.DeleteEffect{{
-					Dependent: gorp.Dependent{
-						Holder: gorp.Target{Table: string(holder), Key: "cat"},
-					},
+					Holder: gorp.Target{Table: string(holder), Key: "cat"},
 				}}},
 			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
