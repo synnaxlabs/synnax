@@ -43,6 +43,7 @@ import {
   PasswordExistsError,
   PathError,
   ProviderLinkedError,
+  PullFirstError,
   QueryError,
   RepeatedUsernameError,
   RequiresTLS,
@@ -265,6 +266,7 @@ describe("error", () => {
     test.each([
       ["provider linked", ProviderLinkedError],
       ["account linked", AccountLinkedError],
+      ["pull first", PullFirstError],
     ])("round trips a %s error as a validation error", (_, Err) => {
       const decoded = errors.decode(errors.encode(new Err("linked")));
       expect(Err.matches(decoded)).toBe(true);

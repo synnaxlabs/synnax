@@ -32,8 +32,8 @@ type Commit struct {
 	Project *project.Key
 	// User is the author.
 	User user.Key
-	// Paths are the files to commit, as FileChange.Path names them. With none, the
-	// commit takes each added and changed file, and leaves out each removed one.
+	// Paths are the files to commit, as FileChange.Path names them. Nil takes each
+	// added and changed file, and leaves out each removed one.
 	Paths []string
 	// Message says what changed. It is required.
 	Message string
@@ -135,7 +135,7 @@ func (s *Service) authorOf(
 // pick returns the lines that c commits.
 func (c Commit) pick(lines []line) ([]line, error) {
 	picked := make([]line, 0, len(lines))
-	if len(c.Paths) == 0 {
+	if c.Paths == nil {
 		picked = lo.Filter(lines, func(l line, _ int) bool {
 			return l.change.Kind != ChangeKindRemoved
 		})

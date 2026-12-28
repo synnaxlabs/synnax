@@ -109,6 +109,12 @@ export class AccountLinkedError
   extends /* @__PURE__ */ ValidationError.sub("account_linked") {}
 
 /**
+ * Raised by a commit of a file that both the Core and Git changed after the last commit
+ * of its unit. A pull shows both changes.
+ */
+export class PullFirstError extends /* @__PURE__ */ ValidationError.sub("pull_first") {}
+
+/**
  * Raised by an apply whose plan changed after the caller planned it. `impact.planOf`
  * parses the plan as it is now.
  */
@@ -442,6 +448,7 @@ const decode = (payload: errors.Payload): Error | null => {
       return new ProviderLinkedError(payload.data);
     if (payload.type === AccountLinkedError.TYPE)
       return new AccountLinkedError(payload.data);
+    if (payload.type === PullFirstError.TYPE) return new PullFirstError(payload.data);
     return new ValidationError(payload.data);
   }
 

@@ -216,6 +216,14 @@ def _too_large(
 
 
 @dataclass
+class PullFirst(ValidationError):
+    """Raised by a commit of a file that both the Core and Git changed after the last
+    commit of its unit. A pull shows both changes.
+    """
+
+    TYPE = ValidationError.TYPE + ".pull_first"
+
+
 class PathError(ValidationError):
     """Raised when a validation error occurs on a specific path."""
 
@@ -277,6 +285,8 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
             return ProviderLinked(encoded.data)
         if encoded.type.startswith(AccountLinked.TYPE):
             return AccountLinked(encoded.data)
+        if encoded.type.startswith(PullFirst.TYPE):
+            return PullFirst(encoded.data)
         return ValidationError(encoded.data)
 
     if encoded.type.startswith(QueryError.TYPE):

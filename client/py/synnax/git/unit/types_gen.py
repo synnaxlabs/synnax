@@ -15,7 +15,34 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-from synnax import project as project_
+from synnax import project as project_, resource
+
+CHANGE_KIND_ADDED: Literal["added"] = "added"
+
+CHANGE_KIND_CHANGED: Literal["changed"] = "changed"
+
+CHANGE_KIND_REMOVED: Literal["removed"] = "removed"
+
+
+ChangeKind = Literal["added", "changed", "removed"]
+
+
+class FileChange(BaseModel):
+    """Is a file that differs from Git because the Core changed its records.
+
+    Attributes:
+        path: Is the path of the file in the configuration, such as
+            "projects/rig/logs/events.json".
+        kind: Is how the file differs.
+        records: Are the records that the Core has in the file. A removed file has none.
+        conflict: Is whether Git also has another change of the file since the last
+            commit of the unit. A commit of the file fails until a pull.
+    """
+
+    path: str
+    kind: ChangeKind
+    records: list[resource.ID] = Field(default_factory=list)
+    conflict: bool = False
 
 
 class CurrentState(BaseModel):
@@ -55,6 +82,18 @@ State = Annotated[
     CurrentState | BehindState | OffBranchState | MissingState,
     Field(discriminator="type"),
 ]
+
+
+class Changes(BaseModel):
+    """Is what the Core changed in one unit and Git does not have.
+
+    Attributes:
+        project: Is the project that is the unit. Absent for the Global tier.
+        files: Are the changed files, by path.
+    """
+
+    project: project_.Key | None = None
+    files: list[FileChange] = Field(default_factory=list)
 
 
 class Unit(BaseModel):

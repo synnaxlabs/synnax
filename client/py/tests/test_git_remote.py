@@ -8,20 +8,25 @@
 #  included in the file licenses/APL.txt.
 
 from collections.abc import Iterator
-from typing import override
-from uuid import uuid4
+from typing import Any, override
+from uuid import UUID, uuid4
 
 import pytest
 from pydantic import BaseModel
 
 import synnax as sy
 from freighter.mock import MockUnaryClient
-from synnax import git, secret
-from synnax.git import remote
+from synnax import git, resource, secret
+from synnax.git import remote, unit
 from x.testutil import assert_eventually
 
 # Nothing listens on this port, so each fetch ends at once with an error.
 URL = "https://127.0.0.1:9/fridge/rig.git"
+
+PROJECT = UUID("3f9f1f6e-3b57-4c0e-9d5a-6c1c1d0c7f11")
+COLOR = resource.ID(type="color", key=str(PROJECT))
+COMMIT = "3b4fcf4924f0c1d2e3f405162738495a6b7c8d9e"
+EVENTS = "projects/rig/logs/events.json"
 
 
 @pytest.fixture
@@ -40,12 +45,13 @@ def created(client: sy.Synnax, token: secret.Secret) -> Iterator[remote.Remote]:
     client.git.remotes.delete(r.key)
 
 
-class _PushClient(MockUnaryClient):
-    """Answers a push with push, because the test Core has no Git host."""
+class _GitClient(MockUnaryClient):
+    """Answers each request with res, because the test Core has no Git host."""
 
-    def __init__(self, push: remote.Push) -> None:
+    def __init__(self, res: dict[str, Any]) -> None:
         super().__init__()
-        self.push = push
+        self.res = res
+        self.sent: list[tuple[str, dict[str, Any]]] = []
 
     @override
     def send[RQ: BaseModel, RS: BaseModel](
@@ -56,8 +62,8 @@ class _PushClient(MockUnaryClient):
         *,
         params: dict[str, str] | None = None,
     ) -> RS:
-        assert target == "/git/push"
-        return res_t.model_validate({"push": self.push.model_dump(mode="json")})
+        self.sent.append((target, req.model_dump(mode="json", exclude_none=True)))
+        return res_t.model_validate(self.res)
 
 
 @pytest.mark.git
@@ -131,7 +137,7 @@ class TestGitRemote:
         "push",
         [
             remote.UpToDatePush(),
-            remote.PushedPush(commit="3b4fcf4924f0c1d2e3f405162738495a6b7c8d9e"),
+            remote.PushedPush(commit=COMMIT),
             remote.ConflictPush(
                 branch="synnax/3b4fcf4924", files=["channels/pumps.json"]
             ),
@@ -144,7 +150,63 @@ class TestGitRemote:
     )
     def test_push(self, push: remote.Push) -> None:
         """Should return what became of the push."""
-        assert git.Client(client=_PushClient(push)).push() == push
+        client = _GitClient({"push": push.model_dump(mode="json")})
+        assert git.Client(client=client).push() == push
+        assert client.sent == [("/git/push", {})]
+
+    def test_changes(self) -> None:
+        """Should return the changed files of each unit."""
+        units = [
+            unit.Changes(
+                files=[
+                    unit.FileChange(
+                        path="colors/colors.json", kind="added", records=[COLOR]
+                    )
+                ]
+            ),
+            unit.Changes(
+                project=PROJECT,
+                files=[
+                    unit.FileChange(
+                        path=EVENTS, kind="removed", records=[], conflict=True
+                    )
+                ],
+            ),
+        ]
+        client = _GitClient({"units": [u.model_dump(mode="json") for u in units]})
+        assert git.Client(client=client).changes.retrieve() == units
+        assert client.sent == [("/git/change/retrieve", {})]
+
+    def test_commit_global(self) -> None:
+        """Should commit the Global tier when no project is given."""
+        client = _GitClient({"commit": COMMIT})
+        assert git.Client(client=client).commit("Change the colors") == COMMIT
+        assert client.sent == [("/git/commit", {"message": "Change the colors"})]
+
+    def test_commit_paths(self) -> None:
+        """Should commit the given files of a project."""
+        client = _GitClient({"commit": COMMIT})
+        git.Client(client=client).commit(
+            "Change the rig", project=PROJECT, paths=[EVENTS]
+        )
+        assert client.sent == [
+            (
+                "/git/commit",
+                {
+                    "message": "Change the rig",
+                    "project": str(PROJECT),
+                    "paths": [EVENTS],
+                },
+            )
+        ]
+
+    def test_changes_no_remote(self, client: sy.Synnax, created: remote.Remote) -> None:
+        """Should fail to list and to commit when the Core has no remote."""
+        client.git.remotes.delete(created.key)
+        with pytest.raises(sy.NotFoundError):
+            client.git.changes.retrieve()
+        with pytest.raises(sy.NotFoundError):
+            client.git.commit("Change the colors")
 
     def test_push_unreachable(self, client: sy.Synnax, created: remote.Remote) -> None:
         """Should fail to push when the host does not answer."""

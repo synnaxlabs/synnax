@@ -131,7 +131,8 @@ var _ = Describe("The changes of the Core", func() {
 		Expect(p).To(Equal(remote.Push{Variant: remote.PushedPush{Commit: to}}))
 		return to
 	}
-	// theirs commits what change makes of the files on the host, and lets the Core fetch
+	// theirs commits what change makes of the files on the host, and lets the Core
+	// fetch
 	// it. Call it once.
 	theirs := func(ctx context.Context, change func(files)) {
 		GinkgoHelper()
@@ -212,7 +213,11 @@ var _ = Describe("The changes of the Core", func() {
 		It("Should list every file for an empty repository", func(ctx SpecContext) {
 			Expect(changes(ctx, all)).To(Equal([]unit.FileChange{
 				changeOf(events, unit.ChangeKindAdded, record.ResourceID()),
-				changeOf(folder+"/project.json", unit.ChangeKindAdded, rig.ResourceID()),
+				changeOf(
+					folder+"/project.json",
+					unit.ChangeKindAdded,
+					rig.ResourceID(),
+				),
 			}))
 		})
 
@@ -283,7 +288,9 @@ var _ = Describe("The changes of the Core", func() {
 			Expect(svc.Changes(ctx, all)).To(HaveExactElements(
 				MatchFields(IgnoreExtras, Fields{
 					"Project": BeNil(),
-					"Files":   ConsistOf(HaveField("Records", ConsistOf(g.ResourceID()))),
+					"Files": ConsistOf(
+						HaveField("Records", ConsistOf(g.ResourceID())),
+					),
 				}),
 				unit.Changes{Project: &rig.Key, Files: []unit.FileChange{
 					changeOf(events, unit.ChangeKindChanged, record.ResourceID()),
@@ -343,7 +350,9 @@ var _ = Describe("The changes of the Core", func() {
 		It("Should return an error when the Core has no remote", func(ctx SpecContext) {
 			e.write(ctx, func(tx gorp.Tx) error {
 				var r remote.Remote
-				if err := e.GitRemote.NewRetrieve().Entry(&r).Exec(ctx, tx); err != nil {
+				if err := e.GitRemote.NewRetrieve().
+					Entry(&r).
+					Exec(ctx, tx); err != nil {
 					return err
 				}
 				return e.GitRemote.NewWriter(tx).Delete(ctx, r.Key)
@@ -455,26 +464,29 @@ var _ = Describe("The changes of the Core", func() {
 				To(HaveKey(folder + "/logs/spare.json"))
 		})
 
-		It("Should commit what an apply finds equal to the Core", func(ctx SpecContext) {
-			feed := createGroup(ctx, "Feed line")
-			createLog(ctx, "Valves / old", &feed.Key)
-			c := virtual("feed_pt")
-			program := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
-				Name: "Start", Project: &rig.Key, Source: arc.Source{
-					Variant: arc.TextSource{Text: text.Text{Raw: "a := 1\n"}},
-				},
-			}}}
-			e.write(ctx, func(tx gorp.Tx) error {
-				return errors.Join(
-					e.Channel.NewWriter(tx).Create(ctx, &c),
-					e.Arc.NewWriter(tx).Create(ctx, &program),
-				)
-			})
-			hash := commit(ctx)
-			Expect(inGit(ctx, hash)).To(HaveLen(8))
-			Expect(plan(ctx, hash).Lines).To(BeEmpty())
-			Expect(changes(ctx, all)).To(BeEmpty())
-		})
+		It(
+			"Should commit what an apply finds equal to the Core",
+			func(ctx SpecContext) {
+				feed := createGroup(ctx, "Feed line")
+				createLog(ctx, "Valves / old", &feed.Key)
+				c := virtual("feed_pt")
+				program := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+					Name: "Start", Project: &rig.Key, Source: arc.Source{
+						Variant: arc.TextSource{Text: text.Text{Raw: "a := 1\n"}},
+					},
+				}}}
+				e.write(ctx, func(tx gorp.Tx) error {
+					return errors.Join(
+						e.Channel.NewWriter(tx).Create(ctx, &c),
+						e.Arc.NewWriter(tx).Create(ctx, &program),
+					)
+				})
+				hash := commit(ctx)
+				Expect(inGit(ctx, hash)).To(HaveLen(8))
+				Expect(plan(ctx, hash).Lines).To(BeEmpty())
+				Expect(changes(ctx, all)).To(BeEmpty())
+			},
+		)
 
 		It("Should make a tree that an apply takes from one file of a move", func(
 			ctx SpecContext,
@@ -559,6 +571,11 @@ var _ = Describe("The changes of the Core", func() {
 			Expect(commit(ctx)).To(Equal(hash))
 		})
 
+		It("Should commit nothing for an empty list of paths", func(ctx SpecContext) {
+			hash := commit(ctx, events)
+			Expect(commit(ctx, []string{}...)).To(Equal(hash))
+		})
+
 		It("Should refuse a path with no change", func(ctx SpecContext) {
 			commit(ctx)
 			Expect(tryCommit(ctx, ofRig(events), all)).Error().To(SatisfyAll(
@@ -599,7 +616,9 @@ var _ = Describe("The changes of the Core", func() {
 		It("Should work in the folder of the remote", func(ctx SpecContext) {
 			e.write(ctx, func(tx gorp.Tx) error {
 				var r remote.Remote
-				if err := e.GitRemote.NewRetrieve().Entry(&r).Exec(ctx, tx); err != nil {
+				if err := e.GitRemote.NewRetrieve().
+					Entry(&r).
+					Exec(ctx, tx); err != nil {
 					return err
 				}
 				return e.GitRemote.NewWriter(tx).Apply(

@@ -10,7 +10,18 @@
 from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
+from synnax import project as project_
 from synnax.git import remote, unit
+
+
+class _CommitRequest(BaseModel):
+    message: str
+    project: project_.Key | None = None
+    paths: list[str] | None = None
+
+
+class _CommitResponse(BaseModel):
+    commit: str
 
 
 class _PushResponse(BaseModel):
@@ -18,10 +29,14 @@ class _PushResponse(BaseModel):
 
 
 class Client:
-    """The clients of the Git resources in a Core, and the push to its Git remote."""
+    """The clients of the Git resources in a Core, its commits, and the push to its Git
+    remote.
+    """
 
     _client: UnaryClient
 
+    changes: unit.ChangesClient
+    """Tells what the Core changed since the last commit to Git."""
     remotes: remote.Client
     """Connects the Core to the Git repository of its configuration."""
     units: unit.Client
@@ -29,8 +44,37 @@ class Client:
 
     def __init__(self, *, client: UnaryClient) -> None:
         self._client = client
+        self.changes = unit.ChangesClient(client=client)
         self.remotes = remote.Client(client=client)
         self.units = unit.Client(client=client)
+
+    def commit(
+        self,
+        message: str,
+        *,
+        project: project_.Key | None = None,
+        paths: list[str] | None = None,
+    ) -> str:
+        """Commits what the Core changed in one project, or in the Global tier, with the
+        caller as the author. The commit stays in the Core until a push.
+
+        :param message: Says what changed.
+        :param project: The key of the project to commit. With none, the Core commits the
+            Global tier.
+        :param paths: The files to commit, as ``changes.retrieve`` gives them. With none,
+            the Core commits each added and changed file. A removed file stays in Git
+            unless its path is here.
+        :returns: The hash of the commit, or of the last one when there is no change.
+        :raises PullFirst: If Git has another change of a file since the last commit of
+            the project. The Core then commits nothing.
+        :raises ValidationError: If the message is empty, or a path has no change.
+        :raises NotFoundError: If the project does not exist, or the Core has no Git
+            remote.
+        :raises AccessDenied: If the caller cannot commit the project, or cannot retrieve
+            a record of the commit.
+        """
+        req = _CommitRequest(message=message, project=project, paths=paths)
+        return self._client.send("/git/commit", req, _CommitResponse).commit
 
     def push(self) -> remote.Push:
         """Pushes the commits of the Core to the Git remote, with the caller as the

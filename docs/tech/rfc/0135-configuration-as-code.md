@@ -571,13 +571,15 @@ Milestone 2 adds a Git repository to the Core.
 - **Pull**: A person pulls one unit, from the remote's head of the branch that the Core
   follows. The Core shows the plan of §4.4, then applies.
 - **Commit and push**: The commit dialog lists changed records by project, each with a
-  check box. A commit names the signed-in Synnax user as its author. A push is a
-  separate action. When the branch is protected, the commit goes to a new branch, and
-  the Console shows the link to open a pull request. When the remote refuses a push
-  because its branch moved, the Core fetches and makes a merge commit if the two sides
-  changed different files. If both changed one file, the push goes to a new branch, as
-  for a protected branch, and the Core's copy of the followed branch returns to the head
-  of the remote's.
+  check box. When the Core already knows that Git has another change of a checked file,
+  the commit fails with "pull first" and stores nothing. The records stay as they are,
+  and the pull shows both changes. A commit names the signed-in Synnax user as its
+  author. A push is a separate action. When the branch is protected, the commit goes to
+  a new branch, and the Console shows the link to open a pull request. When the remote
+  refuses a push because its branch moved, the Core fetches and makes a merge commit if
+  the two sides changed different files. If both changed one file, as when the branch
+  moved after the last fetch, the push goes to a new branch, as for a protected branch,
+  and the Core's copy of the followed branch returns to the head of the remote's.
 - **The stored commit after a push**: When a push reaches the branch that the Core
   follows, the pushed commit becomes the unit's stored commit, if the branch held no
   other change to the unit since the stored one. For a unit with no stored commit, this

@@ -115,6 +115,7 @@ class TestError:
         [
             ("sy.validation.provider_linked", sy.ProviderLinked),
             ("sy.validation.account_linked", sy.AccountLinked),
+            ("sy.validation.pull_first", sy.PullFirst),
         ],
     )
     def test_decode_link_refused(self, type_: str, exc: type[sy.Error]) -> None:

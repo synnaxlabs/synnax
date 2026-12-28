@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package unit serves the routes that say how far each unit is behind Git, and that list,
+// Package unit serves the routes that say how far each unit is behind Git, and that
+// list,
 // commit, and push what the Core changed.
 package unit
 
@@ -145,7 +146,8 @@ func (s *Service) ChangesHandler(
 ) freighter.UnaryHandler[ChangesRequest, ChangesResponse] {
 	rightsOf := bind.Read(binder, readRights[ChangesRequest])
 	return func(ctx context.Context, req ChangesRequest) (ChangesResponse, error) {
-		// The list can wait for the host, and no write commits while a snapshot is open.
+		// The list can wait for the host, and no write commits while a snapshot is
+		// open.
 		rights, err := rightsOf(ctx, req)
 		if err != nil {
 			return ChangesResponse{}, err
@@ -169,9 +171,8 @@ type (
 	CommitRequest struct {
 		// Project is the project that is the unit. Nil for the Global tier.
 		Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
-		// Paths are the files to commit, by the paths that ChangesResponse gives. With
-		// none, the commit takes each added and changed file, and leaves out each
-		// removed one.
+		// Paths are the files to commit, by the paths that ChangesResponse gives. Nil
+		// takes each added and changed file, and leaves out each removed one.
 		Paths []string `json:"paths" msgpack:"paths"`
 		// Message says what changed.
 		Message string `json:"message" msgpack:"message"`
