@@ -432,8 +432,29 @@ describe("useRuleModal", () => {
       keep: TimeSpan.days(90),
     });
     onTestFinished(async () => await other.retentionRules.delete(rule.key));
-    expect(await screen.findAllByText(`Same as ${name}: 90 days`)).toBeTruthy();
+    // Both the closed select and the option in its list name the rule.
+    await waitFor(() =>
+      expect(screen.getAllByText(`Same as ${name}: 90 days`)).toHaveLength(2),
+    );
     expect(field.isConnected).toBe(true);
+  });
+
+  it("should keep the timeline when a channel inside gets a rule from elsewhere", async () => {
+    const folder = await createFolder();
+    const [{ ch }] = await Promise.all([
+      createTestSavedData(client, { group: folder.id.key }),
+      createTestSavedData(client, { group: folder.id.key }),
+    ]);
+    await open(folder);
+    await screen.findByText(/^Saved data per/);
+    const surface = screen.getByRole("group", { name: "Saved data over time" });
+    await createRule(targetOf(ch));
+    expect(
+      await screen.findByText(`Applies to 1 channel. ${ch.name} has its own rule.`),
+    ).toBeTruthy();
+    await pick(AGE, "30 days");
+    expect(await screen.findByText("160 B")).toBeTruthy();
+    expect(surface.isConnected).toBe(true);
   });
 
   it("should follow a change to the rule of the folder that the user picked", async () => {

@@ -10,6 +10,7 @@
 import type { channel, ranger, Synnax as Client } from "@synnaxlabs/client";
 import { Ranger, Synnax } from "@synnaxlabs/pluto";
 import { compare, Size, type TimeRange } from "@synnaxlabs/x";
+import { useState } from "react";
 
 import { type Fate, inside, type LabeledRange } from "@/platform/retention/rule";
 import { SavedData } from "@/platform/saved-data";
@@ -47,9 +48,14 @@ export const useSource = (channels?: channel.Key[]): SourceResult => {
   const near = Ranger.useResultList(
     stored == null ? null : { where: { overlaps: stored } },
   );
-  const times = near.data?.map(({ key, timeRange }) => ({ key, timeRange })) ?? [];
+  // Other channels hold data over another time, which is another query. The last answer
+  // stays until the next one loads, so that the timeline does too.
+  const [last, setLast] = useState(near.data);
+  if (near.data != null && near.data !== last) setLast(near.data);
+  const all = near.data ?? last;
+  const times = all?.map(({ key, timeRange }) => ({ key, timeRange })) ?? [];
   const held = SavedData.useLoaded(
-    selection == null || stored == null || near.data == null
+    selection == null || stored == null || all == null
       ? null
       : `${selection} ${times.map((r) => `${r.key} ${r.timeRange.toString()}`).join()}`,
     async () => {
@@ -70,8 +76,8 @@ export const useSource = (channels?: channel.Key[]): SourceResult => {
   const { retry } = usage;
   if (usage.value == null) return { retry };
   if (stored == null) return { source: NO_CHANNELS, retry };
-  if (near.data == null || held.value == null) return { retry };
-  const ranges = near.data
+  if (all == null || held.value == null) return { retry };
+  const ranges = all
     .filter(({ key }) => held.value!.has(key))
     .map(({ key, name, timeRange, labels = [] }) => ({ key, name, timeRange, labels }));
   return { source: { stored, ranges }, retry };
