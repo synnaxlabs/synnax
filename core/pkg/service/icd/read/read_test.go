@@ -11,6 +11,7 @@ package read_test
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"uuid"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/payload"
@@ -138,6 +140,7 @@ const (
 	levelKey channel.Key = 4
 	totalKey channel.Key = 5
 	smallKey channel.Key = 6
+	nameKey  channel.Key = 7
 )
 
 // held holds the channels that the channel lookup of the specs finds.
@@ -148,6 +151,7 @@ var held = map[channel.Key]icdv0.Channel{
 	levelKey: {Name: "level", DataType: telem.Float64T},
 	totalKey: {Name: "total", DataType: telem.Int64T},
 	smallKey: {Name: "small", DataType: telem.Int8T},
+	nameKey:  {Name: "name", DataType: telem.StringT},
 }
 
 func bind(f icd.JSONField, key channel.Key) icd.ReadBinding {
@@ -158,6 +162,12 @@ func bind(f icd.JSONField, key channel.Key) icd.ReadBinding {
 func framed(rd read.Read) read.Read {
 	rd.Framed = true
 	return rd
+}
+
+// scaled returns b with a scale.
+func scaled(b icd.ReadBinding) icd.ReadBinding {
+	b.Scale = new(uuid.New())
+	return b
 }
 
 func readOf(m icd.Message, bindings ...icd.ReadBinding) icd.ReadMessage {
@@ -207,6 +217,25 @@ var _ = Describe("Read", func() {
 			}
 		}
 		return c, nil
+	}
+
+	// tagAt returns a tag with no scale, at path of a config, whose values key takes.
+	tagAt := func(path string, key channel.Key) read.Tag {
+		return read.Tag{Path: []string{path}, Channel: key}
+	}
+
+	// scaledTag returns tagAt with a new scale of slope 125.
+	scaledTag := func(ctx context.Context, path string, key channel.Key) read.Tag {
+		GinkgoHelper()
+		tag := tagAt(path, key)
+		tag.Scale = new(MustSucceed(scaletestutil.Create(ctx, db, scales, "")))
+		return tag
+	}
+
+	// tagChecker returns a Checker of tags.
+	tagChecker := func(ctx context.Context, tags ...read.Tag) read.Checker {
+		GinkgoHelper()
+		return MustSucceed(resolver.NewChecker(ctx, db, nil, tags, nil, nil))
 	}
 
 	// check checks reads with the Checker of them.
@@ -403,6 +432,16 @@ var _ = Describe("Read", func() {
 				rm := readOf(status, bind(ticks, valueKey))
 				Expect(check(ctx, readAt(0, plant.Key, rm))).To(Succeed())
 			})
+
+			DescribeTable("Should accept a field read through a scale",
+				func(ctx SpecContext, f icd.JSONField, key channel.Key) {
+					rm := readOf(status, scaled(bind(f, key)))
+					Expect(check(ctx, readAt(0, plant.Key, rm))).To(Succeed())
+				},
+				Entry("on a float channel", temp, valueKey),
+				Entry("on an integer channel", temp, totalKey),
+				Entry("with a scale of its own on an integer channel", ticks, totalKey),
+			)
 
 			It("Should accept a read of binary messages and a read of text messages",
 				func(ctx SpecContext) {
@@ -617,6 +656,17 @@ var _ = Describe("Read", func() {
 					"field state of kind string cannot read into channel value of "+
 						"data type float64",
 				),
+				Entry("a field that holds no number read through a scale",
+					readOf(status, scaled(bind(state, valueKey))),
+					"reads.0.messages.0.bindings.0.channel",
+					"field state of kind string cannot take a scale",
+				),
+				Entry("a field read through a scale into a channel of no numbers",
+					readOf(status, scaled(bind(temp, timeKey))),
+					"reads.0.messages.0.bindings.0.channel",
+					"field temp with a scale cannot read into channel time of data "+
+						"type timestamp",
+				),
 				Entry("a scaled field with an integer data type",
 					readOf(status, icd.ReadBinding{
 						Field: ticks.Base().Key, DataType: new(telem.Int64T),
@@ -748,10 +798,9 @@ var _ = Describe("Read", func() {
 			It("Should take a channel that can take the values of the tag", func(
 				ctx SpecContext,
 			) {
-				tags := []channel.Key{valueKey}
-				c := MustSucceed(resolver.NewChecker(ctx, db, nil, tags, nil, nil))
-				Expect(c.Tag(valueKey, []string{"a", "channel"}, takes)).To(Succeed())
-				Expect(c.Tag(valueKey, []string{"b", "channel"}, takes)).To(MatchError(
+				c := tagChecker(ctx, tagAt("a", valueKey))
+				Expect(c.Tag(tagAt("a", valueKey), takes)).To(Succeed())
+				Expect(c.Tag(tagAt("b", valueKey), takes)).To(MatchError(
 					"b.channel: channel 2 is also written by a.channel",
 				))
 			})
@@ -759,20 +808,31 @@ var _ = Describe("Read", func() {
 			It("Should take a channel that the lookup does not find", func(
 				ctx SpecContext,
 			) {
-				c := MustSucceed(resolver.NewChecker(ctx, db, nil, nil, nil, nil))
-				Expect(c.Tag(99, []string{"a", "channel"}, takes)).To(Succeed())
+				Expect(tagChecker(ctx).Tag(tagAt("a", 99), takes)).To(Succeed())
 			})
 
 			It("Should reject a channel that cannot take the values of the tag", func(
 				ctx SpecContext,
 			) {
-				tags := []channel.Key{totalKey}
-				c := MustSucceed(resolver.NewChecker(ctx, db, nil, tags, nil, nil))
-				err := c.Tag(totalKey, []string{"a", "channel"}, takes)
+				tag := tagAt("a", totalKey)
+				err := tagChecker(ctx, tag).Tag(tag, takes)
 				Expect(err).To(MatchError(validate.ErrValidation))
 				Expect(err).To(MatchError(
 					"a.channel: channel total of data type int64 cannot take the " +
 						"values of a tag",
+				))
+			})
+
+			It("Should reject a scaled tag on a channel that holds no numbers", func(
+				ctx SpecContext,
+			) {
+				tag := scaledTag(ctx, "a", nameKey)
+				err := tagChecker(ctx, tag).
+					Tag(tag, func(telem.DataType) bool { return true })
+				Expect(err).To(MatchError(validate.ErrValidation))
+				Expect(err).To(MatchError(
+					"a.channel: channel name of data type string cannot take scaled " +
+						"values",
 				))
 			})
 
@@ -781,29 +841,49 @@ var _ = Describe("Read", func() {
 			) {
 				rd := readAt(0, plant.Key, readOf(status, bind(temp, valueKey)))
 				c := MustSucceed(checker(ctx, rd))
-				Expect(c.Tag(valueKey, []string{"tag"}, takes)).To(MatchError(
-					"tag: channel 2 is also written by " +
+				Expect(c.Tag(tagAt("tag", valueKey), takes)).To(MatchError(
+					"tag.channel: channel 2 is also written by " +
 						"reads.0.messages.0.bindings.0.channel",
 				))
 			})
 		})
 
 		Describe("BindTag", func() {
-			takes := func(telem.DataType) bool { return true }
+			It("Should return the channel of a tag with no scale", func(
+				ctx SpecContext,
+			) {
+				tag := tagAt("a", valueKey)
+				ch, converter := MustSucceed2(tagChecker(ctx, tag).BindTag(tag))
+				Expect(ch).To(Equal(held[valueKey]))
+				Expect(converter).To(BeNil())
+			})
 
-			It("Should return the channel of the tag", func(ctx SpecContext) {
-				tags := []channel.Key{valueKey}
-				c := MustSucceed(resolver.NewChecker(ctx, db, nil, tags, nil, nil))
-				Expect(c.Tag(valueKey, []string{"a", "channel"}, takes)).To(Succeed())
-				Expect(c.BindTag(valueKey, []string{"a", "channel"})).
-					To(Equal(held[valueKey]))
+			It("Should return the converter of a scaled tag", func(ctx SpecContext) {
+				tag := scaledTag(ctx, "a", totalKey)
+				c := tagChecker(ctx, tag)
+				ch, converter := MustSucceed2(c.BindTag(tag))
+				Expect(ch).To(Equal(held[totalKey]))
+				Expect(converter.Convert(telem.NewSeriesV(0.5).Data)).
+					To(Equal(telem.NewSeriesV[int64](62).Data))
+				message, _ := c.Scaler().Warning()
+				Expect(message).To(Equal("Scaled values lose their fraction"))
 			})
 
 			It("Should reject a channel that does not exist", func(ctx SpecContext) {
-				c := MustSucceed(resolver.NewChecker(ctx, db, nil, nil, nil, nil))
-				Expect(c.BindTag(99, []string{"a", "channel"})).Error().To(SatisfyAll(
+				Expect(tagChecker(ctx).BindTag(tagAt("a", 99))).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError("a.channel: channel 99 does not exist"),
+				))
+			})
+
+			It("Should reject a scale that does not exist", func(ctx SpecContext) {
+				tag := tagAt("a", valueKey)
+				tag.Scale = new(uuid.New())
+				Expect(tagChecker(ctx, tag).BindTag(tag)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(fmt.Sprintf(
+						"a.scale: scale %s of channel value does not exist", tag.Scale,
+					)),
 				))
 			})
 		})
@@ -815,7 +895,12 @@ var _ = Describe("Read", func() {
 		) {
 			rd := readAt(0, plant.Key, readOf(status, bind(temp, valueKey)))
 			Expect(resolver.NewChecker(
-				ctx, db, []read.Read{rd}, []channel.Key{levelKey, valueKey}, nil, nil,
+				ctx,
+				db,
+				[]read.Read{rd},
+				[]read.Tag{{Channel: levelKey}, {Channel: valueKey}},
+				nil,
+				nil,
 			)).Error().ToNot(HaveOccurred())
 			Expect(asked).To(HaveExactElements(ConsistOf(levelKey, valueKey)))
 		})
@@ -1017,6 +1102,19 @@ var _ = Describe("Read", func() {
 			cobs := reframed(ctx, icd.Framing{Variant: icd.CobsFraming{}})
 			Expect(sum(ctx, readAt(0, cobs, rm))).
 				To(Equal(sum(ctx, readAt(0, ic.Key, rm))))
+		})
+
+		It("Should cover the scale of a binding", func(ctx SpecContext) {
+			key := MustSucceed(scaletestutil.Create(ctx, db, scales, "V"))
+			b := bind(temp, valueKey)
+			plain := sum(ctx, readAt(0, ic.Key, readOf(status, b)))
+			b.Scale = &key
+			rd := readAt(0, ic.Key, readOf(status, b))
+			before := sum(ctx, rd)
+			Expect(before).ToNot(Equal(plain))
+			Expect(scaletestutil.Set(ctx, db, scales, key, 250, "curve", "slope")).
+				To(Succeed())
+			Expect(sum(ctx, rd)).ToNot(Equal(before))
 		})
 
 		It("Should mark a read of a message that the ICD lacks", func(

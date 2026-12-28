@@ -412,6 +412,36 @@ describe("planMessage", () => {
     expect(plan.fields[0].binding.dataType).toBeUndefined();
   });
 
+  it("should plan a float64 channel for an integer field read through a scale", async () => {
+    const bound = createBound({ count: 0 }, undefined, { type: "integer" });
+    bound.source.messages[0].bindings[0].scale = uuid.create();
+    const plan = await planMessage(bound, uniqueName("src"));
+    expect(plan.fields[0].dataType).toBe("float64");
+  });
+
+  it("should keep the integer channel of a field that a read puts through a scale", async () => {
+    const prefix = uniqueName("src");
+    const old = await client.channels.create({
+      name: `${prefix}_old`,
+      dataType: "int64",
+      virtual: true,
+    });
+    const bound = createBound({ count: old.key }, undefined, { type: "integer" });
+    const scale = uuid.create();
+    bound.source.messages[0].bindings[0].scale = scale;
+    const plan = await planMessage(bound, prefix);
+    expect(plan.fields[0].channel).toBe(old.key);
+    expect(plan.fields[0].binding.scale).toBe(scale);
+  });
+
+  it("should drop the scale of a field that no longer holds numbers", async () => {
+    const bound = createBound({ note: 0 }, undefined, { type: "string" });
+    bound.source.messages[0].bindings[0].scale = uuid.create();
+    const plan = await planMessage(bound, uniqueName("src"));
+    expect(plan.fields[0].binding.scale).toBeUndefined();
+    expect(plan.fields[0].dataType).toBe("string");
+  });
+
   it("should plan a new channel when the stored channel was deleted", async () => {
     const prefix = uniqueName("src");
     const old = await client.channels.create({

@@ -81,6 +81,31 @@ std::vector<float> upto(const size_t n) {
     return values;
 }
 
+/// @brief writes to ch, in one commit, a sample at start plus each of seconds, whose
+/// value is its offset in seconds.
+void write_seconds(
+    const synnax::Synnax &client,
+    const synnax::channel::Channel &ch,
+    const x::telem::Timestamp start,
+    const std::vector<int> &seconds
+) {
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(
+        timed_writer_config({ch.key}, start + x::telem::SECOND * seconds.front())
+    ));
+    std::vector<x::telem::Timestamp> times;
+    std::vector<float> values;
+    for (const auto offset: seconds) {
+        times.push_back(start + x::telem::SECOND * offset);
+        values.push_back(static_cast<float>(offset));
+    }
+    x::telem::Frame fr;
+    fr.emplace(ch.key, x::telem::Series(values));
+    fr.emplace_time(0, x::telem::Series(times));
+    ASSERT_NIL(writer.write(fr));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+}
+
 /// @brief it should open a writer through the bus when the context has a bus.
 TEST(CreateWriterFactory, OpensWriterThroughBus) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
@@ -233,8 +258,8 @@ public:
     /// @brief the writes, commits, and closes that the Core refused as not valid.
     std::atomic<size_t> refused = 0;
 
-    explicit GatedCore(std::shared_ptr<::driver::pipeline::WriterFactory> core):
-        core(std::move(core)) {}
+    explicit GatedCore(const std::shared_ptr<synnax::Synnax> &client):
+        core(std::make_shared<::driver::pipeline::SynnaxWriterFactory>(client)) {}
 
     void allow(const size_t frames) {
         {
@@ -321,9 +346,7 @@ std::vector<float> stored_values(
 TEST(Forwarder, StoresTheFramesOfASpillThatTheSpoolRefused) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto data = create_stored_channel(*client);
-    const auto gate = std::make_shared<GatedCore>(
-        std::make_shared<::driver::pipeline::SynnaxWriterFactory>(client)
-    );
+    const auto gate = std::make_shared<GatedCore>(client);
     const auto spool = open_temp_spool();
     const spool::Header header{
         .cluster = x::uuid::create(),
@@ -434,9 +457,7 @@ TEST(Forwarder, StoresTheLiveFramesAfterAFrameThatTheCoreHolds) {
         ASSERT_NIL_P(writer.commit());
         ASSERT_NIL(writer.close());
     }
-    const auto gate = std::make_shared<GatedCore>(
-        std::make_shared<::driver::pipeline::SynnaxWriterFactory>(client)
-    );
+    const auto gate = std::make_shared<GatedCore>(client);
     const auto spool = open_temp_spool();
     const spool::Header header{
         .cluster = x::uuid::create(),
@@ -540,9 +561,7 @@ constexpr size_t PAIR_FRAME_SIZE = FRAME_OVERHEAD + 3 * SERIES_OVERHEAD +
 /// frames before and after it, through a writer of its own.
 TEST(Forwarder, StoresAnUnstoredSpillFrameWithDroppedChannelsBetweenLiveFrames) {
     const DroppedPair pair;
-    const auto gate = std::make_shared<GatedCore>(
-        std::make_shared<::driver::pipeline::SynnaxWriterFactory>(pair.client)
-    );
+    const auto gate = std::make_shared<GatedCore>(pair.client);
     const auto spool = open_temp_spool();
     auto calls = std::make_shared<std::atomic<int>>(0);
     auto opened = std::make_shared<std::atomic<bool>>(false);
@@ -598,9 +617,7 @@ TEST(Forwarder, StoresAnUnstoredSpillFrameWithDroppedChannelsBetweenLiveFrames) 
 /// channels.
 TEST(Forwarder, StoresAFrameWithDroppedChannelsQueuedBeforeTheOpen) {
     const DroppedPair pair;
-    const auto gate = std::make_shared<GatedCore>(
-        std::make_shared<::driver::pipeline::SynnaxWriterFactory>(pair.client)
-    );
+    const auto gate = std::make_shared<GatedCore>(pair.client);
     gate->hold_opens();
     const auto spool = open_temp_spool();
     Forwarder forwarder(
@@ -638,9 +655,7 @@ TEST(Forwarder, StoresAFrameWithDroppedChannelsQueuedBeforeTheOpen) {
 /// writer before it and those of the new live writer after it.
 TEST(Forwarder, StoresASpillWithDroppedChannelsBetweenTwoLiveWriters) {
     const DroppedPair pair;
-    const auto gate = std::make_shared<GatedCore>(
-        std::make_shared<::driver::pipeline::SynnaxWriterFactory>(pair.client)
-    );
+    const auto gate = std::make_shared<GatedCore>(pair.client);
     const auto spool = open_temp_spool();
     auto opened = std::make_shared<std::atomic<bool>>(false);
     Forwarder forwarder(
@@ -684,26 +699,8 @@ TEST(ReadStored, ReadsTheStoredRangeThatHoldsATime) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto data = create_stored_channel(*client);
     const auto start = x::telem::Timestamp::now();
-    const auto write = [&](const std::vector<int> &offsets) {
-        const auto first = start + x::telem::SECOND * offsets.front();
-        auto writer = ASSERT_NIL_P(
-            client->telem.open_writer(timed_writer_config({data.key}, first))
-        );
-        std::vector<x::telem::Timestamp> times;
-        std::vector<float> values;
-        for (const auto offset: offsets) {
-            times.push_back(start + x::telem::SECOND * offset);
-            values.push_back(static_cast<float>(offset));
-        }
-        x::telem::Frame fr;
-        fr.emplace(data.key, x::telem::Series(values));
-        fr.emplace_time(0, x::telem::Series(times));
-        ASSERT_NIL(writer.write(fr));
-        ASSERT_NIL_P(writer.commit());
-        ASSERT_NIL(writer.close());
-    };
-    write({1, 2, 3});
-    write({10, 11});
+    ASSERT_NO_FATAL_FAILURE(write_seconds(*client, data, start, {1, 2, 3}));
+    ASSERT_NO_FATAL_FAILURE(write_seconds(*client, data, start, {10, 11}));
     const auto read = read_stored(client);
     const auto at = [&](const int seconds) {
         return start + x::telem::SECOND * seconds;
@@ -743,25 +740,8 @@ TEST(ReadTimes, ReadsTheTimesInsideTheBounds) {
     const auto at = [&](const int seconds) {
         return start + x::telem::SECOND * seconds;
     };
-    const auto write = [&](const std::vector<int> &offsets) {
-        auto writer = ASSERT_NIL_P(client->telem.open_writer(
-            timed_writer_config({data.key}, at(offsets.front()))
-        ));
-        std::vector<x::telem::Timestamp> times;
-        std::vector<float> values;
-        for (const auto offset: offsets) {
-            times.push_back(at(offset));
-            values.push_back(static_cast<float>(offset));
-        }
-        x::telem::Frame fr;
-        fr.emplace(data.key, x::telem::Series(values));
-        fr.emplace_time(0, x::telem::Series(times));
-        ASSERT_NIL(writer.write(fr));
-        ASSERT_NIL_P(writer.commit());
-        ASSERT_NIL(writer.close());
-    };
-    write({1, 2, 3});
-    write({10, 11});
+    ASSERT_NO_FATAL_FAILURE(write_seconds(*client, data, start, {1, 2, 3}));
+    ASSERT_NO_FATAL_FAILURE(write_seconds(*client, data, start, {10, 11}));
     const auto read = read_times(client);
     ASSERT_EQ(
         ASSERT_NIL_P(

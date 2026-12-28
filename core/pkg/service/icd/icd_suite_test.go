@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -72,6 +73,7 @@ func openService(
 		DB:          db,
 		ImEx:        registry,
 		Enumeration: enums,
+		Scale:       MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 	})), enums
 }
 

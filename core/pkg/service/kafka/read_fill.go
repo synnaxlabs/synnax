@@ -142,7 +142,8 @@ func (f *filler) warn(ctx context.Context, wait time.Duration, err error) {
 		}
 		w.Description = strings.Join(causes, " ")
 	}
-	f.live.SetBackground(ctx, w)
+	f.live.SetBackground(ctx, driver.BackgroundGaps, w)
+	f.live.ShowScaling(ctx, f.live.scaler)
 }
 
 // lane is the records of one gap in a pass.

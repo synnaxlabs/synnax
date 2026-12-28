@@ -155,7 +155,7 @@ const DeleteData = ({
   return (
     <Modal.Frame className={CSS.B(B)}>
       <Modal.Header icon={<Icon.Delete />}>Data.Delete</Modal.Header>
-      <Modal.Body justify="start" className={CSS.BE(B, "body")}>
+      <Modals.Cards className={CSS.BE(B, "body")}>
         <div className={CSS.BE(B, "channels")}>
           <Channel.Chooser
             choices={choices}
@@ -212,7 +212,7 @@ const DeleteData = ({
           hovered={hovered}
           onHover={setHovered}
         />
-      </Modal.Body>
+      </Modals.Cards>
       <Modal.Footer>
         <Nav.Bar.Start>
           <Text.Text level="small" color={9} className={CSS.BE(B, "permanent")}>

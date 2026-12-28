@@ -149,9 +149,7 @@ func SegmentsReaching(
 	key channel.Key,
 	first, last telem.TimeStamp,
 ) ([]state.Segment, bool, error) {
-	chs := []*state.Channel{nil}
-	e.State.Load([]uint32{key}, chs)
-	ch := chs[0]
+	ch := e.LoadChannel(key)
 	if ch == nil {
 		return nil, false, nil
 	}

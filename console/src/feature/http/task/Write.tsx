@@ -15,7 +15,7 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
 import type { Tree } from "@synnaxlabs/lyra/tree";
-import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { ICD as PICD, Synnax } from "@synnaxlabs/pluto";
 import { deep, type http as xhttp, id, payload, unique } from "@synnaxlabs/x";
 import { type Dispatch, type SetStateAction, useRef, useState } from "react";
 
@@ -32,7 +32,7 @@ import {
   type WriteSchemas,
 } from "@/feature/http/task/types";
 import { CSS } from "@/platform/css";
-import type { Device as PlatformDevice } from "@/platform/device";
+import type { Device } from "@/platform/device";
 import { Empty } from "@/platform/empty";
 import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
@@ -130,7 +130,7 @@ const TargetItem = (props: Tree.ItemRenderProps<string>) => {
  * that an endpoint can send it.
  */
 const useGiveRequest = (): ((icdKey: icd.Key, message: icd.Message) => void) => {
-  const client = PSynnax.use();
+  const client = Synnax.use();
   const formats = ICD.useFormats();
   const handleError = Status.useErrorHandler();
   return (icdKey, message) => {
@@ -278,7 +278,7 @@ const Endpoints = ({
   expanded,
   onExpand,
 }: EndpointsProps) => {
-  const client = PSynnax.use();
+  const client = Synnax.use();
   const ctx = PForm.useContext();
   const handleError = Status.useErrorHandler();
   const formats = ICD.useFormats();
@@ -391,9 +391,7 @@ const Endpoints = ({
   );
 };
 
-const Content = ({
-  device,
-}: PlatformDevice.TaskFormContentProps<http.server.Server>) => {
+const Content = ({ device }: Device.TaskFormContentProps<http.server.Server>) => {
   const endpoints = PForm.useFieldValue(root.config.endpoints);
   const [selected, setSelected] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string[]>(() =>

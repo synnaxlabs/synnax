@@ -25,7 +25,7 @@ import { Sift } from "@/feature/sift";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
 import { WebSocket } from "@/feature/websocket";
-import type { Device as PlatformDevice } from "@/platform/device";
+import type { Device } from "@/platform/device";
 import type { Task } from "@/platform/task";
 
 /**
@@ -34,19 +34,19 @@ import type { Task } from "@/platform/task";
  */
 interface Menus {
   /** The items it adds to the context menu of a rack whose Driver runs it. */
-  RackMenuItems?: ComponentType<PlatformDevice.RackMenuItemsProps>;
+  RackMenuItems?: ComponentType<Device.RackMenuItemsProps>;
 }
 
-export interface Network extends PlatformDevice.Network, Menus {}
+export interface Network extends Device.Network, Menus {}
 
 /** Hardware that the connect picker finds, configures, and creates tasks for. */
-export interface Findable extends PlatformDevice.Hardware {
+export interface Findable extends Device.Hardware {
   useCreateRead: Task.UseCreate;
   /** Creates a write task, for an integration whose devices can have outputs. */
   useCreateWrite?: Task.UseCreate;
 }
 
-export interface Hardware extends PlatformDevice.Hardware, Menus {}
+export interface Hardware extends Device.Hardware, Menus {}
 
 export type Integration = Network | Hardware;
 

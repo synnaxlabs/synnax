@@ -12,7 +12,7 @@ import {
   channel,
   DataType,
   framer,
-  type Synnax as Client,
+  type Synnax,
   user,
 } from "@synnaxlabs/client";
 import {
@@ -35,12 +35,12 @@ const createChannel = async (): Promise<channel.Channel> =>
     virtual: true,
   });
 
-const renderDeleted = async (as: Client, key: channel.Key) => {
+const renderDeleted = async (as: Synnax, key: channel.Key) => {
   const wrapper = await createAsyncSynnaxWrapper({ client: as });
   return renderHook(() => Channel.useDeleted(key), { wrapper });
 };
 
-const createViewer = async (readable: channel.Key): Promise<Client> =>
+const createViewer = async (readable: channel.Key): Promise<Synnax> =>
   await createTestClientWithPolicy(client, {
     name: id.create(),
     objects: [
@@ -53,7 +53,7 @@ const createViewer = async (readable: channel.Key): Promise<Client> =>
     actions: ["retrieve"],
   });
 
-const renderAnyDeleted = async (as: Client, keys: channel.Key[]) => {
+const renderAnyDeleted = async (as: Synnax, keys: channel.Key[]) => {
   const wrapper = await createAsyncSynnaxWrapper({ client: as });
   return renderHook(({ keys }) => Channel.useAnyDeleted(keys), {
     wrapper,
@@ -136,12 +136,12 @@ describe("Channel.useAnyDeleted", () => {
 describe.each([
   [
     "Channel.useDeleted",
-    async (as: Client, _: channel.Key[], key: channel.Key) =>
+    async (as: Synnax, _: channel.Key[], key: channel.Key) =>
       await renderDeleted(as, key),
   ],
   [
     "Channel.useAnyDeleted",
-    async (as: Client, others: channel.Key[], key: channel.Key) =>
+    async (as: Synnax, others: channel.Key[], key: channel.Key) =>
       await renderAnyDeleted(as, [...others, key]),
   ],
 ])("%s without an answer", (_, renderHookFor) => {

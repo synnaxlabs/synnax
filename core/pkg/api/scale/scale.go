@@ -163,9 +163,9 @@ func (s *Service) Retrieve(
 	return res, nil
 }
 
-// fillUses sets the uses of each scale, leaving out the records that the subject cannot
-// retrieve. A scale with no readable uses gets empty uses, so the response tells it
-// apart from a scale whose uses were not asked for.
+// fillUses sets the uses of each scale to the tasks that use it, leaving out the tasks
+// that the subject cannot retrieve. A scale with no readable uses gets empty uses, so
+// the response tells it apart from a scale whose uses were not asked for.
 func (s *Service) fillUses(
 	ctx context.Context,
 	snap bind.Snapshot,
@@ -176,10 +176,7 @@ func (s *Service) fillUses(
 		if err != nil {
 			return err
 		}
-		scales[i].Uses = lo.Filter(
-			uses,
-			func(id resource.ID, _ int) bool { return snap.Allowed(id) },
-		)
+		scales[i].Uses = snap.Visible(uses)
 	}
 	return nil
 }
