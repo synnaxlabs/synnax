@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, DisconnectedError, lineplot } from "@synnaxlabs/client";
+import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -18,6 +19,8 @@ import { Channel, LinePlot, Synnax } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
+import { Origin } from "@/platform/origin";
+import { Session } from "@/session";
 
 const SEARCH_QUERY: Channel.ListQuery = {
   where: {
@@ -39,8 +42,20 @@ export const YAxisChannelSelect = ({
 }: YAxisChannelSelectProps): ReactElement => {
   const value = LinePlot.useYAxisChannels({ axisKey });
   const dispatch = LinePlot.useSingleDispatch();
-  const handleChange = (channels: channel.Key[]) =>
+  const { cores } = Origin.useOfRanges(LinePlot.useRanges({}).map(Session.Range.keyOf));
+  const findSame = Origin.useFindSame(cores);
+  const handleError = Status.useErrorHandler();
+  const set = (channels: channel.Key[]) =>
     dispatch(lineplot.setChannels({ axisKey, channels }));
+  // A plot with tests of several Cores takes the channel of each of them at once.
+  const handleChange = (channels: channel.Key[]) => {
+    const added = channels.filter((key) => !value.includes(key));
+    if (added.length === 0 || cores.length === 0) return set(channels);
+    handleError(async () => {
+      const same = await findSame(added);
+      set([...channels, ...same.filter((key) => !channels.includes(key))]);
+    }, "Failed to add the channels of the other Cores");
+  };
   return (
     <Input.Item x label={LinePlot.axisLabel(axisKey)} {...rest}>
       <Channel.SelectMultiple
@@ -53,6 +68,46 @@ export const YAxisChannelSelect = ({
     </Input.Item>
   );
 };
+
+/** Says which Core has no line for a channel of the plot, and adds the line if it can. */
+export const AbsentChannels = (): ReactElement | null => {
+  const y1 = LinePlot.useYAxisChannels({ axisKey: "y1" });
+  const y2 = LinePlot.useYAxisChannels({ axisKey: "y2" });
+  const { cores } = Origin.useOfRanges(LinePlot.useRanges({}).map(Session.Range.keyOf));
+  const absent = Origin.useAbsent([...y1, ...y2], cores);
+  const paths = Origin.useOfChannels([...y1, ...y2]);
+  const dispatch = LinePlot.useSingleDispatch();
+  if (absent.length === 0) return null;
+  const add = ({ key, path }: Origin.Absent) => {
+    if (key == null) return;
+    const [axisKey, channels]: [lineplot.YAxisKey, channel.Key[]] = y1.some(
+      (k) => paths.get(k)?.path === path,
+    )
+      ? ["y1", y1]
+      : ["y2", y2];
+    dispatch(lineplot.setChannels({ axisKey, channels: [...channels, key] }));
+  };
+  return (
+    <Flex.Box x align="center" gap="medium" className={ABSENT_CLASS} wrap>
+      {absent.map((a) => (
+        <Flex.Box x align="center" gap="small" key={`${a.core}/${a.path}`}>
+          <Text.Text level="small" color={9}>
+            {a.key == null
+              ? `${a.core} has no channel ${a.path}`
+              : `${a.path} of ${a.core} is not in this plot`}
+          </Text.Text>
+          {a.key != null && (
+            <Button.Button size="tiny" variant="outlined" onClick={() => add(a)}>
+              Add
+            </Button.Button>
+          )}
+        </Flex.Box>
+      ))}
+    </Flex.Box>
+  );
+};
+
+const ABSENT_CLASS = CSS.BE("line-plot", "toolbar", "data-absent");
 
 export interface XAxisChannelSelectProps extends Omit<
   Input.ItemProps,

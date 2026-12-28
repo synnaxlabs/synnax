@@ -22,6 +22,7 @@ import { Framer } from "@/platform/framer";
 import { Modals } from "@/platform/modals";
 import { AddToPlot } from "@/platform/range/menu/AddToPlot";
 import { Color } from "@/platform/range/menu/Color";
+import { Compare } from "@/platform/range/menu/Compare";
 import { Copy } from "@/platform/range/menu/Copy";
 import { Labels } from "@/platform/range/menu/Labels";
 import { Parent } from "@/platform/range/menu/Parent";
@@ -133,10 +134,7 @@ export const ContextMenu = ({
           )}
           <AddToPlot ranges={ranges} />
           {ranges.length > 1 && (
-            <Menu.Item itemKey="compare" onClick={() => plot(keys, "relative")}>
-              <Icon.Align.Left />
-              Compare
-            </Menu.Item>
+            <Compare keys={keys} onCompare={(phase) => plot(keys, "relative", phase)} />
           )}
         </>
       )}

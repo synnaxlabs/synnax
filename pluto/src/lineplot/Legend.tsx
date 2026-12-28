@@ -24,6 +24,8 @@ type LineHandlers = Pick<
 export interface LegendRange {
   key: string;
   name: string;
+  /** Shows under the name. */
+  detail?: string;
   color?: color.Crude;
   /** The time that the range draws at zero. A range with none does not draw. */
   zero?: TimeStamp;
@@ -87,9 +89,10 @@ const groupRanges = (
   hidden: Set<string> | undefined,
 ): Base.GroupData[] => {
   const axisNamed = new Set(lines.map((l) => l.axis)).size > 1;
-  return ranges.map(({ key, name, color, zero, start }) => ({
+  return ranges.map(({ key, name, detail, color, zero, start }) => ({
     key,
     name,
+    detail,
     color,
     visible: zero == null ? undefined : hidden?.has(key) !== true,
     badge: zero != null && start != null ? zeroBadge(zero, start) : undefined,

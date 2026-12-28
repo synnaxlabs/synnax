@@ -9,7 +9,7 @@
 
 import "@/feature/range/explorer/filter/Filter.css";
 
-import { ranger } from "@synnaxlabs/client";
+import { type label, ranger } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useNow } from "@synnaxlabs/lyra/hooks";
@@ -24,6 +24,7 @@ import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 import { Label } from "@/platform/label";
+import { Origin } from "@/platform/origin";
 import { View } from "@/platform/view";
 
 const AnyOf = <V,>({ value }: View.Filter.ConditionProps<V[]>): ReactElement => (
@@ -260,8 +261,61 @@ const PARENT: View.Filter.Property<ranger.Where, ranger.Key[]> = {
   Value: ParentValue,
 };
 
+const CorePicker = ({
+  value,
+  onChange,
+}: View.Filter.PickerProps<label.Key[]>): ReactElement => (
+  <Select.Frame<label.Key, undefined>
+    multiple
+    value={value ?? []}
+    onChange={(next: label.Key[]) => onChange(next.length === 0 ? null : next)}
+  >
+    <Select.Dialog surface="menu" aria-label="Core">
+      <Select.List>
+        {Origin.useAll().map(({ key, name }) => (
+          <Select.Item<label.Key> key={key} itemKey={key}>
+            <Icon.Core />
+            {name}
+          </Select.Item>
+        ))}
+      </Select.List>
+    </Select.Dialog>
+  </Select.Frame>
+);
+
+const CoreValue = ({
+  value,
+}: View.Filter.ConditionProps<label.Key[]>): ReactElement => {
+  const all = Origin.useAll();
+  return (
+    <>
+      {summarize(
+        all.filter(({ key }) => value.includes(key)).map(({ name }) => name),
+        "Cores",
+      )}
+    </>
+  );
+};
+
+const CORE: View.Filter.Property<ranger.Where, label.Key[]> = {
+  name: "Core",
+  icon: Icon.Core,
+  decode: ({ labels, ...rest }) =>
+    labels != null &&
+    labels.length > 0 &&
+    labels.every(Origin.isKey) &&
+    View.Filter.soleField({ labels, ...rest }) === "labels"
+      ? labels
+      : null,
+  encode: (labels) => ({ labels }),
+  Picker: CorePicker,
+  Operator: AnyOf,
+  Value: CoreValue,
+};
+
 /** The properties that the range explorer filters by. */
 export const PROPERTIES: View.Filter.Properties<ranger.Where> = {
+  core: CORE,
   labels: Label.Filter.createProperty({ unlabeled: true }),
   stage: STAGE,
   time: TIME,

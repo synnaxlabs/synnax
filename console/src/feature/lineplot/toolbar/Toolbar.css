@@ -57,6 +57,10 @@
         margin-left: 1rem;
     }
 
+    .console-line-plot__toolbar-data-absent {
+        grid-column: 2 / -1;
+    }
+
     .console-line-plot__toolbar-data-x-channel {
         width: 50rem;
     }

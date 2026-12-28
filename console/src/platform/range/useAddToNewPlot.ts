@@ -13,35 +13,51 @@ import { Synnax } from "@synnaxlabs/pluto";
 import { strings } from "@synnaxlabs/x";
 
 import { LinePlot } from "@/platform/lineplot";
+import { Session } from "@/session";
 
 /**
  * @returns a function that opens a new line plot of the ranges with the given keys. A
- * relative time mode draws each range from its start, to compare the ranges.
+ * relative time mode draws each range from its start, to compare the ranges. With a
+ * phase, it draws each range from the start of its child range with that name.
  */
 export const useAddToNewPlot = (): ((
   keys: string[],
   timeMode?: lineplot.TimeMode,
+  phase?: string,
 ) => void) => {
   const handleError = Status.useErrorHandler();
   const client = Synnax.use();
   const create = LinePlot.useCreate();
-  return (keys, timeMode) => {
+  const dispatch = Session.useDispatch();
+  return (keys, timeMode, phase) => {
     if (client == null) return;
     const relative = timeMode === "relative";
     handleError(
       async () => {
         const ranges = await client.ranges.retrieve(keys);
+        const phases =
+          phase == null
+            ? []
+            : (await client.ranges.retrieve({ parents: keys })).filter(
+                ({ name }) => name === phase,
+              );
         const names = strings.naturalLanguageJoin(
           ranges.map(({ name }) => name),
           "range",
         );
         create({
           name: relative ? `Compare ${names}` : `Plot for ${names}`,
-          ranges: ranges.map(({ key }) => ({ variant: "key", key })),
+          ranges: ranges.map(({ key }) => ({
+            variant: "key",
+            key,
+            t0: phases.find(({ parent }) => parent === key)?.timeRange.start,
+          })),
           axes: {
             x1: { key: "x1", kind: { type: "time", mode: timeMode ?? "absolute" } },
           },
         });
+        // The new plot has no channel yet, so the place to pick one opens with it.
+        dispatch(Session.Nav.showBottom({}));
       },
       relative ? "Failed to compare ranges" : "Failed to add ranges to plot",
     );

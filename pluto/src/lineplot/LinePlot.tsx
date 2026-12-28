@@ -200,6 +200,8 @@ export interface RangeSpec {
   window: Window;
   /** The name of the range on a relative x axis. Defaults to key. */
   label?: string;
+  /** Shows under the name in the legend, such as where the range came from. */
+  detail?: string;
   /** The color of each line of the range on a relative x axis. */
   color?: color.Crude;
   /**
@@ -230,6 +232,8 @@ interface HoverContextValue {
   hover: Hover | null;
   hiddenRanges?: Set<string>;
   hiddenTraces?: Set<string>;
+  excludedTraces?: Set<string>;
+  tooltipGroups?: Map<string, string>;
 }
 
 const HoverContext = createContext<HoverContextValue>({ hover: null });
@@ -290,12 +294,17 @@ const Line = ({
 }: LineProps): ReactElement => {
   const line = useLine({ key: pKey, lineKey });
   const xChannel = useXAxisChannel({ key: pKey, axisKey: "x1" });
-  const { hover, hiddenRanges, hiddenTraces } = use(HoverContext);
+  const { hover, hiddenRanges, hiddenTraces, excludedTraces, tooltipGroups } =
+    use(HoverContext);
+  const drawn = ranges.filter(
+    (range) =>
+      excludedTraces?.has(traceKey({ line: line.key, range: range.key })) !== true,
+  );
   if (!relative) {
     const hovered = hover?.line === line.key;
     return (
       <>
-        {ranges.map((range, i) => (
+        {drawn.map((range, i) => (
           <Trace
             key={i}
             line={line}
@@ -315,7 +324,7 @@ const Line = ({
   }
   return (
     <>
-      {ranges.map((range) => {
+      {drawn.map((range) => {
         if (range.zero == null) return null;
         const key = traceKey({ line: line.key, range: range.key });
         const shown =
@@ -338,7 +347,7 @@ const Line = ({
             legendGroup={range.key}
             visible={shown}
             zero={range.zero}
-            tooltipGroup={line.key}
+            tooltipGroup={tooltipGroups?.get(line.key) ?? line.key}
             tooltipLabel={range.label ?? range.key}
             color={c}
             opacity={hover != null && hover.range !== range.key ? DIMMED_OPACITY : 1}
@@ -717,6 +726,7 @@ const FIRST_Y_AXIS: lineplot.YAxisKey = "y1";
 const usePlotDrop = (
   key: lineplot.Key,
   editable: boolean,
+  onChannelsDrop?: LinePlotProps["onChannelsDrop"],
 ): Haul.UseDropTargetReturn => {
   const edit = useEdit(key, editable);
   const { channels: existing } = useYAxis({ key, axisKey: FIRST_Y_AXIS });
@@ -730,7 +740,13 @@ const usePlotDrop = (
       const channels = newChannels(channelDrop.filter(items), existing);
       const ranges = newRanges(Ranger.filterHaulItems(items), plotRanges);
       const actions = [...addChannels(FIRST_Y_AXIS, channels), ...addRanges(ranges)];
-      return edit(actions) ? [...channels, ...ranges] : [];
+      if (!edit(actions)) return [];
+      if (channels.length > 0)
+        onChannelsDrop?.(
+          FIRST_Y_AXIS,
+          channels.map((c) => c.key),
+        );
+      return [...channels, ...ranges];
     },
   });
 };
@@ -788,6 +804,18 @@ export interface LinePlotProps extends FrameProps {
   /** The keys (see traceKey) of the lines of one range that do not show. */
   hiddenTraces?: Set<string>;
   /**
+   * The keys (see traceKey) of the lines of one range that the plot does not have, on
+   * any x axis. Unlike a hidden line, such a line has no legend entry.
+   */
+  excludedTraces?: Set<string>;
+  /**
+   * The tooltip group of a line on a relative x axis, by the key of the line. A line
+   * with none is a group of its own.
+   */
+  tooltipGroups?: Map<string, string>;
+  /** Called after a drop on the plot area adds channels to an axis. */
+  onChannelsDrop?: (axisKey: lineplot.YAxisKey, channels: channel.Key[]) => void;
+  /**
    * Called when the user toggles a legend entry: a stored line on an absolute x axis,
    * or a line of one range (see traceKey) on a relative axis.
    */
@@ -840,6 +868,7 @@ const legendRanges = (ranges: RangeSpec[]): BaseLegendProps["ranges"] =>
   ranges.map((r) => ({
     key: r.key,
     name: r.label ?? r.key,
+    detail: r.detail,
     color: r.color,
     zero: r.zero,
     start:
@@ -876,6 +905,9 @@ export const LinePlot = ({
   hiddenLines,
   hiddenRanges,
   hiddenTraces,
+  excludedTraces,
+  tooltipGroups,
+  onChannelsDrop,
   onLineVisibleChange,
   onRangeVisibleChange,
   onRangeColorChange,
@@ -906,7 +938,7 @@ export const LinePlot = ({
     hiddenRanges,
     hiddenTraces,
   });
-  const plotDropProps = usePlotDrop(key, editable);
+  const plotDropProps = usePlotDrop(key, editable, onChannelsDrop);
   return (
     <Frame
       ref={ref}
@@ -916,7 +948,9 @@ export const LinePlot = ({
       tracksPointer={enableTooltip || enableMeasure}
       {...rest}
     >
-      <HoverContext value={{ hover, hiddenRanges, hiddenTraces }}>
+      <HoverContext
+        value={{ hover, hiddenRanges, hiddenTraces, excludedTraces, tooltipGroups }}
+      >
         {xAxisKeys.map((xAxisKey) => (
           <XAxis
             key={xAxisKey}

@@ -98,9 +98,9 @@ export const EMBEDDED_KEY = "EMBEDDED";
 
 const LOCAL: Core = {
   key: LOCAL_KEY,
-  name: "Local",
+  name: "Central",
   host: "localhost",
-  port: 9090,
+  port: 9571,
   username: "synnax",
   password: "seldon",
   insecure: true,

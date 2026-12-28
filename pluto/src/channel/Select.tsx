@@ -21,7 +21,12 @@ import type { ReactElement, ReactNode } from "react";
 import { DELETED_TEXT, useDeleted } from "@/channel/Deleted";
 import { Folder } from "@/channel/Folder";
 import { HaulPreview } from "@/channel/HaulPreview";
-import { type ListQuery, useList, type UseListReturn } from "@/channel/queries";
+import {
+  type ListQuery,
+  useList,
+  type UseListReturn,
+  useResult,
+} from "@/channel/queries";
 import { resolveIcon } from "@/channel/resolveIcon";
 import { HAUL_TYPE } from "@/channel/types";
 import { CSS } from "@/css";
@@ -90,7 +95,14 @@ const withDefaults = <P extends { className?: string }>(
 
 const ChannelTag = (props: Select.MultipleTagProps<channel.Key>): ReactElement => {
   const deleted = useDeleted(props.itemKey);
-  return <Select.MultipleTag {...props} missing={deleted ? DELETED_TEXT : undefined} />;
+  const { data } = useResult({ key: props.itemKey, includePath: true });
+  return (
+    <Select.MultipleTag
+      {...props}
+      missing={deleted ? DELETED_TEXT : undefined}
+      detail={data != null && <Folder channel={data} />}
+    />
+  );
 };
 
 const channelTag = Component.renderProp(ChannelTag);

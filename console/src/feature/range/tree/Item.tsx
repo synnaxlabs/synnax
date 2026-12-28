@@ -29,6 +29,7 @@ import type { CSSProperties, MouseEvent, ReactElement, ReactNode } from "react";
 import { useNode } from "@/feature/range/tree/tree";
 import { CSS } from "@/platform/css";
 import { Label } from "@/platform/label";
+import { Origin } from "@/platform/origin";
 import { Range } from "@/platform/range";
 
 const [HighlightContext, useHighlight] = context.create<string | undefined>({
@@ -142,19 +143,20 @@ const LABELS: Tag.TagsProps["noun"] = { one: "label", other: "labels" };
 /** The labels of a range. Clicking them opens the label picker. */
 const Labels = ({ range, preview }: RangeProps): ReactElement | null => {
   const { update } = PLabel.useEditFor();
+  const own = range.labels.filter((key) => !Origin.isKey(key));
   if (preview)
-    return range.labels.length === 0 ? null : (
+    return own.length === 0 ? null : (
       <span className={CSS.BE("range-item", "labels")}>
         <Tag.Tags variant="text" noun={LABELS} className={CSS.BE("range-item", "tags")}>
-          <PLabel.Tags keys={range.labels} size="tiny" />
+          <PLabel.Tags keys={own} size="tiny" />
         </Tag.Tags>
       </span>
     );
   const handleChange = (next: label.Key[]): void =>
     update({
       id: ranger.resourceID(range.key),
-      added: next.filter((key) => !range.labels.includes(key)),
-      removed: range.labels.filter((key) => !next.includes(key)),
+      added: next.filter((key) => !own.includes(key)),
+      removed: own.filter((key) => !next.includes(key)),
     });
   return (
     <Field
@@ -165,7 +167,7 @@ const Labels = ({ range, preview }: RangeProps): ReactElement | null => {
     >
       <Label.SelectMultiple
         location={RIGHT_EDGE}
-        value={range.labels}
+        value={own}
         onChange={handleChange}
         triggerProps={{
           variant: "shadow",
@@ -175,6 +177,23 @@ const Labels = ({ range, preview }: RangeProps): ReactElement | null => {
         }}
       />
     </Field>
+  );
+};
+
+/** The Core that a range came from. Absent where no other Core copies its data to. */
+const From = ({ range }: { range: ranger.Range }): ReactElement | null => {
+  const all = Origin.useAll();
+  if (all.length === 0) return null;
+  const key = Origin.ofRange(range);
+  return (
+    <Text.Text
+      level="small"
+      color={9}
+      overflow="fade"
+      className={CSS.BE("range-item", "core")}
+    >
+      {all.find((c) => c.key === key)?.name}
+    </Text.Text>
   );
 };
 
@@ -355,6 +374,7 @@ const Base = ({
         preview={preview}
       />
       <Labels range={range} preview={preview} />
+      <From range={range} />
       <When range={range} />
       <Range.FavoriteButton
         range={range}

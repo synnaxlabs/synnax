@@ -37,6 +37,8 @@ export interface GroupBadge {
 export interface GroupData {
   key: string;
   name: string;
+  /** Shows under the name. */
+  detail?: string;
   data: EntriesProps["data"];
   /** The color of every entry of the group. A group with a color has a swatch. */
   color?: color.Crude;
@@ -167,7 +169,7 @@ interface GroupNameProps {
 }
 
 const GroupName = ({
-  group: { key, name, color, visible, badge },
+  group: { key, name, detail, color, visible, badge },
   onColorChange,
   onVisibleChange,
   onHoverChange,
@@ -200,15 +202,22 @@ const GroupName = ({
             onVisibleChange={onColorPickerVisibleChange}
           />
         )}
-        <Text.Text
-          level="small"
-          color={visible === false ? 7 : 10}
-          weight={500}
-          lineClamp={2}
-          className={CSS.BE("legend-name", "text")}
-        >
-          {name}
-        </Text.Text>
+        <Flex.Box y empty>
+          <Text.Text
+            level="small"
+            color={visible === false ? 7 : 10}
+            weight={500}
+            lineClamp={2}
+            className={CSS.BE("legend-name", "text")}
+          >
+            {name}
+          </Text.Text>
+          {detail != null && (
+            <Text.Text level="small" color={visible === false ? 7 : 9}>
+              {detail}
+            </Text.Text>
+          )}
+        </Flex.Box>
       </Flex.Box>
       <Flex.Box
         x

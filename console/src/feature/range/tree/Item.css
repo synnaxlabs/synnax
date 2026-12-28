@@ -103,6 +103,11 @@
     --lyra-tags-lit: 1;
 }
 
+.console-range-item__core {
+    flex-shrink: 0;
+    width: 16rem;
+}
+
 .console-range-item__when {
     flex-shrink: 0;
 }

@@ -11,7 +11,11 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import type { ReactElement } from "react";
 
 import { RangeSelect } from "@/feature/lineplot/RangeSelect";
-import { XAxisChannelSelect, YAxisChannelSelect } from "@/feature/lineplot/SelectAxis";
+import {
+  AbsentChannels,
+  XAxisChannelSelect,
+  YAxisChannelSelect,
+} from "@/feature/lineplot/SelectAxis";
 import { TimeModeSelect } from "@/feature/lineplot/TimeModeSelect";
 import { CSS } from "@/platform/css";
 
@@ -35,5 +39,6 @@ export const Data = (): ReactElement => (
     </Flex.Box>
     <YAxisChannelSelect axisKey="y1" className={FULL_ROW} />
     <YAxisChannelSelect axisKey="y2" className={FULL_ROW} />
+    <AbsentChannels />
   </div>
 );

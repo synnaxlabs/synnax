@@ -9,7 +9,7 @@
 
 import "@/feature/lineplot/LinePlot.css";
 
-import { lineplot, ranger } from "@synnaxlabs/client";
+import { type channel, lineplot, ranger } from "@synnaxlabs/client";
 import { useDebouncedCallback } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
@@ -43,6 +43,7 @@ import { Zoom } from "@/feature/lineplot/zoom";
 import { Sift } from "@/feature/sift";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
+import { Origin } from "@/platform/origin";
 import type { Panel } from "@/platform/panel";
 import { Range } from "@/platform/range";
 import { Vis } from "@/platform/vis";
@@ -399,6 +400,26 @@ const ContextMenuContent = ({
   );
 };
 
+// A channel holds nothing in the ranges of another Core. A range or a channel that was
+// made on this Core goes with all.
+const otherCores = (
+  { cores, ofRange }: Origin.PlotOrigins,
+  ofChannel: Map<channel.Key, Origin.ChannelOrigin>,
+  ranges: Base.RangeSpec[],
+  lines: Base.DerivedLine[],
+): Set<string> => {
+  if (cores.length === 0) return new Set();
+  return new Set(
+    lines.flatMap((line) => {
+      const core = ofChannel.get(line.yChannel)?.core;
+      if (core == null) return [];
+      return ranges
+        .filter(({ key }) => (ofRange.get(key) ?? core) !== core)
+        .map(({ key }) => Base.traceKey({ line: line.key, range: key }));
+    }),
+  );
+};
+
 const Internal = (): ReactElement => {
   const key = Base.useKey();
   const visible = Session.Panel.useSelectIsTabVisible();
@@ -419,6 +440,33 @@ const Internal = (): ReactElement => {
   const hidden = Visibility.inScope(Session.LinePlot.useSelectHidden(), scope);
   const isolation = Session.LinePlot.useSelectIsolation();
   const { dispatch: dispatchPlot } = Base.useDispatch();
+  const origins = Origin.useOfRanges(ranges.map((r) => r.key));
+  const ofChannel = Origin.useOfChannels(derived.map((l) => l.yChannel));
+  const excludedTraces = otherCores(origins, ofChannel, ranges, derived);
+  // The tooltip lists the values of one path together, whatever Core each came from.
+  const tooltipGroups = new Map(
+    derived.flatMap(({ key: line, yChannel }): [string, string][] => {
+      const path = ofChannel.get(yChannel)?.path;
+      return path == null ? [] : [[line, path]];
+    }),
+  );
+  // With tests of several Cores, the legend names the Core of each.
+  const named = ranges.map((r) => ({
+    ...r,
+    detail: origins.cores.length > 1 ? origins.ofRange.get(r.key) : undefined,
+  }));
+  const findSame = Origin.useFindSame(origins.cores);
+  const handleOriginError = Status.useErrorHandler();
+  const handleChannelsDrop = (axisKey: lineplot.YAxisKey, dropped: channel.Key[]) =>
+    handleOriginError(async () => {
+      const plotted = derived.map((l) => l.yChannel);
+      const same = (await findSame(dropped)).filter((k) => !plotted.includes(k));
+      if (same.length > 0)
+        dispatchPlot({
+          key,
+          actions: same.map((k) => lineplot.addChannel({ axisKey, channel: k })),
+        });
+    }, "Failed to add the channels of the other Cores");
   const hoveredRef = useRef<Base.Hovered | null>(null);
   const setVisibility = (next: Visibility.Visibility) =>
     dispatch(Session.LinePlot.setHidden({ key, ...next }));
@@ -578,7 +626,7 @@ const Internal = (): ReactElement => {
           ref={linePlotRef}
           aetherKey={key}
           editable={hasUpdatePermission}
-          ranges={ranges}
+          ranges={named}
           enableTooltip={enableTooltip}
           enableMeasure={clickMode === "measure"}
           measureMode={vis.measure.mode}
@@ -591,6 +639,9 @@ const Internal = (): ReactElement => {
           hiddenLines={new Set(hidden.lines)}
           hiddenRanges={new Set(hidden.ranges)}
           hiddenTraces={new Set(hidden.traces)}
+          excludedTraces={excludedTraces}
+          tooltipGroups={tooltipGroups}
+          onChannelsDrop={hasUpdatePermission ? handleChannelsDrop : undefined}
           onLineVisibleChange={handleLineVisibleChange}
           onRangeVisibleChange={handleRangeVisibleChange}
           onRangeColorChange={hasUpdatePermission ? handleRangeColorChange : undefined}

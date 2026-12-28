@@ -20,6 +20,11 @@
     padding: 0 1rem;
 }
 
+/* A tag with a detail has room for its name and the detail. */
+.lyra-flex.lyra-btn.lyra-tag.lyra-select-detailed-tag {
+    max-width: 56rem;
+}
+
 /* The frame gives way with its tags. Around a stepped group, it fills the container
    that sets the step. */
 .lyra-dialog__frame:has(> .lyra-tags) {
