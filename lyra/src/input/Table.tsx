@@ -192,6 +192,8 @@ const parseCell = (text: string, column: TableColumnProps): TableCell | null => 
       return null;
     case "number":
     case undefined: {
+      // Number reads blank text as 0.
+      if (text.trim() === "") return null;
       const value = Number(text);
       return isFinite(value) ? value : null;
     }

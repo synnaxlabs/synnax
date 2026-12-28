@@ -1237,6 +1237,15 @@ describe("Input.Table", () => {
       expect(marked(cell("Scaled", "1"))).toBe(false);
     });
 
+    it("should refuse a blank cell in a number column", () => {
+      render(<Stateful initial={[[1, 10]]}>{COLUMNS}</Stateful>);
+      paste(cell("Raw", "1"), "5\t\n6\t60");
+      expect(cell("Raw", "1").value).toBe("5");
+      expect(cell("Scaled", "1").value).toBe("10");
+      expect(marked(cell("Scaled", "1"))).toBe(true);
+      expect(cell("Scaled", "2").value).toBe("60");
+    });
+
     it("should name the text and the column of a refused cell in its tooltip", () => {
       render(<Stateful initial={[[1, 10]]}>{COLUMNS}</Stateful>);
       paste(cell("Raw", "1"), "5\tabc");
