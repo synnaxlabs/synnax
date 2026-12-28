@@ -1,6 +1,7 @@
 ---
 title: "Scales"
-description: "Turn a raw reading, such as volts, into a value in the unit that you use."
+description:
+  "Turn a raw reading, such as volts, into a scaled value in the unit that you use."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -12,10 +13,10 @@ import { Note } from "@/components/note";
 import { Problem } from "@/components/problem";
 export const components = mdxOverrides;
 
-A scale turns a raw reading into a value in the unit that you use. For example, it turns
-the 0.5 V to 4.5 V of a pressure transducer into 0 psi to 500 psi. A read task applies
-the scale to each sample, then writes the value to the channel. An analog output uses a
-scale backwards: the command is in psi, and the device gets the volts.
+A scale turns a raw reading into a scaled value in the unit that you use. For example,
+it turns the 0.5 V to 4.5 V of a pressure transducer into 0 psi to 500 psi. A read task
+applies the scale to each sample, then writes the scaled value to the channel. An analog
+output uses a scale backwards: the command is in psi, and the device gets the volts.
 
 Each scale is an item in the Library, so more than one task can use it. It can also hold
 the facts from the calibration sheet of a sensor: its serial number, the date of its
@@ -44,20 +45,19 @@ offset of the field first.
 
 The curve of a scale is one of four kinds:
 
-| Scale by   | Enter                                      | Past the last point                        |
-| ---------- | ------------------------------------------ | ------------------------------------------ |
-| Two points | Two readings and the value of each         | The line continues.                        |
-| Linear     | A slope and an offset                      | The line continues.                        |
-| Table      | Two or more readings and the value of each | The value stays at that of the last point. |
-| Polynomial | The coefficients, from c0 up               | The polynomial continues.                  |
+| Scale by   | Enter                                                 | Past the last point                               |
+| ---------- | ----------------------------------------------------- | ------------------------------------------------- |
+| Two points | Two raw readings and the scaled value of each         | The line continues.                               |
+| Linear     | A slope and an offset                                 | The line continues.                               |
+| Table      | Two or more raw readings and the scaled value of each | The scaled value stays at that of the last point. |
+| Polynomial | The coefficients, from c0 up                          | The polynomial continues.                         |
 
-A table draws a straight line between each pair of points, and each reading must be
-higher than the one before it. A polynomial gives
-`c0 + c1 × reading + c2 × reading² + ...`.
+A table draws a straight line between each pair of points, and each raw reading must be
+higher than the one before it. A polynomial gives `c0 + c1 × raw + c2 × raw² + ...`.
 
 To fill a table in the Console, paste two columns from a spreadsheet into it, or click
 **Load CSV** and select a file with two columns of numbers. When the file has more, the
-Console takes the first two and shows **Readings** and **Values**, where you can select
+Console takes the first two and shows **Raw** and **Scaled**, where you can select
 others. A file can have a heading on its first line, and its points can be in any order.
 
 <Divider.Divider x />
@@ -71,12 +71,12 @@ others. A file can have a heading on its first line, and its points can be in an
    click **No scale** next to the input.
 2. In **Scaling**, open **Library scale**. Select a scale, or select **New scale**.
 3. For a new scale, select the kind of curve in **Scale by** and enter the unit of the
-   value, such as `psi`.
+   scaled value, such as `psi`.
 4. Enter the numbers of the curve.
 5. Click <Icon.Play /> (**Deploy and start**).
 
 The Console saves the scale in the Library as you type. While the task runs, **Scaling**
-shows the newest value of the channel. To see the reading beside it,
+shows the newest value of the channel. To see the raw reading beside it,
 [save the raw readings](#save-raw-readings).
 
   </Fragment>
@@ -91,8 +91,8 @@ scale = client.scales.create(
     name="PT-104",
     # 0.5 V is 0 psi, and 4.5 V is 500 psi
     curve=sy.curve.map((0.5, 4.5), (0, 500)),
-    input_unit="V",
-    output_unit="psi",
+    raw_unit="V",
+    scaled_unit="psi",
 )
 
 channel = sy.labjack.AnalogReadChannel(
@@ -115,11 +115,11 @@ const scale = await client.scales.create({
   // 0.5 V is 0 psi, and 4.5 V is 500 psi
   curve: {
     type: "map",
-    preScaled: { lower: 0.5, upper: 4.5 },
+    raw: { lower: 0.5, upper: 4.5 },
     scaled: { lower: 0, upper: 500 },
   },
-  inputUnit: "V",
-  outputUnit: "psi",
+  rawUnit: "V",
+  scaledUnit: "psi",
 });
 
 const channel = {
@@ -149,8 +149,8 @@ input. An integer channel drops the fraction of each value.
 
 ## Save raw readings
 
-An input can save each reading to a second channel, before the scale changes it. Then
-you have the volts of a sensor beside its pressure, and can
+An input can save each raw reading to a second channel, before the scale changes it.
+Then you have the volts of a sensor beside its pressure, and can
 [correct old data](#correct-old-data) when a calibration was wrong.
 
 <Client.Tabs>
@@ -162,14 +162,14 @@ you have the volts of a sensor beside its pressure, and can
    has that name, the new one gets a number, such as `tank_pressure_raw_2`.
 3. Click <Icon.Play /> (**Deploy and start**).
 
-While the task runs, **Scaling** shows the newest reading and its value, such as 2.500 V
-and 250.0 psi. When you edit the scale, it also shows the value that the channel gets
-after a redeploy.
+While the task runs, **Scaling** shows the newest raw reading and its scaled value, such
+as 2.500 V and 250.0 psi. When you edit the scale, it also shows the value that the
+channel gets after a redeploy.
 
   </Fragment>
   <Fragment slot="python">
 
-Create a channel for the readings, then give its key to the input as `raw`:
+Create a channel for the raw readings, then give its key to the input as `raw`:
 
 ```python
 raw = client.channels.create(name="tank_pressure_raw", data_type="float64")
@@ -185,7 +185,7 @@ channel = sy.labjack.AnalogReadChannel(
   </Fragment>
   <Fragment slot="typescript">
 
-Create a channel for the readings, then give its key to the input as `raw`:
+Create a channel for the raw readings, then give its key to the input as `raw`:
 
 ```typescript
 const raw = await client.channels.create({
@@ -207,7 +207,8 @@ const channel = {
 
 The raw channel holds what the scale takes: the volts of an analog input, the number in
 a register, or the value of an ICD field. It does not hold the counts of a converter. A
-tare does not change it. An input with no scale can save its raw readings too.
+[tare](#tare-an-input) does not change it. An input with no scale can save its raw
+readings too.
 
 The Console gives the raw channel the data type of the input's channel, or `float64`
 when that type is an integer. In code, use a `float64` channel. If the channel of the
@@ -228,15 +229,82 @@ they were.
 
 <Divider.Divider x />
 
+## Tare an input
+
+A tare makes the present value of an input read as zero, such as the weight of an empty
+tank. The task subtracts it from each value after the scale. An input with no scale can
+have a tare too. The task must be running. The Console tares only `float32` and
+`float64` channels. The clients also tare an integer channel that you name, and the task
+rounds each value to an integer.
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. Open the read task and go to **Scaling** of the input.
+2. Click **Tare**. The Console shows the value that now reads as zero, and when you
+   tared.
+
+To tare several channels, select them in the channel list, right-click, and select
+**Tare**.
+
+  </Fragment>
+  <Fragment slot="python">
+
+Call `tare` with the keys of the channels, or with no keys for every float channel of
+the task. `clear_tare` removes the tares of the channels, or with no keys every tare:
+
+```python
+task.tare([tank_weight.key])
+task.clear_tare([tank_weight.key])
+```
+
+`client.tasks.retrieve(key=task.key).tares` holds the offset and the time of each tare.
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+Call `tare` with the keys of the channels, or with no keys for every float channel of
+the task. `clearTare` removes the tares of the channels, or with no keys every tare:
+
+```typescript
+await task.tare([tankWeight.key]);
+await task.clearTare([tankWeight.key]);
+```
+
+`(await client.tasks.retrieve({ key: task.key })).tares` holds the offset and the time
+of each tare.
+
+  </Fragment>
+</Client.Tabs>
+
+MQTT and Kafka read tasks have no tare.
+
+The Core saves the tare with the task, so it stays when you stop or redeploy the task,
+and when the Driver restarts. It ends when you do one of these things:
+
+- Clear the tare.
+- Tare again. The new tare replaces the old one.
+- Redeploy after you change how the task gets the value: the settings of the input, such
+  as its port or its units, the curve of its scale, the ICD field that it reads, or the
+  request that asks for it. The old tare is not correct for the new values, so the task
+  removes it, and shows the warning "Tare cleared" while it runs.
+- Redeploy after you disable or remove the input.
+
+A copy or an export of the task has no tares. If the Core refuses a tare, or the input
+sends no value for two minutes, the Console shows an error, and the old tare continues.
+If the error says that the Core did not answer, tare again.
+
+<Divider.Divider x />
+
 ## Scale an output
 
-An output takes the same scale, used backwards. Make the scale as for an input: the
-reading is the signal of the port, such as volts, and the value is the command, such as
-psi. Then select it in **Scaling** of the output. In a LabJack write task, click **No
-scale** next to the output. In code, set `scale` on the channel, as for an input.
+An output takes the same scale, used backwards. Make the scale as for an input: raw is
+the signal of the port, such as volts, and scaled is the command, such as psi. Then
+select it in **Scaling** of the output. In a LabJack write task, click **No scale** next
+to the output. In code, set `scale` on the channel, as for an input.
 
-The state channel holds the command, in the unit of the value. The task skips a command
-that needs a signal outside the range of the output, and shows the warning "Skipped
+The state channel holds the command, in the scaled unit. The task skips a command that
+needs a signal outside the range of the output, and shows the warning "Skipped
 out-of-range command".
 
 Over the range of the output, the curve must only rise or only fall. Otherwise one
@@ -266,8 +334,8 @@ from datetime import date
 scale = client.scales.create(
     name="PT-104",
     curve=sy.curve.map((0.5, 4.5), (0, 500)),
-    input_unit="V",
-    output_unit="psi",
+    raw_unit="V",
+    scaled_unit="psi",
     serial_number="4471823",
     calibrated=date(2026, 9, 22),
     due=date(2027, 9, 22),
@@ -286,11 +354,11 @@ const scale = await client.scales.create({
   name: "PT-104",
   curve: {
     type: "map",
-    preScaled: { lower: 0.5, upper: 4.5 },
+    raw: { lower: 0.5, upper: 4.5 },
     scaled: { lower: 0, upper: 500 },
   },
-  inputUnit: "V",
-  outputUnit: "psi",
+  rawUnit: "V",
+  scaledUnit: "psi",
   serialNumber: "4471823",
   // A date is midnight UTC of its day
   calibrated: new TimeStamp("2026-09-22"),
@@ -356,8 +424,8 @@ of a client names one. Pick another scale in each task, then delete the scale.
 | --------------- | ------- | ------------------------------------------------------------------------------- |
 | `name`          |         | Two scales of a project cannot have the same name.                              |
 | `curve`         |         | See [curves](#curves). Its `type` is `linear`, `map`, `table`, or `polynomial`. |
-| `input_unit`    | `""`    | The unit of the reading, such as `V`.                                           |
-| `output_unit`   | `""`    | The unit of the value, such as `psi`.                                           |
+| `raw_unit`      | `""`    | The unit of the raw reading, such as `V`.                                       |
+| `scaled_unit`   | `""`    | The unit of the scaled value, such as `psi`.                                    |
 | `serial_number` | `""`    | The serial number of the sensor.                                                |
 | `calibrated`    |         | The day of the calibration. Unset, the scale has no date.                       |
 | `due`           |         | The day the next calibration is due. Unset, no warning shows.                   |
@@ -377,8 +445,8 @@ input reads volts, but its scale takes `mA`.
 </Problem.Cause>
 <Problem.Fix>
 
-Select a scale for the unit of the input or output, or correct the unit of the reading
-on the **Scales** page of the Library.
+Select a scale for the unit of the input or output, or correct the raw unit on the
+**Scales** page of the Library.
 
 </Problem.Fix>
 </Problem.Item>

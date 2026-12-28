@@ -24,7 +24,10 @@ from synnax.telem import CrudeRate, Rate
 
 
 class ReadTask(
-    task.StarterStopperMixin, task.JSONConfigMixin[ReadConfig], task.Protocol
+    task.StarterStopperMixin,
+    task.TareMixin,
+    task.JSONConfigMixin[ReadConfig],
+    task.Protocol,
 ):
     """A read task for sampling the tags of an Allen-Bradley ControlLogix or
     CompactLogix controller and writing the data to a Synnax cluster. For detailed

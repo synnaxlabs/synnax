@@ -179,6 +179,7 @@ func (c *core) replace(r *log.Replace) error {
 	old.dur.pointers, old.dur.span = Pointers{}, noSpan()
 	ch := c.channels[s.key]
 	// A part may hold the record of the old segment.
+	ch.tag(old, 0)
 	ch.kill(Kill{Key: s.key, Segment: r.Old, Generation: c.generation})
 	// Published Channels share the views of the key, so the swap goes in new arrays.
 	ch.split()

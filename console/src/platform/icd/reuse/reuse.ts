@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { icd } from "@synnaxlabs/client";
-import type { json, payload } from "@synnaxlabs/x";
+import { type json, payload } from "@synnaxlabs/x";
 
 import { fillsOnRead } from "@/platform/icd/read";
 import { meets } from "@/platform/icd/route";
@@ -65,8 +65,6 @@ export interface Fit {
   missing: string[];
 }
 
-const NUMBERS: readonly payload.Kind[] = ["float", "integer", "unsigned"];
-
 /** @returns whether field holds the values at pointer. */
 export const covers = (field: icd.JSONField, pointer: string): boolean =>
   field.pointer === pointer ||
@@ -80,7 +78,7 @@ export const reads = (field: icd.JSONField, sampled: Field): boolean => {
     case "string":
       return sampled.type === "string";
     case "float":
-      return NUMBERS.includes(sampled.kind);
+      return payload.isNumber(sampled.kind);
     case "integer":
       return sampled.kind === "integer" || sampled.kind === "unsigned";
     case "timestamp":
