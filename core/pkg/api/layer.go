@@ -460,6 +460,7 @@ type Transport struct {
 
 	// GIT UNIT
 	GitUnitRetrieve freighter.UnaryServer[unit.RetrieveRequest, unit.RetrieveResponse]
+	GitPush         freighter.UnaryServer[unit.PushRequest, unit.PushResponse]
 
 	// SIFT ENVIRONMENT
 	SiftEnvironmentCreate freighter.UnaryServer[
@@ -1053,6 +1054,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.GitRemoteDispatch,
 		t.GitRemoteDelete,
 		t.GitUnitRetrieve,
+		t.GitPush,
 
 		// SIFT ENVIRONMENT
 		t.SiftEnvironmentCreate,
@@ -1605,6 +1607,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.GitUnitRetrieve,
 		l.GitUnit.RetrieveHandler(l.binder),
 	)
+	t.GitPush.BindHandler(l.GitUnit.PushHandler(l.binder))
 
 	// SIFT ENVIRONMENT
 	bind.Create(
@@ -2133,7 +2136,8 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.GitUnit, err = unit.NewService(unit.ServiceConfig{
-		Unit: cfg.Service.GitUnit,
+		Unit:   cfg.Service.GitUnit,
+		Remote: cfg.Service.GitRemote,
 	}); err != nil {
 		return nil, err
 	}

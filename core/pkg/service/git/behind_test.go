@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
 	"github.com/synnaxlabs/x/query"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 // content is the text of each file of a commit, by its path.
@@ -314,4 +315,57 @@ var _ = Describe("Behind", func() {
 			Commit: held, Path: "projects/bf_03",
 		})).Error().To(MatchError(context.Canceled))
 	})
+})
+
+var _ = Describe("Version", func() {
+	tryVersion := func(ctx context.Context, f git.Folder) (git.Hash, error) {
+		return svc.NewReader(db).Version(ctx, f)
+	}
+	version := func(ctx context.Context, files content, path string) git.Hash {
+		GinkgoHelper()
+		return MustSucceed(tryVersion(ctx, git.Folder{
+			Commit: storeMerge(ctx, files),
+			Path:   path,
+			Ignore: func(name string, isFolder bool) bool {
+				return name == "README.md" && !isFolder
+			},
+		}))
+	}
+
+	It("Should be the same for the same files", func(ctx SpecContext) {
+		held := version(ctx, content{"p/a.json": "1", "b.json": "1"}, "p")
+		Expect(held).ToNot(BeEmpty())
+		Expect(version(ctx, content{
+			"q/a.json": "1", "q/README.md": "About", "b.json": "2",
+		}, "q")).To(Equal(held))
+		Expect(version(ctx, content{"p/a.json": "2"}, "p")).ToNot(Equal(held))
+		Expect(version(ctx, content{"p/a/a.json": "1"}, "p")).ToNot(Equal(held))
+	})
+
+	DescribeTable("Should be empty for no files",
+		func(ctx SpecContext, files content, path string) {
+			Expect(version(ctx, files, path)).To(BeEmpty())
+		},
+		Entry("no folder", content{"a.json": "1"}, "p"),
+		Entry("a file in place of the folder", content{"p": "1"}, "p"),
+		Entry("only files that do not count", content{"README.md": "About"}, ""),
+		Entry("an empty commit", content{}, ""),
+	)
+
+	It("Should refuse a commit that the repository lacks", func(ctx SpecContext) {
+		Expect(tryVersion(ctx, git.Folder{Commit: unknown})).Error().
+			To(MatchError(query.ErrNotFound))
+	})
+
+	It(
+		"Should refuse a commit whose folders did not arrive yet",
+		func(ctx SpecContext) {
+			commit := storeCommit(ctx, unknown, "Change the stand")
+			Expect(tryVersion(ctx, git.Folder{Commit: commit, Path: "p"})).Error().
+				To(SatisfyAll(
+					MatchError(query.ErrNotFound),
+					MatchError(ContainSubstring("folder of "+commit)),
+				))
+		},
+	)
 })
