@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, type timer, TimeSpan } from "@synnaxlabs/x";
+import { id, sleep, type timer, TimeSpan } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 
 import { DisconnectedError } from "@/index";
@@ -18,12 +18,13 @@ import { task } from "@/task";
 const RACK = 65537;
 const rackOf: task.RackOf = () => RACK;
 
-type State = "starting" | "running" | "failing" | "down";
+type State = "starting" | "running" | "failing" | "outdated" | "down";
 
 const VARIANTS: Record<State, status.Variant> = {
   starting: "loading",
   running: "success",
   failing: "error",
+  outdated: "error",
   down: "warning",
 };
 
@@ -32,8 +33,8 @@ const createRackStatus = (state: State, key: rack.Key = RACK): status.Status =>
     owner: rack.resourceID(key),
     name: "Rack Status",
     variant: VARIANTS[state],
-    message: state,
-    details: { running: state === "running" || state === "failing" },
+    message: state === "outdated" ? "Driver needs an update" : state,
+    details: { running: state !== "starting" && state !== "down" },
   });
 
 const createCommand = (key: task.Key, type: string = "start"): task.Command => ({
@@ -173,7 +174,17 @@ describe("StartHolds", () => {
     const { wait, hasEnded } = await holdStart(h);
     h.set("down");
     h.set("running", RACK + 1);
-    await Promise.resolve();
+    await sleep.sleep(TimeSpan.milliseconds(1));
+    expect(hasEnded()).toBe(false);
+    h.set("running");
+    await wait;
+  });
+
+  it("should hold while the Driver needs an update", async () => {
+    const h = createHolds("starting");
+    const { wait, hasEnded } = await holdStart(h);
+    h.set("outdated");
+    await sleep.sleep(TimeSpan.milliseconds(1));
     expect(hasEnded()).toBe(false);
     h.set("running");
     await wait;

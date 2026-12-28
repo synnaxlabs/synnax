@@ -1645,8 +1645,8 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
       rackRes.data.owner != null &&
       rackOwners.has(resource.idToString(rackRes.data.owner))
     ) {
-      // A down Driver never replies, so its rack's problem ends the wait. A Driver that
-      // runs with an error still replies.
+      // A Driver that takes no commands never replies, so its rack's problem ends the
+      // wait. Most errors of a Driver that runs leave it able to reply.
       if (!takesCommands(rackRes.data)) reject(status.toError(rackRes.data));
       return;
     }

@@ -39,8 +39,13 @@ export class StartSupersededError
 /** The longest time from the call of a start to its send. */
 export const START_HOLD_LIMIT = TimeSpan.seconds(5);
 
+// A Driver whose Core moved to another minor keeps its tasks running, so its status has
+// no other mark, but it reads no command until it restarts.
+const NEEDS_UPDATE_MESSAGE = "Driver needs an update";
+
 /** @returns whether the Driver that wrote the status of a rack takes commands. */
-export const takesCommands = ({ details }: rack.Status): boolean => details.running;
+export const takesCommands = ({ details, message }: rack.Status): boolean =>
+  details.running && message !== NEEDS_UPDATE_MESSAGE;
 
 /**
  * @returns whether the status is that of a rack whose Driver is starting. Such a Driver

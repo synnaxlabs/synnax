@@ -1686,6 +1686,28 @@ describe("Task", async () => {
       expect(await wait).toMatchObject({ message: "Scanned" });
     });
 
+    it("should end the wait when the Driver needs an update", async () => {
+      const outdated = await createRunningRack(client);
+      const { t } = await createAlert(outdated, "outdated");
+      const streamer = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
+      onTestFinished(() => streamer.close());
+      const wait = t.executeCommandSync({ type: "scan", timeout: TimeSpan.seconds(3) });
+      const ended = expect(wait).rejects.toMatchObject({
+        message: "Driver needs an update",
+      });
+      await readCommand(streamer, t.key);
+      // The tasks of this Driver run on, so its status says that it runs.
+      await writer.statuses.set({
+        owner: rack.resourceID(outdated.key),
+        name: "Rack Status",
+        variant: "error",
+        message: "Driver needs an update",
+        time: TimeStamp.now(),
+        details: { running: true },
+      });
+      await ended;
+    });
+
     it("should return no replies for an empty batch", async () => {
       const wait = client.tasks.executeCommandSync({
         commands: [],
