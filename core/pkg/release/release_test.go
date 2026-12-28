@@ -14,20 +14,24 @@ import (
 	"context"
 	"crypto/mldsa"
 	"encoding/base64"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"testing/iotest"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/release"
 	"github.com/synnaxlabs/synnax/pkg/release/testutil"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var file = release.File{
@@ -73,6 +77,62 @@ var _ = DescribeTable(
 		"synnax-driver-v0.61.0-windows.exe",
 	),
 )
+
+var _ = Describe("ParseName", func() {
+	DescribeTable(
+		"Should return the File of a name",
+		func(name string, product release.Product, v string, p release.Platform) {
+			Expect(release.ParseName(name)).To(Equal(
+				release.File{Product: product, Version: v, Platform: p},
+			))
+		},
+		Entry(nil, "synnax-v0.64.0-linux", release.Core, "0.64.0", release.Linux),
+		Entry(
+			nil,
+			"synnax-v0.64.0-windows.exe",
+			release.Core,
+			"0.64.0",
+			release.Windows,
+		),
+		Entry(
+			nil,
+			"synnax-driver-v0.64.0-macos",
+			release.Driver,
+			"0.64.0",
+			release.MacOS,
+		),
+		Entry(
+			nil,
+			"synnax-driver-v0.64.0-nilinuxrt",
+			release.Driver,
+			"0.64.0",
+			release.NILinuxRT,
+		),
+		Entry(
+			nil,
+			"synnax-driver-v0.64.0-rc.2-linux",
+			release.Driver,
+			"0.64.0-rc.2",
+			release.Linux,
+		),
+	)
+
+	DescribeTable("Should return ErrName for another name", func(name string) {
+		Expect(release.ParseName(name)).Error().To(SatisfyAll(
+			MatchError(release.ErrName),
+			MatchError(validate.ErrValidation),
+		))
+	},
+		Entry("empty", ""),
+		Entry("another product", "synnax-console-v0.64.0-linux"),
+		Entry("another platform", "synnax-driver-v0.64.0-solaris"),
+		Entry("no version", "synnax-driver-v-linux"),
+		Entry("a version that is not one", "synnax-driver-v0.64-linux"),
+		Entry("a folder above", "synnax-driver-v../0.64.0-linux"),
+		Entry("a signature", "synnax-driver-v0.64.0-linux.ed25519"),
+		Entry("Windows without its extension", "synnax-driver-v0.64.0-windows"),
+	)
+})
 
 var _ = Describe("Config", func() {
 	It("Should accept the default config", func() {
@@ -363,6 +423,107 @@ var _ = Describe("Download", func() {
 	It("Should return the error of an invalid config", func(ctx SpecContext) {
 		cfg.Ed25519Keys = map[string]string{"1": "not a key"}
 		Expect(download(ctx)).To(MatchError(ContainSubstring("ed25519_keys")))
+	})
+
+	Describe("DownloadSigned", func() {
+		It("Should write the file and its signatures", func(ctx SpecContext) {
+			publish([]byte("core"))
+			Expect(release.DownloadSigned(ctx, cfg, file, dst)).To(Succeed())
+			for _, ext := range []string{"", release.Ed25519Ext, release.MLDSAExt} {
+				source := filepath.Join(files, "core", "v0.61.0", name+ext)
+				Expect(os.ReadFile(filepath.Clean(dst + ext))).
+					To(Equal(MustSucceed(os.ReadFile(filepath.Clean(source)))))
+			}
+		})
+
+		It("Should leave no file when a signature fails", func(ctx SpecContext) {
+			publish([]byte("core"))
+			write(name, []byte("changed"))
+			Expect(release.DownloadSigned(ctx, cfg, file, dst)).
+				To(MatchError(release.ErrSignature))
+			for _, ext := range []string{"", release.Ed25519Ext, release.MLDSAExt} {
+				Expect(dst + ext).ToNot(BeAnExistingFile())
+			}
+		})
+
+		It("Should leave no file when it cannot write a signature",
+			func(ctx SpecContext) {
+				publish([]byte("core"))
+				Expect(os.MkdirAll(dst+release.MLDSAExt, 0o755)).To(Succeed())
+				Expect(release.DownloadSigned(ctx, cfg, file, dst)).
+					To(MatchError(ContainSubstring(release.MLDSAExt)))
+				Expect(dst).ToNot(BeAnExistingFile())
+				Expect(dst + release.Ed25519Ext).ToNot(BeAnExistingFile())
+			})
+	})
+
+	Describe("Write", func() {
+		var binary, ed25519Sig, mldsaSig []byte
+		BeforeEach(func() {
+			binary = []byte("core")
+			ed25519Sig = signer.SignEd25519("1", name, "0.61.0", binary)
+			mldsaSig = signer.SignMLDSA("1", name, "0.61.0", binary)
+		})
+
+		writeTo := func(dst string) error {
+			return release.Write(cfg, file, release.Files{
+				Binary:  bytes.NewReader(binary),
+				Ed25519: bytes.NewReader(ed25519Sig),
+				MLDSA:   bytes.NewReader(mldsaSig),
+			}, dst)
+		}
+		expectNoFiles := func() {
+			GinkgoHelper()
+			for _, ext := range []string{"", release.Ed25519Ext, release.MLDSAExt} {
+				Expect(dst + ext).ToNot(BeAnExistingFile())
+			}
+		}
+
+		It("Should write files that match", func() {
+			Expect(writeTo(dst)).To(Succeed())
+			Expect(os.ReadFile(filepath.Clean(dst))).To(Equal(binary))
+			Expect(os.ReadFile(filepath.Clean(dst + release.Ed25519Ext))).
+				To(Equal(ed25519Sig))
+			Expect(os.ReadFile(filepath.Clean(dst + release.MLDSAExt))).
+				To(Equal(mldsaSig))
+		})
+
+		DescribeTable("Should leave no file of a set that does not match",
+			func(change func(), message string) {
+				change()
+				Expect(writeTo(dst)).To(SatisfyAll(
+					MatchError(release.ErrSignature),
+					MatchError(ContainSubstring(name+message)),
+				))
+				expectNoFiles()
+			},
+			Entry("a changed binary", func() { binary = []byte("changed") }, ""),
+			Entry("an empty Ed25519 signature", func() { ed25519Sig = nil }, ""),
+			Entry("an empty ML-DSA signature", func() { mldsaSig = nil }, ""),
+			Entry("an Ed25519 signature that is too large", func() {
+				ed25519Sig = make([]byte, 64<<10)
+			}, ".ed25519 is larger than"),
+			Entry("an ML-DSA signature that is too large", func() {
+				mldsaSig = make([]byte, 64<<10)
+			}, ".mldsa is larger than"),
+		)
+
+		It("Should leave no file when it cannot read the binary", func() {
+			failed := errors.New("disk failed")
+			Expect(release.Write(cfg, file, release.Files{
+				Binary: io.MultiReader(
+					bytes.NewReader(binary), iotest.ErrReader(failed),
+				),
+				Ed25519: bytes.NewReader(ed25519Sig),
+				MLDSA:   bytes.NewReader(mldsaSig),
+			}, dst)).To(MatchError(failed))
+			expectNoFiles()
+		})
+
+		It("Should return the error of a folder that does not exist", func() {
+			Expect(writeTo(filepath.Join(dst, "file"))).
+				To(MatchError(os.ErrNotExist))
+		})
 	})
 
 	Describe("Stall", func() {

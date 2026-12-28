@@ -36,6 +36,7 @@ const (
 	FlagUsername            = "username"
 	FlagPassword            = "password"
 	FlagNoDriver            = "no-driver"
+	FlagNoDriverDownload    = "no-driver-download"
 	FlagSlowConsumerTimeout = "slow-consumer-timeout"
 	FlagStreamPartSize      = "stream-part-size"
 	FlagSessionIdleTimeout  = "session-idle-timeout"
@@ -128,6 +129,12 @@ func AddFlags(cmd *cobra.Command) {
 		"Automatically generate self-signed certificates",
 	)
 	cmd.Flags().Bool(FlagNoDriver, false, "Disable the embedded Driver")
+	cmd.Flags().Bool(
+		FlagNoDriverDownload,
+		false,
+		"Never download the Driver release that the Core gives to its Drivers. Add it "+
+			"with synnax driver add",
+	)
 	cmd.Flags().Bool(
 		FlagNoUpdateBackup,
 		false,

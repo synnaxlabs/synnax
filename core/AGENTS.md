@@ -34,7 +34,8 @@ Supporting packages outside the stack:
 - `server/` — splits the traffic of each listener between gRPC, HTTP, and redirect
   branches (`branch.go`).
 - `security/` — TLS/cert provider (secure + insecure modes).
-- `driver/` — embeds and manages the C++ driver binary lifecycle.
+- `driver/` — embeds and manages the C++ driver binary lifecycle, and serves Driver
+  releases.
 - `console/` — serves the Console web build and the desktop update manifest.
 - `release/` — downloads release files and checks their signatures.
 - `version/` — build version stamping.
