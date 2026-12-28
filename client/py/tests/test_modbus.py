@@ -19,6 +19,7 @@ from freighter import Middleware, UnaryClient
 from freighter.transport import RQ, RS
 from tests.channel import create_stored
 from tests.json_value import arr, obj
+from tests.parse import assert_parsed
 from tests.task_targets import TaskTargets
 from tests.user import create_user_client
 from x import net
@@ -210,9 +211,7 @@ class TestModbusReadTask:
         """Test that ReadConfig can parse various channel configurations."""
         input_data = test_data["data"]
         config = sy.modbus.ReadConfig.model_validate(input_data)
-        assert [ch.type for ch in config.channels] == [
-            ch["type"] for ch in input_data["channels"]
-        ]
+        assert_parsed(config, input_data["channels"])
 
     @pytest.mark.parametrize("task", [sy.modbus.ReadTask(), sy.modbus.WriteTask()])
     def test_write_bindings_requires_server(
@@ -493,9 +492,7 @@ class TestModbusWriteTask:
         """Test that WriteConfig can parse various channel configurations."""
         input_data = test_data["data"]
         config = sy.modbus.WriteConfig.model_validate(input_data)
-        assert [ch.type for ch in config.channels] == [
-            ch["type"] for ch in input_data["channels"]
-        ]
+        assert_parsed(config, input_data["channels"])
 
     def test_write_task_disabled_channels(self) -> None:
         """Test that disabled channels are handled correctly."""

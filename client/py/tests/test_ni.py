@@ -15,6 +15,7 @@ import pytest
 from pydantic import ValidationError
 
 import synnax as sy
+from tests.parse import assert_parsed
 from x import spatial
 from x.testutil import untyped
 
@@ -29,7 +30,7 @@ class TestNITask:
             "channels": [
                 {
                     "name": "",
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
+                    "device": "474503cf-49fd-11ef-80e5-91c59e7c9645",
                     "key": "k09AWoiyLxN",
                     "type": "ai_voltage",
                     "terminal_config": "Cfg_Default",
@@ -37,12 +38,11 @@ class TestNITask:
                     "port": 0,
                     "disabled": False,
                     "range": {"lower": 0, "upper": 1},
-                    "units": "Volts",
                     "custom_scale": {"type": "none"},
                 },
                 {
                     "name": "",
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
+                    "device": "474503cf-49fd-11ef-80e5-91c59e7c9645",
                     "key": "Ar7iVF6Tjzf",
                     "type": "ai_thermocouple",
                     "channel": 1048583,
@@ -55,7 +55,7 @@ class TestNITask:
                 },
                 {
                     "name": "",
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
+                    "device": "474503cf-49fd-11ef-80e5-91c59e7c9645",
                     "key": "3zRNCIt6H0A",
                     "channel": 1048584,
                     "type": "ai_rtd",
@@ -71,14 +71,13 @@ class TestNITask:
                 },
                 {
                     "name": "",
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
+                    "device": "474503cf-49fd-11ef-80e5-91c59e7c9645",
                     "key": "2dYSMHhZHtt",
                     "type": "ai_pressure_bridge_two_point_lin",
                     "channel": 1048585,
                     "port": 3,
                     "disabled": False,
                     "range": {"lower": 0, "upper": 1},
-                    "terminal_config": "Cfg_Default",
                     "units": "PoundsPerSquareInch",
                     "bridge_config": "FullBridge",
                     "voltage_excit_source": "Internal",
@@ -94,7 +93,7 @@ class TestNITask:
                 },
                 {
                     "name": "",
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
+                    "device": "474503cf-49fd-11ef-80e5-91c59e7c9645",
                     "key": "h6aNsbt9iXo",
                     "type": "ai_accel",
                     "channel": 1048586,
@@ -111,7 +110,7 @@ class TestNITask:
                 },
                 {
                     "name": "",
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
+                    "device": "474503cf-49fd-11ef-80e5-91c59e7c9645",
                     "key": "88xDWnrIF90",
                     "type": "ai_bridge",
                     "units": "mVoltsPerVolt",
@@ -119,7 +118,6 @@ class TestNITask:
                     "port": 5,
                     "disabled": False,
                     "range": {"lower": 0, "upper": 1},
-                    "terminal_config": "Cfg_Default",
                     "bridge_config": "FullBridge",
                     "voltage_excit_source": "Internal",
                     "voltage_excit_val": 0,
@@ -128,7 +126,7 @@ class TestNITask:
                 },
                 {
                     "name": "",
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
+                    "device": "474503cf-49fd-11ef-80e5-91c59e7c9645",
                     "key": "9AvgGUrtyvw",
                     "channel": 1048588,
                     "port": 6,
@@ -136,14 +134,13 @@ class TestNITask:
                     "disabled": False,
                     "range": {"lower": 0, "upper": 1},
                     "terminal_config": "Cfg_Default",
-                    "units": "Amps",
                     "shunt_resistor_loc": "Default",
                     "ext_shunt_resistor_val": 1,
                     "custom_scale": {"type": "none"},
                 },
                 {
                     "name": "",
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
+                    "device": "474503cf-49fd-11ef-80e5-91c59e7c9645",
                     "key": "fo88BkNspw0",
                     "type": "ai_force_bridge_table",
                     "channel": 1048589,
@@ -163,14 +160,13 @@ class TestNITask:
                 },
                 {
                     "name": "",
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
+                    "device": "474503cf-49fd-11ef-80e5-91c59e7c9645",
                     "key": "FN8PbpvQvBt",
                     "type": "ai_force_bridge_two_point_lin",
                     "channel": 1048590,
                     "port": 8,
                     "disabled": False,
                     "range": {"lower": 0, "upper": 1},
-                    "terminal_config": "Cfg_Default",
                     "units": "Newtons",
                     "bridge_config": "FullBridge",
                     "voltage_excit_source": "Internal",
@@ -186,7 +182,7 @@ class TestNITask:
                 },
                 {
                     "name": "",
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
+                    "device": "474503cf-49fd-11ef-80e5-91c59e7c9645",
                     "key": "s3KtqxSs6cD",
                     "type": "ai_force_iepe",
                     "channel": 1048591,
@@ -203,7 +199,7 @@ class TestNITask:
                 },
                 {
                     "name": "",
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
+                    "device": "474503cf-49fd-11ef-80e5-91c59e7c9645",
                     "key": "VNUF26p0JC2",
                     "type": "ai_microphone",
                     "channel": 1048592,
@@ -214,12 +210,11 @@ class TestNITask:
                     "max_snd_press_level": 0,
                     "current_excit_source": "Internal",
                     "current_excit_val": 0,
-                    "units": "Pascals",
                     "custom_scale": {"type": "none"},
                 },
                 {
                     "name": "",
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
+                    "device": "474503cf-49fd-11ef-80e5-91c59e7c9645",
                     "key": "9b5IgxtRYIx",
                     "type": "ai_pressure_bridge_table",
                     "channel": 1048593,
@@ -239,15 +234,13 @@ class TestNITask:
                 },
                 {
                     "name": "",
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
+                    "device": "474503cf-49fd-11ef-80e5-91c59e7c9645",
                     "key": "i6dz8FDpPwp",
                     "type": "ai_resistance",
                     "channel": 1048594,
                     "port": 12,
                     "disabled": False,
                     "range": {"lower": 0, "upper": 1},
-                    "terminal_config": "Cfg_Default",
-                    "units": "Ohms",
                     "resistance_config": "2Wire",
                     "current_excit_source": "Internal",
                     "current_excit_val": 0,
@@ -255,15 +248,13 @@ class TestNITask:
                 },
                 {
                     "name": "",
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
+                    "device": "474503cf-49fd-11ef-80e5-91c59e7c9645",
                     "key": "hfADiXS6IMR",
                     "type": "ai_strain_gauge",
                     "channel": 1048595,
                     "port": 13,
                     "disabled": False,
                     "range": {"lower": 0, "upper": 1},
-                    "terminal_config": "Cfg_Default",
-                    "units": "Strain",
                     "strain_config": "FullBridgeI",
                     "voltage_excit_source": "Internal",
                     "voltage_excit_val": 0,
@@ -276,17 +267,16 @@ class TestNITask:
                 },
                 {
                     "name": "",
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
+                    "device": "474503cf-49fd-11ef-80e5-91c59e7c9645",
                     "key": "afSn8BOZ8Nv",
                     "type": "ai_temp_builtin",
                     "channel": 1048596,
-                    "port": 14,
                     "disabled": False,
                     "units": "DegC",
                 },
                 {
                     "name": "",
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
+                    "device": "474503cf-49fd-11ef-80e5-91c59e7c9645",
                     "key": "LuzjMHtLTR9",
                     "type": "ai_torque_bridge_table",
                     "channel": 1048597,
@@ -306,7 +296,7 @@ class TestNITask:
                 },
                 {
                     "name": "",
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
+                    "device": "474503cf-49fd-11ef-80e5-91c59e7c9645",
                     "key": "IPJbBSbVf7F",
                     "type": "ai_torque_bridge_two_point_lin",
                     "channel": 1048598,
@@ -328,7 +318,7 @@ class TestNITask:
                 },
                 {
                     "name": "",
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
+                    "device": "474503cf-49fd-11ef-80e5-91c59e7c9645",
                     "key": "ZayvFgaGurP",
                     "type": "ai_velocity_iepe",
                     "channel": 1048599,
@@ -347,9 +337,7 @@ class TestNITask:
             "data_saving_disabled": False,
         }
         config = sy.ni.AnalogReadConfig.model_validate(data)
-        assert [ch.type for ch in config.channels] == [
-            ch["type"] for ch in data["channels"]
-        ]
+        assert_parsed(config, data["channels"])
 
     def test_analog_read_config_bounds_samples_per_read(self) -> None:
         """Should refuse a read that holds more than 100,000,000 samples, counting
@@ -430,7 +418,7 @@ class TestNITask:
         """Should accept channels as a tuple and store them as a list."""
         ch = sy.ni.AIVoltageChannel(
             type="ai_voltage",
-            device=UUID("474503CF-49FD-11EF-80E5-91C59E7C9645"),
+            device=UUID("474503cf-49fd-11ef-80e5-91c59e7c9645"),
             terminal_config="Cfg_Default",
             channel=1048582,
             port=0,
@@ -463,14 +451,13 @@ class TestNITask:
             "channels": [
                 {
                     "key": "AnalogOut1",
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
+                    "device": "474503cf-49fd-11ef-80e5-91c59e7c9645",
                     "type": "ao_voltage",
                     "disabled": False,
                     "cmd_channel": 1048610,
                     "state_channel": 1048611,
                     "port": 0,
                     "range": {"lower": -10.0, "upper": 10.0},
-                    "units": "Volts",
                     "custom_scale": {"type": "none"},
                 }
             ],
@@ -478,9 +465,7 @@ class TestNITask:
             "auto_start": False,
         }
         config = sy.ni.AnalogWriteConfig.model_validate(data)
-        assert [ch.type for ch in config.channels] == [
-            ch["type"] for ch in data["channels"]
-        ]
+        assert_parsed(config, data["channels"])
 
     @pytest.mark.parametrize(
         "channel",
@@ -572,7 +557,7 @@ class TestNITask:
                 "channels": [
                     {
                         "disabled": False,
-                        "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
+                        "device": "474503cf-49fd-11ef-80e5-91c59e7c9645",
                         "custom_scale": {"type": "none"},
                         **channel,
                     }
@@ -581,14 +566,14 @@ class TestNITask:
                 "auto_start": False,
             }
         )
-        assert [ch.type for ch in config.channels] == [channel["type"]]
+        assert_parsed(config, [channel])
 
     def test_parse_digital_read_task(self) -> None:
         data = {
             "channels": [
                 {
                     "key": "5DSZbDQy6a4",
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
+                    "device": "474503cf-49fd-11ef-80e5-91c59e7c9645",
                     "disabled": False,
                     "port": 0,
                     "line": 1,
@@ -608,7 +593,7 @@ class TestNITask:
             "channels": [
                 {
                     "key": "Xph3kNL7twt",
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
+                    "device": "474503cf-49fd-11ef-80e5-91c59e7c9645",
                     "disabled": False,
                     "cmd_channel": 1048605,
                     "state_channel": 1048603,
