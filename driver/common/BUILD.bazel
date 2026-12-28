@@ -204,6 +204,24 @@ cc_test(
 )
 
 cc_test(
+    name = "input_core_test",
+    srcs = ["input_core_test.cpp"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
+    deps = [
+        ":input",
+        "//client/cpp/scale/testutil",
+        "//client/cpp/testutil",
+        "//driver/errors",
+        "//x/cpp/curve",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "last_stored_test",
     srcs = ["last_stored_test.cpp"],
     tags = [
