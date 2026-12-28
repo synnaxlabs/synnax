@@ -10,6 +10,7 @@
 package remote
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"time"
@@ -101,6 +102,17 @@ func (f *fetcher) newStatus(r Remote, head git.Hash, err error) status.Status[an
 
 // describe says why a fetch failed and what to do now.
 func describe(err error) string {
+	return cmp.Or(fix(err), "The Core tries again on its own.") +
+		" The error was: " + err.Error()
+}
+
+// describeCommit says why the fetch of one commit failed and what to do now.
+func describeCommit(err error) string {
+	return cmp.Or(fix(err), "Try again later.") + " The error was: " + err.Error()
+}
+
+// fix says what a person does about err, or "" when nothing is known.
+func fix(err error) string {
 	for _, c := range []struct {
 		cause error
 		fix   string
@@ -112,6 +124,9 @@ func describe(err error) string {
 			"the address, and that the credential may read the repository."},
 		{host.ErrBranch, "The repository does not have this branch. Create it on the " +
 			"host, or set another branch on the remote."},
+		{host.ErrCommit, "The host does not give this commit. Either it no longer has " +
+			"it, or it gives only commits at the head of a branch. Push the commit to " +
+			"a branch of its own, then try again."},
 		{host.ErrHostKey, "The host has another key than the one on the remote. If " +
 			"the host got a new key, set that key on the remote. If not, do not " +
 			"connect: another computer answers for the host."},
@@ -131,10 +146,10 @@ func describe(err error) string {
 			"Core tries again on its own."},
 	} {
 		if errors.Is(err, c.cause) {
-			return c.fix + " The error was: " + err.Error()
+			return c.fix
 		}
 	}
-	return "The Core tries again on its own. The error was: " + err.Error()
+	return ""
 }
 
 // writeStatus writes next when it says something new and the Core still has r.

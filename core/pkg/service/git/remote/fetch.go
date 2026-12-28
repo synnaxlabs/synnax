@@ -212,10 +212,12 @@ func (f *fetcher) haves(ctx context.Context) ([]git.Hash, error) {
 	return haves, nil
 }
 
+// store stores the objects of p in parts. The commits go last, in one transaction, so
+// the Core never holds a commit without everything that it reaches.
 func (f *fetcher) store(ctx context.Context, p *pack.Pack) error {
 	var (
-		batch []plumbing.EncodedObject
-		size  telem.Size
+		batch, commits []plumbing.EncodedObject
+		size           telem.Size
 	)
 	write := func() error {
 		defer func() { batch, size = batch[:0], 0 }()
@@ -227,6 +229,10 @@ func (f *fetcher) store(ctx context.Context, p *pack.Pack) error {
 		if err != nil {
 			return err
 		}
+		if o.Type() == plumbing.CommitObject {
+			commits = append(commits, o)
+			continue
+		}
 		batch = append(batch, o)
 		size += telem.Size(o.Size())
 		if len(batch) < batchObjects && size < batchSize {
@@ -236,6 +242,7 @@ func (f *fetcher) store(ctx context.Context, p *pack.Pack) error {
 			return err
 		}
 	}
+	batch = append(batch, commits...)
 	return write()
 }
 

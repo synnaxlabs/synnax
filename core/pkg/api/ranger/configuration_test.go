@@ -20,9 +20,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
+	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger/configuration"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
@@ -60,6 +64,35 @@ var _ = Describe("AttachConfiguration", func() {
 				Path:    "projects/stand_3",
 			})
 		})).To(Succeed())
+	}
+	// followRepository makes the Core follow a repository until the spec ends.
+	followRepository := func(ctx SpecContext) {
+		GinkgoHelper()
+		token := secret.Secret{Variant: secret.StoredSecret{
+			Base: secret.Base{Name: uuid.New().String()},
+		}}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Secret.NewWriter(tx).Create(ctx, &token, []byte("token"))
+		})).To(Succeed())
+		followed := remote.Remote{
+			URL:    "https://127.0.0.1:9/fridge/rig.git",
+			Branch: "main",
+			Auth: remote.Auth{Variant: remote.TokenAuth{
+				TLS: tls.TLS{ServerTrust: tls.ServerTrust{
+					Variant: tls.SystemRootsServerTrust{},
+				}},
+				Username: "rig",
+				Token:    token.Base().Key,
+			}},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.GitRemote.NewWriter(tx).Create(ctx, &followed)
+		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.GitRemote.NewWriter(tx).Delete(ctx, followed.Key)
+			})).To(Succeed())
+		})
 	}
 	request := func() apiranger.AttachConfigurationRequest {
 		return apiranger.AttachConfigurationRequest{Key: r.Key}
@@ -184,6 +217,41 @@ var _ = Describe("AttachConfiguration", func() {
 		Expect(attach(AuthedCtx(ctx, u), request())).Error().
 			To(Denied(u, access.ActionUpdate, r.ResourceID()))
 		Expect(retrieveRange(ctx, r.Key).Configuration).To(BeNil())
+	})
+
+	It("Should warn of a missing commit only with retrieve on its project", func(
+		ctx SpecContext,
+	) {
+		followRepository(ctx)
+		setCommit(ctx)
+		grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
+		// With nothing prepared, the Core holds no commit.
+		attachUnprepared := func() []ranger.AttachWarning {
+			GinkgoHelper()
+			var res apiranger.AttachConfigurationResponse
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				res, err = apiSvc.AttachConfiguration(
+					AuthedCtx(ctx, u), tx, request(), configuration.Prepared{},
+				)
+				return err
+			})).To(Succeed())
+			return res.Warnings
+		}
+		Expect(attachUnprepared()).To(ConsistOf(noCommit(nil)))
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), project.ResourceID(stand3))
+		Expect(attachUnprepared()).To(ConsistOf(noCommit(nil), HaveField(
+			"Variant", SatisfyAll(
+				HaveField("Project", HaveValue(Equal(stand3))),
+				HaveField("Hash", hash),
+			),
+		)))
+	})
+
+	It("Should prepare nothing without update on the range", func(ctx SpecContext) {
+		setCommit(ctx)
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), r.ResourceID())
+		Expect(apiSvc.PrepareAttachConfiguration(AuthedCtx(ctx, u), request())).
+			Error().To(MatchError(access.ErrDenied))
 	})
 
 	It("Should refuse an attach when no unit has applied a commit", func(

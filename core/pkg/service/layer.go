@@ -1468,9 +1468,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	if l.RangeConfiguration, err = configuration.NewService(configuration.ServiceConfig{
+		DB:      cfg.Distribution.DB,
 		Ranger:  l.Ranger,
 		Project: l.Project,
 		Commit:  l.Commit,
+		Git:     l.Git,
 		Remote:  l.GitRemote,
 	}); !ok(err, nil) {
 		return nil, err

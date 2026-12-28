@@ -19,9 +19,11 @@ import (
 	"io"
 	"net"
 	nethttp "net/http"
+	"strings"
 	"time"
 
 	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/format/pktline"
 	"github.com/go-git/go-git/v5/plumbing/protocol/packp"
 	"github.com/go-git/go-git/v5/plumbing/protocol/packp/capability"
 	"github.com/go-git/go-git/v5/plumbing/protocol/packp/sideband"
@@ -40,6 +42,9 @@ var (
 	// ErrBranch is returned when the repository holds other branches than the one
 	// asked for.
 	ErrBranch = errors.Wrap(query.ErrNotFound, "the repository has no such branch")
+	// ErrCommit is returned when the host does not give the commit asked for, because
+	// it does not have it or gives only commits at the head of a branch.
+	ErrCommit = errors.Wrap(query.ErrNotFound, "the host does not give the commit")
 	// ErrUnsupported is returned when the host shows its branches but refuses the way
 	// that this package asks for a pack.
 	ErrUnsupported = errors.New("the host refused the fetch")
@@ -156,6 +161,10 @@ func explain(ctx context.Context, err error) error {
 	// This type of go-git hides its cause from errors.Is.
 	if hidden, ok := errors.AsType[*plumbing.UnexpectedError](err); ok {
 		err = hidden.Err
+	}
+	if line, ok := errors.AsType[*pktline.ErrorLine](err); ok &&
+		strings.Contains(line.Text, "not our ref") {
+		return errors.Wrap(ErrCommit, line.Text)
 	}
 	switch {
 	case errors.Is(err, transport.ErrAuthenticationRequired),
