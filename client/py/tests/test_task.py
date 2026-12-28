@@ -181,6 +181,18 @@ class TestTaskClient:
         assert task.internal
         assert client.tasks.retrieve(key=task.key).internal
 
+    def test_ignore_tares(self, client: sy.Synnax) -> None:
+        """Should create a task with no tares, since only its Driver writes them."""
+        ch = create_stored(client, sy.DataType.FLOAT64)
+        tare = sy.task.Tare(
+            channel=ch.key, offset=0.4, input="in", time=sy.TimeStamp.now()
+        )
+        task = client.tasks.create(
+            sy.Task(name=f"test {uuid4()}", type="pagerduty_alert", tares=[tare])
+        )
+        assert task.tares == []
+        assert client.tasks.retrieve(key=task.key).tares == []
+
     def test_rename(
         self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
     ) -> None:

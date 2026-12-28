@@ -256,18 +256,24 @@ deploy, a copy, and a config file do not carry it, and it never marks a task as 
   starts with none. Every write of a task reads and writes it in one Gorp transaction.
   Gorp runs one of those at a time (`OpenTx` in `gorp/gorp.go`), so an edit of a scale
   or a name cannot write old entries back.
-- A deploy reads the entries with the task and applies them from the first sample.
+- A deploy applies the entries from the first sample. It reads the task again once the
+  new instance has replaced the old one, which can store a tare during the build.
+- The Driver refuses a tare while the task is stopped, because no value comes. While it
+  runs, a tare waits two minutes for the values, then fails and names the channels that
+  sent none. The Console waits longer, so a tare that shows as failed never applies
+  later.
 - `tares` is a list with one entry for each channel, and not a map, because a map key
   cannot carry the link to its channel.
 - `input` is a hash of all that makes the value before the tare: the settings of the
-  input, such as its port, type, and units, the ICD field that it reads, and its curve.
-  The names, the raw channel, and the settings of other inputs are not in it. When a
-  deploy or a restart finds another hash, the offset has no meaning. The new instance
-  does not apply the entry, and removes it once it has replaced the old one
-  (`driver/task/manager.cpp`), so a build that fails removes nothing. The task warns
-  which channels lost their tare. An upgrade that adds a setting to an input can do this
-  too.
-- `clear_tare` removes entries. A second tare replaces the first.
+  input, such as its port, type, and units, the ICD field that it reads, the requests
+  that ask for it, and its curve. The names, the raw channel, the rate of a request, and
+  the settings of other inputs are not in it. When a deploy or a restart finds another
+  hash, the offset has no meaning. The new instance does not apply the entry, and
+  removes it once it has replaced the old one (`driver/task/manager.cpp`), so a build
+  that fails removes nothing. The task warns which channels lost their tare. An upgrade
+  that adds a setting to an input can do this too.
+- `clear_tare` removes entries, also while the task is stopped. A second tare replaces
+  the first.
 - The input shows the offset, its time, and **Clear** for as long as the entry exists. A
   schematic does not show it.
 - A deleted channel drops its entry (`on_delete detach`). A deploy drops the entry of a
@@ -367,4 +373,4 @@ scale would not clear a tare.
 | 4     | Read NI bridge sensors as a bridge and scale | `schemas/synnax`, `driver/ni`, `core/pkg/service/ni`, `client`, `console/src/feature/ni`, `site/docs`                                                                                                                                                  | 3          |
 | 5     | Scale NI and LabJack analog outputs          | `schemas/synnax`, `x/cpp/curve`, `driver/ni`, `driver/labjack`, `core/pkg/service`, `client`, `console/src/feature`, `site/docs`                                                                                                                       | 3          |
 | 6     | Save the raw reading of an input             | `schemas/synnax`, `driver/common`, `core/pkg/service`, `client`, `console/src/platform/scale`, `console/src/feature`, `site/docs`                                                                                                                      | 3          |
-| 7     | Keep a tare after a deploy or a restart      | `schemas/synnax`, `core/pkg/service/task`, `core/pkg/api/task`, `core/pkg/transport`, `client`, `driver/common`, `console/src/platform/task`, `site/docs`                                                                                              | 3          |
+| 7     | Keep a tare after a deploy or a restart      | `schemas/synnax`, `core/pkg/service/task`, `core/pkg/api/task`, `core/pkg/transport`, `client`, `pluto/src/task`, `driver`, `console/src/platform`, `console/src/feature`, `docs/agents`, `site/docs`                                                  | 3          |

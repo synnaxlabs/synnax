@@ -158,6 +158,11 @@ std::pair<Endpoints, x::errors::Error> build_endpoints(
             resources.enumerations
         );
         if (req_err) return {Endpoints{}, req_err};
+        const auto request = driver::icd::settings_of(*ic, *ep.request);
+        for (const auto &rm: ep.messages)
+            for (const auto &b: rm.bindings)
+                if (const auto in = out.inputs.find(b.channel); in != out.inputs.end())
+                    in->second.settings["request"] = request;
         const auto name = req.config.name();
         if (ep.messages.empty())
             return refuse(
@@ -375,6 +380,9 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_read(
 
     auto [endpoints, endpoints_err] = build_endpoints(*ctx->client, cfg.endpoints);
     if (endpoints_err) return {common::ConfigureResult{}, endpoints_err};
+    const auto device = cfg.device.value().to_string();
+    for (auto &input: endpoints.inputs | std::views::values)
+        input.settings["device"] = device;
 
     auto [server, server_err] = ctx->client->http.servers.retrieve(cfg.device.value());
     if (server_err) return {common::ConfigureResult{}, server_err};

@@ -90,6 +90,22 @@ Client::dispatch(const Key key, const std::vector<Action> &actions) const {
     return this->task_dispatch_client->send("/task/dispatch", req).second;
 }
 
+x::errors::Error Client::tare(
+    const Key key,
+    const std::vector<Tare> &tares,
+    const std::vector<channel::Key> &clear
+) const {
+    grpc::task::TareRequest req;
+    req.set_key(key.to_string());
+    for (const auto &tare: tares) {
+        auto [encoded, err] = tare.to_proto();
+        if (err) return err;
+        *req.add_tares() = std::move(encoded);
+    }
+    req.mutable_clear()->Add(clear.begin(), clear.end());
+    return this->task_tare_client->send("/task/tare", req).second;
+}
+
 x::errors::Error Client::del(const Key key) const {
     auto req = grpc::task::DeleteRequest();
     req.add_keys(key.to_string());

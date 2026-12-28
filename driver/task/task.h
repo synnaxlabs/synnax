@@ -89,6 +89,11 @@ public:
     /// call.
     virtual void exec(synnax::task::Command &cmd, x::breaker::Breaker &cancel) {}
 
+    /// @brief called after a deploy, once the instance that this one replaces is gone,
+    /// and before the first command. A build that fails never gets here, so a change
+    /// that only the new instance may make to the stored task goes here.
+    virtual void deployed() {}
+
     /// @brief returns true if the task refuses every start. A disabled task answers a
     /// start before exec returns, so no loading status announces its auto-start.
     [[nodiscard]] virtual bool disabled() const { return false; }

@@ -199,6 +199,41 @@ TEST(TaskTests, testDispatch) {
     ASSERT_NE(got.config_hash, t.config_hash);
 }
 
+/// @brief it should store, replace, and remove the tares of a task, and keep its
+/// config hash.
+TEST(TaskTests, testTare) {
+    const auto client = new_test_client();
+    auto r = rack::Rack{.name = "test_rack"};
+    ASSERT_NIL(client.racks.create(r));
+    auto t = alert_task();
+    ASSERT_NIL(r.tasks.create(t));
+    std::vector<Tare> tares;
+    for (int i = 0; i < 2; i++) {
+        auto ch = channel::Channel{
+            .name = make_unique_channel_name("tared"),
+            .data_type = x::telem::FLOAT64_T,
+            .is_virtual = true,
+        };
+        ASSERT_NIL(client.channels.create(ch));
+        tares.push_back({
+            .channel = ch.key,
+            .offset = 1.5,
+            .input = "a1",
+            .time = x::telem::Timestamp(100),
+        });
+    }
+    ASSERT_NIL(client.tasks.tare(t.key, tares));
+    tares[1].offset = 3;
+    ASSERT_NIL(client.tasks.tare(t.key, {tares[1]}, {tares[0].channel}));
+    const auto got = ASSERT_NIL_P(r.tasks.retrieve(t.key));
+    ASSERT_EQ(got.tares.size(), 1);
+    EXPECT_EQ(got.tares[0].channel, tares[1].channel);
+    EXPECT_EQ(got.tares[0].offset, 3);
+    EXPECT_EQ(got.tares[0].input, "a1");
+    EXPECT_EQ(got.tares[0].time, x::telem::Timestamp(100));
+    EXPECT_EQ(got.config_hash, t.config_hash);
+}
+
 /// @brief it should return a not found error when it dispatches to a task that does not
 /// exist.
 TEST(TaskTests, testDispatchNotFound) {

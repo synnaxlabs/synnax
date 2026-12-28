@@ -927,6 +927,7 @@ void Manager::execute_op(
                     std::lock_guard entry_lock{entry->mu};
                     entry->deployed_hash = tsk.config_hash;
                 }
+                entry->instance->deployed();
                 if (!op.cmd.type.empty()) {
                     auto cmd = op.cmd;
                     LOG(INFO) << "executing command " << cmd << " on task "
