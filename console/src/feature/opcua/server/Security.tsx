@@ -186,7 +186,7 @@ export const Security = ({
           />
           <PinnedThumbprint
             certificate={trust.certificate}
-            // An offer replaces the pinned certificate, so only the offer asks for trust.
+            // An offer replaces the pinned certificate, so only it asks for trust.
             unconfirmed={trust.unconfirmed && offer == null}
             onTrust={onConfirm}
           />
