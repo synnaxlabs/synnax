@@ -11,7 +11,9 @@ package session_test
 
 import (
 	"context"
+	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
@@ -29,11 +31,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/control"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
 var _ = Describe("Recorded data", func() {
@@ -41,14 +45,18 @@ var _ = Describe("Recorded data", func() {
 		ctx SpecContext,
 	) {
 		faulty := fstestutil.WrapFaultyFS(xfs.NewMem())
+		now := timetestutil.NewClock(time.Now())
 		// The clocks have keys that name no channel.
 		var clocks atomic.Uint32
 		clocks.Store(1 << 19)
 		store := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname: "data",
-			Version: "0.0.0",
-			KVFS:    vfs.NewMem(),
-			TSFS:    faulty,
+			Dirname:     "data",
+			Version:     "0.0.0",
+			KVFS:        vfs.NewMem(),
+			TSFS:        faulty,
+			LogFileSize: storagetestutil.LogFileSize,
+			PartSize:    telem.Byte,
+			Clock:       now,
 			ClockKeys: func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
 				last := clocks.Add(uint32(n))
 				return lo.RangeFrom(last-uint32(n), n), nil
@@ -70,10 +78,18 @@ var _ = Describe("Recorded data", func() {
 			ArrivalTimed:   new(true),
 			ControlSubject: control.Subject{Name: "stand"},
 		}))
-		Expect(w.Write(frame.NewUnary(
-			ch.Key(), telem.NewSeriesV[float32](1, 2),
-		))).To(BeTrue())
-		MustSucceed2(w.Commit())
+		inPart := func(name string) bool { return strings.HasSuffix(name, ".part") }
+		// Storage keeps where the newest samples are in memory. A switch of its log,
+		// at most once a day, moves that to a part on the disk.
+		Eventually(func() []xfs.FileInfo {
+			Expect(w.Write(frame.NewUnary(
+				ch.Key(), telem.NewSeriesV[float32](1, 2),
+			))).To(BeTrue())
+			MustSucceed2(w.Commit())
+			now.Advance(25 * time.Hour)
+			return MustSucceed(faulty.List("data/cesium"))
+		}).WithTimeout(10 * time.Second).
+			Should(ContainElement(HaveField("Name()", Satisfy(inPart))))
 		Expect(w.Close()).To(Succeed())
 
 		tree := session.NewTree(
@@ -97,7 +113,7 @@ var _ = Describe("Recorded data", func() {
 		read := MustSucceed(c.Applier.Read(ctx, unit))
 		tx := c.db.OpenTx()
 		defer func() { Expect(tx.Close()).To(Succeed()) }()
-		faulty.SetOptions(fstestutil.WithFailReadAt())
+		faulty.SetOptions(fstestutil.WithFailWhere(fstestutil.FaultOpReadAt, inPart))
 		defer faulty.SetOptions()
 		Expect(c.Applier.Plan(ctx, tx, read, session.UnitOptions{})).
 			Error().To(MatchError(fstestutil.ErrFault))
