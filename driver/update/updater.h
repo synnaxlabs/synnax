@@ -9,34 +9,32 @@
 
 #pragma once
 
+#include <condition_variable>
 #include <filesystem>
 #include <functional>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
 #include <utility>
 #include <vector>
 
+#include "client/cpp/rack/update/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace driver::update {
+using synnax::rack::update::Answer;
+using synnax::rack::update::Check;
+using synnax::rack::update::Failure;
+using synnax::rack::update::Request;
+
 /// @brief an install did not answer, so the new binary can be in place or not.
 inline const x::errors::Error UNKNOWN_OUTCOME = x::errors::SY.sub("driver").sub(
     "update.unknown_outcome"
 );
-
-/// @brief a request of a person to update or restart this Driver.
-struct Request {
-    /// @brief identifies the request.
-    std::string key;
-    /// @brief the release to update to. The version of this Driver restarts it.
-    std::string version;
-    /// @brief the tasks that the person agreed to stop.
-    std::vector<x::uuid::UUID> tasks;
-};
 
 /// @brief a task that runs now.
 struct RunningTask {
@@ -44,38 +42,17 @@ struct RunningTask {
     std::string name;
 };
 
-/// @brief why a request ended without an update.
-struct Failure {
-    /// @brief what failed, in one short line.
-    std::string message;
-    /// @brief the cause, and what to do now.
-    std::string description;
-};
-
-/// @brief the Driver downloads and checks the release. Its tasks go on.
-const std::string STAGE_DOWNLOADING = "downloading";
-/// @brief the Driver stops its tasks once the Core confirms the request.
-const std::string STAGE_STOPPING = "stopping";
-
-/// @brief how far the Driver is with a request.
-struct Progress {
-    /// @brief the key of the request, or empty for none.
-    std::string request;
-    /// @brief STAGE_DOWNLOADING, STAGE_STOPPING, or empty for none.
-    std::string stage;
-    /// @brief ends the request.
-    std::optional<Failure> failure;
-};
+/// @returns whether a Driver of version mine replaces itself with version core, the
+/// Driver release of its Core: it runs another minor, or an older patch or candidate of
+/// the same minor. A 0.0 version is a development build, which never updates.
+[[nodiscard]] bool outdated(const std::string &mine, const std::string &core);
 
 /// @brief what an Updater calls.
 struct Config {
-    /// @brief the release of this Driver.
-    std::string version;
-    /// @brief tells the Core the progress.
-    /// @returns the request that the Driver must do, if any.
-    std::function<
-        std::pair<std::optional<Request>, x::errors::Error>(const Progress &progress)>
-        check;
+    /// @brief what each check says of this Driver.
+    Check self;
+    /// @brief sends a check to the Core.
+    std::function<std::pair<Answer, x::errors::Error>(const Check &check)> check;
     /// @brief downloads a release, checks its signatures, and starts it once to prove
     /// that it runs here. It gives up when the breaker stops.
     /// @returns the path of the binary.
@@ -101,22 +78,42 @@ struct Config {
     x::telem::TimeSpan interval = x::telem::SECOND * 5;
 };
 
-/// @brief asks the Core for requests to update this Driver, and does them, from a
-/// thread of its own. No task stops before the new release is ready and the Core
-/// confirms that the request still stands.
+/// @brief updates this Driver from a thread of its own: when a person asks the Core for
+/// it, and at a connect to a Core with another release. No task stops before the new
+/// release is ready and the Core confirms that the request still stands.
 class Updater {
     const Config cfg;
     x::breaker::Breaker breaker;
+    /// @brief guards wake, connecting, and failure.
+    std::mutex mu;
+    std::condition_variable cv;
+    /// @brief true when the next check must not wait.
+    bool wake = false;
+    /// @brief true while connect waits.
+    bool connecting = false;
+    /// @brief the failure that connect returns.
+    std::optional<Failure> failure;
     std::thread thread;
 
     void run();
-    /// @brief does the last checks of a request, then installs and restarts.
-    /// @returns the failure that ends the request, or none when the request is done or
-    /// no longer stands.
-    std::optional<Failure>
-    finish(const Request &request, const std::optional<std::filesystem::path> &binary);
-    /// @returns the failure when a task runs that the person did not agree to stop.
-    [[nodiscard]] std::optional<Failure> check_tasks(const Request &request) const;
+    /// @brief waits for the time of the next check.
+    void wait();
+    [[nodiscard]] bool is_connecting();
+    /// @brief lets connect return with failure.
+    void end_connect(std::optional<Failure> failure);
+    /// @brief does the last checks of an update, then installs and restarts.
+    /// @param request the request of a person, or nullopt for an update at a connect.
+    /// @param binary the new release, or nullopt for a restart.
+    /// @returns the failure that ends the update, or nullopt when the Driver restarts
+    /// or the request no longer stands.
+    std::optional<Failure> finish(
+        const std::optional<Request> &request,
+        const std::string &version,
+        const std::optional<std::filesystem::path> &binary
+    );
+    /// @returns the failure when a task runs that is not in agreed.
+    [[nodiscard]] std::optional<Failure>
+    check_tasks(const std::vector<x::uuid::UUID> &agreed) const;
 
 public:
     /// @brief starts the updater.
@@ -126,7 +123,13 @@ public:
     Updater(const Updater &) = delete;
     Updater &operator=(const Updater &) = delete;
 
-    /// @brief stops the updater, and gives up a request in progress. Idempotent.
+    /// @brief updates this Driver when no task runs and it is outdated. Call it at each
+    /// connect to the Core, before any task starts. It returns once the Driver can go
+    /// on with its version, or once breaker stops, as it does when the Driver restarts.
+    /// @returns why the update failed, or nullopt when there was none.
+    [[nodiscard]] std::optional<Failure> connect(x::breaker::Breaker &breaker);
+
+    /// @brief stops the updater, and gives up an update in progress. Idempotent.
     void stop();
 };
 }

@@ -106,13 +106,17 @@ void configure_state(const Config &config, FactoryList &factories) {
         return;
     }
     const auto message = mismatch_message(*config.incompatible_core_version);
-    LOG(ERROR) << message << ". " << MISMATCH_DESCRIPTION;
+    std::string description = MISMATCH_DESCRIPTION;
+    if (const auto &failure = config.update_failure; failure.has_value())
+        description = failure->message + ": " + failure->description + " " +
+                      description;
+    LOG(ERROR) << message << ". " << description;
     factories.push_back(
         std::make_unique<status::Factory>(
             status::Health{
                 .variant = synnax::status::VARIANT_ERROR,
                 .message = message,
-                .description = MISMATCH_DESCRIPTION,
+                .description = description,
             },
             std::vector<std::shared_ptr<status::Alert>>{},
             std::vector{config.outbox_lost_alert},

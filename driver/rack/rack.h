@@ -65,6 +65,8 @@
 #include "driver/task/task.h"
 #include "driver/tcp/tcp.h"
 #include "driver/udp/udp.h"
+#include "driver/update/prepare.h"
+#include "driver/update/updater.h"
 #include "driver/websocket/websocket.h"
 
 namespace driver::rack {
@@ -80,6 +82,11 @@ inline const x::errors::Error CORE_CHANGED = x::errors::SY.sub("driver").sub(
 /// compatible Core.
 inline const x::errors::Error NEEDS_UPDATE = x::errors::SY.sub("driver").sub(
     "needs_update"
+);
+
+/// @brief the Driver stops, and its service starts it again.
+inline const x::errors::Error RESTARTING = x::errors::SY.sub("driver").sub(
+    "restarting"
 );
 
 /// @brief the message of the rack status while the Core runs another minor.
@@ -368,6 +375,9 @@ struct Config {
     /// @brief the version of the Core when it runs another minor than this Driver. The
     /// Driver then starts no tasks. Set by load_remote.
     std::optional<std::string> incompatible_core_version;
+    /// @brief why the Driver could not update itself to the release of the Core, if it
+    /// tried. Set by Rack::run.
+    std::optional<update::Failure> update_failure;
     /// @brief the error that kept the outbox from opening, from outbox_failure. The
     /// rack status reports it. Set by Rack::run.
     x::errors::Error outbox_err;
@@ -418,12 +428,16 @@ struct Config {
         return std::make_shared<synnax::Synnax>(this->connection, middleware, login);
     }
 
-    /// @brief whether the Driver sends its log lines to the Core. An embedded Driver
-    /// writes to the log of its Core instead, and the Core takes lines only from a
-    /// login with an API key.
-    [[nodiscard]] bool sends_log() const {
+    /// @brief whether the Driver logs in to the Core as its rack: a standalone Driver
+    /// with an API key. Only then does it send its log lines and take updates. An
+    /// embedded Driver uses the log and the release of its Core.
+    [[nodiscard]] bool logs_in_as_rack() const {
         return !this->rack.embedded && !this->connection.api_key.empty();
     }
+
+    /// @brief returns where the Driver downloads its releases: the Core of the
+    /// connection, checked against the same certificates.
+    [[nodiscard]] std::pair<update::Source, x::errors::Error> update_source() const;
 
     /// @brief returns true if the integration with the given name is enabled.
     [[nodiscard]] bool integration_enabled(const std::string &i) const;
@@ -821,7 +835,7 @@ std::shared_ptr<spool::Spool> open_spool(const Config &cfg);
 /// of tasks that are assigned to it.
 class Rack {
     std::thread run_thread;
-    /// @brief guards task_manager, tasks_stopped, and ended.
+    /// @brief guards task_manager, tasks_stopped, ended, and run_err.
     std::mutex mu;
     /// @brief notified when tasks_stopped or ended changes.
     std::condition_variable cv;
@@ -862,6 +876,17 @@ class Rack {
         bool reconnecting = false,
         bool expired = false
     );
+
+    /// @brief returns the updater of a Driver that logs in as its rack. client reaches
+    /// the Core whatever its minor is.
+    std::unique_ptr<update::Updater> new_updater(
+        const Config &cfg,
+        const std::shared_ptr<synnax::Synnax> &client,
+        const std::function<void()> &on_shutdown
+    );
+
+    /// @brief ends the run with err, and calls on_shutdown. Does nothing after a stop.
+    void end_run(const x::errors::Error &err, const std::function<void()> &on_shutdown);
 
     /// @brief waits for the run to end, and ends the closing calls once their time is
     /// over.

@@ -21,6 +21,7 @@
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/env/env.h"
+#include "x/cpp/fs/fs.h"
 #include "x/cpp/kv/kv.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
@@ -162,16 +163,35 @@ TEST_F(RackConfigTest, Default) {
     ASSERT_NE(cfg.rack.name, "");
 }
 
-/// @brief it should send its log only as a standalone rack with an API key, the one
-/// login whose lines the Core takes.
-TEST_F(RackConfigTest, SendsLogOnlyAsAStandaloneRackWithAKey) {
+/// @brief it should log in as its rack only as a standalone Driver with an API key.
+TEST_F(RackConfigTest, LogsInAsRackOnlyStandaloneWithAKey) {
     auto cfg = ASSERT_NIL_P(Config::load(args, brk));
-    ASSERT_TRUE(cfg.sends_log());
+    ASSERT_TRUE(cfg.logs_in_as_rack());
     cfg.rack.embedded = true;
-    ASSERT_FALSE(cfg.sends_log());
+    ASSERT_FALSE(cfg.logs_in_as_rack());
     cfg.rack.embedded = false;
     cfg.connection.api_key.clear();
-    ASSERT_FALSE(cfg.sends_log());
+    ASSERT_FALSE(cfg.logs_in_as_rack());
+}
+
+/// @brief it should download releases from its Core with the certificates of the
+/// connection.
+TEST_F(RackConfigTest, UpdateSourceFollowsTheConnection) {
+    Config cfg;
+    cfg.connection.host = "::1";
+    cfg.connection.port = 9091;
+    cfg.connection.insecure = true;
+    ASSERT_EQ(ASSERT_NIL_P(cfg.update_source()).url, "http://[::1]:9091");
+    cfg.connection.insecure = false;
+    const auto path = std::filesystem::temp_directory_path() /
+                      (x::uuid::create().to_string() + ".pem");
+    std::ofstream(path) << "a certificate";
+    cfg.connection.ca_cert = path.string();
+    const auto source = ASSERT_NIL_P(cfg.update_source());
+    ASSERT_EQ(source.url, "https://[::1]:9091");
+    ASSERT_EQ(source.tls.certificate_authority, "a certificate");
+    std::filesystem::remove(path);
+    ASSERT_OCCURRED_AS_P(cfg.update_source(), x::fs::NOT_FOUND);
 }
 
 /// @brief it should renew the key that it enrolled, since it saved the key itself.

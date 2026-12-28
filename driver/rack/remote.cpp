@@ -9,14 +9,18 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstdlib>
 #include <tuple>
 
 #include "absl/log/log.h"
 
 #include "client/cpp/connection/checker.h"
+#include "freighter/cpp/grpc/grpc.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/fs/fs.h"
 #include "x/cpp/os/os.h"
 
+#include "driver/curl/curl.h"
 #include "driver/rack/rack.h"
 #include "driver/version/version.h"
 
@@ -246,5 +250,27 @@ Config::check_core(const synnax::Synnax &client, const Compatible &compatible) c
         "the Core now runs version " + core.node_version +
             ". The Driver stops so that it can start again for this version"
     );
+}
+
+std::pair<update::Source, x::errors::Error> Config::update_source() const {
+    // The client applies the same default to its own copy.
+    auto conn = this->connection;
+    if (const auto err = conn.override_tls_default()) return {{}, err};
+    const auto [tls, tls_err] = conn.tls();
+    if (tls_err) return {{}, tls_err};
+    update::Source source{
+        .url = (tls.enabled ? "https://" : "http://") +
+               curl::authority(conn.host, conn.port),
+    };
+    auto roots = tls.ca_cert;
+    if (const auto *const path = std::getenv(
+            freighter::grpc::priv::ROOTS_FILE_ENV.c_str()
+        );
+        roots.empty() && path != nullptr)
+        roots = path;
+    if (!tls.enabled || roots.empty()) return {source, x::errors::NIL};
+    auto [pem, err] = x::fs::read_file(roots);
+    source.tls.certificate_authority = std::move(pem);
+    return {source, err};
 }
 }

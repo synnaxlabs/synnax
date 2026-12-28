@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <functional>
 #include <mutex>
+#include <thread>
 
 #include "gtest/gtest.h"
 
@@ -29,16 +30,18 @@ class UpdaterTest : public ::testing::Test {
 protected:
     std::mutex mu;
     std::optional<Request> request = Request{
-        .key = "1",
+        .key = x::uuid::create(),
         .version = "0.64.0",
         .tasks = {AGREED.key},
     };
+    /// @brief the Driver release that the Core serves.
+    std::optional<std::string> release;
     std::vector<std::string> calls;
     std::vector<RunningTask> running = {AGREED};
     std::optional<Failure> failure;
     x::errors::Error prepare_err, install_err;
     /// @brief runs in each check, with the lock held.
-    std::function<x::errors::Error(const Progress &)> on_check = [](const Progress &) {
+    std::function<x::errors::Error(const Check &)> on_check = [](const Check &) {
         return x::errors::NIL;
     };
     /// @brief the preparation waits until its breaker stops.
@@ -46,18 +49,20 @@ protected:
 
     Config config() {
         return {
-            .version = "0.63.0",
-            .check = [this](const Progress &progress)
-                -> std::pair<std::optional<Request>, x::errors::Error> {
+            .self = {.version = "0.63.0", .updatable = true},
+            .check = [this](const Check &check) -> std::pair<Answer, x::errors::Error> {
                 const std::lock_guard lock{this->mu};
-                if (const auto err = this->on_check(progress)) return {{}, err};
-                if (progress.stage == STAGE_STOPPING && !progress.failure)
+                if (const auto err = this->on_check(check)) return {{}, err};
+                if (check.stopping && !check.failure)
                     this->calls.emplace_back("confirm");
-                if (progress.failure.has_value()) {
-                    this->failure = progress.failure;
+                if (check.failure.has_value()) {
+                    this->failure = check.failure;
                     this->request.reset();
                 }
-                return {this->request, x::errors::NIL};
+                return {
+                    {.version = this->release, .request = this->request},
+                    x::errors::NIL
+                };
             },
             .prepare = [this](const std::string &version, x::breaker::Breaker &breaker)
                 -> std::pair<std::filesystem::path, x::errors::Error> {
@@ -163,10 +168,7 @@ TEST_F(UpdaterTest, InstallDoesNotAnswer) {
 TEST_F(UpdaterTest, UnknownTask) {
     this->running = {AGREED, LATE};
     Updater updater(this->config());
-    ASSERT_EVENTUALLY_EQ(
-        this->failure_message(),
-        "A task started after the update was confirmed"
-    );
+    ASSERT_EVENTUALLY_EQ(this->failure_message(), "A task started before the update");
     updater.stop();
     EXPECT_NE(this->failure->description.find(LATE.name + "."), std::string::npos);
     EXPECT_EQ(this->failure->description.find(AGREED.name), std::string::npos);
@@ -175,15 +177,12 @@ TEST_F(UpdaterTest, UnknownTask) {
 
 /// @brief it should stop no task when one starts during the last check.
 TEST_F(UpdaterTest, UnknownTaskInLastCheck) {
-    this->on_check = [this](const Progress &progress) {
-        if (progress.stage == STAGE_STOPPING) this->running = {AGREED, LATE};
+    this->on_check = [this](const Check &check) {
+        if (check.stopping) this->running = {AGREED, LATE};
         return x::errors::NIL;
     };
     Updater updater(this->config());
-    ASSERT_EVENTUALLY_EQ(
-        this->failure_message(),
-        "A task started after the update was confirmed"
-    );
+    ASSERT_EVENTUALLY_EQ(this->failure_message(), "A task started before the update");
     updater.stop();
     EXPECT_FALSE(this->has_restarted());
 }
@@ -191,8 +190,8 @@ TEST_F(UpdaterTest, UnknownTaskInLastCheck) {
 /// @brief it should end the request when the answer to its last check is lost, so it
 /// does not act on it once it reaches the Core again.
 TEST_F(UpdaterTest, LostLastAnswer) {
-    this->on_check = [](const Progress &progress) {
-        if (progress.stage == STAGE_STOPPING && !progress.failure)
+    this->on_check = [](const Check &check) {
+        if (check.stopping && !check.failure)
             return x::errors::Error("test", "the connection is lost");
         return x::errors::NIL;
     };
@@ -205,8 +204,8 @@ TEST_F(UpdaterTest, LostLastAnswer) {
 /// @brief it should stop no task when the request is gone in the last check.
 TEST_F(UpdaterTest, GoneInLastCheck) {
     int after = 0;
-    this->on_check = [this, &after](const Progress &progress) {
-        if (progress.stage == STAGE_STOPPING) this->request.reset();
+    this->on_check = [this, &after](const Check &check) {
+        if (check.stopping) this->request.reset();
         if (!this->request.has_value()) after++;
         return x::errors::NIL;
     };
@@ -224,8 +223,8 @@ TEST_F(UpdaterTest, GoneInLastCheck) {
 TEST_F(UpdaterTest, EndsDuringDownload) {
     this->prepare_hangs = true;
     int checks = 0;
-    this->on_check = [this, &checks](const Progress &progress) {
-        if (progress.stage == STAGE_DOWNLOADING && ++checks > 3) this->request.reset();
+    this->on_check = [this, &checks](const Check &check) {
+        if (check.request.has_value() && ++checks > 3) this->request.reset();
         return x::errors::NIL;
     };
     Updater updater(this->config());
@@ -243,5 +242,134 @@ TEST_F(UpdaterTest, StopsDuringDownload) {
     updater.stop();
     const std::vector<std::string> want = {"prepare 0.64.0", "give up"};
     EXPECT_EQ(this->get_calls(), want);
+}
+
+/// @brief a Core with no request, and a rack that connects to it.
+class UpdaterConnectTest : public UpdaterTest {
+protected:
+    x::breaker::Breaker breaker{x::breaker::Config{.name = "rack"}};
+
+    void SetUp() override {
+        this->request.reset();
+        this->running.clear();
+        this->release = "0.63.1";
+        this->breaker.start();
+    }
+
+    void TearDown() override { this->breaker.stop(); }
+
+    /// @returns a config that stops the rack at a restart, as the Driver does.
+    Config connect_config() {
+        auto cfg = this->config();
+        cfg.restart = [this] {
+            this->call("restart");
+            this->breaker.stop();
+        };
+        return cfg;
+    }
+};
+
+/// @brief it should update before the rack goes on when the Core has a newer patch.
+TEST_F(UpdaterConnectTest, UpdatesAtConnect) {
+    Updater updater(this->connect_config());
+    EXPECT_FALSE(updater.connect(this->breaker).has_value());
+    EXPECT_FALSE(this->breaker.running());
+    const std::vector<std::string> want = {"prepare 0.63.1", "install new", "restart"};
+    EXPECT_EQ(this->get_calls(), want);
+}
+
+/// @brief it should not update by itself while a task runs.
+TEST_F(UpdaterConnectTest, RunningTask) {
+    this->running = {AGREED};
+    Updater updater(this->connect_config());
+    EXPECT_FALSE(updater.connect(this->breaker).has_value());
+    EXPECT_TRUE(this->breaker.running());
+    EXPECT_TRUE(this->get_calls().empty());
+}
+
+/// @brief it should stay on its release when no service can start it again.
+TEST_F(UpdaterConnectTest, NotUpdatable) {
+    auto cfg = this->connect_config();
+    cfg.self.updatable = false;
+    Updater updater(std::move(cfg));
+    EXPECT_FALSE(updater.connect(this->breaker).has_value());
+    EXPECT_TRUE(this->breaker.running());
+    EXPECT_TRUE(this->get_calls().empty());
+}
+
+/// @brief it should let the rack go on when the Core does not answer.
+TEST_F(UpdaterConnectTest, CheckFails) {
+    this->on_check = [](const Check &) { return x::errors::Error("test", "no route"); };
+    Updater updater(this->connect_config());
+    EXPECT_FALSE(updater.connect(this->breaker).has_value());
+    EXPECT_TRUE(this->breaker.running());
+}
+
+/// @brief it should let the rack go on after a failure, and try again only at the next
+/// connect.
+TEST_F(UpdaterConnectTest, FailsOnceForEachConnect) {
+    this->prepare_err = x::errors::Error("test", "the Core does not have it");
+    int checks = 0;
+    this->on_check = [&checks](const Check &) {
+        checks++;
+        return x::errors::NIL;
+    };
+    Updater updater(this->connect_config());
+    const auto failure = updater.connect(this->breaker);
+    EXPECT_EQ(failure.value().message, "Could not get version 0.63.1 ready");
+    EXPECT_TRUE(this->breaker.running());
+    int seen = 0;
+    {
+        const std::lock_guard lock{this->mu};
+        seen = checks;
+    }
+    ASSERT_EVENTUALLY_TRUE([&] {
+        const std::lock_guard lock{this->mu};
+        return checks > seen + 3;
+    }());
+    EXPECT_EQ(this->get_calls().size(), 1);
+    EXPECT_TRUE(updater.connect(this->breaker).has_value());
+    EXPECT_EQ(this->get_calls().size(), 2);
+}
+
+/// @brief it should let the tasks reach the Core while it does a person's request.
+TEST_F(UpdaterConnectTest, RequestInProgress) {
+    this->request = Request{.key = x::uuid::create(), .version = "0.64.0"};
+    this->prepare_hangs = true;
+    Updater updater(this->connect_config());
+    EXPECT_FALSE(updater.connect(this->breaker).has_value());
+    EXPECT_TRUE(this->breaker.running());
+}
+
+/// @brief it should give up the download and return on a stop of the rack.
+TEST_F(UpdaterConnectTest, StopsDuringDownload) {
+    this->prepare_hangs = true;
+    Updater updater(this->connect_config());
+    std::thread stop([this] {
+        EXPECT_EVENTUALLY_TRUE(!this->get_calls().empty());
+        this->breaker.stop();
+    });
+    EXPECT_FALSE(updater.connect(this->breaker).has_value());
+    stop.join();
+    updater.stop();
+    const std::vector<std::string> want = {"prepare 0.63.1", "give up"};
+    EXPECT_EQ(this->get_calls(), want);
+}
+
+/// @brief it should replace another minor and an older patch or candidate, and keep a
+/// newer patch and every development build.
+TEST(OutdatedTest, ComparesReleases) {
+    EXPECT_TRUE(outdated("0.63.0", "0.63.1"));
+    EXPECT_TRUE(outdated("0.63.4", "0.64.0"));
+    EXPECT_TRUE(outdated("0.64.0", "0.63.4"));
+    EXPECT_TRUE(outdated("1.0.0", "0.63.4"));
+    EXPECT_TRUE(outdated("0.64.0-rc.2", "0.64.0-rc.10"));
+    EXPECT_TRUE(outdated("0.64.0-rc.2", "0.64.0"));
+    EXPECT_FALSE(outdated("0.64.0", "0.64.0-rc.2"));
+    EXPECT_FALSE(outdated("0.63.1", "0.63.1"));
+    EXPECT_FALSE(outdated("0.63.2", "0.63.1"));
+    EXPECT_FALSE(outdated("0.0.0", "0.63.1"));
+    EXPECT_FALSE(outdated("0.63.1", "0.0.0"));
+    EXPECT_FALSE(outdated("0.63.1", "next"));
 }
 }
