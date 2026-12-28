@@ -61,7 +61,8 @@ class Client:
         :returns: The created link, or the list of created links.
         :raises ValidationError: If a link is invalid or its key or name exists, if this
             Core has no name, if another link has its user, or if it names a secret or
-            a certificate that the Core does not store itself.
+            a certificate that does not exist or is a file of a rack other than this
+            Core's own.
         """
         res = self._client.send(
             "/link/create",
