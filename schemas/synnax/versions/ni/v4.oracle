@@ -10,6 +10,7 @@
 import "schemas/synnax/versions/channel/v0"
 import "schemas/synnax/versions/device/v0"
 import "schemas/synnax/versions/ni_device/v2"
+import "schemas/synnax/versions/scale/v0"
 import "schemas/synnax/versions/task/v2"
 import "schemas/x/versions/spatial/v0"
 import "schemas/x/versions/telem/v0"
@@ -84,10 +85,13 @@ Scale = v2.Scale
 
 MinMaxVal struct {
     range spatial.ClosedBounds = { lower = 0, upper = 1 } {
-        @doc value "is the expected signal range, in scaled units."
+        @doc value """
+            is the expected range of the signal. An input has it in the unit of its
+            reading, before its scale, and an output in the unit of its command.
+        """
     }
 
-    @doc value  "bounds the expected signal range in scaled units."
+    @doc value  "bounds the expected signal range."
     @go marshal
 }
 
@@ -118,7 +122,19 @@ TwoPointLin = v2.TwoPointLin
 
 CustomScale = v2.CustomScale
 
-BaseAIChannel struct extends v3.BaseAIChannel {
+Scaled struct {
+    scale scale.Key? {
+        @doc value """
+            is the key of the scale that turns the reading into the value of the
+            channel, if any.
+        """
+    }
+
+    @doc value  "holds the scale of an input."
+    @go marshal
+}
+
+BaseAIChannel struct extends v3.BaseAIChannel, Scaled {
     port   uint16 = 0 {
         @doc value "is the physical port the channel reads from."
     }
@@ -127,12 +143,324 @@ BaseAIChannel struct extends v3.BaseAIChannel {
     }
 }
 
-AIChannel union on type ni_device.AIChannelType extends v3.AIChannel {
-    ai_thermocouple {
-        cjc CJC = builtin {
+AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
+    ai_voltage extends MinMaxVal, Terminal {
+        @doc value "reads a voltage."
+    }
+    ai_accel extends MinMaxVal, Terminal, Sensitivity, CurrentExcitation {
+        units             AccelUnits = g {
+            @doc value "are the units of the acceleration measurement."
+        }
+        sensitivity_units AccelSensitivityUnits = m_volts_per_g {
+            @doc value "are the units of the accelerometer sensitivity."
+        }
+
+        @doc value "reads acceleration from an accelerometer."
+    }
+    ai_bridge extends MinMaxVal, Bridge, VoltageExcitation {
+        units ElectricalUnits = m_volts_per_volt {
+            @doc value "are the electrical output units of the bridge."
+        }
+
+        @doc value "reads a generic bridge-based sensor."
+    }
+    ai_current extends MinMaxVal, Terminal {
+        shunt_resistor_loc     ShuntResistorLocation = default {
+            @doc value "selects where the shunt resistor is located."
+        }
+        ext_shunt_resistor_val float64 = 1 {
+            @doc value "is the external shunt resistor value, in Ohms."
+        }
+
+        @doc value "reads a current."
+    }
+    ai_force_bridge_table extends MinMaxVal, Bridge, VoltageExcitation, Table {
+        units          ForceUnits = newtons {
+            @doc value "are the units of the force measurement."
+        }
+        physical_units ForceUnits = newtons {
+            @doc value "are the physical units of the calibration table."
+        }
+
+        @doc value "reads force from a bridge with a calibration table."
+    }
+    ai_force_bridge_two_point_lin extends MinMaxVal, Bridge, VoltageExcitation, TwoPointLin {
+        units          ForceUnits = newtons {
+            @doc value "are the units of the force measurement."
+        }
+        physical_units ForceUnits = newtons {
+            @doc value "are the physical units of the two-point calibration."
+        }
+
+        @doc value "reads force from a bridge with two-point linear calibration."
+    }
+    ai_force_iepe extends MinMaxVal, Terminal, Sensitivity, CurrentExcitation {
+        units             ForceUnits = newtons {
+            @doc value "are the units of the force measurement."
+        }
+        sensitivity_units ForceSensitivityUnits = m_volts_per_newton {
+            @doc value "are the units of the IEPE sensor sensitivity."
+        }
+
+        @doc value "reads force from an IEPE sensor."
+    }
+    ai_microphone extends Terminal, CurrentExcitation {
+        mic_sensitivity     float64 = 0 {
+            @doc value "is the microphone sensitivity, in mV/Pa."
+        }
+        max_snd_press_level float64 = 0 {
+            @doc value "is the maximum expected sound pressure level, in dB."
+        }
+
+        @doc value "reads sound pressure from a microphone."
+    }
+    ai_pressure_bridge_table extends MinMaxVal, Bridge, VoltageExcitation, Table {
+        units          PressureUnits = pounds_per_square_inch {
+            @doc value "are the units of the pressure measurement."
+        }
+        physical_units PressureUnits = pounds_per_square_inch {
+            @doc value "are the physical units of the calibration table."
+        }
+
+        @doc value "reads pressure from a bridge with a calibration table."
+    }
+    ai_pressure_bridge_two_point_lin extends MinMaxVal, Bridge, VoltageExcitation, TwoPointLin {
+        units          PressureUnits = pounds_per_square_inch {
+            @doc value "are the units of the pressure measurement."
+        }
+        physical_units PressureUnits = pounds_per_square_inch {
+            @doc value "are the physical units of the two-point calibration."
+        }
+
+        @doc value "reads pressure from a bridge with two-point linear calibration."
+    }
+    ai_resistance extends MinMaxVal, Resistance, CurrentExcitation {
+        @doc value "reads a resistance."
+    }
+    ai_rtd extends MinMaxVal, Resistance, CurrentExcitation {
+        units    TemperatureUnits = deg_c {
+            @doc value "are the units of the temperature measurement."
+        }
+        rtd_type RTDType = pt_3750 {
+            @doc value "selects the RTD resistance-temperature curve."
+        }
+        r0       float64 = 0 {
+            @doc value "is the sensor resistance at 0 degrees Celsius, in Ohms."
+        }
+
+        @doc value "reads temperature from an RTD."
+    }
+    ai_strain_gauge extends MinMaxVal, VoltageExcitation {
+        strain_config           StrainConfig = full_bridge_i {
+            @doc value "selects the strain-gauge bridge configuration."
+        }
+        gage_factor             float64 = 0 {
+            @doc value "is the gauge factor of the strain gauge."
+        }
+        initial_bridge_voltage  float64 = 0 {
+            @doc value "is the bridge output voltage in the unloaded state."
+        }
+        nominal_gage_resistance float64 = 0 {
+            @doc value "is the nominal gauge resistance, in Ohms."
+        }
+        poisson_ratio           float64 = 0 {
+            @doc value "is the Poisson ratio of the measured material."
+        }
+        lead_wire_resistance    float64 = 0 {
+            @doc value "is the resistance of the lead wires, in Ohms."
+        }
+
+        @doc value "reads strain from a strain gauge."
+    }
+    ai_temp_builtin {
+        -port
+        units TemperatureUnits = deg_c {
+            @doc value "are the units of the temperature measurement."
+        }
+
+        @doc value "reads temperature from the device's built-in sensor."
+    }
+    ai_thermocouple extends MinMaxVal {
+        units             TemperatureUnits = deg_c {
+            @doc value "are the units of the temperature measurement."
+        }
+        thermocouple_type ThermocoupleType = j {
+            @doc value "selects the thermocouple alloy type."
+        }
+        cjc               CJC = builtin {
             @doc value "is the cold-junction compensation applied to the reading."
         }
+
+        @doc value "reads temperature from a thermocouple."
     }
+    ai_torque_bridge_table extends MinMaxVal, Bridge, VoltageExcitation, Table {
+        units          TorqueUnits = newton_meters {
+            @doc value "are the units of the torque measurement."
+        }
+        physical_units TorqueUnits = newton_meters {
+            @doc value "are the physical units of the calibration table."
+        }
+
+        @doc value "reads torque from a bridge with a calibration table."
+    }
+    ai_torque_bridge_two_point_lin extends MinMaxVal, Bridge, VoltageExcitation, TwoPointLin {
+        units          TorqueUnits = newton_meters {
+            @doc value "are the units of the torque measurement."
+        }
+        physical_units TorqueUnits = newton_meters {
+            @doc value "are the physical units of the two-point calibration."
+        }
+
+        @doc value "reads torque from a bridge with two-point linear calibration."
+    }
+    ai_velocity_iepe extends MinMaxVal, Terminal, Sensitivity, CurrentExcitation {
+        units             VelocityUnits = meters_per_second {
+            @doc value "are the units of the velocity measurement."
+        }
+        sensitivity_units VelocitySensitivityUnits = m_volts_per_mm_per_second {
+            @doc value "are the units of the IEPE sensor sensitivity."
+        }
+
+        @doc value "reads velocity from an IEPE sensor."
+    }
+    ai_accel_4_wire_dc_voltage extends MinMaxVal, Terminal, Sensitivity, VoltageExcitation {
+        units                AccelUnits = g {
+            @doc value "are the units of the acceleration measurement."
+        }
+        sensitivity_units    AccelSensitivityUnits = m_volts_per_g {
+            @doc value "are the units of the accelerometer sensitivity."
+        }
+        scaled_by_excitation bool = false {
+            @doc value """
+                is true when the excitation voltage is used to scale the reading.
+            """
+        }
+
+        @doc value "reads acceleration from a 4-wire DC-voltage accelerometer."
+    }
+    ai_accel_charge extends MinMaxVal, Terminal, Sensitivity {
+        units             AccelUnits = g {
+            @doc value "are the units of the acceleration measurement."
+        }
+        sensitivity_units AccelChargeSensitivityUnits = pico_coulombs_per_g {
+            @doc value "are the units of the accelerometer sensitivity."
+        }
+
+        @doc value "reads acceleration from a charge-mode accelerometer."
+    }
+    ai_charge extends MinMaxVal, Terminal {
+        units ChargeUnits = coulombs {
+            @doc value "are the units of the charge measurement."
+        }
+
+        @doc value "reads a raw charge."
+    }
+    ai_current_rms extends MinMaxVal, Terminal {
+        shunt_resistor_loc     ShuntResistorLocation = default {
+            @doc value "selects where the shunt resistor is located."
+        }
+        ext_shunt_resistor_val float64 = 1 {
+            @doc value "is the external shunt resistor value, in Ohms."
+        }
+
+        @doc value "reads RMS current."
+    }
+    ai_force_bridge_polynomial extends MinMaxVal, Bridge, VoltageExcitation, BridgePolynomial {
+        units          ForceUnits = newtons {
+            @doc value "are the units of the force measurement."
+        }
+        physical_units ForceUnits = newtons {
+            @doc value "are the physical units of the polynomial calibration."
+        }
+
+        @doc value "reads force from a bridge with polynomial calibration."
+    }
+    ai_freq_voltage extends MinMaxVal {
+        threshold_level float64 = 0 {
+            @doc value "is the voltage level at which a cycle is counted."
+        }
+        hysteresis      float64 = 0 {
+            @doc value "is the hysteresis applied around the threshold level."
+        }
+
+        @doc value "reads frequency from a voltage signal."
+    }
+    ai_pressure_bridge_polynomial extends MinMaxVal, Bridge, VoltageExcitation, BridgePolynomial {
+        units          PressureUnits = pounds_per_square_inch {
+            @doc value "are the units of the pressure measurement."
+        }
+        physical_units PressureUnits = pounds_per_square_inch {
+            @doc value "are the physical units of the polynomial calibration."
+        }
+
+        @doc value "reads pressure from a bridge with polynomial calibration."
+    }
+    ai_thermistor_iex extends MinMaxVal, Resistance, CurrentExcitation {
+        units TemperatureUnits = deg_c {
+            @doc value "are the units of the temperature measurement."
+        }
+        a     float64 = 0 {
+            @doc value "is the first Steinhart-Hart coefficient."
+        }
+        b     float64 = 0 {
+            @doc value "is the second Steinhart-Hart coefficient."
+        }
+        c     float64 = 0 {
+            @doc value "is the third Steinhart-Hart coefficient."
+        }
+
+        @doc value "reads temperature from a current-excited thermistor."
+    }
+    ai_thermistor_vex extends MinMaxVal, Resistance, VoltageExcitation {
+        units TemperatureUnits = deg_c {
+            @doc value "are the units of the temperature measurement."
+        }
+        a     float64 = 0 {
+            @doc value "is the first Steinhart-Hart coefficient."
+        }
+        b     float64 = 0 {
+            @doc value "is the second Steinhart-Hart coefficient."
+        }
+        c     float64 = 0 {
+            @doc value "is the third Steinhart-Hart coefficient."
+        }
+        r1    float64 = 0 {
+            @doc value "is the reference resistor value, in Ohms."
+        }
+
+        @doc value "reads temperature from a voltage-excited thermistor."
+    }
+    ai_torque_bridge_polynomial extends MinMaxVal, Bridge, VoltageExcitation, BridgePolynomial {
+        units          TorqueUnits = newton_meters {
+            @doc value "are the units of the torque measurement."
+        }
+        physical_units TorqueUnits = newton_meters {
+            @doc value "are the physical units of the polynomial calibration."
+        }
+
+        @doc value "reads torque from a bridge with polynomial calibration."
+    }
+    ai_voltage_rms extends MinMaxVal, Terminal {
+        @doc value "reads RMS voltage."
+    }
+    ai_voltage_with_excit extends MinMaxVal, Terminal, VoltageExcitation {
+        bridge_config        BridgeConfig = full_bridge {
+            @doc value "selects the physical bridge wiring."
+        }
+        scaled_by_excitation bool = false {
+            @doc value """
+                is true when the excitation voltage is used to scale the reading.
+            """
+        }
+
+        @doc value "reads a voltage with excitation."
+    }
+
+    @doc value  """
+        is a single NI analog input channel. The type field selects the measurement mode
+        and the fields that accompany it.
+    """
+    @go marshal
 }
 
 CIEdge = v2.CIEdge
@@ -159,7 +487,7 @@ ZIndexPhase = v2.ZIndexPhase
 
 ZIndex = v2.ZIndex
 
-BaseCIChannel struct extends v3.BaseCIChannel {
+BaseCIChannel struct extends v3.BaseCIChannel, Scaled {
     port   uint16 = 0 {
         @doc value "is the physical counter the channel uses."
     }
@@ -168,73 +496,239 @@ BaseCIChannel struct extends v3.BaseCIChannel {
     }
 }
 
-CIChannel union on type ni_device.CIChannelType extends v3.CIChannel {
-    ci_frequency {
-        -min_val
-        -max_val
-        meas_time telem.TimeSpan = 6us {
+CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
+    ci_frequency extends MinMaxVal {
+        units       CIFreqUnits = hz {
+            @doc value "are the units of the frequency measurement."
+        }
+        edge        CIEdge = rising {
+            @doc value "selects the edge the counter responds to."
+        }
+        meas_method CIMeasMethod = dynamic_avg {
+            @doc value "selects the measurement method."
+        }
+        meas_time   telem.TimeSpan = 6us {
             @doc value    "is the averaging window for high-frequency measurement."
             @validate max 9007199254740991ns
             @validate min 1ns
         }
-        range     = { lower = 2, upper = 100 } {
+        range       spatial.ClosedBounds = { lower = 2, upper = 100 } {
             @doc value "is the expected frequency range."
         }
+        divisor     uint32 = 4 {
+            @doc value    "is the counter divisor for large-range measurement."
+            @validate min 1
+        }
+        terminal    string = "" {
+            @doc value "is the terminal the counter signal is wired to."
+        }
+
+        @doc value "measures signal frequency."
     }
-    ci_period {
-        -min_val
-        -max_val
-        meas_time telem.TimeSpan = 1ms {
+    ci_edge_count {
+        active_edge     CIEdge = rising {
+            @doc value "selects the edge that increments the count."
+        }
+        count_direction CICountDirection = count_up {
+            @doc value "selects the direction the counter counts."
+        }
+        initial_count   uint32 = 0 {
+            @doc value "is the value the counter starts at."
+        }
+        terminal        string = "" {
+            @doc value "is the terminal the counter signal is wired to."
+        }
+
+        @doc value "counts signal edges."
+    }
+    ci_period extends MinMaxVal {
+        units         CITimeUnits = seconds {
+            @doc value "are the units of the period measurement."
+        }
+        starting_edge CIEdge = rising {
+            @doc value "selects the edge that starts a period measurement."
+        }
+        meas_method   CIMeasMethod = dynamic_avg {
+            @doc value "selects the measurement method."
+        }
+        meas_time     telem.TimeSpan = 1ms {
             @doc value    "is the averaging window for high-frequency measurement."
             @validate max 9007199254740991ns
             @validate min 1ns
         }
-        range     = { lower = 0.000001, upper = 0.1 } {
+        range         spatial.ClosedBounds = { lower = 0.000001, upper = 0.1 } {
             @doc value "is the expected period range, in the selected units."
         }
+        divisor       uint32 = 4 {
+            @doc value    "is the counter divisor for large-range measurement."
+            @validate min 1
+        }
+        terminal      string = "" {
+            @doc value "is the terminal the counter signal is wired to."
+        }
+
+        @doc value "measures signal period."
     }
-    ci_pulse_width {
-        -min_val
-        -max_val
-        range = { lower = 0.000001, upper = 0.1 } {
+    ci_pulse_width extends MinMaxVal {
+        units         CITimeUnits = seconds {
+            @doc value "are the units of the pulse-width measurement."
+        }
+        starting_edge CIEdge = rising {
+            @doc value "selects the edge that starts a pulse-width measurement."
+        }
+        terminal      string = "" {
+            @doc value "is the terminal the counter signal is wired to."
+        }
+        range         spatial.ClosedBounds = { lower = 0.000001, upper = 0.1 } {
             @doc value "is the expected pulse width range, in the selected units."
         }
+
+        @doc value "measures pulse width."
     }
-    ci_semi_period {
-        -min_val
-        -max_val
-        range = { lower = 0.000001, upper = 0.1 } {
+    ci_semi_period extends MinMaxVal {
+        units    CITimeUnits = seconds {
+            @doc value "are the units of the semi-period measurement."
+        }
+        terminal string = "" {
+            @doc value "is the terminal the counter signal is wired to."
+        }
+        range    spatial.ClosedBounds = { lower = 0.000001, upper = 0.1 } {
             @doc value "is the expected semi-period range, in the selected units."
         }
+
+        @doc value "measures semi-period."
     }
-    ci_two_edge_sep {
-        -min_val
-        -max_val
-        range = { lower = 0.000001, upper = 1 } {
+    ci_two_edge_sep extends MinMaxVal {
+        units           CITimeUnits = seconds {
+            @doc value "are the units of the two-edge-separation measurement."
+        }
+        first_edge      CIEdge = rising {
+            @doc value "selects the edge that starts the measurement."
+        }
+        second_edge     CIEdge = falling {
+            @doc value "selects the edge that stops the measurement."
+        }
+        first_terminal  string = "" {
+            @doc value "is the terminal the first edge's signal is wired to."
+        }
+        second_terminal string = "" {
+            @doc value "is the terminal the second edge's signal is wired to."
+        }
+        range           spatial.ClosedBounds = { lower = 0.000001, upper = 1 } {
             @doc value "is the expected separation range, in the selected units."
         }
+
+        @doc value "measures the separation between two edges."
     }
-    ci_velocity_linear {
-        -min_val
-        -max_val
-        range {
+    ci_velocity_linear extends MinMaxVal {
+        units          CILinearVelocityUnits = m_per_s {
+            @doc value "are the units of the velocity measurement."
+        }
+        decoding_type  CIDecodingType = x4 {
+            @doc value "selects the encoder decoding type."
+        }
+        dist_per_pulse float64 = 0.001 {
+            @doc value "is the linear distance per encoder pulse."
+        }
+        terminal_a     string = "" {
+            @doc value "is the terminal for encoder channel A."
+        }
+        terminal_b     string = "" {
+            @doc value "is the terminal for encoder channel B."
+        }
+        range          spatial.ClosedBounds = { lower = 0, upper = 1 } {
             @doc value "is the expected velocity range."
         }
+
+        @doc value "measures linear velocity from an encoder."
     }
-    ci_velocity_angular {
-        -min_val
-        -max_val
-        range {
+    ci_velocity_angular extends MinMaxVal {
+        units          CIAngularVelocityUnits = rpm {
+            @doc value "are the units of the velocity measurement."
+        }
+        decoding_type  CIDecodingType = x4 {
+            @doc value "selects the encoder decoding type."
+        }
+        pulses_per_rev uint32 = 24 {
+            @doc value    "is the number of encoder pulses per revolution."
+            @validate min 1
+        }
+        terminal_a     string = "" {
+            @doc value "is the terminal for encoder channel A."
+        }
+        terminal_b     string = "" {
+            @doc value "is the terminal for encoder channel B."
+        }
+        range          spatial.ClosedBounds = { lower = 0, upper = 1 } {
             @doc value "is the expected velocity range."
         }
+
+        @doc value "measures angular velocity from an encoder."
     }
-    ci_duty_cycle {
-        -min_val
-        -max_val
-        range = { lower = 2, upper = 10000 } {
+    ci_position_linear extends ZIndex {
+        units          CILinearPositionUnits = meters {
+            @doc value "are the units of the position measurement."
+        }
+        decoding_type  CIDecodingType = x4 {
+            @doc value "selects the encoder decoding type."
+        }
+        dist_per_pulse float64 = 0.000001 {
+            @doc value "is the linear distance per encoder pulse."
+        }
+        initial_pos    float64 = 0 {
+            @doc value "is the position the encoder starts at."
+        }
+        terminal_a     string = "" {
+            @doc value "is the terminal for encoder channel A."
+        }
+        terminal_b     string = "" {
+            @doc value "is the terminal for encoder channel B."
+        }
+
+        @doc value "measures linear position from an encoder."
+    }
+    ci_position_angular extends ZIndex {
+        units          CIAngularPositionUnits = degrees {
+            @doc value "are the units of the position measurement."
+        }
+        decoding_type  CIDecodingType = x4 {
+            @doc value "selects the encoder decoding type."
+        }
+        pulses_per_rev uint32 = 24 {
+            @doc value    "is the number of encoder pulses per revolution."
+            @validate min 1
+        }
+        initial_angle  float64 = 0 {
+            @doc value "is the angle the encoder starts at."
+        }
+        terminal_a     string = "" {
+            @doc value "is the terminal for encoder channel A."
+        }
+        terminal_b     string = "" {
+            @doc value "is the terminal for encoder channel B."
+        }
+
+        @doc value "measures angular position from an encoder."
+    }
+    ci_duty_cycle extends MinMaxVal {
+        active_edge CIEdge = rising {
+            @doc value "selects the edge the counter responds to."
+        }
+        terminal    string = "" {
+            @doc value "is the terminal the counter signal is wired to."
+        }
+        range       spatial.ClosedBounds = { lower = 2, upper = 10000 } {
             @doc value "is the expected duty-cycle frequency range."
         }
+
+        @doc value "measures the duty cycle of a signal."
     }
+
+    @doc value  """
+        is a single NI counter input channel. The type field selects the measurement
+        mode and the fields that accompany it.
+    """
+    @go marshal
 }
 
 WaveType = v2.WaveType
@@ -303,10 +797,26 @@ DOChannel struct extends v3.DOChannel {
 }
 
 AnalogReadConfig struct extends v3.AnalogReadConfig {
+    inline scale.InlineList? {
+        @doc value  """
+            holds the scales of a config from before scales were records. A write makes
+            a scale for each, and clears them.
+        """
+        @go marshal omit
+    }
+
     @validate max_samples_per_read 100000000 sample_rate stream_rate channels unless disabled
 }
 
 CounterReadConfig struct extends v3.CounterReadConfig {
+    inline scale.InlineList? {
+        @doc value  """
+            holds the scales of a config from before scales were records. A write makes
+            a scale for each, and clears them.
+        """
+        @go marshal omit
+    }
+
     @validate max_samples_per_read 100000000 sample_rate stream_rate channels unless disabled
 }
 

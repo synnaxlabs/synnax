@@ -20,10 +20,10 @@ Each scale is an item in the Library, so more than one input can use it. It can 
 hold the facts from the calibration sheet of a sensor: its serial number, the date of
 its calibration, and the date when the next one is due.
 
-Each number that a read task reads can have a scale, such as an analog input of a
-LabJack, a Modbus register, or a field of an MQTT message. The NI tasks do not use
-scales from the Library. They have their own
-[custom scaling](/reference/hardware/ni/analog-read-task#custom-scaling).
+Each number that a read task reads can have a scale, such as an analog input of an NI
+module, a Modbus register, or a field of an MQTT message. An NI analog write task does
+not use scales from the Library. It has its own
+[custom scaling](/reference/hardware/ni/analog-write-task#custom-scaling).
 
 <Divider.Divider x />
 

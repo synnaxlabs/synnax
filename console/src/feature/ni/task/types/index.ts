@@ -124,7 +124,7 @@ export const createScale = (type: ScaleType): Scale =>
 const validateScales = ({
   value: channels,
   issues,
-}: z.core.ParsePayload<Array<AIChannel | AOChannel | CIChannel>>) =>
+}: z.core.ParsePayload<AOChannel[]>) =>
   channels.forEach((channel, i) => {
     if (!("customScale" in channel)) return;
     const { customScale } = channel;
@@ -394,7 +394,6 @@ export const deployAnalogReadConfigZ = ni.analogReadConfigZ
     ...deployReadRateShape,
     channels: z
       .array(ni.aiChannelZ)
-      .check(validateScales)
       .check(Task.validateReadChannels)
       .check(Task.validateEnabledChannel)
       .check(Task.validateChannelDevices),
@@ -418,7 +417,6 @@ export const deployCounterReadConfigZ = ni.counterReadConfigZ
     ...deployReadRateShape,
     channels: z
       .array(ni.ciChannelZ)
-      .check(validateScales)
       .check(Task.validateReadChannels)
       .check(Task.validateEnabledChannel)
       .check(Task.validateChannelDevices),

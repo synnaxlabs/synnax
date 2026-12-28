@@ -12,7 +12,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 import synnax as sy
 from x import spatial
@@ -38,7 +38,6 @@ class TestNITask:
                     "disabled": False,
                     "range": {"lower": 0, "upper": 1},
                     "units": "Volts",
-                    "custom_scale": {"type": "none"},
                 },
                 {
                     "name": "",
@@ -90,7 +89,6 @@ class TestNITask:
                     "first_physical_val": 0,
                     "second_electrical_val": 1,
                     "second_physical_val": 1,
-                    "custom_scale": {"type": "none"},
                 },
                 {
                     "name": "",
@@ -107,7 +105,6 @@ class TestNITask:
                     "sensitivity_units": "mVoltsPerG",
                     "current_excit_source": "Internal",
                     "current_excit_val": 0,
-                    "custom_scale": {"type": "none"},
                 },
                 {
                     "name": "",
@@ -124,7 +121,6 @@ class TestNITask:
                     "voltage_excit_source": "Internal",
                     "voltage_excit_val": 0,
                     "nominal_bridge_resistance": 1,
-                    "custom_scale": {"type": "none"},
                 },
                 {
                     "name": "",
@@ -139,7 +135,6 @@ class TestNITask:
                     "units": "Amps",
                     "shunt_resistor_loc": "Default",
                     "ext_shunt_resistor_val": 1,
-                    "custom_scale": {"type": "none"},
                 },
                 {
                     "name": "",
@@ -159,7 +154,6 @@ class TestNITask:
                     "electrical_vals": [],
                     "physical_units": "Newtons",
                     "physical_vals": [],
-                    "custom_scale": {"type": "none"},
                 },
                 {
                     "name": "",
@@ -182,7 +176,6 @@ class TestNITask:
                     "first_physical_val": 0,
                     "second_electrical_val": 1,
                     "second_physical_val": 1,
-                    "custom_scale": {"type": "none"},
                 },
                 {
                     "name": "",
@@ -199,7 +192,6 @@ class TestNITask:
                     "sensitivity_units": "mVoltsPerNewton",
                     "current_excit_source": "Internal",
                     "current_excit_val": 0,
-                    "custom_scale": {"type": "none"},
                 },
                 {
                     "name": "",
@@ -215,7 +207,6 @@ class TestNITask:
                     "current_excit_source": "Internal",
                     "current_excit_val": 0,
                     "units": "Pascals",
-                    "custom_scale": {"type": "none"},
                 },
                 {
                     "name": "",
@@ -235,7 +226,6 @@ class TestNITask:
                     "electrical_vals": [],
                     "physical_units": "PoundsPerSquareInch",
                     "physical_vals": [],
-                    "custom_scale": {"type": "none"},
                 },
                 {
                     "name": "",
@@ -251,7 +241,6 @@ class TestNITask:
                     "resistance_config": "2Wire",
                     "current_excit_source": "Internal",
                     "current_excit_val": 0,
-                    "custom_scale": {"type": "none"},
                 },
                 {
                     "name": "",
@@ -272,7 +261,6 @@ class TestNITask:
                     "nominal_gage_resistance": 0,
                     "poisson_ratio": 0,
                     "lead_wire_resistance": 0,
-                    "custom_scale": {"type": "none"},
                 },
                 {
                     "name": "",
@@ -302,7 +290,6 @@ class TestNITask:
                     "electrical_vals": [],
                     "physical_units": "NewtonMeters",
                     "physical_vals": [],
-                    "custom_scale": {"type": "none"},
                 },
                 {
                     "name": "",
@@ -324,7 +311,6 @@ class TestNITask:
                     "first_physical_val": 0,
                     "second_electrical_val": 1,
                     "second_physical_val": 1,
-                    "custom_scale": {"type": "none"},
                 },
                 {
                     "name": "",
@@ -341,7 +327,6 @@ class TestNITask:
                     "sensitivity_units": "MillivoltsPerMillimeterPerSecond",
                     "current_excit_source": "Internal",
                     "current_excit_val": 0,
-                    "custom_scale": {"type": "none"},
                 },
             ],
             "data_saving_disabled": False,
@@ -432,7 +417,6 @@ class TestNITask:
             channel=1048582,
             port=0,
             range=spatial.ClosedBounds(lower=0, upper=1),
-            custom_scale=sy.ni.NoneScale(type="none"),
         )
         tsk = sy.ni.AnalogReadTask(sample_rate=10, stream_rate=5, channels=(ch,))
         assert tsk.config.channels == [ch]
@@ -567,7 +551,6 @@ class TestNITask:
                     {
                         "disabled": False,
                         "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
-                        "custom_scale": {"type": "none"},
                         **channel,
                     }
                 ],
@@ -628,7 +611,6 @@ class TestNITask:
                     channel=1234,
                     port=0,
                     range=spatial.ClosedBounds(lower=0, upper=10),
-                    custom_scale=sy.ni.NoneScale(type="none"),
                 )
             ],
         )
@@ -655,7 +637,6 @@ class TestNITask:
                     meas_method="LowFreq1Ctr",
                     meas_time=1 * sy.TimeSpan.MILLISECOND,
                     divisor=4,
-                    custom_scale=sy.ni.NoneScale(type="none"),
                 )
             ],
         )
@@ -694,7 +675,6 @@ class TestNITask:
                     channel=1,
                     port=0,
                     range=spatial.ClosedBounds(lower=-10, upper=10),
-                    custom_scale=sy.ni.NoneScale(type="none"),
                 ),
                 sy.ni.AIVoltageChannel(
                     type="ai_voltage",
@@ -704,7 +684,6 @@ class TestNITask:
                     channel=2,
                     port=0,
                     range=spatial.ClosedBounds(lower=-10, upper=10),
-                    custom_scale=sy.ni.NoneScale(type="none"),
                 ),
             ],
         )
@@ -859,3 +838,31 @@ class TestMinMaxVal:
                     "min_val": -10,
                 }
             )
+
+
+@pytest.mark.ni
+class TestScaled:
+    @pytest.mark.parametrize(
+        "channel",
+        [
+            sy.ni.AIVoltageChannel,
+            sy.ni.AIMicrophoneChannel,
+            sy.ni.CIPositionLinearChannel,
+        ],
+    )
+    @pytest.mark.parametrize(
+        "custom",
+        [sy.ni.LinearScale(slope=2, y_intercept=1), {"type": "linear", "slope": 2}],
+    )
+    def test_refuses_custom_scale(self, channel: type[BaseModel], custom: Any) -> None:
+        """Should refuse the removed keyword, not drop it, on an input."""
+        with pytest.raises(ValidationError, match="custom_scale is removed"):
+            channel.model_validate({"port": 0, "channel": 1, "custom_scale": custom})
+
+    @pytest.mark.parametrize("custom", [sy.ni.NoneScale(type="none"), {"type": "none"}])
+    def test_takes_a_custom_scale_of_type_none(self, custom: Any) -> None:
+        """Should take the keyword when it asked for no scale."""
+        ch = sy.ni.AIVoltageChannel.model_validate(
+            {"port": 0, "channel": 1, "custom_scale": custom}
+        )
+        assert ch.scale is None

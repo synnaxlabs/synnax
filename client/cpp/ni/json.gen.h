@@ -19,6 +19,7 @@
 #include "client/cpp/channel/json.gen.h"
 #include "client/cpp/ni/device/json.gen.h"
 #include "client/cpp/ni/types.gen.h"
+#include "client/cpp/scale/json.gen.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/spatial/json.gen.h"
@@ -216,21 +217,23 @@ inline x::json::json CustomScale::to_json() const {
 }
 
 inline BaseAIChannel BaseAIChannel::parse(x::json::Parser parser) {
-    return BaseAIChannel{
-        .key = parser.field<std::string>("key", x::uuid::create().to_string()),
-        .name = parser.field<std::string>("name", ""),
-        .disabled = parser.field<bool>("disabled", false),
-        .channel = parser.field<::synnax::channel::Key>(
-            "channel",
-            ::synnax::channel::Key(0)
-        ),
-        .port = parser.field<std::uint16_t>("port", 0),
-        .device = parser.field<std::optional<::synnax::ni::device::Key>>("device"),
-    };
+    BaseAIChannel result;
+    static_cast<Scaled &>(result) = Scaled::parse(parser);
+    result.key = parser.field<std::string>("key", x::uuid::create().to_string());
+    result.name = parser.field<std::string>("name", "");
+    result.disabled = parser.field<bool>("disabled", false);
+    result.channel = parser.field<::synnax::channel::Key>(
+        "channel",
+        ::synnax::channel::Key(0)
+    );
+    result.port = parser.field<std::uint16_t>("port", 0);
+    result.device = parser.field<std::optional<::synnax::ni::device::Key>>("device");
+    return result;
 }
 
 inline x::json::json BaseAIChannel::to_json() const {
     x::json::json j = x::json::json::object();
+    if (const auto parent = Scaled::to_json(); parent.is_object()) j.update(parent);
     j["key"] = this->key;
     j["name"] = this->name;
     j["disabled"] = this->disabled;
@@ -259,21 +262,23 @@ inline x::json::json ZIndex::to_json() const {
 }
 
 inline BaseCIChannel BaseCIChannel::parse(x::json::Parser parser) {
-    return BaseCIChannel{
-        .key = parser.field<std::string>("key", x::uuid::create().to_string()),
-        .name = parser.field<std::string>("name", ""),
-        .disabled = parser.field<bool>("disabled", false),
-        .channel = parser.field<::synnax::channel::Key>(
-            "channel",
-            ::synnax::channel::Key(0)
-        ),
-        .port = parser.field<std::uint16_t>("port", 0),
-        .device = parser.field<std::optional<::synnax::ni::device::Key>>("device"),
-    };
+    BaseCIChannel result;
+    static_cast<Scaled &>(result) = Scaled::parse(parser);
+    result.key = parser.field<std::string>("key", x::uuid::create().to_string());
+    result.name = parser.field<std::string>("name", "");
+    result.disabled = parser.field<bool>("disabled", false);
+    result.channel = parser.field<::synnax::channel::Key>(
+        "channel",
+        ::synnax::channel::Key(0)
+    );
+    result.port = parser.field<std::uint16_t>("port", 0);
+    result.device = parser.field<std::optional<::synnax::ni::device::Key>>("device");
+    return result;
 }
 
 inline x::json::json BaseCIChannel::to_json() const {
     x::json::json j = x::json::json::object();
+    if (const auto parent = Scaled::to_json(); parent.is_object()) j.update(parent);
     j["key"] = this->key;
     j["name"] = this->name;
     j["disabled"] = this->disabled;
@@ -605,6 +610,18 @@ inline x::json::json CommandedAOChannel::to_json() const {
     return j;
 }
 
+inline Scaled Scaled::parse(x::json::Parser parser) {
+    return Scaled{
+        .scale = parser.field<std::optional<::synnax::scale::Key>>("scale"),
+    };
+}
+
+inline x::json::json Scaled::to_json() const {
+    x::json::json j = x::json::json::object();
+    if (this->scale.has_value()) j["scale"] = this->scale->to_json();
+    return j;
+}
+
 inline BuiltinCJC BuiltinCJC::parse(x::json::Parser parser) {
     BuiltinCJC result;
     result.source = parser.field<std::string>("source");
@@ -758,7 +775,6 @@ inline AIVoltageChannel AIVoltageChannel::parse(x::json::Parser parser) {
     static_cast<BaseAIChannel &>(result) = BaseAIChannel::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
     static_cast<Terminal &>(result) = Terminal::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -769,8 +785,6 @@ inline x::json::json AIVoltageChannel::to_json() const {
         j.update(parent);
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
     if (const auto parent = Terminal::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     j["type"] = this->type;
     return j;
 }
@@ -782,7 +796,6 @@ inline AIAccelChannel AIAccelChannel::parse(x::json::Parser parser) {
     static_cast<Terminal &>(result) = Terminal::parse(parser);
     static_cast<Sensitivity &>(result) = Sensitivity::parse(parser);
     static_cast<CurrentExcitation &>(result) = CurrentExcitation::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     result.units = parser.field<std::string>("units", "g");
     result.sensitivity_units = parser.field<std::string>(
         "sensitivity_units",
@@ -802,8 +815,6 @@ inline x::json::json AIAccelChannel::to_json() const {
         j.update(parent);
     if (const auto parent = CurrentExcitation::to_json(); parent.is_object())
         j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     j["units"] = this->units;
     j["sensitivity_units"] = this->sensitivity_units;
     j["type"] = this->type;
@@ -816,7 +827,6 @@ inline AIBridgeChannel AIBridgeChannel::parse(x::json::Parser parser) {
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
     static_cast<Bridge &>(result) = Bridge::parse(parser);
     static_cast<VoltageExcitation &>(result) = VoltageExcitation::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     result.units = parser.field<std::string>("units", "mVoltsPerVolt");
     result.type = parser.field<std::string>("type");
     return result;
@@ -830,8 +840,6 @@ inline x::json::json AIBridgeChannel::to_json() const {
     if (const auto parent = Bridge::to_json(); parent.is_object()) j.update(parent);
     if (const auto parent = VoltageExcitation::to_json(); parent.is_object())
         j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     j["units"] = this->units;
     j["type"] = this->type;
     return j;
@@ -842,7 +850,6 @@ inline AICurrentChannel AICurrentChannel::parse(x::json::Parser parser) {
     static_cast<BaseAIChannel &>(result) = BaseAIChannel::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
     static_cast<Terminal &>(result) = Terminal::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     result.shunt_resistor_loc = parser.field<std::string>(
         "shunt_resistor_loc",
         "Default"
@@ -858,8 +865,6 @@ inline x::json::json AICurrentChannel::to_json() const {
         j.update(parent);
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
     if (const auto parent = Terminal::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     j["shunt_resistor_loc"] = this->shunt_resistor_loc;
     j["ext_shunt_resistor_val"] = this->ext_shunt_resistor_val;
     j["type"] = this->type;
@@ -874,7 +879,6 @@ AIForceBridgeTableChannel::parse(x::json::Parser parser) {
     static_cast<Bridge &>(result) = Bridge::parse(parser);
     static_cast<VoltageExcitation &>(result) = VoltageExcitation::parse(parser);
     static_cast<Table &>(result) = Table::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     result.units = parser.field<std::string>("units", "Newtons");
     result.physical_units = parser.field<std::string>("physical_units", "Newtons");
     result.type = parser.field<std::string>("type");
@@ -890,8 +894,6 @@ inline x::json::json AIForceBridgeTableChannel::to_json() const {
     if (const auto parent = VoltageExcitation::to_json(); parent.is_object())
         j.update(parent);
     if (const auto parent = Table::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     j["units"] = this->units;
     j["physical_units"] = this->physical_units;
     j["type"] = this->type;
@@ -906,7 +908,6 @@ AIForceBridgeTwoPointLinChannel::parse(x::json::Parser parser) {
     static_cast<Bridge &>(result) = Bridge::parse(parser);
     static_cast<VoltageExcitation &>(result) = VoltageExcitation::parse(parser);
     static_cast<TwoPointLin &>(result) = TwoPointLin::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     result.units = parser.field<std::string>("units", "Newtons");
     result.physical_units = parser.field<std::string>("physical_units", "Newtons");
     result.type = parser.field<std::string>("type");
@@ -923,8 +924,6 @@ inline x::json::json AIForceBridgeTwoPointLinChannel::to_json() const {
         j.update(parent);
     if (const auto parent = TwoPointLin::to_json(); parent.is_object())
         j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     j["units"] = this->units;
     j["physical_units"] = this->physical_units;
     j["type"] = this->type;
@@ -938,7 +937,6 @@ inline AIForceIEPEChannel AIForceIEPEChannel::parse(x::json::Parser parser) {
     static_cast<Terminal &>(result) = Terminal::parse(parser);
     static_cast<Sensitivity &>(result) = Sensitivity::parse(parser);
     static_cast<CurrentExcitation &>(result) = CurrentExcitation::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     result.units = parser.field<std::string>("units", "Newtons");
     result.sensitivity_units = parser.field<std::string>(
         "sensitivity_units",
@@ -958,8 +956,6 @@ inline x::json::json AIForceIEPEChannel::to_json() const {
         j.update(parent);
     if (const auto parent = CurrentExcitation::to_json(); parent.is_object())
         j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     j["units"] = this->units;
     j["sensitivity_units"] = this->sensitivity_units;
     j["type"] = this->type;
@@ -971,7 +967,6 @@ inline AIMicrophoneChannel AIMicrophoneChannel::parse(x::json::Parser parser) {
     static_cast<BaseAIChannel &>(result) = BaseAIChannel::parse(parser);
     static_cast<Terminal &>(result) = Terminal::parse(parser);
     static_cast<CurrentExcitation &>(result) = CurrentExcitation::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     result.mic_sensitivity = parser.field<double>("mic_sensitivity", 0);
     result.max_snd_press_level = parser.field<double>("max_snd_press_level", 0);
     result.type = parser.field<std::string>("type");
@@ -984,8 +979,6 @@ inline x::json::json AIMicrophoneChannel::to_json() const {
         j.update(parent);
     if (const auto parent = Terminal::to_json(); parent.is_object()) j.update(parent);
     if (const auto parent = CurrentExcitation::to_json(); parent.is_object())
-        j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
         j.update(parent);
     j["mic_sensitivity"] = this->mic_sensitivity;
     j["max_snd_press_level"] = this->max_snd_press_level;
@@ -1001,7 +994,6 @@ AIPressureBridgeTableChannel::parse(x::json::Parser parser) {
     static_cast<Bridge &>(result) = Bridge::parse(parser);
     static_cast<VoltageExcitation &>(result) = VoltageExcitation::parse(parser);
     static_cast<Table &>(result) = Table::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     result.units = parser.field<std::string>("units", "PoundsPerSquareInch");
     result.physical_units = parser.field<std::string>(
         "physical_units",
@@ -1020,8 +1012,6 @@ inline x::json::json AIPressureBridgeTableChannel::to_json() const {
     if (const auto parent = VoltageExcitation::to_json(); parent.is_object())
         j.update(parent);
     if (const auto parent = Table::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     j["units"] = this->units;
     j["physical_units"] = this->physical_units;
     j["type"] = this->type;
@@ -1036,7 +1026,6 @@ AIPressureBridgeTwoPointLinChannel::parse(x::json::Parser parser) {
     static_cast<Bridge &>(result) = Bridge::parse(parser);
     static_cast<VoltageExcitation &>(result) = VoltageExcitation::parse(parser);
     static_cast<TwoPointLin &>(result) = TwoPointLin::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     result.units = parser.field<std::string>("units", "PoundsPerSquareInch");
     result.physical_units = parser.field<std::string>(
         "physical_units",
@@ -1056,8 +1045,6 @@ inline x::json::json AIPressureBridgeTwoPointLinChannel::to_json() const {
         j.update(parent);
     if (const auto parent = TwoPointLin::to_json(); parent.is_object())
         j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     j["units"] = this->units;
     j["physical_units"] = this->physical_units;
     j["type"] = this->type;
@@ -1070,7 +1057,6 @@ inline AIResistanceChannel AIResistanceChannel::parse(x::json::Parser parser) {
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
     static_cast<Resistance &>(result) = Resistance::parse(parser);
     static_cast<CurrentExcitation &>(result) = CurrentExcitation::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -1082,8 +1068,6 @@ inline x::json::json AIResistanceChannel::to_json() const {
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
     if (const auto parent = Resistance::to_json(); parent.is_object()) j.update(parent);
     if (const auto parent = CurrentExcitation::to_json(); parent.is_object())
-        j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
         j.update(parent);
     j["type"] = this->type;
     return j;
@@ -1122,7 +1106,6 @@ inline AIStrainGaugeChannel AIStrainGaugeChannel::parse(x::json::Parser parser) 
     static_cast<BaseAIChannel &>(result) = BaseAIChannel::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
     static_cast<VoltageExcitation &>(result) = VoltageExcitation::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     result.strain_config = parser.field<std::string>("strain_config", "FullBridgeI");
     result.gage_factor = parser.field<double>("gage_factor", 0);
     result.initial_bridge_voltage = parser.field<double>("initial_bridge_voltage", 0);
@@ -1140,8 +1123,6 @@ inline x::json::json AIStrainGaugeChannel::to_json() const {
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
     if (const auto parent = VoltageExcitation::to_json(); parent.is_object())
         j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     j["strain_config"] = this->strain_config;
     j["gage_factor"] = this->gage_factor;
     j["initial_bridge_voltage"] = this->initial_bridge_voltage;
@@ -1154,6 +1135,7 @@ inline x::json::json AIStrainGaugeChannel::to_json() const {
 
 inline AITempBuiltinChannel AITempBuiltinChannel::parse(x::json::Parser parser) {
     AITempBuiltinChannel result;
+    result.scale = parser.field<std::optional<::synnax::scale::Key>>("scale");
     result.key = parser.field<std::string>("key", x::uuid::create().to_string());
     result.name = parser.field<std::string>("name", "");
     result.disabled = parser.field<bool>("disabled", false);
@@ -1169,6 +1151,7 @@ inline AITempBuiltinChannel AITempBuiltinChannel::parse(x::json::Parser parser) 
 
 inline x::json::json AITempBuiltinChannel::to_json() const {
     x::json::json j = x::json::json::object();
+    if (this->scale.has_value()) j["scale"] = this->scale->to_json();
     j["key"] = this->key;
     j["name"] = this->name;
     j["disabled"] = this->disabled;
@@ -1211,7 +1194,6 @@ AITorqueBridgeTableChannel::parse(x::json::Parser parser) {
     static_cast<Bridge &>(result) = Bridge::parse(parser);
     static_cast<VoltageExcitation &>(result) = VoltageExcitation::parse(parser);
     static_cast<Table &>(result) = Table::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     result.units = parser.field<std::string>("units", "NewtonMeters");
     result.physical_units = parser.field<std::string>("physical_units", "NewtonMeters");
     result.type = parser.field<std::string>("type");
@@ -1227,8 +1209,6 @@ inline x::json::json AITorqueBridgeTableChannel::to_json() const {
     if (const auto parent = VoltageExcitation::to_json(); parent.is_object())
         j.update(parent);
     if (const auto parent = Table::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     j["units"] = this->units;
     j["physical_units"] = this->physical_units;
     j["type"] = this->type;
@@ -1243,7 +1223,6 @@ AITorqueBridgeTwoPointLinChannel::parse(x::json::Parser parser) {
     static_cast<Bridge &>(result) = Bridge::parse(parser);
     static_cast<VoltageExcitation &>(result) = VoltageExcitation::parse(parser);
     static_cast<TwoPointLin &>(result) = TwoPointLin::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     result.units = parser.field<std::string>("units", "NewtonMeters");
     result.physical_units = parser.field<std::string>("physical_units", "NewtonMeters");
     result.type = parser.field<std::string>("type");
@@ -1260,8 +1239,6 @@ inline x::json::json AITorqueBridgeTwoPointLinChannel::to_json() const {
         j.update(parent);
     if (const auto parent = TwoPointLin::to_json(); parent.is_object())
         j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     j["units"] = this->units;
     j["physical_units"] = this->physical_units;
     j["type"] = this->type;
@@ -1275,7 +1252,6 @@ inline AIVelocityIEPEChannel AIVelocityIEPEChannel::parse(x::json::Parser parser
     static_cast<Terminal &>(result) = Terminal::parse(parser);
     static_cast<Sensitivity &>(result) = Sensitivity::parse(parser);
     static_cast<CurrentExcitation &>(result) = CurrentExcitation::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     result.units = parser.field<std::string>("units", "MetersPerSecond");
     result.sensitivity_units = parser.field<std::string>(
         "sensitivity_units",
@@ -1295,8 +1271,6 @@ inline x::json::json AIVelocityIEPEChannel::to_json() const {
         j.update(parent);
     if (const auto parent = CurrentExcitation::to_json(); parent.is_object())
         j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     j["units"] = this->units;
     j["sensitivity_units"] = this->sensitivity_units;
     j["type"] = this->type;
@@ -1311,7 +1285,6 @@ AIAccel4WireDCVoltageChannel::parse(x::json::Parser parser) {
     static_cast<Terminal &>(result) = Terminal::parse(parser);
     static_cast<Sensitivity &>(result) = Sensitivity::parse(parser);
     static_cast<VoltageExcitation &>(result) = VoltageExcitation::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     result.units = parser.field<std::string>("units", "g");
     result.sensitivity_units = parser.field<std::string>(
         "sensitivity_units",
@@ -1332,8 +1305,6 @@ inline x::json::json AIAccel4WireDCVoltageChannel::to_json() const {
         j.update(parent);
     if (const auto parent = VoltageExcitation::to_json(); parent.is_object())
         j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     j["units"] = this->units;
     j["sensitivity_units"] = this->sensitivity_units;
     j["scaled_by_excitation"] = this->scaled_by_excitation;
@@ -1347,7 +1318,6 @@ inline AIAccelChargeChannel AIAccelChargeChannel::parse(x::json::Parser parser) 
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
     static_cast<Terminal &>(result) = Terminal::parse(parser);
     static_cast<Sensitivity &>(result) = Sensitivity::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     result.units = parser.field<std::string>("units", "g");
     result.sensitivity_units = parser.field<std::string>(
         "sensitivity_units",
@@ -1365,8 +1335,6 @@ inline x::json::json AIAccelChargeChannel::to_json() const {
     if (const auto parent = Terminal::to_json(); parent.is_object()) j.update(parent);
     if (const auto parent = Sensitivity::to_json(); parent.is_object())
         j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     j["units"] = this->units;
     j["sensitivity_units"] = this->sensitivity_units;
     j["type"] = this->type;
@@ -1378,7 +1346,6 @@ inline AIChargeChannel AIChargeChannel::parse(x::json::Parser parser) {
     static_cast<BaseAIChannel &>(result) = BaseAIChannel::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
     static_cast<Terminal &>(result) = Terminal::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     result.units = parser.field<std::string>("units", "Coulombs");
     result.type = parser.field<std::string>("type");
     return result;
@@ -1390,8 +1357,6 @@ inline x::json::json AIChargeChannel::to_json() const {
         j.update(parent);
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
     if (const auto parent = Terminal::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     j["units"] = this->units;
     j["type"] = this->type;
     return j;
@@ -1402,7 +1367,6 @@ inline AICurrentRMSChannel AICurrentRMSChannel::parse(x::json::Parser parser) {
     static_cast<BaseAIChannel &>(result) = BaseAIChannel::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
     static_cast<Terminal &>(result) = Terminal::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     result.shunt_resistor_loc = parser.field<std::string>(
         "shunt_resistor_loc",
         "Default"
@@ -1418,8 +1382,6 @@ inline x::json::json AICurrentRMSChannel::to_json() const {
         j.update(parent);
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
     if (const auto parent = Terminal::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     j["shunt_resistor_loc"] = this->shunt_resistor_loc;
     j["ext_shunt_resistor_val"] = this->ext_shunt_resistor_val;
     j["type"] = this->type;
@@ -1434,7 +1396,6 @@ AIForceBridgePolynomialChannel::parse(x::json::Parser parser) {
     static_cast<Bridge &>(result) = Bridge::parse(parser);
     static_cast<VoltageExcitation &>(result) = VoltageExcitation::parse(parser);
     static_cast<BridgePolynomial &>(result) = BridgePolynomial::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     result.units = parser.field<std::string>("units", "Newtons");
     result.physical_units = parser.field<std::string>("physical_units", "Newtons");
     result.type = parser.field<std::string>("type");
@@ -1451,8 +1412,6 @@ inline x::json::json AIForceBridgePolynomialChannel::to_json() const {
         j.update(parent);
     if (const auto parent = BridgePolynomial::to_json(); parent.is_object())
         j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     j["units"] = this->units;
     j["physical_units"] = this->physical_units;
     j["type"] = this->type;
@@ -1463,7 +1422,6 @@ inline AIFreqVoltageChannel AIFreqVoltageChannel::parse(x::json::Parser parser) 
     AIFreqVoltageChannel result;
     static_cast<BaseAIChannel &>(result) = BaseAIChannel::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     result.threshold_level = parser.field<double>("threshold_level", 0);
     result.hysteresis = parser.field<double>("hysteresis", 0);
     result.type = parser.field<std::string>("type");
@@ -1475,8 +1433,6 @@ inline x::json::json AIFreqVoltageChannel::to_json() const {
     if (const auto parent = BaseAIChannel::to_json(); parent.is_object())
         j.update(parent);
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     j["threshold_level"] = this->threshold_level;
     j["hysteresis"] = this->hysteresis;
     j["type"] = this->type;
@@ -1491,7 +1447,6 @@ AIPressureBridgePolynomialChannel::parse(x::json::Parser parser) {
     static_cast<Bridge &>(result) = Bridge::parse(parser);
     static_cast<VoltageExcitation &>(result) = VoltageExcitation::parse(parser);
     static_cast<BridgePolynomial &>(result) = BridgePolynomial::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     result.units = parser.field<std::string>("units", "PoundsPerSquareInch");
     result.physical_units = parser.field<std::string>(
         "physical_units",
@@ -1510,8 +1465,6 @@ inline x::json::json AIPressureBridgePolynomialChannel::to_json() const {
     if (const auto parent = VoltageExcitation::to_json(); parent.is_object())
         j.update(parent);
     if (const auto parent = BridgePolynomial::to_json(); parent.is_object())
-        j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
         j.update(parent);
     j["units"] = this->units;
     j["physical_units"] = this->physical_units;
@@ -1589,7 +1542,6 @@ AITorqueBridgePolynomialChannel::parse(x::json::Parser parser) {
     static_cast<Bridge &>(result) = Bridge::parse(parser);
     static_cast<VoltageExcitation &>(result) = VoltageExcitation::parse(parser);
     static_cast<BridgePolynomial &>(result) = BridgePolynomial::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     result.units = parser.field<std::string>("units", "NewtonMeters");
     result.physical_units = parser.field<std::string>("physical_units", "NewtonMeters");
     result.type = parser.field<std::string>("type");
@@ -1606,8 +1558,6 @@ inline x::json::json AITorqueBridgePolynomialChannel::to_json() const {
         j.update(parent);
     if (const auto parent = BridgePolynomial::to_json(); parent.is_object())
         j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     j["units"] = this->units;
     j["physical_units"] = this->physical_units;
     j["type"] = this->type;
@@ -1619,7 +1569,6 @@ inline AIVoltageRMSChannel AIVoltageRMSChannel::parse(x::json::Parser parser) {
     static_cast<BaseAIChannel &>(result) = BaseAIChannel::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
     static_cast<Terminal &>(result) = Terminal::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -1630,8 +1579,6 @@ inline x::json::json AIVoltageRMSChannel::to_json() const {
         j.update(parent);
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
     if (const auto parent = Terminal::to_json(); parent.is_object()) j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     j["type"] = this->type;
     return j;
 }
@@ -1643,7 +1590,6 @@ AIVoltageWithExcitChannel::parse(x::json::Parser parser) {
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
     static_cast<Terminal &>(result) = Terminal::parse(parser);
     static_cast<VoltageExcitation &>(result) = VoltageExcitation::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     result.bridge_config = parser.field<std::string>("bridge_config", "FullBridge");
     result.scaled_by_excitation = parser.field<bool>("scaled_by_excitation", false);
     result.type = parser.field<std::string>("type");
@@ -1658,8 +1604,6 @@ inline x::json::json AIVoltageWithExcitChannel::to_json() const {
     if (const auto parent = Terminal::to_json(); parent.is_object()) j.update(parent);
     if (const auto parent = VoltageExcitation::to_json(); parent.is_object())
         j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     j["bridge_config"] = this->bridge_config;
     j["scaled_by_excitation"] = this->scaled_by_excitation;
     j["type"] = this->type;
@@ -1669,7 +1613,6 @@ inline x::json::json AIVoltageWithExcitChannel::to_json() const {
 inline CIFrequencyChannel CIFrequencyChannel::parse(x::json::Parser parser) {
     CIFrequencyChannel result;
     static_cast<BaseCIChannel &>(result) = BaseCIChannel::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
     result.units = parser.field<std::string>("units", "Hz");
     result.edge = parser.field<std::string>("edge", "Rising");
@@ -1701,8 +1644,6 @@ inline CIFrequencyChannel CIFrequencyChannel::parse(x::json::Parser parser) {
 inline x::json::json CIFrequencyChannel::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = BaseCIChannel::to_json(); parent.is_object())
-        j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
         j.update(parent);
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
     j["units"] = this->units;
@@ -1742,7 +1683,6 @@ inline x::json::json CIEdgeCountChannel::to_json() const {
 inline CIPeriodChannel CIPeriodChannel::parse(x::json::Parser parser) {
     CIPeriodChannel result;
     static_cast<BaseCIChannel &>(result) = BaseCIChannel::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
     result.units = parser.field<std::string>("units", "Seconds");
     result.starting_edge = parser.field<std::string>("starting_edge", "Rising");
@@ -1775,8 +1715,6 @@ inline x::json::json CIPeriodChannel::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = BaseCIChannel::to_json(); parent.is_object())
         j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
     j["units"] = this->units;
     j["starting_edge"] = this->starting_edge;
@@ -1792,7 +1730,6 @@ inline x::json::json CIPeriodChannel::to_json() const {
 inline CIPulseWidthChannel CIPulseWidthChannel::parse(x::json::Parser parser) {
     CIPulseWidthChannel result;
     static_cast<BaseCIChannel &>(result) = BaseCIChannel::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
     result.units = parser.field<std::string>("units", "Seconds");
     result.starting_edge = parser.field<std::string>("starting_edge", "Rising");
@@ -1809,8 +1746,6 @@ inline x::json::json CIPulseWidthChannel::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = BaseCIChannel::to_json(); parent.is_object())
         j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
     j["units"] = this->units;
     j["starting_edge"] = this->starting_edge;
@@ -1823,7 +1758,6 @@ inline x::json::json CIPulseWidthChannel::to_json() const {
 inline CISemiPeriodChannel CISemiPeriodChannel::parse(x::json::Parser parser) {
     CISemiPeriodChannel result;
     static_cast<BaseCIChannel &>(result) = BaseCIChannel::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
     result.units = parser.field<std::string>("units", "Seconds");
     result.terminal = parser.field<std::string>("terminal", "");
@@ -1839,8 +1773,6 @@ inline x::json::json CISemiPeriodChannel::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = BaseCIChannel::to_json(); parent.is_object())
         j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
     j["units"] = this->units;
     j["terminal"] = this->terminal;
@@ -1852,7 +1784,6 @@ inline x::json::json CISemiPeriodChannel::to_json() const {
 inline CITwoEdgeSepChannel CITwoEdgeSepChannel::parse(x::json::Parser parser) {
     CITwoEdgeSepChannel result;
     static_cast<BaseCIChannel &>(result) = BaseCIChannel::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
     result.units = parser.field<std::string>("units", "Seconds");
     result.first_edge = parser.field<std::string>("first_edge", "Rising");
@@ -1871,8 +1802,6 @@ inline x::json::json CITwoEdgeSepChannel::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = BaseCIChannel::to_json(); parent.is_object())
         j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
     j["units"] = this->units;
     j["first_edge"] = this->first_edge;
@@ -1887,7 +1816,6 @@ inline x::json::json CITwoEdgeSepChannel::to_json() const {
 inline CIVelocityLinearChannel CIVelocityLinearChannel::parse(x::json::Parser parser) {
     CIVelocityLinearChannel result;
     static_cast<BaseCIChannel &>(result) = BaseCIChannel::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
     result.units = parser.field<std::string>("units", "m/s");
     result.decoding_type = parser.field<std::string>("decoding_type", "X4");
@@ -1906,8 +1834,6 @@ inline x::json::json CIVelocityLinearChannel::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = BaseCIChannel::to_json(); parent.is_object())
         j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
     j["units"] = this->units;
     j["decoding_type"] = this->decoding_type;
@@ -1923,7 +1849,6 @@ inline CIVelocityAngularChannel
 CIVelocityAngularChannel::parse(x::json::Parser parser) {
     CIVelocityAngularChannel result;
     static_cast<BaseCIChannel &>(result) = BaseCIChannel::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
     result.units = parser.field<std::string>("units", "RPM");
     result.decoding_type = parser.field<std::string>("decoding_type", "X4");
@@ -1944,8 +1869,6 @@ inline x::json::json CIVelocityAngularChannel::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = BaseCIChannel::to_json(); parent.is_object())
         j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
     j["units"] = this->units;
     j["decoding_type"] = this->decoding_type;
@@ -1960,7 +1883,6 @@ inline x::json::json CIVelocityAngularChannel::to_json() const {
 inline CIPositionLinearChannel CIPositionLinearChannel::parse(x::json::Parser parser) {
     CIPositionLinearChannel result;
     static_cast<BaseCIChannel &>(result) = BaseCIChannel::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     static_cast<ZIndex &>(result) = ZIndex::parse(parser);
     result.units = parser.field<std::string>("units", "Meters");
     result.decoding_type = parser.field<std::string>("decoding_type", "X4");
@@ -1975,8 +1897,6 @@ inline CIPositionLinearChannel CIPositionLinearChannel::parse(x::json::Parser pa
 inline x::json::json CIPositionLinearChannel::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = BaseCIChannel::to_json(); parent.is_object())
-        j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
         j.update(parent);
     if (const auto parent = ZIndex::to_json(); parent.is_object()) j.update(parent);
     j["units"] = this->units;
@@ -1993,7 +1913,6 @@ inline CIPositionAngularChannel
 CIPositionAngularChannel::parse(x::json::Parser parser) {
     CIPositionAngularChannel result;
     static_cast<BaseCIChannel &>(result) = BaseCIChannel::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     static_cast<ZIndex &>(result) = ZIndex::parse(parser);
     result.units = parser.field<std::string>("units", "Degrees");
     result.decoding_type = parser.field<std::string>("decoding_type", "X4");
@@ -2011,8 +1930,6 @@ inline x::json::json CIPositionAngularChannel::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = BaseCIChannel::to_json(); parent.is_object())
         j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
-        j.update(parent);
     if (const auto parent = ZIndex::to_json(); parent.is_object()) j.update(parent);
     j["units"] = this->units;
     j["decoding_type"] = this->decoding_type;
@@ -2027,7 +1944,6 @@ inline x::json::json CIPositionAngularChannel::to_json() const {
 inline CIDutyCycleChannel CIDutyCycleChannel::parse(x::json::Parser parser) {
     CIDutyCycleChannel result;
     static_cast<BaseCIChannel &>(result) = BaseCIChannel::parse(parser);
-    static_cast<CustomScale &>(result) = CustomScale::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
     result.active_edge = parser.field<std::string>("active_edge", "Rising");
     result.terminal = parser.field<std::string>("terminal", "");
@@ -2042,8 +1958,6 @@ inline CIDutyCycleChannel CIDutyCycleChannel::parse(x::json::Parser parser) {
 inline x::json::json CIDutyCycleChannel::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = BaseCIChannel::to_json(); parent.is_object())
-        j.update(parent);
-    if (const auto parent = CustomScale::to_json(); parent.is_object())
         j.update(parent);
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
     j["active_edge"] = this->active_edge;

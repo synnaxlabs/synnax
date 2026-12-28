@@ -162,8 +162,10 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             auto &ch = this->channels[i];
             const auto &remote_ch = remote_channels.at(ch->synnax_key);
             ch->bind_remote_info(remote_ch, aliases[i]);
-            this->inputs.push_back({.ch = remote_ch});
+            this->inputs.push_back({.ch = remote_ch, .scale = ch->scale});
         }
+        if (const auto scale_err = common::bind_curves(client->scales, this->inputs))
+            cfg.field_err("channels", scale_err.data());
     }
 
     static std::pair<ReadTaskConfig, x::errors::Error> parse(

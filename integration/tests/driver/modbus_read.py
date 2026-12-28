@@ -15,7 +15,11 @@ from examples.modbus.server import STRING_START
 import synnax as sy
 from framework.utils import create_channel
 from tests.driver.modbus_task import ModbusReadTaskCase
-from tests.driver.task import ConnectionEditCase, assert_streamed_values
+from tests.driver.task import (
+    ConnectionEditCase,
+    assert_streamed_values,
+    delete_scales,
+)
 
 
 def _register_channels(
@@ -230,8 +234,7 @@ class ModbusReadValues(ModbusReadTaskCase):
     def release_channels(self) -> None:
         super().release_channels()
         assert self.tsk is not None
-        scales = [getattr(ch, "scale", None) for ch in self.tsk.config.channels]
-        self.client.scales.delete([key for key in scales if key is not None])
+        delete_scales(self.client, self.tsk.config.channels)
 
     def run(self) -> None:
         assert self.tsk is not None

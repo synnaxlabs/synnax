@@ -110,8 +110,8 @@ func asFloat(v any) (float64, bool) {
 // value.
 var legacyDiscarded = map[string]set.Set[string]{
 	// Only thermocouples ever read pos_chan, and the rewrite folds its value into the
-	// port they now read from. A channel with no scaling has no scale.
-	"labjack_read": set.New("pos_chan", "scale"),
+	// port they now read from.
+	"labjack_read": set.New("pos_chan"),
 	// Digital channels carried a type tag with one possible value.
 	"ni_digital_read":  set.New("type"),
 	"ni_digital_write": set.New("type"),
@@ -262,6 +262,11 @@ var legacyRenames = map[string]string{
 	"use_excit_for_scaling":   "scaled_by_excitation",
 	"z_index_enable":          "z_index_enabled",
 	"treat_error_as_critical": "errors_critical",
+	// The scale of an NI input moves into a record, which revealScales puts back.
+	"custom_scale":     "scale",
+	"y_intercept":      "offset",
+	"pre_scaled_units": "input_unit",
+	"scaled_units":     "output_unit",
 }
 
 // legacyCollapsed maps a legacy key to the stored key its value folds into. The fold
@@ -274,6 +279,13 @@ var legacyCollapsed = map[string]string{
 	"array_size": "sampling",
 	"min_val":    "range",
 	"max_val":    "range",
+	// The points of a scale become the bounds or the breakpoints of its curve.
+	"pre_scaled_min":  "pre_scaled",
+	"pre_scaled_max":  "pre_scaled",
+	"scaled_min":      "scaled",
+	"scaled_max":      "scaled",
+	"pre_scaled_vals": "breakpoints",
+	"scaled_vals":     "breakpoints",
 }
 
 // legacyLifted maps a legacy config-level key to the list whose elements carry it in
@@ -362,6 +374,10 @@ func expectNoDroppedKey(
 		if _, ok := act[folded]; ok {
 			return
 		}
+	}
+	// A channel with no scaling has no scale.
+	if scale, ok := v.(map[string]any); ok && scale["type"] == "none" {
+		return
 	}
 	if discarded.Contains(sk) {
 		return
@@ -703,6 +719,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		niSvc := MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
+			Scale:  scaleSvc,
 		}))
 		// The configs of each integration key a device by its typed key, so each
 		// fixture below needs the records that the device cutover makes.
@@ -1182,7 +1199,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 	}
 
 	// revealScales returns config with the key of the scale of each channel swapped for
-	// the curve of the scale that the import made.
+	// the curve and the units of the scale that the import made.
 	revealScales := func(ctx context.Context, config map[string]any) map[string]any {
 		GinkgoHelper()
 		channels, ok := config["channels"].([]any)
@@ -1203,6 +1220,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 					Exec(ctx, db)).To(Succeed())
 				Expect(json.Unmarshal(MustSucceed(json.Marshal(s.Curve)), &c)).
 					To(Succeed())
+				c["input_unit"], c["output_unit"] = s.InputUnit, s.OutputUnit
 				ch["scale"] = c
 			}
 			revealed[i] = ch

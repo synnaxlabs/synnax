@@ -16,7 +16,7 @@ import type { FC } from "react";
 
 import { Device } from "@/feature/ni/device";
 import { createTypeFields } from "@/feature/ni/task/createTypeFields";
-import { CustomScaleSection } from "@/feature/ni/task/CustomScaleForm";
+import { InputScaling } from "@/feature/ni/task/InputScaling";
 import { MinMaxValueFields } from "@/feature/ni/task/MinMaxValueFields";
 import { PortField } from "@/feature/ni/task/PortField";
 import { accepts, ANALOG_INPUT } from "@/feature/ni/task/ports";
@@ -987,6 +987,10 @@ export interface AIChannelFormProps {
   channelsPath: deep.Target<AIChannel[]>;
 }
 
+const unitOf = (c: AIChannel) => aiRangeUnits(c).units;
+
+const rangeOf = (c: AIChannel) => ("range" in c ? c.range : undefined);
+
 const TypeFields = createTypeFields<AIChannel>(CHANNEL_FORMS);
 
 export const AIChannelForm = ({ type, path, channelsPath }: AIChannelFormProps) => {
@@ -1015,8 +1019,16 @@ export const AIChannelForm = ({ type, path, channelsPath }: AIChannelFormProps) 
         />
         <TypeFields type={type} path={path} />
       </Form.Section>
-      <CustomScaleSection path={path} />
       <RangeSection path={path} hardware={device?.hardware} />
+      <InputScaling
+        path={path}
+        scalePath={path.scale}
+        channelsPath={channelsPath}
+        device={device}
+        kind={ANALOG_INPUT}
+        unitOf={unitOf}
+        rangeOf={rangeOf}
+      />
     </Form.Sections>
   );
 };

@@ -9,6 +9,7 @@
 
 import "schemas/synnax/channel"
 import "schemas/synnax/ni_device"
+import "schemas/synnax/scale"
 import "schemas/synnax/task"
 import "schemas/x/spatial"
 import "schemas/x/telem"
@@ -496,10 +497,13 @@ Scale union on type {
 
 MinMaxVal struct {
     range spatial.ClosedBounds = { lower = 0, upper = 1 } {
-        @doc value "is the expected signal range, in scaled units."
+        @doc value """
+            is the expected range of the signal. An input has it in the unit of its
+            reading, before its scale, and an output in the unit of its command.
+        """
     }
 
-    @doc value  "bounds the expected signal range in scaled units."
+    @doc value  "bounds the expected signal range."
     @go marshal
     @py hand
     @py include "client/py/synnax/ni/range"
@@ -639,7 +643,7 @@ CustomScale struct {
     @go marshal
 }
 
-BaseAIChannel struct {
+BaseAIChannel struct extends Scaled {
     key      string = create {
         @doc value "uniquely identifies the channel within the task."
         @key
@@ -670,10 +674,10 @@ BaseAIChannel struct {
 }
 
 AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
-    ai_voltage extends MinMaxVal, Terminal, CustomScale {
+    ai_voltage extends MinMaxVal, Terminal {
         @doc value "reads a voltage."
     }
-    ai_accel extends MinMaxVal, Terminal, Sensitivity, CurrentExcitation, CustomScale {
+    ai_accel extends MinMaxVal, Terminal, Sensitivity, CurrentExcitation {
         units             AccelUnits = g {
             @doc value "are the units of the acceleration measurement."
         }
@@ -683,14 +687,14 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads acceleration from an accelerometer."
     }
-    ai_bridge extends MinMaxVal, Bridge, VoltageExcitation, CustomScale {
+    ai_bridge extends MinMaxVal, Bridge, VoltageExcitation {
         units ElectricalUnits = m_volts_per_volt {
             @doc value "are the electrical output units of the bridge."
         }
 
         @doc value "reads a generic bridge-based sensor."
     }
-    ai_current extends MinMaxVal, Terminal, CustomScale {
+    ai_current extends MinMaxVal, Terminal {
         shunt_resistor_loc     ShuntResistorLocation = default {
             @doc value "selects where the shunt resistor is located."
         }
@@ -700,7 +704,7 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads a current."
     }
-    ai_force_bridge_table extends MinMaxVal, Bridge, VoltageExcitation, Table, CustomScale {
+    ai_force_bridge_table extends MinMaxVal, Bridge, VoltageExcitation, Table {
         units          ForceUnits = newtons {
             @doc value "are the units of the force measurement."
         }
@@ -710,7 +714,7 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads force from a bridge with a calibration table."
     }
-    ai_force_bridge_two_point_lin extends MinMaxVal, Bridge, VoltageExcitation, TwoPointLin, CustomScale {
+    ai_force_bridge_two_point_lin extends MinMaxVal, Bridge, VoltageExcitation, TwoPointLin {
         units          ForceUnits = newtons {
             @doc value "are the units of the force measurement."
         }
@@ -720,7 +724,7 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads force from a bridge with two-point linear calibration."
     }
-    ai_force_iepe extends MinMaxVal, Terminal, Sensitivity, CurrentExcitation, CustomScale {
+    ai_force_iepe extends MinMaxVal, Terminal, Sensitivity, CurrentExcitation {
         units             ForceUnits = newtons {
             @doc value "are the units of the force measurement."
         }
@@ -730,7 +734,7 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads force from an IEPE sensor."
     }
-    ai_microphone extends Terminal, CurrentExcitation, CustomScale {
+    ai_microphone extends Terminal, CurrentExcitation {
         mic_sensitivity     float64 = 0 {
             @doc value "is the microphone sensitivity, in mV/Pa."
         }
@@ -740,7 +744,7 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads sound pressure from a microphone."
     }
-    ai_pressure_bridge_table extends MinMaxVal, Bridge, VoltageExcitation, Table, CustomScale {
+    ai_pressure_bridge_table extends MinMaxVal, Bridge, VoltageExcitation, Table {
         units          PressureUnits = pounds_per_square_inch {
             @doc value "are the units of the pressure measurement."
         }
@@ -750,7 +754,7 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads pressure from a bridge with a calibration table."
     }
-    ai_pressure_bridge_two_point_lin extends MinMaxVal, Bridge, VoltageExcitation, TwoPointLin, CustomScale {
+    ai_pressure_bridge_two_point_lin extends MinMaxVal, Bridge, VoltageExcitation, TwoPointLin {
         units          PressureUnits = pounds_per_square_inch {
             @doc value "are the units of the pressure measurement."
         }
@@ -760,7 +764,7 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads pressure from a bridge with two-point linear calibration."
     }
-    ai_resistance extends MinMaxVal, Resistance, CurrentExcitation, CustomScale {
+    ai_resistance extends MinMaxVal, Resistance, CurrentExcitation {
         @doc value "reads a resistance."
     }
     ai_rtd extends MinMaxVal, Resistance, CurrentExcitation {
@@ -776,7 +780,7 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads temperature from an RTD."
     }
-    ai_strain_gauge extends MinMaxVal, VoltageExcitation, CustomScale {
+    ai_strain_gauge extends MinMaxVal, VoltageExcitation {
         strain_config           StrainConfig = full_bridge_i {
             @doc value "selects the strain-gauge bridge configuration."
         }
@@ -819,7 +823,7 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads temperature from a thermocouple."
     }
-    ai_torque_bridge_table extends MinMaxVal, Bridge, VoltageExcitation, Table, CustomScale {
+    ai_torque_bridge_table extends MinMaxVal, Bridge, VoltageExcitation, Table {
         units          TorqueUnits = newton_meters {
             @doc value "are the units of the torque measurement."
         }
@@ -829,7 +833,7 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads torque from a bridge with a calibration table."
     }
-    ai_torque_bridge_two_point_lin extends MinMaxVal, Bridge, VoltageExcitation, TwoPointLin, CustomScale {
+    ai_torque_bridge_two_point_lin extends MinMaxVal, Bridge, VoltageExcitation, TwoPointLin {
         units          TorqueUnits = newton_meters {
             @doc value "are the units of the torque measurement."
         }
@@ -839,7 +843,7 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads torque from a bridge with two-point linear calibration."
     }
-    ai_velocity_iepe extends MinMaxVal, Terminal, Sensitivity, CurrentExcitation, CustomScale {
+    ai_velocity_iepe extends MinMaxVal, Terminal, Sensitivity, CurrentExcitation {
         units             VelocityUnits = meters_per_second {
             @doc value "are the units of the velocity measurement."
         }
@@ -849,7 +853,7 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads velocity from an IEPE sensor."
     }
-    ai_accel_4_wire_dc_voltage extends MinMaxVal, Terminal, Sensitivity, VoltageExcitation, CustomScale {
+    ai_accel_4_wire_dc_voltage extends MinMaxVal, Terminal, Sensitivity, VoltageExcitation {
         units                AccelUnits = g {
             @doc value "are the units of the acceleration measurement."
         }
@@ -864,7 +868,7 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads acceleration from a 4-wire DC-voltage accelerometer."
     }
-    ai_accel_charge extends MinMaxVal, Terminal, Sensitivity, CustomScale {
+    ai_accel_charge extends MinMaxVal, Terminal, Sensitivity {
         units             AccelUnits = g {
             @doc value "are the units of the acceleration measurement."
         }
@@ -874,14 +878,14 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads acceleration from a charge-mode accelerometer."
     }
-    ai_charge extends MinMaxVal, Terminal, CustomScale {
+    ai_charge extends MinMaxVal, Terminal {
         units ChargeUnits = coulombs {
             @doc value "are the units of the charge measurement."
         }
 
         @doc value "reads a raw charge."
     }
-    ai_current_rms extends MinMaxVal, Terminal, CustomScale {
+    ai_current_rms extends MinMaxVal, Terminal {
         shunt_resistor_loc     ShuntResistorLocation = default {
             @doc value "selects where the shunt resistor is located."
         }
@@ -891,7 +895,7 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads RMS current."
     }
-    ai_force_bridge_polynomial extends MinMaxVal, Bridge, VoltageExcitation, BridgePolynomial, CustomScale {
+    ai_force_bridge_polynomial extends MinMaxVal, Bridge, VoltageExcitation, BridgePolynomial {
         units          ForceUnits = newtons {
             @doc value "are the units of the force measurement."
         }
@@ -901,7 +905,7 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads force from a bridge with polynomial calibration."
     }
-    ai_freq_voltage extends MinMaxVal, CustomScale {
+    ai_freq_voltage extends MinMaxVal {
         threshold_level float64 = 0 {
             @doc value "is the voltage level at which a cycle is counted."
         }
@@ -911,7 +915,7 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads frequency from a voltage signal."
     }
-    ai_pressure_bridge_polynomial extends MinMaxVal, Bridge, VoltageExcitation, BridgePolynomial, CustomScale {
+    ai_pressure_bridge_polynomial extends MinMaxVal, Bridge, VoltageExcitation, BridgePolynomial {
         units          PressureUnits = pounds_per_square_inch {
             @doc value "are the units of the pressure measurement."
         }
@@ -956,7 +960,7 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads temperature from a voltage-excited thermistor."
     }
-    ai_torque_bridge_polynomial extends MinMaxVal, Bridge, VoltageExcitation, BridgePolynomial, CustomScale {
+    ai_torque_bridge_polynomial extends MinMaxVal, Bridge, VoltageExcitation, BridgePolynomial {
         units          TorqueUnits = newton_meters {
             @doc value "are the units of the torque measurement."
         }
@@ -966,10 +970,10 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
 
         @doc value "reads torque from a bridge with polynomial calibration."
     }
-    ai_voltage_rms extends MinMaxVal, Terminal, CustomScale {
+    ai_voltage_rms extends MinMaxVal, Terminal {
         @doc value "reads RMS voltage."
     }
-    ai_voltage_with_excit extends MinMaxVal, Terminal, VoltageExcitation, CustomScale {
+    ai_voltage_with_excit extends MinMaxVal, Terminal, VoltageExcitation {
         bridge_config        BridgeConfig = full_bridge {
             @doc value "selects the physical bridge wiring."
         }
@@ -1162,7 +1166,7 @@ ZIndex struct {
     @go marshal
 }
 
-BaseCIChannel struct {
+BaseCIChannel struct extends Scaled {
     key      string = create {
         @doc value "uniquely identifies the channel within the task."
         @key
@@ -1193,7 +1197,7 @@ BaseCIChannel struct {
 }
 
 CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
-    ci_frequency extends CustomScale, MinMaxVal {
+    ci_frequency extends MinMaxVal {
         units       CIFreqUnits = hz {
             @doc value "are the units of the frequency measurement."
         }
@@ -1235,7 +1239,7 @@ CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
 
         @doc value "counts signal edges."
     }
-    ci_period extends CustomScale, MinMaxVal {
+    ci_period extends MinMaxVal {
         units         CITimeUnits = seconds {
             @doc value "are the units of the period measurement."
         }
@@ -1261,7 +1265,7 @@ CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
 
         @doc value "measures signal period."
     }
-    ci_pulse_width extends CustomScale, MinMaxVal {
+    ci_pulse_width extends MinMaxVal {
         units         CITimeUnits = seconds {
             @doc value "are the units of the pulse-width measurement."
         }
@@ -1277,7 +1281,7 @@ CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
 
         @doc value "measures pulse width."
     }
-    ci_semi_period extends CustomScale, MinMaxVal {
+    ci_semi_period extends MinMaxVal {
         units    CITimeUnits = seconds {
             @doc value "are the units of the semi-period measurement."
         }
@@ -1290,7 +1294,7 @@ CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
 
         @doc value "measures semi-period."
     }
-    ci_two_edge_sep extends CustomScale, MinMaxVal {
+    ci_two_edge_sep extends MinMaxVal {
         units           CITimeUnits = seconds {
             @doc value "are the units of the two-edge-separation measurement."
         }
@@ -1312,7 +1316,7 @@ CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
 
         @doc value "measures the separation between two edges."
     }
-    ci_velocity_linear extends CustomScale, MinMaxVal {
+    ci_velocity_linear extends MinMaxVal {
         units          CILinearVelocityUnits = m_per_s {
             @doc value "are the units of the velocity measurement."
         }
@@ -1334,7 +1338,7 @@ CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
 
         @doc value "measures linear velocity from an encoder."
     }
-    ci_velocity_angular extends CustomScale, MinMaxVal {
+    ci_velocity_angular extends MinMaxVal {
         units          CIAngularVelocityUnits = rpm {
             @doc value "are the units of the velocity measurement."
         }
@@ -1356,7 +1360,7 @@ CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
 
         @doc value "measures angular velocity from an encoder."
     }
-    ci_position_linear extends CustomScale, ZIndex {
+    ci_position_linear extends ZIndex {
         units          CILinearPositionUnits = meters {
             @doc value "are the units of the position measurement."
         }
@@ -1378,7 +1382,7 @@ CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
 
         @doc value "measures linear position from an encoder."
     }
-    ci_position_angular extends CustomScale, ZIndex {
+    ci_position_angular extends ZIndex {
         units          CIAngularPositionUnits = degrees {
             @doc value "are the units of the position measurement."
         }
@@ -1400,7 +1404,7 @@ CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
 
         @doc value "measures angular position from an encoder."
     }
-    ci_duty_cycle extends CustomScale, MinMaxVal {
+    ci_duty_cycle extends MinMaxVal {
         active_edge CIEdge = rising {
             @doc value "selects the edge the counter responds to."
         }
@@ -1568,8 +1572,18 @@ DOChannel struct {
 }
 
 AnalogReadConfig struct extends task.ReadConfig {
-    channels AIChannel[] {
+    channels AIChannel[]       {
         @doc value "are the analog input channels the task acquires."
+    }
+    inline   scale.InlineList? {
+        @cpp omit
+        @doc value  """
+            holds the scales of a config from before scales were records. A write makes
+            a scale for each, and clears them.
+        """
+        @go marshal omit
+        @py omit
+        @ts omit
     }
 
     @doc value           """
@@ -1584,8 +1598,18 @@ AnalogReadConfig struct extends task.ReadConfig {
 }
 
 CounterReadConfig struct extends task.ReadConfig {
-    channels CIChannel[] {
+    channels CIChannel[]       {
         @doc value "are the counter input channels the task acquires."
+    }
+    inline   scale.InlineList? {
+        @cpp omit
+        @doc value  """
+            holds the scales of a config from before scales were records. A write makes
+            a scale for each, and clears them.
+        """
+        @go marshal omit
+        @py omit
+        @ts omit
     }
 
     @doc value           """
@@ -1703,4 +1727,20 @@ CommandedAOChannel struct {
 
     @doc value  "carries the command and state channels of a commanded analog output."
     @go marshal
+}
+
+Scaled struct {
+    scale scale.Key? {
+        @doc value     """
+            is the key of the scale that turns the reading into the value of the
+            channel, if any.
+        """
+        @ref kind      use
+        @ref on_delete restrict
+    }
+
+    @doc value  "holds the scale of an input."
+    @go marshal
+    @py hand
+    @py include "client/py/synnax/ni/scaled"
 }

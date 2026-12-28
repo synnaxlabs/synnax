@@ -14,6 +14,7 @@
 
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/ni/channel/channels.h"
 #include "driver/ni/daqmx/mock.h"
@@ -82,7 +83,6 @@ x::json::json channel_json(const x::json::json &fields) {
         {"channel", 0},
         {"name", ""},
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"},
-        {"custom_scale", {{"type", "none"}}},
     };
     j.update(fields);
     return j;
@@ -1086,7 +1086,6 @@ TEST_P(ChannelRangeTest, PassesRangeToDAQmx) {
         {"key", "channel_a"},
         {"port", 0},
         {"range", {{"lower", -2}, {"upper", 3}}},
-        {"custom_scale", {{"type", "none"}}},
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
@@ -1128,13 +1127,12 @@ INSTANTIATE_TEST_SUITE_P(
     [](const ::testing::TestParamInfo<RangeCase> &info) { return info.param.type; }
 );
 
-class ChannelScaleTest : public ::testing::TestWithParam<RangeCase> {};
+class OutputScaleTest : public ::testing::TestWithParam<RangeCase> {};
 
-/// @brief it should create the custom scale of a channel once, and name the same scale
-/// each time the channel is applied.
-TEST_P(ChannelScaleTest, CreatesScaleOnce) {
+/// @brief it should create the custom scale of an output once, and name the same scale
+/// each time the output is applied.
+TEST_P(OutputScaleTest, CreatesScaleOnce) {
     const auto &[type, fn] = GetParam();
-    const bool output = type.starts_with("ao_");
     x::json::json j = {
         {"type", type},
         {"key", "channel_a"},
@@ -1149,35 +1147,91 @@ TEST_P(ChannelScaleTest, CreatesScaleOnce) {
         {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"}
     };
     x::json::Parser p(j);
-    const auto check = [&](const auto &chan) {
-        ASSERT_NIL(p.error());
-        ASSERT_NE(chan, nullptr);
-        chan->bind_remote_info(synnax::channel::Channel(), "cDAQ1Mod2");
-        std::shared_ptr<daqmx::MockAPI> mock;
-        const auto dmx = mock_dmx(mock);
-        ASSERT_NIL(chan->apply(dmx, nullptr));
-        ASSERT_NIL(chan->apply(dmx, nullptr));
-        const auto scales = mock->calls_to("CreateLinScale");
-        ASSERT_EQ(scales.size(), 1);
-        const auto calls = mock->calls_to(fn);
-        ASSERT_EQ(calls.size(), 2);
-        EXPECT_EQ(calls[0]["args"]["customScaleName"], scales[0]["args"]["name"]);
-        EXPECT_EQ(calls[1]["args"]["customScaleName"], scales[0]["args"]["name"]);
-    };
-    if (output)
-        check(parse_output(p, "ni_analog_write"));
-    else
-        check(parse_input(p, "ni_analog_read"));
+    const auto chan = parse_output(p, "ni_analog_write");
+    ASSERT_NIL(p.error());
+    ASSERT_NE(chan, nullptr);
+    chan->bind_remote_info(synnax::channel::Channel(), "cDAQ1Mod2");
+    std::shared_ptr<daqmx::MockAPI> mock;
+    const auto dmx = mock_dmx(mock);
+    ASSERT_NIL(chan->apply(dmx, nullptr));
+    ASSERT_NIL(chan->apply(dmx, nullptr));
+    const auto scales = mock->calls_to("CreateLinScale");
+    ASSERT_EQ(scales.size(), 1);
+    const auto calls = mock->calls_to(fn);
+    ASSERT_EQ(calls.size(), 2);
+    for (const auto &call: calls) {
+        EXPECT_EQ(call["args"]["customScaleName"], scales[0]["args"]["name"]);
+        EXPECT_EQ(call["args"]["units"], DAQmx_Val_FromCustomScale);
+    }
 }
 
 INSTANTIATE_TEST_SUITE_P(
     Types,
-    ChannelScaleTest,
+    OutputScaleTest,
     ::testing::Values(
-        RangeCase{"ai_voltage", "CreateAIVoltageChan"},
-        RangeCase{"ai_charge", "CreateAIChargeChan"},
+        RangeCase{"ao_current", "CreateAOCurrentChan"},
         RangeCase{"ao_voltage", "CreateAOVoltageChan"}
     ),
     [](const ::testing::TestParamInfo<RangeCase> &info) { return info.param.type; }
+);
+
+/// @brief an input, the DAQmx function that creates it, and its DAQmx units.
+struct InputScaleCase {
+    std::string reader;
+    std::string type;
+    std::string fn;
+    int32 units;
+};
+
+class InputScaleTest : public ::testing::TestWithParam<InputScaleCase> {};
+
+/// @brief it should keep the scale of an input for the task, and let DAQmx read the
+/// input in its own units.
+TEST_P(InputScaleTest, ReadsInItsOwnUnits) {
+    const auto &[reader, type, fn, units] = GetParam();
+    const auto scale = x::uuid::create();
+    const auto j = channel_json(
+        {{"type", type},
+         {"key", "channel_a"},
+         {"port", 0},
+         {"range", {{"lower", 1}, {"upper", 3}}},
+         {"scale", scale.to_string()}}
+    );
+    x::json::Parser p(j);
+    const auto chan = parse_input(p, reader);
+    ASSERT_NIL(p.error());
+    nlohmann::json call;
+    std::shared_ptr<daqmx::MockAPI> mock;
+    ASSERT_NO_FATAL_FAILURE(apply_channel(chan, fn, call, mock));
+    EXPECT_EQ(chan->scale, scale);
+    EXPECT_EQ(call["args"]["units"], units);
+    EXPECT_FALSE(call["args"].contains("customScaleName"));
+    EXPECT_EQ(mock->calls.size(), 1);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Types,
+    InputScaleTest,
+    ::testing::Values(
+        InputScaleCase{
+            "ni_analog_read",
+            "ai_voltage",
+            "CreateAIVoltageChan",
+            DAQmx_Val_Volts
+        },
+        InputScaleCase{
+            "ni_analog_read",
+            "ai_charge",
+            "CreateAIChargeChan",
+            DAQmx_Val_Coulombs
+        },
+        InputScaleCase{
+            "ni_counter_read",
+            "ci_frequency",
+            "CreateCIFreqChan",
+            DAQmx_Val_Hz
+        }
+    ),
+    [](const ::testing::TestParamInfo<InputScaleCase> &info) { return info.param.type; }
 );
 }

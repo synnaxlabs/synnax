@@ -15,6 +15,7 @@ import type {
   AIChannelType,
   AOChannel,
   AOChannelType,
+  CIChannel,
   TemperatureUnits,
 } from "@/feature/ni/task/types";
 
@@ -58,11 +59,12 @@ const MEASURE_UNIT_SYMBOLS = {
   InchesPerSecond: "in/s",
 } as const satisfies Record<MeasureUnits, string>;
 
-// The units of the range of each type that has no units field.
+// The units that each type with no units field reads in.
 const AI_FIXED_UNIT_SYMBOLS: Partial<Record<AIChannelType, string>> = {
   ai_current: "A",
   ai_current_rms: "A",
   ai_freq_voltage: "Hz",
+  ai_microphone: "Pa",
   ai_resistance: "Ω",
   ai_strain_gauge: "strain",
   ai_voltage: "V",
@@ -75,8 +77,23 @@ const AO_FIXED_UNIT_SYMBOLS: Partial<Record<AOChannelType, string>> = {
   ao_voltage: "V",
 };
 
+const CI_UNIT_SYMBOLS = {
+  Hz: "Hz",
+  Seconds: "s",
+  Ticks: "ticks",
+  "m/s": "m/s",
+  "in/s": "in/s",
+  RPM: "RPM",
+  "Radians/s": "rad/s",
+  "Degrees/s": "°/s",
+  Meters: "m",
+  Inches: "in",
+  Degrees: "°",
+  Radians: "rad",
+} as const satisfies Record<Extract<CIChannel, { units: unknown }>["units"], string>;
+
 // A custom scale sets the range in its scaled units, which are free text.
-const scaledUnits = (channel: AIChannel | AOChannel): RangeUnits | null =>
+const scaledUnits = (channel: AOChannel): RangeUnits | null =>
   "customScale" in channel && channel.customScale.type !== "none"
     ? { units: channel.customScale.scaledUnits }
     : null;
@@ -87,10 +104,8 @@ const fixedUnits = (units: string | undefined): RangeUnits => ({
   unit: units === "strain" ? undefined : units,
 });
 
-/** @returns the units of an analog input channel's range. */
+/** @returns the units an analog input channel reads in, which its range is in too. */
 export const aiRangeUnits = (channel: AIChannel): RangeUnits => {
-  const scaled = scaledUnits(channel);
-  if (scaled != null) return scaled;
   if ("units" in channel) return { units: MEASURE_UNIT_SYMBOLS[channel.units] };
   // DAQmx divides the reading by the excitation, so the range is a ratio.
   if (channel.type === "ai_voltage_with_excit" && channel.scaledByExcitation)
@@ -101,6 +116,13 @@ export const aiRangeUnits = (channel: AIChannel): RangeUnits => {
 /** @returns the units of an analog output channel's range. */
 export const aoRangeUnits = (channel: AOChannel): RangeUnits =>
   scaledUnits(channel) ?? fixedUnits(AO_FIXED_UNIT_SYMBOLS[channel.type]);
+
+/**
+ * @returns the symbol of the units a counter input channel reads in. Undefined for an
+ * edge count and a duty cycle, which are plain numbers.
+ */
+export const ciReadingUnits = (channel: CIChannel): string | undefined =>
+  "units" in channel ? CI_UNIT_SYMBOLS[channel.units] : undefined;
 
 type RangesField =
   "aiCurrentRanges" | "aiVoltageRanges" | "aoCurrentRanges" | "aoVoltageRanges";
@@ -117,18 +139,14 @@ const AO_DEVICE_RANGES: Partial<Record<AOChannelType, RangesField>> = {
 };
 
 const deviceRanges = (
-  channel: AIChannel | AOChannel,
   field: RangesField | undefined,
   hardware: ni.device.Hardware | undefined,
 ): closedBounds.ClosedBounds[] =>
-  field == null || hardware == null || scaledUnits(channel) != null
-    ? []
-    : hardware[field];
+  field == null || hardware == null ? [] : hardware[field];
 
 /**
  * @returns the ranges of the device that an analog input channel's range can take, or
- * none when a custom scale puts the range in its scaled units, or when an external
- * shunt sets the current range.
+ * none when an external shunt sets the current range.
  */
 export const aiDeviceRanges = (
   channel: AIChannel,
@@ -136,7 +154,7 @@ export const aiDeviceRanges = (
 ): closedBounds.ClosedBounds[] =>
   channel.type === "ai_current" && channel.shuntResistorLoc === "External"
     ? []
-    : deviceRanges(channel, AI_DEVICE_RANGES[channel.type], hardware);
+    : deviceRanges(AI_DEVICE_RANGES[channel.type], hardware);
 
 /**
  * @returns the ranges of the device that an analog output channel's range can take, or
@@ -146,4 +164,6 @@ export const aoDeviceRanges = (
   channel: AOChannel,
   hardware?: ni.device.Hardware,
 ): closedBounds.ClosedBounds[] =>
-  deviceRanges(channel, AO_DEVICE_RANGES[channel.type], hardware);
+  scaledUnits(channel) == null
+    ? deviceRanges(AO_DEVICE_RANGES[channel.type], hardware)
+    : [];

@@ -1493,6 +1493,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Status:          l.Status,
 		Signals:         l.Signals,
 		Legacy:          l.Device,
+		Channel:         l.Channel,
+		Scale:           l.Scale,
 	}); !ok(err, l.NI) {
 		return nil, err
 	}
@@ -1879,6 +1881,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			l.PagerDuty.SecretMigration(taskNames(l.Task)),
 			l.Sift.DeviceMigration(l.Device),
 			l.Sift.PositionMigration(),
+			l.NI.AnalogScaleMigration(taskNames(l.Task)),
+			l.NI.CounterScaleMigration(taskNames(l.Task)),
 			l.LabJack.ScaleMigration(taskNames(l.Task)),
 			l.EtherCAT.ScaleMigration(taskNames(l.Task)),
 			l.Kafka.ICDMigration(taskNames(l.Task)),

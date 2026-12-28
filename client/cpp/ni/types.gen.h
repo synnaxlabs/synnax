@@ -19,6 +19,7 @@
 
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/ni/device/types.gen.h"
+#include "client/cpp/scale/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/spatial/types.gen.h"
@@ -30,16 +31,17 @@ namespace synnax::ni {
 struct MinMaxVal;
 struct Terminal;
 struct Sensitivity;
-struct BaseAIChannel;
-struct BaseCIChannel;
 struct BaseAOChannel;
 struct DIChannel;
 struct DOChannel;
 struct WriteConfig;
 struct ScanConfig;
 struct CommandedAOChannel;
+struct Scaled;
 struct DigitalReadConfig;
 struct DigitalWriteConfig;
+struct BaseAIChannel;
+struct BaseCIChannel;
 struct BridgePolynomial;
 struct Table;
 struct TwoPointLin;
@@ -221,9 +223,10 @@ constexpr const char
     *ACCEL_CHARGE_SENSITIVITY_UNITS_PICO_COULOMBS_PER_INCHES_PER_SECOND_SQUARED =
         "PicoCoulombsPerInchesPerSecondSquared";
 
-/// @brief MinMaxVal bounds the expected signal range in scaled units.
+/// @brief MinMaxVal bounds the expected signal range.
 struct MinMaxVal {
-    /// @brief range is the expected signal range, in scaled units.
+    /// @brief range is the expected range of the signal. An input has it in the unit of
+    /// its reading, before its scale, and an output in the unit of its command.
     ::x::spatial::ClosedBounds range = {.lower = 0, .upper = 1};
 
     static MinMaxVal parse(x::json::Parser parser);
@@ -246,44 +249,6 @@ struct Sensitivity {
     double sensitivity = 0;
 
     static Sensitivity parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief BaseAIChannel carries the fields every NI analog input channel shares.
-struct BaseAIChannel {
-    /// @brief key uniquely identifies the channel within the task.
-    std::string key;
-    /// @brief name is the human-readable channel name.
-    std::string name = "";
-    /// @brief disabled is true when the channel is excluded from acquisition.
-    bool disabled = false;
-    /// @brief channel is the Synnax channel that raw samples are written to.
-    ::synnax::channel::Key channel = ::synnax::channel::Key(0);
-    /// @brief port is the physical port the channel reads from.
-    std::uint16_t port = 0;
-    /// @brief device is the key of the device the channel belongs to, if any.
-    std::optional<::synnax::ni::device::Key> device;
-
-    static BaseAIChannel parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief BaseCIChannel carries the fields every NI counter input channel shares.
-struct BaseCIChannel {
-    /// @brief key uniquely identifies the channel within the task.
-    std::string key;
-    /// @brief name is the human-readable channel name.
-    std::string name = "";
-    /// @brief disabled is true when the channel is excluded from acquisition.
-    bool disabled = false;
-    /// @brief channel is the Synnax channel that raw samples are written to.
-    ::synnax::channel::Key channel = ::synnax::channel::Key(0);
-    /// @brief port is the physical counter the channel uses.
-    std::uint16_t port = 0;
-    /// @brief device is the key of the device the counter belongs to, if any.
-    std::optional<::synnax::ni::device::Key> device;
-
-    static BaseCIChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -384,6 +349,16 @@ struct CommandedAOChannel {
     [[nodiscard]] x::json::json to_json() const;
 };
 
+/// @brief Scaled holds the scale of an input.
+struct Scaled {
+    /// @brief scale is the key of the scale that turns the reading into the value of
+    /// the channel, if any.
+    std::optional<::synnax::scale::Key> scale;
+
+    static Scaled parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
 /// @brief BuiltinCJC reads the reference temperature from the device's own sensor.
 struct BuiltinCJC {
     std::string source = "builtin";
@@ -434,6 +409,44 @@ struct DigitalWriteConfig : public WriteConfig {
     std::vector<DOChannel> channels;
 
     static DigitalWriteConfig parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief BaseAIChannel carries the fields every NI analog input channel shares.
+struct BaseAIChannel : public Scaled {
+    /// @brief key uniquely identifies the channel within the task.
+    std::string key;
+    /// @brief name is the human-readable channel name.
+    std::string name = "";
+    /// @brief disabled is true when the channel is excluded from acquisition.
+    bool disabled = false;
+    /// @brief channel is the Synnax channel that raw samples are written to.
+    ::synnax::channel::Key channel = ::synnax::channel::Key(0);
+    /// @brief port is the physical port the channel reads from.
+    std::uint16_t port = 0;
+    /// @brief device is the key of the device the channel belongs to, if any.
+    std::optional<::synnax::ni::device::Key> device;
+
+    static BaseAIChannel parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief BaseCIChannel carries the fields every NI counter input channel shares.
+struct BaseCIChannel : public Scaled {
+    /// @brief key uniquely identifies the channel within the task.
+    std::string key;
+    /// @brief name is the human-readable channel name.
+    std::string name = "";
+    /// @brief disabled is true when the channel is excluded from acquisition.
+    bool disabled = false;
+    /// @brief channel is the Synnax channel that raw samples are written to.
+    ::synnax::channel::Key channel = ::synnax::channel::Key(0);
+    /// @brief port is the physical counter the channel uses.
+    std::uint16_t port = 0;
+    /// @brief device is the key of the device the counter belongs to, if any.
+    std::optional<::synnax::ni::device::Key> device;
+
+    static BaseCIChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -638,10 +651,7 @@ struct CustomScale {
 };
 
 /// @brief AIVoltageChannel reads a voltage.
-struct AIVoltageChannel : public BaseAIChannel,
-                          public MinMaxVal,
-                          public Terminal,
-                          public CustomScale {
+struct AIVoltageChannel : public BaseAIChannel, public MinMaxVal, public Terminal {
     std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_VOLTAGE;
 
     static AIVoltageChannel parse(x::json::Parser parser);
@@ -653,8 +663,7 @@ struct AIAccelChannel : public BaseAIChannel,
                         public MinMaxVal,
                         public Terminal,
                         public Sensitivity,
-                        public CurrentExcitation,
-                        public CustomScale {
+                        public CurrentExcitation {
     std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_ACCEL;
     /// @brief units are the units of the acceleration measurement.
     std::string units = ACCEL_UNITS_G;
@@ -669,8 +678,7 @@ struct AIAccelChannel : public BaseAIChannel,
 struct AIBridgeChannel : public BaseAIChannel,
                          public MinMaxVal,
                          public Bridge,
-                         public VoltageExcitation,
-                         public CustomScale {
+                         public VoltageExcitation {
     std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_BRIDGE;
     /// @brief units are the electrical output units of the bridge.
     std::string units = ELECTRICAL_UNITS_M_VOLTS_PER_VOLT;
@@ -680,10 +688,7 @@ struct AIBridgeChannel : public BaseAIChannel,
 };
 
 /// @brief AICurrentChannel reads a current.
-struct AICurrentChannel : public BaseAIChannel,
-                          public MinMaxVal,
-                          public Terminal,
-                          public CustomScale {
+struct AICurrentChannel : public BaseAIChannel, public MinMaxVal, public Terminal {
     std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_CURRENT;
     /// @brief shunt_resistor_loc selects where the shunt resistor is located.
     std::string shunt_resistor_loc = SHUNT_RESISTOR_LOCATION_DEFAULT;
@@ -699,8 +704,7 @@ struct AIForceBridgeTableChannel : public BaseAIChannel,
                                    public MinMaxVal,
                                    public Bridge,
                                    public VoltageExcitation,
-                                   public Table,
-                                   public CustomScale {
+                                   public Table {
     std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE;
     /// @brief units are the units of the force measurement.
     std::string units = FORCE_UNITS_NEWTONS;
@@ -717,8 +721,7 @@ struct AIForceBridgeTwoPointLinChannel : public BaseAIChannel,
                                          public MinMaxVal,
                                          public Bridge,
                                          public VoltageExcitation,
-                                         public TwoPointLin,
-                                         public CustomScale {
+                                         public TwoPointLin {
     std::string
         type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN;
     /// @brief units are the units of the force measurement.
@@ -735,8 +738,7 @@ struct AIForceIEPEChannel : public BaseAIChannel,
                             public MinMaxVal,
                             public Terminal,
                             public Sensitivity,
-                            public CurrentExcitation,
-                            public CustomScale {
+                            public CurrentExcitation {
     std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_FORCE_IEPE;
     /// @brief units are the units of the force measurement.
     std::string units = FORCE_UNITS_NEWTONS;
@@ -750,8 +752,7 @@ struct AIForceIEPEChannel : public BaseAIChannel,
 /// @brief AIMicrophoneChannel reads sound pressure from a microphone.
 struct AIMicrophoneChannel : public BaseAIChannel,
                              public Terminal,
-                             public CurrentExcitation,
-                             public CustomScale {
+                             public CurrentExcitation {
     std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_MICROPHONE;
     /// @brief mic_sensitivity is the microphone sensitivity, in mV/Pa.
     double mic_sensitivity = 0;
@@ -768,8 +769,7 @@ struct AIPressureBridgeTableChannel : public BaseAIChannel,
                                       public MinMaxVal,
                                       public Bridge,
                                       public VoltageExcitation,
-                                      public Table,
-                                      public CustomScale {
+                                      public Table {
     std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE;
     /// @brief units are the units of the pressure measurement.
     std::string units = PRESSURE_UNITS_POUNDS_PER_SQUARE_INCH;
@@ -786,8 +786,7 @@ struct AIPressureBridgeTwoPointLinChannel : public BaseAIChannel,
                                             public MinMaxVal,
                                             public Bridge,
                                             public VoltageExcitation,
-                                            public TwoPointLin,
-                                            public CustomScale {
+                                            public TwoPointLin {
     std::string
         type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN;
     /// @brief units are the units of the pressure measurement.
@@ -803,8 +802,7 @@ struct AIPressureBridgeTwoPointLinChannel : public BaseAIChannel,
 struct AIResistanceChannel : public BaseAIChannel,
                              public MinMaxVal,
                              public Resistance,
-                             public CurrentExcitation,
-                             public CustomScale {
+                             public CurrentExcitation {
     std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_RESISTANCE;
 
     static AIResistanceChannel parse(x::json::Parser parser);
@@ -831,8 +829,7 @@ struct AIRTDChannel : public BaseAIChannel,
 /// @brief AIStrainGaugeChannel reads strain from a strain gauge.
 struct AIStrainGaugeChannel : public BaseAIChannel,
                               public MinMaxVal,
-                              public VoltageExcitation,
-                              public CustomScale {
+                              public VoltageExcitation {
     std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_STRAIN_GAUGE;
     /// @brief strain_config selects the strain-gauge bridge configuration.
     std::string strain_config = STRAIN_CONFIG_FULL_BRIDGE_I;
@@ -855,6 +852,9 @@ struct AIStrainGaugeChannel : public BaseAIChannel,
 /// @brief AITempBuiltinChannel reads temperature from the device's built-in sensor.
 struct AITempBuiltinChannel {
     std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_TEMP_BUILTIN;
+    /// @brief scale is the key of the scale that turns the reading into the value of
+    /// the channel, if any.
+    std::optional<::synnax::scale::Key> scale;
     /// @brief key uniquely identifies the channel within the task.
     std::string key;
     /// @brief name is the human-readable channel name.
@@ -892,8 +892,7 @@ struct AITorqueBridgeTableChannel : public BaseAIChannel,
                                     public MinMaxVal,
                                     public Bridge,
                                     public VoltageExcitation,
-                                    public Table,
-                                    public CustomScale {
+                                    public Table {
     std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE;
     /// @brief units are the units of the torque measurement.
     std::string units = TORQUE_UNITS_NEWTON_METERS;
@@ -910,8 +909,7 @@ struct AITorqueBridgeTwoPointLinChannel : public BaseAIChannel,
                                           public MinMaxVal,
                                           public Bridge,
                                           public VoltageExcitation,
-                                          public TwoPointLin,
-                                          public CustomScale {
+                                          public TwoPointLin {
     std::string
         type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN;
     /// @brief units are the units of the torque measurement.
@@ -928,8 +926,7 @@ struct AIVelocityIEPEChannel : public BaseAIChannel,
                                public MinMaxVal,
                                public Terminal,
                                public Sensitivity,
-                               public CurrentExcitation,
-                               public CustomScale {
+                               public CurrentExcitation {
     std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_VELOCITY_IEPE;
     /// @brief units are the units of the velocity measurement.
     std::string units = VELOCITY_UNITS_METERS_PER_SECOND;
@@ -947,8 +944,7 @@ struct AIAccel4WireDCVoltageChannel : public BaseAIChannel,
                                       public MinMaxVal,
                                       public Terminal,
                                       public Sensitivity,
-                                      public VoltageExcitation,
-                                      public CustomScale {
+                                      public VoltageExcitation {
     std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE;
     /// @brief units are the units of the acceleration measurement.
     std::string units = ACCEL_UNITS_G;
@@ -966,8 +962,7 @@ struct AIAccel4WireDCVoltageChannel : public BaseAIChannel,
 struct AIAccelChargeChannel : public BaseAIChannel,
                               public MinMaxVal,
                               public Terminal,
-                              public Sensitivity,
-                              public CustomScale {
+                              public Sensitivity {
     std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_ACCEL_CHARGE;
     /// @brief units are the units of the acceleration measurement.
     std::string units = ACCEL_UNITS_G;
@@ -979,10 +974,7 @@ struct AIAccelChargeChannel : public BaseAIChannel,
 };
 
 /// @brief AIChargeChannel reads a raw charge.
-struct AIChargeChannel : public BaseAIChannel,
-                         public MinMaxVal,
-                         public Terminal,
-                         public CustomScale {
+struct AIChargeChannel : public BaseAIChannel, public MinMaxVal, public Terminal {
     std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_CHARGE;
     /// @brief units are the units of the charge measurement.
     std::string units = CHARGE_UNITS_COULOMBS;
@@ -992,10 +984,7 @@ struct AIChargeChannel : public BaseAIChannel,
 };
 
 /// @brief AICurrentRMSChannel reads RMS current.
-struct AICurrentRMSChannel : public BaseAIChannel,
-                             public MinMaxVal,
-                             public Terminal,
-                             public CustomScale {
+struct AICurrentRMSChannel : public BaseAIChannel, public MinMaxVal, public Terminal {
     std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_CURRENT_RMS;
     /// @brief shunt_resistor_loc selects where the shunt resistor is located.
     std::string shunt_resistor_loc = SHUNT_RESISTOR_LOCATION_DEFAULT;
@@ -1012,8 +1001,7 @@ struct AIForceBridgePolynomialChannel : public BaseAIChannel,
                                         public MinMaxVal,
                                         public Bridge,
                                         public VoltageExcitation,
-                                        public BridgePolynomial,
-                                        public CustomScale {
+                                        public BridgePolynomial {
     std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL;
     /// @brief units are the units of the force measurement.
     std::string units = FORCE_UNITS_NEWTONS;
@@ -1025,9 +1013,7 @@ struct AIForceBridgePolynomialChannel : public BaseAIChannel,
 };
 
 /// @brief AIFreqVoltageChannel reads frequency from a voltage signal.
-struct AIFreqVoltageChannel : public BaseAIChannel,
-                              public MinMaxVal,
-                              public CustomScale {
+struct AIFreqVoltageChannel : public BaseAIChannel, public MinMaxVal {
     std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE;
     /// @brief threshold_level is the voltage level at which a cycle is counted.
     double threshold_level = 0;
@@ -1044,8 +1030,7 @@ struct AIPressureBridgePolynomialChannel : public BaseAIChannel,
                                            public MinMaxVal,
                                            public Bridge,
                                            public VoltageExcitation,
-                                           public BridgePolynomial,
-                                           public CustomScale {
+                                           public BridgePolynomial {
     std::string
         type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL;
     /// @brief units are the units of the pressure measurement.
@@ -1103,8 +1088,7 @@ struct AITorqueBridgePolynomialChannel : public BaseAIChannel,
                                          public MinMaxVal,
                                          public Bridge,
                                          public VoltageExcitation,
-                                         public BridgePolynomial,
-                                         public CustomScale {
+                                         public BridgePolynomial {
     std::string
         type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL;
     /// @brief units are the units of the torque measurement.
@@ -1117,10 +1101,7 @@ struct AITorqueBridgePolynomialChannel : public BaseAIChannel,
 };
 
 /// @brief AIVoltageRMSChannel reads RMS voltage.
-struct AIVoltageRMSChannel : public BaseAIChannel,
-                             public MinMaxVal,
-                             public Terminal,
-                             public CustomScale {
+struct AIVoltageRMSChannel : public BaseAIChannel, public MinMaxVal, public Terminal {
     std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_VOLTAGE_RMS;
 
     static AIVoltageRMSChannel parse(x::json::Parser parser);
@@ -1131,8 +1112,7 @@ struct AIVoltageRMSChannel : public BaseAIChannel,
 struct AIVoltageWithExcitChannel : public BaseAIChannel,
                                    public MinMaxVal,
                                    public Terminal,
-                                   public VoltageExcitation,
-                                   public CustomScale {
+                                   public VoltageExcitation {
     std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT;
     /// @brief bridge_config selects the physical bridge wiring.
     std::string bridge_config = BRIDGE_CONFIG_FULL_BRIDGE;
@@ -1182,7 +1162,7 @@ AIChannel parse_ai_channel(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const AIChannel &value);
 
 /// @brief CIFrequencyChannel measures signal frequency.
-struct CIFrequencyChannel : public BaseCIChannel, public CustomScale, public MinMaxVal {
+struct CIFrequencyChannel : public BaseCIChannel, public MinMaxVal {
     std::string type = ::synnax::ni::device::CI_CHANNEL_TYPE_CI_FREQUENCY;
     /// @brief units are the units of the frequency measurement.
     std::string units = CI_FREQ_UNITS_HZ;
@@ -1220,7 +1200,7 @@ struct CIEdgeCountChannel : public BaseCIChannel {
 };
 
 /// @brief CIPeriodChannel measures signal period.
-struct CIPeriodChannel : public BaseCIChannel, public CustomScale, public MinMaxVal {
+struct CIPeriodChannel : public BaseCIChannel, public MinMaxVal {
     std::string type = ::synnax::ni::device::CI_CHANNEL_TYPE_CI_PERIOD;
     /// @brief units are the units of the period measurement.
     std::string units = CI_TIME_UNITS_SECONDS;
@@ -1242,9 +1222,7 @@ struct CIPeriodChannel : public BaseCIChannel, public CustomScale, public MinMax
 };
 
 /// @brief CIPulseWidthChannel measures pulse width.
-struct CIPulseWidthChannel : public BaseCIChannel,
-                             public CustomScale,
-                             public MinMaxVal {
+struct CIPulseWidthChannel : public BaseCIChannel, public MinMaxVal {
     std::string type = ::synnax::ni::device::CI_CHANNEL_TYPE_CI_PULSE_WIDTH;
     /// @brief units are the units of the pulse-width measurement.
     std::string units = CI_TIME_UNITS_SECONDS;
@@ -1260,9 +1238,7 @@ struct CIPulseWidthChannel : public BaseCIChannel,
 };
 
 /// @brief CISemiPeriodChannel measures semi-period.
-struct CISemiPeriodChannel : public BaseCIChannel,
-                             public CustomScale,
-                             public MinMaxVal {
+struct CISemiPeriodChannel : public BaseCIChannel, public MinMaxVal {
     std::string type = ::synnax::ni::device::CI_CHANNEL_TYPE_CI_SEMI_PERIOD;
     /// @brief units are the units of the semi-period measurement.
     std::string units = CI_TIME_UNITS_SECONDS;
@@ -1276,9 +1252,7 @@ struct CISemiPeriodChannel : public BaseCIChannel,
 };
 
 /// @brief CITwoEdgeSepChannel measures the separation between two edges.
-struct CITwoEdgeSepChannel : public BaseCIChannel,
-                             public CustomScale,
-                             public MinMaxVal {
+struct CITwoEdgeSepChannel : public BaseCIChannel, public MinMaxVal {
     std::string type = ::synnax::ni::device::CI_CHANNEL_TYPE_CI_TWO_EDGE_SEP;
     /// @brief units are the units of the two-edge-separation measurement.
     std::string units = CI_TIME_UNITS_SECONDS;
@@ -1298,9 +1272,7 @@ struct CITwoEdgeSepChannel : public BaseCIChannel,
 };
 
 /// @brief CIVelocityLinearChannel measures linear velocity from an encoder.
-struct CIVelocityLinearChannel : public BaseCIChannel,
-                                 public CustomScale,
-                                 public MinMaxVal {
+struct CIVelocityLinearChannel : public BaseCIChannel, public MinMaxVal {
     std::string type = ::synnax::ni::device::CI_CHANNEL_TYPE_CI_VELOCITY_LINEAR;
     /// @brief units are the units of the velocity measurement.
     std::string units = CI_LINEAR_VELOCITY_UNITS_M_PER_S;
@@ -1320,9 +1292,7 @@ struct CIVelocityLinearChannel : public BaseCIChannel,
 };
 
 /// @brief CIVelocityAngularChannel measures angular velocity from an encoder.
-struct CIVelocityAngularChannel : public BaseCIChannel,
-                                  public CustomScale,
-                                  public MinMaxVal {
+struct CIVelocityAngularChannel : public BaseCIChannel, public MinMaxVal {
     std::string type = ::synnax::ni::device::CI_CHANNEL_TYPE_CI_VELOCITY_ANGULAR;
     /// @brief units are the units of the velocity measurement.
     std::string units = CI_ANGULAR_VELOCITY_UNITS_RPM;
@@ -1342,9 +1312,7 @@ struct CIVelocityAngularChannel : public BaseCIChannel,
 };
 
 /// @brief CIPositionLinearChannel measures linear position from an encoder.
-struct CIPositionLinearChannel : public BaseCIChannel,
-                                 public CustomScale,
-                                 public ZIndex {
+struct CIPositionLinearChannel : public BaseCIChannel, public ZIndex {
     std::string type = ::synnax::ni::device::CI_CHANNEL_TYPE_CI_POSITION_LINEAR;
     /// @brief units are the units of the position measurement.
     std::string units = CI_LINEAR_POSITION_UNITS_METERS;
@@ -1364,9 +1332,7 @@ struct CIPositionLinearChannel : public BaseCIChannel,
 };
 
 /// @brief CIPositionAngularChannel measures angular position from an encoder.
-struct CIPositionAngularChannel : public BaseCIChannel,
-                                  public CustomScale,
-                                  public ZIndex {
+struct CIPositionAngularChannel : public BaseCIChannel, public ZIndex {
     std::string type = ::synnax::ni::device::CI_CHANNEL_TYPE_CI_POSITION_ANGULAR;
     /// @brief units are the units of the position measurement.
     std::string units = CI_ANGULAR_POSITION_UNITS_DEGREES;
@@ -1386,7 +1352,7 @@ struct CIPositionAngularChannel : public BaseCIChannel,
 };
 
 /// @brief CIDutyCycleChannel measures the duty cycle of a signal.
-struct CIDutyCycleChannel : public BaseCIChannel, public CustomScale, public MinMaxVal {
+struct CIDutyCycleChannel : public BaseCIChannel, public MinMaxVal {
     std::string type = ::synnax::ni::device::CI_CHANNEL_TYPE_CI_DUTY_CYCLE;
     /// @brief active_edge selects the edge the counter responds to.
     std::string active_edge = CI_EDGE_RISING;

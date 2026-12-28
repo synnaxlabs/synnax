@@ -54,12 +54,15 @@ var _ = Describe("Placement", func() {
 			Status:     stat,
 			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roles)),
 		}))
+		scales := MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db}))
 		lj = MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     db,
 			Status: stat,
-			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
+			Scale:  scales,
 		}))
-		niSvc = MustOpen(ni.OpenService(ctx, ni.ServiceConfig{DB: db, Status: stat}))
+		niSvc = MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
+			DB: db, Status: stat, Scale: scales,
+		}))
 		svc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
 			DB:     db,
 			Rack:   racks,

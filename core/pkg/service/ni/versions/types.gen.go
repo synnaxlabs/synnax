@@ -378,7 +378,7 @@ type PolynomialScale = v4.PolynomialScale
 // NoneScale applies no scaling; the raw value is used directly.
 type NoneScale = v4.NoneScale
 
-// MinMaxVal bounds the expected signal range in scaled units.
+// MinMaxVal bounds the expected signal range.
 type MinMaxVal = v4.MinMaxVal
 
 // Terminal configures the terminal wiring of an analog input channel.
@@ -776,3 +776,6 @@ const (
 // CommandedAOChannel carries the command and state channels of a commanded analog
 // output.
 type CommandedAOChannel = v4.CommandedAOChannel
+
+// Scaled holds the scale of an input.
+type Scaled = v4.Scaled

@@ -67,6 +67,12 @@ type Inline struct {
 	Channel string `json:"channel" msgpack:"channel"`
 	// Curve is the curve of the scale. Absent when the scale was not finished.
 	Curve *curve.Curve `json:"curve,omitzero" msgpack:"curve,omitempty"`
+	// InputUnit is the unit of the readings that the scale takes, in the words of the
+	// config. Empty when the scale did not name one.
+	InputUnit string `json:"input_unit" msgpack:"input_unit"`
+	// OutputUnit is the unit of the values that the scale gives, in the words of the
+	// config. Empty when the scale did not name one.
+	OutputUnit string `json:"output_unit" msgpack:"output_unit"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

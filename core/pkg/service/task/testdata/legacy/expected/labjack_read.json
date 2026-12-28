@@ -10,7 +10,9 @@
       "port": "AIN2",
       "range": 10,
       "scale": {
+        "input_unit": "V",
         "offset": -1.125,
+        "output_unit": "",
         "slope": 2.25,
         "type": "linear"
       },

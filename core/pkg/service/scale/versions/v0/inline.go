@@ -28,16 +28,24 @@ import (
 	"github.com/synnaxlabs/x/spatial"
 )
 
+// NewInline returns old, the scale that a task config held for its channel with the
+// given key. It returns false when old applies no scaling.
+func NewInline(channel string, old task.Scale) (Inline, bool) {
+	if old.Variant == nil {
+		return Inline{}, false
+	}
+	if _, none := old.Variant.(task.NoneScale); none {
+		return Inline{}, false
+	}
+	return Inline{Channel: channel, Curve: curveOf(old)}, true
+}
+
 // Add adds old, the scale that a task config held for its channel with the given key.
 // It adds nothing when old applies no scaling.
 func (l *InlineList) Add(channel string, old task.Scale) {
-	if old.Variant == nil {
-		return
+	if in, ok := NewInline(channel, old); ok {
+		l.Scales = append(l.Scales, in)
 	}
-	if _, none := old.Variant.(task.NoneScale); none {
-		return
-	}
-	l.Scales = append(l.Scales, Inline{Channel: channel, Curve: curveOf(old)})
 }
 
 // OrNil returns l, or nil when it holds no scale.
