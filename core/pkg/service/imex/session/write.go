@@ -209,11 +209,24 @@ func (w *writer) put(
 	if err != nil {
 		return resource.ID{}, err
 	}
-	write, err := w.imp.Decode(env, rec.file)
+	write, err := w.decode(rec, env)
 	if err != nil {
 		return resource.ID{}, err
 	}
 	return write(w.ctx, w.tx, opts)
+}
+
+// decode decodes env, the file of rec with its links resolved. It also refuses a path
+// of no channel in a link that the format does not name, such as in a graph Arc.
+func (w *writer) decode(rec fileRecord, env imex.Envelope) (imex.Write, error) {
+	write, err := w.imp.Decode(env, rec.file)
+	if missing := w.imp.links.TakeErr(); err == nil {
+		err = missing
+	}
+	if err != nil {
+		return nil, err
+	}
+	return write, nil
 }
 
 // options returns the options of the write of rec to the stored record, or to a new one

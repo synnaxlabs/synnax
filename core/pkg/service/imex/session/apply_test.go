@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -49,6 +50,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -1788,6 +1790,33 @@ var _ = Describe("Applier", func() {
 				MatchError(ContainSubstring(
 					"logs/events.json: channels.0.channel: "+
 						`no channel is at "feed.spare"`,
+				)),
+			))
+		})
+
+		It("Should refuse a graph Arc that reads a channel whose entry is gone", func(
+			ctx SpecContext,
+		) {
+			spare := c.createChannel(ctx, "spare", telem.Float32T, feed, &p.Key, nil)
+			a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+				Name:    "interlock",
+				Project: &p.Key,
+				Source: arc.Source{Variant: arc.GraphSource{Graph: graph.Graph{
+					Nodes: graph.Nodes{{Key: "on"}},
+					Inputs: map[string]msgpack.EncodedJSON{
+						"on": {"type": "on", "channel": spare.Key()},
+					},
+				}}},
+			}}}
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Arc.NewWriter(tx).Create(ctx, &a)
+			})
+			unit := applied(ctx, p)
+			remove(unit.Files, file, "spare")
+			Expect(apply(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					`arc/interlock.json: no channel is at "feed.spare"`,
 				)),
 			))
 		})
