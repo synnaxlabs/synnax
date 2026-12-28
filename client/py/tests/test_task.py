@@ -700,6 +700,57 @@ class TestTaskClient:
         getattr(tsk, command)(timeout=5)
         t.join()
 
+    @pytest.mark.parametrize("command", ["tare", "clear_tare"])
+    @pytest.mark.parametrize("channels", [[], [1048577, 1048578]])
+    def test_tare_sends_the_channels_and_waits_for_the_driver(
+        self,
+        client: sy.Synnax,
+        silent_rack: sy.Rack,
+        command: str,
+        channels: list[int],
+    ) -> None:
+        """tare() and clear_tare() send the keys of the channels, none for all of them,
+        and return when the driver sends a success status."""
+        tsk = sy.modbus.ReadTask(
+            client.tasks.create(
+                name=f"test {uuid4()}", type="modbus_read", rack=silent_rack.key
+            )
+        )
+        received: list[sy.task.Command] = []
+
+        def reply(ready: threading.Event) -> None:
+            received.append(read_command(client, ready))
+            set_reply(client, received[0], sy.status.VARIANT_SUCCESS, "Tared", "")
+
+        t = Driver(reply)
+        getattr(tsk, command)(channels, timeout=5)
+        t.join()
+        [cmd] = received
+        assert cmd.type == command
+        assert cmd.args == {"keys": channels}
+
+    @pytest.mark.parametrize("command", ["tare", "clear_tare"])
+    def test_tare_raises_when_the_driver_refuses_it(
+        self, client: sy.Synnax, silent_rack: sy.Rack, command: str
+    ) -> None:
+        """tare() and clear_tare() raise the error status that the driver sends."""
+        tsk = sy.modbus.ReadTask(
+            client.tasks.create(
+                name=f"test {uuid4()}", type="modbus_read", rack=silent_rack.key
+            )
+        )
+        t = Driver(
+            _reply_to_next_command,
+            client,
+            sy.status.VARIANT_ERROR,
+            "Failed to tare",
+            "The task is not running.",
+        )
+        with pytest.raises(RuntimeError) as err:
+            getattr(tsk, command)(timeout=5)
+        assert str(err.value) == "Failed to tare: The task is not running."
+        t.join()
+
     def test_execute_command_sync_ends_when_no_final_status_follows_a_loading_reply(
         self, client: sy.Synnax, silent_rack: sy.Rack
     ) -> None:

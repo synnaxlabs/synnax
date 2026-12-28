@@ -9,7 +9,7 @@
  * included in the file licenses/APL.txt.
  */
 
-/* Lines the fields up under the name, past the checkbox and the caret. */
-.console-scale-settings__fields {
+/* Lines the details up under the name, past the checkbox and the caret. */
+.console-expandable-item__details {
     padding: 1rem 2rem 3rem 9rem;
 }
