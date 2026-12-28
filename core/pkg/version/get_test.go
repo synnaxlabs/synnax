@@ -23,6 +23,12 @@ var _ = Describe("Get", func() {
 	})
 })
 
+var _ = Describe("Driver", func() {
+	It("Should return the dev version when not set via ldflags", func() {
+		Expect(version.Driver()).To(Equal("0.0.0"))
+	})
+})
+
 var _ = Describe("Commit", func() {
 	It("Should return unknown when not set via ldflags", func() {
 		Expect(version.Commit()).To(Equal("unknown"))

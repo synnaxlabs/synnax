@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/rack"
 	"github.com/synnaxlabs/synnax/pkg/api/rack/pb"
+	installationpb "github.com/synnaxlabs/synnax/pkg/installation/pb"
 	svcrack "github.com/synnaxlabs/synnax/pkg/service/rack"
 	rackpb "github.com/synnaxlabs/synnax/pkg/service/rack/pb"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
@@ -52,6 +53,12 @@ type (
 		rack.DispatchResponse,
 		*emptypb.Empty,
 	]
+	writeLogServer = grpc.UnaryServer[
+		rack.WriteLogRequest,
+		*WriteLogRequest,
+		struct{},
+		*emptypb.Empty,
+	]
 )
 
 type (
@@ -60,6 +67,7 @@ type (
 	retrieveRequestTranslator struct{}
 	deleteRequestTranslator   struct{}
 	dispatchRequestTranslator struct{}
+	writeLogRequestTranslator struct{}
 )
 
 var (
@@ -68,6 +76,7 @@ var (
 	_ grpc.Translator[rack.RetrieveRequest, *RetrieveRequest] = retrieveRequestTranslator{}
 	_ grpc.Translator[rack.DeleteRequest, *DeleteRequest]     = deleteRequestTranslator{}
 	_ grpc.Translator[rack.DispatchRequest, *DispatchRequest] = dispatchRequestTranslator{}
+	_ grpc.Translator[rack.WriteLogRequest, *WriteLogRequest] = writeLogRequestTranslator{}
 )
 
 func (createRequestTranslator) Forward(
@@ -186,8 +195,15 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		Errors:             errs,
 	}
 	t.RackDispatch = dispatch
+	writeLog := &writeLogServer{
+		RequestTranslator:  writeLogRequestTranslator{},
+		ResponseTranslator: grpc.EmptyTranslator{},
+		ServiceDesc:        &RackWriteLogService_ServiceDesc,
+		Errors:             errs,
+	}
+	t.RackWriteLog = writeLog
 
-	return grpc.CompoundBindableTransport{create, retrieve, del, dispatch}
+	return grpc.CompoundBindableTransport{create, retrieve, del, dispatch, writeLog}
 }
 
 func (dispatchRequestTranslator) Forward(
@@ -218,4 +234,26 @@ func (dispatchRequestTranslator) Backward(
 		DispatchKey: req.DispatchKey,
 		Actions:     acts,
 	}, nil
+}
+
+func (writeLogRequestTranslator) Forward(
+	_ context.Context,
+	req rack.WriteLogRequest,
+) (*WriteLogRequest, error) {
+	entries, err := installationpb.LogEntriesToPB(req.Entries)
+	if err != nil {
+		return nil, err
+	}
+	return &WriteLogRequest{Entries: entries}, nil
+}
+
+func (writeLogRequestTranslator) Backward(
+	_ context.Context,
+	req *WriteLogRequest,
+) (rack.WriteLogRequest, error) {
+	entries, err := installationpb.LogEntriesFromPB(req.Entries)
+	if err != nil {
+		return rack.WriteLogRequest{}, err
+	}
+	return rack.WriteLogRequest{Entries: entries}, nil
 }

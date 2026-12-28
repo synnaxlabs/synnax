@@ -441,6 +441,21 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
         std::vector<std::shared_ptr<freighter::Middleware>>{gate}
     );
     cfg.hold.client = cfg.new_client({}, closing->auth);
+    // It has no gate, so the lines reach a Core that this Driver cannot work with too.
+    std::unique_ptr<log::Sender> log_sender;
+    if (!cfg.sends_log())
+        this->log.reset();
+    else
+        log_sender = std::make_unique<log::Sender>(
+            *this->log,
+            [client = std::make_shared<synnax::Synnax>(
+                 closing_cfg,
+                 std::vector<std::shared_ptr<freighter::Middleware>>{},
+                 closing->auth
+             )](const log::Entries &entries) {
+                return client->racks.write_log(entries);
+            }
+        );
     const auto client = cfg.new_client({gate}, closing->auth);
     auto outbox = open_outbox(cfg, closing);
     // A Driver that logs in with a password has no key to renew.

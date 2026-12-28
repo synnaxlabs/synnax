@@ -21,15 +21,25 @@ import (
 const unknown = "unknown"
 
 var (
-	version   string
-	gitCommit string
-	buildDate string
+	version       string
+	driverVersion string
+	gitCommit     string
+	buildDate     string
 )
 
 // Get returns the version injected at build time, or 0.0.0 when none was.
 func Get() string {
 	if version != "" {
 		return version
+	}
+	return "0.0.0"
+}
+
+// Driver returns the version of the Driver release that belongs to this Core, injected
+// at build time, or 0.0.0 when none was, as in a source build.
+func Driver() string {
+	if driverVersion != "" {
+		return driverVersion
 	}
 	return "0.0.0"
 }

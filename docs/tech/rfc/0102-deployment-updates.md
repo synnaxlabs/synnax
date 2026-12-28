@@ -49,7 +49,7 @@ Only users with `update` on `builtin:version` can move a Console past its Core.
    the same Core, so the backup, the downgrade check, and the undo of a failed update
    run there.
 4. **Updates work without internet**: Test-cell networks and air-gapped sites update
-   from the Core and from a release bundle.
+   from the Core, and an admin adds release files to a Core by hand (§3.5).
 
 ## 3 Design
 
@@ -143,8 +143,8 @@ stays.)_
 ### 3.2 `synnax update`
 
 `synnax update <version>` downloads the signed Core for the host from `core/vX.Y.Z`.
-`synnax update --file <path>` takes a Core binary or a release bundle (§3.5). It needs
-admin rights on the host, which is the access control for a Core update.
+`synnax update --file <path>` takes a Core binary. It needs admin rights on the host,
+which is the access control for a Core update.
 
 1. Stops the Core service. A Core that runs in a terminal must be stopped by hand first.
 2. Keeps the old binary as `<binary>.old` and puts the new one in its place.
@@ -217,16 +217,25 @@ writes with the rack record at each connect (`driver/rack/remote.cpp:116`). The 
 shows it on the rack.
 
 CI writes the Driver version into each Core at build time, as it does the Core version.
-The Core serves that Driver release for every platform at
-`<core>/driver/update/<platform>`. It downloads a platform it does not embed
-(`core/pkg/driver/enabled_unix.go:16`) from `driver/vX.Y.Z` when a Driver first asks,
-checks the signature, and keeps it in `<data>/drivers/`, which backups skip. Each
-platform downloads once, and the file moves into place only after its signature checks.
-A Core built without the `driver` tag downloads every platform. A build with no Driver
-version, such as a source build, reports Driver `0.0.0` and serves no Driver update. The
-`--no-driver-download` start flag turns the download off. Each Core release also uploads
-one bundle per OS: the Core binary and the four Driver binaries (about 310 MB together).
-`synnax update --file` loads the Drivers from it.
+The Core serves the files of Driver releases at `<core>/driver/update/<file>`, where
+`<file>` is the name of the file in its release, such as `synnax-driver-v0.63.0-linux`,
+or that name plus `.ed25519` or `.mldsa` for a signature. The name holds the version, so
+a Core can also serve the release that comes next.
+
+The Core keeps the files in `<data>/drivers/<version>/<file>/`, which backups skip. When
+a Driver first asks for a file of the Core's own Driver version, the Core downloads it
+from `driver/vX.Y.Z` with both signatures and checks them. The three files move into
+place with one rename of their folder, so a reader sees all of them or none. The route
+needs no login, so a request never makes the Core download another version. At start,
+the Core removes all but the three newest of the older versions, so a Core that goes
+back still finds its Drivers. A build with no Driver version, such as a source build,
+reports Driver `0.0.0` and downloads none. The `--no-driver-download` start flag turns
+the download off.
+
+`synnax driver add <file>...` adds Driver releases to a Core with no internet. It checks
+both signatures and writes the files as the owner of the data folder. A bundle of the
+Core and its Drivers was rejected: it holds about 310 MB for every host, and most need
+one Driver.
 
 At each connect, a Driver on another minor than the Core's Driver, or on an older patch,
 downloads the Core's Driver, checks the signature, and replaces itself (on Linux,
@@ -252,28 +261,27 @@ nothing that the `synnax` user can write runs as root. To update, the Driver put
 new binary in its state directory and exits 0, so systemd does not start the old binary
 again. A systemd path unit then starts a root oneshot. It copies the staged file into a
 folder that only root can write, so the `synnax` user cannot swap it after the check. It
-asks the Core for its Driver version, refuses a copy whose signature or trusted comment
-does not name that Linux Driver, renames the copy over the binary, and starts the unit
-again. On macOS and Windows, the service runs as root or LocalSystem, so `install`
-copies the binary to a folder that only admins can change, and the Driver replaces it
-there. The NI Linux RT init script runs the Driver as root
-(`driver/daemon/daemon_nilinuxrt.cpp:110-112`), so its binary stays in
-`/usr/local/bin/synnax-driver`.
+asks the Core for its Driver version, refuses a copy whose signatures do not name that
+Linux Driver, renames the copy over the binary, and starts the unit again. On macOS and
+Windows, the service runs as root or LocalSystem, so `install` copies the binary to a
+folder that only admins can change, and the Driver replaces it there. The NI Linux RT
+init script runs the Driver as root (`driver/daemon/daemon_nilinuxrt.cpp:110-112`), so
+its binary stays in `/usr/local/bin/synnax-driver`.
 
 Today an early shutdown exits 0 (`driver/cmd/start.cpp:64`), so systemd does not restart
-it; that changes to a non-zero exit. Release builds sign the Core and Driver binaries
-with the minisign key that the Console updater already checks. The signer puts the file
-name in the trusted comment, and each Core and Driver check requires the name of the
-file it asked for, so a signed file of another product, platform, or version fails. The
-Console updater checks only the signature. On an `--insecure` link, an attacker in the
-middle can serve a signed Core or Driver binary as the Console installer, and the update
-fails or breaks the Console. That attacker can already send commands, so the risk is
-accepted (§3.3).
+it; that changes to a non-zero exit. Release builds sign each Core and Driver binary
+with an Ed25519 key and an ML-DSA-87 key. Each signature covers the file name, the
+version, and the hash, and each Core and Driver check requires the file it asked for, so
+a signed file of another product, platform, or version fails. The Console updater checks
+only its own minisign signature. On an `--insecure` link, an attacker in the middle can
+serve a signed Core or Driver binary as the Console installer, and the update fails or
+breaks the Console. That attacker can already send commands, so the risk is accepted
+(§3.3).
 
 A Driver on another patch that cannot update keeps its tasks running. A Driver on
 another minor starts no tasks until it updates. Its rack status says "Driver 0.59.3
-cannot work with Core 0.60.1", and the description tells the admin to load the bundle.
-`0.0.0` builds are exempt.
+cannot work with Core 0.60.1", and the description tells the admin to add the release
+with `synnax driver add`. `0.0.0` builds are exempt.
 
 ## 4 What this RFC does not cover
 
@@ -291,18 +299,18 @@ protect the data on every update path that exists today, and show each rack's Dr
 version. Phase 5 removes the cause of the test-cell incident. The Driver self-update has
 the most risk, so it goes last. Each phase updates the docs pages that it changes.
 
-| Phase | Scope                                                   | Touches                                                                                                           | Depends on |
-| ----- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Block the Console when its minor differs from the Core  | `pluto/src/synnax`, `console/src/app/window`, `console/src/feature/version`, `console/src/platform/version`       | -          |
-| 2     | Add Core backups, undo, and the downgrade check         | `core/pkg/storage`, `core/cmd`, `console/src-tauri/src/supervisor`                                                | -          |
-| 3     | Report Driver versions and stop tasks on a mismatch     | `schemas/synnax/rack.oracle`, `driver/rack`, `driver/task`, `console/src/feature/rack`                            | -          |
-| 4     | Serve the matching Console update from the Core         | `core/pkg/console`, `.github/workflows/build.synnax.yaml`                                                         | -          |
-| 5     | Update the Console from its Core                        | `console/src/platform/version`, `console/src-tauri`                                                               | 1, 4       |
-| 6     | Undo a failed Core update, and update from a file       | `core/pkg/storage`, `core/cmd`, `.github/scripts/windows_installer.nsi`                                           | 2          |
-| 7     | Sign releases and download them in `synnax update`      | `.github/workflows/build.synnax.yaml`, `core/cmd`, `console/src/platform/version`, `site/docs/src/pages/releases` | 6          |
-| 8     | Run the Driver as a service on every platform           | `driver/daemon`, `driver/cmd`                                                                                     | -          |
-| 9     | Serve Driver binaries and release bundles from the Core | `core/pkg/driver`, `core/cmd`, `.github/workflows/release.yaml`                                                   | 7          |
-| 10    | Update the Driver from its Core                         | `driver/update`, `driver/rack`, `driver/daemon`                                                                   | 3, 8, 9    |
+| Phase | Scope                                                  | Touches                                                                                                           | Depends on |
+| ----- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Block the Console when its minor differs from the Core | `pluto/src/synnax`, `console/src/app/window`, `console/src/feature/version`, `console/src/platform/version`       | -          |
+| 2     | Add Core backups, undo, and the downgrade check        | `core/pkg/storage`, `core/cmd`, `console/src-tauri/src/supervisor`                                                | -          |
+| 3     | Report Driver versions and stop tasks on a mismatch    | `schemas/synnax/rack.oracle`, `driver/rack`, `driver/task`, `console/src/feature/rack`                            | -          |
+| 4     | Serve the matching Console update from the Core        | `core/pkg/console`, `.github/workflows/build.synnax.yaml`                                                         | -          |
+| 5     | Update the Console from its Core                       | `console/src/platform/version`, `console/src-tauri`                                                               | 1, 4       |
+| 6     | Undo a failed Core update, and update from a file      | `core/pkg/storage`, `core/cmd`, `.github/scripts/windows_installer.nsi`                                           | 2          |
+| 7     | Sign releases and download them in `synnax update`     | `.github/workflows/build.synnax.yaml`, `core/cmd`, `console/src/platform/version`, `site/docs/src/pages/releases` | 6          |
+| 8     | Run the Driver as a service on every platform          | `driver/daemon`, `driver/cmd`                                                                                     | -          |
+| 9     | Serve Driver releases from the Core                    | `core/pkg/driver`, `core/pkg/release`, `core/cmd`, `.github/workflows/build.synnax.yaml`                          | 7          |
+| 10    | Update the Driver from its Core                        | `driver/update`, `driver/rack`, `driver/daemon`                                                                   | 3, 8, 9    |
 
 Compatibility: a data directory from any stable release has no `VERSION` file, so its
 first start backs up and writes one. Consoles from before this RFC keep polling
@@ -355,9 +363,9 @@ manual update to a release with phase 10.
 13. **A failed version is not retried by itself**: A retry at each start was rejected.
     Restart policies would loop, and each pass would push a good backup out of the 3
     kept. snapd also skips a revision that it reverted.
-14. **The Core and Driver reuse the Console's signing key**: A key per product was
-    rejected. All the keys would live in the same CI secrets, so one leak would expose
-    all of them. The filename check in §3.5 stops one product's file from passing as
-    another's in the Core and Driver checks.
+14. **The Core and Driver share their signing keys**: The Console has its own. A key per
+    product was rejected. All the keys would live in the same CI secrets, so one leak
+    would expose all of them. The filename check in §3.5 stops one product's file from
+    passing as another's in the Core and Driver checks.
 15. **The Driver version is set at build time**: Reading it from the embedded binary was
     rejected; a Core built without the `driver` tag has no binary to read.

@@ -441,6 +441,7 @@ infof
 ingesters
 ingestionconfigsv
 ingestv
+installationpb
 instdir
 interleavings
 interner
@@ -708,6 +709,7 @@ refdomain
 refetched
 refetches
 rehasher
+releasetest
 relinks
 relock
 relocks

@@ -40,14 +40,18 @@ var (
 	svc       *service.Layer
 	apiSvc    *apirack.Service
 	statusAPI *apistatus.Service
-	// create, dispatch, del, and retrieve run their routes as the API layer binds
-	// them.
+	// Each handler runs its route as the API layer binds it.
 	create   freighter.UnaryHandler[apirack.CreateRequest, apirack.CreateResponse]
 	dispatch freighter.UnaryHandler[apirack.DispatchRequest, apirack.DispatchResponse]
 	del      freighter.UnaryHandler[apirack.DeleteRequest, struct{}]
 	retrieve freighter.UnaryHandler[
 		apirack.RetrieveRequest,
 		apirack.RetrieveResponse,
+	]
+	writeLog    freighter.UnaryHandler[apirack.WriteLogRequest, struct{}]
+	retrieveLog freighter.UnaryHandler[
+		apirack.RetrieveLogRequest,
+		apirack.RetrieveLogResponse,
 	]
 )
 
@@ -71,6 +75,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	del = bind.Write(binder, apiSvc.Delete)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
+	writeLog = bind.Read(binder, apiSvc.WriteLog)
+	retrieveLog = bind.Read(binder, apiSvc.RetrieveLog)
 })
 
 var grant apitestutil.GrantFunc

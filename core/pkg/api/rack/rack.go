@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -274,4 +275,96 @@ func (s *Service) Delete(
 	req DeleteRequest,
 ) (struct{}, error) {
 	return struct{}{}, s.task.NewWriter(tx).DeleteRacks(ctx, req.Keys...)
+}
+
+type (
+	// WriteLogRequest holds new log entries of the rack that sends it.
+	WriteLogRequest struct {
+		// Entries are the new entries, oldest first.
+		Entries []installation.LogEntry `json:"entries"`
+	}
+	// RetrieveLogRequest is a request for the end of the log of a rack.
+	RetrieveLogRequest struct {
+		// Key is the key of the rack.
+		Key rack.Key `json:"key"`
+	}
+	// RetrieveLogResponse holds the end of the log of a rack.
+	RetrieveLogResponse struct {
+		// Entries are the entries of the log, oldest first.
+		Entries []installation.LogEntry `json:"entries"`
+	}
+)
+
+var (
+	errLogSubject  = errors.Wrap(access.ErrDenied, "only a rack can write its log")
+	errLogEmbedded = errors.Wrap(
+		validate.ErrValidation,
+		"the log of an embedded Driver is in the log of its Core",
+	)
+)
+
+// WriteLog adds entries to the log of the rack that calls it. Any other subject, a
+// narrowed session of a rack included, gets an error that wraps access.ErrDenied. An
+// embedded rack gets a validation error.
+func (s *Service) WriteLog(
+	ctx context.Context,
+	snap bind.Snapshot,
+	req WriteLogRequest,
+) (struct{}, error) {
+	subject := auth.GetSubject(ctx)
+	id := subject.ID()
+	if id.Type != resource.TypeRack || !subject.Is(id) {
+		return struct{}{}, errLogSubject
+	}
+	key, err := rack.KeyFromResourceID(id)
+	if err != nil {
+		return struct{}{}, err
+	}
+	if err := s.checkLog(ctx, snap, key); err != nil {
+		return struct{}{}, err
+	}
+	s.rack.AppendLog(key, req.Entries...)
+	return struct{}{}, nil
+}
+
+// RetrieveLog returns the end of the log of a rack, also when its Driver is out of
+// reach. It needs update on the rack, because a log can hold more than the rack shows.
+// It returns query.ErrNotFound when the rack does not exist, and a validation error for
+// an embedded rack.
+func (s *Service) RetrieveLog(
+	ctx context.Context,
+	snap bind.Snapshot,
+	req RetrieveLogRequest,
+) (RetrieveLogResponse, error) {
+	id := req.Key.ResourceID()
+	if !snap.Rights().Allows(access.ActionUpdate, id) {
+		return RetrieveLogResponse{}, access.Denied(
+			snap.Rights().Subject(),
+			access.ActionUpdate,
+			id,
+		)
+	}
+	if err := s.checkLog(ctx, snap, req.Key); err != nil {
+		return RetrieveLogResponse{}, err
+	}
+	return RetrieveLogResponse{Entries: s.rack.Log(req.Key)}, nil
+}
+
+// checkLog returns an error when the rack with key does not exist or is embedded.
+func (s *Service) checkLog(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key rack.Key,
+) error {
+	var r rack.Rack
+	if err := s.rack.NewRetrieve().
+		Where(rack.MatchKeys(key)).
+		Entry(&r).
+		Exec(ctx, snap); err != nil {
+		return err
+	}
+	if r.Embedded {
+		return errLogEmbedded
+	}
+	return nil
 }
