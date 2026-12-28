@@ -337,8 +337,9 @@ var _ = Describe("Writer stretches", func() {
 	// storedStamps returns the stamp that each stored sample of key holds, in order.
 	storedStamps := func(ctx context.Context, key cesium.ChannelKey) []telem.TimeStamp {
 		GinkgoHelper()
-		var stamps []telem.TimeStamp
-		for _, s := range MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).RawSeries() {
+		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key))
+		stamps := make([]telem.TimeStamp, 0, fr.Len())
+		for _, s := range fr.RawSeries() {
 			stamps = append(stamps, sampleStamps(s)...)
 		}
 		return stamps
