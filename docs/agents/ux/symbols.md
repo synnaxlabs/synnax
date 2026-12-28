@@ -332,23 +332,25 @@
   without one, so a strip never bends a line. The bottom point sits under the strip.
 - Redline bands show in a 1.5rem strip under the box, and the box's bottom corners turn
   square. Each band's range is its color at 22%. A 2.5 px pointer in gray l11 shows
-  where the value is, with a gap of the box fill on each side. In good values the strip
-  shows nothing else. In a band that has a color and is not normal, the whole strip
-  takes the color of the band, and the good values stay visible at 60% of it. So a value
-  under a low limit is as easy to see as one over a high limit. Past an end of the
-  strip, an arrow takes the place of the pointer. The number and the box never take a
-  band's color. Rejected: a fill that ends at the value, because a value far under a low
-  limit then shows almost no color; an arrow or a word at the corner; and the limits as
-  numbers or thin lines.
+  where the value is, with a gap of gray l1 on each side. In good values the strip shows
+  nothing else. In a band that has a color and is not normal, the whole strip takes the
+  color of the band, and the good values stay visible at 60% of it. So a value under a
+  low limit is as easy to see as one over a high limit. More than 2% past an end of the
+  strip, an arrow takes the place of the pointer; the 2% keeps the noise of a sensor at
+  0 from flickering it. The number and the box never take a band's color. Rejected: a
+  fill that ends at the value, because a value far under a low limit then shows almost
+  no color; an arrow or a word at the corner; and the limits as numbers or thin lines.
 - The strip covers its limits, not the values from 0: it reaches past the first and last
   limits by 35% of the range between them, or as far as one limit is from 0. A redline
   with no low limit and no threshold under 0 still starts at 0. The lowest band under a
   normal band is a low limit, so it holds every value under it.
 - On a smooth scale the zones blend, but the strip out of bounds takes the band's own
   color.
-- The good values are the normal bands, or with none, the values below the first band. A
-  redline with neither, such as an old one whose green band is not marked normal, fills
-  from the low end to the value in the color of its band, and at least 4% of the strip.
+- The good values are the normal bands, or with none, the values below the first band
+  with a color. When no band is normal and that band starts at 0, the strip fills from
+  the low end to the value in the color of its band, and at least 4% of the strip. A
+  green band that is not marked normal and starts anywhere else turns the whole strip
+  green.
 - A flashing band dims the strip to 25% over the box for the second half of each second,
   never the pointer or the number, and every flashing readout dims on one shared clock.
   A stale value does not flash: its strip and pointer stay in place, faded to 40% over

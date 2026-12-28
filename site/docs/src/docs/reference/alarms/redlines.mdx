@@ -85,12 +85,13 @@ For example, a tank pressure must stay between 200 and 500:
 | 200       | Green | Yes    |
 | 500       | Red   | No     |
 
-The bar turns red below 200 and above 500. The lowest band also holds every value below
-its own threshold.
+The bar turns red below 200, and at 500 or above. The lowest band also holds every value
+below its own threshold.
 
-When no band is normal, the values below the lowest band are the good ones. When the
-lowest band starts at 0 and no band is normal, the bar cannot tell which values are
-good, so it fills up to the value in the color of its band.
+When no band is normal, the values below the lowest band are the good ones. If the good
+values have a color, such as green, mark their band as normal. If you do not, the whole
+bar takes that color. When the lowest band starts at 0 and no band is normal, the bar
+cannot tell which values are good, so it fills up to the value in the color of its band.
 
 On a schematic, the
 [**Active** lens](/reference/visualize/schematics#focus-on-part-of-a-schematic) fades a

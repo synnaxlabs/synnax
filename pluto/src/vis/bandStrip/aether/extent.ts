@@ -95,9 +95,7 @@ export const zones = (bands: color.Band[]): Zone[] => {
  */
 export const nominalZones = (bands: color.Band[]): bounds.Bounds[] => {
   if (bands.some(({ normal }) => normal))
-    return zones(bands)
-      .filter(({ band }) => band.normal)
-      .map(({ lower, upper }) => ({ lower, upper }));
+    return zones(bands).filter(({ band }) => band.normal);
   const first = bands.find(isOffNominal);
   const upper = first == null ? 1 : position(extent(bands), first.threshold);
   return upper > 0 ? [{ lower: 0, upper }] : [];

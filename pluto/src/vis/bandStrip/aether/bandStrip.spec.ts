@@ -9,7 +9,7 @@
 
 import { theme } from "@synnaxlabs/lyra/theme";
 import { box, color, scale, xy } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
 import { telemTest } from "@/telem/aether/testutil";
@@ -58,6 +58,8 @@ interface Shape {
   top: number;
   bottom: number;
   isArrow: boolean;
+  // scissors is how many scissors the shape paints inside.
+  scissors: number;
 }
 
 // Reads the shapes that a recorded frame paints, in order.
@@ -65,15 +67,18 @@ const shapesOf = (calls: canvasTest.Call[]): Shape[] => {
   const shapes: Shape[] = [];
   let fill = "";
   let points: number[][] = [];
+  let scissors = 0;
   calls.forEach(({ op, args }) => {
     if (op === "set:fillStyle") fill = args[0] as string;
+    else if (op === "scissor") scissors++;
+    else if (op === "release") scissors--;
     else if (op === "beginPath") points = [];
     else if (op === "moveTo" || op === "lineTo") points.push(args as number[]);
     else if (op === "fillRect") {
       const [x, y, width, height] = args as number[];
       if (width <= 0) return;
       const edges = { left: x, right: x + width, top: y, bottom: y + height };
-      shapes.push({ color: fill, ...edges, isArrow: false });
+      shapes.push({ color: fill, ...edges, isArrow: false, scissors });
     } else if (op === "fill") {
       const xs = points.map(([x]) => x);
       const ys = points.map(([, y]) => y);
@@ -84,6 +89,7 @@ const shapesOf = (calls: canvasTest.Call[]): Shape[] => {
         top: Math.min(...ys),
         bottom: Math.max(...ys),
         isArrow: true,
+        scissors,
       });
     }
   });
@@ -97,6 +103,12 @@ const setup = (
   const source = telemTest.source<number>(initial);
   const clock = telemTest.source<number>(0);
   const recorder = canvasTest.record();
+  const { calls } = recorder.upper2d;
+  // The recorder does not record the end of a scissor.
+  vi.spyOn(recorder.upper2d, "scissor").mockImplementation((...args) => {
+    calls.push({ op: "scissor", args });
+    return () => calls.push({ op: "release", args: [] });
+  });
   const h = renderAether(diagram.Diagram, {
     state: { position: xy.ZERO, zoom: 1, region: REGION, visible: true },
     theming: { theme: THEME, fontURLs: [] },
@@ -214,11 +226,19 @@ describe("BandStrip", () => {
     });
   });
 
+  it.each([150, 500])("should keep the pointer in the round corners at %d", (value) => {
+    const { fills, gap, pointer } = setup(value).draw();
+    expect(gap?.scissors).toBe(fills[0].scissors);
+    expect(pointer?.scissors).toBe(fills[0].scissors);
+  });
+
   describe("on a slim track", () => {
     it("should let the pointer stand out past both edges", () => {
-      const { fills, pointer } = setup(150, { box: SLIM_TRACK }).draw();
+      const { fills, gap, pointer } = setup(150, { box: SLIM_TRACK }).draw();
       expect(fills[0]).toMatchObject({ top: 20, bottom: 23 });
       expect(pointer).toMatchObject({ top: 18, bottom: 25 });
+      expect(gap?.scissors).toBe(fills[0].scissors - 1);
+      expect(pointer?.scissors).toBe(fills[0].scissors - 1);
     });
 
     it.each([85, 500, -100])(
@@ -256,6 +276,11 @@ describe("BandStrip", () => {
       expect(fills).toHaveLength(1);
       expect(fills[0]).toMatchObject({ color: color.hex(expected), left: 10, top: 20 });
       expect(fills[0].right).toBeCloseTo(10 + width);
+    });
+
+    it("should fill in gray in a band with no color", () => {
+      const scale = scaleOf({}, { threshold: 136, color: color.TRANSPARENT });
+      expect(setup(150, { scale }).draw().fills[0].color).toBe(color.hex(gray.l9));
     });
 
     it("should blend the colors of a smooth scale", () => {
