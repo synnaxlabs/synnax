@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/ingest"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -98,7 +99,7 @@ func (r *progressRegistry) track(key task.Key, keys channel.Keys) *progress {
 	defer r.mu.Unlock()
 	p, ok := r.tasks[key]
 	if !ok {
-		p = &progress{cfg: r.cfg, key: key, fills: ingest.NewFills()}
+		p = &progress{cfg: r.cfg, key: key, fills: late.NewFills()}
 		r.tasks[key] = p
 	}
 	p.fills.Track(keys)
@@ -123,7 +124,7 @@ func (r *progressRegistry) onHistoryChange(
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	for _, p := range r.tasks {
-		if p.fills.Add(ingest.Fill{Channel: c.Key, TimeRange: c.TimeRange}) {
+		if p.fills.Add(late.Fill{Channel: c.Key, TimeRange: c.TimeRange}) {
 			p.unsaved.Store(true)
 		}
 	}
@@ -159,7 +160,7 @@ type progress struct {
 	cfg FactoryConfig
 	key task.Key
 	// fills holds the late data that Sift has not confirmed.
-	fills *ingest.Fills
+	fills *late.Fills
 	// unsaved is set while fills can differ from the saved status.
 	unsaved atomic.Bool
 	mu      sync.Mutex
@@ -342,7 +343,7 @@ func retrieveProgress(
 		Exec(ctx, tx)
 }
 
-func toFills(fills []ingest.Fill) []Fill {
+func toFills(fills []late.Fill) []Fill {
 	stored := make([]Fill, len(fills))
 	for i, f := range fills {
 		stored[i] = Fill{Channel: f.Channel, TimeRange: f.TimeRange}
@@ -350,10 +351,10 @@ func toFills(fills []ingest.Fill) []Fill {
 	return stored
 }
 
-func fromFills(stored []Fill) []ingest.Fill {
-	fills := make([]ingest.Fill, len(stored))
+func fromFills(stored []Fill) []late.Fill {
+	fills := make([]late.Fill, len(stored))
 	for i, f := range stored {
-		fills[i] = ingest.Fill{Channel: f.Channel, TimeRange: f.TimeRange}
+		fills[i] = late.Fill{Channel: f.Channel, TimeRange: f.TimeRange}
 	}
 	return fills
 }

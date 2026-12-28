@@ -365,6 +365,9 @@ type Rights struct {
 	policies []policy.Policy
 }
 
+// Subject returns the subject that holds the rights.
+func (r Rights) Subject() access.Subject { return r.subject }
+
 // Allows reports whether the subject can do action to the record with id, as Enforce
 // decides it.
 func (r Rights) Allows(action access.Action, id resource.ID) bool {

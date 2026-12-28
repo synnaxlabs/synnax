@@ -804,7 +804,8 @@ func (p partLoadPair) compare(ctx context.Context) {
 	got := p.db.changes.take()
 	for _, want := range p.twin.changes.take() {
 		Expect(slices.ContainsFunc(got, func(c cesium.HistoryChange) bool {
-			return c.Key == want.Key && c.TimeRange.ContainsRange(want.TimeRange)
+			return c.Key == want.Key && c.Kind == want.Kind &&
+				c.TimeRange.ContainsRange(want.TimeRange)
 		})).To(BeTrue(), "no history change %v in %v", want, got)
 	}
 }
