@@ -52,9 +52,10 @@ export class Client {
    * Core stays in use. The backup holds the password hashes and the encrypted secrets
    * of the Core, so keep it as safe as the Core itself. To use it again, a Core also
    * needs the `secrets.key` file, which the backup does not hold.
-   * @returns the backup as a stream of the bytes of a tar archive. The stream fails when
-   * the archive is not complete.
+   * @returns the backup as a stream of the bytes of a tar archive. The stream fails
+   * when the archive is not complete.
    * @throws {AccessDeniedError} if the caller lacks permission to create a backup.
+   * @throws {DiskFullError} if the disk of the Core has no room for a backup.
    */
   async retrieveBackup(): Promise<ReadableStream<Uint8Array>> {
     return await this.params.file.download(BACKUP_ENDPOINT, undefined, z.void(), {

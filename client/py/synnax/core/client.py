@@ -49,5 +49,6 @@ class Client:
             file that is already there as it is.
         :raises ValueError: If dest has an unknown extension.
         :raises AccessDenied: If the caller lacks permission to create a backup.
+        :raises DiskFullError: If the disk of the Core has no room for a backup.
         """
         self._file_transport.download("/core/backup", Empty(), dest=dest)
