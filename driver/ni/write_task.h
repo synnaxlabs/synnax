@@ -502,9 +502,9 @@ private:
         return this->hw_writer->write(this->signals);
     }
 
-    /// @brief writes each changed output of buf alone after DAQmx refused buf as out
-    /// of range, so that the outputs DAQmx accepts apply. Warns with the outputs it
-    /// refuses, and keeps their state.
+    /// @brief writes each changed output of buf alone after a write of buf was out of
+    /// range, so that the values in range apply. Warns with the others, and keeps the
+    /// state of their outputs.
     x::errors::Error write_in_range() {
         auto positions = this->changed(this->buf);
         auto err = x::errors::NIL;
@@ -543,8 +543,7 @@ private:
         return out;
     }
 
-    /// @returns the warning that DAQmx refused the values at positions as out of
-    /// range.
+    /// @returns the warning about the values at positions, which are out of range.
     [[nodiscard]] common::Warning out_of_range(
         const std::vector<std::size_t> &positions,
         const std::vector<T> &values
@@ -565,7 +564,7 @@ private:
         if (commands.tellp() == 0) commands << "a command";
         return {
             .message = "Skipped out-of-range command",
-            .description = "The hardware refused " + commands.str() + ". " +
+            .description = "The task skipped " + commands.str() + ". " +
                            (positions.size() > 1
                                 ? "One or more of the values are outside the range "
                                   "of their output."
