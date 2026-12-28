@@ -21,9 +21,9 @@
 namespace driver::pipeline {
 SynnaxWriter::SynnaxWriter(
     synnax::framer::Writer internal,
-    std::shared_ptr<synnax::Synnax> client
+    synnax::control::Client control
 ):
-    internal(std::move(internal)), client(std::move(client)) {}
+    internal(std::move(internal)), control(std::move(control)) {}
 
 x::errors::Error SynnaxWriter::write(const x::telem::Frame &fr) {
     return this->internal.write(fr);
@@ -39,10 +39,7 @@ SynnaxWriter::confirm_authority(const Authorities &authorities) {
     if (auto err = this->internal
                        .set_authority(authorities.keys, authorities.authorities, true))
         return {{}, err};
-    auto [holders, err] = this->client->control.retrieve(
-        authorities.keys,
-        this->canceler
-    );
+    auto [holders, err] = this->control.retrieve(authorities.keys, this->canceler);
     // The stream still works, so the writer goes on.
     if (err) LOG(WARNING) << "failed to read who holds control: " << err;
     return {std::move(holders), x::errors::NIL};
@@ -85,7 +82,7 @@ SynnaxWriterFactory::open_writer(
     auto [sw, err] = client->telem.open_writer(config, canceler);
     if (err) return {nullptr, err};
     return {
-        std::make_unique<SynnaxWriter>(std::move(sw), this->client),
+        std::make_unique<SynnaxWriter>(std::move(sw), this->client->control),
         x::errors::NIL
     };
 }

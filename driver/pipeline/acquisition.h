@@ -14,6 +14,7 @@
 #include <optional>
 
 #include "client/cpp/channel/channel.h"
+#include "client/cpp/control/control.h"
 #include "client/cpp/framer/framer.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/breaker/breaker.h"
@@ -236,7 +237,7 @@ public:
 class SynnaxWriter final : public pipeline::Writer {
     /// @brief the internal Synnax writer that this writer wraps.
     synnax::framer::Writer internal;
-    std::shared_ptr<synnax::Synnax> client;
+    synnax::control::Client control;
     /// @brief ends a read of the holders at cancel.
     std::shared_ptr<freighter::Canceler>
         canceler = std::make_shared<freighter::Canceler>();
@@ -244,10 +245,7 @@ class SynnaxWriter final : public pipeline::Writer {
     bool last_unsaved = false;
 
 public:
-    SynnaxWriter(
-        synnax::framer::Writer internal,
-        std::shared_ptr<synnax::Synnax> client
-    );
+    SynnaxWriter(synnax::framer::Writer internal, synnax::control::Client control);
 
     /// @brief implements pipeline::Writer to write the frame to Synnax.
     [[nodiscard]] x::errors::Error write(const x::telem::Frame &fr) override;

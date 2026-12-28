@@ -1856,7 +1856,13 @@ public:
     ) override {
         auto [writer, err] = this->client.open_writer(config, canceler);
         if (err) return {nullptr, err};
-        return {std::make_unique<SynnaxWriter>(std::move(writer)), x::errors::NIL};
+        return {
+            std::make_unique<SynnaxWriter>(
+                std::move(writer),
+                synnax::control::Client()
+            ),
+            x::errors::NIL
+        };
     }
 };
 
