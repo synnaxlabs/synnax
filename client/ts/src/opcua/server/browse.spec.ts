@@ -66,6 +66,7 @@ const createScan = async (): Promise<{
     rack: rack.key,
     type: "opc_scan",
     config: {},
+    internal: true,
   });
   return { server, scan };
 };
