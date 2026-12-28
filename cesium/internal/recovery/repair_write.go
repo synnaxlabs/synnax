@@ -29,14 +29,13 @@ import (
 // damagedSuffix ends the name of each damaged file that a repair keeps aside.
 const damagedSuffix = ".damaged"
 
-// write commits the repair. First it renames each unrecovered segment file, the file
-// of each bad part, and each part file of the bad files aside and syncs their
-// directories, so no orphan pass after a crash removes a file that the repair keeps.
-// Then it writes the log of the next generation with one Restart frame, then the head
-// of that generation with the repaired state. The header sector of the head is the
-// commit point. Last it renames each log with a bad frame and each other bad file of
-// the report aside, and syncs the root. ctx ends the
-// repair only before the first write.
+// write commits the repair. First it renames each unrecovered segment file, the file of
+// each bad part, and each part file of the bad files aside and syncs their directories,
+// so no orphan pass after a crash removes a file that the repair keeps. Then it writes
+// the log of the next generation with one Restart frame, then the head of that
+// generation with the repaired state. The header sector of the head is the commit
+// point. Last it renames each log with a bad frame and each other bad file of the
+// report aside, and syncs the root. ctx ends the repair only before the first write.
 func (rp *repairer) write(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -217,7 +216,7 @@ func (rp *repairer) setAsideDamaged() error {
 		if name, ok := renamed[file]; ok {
 			return name, nil
 		}
-		renamed[file], err = rp.renameDamaged(file)
+		renamed[file], err = rp.renameDamaged(file, "")
 		return renamed[file], err
 	}
 	var err error
@@ -240,11 +239,11 @@ func (rp *repairer) setAsideDamaged() error {
 }
 
 // renameDamaged renames file of the root with the suffix .damaged, and returns the name
-// that it used, or "" when there is no such file.
-func (rp *repairer) renameDamaged(file string) (string, error) {
+// that it used, or known when there is no such file.
+func (rp *repairer) renameDamaged(file, known string) (string, error) {
 	exists, err := rp.fs.Exists(file)
 	if err != nil || !exists {
-		return "", err
+		return known, err
 	}
 	return renameAside(rp.fs, file, damagedSuffix)
 }
@@ -283,7 +282,8 @@ func (rp *repairer) setAsideFiles() error {
 }
 
 // setAsideParts renames the file of each bad part and each part file of the bad files
-// aside, then syncs the root, and sets the names that it used in the report. It runs
+// aside, then syncs the root, and sets the names that it used in the report. A file
+// that an earlier repair renamed keeps the name that the report has for it. It runs
 // before the commit point, as the first open after the commit removes each part file
 // that the new head does not name.
 func (rp *repairer) setAsideParts() (err error) {
@@ -292,7 +292,8 @@ func (rp *repairer) setAsideParts() (err error) {
 	}
 	for i := range rp.rep.BadParts {
 		bp := &rp.rep.BadParts[i]
-		if bp.Name, err = rp.renameDamaged(checkpoint.PartName(bp.ID)); err != nil {
+		name := checkpoint.PartName(bp.ID)
+		if bp.Name, err = rp.renameDamaged(name, bp.Name); err != nil {
 			return err
 		}
 	}
@@ -301,7 +302,7 @@ func (rp *repairer) setAsideParts() (err error) {
 		if _, ok := names.ParseNumber(bf.File, ".part"); !ok {
 			continue
 		}
-		if bf.Name, err = rp.renameDamaged(bf.File); err != nil {
+		if bf.Name, err = rp.renameDamaged(bf.File, bf.Name); err != nil {
 			return err
 		}
 	}
