@@ -64,11 +64,11 @@ var _ = Describe("Service", func() {
 		return tls.Transport{Variant: tls.TLSTransport{TLS: t}}
 	}
 	plaintext := tls.Transport{Variant: tls.PlaintextTransport{}}
-	dial := func(t tls.Transport, serve bool) link.Route {
+	dial := func(t tls.Transport, twoWay bool) link.Route {
 		return link.Route{Variant: link.DialRoute{
 			Address:   net.Address{Host: "core-a.example.com"},
 			Transport: t,
-			Serve:     serve,
+			TwoWay:    twoWay,
 		}}
 	}
 	newLink := func(ctx context.Context) link.Link {
@@ -219,7 +219,7 @@ var _ = Describe("Service", func() {
 						To(Succeed())
 					l.Secret = file.Base().Key
 				}),
-			Entry("to serve this API over plain TCP", "route.serve",
+			Entry("to serve this API over plain TCP", "route.two_way",
 				"this Core serves only TLS",
 				func(_ context.Context, l *link.Link) {
 					l.Route = dial(plaintext, true)

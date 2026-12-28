@@ -68,6 +68,8 @@ type peer struct {
 	// the goroutine that dials uses it. A login for each try would store a session on
 	// the other Core each time.
 	token string
+	// reported is the last status that report stored. Reports of a peer never overlap.
+	reported Status
 	// done closes when the peer dials no more. It is nil when the other Core dials.
 	done chan struct{}
 	// guests are the sessions of the people here on the other Core.
@@ -258,7 +260,7 @@ func (s *Service) dial(p *peer, route DialRoute, onUp func()) error {
 		s.report(p, nil)
 		return nil
 	}
-	if route.Serve {
+	if route.TwoWay {
 		cfg.URL += "?" + serveParam + "=true"
 		served, err := conn.Dial(opening, cfg)
 		if err != nil {
@@ -483,7 +485,8 @@ func (p *peer) RoundTrip(r *nethttp.Request) (*nethttp.Response, error) {
 	return nil, nameError(err, p.link.Load().Name)
 }
 
-// report sets the status of the link of p: connected, or why it is not.
+// report sets the status of the link of p: connected, or why it is not. It leaves a
+// status that says the same, so the time of a status says since when it holds.
 func (s *Service) report(p *peer, cause error) {
 	if p.ctx.Err() != nil {
 		return
@@ -506,11 +509,26 @@ func (s *Service) report(p *peer, cause error) {
 		st.Description = describe(cause, st.Name)
 		st.Details.Connected = false
 	}
+	if st.Variant == p.reported.Variant && st.Message == p.reported.Message &&
+		st.Description == p.reported.Description {
+		return
+	}
+	if cause != nil {
+		s.cfg.L.Info(
+			"a link is not connected",
+			zap.String("link", st.Name),
+			zap.Error(cause),
+		)
+	}
 	if err := s.cfg.DB.WithTx(p.ctx, func(tx gorp.Tx) error {
 		return s.cfg.Status.NewWriter(tx).Set(p.ctx, &st)
-	}); err != nil && p.ctx.Err() == nil {
-		s.cfg.L.Error("failed to set the status of a link", zap.Error(err))
+	}); err != nil {
+		if p.ctx.Err() == nil {
+			s.cfg.L.Error("failed to set the status of a link", zap.Error(err))
+		}
+		return
 	}
+	p.reported = st
 }
 
 func (s *Service) close(c *conn.Conn) {

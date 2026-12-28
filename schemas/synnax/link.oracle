@@ -37,7 +37,7 @@ Route union on type {
                 trusts.
             """
         }
-        serve     bool = false {
+        two_way   bool = false {
             @doc value """
                 is true when the other Core may also call this one. Each call logs in
                 here, so it can do what its user can do.

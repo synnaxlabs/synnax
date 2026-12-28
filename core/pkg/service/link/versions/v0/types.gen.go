@@ -51,9 +51,9 @@ type DialRoute struct {
 	// Transport is how this Core connects to the other one, and which certificates it
 	// trusts.
 	Transport tls.Transport `json:"transport" msgpack:"transport"`
-	// Serve is true when the other Core may also call this one. Each call logs in here,
-	// so it can do what its user can do.
-	Serve bool `json:"serve" msgpack:"serve"`
+	// TwoWay is true when the other Core may also call this one. Each call logs in
+	// here, so it can do what its user can do.
+	TwoWay bool `json:"two_way" msgpack:"two_way"`
 }
 
 func (DialRoute) isRouteVariant() {}

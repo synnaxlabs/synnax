@@ -49,7 +49,7 @@ class TestLinkClient:
         got = client.links.retrieve(created.key, include_status=True)
         assert isinstance(got.route, link.DialRoute)
         assert got.route.transport.type == "tls"
-        assert not got.route.serve
+        assert not got.route.two_way
         assert got.status is not None
         assert got.status.message == "Not connected"
         assert got.status.details == link.StatusDetails(link=created.key)
@@ -183,6 +183,12 @@ class TestOpenLink:
     def test_open(self, linked: sy.Synnax, visitor: sy.User) -> None:
         """Should call the linked Core as the user of the link."""
         assert linked.auth.subject == sy.user.resource_id(visitor.key)
+
+    def test_no_proof(self, linked: sy.Synnax) -> None:
+        """Should never give the linked Core the login of the person on this one."""
+        assert linked.auth.proof is None
+        with pytest.raises(sy.ValidationError):
+            linked.auth.rotate_api_key()
 
     def test_open_by_name(self, client: sy.Synnax, key: link.Key) -> None:
         """Should open a link by its name, and read its own links."""
