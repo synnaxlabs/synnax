@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/query"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Modified", func() {
@@ -76,8 +75,8 @@ var _ = Describe("Modified", func() {
 	ofRig := func() session.Units {
 		return session.Units{Projects: []project.Key{rig.Key}}
 	}
-	// commitUnit makes a commit with on the last one of the project Rig in folder, or
-	// of the Global tier when p is nil.
+	// commitUnit stores a commit with the files of on, as the last one that the project
+	// p, or the Global tier when p is nil, applied from folder.
 	commitUnit := func(
 		ctx context.Context,
 		p *project.Key,

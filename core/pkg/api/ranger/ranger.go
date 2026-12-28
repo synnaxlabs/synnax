@@ -283,7 +283,7 @@ type (
 	}
 	// AttachConfigurationResponse carries the range with its new configuration.
 	AttachConfigurationResponse struct {
-		// Warnings holds one warning for each part that the range does not record.
+		// Warnings say how the commits of the range are not the whole configuration.
 		Warnings []ranger.AttachWarning `json:"warnings"`
 		Range    Range                  `json:"range"`
 	}

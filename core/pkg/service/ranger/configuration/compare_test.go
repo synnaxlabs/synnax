@@ -11,13 +11,16 @@ package configuration_test
 
 import (
 	"context"
+	"net/http"
 	"time"
+	"uuid"
 
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
@@ -36,6 +39,9 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // steppingClock moves by a second before each read.
@@ -148,9 +154,9 @@ var _ = Describe("The compare of an attach", func() {
 		setCommit(ctx, commit.Commit{
 			Project: stand3, Hash: hash, Path: "projects/stand_3",
 		})
-		Expect(attachPrepared(ctx, key, p)).To(HaveExactElements(
+		Expect(attachPrepared(ctx, key, p)).To(Equal([]ranger.AttachWarning{
 			notCompared(stand3, meanwhile),
-		))
+		}))
 		Expect(stored(ctx)).To(Equal([]*bool{new(false), nil}))
 	})
 
@@ -163,13 +169,33 @@ var _ = Describe("The compare of an attach", func() {
 			MaxPrepare: 1500 * time.Millisecond,
 			Clock:      steppingClock{clock},
 		})
-		Expect(attach(ctx, key)).To(HaveExactElements(
-			notCompared(stand3, "The attach had no time left for it."),
-		))
+		Expect(attach(ctx, key)).To(Equal([]ranger.AttachWarning{
+			notCompared(stand3, outOfTime),
+		}))
 		Expect(stored(ctx)).To(Equal([]*bool{new(false), nil}))
 	})
 
-	It("Should warn when the compare fails", func(ctx SpecContext) {
+	It("Should count the wait for the Git host in its limit", func(ctx SpecContext) {
+		follow(ctx, repository.ServeHTTPS(func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				clock.Advance(time.Hour)
+				next.ServeHTTP(w, r)
+			})
+		}), "")
+		applyBoth(ctx, push(ctx))
+		Expect(attach(ctx, key)).To(Equal([]ranger.AttachWarning{
+			notCompared(nil, outOfTime), notCompared(stand3, outOfTime),
+		}))
+		Expect(stored(ctx)).To(Equal([]*bool{nil, nil}))
+	})
+
+	It("Should warn when the compare fails, and log why", func(ctx SpecContext) {
+		core, logs := observer.New(zapcore.ErrorLevel)
+		svc = open(configuration.ServiceConfig{
+			Instrumentation: alamos.New("test", alamos.WithLogger(MustSucceed(
+				alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
+			))),
+		})
 		follow(ctx, repository.ServeHTTPS(nil), "")
 		applyBoth(ctx, push(ctx))
 		// This commit names a tree that the Core does not hold.
@@ -182,13 +208,15 @@ var _ = Describe("The compare of an attach", func() {
 		write(ctx, func(tx gorp.Tx) error {
 			return l.Git.NewWriter(tx).Store(ctx, &o)
 		})
+		hash := o.Hash().String()
 		setCommit(ctx, commit.Commit{
-			Project: stand3, Hash: o.Hash().String(), Path: "projects/stand_3",
+			Project: stand3, Hash: hash, Path: "projects/stand_3",
 		})
-		Expect(attach(ctx, key)).To(HaveExactElements(
-			notCompared(stand3, "The Core could not compare it."),
-		))
+		Expect(attach(ctx, key)).To(Equal([]ranger.AttachWarning{
+			notCompared(stand3, failed),
+		}))
 		Expect(stored(ctx)).To(Equal([]*bool{new(false), nil}))
+		Expect(logs.FilterField(zap.String("commit", hash)).Len()).To(Equal(1))
 	})
 
 	Describe("The running tasks", func() {
@@ -229,7 +257,7 @@ var _ = Describe("The compare of an attach", func() {
 		) task.Task {
 			GinkgoHelper()
 			t := task.Task{
-				Name:    "Alerts",
+				Name:    uuid.New().String(),
 				Type:    pagerduty.AlertTaskType,
 				Config:  msgpack.EncodedJSON{},
 				Rack:    &r.Key,

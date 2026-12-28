@@ -2253,7 +2253,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	if l.RangeConfiguration, err = configuration.NewService(configuration.ServiceConfig{
-		Instrumentation: cfg.Child("range_configuration"),
+		Instrumentation: cfg.Child("ranger.configuration"),
 		DB:              cfg.Distribution.DB,
 		Ranger:          l.Ranger,
 		Project:         l.Project,

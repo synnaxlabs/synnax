@@ -32,18 +32,21 @@ func modified(p *project.Key) ranger.AttachWarning {
 	return ranger.AttachWarning{Variant: ranger.ModifiedAttachWarning{Project: p}}
 }
 
-// notCompared matches a warning that the Core did not compare a unit.
-func notCompared(p *project.Key, reason string) OmegaMatcher {
-	return HaveField("Variant", SatisfyAll(
-		BeAssignableToTypeOf(ranger.NotComparedAttachWarning{}),
-		HaveField("Project", Equal(p)),
-		HaveField("Reason", ContainSubstring(reason)),
-	))
+// notCompared returns a warning that the Core did not compare a unit.
+func notCompared(p *project.Key, reason string) ranger.AttachWarning {
+	return ranger.AttachWarning{
+		Variant: ranger.NotComparedAttachWarning{Project: p, Reason: reason},
+	}
 }
 
+// The whole text of each reason, so that none can also hold the text of an error, which
+// can name a record that the caller cannot retrieve.
 const (
-	noFolder  = "Its commit does not have the folder of the configuration."
-	meanwhile = "It was applied during the attach."
+	noFolder = "Its commit does not have the folder of the configuration. Check the " +
+		"folder of the Git remote."
+	meanwhile = "It was applied during the attach. Attach the configuration again."
+	outOfTime = "The attach had no time left for it. Attach the configuration again."
+	failed    = "The Core could not compare it. The log of the Core says why."
 )
 
 // commitMissing matches a warning that the Core does not hold the commit of a unit.
@@ -87,9 +90,14 @@ var _ = Describe("Prepare", func() {
 		setCommit(ctx, commit.Commit{
 			Project: stand3, Hash: hash, Path: "projects/stand_3",
 		})
-		Expect(attach(ctx, createRange(ctx))).To(HaveExactElements(
-			Equal(modified(nil)), notCompared(stand3, noFolder),
-		))
+		key := createRange(ctx)
+		Expect(attach(ctx, key)).To(Equal([]ranger.AttachWarning{
+			modified(nil), notCompared(stand3, noFolder),
+		}))
+		Expect(configurationOf(ctx, key).Commits).To(Equal([]ranger.UnitCommit{
+			{Hash: hash, Modified: new(true)},
+			{Project: stand3, Hash: hash, Path: "projects/stand_3"},
+		}))
 		Expect(l.Git.NewReader(db).Files(ctx, hash, "")).To(Equal(map[string]string{
 			"ranges.json": "[]", "channels.json": "{}",
 		}))
@@ -176,7 +184,7 @@ var _ = Describe("Prepare", func() {
 		p := MustSucceed(svc.Prepare(ctx))
 		setCommit(ctx, commit.Commit{Hash: hashA})
 		Expect(attachPrepared(ctx, createRange(ctx), p)).To(HaveExactElements(
-			commitMissing(nil, hashA, "It was applied during the attach."),
+			commitMissing(nil, hashA, meanwhile),
 		))
 	})
 })

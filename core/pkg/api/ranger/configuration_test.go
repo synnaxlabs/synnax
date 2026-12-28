@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
+	"github.com/synnaxlabs/synnax/pkg/service/git"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -277,6 +278,39 @@ var _ = Describe("AttachConfiguration", func() {
 				HaveField("Reason", ContainSubstring(unreachable)),
 			))))
 	})
+
+	DescribeTable(
+		"Should warn of the compare of a unit only with retrieve on its project",
+		func(ctx SpecContext, folder string, expected ranger.AttachWarningVariant) {
+			followRepository(ctx)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				held, err := svc.Git.NewWriter(tx).Commit(ctx, "main", git.Change{
+					Author:  git.Author{Name: "Ana Ruiz"},
+					Message: "Change the stand",
+					Files:   map[string]string{"projects/stand_3/README.md": "Stand 3"},
+				})
+				if err != nil {
+					return err
+				}
+				return svc.Commit.NewWriter(tx).Set(ctx, &commit.Commit{
+					Project: &stand3, Hash: held, Path: folder,
+				})
+			})).To(Succeed())
+			grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
+			Expect(MustSucceed(attach(AuthedCtx(ctx, u), request())).Warnings).
+				To(ConsistOf(noCommit(nil)))
+			grant(
+				ctx, access.ActionRetrieve, u.ResourceID(), project.ResourceID(stand3),
+			)
+			Expect(MustSucceed(attach(AuthedCtx(ctx, u), request())).Warnings).
+				To(ConsistOf(noCommit(nil), HaveField("Variant", SatisfyAll(
+					BeAssignableToTypeOf(expected),
+					HaveField("Project", HaveValue(Equal(stand3))),
+				))))
+		},
+		Entry("other records", "projects/stand_3", ranger.ModifiedAttachWarning{}),
+		Entry("no folder", "projects/old", ranger.NotComparedAttachWarning{}),
+	)
 
 	It("Should name only the changed tasks that the subject can retrieve", func(
 		ctx SpecContext,

@@ -402,9 +402,9 @@ when the Core knows that page. The `message` of `refused` gives the reason of th
 
 Attach the configuration to a [range](/reference/ranges) when a test starts. The range
 then holds the last commit of each project and of the Global tier. For each one it also
-holds `modified`, which says whether the records in Synnax differed from that commit.
-`modified` has no value when the Core did not compare them. A second attach replaces the
-first.
+holds `modified`, which says whether the records in Synnax differed from that commit. A
+change to a device does not count, because Git holds no devices. `modified` has no value
+when the Core did not compare them. A second attach replaces the first.
 
 <Client.Tabs exclude={["console"]}>
   <Fragment slot="python">
