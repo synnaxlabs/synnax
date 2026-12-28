@@ -5,7 +5,8 @@ O=$HOME/factory-bench/checker-p9; mkdir -p "$O"; rm -f "$O"/*; Z=testdata/zz; D=
 FILES='/(repair_test|repair_salvage_test|repair_two_parts_check_test|repair_touch_check_test|part_unread_test|recovery_test|recovery_missing_log_test|recovery_window_test|open_log_check_test|frame_reread_check_test|bad_read_test|restart_fault_test|restart_head_check_test|header_full_check_test|full_log_test|log_size_check_test|reopen_plain_mark_test|reopen_pending_test|reopen_repair_test|identity_test|undo_higher_check_test|undo_keep_check_test|pointer_log_recovery_break_test|part_failed_switch_check_test|ambiguous_tail_check_test|switch_drop_check_test|tail_repair_test)\.go$'
 python3 -I $Z/overlay.py "$O/twin.json" twin; python3 -I $Z/overlay.py "$O/brk.json" brk
 go vet . ./internal/recovery ./internal/store ./internal/upgrade 2>&1 | head -30; [ "${PIPESTATUS[0]}" = 0 ] || exit 1; echo "vet ok"
-for s in twin brk; do go test -c -overlay "$O/$s.json" -o "$W/$s" . > "$O/build.$s" 2>&1 || { echo "BUILD $s"; head -30 "$O/build.$s"; exit 1; }; done
+mkdir -p internal/recoveryold; bad=
+for s in twin brk; do go test -c -vet=off -overlay "$O/$s.json" -o "$W/$s" . > "$O/build.$s" 2>&1 || { echo "BUILD $s"; head -30 "$O/build.$s"; bad=1; }; done; [ -n "$bad" ] && exit 1
 go test -c -race -o "$W/race" . > "$O/build.race" 2>&1 || { echo "BUILD race"; exit 1; }
 cat > "$W/one.sh" <<'X'
 #!/bin/bash
