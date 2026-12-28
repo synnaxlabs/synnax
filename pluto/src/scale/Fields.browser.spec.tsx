@@ -114,15 +114,17 @@ describe("Scale.InlineFields", () => {
   });
 
   it("should put the unit under the kind before it is too narrow to read", async () => {
+    onTestFinished(() => {
+      document.body.style.removeProperty("width");
+    });
+    document.body.style.width = "1200px";
     const unit = await renderFields(await createScale());
     const kind = screen.getByRole("button", { name: /^Scale by/ });
-    const top = (el: HTMLElement): number => el.getBoundingClientRect().top;
-    expect(top(unit)).toBeLessThan(kind.getBoundingClientRect().bottom);
-    document.body.style.width = "200px";
-    onTestFinished(() => document.body.style.removeProperty("width"));
-    await waitFor(() =>
-      expect(top(unit)).toBeGreaterThanOrEqual(kind.getBoundingClientRect().bottom),
-    );
+    const isUnder = (): boolean =>
+      unit.getBoundingClientRect().top >= kind.getBoundingClientRect().bottom;
+    expect(isUnder()).toBe(false);
+    document.body.style.width = "400px";
+    await waitFor(() => expect(isUnder()).toBe(true));
   });
 
   it("should focus the unit of a scale that the user just created", async () => {
