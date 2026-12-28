@@ -9,7 +9,7 @@
 
 import type { channel } from "@synnaxlabs/client";
 import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
-import { Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { Synnax } from "@synnaxlabs/pluto";
 import { binary, errors } from "@synnaxlabs/x";
 import { useState } from "react";
 
@@ -37,7 +37,7 @@ export const useChannelPlans = <P>(
   sources: unknown[],
   plan: (planner: Planner) => P[],
 ): (P | undefined)[] => {
-  const client = PSynnax.use();
+  const client = Synnax.use();
   const keys = sources.map((source) => binary.JSON_CODEC.encodeString(source));
   const [plans, setPlans] = useState<ReadonlyMap<string, P>>(() => new Map());
   useAsyncEffect(
