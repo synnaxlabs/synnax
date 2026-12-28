@@ -74,9 +74,16 @@ const createScope = (
   const byTarget = new Map(rules.map((rule) => [hash(rule.target), rule]));
   /** @returns the first of the item and of what holds it, near to far, that passes. */
   const climb = (from: string, test: (id: string) => boolean): string | undefined => {
-    let at: string | undefined = from;
-    while (at != null && !test(at))
-      at = at === CORE ? undefined : (parents.get(at) ?? CORE);
+    // An old Core could store folders that hold each other. The rule of the whole Core
+    // is then the next one up.
+    const passed = new Set<string>();
+    let at = from;
+    while (!test(at)) {
+      if (at === CORE) return undefined;
+      passed.add(at);
+      const next = parents.get(at) ?? CORE;
+      at = passed.has(next) ? CORE : next;
+    }
     return at;
   };
   const scope: Scope = { channels: [], own: byTarget.get(mine), inside: [] };
