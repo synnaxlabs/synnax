@@ -36,11 +36,11 @@ type unitFiles struct {
 	// name is the name of the project, or "" for the global records.
 	name    string
 	records []fileRecord
-	// rule is the cleanup rule of the project, or of the whole Core for the global
+	// rule is the retention rule of the project, or of the whole Core for the global
 	// records, or nil.
 	rule *fileRecord
-	// folderRules are the cleanup rules of the folders of channels. The folders of each
-	// one end with its own.
+	// folderRules are the retention rules of the folders of channels. The folders of
+	// each one end with its own.
 	folderRules []fileRecord
 }
 
@@ -57,7 +57,7 @@ type fileRecord struct {
 	// part is the record that the entry also holds, such as the calculation of a
 	// channel, or nil. It has the name and the place of this one.
 	part *fileRecord
-	// rule is the cleanup rule of the record, or nil. It has no name.
+	// rule is the retention rule of the record, or nil. It has no name.
 	rule *fileRecord
 	// in says how the file holds the record when the record is a part of another one or
 	// the rule of a folder, or nil.
@@ -365,7 +365,7 @@ func (r *fileReader) folderNames(p, folder, top string) []string {
 }
 
 // addList adds to unit each record that the list of format in env holds, with its part
-// and its cleanup rule. rec holds what they share.
+// and its retention rule. rec holds what they share.
 func (r *fileReader) addList(
 	unit *unitFiles,
 	rec fileRecord,

@@ -34,8 +34,8 @@ import (
 )
 
 // BenchmarkUnitRules measures the plan of a project with 10,000 stored channels that
-// all hold data: with a new name for each channel, first with no cleanup rule and then
-// with one that stays, and with a new rule for all of them.
+// all hold data: with a new name for each channel, first with no retention rule and
+// then with one that stays, and with a new rule for all of them.
 func BenchmarkUnitRules(b *testing.B) {
 	gomega.RegisterTestingT(b)
 	const n = 10_000
@@ -65,8 +65,8 @@ func BenchmarkUnitRules(b *testing.B) {
 	const (
 		header = "projects/bench rules/project.json"
 		name   = `"name":"Bench rules"`
-		rule   = `"cleanup_version":0,` + name +
-			`,"cleanup":{"keep":"30d","keep_longer":[]}`
+		rule   = `"retention_version":0,` + name +
+			`,"retention":{"keep":"30d","keep_longer":[]}`
 	)
 	ruled.Files[header] = strings.Replace(unit.Files[header], name, rule, 1)
 	benchPlan(b, node.DB, l, "new rule", ruled, 1)
@@ -90,6 +90,7 @@ func benchPlan(
 	unit session.Unit,
 	lines int,
 ) {
+	b.Helper()
 	b.Run(name, func(b *testing.B) {
 		ctx := b.Context()
 		var locked time.Duration

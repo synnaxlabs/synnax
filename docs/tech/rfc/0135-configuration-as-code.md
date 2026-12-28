@@ -84,7 +84,7 @@ under `projects/<project>/`:
 
 ```
 synnax.json                                  {"format": 1}
-cleanup.json
+retention.json
 channels/site/folder.json
 channels/site/power/channels.json
 colors/status/colors.json
@@ -156,18 +156,18 @@ projects/stand_3/panels/operations.json
   panels, saved filters of a list (`schemas/synnax/view.oracle`), internal tasks,
   built-in channels, built-in roles and policies, and the hardware facts of §4.3.
 
-**Cleanup rules.** A rule (RFC 0144) sits in the file of its target, in the field
-`cleanup`: the project's `project.json`, the channel folder's `folder.json`, or the
+**Retention rules.** A rule (RFC 0144) sits in the file of its target, in the field
+`retention`: the project's `project.json`, the channel folder's `folder.json`, or the
 channel's entry in `channels.json`. The rule of the whole Core is a file of its own,
-`cleanup.json` at the root of the tree. So a rule has no name and no key, and it follows
-its target to a new name or a new folder. `cleanup_version` stands beside the field, as
-`calculation_version` does:
+`retention.json` at the root of the tree. So a rule has no name and no key, and it
+follows its target to a new name or a new folder. `retention_version` stands beside the
+field, as `calculation_version` does:
 
 ```json
 {
-  "cleanup_version": 0,
+  "retention_version": 0,
   "name": "site",
-  "cleanup": {
+  "retention": {
     "keep": "30d",
     "keep_longer": [{ "label": "Acceptance", "keep": "forever" }, { "keep": "180d" }]
   }
@@ -491,8 +491,8 @@ Driver writes two fields of an OPC UA server:
   now. A record with no file is kept. A delete of a record changed in the Core since the
   base is a conflict. Deletes go through the RFC 0119 delete plan, and a delete that
   removes recorded data needs its own yes.
-- **Cleanup rules**: A rule has a line of its own beside its target's, such as
-  `channels/site/folder.json:cleanup`, so a person can take one and leave the other. A
+- **Retention rules**: A rule has a line of its own beside its target's, such as
+  `channels/site/folder.json:retention`, so a person can take one and leave the other. A
   rule writes after every other record and before the deletes, since it can name a new
   label or drop the last use of an old one. The Core finds the rule of each channel
   before the writes and after them. When the apply shortens how long the Core keeps the
@@ -540,10 +540,10 @@ the same path with other contents keeps the target's version by default, and the
 offers the copied one with its uses. This departs from RFC 0114's rule that a schematic
 import carries no symbols, because a copied view with missing symbols is broken.
 
-A copy makes the cleanup rules of the project and of its folders and channels. It leaves
-out a rule that names a label the target does not have, one whose samples the person
-cannot delete, and the rule of the whole Core. The import lists each one that it leaves
-out.
+A copy makes the retention rules of the project and of its folders and channels. It
+leaves out a rule that names a label the target does not have, one whose samples the
+person cannot delete, and the rule of the whole Core. The import lists each one that it
+leaves out.
 
 A copied Arc is not deployed, and the import lists each one that was. A copied task
 keeps its auto start, so a stand that moves to a new Core comes back after a restart.
@@ -658,7 +658,7 @@ project, then a channel can sit in one. So no release between them holds a path 
 client cannot name. Phase 17 adds the record of §6.15. Phase 1 also adds the mark of
 §4.0 and the fold in `Claims`. Phase 2 also keys Arc names and module lookups by
 project. Phase 12 also writes calculations and `folder.json`, and Phase 15 writes
-`project.json` and `synnax.json`. Scales and cleanup rules (RFC 0144) are newer than
+`project.json` and `synnax.json`. Scales and retention rules (RFC 0144) are newer than
 this plan. A PR for each puts them in the tree files after Phase 21.
 
 Phase 13 also needs RFC 0120 Phase 54, which makes a task's channels in a folder at the

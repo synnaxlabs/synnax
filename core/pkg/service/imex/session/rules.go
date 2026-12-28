@@ -30,18 +30,18 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// ruleFilename is the name of the file at the root of a tree that holds the cleanup
+// ruleFilename is the name of the file at the root of a tree that holds the retention
 // rule of the whole Core.
-const ruleFilename = "cleanup.json"
+const ruleFilename = "retention.json"
 
 // rulePart says how the file of a channel, a folder of channels, or a project holds its
-// cleanup rule. A rule has no name, since its target says which one it is.
-var rulePart = imex.Part{Field: "cleanup", Type: resource.TypeCleanupRule}
+// retention rule. A rule has no name, since its target says which one it is.
+var rulePart = imex.Part{Field: "retention", Type: resource.TypeCleanupRule}
 
-// ruleFields are the fields that every cleanup rule in a file holds.
+// ruleFields are the fields that every retention rule in a file holds.
 var ruleFields = []string{"keep", "keep_longer"}
 
-// ruleParts returns rulePart when the records in a list of format can have a cleanup
+// ruleParts returns rulePart when the records in a list of format can have a retention
 // rule, or nothing.
 func ruleParts(format imex.Format) []imex.Part {
 	if format.Type == resource.TypeChannel {
@@ -50,8 +50,8 @@ func ruleParts(format imex.Format) []imex.Part {
 	return nil
 }
 
-// ruleFile returns the file of the cleanup rule of target, or of the whole Core for the
-// zero ID, and adds the rule to f. ok is false when there is none. It returns a
+// ruleFile returns the file of the retention rule of target, or of the whole Core for
+// the zero ID, and adds the rule to f. ok is false when there is none. It returns a
 // validation error when no path names a label of the rule, since the rule means
 // something else without it.
 func (t *Tree) ruleFile(
@@ -69,7 +69,7 @@ func (t *Tree) ruleFile(
 	if len(unnamed) > 0 {
 		return imex.Envelope{}, false, errors.Wrapf(
 			validate.ErrValidation,
-			"%s: no path names the label %s of the cleanup rule",
+			"%s: no path names the label %s of the retention rule",
 			f.Path,
 			unnamed[0].Target.Key,
 		)
@@ -78,7 +78,7 @@ func (t *Tree) ruleFile(
 	return env, true, nil
 }
 
-// joinRule returns env, the file of target, with the file of its cleanup rule in it,
+// joinRule returns env, the file of target, with the file of its retention rule in it,
 // and adds the rule to f. It returns env when target has no rule.
 func (t *Tree) joinRule(
 	f *TreeFile,
@@ -92,7 +92,7 @@ func (t *Tree) joinRule(
 	return rulePart.Join(env, rule)
 }
 
-// coreRule returns the file of the cleanup rule of the whole Core, or no file when it
+// coreRule returns the file of the retention rule of the whole Core, or no file when it
 // has none.
 func (t *Tree) coreRule() ([]TreeFile, error) {
 	f := TreeFile{Path: ruleFilename}
@@ -105,7 +105,7 @@ func (t *Tree) coreRule() ([]TreeFile, error) {
 }
 
 // checkHolder returns a validation error for each field of text, the file of a folder
-// or a project, that is not one of fields and no part of a cleanup rule. A person
+// or a project, that is not one of fields and no part of a retention rule. A person
 // writes these files, and a misspelled rule would have no effect.
 func checkHolder(text, kind string, fields ...string) error {
 	var file map[string]any
@@ -118,7 +118,7 @@ func checkHolder(text, kind string, fields ...string) error {
 	return errors.Join(unknownFields(kind, file, map[string]any{})...)
 }
 
-// readRule returns the cleanup rule in the file at p, which holds a project or a
+// readRule returns the retention rule in the file at p, which holds a project or a
 // folder, or nil when it has none. folders are the names of the folders of the rule.
 func (r *fileReader) readRule(p string, folders []string) (*fileRecord, error) {
 	_, text, err := rulePart.Split(r.files[p])
@@ -129,7 +129,7 @@ func (r *fileReader) readRule(p string, folders []string) (*fileRecord, error) {
 	return r.liftedRule(rec)
 }
 
-// liftedRule returns rec, the text of a cleanup rule, as a record.
+// liftedRule returns rec, the text of a retention rule, as a record.
 func (r *fileReader) liftedRule(rec fileRecord) (*fileRecord, error) {
 	var err error
 	rec.typ = resource.TypeCleanupRule
@@ -142,8 +142,8 @@ func (r *fileReader) liftedRule(rec fileRecord) (*fileRecord, error) {
 	return &rec, nil
 }
 
-// readCoreRule reads the file at p, which holds the cleanup rule of the whole Core, for
-// unit, the global records.
+// readCoreRule reads the file at p, which holds the retention rule of the whole Core,
+// for unit, the global records.
 func (r *fileReader) readCoreRule(unit *unitFiles, p string) error {
 	env, err := decodeText(File{Text: r.files[p]})
 	if err != nil {
@@ -158,7 +158,7 @@ func (r *fileReader) readCoreRule(unit *unitFiles, p string) error {
 	return err
 }
 
-// readFolderRule reads the cleanup rule in the file at p, the file of a folder of
+// readFolderRule reads the retention rule in the file at p, the file of a folder of
 // records of type typ. names are the names of the folder and of those above it.
 func (r *fileReader) readFolderRule(
 	unit *unitFiles,
@@ -172,14 +172,15 @@ func (r *fileReader) readFolderRule(
 	}
 	if typ != resource.TypeChannel {
 		return validate.PathedError(errors.Wrap(
-			validate.ErrValidation, "only a folder of channels can have a cleanup rule",
+			validate.ErrValidation,
+			"only a folder of channels can have a retention rule",
 		), rulePart.Field)
 	}
 	unit.folderRules = append(unit.folderRules, *rule)
 	return nil
 }
 
-// checkFolderRules returns a validation error for each cleanup rule of units whose
+// checkFolderRules returns a validation error for each retention rule of units whose
 // folder holds no channel, since a tree has no such folder, and for each second rule of
 // one folder.
 func checkFolderRules(units []unitFiles) error {
@@ -216,7 +217,7 @@ func checkFolderRules(units []unitFiles) error {
 	return errors.Join(wrong...)
 }
 
-// rulePath returns the path of the line of the cleanup rule of r.
+// rulePath returns the path of the line of the retention rule of r.
 func (r *unitRecord) rulePath() string {
 	at := r.filePath + ":" + rulePart.Field
 	if r.entry != nil {
@@ -225,7 +226,7 @@ func (r *unitRecord) rulePath() string {
 	return at
 }
 
-// newFolderRule returns rule, the cleanup rule of a folder of unit or of the whole
+// newFolderRule returns rule, the retention rule of a folder of unit or of the whole
 // Core, as a record.
 func newFolderRule(unit unitFiles, rule fileRecord) (*unitRecord, error) {
 	r, err := newUnitRecord(unit, rule)
@@ -235,8 +236,8 @@ func newFolderRule(unit unitFiles, rule fileRecord) (*unitRecord, error) {
 	return r, err
 }
 
-// matchRules returns a match for each cleanup rule of the three trees of m whose target
-// the files hold. The rule of any other target goes with it.
+// matchRules returns a match for each retention rule of the three trees of m whose
+// target the files hold. The rule of any other target goes with it.
 func matchRules(m *matcher, base, target, core unitRecords) []*match {
 	var rules []*match
 	add := func(c match) {
@@ -278,7 +279,7 @@ func matchRules(m *matcher, base, target, core unitRecords) []*match {
 	return rules
 }
 
-// openRule returns the cleanup rule of rec with the key of each label that it names,
+// openRule returns the retention rule of rec with the key of each label that it names,
 // and with no target. It returns a validation error when a name matches no label.
 func (w *writer) openRule(rec fileRecord) (cleanup.Rule, error) {
 	env, err := resolveLinks(rec.env, versions.Links, w.recs, nil)
@@ -305,7 +306,7 @@ func (w *writer) channelFolder(names []string) (id resource.ID, ok bool, err err
 	return id, ok, nil
 }
 
-// ruleChange is what a line does to a cleanup rule.
+// ruleChange is what a line does to a retention rule.
 type ruleChange struct {
 	// was is the stored rule, or the zero Rule for a new one.
 	was cleanup.Rule
@@ -313,9 +314,9 @@ type ruleChange struct {
 	now cleanup.Rule
 }
 
-// writeRules writes each of lines, the lines of cleanup rules, that applies. It returns
-// a validation error for each rule in the files that names a label that is gone, also
-// for one that no line writes.
+// writeRules writes each of lines, the lines of retention rules, that applies. It
+// returns a validation error for each rule in the files that names a label that is
+// gone, also for one that no line writes.
 func (w *unitApply) writeRules(rules []*match, lines []*unitLine) error {
 	var wrong []error
 	for _, c := range rules {
@@ -342,7 +343,7 @@ func (w *unitApply) writeRules(rules []*match, lines []*unitLine) error {
 	return errors.Join(wrong...)
 }
 
-// writeRule writes the cleanup rule of l. When the Core does not hold the target of a
+// writeRule writes the retention rule of l. When the Core does not hold the target of a
 // new rule, since a person left it out, l keeps what the Core has.
 func (w *unitApply) writeRule(l *unitLine) error {
 	var change ruleChange
@@ -399,27 +400,26 @@ func (w *unitApply) writeRule(l *unitLine) error {
 // putRule writes the change of l to the stored rule.
 func (w *unitApply) putRule(l *unitLine) error {
 	write := w.cfg.Cleanup.NewWriter(w.tx)
-	switch l.Change {
-	case impact.UnitChangeCreate:
+	if l.Change == impact.UnitChangeCreate {
 		err := write.Create(w.ctx, &l.rule.now)
 		l.id = cleanup.ResourceID(l.rule.now.Key)
 		return err
-	case impact.UnitChangeDelete:
-		return write.Delete(w.ctx, l.rule.was.Key)
-	default:
-		l.id = *l.Record
-		keep := cleanup.NewRemoveAction(cleanup.RemovePayload{Key: "keep"})
-		if l.rule.now.Keep != nil {
-			keep = cleanup.NewSetAction(cleanup.SetPayload{
-				Path: []string{"keep"}, Value: *l.rule.now.Keep,
-			})
-		}
-		return write.Apply(w.ctx, l.rule.now.Key, keep, cleanup.NewSetAction(
-			cleanup.SetPayload{
-				Path: []string{"keep_longer"}, Value: l.rule.now.KeepLonger,
-			},
-		))
 	}
+	if l.Change == impact.UnitChangeDelete {
+		return write.Delete(w.ctx, l.rule.was.Key)
+	}
+	l.id = *l.Record
+	keep := cleanup.NewRemoveAction(cleanup.RemovePayload{Key: "keep"})
+	if l.rule.now.Keep != nil {
+		keep = cleanup.NewSetAction(cleanup.SetPayload{
+			Path: []string{"keep"}, Value: *l.rule.now.Keep,
+		})
+	}
+	return write.Apply(w.ctx, l.rule.now.Key, keep, cleanup.NewSetAction(
+		cleanup.SetPayload{
+			Path: []string{"keep_longer"}, Value: l.rule.now.KeepLonger,
+		},
+	))
 }
 
 // targetOf returns the target of the rule of l, or nil for the whole Core. ok is false
@@ -643,7 +643,7 @@ func (c keepCauses) of(loss runtime.Loss) []*unitLine {
 	return lo.Compact(lines)
 }
 
-// createRules makes the cleanup rule of the new project, and those of its folders and
+// createRules makes the retention rule of the new project, and those of its folders and
 // channels.
 func (w *copyWriter) createRules(files ProjectFiles) error {
 	if files.coreRule != nil {
@@ -681,7 +681,7 @@ func (w *copyWriter) createRules(files ProjectFiles) error {
 	return nil
 }
 
-// createRule makes the cleanup rule of rec for target, or leaves it out.
+// createRule makes the retention rule of rec for target, or leaves it out.
 func (w *copyWriter) createRule(rec fileRecord, target resource.ID) error {
 	rule, err := w.openRule(rec)
 	if errors.Is(err, validate.ErrValidation) {

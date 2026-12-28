@@ -213,13 +213,13 @@ The sizes are estimates, because the Core reads no samples for them.
 An export of your [configuration in Git](/reference/client/git) writes each rule in the
 file of its target: the `project.json` of a project, the `folder.json` of a channel
 folder, or the entry of a channel in `channels.json`. The rule of the whole Core is the
-file `cleanup.json` at the root of the tree.
+file `retention.json` at the root of the tree.
 
 ```json
 {
-  "cleanup_version": 0,
+  "retention_version": 0,
   "name": "Vibration rig",
-  "cleanup": {
+  "retention": {
     "keep": "30d",
     "keep_longer": [{ "label": "Qualification", "keep": "forever" }, { "keep": "365d" }]
   }

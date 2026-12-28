@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package versions holds the stored formats of a cleanup rule, and the form that a file
-// gives it.
+// Package versions holds the stored formats of a retention rule, and the form that a
+// file gives it.
 package versions
 
 import (

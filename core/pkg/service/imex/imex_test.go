@@ -797,10 +797,10 @@ var _ = Describe("ImEx", func() {
 				type payload struct {
 					Keep string `json:"keep"`
 				}
-				env := imex.Envelope{Version: 1, Type: "cleanup_rule"}
+				env := imex.Envelope{Version: 1, Type: "retention_rule"}
 				Expect(env.Encode(payload{Keep: "30d"}, "name")).To(Succeed())
 				Expect(string(MustSucceed(json.Marshal(env)))).
-					To(Equal(`{"version":1,"type":"cleanup_rule","keep":"30d"}`))
+					To(Equal(`{"version":1,"type":"retention_rule","keep":"30d"}`))
 			})
 
 			It(

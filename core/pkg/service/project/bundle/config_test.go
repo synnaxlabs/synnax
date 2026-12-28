@@ -66,7 +66,7 @@ var _ = Describe("Config", func() {
 		),
 		Entry("imex", func(c *bundle.Config) { c.ImEx = nil }, "imex: must be non-nil"),
 		Entry(
-			"cleanup",
+			"retention",
 			func(c *bundle.Config) { c.Cleanup = nil },
 			"cleanup: must be non-nil",
 		),

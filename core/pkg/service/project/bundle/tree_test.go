@@ -273,12 +273,12 @@ var _ = Describe("Tree", func() {
 		)))
 	})
 
-	It("Should list each cleanup rule that it leaves out", func(ctx SpecContext) {
+	It("Should list each retention rule that it leaves out", func(ctx SpecContext) {
 		const header = "projects/stand 3/project.json"
 		var body map[string]any
 		Expect(json.Unmarshal(files[header], &body)).To(Succeed())
-		body["cleanup_version"] = 0
-		body["cleanup"] = map[string]any{
+		body["retention_version"] = 0
+		body["retention"] = map[string]any{
 			"keep": "30d",
 			"keep_longer": []any{
 				map[string]any{"label": "Hot fire", "keep": "forever"},
@@ -287,9 +287,9 @@ var _ = Describe("Tree", func() {
 		files[header] = MustSucceed(json.Marshal(body))
 		Expect(statusesOf(ctx, load(ctx).Name)).To(ContainElement(SatisfyAll(
 			HaveField("Variant", status.VariantWarning),
-			HaveField("Message", "Imported without some cleanup rules"),
+			HaveField("Message", "Imported without some retention rules"),
 			HaveField("Description", HaveSuffix(
-				"\n- `"+header+"` at `cleanup`: It names a label that this Core does not "+
+				"\n- `"+header+"` at `retention`: It names a label that this Core does not "+
 					"have.",
 			)),
 		)))

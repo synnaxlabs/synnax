@@ -103,14 +103,11 @@ var _ = Describe("Resources", func() {
 		Expect(svc.NewWriter(tx).Create(ctx, &whole)).To(Succeed())
 		Expect(svc.Resources().Placed(ctx, tx)).To(ConsistOf(
 			resource.Placed{
-				Resource: resource.Resource{
-					ID: cleanup.ResourceID(inFolder.Key), Name: folder.Name,
-				},
+				ID:     cleanup.ResourceID(inFolder.Key),
+				Name:   folder.Name,
 				Places: []resource.ID{group.ResourceID(folder.Key)},
 			},
-			resource.Placed{Resource: resource.Resource{
-				ID: cleanup.ResourceID(whole.Key), Name: "Whole Core",
-			}},
+			resource.Placed{ID: cleanup.ResourceID(whole.Key), Name: "Whole Core"},
 		))
 	})
 })

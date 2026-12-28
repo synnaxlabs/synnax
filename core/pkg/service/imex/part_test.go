@@ -115,11 +115,11 @@ var _ = Describe("Part", func() {
 	)
 
 	It("Should leave the fields that are not shared out of the text of a part", func() {
-		rule := imex.Part{Field: "cleanup", Type: "cleanup_rule"}
+		rule := imex.Part{Field: "retention", Type: "retention_rule"}
 		const (
 			folder = `{"name":"power"}`
-			held   = `{"version":0,"type":"cleanup_rule","keep":"30d"}`
-			text   = `{"cleanup_version":0,"name":"power","cleanup":{"keep":"30d"}}`
+			held   = `{"version":0,"type":"retention_rule","keep":"30d"}`
+			text   = `{"retention_version":0,"name":"power","retention":{"keep":"30d"}}`
 		)
 		Expect(rule.JoinText(folder, held)).To(Equal(text))
 		gotFolder, gotHeld := MustSucceed2(rule.Split(text))
@@ -154,18 +154,18 @@ var _ = Describe("Part", func() {
 
 		It("Should return the file of each part of an entry with two", func() {
 			env := read(`{"version":3,"type":"channel","calculation_version":0,` +
-				`"cleanup_version":1,"channels":[{"name":"pt_01",` +
+				`"retention_version":1,"channels":[{"name":"pt_01",` +
 				`"data_type":"float32","virtual":true},{"name":"pressure_avg",` +
 				`"data_type":"float64","virtual":true,"calculation":{` +
 				`"expression":"return pt_01","operations":[]},` +
-				`"cleanup":{"keep":"30d"}}]}`)
+				`"retention":{"keep":"30d"}}]}`)
 			Expect(env.Unpack(
-				format, imex.Part{Field: "cleanup", Type: "cleanup_rule"},
+				format, imex.Part{Field: "retention", Type: "retention_rule"},
 			)).To(Equal([]string{
 				source,
 				channel,
 				calculation,
-				`{"version":1,"type":"cleanup_rule","keep":"30d"}`,
+				`{"version":1,"type":"retention_rule","keep":"30d"}`,
 			}))
 		})
 

@@ -170,11 +170,11 @@ var _ = Describe("Schema", Ordered, func() {
 				`"reset":"start"}],"primary":"supply"}}]`),
 		Entry("an Arc with a task", "arc-automation",
 			`"name":"a","source":{"mode":"text"},"task":{"auto_start":true}`),
-		Entry("the cleanup rule of the whole Core", "cleanup_rule",
+		Entry("the retention rule of the whole Core", "cleanup_rule",
 			`"keep":"365d","keep_longer":[]`),
-		Entry("a channel with a cleanup rule", "channel",
-			`"cleanup_version":0,"channels":[{"name":"a","data_type":"float32",`+
-				`"cleanup":{"keep":"1d 12h","keep_longer":[{"keep":"forever"},`+
+		Entry("a channel with a retention rule", "channel",
+			`"retention_version":0,"channels":[{"name":"a","data_type":"float32",`+
+				`"retention":{"keep":"1d 12h","keep_longer":[{"keep":"forever"},`+
 				`{"label":"Acceptance","keep":"180d"}]}}]`),
 	)
 
@@ -246,25 +246,25 @@ var _ = Describe("Schema", Ordered, func() {
 			`"channels":[{"name":"a","data_type":"float32"},{"name":"double",`+
 				`"data_type":"float32","calculation":{"expression":"return 1"}}]`,
 			"missing property 'calculation_version'"),
-		Entry("a cleanup rule with no version", "channel",
-			`"channels":[{"name":"a","data_type":"float32","cleanup":{`+
+		Entry("a retention rule with no version", "channel",
+			`"channels":[{"name":"a","data_type":"float32","retention":{`+
 				`"keep":"30d","keep_longer":[]}}]`,
-			"missing property 'cleanup_version'"),
-		Entry("a cleanup rule with a time in words", "cleanup_rule",
+			"missing property 'retention_version'"),
+		Entry("a retention rule with a time in words", "cleanup_rule",
 			`"keep":"30 days","keep_longer":[]`, "at '/keep'"),
-		Entry("a cleanup rule with a time in nanoseconds", "cleanup_rule",
+		Entry("a retention rule with a time in nanoseconds", "cleanup_rule",
 			`"keep":2592000000000000,"keep_longer":[]`, "at '/keep'"),
-		Entry("a cleanup rule that keeps no time", "cleanup_rule",
+		Entry("a retention rule that keeps no time", "cleanup_rule",
 			`"keep_longer":[]`, "missing property 'keep'"),
-		Entry("a cleanup rule that says nothing of ranges", "cleanup_rule",
+		Entry("a retention rule that says nothing of ranges", "cleanup_rule",
 			`"keep":"30d"`, "missing property 'keep_longer'"),
 		Entry("a time in words for the data of a label", "cleanup_rule",
 			`"keep":"30d","keep_longer":[{"label":"Acceptance","keep":"1 year"}]`,
 			"at '/keep_longer/0/keep'"),
-		Entry("a cleanup rule with a name", "cleanup_rule",
+		Entry("a retention rule with a name", "cleanup_rule",
 			`"name":"Site","keep":"30d","keep_longer":[]`,
 			"additional properties 'name' not allowed"),
-		Entry("the target of a cleanup rule", "cleanup_rule",
+		Entry("the target of a retention rule", "cleanup_rule",
 			`"target":"site","keep":"30d","keep_longer":[]`,
 			"additional properties 'target' not allowed"),
 	)
@@ -275,11 +275,11 @@ var _ = Describe("Schema", Ordered, func() {
 		Entry("the format of the tree", `{"format":1}`),
 		Entry("the name of a folder", `{"name":"Feed A/B"}`),
 		Entry("a project", `{"version":4,"type":"project","name":"Stand 3"}`),
-		Entry("a folder with a cleanup rule", `{"cleanup_version":0,"name":"site",`+
-			`"cleanup":{"keep":"30d","keep_longer":[]}}`),
-		Entry("a project with a cleanup rule",
-			`{"version":4,"type":"project","cleanup_version":0,"name":"Stand 3",`+
-				`"cleanup":{"keep":"forever","keep_longer":[]}}`),
+		Entry("a folder with a retention rule", `{"retention_version":0,"name":"site",`+
+			`"retention":{"keep":"30d","keep_longer":[]}}`),
+		Entry("a project with a retention rule",
+			`{"version":4,"type":"project","retention_version":0,"name":"Stand 3",`+
+				`"retention":{"keep":"forever","keep_longer":[]}}`),
 	)
 
 	DescribeTable("Should refuse a file", func(text, message string) {
@@ -288,12 +288,12 @@ var _ = Describe("Schema", Ordered, func() {
 		Entry("with a format that no export writes today", `{"format":2}`,
 			"at '': 'const' failed"),
 		Entry("with no field", `{}`, "missing property 'name'"),
-		Entry("of a folder with a cleanup rule that has no version",
-			`{"name":"site","cleanup":{"keep":"30d","keep_longer":[]}}`,
-			"missing property 'cleanup_version'"),
-		Entry("of a project with a cleanup rule of another version",
-			`{"version":4,"type":"project","cleanup_version":7,"name":"Stand 3",`+
-				`"cleanup":{"keep":"30d","keep_longer":[]}}`, "at '/cleanup_version'"),
+		Entry("of a folder with a retention rule that has no version",
+			`{"name":"site","retention":{"keep":"30d","keep_longer":[]}}`,
+			"missing property 'retention_version'"),
+		Entry("of a project with a retention rule of another version",
+			`{"version":4,"type":"project","retention_version":7,"name":"Stand 3",`+
+				`"retention":{"keep":"30d","keep_longer":[]}}`, "at '/retention_version'"),
 		Entry("of a folder with another field", `{"name":"Feed","color":"red"}`,
 			"additional properties 'color' not allowed"),
 		Entry("of a project of another version",

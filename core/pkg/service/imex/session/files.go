@@ -69,7 +69,7 @@ type TreeFile struct {
 	// program, or nil. The JSON file with the same name holds the rest of the record.
 	Text *string
 	// Records are the records that the file holds, in its order. The file of a folder
-	// holds the cleanup rule of the folder, or none.
+	// holds the retention rule of the folder, or none.
 	Records []resource.ID
 	// Unnamed are the links that the file leaves out.
 	Unnamed []Unnamed
@@ -334,7 +334,7 @@ func (t *Tree) write(at string, f *folder) ([]TreeFile, error) {
 }
 
 // folderFile returns the file of the folder in, at the path at. A tree needs it only
-// for a folder with a cleanup rule, or with another name than its path.
+// for a folder with a retention rule, or with another name than its path.
 func (t *Tree) folderFile(at string, in resource.Resource) (TreeFile, error) {
 	f := TreeFile{Path: path.Join(at, imex.FolderFilename)}
 	env, err := imex.Folder(in.Name)

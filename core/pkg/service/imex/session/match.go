@@ -34,7 +34,7 @@ import (
 // unit applied last, the files to apply, or the records of the Core.
 type unitRecord struct {
 	fileRecord
-	// rule is the cleanup rule of the record, or nil. Its folders are nil, since it
+	// rule is the retention rule of the record, or nil. Its folders are nil, since it
 	// goes where its record goes.
 	rule *unitRecord
 	// id is the stored record, for a record of the Core, and partID the stored part of
@@ -42,7 +42,7 @@ type unitRecord struct {
 	id, partID resource.ID
 	// filePath is the path of the file of the record from the folder of its unit.
 	filePath string
-	// path is filePath, for a cleanup rule in the file of its target also ":" and the
+	// path is filePath, for a retention rule in the file of its target also ":" and the
 	// field of the rule, and for a record in a list also "#" and the name of the
 	// record.
 	path string
@@ -54,7 +54,7 @@ type unitRecord struct {
 }
 
 // newUnitRecord returns rec, a record of unit. The text of a record with a part holds
-// the part too, but not the cleanup rule of the record.
+// the part too, but not the retention rule of the record.
 func newUnitRecord(unit unitFiles, rec fileRecord) (*unitRecord, error) {
 	r := &unitRecord{fileRecord: rec, origin: rec.path()}
 	if rec.part != nil {
@@ -158,7 +158,7 @@ func sameItem(a, b jsontext.Value) bool {
 
 // folderScope returns the type that tells apart the folders of records of type t, or
 // the zero type when no folder holds one. All views share their folders, a calculation
-// is in the folder of its channel, and only a folder of channels has a cleanup rule.
+// is in the folder of its channel, and only a folder of channels has a retention rule.
 func folderScope(t resource.Type) resource.Type {
 	if t == resource.TypeArc {
 		return t
@@ -249,7 +249,7 @@ func (m folderMove) follow(recs []*unitRecord) {
 }
 
 // moveFolders returns the folders of core that target holds under another name, from
-// the top down, and puts the records of base and core below each one, and the cleanup
+// the top down, and puts the records of base and core below each one, and the retention
 // rules of its folders, in its new place. A folder moved when one folder of base is
 // gone and one new folder has the same path on disk, or holds the same records. A
 // folder did not move when core holds both.
@@ -334,8 +334,8 @@ type match struct {
 	// fits are the records that target is most likely a rename of: a record of base
 	// with no file now, or a record of the Core with no file.
 	fits []*unitRecord
-	// of is the match of the channel or the project whose cleanup rule the match is, or
-	// nil.
+	// of is the match of the channel or the project whose retention rule the match is,
+	// or nil.
 	of *match
 }
 

@@ -34,7 +34,7 @@ type unitLine struct {
 	impact.UnitLine
 	// match is nil for the line of a folder.
 	*match
-	// rule is what the line does to a cleanup rule, or nil for any other line.
+	// rule is what the line does to a retention rule, or nil for any other line.
 	rule *ruleChange
 	// id is the record that the apply wrote.
 	id resource.ID
@@ -110,7 +110,8 @@ func (w *unitApply) pair(m *matcher) error {
 	return errors.Join(wrong...)
 }
 
-// plan makes a line for each change of m and of rules, the cleanup rules, that is one.
+// plan makes a line for each change of m and of rules, the retention rules, that is
+// one.
 func (w *unitApply) plan(m *matcher, rules []*match) error {
 	var (
 		wrong []error
@@ -123,7 +124,7 @@ func (w *unitApply) plan(m *matcher, rules []*match) error {
 		}
 		made[c] = l
 		if of := made[c.of]; of != nil && of.core == nil {
-			// A new channel or project brings its cleanup rule.
+			// A new channel or project brings its retention rule.
 			l.Choice = of.Choice
 		}
 		if pick := w.picks[l.Path].Choice; pick != nil {
@@ -393,7 +394,7 @@ func after(
 		if err != nil {
 			return nil, nil, err
 		}
-		// The cleanup rule of the project has a line of its own.
+		// The retention rule of the project has a line of its own.
 		env, err := projectFile(header.Envelope.Name)
 		if err != nil {
 			return nil, nil, err

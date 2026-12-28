@@ -1,7 +1,7 @@
 {
-  "cleanup_version": 0,
+  "retention_version": 0,
   "name": "Plant",
-  "cleanup": {
+  "retention": {
     "keep": "30d",
     "keep_longer": [
       {

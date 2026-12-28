@@ -69,7 +69,7 @@ type Config struct {
 	//
 	// [REQUIRED]
 	ImEx *imex.Service
-	// Cleanup stores the cleanup rules of an imported project.
+	// Cleanup stores the retention rules of an imported project.
 	//
 	// [REQUIRED]
 	Cleanup *cleanup.Service

@@ -246,7 +246,7 @@ func (b *schemaBuilder) list(
 }
 
 // named returns the schema of the file of a folder or a project, which holds a name and
-// can hold a cleanup rule.
+// can hold a retention rule.
 func (b *schemaBuilder) named() (*jsonschema.Schema, error) {
 	file := object(map[string]*jsonschema.Schema{nameField: nonEmpty()}, nameField)
 	return file, b.addPart(file, file, "", rulePart)

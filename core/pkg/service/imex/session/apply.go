@@ -35,7 +35,7 @@ import (
 // ApplierConfig is the configuration for creating an Applier.
 type ApplierConfig struct {
 	CopierConfig
-	// CleanupRuntime finds the cleanup rule that applies to each channel.
+	// CleanupRuntime finds the retention rule that applies to each channel.
 	//
 	// [REQUIRED]
 	CleanupRuntime *runtime.Service
@@ -218,7 +218,7 @@ func (a *Applier) newUnitApply(
 }
 
 // writeAll writes each line of w that applies. It moves the folders first, then writes
-// the records type by type, then the cleanup rules, and then deletes. The error names
+// the records type by type, then the retention rules, and then deletes. The error names
 // each record of the first type with one that it cannot write.
 func (w *unitApply) writeAll(
 	m *matcher,
@@ -376,8 +376,8 @@ func checkText(now *Tree, c *match) error {
 	)
 }
 
-// deletes returns the records that the lines of w delete, sorted. A cleanup rule holds
-// no other record, so writeRules deletes it.
+// deletes returns the records that the lines of w delete, sorted. A retention rule
+// holds no other record, so writeRules deletes it.
 func (w *unitApply) deletes() []resource.ID {
 	var out []resource.ID
 	for _, l := range w.lines {

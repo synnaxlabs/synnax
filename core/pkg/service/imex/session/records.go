@@ -47,11 +47,11 @@ type records struct {
 	// siblings holds each record of types by its place in a folder.
 	siblings map[sibling]resource.ID
 	folders  map[resource.ID]resource.Placed
-	// rules holds the cleanup rule of each target, and that of the whole Core by the
+	// rules holds the retention rule of each target, and that of the whole Core by the
 	// zero ID.
 	rules map[resource.ID]resource.ID
-	// listed are the types of folder that folders holds, and the type of a cleanup rule
-	// once rules holds them.
+	// listed are the types of folder that folders holds, and the type of a retention
+	// rule once rules holds them.
 	listed set.Set[resource.Type]
 	// gone are the records that no name may resolve to, since a delete follows.
 	gone set.Set[resource.ID]
@@ -274,7 +274,7 @@ func (r *records) resolve(l imex.Link, name imex.Name) (id resource.ID, err erro
 }
 
 // outside are the types whose records no file names. Another Core has no such record
-// with the same name, and a cleanup rule has no name.
+// with the same name, and a retention rule has no name.
 var outside = set.New(
 	resource.TypeRack,
 	resource.TypeRange,
@@ -400,8 +400,8 @@ func (r *records) of(t resource.Type) ([]record, error) {
 	return all, nil
 }
 
-// forget makes r list the records of type t, the folders, and the cleanup rules again,
-// after a write of one.
+// forget makes r list the records of type t, the folders, and the retention rules
+// again, after a write of one.
 func (r *records) forget(t resource.Type) {
 	for _, rec := range r.types[t] {
 		delete(r.byID, rec.ID)
@@ -476,8 +476,8 @@ func (r *records) folder(id resource.ID) (resource.Placed, error) {
 	return r.folders[id], nil
 }
 
-// ruleOf returns the cleanup rule of target, or that of the whole Core for the zero ID.
-// ok is false when it has none.
+// ruleOf returns the retention rule of target, or that of the whole Core for the zero
+// ID. ok is false when it has none.
 func (r *records) ruleOf(target resource.ID) (rule resource.ID, ok bool, err error) {
 	if err = r.listRules(); err != nil {
 		return resource.ID{}, false, err
@@ -486,7 +486,7 @@ func (r *records) ruleOf(target resource.ID) (rule resource.ID, ok bool, err err
 	return rule, ok, nil
 }
 
-// hasRule reports whether the Core has a cleanup rule.
+// hasRule reports whether the Core has a retention rule.
 func (r *records) hasRule() (bool, error) {
 	err := r.listRules()
 	return len(r.rules) > 0, err

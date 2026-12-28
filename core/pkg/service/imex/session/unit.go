@@ -60,8 +60,8 @@ type ReadUnit struct {
 type unitRecords struct {
 	folder  string
 	records []*unitRecord
-	// rules are the cleanup rules that no record of records holds: those of the folders
-	// of channels, and that of the whole Core, which has no folders.
+	// rules are the retention rules that no record of records holds: those of the
+	// folders of channels, and that of the whole Core, which has no folders.
 	rules []*unitRecord
 }
 

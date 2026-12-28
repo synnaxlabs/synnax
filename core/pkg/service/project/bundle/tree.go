@@ -70,7 +70,7 @@ func (s *Service) importTree(
 
 // copyStatuses returns the statuses that tell what differs in made from its files: each
 // Arc to deploy, each empty link, each task with auto start in its file, each global
-// item that this Core has with other contents, and each cleanup rule left out.
+// item that this Core has with other contents, and each retention rule left out.
 func copyStatuses(made session.Copy) []status.Status[any] {
 	var out []status.Status[any]
 	arcs, empty := lo.FilterReject(
@@ -171,14 +171,15 @@ func startingStatus(made session.Copy) status.Status[any] {
 	return st
 }
 
-// leftOutStatus returns the status that lists each cleanup rule that the copy left out.
+// leftOutStatus returns the status that lists each retention rule that the copy left
+// out.
 func leftOutStatus(made session.Copy) status.Status[any] {
 	return status.Status[any]{
 		Name:    made.Project.Name,
 		Variant: status.VariantWarning,
-		Message: "Imported without some cleanup rules",
+		Message: "Imported without some retention rules",
 		Description: listed(
-			"The import left out the cleanup rules below, so this Core can keep the "+
+			"The import left out the retention rules below, so this Core can keep the "+
 				"data of the project for a different time than the files say.",
 			made.LeftOut,
 			leftOutLine,

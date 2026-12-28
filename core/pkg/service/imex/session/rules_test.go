@@ -37,15 +37,15 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Cleanup rules", func() {
+var _ = Describe("Retention rules", func() {
 	const (
 		siteFolder  = standFolder + "/channels/site"
 		siteFile    = siteFolder + "/folder.json"
 		channelFile = siteFolder + "/channels.json"
 
-		projectRule = "project.json:cleanup"
-		siteRule    = "channels/site/folder.json:cleanup"
-		busRule     = "channels/site/channels.json:cleanup#bus_voltage"
+		projectRule = "project.json:retention"
+		siteRule    = "channels/site/folder.json:retention"
+		busRule     = "channels/site/channels.json:retention#bus_voltage"
 		busEntry    = "channels/site/channels.json#bus_voltage"
 	)
 	var (
@@ -226,10 +226,10 @@ var _ = Describe("Cleanup rules", func() {
 	setRule := func(files map[string]string, at string, r map[string]any) {
 		GinkgoHelper()
 		change(files, at, func(file map[string]any) {
-			delete(file, "cleanup")
-			delete(file, "cleanup_version")
+			delete(file, "retention")
+			delete(file, "retention_version")
 			if r != nil {
-				file["cleanup"], file["cleanup_version"] = r, 0
+				file["retention"], file["retention_version"] = r, 0
 			}
 		})
 	}
@@ -239,19 +239,30 @@ var _ = Describe("Cleanup rules", func() {
 		setRule(files, siteFile, r)
 		change(files, siteFile, func(file map[string]any) { file["name"] = "site" })
 	}
+	// channelsOf returns the channels that file, a list of channels, holds. A change of
+	// one of them changes file.
+	channelsOf := func(file map[string]any) []map[string]any {
+		GinkgoHelper()
+		list, ok := file["channels"].([]any)
+		Expect(ok).To(BeTrue())
+		return lo.Map(list, func(e any, _ int) map[string]any {
+			entry, ok := e.(map[string]any)
+			Expect(ok).To(BeTrue())
+			return entry
+		})
+	}
+	isBus := func(entry map[string]any, _ int) bool {
+		return entry["name"] == "bus_voltage"
+	}
 	// setBusRule does for the bus voltage what setRule does for a folder.
 	setBusRule := func(files map[string]string, r map[string]any) {
 		GinkgoHelper()
 		change(files, channelFile, func(file map[string]any) {
-			delete(file, "cleanup_version")
-			for _, e := range file["channels"].([]any) {
-				entry := e.(map[string]any)
-				if entry["name"] != "bus_voltage" {
-					continue
-				}
-				delete(entry, "cleanup")
+			delete(file, "retention_version")
+			for _, entry := range lo.Filter(channelsOf(file), isBus) {
+				delete(entry, "retention")
 				if r != nil {
-					entry["cleanup"], file["cleanup_version"] = r, 0
+					entry["retention"], file["retention_version"] = r, 0
 				}
 			}
 		})
@@ -259,20 +270,12 @@ var _ = Describe("Cleanup rules", func() {
 	// moveBus moves the bus voltage to the list of channels at the path to.
 	moveBus := func(files map[string]string, to string) {
 		GinkgoHelper()
-		var moved any
+		var moved []map[string]any
 		change(files, channelFile, func(file map[string]any) {
-			var stay []any
-			for _, e := range file["channels"].([]any) {
-				if e.(map[string]any)["name"] == "bus_voltage" {
-					moved = e
-					continue
-				}
-				stay = append(stay, e)
-			}
-			file["channels"] = stay
+			moved, file["channels"] = lo.FilterReject(channelsOf(file), isBus)
 		})
 		change(files, to, func(file map[string]any) {
-			file["channels"] = append(file["channels"].([]any), moved)
+			file["channels"] = append(channelsOf(file), moved...)
 		})
 	}
 	line := func(res session.UnitResult, at string) impact.UnitLine {
@@ -311,44 +314,44 @@ var _ = Describe("Cleanup rules", func() {
 			)
 			createRule(ctx, new(site.ResourceID()), new(36*telem.Hour))
 			createRule(ctx, new(bus.ResourceID()), nil)
-			Expect(filesOf(ctx, c, nil)["cleanup.json"]).To(MatchJSON(
+			Expect(filesOf(ctx, c, nil)["retention.json"]).To(MatchJSON(
 				`{"version": 0, "type": "cleanup_rule", "keep": "365d",
 				"keep_longer": []}`,
 			))
 			files := filesOf(ctx, c, &p.Key)
-			Expect(files).ToNot(HaveKey("cleanup.json"))
+			Expect(files).ToNot(HaveKey("retention.json"))
 			Expect(files[standFolder+"/project.json"]).To(MatchJSON(
-				`{"version": 4, "type": "project", "cleanup_version": 0,
-				"name": "Stand 3", "cleanup": {"keep": "90d", "keep_longer": [
+				`{"version": 4, "type": "project", "retention_version": 0,
+				"name": "Stand 3", "retention": {"keep": "90d", "keep_longer": [
 				{"label": "Acceptance", "keep": "forever"}, {"keep": "180d"}]}}`,
 			))
 			Expect(files[siteFile]).To(MatchJSON(
-				`{"cleanup_version": 0, "name": "site",
-				"cleanup": {"keep": "1d 12h", "keep_longer": []}}`,
+				`{"retention_version": 0, "name": "site",
+				"retention": {"keep": "1d 12h", "keep_longer": []}}`,
 			))
 			var list struct {
-				CleanupVersion *int             `json:"cleanup_version"`
-				Channels       []map[string]any `json:"channels"`
+				RetentionVersion *int             `json:"retention_version"`
+				Channels         []map[string]any `json:"channels"`
 			}
 			Expect(json.Unmarshal([]byte(files[channelFile]), &list)).To(Succeed())
-			Expect(list.CleanupVersion).To(HaveValue(BeZero()))
+			Expect(list.RetentionVersion).To(HaveValue(BeZero()))
 			byName := lo.KeyBy(list.Channels, func(e map[string]any) any {
 				return e["name"]
 			})
 			Expect(byName["bus_voltage"]).To(HaveKeyWithValue(
-				"cleanup", map[string]any{"keep": "forever", "keep_longer": []any{}},
+				"retention", map[string]any{"keep": "forever", "keep_longer": []any{}},
 			))
-			Expect(byName["bus_current"]).ToNot(HaveKey("cleanup"))
+			Expect(byName["bus_current"]).ToNot(HaveKey("retention"))
 		})
 
 		It("Should write no field of a rule in a tree with no rule", func(
 			ctx SpecContext,
 		) {
 			files := filesOf(ctx, c, nil)
-			Expect(files).ToNot(HaveKey("cleanup.json"))
+			Expect(files).ToNot(HaveKey("retention.json"))
 			maps.Copy(files, filesOf(ctx, c, &p.Key))
 			for at, text := range files {
-				Expect(text).ToNot(ContainSubstring("cleanup"), at)
+				Expect(text).ToNot(ContainSubstring("retention"), at)
 			}
 		})
 
@@ -385,55 +388,55 @@ var _ = Describe("Cleanup rules", func() {
 			},
 			Entry("no keep", func(files map[string]string) {
 				setSite(files, map[string]any{"keep_longer": []any{}})
-			}, "channels/site/folder.json: cleanup.keep: required"),
+			}, "channels/site/folder.json: retention.keep: required"),
 			Entry("no keep_longer", func(files map[string]string) {
 				setSite(files, map[string]any{"keep": "30d"})
-			}, "channels/site/folder.json: cleanup.keep_longer: required"),
+			}, "channels/site/folder.json: retention.keep_longer: required"),
 			Entry("a time that is no span", func(files map[string]string) {
 				setRule(files, standFolder+"/project.json", rule("30 days"))
-			}, `project.json: cleanup.keep: must be "forever" or at least one hour`),
+			}, `project.json: retention.keep: must be "forever" or at least one hour`),
 			Entry("a time under one hour", func(files map[string]string) {
 				setBusRule(files, rule("30m"))
-			}, `cleanup.keep: must be "forever" or at least one hour`),
+			}, `retention.keep: must be "forever" or at least one hour`),
 			Entry("no time in an entry", func(files map[string]string) {
 				setSite(files, rule("30d", map[string]any{}))
-			}, "folder.json: cleanup.keep_longer.0.keep: required"),
+			}, "folder.json: retention.keep_longer.0.keep: required"),
 			Entry("a label that is not there", func(files map[string]string) {
 				setSite(files, rule(
 					"30d", map[string]any{"label": "Hot fire", "keep": "forever"},
 				))
-			}, "folder.json: cleanup.keep_longer.0.label"),
+			}, "folder.json: retention.keep_longer.0.label"),
 			Entry("two entries with one label", func(files map[string]string) {
 				entry := map[string]any{"label": "Acceptance", "keep": "forever"}
 				setSite(files, rule("30d", entry, entry))
-			}, "folder.json: cleanup.keep_longer.1.label: another entry"),
+			}, "folder.json: retention.keep_longer.1.label: another entry"),
 			Entry("a name in a rule", func(files map[string]string) {
 				r := rule("30d")
 				r["name"] = "Site"
 				setSite(files, r)
-			}, "cleanup.name"),
+			}, "retention.name"),
 			Entry("a field that no file holds", func(files map[string]string) {
 				change(files, siteFile, func(file map[string]any) {
-					file["name"], file["cleanups"] = "site", rule("30d")
+					file["name"], file["retentions"] = "site", rule("30d")
 				})
-			}, "folder.json: cleanups"),
+			}, "folder.json: retentions"),
 			Entry("no version", func(files map[string]string) {
 				setSite(files, rule("30d"))
 				change(files, siteFile, func(file map[string]any) {
-					delete(file, "cleanup_version")
+					delete(file, "retention_version")
 				})
-			}, "cleanup_version"),
+			}, "retention_version"),
 			Entry("a newer version", func(files map[string]string) {
 				setSite(files, rule("30d"))
 				change(files, siteFile, func(file map[string]any) {
-					file["cleanup_version"] = 99
+					file["retention_version"] = 99
 				})
 			}, "newer"),
 			Entry("a rule of a folder of another type", func(files map[string]string) {
 				at := standFolder + "/logs/site/folder.json"
 				files[at] = `{"name": "site"}`
 				setRule(files, at, rule("30d"))
-			}, "only a folder of channels can have a cleanup rule"),
+			}, "only a folder of channels can have a retention rule"),
 			Entry("a rule of a folder with no channel", func(files map[string]string) {
 				at := standFolder + "/channels/spare/folder.json"
 				files[at] = `{"name": "spare"}`
@@ -448,18 +451,18 @@ var _ = Describe("Cleanup rules", func() {
 			Entry("the rule of the whole Core in a project", func(
 				files map[string]string,
 			) {
-				files["cleanup.json"] = `{"version": 0, "type": "cleanup_rule",
+				files["retention.json"] = `{"version": 0, "type": "cleanup_rule",
 					"keep": "30d", "keep_longer": []}`
-			}, "cleanup.json: is outside the folder projects/stand 3 of the unit"),
+			}, "retention.json: is outside the folder projects/stand 3 of the unit"),
 		)
 
 		It("Should refuse another type in the file of the whole Core", func(
 			ctx SpecContext,
 		) {
 			unit := applied(ctx, nil)
-			unit.Files["cleanup.json"] = `{"version": 0, "type": "label", "name": "A"}`
+			unit.Files["retention.json"] = `{"version": 0, "type": "label", "name": "A"}`
 			Expect(plan(ctx, unit)).Error().To(MatchError(ContainSubstring(
-				`cleanup.json: type: must be "cleanup_rule"`,
+				`retention.json: type: must be "cleanup_rule"`,
 			)))
 		})
 	})
@@ -515,20 +518,22 @@ var _ = Describe("Cleanup rules", func() {
 			createRule(ctx, nil, days(30))
 			record(ctx, bus)
 			unit := applied(ctx, nil)
-			change(unit.Files, "cleanup.json", func(file map[string]any) {
+			change(unit.Files, "retention.json", func(file map[string]any) {
 				file["keep"] = "7d"
 			})
 			res := MustSucceed(plan(ctx, unit))
-			Expect(linePaths(res)).To(Equal([]string{"cleanup.json"}))
+			Expect(linePaths(res)).To(Equal([]string{"retention.json"}))
 			Expect(res.Lines[0].Choice).To(BeNil())
 			Expect(res.Lines[0].Shortened).To(BeEquivalentTo(1))
-			Expect(apply(ctx, unit)).Error().To(needsPick("cleanup.json"))
-			MustSucceed(apply(ctx, unit, pick("cleanup.json", impact.UnitChoiceApply)))
+			Expect(apply(ctx, unit)).Error().To(needsPick("retention.json"))
+			MustSucceed(
+				apply(ctx, unit, pick("retention.json", impact.UnitChoiceApply)),
+			)
 			Expect(kept(ctx, c)).To(Equal(map[resource.ID]string{{}: "7d"}))
-			delete(unit.Files, "cleanup.json")
+			delete(unit.Files, "retention.json")
 			unit.Base, unit.Commit = new(unit.Commit), firstCommit
-			unit.BaseFiles["cleanup.json"] = strings.Replace(
-				unit.BaseFiles["cleanup.json"], "30d", "7d", 1,
+			unit.BaseFiles["retention.json"] = strings.Replace(
+				unit.BaseFiles["retention.json"], "30d", "7d", 1,
 			)
 			MustSucceed(apply(ctx, unit))
 			Expect(kept(ctx, c)).To(BeEmpty())
@@ -566,11 +571,8 @@ var _ = Describe("Cleanup rules", func() {
 				file["name"] = "plant"
 			})
 			change(unit.Files, channelFile, func(file map[string]any) {
-				for _, e := range file["channels"].([]any) {
-					entry := e.(map[string]any)
-					if entry["name"] == "bus_voltage" {
-						entry["name"] = "bus_volts"
-					}
+				for _, entry := range lo.Filter(channelsOf(file), isBus) {
+					entry["name"] = "bus_volts"
 				}
 			})
 			before := kept(ctx, c)
@@ -607,18 +609,18 @@ var _ = Describe("Cleanup rules", func() {
 			lab := standFolder + "/channels/lab"
 			unit.Files[lab+"/channels.json"] = unit.Files[channelFile]
 			change(unit.Files, lab+"/channels.json", func(file map[string]any) {
-				entry := file["channels"].([]any)[0].(map[string]any)
+				entry := channelsOf(file)[0]
 				entry["name"], file["channels"] = "spare", []any{entry}
 			})
 			unit.Files[lab+"/folder.json"] = `{"name": "lab"}`
 			setRule(unit.Files, lab+"/folder.json", rule("30d"))
-			const at = "channels/lab/folder.json:cleanup"
+			const at = "channels/lab/folder.json:retention"
 			out := pick("channels/lab/channels.json#spare", impact.UnitChoiceKeep)
 			Expect(plan(ctx, unit, out, pick(at, impact.UnitChoiceApply))).Error().
 				To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
-						"folder.json: cleanup: needs its channel or folder too",
+						"folder.json: retention: needs its channel or folder too",
 					)),
 				))
 			res := MustSucceed(apply(ctx, unit, out))
@@ -639,12 +641,12 @@ var _ = Describe("Cleanup rules", func() {
 			createRule(ctx, nil, days(30), cleanup.Protection{Label: &acceptance.Key})
 			unit := applied(ctx, nil)
 			delete(unit.Files, "labels/acceptance.json")
-			change(unit.Files, "cleanup.json", func(file map[string]any) {
+			change(unit.Files, "retention.json", func(file map[string]any) {
 				file["keep_longer"] = []any{}
 			})
 			res := MustSucceed(apply(ctx, unit))
 			Expect(linePaths(res)).
-				To(ConsistOf("cleanup.json", "labels/acceptance.json"))
+				To(ConsistOf("retention.json", "labels/acceptance.json"))
 			Expect(res.Holders.Entries).To(BeEmpty())
 		})
 
@@ -682,14 +684,14 @@ var _ = Describe("Cleanup rules", func() {
 		It("Should tell a rule from a channel with the name of its field", func(
 			ctx SpecContext,
 		) {
-			c.createChannel(ctx, "cleanup", telem.Float32T, site, &p.Key, nil)
+			c.createChannel(ctx, "retention", telem.Float32T, site, &p.Key, nil)
 			unit := applied(ctx, &p.Key)
 			setBusRule(unit.Files, rule("30d"))
 			unit.Files[channelFile] = strings.Replace(
-				unit.Files[channelFile], "Channel cleanup", "A pump", 1,
+				unit.Files[channelFile], "Channel retention", "A pump", 1,
 			)
 			Expect(linePaths(MustSucceed(apply(ctx, unit)))).To(ConsistOf(
-				busRule, "channels/site/channels.json#cleanup",
+				busRule, "channels/site/channels.json#retention",
 			))
 		})
 
@@ -699,7 +701,7 @@ var _ = Describe("Cleanup rules", func() {
 			delete(unit.Files, "labels/acceptance.json")
 			Expect(plan(ctx, unit)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("cleanup.json: keep_longer.0.label")),
+				MatchError(ContainSubstring("retention.json: keep_longer.0.label")),
 			))
 		})
 
@@ -945,7 +947,7 @@ var _ = Describe("Cleanup rules", func() {
 			setRule(files, at, rule("7d"))
 			change(files, at, func(file map[string]any) { file["name"] = "plant" })
 			Expect(shortened(ctx, unit)).
-				To(Equal([]string{"channels/plant/folder.json:cleanup"}))
+				To(Equal([]string{"channels/plant/folder.json:retention"}))
 		})
 
 		It("Should not be the rule that a channel moves away from", func(
@@ -974,18 +976,14 @@ var _ = Describe("Cleanup rules", func() {
 			setRule(unit.Files, standFolder+"/channels/lab/folder.json", rule("7d"))
 			from, at := busEntry, "channels/lab/channels.json#bus_voltage"
 			Expect(shortened(ctx, unit, impact.UnitPick{Path: at, From: &from})).
-				To(Equal([]string{at, "channels/lab/folder.json:cleanup"}))
+				To(Equal([]string{at, "channels/lab/folder.json:retention"}))
 		})
 
 		It("Should count no channel that the apply deletes", func(ctx SpecContext) {
 			unit := applied(ctx, &p.Key)
 			setSite(unit.Files, rule("7d"))
 			change(unit.Files, channelFile, func(file map[string]any) {
-				file["channels"] = lo.Reject(file["channels"].([]any), func(
-					e any, _ int,
-				) bool {
-					return e.(map[string]any)["name"] == "bus_voltage"
-				})
+				file["channels"] = lo.Reject(channelsOf(file), isBus)
 			})
 			Expect(shortened(ctx, unit, pick(busEntry, impact.UnitChoiceApply))).
 				To(BeEmpty())
@@ -1028,7 +1026,7 @@ var _ = Describe("Cleanup rules", func() {
 		It("Should make the rules of the project, its folders, and its channels", func(
 			ctx SpecContext,
 		) {
-			Expect(files).ToNot(HaveKey("cleanup.json"))
+			Expect(files).ToNot(HaveKey("retention.json"))
 			made := copyTo(ctx, c, files, all)
 			Expect(made.LeftOut).To(BeEmpty())
 			rules := kept(ctx, c)
@@ -1041,7 +1039,7 @@ var _ = Describe("Cleanup rules", func() {
 			made := copyTo(ctx, next, files, all)
 			Expect(made.LeftOut).To(ConsistOf(session.LeftOut{
 				File:   siteFile,
-				Path:   []string{"cleanup"},
+				Path:   []string{"retention"},
 				Reason: "It names a label that this Core does not have.",
 			}))
 			Expect(kept(ctx, next)).To(HaveLen(2))
@@ -1056,25 +1054,25 @@ var _ = Describe("Cleanup rules", func() {
 			Expect(made.LeftOut).To(HaveLen(3))
 			Expect(made.LeftOut).To(ContainElement(session.LeftOut{
 				File:   standFolder + "/project.json",
-				Path:   []string{"cleanup"},
+				Path:   []string{"retention"},
 				Reason: "You cannot delete the samples of its channels.",
 			}))
 			Expect(made.LeftOut).To(ContainElement(SatisfyAll(
 				HaveField("File", channelFile),
 				HaveField(
 					"Path",
-					HaveExactElements("channels", Not(BeEmpty()), "cleanup"),
+					HaveExactElements("channels", Not(BeEmpty()), "retention"),
 				),
 			)))
 			Expect(kept(ctx, c)).To(HaveLen(4))
 		})
 
 		It("Should leave out the rule of the whole Core", func(ctx SpecContext) {
-			files["cleanup.json"] = filesOf(ctx, c, nil)["cleanup.json"]
+			files["retention.json"] = filesOf(ctx, c, nil)["retention.json"]
 			next := openCore(ctx)
 			made := copyTo(ctx, next, files, all)
 			Expect(made.LeftOut).To(ContainElement(session.LeftOut{
-				File: "cleanup.json", Reason: "It is the rule of the whole Core.",
+				File: "retention.json", Reason: "It is the rule of the whole Core.",
 			}))
 			Expect(kept(ctx, next)).ToNot(HaveKey(resource.ID{}))
 		})

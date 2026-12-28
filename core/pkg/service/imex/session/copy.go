@@ -86,7 +86,7 @@ type CopierConfig struct {
 	//
 	// [REQUIRED]
 	ImEx *imex.Service
-	// Cleanup stores the cleanup rules of the files.
+	// Cleanup stores the retention rules of the files.
 	//
 	// [REQUIRED]
 	Cleanup *cleanup.Service
@@ -293,11 +293,11 @@ type ProjectFiles struct {
 	// carried are the global records.
 	carried []fileRecord
 	records []fileRecord
-	// rule is the cleanup rule of the project, or nil, and folderRules are those of its
-	// folders.
+	// rule is the retention rule of the project, or nil, and folderRules are those of
+	// its folders.
 	rule        *fileRecord
 	folderRules []fileRecord
-	// coreRule is the cleanup rule of the whole Core, or nil. No copy makes it.
+	// coreRule is the retention rule of the whole Core, or nil. No copy makes it.
 	coreRule *fileRecord
 }
 
@@ -386,11 +386,11 @@ type Copy struct {
 	Unmatched []Unmatched
 	// Starting are the new tasks whose files have auto start on.
 	Starting []Starting
-	// LeftOut are the cleanup rules of the files that the copy did not make.
+	// LeftOut are the retention rules of the files that the copy did not make.
 	LeftOut []LeftOut
 }
 
-// LeftOut is a cleanup rule of a file that a copy did not make.
+// LeftOut is a retention rule of a file that a copy did not make.
 type LeftOut struct {
 	// File is the path of the file.
 	File string
@@ -447,8 +447,8 @@ type Unmatched struct {
 // link is left out. No new Arc has a task, so none can start before a person deploys
 // it, and the Copy lists each Arc whose file has one as a link to a rack. A new task
 // keeps auto start, unless a task that this Core had before starts on one of its
-// devices. CreateProject makes the cleanup rules of the project and of its folders and
-// channels, and lists each one that it leaves out: one that names a label that this
+// devices. CreateProject makes the retention rules of the project and of its folders
+// and channels, and lists each one that it leaves out: one that names a label that this
 // Core does not have, one whose samples the subject cannot delete, and that of the
 // whole Core.
 func (c *Copier) CreateProject(
