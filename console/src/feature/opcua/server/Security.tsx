@@ -112,6 +112,8 @@ export interface SecurityProps {
   offer: CertificateInfo | null;
   /** Pins the offered certificate and saves the server. */
   onTrust: (offer: CertificateInfo) => void;
+  /** Confirms the pinned certificate and saves the server. */
+  onConfirm: () => void;
   /** Why the server rejected the client certificate on the last test. */
   rejection: string | null;
 }
@@ -120,6 +122,7 @@ export interface SecurityProps {
 export const Security = ({
   offer,
   onTrust,
+  onConfirm,
   rejection,
 }: SecurityProps): ReactElement => {
   const security = Form.useFieldValue(SECURITY);
@@ -136,8 +139,6 @@ export const Security = ({
   const handleSourceChange = (next: Source) =>
     set(CLIENT_CERTIFICATE, next === "driver" ? undefined : "");
   const trust = security.serverTrust;
-  // A person who picks a certificate vouches for it, as one who compares it does.
-  const confirmTrust = () => set(PINNED.unconfirmed, false);
   return (
     <>
       <Form.Field path={SECURITY} label="Mode" padHelpText={false}>
@@ -180,12 +181,14 @@ export const Security = ({
             defaultName={`${name} server certificate`}
             rack={rack}
             padHelpText={false}
-            onChange={confirmTrust}
+            // A person who picks a certificate vouches for it.
+            onChange={() => set(PINNED.unconfirmed, false)}
           />
           <PinnedThumbprint
             certificate={trust.certificate}
-            unconfirmed={trust.unconfirmed}
-            onConfirm={confirmTrust}
+            // An offer replaces the pinned certificate, so only the offer asks for trust.
+            unconfirmed={trust.unconfirmed && offer == null}
+            onTrust={onConfirm}
           />
         </>
       )}

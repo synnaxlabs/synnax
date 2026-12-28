@@ -155,7 +155,7 @@ SHA-256 policy if the server supports one."
 | Validate server certificate | A switch, on by default, with a troubleshooting caution    |                      |
 
 Trust saves the rejected certificate to the form and connects again. A changed server
-certificate fails the same way and offers Trust for the new one. **Thumbprint matches**,
+certificate fails the same way and offers Trust for the new one. **Trust and connect**,
 under the thumbprint of a certificate that the Driver pinned, confirms it. Download
 saves DER through `Runtime.useDownload`
 (`console/src/platform/runtime/useDownload.ts:42`), so it works in the browser. For a
@@ -245,9 +245,9 @@ the trust check must ship in one release, or secured devices stop on upgrade.
    real: a device made from code trusts its first server without a check by a person,
    and its tasks wait for the pin. So the pin says that the Driver made it
    (`unconfirmed`), and the device shows a warning until a person compares the
-   thumbprint and clicks **Thumbprint matches** in the connect dialog. A certificate
-   that a person picks is never unconfirmed. Releases 0.61 and 0.62 recorded no such
-   fact, so the pins that they made get no warning.
+   thumbprint and clicks **Trust and connect** in the connect dialog. A certificate that
+   a person picks is never unconfirmed. Releases 0.61 and 0.62 recorded no such fact, so
+   the pins that they made get no warning.
 6. **A validation switch, as a troubleshooting tool**: Ignition has one, with a caution.
    The warning status keeps a device with the switch on from looking healthy. The trade
    is real: a user can leave it on.

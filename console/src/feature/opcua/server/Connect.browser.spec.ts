@@ -178,7 +178,7 @@ const pinned = (
   },
 });
 
-const AUTOMATIC_TRUST_WARNING = /The Driver trusted this certificate automatically/;
+const AUTOMATIC_TRUST_WARNING = /^Trusted automatically/;
 
 const retrieveByName = async (name: string) =>
   await client.certificates.retrieve({ where: { name: { eq: name } } });
@@ -708,12 +708,45 @@ describe("OPCUA.Server.useConnectModal", () => {
     const saved = await createServerCertificate();
     const opened = await openStored(async () => pinned(saved.key, true));
     await screen.findByText(AUTOMATIC_TRUST_WARNING);
-    fireEvent.click(screen.getByText("Thumbprint matches"));
-    await waitFor(() => expect(screen.queryByText(AUTOMATIC_TRUST_WARNING)).toBeNull());
-    expect(screen.queryByText("Thumbprint matches")).toBeNull();
-    expect(await saveSecurity(opened)).toMatchObject({
+    const accepted = await answerNextCommand(client, opened.scan, TEST_CONNECTION);
+    fireEvent.click(findButton("Trust and connect"));
+    await accepted.answered;
+    const key = await opened.result();
+    if (key == null) throw new Error("the modal closed without a server");
+    const { connection } = await client.opcua.servers.retrieve({ key });
+    expect(connection.security).toMatchObject({
       serverTrust: { type: "pinned", certificate: saved.key, unconfirmed: false },
     });
+  });
+
+  it("should keep the warning when the connect of a confirmation fails", async () => {
+    const saved = await createServerCertificate();
+    const opened = await openStored(async () => pinned(saved.key, true));
+    await screen.findByText(AUTOMATIC_TRUST_WARNING);
+    const failed = await answerNextCommand(client, opened.scan, {
+      ...TEST_CONNECTION,
+      variant: "error",
+      message: "Failed to connect to server",
+    });
+    fireEvent.click(findButton("Trust and connect"));
+    await failed.answered;
+    await screen.findByText("Failed to connect to server");
+    await screen.findByText(AUTOMATIC_TRUST_WARNING);
+    expect(await client.certificates.retrieve(saved.key)).toMatchObject({
+      name: saved.name,
+    });
+    expect(await saveSecurity(opened)).toMatchObject({
+      serverTrust: { type: "pinned", certificate: saved.key, unconfirmed: true },
+    });
+  });
+
+  it("should ask only to trust the certificate that the server sent instead", async () => {
+    const saved = await createServerCertificate();
+    const { scan } = await openStored(async () => pinned(saved.key, true));
+    await screen.findByText(AUTOMATIC_TRUST_WARNING);
+    await offerCertificate(scan);
+    expect(screen.queryByText(AUTOMATIC_TRUST_WARNING)).toBeNull();
+    expect(screen.getAllByText("Trust and connect")).toHaveLength(1);
   });
 
   it("should keep the warning of an unconfirmed trust when another field changes", async () => {

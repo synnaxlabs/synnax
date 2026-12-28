@@ -410,10 +410,10 @@ export const DriverCertificate = ({ rack }: DriverCertificateProps): ReactElemen
 export interface PinnedThumbprintProps {
   /** The key of the server certificate that the device trusts. */
   certificate: certificate.Key;
-  /** Whether the Driver trusted the certificate and no person has confirmed it. */
+  /** Whether to ask the user to confirm a certificate that the Driver trusted. */
   unconfirmed: boolean;
-  /** Called when the user says that the thumbprint is the one on the server. */
-  onConfirm: () => void;
+  /** Confirms the certificate and saves the server. */
+  onTrust: () => void;
 }
 
 /**
@@ -425,7 +425,7 @@ export interface PinnedThumbprintProps {
 export const PinnedThumbprint = ({
   certificate: key,
   unconfirmed,
-  onConfirm,
+  onTrust,
 }: PinnedThumbprintProps): ReactElement | null => {
   const result = Certificate.useResult(key === "" ? null : { key });
   const thumbprint = result.data?.details?.sha1.toUpperCase();
@@ -440,11 +440,10 @@ export const PinnedThumbprint = ({
       {unconfirmed && (
         <Flex.Box x align="center" justify="between" gap="medium">
           <Input.HelpText variant="warning">
-            The Driver trusted this certificate automatically. Compare its thumbprint
-            with the certificate on the server.
+            Trusted automatically. Compare this thumbprint with the server's.
           </Input.HelpText>
-          <Button.Button size="small" variant="outlined" onClick={onConfirm}>
-            Thumbprint matches
+          <Button.Button size="small" variant="filled" onClick={onTrust}>
+            Trust and connect
           </Button.Button>
         </Flex.Box>
       )}

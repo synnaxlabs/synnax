@@ -166,22 +166,26 @@ const Connect = ({
   });
   const rack = Form.useFieldValue(path.rack, { ctx: form });
   const { update: remove } = PCertificate.useDelete();
+  /** Saves the server with the certificate trusted, or restores its trust. */
+  const saveTrusted = async (certificate: certificate.Key): Promise<boolean> => {
+    const prev = form.get(TRUST).value;
+    form.set(TRUST, { type: "pinned", certificate, unconfirmed: false });
+    if (await saveAsync()) return true;
+    form.set(TRUST, prev);
+    // The failure stays shown on the connection with the restored trust.
+    const restored = form.get(path.connection).value;
+    setFailure((f) => (f == null ? null : { ...f, connection: restored }));
+    return false;
+  };
   const { update: trust } = useTrust({
     afterSuccess: async ({ data }) => {
-      const prev = form.get(TRUST).value;
-      form.set(TRUST, {
-        type: "pinned",
-        certificate: data.key,
-        unconfirmed: false,
-      });
-      if (await saveAsync()) return;
-      form.set(TRUST, prev);
-      // The failure stays shown on the connection with the restored trust.
-      const restored = form.get(path.connection).value;
-      setFailure((f) => (f == null ? null : { ...f, connection: restored }));
-      remove(data.key);
+      if (!(await saveTrusted(data.key))) remove(data.key);
     },
   });
+  const handleConfirm = () => {
+    const { value } = form.get(TRUST);
+    if (value.type === "pinned") void saveTrusted(value.certificate);
+  };
   const handleTrust = ({ pem }: CertificateInfo) => {
     // The offer goes away, so a second click cannot save a second certificate.
     setFailure(null);
@@ -224,6 +228,7 @@ const Connect = ({
               <Security
                 offer={shown?.offer ?? null}
                 onTrust={handleTrust}
+                onConfirm={handleConfirm}
                 rejection={shown?.rejection ?? null}
               />
             </Form.Section>
