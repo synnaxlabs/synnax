@@ -359,10 +359,14 @@ class _Faults(_LinkedCores):
         self.fail("The writer of the person went on after their logout")
 
     def _is_valve_free(self) -> bool:
-        """Returns True when no writer controls the valve at Core A."""
+        """Returns True when no person controls the valve at Core A."""
         try:
+            # Writers of the same authority would share the virtual channel.
             with self.a.open_writer(
-                sy.Timestamp.now(), VALVE, err_on_unauthorized=True
+                sy.Timestamp.now(),
+                VALVE,
+                authorities=sy.Authority.ABSOLUTE - 1,
+                err_on_unauthorized=True,
             ):
                 return True
         except sy.UnauthorizedError:
