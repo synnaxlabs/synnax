@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -142,27 +141,12 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Iterator, error) {
 	if err != nil {
 		return nil, err
 	}
-	sCtx, cancel := signal.WithCancel(
+	return New(
 		ctx,
-		signal.WithInstrumentation(s.cfg.Instrumentation),
-	)
-	req := confluence.NewStream[Request]()
-	// One slot lets the stream read its next chunk while the caller takes the last.
-	res := confluence.NewStream[Response](1)
-	stream.InFrom(req)
-	stream.OutTo(res)
-	stream.Flow(
-		sCtx,
-		confluence.CloseOutputInletsOnExit(),
-		confluence.CancelOnFail(),
+		s.cfg.Instrumentation,
+		stream,
 		confluence.RecoverWithErrOnPanic(),
-	)
-	return &Iterator{pipeline: Pipeline{
-		Requests:  req,
-		Responses: res,
-		Shutdown:  cancel,
-		WaitGroup: sCtx,
-	}}, nil
+	), nil
 }
 
 // ClockGroups returns keys in groups whose samples in tr are on the same clocks, or in

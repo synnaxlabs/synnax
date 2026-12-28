@@ -25,11 +25,11 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
-// resets returns the reset channel of each windowed operation of ops that has one.
-func resets(ops []Operation) []channel.Key {
+// Resets returns the reset channel of each windowed operation of ops that has one.
+func Resets(ops []Operation) []channel.Key {
 	var keys []channel.Key
 	for _, op := range ops {
-		if w := windowOf(op); w.Reset != nil {
+		if w := WindowOf(op); w.Reset != nil {
 			keys = append(keys, *w.Reset)
 		}
 	}
@@ -84,7 +84,7 @@ func (s *Service) walk(
 				r := reading{
 					Calculation: c,
 					result:      result,
-					reads:       slices.Concat(result.Deps, resets(c.Operations)),
+					reads:       slices.Concat(result.Deps, Resets(c.Operations)),
 				}
 				if !yield(r, err) || err != nil {
 					return

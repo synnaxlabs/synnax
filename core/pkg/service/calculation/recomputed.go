@@ -74,7 +74,7 @@ func (s *Service) Dependents(
 			reach.calcs[r.Output] = r
 			before, known := found[r.Output]
 			after := before
-			for _, key := range slices.Concat(r.Reads, resets(r.Operations)) {
+			for _, key := range slices.Concat(r.Reads, Resets(r.Operations)) {
 				tr, ok := next[key]
 				if !ok {
 					continue
@@ -132,7 +132,7 @@ func (r reach) of(
 		tr = r.joined(ctx, c, key, tr)
 	}
 	for i, op := range c.Operations {
-		if d := windowOf(op).Duration; d != nil {
+		if d := WindowOf(op).Duration; d != nil {
 			tr = wholeWindows(tr, *d)
 			continue
 		}

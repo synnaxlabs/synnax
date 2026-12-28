@@ -11,11 +11,11 @@ package iterator
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"sort"
 	"sync/atomic"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/join"
 	stljoin "github.com/synnaxlabs/arc/stl/join"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
@@ -381,11 +381,11 @@ func (p *pacer) paceModules(
 			users[ch.Key()] = append(users[ch.Key()], i)
 		}
 		for _, op := range mod.Calculation.Operations {
-			m.window = max(m.window, window(op))
+			m.window = max(m.window, lo.FromPtr(calculation.WindowOf(op).Duration))
 		}
-		resets := resetKeys(mod.Calculation.Operations)
+		resets := calculation.Resets(mod.Calculation.Operations)
 		for key := range mod.Dependencies.Reads {
-			if !resets.Contains(key) {
+			if !slices.Contains(resets, key) {
 				m.inputs = append(m.inputs, key)
 			}
 		}
@@ -463,26 +463,6 @@ func (m *pacedModule) heldIn(fr framer.Frame) set.Set[channel.Key] {
 	return held
 }
 
-// window returns the duration of op's window, or zero when op has none.
-func window(op calculation.Operation) telem.TimeSpan {
-	var w calculation.Window
-	switch v := op.Variant.(type) {
-	case calculation.MinOperation:
-		w = v.Window
-	case calculation.MaxOperation:
-		w = v.Window
-	case calculation.AvgOperation:
-		w = v.Window
-	case calculation.DerivativeOperation:
-	default:
-		panic(fmt.Sprintf("operation of unknown variant %T", op.Variant))
-	}
-	if w.Duration == nil {
-		return 0
-	}
-	return *w.Duration
-}
-
 // addLeads adds to leads the clocks of the inputs that time the module at position i,
 // and to primaries their stored channels: its primary, or with no primary each input
 // that it joins, or else the inputs that reset no operation. A calculated input adds
@@ -504,12 +484,7 @@ func (p *pacer) addLeads(
 			inputs = append(inputs, in.Key())
 		}
 	default:
-		resets := resetKeys(m.Calculation.Operations)
-		for key := range m.Dependencies.Reads {
-			if !resets.Contains(key) {
-				inputs = append(inputs, key)
-			}
-		}
+		inputs = m.inputs
 	}
 	added := false
 	for _, in := range inputs {
@@ -527,26 +502,6 @@ func (p *pacer) addLeads(
 	if !added {
 		leads.Add(m.clocks...)
 	}
-}
-
-// resetKeys returns the channels that reset an operation of ops.
-func resetKeys(ops []calculation.Operation) set.Set[channel.Key] {
-	resets := make(set.Set[channel.Key])
-	for _, op := range ops {
-		var w calculation.Window
-		switch v := op.Variant.(type) {
-		case calculation.MinOperation:
-			w = v.Window
-		case calculation.MaxOperation:
-			w = v.Window
-		case calculation.AvgOperation:
-			w = v.Window
-		}
-		if w.Reset != nil {
-			resets.Add(*w.Reset)
-		}
-	}
-	return resets
 }
 
 // Flow implements confluence.Segment.
@@ -573,21 +528,7 @@ func (p *pacer) Flow(sCtx signal.Context, opts ...confluence.Option) {
 			WaitGroup: storedCtx,
 		}
 	}
-	sCtx.Go(func(ctx context.Context) error {
-		for {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case req, ok := <-p.In.Outlet():
-				if !ok {
-					return nil
-				}
-				if err := p.exec(ctx, req); err != nil {
-					return err
-				}
-			}
-		}
-	}, o.Signal...)
+	signal.GoRange(sCtx, p.In.Outlet(), p.exec, o.Signal...)
 }
 
 // exec runs req on the stored channels and the calculations, and sends their data

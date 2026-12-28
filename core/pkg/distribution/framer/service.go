@@ -150,6 +150,16 @@ func (s *Service) OpenIterator(
 	return s.iterator.Open(ctx, cfg)
 }
 
+// NewIterator starts stream and returns an Iterator over it, which the caller must
+// close. The Iterator stops when ctx ends, so ctx must outlive every use of it.
+func NewIterator(
+	ctx context.Context,
+	ins alamos.Instrumentation,
+	stream StreamIterator,
+) *Iterator {
+	return iterator.New(ctx, ins, stream)
+}
+
 // NewStreamIterator returns an iterator for reading historical data from channels. The
 // returned StreamIterator is a confluence.Segment that uses a channel-based interface,
 // where requests are sent through an input stream, and responses are received through

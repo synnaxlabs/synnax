@@ -316,21 +316,7 @@ func (r *reducer) sizeAt(clock, domain uint32) uint32 {
 func (r *reducer) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(r.Out)
-	sCtx.Go(func(ctx context.Context) error {
-		for {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case res, ok := <-r.In.Outlet():
-				if !ok {
-					return nil
-				}
-				if err := r.process(ctx, res); err != nil {
-					return err
-				}
-			}
-		}
-	}, o.Signal...)
+	signal.GoRange(sCtx, r.In.Outlet(), r.process, o.Signal...)
 }
 
 func (r *reducer) process(ctx context.Context, res paced) error {

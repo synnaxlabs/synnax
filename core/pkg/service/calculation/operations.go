@@ -15,8 +15,8 @@ import (
 	"github.com/samber/lo"
 )
 
-// windowOf returns the window of op, or the zero window for an operation that has none.
-func windowOf(op Operation) Window {
+// WindowOf returns the window of op, or the zero window for an operation that has none.
+func WindowOf(op Operation) Window {
 	switch v := op.Variant.(type) {
 	case MinOperation:
 		return v.Window
@@ -31,7 +31,7 @@ func windowOf(op Operation) Window {
 // sameOperations reports whether a and b apply the same operations in the same order.
 func sameOperations(a, b Calculation) bool {
 	return slices.EqualFunc(a.Operations, b.Operations, func(x, y Operation) bool {
-		wx, wy := windowOf(x), windowOf(y)
+		wx, wy := WindowOf(x), WindowOf(y)
 		return x.Type() == y.Type() &&
 			lo.FromPtr(wx.Duration) == lo.FromPtr(wy.Duration) &&
 			lo.FromPtr(wx.Reset) == lo.FromPtr(wy.Reset)

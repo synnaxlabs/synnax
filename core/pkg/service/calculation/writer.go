@@ -373,7 +373,7 @@ func (w Writer) compileAnalyzed(
 	result compiler.AnalysisResult,
 	named bool,
 ) error {
-	reads := slices.Concat(result.Deps, resets(c.Operations))
+	reads := slices.Concat(result.Deps, Resets(c.Operations))
 	if err := w.checkCycle(ctx, analyzer, output, reads); err != nil {
 		return err
 	}
@@ -443,7 +443,7 @@ func (w Writer) recompile(
 	_, unanalyzed := errors.AsType[*diagnostics.Diagnostics](err)
 	switch {
 	case unanalyzed:
-		reads := slices.Concat(c.Reads, resets(c.Operations))
+		reads := slices.Concat(c.Reads, Resets(c.Operations))
 		return w.checkCycle(ctx, analyzer, output, reads)
 	case err != nil:
 		return validate.PathedError(err, "expression")
