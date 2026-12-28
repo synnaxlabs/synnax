@@ -20,8 +20,12 @@
 #include <iterator>
 #include <mutex>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "x/cpp/breaker/breaker.h"
+#include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/daemon/daemon.h"

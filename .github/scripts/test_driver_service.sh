@@ -81,7 +81,9 @@ expect "root still waits for a request" \
 
 # systemd refuses the fourth start in 60 s, so quick restarts must not reach it.
 echo 6 > "$release/restarts"
-systemctl reset-failed synnax-driver
+# Forgets the starts above. It fails when systemd has unloaded the unit, and with it
+# the count.
+systemctl reset-failed synnax-driver 2> /dev/null || true
 systemctl start synnax-driver
 for _ in $(seq 300); do
     [ "$(systemctl is-active synnax-driver)" = inactive ] && break
@@ -91,7 +93,6 @@ done
 expect "the Driver comes back from each restart that a person asks for" \
     "$(wc -l < "$starts") $(systemctl is-active synnax-driver)" "6 inactive"
 rm "$release/restarts"
-systemctl reset-failed synnax-driver
 
 printf driver > "$release/$name"
 expect "root installs the release" "$(update)" installed
