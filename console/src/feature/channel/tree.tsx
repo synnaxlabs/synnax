@@ -9,7 +9,14 @@
 
 import "@/feature/channel/tree.css";
 
-import { channel, impact, query, status, type Synnax } from "@synnaxlabs/client";
+import {
+  channel,
+  DisconnectedError,
+  impact,
+  query,
+  status,
+  type Synnax,
+} from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
@@ -190,4 +197,26 @@ const TreeItem = Tree.createItem({
   ContextMenu: TreeContextMenu,
 });
 
-export const TREE_ITEMS = { channel: TreeItem } satisfies Tree.Items;
+// A calculation has no page, so its editor opens.
+const useOpenCalculation = () => {
+  const client = PSynnax.use();
+  const handleError = Status.useErrorHandler();
+  const openCalculated = Channel.useCalculatedModal();
+  return ({ id: { key }, name }: Tree.Resource) =>
+    handleError(async () => {
+      if (client == null) throw new DisconnectedError();
+      const { output } = await client.calculations.retrieve({ key });
+      openCalculated({ channelKey: output });
+    }, `Failed to open ${name}`);
+};
+
+const CalculationTreeItem = Tree.createItem({
+  icon: <Icon.Calculation />,
+  typeName: "Calculation",
+  useOnSelect: useOpenCalculation,
+});
+
+export const TREE_ITEMS = {
+  channel: TreeItem,
+  calculation: CalculationTreeItem,
+} satisfies Tree.Items;

@@ -12,7 +12,7 @@ import "@/input/time/Time.css";
 import {
   type StringTimeRange,
   type StringTimeStamp,
-  type TimeSpan as XTimeSpan,
+  TimeSpan as XTimeSpan,
   TimeStamp,
 } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
@@ -29,7 +29,7 @@ import {
   unitAt,
   zoneName,
 } from "@/input/time/grammar";
-import { type Bound, suggestTimeStamps } from "@/input/time/suggest";
+import { type Bound, type Suggestion, suggestTimeStamps } from "@/input/time/suggest";
 import { useLanguage } from "@/input/time/useLanguage";
 import type { Control } from "@/input/types";
 import { Text as TelemText } from "@/telem/text";
@@ -60,7 +60,11 @@ export interface DateTimeProps
    * null when nothing else would.
    */
   effect?: Component.RenderProp<{ candidate: StringTimeStamp }>;
-  /** The finest unit the label shows; the tooltip and editor keep every digit. */
+  /**
+   * The finest unit the label shows; the tooltip and editor keep every digit. A day or
+   * more makes the input pick whole days. Each value is then midnight UTC of its day,
+   * so it names the same day in every time zone.
+   */
   resolution?: XTimeSpan;
   /**
    * Renders a value equal to this as an empty input and commits it when the field is
@@ -100,6 +104,17 @@ const describeParent = (value: TimeStamp, parent: TimeStamp): string => {
   return `T${sign}${value.span(parent).toString()}`;
 };
 
+/** Reads each suggestion as its local day, and keeps the first one of each day. */
+const toDays = (suggestions: Suggestion<TimeStamp>[]): Suggestion<TimeStamp>[] => {
+  const seen = new Set<bigint>();
+  return suggestions.flatMap((s) => {
+    const day = TelemText.startOfDay(s.value);
+    if (seen.has(day.valueOf())) return [];
+    seen.add(day.valueOf());
+    return [{ ...s, value: day }];
+  });
+};
+
 const FIXED_LAYOUT_RE =
   /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{3}(?: \d{3}){0,2})?$/;
 
@@ -126,21 +141,36 @@ export const DateTime = ({
   ...rest
 }: DateTimeProps): ReactElement => {
   const isEmpty = value == null || (emptyValue != null && value === emptyValue);
-  const stamp = isEmpty ? null : new TimeStamp(value);
-  const formatted = stamp?.toPreciseString("local") ?? "";
+  const wholeDays =
+    resolution != null && resolution.valueOf() >= XTimeSpan.DAY.valueOf();
+  // The editor works in local time, so a whole day is local midnight inside it.
+  const read = (v: StringTimeStamp): TimeStamp =>
+    wholeDays ? TelemText.fromUTCDay(v) : new TimeStamp(v);
+  const write = (ts: TimeStamp): StringTimeStamp =>
+    String((wholeDays ? TelemText.toUTCDay(ts) : ts).valueOf());
+  const stamp = isEmpty ? null : read(value);
+  const formatted =
+    (wholeDays
+      ? stamp?.toString("ISODate", "local")
+      : stamp?.toPreciseString("local")) ?? "";
+  // A whole day is a date on record, so it always says its year.
+  const nameDay = (day: TimeStamp, now: TimeStamp): string =>
+    wholeDays ? TelemText.formatDate(day) : TelemText.describeDay(day, now);
   const parentStart = parent?.start;
   const language = useLanguage();
   const today = useNow(TelemText.nextMidnight);
 
   // Editor memoizes the readings on this function. Anchors resolve on each call, so
   // `now` inside a reading is the moment of the edit.
-  const suggest = (text: string) =>
-    suggestTimeStamps(text, {
+  const suggest = (text: string): Suggestion<TimeStamp>[] => {
+    const suggestions = suggestTimeStamps(text, {
       anchors: resolveAnchors(start, end, parentStart),
       language,
       current: stamp ?? undefined,
       bound,
     });
+    return wholeDays ? toDays(suggestions) : suggestions;
+  };
 
   // Digits in the fixed layout nudge; a phrase walks its readings.
   const nudgeText = (text: string, caret: number, steps: number): string | null => {
@@ -155,14 +185,20 @@ export const DateTime = ({
   };
 
   const actions: Action<TimeStamp>[] = [
-    { key: "now", icon: <Icon.Time />, label: "Now", value: () => TimeStamp.now() },
+    {
+      key: "now",
+      icon: <Icon.Time />,
+      label: wholeDays ? "Today" : "Now",
+      value: () =>
+        wholeDays ? TelemText.startOfDay(TimeStamp.now()) : TimeStamp.now(),
+    },
   ];
   if (emptyValue != null && !isEmpty)
     actions.push({
       key: "empty",
       icon: <Icon.Close />,
       label: clearLabel,
-      value: () => new TimeStamp(emptyValue),
+      value: () => read(emptyValue),
     });
   if (parent != null) {
     actions.push({
@@ -190,16 +226,15 @@ export const DateTime = ({
     label = (
       <>
         {showDay && (
-          <span className={CSS.BE("datetime", "day")}>
-            {TelemText.describeDay(stamp, today)}
-          </span>
+          <span className={CSS.BE("datetime", "day")}>{nameDay(stamp, today)}</span>
         )}
-        <span>{TelemText.formatTime(stamp, resolution)}</span>
+        {!wholeDays && <span>{TelemText.formatTime(stamp, resolution)}</span>}
       </>
     );
   }
 
-  const exactTooltip = stamp == null ? undefined : `${formatted} ${zoneName(stamp)}`;
+  const exactTooltip =
+    stamp == null || wholeDays ? undefined : `${formatted} ${zoneName(stamp)}`;
 
   return (
     <Editor<TimeStamp>
@@ -209,33 +244,42 @@ export const DateTime = ({
       initialText={formatted}
       suggest={suggest}
       nudge={nudgeText}
-      onCommit={(next) => commit(String(next.valueOf()))}
+      onCommit={(next) => commit(write(next))}
       onClear={emptyValue == null ? undefined : () => commit(emptyValue)}
-      hint="Try 14:05, tomorrow 3pm, now - 5min, or 2h"
-      unreadMessage="Not a time"
-      fieldPlaceholder="14:05, tomorrow 3pm, now - 5min"
+      hint={
+        wholeDays
+          ? "Try Dec 1, next March, or in 1 year"
+          : "Try 14:05, tomorrow 3pm, now - 5min, or 2h"
+      }
+      unreadMessage={wholeDays ? "Not a date" : "Not a time"}
+      fieldPlaceholder={
+        wholeDays ? "Dec 1, in 1 year" : "14:05, tomorrow 3pm, now - 5min"
+      }
       actions={actions}
       effect={
         effect == null
           ? undefined
-          : ({ candidate }) => effect({ candidate: String(candidate.valueOf()) })
+          : ({ candidate }) => effect({ candidate: write(candidate) })
       }
       {...rest}
     >
       {({ value: candidate, reading }) => {
         const now = TimeStamp.now();
         // A reading relative to now already says what the offset would.
-        const details = [reading];
-        if (!/\b(now|ago)$/.test(reading)) details.push(describeOffset(candidate, now));
+        const details = wholeDays ? [] : [reading];
+        if (!/\b(now|ago)$/.test(reading))
+          details.push(
+            describeOffset(candidate, wholeDays ? TelemText.startOfDay(now) : now),
+          );
         if (parentStart != null)
           details.push(describeParent(candidate, new TimeStamp(parentStart)));
         return (
           <>
             <span>
               <span className={CSS.BE("datetime", "day")}>
-                {TelemText.describeDay(candidate, now)}
+                {nameDay(candidate, now)}
               </span>{" "}
-              {TelemText.formatTime(candidate)}
+              {!wholeDays && TelemText.formatTime(candidate)}
             </span>
             <Text.Text
               level="small"
