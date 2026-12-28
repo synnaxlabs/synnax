@@ -1,0 +1,68 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/project/v4"
+import "schemas/synnax/versions/resource/v0"
+import "schemas/x/versions/curve/v0"
+import "schemas/x/versions/telem/v0"
+
+Key = uuid {
+    @doc value "is the key of a scale."
+}
+
+Scale struct {
+    key           Key = create {
+        @doc value "is the key of the scale."
+        @key
+    }
+    name          string           {
+        @doc value           "is the name of the scale."
+        @validate min_length 1
+    }
+    input_unit    string = "" {
+        @doc value "is the unit of the readings that the scale takes, such as V."
+    }
+    output_unit   string = "" {
+        @doc value "is the unit of the values that the scale gives, such as psi."
+    }
+    curve         curve.Curve      {
+        @doc value "turns a reading into a value."
+    }
+    serial_number string = "" {
+        @doc value "is the serial number of the sensor. Empty when it has none."
+    }
+    calibrated    telem.TimeStamp? {
+        @doc value "is midnight UTC of the day of the last calibration."
+    }
+    due           telem.TimeStamp? {
+        @doc value "is midnight UTC of the day when the next calibration is due."
+    }
+    uses          resource.ID[]?   {
+        @doc value     """
+            are the resources that use the scale and that the caller can read, filled
+            only when a retrieve request asks for them.
+        """
+        @go marshal    omit
+        @validate skip
+    }
+    project       project.Key?     {
+        @doc value "is the project that holds the scale. Absent when global."
+    }
+
+    @doc value     """
+        turns the reading of a sensor into a value in its engineering unit. An input
+        holds its key, so one scale serves each input that reads the sensor. It also
+        records the calibration of the sensor.
+    """
+    @go entry
+    @go imex       body
+    @go marshal
+    @go migrate
+    @resource type "scale"
+}

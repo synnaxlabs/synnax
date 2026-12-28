@@ -409,6 +409,19 @@ func (r retrieveInfo) HasIndexes() bool {
 // HasRefs reports whether the type holds any reference.
 func (r retrieveInfo) HasRefs() bool { return len(r.Refs) > 0 || len(r.NestedRefs) > 0 }
 
+// allRefs returns each reference of the type, on a top-level field or below one.
+func (r retrieveInfo) allRefs() []refInfo {
+	return slices.Concat(r.Refs, refInfos(r.NestedRefs))
+}
+
+// Inputs returns the inputs that the references read.
+func (r retrieveInfo) Inputs() []refInput { return refInputs(r.allRefs()) }
+
+// needsErrors reports whether the generated code makes a validation error.
+func (r retrieveInfo) needsErrors() bool {
+	return lo.SomeBy(r.allRefs(), refInfo.checks)
+}
+
 // idRef returns the first @ref field that holds resource IDs. A union's base fields
 // declare their references through NestedRefs, so their filters carry the field.
 func (r retrieveInfo) idRef() (refInfo, bool) {
@@ -632,6 +645,14 @@ func addImports(
 	refRoots []referencesInfo,
 	repoRoot string,
 ) {
+	// addX adds the package name of x/go.
+	addX := func(name string) {
+		imps.AddInternal(name, gomod.ResolveImportPath(
+			"x/go/"+name,
+			repoRoot,
+			gomod.DefaultModulePrefix,
+		))
+	}
 	// Every reference has a Retarget, which takes a context.
 	if lo.SomeBy(infos, func(i retrieveInfo) bool {
 		return !i.IndexesOnly || i.HasRefs()
@@ -646,14 +667,7 @@ func addImports(
 	if lo.SomeBy(infos, func(i retrieveInfo) bool {
 		return lo.SomeBy(i.Indexes, func(idx indexInfo) bool { return idx.Textual })
 	}) {
-		imps.AddInternal(
-			"compare",
-			gomod.ResolveImportPath(
-				"x/go/compare",
-				repoRoot,
-				gomod.DefaultModulePrefix,
-			),
-		)
+		addX("compare")
 	}
 	if lo.SomeBy(infos, retrieveInfo.needsSlices) ||
 		lo.SomeBy(refRoots, referencesInfo.needsSlices) {
@@ -671,11 +685,13 @@ func addImports(
 		lo.SomeBy(refRoots, referencesInfo.needsFmt) {
 		imps.AddExternal("fmt")
 	}
+	if lo.SomeBy(infos, retrieveInfo.needsErrors) ||
+		lo.SomeBy(refRoots, referencesInfo.needsErrors) {
+		addX("errors")
+		addX("validate")
+	}
 	if lo.SomeBy(infos, retrieveInfo.needsSet) {
-		imps.AddInternal(
-			"set",
-			gomod.ResolveImportPath("x/go/set", repoRoot, gomod.DefaultModulePrefix),
-		)
+		addX("set")
 	}
 }
 
@@ -1445,6 +1461,7 @@ type templateData struct {
 var templateFuncs = template.FuncMap{
 	"formatDoc": doc.FormatGo,
 	"pluralize": pluralize.String,
+	"refParams": refParams,
 }
 
 var retrieveTemplate = template.Must(
@@ -1497,7 +1514,12 @@ type indexes struct {
 // newIndexes constructs a fresh indexes value, allocating one instance of each
 // index. Call once per Service in OpenService and store the result on the
 // Service struct.
-func newIndexes() indexes {
+{{- range $in := $ret.Inputs}}
+//
+// {{$in.Name}} stands in for the {{$in.Field}} field, which {{$ret.GoName}} does not
+// have.
+{{- end}}
+func newIndexes({{refParams $ret.Inputs}}) indexes {
 	return indexes{
 {{- range $idx := $ret.Indexes}}
 		{{$idx.StructField}}: gorp.New{{$idx.Type}}[{{$ret.KeyType}}, {{$ret.Entry}}, {{$idx.GoType}}](
@@ -1602,6 +1624,16 @@ func newIndexes() indexes {
 				{{$ref.RetargetBody -}}
 				return nil
 			},
+{{- if $ref.CheckBody}}
+			Check: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				{{$ret.Param}},
+				t {{$ref.TargetType}},
+			) error {
+				{{$ref.CheckBody -}}
+			},
+{{- end}}
 		}),
 {{- end}}
 {{- range $ref := $ret.NestedRefs}}
@@ -2042,7 +2074,12 @@ func (r Retrieve) Exists(ctx context.Context, snap gorp.Snapshot) (bool, error) 
 {{end}}
 {{- range $root := .References}}
 // {{$root.FuncName}} returns the references of {{$root.GoName}}.
-func {{$root.FuncName}}() []gorp.Reference[{{$root.KeyType}}, {{$root.Entry}}] {
+{{- range $in := $root.Inputs}}
+//
+// {{$in.Name}} stands in for the {{$in.Field}} field, which {{$root.GoName}} does not
+// have.
+{{- end}}
+func {{$root.FuncName}}({{refParams $root.Inputs}}) []gorp.Reference[{{$root.KeyType}}, {{$root.Entry}}] {
 	return []gorp.Reference[{{$root.KeyType}}, {{$root.Entry}}]{
 {{- range $ref := $root.Refs}}
 		{{template "nestedReference" $ref}},
@@ -2102,6 +2139,16 @@ func {{$root.FuncName}}() []gorp.Reference[{{$root.KeyType}}, {{$root.Entry}}] {
 				t {{.TargetType}},
 			) error {
 				{{.InlineBody -}}
+			},
+{{- end}}
+{{- if .CheckBody}}
+			Check: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				{{.Param}},
+				t {{.TargetType}},
+			) error {
+				{{.CheckBody -}}
 			},
 {{- end}}
 		}){{end}}`),

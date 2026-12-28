@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
-	"github.com/synnaxlabs/cesium/internal/convert"
 	"github.com/synnaxlabs/cesium/internal/files"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/names"
@@ -797,7 +796,7 @@ func (e *Engine) orphans(
 	unread := set.New[channel.Key]()
 	if err := e.ScanSegments(keys, name, func(p state.Part, chs []*state.Channel) {
 		for i, ch := range chs {
-			if recovery.MayHold(p, ch) {
+			if ch.MayHold(p.ID) {
 				unread.Add(keys[i])
 			}
 		}
@@ -944,7 +943,7 @@ func (e *Engine) ScanSegments(
 		}
 	}
 	for _, p := range parts {
-		err := e.Ckpt.Cache().Scan(p, recovery.KillsIn(p, keys, chs), f)
+		err := e.Ckpt.Cache().Scan(p, checkpoint.KillsIn(p, keys, chs), f)
 		if err == nil {
 			continue
 		}
@@ -985,8 +984,8 @@ func (e *Engine) orphansOf(
 			switch {
 			case strings.HasSuffix(name, truncatedTmpSuffix):
 				copies = append(copies, name)
-			case strings.HasSuffix(name, convert.TempSuffix),
-				strings.HasSuffix(name, convert.GCSuffix):
+			case strings.HasSuffix(name, names.TempSuffix),
+				strings.HasSuffix(name, names.GCSuffix):
 				changed = e.oldCompaction(name, infos, olds) || changed
 			}
 		}
@@ -1074,7 +1073,7 @@ func (e *Engine) oldCompaction(
 	infos []xfs.FileInfo,
 	olds oldNames,
 ) bool {
-	old, temp := strings.CutSuffix(name, convert.TempSuffix)
+	old, temp := strings.CutSuffix(name, names.TempSuffix)
 	read := temp && olds.live.Contains(old) &&
 		!slices.ContainsFunc(infos, func(info xfs.FileInfo) bool {
 			return info.Name() == path.Base(old)
