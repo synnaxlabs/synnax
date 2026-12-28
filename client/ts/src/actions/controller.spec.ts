@@ -4301,7 +4301,7 @@ describe("actions.Controller", () => {
       recordSet(controller, "drop", "a", 1, 0);
       docs.delete((_v, k) => k === "drop");
       expect(docs.get("drop")).toBeUndefined();
-      expect(docs.get("keep")).toBeDefined();
+      expect(docs.get("keep")).toEqual({ values: { a: 0 } });
       expect(controller.hasUndo("drop")).toBe(false);
     });
   });
