@@ -200,6 +200,14 @@ class AccountLinked(ValidationError):
     TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.account_linked"
 
 
+class PullFirst(ValidationError):
+    """Raised by a commit of a file that both the Core and Git changed after the last
+    commit of its unit. A pull shows both changes.
+    """
+
+    TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.pull_first"
+
+
 def _too_large(
     subject: Literal["change", "file", "unit"], e: freighter.RequestTooLarge
 ) -> str:
@@ -216,14 +224,6 @@ def _too_large(
 
 
 @dataclass
-class PullFirst(ValidationError):
-    """Raised by a commit of a file that both the Core and Git changed after the last
-    commit of its unit. A pull shows both changes.
-    """
-
-    TYPE = ValidationError.TYPE + ".pull_first"
-
-
 class PathError(ValidationError):
     """Raised when a validation error occurs on a specific path."""
 
