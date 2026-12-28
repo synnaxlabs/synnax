@@ -244,7 +244,7 @@ var _ = Describe("Conn", func() {
 			Expect(ages).ToNot(BeEmpty())
 			Expect(slices.Max(ages)).To(BeNumerically("<=", maxAge))
 			// The sender finds the same, or sees that the reader closed.
-			Expect(sender.Wait()).To(Or(
+			Expect(sender.Read(make([]byte, 1))).Error().To(Or(
 				MatchError(conn.ErrStale),
 				MatchError(io.EOF),
 				MatchError(syscall.ECONNRESET),
@@ -301,6 +301,7 @@ var _ = Describe("Conn", func() {
 			l.rate.Store(megabits * 1e6 / 8)
 			l.delay.Store(int64(50 * time.Millisecond))
 			const size = 4096
+			ended := make(chan error, 2)
 			var senders sync.WaitGroup
 			carry := func(from, to *conn.Conn) {
 				senders.Go(func() { sendTimes(from, size, 0) })
@@ -308,15 +309,13 @@ var _ = Describe("Conn", func() {
 					defer GinkgoRecover()
 					_, err := receiveAges(to, size)
 					Expect(err).ToNot(MatchError(conn.ErrStale))
+					ended <- err
 				})
 			}
 			carry(dialed, accepted)
 			if isFullBothWays {
 				carry(accepted, dialed)
 			}
-			ended := make(chan error, 2)
-			senders.Go(func() { ended <- dialed.Wait() })
-			senders.Go(func() { ended <- accepted.Wait() })
 			Consistently(ended).WithTimeout(6 * time.Second).ShouldNot(Receive())
 			Expect(dialed.Close()).To(Succeed())
 			senders.Wait()
@@ -361,11 +360,13 @@ var _ = Describe("Conn", func() {
 		dialed, accepted, _ := open(ctx, conn.DialConfig{})
 		Expect(accepted.Write([]byte("done"))).To(Equal(4))
 		Expect(accepted.Close()).To(Succeed())
-		Expect(accepted.Wait()).To(MatchError(net.ErrClosed))
-		Expect(dialed.Wait()).To(MatchError(io.EOF))
+		Expect(accepted.Read(make([]byte, 4))).Error().To(MatchError(net.ErrClosed))
+		Eventually(func() error {
+			_, err := dialed.Write([]byte("more"))
+			return err
+		}).Should(MatchError(io.EOF))
 		Expect(io.ReadAtLeast(dialed, make([]byte, 4), 4)).To(Equal(4))
 		Expect(dialed.Read(make([]byte, 4))).Error().To(MatchError(io.EOF))
-		Expect(dialed.Write([]byte("more"))).Error().To(MatchError(io.EOF))
 	})
 
 	DescribeTable("Should end on a frame that no Conn sends",
@@ -373,9 +374,8 @@ var _ = Describe("Conn", func() {
 			dialed := DeferClose(MustSucceed(conn.Dial(ctx, dialConfig(serveUpgrade(
 				func(c net.Conn) { Expect(c.Write(frame)).To(Equal(len(frame))) },
 			)))))
-			Expect(
-				dialed.Wait(),
-			).To(MatchError(ContainSubstring("got a frame of kind")))
+			Expect(dialed.Read(make([]byte, 1))).Error().
+				To(MatchError(ContainSubstring("got a frame of kind")))
 		},
 		Entry("of an unknown kind", []byte{9, 0, 0, 0, 0}),
 		Entry("with too much data", []byte{0, 0xff, 0, 0, 0}),
