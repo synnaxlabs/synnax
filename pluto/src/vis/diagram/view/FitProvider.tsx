@@ -37,8 +37,8 @@ export { useFittedContext, useTopInset };
 
 export interface FitProviderProps extends PropsWithChildren {
   /**
-   * The height, in screen pixels, of what stands over the top of the diagram. A fit ends
-   * below it. Defaults to 0.
+   * The height, in screen pixels, of what stands over the top of the diagram. A fit
+   * ends below it. Defaults to 0.
    */
   topInset?: number;
 }
