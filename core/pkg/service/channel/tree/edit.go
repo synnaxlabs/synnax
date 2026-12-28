@@ -160,17 +160,6 @@ func (s *Service) MoveGroups(groups []group.Key, parent *group.Key) Edit {
 	if parent != nil {
 		value = parent.String()
 	}
-	// target returns the parent that the move gives the folder key.
-	target := func(
-		ctx context.Context,
-		snap gorp.Snapshot,
-		key group.Key,
-	) (*resource.ID, error) {
-		if parent != nil {
-			return new(group.ResourceID(*parent)), nil
-		}
-		return group.TopParent(ctx, snap, key)
-	}
 	return Edit{
 		kind:   moveGroupsChange,
 		values: []string{value},
@@ -189,7 +178,7 @@ func (s *Service) MoveGroups(groups []group.Key, parent *group.Key) Edit {
 			}
 			places := make(map[group.Key]place, len(folders))
 			for _, f := range folders {
-				to, err := target(ctx, snap, f.Key)
+				to, err := moveTarget(ctx, snap, f.Key, parent)
 				if err != nil {
 					return nil, err
 				}
@@ -211,7 +200,7 @@ func (s *Service) MoveGroups(groups []group.Key, parent *group.Key) Edit {
 		write: func(ctx context.Context, tx gorp.Tx, _ channel.Writer) error {
 			w := s.cfg.Group.NewWriter(tx)
 			for _, g := range groups {
-				to, err := target(ctx, tx, g)
+				to, err := moveTarget(ctx, tx, g, parent)
 				if err != nil {
 					return err
 				}
@@ -222,6 +211,20 @@ func (s *Service) MoveGroups(groups []group.Key, parent *group.Key) Edit {
 			return nil
 		},
 	}
+}
+
+// moveTarget returns the parent that a move to the folder parent gives the folder key.
+// A nil parent moves the folder to the top.
+func moveTarget(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key group.Key,
+	parent *group.Key,
+) (*resource.ID, error) {
+	if parent != nil {
+		return new(group.ResourceID(*parent)), nil
+	}
+	return group.TopParent(ctx, snap, key)
 }
 
 // Plan returns the plan of e, as seen by snap, with the picks of opts, and the token

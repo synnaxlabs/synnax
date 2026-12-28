@@ -215,6 +215,7 @@ daqmx
 dasio
 dataless
 dbirth
+dcontrol
 ddeath
 deadcode
 dealias
@@ -744,6 +745,8 @@ recenters
 recompiles
 reconfig
 reconnectable
+redecode
+redecoded
 redoable
 redpanda
 refdomain
@@ -858,9 +861,11 @@ statused
 statusv
 statusversions
 stderrors
+stdstrings
 steinhart
 stepless
 stlchannels
+stlcontrol
 stlerrors
 stljoin
 stlmath
