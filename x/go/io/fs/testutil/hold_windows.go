@@ -34,15 +34,16 @@ func Hold(path string) (release func()) {
 }
 
 // HoldAlone keeps each program from opening the file at path, until release or the end
-// of the spec. A process with the backup privilege can still read the file, so call
-// DropBackupPrivileges first.
+// of the spec.
 func HoldAlone(path string) (release func()) {
 	ginkgo.GinkgoHelper()
 	name := testutil.MustSucceed(windows.UTF16PtrFromString(path))
 	const shareNothing = 0
 	handle := testutil.MustSucceed(windows.CreateFile(
 		name,
-		windows.GENERIC_READ,
+		// Delete access, as a rename asks for, also keeps out a process with the backup
+		// privilege.
+		windows.DELETE,
 		shareNothing,
 		nil,
 		windows.OPEN_EXISTING,

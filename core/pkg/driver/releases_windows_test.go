@@ -34,7 +34,6 @@ var _ = Describe("Releases on Windows", func() {
 		r := MustOpen(driver.OpenReleases(driver.ReleasesConfig{
 			Version: "0.63.1", Dirname: dir, DownloadDisabled: new(true),
 		}))
-		DropBackupPrivileges()
 		release := HoldAlone(path)
 		answer := make(chan *httptest.ResponseRecorder, 1)
 		go func() {

@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
-	"golang.org/x/sys/windows"
 )
 
 var _ = Describe("SupportFile", func() {
@@ -30,21 +29,19 @@ var _ = Describe("SupportFile", func() {
 		Expect(installation.WriteHold(dir, installation.Hold{
 			StartType: installation.StartTypeAutomatic,
 		})).To(Succeed())
-		path := MustSucceed(windows.UTF16PtrFromString(filepath.Join(dir, "hold.json")))
-		DropBackupPrivileges()
 		// A rename opens the file that it replaces in the same way: for itself alone.
-		alone := MustSucceed(windows.CreateFile(
-			path, windows.GENERIC_READ, 0, nil, windows.OPEN_EXISTING, 0, 0,
-		))
-		done := make(chan error, 1)
+		release := HoldAlone(filepath.Join(dir, "hold.json"))
+		released := make(chan struct{})
 		time.AfterFunc(20*time.Millisecond, func() {
-			done <- windows.CloseHandle(alone)
+			defer GinkgoRecover()
+			defer close(released)
+			release()
 		})
 		files := MustSucceed(installation.SupportFile(installation.SupportFileConfig{
 			ReadLog:  func(int) ([]byte, error) { return nil, errors.New("no log") },
 			StateDir: dir,
 		}))
-		Eventually(done).Should(Receive(BeNil()))
+		Eventually(released).Should(BeClosed())
 		Expect(files).To(HaveKey("state/hold.json"))
 	})
 })
