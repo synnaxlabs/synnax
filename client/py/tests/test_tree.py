@@ -123,6 +123,22 @@ class TestExport:
         assert (rig.root / "logs" / "old.json").is_file()
         assert (rig.root / "projects" / "other" / "logs" / "old.json").is_file()
 
+    def test_renamed_project(self, rig: Rig) -> None:
+        """Should delete the old folder of a project with a new name, and then plan the
+        new one.
+        """
+        rig.apply()
+        key, old = rig.project.key, rig.folder.name
+        rig.project.name = f"Stand {random_name()}"
+        rig.client.projects.rename(key, rig.project.name)
+        assert rig.client.tree.export(rig.root, projects=key, prune=True) == [
+            f"projects/{old}/logs/events.json",
+            f"projects/{old}/project.json",
+        ]
+        commit(rig.root)
+        plan = rig.client.tree.plan(rig.folder)
+        assert (plan.project, plan.lines) == (key, [])
+
 
 @pytest.mark.tree
 class TestPlan:
