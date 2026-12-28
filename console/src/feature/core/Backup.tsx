@@ -15,7 +15,7 @@ import { Access, Synnax } from "@synnaxlabs/pluto";
 import { TimeStamp } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { useConnected } from "@/feature/core/poll";
+import { Core } from "@/platform/core";
 import { Runtime } from "@/platform/runtime";
 import { Settings } from "@/platform/settings";
 
@@ -23,7 +23,7 @@ import { Settings } from "@/platform/settings";
 export const Backup = (): ReactElement | null => {
   const client = Synnax.use();
   const granted = Access.useCreateGranted(core.BACKUP_RESOURCE_ID);
-  const connected = useConnected();
+  const connected = Core.useConnected();
   const download = Runtime.useDownload();
   const handleError = Status.useErrorHandler();
   if (!granted) return null;
