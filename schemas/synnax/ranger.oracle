@@ -157,7 +157,8 @@ UnitCommit struct {
     path    string       {
         @doc value """
             is the folder of the unit at that commit, from the root of the repository.
-            Empty for the root.
+            Empty for the root. It starts at the root of the tree when the Core followed
+            no repository.
         """
     }
 
