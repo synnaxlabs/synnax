@@ -23,7 +23,14 @@ from synnax.link.types_gen import (
     RetrieveResponse,
     Where,
 )
-from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
+from synnax.util import (
+    DeleteRequest,
+    DispatchRequest,
+    parse_key,
+    request_where,
+    returns_one,
+    sole,
+)
 from x.lists import normalize
 
 if TYPE_CHECKING:
@@ -57,15 +64,19 @@ class Client:
 
     def open(self, link: Key | str) -> "Synnax":
         """Opens a client of the Core that a link leads to. This Core passes its calls
-        on, and they can do what both the caller here and the user of the link can. The
-        client uses the login of this one, so close it first. Its own links lead one
-        Core further.
+        on, and they can do what both the caller here and the user of the link can. Its
+        own links lead one Core further.
 
-        :param link: The key or the name of the link.
+        Close the client when you are done with it, or open it in a with statement. It
+        uses the login of this client, so close it before this one, which does not
+        close it.
+
+        :param link: The key or the name of the link. A string in the format of a key
+            is a key, and any other string is a name.
         :raises NotFoundError: If no link has the key or the name.
         """
         if isinstance(link, str):
-            link = self.retrieve(name=link).key
+            link = parse_key(link) or self.retrieve(name=link).key
         return self._connect(link)
 
     @overload

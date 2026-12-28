@@ -706,6 +706,12 @@ class Synnax(framer.Client):
         except (Unreachable, Timeout):
             pass
 
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
 
 class _Unconnected(Synnax):
     """A client that came from a pickle. It becomes a Synnax on its first use. It does

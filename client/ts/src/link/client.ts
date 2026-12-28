@@ -103,9 +103,13 @@ export class Client extends statused.Client<
 
   /**
    * Opens a client of the Core that a link leads to. This Core passes its calls on, and
-   * they can do what both the person here and the user of the link can. The client uses
-   * the login of this one, so close it first. Its own links lead one Core further.
-   * @param link - The key or the name of the link.
+   * they can do what both the person here and the user of the link can. Its own links
+   * lead one Core further.
+   *
+   * Close the client when you are done with it. It uses the login of this client, so
+   * close it before this one, which does not close it.
+   * @param link - The key or the name of the link. A string in the format of a key is a
+   * key, and any other string is a name.
    * @throws {NotFoundError} if no link has the key or the name.
    */
   async open(link: Key | string): Promise<Synnax> {

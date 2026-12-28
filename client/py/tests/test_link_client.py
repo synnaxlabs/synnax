@@ -7,7 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import contextlib
 import pickle
 import time
 from collections.abc import Iterator
@@ -182,8 +181,14 @@ class TestOpenLink:
     def test_open_by_name(self, client: sy.Synnax, key: link.Key) -> None:
         """Should open a link by its name, and read its own links."""
         name = client.links.retrieve(key).name
-        with contextlib.closing(client.links.open(name)) as opened:
+        with client.links.open(name) as opened:
             assert opened.links.retrieve(key).name == name
+        assert not opened.auth.authenticated
+
+    def test_open_by_key_text(self, client: sy.Synnax, key: link.Key) -> None:
+        """Should read a text in the format of a key as a key."""
+        with client.links.open(str(key)) as opened:
+            assert opened.links.retrieve(key).key == key
 
     def test_open_missing(self, client: sy.Synnax) -> None:
         """Should refuse a link that does not exist."""
@@ -232,7 +237,7 @@ class TestOpenLink:
         """Should open a link whose last session ended."""
         linked.auth.sessions.retrieve()
         self._end_sessions(client, visitor)
-        with contextlib.closing(fresh_client.links.open(key)) as again:
+        with fresh_client.links.open(key) as again:
             assert len(again.auth.sessions.retrieve()) > 0
 
     def test_close(self, fresh_client: sy.Synnax, key: link.Key) -> None:
@@ -244,7 +249,7 @@ class TestOpenLink:
 
     def test_pickle(self, fresh_client: sy.Synnax, key: link.Key) -> None:
         """Should reach the linked Core from a copy of the client."""
-        with contextlib.closing(fresh_client.links.open(key)) as opened:
+        with fresh_client.links.open(key) as opened:
             copied = pickle.loads(pickle.dumps(opened))
             assert copied.auth.subject == opened.auth.subject
             copied.close()
