@@ -10,6 +10,8 @@
 package runtime_test
 
 import (
+	"context"
+	"fmt"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -20,6 +22,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/service/cleanup/runtime"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
@@ -318,6 +321,12 @@ var _ = Describe("Service", func() {
 		It("Should store and delete nothing", func(ctx SpecContext) {
 			ch := f.createChannel(ctx, nil, 50)
 			before := f.sizeOf(ctx, upTo(f.now), ch)
+			DeferCleanup(f.cfg.Framer.OnHistoryChange(
+				func(_ context.Context, c framer.HistoryChange) {
+					defer GinkgoRecover()
+					Fail(fmt.Sprintf("a preview reported the change %v", c))
+				},
+			))
 			MustSucceed(svc.Preview(ctx, cleanup.Rule{Keep: new(telem.Hour)}))
 			Expect(f.sizeOf(ctx, upTo(f.now), ch)).To(Equal(before))
 			Expect(f.cfg.Cleanup.NewRetrieve().Count(ctx, f.cfg.DB)).To(BeZero())

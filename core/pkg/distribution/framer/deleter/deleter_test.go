@@ -101,6 +101,18 @@ var _ = Describe("Deleter", Ordered, func() {
 					Expect(i.Next(telem.TimeSpanMax)).To(BeTrue())
 					expectLast(i.Value(), s.keys[1], 22)
 				})
+				It("Should delete the data that expired", func(ctx SpecContext) {
+					Expect(
+						s.dist.Framer.ExpireTimeRange(
+							ctx,
+							s.keys,
+							(10 * telem.SecondTS).Range(12*telem.SecondTS),
+						),
+					).To(Succeed())
+					Expect(i.SeekFirst()).To(BeTrue())
+					Expect(i.Next(telem.TimeSpanMax)).To(BeTrue())
+					expectLast(i.Value(), s.keys[1], 22)
+				})
 				It("Should delete all data in a time range", func(ctx SpecContext) {
 					Expect(
 						s.dist.Framer.DeleteTimeRange(ctx, s.keys, telem.TimeRangeMax),

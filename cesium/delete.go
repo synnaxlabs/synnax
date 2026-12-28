@@ -133,16 +133,40 @@ func (db *DB) Clocks(
 // When no key uses a clock after the delete, DeleteTimeRange deletes the whole clock as
 // Delete does. It skips a key of clocks that has a channel or that is not a clock, and
 // reports no history change for a clock.
+//
+// The history changes of the delete are HistoryDeleted. ExpireTimeRange is for a caller
+// that deletes samples by their age.
 func (db *DB) DeleteTimeRange(
 	ctx context.Context,
 	keys, clocks []ChannelKey,
 	timeRanges ...telem.TimeRange,
+) error {
+	return db.deleteTimeRanges(ctx, HistoryDeleted, keys, clocks, timeRanges)
+}
+
+// ExpireTimeRange deletes as DeleteTimeRange does, for a caller that keeps samples only
+// for a time, once that time ends. The history changes of the delete are
+// HistoryExpired.
+func (db *DB) ExpireTimeRange(
+	ctx context.Context,
+	keys, clocks []ChannelKey,
+	timeRanges ...telem.TimeRange,
+) error {
+	return db.deleteTimeRanges(ctx, HistoryExpired, keys, clocks, timeRanges)
+}
+
+func (db *DB) deleteTimeRanges(
+	ctx context.Context,
+	kind HistoryKind,
+	keys, clocks []ChannelKey,
+	timeRanges []telem.TimeRange,
 ) error {
 	db.guard.Check()
 	return remove.DeleteTimeRanges(
 		ctx,
 		db.engine,
 		db.historyChanges.Notify,
+		kind,
 		keys,
 		clocks,
 		timeRanges,

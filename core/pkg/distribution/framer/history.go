@@ -34,11 +34,15 @@ type HistoryChange struct {
 const (
 	// HistoryAdded is a write of samples before the newest data of the channel.
 	HistoryAdded = cesium.HistoryAdded
-	// HistoryDeleted is a delete that a client asked for.
+	// HistoryDeleted is a delete that a caller asked for with DeleteTimeRange, such as
+	// the delete of a client.
 	HistoryDeleted = cesium.HistoryDeleted
 	// HistoryLost is a loss of samples that no client asked for, such as a failed sync
 	// of a file.
 	HistoryLost = cesium.HistoryLost
+	// HistoryExpired is a delete that a caller asked for with ExpireTimeRange, because
+	// it keeps samples only for a time, and that time ended. The samples were right.
+	HistoryExpired = cesium.HistoryExpired
 )
 
 // OnHistoryChange registers handler to receive every HistoryChange to channels stored

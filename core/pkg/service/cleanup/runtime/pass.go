@@ -436,7 +436,7 @@ func (s *Service) deleteChunk(
 		if err != nil {
 			return nil, err
 		}
-		err = s.cfg.Framer.DeleteTimeRange(ctx, keys, whole, keep...)
+		err = s.cfg.Framer.ExpireTimeRange(ctx, keys, whole, keep...)
 		if err == nil {
 			res.deleted += preview.Size
 			return keys, nil

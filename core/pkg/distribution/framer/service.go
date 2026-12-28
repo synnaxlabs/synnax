@@ -264,7 +264,28 @@ func (s *Service) DeleteTimeRange(
 	keys channel.Keys,
 	timeRanges ...telem.TimeRange,
 ) error {
-	return s.writer.NameHolder(s.deleter.DeleteTimeRange(ctx, keys, timeRanges...))
+	return s.deleteTimeRanges(ctx, s.deleter.DeleteTimeRange, keys, timeRanges)
+}
+
+// ExpireTimeRange deletes as DeleteTimeRange does, for a caller that keeps samples only
+// for a time, once that time ends. OnHistoryChange reports the delete as
+// HistoryExpired.
+func (s *Service) ExpireTimeRange(
+	ctx context.Context,
+	keys channel.Keys,
+	timeRanges ...telem.TimeRange,
+) error {
+	return s.deleteTimeRanges(ctx, s.deleter.ExpireTimeRange, keys, timeRanges)
+}
+
+// deleteTimeRanges deletes timeRanges in keys with del, a delete of the deleter.
+func (s *Service) deleteTimeRanges(
+	ctx context.Context,
+	del func(context.Context, channel.Keys, ...telem.TimeRange) error,
+	keys channel.Keys,
+	timeRanges []telem.TimeRange,
+) error {
+	return s.writer.NameHolder(del(ctx, keys, timeRanges...))
 }
 
 // PreviewDelete returns what a DeleteTimeRange of keys over each of timeRanges takes

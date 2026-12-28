@@ -143,6 +143,26 @@ var _ = Describe("Run", func() {
 			Expect(stored(ctx, ch)).To(Equal(from(28, 1)))
 		})
 
+	It("Should report what it deletes as expired", func(ctx SpecContext) {
+		ch := f.createChannel(ctx, nil, 40)
+		f.createChannel(ctx, nil, 100)
+		f.createRules(ctx, cleanup.Rule{
+			Target: new(ch.ResourceID()), Keep: new(30 * day),
+		})
+		changes := make(chan framer.HistoryChange, 100)
+		DeferCleanup(f.cfg.Framer.OnHistoryChange(
+			func(_ context.Context, c framer.HistoryChange) { changes <- c },
+		))
+		start()
+		advance(day)
+		Expect(stored(ctx, ch)).To(Equal(from(29, 1)))
+		Expect(changes).To(Receive(SatisfyAll(
+			HaveField("Key", ch.Key()),
+			HaveField("Kind", framer.HistoryExpired),
+		)))
+		Expect(changes).ToNot(Receive())
+	})
+
 	It("Should not wait longer for a new rule after a restart",
 		func(ctx SpecContext) {
 			ch := f.createChannel(ctx, nil, 40)

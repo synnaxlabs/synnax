@@ -217,6 +217,38 @@ var _ = Describe("Delete and the ranges in its bounds", func() {
 		Expect(samples(ctx, mine)).To(HaveLen(10))
 	})
 
+	It("Should report what a client deletes as deleted", func(ctx SpecContext) {
+		ch := written(ctx)
+		createRange(ctx, "kept", 4, 6)
+		var changes []svcframer.HistoryChange
+		DeferCleanup(framerSvc.OnHistoryChange(
+			func(_ context.Context, c svcframer.HistoryChange) {
+				changes = append(changes, c)
+			},
+		))
+		keys := channel.Keys{ch.Key()}
+		MustSucceed(apiSvc.Delete(
+			rootCtx(ctx),
+			apiframer.DeleteRequest{Keys: keys, Bounds: between(0, 2)},
+		))
+		MustSucceed(apiSvc.DeleteOutsideRanges(
+			rootCtx(ctx),
+			apiframer.DeleteRequest{Keys: keys, Bounds: between(2, 6)},
+		))
+		Expect(changes).To(Equal([]svcframer.HistoryChange{
+			{
+				Key:       ch.Key(),
+				TimeRange: between(0, 2),
+				Kind:      svcframer.HistoryDeleted,
+			},
+			{
+				Key:       ch.Key(),
+				TimeRange: between(2, 4),
+				Kind:      svcframer.HistoryDeleted,
+			},
+		}))
+	})
+
 	It("Should let records change while it deletes the times between ranges", func(
 		ctx SpecContext,
 	) {

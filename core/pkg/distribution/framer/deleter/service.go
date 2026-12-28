@@ -92,6 +92,30 @@ func (s *Service) DeleteTimeRange(
 	keys channel.Keys,
 	timeRanges ...telem.TimeRange,
 ) error {
+	return s.deleteTimeRanges(ctx, s.cfg.TS.DeleteTimeRange, keys, timeRanges)
+}
+
+// ExpireTimeRange deletes as DeleteTimeRange does, for a caller that keeps samples only
+// for a time, once that time ends, as cesium.DB.ExpireTimeRange does.
+func (s *Service) ExpireTimeRange(
+	ctx context.Context,
+	keys channel.Keys,
+	timeRanges ...telem.TimeRange,
+) error {
+	return s.deleteTimeRanges(ctx, s.cfg.TS.ExpireTimeRange, keys, timeRanges)
+}
+
+// deleteTimeRanges deletes timeRanges in keys with del, a delete of cesium.DB.
+func (s *Service) deleteTimeRanges(
+	ctx context.Context,
+	del func(
+		ctx context.Context,
+		keys, clocks []cesium.ChannelKey,
+		timeRanges ...telem.TimeRange,
+	) error,
+	keys channel.Keys,
+	timeRanges []telem.TimeRange,
+) error {
 	stored, err := s.stored(ctx, keys)
 	if err != nil {
 		return err
@@ -100,7 +124,7 @@ func (s *Service) DeleteTimeRange(
 	if err != nil {
 		return err
 	}
-	return s.cfg.TS.DeleteTimeRange(ctx, stored.Uint32(), clocks, timeRanges...)
+	return del(ctx, stored.Uint32(), clocks, timeRanges...)
 }
 
 // PreviewDelete returns what a DeleteTimeRange of keys over each of timeRanges takes

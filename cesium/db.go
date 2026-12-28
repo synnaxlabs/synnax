@@ -323,10 +323,15 @@ type (
 const (
 	// HistoryAdded is a write of samples before the newest data of the channel.
 	HistoryAdded = store.HistoryAdded
-	// HistoryDeleted is a delete that a caller of the DB asked for.
+	// HistoryDeleted is a delete that a caller of the DB asked for with
+	// DeleteTimeRange.
 	HistoryDeleted = store.HistoryDeleted
 	// HistoryLost is a loss of samples that no caller asked for, such as a failed sync.
 	HistoryLost = store.HistoryLost
+	// HistoryExpired is a delete that a caller of the DB asked for with
+	// ExpireTimeRange, because it keeps samples only for a time, and that time ended.
+	// The samples were right.
+	HistoryExpired = store.HistoryExpired
 )
 
 // OnHistoryChange registers handler to receive every HistoryChange. The DB calls
