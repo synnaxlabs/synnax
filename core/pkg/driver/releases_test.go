@@ -152,6 +152,27 @@ var _ = Describe("Releases", func() {
 		Expect(fetches.Load()).To(BeNumerically("<", requests))
 	})
 
+	It("Should end a download when it closes", func() {
+		publish(name, []byte("binary"))
+		started, answer := make(chan struct{}), make(chan struct{})
+		defer close(answer)
+		hold = func() {
+			close(started)
+			<-answer
+		}
+		// The source sends nothing, so only Close can end the download in time.
+		cfg.Source.StallTimeout = time.Minute
+		r := MustOpen(driver.OpenReleases(cfg))
+		code := make(chan int, 1)
+		go func() {
+			defer GinkgoRecover()
+			code <- get(r, name).Code
+		}()
+		Eventually(started).Should(BeClosed())
+		Expect(r.Close()).To(Succeed())
+		Eventually(code).Should(Receive(Equal(http.StatusBadGateway)))
+	})
+
 	DescribeTable(
 		"Should answer 404 without a download",
 		func(file string, change driver.ReleasesConfig) {
@@ -211,7 +232,7 @@ var _ = Describe("Releases", func() {
 					Expect(f.Close()).To(Succeed())
 				}
 			}()
-			src := driver.ReleaseFiles{
+			src := release.Files{
 				Binary: files[0], Ed25519: files[1], MLDSA: files[2],
 			}
 			file := MustSucceed(release.ParseName(filepath.Base(path)))
@@ -262,8 +283,10 @@ var _ = Describe("Releases", func() {
 			close(done)
 			readers.Wait()
 			Expect(readSet(cfg.Dirname)).To(ConsistOf(current))
-			Expect(MustSucceed(release.Check(cfg.Source, filepath.Join(set, name)))).
-				To(HaveField("Version", current))
+			for _, ext := range []string{"", release.Ed25519Ext, release.MLDSAExt} {
+				Expect(os.ReadFile(filepath.Clean(filepath.Join(set, name+ext)))).
+					To(Equal(published[name+ext]))
+			}
 		})
 
 		It("Should remove only temporary folders older than a day", func() {

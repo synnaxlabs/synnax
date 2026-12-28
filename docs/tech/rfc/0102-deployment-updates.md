@@ -363,9 +363,9 @@ manual update to a release with phase 10.
 13. **A failed version is not retried by itself**: A retry at each start was rejected.
     Restart policies would loop, and each pass would push a good backup out of the 3
     kept. snapd also skips a revision that it reverted.
-14. **The Core and Driver reuse the Console's signing key**: A key per product was
-    rejected. All the keys would live in the same CI secrets, so one leak would expose
-    all of them. The filename check in §3.5 stops one product's file from passing as
-    another's in the Core and Driver checks.
+14. **The Core and Driver share their signing keys**: The Console has its own. A key per
+    product was rejected. All the keys would live in the same CI secrets, so one leak
+    would expose all of them. The filename check in §3.5 stops one product's file from
+    passing as another's in the Core and Driver checks.
 15. **The Driver version is set at build time**: Reading it from the embedded binary was
     rejected; a Core built without the `driver` tag has no binary to read.

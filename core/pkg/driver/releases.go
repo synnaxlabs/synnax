@@ -11,7 +11,6 @@ package driver
 
 import (
 	"context"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -99,7 +98,7 @@ type Releases struct {
 	// ctx ends the downloads when the Releases close.
 	ctx    context.Context
 	cancel context.CancelFunc
-	// downloads lets the requests that wait for one file share one download.
+	// downloads lets the requests that wait for one platform share one download.
 	downloads singleflight.Group
 }
 
@@ -144,8 +143,7 @@ func (r *Releases) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	if err != nil {
-		r.cfg.L.Warn("failed to serve a Driver release",
-			zap.String("file", name), zap.Error(err))
+		r.cfg.L.Warn("failed to serve a Driver release", zap.Error(err))
 		// The route needs no login, so the answer does not show the error.
 		http.Error(w, "The Core could not get this file. Read its log for the cause.",
 			http.StatusBadGateway)
@@ -189,16 +187,20 @@ func (r *Releases) open(name string) (*os.File, error) {
 	}
 	// The requests share a failure too, so a Core with no internet answers all of them
 	// after one attempt.
-	if _, err, _ = r.downloads.Do(file.Name(), func() (any, error) {
-		return nil, r.download(file)
+	if _, err, _ = r.downloads.Do(string(file.Platform), func() (any, error) {
+		return nil, r.download(file.Platform)
 	}); err != nil {
 		return nil, err
 	}
 	return os.OpenInRoot(r.cfg.Dirname, path)
 }
 
-// download downloads the set of file, unless the folder already holds it.
-func (r *Releases) download(file release.File) error {
+// download downloads the set of the Core's own version for platform, unless the folder
+// already holds it.
+func (r *Releases) download(platform release.Platform) error {
+	file := release.File{
+		Product: release.Driver, Version: r.cfg.Version, Platform: platform,
+	}
 	_, err := os.Stat(filepath.Join(r.cfg.Dirname, setDir(file)))
 	if !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -209,55 +211,18 @@ func (r *Releases) download(file release.File) error {
 	})
 }
 
-// ReleaseFiles is the content of a Driver release file and of its two signature files.
-type ReleaseFiles struct {
-	// Binary is the release file.
-	Binary io.Reader
-	// Ed25519 is the Ed25519 signature file.
-	Ed25519 io.Reader
-	// MLDSA is the ML-DSA signature file.
-	MLDSA io.Reader
-}
-
-// AddRelease copies src, the files of file, to dirname, and checks the copy. The first
+// AddRelease copies src, the files of file, to dirname, and checks them. The first
 // files in dirname stay when it already holds the ones of file. It returns an error
 // that wraps release.ErrSignature when a signature does not match.
 func AddRelease(
 	cfg release.Config,
 	dirname string,
 	file release.File,
-	src ReleaseFiles,
+	src release.Files,
 ) error {
 	return place(dirname, file, func(dst string) error {
-		dir, err := os.OpenRoot(filepath.Dir(dst))
-		if err != nil {
-			return err
-		}
-		name := filepath.Base(dst)
-		if err = errors.Join(
-			copySynced(dir, name, src.Binary),
-			copySynced(dir, name+release.Ed25519Ext, src.Ed25519),
-			copySynced(dir, name+release.MLDSAExt, src.MLDSA),
-			dir.Close(),
-		); err != nil {
-			return err
-		}
-		// The check reads the copy, so nobody can change the files after it.
-		_, err = release.Check(cfg, dst)
-		return err
+		return release.Write(cfg, file, src, dst)
 	})
-}
-
-// copySynced copies src to a new file called name in dir, and waits for the disk.
-func copySynced(dir *os.Root, name string, src io.Reader) error {
-	out, err := dir.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_EXCL, fs.UserRW)
-	if err != nil {
-		return err
-	}
-	if _, err = io.Copy(out, src); err == nil {
-		err = out.Sync()
-	}
-	return errors.Combine(err, out.Close())
 }
 
 // setDir returns the folder of the binary of file and its signatures.
