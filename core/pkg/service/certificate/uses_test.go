@@ -128,20 +128,6 @@ var _ = Describe("Service", func() {
 				encodeKey(key),
 			)
 		}
-		// share makes a certificate named name use the secret of c.
-		share := func(
-			ctx SpecContext,
-			c certificate.Certificate,
-			name string,
-		) certificate.Certificate {
-			GinkgoHelper()
-			other := storedOf(c)
-			other.Key, other.Name = uuid.New(), name
-			shared := certificate.Certificate{Variant: other}
-			Expect(gorp.WrapWriter[certificate.Key, *certificate.Certificate](e.db).
-				Set(ctx, &shared)).To(Succeed())
-			return shared
-		}
 
 		It("Should return the secret that a create made for the private key", func(
 			ctx SpecContext,
@@ -173,7 +159,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			c := withKey(ctx, "Plant")
-			other := share(ctx, c, "Plant (1)")
+			other := e.share(ctx, c, "Plant (1)")
 			Expect(owned(ctx, c)).To(BeEmpty())
 			Expect(owned(ctx, other)).To(BeEmpty())
 			Expect(owned(ctx, c, other)).
