@@ -10,9 +10,14 @@
 package session_test
 
 import (
+	"context"
+	"sync/atomic"
+
 	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -36,11 +41,18 @@ var _ = Describe("Recorded data", func() {
 		ctx SpecContext,
 	) {
 		faulty := fstestutil.WrapFaultyFS(xfs.NewMem())
+		// The clocks have keys that name no channel.
+		var clocks atomic.Uint32
+		clocks.Store(1 << 19)
 		store := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
 			Dirname: "data",
 			Version: "0.0.0",
 			KVFS:    vfs.NewMem(),
 			TSFS:    faulty,
+			ClockKeys: func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
+				last := clocks.Add(uint32(n))
+				return lo.RangeFrom(last-uint32(n), n), nil
+			},
 		}))
 		StartRun(store.Run)
 		node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
@@ -55,6 +67,7 @@ var _ = Describe("Recorded data", func() {
 		w := MustSucceed(c.Framer.OpenWriter(ctx, framer.WriterConfig{
 			Keys:           channel.Keys{ch.Key()},
 			Start:          telem.Now(),
+			ArrivalTimed:   new(true),
 			ControlSubject: control.Subject{Name: "stand"},
 		}))
 		Expect(w.Write(frame.NewUnary(
