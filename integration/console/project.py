@@ -21,7 +21,7 @@ from console.base import ResourceClient
 from console.layout import LayoutClient
 
 # The file of the project in the directory of an export.
-PROJECT_FILE = os.path.join("projects", "*", "project.json")
+_PROJECT_FILE = os.path.join("projects", "*", "project.json")
 
 
 class ProjectClient(ResourceClient):
@@ -115,7 +115,7 @@ class ProjectClient(ResourceClient):
         name.
         """
         expected_name = os.path.basename(directory_path.rstrip(os.sep))
-        for path in glob.glob(os.path.join(directory_path, PROJECT_FILE)):
+        for path in glob.glob(os.path.join(directory_path, _PROJECT_FILE)):
             with open(path, encoding="utf-8") as f:
                 expected_name = json.load(f)["name"]
         self.layout.command_palette("Import project")
@@ -163,7 +163,7 @@ class ProjectClient(ResourceClient):
 
         :returns: the new path of the directory.
         """
-        [path] = glob.glob(os.path.join(export_dir, PROJECT_FILE))
+        [path] = glob.glob(os.path.join(export_dir, _PROJECT_FILE))
         with open(path, encoding="utf-8") as f:
             content = json.load(f)
         content["name"] = name
