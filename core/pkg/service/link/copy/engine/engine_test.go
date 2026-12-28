@@ -212,7 +212,7 @@ var _ = Describe("Engine", func() {
 		GinkgoHelper()
 		values := telem.NewSeries(seconds)
 		fr := svcframer.Frame{}.Append(
-			w.Clocks()[0],
+			w.Clocks()[keys[0]],
 			telem.NewSeriesSecondsTSV(lo.Map(
 				seconds,
 				func(s int64, _ int) telem.TimeStamp { return telem.TimeStamp(s) },
@@ -386,7 +386,7 @@ var _ = Describe("Engine", func() {
 		arrive(ctx, 10, 11)
 		By("Writing samples that no commit covers")
 		stamps := telem.NewSeriesSecondsTSV(12, 13)
-		fr := svcframer.Frame{}.Append(w.Clocks()[0], stamps)
+		fr := svcframer.Frame{}.Append(w.Clocks()[keys[0]], stamps)
 		for _, key := range keys {
 			fr = fr.Append(key, telem.NewSeriesV[int64](12, 13))
 		}
@@ -402,7 +402,9 @@ var _ = Describe("Engine", func() {
 	It("Should send no sample of a writer that only streams", func(ctx SpecContext) {
 		start(ctx)
 		w := open(ctx, svcframer.WriterModeStreamOnly)
-		fr := svcframer.Frame{}.Append(w.Clocks()[0], telem.NewSeriesSecondsTSV(10))
+		fr := svcframer.Frame{}.Append(
+			w.Clocks()[keys[0]], telem.NewSeriesSecondsTSV(10),
+		)
 		for _, key := range keys {
 			fr = fr.Append(key, telem.NewSeriesV[int64](10))
 		}
@@ -515,18 +517,16 @@ var _ = Describe("Engine", func() {
 	It("Should keep the samples that another writer there keeps out", func(
 		ctx SpecContext,
 	) {
-		e, _ := start(ctx)
-		w := open(ctx, svcframer.WriterModePersistStream)
-		write(w, 10, 11)
-		arrive(ctx, 10, 11)
+		// Of two writers with one authority, the one that opened first has control.
 		operator := MustSucceed(to.Framer.OpenWriter(
 			context.WithoutCancel(ctx),
 			svcframer.WriterConfig{
-				Keys:           copies,
-				ControlSubject: control.Subject{Key: "operator", Name: "Operator"},
-				Authorities:    []control.Authority{255},
+				Keys: copies, ControlSubject: control.Subject{Name: "Operator"},
 			},
 		))
+		e, _ := start(ctx)
+		w := open(ctx, svcframer.WriterModePersistStream)
+		write(w, 10, 11)
 		write(w, 12, 13)
 		Eventually(func() telem.TimeStamp { return e.State().Refused }).
 			ShouldNot(BeZero())

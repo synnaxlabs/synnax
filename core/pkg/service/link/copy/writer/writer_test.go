@@ -271,7 +271,7 @@ var _ = Describe("Writer", func() {
 		)
 		copies = other.CreateChannels(ctx, n)
 		for i := range many {
-			many[i] = channel.Key(i + 1)
+			many[i] = channel.Key(i + 1_001)
 			cfg.Copies[many[i]] = copyTo(copies[i], 1)
 			from[many[i]] = 10 * telem.SecondTS
 		}
@@ -319,17 +319,21 @@ var _ = Describe("Writer", func() {
 	It("Should give the spans that another writer kept out, and leave them free", func(
 		ctx SpecContext,
 	) {
-		w := open(ctx, 10)
-		Expect(w.Write(ctx, frame(clock, 4, 0, here, 10, 11))).To(Succeed())
-		commit(w)
 		operator := MustSucceed(other.Framer.OpenWriter(
 			context.WithoutCancel(ctx),
 			framer.WriterConfig{
 				Keys:           copies,
-				ControlSubject: control.Subject{Key: "operator", Name: "Operator"},
-				Authorities:    []control.Authority{255},
+				ControlSubject: control.Subject{Name: "Operator"},
+				Authorities:    []control.Authority{0},
 			},
 		))
+		w := open(ctx, 10)
+		Expect(w.Write(ctx, frame(clock, 4, 0, here, 10, 11))).To(Succeed())
+		commit(w)
+		// Of two writers with one authority, the one that opened first has control.
+		Expect(operator.SetAuthority(framer.WriterConfig{
+			Authorities: []control.Authority{control.AuthorityAbsolute},
+		})).To(Succeed())
 		Expect(w.Write(ctx, frame(clock, 4, 2, here, 12, 13))).To(Succeed())
 		commit(w)
 		Expect(refused).To(Equal([]late.Fill{span(1, 12, 13), span(2, 12, 13)}))
