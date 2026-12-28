@@ -186,7 +186,13 @@ export const { useUpdate: useCommand } = Flux.createUpdate<CommandParams>({
     const keys = commands.map(({ task }) => task);
     // Warm the cache so command listeners can update the tasks' statuses.
     await client.tasks.retrieve({ key: keys, includeStatus: true });
-    await client.tasks.executeCommand({ commands });
+    try {
+      await client.tasks.executeCommand({ commands });
+    } catch (e) {
+      // The user replaced the start, for example with a stop, so nothing failed.
+      if (task.StartSupersededError.matches(e)) return false;
+      throw e;
+    }
     return data;
   },
 });

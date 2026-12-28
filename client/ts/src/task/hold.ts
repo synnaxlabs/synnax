@@ -193,7 +193,13 @@ export class StartCall {
     const racks = [...new Set(this.starts.map((s) => s.rack))];
     if (racks.length === 0) return [];
     const { retrieveOwned, show } = this.holds.cfg;
-    const statuses = await retrieveOwned(racks.map((r) => rack.resourceID(r)));
+    const statuses = await retrieveOwned(racks.map((r) => rack.resourceID(r))).catch(
+      (e: unknown) => {
+        // The close of the client also fails the request, and says less.
+        this.throwIfDropped();
+        throw errors.fromUnknown(e);
+      },
+    );
     const owners = new Set(statuses.filter(isStarting).map(ownerOf));
     const starting = racks.filter((r) => owners.has(ownerKey(r)));
     this.starts

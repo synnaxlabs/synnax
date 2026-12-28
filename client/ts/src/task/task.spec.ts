@@ -2170,7 +2170,11 @@ describe("Task", async () => {
         const { r, t } = await createStartingTask();
         const other = await (
           await createRunningRack(sender)
-        ).createTask({ name: "other", config: {}, type: "pagerduty_alert" });
+        ).createTask({
+          name: `other-${id.create()}`,
+          config: {},
+          type: "pagerduty_alert",
+        });
         const commands = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
         onTestFinished(() => commands.close());
         const wait = sender.tasks.executeCommand({

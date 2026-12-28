@@ -117,8 +117,9 @@ export const Controls = ({
   };
 
   let shownStatus: status.Status | undefined = taskStatus;
-  // The start command goes out only after the config saves, which can take seconds.
-  if (configuring)
+  // The start command goes out only after the config saves, which can take seconds. A
+  // loading status tells more, such as that the start waits for the Driver.
+  if (configuring && taskStatus?.variant !== "loading")
     shownStatus = status.create({
       name: taskStatus?.name ?? "",
       variant: "loading",
