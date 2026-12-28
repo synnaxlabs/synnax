@@ -5888,6 +5888,7 @@ public:
     void reopen() {
         std::lock_guard lock(this->mu);
         this->closed = false;
+        this->codec = nullptr;
     }
 };
 

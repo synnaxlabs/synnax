@@ -14,6 +14,7 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/connection/versions.h"
 #include "client/cpp/framer/framer.h"
 #include "freighter/cpp/freighter.h"
 #include "freighter/cpp/testutil/testutil.h"
@@ -52,12 +53,16 @@ grpc::framer::IteratorResponse clocked(Codec &codec, const std::int64_t at) {
     return data(std::string(bytes.begin(), bytes.end()));
 }
 
-Client scripted_client(const std::shared_ptr<Script> &script) {
+Client scripted_client(
+    const std::shared_ptr<Script> &script,
+    std::shared_ptr<const connection::Versions> versions = nullptr
+) {
     return {
         nullptr,
         nullptr,
         freighter::testutil::scripted_client(script),
         channel::Client(),
+        std::move(versions),
     };
 }
 
@@ -114,6 +119,23 @@ TEST(IteratorStream, StopsAfterFrameThatDoesNotDecode) {
     EXPECT_EQ(script->requests.size(), sent);
     EXPECT_TRUE(iter.value.empty());
     ASSERT_OCCURRED_AS(iter.close(), x::errors::DECODE);
+}
+
+/// @brief it should name both versions in the error for a frame that does not decode.
+TEST(IteratorStream, AddsVersionsToAFrameThatDoesNotDecode) {
+    const auto script = std::make_shared<Script>();
+    script->responses.push_back(ack(true));
+    script->responses.push_back(data("\xFF"));
+    script->responses.push_back(ack(true));
+    const auto versions = std::make_shared<connection::Versions>("0.63.0");
+    versions->set_core("0.61.2");
+    const auto client = scripted_client(script, versions);
+    auto iter = ASSERT_NIL_P(client.open_iterator(CONFIG));
+    const auto [_, err] = iter.next();
+    ASSERT_TRUE(err.matches(x::errors::DECODE)) << err.message();
+    ASSERT_TRUE(
+        err.data().ends_with("(the Core is at 0.61.2 and this client is at 0.63.0)")
+    ) << err.data();
 }
 
 /// @brief it should keep the time of the clock that the read does not name from each

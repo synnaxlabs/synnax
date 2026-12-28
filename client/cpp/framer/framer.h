@@ -224,6 +224,15 @@ class Codec {
     [[nodiscard]] std::pair<x::telem::Frame, x::errors::Error>
     decode_buffer(const std::string &buffer);
 
+    /// @brief instantiates a dynamic codec that adds versions to the errors of
+    /// decode().
+    Codec(
+        channel::Client channel_client,
+        std::shared_ptr<const connection::Versions> versions
+    ):
+        channel_client(std::move(channel_client)), versions(std::move(versions)) {}
+
+    friend class Client;
     friend class Streamer;
     friend class Iterator;
 
@@ -240,13 +249,8 @@ public:
 
     /// @brief instantiates a dynamic codec that uses the provided function to look up
     /// the relevant channels when update() is called.
-    /// @param versions adds the versions of the Core and this client to the errors of
-    /// decode(). Null adds nothing.
-    explicit Codec(
-        channel::Client channel_client,
-        std::shared_ptr<const connection::Versions> versions = nullptr
-    ):
-        channel_client(std::move(channel_client)), versions(std::move(versions)) {}
+    explicit Codec(channel::Client channel_client):
+        channel_client(std::move(channel_client)) {}
 
     /// @brief updates the codec to use the given channels. An empty list leaves the
     /// codec unchanged. If the channels do not exist, the codec will return an
