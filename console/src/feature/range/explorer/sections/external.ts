@@ -8,10 +8,10 @@
 // included in the file licenses/APL.txt.
 
 export { CoreBar } from "@/feature/range/explorer/sections/CoreBar";
+export * from "@/feature/range/explorer/sections/grouping";
 export {
   CoreHeading,
   DayHeading,
   More,
 } from "@/feature/range/explorer/sections/Heading";
-export * from "@/feature/range/explorer/sections/grouping";
 export * from "@/feature/range/explorer/sections/sections";

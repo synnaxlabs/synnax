@@ -78,7 +78,7 @@ const place = (
   const sort = (keys: ranger.Key[]) =>
     keys
       .filter((key) => records.has(key))
-      .toSorted((a, b) => compareRanges(records.get(a)!, records.get(b)!));
+      .toSorted((a, b) => compareRanges(records.get(a), records.get(b)));
   children.forEach((keys, key) => children.set(key, sort(keys)));
   const matched = new Set(matches);
   return {

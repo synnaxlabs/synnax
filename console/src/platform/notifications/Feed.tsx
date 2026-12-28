@@ -51,7 +51,10 @@ const VISIBLE_CAP = 4;
 
 export const Feed = ({ notifications }: FeedProps): ReactElement => {
   const { statuses: all, silence, silenceAll } = Status.useNotifications();
-  const statuses = all.filter(({ key }) => !Origin.isStandIn(key));
+  const off = Origin.useCores().filter(({ state }) => state === "shut_down");
+  const statuses = all.filter(
+    ({ key, details }) => !Origin.isStandIn(key) && !off.some(Origin.isLinkOf(details)),
+  );
   const [expanded, setExpanded] = useState(false);
   const rendered = statuses.map((status) => ({
     status,

@@ -18,6 +18,7 @@ import { useState } from "react";
 import { TAB_TYPE } from "@/feature/status/explorer/external";
 import { List } from "@/feature/status/list";
 import { Label } from "@/platform/label";
+import { Origin } from "@/platform/origin";
 import type { Panel } from "@/platform/panel";
 import { Status } from "@/platform/status";
 import { View } from "@/platform/view";
@@ -46,11 +47,18 @@ const Internal = () => {
     name: "statuses",
     query: { where },
   });
+  const data = listProps.data.filter((key) => !Origin.isStandIn(key));
   const openCreate = Status.useCreateModal();
   const handleCreate = () => openCreate();
   const hasCreatePermission = Access.useCreateGranted(status.TYPE_RESOURCE_ID);
   return (
-    <View.Form type="status" {...listProps} onWhereChange={setWhere} itemHeight={40}>
+    <View.Form
+      type="status"
+      {...listProps}
+      data={data}
+      onWhereChange={setWhere}
+      itemHeight={40}
+    >
       <View.Toolbar properties={PROPERTIES}>
         {hasCreatePermission && (
           <Button.Button

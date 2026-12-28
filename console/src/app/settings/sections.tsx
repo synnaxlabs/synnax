@@ -70,6 +70,7 @@ const Certificates = (): ReactElement => {
 const About = (): ReactElement => (
   <>
     <Core.Settings />
+    <Core.Cores />
     <Version.Settings />
   </>
 );

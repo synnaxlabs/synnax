@@ -9,6 +9,7 @@
 
 export * from "@/feature/core/Badge";
 export * from "@/feature/core/commands";
+export * from "@/feature/core/Cores";
 export * from "@/feature/core/link";
 export * from "@/feature/core/SavingIndicator";
 export * from "@/feature/core/Service";

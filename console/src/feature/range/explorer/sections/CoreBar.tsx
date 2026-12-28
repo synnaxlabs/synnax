@@ -17,9 +17,8 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { State, variantOf } from "@/feature/range/explorer/sections/Heading";
 import { CSS } from "@/platform/css";
-import type { Origin } from "@/platform/origin";
+import { Origin } from "@/platform/origin";
 
 const PATH = deep.path<{ where?: ranger.Where }>();
 
@@ -48,9 +47,9 @@ export const CoreBar = ({ cores }: CoreBarProps): ReactElement => {
               set(PATH.where, only ? undefined : { and: [{ labels: [core.key] }] })
             }
           >
-            <Status.Indicator variant={variantOf(core)} />
+            <Status.Indicator variant={Origin.variantOf(core)} />
             {core.name}
-            <State core={core} quiet />
+            <Origin.State core={core} quiet />
           </Button.Toggle>
         );
       })}

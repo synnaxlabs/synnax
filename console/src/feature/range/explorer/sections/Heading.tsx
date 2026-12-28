@@ -11,16 +11,14 @@ import "@/feature/range/explorer/sections/Sections.css";
 
 import { Button } from "@synnaxlabs/lyra/button";
 import { Header } from "@synnaxlabs/lyra/header";
-import { useNow } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { TimeSpan } from "@synnaxlabs/x";
 import type { CSSProperties, ReactElement } from "react";
 
 import type { Section } from "@/feature/range/explorer/sections/sections";
-import { formatNewest, formatWhen } from "@/feature/range/explorer/sections/when";
 import { CSS } from "@/platform/css";
-import type { Origin } from "@/platform/origin";
+import { Origin } from "@/platform/origin";
+import { Version } from "@/platform/version";
 
 const B = "range-section";
 
@@ -53,42 +51,6 @@ export const DayHeading = ({
   </div>
 );
 
-const STATE_TEXT: Record<Origin.LinkState, string> = {
-  connected: "Connected",
-  disconnected: "Not connected",
-  shut_down: "Shut down",
-};
-
-export const useMinute = () => useNow((now) => now.add(TimeSpan.seconds(5)));
-
-export const variantOf = ({ problem, state }: Origin.Core): Status.Variant =>
-  problem?.variant ?? (state === "shut_down" ? "disabled" : "success");
-
-interface StateProps {
-  core: Origin.Core;
-  /** Says nothing about a Core that is on and has no problem. */
-  quiet?: boolean;
-}
-
-/** The worst problem of a Core and its start, or its state when it has none. */
-export const State = ({ core, quiet = false }: StateProps): ReactElement | null => {
-  const now = useMinute();
-  const { problem, state, since } = core;
-  if (problem != null)
-    return (
-      <Text.Text level="small" status={problem.variant} overflow="fade">
-        {problem.text} since {formatWhen(problem.since, now)}
-      </Text.Text>
-    );
-  if (state === "connected" && quiet) return null;
-  return (
-    <Text.Text level="small" color={9} overflow="fade">
-      {STATE_TEXT[state]}
-      {state === "shut_down" && ` since ${formatWhen(since, now)}`}
-    </Text.Text>
-  );
-};
-
 interface FactProps {
   name: string;
   value: string;
@@ -112,7 +74,7 @@ export const CoreHeading = ({
   translate,
   onOpenChange,
 }: CoreHeadingProps): ReactElement => {
-  const now = useMinute();
+  const now = Origin.useMinute();
   const [last] = ranges;
   return (
     <div className={CSS.B(B)} style={place(translate)}>
@@ -121,16 +83,23 @@ export const CoreHeading = ({
         open={open}
         onOpenChange={(next) => onOpenChange(key, next)}
       >
-        <Status.Indicator variant={variantOf(core)} />
+        <Status.Indicator variant={Origin.variantOf(core)} />
         <span className={CSS.BE(B, "name")}>{name}</span>
         <span className={CSS.BE(B, "state")}>
-          <State core={core} />
+          <Origin.State core={core} />
         </span>
+        {core.state !== "connected" && core.version != null && (
+          <Fact name="Version" value={Version.format(core.version)} />
+        )}
         <Fact
           name="Last range"
-          value={last == null ? "-" : formatWhen(last.timeRange.makeValid().start, now)}
+          value={
+            last == null
+              ? "-"
+              : Origin.formatWhen(last.timeRange.makeValid().start, now)
+          }
         />
-        <Fact name="Newest value" value={formatNewest(core.newest, now)} />
+        <Fact name="Newest value" value={Origin.formatNewest(core.newest, now)} />
       </Header.Group>
     </div>
   );

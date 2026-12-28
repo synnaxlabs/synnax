@@ -21,7 +21,7 @@ const PREFIX = "stand_";
 const stateKey = (name: string): status.Key => `${PREFIX}state/${name}`;
 const reportKey = (name: string): status.Key => `${PREFIX}report/${name}`;
 
-/** @returns whether the status is a stand-in, which shows on its Core and in no toast. */
+/** @returns whether the status is a stand-in. It shows on its Core and in no toast. */
 export const isStandIn = (key: status.Key): boolean => key.startsWith(PREFIX);
 
 const PARTS = ["stand_1", "stand_2", "bench"];
@@ -37,10 +37,19 @@ export interface Problem {
   since: TimeStamp;
 }
 
+/** When the disk of a Core fills up, at the pace of the last weeks. */
+export interface Disk {
+  full: TimeStamp;
+  /** The free and the whole size, and the pace, as text. */
+  size: string;
+}
+
 /** What this Core knows about another Core that copies its data to it. */
 export interface Core {
   key: label.Key;
   name: string;
+  /** The key of the link to the Core. */
+  link?: string;
   state: LinkState;
   /** Since when the Core has its link state. */
   since: TimeStamp;
@@ -49,17 +58,55 @@ export interface Core {
   problem?: Problem;
   /** The time of the newest value that was copied from the Core. */
   newest?: TimeStamp;
+  /** Known only while the Core is connected: it changes while nobody looks. */
+  disk?: Disk;
+  /** The time of the newest backup of the Core. */
+  backup?: TimeStamp;
 }
 
 interface StateDetails {
+  link?: string;
   state?: LinkState;
   version?: string;
 }
 
+/** @returns a test for the Core whose link has a status with the given details. */
+export const isLinkOf =
+  (details: unknown) =>
+  ({ link }: Core): boolean =>
+    link != null && (details as StateDetails | undefined)?.link === link;
+
 interface ReportDetails {
+  release?: string;
+  disk?: { full: string; size: string };
+  backup?: string;
   newest?: string | null;
   problem?: (Omit<Problem, "since"> & { since: string }) | null;
 }
+
+const stampOf = (value?: string | null): TimeStamp | undefined =>
+  value == null ? undefined : new TimeStamp(BigInt(value));
+
+const diskOf = ({ disk }: ReportDetails): Disk | undefined =>
+  disk && { ...disk, full: new TimeStamp(BigInt(disk.full)) };
+
+const HERE = "central";
+
+/** @returns this Core, with the same facts as the others. */
+export const useHere = (): Core | undefined => {
+  const { data: report } = Status.useResult({ key: reportKey(HERE) });
+  if (report == null) return undefined;
+  const details = (report.details ?? {}) as ReportDetails;
+  return {
+    key: HERE,
+    name: report.name,
+    state: "connected",
+    since: report.time,
+    version: details.release,
+    disk: diskOf(details),
+    backup: stampOf(details.backup),
+  };
+};
 
 const problemOf = (
   state: status.Status,
@@ -86,18 +133,20 @@ export const useCores = (): Core[] => {
     const found = labels.find(({ name }) => name === state?.name);
     if (state == null || found == null) return [];
     const report = statuses.find(({ key }) => key === reportKey(part));
-    const { state: link = "disconnected", version } = (state.details ??
-      {}) as StateDetails;
-    const { newest } = (report?.details ?? {}) as ReportDetails;
+    const details = (state.details ?? {}) as StateDetails;
+    const facts = (report?.details ?? {}) as ReportDetails;
     return [
       {
         key: found.key,
         name: found.name,
-        state: link,
+        link: details.link,
+        state: details.state ?? "disconnected",
         since: state.time,
-        version,
+        version: details.version,
         problem: problemOf(state, report),
-        newest: newest == null ? undefined : new TimeStamp(BigInt(newest)),
+        newest: stampOf(facts.newest),
+        disk: details.state === "connected" ? diskOf(facts) : undefined,
+        backup: stampOf(facts.backup),
       },
     ];
   });

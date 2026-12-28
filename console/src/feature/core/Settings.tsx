@@ -19,6 +19,7 @@ import type { ReactElement } from "react";
 import { Backup } from "@/feature/core/Backup";
 import { Connection } from "@/platform/connection";
 import { CSS } from "@/platform/css";
+import { Origin } from "@/platform/origin";
 import { Page } from "@/platform/page";
 import { Settings as PlatformSettings } from "@/platform/settings";
 import { Version } from "@/platform/version";
@@ -29,6 +30,9 @@ export const Settings = (): ReactElement | null => {
   const status = Synnax.useConnectionStatus();
   const { variant, details } = status;
   const core = Session.Core.useSelectSelected();
+  // The Core of the prototype is a build with no release, so its stand-in names one.
+  const here = Origin.useHere();
+  const version = here?.version ?? details.nodeVersion;
   if (core == null) return null;
   const address = url.formatAddress(core.host, core.port);
   return (
@@ -49,10 +53,10 @@ export const Settings = (): ReactElement | null => {
       <PlatformSettings.Entry label="Status">
         <Text.Text status={variant}>{Connection.label(status)}</Text.Text>
       </PlatformSettings.Entry>
-      {details.nodeVersion != null && (
+      {version != null && (
         <PlatformSettings.Entry label="Version">
           <Text.Text color={10} className={CSS.BE("core-settings", "value")}>
-            {Version.format(details.nodeVersion)}
+            {Version.format(version)}
           </Text.Text>
         </PlatformSettings.Entry>
       )}

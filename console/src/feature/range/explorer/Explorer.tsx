@@ -235,13 +235,22 @@ const Internal = (): ReactElement => {
       );
     const section = sections.find(({ key }) => key === Sections.sectionOf(itemKey));
     if (section == null) return null;
-    const shared = { key: itemKey, section, translate };
+    const shared = { section, translate };
     if (Sections.isMoreKey(itemKey))
-      return <Sections.More {...shared} onClick={() => showAll(section.key)} />;
+      return (
+        <Sections.More key={itemKey} {...shared} onClick={() => showAll(section.key)} />
+      );
     if (section.core == null)
-      return <Sections.DayHeading {...shared} onOpenChange={handleOpenChange} />;
+      return (
+        <Sections.DayHeading
+          key={itemKey}
+          {...shared}
+          onOpenChange={handleOpenChange}
+        />
+      );
     return (
       <Sections.CoreHeading
+        key={itemKey}
         {...shared}
         core={section.core}
         onOpenChange={handleOpenChange}

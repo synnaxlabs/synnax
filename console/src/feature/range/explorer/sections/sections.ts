@@ -143,7 +143,7 @@ const linesByRoot = (nodes: Tree.Node[]): Map<ranger.Key, string[]> => {
   return under;
 };
 
-/** @returns the day that the heading above each line names, for headings that name one. */
+/** @returns the day in the heading above each line, for headings that name a day. */
 export const daysOf = (
   sections: Section[],
   nodes: Tree.Node[],

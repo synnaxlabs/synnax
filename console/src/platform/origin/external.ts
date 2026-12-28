@@ -13,10 +13,12 @@ import { strings, unique } from "@synnaxlabs/x";
 
 export * from "@/platform/origin/cores";
 export * from "@/platform/origin/PrototypeSwitch";
+export * from "@/platform/origin/State";
+export * from "@/platform/origin/when";
 
-// Stand-in of the prototype for an origin field on ranges and channels. Until it exists,
-// a copied range has a label with one of these keys, and a copied channel sits in the
-// top folder with the name of that label.
+// Stand-in of the prototype for an origin field on ranges and channels. Until then, a
+// copied range has a label with one of these keys, and a copied channel sits in the top
+// folder with the name of that label.
 const PREFIX = "c0de0000-0000-4000-8000-";
 const KEYS: label.Key[] = [1, 2, 3].map((i) => PREFIX + String(i).padStart(12, "0"));
 
@@ -27,7 +29,7 @@ export const isKey = (key: label.Key): boolean => key.startsWith(PREFIX);
 export const useAll = (): label.Label[] =>
   Label.useResultMultiple({ keys: KEYS }).data ?? [];
 
-/** @returns the label of the Core that a range came from, or undefined for this Core. */
+/** @returns the label of the Core that a range came from, undefined for this Core. */
 export const ofRange = ({ labels }: ranger.Range): label.Key | undefined =>
   labels.find(isKey);
 
