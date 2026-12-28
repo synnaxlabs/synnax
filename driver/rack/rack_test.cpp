@@ -503,6 +503,33 @@ TEST_F(RackTest, KeepsTasksRunningWhenTheCoreIsOnANewMinor) {
     ASSERT_NIL(r.stop());
 }
 
+/// @brief it should not report that the Driver stopped to a Core that came back changed
+/// at the same address, even though that Core answers.
+TEST_F(RackTest, HoldsTheStoppedStatusAfterALostCore) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("held stop rack"));
+    CorePipe pipe(test_client_config().port);
+    auto args = piped_args(client, rack, pipe);
+    std::atomic compatible = true;
+    Rack r(FAST_RETRY, [&](const std::string &) { return compatible.load(); });
+    r.start(args, [] {});
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(running(client, rack), TIMEOUT, INTERVAL);
+    pipe.pause();
+    compatible = false;
+    pipe.resume();
+    // The rack reached the Core again and found that it changed.
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        rack_message(client, rack),
+        NEEDS_UPDATE_MSG,
+        TIMEOUT,
+        INTERVAL
+    );
+    EXPECT_LT(time_stop(r), STOP_LIMIT);
+    const auto message = rack_message(client, rack);
+    EXPECT_FALSE(message.empty());
+    EXPECT_NE(message, "Driver stopped");
+}
+
 /// @brief it should wait out an interrupted error only while it reconnects.
 TEST_F(RackTest, WaitsOutAnInterruptedErrorOnlyWhileReconnecting) {
     ASSERT_TRUE(waits_out(freighter::UNREACHABLE, false));
