@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-# cspell:words clcerts enddate nokeys noout passin
+# cspell:words clcerts enddate nameopt nokeys noout passin
 
 """Fails when a macOS signing certificate expires within WARN, has expired, or cannot
 be read.
