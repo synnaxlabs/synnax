@@ -168,12 +168,14 @@ func (s *Service) Lift(
 	if err != nil {
 		return imex.Envelope{}, err
 	}
+	decoded, err := store.Decode(ctx, env.Version, body, env.DecodeOptions()...)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
 	lifted := imex.Envelope{
 		Version: store.Format().Version, Type: env.Type, Name: env.Name,
 	}
-	if err = store.Lift(
-		ctx, env.Version, body, &lifted, env.DecodeOptions()...,
-	); err != nil {
+	if err = decoded.Encode(&lifted); err != nil {
 		return imex.Envelope{}, err
 	}
 	return lifted, nil
