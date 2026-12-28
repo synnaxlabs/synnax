@@ -130,7 +130,14 @@ func (w *unitApply) writeCalculations(m *matcher) error {
 	if err := w.cfg.Calculation.NewWriter(w.tx).Delete(w.ctx, gone...); err != nil {
 		return err
 	}
-	readers, err := w.cfg.Calculation.Dependents(w.ctx, w.tx, wrote...)
+	// A write can change a channel at any time, so no lookup of a sample is needed.
+	changed := lo.SliceToMap(
+		wrote,
+		func(key channel.Key) (channel.Key, telem.TimeRange) {
+			return key, telem.TimeRangeMax
+		},
+	)
+	readers, err := w.cfg.Calculation.Dependents(w.ctx, w.tx, changed, nil)
 	if err != nil {
 		return err
 	}
@@ -142,7 +149,7 @@ func (w *unitApply) writeCalculations(m *matcher) error {
 		if err != nil {
 			return err
 		}
-		if readers.Contains(key) {
+		if _, ok := readers[key]; ok {
 			add(c)
 		}
 	}

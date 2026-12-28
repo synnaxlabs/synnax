@@ -253,6 +253,78 @@ func validateKeyTypes(c *analysisCtx, types []resolution.Type) {
 	}
 }
 
+// validateSensitive errors on a @sensitive that is not on a field, where no generator
+// reads it, on one with an argument, and on the retired @ts sensitive and its
+// no_sensitive form.
+func validateSensitive(table *resolution.Table, diag *diagnostics.Files) {
+	report := func(t resolution.Type, name, problem string) {
+		diag.Report(
+			t.Namespace+".oracle",
+			diagnostics.Errorf(nil, "%s has %s", name, problem),
+		)
+	}
+	refuseRetired := func(
+		t resolution.Type, name string, domains map[string]resolution.Domain,
+	) {
+		if problem := retiredSensitive(domains["ts"]); problem != "" {
+			report(t, name, problem)
+		}
+	}
+	refuse := func(
+		t resolution.Type, name string, domains map[string]resolution.Domain,
+	) {
+		refuseRetired(t, name, domains)
+		if _, ok := domains["sensitive"]; ok {
+			report(t, name, "@sensitive, which goes on the fields that hold a secret")
+		}
+	}
+	for _, t := range table.Types {
+		refuse(t, t.QualifiedName, t.Domains)
+		switch form := t.Form.(type) {
+		case resolution.UnionForm:
+			for _, v := range form.Variants {
+				refuse(t, t.QualifiedName+"."+v.Name, v.Domains)
+			}
+		case resolution.EnumForm:
+			members := form.Values
+			if len(form.Extends) > 0 || form.Narrows() {
+				members = form.Declared
+			}
+			for _, v := range members {
+				refuse(t, t.QualifiedName+"."+v.Name, v.Domains)
+			}
+		}
+		for _, a := range t.Actions() {
+			refuse(t, t.QualifiedName+"."+a.Name, a.Domains)
+		}
+	}
+	for _, t := range ruleOwners(table) {
+		form, ok := t.Form.(resolution.StructForm)
+		if !ok {
+			continue
+		}
+		for _, f := range form.Fields {
+			name := t.QualifiedName + "." + f.Name
+			refuseRetired(t, name, f.Domains)
+			if len(f.Domains["sensitive"].Expressions) > 0 {
+				report(t, name, "@sensitive, which takes no argument")
+			}
+		}
+	}
+}
+
+// retiredSensitive names the retired mark in the @ts domain ts and the mark that
+// replaces it, or returns "" when ts has none.
+func retiredSensitive(ts resolution.Domain) string {
+	if _, ok := ts.Expressions.Find("sensitive"); ok {
+		return "the retired @ts sensitive; write @sensitive on the field"
+	}
+	if _, ok := ts.Expressions.Find("no_sensitive"); ok {
+		return "the retired @ts no_sensitive; write -@sensitive on the field"
+	}
+	return ""
+}
+
 // validateDeadOutputs errors when a file declares a language output that nothing uses:
 // every type omits the language and none is hand-written.
 func validateDeadOutputs(c *analysisCtx, types []resolution.Type) {

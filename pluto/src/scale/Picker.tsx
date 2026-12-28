@@ -25,7 +25,7 @@ export interface PickerProps {
   /** Creates a scale with the search text as its name, which can be empty. */
   onCreate: (name: string) => void;
   /** The unit of the input that the scale is for, or empty when nobody knows it. */
-  inputUnit?: string;
+  rawUnit?: string;
   /** Shows the scale without letting the user change it. */
   preview?: boolean;
 }
@@ -35,7 +35,7 @@ export const Picker = ({
   value,
   onChange,
   onCreate,
-  inputUnit,
+  rawUnit,
   preview,
 }: PickerProps): ReactElement => {
   const canCreate = Access.useCreateGranted(scale.TYPE_RESOURCE_ID);
@@ -64,7 +64,7 @@ export const Picker = ({
       }
       allowNone
       footer={footer}
-      inputUnit={inputUnit}
+      rawUnit={rawUnit}
       triggerProps={{ placeholder: "No scale", "aria-label": "Library scale" }}
       preview={preview}
       grow

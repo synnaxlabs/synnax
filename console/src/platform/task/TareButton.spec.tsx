@@ -9,12 +9,18 @@
 
 import type { task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Task } from "@/platform/task";
-import { awaitTare, renderInTaskFormWithClient } from "@/platform/task/testutil";
+import {
+  answerNextCommand,
+  awaitTare,
+  renderInTaskFormWithClient,
+} from "@/platform/task/testutil";
+import { CaptureStatuses } from "@/testutil";
 
 const client = createTestClient();
 const rack = await client.racks.create({ name: uniqueName("rack") });
@@ -42,6 +48,36 @@ describe("TareButton", () => {
       fireEvent.click(await screen.findByRole("button"));
     });
     expect(args).toEqual({ keys: [FLOAT] });
+  });
+
+  it("should show why the Driver refused the tare", async () => {
+    const tsk = await rack.createTask({
+      name: uniqueName("tsk"),
+      type: "opc_read",
+      config: {},
+    });
+    const description = "The task stopped before load had a value to tare.";
+    const { answered } = await answerNextCommand(client, tsk, {
+      type: "tare",
+      variant: "error",
+      message: "Failed to tare",
+      description,
+    });
+    let statuses: Status.NotificationSpec[] = [];
+    await renderInTaskFormWithClient(
+      <>
+        <Task.TareButton channel={FLOAT} />
+        <CaptureStatuses onStatuses={(next) => (statuses = next)} />
+      </>,
+      { client, values: { key: tsk.key, status: { details: { running: true } } } },
+    );
+    fireEvent.click(await screen.findByRole("button"));
+    await answered;
+    await waitFor(() =>
+      expect(statuses).toContainEqual(
+        expect.objectContaining({ message: "Failed to tare", description }),
+      ),
+    );
   });
 
   it("should be disabled while the task is stopped", async () => {
