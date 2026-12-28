@@ -734,6 +734,23 @@ var _ = Describe("Service", func() {
 			Expect(disable(ctx, key)).To(BeFalse())
 		})
 
+		It("Should turn off the auto start of a record that the rules refuse", func(
+			ctx SpecContext,
+		) {
+			c := arctask.Config{ArcKey: uuid.New(), Performance: "retired"}
+			key := uuid.New()
+			c.SetKey(key)
+			c.AutoStart = true
+			Expect(c.Validate()).To(MatchError(validate.ErrValidation))
+			Expect(gorp.WrapWriter[uuid.UUID, *arctask.Config](db).Set(ctx, &c)).
+				To(Succeed())
+			Expect(disable(ctx, key)).To(BeTrue())
+			Expect(svc.Read(ctx, db, key)).To(SatisfyAll(
+				HaveKeyWithValue("auto_start", false),
+				HaveKeyWithValue("performance", "retired"),
+			))
+		})
+
 		It("Should return not found for a missing record", func(ctx SpecContext) {
 			Expect(disable(ctx, uuid.New())).Error().To(MatchError(query.ErrNotFound))
 		})

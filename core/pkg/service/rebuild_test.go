@@ -11,26 +11,21 @@ package service_test
 
 import (
 	"context"
-	"reflect"
 	"slices"
-	"strings"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/types"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("First start of a rebuilt Core", func() {
@@ -49,55 +44,38 @@ var _ = Describe("First start of a rebuilt Core", func() {
 		f(l)
 	}
 
-	// stores returns the config stores of each service of l, by task type.
-	stores := func(l *service.Layer) map[string]config.Store {
+	// create creates a task of type typ, with typ as its name.
+	create := func(
+		ctx context.Context,
+		l *service.Layer,
+		typ string,
+		cfg msgpack.EncodedJSON,
+	) task.Task {
 		GinkgoHelper()
-		found := make(map[string]config.Store)
-		for _, field := range reflect.ValueOf(l).Elem().Fields() {
-			if !field.CanInterface() {
-				continue
-			}
-			svc, ok := field.Interface().(interface{ Stores() []config.Store })
-			if !ok {
-				continue
-			}
-			for _, s := range svc.Stores() {
-				found[s.Type()] = s
-			}
-		}
-		Expect(found).To(HaveKey("ni_analog_read"))
-		return found
+		t := task.Task{Name: typ, Type: typ, Config: cfg}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.Task.NewWriter(tx).Create(ctx, &t)
+		})).To(Succeed())
+		return t
 	}
 
-	// create stores a task named after the type of store, as a Core with older rules
-	// could, and returns its key. The config holds only an auto start.
-	create := func(ctx context.Context, store config.Store) task.Key {
+	createModbusRead := func(ctx context.Context, l *service.Layer) task.Task {
 		GinkgoHelper()
-		key := uuid.New()
-		Expect(gorp.WrapWriter[task.Key, *task.Task](node.DB).Set(ctx, &task.Task{
-			Key:  key,
-			Name: store.Type(),
-			Type: store.Type(),
-		})).To(Succeed())
-		// The type of the record is only in the type of the store. No list by hand can
-		// then miss a new kind of task.
-		cfg := MustBeOK(reflect.TypeOf(store).Elem().FieldByName("cfg"))
-		setKey := MustBeOK(cfg.Type.FieldByName("SetEntryKey"))
-		record := reflect.New(setKey.Type.In(0).Elem())
-		record.Elem().FieldByName("Key").Set(reflect.ValueOf(key))
-		if start := record.Elem().FieldByName("AutoStart"); start.IsValid() {
-			start.SetBool(true)
-		}
-		name := record.Type().Elem().Name()
-		if custom, ok := record.Interface().(types.CustomTypeName); ok {
-			name = custom.CustomTypeName()
-		}
-		Expect(node.DB.Set(
-			ctx,
-			append([]byte("gorp."+name), key[:]...),
-			MustSucceed(node.DB.Encode(record.Interface())),
-		)).To(Succeed())
-		return key
+		return create(ctx, l, "modbus_read", msgpack.EncodedJSON{"auto_start": true})
+	}
+
+	retrieve := func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		l *service.Layer,
+		key task.Key,
+	) (t task.Task) {
+		GinkgoHelper()
+		Expect(l.Task.NewRetrieve().
+			Where(task.MatchKeys(key)).
+			Entry(&t).
+			Exec(ctx, snap)).To(Succeed())
+		return t
 	}
 
 	reports := func(ctx context.Context, l *service.Layer) []status.Status[any] {
@@ -121,66 +99,71 @@ var _ = Describe("First start of a rebuilt Core", func() {
 		return true
 	}
 
-	It("Should turn off the auto start of each kind of task", func(ctx SpecContext) {
-		keys := make(map[string]task.Key)
-		var starts []string
+	It("Should turn off the auto start of tasks of several types", func(
+		ctx SpecContext,
+	) {
+		var starts []task.Task
+		var scan task.Task
 		inLayer(ctx, func(l *service.Layer) {
-			for taskType, store := range stores(l) {
-				key := create(ctx, store)
-				keys[taskType] = key
-				if MustSucceed(store.Read(ctx, node.DB, key))["auto_start"] == true {
-					starts = append(starts, taskType)
-				}
+			a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+				Name:   "automation",
+				Source: arc.Source{Variant: arc.TextSource{}},
+			}}}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return l.Arc.NewWriter(tx).Create(ctx, &a)
+			})).To(Succeed())
+			starts = []task.Task{
+				create(ctx, l, "arc", msgpack.EncodedJSON{
+					"arc_key":    a.Base().Key.String(),
+					"auto_start": true,
+				}),
+				createModbusRead(ctx, l),
+				create(ctx, l, "ni_analog_read", msgpack.EncodedJSON{
+					"auto_start": true,
+				}),
 			}
-			// The rules of today refuse a config with no more than an auto start.
-			store := stores(l)["ni_analog_read"]
-			Expect(store.Prepare(
-				ctx,
-				node.DB,
-				uuid.New(),
-				"ni_analog_read",
-				msgpack.EncodedJSON{"auto_start": true},
-			)).Error().To(MatchError(validate.ErrValidation))
+			scan = create(ctx, l, "modbus_scan", msgpack.EncodedJSON{"rate": 1})
 		})
-		slices.Sort(starts)
-		Expect(starts).To(ContainElements("arc", "modbus_read", "ni_analog_read"))
 		Expect(node.DB.Set(ctx, rebuiltKey, []byte{})).To(Succeed())
 
+		hashes := make(map[task.Key]string)
 		inLayer(ctx, func(l *service.Layer) {
-			for taskType, store := range stores(l) {
-				Expect(store.Read(ctx, node.DB, keys[taskType])).
-					ToNot(HaveKeyWithValue("auto_start", true), taskType)
-				var t task.Task
-				Expect(l.Task.NewRetrieve().
-					Where(task.MatchKeys(keys[taskType])).
-					Entry(&t).
-					Exec(ctx, node.DB)).To(Succeed())
-				Expect(t.ConfigHash).To(
-					Equal(MustSucceed(store.Hash(ctx, node.DB, t.Key))),
-					taskType,
-				)
+			for _, created := range starts {
+				t := retrieve(ctx, node.DB, l, created.Key)
+				Expect(t.Config).To(HaveKeyWithValue("auto_start", false), t.Type)
+				Expect(t.ConfigHash).ToNot(Equal(created.ConfigHash), t.Type)
+				hashes[t.Key] = t.ConfigHash
 			}
-			found := reports(ctx, l)
-			Expect(found).To(HaveLen(1))
-			Expect(found[0].Variant).To(Equal(status.VariantWarning))
-			Expect(found[0].Description).
-				To(ContainSubstring(strings.Join(starts, ", ")))
+			t := retrieve(ctx, node.DB, l, scan.Key)
+			Expect(t.Config).To(Equal(scan.Config))
+			Expect(t.ConfigHash).To(Equal(scan.ConfigHash))
+			Expect(reports(ctx, l)).To(ConsistOf(SatisfyAll(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Description", ContainSubstring(
+					"a person: arc, modbus_read, ni_analog_read.",
+				)),
+			)))
 		})
 		Expect(marked()).To(BeFalse())
+
+		By("Keeping the hashes at the next start, which syncs them with the configs")
+		inLayer(ctx, func(l *service.Layer) {
+			for key, hash := range hashes {
+				Expect(retrieve(ctx, node.DB, l, key).ConfigHash).To(Equal(hash))
+			}
+		})
 	})
 
 	It("Should keep one status when a rebuilt Core is rebuilt again", func(
 		ctx SpecContext,
 	) {
-		inLayer(ctx, func(l *service.Layer) {
-			create(ctx, stores(l)["modbus_read"])
-		})
+		inLayer(ctx, func(l *service.Layer) { createModbusRead(ctx, l) })
 		Expect(node.DB.Set(ctx, rebuiltKey, []byte{})).To(Succeed())
 		inLayer(ctx, func(l *service.Layer) {
 			Expect(reports(ctx, l)).To(ConsistOf(
-				HaveField("Description", ContainSubstring("modbus_read")),
+				HaveField("Description", ContainSubstring("a person: modbus_read.")),
 			))
-			create(ctx, stores(l)["ni_analog_read"])
+			create(ctx, l, "ni_analog_read", msgpack.EncodedJSON{"auto_start": true})
 		})
 		Expect(node.DB.Set(ctx, rebuiltKey, []byte{})).To(Succeed())
 		inLayer(ctx, func(l *service.Layer) {
@@ -194,13 +177,11 @@ var _ = Describe("First start of a rebuilt Core", func() {
 		ctx SpecContext,
 	) {
 		var key task.Key
-		inLayer(ctx, func(l *service.Layer) {
-			key = create(ctx, stores(l)["modbus_read"])
-		})
+		inLayer(ctx, func(l *service.Layer) { key = createModbusRead(ctx, l).Key })
 		Expect(node.DB.Set(ctx, rebuiltKey, []byte{})).To(Succeed())
 		for range 2 {
 			inLayer(ctx, func(l *service.Layer) {
-				Expect(stores(l)["modbus_read"].Read(ctx, node.DB, key)).
+				Expect(retrieve(ctx, node.DB, l, key).Config).
 					To(HaveKeyWithValue("auto_start", false))
 				Expect(reports(ctx, l)).To(HaveLen(1))
 			})
@@ -215,11 +196,9 @@ var _ = Describe("First start of a rebuilt Core", func() {
 		inLayer(ctx, func(l *service.Layer) { Expect(reports(ctx, l)).To(BeEmpty()) })
 		Expect(marked()).To(BeFalse())
 		var key task.Key
+		inLayer(ctx, func(l *service.Layer) { key = createModbusRead(ctx, l).Key })
 		inLayer(ctx, func(l *service.Layer) {
-			key = create(ctx, stores(l)["modbus_read"])
-		})
-		inLayer(ctx, func(l *service.Layer) {
-			Expect(stores(l)["modbus_read"].Read(ctx, node.DB, key)).
+			Expect(retrieve(ctx, node.DB, l, key).Config).
 				To(HaveKeyWithValue("auto_start", true))
 			Expect(reports(ctx, l)).To(BeEmpty())
 		})
@@ -230,15 +209,16 @@ var _ = Describe("First start of a rebuilt Core", func() {
 	) {
 		stopped := errors.New("stopped")
 		inLayer(ctx, func(l *service.Layer) {
-			key := create(ctx, stores(l)["modbus_read"])
+			created := createModbusRead(ctx, l)
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				Expect(l.Task.DisableAutoStarts(ctx, tx)).To(Succeed())
-				Expect(stores(l)["modbus_read"].Read(ctx, tx, key)).
+				Expect(retrieve(ctx, tx, l, created.Key).Config).
 					To(HaveKeyWithValue("auto_start", false))
 				return stopped
 			})).To(MatchError(stopped))
-			Expect(stores(l)["modbus_read"].Read(ctx, node.DB, key)).
-				To(HaveKeyWithValue("auto_start", true))
+			t := retrieve(ctx, node.DB, l, created.Key)
+			Expect(t.Config).To(HaveKeyWithValue("auto_start", true))
+			Expect(t.ConfigHash).To(Equal(created.ConfigHash))
 			Expect(reports(ctx, l)).To(BeEmpty())
 		})
 	})
