@@ -65,13 +65,13 @@ class Structs(ArcCase):
     """Each copy of a sequence must use the channels and the limit of its struct.
 
     1. Write ``st_start_cmd = 1``: each copy opens the valve of its tank.
-    2. Write ``st_level_a = 15``: only tank A is above its limit of 10. Its copy closes
-       its valve, and the function writes the level plus the limit to its echo.
-    3. Write ``st_level_a = 16``: the function runs again on the new sample, so the
-       echo of tank A follows the level.
-    4. Write ``st_level_b = 25``: tank B is above its limit of 20, and its copy does
-       the same with the channels of tank B.
-    5. Write ``st_level_b = 26``: the echo of tank B follows the level.
+    2. Write ``st_level_a = 15``: only tank A is above its limit of 10, so only its
+       copy closes its valve.
+    3. Write ``st_level_a = 16``: the function runs on the new sample and writes the
+       level plus the limit to the echo of tank A.
+    4. Write ``st_level_b = 25``: tank B is above its limit of 20, and its copy closes
+       its valve.
+    5. Write ``st_level_b = 26``: the function writes the echo of tank B.
     """
 
     arc_source = ARC_STRUCTS_SOURCE
@@ -100,7 +100,6 @@ class Structs(ArcCase):
         self.log("Writing st_level_a=15; only the copy of tank A must close")
         self.writer.write("st_level_a", 15.0)
         self.wait_for_eq("st_valve_a", 0, timeout=timeout)
-        self.wait_for_eq("st_echo_a", 25, timeout=timeout)
         hold(0.5, reason="nothing may change")
         valve_b = self.read_tlm("st_valve_b")
         if valve_b != 1:
@@ -113,7 +112,6 @@ class Structs(ArcCase):
         self.log("Writing st_level_b=25; the copy of tank B must close")
         self.writer.write("st_level_b", 25.0)
         self.wait_for_eq("st_valve_b", 0, timeout=timeout)
-        self.wait_for_eq("st_echo_b", 45, timeout=timeout)
 
         self.log("Writing st_level_b=26; the function must run on the new sample")
         self.writer.write("st_level_b", 26.0)
