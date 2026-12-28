@@ -475,7 +475,8 @@ var _ = Describe("Writer Behavior", func() {
 								stamps[i] = telem.TimeStamp(second + i)
 							}
 							return values(
-								v...).Append(idx, telem.NewSeriesSecondsTSV(stamps...))
+								v...,
+							).Append(idx, telem.NewSeriesSecondsTSV(stamps...))
 						}
 						// stamp writes a session of idx alone, and returns the
 						// alignment of its start.
@@ -547,12 +548,17 @@ var _ = Describe("Writer Behavior", func() {
 									).To(Equal(extended.AddSamples(uint32(1 + i))))
 									Expect(at).To(BeNumerically(">", last))
 									last = at
+									mustCommit(ctx, w)
 									Expect(w.Close(ctx)).To(Succeed())
 								}
 								w = openFrom(ctx, db, idx, 30, chs, idx, d1, d2)
 								next := write(w, stampedFrom(30, 9, 10))
 								Expect(next).To(BeNumerically(">", last))
 								Expect(w.Close(ctx)).To(Succeed())
+								Expect(readValues[int64](ctx, db, d1)).
+									To(Equal([]int64{1, 2, 0, 1, 2, 3}))
+								Expect(readValues[float32](ctx, db, d2)).
+									To(Equal([]float32{1, 2, 0, 1, 2, 3}))
 							},
 							Entry(
 								"when the index goes on with its stretch",
