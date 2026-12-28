@@ -18,22 +18,49 @@ config_setting(
 )
 
 cc_library(
+    name = "common",
+    srcs = ["common.cpp"],
+    hdrs = ["common.h"],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        "//x/cpp/errors",
+        "@abseil-cpp//absl/log",
+    ],
+)
+
+cc_library(
+    name = "handoff",
+    srcs = ["handoff.cpp"],
+    hdrs = ["handoff.h"],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    visibility = ["//visibility:public"],
+    deps = [
+        ":common",
+        "//driver/update",
+        "//x/cpp/breaker",
+        "//x/cpp/errors",
+        "//x/cpp/uuid",
+        "@abseil-cpp//absl/log",
+    ],
+)
+
+cc_library(
     name = "daemon",
     srcs = select({
         ":nilinuxrt": [
-            "common.cpp",
-            "common.h",
             "daemon_nilinuxrt.cpp",
             "init_script.h",
         ],
         "@platforms//os:linux": [
-            "common.cpp",
-            "common.h",
             "daemon_linux.cpp",
         ],
         "@platforms//os:macos": [
-            "common.cpp",
-            "common.h",
             "daemon_darwin.cpp",
         ],
         "@platforms//os:windows": ["daemon_windows.cpp"],
@@ -54,7 +81,10 @@ cc_library(
         "//x/cpp/shutdown",
         "//x/cpp/thread",
         "@abseil-cpp//absl/log",
-    ],
+    ] + select({
+        "@platforms//os:windows": [],
+        "//conditions:default": [":common"],
+    }),
 )
 
 # Exercises the systemd sd_notify protocol, so it only runs where daemon_linux.cpp is
@@ -77,16 +107,13 @@ cc_test(
 cc_test(
     name = "common_test",
     size = "small",
-    srcs = [
-        "common.h",
-        "common_test.cpp",
-    ],
+    srcs = ["common_test.cpp"],
     target_compatible_with = select({
         "@platforms//os:windows": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
     deps = [
-        ":daemon",
+        ":common",
         "//x/cpp/errors",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
@@ -105,4 +132,20 @@ cc_test(
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = ["@googletest//:gtest_main"],
+)
+
+cc_test(
+    name = "handoff_test",
+    size = "small",
+    srcs = ["handoff_test.cpp"],
+    data = ["//driver/update:testdata"],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        ":handoff",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
 )
