@@ -24,8 +24,9 @@ import (
 	xnet "github.com/synnaxlabs/x/net"
 )
 
-// PortInUseError is the error of a Serve that cannot bind a port because another
-// program holds it.
+// PortInUseError is the error of an Open that cannot bind a port because another
+// program
+// holds it.
 type PortInUseError struct {
 	cause error
 	// Program is the name of the program that holds the port. It is empty when the Core
@@ -260,7 +261,7 @@ func findTaken(ctx context.Context, listeners ...Listener) ([]bool, error) {
 	return taken, nil
 }
 
-// CheckPort binds the port of the Listener and lets it go, to tell whether Serve can
+// CheckPort binds the port of the Listener and lets it go, to tell whether Open can
 // bind it now. It returns a *PortInUseError when another program holds the port.
 func (l Listener) CheckPort(ctx context.Context) error {
 	taken, err := findTaken(ctx, l)

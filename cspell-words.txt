@@ -1,10 +1,3 @@
-DWMWA
-DWMWCP
-DWMWINDOWATTRIBUTE
-FTDI
-ICONSTOP
-IDOK
-PLUGINSDIR
 absl
 acontext
 actiongraph
@@ -273,6 +266,9 @@ dsamples
 dsymutil
 dtestutil
 dwfvabp
+DWMWA
+DWMWCP
+DWMWINDOWATTRIBUTE
 ecat
 ecrt
 eeprom
@@ -332,6 +328,7 @@ fromdate
 fset
 fspath
 fstestutil
+FTDI
 funlen
 furb
 fuzztime
@@ -425,7 +422,9 @@ httpv
 icds
 icdtestutil
 icdv
+ICONSTOP
 idents
+IDOK
 iepe
 imager
 imds
@@ -663,6 +662,7 @@ pjdotson
 plctag
 plottable
 plugindomain
+PLUGINSDIR
 plusassign
 pointee
 pointwise
@@ -679,6 +679,7 @@ protowire
 prrt
 prüfstand
 psapi
+psnet
 pymodbus
 pypa
 pytestmark
