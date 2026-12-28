@@ -3587,7 +3587,9 @@ TEST(ArcErrorHandling, OldCommandSendsWarning) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto
         io = create_io_channels(client, "old_sensor", "old_valve", x::telem::FLOAT32_T);
-    const auto click = x::telem::Timestamp::now();
+    // The Core counts a command from the future at its arrival, and its clock can be
+    // behind that of the Driver on Windows.
+    const auto click = x::telem::Timestamp::now() - x::telem::SECOND;
     auto person = ASSERT_NIL_P(client->telem.open_writer(timed_writer_config(
         {io.output_ch.key},
         click,
