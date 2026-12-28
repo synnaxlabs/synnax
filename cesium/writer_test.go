@@ -2737,12 +2737,12 @@ var _ = Describe("Writer Behavior", func() {
 					"Should refuse a series of a clock that the writer does not write, and "+
 						"store nothing after the samples before it",
 					func(ctx SpecContext, skipped bool) {
-						stored := GenerateChannelKey()
+						stored, placed := GenerateChannelKey(), GenerateChannelKey()
 						var skip func(cesium.ChannelKey) bool
 						if skipped {
 							skip = skipping(stored)
 						}
-						chs := withIndex(stored, data, telem.Float32T)
+						chs := withIndex(stored, placed, telem.Float32T)
 						clock := openFrom(ctx, db, stored, 10, chs, stored)
 						MustSucceed2(clock.Write(ctx, telem.UnaryFrame(
 							stored,
@@ -2750,14 +2750,14 @@ var _ = Describe("Writer Behavior", func() {
 						), nil))
 						mustCommit(ctx, clock)
 						Expect(clock.Close(ctx)).To(Succeed())
-						w := openFrom(ctx, db, stored, 10, chs, data)
+						w := openFrom(ctx, db, stored, 10, chs, placed)
 						MustSucceed2(w.Write(ctx, telem.UnaryFrame(
-							data,
+							placed,
 							telem.NewSeriesV[float32](1, 2),
 						), nil))
 						// The writer does not see a series that the frame excludes.
 						mustWrite(ctx, w, telem.MultiFrame(
-							[]cesium.ChannelKey{stored, data},
+							[]cesium.ChannelKey{stored, placed},
 							[]telem.Series{
 								telem.NewSeriesSecondsTSV(20),
 								telem.NewSeriesV[float32](3),
@@ -2773,7 +2773,7 @@ var _ = Describe("Writer Behavior", func() {
 							)),
 						)
 						Expect(w.Write(ctx, telem.MultiFrame(
-							[]cesium.ChannelKey{stored, data},
+							[]cesium.ChannelKey{stored, placed},
 							[]telem.Series{
 								telem.NewSeriesSecondsTSV(20),
 								telem.NewSeriesV[float32](4),
@@ -2781,12 +2781,12 @@ var _ = Describe("Writer Behavior", func() {
 						), skip)).Error().To(refused)
 						Expect(w.Close(ctx)).To(refused)
 						fr := MustSucceed(
-							db.Read(ctx, telem.TimeRangeMax, stored, data),
+							db.Read(ctx, telem.TimeRangeMax, stored, placed),
 						)
 						Expect(fr.Get(stored).Series).To(ConsistOf(MatchSeriesDataV(
 							10*telem.SecondTS, 11*telem.SecondTS, 12*telem.SecondTS,
 						)))
-						Expect(fr.Get(data).Series).
+						Expect(fr.Get(placed).Series).
 							To(ConsistOf(MatchSeriesDataV[float32](1, 2, 3)))
 					},
 					Entry("with no skip", false),
