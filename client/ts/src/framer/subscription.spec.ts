@@ -608,6 +608,52 @@ describe("Feed.subscribe", () => {
       await settled(core, sub, index, span, lag);
       await settledData(core, sub, data, span, lag);
     });
+
+    // The first streamed sample is in the block before the one the catch-up read
+    // fetched, and no read has filled that block yet.
+    it.each([
+      ["before the first draw", false],
+      ["while the read of its block runs", true],
+    ])(
+      "should hold the samples before one that a lagging writer streams %s",
+      async (_, drawn) => {
+        const edge = grid.tileRange({
+          level: cacheBlock.RAW_LEVEL,
+          tile: cacheBlock.rawTile(START.add(TimeSpan.minutes(10))),
+        }).start;
+        const lag = TimeSpan.seconds(3);
+        const core = createCore({ now: edge.add(TimeSpan.milliseconds(1500)), lag });
+        const { key } = core.data[0];
+        let caughtUp = false;
+        let filling = false;
+        const { promise: released, resolve: release } = Promise.withResolvers<void>();
+        await using feed = core.openFeed({
+          ...OPTIONS,
+          readRemote: async (tr, keys, reduction) => {
+            const frame = await core.readTimed(tr, keys, reduction);
+            if (tr.end.equals(TimeStamp.MAX)) caughtUp = true;
+            else {
+              filling = true;
+              await released;
+            }
+            return frame;
+          },
+        });
+        const span = TimeSpan.minutes(1);
+        const sub = feed.subscribe(raw([key], span));
+        await expect
+          .poll(() => {
+            if (drawn) sub.value(key);
+            return caughtUp && filling === drawn;
+          }, POLL)
+          .toBe(true);
+        // The stream moves past the block, which closes it as complete.
+        core.advance(TimeSpan.milliseconds(100));
+        core.advance(TimeSpan.seconds(3));
+        release();
+        await settledData(core, sub, key, span, lag);
+      },
+    );
   });
 
   describe("alignment", () => {

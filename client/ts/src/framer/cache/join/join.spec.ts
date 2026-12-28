@@ -509,6 +509,52 @@ describe("Joins", () => {
     });
   });
 
+  describe("a sample in a block before the catch-up read", () => {
+    const createLanded = (from?: number) => {
+      const { store, joins } = createJoins();
+      const waits = joins.waiting(INDEX).map((w) => ({ ...w, from }));
+      joins.landed(INDEX, waits);
+      return { store, joins };
+    };
+
+    it("should wait for a read of the block when none covers it", () => {
+      const { store, joins } = createLanded(BLOCK + 1);
+      expect(write(joins, dataAt([5, 6], 5))).toEqual(new Set([INDEX]));
+      expect(store.open(DATA)).toBeNull();
+      expect(joins.bounced(DATA)).toBe(false);
+      expect(joins.catchUpFrom(DATA, at(1000))).toBe(BLOCK);
+      expect(joins.held(DATA)).toHaveLength(1);
+    });
+
+    it("should wait again when the sample streamed during the read", () => {
+      const { store, joins } = createJoins();
+      const waits = joins.waiting(INDEX).map((w) => ({ ...w, from: BLOCK + 1 }));
+      write(joins, dataAt([5, 6], 5));
+      write(joins, dataAt([7], 7));
+      expect(joins.landed(INDEX, waits)).toEqual(new Set([INDEX]));
+      expect(store.open(DATA)).toBeNull();
+      expect(joins.bounced(DATA)).toBe(false);
+      expect(joins.held(DATA)).toHaveLength(2);
+      fillRead(store, [0, 1, 2, 3, 4]);
+      const next = joins.waiting(INDEX).map((w) => ({ ...w, from: BLOCK }));
+      expect(joins.landed(INDEX, next).size).toBe(0);
+      expect(streamed(store, DATA)).toEqual([50, 60, 70]);
+    });
+
+    it("should write the sample when a read covers the block", () => {
+      const { store, joins } = createLanded(BLOCK + 1);
+      fillRead(store, [0, 1, 2, 3, 4], [0, 60]);
+      expect(write(joins, dataAt([5, 6], 5)).size).toBe(0);
+      expect(streamed(store, DATA)).toEqual([50, 60]);
+    });
+
+    it("should write the sample when the channel has no history", () => {
+      const { store, joins } = createLanded();
+      expect(write(joins, dataAt([5, 6], 5)).size).toBe(0);
+      expect(streamed(store, DATA)).toEqual([50, 60]);
+    });
+  });
+
   describe("catchUpFrom", () => {
     it("should start a member's read at the stamp of its first held sample", () => {
       const { joins } = createJoins();

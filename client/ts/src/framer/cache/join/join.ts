@@ -29,6 +29,16 @@ export interface Wait {
   wait: number;
 }
 
+/** A wait whose catch-up read landed. */
+export interface Landing extends Wait {
+  /**
+   * The first raw block the read fetched. The join then reads again before it writes a
+   * sample to an earlier block that no read covers. Undefined when no earlier sample
+   * can be read.
+   */
+  from?: number;
+}
+
 // The streamed series a member holds while it waits. The oldest leave past a cap,
 // since the catch-up read fetches their span anyway.
 const RECENT = 1024;
@@ -57,6 +67,8 @@ class Member {
   // with a clock of its own, or zero. A streamed sample before it is a repeat, whatever
   // its number.
   readTo = 0n;
+  // from is the start of the first block the last catch-up read fetched.
+  from = TimeStamp.MIN.valueOf();
 
   constructor(
     readonly key: channel.Key,
@@ -215,20 +227,26 @@ export class Joins {
   /**
    * Marks the members of the clock's join as caught up, and writes the series they held
    * in the order they arrived. A member that waited again since its wait began stays
-   * waiting, since its read can miss samples the stream skipped.
+   * waiting, since its read can miss samples the stream skipped. So does one that holds
+   * a sample of a block before its read that no read covers.
    * @param waits - The waits the catch-up reads began in.
    * @param historyless - True when the members have no history to read.
    * @returns the clocks of the joins that wait.
    */
-  landed(clock: number, waits: Wait[], historyless = false): Set<number> {
+  landed(clock: number, waits: Landing[], historyless = false): Set<number> {
     const j = this.joins.get(clock);
     if (j == null) return this.drain();
-    waits.forEach(({ key, wait }) => {
+    waits.forEach(({ key, wait, from }) => {
       const m = j.members.get(key);
       if (m == null || m.wait !== wait) return;
       m.joined = true;
       this.store.setHistoryless(key, historyless);
       m.fresh = true;
+      m.from = (
+        from == null
+          ? TimeStamp.MIN
+          : grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile: from }).start
+      ).valueOf();
       const read = this.store.newestBlock(key);
       if (this.store.hasOwnClock(key) && Number.isFinite(read))
         m.readTo = this.store.raw(key, read).coveredEnd.valueOf();
@@ -238,7 +256,7 @@ export class Joins {
       // block's coverage stops before it and the next catch-up read fetches it.
       const missed = (t: Timed): boolean =>
         isUnstamped(t) && !this.store.holds(key, t.series);
-      const gap = held.findIndex(missed);
+      const gap = held.findIndex((t) => missed(t) || this.isUnread(m, t));
       const placed = gap === -1 ? held : held.slice(0, gap);
       placed.forEach((t) => {
         if (!isUnstamped(t)) this.place(m, t);
@@ -250,8 +268,10 @@ export class Joins {
         this.store.join(this.store.raw(key, newest));
       if (gap !== -1) {
         this.waitMember(m);
-        m.fresh = true;
-        held.slice(gap + 1).forEach((t) => m.hold(t));
+        // The next read starts at the block of an unread sample, so it needs no backoff.
+        const unread = !isUnstamped(held[gap]);
+        m.fresh = !unread;
+        held.slice(unread ? gap : gap + 1).forEach((t) => m.hold(t));
       }
     });
     return this.drain();
@@ -259,8 +279,9 @@ export class Joins {
 
   /**
    * Writes the series of joined channels in a streamed frame, holding those of members
-   * that wait. A joined member with a series the frame holds no stamps for waits
-   * again. Other channels' series stay out of the store.
+   * that wait. A joined member waits again on a series the frame holds no stamps for,
+   * and on one with a sample of a block before its catch-up read that no read covers.
+   * Other channels' series stay out of the store.
    * @param timeOf - Returns the stamps the frame holds for a series.
    * @returns the clocks of the joins that wait.
    */
@@ -278,7 +299,11 @@ export class Joins {
         const t: Timed = { series: s, time: s.clock === ch ? s : timeOf(s) };
         // The member's open block claims none of the span of a series with no stamps.
         if (m.joined && isUnstamped(t)) this.waitMember(m);
-        else if (m.joined) this.place(m, t, stamped);
+        else if (m.joined && this.isUnread(m, t)) {
+          this.waitMember(m);
+          m.fresh = false;
+          m.hold(t);
+        } else if (m.joined) this.place(m, t, stamped);
         else m.hold(t);
       }
     });
@@ -374,16 +399,30 @@ export class Joins {
     this.waits.add(m.join.clock);
   }
 
+  // Returns true when the series has a sample in a block before the member's catch-up
+  // read that no read covers up to the sample, as from a writer that lags the commit
+  // point. An open block claims its whole span, so the sample would hide the ones
+  // before it.
+  private isUnread(m: Member, t: Timed): boolean {
+    if (t.time == null || t.time.length === 0 || BigInt(t.time.data[0]) >= m.from)
+      return false;
+    const { series, time } = unrepeated(m, t);
+    if (time == null || time.length === 0) return false;
+    for (const [tile, { timestamps }] of cacheBlock.split([series], [time])) {
+      const first = new TimeStamp(BigInt(timestamps[0].data[0]));
+      if (first.valueOf() >= m.from) continue;
+      const block = this.store.findRaw(m.key, tile);
+      if (block == null) return true;
+      if (!block.joined && block.coveredEnd.before(first)) return true;
+    }
+    return false;
+  }
+
   // Writes the samples of a streamed series into the raw blocks of their stamps, and
   // the stamps into the blocks of the series' clock. Samples a block holds stay out.
-  private place(m: Member, { series: s, time }: Timed, stamped = new Stamped()): void {
+  private place(m: Member, timed: Timed, stamped = new Stamped()): void {
+    const { series: s, time } = unrepeated(m, timed);
     if (time == null || s.length === 0) return;
-    if (BigInt(time.data[0]) < m.readTo) {
-      const count = cacheBlock.search(time, m.readTo);
-      s = s.sub(count);
-      time = time.sub(count);
-      if (s.length === 0) return;
-    }
     const parts = [...cacheBlock.split([s], [time])].sort(([a], [b]) => a - b);
     parts.forEach(([tile, part], i) => {
       const block = this.store.raw(m.key, tile);
@@ -404,6 +443,14 @@ export class Joins {
     });
   }
 }
+
+// Returns the samples of the series that the member's last catch-up read did not bring.
+const unrepeated = (m: Member, t: Timed): Timed => {
+  const { series, time } = t;
+  if (time == null || time.length === 0 || BigInt(time.data[0]) >= m.readTo) return t;
+  const count = cacheBlock.search(time, m.readTo);
+  return { series: series.sub(count), time: time.sub(count) };
+};
 
 // Returns true when the stream sent the samples of the series with no stamps, as for
 // data written apart from its clock.
