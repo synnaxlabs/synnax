@@ -22,7 +22,7 @@ from x.testutil import untyped
 @pytest.mark.ni
 class TestNITask:
     def test_parse_analog_read_task(self) -> None:
-        data = {
+        data: dict[str, Any] = {
             "sample_rate": 10,
             "stream_rate": 5,
             "auto_start": True,
@@ -346,7 +346,10 @@ class TestNITask:
             ],
             "data_saving_disabled": False,
         }
-        sy.ni.AnalogReadConfig.model_validate(data)
+        config = sy.ni.AnalogReadConfig.model_validate(data)
+        assert [ch.type for ch in config.channels] == [
+            ch["type"] for ch in data["channels"]
+        ]
 
     def test_analog_read_config_bounds_samples_per_read(self) -> None:
         """Should refuse a read that holds more than 100,000,000 samples, counting
@@ -455,7 +458,7 @@ class TestNITask:
         assert tsk.config.channels[0].key != ""
 
     def test_parse_analog_write_task(self) -> None:
-        data = {
+        data: dict[str, Any] = {
             "state_rate": 10,
             "channels": [
                 {
@@ -474,7 +477,10 @@ class TestNITask:
             "data_saving_disabled": False,
             "auto_start": False,
         }
-        sy.ni.AnalogWriteConfig.model_validate(data)
+        config = sy.ni.AnalogWriteConfig.model_validate(data)
+        assert [ch.type for ch in config.channels] == [
+            ch["type"] for ch in data["channels"]
+        ]
 
     @pytest.mark.parametrize(
         "channel",
@@ -559,7 +565,7 @@ class TestNITask:
         ids=lambda channel: channel["type"],
     )
     def test_parse_counter_read_task(self, channel: dict[str, Any]) -> None:
-        sy.ni.CounterReadConfig.model_validate(
+        config = sy.ni.CounterReadConfig.model_validate(
             {
                 "sample_rate": 1000,
                 "stream_rate": 500,
@@ -575,6 +581,7 @@ class TestNITask:
                 "auto_start": False,
             }
         )
+        assert [ch.type for ch in config.channels] == [channel["type"]]
 
     def test_parse_digital_read_task(self) -> None:
         data = {
