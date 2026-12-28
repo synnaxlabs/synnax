@@ -180,6 +180,10 @@ x::errors::Error load_env() {
     return x::env::load_file(ENV_FILE);
 }
 
+std::string platform() {
+    return "linux";
+}
+
 x::errors::Error can_update() {
     // systemd sets it only for a unit that has the runtime directory.
     const char *dir = std::getenv("RUNTIME_DIRECTORY");

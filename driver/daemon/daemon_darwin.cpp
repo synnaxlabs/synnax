@@ -139,6 +139,10 @@ x::errors::Error load_env() {
     return x::env::load_file(ENV_FILE);
 }
 
+std::string platform() {
+    return "macos";
+}
+
 x::errors::Error can_update() {
     const auto [binary, err] = executable_path();
     if (err) return err;

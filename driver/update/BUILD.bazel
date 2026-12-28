@@ -13,15 +13,22 @@ load("@rules_cc//cc:cc_test.bzl", "cc_test")
 cc_library(
     name = "update",
     srcs = [
+        "prepare.cpp",
         "statement.cpp",
         "updater.cpp",
-    ],
+    ] + select({
+        "@platforms//os:windows": ["process_windows.cpp"],
+        "//conditions:default": ["process_posix.cpp"],
+    }),
     hdrs = [
+        "prepare.h",
+        "process.h",
         "statement.h",
         "updater.h",
     ],
     visibility = ["//visibility:public"],
     deps = [
+        "//driver/curl",
         "//x/cpp/base64",
         "//x/cpp/breaker",
         "//x/cpp/errors",
@@ -59,6 +66,35 @@ cc_test(
         ":update",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "process_test",
+    srcs = ["process_test.cpp"],
+    # Its programs are shell scripts.
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        ":update",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "prepare_test",
+    srcs = ["prepare_test.cpp"],
+    data = [":testdata"],
+    deps = [
+        ":update",
+        "//driver/http/testutil",
+        "//x/cpp/defer",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],
 )

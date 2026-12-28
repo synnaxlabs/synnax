@@ -98,6 +98,10 @@ x::errors::Error load_env() {
     return x::env::load_file(ENV_FILE);
 }
 
+std::string platform() {
+    return "nilinuxrt";
+}
+
 x::errors::Error can_update() {
     std::error_code ec;
     const auto binary = fs::read_symlink("/proc/self/exe", ec);

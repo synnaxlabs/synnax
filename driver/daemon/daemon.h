@@ -11,6 +11,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <string>
 
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
@@ -61,6 +62,9 @@ x::errors::Error load_env();
 /// @brief tells if this process can replace its own binary and come back.
 /// @returns NIL, or why it cannot and what to do about it.
 x::errors::Error can_update();
+
+/// @returns the platform in the name of this Driver's release file, such as linux.
+std::string platform();
 
 /// @brief the directory in which this process puts a release file to install, with its
 /// two signature files beside it.

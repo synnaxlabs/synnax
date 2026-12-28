@@ -527,6 +527,10 @@ x::errors::Error load_env() {
     return x::errors::NIL;
 }
 
+std::string platform() {
+    return "windows";
+}
+
 x::errors::Error can_update() {
     const auto [binary, err] = binary_path();
     if (err) return err;
