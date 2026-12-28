@@ -81,6 +81,18 @@ var _ = Describe("Core", func() {
 		Expect(start.New()).Error().To(MatchError(validate.ErrValidation))
 	})
 
+	It("Should not start when its listener does not bind", func(ctx SpecContext) {
+		occupier := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
+		DeferCleanup(occupier.Close)
+		viper.Set(start.FlagMem, true)
+		viper.Set(listener.FlagListen, []any{map[string]any{
+			"address":  occupier.Addr().String(),
+			"loopback": true,
+		}})
+		inUse := MustBeOK(errors.AsType[*server.PortInUseError](newCore().Run(ctx)))
+		Expect(occupier.Addr().String()).To(HaveSuffix(":%d", inUse.Port))
+	})
+
 	It("Should commit an update before it serves clients", func(ctx SpecContext) {
 		viper.Set(start.FlagMem, false)
 		createData(ctx, data)

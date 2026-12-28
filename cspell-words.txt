@@ -16,6 +16,7 @@ allclose
 analysistest
 anlg
 anypb
+anys
 apiapikey
 apiarc
 apiarcdirectory
@@ -149,6 +150,7 @@ cesiumtestutil
 cespare
 cfilter
 chainless
+channelsignals
 channeltestutil
 channelv
 channelversions
@@ -361,6 +363,7 @@ gofumpt
 goldens
 golines
 gomega
+gomegatypes
 gomod
 goprimitives
 goproxy
@@ -378,6 +381,7 @@ graphv
 greptile
 gridline
 gridlines
+groupdomain
 groupv
 groupversions
 grpcauth
@@ -453,6 +457,7 @@ jsontext
 jsonv
 kadm
 kafkacluster
+kafkav
 kafkaversions
 kbit
 kcluster
@@ -489,6 +494,7 @@ libwebkit
 lifecycles
 lineplot
 lineplots
+lineplotv
 lineplotversions
 linkobj
 linkopt
@@ -505,6 +511,7 @@ logix
 logixcontroller
 logixcontrollerversions
 logtext
+logv
 lookback
 lreal
 lsan
@@ -553,6 +560,7 @@ mqttbroker
 mqtts
 mqttv
 msgpcode
+mstcpip
 multiedit
 multiplexor
 multiplexors
@@ -603,6 +611,7 @@ nsis
 ntdll
 objcopy
 oici
+oidctestutil
 oidx
 okalias
 okdot
@@ -624,10 +633,13 @@ oracleparser
 orientable
 overlayable
 owrite
+pagerdutyv
 paho
+panelv
 panelversions
 parsererror
 partitioner
+passwordversions
 pastable
 pathconv
 pathed
@@ -635,6 +647,7 @@ pathops
 pcan
 pcss
 pdos
+pdruntime
 pebblefs
 pebblekv
 pebblev
@@ -672,6 +685,7 @@ protowire
 prrt
 prüfstand
 psapi
+psnet
 pymodbus
 pypa
 pytestmark
@@ -756,6 +770,7 @@ sayf
 scalepb
 schem
 schemadiff
+schematicv
 schematicversions
 scpi
 scrollport
@@ -771,6 +786,7 @@ sels
 selsrc
 servercapabilities
 serverpb
+servertestutil
 servicecolor
 setpoints
 shapekind
@@ -838,6 +854,7 @@ svccontroller
 svcdevice
 svcframer
 svclayer
+svcnode
 svcs
 svcscale
 svcserver
@@ -858,6 +875,7 @@ synnaxlabs
 syscfg
 sysfs
 systemroot
+tablev
 tableversions
 tahu
 taiki
@@ -927,6 +945,7 @@ uform
 ulint
 unacked
 unactivated
+unaddressable
 unaries
 unban
 unbitmap
