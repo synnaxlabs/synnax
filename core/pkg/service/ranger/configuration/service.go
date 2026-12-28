@@ -147,8 +147,8 @@ func (s *Service) Attach(
 }
 
 // unitCommits returns the commits as a range stores them, with the folder of each unit
-// from the root of the repository, which holds the configuration in folder. They are in
-// the order of their folders, so the Global tier comes first.
+// from the root of the repository, which holds the configuration in folder. The Global
+// tier comes first, then the projects in the order of their folders.
 func unitCommits(commits []commit.Commit, folder string) []ranger.UnitCommit {
 	units := lo.Map(commits, func(c commit.Commit, _ int) ranger.UnitCommit {
 		return ranger.UnitCommit{
@@ -158,6 +158,12 @@ func unitCommits(commits []commit.Commit, folder string) []ranger.UnitCommit {
 		}
 	})
 	slices.SortFunc(units, func(a, b ranger.UnitCommit) int {
+		if global := a.Project == nil; global != (b.Project == nil) {
+			if global {
+				return -1
+			}
+			return 1
+		}
 		return cmp.Compare(a.Path, b.Path)
 	})
 	return units

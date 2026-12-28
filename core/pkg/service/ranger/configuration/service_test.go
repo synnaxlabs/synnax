@@ -221,6 +221,24 @@ var _ = Describe("Attach", func() {
 		})))
 	})
 
+	It("Should store the Global tier first, whatever its folder", func(
+		ctx SpecContext,
+	) {
+		stand3 := createProject(ctx, "Stand 3")
+		setCommit(ctx, commit.Commit{
+			Project: stand3,
+			Hash:    hashB,
+			Path:    "projects/stand_3",
+		})
+		setCommit(ctx, commit.Commit{Hash: hashA, Path: "site"})
+		key := createRange(ctx)
+		Expect(attach(ctx, key)).To(BeEmpty())
+		Expect(configurationOf(ctx, key).Commits).To(Equal([]ranger.UnitCommit{
+			{Hash: hashA, Path: "site"},
+			{Project: stand3, Hash: hashB, Path: "projects/stand_3"},
+		}))
+	})
+
 	It("Should store the folder of each unit from the root of the repository", func(
 		ctx SpecContext,
 	) {
