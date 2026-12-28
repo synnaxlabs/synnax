@@ -3031,6 +3031,7 @@ var _ = Describe("MatchDevices", func() {
 		lj = MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     db,
 			Status: stat,
+			Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 		}))
 	})
 	openService := func(ctx SpecContext, holders *config.Holders) *task.Service {
