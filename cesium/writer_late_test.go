@@ -342,19 +342,17 @@ var _ = Describe("Writer that skips late samples", func() {
 					It(
 						"Should not commit a waiting sample at a write past the samples "+
 							"of the other writer that skips its channel",
-						func(
-							ctx SpecContext,
-						) {
+						func(ctx SpecContext) {
 							w := takeBack(ctx, take, false)
 							mustWrite(ctx, w, at(15*s))
 							fr, skipped := MustSucceed2(w.Write(
 								ctx,
 								at(25*s),
-								func(cesium.ChannelKey) bool { return true },
+								func(k cesium.ChannelKey) bool { return k == data },
 							))
 							Expect(skipped).To(BeTrue())
 							Expect(fr.Get(data).Series).To(BeEmpty())
-							expectStored(ctx, w, []int64{10}, []int64{10, 20})
+							expectStored(ctx, w, []int64{10, 15}, []int64{10, 20})
 						},
 					)
 				},
