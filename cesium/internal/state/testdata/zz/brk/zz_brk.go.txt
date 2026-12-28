@@ -1,0 +1,35 @@
+package state
+
+import (
+	"os"
+
+	"github.com/synnaxlabs/cesium/internal/log"
+)
+
+var brk = os.Getenv("BREAK")
+
+func broken(id string) bool { return brk == id }
+
+// twin reports whether the key of seg has another open segment with no holder, with a
+// lower identity, or a higher one.
+func (s *State) twin(seg *segEntry, higher bool) bool {
+	for _, o := range s.core.channels[seg.key].open {
+		if o != seg && (o.vis.ID > seg.vis.ID) == higher {
+			return true
+		}
+	}
+	return false
+}
+
+// markPending gives the segments of c, a commit that the state refused, a due Seal at
+// the length that c asked for.
+func (s *State) markPending(w *Writer, c *log.Commit, err error) {
+	if err == nil {
+		return
+	}
+	for _, slot := range c.Slots {
+		if seg := s.core.segments[slot.Segment]; seg != nil && seg.holder == w {
+			seg.vis.Length, seg.vis.TailCRC, seg.sealDue = slot.Length, slot.TailCRC, true
+		}
+	}
+}
