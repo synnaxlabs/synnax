@@ -43,16 +43,29 @@ const nextSuffix = ".next"
 // FactoryConfig is the configuration for creating a new Factory.
 type FactoryConfig struct {
 	// AllowKeyReuse allows the CA key to be reused if it already exists.
+	//
+	// [OPTIONAL] - Defaults to false.
 	AllowKeyReuse *bool
+	// LoaderConfig sets where the Factory writes the certificates and keys.
+	//
+	// [OPTIONAL] - Defaults to DefaultLoaderConfig.
 	LoaderConfig
 	// Hosts is the hostnames and IP addresses, without ports, that the node certificate
 	// covers.
+	//
+	// [OPTIONAL]
 	Hosts []string
 	// KeySize is the size of the private key to generate. It sizes RSA keys only.
+	//
+	// [OPTIONAL] - Defaults to 3072.
 	KeySize int
 	// KeyAlgorithm is the algorithm the generated private keys use.
+	//
+	// [OPTIONAL] - Defaults to RSA.
 	KeyAlgorithm KeyAlgorithm
 	// Now is the clock that dates the certificates.
+	//
+	// [OPTIONAL] - Defaults to time.Now.
 	Now func() time.Time
 }
 
