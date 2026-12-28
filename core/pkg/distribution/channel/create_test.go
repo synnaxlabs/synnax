@@ -57,6 +57,71 @@ var _ = Describe("Allocate", Ordered, func() {
 	)
 })
 
+var _ = Describe("Release", func() {
+	var (
+		db  faultKV
+		svc *channel.Service
+	)
+	BeforeEach(func(ctx SpecContext) {
+		db = newFaultKV(DeferClose(storagetestutil.OpenLayer(ctx)).KV)
+		svc = openService(ctx, db, 1)
+	})
+
+	DescribeTable("Should give the released keys to the next channels, lowest first",
+		func(ctx SpecContext, free bool) {
+			keys := MustSucceed(svc.Allocate(ctx, 4, free))
+			svc.Release(channel.Keys{keys[2]})
+			svc.Release(channel.Keys{keys[0], keys[1]})
+			Expect(MustSucceed(svc.Allocate(ctx, 2, free))).
+				To(Equal(channel.Keys{keys[0], keys[1]}))
+			Expect(MustSucceed(svc.Allocate(ctx, 3, free))).
+				To(Equal(channel.Keys{keys[2], keys[3] + 1, keys[3] + 2}))
+		},
+		Entry("of stored channels", stored),
+		Entry("of free channels", free),
+	)
+
+	It("Should take keys of both kinds in one call", func(ctx SpecContext) {
+		key, freeKey := allocate(ctx, svc, stored), allocate(ctx, svc, free)
+		svc.Release(channel.Keys{freeKey, key})
+		Expect(allocate(ctx, svc, stored)).To(Equal(key))
+		Expect(allocate(ctx, svc, free)).To(Equal(freeKey))
+	})
+
+	It("Should not report a released key as issued until a channel gets it", func(
+		ctx SpecContext,
+	) {
+		key := allocate(ctx, svc, free)
+		svc.Release(channel.Keys{key})
+		Expect(svc.Issued(key)).To(BeFalse())
+		Expect(svc.Issued(key - 1)).To(BeFalse())
+		Expect(allocate(ctx, svc, free)).To(Equal(key))
+		Expect(svc.Issued(key)).To(BeTrue())
+	})
+
+	It("Should keep the released keys when an Allocate fails", func(ctx SpecContext) {
+		key := allocate(ctx, svc, free)
+		svc.Release(channel.Keys{key})
+		db.failing.Store(true)
+		Expect(svc.Allocate(ctx, 2, free)).Error().To(MatchError(errDiskFull))
+		db.failing.Store(false)
+		Expect(allocate(ctx, svc, free)).To(Equal(key))
+	})
+
+	It("Should give no released key to a clock", func(ctx SpecContext) {
+		key := allocate(ctx, svc, stored)
+		svc.Release(channel.Keys{key})
+		handled := make(chan error, 1)
+		l := MustSucceed(channel.NewClockLease(channel.ClockLeaseConfig{
+			ErrorHandler: func(err error) { handled <- err },
+		}))
+		l.Bind(svc)
+		Expect(MustSucceed(l.Take(ctx, 1))[0]).To(BeNumerically(">", key))
+		Expect(allocate(ctx, svc, stored)).To(Equal(key))
+		Expect(handled).ToNot(Receive())
+	})
+})
+
 var _ = Describe("Free key counter", func() {
 	It("Should not reuse a free key after the Core reopens", func(ctx SpecContext) {
 		store := DeferClose(storagetestutil.OpenLayer(ctx))

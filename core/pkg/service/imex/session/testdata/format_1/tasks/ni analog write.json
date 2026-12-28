@@ -1,0 +1,65 @@
+{
+  "version": 4,
+  "type": "ni_analog_write",
+  "name": "ni analog write",
+  "auto_start": true,
+  "data_saving_disabled": true,
+  "state_rate": 123.5,
+  "execution_rate": 0,
+  "channels": [
+    {
+      "type": "ao_voltage",
+      "key": "ch-ao-voltage",
+      "disabled": false,
+      "port": 0,
+      "range": {
+        "lower": -9.5,
+        "upper": 9.5
+      },
+      "custom_scale": {
+        "type": "linear",
+        "slope": 0.5,
+        "y_intercept": 1.25,
+        "pre_scaled_units": "Volts",
+        "scaled_units": "valve-percent"
+      },
+      "cmd_channel": "plant_1",
+      "state_channel": "plant_2",
+      "cmd_channel_name": "fixture_ao_voltage_cmd",
+      "state_channel_name": "fixture_ao_voltage_state"
+    },
+    {
+      "type": "ao_current",
+      "key": "ch-ao-current",
+      "disabled": true,
+      "port": 1,
+      "range": {
+        "lower": 0.004,
+        "upper": 0.02
+      },
+      "custom_scale": {
+        "type": "map",
+        "pre_scaled_min": 0.004,
+        "pre_scaled_max": 0.02,
+        "scaled_min": 0.5,
+        "scaled_max": 100.5,
+        "pre_scaled_units": "Amps",
+        "scaled_units": "percent-open"
+      },
+      "cmd_channel": "plant_3",
+      "state_channel": "plant_4",
+      "cmd_channel_name": "fixture_ao_current_cmd",
+      "state_channel_name": "fixture_ao_current_state"
+    },
+    {
+      "type": "ao_func_gen",
+      "key": "ch-ao-func-gen",
+      "disabled": false,
+      "port": 2,
+      "wave_type": "Sawtooth",
+      "frequency": 12.5,
+      "amplitude": 3.75,
+      "offset": -0.625
+    }
+  ]
+}

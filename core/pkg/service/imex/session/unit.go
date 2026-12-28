@@ -14,7 +14,9 @@ import (
 	"maps"
 	"path"
 	"slices"
+	"strings"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -66,6 +68,9 @@ type unitRecords struct {
 // that names every file that it cannot read. It does not look at the links or the
 // fields of a record.
 func (a *Applier) Read(ctx context.Context, unit Unit) (ReadUnit, error) {
+	// Git can write the line breaks of Windows in a checkout.
+	unit.Files = withoutCarriageReturns(unit.Files)
+	unit.BaseFiles = withoutCarriageReturns(unit.BaseFiles)
 	read := ReadUnit{Unit: unit}
 	lift := newLifter(ctx, a.cfg.ImEx)
 	units, err := readUnits(a.cfg.ImEx, unit.Files, lift)
@@ -83,6 +88,13 @@ func (a *Applier) Read(ctx context.Context, unit Unit) (ReadUnit, error) {
 		return ReadUnit{}, err
 	}
 	return read, nil
+}
+
+// withoutCarriageReturns returns files with "\n" for each line break of Windows.
+func withoutCarriageReturns(files map[string]string) map[string]string {
+	return lo.MapValues(files, func(text, _ string) string {
+		return strings.ReplaceAll(text, "\r\n", "\n")
+	})
 }
 
 // typesOf returns the types of the records that the unit at folder can hold.
