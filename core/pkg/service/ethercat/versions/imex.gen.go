@@ -36,6 +36,12 @@ var ReadConfigLadder = imex.Ladder[ReadConfig]{
 	Links: []imex.Link{
 		{Path: "channels.*.channel", Type: "channel"},
 		{Path: "channels.*.device", Type: "ethercat_slave"},
+		{
+			Path:     "channels.*.scale",
+			Type:     "scale",
+			Union:    "channels.*.type",
+			Variants: []string{"entry"},
+		},
 		{Path: "startup_parameters.*.device", Type: "ethercat_slave"},
 	},
 	Decode: decodeReadConfig,
