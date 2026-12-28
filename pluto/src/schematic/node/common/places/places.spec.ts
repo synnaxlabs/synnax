@@ -85,6 +85,20 @@ describe("Places", () => {
     });
   });
 
+  describe("isLabelInside", () => {
+    it.each<[location.Location | undefined, location.Location, boolean, boolean]>([
+      [undefined, "top", true, false],
+      [undefined, "center", false, true],
+      ["center", "top", true, true],
+      ["center", "top", false, false],
+      ["center", "center", false, true],
+      ["left", "center", true, false],
+    ])("should place %s from %s, center allowed %s: %s", (side, start, allow, want) => {
+      const items = side == null ? [] : [{ item: "label" as const, side }];
+      expect(Places.isLabelInside(placesOf({ items }), start, allow)).toBe(want);
+    });
+  });
+
   describe("arrange", () => {
     it("should put each item on its own side, a fixed one last", () => {
       const sides = arrange({});

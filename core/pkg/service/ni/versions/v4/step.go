@@ -153,13 +153,13 @@ func readingsWithin(
 	}
 	for i, p := range points {
 		if lower <= p.Scaled && p.Scaled <= upper {
-			include(p.PreScaled)
+			include(p.Raw)
 		}
 		prev := points[max(i-1, 0)]
 		for _, end := range []float64{lower, upper} {
 			if (prev.Scaled < end) != (p.Scaled < end) {
 				part := (end - prev.Scaled) / (p.Scaled - prev.Scaled)
-				include(prev.PreScaled + part*(p.PreScaled-prev.PreScaled))
+				include(prev.Raw + part*(p.Raw-prev.Raw))
 			}
 		}
 	}
@@ -201,10 +201,10 @@ func lineOf(c curve.Curve) (curve.LinearCurve, bool) {
 		return v, true
 	case curve.MapCurve:
 		slope := (v.Scaled.Upper - v.Scaled.Lower) /
-			(v.PreScaled.Upper - v.PreScaled.Lower)
+			(v.Raw.Upper - v.Raw.Lower)
 		return curve.LinearCurve{
 			Slope:  slope,
-			Offset: v.Scaled.Lower - slope*v.PreScaled.Lower,
+			Offset: v.Scaled.Lower - slope*v.Raw.Lower,
 		}, true
 	case curve.PolynomialCurve:
 		if len(v.Coeffs) == 2 {
@@ -249,7 +249,7 @@ func afterLine(line curve.LinearCurve, c curve.Curve) curve.Curve {
 		points := lo.Map(
 			v.Breakpoints,
 			func(p curve.Breakpoint, _ int) curve.Breakpoint {
-				p.PreScaled = (p.PreScaled - line.Offset) / line.Slope
+				p.Raw = (p.Raw - line.Offset) / line.Slope
 				return p
 			},
 		)
@@ -279,8 +279,8 @@ const samplePoints = 1000
 // readings is not.
 func sample(first, second curve.Curve, readings spatial.ClosedBounds) curve.Curve {
 	if t, ok := first.Variant.(curve.TableCurve); ok && readings.Validate() == nil {
-		readings.Lower = t.Breakpoints[0].PreScaled
-		readings.Upper = t.Breakpoints[len(t.Breakpoints)-1].PreScaled
+		readings.Lower = t.Breakpoints[0].Raw
+		readings.Upper = t.Breakpoints[len(t.Breakpoints)-1].Raw
 	}
 	at := samplesOf(readings)
 	values := slices.Clone(at)
@@ -306,7 +306,7 @@ func newTable(readings, values []float64) curve.Curve {
 	return curve.Curve{Variant: curve.TableCurve{Breakpoints: lo.Map(
 		readings,
 		func(reading float64, i int) curve.Breakpoint {
-			return curve.Breakpoint{PreScaled: reading, Scaled: values[i]}
+			return curve.Breakpoint{Raw: reading, Scaled: values[i]}
 		},
 	)}}
 }

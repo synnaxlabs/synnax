@@ -484,7 +484,7 @@ describe("http", () => {
   describe("browser fetch failures", () => {
     const browserFailure = (): TypeError => new TypeError("Failed to fetch");
 
-    const PLAIN = "Unreachable. The server may be down, or it may use TLS";
+    const PLAIN = "Unreachable. The server may be down, or it may use TLS.";
 
     const sendWith = (
       fetch: Connector["fetch"],
@@ -513,7 +513,7 @@ describe("http", () => {
       expect(err).toHaveProperty(
         "message",
         "Unreachable. The server may be down, may not use TLS, or the browser may not " +
-          "trust its certificate",
+          "trust its certificate.",
       );
     });
 
@@ -571,7 +571,7 @@ describe("http", () => {
     describe("when probes find the TLS setting of the target", () => {
       const CERTIFICATE =
         "Unreachable. The server may be down, may not use TLS, or the browser may " +
-        "not trust its certificate";
+        "not trust its certificate.";
 
       const respond = (type: string, status: number): FetchResponse => ({
         ok: status === 200,
@@ -741,7 +741,7 @@ describe("http", () => {
         expect(err).toHaveProperty(
           "message",
           "Unreachable. The page uses HTTPS, so the browser may block a connection " +
-            "without TLS. Connect with TLS, or load the page over HTTP",
+            "without TLS. Connect with TLS, or load the page over HTTP.",
         );
       });
 

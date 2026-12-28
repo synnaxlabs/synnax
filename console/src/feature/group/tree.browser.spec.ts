@@ -185,6 +185,25 @@ describe("group tree item", () => {
     expect(await screen.findByText("3 selected")).toBeTruthy();
   });
 
+  it("should open the retention rule of the folder, for all the channels in it", async () => {
+    const outer = await createGroup();
+    const inner = await createGroup(outer.key);
+    await client.channels.create(
+      [outer, inner].map(({ key }) => ({
+        name: uniqueName("stored"),
+        dataType: DataType.FLOAT32,
+        group: key,
+      })),
+    );
+    assertDefined(Item.ContextMenu);
+    await renderTreeContextMenu(Item.ContextMenu, {
+      client,
+      resources: [groupResource(outer)],
+    });
+    fireEvent.click(await screen.findByText("Retention rule"));
+    expect(await screen.findByText("Applies to 2 channels.")).toBeTruthy();
+  });
+
   it("should offer rename and ungroup for a closed top-level group", async () => {
     const g = await createGroup();
     assertDefined(Item.ContextMenu);

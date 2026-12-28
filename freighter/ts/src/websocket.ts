@@ -436,7 +436,7 @@ const ANSWERED_CODE = /CERT|SIGNATURE|^ERR_TLS_|^ERR_SSL_/;
 const ANSWERED_MESSAGE = /TLS handshake|invalid peer certificate|status code: \d/;
 
 const CERTIFICATE_HINT =
-  "The server may be down, or the runtime may not trust its certificate";
+  "The server may be down, or the runtime may not trust its certificate.";
 
 // Node and browsers hide the cause of a failed dial, so it may be a certificate.
 const hidesDialCause = (): boolean => !("Bun" in globalThis) && !("Deno" in globalThis);

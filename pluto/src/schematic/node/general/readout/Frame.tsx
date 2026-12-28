@@ -12,6 +12,7 @@ import { type ReactElement, type ReactNode, useRef } from "react";
 
 import { Keepout } from "@/schematic/keepout";
 import { Grid } from "@/schematic/node/common/grid";
+import type { Indicator } from "@/schematic/node/common/indicator";
 import { Shell } from "@/schematic/node/common/shell";
 import { Primitive } from "@/schematic/node/general/readout/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
@@ -32,7 +33,8 @@ export interface FrameProps
       KindProps,
       "nodeKey" | "name" | "onNameChange" | "onConfigChange" | "selected" | "config"
     >,
-    Pick<Shell.ShellProps, "stale" | "unknown" | "deleted">,
+    Pick<Shell.ShellProps, "deleted">,
+    Partial<Indicator.BadgesProps>,
     Pick<
       Primitive.BoxProps,
       | "width"
@@ -58,13 +60,14 @@ export const Frame = ({
   strip,
   contentRef,
   children,
+  stale = false,
   unknown = false,
   ...rest
 }: FrameProps): ReactElement => {
   const {
     nodeKey,
     onConfigChange,
-    config: { level, inlineSize, orientation },
+    config: { channel, level, inlineSize, orientation },
     deleted = false,
   } = rest;
   const reading = useRef<HTMLDivElement>(null);
@@ -80,8 +83,9 @@ export const Frame = ({
     <Shell.Shell
       {...rest}
       grid={{ allowRotate: false, ...resize }}
+      stale={stale ? [channel] : []}
       // A deleted channel has its own badge.
-      unknown={unknown && !deleted}
+      unknown={unknown && !deleted ? [channel] : []}
     >
       <Primitive.Readout
         level={level}

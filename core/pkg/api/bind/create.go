@@ -50,8 +50,8 @@ type Replay[RS freighter.Payload, K gorp.Key] struct {
 		rec gorp.IdempotencyRecord[K],
 	) (RS, error)
 	// Owners returns the subjects that own the held records the create made. A replay
-	// needs create on each owner other than the caller, as the create did. It is
-	// optional.
+	// needs the access on each owner other than the caller that the create needed. It
+	// is optional.
 	Owners func(res RS) []resource.ID
 }
 
@@ -61,10 +61,11 @@ type Replay[RS freighter.Payload, K gorp.Key] struct {
 // transaction. A later request from the same subject with the same key and request
 // replays the create: it returns what replay.Retrieve reads, and needs retrieve on each
 // record that the response returns, create on each of them that the create made, and
-// create on each owner that replay.Owners returns other than the caller. A record of an
-// owned table that the subject owns needs neither. The response must implement Returns.
-// A request with the same key and another request returns idempotency.ErrMismatch, and
-// one whose key is still running returns idempotency.ErrInProgress.
+// the access that the create needed on each owner that replay.Owners returns other than
+// the caller. A record of an owned table that the subject owns needs neither. The
+// response must implement Returns. A request with the same key and another request
+// returns idempotency.ErrMismatch, and one whose key is still running returns
+// idempotency.ErrInProgress.
 func Create[RQ freighter.Payload, RS interface {
 	freighter.Payload
 	Returns
@@ -169,12 +170,19 @@ func (c keyedCreate[RQ, RS, K]) run(
 		if res, err = c.replay.Retrieve(ctx, tx, rec); err != nil {
 			return zero, err
 		}
-		var owners []resource.ID
+		ownerNeeds := make(accessNeeds)
 		if c.replay.Owners != nil {
-			owners = c.replay.Owners(res)
+			var k K
+			owners := lo.Without(c.replay.Owners(res), auth.GetSubject(ctx))
+			table := c.replay.Index.Target(k).Table
+			for _, action := range c.s.holderCreateActions(table) {
+				ownerNeeds[action] = owners
+			}
 		}
 		found := foundRecords(c.replay.Index, rec.Found)
-		if err = c.s.checkReplay(ctx, tx, sources, res, found, owners); err != nil {
+		if err = c.s.checkReplay(
+			ctx, tx, sources, res, found, ownerNeeds,
+		); err != nil {
 			return zero, err
 		}
 		return res, nil
@@ -240,16 +248,15 @@ func foundRecords[K gorp.Key](
 
 // checkReplay returns an error wrapping access.ErrDenied when the subject of ctx cannot
 // retrieve a source of the request or a record that res returns, create a record that
-// res returns and that is not among found, or create on an owner other than itself, by
-// committed policies. A record of an owned table that the subject owns needs nothing,
-// as on the first create.
+// res returns and that is not among found, or meet ownerNeeds, by committed policies. A
+// record of an owned table that the subject owns needs nothing, as on the first create.
 func (s *Service) checkReplay(
 	ctx context.Context,
 	tx gorp.Tx,
 	sources []resource.ID,
 	res Returns,
 	found set.Set[resource.ID],
-	owners []resource.ID,
+	ownerNeeds accessNeeds,
 ) error {
 	subject := auth.GetSubject(ctx)
 	notOwned := func(ids []resource.ID) ([]resource.ID, error) {
@@ -282,19 +289,24 @@ func (s *Service) checkReplay(
 	objects = lo.Reject(objects, func(id resource.ID, _ int) bool {
 		return found.Contains(id)
 	})
-	for _, o := range owners {
-		if o != subject {
-			objects = append(objects, o)
+	needs := accessNeeds{
+		access.ActionCreate: append(objects, ownerNeeds[access.ActionCreate]...),
+		access.ActionUpdate: ownerNeeds[access.ActionUpdate],
+	}
+	enforcer := s.cfg.RBAC.NewEnforcer(s.cfg.DB)
+	for _, action := range access.AllActions {
+		if len(needs[action]) == 0 {
+			continue
+		}
+		if err = enforcer.Enforce(ctx, access.Request{
+			Subject: subject,
+			Action:  action,
+			Objects: lo.Uniq(needs[action]),
+		}); err != nil {
+			return err
 		}
 	}
-	if len(objects) == 0 {
-		return nil
-	}
-	return s.cfg.RBAC.NewEnforcer(s.cfg.DB).Enforce(ctx, access.Request{
-		Subject: subject,
-		Action:  access.ActionCreate,
-		Objects: lo.Uniq(objects),
-	})
+	return nil
 }
 
 // hash returns the HMAC of req under ServiceConfig.IdempotencySecret. It leaves out a

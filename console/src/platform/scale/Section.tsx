@@ -149,7 +149,7 @@ const RawReadings = ({ rawPath, name }: RawReadingsProps): ReactElement => {
 interface LiveInputProps
   extends Omit<LiveValueProps, "raw">, Required<Pick<Paths, "rawPath">> {}
 
-/** The live value of an input, which starts at the reading when the task saves it. */
+/** The live value of an input, after its raw reading when the task saves it. */
 const LiveInput = ({ rawPath, ...rest }: LiveInputProps): ReactElement => {
   const { channel: raw = 0 } = Form.useFieldValue(rawPath, { optional: true }) ?? {};
   return <LiveValue key={raw} raw={raw === 0 ? undefined : raw} {...rest} />;
@@ -180,10 +180,10 @@ export interface SectionProps extends Paths {
 }
 
 /**
- * How the reading of an input becomes the value of its channel, or how a command
+ * How the raw reading of an input becomes the value of its channel, or how a command
  * becomes the signal of an output. The fields of the scale save to the scale itself.
- * The header shows the newest value while the task runs, and the reading behind it when
- * the task saves it.
+ * The header shows the newest value while the task runs, and the raw reading behind it
+ * when the task saves it.
  */
 export const Section = ({
   path,
@@ -250,18 +250,18 @@ export const Section = ({
   else if (isMismatched)
     problem = {
       status: "warning",
-      helpText: `${current.name} takes ${current.inputUnit}, but this signal is in ${unit}`,
+      helpText: `${current.name} takes ${current.rawUnit}, but this signal is in ${unit}`,
     };
   // Until a redeploy, the value can come from another scale, in another unit.
   const units = isDrifted
     ? { unit: "" }
-    : { unit: current?.outputUnit ?? unit, rawUnit: unit };
+    : { unit: current?.scaledUnit ?? unit, rawUnit: unit };
   let next: NextScale | undefined;
   if (isDrifted && picked == null) next = { unit };
   else if (isDrifted && current != null && !isMismatched) {
     // A curve that the user is still typing gives no value.
     const { data } = curve.curveZ.safeParse(current.curve);
-    if (data != null) next = { curve: data, unit: current.outputUnit };
+    if (data != null) next = { curve: data, unit: current.scaledUnit };
   }
   const live = { channel: stateChannel, ...units };
   return (
@@ -289,7 +289,7 @@ export const Section = ({
             value={picked}
             onChange={handleChange}
             onCreate={handleCreate}
-            inputUnit={unit}
+            rawUnit={unit}
             preview={isPreview}
           />
           {picked != null && <OpenInLibrary scale={picked} />}

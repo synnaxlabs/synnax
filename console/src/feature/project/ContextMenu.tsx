@@ -38,6 +38,7 @@ import { LinePlot } from "@/platform/lineplot";
 import { Link } from "@/platform/link";
 import { Log } from "@/platform/log";
 import { Modals } from "@/platform/modals";
+import { Retention } from "@/platform/retention";
 import { Schematic } from "@/platform/schematic";
 import { Table } from "@/platform/table";
 import { Tree } from "@/platform/tree";
@@ -189,6 +190,12 @@ export const ContextMenu = ({
         </>
       )}
       {extraMenuItems}
+      {single != null && (
+        <Retention.RuleMenuItem
+          id={project.resourceID(single.key)}
+          name={single.name}
+        />
+      )}
       <Menu.Divider />
       {canDelete && <Base.DeleteItem onClick={() => handleDelete(keys)} />}
       <Menu.Divider />

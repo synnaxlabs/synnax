@@ -77,7 +77,8 @@ export interface FieldProps
       "nodeKey" | "name" | "onNameChange" | "onConfigChange" | "selected" | "config"
     >,
     Pick<Shell.ShellProps, "children">,
-    Required<Pick<Shell.ShellProps, "deleted" | "stale">> {
+    Required<Pick<Shell.ShellProps, "deleted">>,
+    Pick<Readback, "stale"> {
   /** channels are the channels that the symbol sends commands to. */
   channels: channel.Key[];
 }
@@ -86,11 +87,11 @@ export interface FieldProps
  * Field is the shell of a symbol that sends commands and reads back a value, with its
  * control state. A drag changes the inline size of the symbol.
  */
-export const Field = ({ channels, ...rest }: FieldProps): ReactElement => {
+export const Field = ({ channels, stale, ...rest }: FieldProps): ReactElement => {
   const {
     nodeKey,
     onConfigChange,
-    config: { control, inlineSize },
+    config: { control, inlineSize, stateChannel },
     deleted,
   } = rest;
   const resize = Grid.useInlineResize(inlineSize, (inlineSize) =>
@@ -100,6 +101,7 @@ export const Field = ({ channels, ...rest }: FieldProps): ReactElement => {
     <Shell.Shell
       {...rest}
       grid={{ allowRotate: false, ...resize }}
+      stale={stale ? [stateChannel] : []}
       leading={
         <State
           nodeKey={nodeKey}

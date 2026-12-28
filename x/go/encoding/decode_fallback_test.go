@@ -46,7 +46,7 @@ var _ = Describe("NewDecodeFallbackCodec", func() {
 			"Should return the error of the last encoder if all codecs fail to encode",
 			func() {
 				Expect(codec.Encode(make(chan int))).Error().
-					To(MatchError(ContainSubstring("kind=chan, type=chan int")))
+					To(MatchError(ContainSubstring("failed to encode chan int")))
 			},
 		)
 		It(

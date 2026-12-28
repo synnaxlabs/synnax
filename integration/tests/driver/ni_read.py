@@ -107,14 +107,14 @@ class NIAnalogReadScaled(NIAnalogReadTaskCase):
         volts = spatial.ClosedBounds(lower=-10.0, upper=10.0)
         map_scale = client.scales.create(
             name="ni_scaled_map",
-            input_unit="V",
+            raw_unit="V",
             curve=sy.curve.map((-10, 10), (500, 700)),
             rename_if_taken=True,
         )
         # -10V → 600, 0V → 1200, +10V → 1800
         lin_scale = client.scales.create(
             name="ni_scaled_lin",
-            input_unit="V",
+            raw_unit="V",
             curve=sy.curve.linear(60, 1200),
             rename_if_taken=True,
         )

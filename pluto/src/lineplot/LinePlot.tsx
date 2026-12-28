@@ -200,7 +200,10 @@ export interface RangeSpec {
   window: Window;
   /** The name of the range on a relative x axis. Defaults to key. */
   label?: string;
-  /** The color of each line of the range on a relative x axis. */
+  /**
+   * The color of each line of the range on a relative x axis that draws two or more
+   * ranges. Otherwise, and with no color, each line keeps its own color.
+   */
   color?: color.Crude;
   /**
    * The time that a relative x axis draws at zero. A range with no zero does not draw
@@ -228,6 +231,8 @@ interface Hover {
 
 interface HoverContextValue {
   hover: Hover | null;
+  /** Whether a relative x axis draws at most one range, so channels are told apart. */
+  byChannel?: boolean;
   hiddenRanges?: Set<string>;
   hiddenTraces?: Set<string>;
 }
@@ -280,7 +285,7 @@ const createTelemetry = (
 // Line draws a stored line as one trace per range the plot shows. On an absolute x axis
 // the traces are styled alike and split the time between them, and only the first has
 // a legend entry, under the stored line's key. On a relative axis each trace takes its
-// range's color and has its own legend entry under the range.
+// range's color, if any, and has its own legend entry under the range.
 const Line = ({
   pKey,
   lineKey,
@@ -290,7 +295,7 @@ const Line = ({
 }: LineProps): ReactElement => {
   const line = useLine({ key: pKey, lineKey });
   const xChannel = useXAxisChannel({ key: pKey, axisKey: "x1" });
-  const { hover, hiddenRanges, hiddenTraces } = use(HoverContext);
+  const { hover, byChannel, hiddenRanges, hiddenTraces } = use(HoverContext);
   if (!relative) {
     const hovered = hover?.line === line.key;
     return (
@@ -326,6 +331,8 @@ const Line = ({
           hover != null &&
           hover.range === range.key &&
           (hover.line == null || hover.line === line.key);
+        const dimmed =
+          hover != null && (byChannel === true ? !hovered : hover.range !== range.key);
         const c = color.construct(range.color ?? line.color);
         return (
           <Trace
@@ -341,7 +348,7 @@ const Line = ({
             tooltipGroup={line.key}
             tooltipLabel={range.label ?? range.key}
             color={c}
-            opacity={hover != null && hover.range !== range.key ? DIMMED_OPACITY : 1}
+            opacity={dimmed ? DIMMED_OPACITY : 1}
             raised={hovered}
           />
         );
@@ -459,17 +466,22 @@ const Legend = ({
   const legend = useLegend({ key });
   const handlePositionChange = (position: typeof legend.position) =>
     editable && dispatch({ key, actions: [lineplot.setLegendPosition({ position })] });
-  const handleLineColorChange = (lineKey: string, color: color.Color) =>
-    editable &&
+  // On a relative axis each entry is a line of one range, and the color and the label
+  // are the line's.
+  const parseLine = (entryKey: string): string | undefined =>
+    ranges == null ? entryKey : parseTraceKey(entryKey, ranges)?.line;
+  const handleLineColorChange = (entryKey: string, color: color.Color) => {
+    const line = parseLine(entryKey);
+    if (!editable || line == null) return;
     dispatch({
       key,
       actions: [
-        lineplot.setLineColor({ key: lineKey, color: { type: "fixed", value: color } }),
+        lineplot.setLineColor({ key: line, color: { type: "fixed", value: color } }),
       ],
     });
-  // On a relative axis each entry is a line of one range, and the label is the line's.
+  };
   const handleLineLabelChange = (entryKey: string, label: string) => {
-    const line = ranges == null ? entryKey : parseTraceKey(entryKey, ranges)?.line;
+    const line = parseLine(entryKey);
     if (!editable || line == null) return;
     dispatch({ key, actions: [lineplot.setLineLabel({ key: line, label })] });
   };
@@ -836,6 +848,11 @@ const parseHover = (
   return hover;
 };
 
+// isCompared returns whether two or more ranges draw on a relative axis. A hidden range
+// counts, so an eye recolors no line.
+const isCompared = (ranges: RangeSpec[]): boolean =>
+  ranges.filter((r) => r.zero != null).length > 1;
+
 const legendRanges = (ranges: RangeSpec[]): BaseLegendProps["ranges"] =>
   ranges.map((r) => ({
     key: r.key,
@@ -863,7 +880,7 @@ const fetchingMessage = (ranges: RangeSpec[] | undefined): string | undefined =>
 
 export const LinePlot = ({
   editable = true,
-  ranges = [],
+  ranges: propsRanges = [],
   enableTooltip = true,
   enableMeasure = false,
   measureMode,
@@ -888,6 +905,11 @@ export const LinePlot = ({
   const xAxisKeys = useXAxisKeys({ key });
   const x1 = useXAxis({ key, axisKey: "x1" });
   const relative = isRelative(x1);
+  // With no ranges to compare, the color and the hover tell the channels apart.
+  const byChannel = relative && !isCompared(propsRanges);
+  const ranges = byChannel
+    ? propsRanges.map((r) => ({ ...r, color: undefined }))
+    : propsRanges;
   const viewportRef = useViewportReset({ key, relative });
   const [hoverKey, setHoverKey] = useState<string | null>(null);
   const handleTooltipHover = (found: tooltip.Hovered | null): void => {
@@ -916,7 +938,7 @@ export const LinePlot = ({
       tracksPointer={enableTooltip || enableMeasure}
       {...rest}
     >
-      <HoverContext value={{ hover, hiddenRanges, hiddenTraces }}>
+      <HoverContext value={{ hover, byChannel, hiddenRanges, hiddenTraces }}>
         {xAxisKeys.map((xAxisKey) => (
           <XAxis
             key={xAxisKey}

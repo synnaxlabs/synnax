@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/freighter"
 	freightertestutil "github.com/synnaxlabs/freighter/testutil"
@@ -791,7 +792,12 @@ var _ = Describe("Framer", func() {
 			})).To(Succeed())
 			Expect(client.Receive()).
 				To(HaveField("Command", svcframer.WriterCommandOpen))
-			states := MustSucceed(dist.Control.Retrieve(ctx, c.Key()))
+			states := lo.Filter(
+				dist.Framer.ControlStates(),
+				func(s control.State[channel.Key], _ int) bool {
+					return s.Resource == c.Key()
+				},
+			)
 			Expect(states).To(HaveLen(1))
 			Expect(client.CloseSend()).To(Succeed())
 			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
