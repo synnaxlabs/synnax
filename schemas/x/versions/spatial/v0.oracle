@@ -186,10 +186,12 @@ Bounds struct<T extends numeric = float64> {
 
 Endpoints struct {
     lower float64 {
-        @doc value "is the value at the start of the scale."
+        @doc value       "is the value at the start of the scale."
+        @validate finite
     }
     upper float64 {
-        @doc value "is the value at the end of the scale."
+        @doc value       "is the value at the end of the scale."
+        @validate finite
     }
 
     @doc value  """
@@ -201,11 +203,13 @@ Endpoints struct {
 
 ClosedBounds struct<T extends numeric = float64> {
     lower T {
-        @doc value   "is the inclusive lower bound."
-        @go validate lt upper
+        @doc value       "is the inclusive lower bound."
+        @go validate     lt upper
+        @validate finite
     }
     upper T {
-        @doc value "is the inclusive upper bound."
+        @doc value       "is the inclusive upper bound."
+        @validate finite
     }
 
     @doc value  """
