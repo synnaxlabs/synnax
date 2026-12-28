@@ -134,7 +134,7 @@ func (c *counter) take(ctx context.Context, n int) ([]int64, error) {
 			values = append(values, value)
 		}
 	}
-	c.spare = slices.Delete(c.spare, 0, spare)
+	c.spare = c.spare[spare:]
 	return values, nil
 }
 

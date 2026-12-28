@@ -15,13 +15,15 @@ import (
 	"encoding/json/v2"
 	"maps"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -40,12 +42,15 @@ type unitRecord struct {
 	path string
 	// content is the canonical form of the record without its name and folder.
 	content string
+	// origin is the dotted path of the record in its own tree. A plan moves the record
+	// to the folder that its folder became.
+	origin string
 }
 
 // newUnitRecord returns rec, a record of unit. The text of a record with a part holds
 // the part too.
 func newUnitRecord(unit unitFiles, rec fileRecord) (*unitRecord, error) {
-	r := &unitRecord{fileRecord: rec}
+	r := &unitRecord{fileRecord: rec, origin: rec.path()}
 	if rec.part != nil {
 		var err error
 		if r.text, err = rec.part.in.JoinText(rec.text, rec.part.text); err != nil {
@@ -82,45 +87,8 @@ func contentOf(text string, beside *string) (string, error) {
 	if beside == nil {
 		return string(content), nil
 	}
-	// Git can check a file out with the line breaks of Windows.
+	// The files of a copy can have the line breaks of Windows.
 	return string(content) + "\n" + strings.ReplaceAll(*beside, "\r\n", "\n"), nil
-}
-
-// channelPath matches each word of an expression that can be the path of a channel.
-var channelPath = regexp.MustCompile(`[\pL\pN_.]+`)
-
-// follow returns the content of r once its calculation reads each channel by its new
-// path. moved maps the old path of each renamed channel to the new one.
-func (r *unitRecord) follow(moved map[string]string) (string, error) {
-	if r.part == nil {
-		return r.content, nil
-	}
-	expression, _ := r.part.env.Field(expressionField)
-	renamed := channelPath.ReplaceAllStringFunc(expression, func(p string) string {
-		return cmp.Or(moved[p], p)
-	})
-	if renamed == expression {
-		return r.content, nil
-	}
-	var fields, part map[string]jsontext.Value
-	if err := json.Unmarshal([]byte(r.content), &fields); err != nil {
-		return "", err
-	}
-	if err := json.Unmarshal(fields[r.part.in.Field], &part); err != nil {
-		return "", err
-	}
-	var err error
-	if part[expressionField], err = json.Marshal(renamed); err != nil {
-		return "", err
-	}
-	if fields[r.part.in.Field], err = json.Marshal(part); err != nil {
-		return "", err
-	}
-	text, err := json.Marshal(fields)
-	if err != nil {
-		return "", err
-	}
-	return contentOf(string(text), nil)
 }
 
 // same reports whether r and other hold the same record at the same place. An item of
@@ -358,7 +326,8 @@ type match struct {
 
 // matcher pairs the records of three trees of one unit.
 type matcher struct {
-	matches []*match
+	registry *imex.Service
+	matches  []*match
 	// lone holds each record of base whose file is gone, by its place.
 	lone map[string]*unitRecord
 	// unfiled holds each record of the Core that no file holds, by its place.
@@ -374,8 +343,11 @@ func byPlace(recs []*unitRecord) map[string]*unitRecord {
 // newMatcher pairs the records of base, target, and core, whose folders have the same
 // names. Two records at one place are a pair, and so are a record of base with no file
 // and the one new record that it became.
-func newMatcher(base, target, core []*unitRecord) (*matcher, error) {
-	m := &matcher{lone: byPlace(base), unfiled: byPlace(core)}
+func newMatcher(
+	registry *imex.Service,
+	base, target, core []*unitRecord,
+) (*matcher, error) {
+	m := &matcher{registry: registry, lone: byPlace(base), unfiled: byPlace(core)}
 	for _, t := range target {
 		at := t.place()
 		m.matches = append(
@@ -384,7 +356,13 @@ func newMatcher(base, target, core []*unitRecord) (*matcher, error) {
 		delete(m.lone, at)
 		delete(m.unfiled, at)
 	}
-	return m, m.pairRenames()
+	moved := make(map[string]string)
+	for _, b := range base {
+		if to := b.fileRecord.path(); b.typ == resource.TypeChannel && to != b.origin {
+			moved[b.origin] = to
+		}
+	}
+	return m, m.pairRenames(moved)
 }
 
 // renameKey is equal for two records when one can be the other under a new name: the
@@ -394,36 +372,100 @@ type renameKey struct {
 	file, content string
 }
 
-// renameKeyOf returns the key of r after the renames in moved, which follow describes.
-func renameKeyOf(r *unitRecord, moved map[string]string) (renameKey, error) {
+// renameKeyOf returns the key of r once its calculation names each channel by its new
+// path. moved maps the old path of each moved channel to the new one.
+func (m *matcher) renameKeyOf(
+	r *unitRecord,
+	moved map[string]string,
+) (renameKey, error) {
 	key := renameKey{typ: r.typ, file: r.filePath()}
-	var err error
-	if r.entry != nil {
-		key.content, err = r.follow(moved)
+	if r.entry == nil {
+		return key, nil
 	}
+	key.content = r.content
+	if r.part == nil {
+		return key, nil
+	}
+	calc, err := m.follow(r.part.env, moved)
+	if err != nil {
+		return renameKey{}, err
+	}
+	var fields map[string]jsontext.Value
+	if err = json.Unmarshal([]byte(r.content), &fields); err != nil {
+		return renameKey{}, err
+	}
+	fields[r.part.in.Field] = calc
+	encoded, err := json.Marshal(fields)
+	if err != nil {
+		return renameKey{}, err
+	}
+	key.content, err = contentOf(string(encoded), nil)
 	return key, err
+}
+
+// follow returns the file of calc, a calculation, without its name, and with each
+// channel by its new path in moved. The expression has each path in quotes, since the
+// new path can need them when the old one did not.
+func (m *matcher) follow(
+	calc imex.Envelope,
+	moved map[string]string,
+) (jsontext.Value, error) {
+	format, err := m.registry.Format(calc)
+	if err != nil {
+		return nil, err
+	}
+	if calc, err = calc.MapLinks(format.Links, func(
+		l imex.Link,
+		_ []string,
+		name imex.Name,
+	) (imex.Name, bool, error) {
+		if l.Type == resource.TypeChannel {
+			name.Text = cmp.Or(moved[name.Text], name.Text)
+		}
+		return name, true, nil
+	}); err != nil {
+		return nil, err
+	}
+	expression, _ := calc.Field(expressionField)
+	refs := text.References(expression, parser.Config{})
+	if calc, err = calc.WithField(expressionField, text.Rewrite(
+		expression,
+		lo.FilterMap(refs, func(r text.Reference, _ int) (text.Edit, bool) {
+			at := r.Name.String()
+			return r.Replace(parser.QuotePath(cmp.Or(moved[at], at)))
+		}),
+	)); err != nil {
+		return nil, err
+	}
+	if calc, err = calc.WithoutFields("name"); err != nil {
+		return nil, err
+	}
+	return calc.Decode[jsontext.Value]()
 }
 
 // pairRenames pairs each record whose file is gone with the one new record that it
 // became. The Core can have no record at the new place. A calculation can get a new
 // name together with a channel that it reads, so each round of pairs can give more.
-func (m *matcher) pairRenames() error {
+// moved holds the channels of each moved folder, and pairRenames adds each renamed one.
+func (m *matcher) pairRenames(moved map[string]string) error {
+	if len(m.lone) == 0 {
+		return nil
+	}
 	fresh := make(map[renameKey][]*match)
 	for _, c := range m.matches {
 		if c.base == nil && c.core == nil {
-			key, err := renameKeyOf(c.target, nil)
+			key, err := m.renameKeyOf(c.target, nil)
 			if err != nil {
 				return c.target.at(err)
 			}
 			fresh[key] = append(fresh[key], c)
 		}
 	}
-	moved := make(map[string]string)
 	for paired := true; paired; {
 		paired = false
 		gone := make(map[renameKey][]*unitRecord)
 		for _, b := range m.lone {
-			key, err := renameKeyOf(b, moved)
+			key, err := m.renameKeyOf(b, moved)
 			if err != nil {
 				return b.at(err)
 			}
@@ -437,7 +479,7 @@ func (m *matcher) pairRenames() error {
 			m.pairBase(to[0], from[0])
 			delete(fresh, key)
 			if key.typ == resource.TypeChannel {
-				moved[from[0].fileRecord.path()] = to[0].target.fileRecord.path()
+				moved[from[0].origin] = to[0].target.origin
 				paired = true
 			}
 		}

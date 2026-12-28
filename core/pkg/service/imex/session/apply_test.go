@@ -1578,9 +1578,18 @@ var _ = Describe("Applier", func() {
 		It("Should rename a calculation together with the channels that it reads", func(
 			ctx SpecContext,
 		) {
+			reset := c.createChannel(
+				ctx, "pt_1_reset", telem.BooleanT, feed, &p.Key, nil,
+			)
 			quad := c.createChannel(ctx, "pt_1_quad", telem.Float32T, feed, &p.Key,
 				&calculation.Calculation{
 					Expression: "return feed.pt_1_double * 2 + feed.pt_1",
+					Primary:    new(pt.Key()),
+					Operations: []calculation.Operation{{
+						Variant: calculation.AvgOperation{
+							Window: calculation.Window{Reset: new(reset.Key())},
+						},
+					}},
 				})
 			unit := applied(ctx, p)
 			unit.Files[file] = strings.NewReplacer(
@@ -1589,6 +1598,7 @@ var _ = Describe("Applier", func() {
 			res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
 			Expect(linePaths(res)).To(Equal([]string{
 				entry + "pt_01", entry + "pt_01_double", entry + "pt_01_quad",
+				entry + "pt_01_reset",
 			}))
 			Expect(res.Lines).To(HaveEach(SatisfyAll(
 				HaveField("Change", impact.UnitChangeRename),
@@ -1599,6 +1609,55 @@ var _ = Describe("Applier", func() {
 				quad.Key():   "return feed.pt_01_double * 2 + feed.pt_01",
 			}))
 			Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
+		})
+
+		DescribeTable("Should rename a calculation together with a channel in quotes",
+			func(ctx SpecContext, from, reads, to, nowReads string) {
+				c.createChannel(ctx, from, telem.Float32T, feed, &p.Key, nil)
+				sum := c.createChannel(ctx, "sum", telem.Float32T, feed, &p.Key,
+					&calculation.Calculation{Expression: "return 3 * " + reads})
+				unit := applied(ctx, p)
+				edit(unit.Files, file, `"`+from+`"`, `"`+to+`"`)
+				edit(unit.Files, file, `"sum"`, `"total"`)
+				edit(unit.Files, file, "3 * "+reads, "3 * "+nowReads)
+				res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
+				Expect(linePaths(res)).To(ConsistOf(entry+to, entry+"total"))
+				Expect(res.Lines).
+					To(HaveEach(HaveField("Change", impact.UnitChangeRename)))
+				Expect(calculations(ctx)).To(HaveKeyWithValue(
+					sum.Key(), "return 3 * "+nowReads,
+				))
+			},
+			Entry("before and after",
+				"tank 1", "'feed.tank 1'", "tank 01", "'feed.tank 01'"),
+			Entry("only after", "tank_1", "feed.tank_1", "tank 1", "'feed.tank 1'"),
+			Entry("only before", "tank 1", "'feed.tank 1'", "tank_1", "feed.tank_1"),
+		)
+
+		It("Should rename a calculation that reads a renamed folder", func(
+			ctx SpecContext,
+		) {
+			results := c.createGroup(ctx, group.Group{
+				Name:   "results",
+				Scope:  resource.TypeChannel,
+				Parent: new(p.ResourceID()),
+			})
+			triple := c.createChannel(ctx, "triple", telem.Float32T, results, &p.Key,
+				&calculation.Calculation{Expression: "return feed.pt_1 * 3"})
+			unit := applied(ctx, p)
+			unit.Files[standFolder+"/channels/supply/channels.json"] = strings.Replace(
+				unit.Files[file], "feed.pt_1", "supply.pt_1", 1,
+			)
+			delete(unit.Files, file)
+			at := standFolder + "/channels/results/channels.json"
+			edit(unit.Files, at, "feed.pt_1", "supply.pt_1")
+			edit(unit.Files, at, `"triple"`, `"pt_1_triple"`)
+			res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
+			Expect(line(res, "channels/results/channels.json#pt_1_triple").Change).
+				To(Equal(impact.UnitChangeRename))
+			Expect(calculations(ctx)).To(HaveKeyWithValue(
+				triple.Key(), "return supply.pt_1 * 3",
+			))
 		})
 
 		It("Should not rename a calculation whose expression changed otherwise", func(
