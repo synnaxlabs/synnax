@@ -91,10 +91,10 @@ var _ = Describe("Release", func() {
 	It("Should not report a released key as issued until a channel gets it", func(
 		ctx SpecContext,
 	) {
-		key := allocate(ctx, svc, free)
+		kept, key := allocate(ctx, svc, free), allocate(ctx, svc, free)
 		svc.Release(channel.Keys{key})
 		Expect(svc.Issued(key)).To(BeFalse())
-		Expect(svc.Issued(key - 1)).To(BeFalse())
+		Expect(svc.Issued(kept)).To(BeTrue())
 		Expect(allocate(ctx, svc, free)).To(Equal(key))
 		Expect(svc.Issued(key)).To(BeTrue())
 	})

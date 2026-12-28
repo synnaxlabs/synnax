@@ -34,9 +34,9 @@ func (s *Service) Allocate(ctx context.Context, n int, free bool) (Keys, error) 
 }
 
 // Release takes back keys that Allocate returned for channels that no commit stored, so
-// that a later Allocate returns them first. Nothing can hold one of them: no record, no
-// storage channel, and no link. A restart drops the released keys, and then nothing
-// gets them.
+// that a later Allocate returns them first. The caller must make sure that no record,
+// no storage channel, and no link holds one of them. A restart drops the released keys,
+// and then nothing gets them.
 func (s *Service) Release(keys Keys) {
 	var values, freeValues []int64
 	for _, k := range keys {
@@ -79,8 +79,8 @@ func (s *Service) Reserve(ctx context.Context, keys Keys) error {
 
 // Issued reports whether the Core gave key k to a channel or a clock, so that no later
 // Allocate returns it. A key counts once storage holds its counter at or past it, and a
-// key of a deleted channel counts. A key with lease 0 never counts, since node keys
-// start at 1.
+// key of a deleted channel counts. A released key does not count until Allocate returns
+// it again. A key with lease 0 never counts, since node keys start at 1.
 func (s *Service) Issued(k Key) bool {
 	switch {
 	case k.Free():
