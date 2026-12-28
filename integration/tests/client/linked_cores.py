@@ -8,9 +8,11 @@
 #  included in the file licenses/APL.txt.
 
 import time
+from collections import Counter
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from threading import Event
 from uuid import uuid4
 
@@ -36,26 +38,41 @@ CONNECT_TIMEOUT = 30 * sy.TimeSpan.SECOND
 HANG = 12 * sy.TimeSpan.SECOND
 
 
+@dataclass
+class _Turn:
+    """The clicks that a person made in one writer."""
+
+    clicks: list[float] = field(default_factory=list)
+    # When and how the person was told that the writer failed.
+    told: float | None = None
+    error: str = ""
+
+
 class _Operator:
     """A person who clicks a valve again and again, and opens a new writer after each
-    one that ends. Each command holds the time of its click."""
+    one that fails. Each command holds the time of its click."""
 
     def __init__(self, client: sy.Synnax) -> None:
         self._client = client
         self._stopped = Event()
-        self.clicks = 0
-        self.ends: list[str] = []
+        self.turns: list[_Turn] = []
 
     def work(self) -> None:
         while not self._stopped.is_set():
+            turn = _Turn()
+            self.turns.append(turn)
             try:
                 with self._client.open_writer(sy.Timestamp.now(), VALVE) as writer:
                     while not self._stopped.wait(CLICK):
-                        writer.write({VALVE: time.monotonic()})
-                        self.clicks += 1
+                        turn.clicks.append(time.monotonic())
+                        writer.write({VALVE: turn.clicks[-1]})
             except Exception as e:
-                self.ends.append(f"{type(e).__name__}: {e}")
+                turn.told, turn.error = time.monotonic(), f"{type(e).__name__}: {e}"
                 self._stopped.wait(0.1)
+
+    def errors(self) -> set[str]:
+        """Returns each error that the person was told."""
+        return {turn.error for turn in self.turns if turn.told is not None}
 
     def stop(self) -> None:
         self._stopped.set()
@@ -68,24 +85,27 @@ class _Valve:
     def __init__(self, client: sy.Synnax) -> None:
         self._client = client
         self._stopped = Event()
+        self.opened = Event()
+        # When each command arrived, and the time of its click.
         self.arrivals: list[tuple[float, float]] = []
 
     def work(self) -> None:
         with self._client.open_streamer(VALVE) as streamer:
+            self.opened.set()
             while not self._stopped.is_set():
                 frame = streamer.read(timeout=0.5)
                 if frame is None:
                     continue
                 now = time.monotonic()
                 for clicked in frame[VALVE].to_numpy():
-                    self.arrivals.append((now, now - float(clicked)))
+                    self.arrivals.append((now, float(clicked)))
 
     def stop(self) -> None:
         self._stopped.set()
 
     def ages(self, since: float = 0) -> np.ndarray:
         """Returns the age of each command that arrived after since."""
-        return np.array([age for at, age in self.arrivals if at >= since])
+        return np.array([at - clicked for at, clicked in self.arrivals if at >= since])
 
 
 class _LinkedCores(TestCase):
@@ -186,8 +206,11 @@ class _LinkedCores(TestCase):
         """Clicks the valve through client while the block lasts."""
         operator, valve = _Operator(client), _Valve(self.a)
         with ThreadPoolExecutor(max_workers=2) as pool:
-            work = [pool.submit(valve.work), pool.submit(operator.work)]
+            work = [pool.submit(valve.work)]
             try:
+                if not valve.opened.wait(CONNECT_TIMEOUT.seconds):
+                    self.fail("The valve did not open its streamer")
+                work.append(pool.submit(operator.work))
                 self._wait_command(valve, 0)
                 yield operator, valve
             finally:
@@ -205,18 +228,35 @@ class _LinkedCores(TestCase):
         ):
             self.fail("No command reached the valve")
 
-    def _check_ages(self, what: str, operator: _Operator, valve: _Valve) -> None:
-        """Fails if a command was too old when it arrived."""
+    def _check(self, what: str, operator: _Operator, valve: _Valve) -> None:
+        """Fails if a command was too old when it arrived or arrived twice, or if the
+        person was not told of one that did not arrive."""
         ages = valve.ages()
+        clicks = sum(len(turn.clicks) for turn in operator.turns)
         self.log(
-            f"{what}: {len(ages)} of {operator.clicks} commands arrived, median "
+            f"{what}: {len(ages)} of {clicks} commands arrived, median "
             f"{np.median(ages) * 1000:.1f} ms, p99 {np.quantile(ages, 0.99) * 1000:.0f}"
-            f" ms, oldest {ages.max() * 1000:.0f} ms. The writer ended "
-            f"{len(operator.ends)} times: {sorted(set(operator.ends))}"
+            f" ms, oldest {ages.max() * 1000:.0f} ms. The person was told: "
+            f"{sorted(operator.errors())}"
         )
         self.metrics[f"{what}_oldest_ms"] = float(ages.max() * 1000)
         if ages.max() > OLDEST_COMMAND + OVERHEAD:
             self.fail(f"{what}: a command arrived {ages.max():.2f} s after its click")
+        arrived = Counter(clicked for _, clicked in valve.arrivals)
+        if twice := sum(n > 1 for n in arrived.values()):
+            self.fail(f"{what}: {twice} commands arrived twice")
+        for turn in operator.turns:
+            lost = [click for click in turn.clicks if click not in arrived]
+            if len(lost) == 0:
+                continue
+            if turn.told is None:
+                self.fail(f"{what}: {len(lost)} commands were lost with no error")
+            if lost != turn.clicks[-len(lost) :]:
+                self.fail(f"{what}: a command was lost and a later one arrived")
+            self.log(
+                f"{what}: {len(lost)} commands were lost, and the person was told "
+                f"{turn.told - lost[0]:.2f} s after the first of them"
+            )
 
     def teardown(self) -> None:
         try:
@@ -262,8 +302,8 @@ class _Faults(_LinkedCores):
             finally:
                 end()
             self._wait_command(valve, time.monotonic())
-        self._check_ages(what, operator, valve)
-        if len(operator.ends) == 0:
+        self._check(what, operator, valve)
+        if len(operator.errors()) == 0:
             self.fail(f"{what}: the person was not told that the link ended")
 
     @staticmethod
@@ -322,7 +362,7 @@ class LinkedCoresUpload(_LinkedCores):
         with self._open() as client, self._open() as uploader:
             with self._operate(client) as (operator, valve):
                 hold(self.LENGTH, reason="measures the commands with no upload")
-            self._check_ages("quiet", operator, valve)
+            self._check("quiet", operator, valve)
             stopped = Event()
             with ThreadPoolExecutor(max_workers=1) as pool:
                 upload = pool.submit(self._upload, uploader, stopped)
@@ -333,9 +373,9 @@ class LinkedCoresUpload(_LinkedCores):
                     stopped.set()
                 sent = upload.result()
             self.log(f"The upload sent {sent / 1e6:.1f} MB")
-            self._check_ages("upload", operator, valve)
-            if len(operator.ends) > 0:
-                self.fail(f"The upload ended the link: {operator.ends}")
+            self._check("upload", operator, valve)
+            if errors := operator.errors():
+                self.fail(f"The upload ended the link: {errors}")
 
     def _upload(self, client: sy.Synnax, stopped: Event) -> int:
         """Writes samples as fast as the links take them, and returns their size."""
