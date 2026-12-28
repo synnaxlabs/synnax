@@ -42,9 +42,10 @@ const (
 	// delay of the line must stay well inside maxAge. On the slowest line that one Conn
 	// supports, 2 Mbit/s, they take 0.6 s. Two Conns that share a line need 3 Mbit/s.
 	maxTransit = 64 << 10
-	// maxFrame is the most data in one frame. HTTP/2 writes a large request in pieces
-	// of 32 KiB and 9 bytes, and only one whole piece fits in maxTransit. Small frames
-	// also use the room that is left, so the line does not wait for the return.
+	// maxFrame is the most data in one frame. A stream is copied in pieces of 32 KiB,
+	// and HTTP/2 puts a head of 9 bytes in front of each, so only one whole piece fits
+	// in maxTransit. Small frames also use the room that is left. Without them the line
+	// stands still until the return of that one piece.
 	maxFrame = 8 << 10
 	// headSize is the size of the kind and the length in front of each frame.
 	headSize = 5

@@ -179,8 +179,8 @@ func TestSlowLine(t *testing.T) {
 	}
 }
 
-// TestFullLine proves that a large request gets the whole line. HTTP/2 sends it in
-// pieces of 32 KiB, each with a head of 9 bytes.
+// TestFullLine proves that a large request gets the whole line. It is copied in pieces
+// of 32 KiB, and HTTP/2 puts a head of 9 bytes in front of each.
 func TestFullLine(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		g := NewWithT(t)
@@ -201,11 +201,11 @@ func TestFullLine(t *testing.T) {
 			g.Expect(err).ToNot(HaveOccurred())
 			got += n
 		}
-		g.Expect(got).To(BeNumerically(">=", 0.9*bytesPerSecond*span.Seconds()))
 		g.Expect(a.Close()).To(Succeed())
 		g.Expect(b.Close()).To(Succeed())
 		users.Wait()
 		l.pumps.Wait()
+		g.Expect(got).To(BeNumerically(">=", 0.9*bytesPerSecond*span.Seconds()))
 	})
 }
 

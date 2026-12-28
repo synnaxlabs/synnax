@@ -19,6 +19,7 @@ from uuid import uuid4
 import numpy as np
 from websockets.exceptions import ConnectionClosedError
 
+import freighter
 import synnax as sy
 from framework import cores
 from framework.proxy import SeverableProxy
@@ -37,6 +38,10 @@ OLDEST_COMMAND = 2.0
 OVERHEAD = 0.5
 CONNECT_TIMEOUT = 30 * sy.TimeSpan.SECOND
 HANG = 12 * sy.TimeSpan.SECOND
+# Ends soon after a connection must have ended, so a cut that comes late shows.
+SHORT_HANG = 3 * sy.TimeSpan.SECOND
+# What a person is told when a link ends. Any other error fails the test.
+LINK_ERRORS = (ConnectionClosedError, freighter.Interrupted, sy.UnexpectedError)
 
 
 @dataclass
@@ -67,7 +72,7 @@ class _Operator:
                     while not self._stopped.wait(CLICK):
                         turn.clicks.append(time.monotonic())
                         writer.write({VALVE: turn.clicks[-1]})
-            except Exception as e:
+            except LINK_ERRORS as e:
                 turn.told, turn.error = time.monotonic(), f"{type(e).__name__}: {e}"
                 self._stopped.wait(0.1)
 
@@ -118,14 +123,13 @@ class _LinkedCores(TestCase):
     near_dials: bool
 
     def setup(self) -> None:
-        if self.options.core_binary is None:
-            self.skip("needs --core-binary")
-        self.set_manual_timeout(300)
         self._cores: list[cores.Process] = []
         self._proxies: list[SeverableProxy] = []
         self._clients: list[sy.Synnax] = []
         # Each Core that a link leads to, and the user of that link there.
         self._guests: list[tuple[sy.Synnax, sy.User]] = []
+        if self.options.core_binary is None:
+            self.skip("needs --core-binary")
         for name in ("a", "b", "c"):
             core = cores.start_isolated(
                 binary=self.options.core_binary,
@@ -218,8 +222,8 @@ class _LinkedCores(TestCase):
                 operator.stop()
                 hold(OLDEST_COMMAND, reason="lets a late command still arrive")
                 valve.stop()
-            for w in work:
-                w.result()
+                for w in work:
+                    w.result()
 
     def _wait_command(self, valve: _Valve, since: float) -> None:
         if not sy.poll(
@@ -231,7 +235,7 @@ class _LinkedCores(TestCase):
 
     def _check(self, what: str, operator: _Operator, valve: _Valve) -> None:
         """Fails if a command was too old when it arrived or arrived twice, or if the
-        person was not told of one that did not arrive."""
+        person was not told in time of one that did not arrive."""
         ages = valve.ages()
         clicks = sum(len(turn.clicks) for turn in operator.turns)
         self.log(
@@ -254,10 +258,13 @@ class _LinkedCores(TestCase):
                 self.fail(f"{what}: {len(lost)} commands were lost with no error")
             if lost != turn.clicks[-len(lost) :]:
                 self.fail(f"{what}: a command was lost and a later one arrived")
+            waited = turn.told - lost[0]
             self.log(
                 f"{what}: {len(lost)} commands were lost, and the person was told "
-                f"{turn.told - lost[0]:.2f} s after the first of them"
+                f"{waited:.2f} s after the first of them"
             )
+            if waited > OLDEST_COMMAND + OVERHEAD:
+                self.fail(f"{what}: the person was told {waited:.2f} s after a click")
 
     def teardown(self) -> None:
         try:
@@ -280,8 +287,11 @@ class _Faults(_LinkedCores):
         with self._open() as client:
             self._break("hang_near", client, self.near.stall, self.near.resume)
             self._break("hang_far", client, self.far.stall, self.far.resume)
+            self._break(
+                "short_hang", client, self.near.stall, self.near.resume, SHORT_HANG
+            )
             self._break("cut_far", client, self.far.sever, self.far.restore)
-            self._check_logins()
+            self._wait_logins(1)
             self._check_log_out(client)
         with self._open() as client:
             middle = self._cores[1]
@@ -293,11 +303,12 @@ class _Faults(_LinkedCores):
         client: sy.Synnax,
         begin: Callable[[], None],
         end: Callable[[], None],
+        length: sy.TimeSpan = HANG,
     ) -> None:
         with self._operate(client) as (operator, valve):
             begin()
             try:
-                hold(HANG, reason="the length of the fault")
+                hold(length, reason="the length of the fault")
             finally:
                 end()
             self._wait_command(valve, time.monotonic())
@@ -313,20 +324,20 @@ class _Faults(_LinkedCores):
             s.scope is not None and ", through " in s.scope.name for s in sessions
         )
 
-    def _check_logins(self) -> None:
-        """Fails unless the person has one session on each Core of the way."""
+    def _wait_logins(self, count: int) -> None:
+        """Waits until the person has count sessions on each Core of the way."""
         counts: list[int] = []
 
         def right() -> bool | None:
             counts[:] = [self._logins(*guest) for guest in self._guests]
-            return counts == [1, 1] or None
+            return counts == [count, count] or None
 
         if not sy.poll(right, timeout=CONNECT_TIMEOUT, interval=0.1):
-            self.fail(f"The person has {counts} sessions in place of 1 on each")
+            self.fail(f"The person has {counts} sessions in place of {count} on each")
 
     def _check_log_out(self, client: sy.Synnax) -> None:
         """Ends the session of the person at Core C. Fails unless that ends what they
-        stream from Core A."""
+        stream from Core A, and their session on each Core of the way."""
         # Not in a with statement: the close of a stream that was cut raises.
         streamer = client.open_streamer(VALVE)
         own = self.c.auth.session
@@ -336,6 +347,7 @@ class _Faults(_LinkedCores):
         try:
             streamer.read(timeout=CONNECT_TIMEOUT)
         except ConnectionClosedError:
+            self._wait_logins(0)
             return
         self.fail("A stream went on after the person logged out")
 
@@ -369,7 +381,7 @@ class LinkedCoresUpload(_LinkedCores):
         with self._open() as client, self._open() as uploader:
             with self._operate(client) as (operator, valve):
                 hold(self.LENGTH, reason="measures the commands with no upload")
-            self._check("quiet", operator, valve)
+            self._check_whole("quiet", operator, valve)
             stopped = Event()
             with ThreadPoolExecutor(max_workers=1) as pool:
                 upload = pool.submit(self._upload, uploader, stopped)
@@ -380,9 +392,15 @@ class LinkedCoresUpload(_LinkedCores):
                     stopped.set()
                 sent = upload.result()
             self.log(f"The upload sent {sent / 1e6:.1f} MB")
-            self._check("upload", operator, valve)
-            if errors := operator.errors():
-                self.fail(f"The upload ended the link: {errors}")
+            self._check_whole("upload", operator, valve)
+            if sent < self.LINE_SPEED * self.LENGTH.seconds / 2:
+                self.fail(f"The upload sent only {sent / 1e6:.1f} MB")
+
+    def _check_whole(self, what: str, operator: _Operator, valve: _Valve) -> None:
+        """Fails if a command was late or if the link ended."""
+        self._check(what, operator, valve)
+        if errors := operator.errors():
+            self.fail(f"{what}: the link ended: {errors}")
 
     def _upload(self, client: sy.Synnax, stopped: Event) -> int:
         """Writes samples as fast as the links take them, and returns their size."""
