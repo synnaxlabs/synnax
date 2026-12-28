@@ -10,6 +10,8 @@
 package impact_test
 
 import (
+	"slices"
+	"sync"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -40,6 +42,8 @@ var _ = Describe("Samples of a deleted project", func() {
 		folder group.Group
 		// keys are a channel at the top of stand, then a channel in folder.
 		keys channel.Keys
+		// clocks time the samples of keys.
+		clocks []cesium.ChannelKey
 	)
 	BeforeEach(func(ctx SpecContext) {
 		node = testutil.NewNode(ctx)
@@ -75,6 +79,7 @@ var _ = Describe("Samples of a deleted project", func() {
 			return w.Create(ctx, &inFolder)
 		})).To(Succeed())
 		keys = channel.Keys{top.Key(), inFolder.Key()}
+		clocks = nil
 		for _, k := range keys {
 			w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
 				Groups: []cesium.Group{{Keys: []cesium.ChannelKey{uint32(k)}}},
@@ -83,6 +88,7 @@ var _ = Describe("Samples of a deleted project", func() {
 				},
 				Start: telem.SecondTS,
 			}))
+			clocks = append(clocks, w.Clocks()...)
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(
 				[]cesium.ChannelKey{w.Clocks()[0], uint32(k)},
 				[]telem.Series{
@@ -105,12 +111,14 @@ var _ = Describe("Samples of a deleted project", func() {
 			return err
 		})
 	}
-	// stored returns the keys that storage holds and does not delete now.
+	// stored returns the keys and clocks of the project that storage holds and does not
+	// delete now. A running layer also stores its metrics.
 	stored := func(g Gomega) []uint32 {
+		owned := slices.Concat(keys.Uint32(), clocks)
 		live, err := node.Storage.TS.Keys()
 		g.Expect(err).ToNot(HaveOccurred())
 		return lo.FilterMap(live, func(k cesium.StoredKey, _ int) (uint32, bool) {
-			return k.Key, !k.Deleted
+			return k.Key, !k.Deleted && slices.Contains(owned, k.Key)
 		})
 	}
 	// dropped returns the channels whose storage delete has not finished.
@@ -145,11 +153,17 @@ var _ = Describe("Samples of a deleted project", func() {
 		Eventually(dropped).WithArguments(ctx).Should(BeEmpty())
 	})
 
-	It("Should commit the storage delete that a crash leaves", func(ctx SpecContext) {
-		// The layer does not run, so nothing deletes the storage.
+	It("Should delete the samples at the next start after a crash", func(
+		ctx SpecContext,
+	) {
+		// The layer does not run, so the storage delete waits, as after a crash.
 		Expect(deleteProject(ctx)).To(Succeed())
 		Expect(dropped(ctx)).To(ConsistOf(keys))
 		expectSamples(ctx)
+		Expect(layer.Close(ctx)).To(Succeed())
+		layer = MustOpenContext(svclayer.Open(ctx, node))
+		Eventually(stored).Should(BeEmpty())
+		Expect(dropped(ctx)).To(BeEmpty())
 	})
 
 	It("Should keep every record and sample while a writer holds a channel", func(
@@ -162,6 +176,8 @@ var _ = Describe("Samples of a deleted project", func() {
 			Start:          20 * telem.SecondTS,
 			ArrivalTimed:   new(true),
 		}))
+		release := sync.OnceFunc(func() { Expect(w.Close()).To(Succeed()) })
+		DeferCleanup(release)
 		Expect(deleteProject(ctx)).To(MatchError(cesium.ErrOpen))
 		Expect(MustSucceed(layer.Project.NewRetrieve().
 			Where(project.MatchKeys(stand.Key)).
@@ -172,7 +188,7 @@ var _ = Describe("Samples of a deleted project", func() {
 		Expect(channelsExist(ctx, node.DB, layer, keys...)).To(BeTrue())
 		Expect(dropped(ctx)).To(BeEmpty())
 		expectSamples(ctx)
-		Expect(w.Close()).To(Succeed())
+		release()
 		Expect(deleteProject(ctx)).To(Succeed())
 		Eventually(stored).Should(BeEmpty())
 	})
