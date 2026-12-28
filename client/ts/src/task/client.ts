@@ -340,8 +340,8 @@ export class Task<S extends Schemas = Schemas> {
   /**
    * Makes the present values of channels of a running read task read as zero, until a
    * clear, another tare, or a deploy that changes how the task gets the values.
-   * @param channels - The channels to tare. Defaults to every float channel of the task,
-   * so name an integer channel to tare it.
+   * @param channels - The channels to tare. Defaults to every float channel of the
+   * task, so name an integer channel to tare it.
    * @throws {Error} if the Driver refuses the tare or does not answer in time.
    */
   async tare(channels: channel.Key[] = []): Promise<void> {
