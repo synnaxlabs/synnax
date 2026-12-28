@@ -29,8 +29,6 @@ import (
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/arc/symbol"
-	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/security"
@@ -53,7 +51,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/can"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	channelsignals "github.com/synnaxlabs/synnax/pkg/service/channel/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
@@ -1368,6 +1365,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Signals:         l.Signals,
 		ImEx:            l.ImEx,
 		Enumeration:     l.Enumeration,
+		Scale:           l.Scale,
 	}); !ok(err, l.ICD) {
 		return nil, err
 	}
@@ -1495,6 +1493,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Status:          l.Status,
 		Signals:         l.Signals,
 		Legacy:          l.Device,
+		Channel:         l.Channel,
+		Scale:           l.Scale,
 	}); !ok(err, l.NI) {
 		return nil, err
 	}
@@ -1507,6 +1507,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Signals:         l.Signals,
 		Legacy:          l.Device,
 		Channel:         l.Channel,
+		Scale:           l.Scale,
 	}); !ok(err, l.OPCUA) {
 		return nil, err
 	}
@@ -1517,6 +1518,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Signals:         l.Signals,
 		Legacy:          l.Device,
 		Channel:         l.Channel,
+		Scale:           l.Scale,
 	}); !ok(err, l.LabJack) {
 		return nil, err
 	}
@@ -1526,6 +1528,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Status:          l.Status,
 		Rack:            l.Rack,
 		Signals:         l.Signals,
+		Scale:           l.Scale,
 	}); !ok(err, l.Logix) {
 		return nil, err
 	}
@@ -1536,6 +1539,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Signals:         l.Signals,
 		Legacy:          l.Device,
 		Channel:         l.Channel,
+		Scale:           l.Scale,
 	}); !ok(err, l.Modbus) {
 		return nil, err
 	}
@@ -1545,6 +1549,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Status:          l.Status,
 		Signals:         l.Signals,
 		Legacy:          l.Device,
+		Channel:         l.Channel,
+		Scale:           l.Scale,
 	}); !ok(err, l.EtherCAT) {
 		return nil, err
 	}
@@ -1875,6 +1881,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			l.PagerDuty.SecretMigration(taskNames(l.Task)),
 			l.Sift.DeviceMigration(l.Device),
 			l.Sift.PositionMigration(),
+			l.NI.AnalogScaleMigration(taskNames(l.Task)),
+			l.NI.CounterScaleMigration(taskNames(l.Task)),
+			l.LabJack.ScaleMigration(taskNames(l.Task)),
+			l.EtherCAT.ScaleMigration(taskNames(l.Task)),
 			l.Kafka.ICDMigration(taskNames(l.Task)),
 			l.Kafka.WriteICDMigration(taskNames(l.Task)),
 			l.Kafka.DeviceMigration(l.Device),
@@ -2384,147 +2394,6 @@ func channelDeleter(svc *channel.Service, t *tree.Service) impact.Deleter {
 			return svc.NewWriter(tx).DeletePlanned(ctx, keys, effects)
 		},
 		Entries: t.DeleteEntries,
-	}
-}
-
-// arcText returns the tree.TextHolder of text-mode Arcs, as the text functions of svc
-// read and edit them.
-func arcText(svc *arc.Service) tree.TextHolder {
-	keyOf := func(id resource.ID) (arc.Key, error) {
-		keys, err := arc.KeysFromResourceIDs([]resource.ID{id})
-		if err != nil {
-			return arc.Key{}, err
-		}
-		return keys[0], nil
-	}
-	return tree.TextHolder{
-		Written: func(
-			ctx context.Context,
-			snap gorp.Snapshot,
-			since uint64,
-		) ([]resource.ID, uint64, error) {
-			keys, now, err := svc.TextWritten(ctx, snap, since)
-			if err != nil {
-				return nil, 0, err
-			}
-			return arc.ResourceIDs(keys), now, nil
-		},
-		Read: func(
-			ctx context.Context,
-			snap gorp.Snapshot,
-			id resource.ID,
-		) (resolver.Text, bool, error) {
-			key, err := keyOf(id)
-			if err != nil {
-				return resolver.Text{}, false, err
-			}
-			return svc.ReadText(ctx, snap, key)
-		},
-		Analyze: func(
-			ctx context.Context,
-			snap gorp.Snapshot,
-			lookups *resolver.Lookups,
-			id resource.ID,
-			src string,
-		) (func(line, column int) *symbol.Symbol, bool, error) {
-			key, err := keyOf(id)
-			if err != nil {
-				return nil, false, err
-			}
-			return svc.AnalyzeText(ctx, snap, lookups, key, src)
-		},
-		Kept: func(
-			ctx context.Context,
-			snap gorp.Snapshot,
-			id resource.ID,
-		) ([]channel.Key, error) {
-			key, err := keyOf(id)
-			if err != nil {
-				return nil, err
-			}
-			return svc.KeptChannels(ctx, snap, key)
-		},
-		Edit: func(
-			ctx context.Context,
-			tx gorp.Tx,
-			id resource.ID,
-			edits []text.Edit,
-		) error {
-			key, err := keyOf(id)
-			if err != nil {
-				return err
-			}
-			return svc.NewWriter(tx).EditText(ctx, key, edits)
-		},
-	}
-}
-
-// calculationText returns the tree.TextHolder of calculations, as the text functions of
-// svc read, analyze, and edit them.
-func calculationText(svc *calculation.Service) tree.TextHolder {
-	return tree.TextHolder{
-		Written: func(
-			ctx context.Context,
-			snap gorp.Snapshot,
-			since uint64,
-		) ([]resource.ID, uint64, error) {
-			keys, now, err := svc.TextWritten(ctx, snap, since)
-			if err != nil {
-				return nil, 0, err
-			}
-			ids := make([]resource.ID, len(keys))
-			for i, k := range keys {
-				ids[i] = calculation.ResourceID(k)
-			}
-			return ids, now, nil
-		},
-		Read: func(
-			ctx context.Context,
-			snap gorp.Snapshot,
-			id resource.ID,
-		) (resolver.Text, bool, error) {
-			key, err := resource.ParseUUIDKey(id)
-			if err != nil {
-				return resolver.Text{}, false, err
-			}
-			return svc.ReadText(ctx, snap, key)
-		},
-		Analyze: func(
-			ctx context.Context,
-			snap gorp.Snapshot,
-			lookups *resolver.Lookups,
-			id resource.ID,
-			src string,
-		) (func(line, column int) *symbol.Symbol, bool, error) {
-			key, err := resource.ParseUUIDKey(id)
-			if err != nil {
-				return nil, false, err
-			}
-			return svc.AnalyzeText(ctx, snap, lookups, key, src)
-		},
-		Kept: func(
-			ctx context.Context,
-			snap gorp.Snapshot,
-			id resource.ID,
-		) ([]channel.Key, error) {
-			key, err := resource.ParseUUIDKey(id)
-			if err != nil {
-				return nil, err
-			}
-			return svc.KeptChannels(ctx, snap, key)
-		},
-		Edit: func(
-			ctx context.Context,
-			tx gorp.Tx,
-			id resource.ID,
-			edits []text.Edit,
-		) error {
-			key, err := resource.ParseUUIDKey(id)
-			if err != nil {
-				return err
-			}
-			return svc.NewWriter(tx).EditText(ctx, key, edits)
-		},
 	}
 }
 

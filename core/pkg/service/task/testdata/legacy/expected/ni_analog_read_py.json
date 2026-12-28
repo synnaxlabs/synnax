@@ -3,9 +3,6 @@
   "channels": [
     {
       "channel": 3010,
-      "custom_scale": {
-        "type": "none"
-      },
       "device": "9140f52f-c626-5f63-bd77-fc2183efa369",
       "disabled": false,
       "key": "ch-py-ai-charge",
@@ -21,9 +18,6 @@
     },
     {
       "channel": 3020,
-      "custom_scale": {
-        "type": "none"
-      },
       "device": "9140f52f-c626-5f63-bd77-fc2183efa369",
       "disabled": false,
       "hysteresis": 0.125,
@@ -80,21 +74,21 @@
     },
     {
       "channel": 3050,
-      "custom_scale": {
-        "pre_scaled_units": "Volts",
-        "scaled_units": "vrms-custom",
-        "slope": 1.5,
-        "type": "linear",
-        "y_intercept": -0.25
-      },
       "device": "9140f52f-c626-5f63-bd77-fc2183efa369",
       "disabled": false,
       "key": "ch-py-ai-voltage-rms",
       "name": "",
       "port": 4,
       "range": {
-        "lower": -7.5,
-        "upper": 7.5
+        "lower": -4.83333333333,
+        "upper": 5.16666666667
+      },
+      "scale": {
+        "input_unit": "V",
+        "offset": -0.25,
+        "output_unit": "vrms-custom",
+        "slope": 1.5,
+        "type": "linear"
       },
       "terminal_config": "RSE",
       "type": "ai_voltage_rms"

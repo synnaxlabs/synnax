@@ -14,6 +14,7 @@ package v0
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	controller "github.com/synnaxlabs/synnax/pkg/service/logix/controller/versions/v0"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 )
@@ -61,6 +62,12 @@ func (rc ReadChannel) EncodeOrc(w *orc.Writer) error {
 	w.String(rc.Tag)
 	w.String(string(rc.DataType))
 	w.Uint32(uint32(rc.Channel))
+	if rc.Scale != nil {
+		w.Bool(true)
+		w.Write((*rc.Scale)[:])
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -92,6 +99,19 @@ func (rc *ReadChannel) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		rc.Channel = channel.Key(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv scale.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			rc.Scale = &hv
+		}
 	}
 	return nil
 }
