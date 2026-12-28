@@ -751,19 +751,39 @@ var _ = Describe("Tombstone", func() {
 		Expect(a.takeDead(s)).To(BeEmpty())
 	})
 
-	DescribeTable("Should bury an open segment that a Tombstone empties once it is "+
-		"sealed, in replay as at runtime",
-		func(seal log.Record) {
-			Expect(s.Replay(10, []log.Record{
-				&log.Tombstone{Key: 6, Start: 0, End: 100},
-				seal,
-			})).To(Succeed())
+	// Each of these empties, or seals, the open segment of its key in sample().
+	var (
+		emptyThree = &log.Tombstone{Key: 6, Start: 0, End: 100}
+		emptyFour  = &log.Tombstone{Key: 5, Start: 35, End: 60}
+		sealFour   = &log.Seal{Segment: 4, Length: 16, TailCRC: 2}
+	)
+
+	DescribeTable(
+		"Should bury a segment that a Tombstone empties and a record seals, in "+
+			"replay as at runtime",
+		func(segment uint64, key uint32, left []uint64, records ...log.Record) {
+			Expect(s.Replay(10, records)).To(Succeed())
 			run(s)
-			Expect(a.takeDead(s)).To(HaveExactElements(deadSegment(3, 6, 10)))
-			Expect(s.Channel(6)).To(emptyChannel())
+			Expect(a.takeDead(s)).To(HaveExactElements(deadSegment(segment, key, 10)))
+			ch := s.Channel(key)
+			Expect(ch).ToNot(BeNil())
+			kept := segments(ch)
+			ids := make([]uint64, len(kept))
+			for i, seg := range kept {
+				ids[i] = seg.ID
+			}
+			Expect(ids).To(Equal(left))
 		},
-		Entry("by its Seal", &log.Seal{Segment: 3, Length: 12, TailCRC: 3}),
-		Entry("by a Restart", &log.Restart{}),
+		Entry("a Tombstone, then the Seal", uint64(3), uint32(6), []uint64{},
+			emptyThree, sealThree),
+		Entry("a Tombstone, then a Restart", uint64(3), uint32(6), []uint64{},
+			emptyThree, &log.Restart{}),
+		Entry("the Seal, then a Tombstone", uint64(3), uint32(6), []uint64{},
+			sealThree, emptyThree),
+		Entry("a Tombstone, then the Seal, of a key that keeps a segment",
+			uint64(4), uint32(5), []uint64{2}, emptyFour, sealFour),
+		Entry("the Seal, then a Tombstone, of a key that keeps a segment",
+			uint64(4), uint32(5), []uint64{2}, sealFour, emptyFour),
 	)
 
 	It("Should seal an open segment that a durable Tombstone empties, and report the "+
@@ -781,15 +801,6 @@ var _ = Describe("Tombstone", func() {
 		Eventually(a.seals).Should(Equal([]log.Seal{seal}))
 		Expect(s.Durable(11, []log.Record{&seal})).To(Succeed())
 		Eventually(dead).Should(Receive(HaveExactElements(deadSegment(3, 6, 11))))
-	})
-
-	It("Should bury a segment that a Tombstone empties after a replayed Seal", func() {
-		Expect(s.Replay(10, []log.Record{
-			&log.Seal{Segment: 3, Length: 12, TailCRC: 3},
-			&log.Tombstone{Key: 6, Start: 0, End: 100},
-		})).To(Succeed())
-		run(s)
-		Expect(a.takeDead(s)).To(HaveExactElements(deadSegment(3, 6, 10)))
 	})
 
 	DescribeTable(
