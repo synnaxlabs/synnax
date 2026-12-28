@@ -80,6 +80,12 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to 1, so a reader inside the Core acts on recent samples.
 	Backlog int `json:"-"`
+	// CommittedOnly leaves out the samples that a read does not find yet, since their
+	// writer only streams or commits later. Applied at open; ignored on later requests.
+	// No client sets it.
+	//
+	// [OPTIONAL] - Defaults to false.
+	CommittedOnly bool `json:"-"`
 }
 
 var _ config.Config[Config] = Config{}
@@ -139,6 +145,7 @@ func (c Config) Override(other Config) Config {
 	c.ExcludeGroups = override.Slice(c.ExcludeGroups, other.ExcludeGroups)
 	c.KeepAlive = override.Numeric(c.KeepAlive, other.KeepAlive)
 	c.Backlog = override.Numeric(c.Backlog, other.Backlog)
+	c.CommittedOnly = c.CommittedOnly || other.CommittedOnly
 	return c
 }
 
@@ -148,6 +155,7 @@ func (c Config) distribution() framer.StreamerConfig {
 		UntimedKeys:   c.UntimedKeys,
 		SendOpenAck:   &c.SendOpenAck,
 		ExcludeGroups: c.ExcludeGroups,
+		CommittedOnly: &c.CommittedOnly,
 		// The video stage needs each marker, and drops those that nobody asked for.
 		MissedRequested: new(true),
 	}

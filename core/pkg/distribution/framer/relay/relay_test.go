@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -1146,6 +1147,74 @@ var _ = Describe("Relay", func() {
 				streamerReq.Close()
 				confluence.Drain(readerRes)
 			},
+		)
+	})
+	Describe("CommittedOnly", func() {
+		DescribeTable("Should deliver only frames that a read finds",
+			func(
+				ctx SpecContext,
+				committedOnly, autoCommit bool,
+				mode writer.Mode,
+				delivered bool,
+			) {
+				node := testutil.NewNode(ctx)
+				channels := MustSucceed(node.CreateChannels(ctx, newChannelSet()))
+				keys := testutil.ChannelKeys(channels)
+				reader := MustSucceed(node.Framer.NewStreamer(relay.StreamerConfig{
+					Keys:          keys,
+					CommittedOnly: &committedOnly,
+					SendOpenAck:   new(true),
+				}))
+				sCtx, cancel := signal.Isolated()
+				defer cancel()
+				requests, responses := confluencetestutil.Attach(reader, 10)
+				reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+				Eventually(responses.Outlet()).Should(Receive())
+				write := func(mode writer.Mode, autoCommit bool, value int64) {
+					GinkgoHelper()
+					w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
+						Keys:             keys,
+						Start:            telem.TimeStamp(value) * telem.SecondTS,
+						ControlSubject:   testSubject,
+						Mode:             mode,
+						EnableAutoCommit: &autoCommit,
+					}))
+					Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+						telem.NewSeriesV(value),
+						telem.NewSeriesV(value),
+						telem.NewSeriesV(value),
+					}))).To(BeTrue())
+					Expect(w.Close()).To(Succeed())
+				}
+				write(mode, autoCommit, 10)
+				// A frame that every streamer gets ends the wait for the first one.
+				write(writer.ModePersistStream, true, 20)
+				var values []int64
+				for !slices.Contains(values, 20) {
+					var res relay.Response
+					Eventually(responses.Outlet()).Should(Receive(&res))
+					for _, s := range res.Frame.Get(keys[0]).Series {
+						values = append(values, s.Unmarshal[int64]()...)
+					}
+				}
+				if delivered {
+					Expect(values).To(Equal([]int64{10, 20}))
+				} else {
+					Expect(values).To(Equal([]int64{20}))
+				}
+				requests.Close()
+				confluence.Drain(responses)
+			},
+			Entry("from a writer that commits each write",
+				true, true, writer.ModePersistStream, true),
+			Entry("not from a writer that commits later",
+				true, false, writer.ModePersistStream, false),
+			Entry("not from a writer that only streams",
+				true, true, writer.ModeStreamOnly, false),
+			Entry("and all frames to a streamer that asks for them",
+				false, false, writer.ModePersistStream, true),
+			Entry("and unstored frames to a streamer that asks for them",
+				false, true, writer.ModeStreamOnly, true),
 		)
 	})
 	// These tests cover the SendOpenAck happens-before guarantee: once a caller sees

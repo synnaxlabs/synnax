@@ -37,6 +37,7 @@ type streamer struct {
 	sendOpenAck     bool
 	missedRequested bool
 	excludeGroups   []uint32
+	committedOnly   bool
 	// keys holds the streamer's channels. The relay's delta reads it to skip frames
 	// before they reach the streamer's buffer.
 	keys atomic.Pointer[keySets]
@@ -83,6 +84,10 @@ type StreamerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to empty.
 	ExcludeGroups []uint32
+	// CommittedOnly leaves out each frame with Committed unset.
+	//
+	// [OPTIONAL] - Defaults to false.
+	CommittedOnly *bool
 	// MissedRequested asks for a Response with Missed set after the relay drops frames
 	// for the streamer.
 	//
@@ -106,6 +111,7 @@ func (c StreamerConfig) Override(other StreamerConfig) StreamerConfig {
 	c.UntimedKeys = override.Slice(c.UntimedKeys, other.UntimedKeys)
 	c.SendOpenAck = override.Nil(c.SendOpenAck, other.SendOpenAck)
 	c.ExcludeGroups = override.Slice(c.ExcludeGroups, other.ExcludeGroups)
+	c.CommittedOnly = override.Nil(c.CommittedOnly, other.CommittedOnly)
 	c.MissedRequested = override.Nil(c.MissedRequested, other.MissedRequested)
 	c.Replaces = override.Slice(c.Replaces, other.Replaces)
 	return c
@@ -115,6 +121,7 @@ func (c StreamerConfig) Override(other StreamerConfig) StreamerConfig {
 func (c StreamerConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("send_open_ack", c.SendOpenAck)
+	v.NotNil("committed_only", c.CommittedOnly)
 	v.NotNil("missed_requested", c.MissedRequested)
 	return v.Error()
 }
@@ -125,6 +132,7 @@ func (c StreamerConfig) Validate() error {
 func (r *Relay) NewStreamer(cfgs ...StreamerConfig) (Streamer, error) {
 	cfg, err := config.New(StreamerConfig{
 		SendOpenAck:     new(false),
+		CommittedOnly:   new(false),
 		MissedRequested: new(false),
 	}, cfgs...)
 	if err != nil {
@@ -134,6 +142,7 @@ func (r *Relay) NewStreamer(cfgs ...StreamerConfig) (Streamer, error) {
 		sendOpenAck:     *cfg.SendOpenAck,
 		missedRequested: *cfg.MissedRequested,
 		excludeGroups:   cfg.ExcludeGroups,
+		committedOnly:   *cfg.CommittedOnly,
 		addr:            address.Rand(),
 		relay:           r,
 	}
@@ -155,12 +164,15 @@ func (s *streamer) setKeys(keys, untimed channel.Keys) {
 	s.keys.Store(&keySets{keys: set.New(keys...), untimed: set.New(untimed...)})
 }
 
-// accepts reports whether r comes from a group the streamer does not exclude, and holds
-// any of the streamer's channels or the time series of a clock that the streamer is
-// owed. It returns r with its owed clocks, and owes the clocks that the kept series of
-// r go past.
+// accepts reports whether the streamer excludes neither the group of r nor, for a frame
+// with no commit, such frames, and whether r holds any of the streamer's channels or
+// the time series of a clock that the streamer is owed. It returns r with its owed
+// clocks, and owes the clocks that the kept series of r go past.
 func (s *streamer) accepts(r Response) (Response, bool) {
 	if r.Group != 0 && slices.Contains(s.excludeGroups, r.Group) {
+		return r, false
+	}
+	if s.committedOnly && !r.Committed {
 		return r, false
 	}
 	ks := s.retainOwed()

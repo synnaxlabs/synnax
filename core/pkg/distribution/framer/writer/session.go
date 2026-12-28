@@ -297,14 +297,16 @@ func (s *session) write(
 		return false, err
 	}
 	refused = refused || leasedRefused || len(s.gates.dropped) > 0
+	committed := false
 	if s.autoCommit {
 		commitRefused, err := s.commitWrite(ctx)
 		if err != nil {
 			return false, s.fail(err)
 		}
 		refused = refused || commitRefused
+		committed = s.mode != ModeStreamOnly && !commitRefused
 	}
-	if err = s.relay(ctx, st, leased); err != nil {
+	if err = s.relay(ctx, st, leased, committed); err != nil {
 		return false, err
 	}
 	// Readers need the commit, not the sync, so the sync stays off the relay path.
@@ -620,12 +622,14 @@ func (s *session) maybeSync(ctx context.Context) error {
 }
 
 // relay sends written, the frame that the Cesium writers returned for a write, and
-// leased to the relay as one frame when the writer streams. A session that skips late
+// leased to the relay as one frame when the writer streams. committed says that reads
+// find written. A session that skips late
 // samples leaves the old commands of written out.
 func (s *session) relay(
 	ctx context.Context,
 	written cesium.Frame,
 	leased frame.Frame,
+	committed bool,
 ) error {
 	if !s.mode.stream() {
 		return nil
@@ -639,9 +643,10 @@ func (s *session) relay(
 	}
 	fr = s.gates.discard(fr)
 	return sendWrite(ctx, s.writes, s.relayStopped, relay.Response{
-		Frame:   fr,
-		Group:   s.group,
-		Repeats: s.repeats(written),
+		Frame:     fr,
+		Group:     s.group,
+		Repeats:   s.repeats(written),
+		Committed: committed,
 	})
 }
 
