@@ -6,6 +6,9 @@
 // As of the Change Date specified in that file, in accordance with the Business Source
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
+
+// Package v0 holds the version 0 scale, the current one, and lifts the scales that task
+// configs held inline before scales were records.
 package v0
 
 import (
@@ -96,9 +99,9 @@ func curveOf(old task.Scale) *curve.Curve {
 }
 
 // NewStageMigration returns the migration named name that stages the scales that
-// scalesOf returns for each stored config, as JSON under prefix plus the config key.
-// It must run before the migration that drops them from the config. config.
-// StagedMigration moves them into records.
+// scalesOf returns for each stored config, as JSON under prefix plus the config key. It
+// must run before the migration that drops them from the config. Then a
+// config.StagedMigration moves them into records.
 func NewStageMigration[T any, E interface {
 	*T
 	gorp.Entry[uuid.UUID]

@@ -61,9 +61,9 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Legacy *legacydevice.Service
-	// Channel checks that the channels of each legacy device still exist, and names
-	// the record of each scale that an old config held for a channel. A record takes
-	// the name of its task when Channel is nil.
+	// Channel checks that the channels of each legacy device still exist, and names the
+	// record of each scale that an old config held for a channel. A record takes the
+	// name of its task when Channel is nil.
 	//
 	// [REQUIRED when Legacy is set]
 	Channel *channel.Service
@@ -232,8 +232,7 @@ func (s *Service) readServiceConfig(
 }
 
 // resolveRead checks the rates and the ranges of c against the model of its device. The
-// function that it returns stores a record for each scale that c still holds inline,
-// and
+// function that it returns stores a record for each scale that c still holds inline.
 // name is the name of the task of c.
 func (s *Service) resolveRead(
 	ctx context.Context,

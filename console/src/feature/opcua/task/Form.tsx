@@ -82,7 +82,7 @@ const ChannelListItem = <C extends Channel>({
   if (marked) nodeStatus = issue?.variant;
   else if (nodeId.length === 0) nodeStatus = "warning";
   const { key: channelKey, id } = getChannelKeyAndID(item);
-  const scalePath = Scale.holdsScaled(item.dataType) ? getScalePath?.(path) : undefined;
+  const scalePath = Scale.shows(item) ? getScalePath?.(path) : undefined;
   const entry = (
     <Select.Item {...rest} justify="between" align="center" rightAligned>
       <Flex.Box
