@@ -25,8 +25,7 @@ import (
 )
 
 // PortInUseError is the error of an Open that cannot bind a port because another
-// program
-// holds it.
+// program holds it.
 type PortInUseError struct {
 	cause error
 	// Program is the name of the program that holds the port. It is empty when the Core
