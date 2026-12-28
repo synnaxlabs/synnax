@@ -391,6 +391,47 @@ describe("Logix read task form", () => {
     expect(screen.queryByRole("region", { name: /^Scaling of/ })).toBeNull();
   });
 
+  it("should pick a data type that keeps the fraction for a new scaled tag", async () => {
+    const s = await createScale(client);
+    const controller = await createController(client);
+    const draft = await createDraft(client, controller.key, [
+      createChannel(uniqueName("Raw"), { dataType: "int32" }),
+    ]);
+    const { container } = await renderRead(draft.key);
+    fireEvent.click(await screen.findByRole("button", { name: "Scaling: No scale" }));
+    await pickScale(s.name);
+    expect(await screen.findByText("float64")).toBeTruthy();
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      Logix.Task.READ_SCHEMAS,
+    );
+    const { dataType } = await client.channels.retrieve(config.channels[0].channel);
+    expect(dataType.toString()).toBe("float64");
+  });
+
+  it("should keep the data type of a channel that exists when its tag gets a scale", async () => {
+    const s = await createScale(client);
+    const controller = await createController(client);
+    const draft = await createDraft(client, controller.key, [
+      createChannel(uniqueName("Raw"), { dataType: "int32" }),
+    ]);
+    const [{ channel: key }] = (await deploy(draft.key)).config.channels;
+    await renderRead(draft.key);
+    fireEvent.click(await screen.findByRole("button", { name: "Scaling: No scale" }));
+    await pickScale(s.name);
+    await waitFor(async () => {
+      const { config } = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: Logix.Task.READ_SCHEMAS,
+      });
+      expect(config.channels).toMatchObject([{ scale: s.key, dataType: "int32" }]);
+    });
+    const { dataType } = await client.channels.retrieve(key);
+    expect(dataType.toString()).toBe("int32");
+  });
+
   it("should let the user remove the scale of a tag that holds no number", async () => {
     const s = await createScale(client);
     const controller = await createController(client);

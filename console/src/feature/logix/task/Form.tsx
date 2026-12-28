@@ -151,6 +151,12 @@ export const createForm = <C extends Channel>({
     const name = channel.tag === "" ? undefined : newChannelName(channel.tag, side);
     const [open, setOpen] = useState(false);
     const scalePath = Scale.shows(channel) ? getScalePath?.(entry) : undefined;
+    const { set } = PForm.useContext();
+    // A new channel keeps the fraction of its scaled values. The user can pick another
+    // data type after.
+    const handleScaled = () => {
+      if (bound === 0) set(fields.dataType, "float64");
+    };
     const item = (
       <Task.Views.ListChannelItem
         {...rest}
@@ -183,6 +189,7 @@ export const createForm = <C extends Channel>({
             inputs={path}
             channel={side.get(channel)}
             defaultName={planned ?? name ?? ""}
+            onScaled={handleScaled}
           />
         )}
       </>
