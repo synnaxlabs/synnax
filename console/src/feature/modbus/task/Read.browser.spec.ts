@@ -16,7 +16,12 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
 import { createModbusServer, saveTaskChannels } from "@/feature/modbus/testutil";
-import { createScale, pickScale } from "@/platform/scale/testutil";
+import {
+  createScale,
+  expectRawChannel,
+  pickScale,
+  saveRawReading,
+} from "@/platform/scale/testutil";
 import {
   awaitEditableForm,
   awaitTare,
@@ -151,6 +156,37 @@ describe("Read", () => {
       ),
     );
     expect(types).toEqual(["float64", "int16"]);
+  });
+
+  it("should save the raw readings of a register beside its values", async () => {
+    const dev = await createModbusServer(client);
+    const name = uniqueName("tank");
+    const draft = await createDraft(client, {
+      ...Modbus.Task.READ_SCHEMAS.config.parse({}),
+      device: dev.key,
+      channels: [
+        Modbus.Task.READ_CHANNEL_SCHEMAS.input_register.parse({
+          type: "input_register",
+          key: id.create(),
+          address: 0,
+          dataType: "int16",
+          name,
+        }),
+      ],
+    });
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    fireEvent.click(await screen.findByRole("button", { name: "Scaling: No scale" }));
+    await saveRawReading();
+    expect(await screen.findByText(`${name}_raw`)).toBeTruthy();
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      Modbus.Task.READ_SCHEMAS,
+    );
+    const [input] = config.channels;
+    if (input.type !== "input_register") throw new Error("expected a register");
+    await expectRawChannel(client, input);
   });
 
   it("should show the whole scale when it opens from the end of a wide list", async () => {

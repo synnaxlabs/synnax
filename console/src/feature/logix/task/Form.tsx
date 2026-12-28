@@ -9,7 +9,7 @@
 
 import "@/feature/logix/task/Task.css";
 
-import { channel, logix, query, type scale } from "@synnaxlabs/client";
+import { channel, logix, query } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Haul } from "@synnaxlabs/lyra/haul";
@@ -17,7 +17,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import type { Select } from "@synnaxlabs/lyra/select";
 import { Access, Channel as PChannel, Synnax, Telem } from "@synnaxlabs/pluto";
-import { DataType, deep } from "@synnaxlabs/x";
+import { DataType, deep, primitive } from "@synnaxlabs/x";
 import { createContext, type FC, type ReactElement, useContext, useState } from "react";
 
 import { Controller } from "@/feature/logix/controller";
@@ -191,7 +191,9 @@ export const createForm = <C extends Channel>({
             {...paths}
             channels={path}
             channel={side.get(channel)}
-            defaultName={planned ?? name ?? ""}
+            defaultName={
+              primitive.isNonZero(channel.name) ? channel.name : (planned ?? name ?? "")
+            }
             onScaled={handleScaled}
           />
         )}

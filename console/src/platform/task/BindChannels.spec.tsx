@@ -99,6 +99,34 @@ describe("BindChannels", () => {
     await waitFor(() => expect(channelOf(form, "a")).toBe(MAPPED[3]));
   });
 
+  it("should let go of the raw channel of an entry that binds another channel", async () => {
+    interface RawEntry extends Entry {
+      raw?: { channel: number };
+    }
+    const entries = deep.path<{ config: { channels: RawEntry[] } }>().config.channels;
+    const { form } = await renderInTaskFormWithClient(
+      <Task.BindChannels<RawEntry> path={entries} resolve={resolveMapped} />,
+      {
+        client,
+        values: {
+          config: {
+            channels: [
+              { key: "a", port: 1, channel: MAPPED[1], raw: { channel: 5 } },
+              { key: "b", port: 3, channel: MAPPED[1], raw: { channel: 6 } },
+              { key: "c", port: 3, channel: MAPPED[1] },
+            ],
+          },
+        },
+      },
+    );
+    await waitFor(() => expect(channelOf(form, "b")).toBe(MAPPED[3]));
+    const rawOf = (key: string) =>
+      form.current?.get(entries[key].raw, { optional: true })?.value;
+    expect(rawOf("a")).toEqual({ channel: 5 });
+    expect(rawOf("b")).toEqual({ channel: 0 });
+    expect(rawOf("c")).toBeUndefined();
+  });
+
   it("should unbind an entry moved to a port the device maps nothing for", async () => {
     const { form } = await render([{ key: "a", port: 1, channel: 0 }], resolveMapped);
     await waitFor(() => expect(channelOf(form, "a")).toBe(MAPPED[1]));

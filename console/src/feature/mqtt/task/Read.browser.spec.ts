@@ -46,7 +46,12 @@ import {
   searchMessageFormats,
   selectedIn,
 } from "@/platform/icd/testutil";
-import { createScale, pickScale } from "@/platform/scale/testutil";
+import {
+  createScale,
+  expectRawChannel,
+  pickScale,
+  saveRawReading,
+} from "@/platform/scale/testutil";
 import {
   clickDeploy,
   clickFailedDeploy,
@@ -6489,6 +6494,21 @@ describe("MQTT read form", () => {
       expect(tag.scale).toBe(s.key);
       const { dataType } = await client.channels.retrieve(tag.channel);
       expect(dataType.toString()).toBe("float64");
+    });
+
+    it("should save the raw readings of a tag and of a field beside their values", async () => {
+      const temperature = createField("temperature", "float");
+      const { container, draft } = await renderRead({
+        entries: [createTagEntry("flow"), await createEntry({ fields: [temperature] })],
+      });
+      fireEvent.click(await screen.findByRole("treeitem", { name: /flow/ }));
+      await saveRawReading();
+      fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
+      await saveRawReading();
+      const { config } = await deploy(container, draft.key);
+      const [tag, entry] = config.entries;
+      await expectRawChannel(client, sparkplugOf(tag));
+      await expectRawChannel(client, plainOf(entry).messages[0].bindings[0]);
     });
 
     it("should create a data channel for each tag", async () => {

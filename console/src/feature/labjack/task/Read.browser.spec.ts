@@ -22,7 +22,13 @@ import {
   createLabJackDevice,
   createThermocoupleReadChannel,
 } from "@/feature/labjack/testutil";
-import { awaitScaleOf, clickNewScale, createScale } from "@/platform/scale/testutil";
+import {
+  awaitScaleOf,
+  clickNewScale,
+  createScale,
+  expectRawChannel,
+  saveRawReading,
+} from "@/platform/scale/testutil";
 import {
   awaitEditableForm,
   awaitTare,
@@ -413,6 +419,26 @@ describe("Read", () => {
     const updated = await LabJack.Device.retrieveTarget(client, dev.key);
     expect(updated.properties.AI.channels.AIN0).toBe(ai.channel);
     expect(updated.properties.DI.channels.DIO8).toBe(di.channel);
+  });
+
+  it.each([
+    ["an analog", createAnalogReadChannel("AIN0")],
+    ["a thermocouple", createThermocoupleReadChannel("AIN0")],
+  ])("should save the raw readings of %s input beside its values", async (_, ch) => {
+    const dev = await createLabJackDevice(client);
+    const draft = await createDraft(client, createConfig(dev.key, [ch]));
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    fireEvent.click(await findChannelListItem("AIN0"));
+    await saveRawReading();
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      LabJack.Task.READ_SCHEMAS,
+    );
+    const [input] = config.channels;
+    if (input.type === "digital") throw new Error("expected an input with a scale");
+    await expectRawChannel(client, input);
   });
 
   it("should bind a new entry to the channel the device already maps", async () => {

@@ -128,7 +128,6 @@ const RawReadings = ({ rawPath, name }: RawReadingsProps): ReactElement => {
           value={raw != null}
           onChange={handleChange}
           preview={isPreview}
-          aria-label="Save raw reading"
         />
         {raw != null && (
           <Task.ChannelName

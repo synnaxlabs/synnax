@@ -35,7 +35,13 @@ import {
   createStructure,
   expectTagError,
 } from "@/feature/logix/testutil";
-import { createScale, pickNoScale, pickScale } from "@/platform/scale/testutil";
+import {
+  createScale,
+  expectRawChannel,
+  pickNoScale,
+  pickScale,
+  saveRawReading,
+} from "@/platform/scale/testutil";
 import type { Task } from "@/platform/task";
 import {
   awaitEditableForm,
@@ -449,6 +455,38 @@ describe("Logix read task form", () => {
       expect(config.channels[0].scale).toBeUndefined();
     });
     expect(screen.queryByRole("button", { name: /^Scaling:/ })).toBeNull();
+  });
+
+  it("should save the raw readings of a tag beside its values", async () => {
+    const controller = await createController(client);
+    const name = uniqueName("tank");
+    const draft = await createDraft(client, controller.key, [
+      createChannel("Rate", { name }),
+    ]);
+    const { container } = await renderRead(draft.key);
+    fireEvent.click(await screen.findByRole("button", { name: "Scaling: No scale" }));
+    await saveRawReading();
+    expect(await screen.findByText(`${name}_raw`)).toBeTruthy();
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      Logix.Task.READ_SCHEMAS,
+    );
+    await expectRawChannel(client, config.channels[0]);
+  });
+
+  it("should let the user turn off the raw readings of a tag that holds no number", async () => {
+    const controller = await createController(client);
+    const draft = await createDraft(client, controller.key, [
+      createChannel("Open", { dataType: "boolean", raw: { channel: 0 } }),
+    ]);
+    await renderRead(draft.key);
+    fireEvent.click(await screen.findByRole("button", { name: "Scaling: No scale" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Save raw reading" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /^Scaling:/ })).toBeNull(),
+    );
   });
 
   it("should tare a float channel from its button while the task runs", async () => {
