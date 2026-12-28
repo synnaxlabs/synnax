@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 use windows::Win32::Foundation::ERROR_SHARING_VIOLATION;
 
 use crate::release::Version;
+use crate::settings::Settings;
 
 /// What the Core on this computer does now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -51,21 +52,8 @@ pub enum Change {
     Start,
     Stop,
     Restart,
-    SetPort {
-        port: u16,
-    },
-    /// Makes other computers use TLS, or ends that.
-    SetEncryption {
-        on: bool,
-    },
-    /// Lets other computers connect, through Windows Firewall too, or ends that.
-    SetOtherComputers {
-        on: bool,
-    },
-    /// Lets the Console update the Core, or ends that.
-    SetConsoleUpdates {
-        on: bool,
-    },
+    /// Changes settings, with one restart when one of them needs that.
+    Set(Settings),
     Log,
     SupportFile,
     /// Installs a release now, or once nothing records.
@@ -815,8 +803,11 @@ mod tests {
     #[test]
     fn speaks_the_language_of_the_pages() {
         assert_eq!(
-            serde_json::from_value::<Change>(json!({ "type": "set_port", "port": 9091 })).unwrap(),
-            Change::SetPort { port: 9091 }
+            serde_json::from_value::<Change>(json!({ "type": "set", "port": 9091 })).unwrap(),
+            Change::Set(Settings {
+                port: Some(9091),
+                ..Settings::default()
+            })
         );
         let update = json!({ "type": "update", "version": "0.64.0", "when_idle": true });
         assert_eq!(

@@ -9,7 +9,7 @@
 
 //! Watches the Core, and tells the icon and the pages about each change.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -44,6 +44,18 @@ fn pretend_dir() -> Option<PathBuf> {
         return None;
     }
     std::env::var_os("SYNNAX_MANAGER_STATE").map(PathBuf::from)
+}
+
+/// Returns the part of `path` that this user can see: the file or folder itself, or the
+/// closest one around it. Only an administrator can list some folders of the Core.
+fn find_visible(path: &Path) -> &Path {
+    path.ancestors()
+        .find(|path| {
+            path.parent()
+                .is_none_or(|folder| std::fs::read_dir(folder).is_ok())
+                && path.symlink_metadata().is_ok()
+        })
+        .unwrap_or(path)
 }
 
 /// The Core that the tool watches.
@@ -295,6 +307,26 @@ impl Watcher {
         service::show(url.as_ref()).map_err(|e| e.to_string())
     }
 
+    /// Shows the folder with the data of the Core, selected.
+    pub fn show_data(&self) -> Result<(), String> {
+        let snapshot = self.snapshot();
+        let state = snapshot.state.as_ref();
+        let data = state
+            .and_then(|state| state["data"].as_str())
+            .filter(|data| !data.is_empty())
+            .ok_or("the Core has no data folder")?;
+        service::reveal(find_visible(Path::new(data))).map_err(|e| e.to_string())
+    }
+
+    /// Shows the config file of the Core.
+    pub fn show_settings(&self) -> Result<(), String> {
+        let folder = self.source.dir.parent().ok_or("the Core has no folder")?;
+        match service::show_settings(&folder.join("config.yaml")) {
+            Ok(_) | Err(Refusal::Declined) => Ok(()),
+            Err(Refusal::Failed(reason)) => Err(reason),
+        }
+    }
+
     /// Reads the state of the Core now.
     pub fn check(&self) {
         // A full channel already holds a wake.
@@ -363,7 +395,7 @@ impl Watcher {
                 Change::Uninstall if done => return app.exit(0),
                 _ => {}
             }
-            if matches!(change, Change::SetOtherComputers { .. }) {
+            if matches!(change, Change::Set(_)) {
                 watcher.read_firewall();
                 // The other thread can hold an answer from before the change.
                 watcher.check_firewall();

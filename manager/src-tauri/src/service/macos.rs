@@ -18,7 +18,7 @@ use std::time::Duration;
 use security_framework::authorization::{Authorization, AuthorizationItemSetBuilder, Flags};
 use security_framework_sys::authorization::errAuthorizationCanceled;
 
-use super::{Answer, Content, Input, Refusal, on_or_off, open_content, read_answer};
+use super::{Answer, Content, Input, Refusal, open_content, read_answer};
 use crate::snapshot::{Change, Observation, Phase, Report, Service};
 
 /// The program of the Core service, which only root can change.
@@ -143,14 +143,7 @@ fn way(change: Change, held: bool) -> Way {
         Change::Start => "start".to_owned(),
         Change::Stop => "stop".to_owned(),
         Change::Restart => "restart".to_owned(),
-        Change::SetPort { port } => format!("set port {port}"),
-        Change::SetEncryption { on } => format!("set encryption {}", on_or_off(on)),
-        Change::SetOtherComputers { on } => {
-            format!("set other-computers {}", on_or_off(on))
-        }
-        Change::SetConsoleUpdates { on } => {
-            format!("set console-updates {}", on_or_off(on))
-        }
+        Change::Set(settings) => format!("set {settings}"),
         Change::Log => return Way::Command("service log"),
         Change::SupportFile => return Way::Command("service support-file"),
         Change::Update { version, when_idle } => {
@@ -179,10 +172,7 @@ fn answer_timeout(change: Change) -> Option<Duration> {
         Change::Start
         | Change::Stop
         | Change::Restart
-        | Change::SetPort { .. }
-        | Change::SetEncryption { .. }
-        | Change::SetOtherComputers { .. }
-        | Change::SetConsoleUpdates { .. }
+        | Change::Set(_)
         | Change::Log
         | Change::SupportFile
         | Change::RetryUpdate
@@ -268,7 +258,22 @@ pub fn is_firewall_open() -> Option<bool> {
 
 /// Opens an address or a file in the program that the user has for it.
 pub fn show(target: &OsStr) -> std::io::Result<()> {
-    let status = Command::new("/usr/bin/open").arg(target).status()?;
+    open(&[target])
+}
+
+/// Shows the file or the folder at `path` in Finder, selected.
+pub fn reveal(path: &Path) -> std::io::Result<()> {
+    open(&["-R".as_ref(), path.as_os_str()])
+}
+
+/// Shows the config file at `path`. No editor with the rights of this user can open it.
+pub fn show_settings(path: &Path) -> Answer {
+    reveal(path)?;
+    Ok(Vec::new())
+}
+
+fn open(arguments: &[&OsStr]) -> std::io::Result<()> {
+    let status = Command::new("/usr/bin/open").args(arguments).status()?;
     if status.success() {
         Ok(())
     } else {

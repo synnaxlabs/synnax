@@ -46,11 +46,11 @@ use windows::Win32::UI::Shell::{
     FOLDERID_ProgramData, KF_FLAG_DEFAULT, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
     SHGetKnownFolderPath, ShellExecuteExW, ShellExecuteW,
 };
-use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
+use windows::Win32::UI::WindowsAndMessaging::{SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWNORMAL};
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 use windows_registry::CURRENT_USER;
 
-use super::{Answer, Content, Input, Refusal, on_or_off, open_content, read_answer};
+use super::{Answer, Content, Input, Refusal, open_content, read_answer};
 use crate::snapshot::{Change, Observation, Report, Service};
 
 const NAME: PCWSTR = w!("SynnaxCore");
@@ -244,7 +244,8 @@ pub fn change(change: Change, held: bool, input: Input) -> Answer {
             .map(|()| Vec::new());
     }
     let start = if needs_administrator(change) {
-        elevate
+        // The Core is a console program, and its result comes through the pipe.
+        |program: &str, arguments: &str| elevate(program, arguments, SW_HIDE)
     } else {
         start
     };
@@ -262,14 +263,7 @@ fn command(change: Change) -> String {
         Change::Start => "service start".to_owned(),
         Change::Stop => "service stop --hold".to_owned(),
         Change::Restart => "service restart".to_owned(),
-        Change::SetPort { port } => format!("service set port {port}"),
-        Change::SetEncryption { on } => format!("service set encryption {}", on_or_off(on)),
-        Change::SetOtherComputers { on } => {
-            format!("service set other-computers {}", on_or_off(on))
-        }
-        Change::SetConsoleUpdates { on } => {
-            format!("service set console-updates {}", on_or_off(on))
-        }
+        Change::Set(settings) => format!("service set {settings}"),
         Change::Log => "service log".to_owned(),
         Change::SupportFile => "service support-file".to_owned(),
         Change::Update { version, when_idle } => {
@@ -347,8 +341,9 @@ fn start(program: &str, arguments: &str) -> Result<OwnedHandle, Refusal> {
     Ok(process.into())
 }
 
-/// Starts a program as an administrator, which Windows asks for.
-fn elevate(program: &str, arguments: &str) -> Result<OwnedHandle, Refusal> {
+/// Starts a program as an administrator, which Windows asks for. `show` tells how its
+/// window opens.
+fn elevate(program: &str, arguments: &str, show: SHOW_WINDOW_CMD) -> Result<OwnedHandle, Refusal> {
     let program = HSTRING::from(program);
     let arguments = HSTRING::from(arguments);
     let mut info = SHELLEXECUTEINFOW {
@@ -357,8 +352,7 @@ fn elevate(program: &str, arguments: &str) -> Result<OwnedHandle, Refusal> {
         lpVerb: w!("runas"),
         lpFile: PCWSTR(program.as_ptr()),
         lpParameters: PCWSTR(arguments.as_ptr()),
-        // The Core is a console program, and its result comes through the pipe.
-        nShow: SW_HIDE.0,
+        nShow: show.0,
         ..Default::default()
     };
     // SAFETY: The texts live until after the call.
@@ -516,12 +510,7 @@ pub fn is_firewall_open() -> Option<bool> {
 /// Returns whether Windows Firewall has a rule for incoming connections with the name.
 /// Windows answers in the language of the user, and only the exit code tells.
 fn has_firewall_rule(name: &str) -> std::io::Result<bool> {
-    let mut folder = [0; 260];
-    // SAFETY: Windows writes no more than the length of the buffer.
-    let length = unsafe { GetSystemDirectoryW(Some(&mut folder)) } as usize;
-    let folder = String::from_utf16_lossy(folder.get(..length).unwrap_or_default());
-    // Windows gives the folder, so no other program with the name can start instead.
-    let status = Command::new(Path::new(&folder).join("netsh.exe"))
+    let status = Command::new(system_program("netsh.exe"))
         .args(["advfirewall", "firewall", "show", "rule"])
         .arg(format!("name={name}"))
         .arg("dir=in")
@@ -530,6 +519,16 @@ fn has_firewall_rule(name: &str) -> std::io::Result<bool> {
         .creation_flags(CREATE_NO_WINDOW.0)
         .status()?;
     Ok(status.success())
+}
+
+/// Returns the path of a program of Windows. Windows gives the folder, so no other
+/// program with the name can start instead.
+fn system_program(name: &str) -> PathBuf {
+    let mut folder = [0; 260];
+    // SAFETY: Windows writes no more than the length of the buffer.
+    let length = unsafe { GetSystemDirectoryW(Some(&mut folder)) } as usize;
+    let folder = String::from_utf16_lossy(folder.get(..length).unwrap_or_default());
+    Path::new(&folder).join(name)
 }
 
 /// Returns whether the user has a light taskbar.
@@ -550,6 +549,25 @@ pub fn show(target: &OsStr) -> std::io::Result<()> {
     } else {
         Err(std::io::Error::last_os_error())
     }
+}
+
+/// Shows the file or the folder at `path` in File Explorer, selected.
+pub fn reveal(path: &Path) -> std::io::Result<()> {
+    // File Explorer is one folder above the other programs. It takes the quotes only
+    // after the comma, and its exit code tells nothing.
+    Command::new(system_program(r"..\explorer.exe"))
+        .raw_arg(format!("/select,\"{}\"", path.display()))
+        .spawn()?;
+    Ok(())
+}
+
+/// Opens the config file at `path` in Notepad as an administrator, because its folder is
+/// closed to each other user.
+pub fn show_settings(path: &Path) -> Answer {
+    let notepad = system_program("notepad.exe");
+    let file = format!("\"{}\"", path.display());
+    elevate(&notepad.to_string_lossy(), &file, SW_SHOWNORMAL)?;
+    Ok(Vec::new())
 }
 
 #[cfg(test)]

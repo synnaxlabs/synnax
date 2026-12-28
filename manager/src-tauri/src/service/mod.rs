@@ -16,12 +16,13 @@ mod windows;
 
 #[cfg(target_os = "macos")]
 pub use macos::{
-    change, host, is_file_vault_on, is_firewall_open, observe, process_start, show, state_dir,
+    change, host, is_file_vault_on, is_firewall_open, observe, process_start, reveal, show,
+    show_settings, state_dir,
 };
 #[cfg(windows)]
 pub use windows::{
     change, host, is_file_vault_on, is_firewall_open, is_taskbar_light, observe, process_start,
-    show, state_dir,
+    reveal, show, show_settings, state_dir,
 };
 
 use std::fs::File;
@@ -99,11 +100,6 @@ fn open_content(change: Change, input: Input) -> Result<Option<Content>, Refusal
     }))
 }
 
-/// Returns the value of a setting that is on or off, as the Core takes it.
-fn on_or_off(on: bool) -> &'static str {
-    if on { "on" } else { "off" }
-}
-
 /// Reads the answer of a `synnax` command, and returns the data in it. The first
 /// line is "ok", "ok" and the size of the data that follows, or why the command failed.
 fn read_answer(answer: &[u8]) -> Answer {
@@ -128,23 +124,45 @@ fn read_answer(answer: &[u8]) -> Answer {
 
 #[cfg(test)]
 pub mod testutil {
+    use serde_json::json;
+
     use crate::snapshot::Change;
 
     /// Returns one of each change, in the order of the contract. A hold matters only for
     /// the start.
     pub fn changes() -> Vec<Change> {
         let version = "0.64.0".parse().unwrap();
-        vec![
-            Change::Start,
-            Change::Stop,
-            Change::Restart,
-            Change::SetPort { port: 9091 },
-            Change::SetEncryption { on: true },
-            Change::SetEncryption { on: false },
-            Change::SetOtherComputers { on: true },
-            Change::SetOtherComputers { on: false },
-            Change::SetConsoleUpdates { on: true },
-            Change::SetConsoleUpdates { on: false },
+        let settings = [
+            json!({ "port": 9091 }),
+            json!({ "encryption": true }),
+            json!({ "encryption": false }),
+            json!({ "networks": "none" }),
+            json!({ "networks": "all" }),
+            json!({ "networks": "192.168.1.0/24" }),
+            json!({ "networks": "fd00:1234::/64" }),
+            json!({ "disk_reserve": 2000 }),
+            json!({ "driver": true }),
+            json!({ "driver": false }),
+            json!({ "verbose": true }),
+            json!({ "verbose": false }),
+            json!({ "console_updates": true }),
+            json!({ "console_updates": false }),
+            // The longest request.
+            json!({
+                "port": u16::MAX,
+                "encryption": false,
+                "networks": "2001:db8:1234:5678:9abc:def0:1234:5678/128",
+                "disk_reserve": u32::MAX,
+                "driver": false,
+                "verbose": false,
+                "console_updates": false,
+            }),
+        ];
+        let mut changes = vec![Change::Start, Change::Stop, Change::Restart];
+        for settings in settings {
+            changes.push(Change::Set(serde_json::from_value(settings).unwrap()));
+        }
+        changes.extend([
             Change::Log,
             Change::SupportFile,
             Change::Update {
@@ -164,7 +182,8 @@ pub mod testutil {
             Change::Setup,
             #[cfg(target_os = "macos")]
             Change::Uninstall,
-        ]
+        ]);
+        changes
     }
 
     /// Returns what this tool relies on. The specs of the Core read the same file.
