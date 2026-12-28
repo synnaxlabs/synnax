@@ -2583,11 +2583,34 @@ func arcDeleter(svc *arc.Service) impact.Deleter {
 	}
 }
 
+// certificateDeleter returns the impact.Deleter of certificates. The delete of a
+// certificate takes the secret that the Core made for its private key.
+func certificateDeleter(svc *certificate.Service, db *gorp.DB) impact.Deleter {
+	d := plainDeleter(db, resource.TypeCertificate, deleteThrough(svc.NewWriter))
+	d.Entries = func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		removed []resource.ID,
+		_ gorp.DeleteEffects,
+	) ([]impact.Entry, error) {
+		keys, err := uuidKeysOf(removed)
+		if err != nil {
+			return nil, err
+		}
+		owned, err := svc.OwnedSecrets(ctx, snap, keys...)
+		return lo.Map(owned, func(k secret.Key, _ int) impact.Entry {
+			return impact.Entry{
+				Record: secret.ResourceID(k), Effect: impact.EffectCascade,
+			}
+		}), err
+	}
+	return d
+}
+
 // plainDeleters returns the impact.Deleter of each type whose delete does only what the
 // links of the store say.
 func plainDeleters(l *Layer, db *gorp.DB) map[resource.Type]impact.Deleter {
 	return lo.MapValues(map[resource.Type]deleteRecords{
-		resource.TypeCertificate:     deleteThrough(l.Certificate.NewWriter),
 		resource.TypeColor:           deleteThrough(l.Color.NewWriter),
 		resource.TypeEnumeration:     deleteThrough(l.Enumeration.NewWriter),
 		resource.TypeICD:             deleteThrough(l.ICD.NewWriter),
@@ -2637,23 +2660,13 @@ func deleteThrough[W interface {
 // plainDeleter returns an impact.Deleter of the records of type t, which del deletes. A
 // key that is not a UUID fails the plan as invalid.
 func plainDeleter(db *gorp.DB, t resource.Type, del deleteRecords) impact.Deleter {
-	keysOf := func(ids []resource.ID) ([]uuid.UUID, error) {
-		keys := make([]uuid.UUID, len(ids))
-		for i, id := range ids {
-			var err error
-			if keys[i], err = resource.ParseUUIDKey(id); err != nil {
-				return nil, err
-			}
-		}
-		return keys, nil
-	}
 	return impact.Deleter{
 		Plan: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
 			ids []resource.ID,
 		) ([]resource.ID, gorp.DeleteEffects, error) {
-			keys, err := keysOf(ids)
+			keys, err := uuidKeysOf(ids)
 			if err != nil {
 				return nil, gorp.DeleteEffects{}, err
 			}
@@ -2670,13 +2683,25 @@ func plainDeleter(db *gorp.DB, t resource.Type, del deleteRecords) impact.Delete
 			removed []resource.ID,
 			_ gorp.DeleteEffects,
 		) error {
-			keys, err := keysOf(removed)
+			keys, err := uuidKeysOf(removed)
 			if err != nil {
 				return err
 			}
 			return del(ctx, tx, keys...)
 		},
 	}
+}
+
+// uuidKeysOf returns the keys of ids. A key that is not a UUID is a validation error.
+func uuidKeysOf(ids []resource.ID) ([]uuid.UUID, error) {
+	keys := make([]uuid.UUID, len(ids))
+	for i, id := range ids {
+		var err error
+		if keys[i], err = resource.ParseUUIDKey(id); err != nil {
+			return nil, err
+		}
+	}
+	return keys, nil
 }
 
 // planProjectDelete returns the effects of the delete of the projects keys, less those

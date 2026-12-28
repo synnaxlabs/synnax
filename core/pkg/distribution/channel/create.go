@@ -22,15 +22,32 @@ func (s *Service) Allocate(ctx context.Context, n int, free bool) (Keys, error) 
 	if free {
 		c, base = s.freeCounter, FreeKey
 	}
-	last, err := c.add(ctx, int64(n))
+	values, err := c.take(ctx, n)
 	if err != nil {
 		return nil, err
 	}
 	keys := make(Keys, n)
-	for i := range keys {
-		keys[i] = base + Key(last) - Key(n-1-i)
+	for i, value := range values {
+		keys[i] = base + Key(value)
 	}
 	return keys, nil
+}
+
+// Release takes back keys that Allocate returned for channels that no commit stored, so
+// that a later Allocate returns them first. Nothing can hold one of them: no record, no
+// storage channel, and no link. A restart drops the released keys, and then nothing
+// gets them.
+func (s *Service) Release(keys Keys) {
+	var values, freeValues []int64
+	for _, k := range keys {
+		if k.Free() {
+			freeValues = append(freeValues, int64(k.LocalKey()))
+		} else {
+			values = append(values, int64(k))
+		}
+	}
+	s.keyCounter.release(values)
+	s.freeCounter.release(freeValues)
 }
 
 // Reserve raises the counters, so that no later Allocate or ClockLease gives a key at

@@ -22,7 +22,10 @@
     }
   },
   "channels": {
-    "y1": ["pressure", "site_power"],
+    "y1": [
+      "pressure",
+      "site_power"
+    ],
     "y2": [],
     "y3": [],
     "y4": []

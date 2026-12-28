@@ -16,6 +16,7 @@ import (
 	"slices"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -422,8 +423,17 @@ func (w *unitApply) runningOf(tasks []task.Key) ([]resource.ID, error) {
 	return idsOf(running, task.ResourceID), err
 }
 
-// finish sorts the lines and returns the result with its token.
+// finish stores the commit of the unit and returns the result, with its lines sorted
+// and its token.
 func (w *unitApply) finish() (UnitResult, error) {
+	if err := w.services.Commit.NewWriter(w.tx).Set(w.ctx, &commit.Commit{
+		Project: w.opts.project,
+		Hash:    w.unit.Commit,
+		Path:    w.unit.Path,
+		User:    w.request.User,
+	}); err != nil {
+		return UnitResult{}, err
+	}
 	slices.SortStableFunc(w.lines, func(a, b *unitLine) int {
 		return cmp.Compare(a.Path, b.Path)
 	})
