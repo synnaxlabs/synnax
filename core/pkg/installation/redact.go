@@ -20,12 +20,13 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// removed stands in a support file for a value that can be a secret.
+// removed stands for a value that can be a secret, in a support file and in the files
+// of a Copies.
 const removed = "<removed>"
 
 // GeneratedPassword starts the line in which a Core prints a root password that it
-// generated. A support file leaves out the rest of the line, because the log of the
-// service manager can hold it.
+// generated. No support file or copy of a log has the rest of the line, because the log
+// of the service manager can hold it.
 const GeneratedPassword = "generated root password"
 
 var generatedPassword = regexp.MustCompile("(" + GeneratedPassword + ").*")
@@ -34,11 +35,13 @@ var generatedPassword = regexp.MustCompile("(" + GeneratedPassword + ").*")
 // keys of those objects, and has plainValue when a text can stand for an object.
 type keys map[string]keys
 
-const plainValue = ""
+// plainValue has upper case letters, so no key of a config file finds it: a lookup uses
+// lower case.
+const plainValue = "PLAIN VALUE"
 
-// publicKeys names the keys of the config file of the Core that hold no secret. A
-// support file shows only their values, so it does not show the value of a new key, or
-// of a key with a spelling mistake, until the key is here.
+// publicKeys names the keys of the config file of the Core that hold no secret. Only
+// their values show, so the value of a new key, or of a key with a spelling mistake,
+// does not show until the key is here.
 var publicKeys = keys{
 	"allow-key-reuse":                 nil,
 	"api-key-max-lifetime":            nil,
@@ -105,7 +108,7 @@ var publicKeys = keys{
 	"version":               nil,
 }
 
-// redactor removes the secrets of a config file from the files of a support file.
+// redactor removes the secrets of a config file from a text.
 type redactor struct{ secrets *strings.Replacer }
 
 // minSecret is the length of the shortest value that redactor removes from a text. A
@@ -201,9 +204,8 @@ func (k keys) redactValue(value any, values *[]string) any {
 	return removeValue(value, values)
 }
 
-// removeValue adds each text and number in value to values, and returns what a support
-// file shows in its place. An empty value stays, because it shows that the key has
-// none.
+// removeValue adds each text and number in value to values, and returns what stands in
+// its place. An empty value stays, because it shows that the key has none.
 func removeValue(value any, values *[]string) any {
 	switch v := value.(type) {
 	case nil:

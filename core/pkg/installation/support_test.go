@@ -265,6 +265,7 @@ oidc-providers:
 				"an unknown key of an object",
 				"oidc-providers: [{token: "+secret+"}]",
 			),
+			Entry("an empty key of a listener", "listen: [{\"\": "+secret+"}]"),
 			Entry("an object where a public key has text", "data: {token: "+secret+"}"),
 			Entry("a value in a comment too", "password: "+secret+"\n# was "+secret),
 			Entry("a value that an alias repeats", "password: &p "+secret+"\ndata: *p"),
