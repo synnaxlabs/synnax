@@ -510,6 +510,10 @@ describe("Joins", () => {
   });
 
   describe("a sample in a block before the catch-up read", () => {
+    // Holds the block of DATA, as a window that draws it does.
+    const hold = (store: cacheStore.Store): void =>
+      store.repin(new Set(), new Set([store.raw(DATA, BLOCK)]));
+
     const createLanded = (from?: number) => {
       const { store, joins } = createJoins();
       const waits = joins.waiting(INDEX).map((w) => ({ ...w, from }));
@@ -517,8 +521,17 @@ describe("Joins", () => {
       return { store, joins };
     };
 
-    it("should wait for a read of the block when none covers it", () => {
+    it("should leave the block unread when nothing holds it", () => {
       const { store, joins } = createLanded(BLOCK + 1);
+      expect(write(joins, dataAt([5, 6], 5)).size).toBe(0);
+      expect(store.open(DATA)).toBeNull();
+      expect(joins.joined(DATA)).toBe(true);
+      expect(store.raw(DATA, BLOCK).covers(RANGE)).toBe(false);
+    });
+
+    it("should wait for a read of the block when a window holds it", () => {
+      const { store, joins } = createLanded(BLOCK + 1);
+      hold(store);
       expect(write(joins, dataAt([5, 6], 5))).toEqual(new Set([INDEX]));
       expect(store.open(DATA)).toBeNull();
       expect(joins.bounced(DATA)).toBe(false);
@@ -528,6 +541,7 @@ describe("Joins", () => {
 
     it("should wait again when the sample streamed during the read", () => {
       const { store, joins } = createJoins();
+      hold(store);
       const waits = joins.waiting(INDEX).map((w) => ({ ...w, from: BLOCK + 1 }));
       write(joins, dataAt([5, 6], 5));
       write(joins, dataAt([7], 7));

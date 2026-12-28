@@ -656,6 +656,49 @@ describe("Feed.subscribe", () => {
     );
   });
 
+  describe("backfill", () => {
+    it("should read nothing for a streamed sample far before the window", async () => {
+      const core = createCore({ now: START.add(TimeSpan.hours(6)) });
+      const { key } = core.data[0];
+      const reads: number[] = [];
+      await using feed = core.openFeed({
+        ...OPTIONS,
+        readRemote: async (tr, keys, reduction) => {
+          const frame = await core.readTimed(tr, keys, reduction);
+          reads.push(frame.get(key).length);
+          return frame;
+        },
+      });
+      const span = TimeSpan.minutes(1);
+      const sub = feed.subscribe(raw([key], span));
+      await settledData(core, sub, key, span);
+      core.advance(TimeSpan.milliseconds(100));
+      await settledData(core, sub, key, span);
+      reads.length = 0;
+      // A second writer fills an old gap, in a domain of its own.
+      const at = START.add(TimeSpan.hours(1)).add(TimeSpan.seconds(5));
+      const props = {
+        timeRange: new TimeRange(at, at.add(TimeSpan.NANOSECOND)),
+        alignment: 9n << 32n,
+        clock: core.index.key,
+      };
+      const frame = new framer.Frame();
+      frame.push(
+        core.index.key,
+        new Series({ ...props, data: [at.valueOf()], dataType: DataType.TIMESTAMP }),
+      );
+      frame.push(key, new Series({ ...props, data: new Float32Array([1]) }));
+      core.stream(frame);
+      core.advance(TimeSpan.milliseconds(100));
+      const newest = newestOf(core) + 1n;
+      await expect.poll(() => sub.value(key).end?.valueOf(), POLL).toBe(newest);
+      // A read that the sample started would leave within a few batches.
+      await sleep.sleep(OPTIONS.batchDebounce!.mult(20));
+      expect(reads).toEqual([]);
+      await settledData(core, sub, key, span);
+    });
+  });
+
   describe("alignment", () => {
     it("should split streamed series at block edges and keep their alignments", async () => {
       const core = createCore();
