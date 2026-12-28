@@ -222,6 +222,8 @@ func (a *coreA) backUp(w http.ResponseWriter, r *http.Request) {
 	a.asked.Add(1)
 	Expect(r.Header.Get("Authorization")).To(Equal("Bearer session"))
 	Expect(r.Header.Get("Accept")).To(Equal("application/x-tar"))
+	// A server sees that its client is gone only after it read the body.
+	MustSucceed(io.Copy(io.Discard, r.Body))
 	(*a.answer.Load())(w, r)
 }
 

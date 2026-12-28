@@ -16,7 +16,7 @@ import "schemas/x/telem"
 @ts output "client/ts/src/link/backup"
 
 TaskConfig struct extends task.StartConfig {
-    link     link.Key             {
+    link     link.Key       {
         @doc value     """
             is the link to the Core whose backups this Core keeps. A link has at most
             one backup task.
@@ -28,7 +28,7 @@ TaskConfig struct extends task.StartConfig {
     interval telem.TimeSpan = 24h {
         @doc value "is the time from the start of one backup to the next."
     }
-    keep     uint32 = 7           {
+    keep     uint32 = 7 {
         @doc value "is the number of backups to keep. A new one replaces the oldest."
     }
 

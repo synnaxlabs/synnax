@@ -37,6 +37,8 @@ INTEGRATION_KAFKA: Literal["kafka"] = "kafka"
 
 INTEGRATION_LABJACK: Literal["labjack"] = "labjack"
 
+INTEGRATION_LINK: Literal["link"] = "link"
+
 INTEGRATION_LOGIX: Literal["logix"] = "logix"
 
 INTEGRATION_MODBUS: Literal["modbus"] = "modbus"
@@ -70,6 +72,7 @@ Integration = Literal[
     "http",
     "kafka",
     "labjack",
+    "link",
     "logix",
     "modbus",
     "mqtt",
