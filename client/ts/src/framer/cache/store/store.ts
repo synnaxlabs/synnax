@@ -24,7 +24,19 @@ import { UnexpectedError } from "@/errors";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { dynamic } from "@/framer/cache/dynamic";
 import { grid } from "@/framer/cache/grid";
-import { reader } from "@/framer/cache/reader";
+
+/**
+ * Samples stamped this close to a fetch may commit after it answers, so a fetch never
+ * marks them as covered.
+ */
+const COMMIT_MARGIN = TimeSpan.seconds(1);
+
+/**
+ * The margin of a calculated channel. A later input can still add, drop, or change an
+ * output for 1.5 s, and for 1.5 s more with each calculation that the channel reads
+ * through. The margin is proven for three levels of calculations.
+ */
+const CALCULATION_COMMIT_MARGIN = COMMIT_MARGIN.add(TimeSpan.milliseconds(3 * 1500));
 
 export interface Props extends Partial<
   Pick<dynamic.Props, "dynamicBufferSize" | "now">
@@ -208,8 +220,8 @@ export class Store {
    */
   commitMargin(ch: channel.Key): TimeSpan {
     return this.channels.get(ch)?.calculated === true || channel.isCalculationClock(ch)
-      ? reader.CALCULATION_COMMIT_MARGIN
-      : reader.COMMIT_MARGIN;
+      ? CALCULATION_COMMIT_MARGIN
+      : COMMIT_MARGIN;
   }
 
   /**
@@ -773,7 +785,7 @@ export class Store {
    * the clock can miss others. A calculation with no history keeps its samples and
    * their stamps, and so does a block that history already replaced. The blocks of
    * stored channels stay.
-   * @param ch - The calculated channel, or its clock.
+   * @param ch - A channel on the clock, or the clock.
    * @param tile - The raw tile of the blocks.
    */
   yieldToHistory(ch: channel.Key, tile: number): void {
@@ -783,7 +795,7 @@ export class Store {
     if (state?.provisionalTiles.has(tile) !== true) return;
     // The reader trusts a calculation's history only up to its own commit point, and ch
     // can be an input on the same clock, whose commit point is later.
-    const committed = this.now().sub(reader.CALCULATION_COMMIT_MARGIN);
+    const committed = this.now().sub(CALCULATION_COMMIT_MARGIN);
     const { end } = grid.tileRange({ level: this.rawLevel, tile });
     if (end.after(committed)) return;
     const own = channel.isCalculationClock(clock);
