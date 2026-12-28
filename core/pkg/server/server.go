@@ -203,8 +203,8 @@ type Server struct {
 	bound []boundListener
 	// addresses holds the resolved address of each Listener, in configuration order.
 	addresses []xnet.Address
-	// given takes the connections of Connections. It lives from Run to Close, and is
-	// nil without Connections or before Run.
+	// given takes the connections of Connections from Run to Close. It is nil when
+	// there is nothing for Close to wait for.
 	given signal.Context
 }
 

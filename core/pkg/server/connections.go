@@ -63,7 +63,10 @@ func (s *Server) serveConnections(sCtx signal.Context) {
 		case <-ctx.Done():
 			return lis.Close()
 		case <-given.Done():
-			return given.Wait()
+			// The run returns this failure, so Close must not return it again.
+			err := given.Wait()
+			s.given = nil
+			return err
 		}
 	}, signal.WithKey("connections_run"), signal.CancelOnFail())
 }
