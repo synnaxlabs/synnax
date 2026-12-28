@@ -257,6 +257,7 @@ cc_test(
         "//driver/version",
         "//x/cpp/crdt",
         "//x/cpp/defer",
+        "//x/cpp/fs",
         "//x/cpp/fs:file",
         "//x/cpp/kv",
         "//x/cpp/telem",
