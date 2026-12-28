@@ -232,7 +232,7 @@ func (s *Service) readServiceConfig(
 }
 
 // resolveRead checks the rates and the ranges of c against the model of its device. The
-// function that it returns stores a record for each scale that c still holds inline, and
+// function that it returns stores a record for each scale that c still holds inline.
 // name is the name of the task of c.
 func (s *Service) resolveRead(
 	ctx context.Context,
