@@ -69,8 +69,7 @@ from x.params import deprecate_positional
 # mypy types a list display against a union of sequences as list[object], so a list of
 # keys and paths takes an overload of its own.
 _FrameParams: TypeAlias = (
-    channel.Payload
-    | Sequence[channel.Key]
+    Sequence[channel.Key]
     | Sequence[channel.Payload]
     | list[str]
     | tuple[channel.Key | str, ...]
@@ -491,7 +490,7 @@ class Client:
     def read(
         self,
         tr: TimeRange | Sequence[TimeRange],
-        channels: channel.Key | str,
+        channels: channel.Key | str | channel.Payload,
         *,
         reduction: Reduction | None = None,
         project: project_.Lookup | None = None,
@@ -530,8 +529,7 @@ class Client:
 
         :param tr: The time range to read from, or a sequence of time ranges in any
         order. The samples of every range arrive in time order.
-        :param channels: A single channel key or name, or a sequence of channel keys or
-        names.
+        :param channels: A channel, a key, or a name, or a sequence of them.
         :param reduction: How the Core reduces the samples of each channel. A
         StrideReduction keeps every factor-th sample. A LimitReduction reduces each
         channel to about point_limit points. Defaults to keeping every sample.
@@ -539,12 +537,12 @@ class Client:
         the project. A name starts at the top of the project or of the Core-wide part.
         Without it, a name that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
-        :returns: A MultiSeries for a single key or name. A Frame for a sequence, even
-        a sequence with one item. A Frame holds the time of each channel: get it with
-        time, as in ``frame.time("temperature")``. A channel with no data in the time
-        range gives an empty series.
+        :returns: A MultiSeries for one channel, key, or name. A Frame for a sequence,
+        even a sequence with one item. A Frame holds the time of each channel: get it
+        with time, as in ``frame.time("temperature")``. A channel with no data in the
+        time range gives an empty series.
         """
-        single = isinstance(channels, (channel.Key, str))
+        single = isinstance(channels, (channel.Key, str, channel.Payload))
         frame = self._reader.read(
             tr,
             channels,
@@ -552,7 +550,7 @@ class Client:
             untimed=single,
             project=project,
         )
-        if not isinstance(channels, (channel.Key, str)):
+        if not single:
             return frame
         # A read of one channel holds only its series, however the lookup keyed them.
         return MultiSeries(frame.series)
@@ -648,7 +646,7 @@ class Client:
     @overload
     def read_latest(
         self,
-        channels: channel.Key | str,
+        channels: channel.Key | str | channel.Payload,
         *,
         n: int = 1,
         project: project_.Lookup | None = None,
@@ -683,18 +681,17 @@ class Client:
         """Reads the latest n samples from the given channels. If fewer than n samples
         are available, returns only the samples that exist.
 
-        :param channels: A single channel key or name, or a sequence of channel keys or
-        names.
+        :param channels: A channel, a key, or a name, or a sequence of them.
         :param n: The maximum number of samples to read from each channel. A read of
             all channels over 256 MiB fails.
         :param project: The project to read each channel name in: its key, its name, or
             the project. A name starts at the top of the project or of the Core-wide
             part. Without it, a name that several projects hold fails with a
             MultipleFoundError. A channel key needs no project.
-        :returns: A MultiSeries for a single key or name. A Frame for a sequence, even
-        a sequence with one item.
+        :returns: A MultiSeries for one channel, key, or name. A Frame for a sequence,
+        even a sequence with one item.
         """
-        single = isinstance(channels, (channel.Key, str))
+        single = isinstance(channels, (channel.Key, str, channel.Payload))
         aggregate = Frame()
         if n > 0:
             with self._open_iterator(
@@ -703,7 +700,7 @@ class Client:
                 i.seek_last()
                 i.prev(AUTO_SPAN)
                 aggregate.append(i.value)
-        if not isinstance(channels, (channel.Key, str)):
+        if not single:
             return aggregate
         return MultiSeries(aggregate.series)
 

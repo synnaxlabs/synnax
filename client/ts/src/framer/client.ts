@@ -284,12 +284,12 @@ export class Client {
   /**
    * Reads every sample in the time range from the given channels.
    *
-   * @returns a {@link MultiSeries} for one key or name, or a {@link Frame} otherwise.
+   * @returns a {@link MultiSeries} for one channel, or a {@link Frame} for a list.
    * @throws {NotFoundError} if a channel does not exist.
    */
   async read(
     tr: CrudeTimeRange | CrudeTimeRange[],
-    channel: channel.Key | channel.Name,
+    channel: channel.Lookup | channel.Payload,
     opts?: ReadOptions,
   ): Promise<MultiSeries>;
   async read(
@@ -304,14 +304,14 @@ export class Client {
    * samples of every range arrive in time order.
    * @param channels - the channels to read, as channels, keys, or names.
    * @param opts - see {@link ReadOptions}.
-   * @returns a MultiSeries when channels is one key or name, a Frame otherwise.
+   * @returns a MultiSeries for one channel, or a Frame for a list, even a list of one.
    */
   async read(
     tr: CrudeTimeRange | CrudeTimeRange[],
     channels: channel.Params,
     opts?: ReadOptions,
   ): Promise<MultiSeries | Frame> {
-    const single = typeof channels === "number" || typeof channels === "string";
+    const single = !Array.isArray(channels);
     const fr = await this.reader.read(tr, channels, opts, {
       untimed: single,
       contiguous: true,
@@ -367,7 +367,7 @@ export class Client {
   }
 
   async readLatest(
-    channel: channel.Key | channel.Name,
+    channel: channel.Lookup | channel.Payload,
     n: number,
     opts?: channel.ProjectOptions,
   ): Promise<MultiSeries>;
@@ -384,14 +384,14 @@ export class Client {
    * @param channels - A channel, a key, a name, or a list of them.
    * @param n - The maximum number of samples to read. Defaults to 1.
    * @param opts - see {@link channel.ProjectOptions}.
-   * @returns A MultiSeries when channels is one key or name, or a Frame otherwise.
+   * @returns A MultiSeries for one channel, or a Frame for a list, even a list of one.
    */
   async readLatest(
     channels: channel.Params,
     n: number = 1,
     { project }: channel.ProjectOptions = {},
   ): Promise<MultiSeries | Frame> {
-    const single = typeof channels === "number" || typeof channels === "string";
+    const single = !Array.isArray(channels);
     const shape = { untimed: single, contiguous: true };
     const fr = await this.readLatestNFrame(channels, n, TimeRange.MAX, shape, project);
     // A read of one channel holds only its series, however the lookup keyed them.
