@@ -297,7 +297,8 @@ section shows how to list and commit it.
 ## Commit your changes
 
 The Core lists the files that differ from the repository because somebody changed their
-records in Synnax. You see only the files whose records you can open.
+records in Synnax. The list leaves out a file with a record that you cannot open, or
+with a link to one.
 
 <Client.Tabs exclude={["console"]}>
   <Fragment slot="python">
@@ -319,11 +320,11 @@ for (const { project, files } of await client.git.changes.retrieve())
   </Fragment>
 </Client.Tabs>
 
-| Kind      | Meaning                                                       |
-| --------- | ------------------------------------------------------------- |
-| `added`   | The repository does not have the file.                        |
-| `changed` | The file in the repository holds other values of the records. |
-| `removed` | Somebody deleted the record of the file in Synnax.            |
+| Kind      | Meaning                                                                |
+| --------- | ---------------------------------------------------------------------- |
+| `added`   | The repository does not have the file.                                 |
+| `changed` | The file in the repository holds other values of the records.          |
+| `removed` | Somebody deleted, renamed, or moved the records of the file in Synnax. |
 
 A commit takes the changes of one project, or of the Global tier when you name none. You
 are its author. Only the **Owner** and **Engineer** roles can commit.
@@ -347,8 +348,10 @@ await client.git.commit("Raise the pressure limit", { project: stand3.key });
   </Fragment>
 </Client.Tabs>
 
-To commit only some files, give their `paths`. With no `paths`, the commit takes each
-added and changed file. A removed file stays in the repository until you name its path.
+To commit only some files, give their `paths`. When you leave `paths` out, the commit
+takes each added and changed file. A removed file stays in the repository until you name
+its path. A record that you rename or move can show as an added file and a removed one,
+so name both paths.
 
 When `conflict` is true, the repository also has a newer change of the file. A commit of
 that file fails and stores nothing. Apply the newer files to the project first, then

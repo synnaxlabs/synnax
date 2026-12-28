@@ -183,19 +183,18 @@ class TestGitRemote:
         assert git.Client(client=client).commit("Change the colors") == COMMIT
         assert client.sent == [("/git/commit", {"message": "Change the colors"})]
 
-    def test_commit_paths(self) -> None:
-        """Should commit the given files of a project."""
+    @pytest.mark.parametrize("paths", [[EVENTS], []])
+    def test_commit_paths(self, paths: list[str]) -> None:
+        """Should send the given files of a project, also when there are none."""
         client = _GitClient({"commit": COMMIT})
-        git.Client(client=client).commit(
-            "Change the rig", project=PROJECT, paths=[EVENTS]
-        )
+        git.Client(client=client).commit("Change the rig", project=PROJECT, paths=paths)
         assert client.sent == [
             (
                 "/git/commit",
                 {
                     "message": "Change the rig",
                     "project": str(PROJECT),
-                    "paths": [EVENTS],
+                    "paths": paths,
                 },
             )
         ]

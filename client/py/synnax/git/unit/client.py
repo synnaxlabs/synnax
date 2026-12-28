@@ -52,8 +52,8 @@ class ChangesClient:
     def retrieve(self) -> list[Changes]:
         """Retrieves the changed files of each project, and of the Global tier.
 
-        :returns: The units with a change. A file with a record that the caller may not
-            retrieve is left out.
+        :returns: The units with a change. A file with a record, or a link to one, that
+            the caller may not retrieve is left out.
         :raises NotFoundError: If the Core has no Git remote.
         """
         res = self._client.send(

@@ -76,6 +76,11 @@ describe("git.Client", () => {
         { project: PROJECT, paths: ["projects/rig/logs/events.json"] },
         { project: PROJECT, paths: ["projects/rig/logs/events.json"] },
       ],
+      [
+        "no file of an empty list",
+        { project: PROJECT, paths: [] },
+        { project: PROJECT, paths: [] },
+      ],
     ])("should commit %s", async (_, options, req) => {
       const { client, requests } = answering({ commit: COMMIT });
       expect(await client.commit("Change the rig", options)).toBe(COMMIT);

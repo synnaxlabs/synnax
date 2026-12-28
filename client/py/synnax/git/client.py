@@ -61,9 +61,9 @@ class Client:
         :param message: Says what changed.
         :param project: The key of the project to commit. With none, the Core commits
             the Global tier.
-        :param paths: The files to commit, as ``changes.retrieve`` gives them. With
-            none, the Core commits each added and changed file. A removed file stays in
-            Git unless its path is here.
+        :param paths: The files to commit, as ``changes.retrieve`` gives them. When
+            ``None``, the Core commits each added and changed file, and an empty list
+            commits nothing. A removed file stays in Git unless its path is here.
         :returns: The hash of the commit, or of the last one when there is no change.
         :raises PullFirst: If Git has another change of a file since the last commit of
             the project. The Core then commits nothing.
@@ -71,7 +71,7 @@ class Client:
         :raises NotFoundError: If the project does not exist, or the Core has no Git
             remote.
         :raises AccessDenied: If the caller cannot commit the project, or cannot
-            retrieve a record of the commit.
+            retrieve a record of the commit or a record that one links to.
         """
         req = _CommitRequest(message=message, project=project, paths=paths)
         return self._client.send("/git/commit", req, _CommitResponse).commit

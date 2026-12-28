@@ -8,8 +8,7 @@
 // included in the file licenses/APL.txt.
 
 // Package unit serves the routes that say how far each unit is behind Git, and that
-// list,
-// commit, and push what the Core changed.
+// list, commit, and push what the Core changed.
 package unit
 
 import (
@@ -172,7 +171,8 @@ type (
 		// Project is the project that is the unit. Nil for the Global tier.
 		Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 		// Paths are the files to commit, by the paths that ChangesResponse gives. Nil
-		// takes each added and changed file, and leaves out each removed one.
+		// takes each added and changed file, and leaves out each removed one. An empty
+		// list takes none.
 		Paths []string `json:"paths" msgpack:"paths"`
 		// Message says what changed.
 		Message string `json:"message" msgpack:"message"`

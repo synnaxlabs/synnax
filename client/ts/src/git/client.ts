@@ -29,8 +29,9 @@ export interface CommitOptions {
   /** The key of the project to commit. With none, the Core commits the Global tier. */
   project?: project.Key;
   /**
-   * The files to commit, as `changes.retrieve` gives them. With none, the Core commits
-   * each added and changed file. A removed file stays in Git unless its path is here.
+   * The files to commit, as `changes.retrieve` gives them. When absent, the Core commits
+   * each added and changed file, and an empty list commits nothing. A removed file stays
+   * in Git unless its path is here.
    */
   paths?: string[];
 }
@@ -60,7 +61,7 @@ export class Client {
    * @throws {NotFoundError} if the project does not exist, or the Core has no Git
    * remote.
    * @throws {AccessDeniedError} if the caller cannot commit the project, or cannot
-   * retrieve a record of the commit.
+   * retrieve a record of the commit or a record that one links to.
    */
   async commit(message: string, options: CommitOptions = {}): Promise<string> {
     const { commit } = await this.unary.send(

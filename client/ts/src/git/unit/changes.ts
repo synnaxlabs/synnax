@@ -22,8 +22,8 @@ export class ChangesClient {
 
   /**
    * Retrieves the changed files of each project, and of the Global tier. It leaves out
-   * a unit with no change, and each file with a record that the caller may not
-   * retrieve.
+   * a unit with no change, and each file with a record, or a link to one, that the
+   * caller may not retrieve.
    * @throws {NotFoundError} if the Core has no Git remote.
    */
   async retrieve(): Promise<Changes[]> {
