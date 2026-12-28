@@ -40,6 +40,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -70,6 +71,7 @@ var (
 	channelSvc  *channel.Service
 	framerSvc   *framer.Service
 	statusSvc   *status.Service
+	scales      *scale.Service
 )
 
 func TestDriver(t *testing.T) {
@@ -107,6 +109,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: node.DB,
 	}))
+	scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: node.DB}))
 	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: node.DB,
 	}))

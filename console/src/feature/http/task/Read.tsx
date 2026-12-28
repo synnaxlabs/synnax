@@ -24,7 +24,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Tree } from "@synnaxlabs/lyra/tree";
-import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { ICD as PICD, Synnax } from "@synnaxlabs/pluto";
 import { deep, type http as xhttp, payload, uuid } from "@synnaxlabs/x";
 import {
   type Dispatch,
@@ -305,9 +305,8 @@ const MessageDetails = ({
   );
 };
 
-interface FieldDetailsProps extends MessagePanelProps {
-  field: ICD.TreeField;
-}
+interface FieldDetailsProps
+  extends MessagePanelProps, Pick<ICD.FieldDetailsProps, "field" | "scales"> {}
 
 const FieldDetails = ({ device, ...rest }: FieldDetailsProps) => {
   const prefix = usePrefix(device.name, rest.path);
@@ -441,7 +440,7 @@ const Endpoints: FC<EndpointsProps> = ({
   onExpand,
   made,
 }) => {
-  const client = PSynnax.use();
+  const client = Synnax.use();
   const ctx = PForm.useContext();
   const handleError = Status.useErrorHandler();
   const formats = ICD.useFormats();
@@ -746,6 +745,7 @@ const Endpoints: FC<EndpointsProps> = ({
         field={current.field}
         format={format}
         device={device}
+        scales={ICD.scalesOf(endpoints)}
       />
     );
   } else if (ep != null && format != null && current?.kind === "message") {
@@ -981,7 +981,7 @@ const useRedeployTooltip = () => {
   const endpoints = PForm.useFieldValue(root.config.endpoints);
   return ICD.useRedeployTooltip(
     endpoints.filter(readsICD).map(({ icd }) => icd),
-    { deploysDevice: true },
+    { deploysDevice: true, scales: ICD.scalesOf(endpoints) },
   );
 };
 

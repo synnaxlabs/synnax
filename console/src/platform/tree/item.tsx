@@ -14,7 +14,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Tree as Base } from "@synnaxlabs/lyra/tree";
+import { Tree } from "@synnaxlabs/lyra/tree";
 import type { color as xcolor } from "@synnaxlabs/x";
 import type { FC, ReactElement, ReactNode } from "react";
 
@@ -25,7 +25,7 @@ import type { BaseProps, ContextMenu, Resource } from "@/platform/tree/types";
 
 // ItemProps are the props the Tree passes to a resource type's Item. The Item owns its
 // own icon and double-click behavior, so neither is threaded through here.
-export interface ItemProps extends Omit<Base.ItemProps<string>, "id" | "resource"> {
+export interface ItemProps extends Omit<Tree.ItemProps<string>, "id" | "resource"> {
   resource: Resource;
   loading: boolean;
 }
@@ -175,7 +175,7 @@ const DefaultRow = ({
 }: ContentProps): ReactElement => {
   const highlight = useHighlight();
   return (
-    <Base.Item {...rest} onDoubleClick={onDoubleClick}>
+    <Tree.Item {...rest} onDoubleClick={onDoubleClick}>
       {icon}
       <Text.MaybeEditable
         id={List.itemNameID(resource.key)}
@@ -187,7 +187,7 @@ const DefaultRow = ({
         highlight={highlight}
       />
       <MatchGroup id={resource.id} />
-    </Base.Item>
+    </Tree.Item>
   );
 };
 

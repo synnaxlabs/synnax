@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnknownAction } from "@reduxjs/toolkit";
-import { NotFoundError, type Synnax as Client } from "@synnaxlabs/client";
+import { NotFoundError, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
@@ -28,8 +28,8 @@ const client = createTestClient();
 interface Case {
   type: string;
   item: Tree.Item;
-  create: (client: Client) => Promise<string>;
-  retrieve: (client: Client, key: string) => Promise<unknown>;
+  create: (client: Synnax) => Promise<string>;
+  retrieve: (client: Synnax, key: string) => Promise<unknown>;
   /** Removes the window state of a type that keeps any. */
   remove?: (payload: { keys: string[] }) => UnknownAction;
 }

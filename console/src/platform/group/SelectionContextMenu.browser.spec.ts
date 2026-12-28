@@ -20,7 +20,7 @@ import {
   rack,
   type resource,
   schematic,
-  type Synnax as Client,
+  type Synnax,
 } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { assertDefined, expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
@@ -52,7 +52,7 @@ interface MixedSelection {
   ch: channel.Channel;
 }
 
-const setupMixedSelection = async (as: Client = client): Promise<MixedSelection> => {
+const setupMixedSelection = async (as: Synnax = client): Promise<MixedSelection> => {
   const container = await client.groups.create({
     scope: "channel",
     name: uniqueName("container"),
@@ -200,7 +200,7 @@ describe("Group.SelectionContextMenu delete", () => {
     return { schem, lg };
   };
 
-  const renderMenu = async (items: Tree.Items, as: Client = client) => {
+  const renderMenu = async (items: Tree.Items, as: Synnax = client) => {
     const { schem, lg } = await createVisualizations();
     const reports: Report[] = [];
     const { mixed } = Group.TREE_CONTEXT_MENUS;

@@ -4993,6 +4993,58 @@ TEST_F(ArcExit, KeepsStreamerErrorAfterExit) {
     EXPECT_EQ(last.description, "stream lost");
 }
 
+/// @brief a writer that shares the samples of the last frame it wrote, and records at
+/// its close whether another series still holds them.
+class WitnessWriterFactory final : public pipeline::WriterFactory {
+    class Writer final : public pipeline::Writer {
+        std::shared_ptr<std::promise<bool>> held;
+        x::telem::Series witness{x::telem::UINT8_T, 0};
+
+    public:
+        explicit Writer(std::shared_ptr<std::promise<bool>> held):
+            held(std::move(held)) {}
+
+        x::errors::Error write(const x::telem::Frame &fr) override {
+            this->witness = fr.series->at(0).shallow_copy();
+            return x::errors::NIL;
+        }
+
+        x::errors::Error close() override {
+            // A detach keeps the buffer only when no other series holds it.
+            const auto *samples = this->witness.data();
+            this->witness.detach_buffer();
+            this->held->set_value(this->witness.data() != samples);
+            return x::errors::NIL;
+        }
+    };
+
+public:
+    std::shared_ptr<std::promise<bool>> held = std::make_shared<std::promise<bool>>();
+
+    std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error> open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        return {std::make_unique<Writer>(this->held), x::errors::NIL};
+    }
+};
+
+/// @brief it should give the used frame of an output back to the runtime, and not free
+/// it on the acquisition thread. The exit ends the runtime thread in the cycle of the
+/// output, so the runtime still holds the frame when the writer closes.
+TEST_F(ArcExit, GivesUsedOutputsBackToTheRuntime) {
+    const auto writers = std::make_shared<WitnessWriterFactory>();
+    auto held = writers->held->get_future();
+    this->start(
+        this->trig.name + " -> " + this->out.name + "\n" + this->trig.name +
+            " == 1 => program.exit()\n",
+        {1},
+        writers
+    );
+    ASSERT_EQ(held.wait_for(std::chrono::seconds(30)), std::future_status::ready);
+    EXPECT_TRUE(held.get());
+}
+
 /// @brief it should stop once, with the writer error as the final status, when the
 /// writer fails to close after an exit drains the outputs.
 TEST_F(ArcExit, WriterCloseErrorDuringExitStopsOnce) {

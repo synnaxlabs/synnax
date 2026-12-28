@@ -31,12 +31,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
 	"github.com/synnaxlabs/x/validate"
@@ -237,6 +239,48 @@ var _ = Describe("Read task", func() {
 		produceValue(ctx, topic, []byte{0x10, 0x01})
 		Expect(expectStored(ctx, data.Key(), 1).ValueAt[uint16](0)).
 			To(Equal(uint16(272)))
+	})
+
+	// scaledRecords returns stampedRecords that scale /v with a slope of 125.
+	scaledRecords := func(
+		ctx context.Context,
+		data channel.Channel,
+	) []kafka.ReadRecord {
+		GinkgoHelper()
+		records := stampedRecords(ctx, data)
+		records[0].Messages[0].Bindings[0].Scale = new(
+			MustSucceed(scaletestutil.Create(ctx, db, icdSvc.Scales(), "")),
+		)
+		return records
+	}
+
+	It("Should scale a field, and warn of what its channel does not hold", func(
+		ctx SpecContext,
+	) {
+		data := createChannel(ctx, telem.Int8T)
+		dev := createCluster(ctx, clusterProperties())
+		topic := newTopic()
+		dt, t := configure(ctx, kafka.ReadConfig{
+			Device: new(dev.Key), Topics: oneTopic(topic, scaledRecords(ctx, data)),
+		})
+		expectWarning := func(message string) {
+			GinkgoHelper()
+			Eventually(func() task.Status { return taskStatus(ctx, t) }).
+				WithTimeout(15 * time.Second).Should(And(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", Equal(message)),
+				HaveField("Description", ContainSubstring(
+					"channel %s (int8)", data.Name,
+				)),
+			))
+		}
+		start(ctx, dt, t)
+		expectWarning("Scaled values lose their fraction")
+		produceJSON(ctx, producer, topic, "", map[string]any{"ts": 10e9, "v": 0.5})
+		produceJSON(ctx, producer, topic, "", map[string]any{"ts": 11e9, "v": 2})
+		Expect(expectStored(ctx, data.Key(), 2)).
+			To(MatchSeriesData(telem.NewSeriesV[int8](62, 127)))
+		expectWarning("Scaled values do not fit")
 	})
 
 	// unstampedRecords returns the records of a topic that read /v into data and no
@@ -556,7 +600,7 @@ var _ = Describe("Read task", func() {
 				Topics: oneTopic(r.topic, records(ctx, r.data)),
 				Group:  r.group,
 			})
-			r.streamed, _ = openStreamer(ctx, r.data.Key())
+			r.streamed = openStreamer(ctx, r.data.Key())
 			return r
 		}
 		open := func(ctx context.Context, partitions int32) reading {
@@ -609,6 +653,25 @@ var _ = Describe("Read task", func() {
 			Expect(taskStatus(ctx, r.task).Message).To(Equal("Started task"))
 			Expect(taskStatus(ctx, r.task).Details.Running).To(BeTrue())
 		})
+
+		It("Should scale the records that it streams and the ones it stores later",
+			func(ctx SpecContext) {
+				r := openWith(ctx, 1, scaledRecords)
+				start(ctx, r.Task, r.task)
+				sendScaled := func(second int) {
+					GinkgoHelper()
+					produce(ctx, record(r.topic, 0, "", second))
+					expectStreamed(r.streamed, r.data.Key(), 125*second)
+				}
+				sendScaled(10)
+				setFull(true)
+				sendScaled(11)
+				sendScaled(12)
+				setFull(false)
+				sendScaled(13)
+				expectValues(ctx, r, 1250, 1375, 1500, 1625)
+			},
+		)
 
 		It("Should store the records after a restart on the full disk", func(
 			ctx SpecContext,
@@ -821,8 +884,8 @@ var _ = Describe("Read task", func() {
 				Device: new(dev.Key), Topics: oneTopic(topic, recs),
 			})
 			start(ctx, dt, t)
-			streamA, _ := openStreamer(ctx, a.Key())
-			streamB, _ := openStreamer(ctx, b.Key())
+			streamA := openStreamer(ctx, a.Key())
+			streamB := openStreamer(ctx, b.Key())
 			produce(ctx, record(topic, 0, "a", 10), record(topic, 0, "b", 10))
 			expectStored(ctx, a.Key(), 1)
 			expectStored(ctx, b.Key(), 1)
@@ -1154,7 +1217,7 @@ var _ = Describe("Read task", func() {
 				DataSavingDisabled: true,
 			})
 			start(ctx, dt, t)
-			streamed, _ := openStreamer(ctx, data.Key())
+			streamed := openStreamer(ctx, data.Key())
 			setFull(true)
 			produce(ctx, record(topic, 0, "", 10))
 			expectStreamed(streamed, data.Key(), 10)

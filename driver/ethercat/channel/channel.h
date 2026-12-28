@@ -14,12 +14,11 @@
 #include <optional>
 #include <string>
 #include <unordered_set>
-#include <variant>
 #include <vector>
 
 #include "client/cpp/channel/channel.h"
 #include "client/cpp/ethercat/types.gen.h"
-#include "client/cpp/task/task.h"
+#include "client/cpp/scale/types.gen.h"
 #include "x/cpp/json/json.h"
 
 #include "driver/ethercat/pdo/pdo.h"
@@ -56,18 +55,11 @@ struct Input {
     pdo::Entry entry;
     /// @brief the key of the Synnax channel to write data to.
     synnax::channel::Key synnax_key = 0;
-    /// @brief the Synnax channel, set by the owning task.
-    synnax::channel::Channel ch;
-    /// @brief the scale applied to raw samples after acquisition.
-    ::synnax::task::Scale scale = ::synnax::task::NoneScale{};
+    /// @brief the scale of the readings, or nullopt for none.
+    std::optional<synnax::scale::Key> scale;
     /// @brief the calibration that the catalog gives the integer samples of the entry,
     /// applied before scale, or nullopt for none.
     std::optional<Calibration> calibration;
-
-    /// @brief whether the channel scales its raw samples.
-    [[nodiscard]] bool scaled() const {
-        return !std::holds_alternative<::synnax::task::NoneScale>(this->scale);
-    }
 };
 
 /// @brief an enabled channel that writes an output entry (RxPDO, master->slave).
