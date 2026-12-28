@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/files"
 	"github.com/synnaxlabs/cesium/internal/names"
@@ -68,7 +69,7 @@ var _ = Describe("Files", func() {
 		}
 
 		DescribeTable("Should check the blocks of a version 5 segment",
-			func(checked bool) {
+			func(checked bool, want types.GomegaMatcher) {
 				raw := bytes.Repeat([]byte{4}, 2*segment.BlockSize)
 				f, s := open(checked, raw)
 				h := MustOpen(f.Reopen(key, id))
@@ -76,17 +77,15 @@ var _ = Describe("Files", func() {
 				for range 2 {
 					rd := f.Decoder()
 					got := make([]byte, len(raw))
-					if err := rd.Unpack(h, s, got, 0); checked {
-						Expect(err).To(MatchError(place.ErrCorrupt))
-					} else {
-						Expect(err).To(Succeed())
+					Expect(rd.Unpack(h, s, got, 0)).To(want)
+					if !checked {
 						Expect(got).To(Equal(raw))
 					}
 					f.GiveReader(rd)
 				}
 			},
-			Entry("when reads are checked", true),
-			Entry("never when reads are not checked", false),
+			Entry("when reads are checked", true, MatchError(place.ErrCorrupt)),
+			Entry("never when reads are not checked", false, Succeed()),
 		)
 	})
 })
