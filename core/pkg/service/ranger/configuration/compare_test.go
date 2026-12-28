@@ -97,7 +97,7 @@ var _ = Describe("The compare of an attach", func() {
 		GinkgoHelper()
 		setCommit(ctx, commit.Commit{Hash: hash})
 		setCommit(ctx, commit.Commit{
-			Project: stand3, Hash: hash, Path: "projects/stand_3",
+			Project: stand3, Hash: hash, Path: "projects/stand 3",
 		})
 	}
 	// addLog gives Stand 3 a record that its commit does not have.
@@ -152,7 +152,7 @@ var _ = Describe("The compare of an attach", func() {
 		applyBoth(ctx, hash)
 		p := MustSucceed(svc.Prepare(ctx))
 		setCommit(ctx, commit.Commit{
-			Project: stand3, Hash: hash, Path: "projects/stand_3",
+			Project: stand3, Hash: hash, Path: "projects/stand 3",
 		})
 		Expect(attachPrepared(ctx, key, p)).To(Equal([]ranger.AttachWarning{
 			notCompared(stand3, meanwhile),
@@ -210,7 +210,7 @@ var _ = Describe("The compare of an attach", func() {
 		})
 		hash := o.Hash().String()
 		setCommit(ctx, commit.Commit{
-			Project: stand3, Hash: hash, Path: "projects/stand_3",
+			Project: stand3, Hash: hash, Path: "projects/stand 3",
 		})
 		Expect(attach(ctx, key)).To(Equal([]ranger.AttachWarning{
 			notCompared(stand3, failed),
