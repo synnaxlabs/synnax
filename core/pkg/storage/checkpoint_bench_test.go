@@ -31,6 +31,7 @@ func BenchmarkSetDuringBackup(b *testing.B) {
 }
 
 func benchmarkSet(b *testing.B, backups bool) {
+	b.Helper()
 	ctx := b.Context()
 	l, err := storage.OpenLayer(ctx, storage.LayerConfig{
 		Dirname:     b.TempDir(),
