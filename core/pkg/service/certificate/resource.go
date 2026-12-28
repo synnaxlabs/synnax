@@ -38,8 +38,12 @@ type provider struct {
 	table *gorp.Table[Key, *Certificate]
 }
 
-// Placed implements resource.Provider. A certificate that only pins use is internal
-// (ReferenceConfig.Pin). The expiry status that a certificate owns does not use it.
+// writeTag is the tag of a reference that the schema marks with @ref direction write.
+const writeTag uint8 = 2
+
+// Placed implements resource.Provider. A certificate that its users only write is
+// internal: it is the one that a server showed first, which the Driver pins. The expiry
+// status that a certificate owns does not use it.
 func (p provider) Placed(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -63,7 +67,7 @@ func (p provider) Placed(
 			return d.Kind == gorp.Use
 		})
 		placed[i].Internal = len(uses) > 0 &&
-			lo.EveryBy(uses, func(d gorp.Dependent) bool { return d.Tag == pinTag })
+			lo.EveryBy(uses, func(d gorp.Dependent) bool { return d.Tag == writeTag })
 	}
 	return placed, nil
 }

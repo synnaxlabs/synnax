@@ -270,6 +270,11 @@ describe("OPCUA.Server.useConnectModal", () => {
     expect(server.connection.endpoint).toBe("opc.tcp://plc:4840");
   });
 
+  it("should start the cursor on the name", async () => {
+    await renderModalOpener(OPCUA.Server.useConnectModal, [{}], { client });
+    expect(await screen.findByLabelText("Name")).toHaveFocus();
+  });
+
   it("should ask for a name when a new server has none", async () => {
     const rack = await createRunningRack(client, "opc");
     await renderModalOpener(OPCUA.Server.useConnectModal, [{ rack: rack.key }], {

@@ -1009,6 +1009,186 @@
       },
       "additionalProperties": false
     },
+    "curve.Breakpoint": {
+      "description": "Breakpoint is one point of a table curve.",
+      "type": "object",
+      "properties": {
+        "pre_scaled": {
+          "description": "pre_scaled is the reading at the breakpoint.",
+          "type": "number"
+        },
+        "scaled": {
+          "description": "scaled is the value at the breakpoint.",
+          "type": "number"
+        }
+      },
+      "additionalProperties": false
+    },
+    "curve.Curve": {
+      "description": "Curve turns the reading of an input into a value, such as volts into psi.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "linear",
+            "map",
+            "table",
+            "polynomial"
+          ]
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "linear"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/curve.Curve.linear"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "map"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/curve.Curve.map"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "table"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/curve.Curve.table"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "polynomial"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/curve.Curve.polynomial"
+          }
+        }
+      ]
+    },
+    "curve.Curve.linear": {
+      "description": "linear turns a reading into a value with a slope and an offset.",
+      "type": "object",
+      "properties": {
+        "offset": {
+          "description": "offset is the offset added to the product.",
+          "type": "number",
+          "default": 0
+        },
+        "slope": {
+          "description": "slope is the multiplier of the reading.",
+          "type": "number",
+          "default": 1
+        },
+        "type": {
+          "const": "linear"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "curve.Curve.map": {
+      "description": "map is the straight line through two points. The line goes on past both points.",
+      "type": "object",
+      "properties": {
+        "pre_scaled": {
+          "$ref": "#/$defs/spatial.ClosedBounds",
+          "description": "pre_scaled is the pair of readings, which must differ."
+        },
+        "scaled": {
+          "$ref": "#/$defs/spatial.Endpoints",
+          "description": "scaled is the pair of values, one for each reading. Its lower may be above its upper, for a sensor whose value falls as its reading rises."
+        },
+        "type": {
+          "const": "map"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "curve.Curve.polynomial": {
+      "description": "polynomial turns a reading into a value with a polynomial.",
+      "type": "object",
+      "properties": {
+        "coeffs": {
+          "description": "coeffs are the coefficients from the constant term up, so that index i holds the coefficient of x^i.",
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 1
+        },
+        "type": {
+          "const": "polynomial"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "curve.Curve.table": {
+      "description": "table draws a straight line between each two breakpoints. A reading outside the table gives the first or the last value.",
+      "type": "object",
+      "properties": {
+        "breakpoints": {
+          "description": "breakpoints are the breakpoints, in increasing order of reading.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/curve.Breakpoint"
+          },
+          "minItems": 2
+        },
+        "type": {
+          "const": "table"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
     "enumeration.Entry": {
       "description": "Entry is one state of an enumeration: a value with a name and a color.",
       "type": "object",
@@ -13816,7 +13996,8 @@
         "rtsp_camera",
         "video",
         "logix_controller",
-        "commit"
+        "commit",
+        "scale"
       ]
     },
     "role.Role": {
@@ -13880,6 +14061,55 @@
           "default": 0.2,
           "exclusiveMinimum": 0,
           "maximum": 1000000000
+        }
+      },
+      "additionalProperties": false
+    },
+    "scale.Scale": {
+      "description": "Scale turns the reading of a sensor into a value in its engineering unit. An input holds its key, so one scale serves each input that reads the sensor. It also records the calibration of the sensor.",
+      "type": "object",
+      "properties": {
+        "calibrated": {
+          "description": "calibrated is midnight UTC of the day of the last calibration.",
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "curve": {
+          "$ref": "#/$defs/curve.Curve",
+          "description": "curve turns a reading into a value."
+        },
+        "due": {
+          "description": "due is midnight UTC of the day when the next calibration is due.",
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "input_unit": {
+          "description": "input_unit is the unit of the readings that the scale takes, such as V.",
+          "type": "string",
+          "default": ""
+        },
+        "name": {
+          "description": "name is the name of the scale.",
+          "type": "string",
+          "minLength": 1
+        },
+        "output_unit": {
+          "description": "output_unit is the unit of the values that the scale gives, such as psi.",
+          "type": "string",
+          "default": ""
+        },
+        "project": {
+          "description": "project is the project that holds the scale. Absent when global.",
+          "type": "string"
+        },
+        "serial_number": {
+          "description": "serial_number is the serial number of the sensor. Empty when it has none.",
+          "type": "string",
+          "default": ""
         }
       },
       "additionalProperties": false

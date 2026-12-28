@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -37,7 +38,7 @@ var _ = Describe("Check: a chunk read across a delete of another range and a "+
 					db := mustOpenDBOnFS(
 						ctx,
 						fs,
-						cesium.WithGCConfig(cesium.GCConfig{
+						cesium.WithGCConfig(rewrite.GCConfig{
 							TryInterval: 10 * telem.Millisecond.Duration(),
 							Threshold:   math.SmallestNonzeroFloat32,
 						}),

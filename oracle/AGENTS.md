@@ -528,6 +528,16 @@ record, with `kind place`. Give each new record type that belongs to a project t
 A `kind use` link needs no mark. A table whose records can use those of any owner sets
 `LinksAnyOwner` in Go, as ranges do.
 
+## Links that share a field
+
+`@ref same rack` on a key says that the target must have the same `rack` as the record.
+The store checks it on every write, so no service checks it by hand. A target whose
+variant has no `rack`, such as a stored secret, passes. A record with no `rack` of its
+own takes it as an input: `newIndexes(ownRack)`, or `<type>References(ownRack)` under
+`@retrieve references`. PagerDuty alerts pass the rack of the Core. The target must be a
+union with a `name`, and the field a required one of the same type on both records. The
+link cannot be `on_delete weak`, since the check reads the target.
+
 ## Rules
 
 - Never hand-edit generated output — edit the schema, then sync (see Sync Workflow). For
