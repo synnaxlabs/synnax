@@ -32,7 +32,6 @@ var _ = Describe("Bridge calibrations", func() {
 		cfg := MustSucceed(v4.MigrateAnalogReadConfig(ctx, v3.AnalogReadConfig{
 			Channels: []v3.AIChannel{{Variant: ch}},
 		}))
-		Expect(cfg.Channels[0].Variant).To(BeAssignableToTypeOf(v4.AIBridgeChannel{}))
 		Expect(cfg.Inline.Scales).To(HaveLen(1))
 		bridge, ok := cfg.Channels[0].Variant.(v4.AIBridgeChannel)
 		Expect(ok).To(BeTrue())
