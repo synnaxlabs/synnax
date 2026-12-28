@@ -1096,6 +1096,7 @@ xmath
 xmsgpack
 xpayload
 xpem
+xsignal
 xslices
 xstg
 xstrconv
