@@ -373,8 +373,8 @@ var _ = Describe("Files of an older version", func() {
 			Expect(MustSucceed(plan(ctx, next, session.UnitOptions{})).Lines).
 				To(ContainElement(SatisfyAll(
 					HaveField("Path", "tables/limits.json"),
-					HaveField("Change", impact.UnitChangeRename),
-					HaveField("From", HaveValue(Equal("tables/values.json"))),
+					HaveField("Change", impact.UnitChangeCreate),
+					HaveField("Fits", []string{"tables/values.json"}),
 				)))
 		})
 
