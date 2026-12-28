@@ -744,11 +744,11 @@ func (w Writer) allocateAndWrite(
 		return err
 	}
 	free := lo.CountBy(newIndices, func(i int) bool { return channels[i].Free() })
-	keys, err := w.svc.cfg.Channel.Allocate(ctx, len(newIndices)-free, false)
+	keys, err := w.allocate(ctx, len(newIndices)-free, false)
 	if err != nil {
 		return err
 	}
-	freeKeys, err := w.svc.cfg.Channel.Allocate(ctx, free, true)
+	freeKeys, err := w.allocate(ctx, free, true)
 	if err != nil {
 		return err
 	}
@@ -777,6 +777,27 @@ func (w Writer) allocateAndWrite(
 	}
 	w.recordCreated(externalCreatedKeys, slices.ContainsFunc(toCreate, recordsClock))
 	return nil
+}
+
+// allocate returns the keys of n new channels. When the transaction closes with no
+// commit, as the one of a plan does, a later create gets the keys. A failed commit can
+// leave a key in storage, so its keys stay used.
+func (w Writer) allocate(ctx context.Context, n int, free bool) (Keys, error) {
+	keys, err := w.svc.cfg.Channel.Allocate(ctx, n, free)
+	if err != nil || len(keys) == 0 {
+		return nil, err
+	}
+	committing := false
+	gorp.BeforeCommit(w.tx, func(context.Context) error {
+		committing = true
+		return nil
+	})
+	gorp.AfterEnd(w.tx, func(bool) {
+		if !committing {
+			w.svc.cfg.Channel.Release(keys)
+		}
+	})
+	return keys, nil
 }
 
 // recordCreated counts keys toward the channel limit in each later create of the

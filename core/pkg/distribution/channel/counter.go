@@ -41,6 +41,8 @@ type counter struct {
 	// atFirstOpen is the value that the counter had before the first add on its
 	// storage.
 	atFirstOpen int64
+	// spare holds the values of release that no take has given since, in rising order.
+	spare []int64
 }
 
 // newLocalCounter returns the counter of local keys at key. On its first open, it
@@ -104,10 +106,45 @@ func (c *counter) issuedAtFirstOpen(value int64) bool {
 	return value != 0 && value <= c.atFirstOpen
 }
 
-// issued reports whether the counter is at or past value, so no later add returns
-// value.
+// issued reports whether the counter is at or past value and value is not spare, so no
+// later take returns value.
 func (c *counter) issued(value int64) bool {
-	return value != 0 && value <= max(c.ctr.Value(), c.floor)
+	if value == 0 || value > max(c.ctr.Value(), c.floor) {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, spare := slices.BinarySearch(c.spare, value)
+	return !spare
+}
+
+// take returns n values that nothing holds, in rising order: spare ones first, and then
+// new ones, as add counts them.
+func (c *counter) take(ctx context.Context, n int) ([]int64, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	spare := min(n, len(c.spare))
+	values := slices.Clone(c.spare[:spare])
+	if added := int64(n - spare); added > 0 {
+		last, err := c.addLocked(ctx, added)
+		if err != nil {
+			return nil, err
+		}
+		for value := last - added + 1; value <= last; value++ {
+			values = append(values, value)
+		}
+	}
+	c.spare = slices.Delete(c.spare, 0, spare)
+	return values, nil
+}
+
+// release makes values, which take returned, spare. It does not write to storage, so a
+// restart drops them.
+func (c *counter) release(values []int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.spare = append(c.spare, values...)
+	slices.Sort(c.spare)
 }
 
 // add adds delta to the counter, counting up from floor while the counter holds less,
@@ -115,6 +152,11 @@ func (c *counter) issued(value int64) bool {
 func (c *counter) add(ctx context.Context, delta int64) (int64, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.addLocked(ctx, delta)
+}
+
+// addLocked is add for a caller that holds mu.
+func (c *counter) addLocked(ctx context.Context, delta int64) (int64, error) {
 	from := max(c.ctr.Value(), c.floor)
 	if from+delta > c.max {
 		return 0, c.errFull

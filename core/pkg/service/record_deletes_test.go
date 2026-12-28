@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -210,6 +211,28 @@ var _ = Describe("Planned deletes of records", Ordered, func() {
 		Expect(l.Resource.Names(
 			ctx, db, []resource.ID{owner, policy.ResourceID(held.Key)},
 		)).To(Equal([]string{"", ""}))
+	})
+
+	It("Should list the secret that goes with a deleted certificate", func(
+		ctx SpecContext,
+	) {
+		pem, key := certtestutil.NewPair()
+		plant := certificate.Certificate{Variant: certificate.StoredCertificate{
+			Base: certificate.Base{Name: "Plant"}, Pem: pem,
+		}}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.Certificate.NewWriter(tx).Create(ctx, &plant, []byte(key))
+		})).To(Succeed())
+		owned := MustSucceed(l.Certificate.OwnedSecrets(ctx, db, plant.Base().Key))
+		Expect(owned).To(HaveLen(1))
+		ids := []resource.ID{plant.ResourceID(), secret.ResourceID(owned[0])}
+		plan := MustSucceed(l.Impact.Plan(ctx, db, ids[:1], impact.PlanOptions{}))
+		Expect(plan.Entries).To(ConsistOf(SatisfyAll(
+			HaveField("Record", ids[1]),
+			HaveField("Effect", impact.EffectCascade),
+		)))
+		Expect(apply(ctx, plan.Token, ids[0])).To(Succeed())
+		Expect(l.Resource.Names(ctx, db, ids)).To(Equal([]string{"", ""}))
 	})
 
 	It("Should refuse a key that is not a UUID", func(ctx SpecContext) {
