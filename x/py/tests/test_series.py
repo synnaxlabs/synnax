@@ -146,6 +146,26 @@ class TestSeries:
         assert s.data_type == telem.DataType.INT8
         assert s.alignment == 12
 
+    def test_construction_from_series_with_data_type(self) -> None:
+        """Should convert the samples of a Series to a new data type"""
+        d = telem.Series([1.0, 2.5], alignment=12)
+        s = telem.Series(d, data_type=telem.DataType.INT32)
+        assert s.data_type == telem.DataType.INT32
+        assert list(s) == [1, 2]
+        assert s.alignment == 12
+
+    def test_construction_from_multi_series_with_data_type(self) -> None:
+        """Should convert the samples of a one-series MultiSeries to a new data type"""
+        ms = telem.MultiSeries([telem.Series([1, 2], data_type=telem.DataType.INT8)])
+        s = telem.Series(ms, data_type=telem.DataType.FLOAT64)
+        assert s.data_type == telem.DataType.FLOAT64
+        assert list(s) == [1.0, 2.0]
+
+    def test_construction_from_series_with_invalid_data_type(self) -> None:
+        """Should raise a TypeError when a Series cannot convert to the data type"""
+        with pytest.raises(TypeError, match="Cannot convert"):
+            telem.Series(telem.Series(["a"]), data_type=telem.DataType.FLOAT64)
+
     def test_construction_from_buffer(self) -> None:
         """Should correctly construct the telem.Series from a buffer"""
         d = telem.Series([1.0, 2.0, 3.0]).data
