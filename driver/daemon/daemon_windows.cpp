@@ -170,11 +170,16 @@ x::errors::Error configure(const Handle &service) {
         return windows_error("failed to set the service description");
     SC_ACTION actions[] = {
         {SC_ACTION_RESTART, 5000},
-        {SC_ACTION_RESTART, 30000},
-        {SC_ACTION_RESTART, 60000},
+        {SC_ACTION_RESTART, 10000},
+        {SC_ACTION_RESTART, 20000},
     };
     SERVICE_FAILURE_ACTIONSW failure{};
-    failure.dwResetPeriod = 86400;
+    // Windows starts again at the first wait when two failures are further apart than
+    // this many seconds, with the wait between them. So it must be more than the
+    // longest wait, or a crash loop loses the longer waits. It must also be less than
+    // the first wait plus update::Config::min_uptime, or a restart that a person asks
+    // for gets them.
+    failure.dwResetPeriod = 30;
     failure.cActions = 3;
     failure.lpsaActions = actions;
     if (ChangeServiceConfig2W(service.h, SERVICE_CONFIG_FAILURE_ACTIONS, &failure) == 0)

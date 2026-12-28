@@ -257,7 +257,9 @@ starts again or does not ask for 30 s, so a request never acts late.
 
 A service manager counts a requested restart as a failure, and systemd and the init
 script refuse a fourth start in 60 s. So the Driver does a request only after it ran for
-30 s. An update at a connect does not repeat, and needs no wait.
+30 s. An update at a connect does not repeat, and needs no wait. Windows waits 5, 10,
+then 20 s before a start, and counts again from 5 s when two failures are more than 30 s
+apart. So a requested restart waits 5 s each time, and a crash loop up to 20 s.
 
 The Driver does these steps in order, and its tasks go on until the last one:
 
