@@ -125,7 +125,6 @@ var _ = Describe("Folder text upgrade", func() {
 			plant,
 			rig,
 		)
-		l := MustSucceed(layer.Open(ctx, n))
-		Expect(l.Close(ctx)).To(Succeed())
+		MustOpenContext(layer.Open(ctx, n))
 	}, SpecTimeout(30*time.Second))
 })

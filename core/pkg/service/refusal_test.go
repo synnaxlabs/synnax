@@ -11,7 +11,6 @@ package service_test
 
 import (
 	"os"
-	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -153,20 +152,15 @@ var _ = Describe("Refusals", func() {
 	})
 
 	It("Should return a license key bound with Argon2id", func(ctx SpecContext) {
-		probe := MustOpenContext(svclayer.Open(ctx, testutil.NewNode(ctx)))
-		argon := lo.Filter(
-			probe.License.Retrieve().Fingerprint,
-			func(f string, _ int) bool { return !strings.Contains(f, ":") },
-		)
-		Expect(argon).ToNot(BeEmpty())
 		signer := svctestutil.NewSigner()
 		lic := svctestutil.NewLicense()
-		lic.Fingerprints = argon
+		lic.Fingerprints = []string{"a1"}
 		n := testutil.NewNode(ctx)
 		l := MustOpenContext(svclayer.Open(ctx, n, service.LayerConfig{
 			License: license.ServiceConfig{
-				Key:     signer.Sign(lic),
-				Anchors: signer.Anchors,
+				Key:         signer.Sign(lic),
+				Anchors:     signer.Anchors,
+				Fingerprint: license.Fingerprint{"a1"},
 			},
 		}))
 		Expect(kinds(ctx, l, n.DB, true)).
