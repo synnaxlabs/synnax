@@ -305,9 +305,8 @@ const MessageDetails = ({
   );
 };
 
-interface FieldDetailsProps extends MessagePanelProps {
-  field: ICD.TreeField;
-}
+interface FieldDetailsProps
+  extends MessagePanelProps, Pick<ICD.FieldDetailsProps, "field" | "scales"> {}
 
 const FieldDetails = ({ device, ...rest }: FieldDetailsProps) => {
   const prefix = usePrefix(device.name, rest.path);
@@ -746,6 +745,7 @@ const Endpoints: FC<EndpointsProps> = ({
         field={current.field}
         format={format}
         device={device}
+        scales={ICD.scalesOf(endpoints)}
       />
     );
   } else if (ep != null && format != null && current?.kind === "message") {
@@ -981,7 +981,7 @@ const useRedeployTooltip = () => {
   const endpoints = PForm.useFieldValue(root.config.endpoints);
   return ICD.useRedeployTooltip(
     endpoints.filter(readsICD).map(({ icd }) => icd),
-    { deploysDevice: true },
+    { deploysDevice: true, scales: ICD.scalesOf(endpoints) },
   );
 };
 

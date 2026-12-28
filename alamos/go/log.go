@@ -23,9 +23,13 @@ import (
 type LoggerConfig struct {
 	// ZapConfig builds the underlying zap.Logger when ZapLogger is nil. For a no-op
 	// logger, use a nil *Logger.
+	//
+	// [OPTIONAL] - Required when ZapLogger is nil.
 	ZapConfig zap.Config
 	// ZapLogger provides a custom zap logger to override the default logger defined
 	// in ZapConfig.
+	//
+	// [OPTIONAL]
 	ZapLogger *zap.Logger
 }
 

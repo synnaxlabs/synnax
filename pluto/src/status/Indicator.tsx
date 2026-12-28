@@ -10,7 +10,7 @@
 import "@/status/Indicator.css";
 
 import type { status as clientStatus } from "@synnaxlabs/client";
-import { Status as Base } from "@synnaxlabs/lyra/status";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 
 import { CSS } from "@/css";
@@ -25,10 +25,10 @@ export const Indicator = ({ status, tooltipLocation = "right" }: IndicatorProps)
   const message = status?.message ?? "Device status unknown";
   return (
     <Tooltip.Dialog location={tooltipLocation}>
-      <Base.Summary variant={variant} hideIcon level="small" weight={450}>
+      <Status.Summary variant={variant} hideIcon level="small" weight={450}>
         {message}
-      </Base.Summary>
-      <Base.Indicator variant={variant} className={CSS.BE("status", "indicator")} />
+      </Status.Summary>
+      <Status.Indicator variant={variant} className={CSS.BE("status", "indicator")} />
     </Tooltip.Dialog>
   );
 };

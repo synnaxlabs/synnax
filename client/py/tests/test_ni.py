@@ -12,7 +12,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 import synnax as sy
 from x import spatial
@@ -38,7 +38,6 @@ class TestNITask:
                     "disabled": False,
                     "range": {"lower": 0, "upper": 1},
                     "units": "Volts",
-                    "custom_scale": {"type": "none"},
                 },
                 {
                     "name": "",
@@ -72,29 +71,6 @@ class TestNITask:
                 {
                     "name": "",
                     "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
-                    "key": "2dYSMHhZHtt",
-                    "type": "ai_pressure_bridge_two_point_lin",
-                    "channel": 1048585,
-                    "port": 3,
-                    "disabled": False,
-                    "range": {"lower": 0, "upper": 1},
-                    "terminal_config": "Cfg_Default",
-                    "units": "PoundsPerSquareInch",
-                    "bridge_config": "FullBridge",
-                    "voltage_excit_source": "Internal",
-                    "voltage_excit_val": 0,
-                    "nominal_bridge_resistance": 0,
-                    "electrical_units": "mVoltsPerVolt",
-                    "physical_units": "PoundsPerSquareInch",
-                    "first_electrical_val": 0,
-                    "first_physical_val": 0,
-                    "second_electrical_val": 1,
-                    "second_physical_val": 1,
-                    "custom_scale": {"type": "none"},
-                },
-                {
-                    "name": "",
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
                     "key": "h6aNsbt9iXo",
                     "type": "ai_accel",
                     "channel": 1048586,
@@ -107,7 +83,6 @@ class TestNITask:
                     "sensitivity_units": "mVoltsPerG",
                     "current_excit_source": "Internal",
                     "current_excit_val": 0,
-                    "custom_scale": {"type": "none"},
                 },
                 {
                     "name": "",
@@ -124,7 +99,6 @@ class TestNITask:
                     "voltage_excit_source": "Internal",
                     "voltage_excit_val": 0,
                     "nominal_bridge_resistance": 1,
-                    "custom_scale": {"type": "none"},
                 },
                 {
                     "name": "",
@@ -139,50 +113,6 @@ class TestNITask:
                     "units": "Amps",
                     "shunt_resistor_loc": "Default",
                     "ext_shunt_resistor_val": 1,
-                    "custom_scale": {"type": "none"},
-                },
-                {
-                    "name": "",
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
-                    "key": "fo88BkNspw0",
-                    "type": "ai_force_bridge_table",
-                    "channel": 1048589,
-                    "port": 7,
-                    "disabled": False,
-                    "range": {"lower": 0, "upper": 1},
-                    "units": "Newtons",
-                    "bridge_config": "FullBridge",
-                    "voltage_excit_source": "Internal",
-                    "voltage_excit_val": 0,
-                    "nominal_bridge_resistance": 0,
-                    "electrical_units": "mVoltsPerVolt",
-                    "electrical_vals": [],
-                    "physical_units": "Newtons",
-                    "physical_vals": [],
-                    "custom_scale": {"type": "none"},
-                },
-                {
-                    "name": "",
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
-                    "key": "FN8PbpvQvBt",
-                    "type": "ai_force_bridge_two_point_lin",
-                    "channel": 1048590,
-                    "port": 8,
-                    "disabled": False,
-                    "range": {"lower": 0, "upper": 1},
-                    "terminal_config": "Cfg_Default",
-                    "units": "Newtons",
-                    "bridge_config": "FullBridge",
-                    "voltage_excit_source": "Internal",
-                    "voltage_excit_val": 0,
-                    "nominal_bridge_resistance": 0,
-                    "electrical_units": "mVoltsPerVolt",
-                    "physical_units": "Newtons",
-                    "first_electrical_val": 0,
-                    "first_physical_val": 0,
-                    "second_electrical_val": 1,
-                    "second_physical_val": 1,
-                    "custom_scale": {"type": "none"},
                 },
                 {
                     "name": "",
@@ -199,7 +129,6 @@ class TestNITask:
                     "sensitivity_units": "mVoltsPerNewton",
                     "current_excit_source": "Internal",
                     "current_excit_val": 0,
-                    "custom_scale": {"type": "none"},
                 },
                 {
                     "name": "",
@@ -215,27 +144,6 @@ class TestNITask:
                     "current_excit_source": "Internal",
                     "current_excit_val": 0,
                     "units": "Pascals",
-                    "custom_scale": {"type": "none"},
-                },
-                {
-                    "name": "",
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
-                    "key": "9b5IgxtRYIx",
-                    "type": "ai_pressure_bridge_table",
-                    "channel": 1048593,
-                    "port": 11,
-                    "disabled": False,
-                    "range": {"lower": 0, "upper": 1},
-                    "units": "PoundsPerSquareInch",
-                    "bridge_config": "FullBridge",
-                    "voltage_excit_source": "Internal",
-                    "voltage_excit_val": 0,
-                    "nominal_bridge_resistance": 0,
-                    "electrical_units": "mVoltsPerVolt",
-                    "electrical_vals": [],
-                    "physical_units": "PoundsPerSquareInch",
-                    "physical_vals": [],
-                    "custom_scale": {"type": "none"},
                 },
                 {
                     "name": "",
@@ -251,7 +159,6 @@ class TestNITask:
                     "resistance_config": "2Wire",
                     "current_excit_source": "Internal",
                     "current_excit_val": 0,
-                    "custom_scale": {"type": "none"},
                 },
                 {
                     "name": "",
@@ -272,7 +179,6 @@ class TestNITask:
                     "nominal_gage_resistance": 0,
                     "poisson_ratio": 0,
                     "lead_wire_resistance": 0,
-                    "custom_scale": {"type": "none"},
                 },
                 {
                     "name": "",
@@ -283,48 +189,6 @@ class TestNITask:
                     "port": 14,
                     "disabled": False,
                     "units": "DegC",
-                },
-                {
-                    "name": "",
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
-                    "key": "LuzjMHtLTR9",
-                    "type": "ai_torque_bridge_table",
-                    "channel": 1048597,
-                    "port": 15,
-                    "disabled": False,
-                    "range": {"lower": 0, "upper": 1},
-                    "units": "NewtonMeters",
-                    "bridge_config": "FullBridge",
-                    "voltage_excit_source": "Internal",
-                    "voltage_excit_val": 0,
-                    "nominal_bridge_resistance": 0,
-                    "electrical_units": "mVoltsPerVolt",
-                    "electrical_vals": [],
-                    "physical_units": "NewtonMeters",
-                    "physical_vals": [],
-                    "custom_scale": {"type": "none"},
-                },
-                {
-                    "name": "",
-                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
-                    "key": "IPJbBSbVf7F",
-                    "type": "ai_torque_bridge_two_point_lin",
-                    "channel": 1048598,
-                    "port": 16,
-                    "disabled": False,
-                    "range": {"lower": 0, "upper": 1},
-                    "units": "NewtonMeters",
-                    "bridge_config": "FullBridge",
-                    "voltage_excit_source": "Internal",
-                    "voltage_excit_val": 0,
-                    "nominal_bridge_resistance": 0,
-                    "electrical_units": "mVoltsPerVolt",
-                    "physical_units": "NewtonMeters",
-                    "first_electrical_val": 0,
-                    "first_physical_val": 0,
-                    "second_electrical_val": 1,
-                    "second_physical_val": 1,
-                    "custom_scale": {"type": "none"},
                 },
                 {
                     "name": "",
@@ -341,7 +205,6 @@ class TestNITask:
                     "sensitivity_units": "MillivoltsPerMillimeterPerSecond",
                     "current_excit_source": "Internal",
                     "current_excit_val": 0,
-                    "custom_scale": {"type": "none"},
                 },
             ],
             "data_saving_disabled": False,
@@ -432,7 +295,6 @@ class TestNITask:
             channel=1048582,
             port=0,
             range=spatial.ClosedBounds(lower=0, upper=1),
-            custom_scale=sy.ni.NoneScale(type="none"),
         )
         tsk = sy.ni.AnalogReadTask(sample_rate=10, stream_rate=5, channels=(ch,))
         assert tsk.config.channels == [ch]
@@ -468,7 +330,6 @@ class TestNITask:
                     "port": 0,
                     "range": {"lower": -10.0, "upper": 10.0},
                     "units": "Volts",
-                    "custom_scale": {"type": "none"},
                 }
             ],
             "data_saving_disabled": False,
@@ -567,7 +428,6 @@ class TestNITask:
                     {
                         "disabled": False,
                         "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
-                        "custom_scale": {"type": "none"},
                         **channel,
                     }
                 ],
@@ -628,7 +488,6 @@ class TestNITask:
                     channel=1234,
                     port=0,
                     range=spatial.ClosedBounds(lower=0, upper=10),
-                    custom_scale=sy.ni.NoneScale(type="none"),
                 )
             ],
         )
@@ -655,7 +514,6 @@ class TestNITask:
                     meas_method="LowFreq1Ctr",
                     meas_time=1 * sy.TimeSpan.MILLISECOND,
                     divisor=4,
-                    custom_scale=sy.ni.NoneScale(type="none"),
                 )
             ],
         )
@@ -694,7 +552,6 @@ class TestNITask:
                     channel=1,
                     port=0,
                     range=spatial.ClosedBounds(lower=-10, upper=10),
-                    custom_scale=sy.ni.NoneScale(type="none"),
                 ),
                 sy.ni.AIVoltageChannel(
                     type="ai_voltage",
@@ -704,7 +561,6 @@ class TestNITask:
                     channel=2,
                     port=0,
                     range=spatial.ClosedBounds(lower=-10, upper=10),
-                    custom_scale=sy.ni.NoneScale(type="none"),
                 ),
             ],
         )
@@ -859,3 +715,29 @@ class TestMinMaxVal:
                     "min_val": -10,
                 }
             )
+
+
+@pytest.mark.ni
+class TestScaled:
+    @pytest.mark.parametrize(
+        "channel",
+        [
+            sy.ni.AIVoltageChannel,
+            sy.ni.AIMicrophoneChannel,
+            sy.ni.CIPositionLinearChannel,
+            sy.ni.AOVoltageChannel,
+        ],
+    )
+    def test_refuses_custom_scale(self, channel: type[BaseModel]) -> None:
+        """Should refuse the removed keyword, not drop it."""
+        with pytest.raises(ValidationError, match="custom_scale is removed"):
+            channel.model_validate(
+                {"port": 0, "custom_scale": {"type": "linear", "slope": 2}}
+            )
+
+    def test_takes_a_custom_scale_of_type_none(self) -> None:
+        """Should take the keyword when it asked for no scale."""
+        ch = sy.ni.AIVoltageChannel.model_validate(
+            {"port": 0, "channel": 1, "custom_scale": {"type": "none"}}
+        )
+        assert ch.scale is None

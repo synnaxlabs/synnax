@@ -7,13 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  channel as channelClient,
-  DataType,
-  log,
-  panel,
-  project,
-} from "@synnaxlabs/client";
+import { channel, DataType, log, panel, project } from "@synnaxlabs/client";
 import {
   createChannelGroup,
   createTestClient,
@@ -37,7 +31,7 @@ import {
 
 const client = createTestClient();
 
-const createChannel = async (overrides: Partial<channelClient.New> = {}) =>
+const createChannel = async (overrides: Partial<channel.New> = {}) =>
   await client.channels.create({
     name: uniqueName("ch"),
     dataType: DataType.TIMESTAMP,
@@ -57,14 +51,14 @@ const focusLog = async (store: TestStore): Promise<log.Key> => {
   return doc.key;
 };
 
-const channelsOf = async (key: log.Key): Promise<channelClient.Key[]> =>
+const channelsOf = async (key: log.Key): Promise<channel.Key[]> =>
   (await client.logs.retrieve(key)).channels.map((e) => e.channel);
 
 const rowTexts = (): Array<string | null> =>
   screen.getAllByRole("option").map((row) => row.textContent);
 
 // A row reads its name, its folders, then the kind and data type of its channel.
-const rowText = (name: string, folder: string, ch: channelClient.Channel): string => {
+const rowText = (name: string, folder: string, ch: channel.Channel): string => {
   const kind = PChannel.resolveKindName(ch.payload) ?? "";
   return `${name}${folder}${kind}${ch.dataType.toString()}`;
 };
@@ -84,7 +78,7 @@ describe("channel/search", () => {
       client,
       listItem: SearchListItem,
       items: [nested, sibling, top].map(({ key }) =>
-        createResource(channelClient.resourceID(key), name),
+        createResource(channel.resourceID(key), name),
       ),
     });
     await waitFor(() =>
@@ -102,7 +96,7 @@ describe("channel/search", () => {
     const store = await renderRows({
       client,
       listItem: SearchListItem,
-      items: [createResource(channelClient.resourceID(ch.key), ch.name)],
+      items: [createResource(channel.resourceID(ch.key), ch.name)],
     });
     store.dispatch(Session.Project.select(proj.key));
     fireEvent.click(await screen.findByText(ch.name), { detail: 0 });
@@ -116,11 +110,11 @@ describe("channel/search", () => {
 
 // The pane of a channel that opens in a plot draws, so its specs need a browser.
 describe("channel/search pane", () => {
-  const renderChannelPane = async (ch: channelClient.Channel, as = client) =>
+  const renderChannelPane = async (ch: channel.Channel, as = client) =>
     await renderPane({
       client: as,
       listItem: SearchListItem,
-      item: createResource(channelClient.resourceID(ch.key), ch.name),
+      item: createResource(channel.resourceID(ch.key), ch.name),
     });
 
   it("should log a virtual channel with no expression", async () => {
@@ -145,7 +139,7 @@ describe("channel/search pane", () => {
     const ch = await newStoredChannel(client, DataType.STRING);
     const EDITED = [panel.TYPE_RESOURCE_ID, project.TYPE_RESOURCE_ID];
     const viewer = await createTestClientWithGrants(client, {
-      retrieve: [channelClient.TYPE_RESOURCE_ID, log.TYPE_RESOURCE_ID, ...EDITED],
+      retrieve: [channel.TYPE_RESOURCE_ID, log.TYPE_RESOURCE_ID, ...EDITED],
       create: [log.TYPE_RESOURCE_ID, ...EDITED],
       update: EDITED,
     });

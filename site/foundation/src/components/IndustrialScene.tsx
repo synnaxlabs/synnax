@@ -24,10 +24,7 @@ import {
   SIGNAL,
   Wire,
 } from "@/components/IndustrialGeometry";
-import {
-  FoundationNode as Node,
-  InfrastructurePad as Site,
-} from "@/components/IndustrialNodes";
+import { FoundationNode, InfrastructurePad } from "@/components/IndustrialNodes";
 import { IndustrialSoftware } from "@/components/IndustrialSoftware";
 
 export type SystemLayer = "operation" | "connectivity" | "applications" | "control";
@@ -566,9 +563,9 @@ export const IndustrialScene = ({ layer }: { layer: SystemLayer }): ReactElement
           />
         ))}
       </g>
-      <Site x={0} y={0} width={530} depth={495} />
-      <Site x={600} y={-10} width={178} depth={221} />
-      <Site x={575} y={305} width={203} depth={212} />
+      <InfrastructurePad x={0} y={0} width={530} depth={495} />
+      <InfrastructurePad x={600} y={-10} width={178} depth={221} />
+      <InfrastructurePad x={575} y={305} width={203} depth={212} />
       <g className="scene-campus-detail">
         {[
           [0, 198, 530, 60],
@@ -682,7 +679,7 @@ export const IndustrialScene = ({ layer }: { layer: SystemLayer }): ReactElement
           ))}
         </g>
         {NODES.map((node) => (
-          <Node key={node.label} {...node} />
+          <FoundationNode key={node.label} {...node} />
         ))}
       </g>
       <g className="scene-software-links">

@@ -13,7 +13,8 @@ export const components = mdxOverrides;
 
 Delete the samples of one or more channels in a time range. The channels stay, so you
 can write new samples to the time range. To delete a channel, see
-[Rename and delete channels](/reference/channels/rename-and-delete).
+[Rename and delete channels](/reference/channels/rename-and-delete). To have the Core
+delete old data on its own, see [Cleanup rules](/reference/client/cleanup-rules).
 
 <Divider.Divider x />
 
@@ -86,6 +87,10 @@ disk use the same. After an update from 0.62 or earlier, see
 [Free the space of data from before 0.63](/reference/enterprise/upgrade#free-the-space-of-data-from-before-063).
 
 A delete of a time range with no data does nothing and raises no error.
+
+When several projects have a channel with the name that you delete, give `project` the
+key or the name of the project. See
+[channels in a project](/reference/channels#channels-in-a-project).
 
 You can delete the old data of a channel while a writer records it. The writer goes on.
 The Core keeps the newest saved sample of the channel, even when the time range covers

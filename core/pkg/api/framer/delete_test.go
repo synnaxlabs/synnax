@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -25,6 +26,9 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("Delete by keys and names", func() {
@@ -129,6 +133,46 @@ var _ = Describe("Delete by keys and names", func() {
 			})).Error().To(MatchError(missing + " does not exist"))
 			Expect(keyHasData()).To(BeTrue())
 		},
+	)
+
+	DescribeTable("Should log who deleted which time",
+		func(
+			ctx SpecContext,
+			del func(*apiframer.Service, SpecContext, apiframer.DeleteRequest) error,
+			keepRanges bool,
+		) {
+			core, logs := observer.New(zapcore.InfoLevel)
+			api := openService(svc, db, apiframer.ServiceConfig{
+				Instrumentation: alamos.New("test", alamos.WithLogger(MustSucceed(
+					alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
+				))),
+			})
+			ch, _ := written(ctx)
+			req := apiframer.DeleteRequest{
+				Keys: channel.Keys{ch.Key()}, Bounds: telem.NewRangeSeconds(0, 10),
+			}
+			Expect(del(api, ctx, req)).To(Succeed())
+			deleted := logs.FilterMessage("deleted telemetry by a request").All()
+			Expect(deleted).To(HaveLen(1))
+			Expect(deleted[0].ContextMap()).To(Equal(map[string]any{
+				"subject":     root.ResourceID().String(),
+				"channels":    int64(1),
+				"time_range":  req.Bounds.String(),
+				"keep_ranges": keepRanges,
+			}))
+		},
+		Entry("of a delete", func(
+			api *apiframer.Service, ctx SpecContext, req apiframer.DeleteRequest,
+		) error {
+			_, err := api.Delete(rootCtx(ctx), req)
+			return err
+		}, false),
+		Entry("of a delete outside ranges", func(
+			api *apiframer.Service, ctx SpecContext, req apiframer.DeleteRequest,
+		) error {
+			_, err := api.DeleteOutsideRanges(rootCtx(ctx), req)
+			return err
+		}, true),
 	)
 
 	It("Should read each name in the project of the request", func(ctx SpecContext) {

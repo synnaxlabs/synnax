@@ -11,7 +11,7 @@
 
 import { runInNewContext } from "node:vm";
 
-import { experimental_AstroContainer as AstroContainer } from "astro/container";
+import { experimental_AstroContainer } from "astro/container";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import Mark from "@/components/platform/Mark.astro";
@@ -26,7 +26,7 @@ describe("Mark", () => {
   let script: string;
 
   beforeAll(async () => {
-    const container = await AstroContainer.create();
+    const container = await experimental_AstroContainer.create();
     const html = await container.renderToString(Mark);
     script = html.slice(html.indexOf(">") + 1, html.lastIndexOf("</script>"));
   });
