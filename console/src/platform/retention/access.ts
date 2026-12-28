@@ -12,19 +12,30 @@ import { Access } from "@synnaxlabs/pluto";
 
 import type { Target } from "@/platform/retention/useScope";
 
+/** What the user may do with the rule of a target. */
+export interface Rights {
+  /** Whether the user may create the rule, or change the one that the target has. */
+  canSet: boolean;
+  /** Whether the user may remove the rule that the target has. */
+  canRemove: boolean;
+}
+
 /**
- * Reports whether the user may create the rule of the target, or change and remove its
- * own. The Core lets only a user who can delete the saved data have a rule do it.
+ * Checks the rights that the Core needs for the rule of a target. The Core lets only a
+ * user who can delete the saved data have a rule do it.
  */
-export const useCanEdit = ({ id }: Target, own?: retention.Rule): boolean => {
+export const useRights = ({ id }: Target, own?: retention.Rule): Rights => {
   const target = id == null ? [] : [id];
   const rule = own == null ? [] : [retention.resourceID(own.key)];
   // Any channel can join a wider target later, so its rule needs all saved data.
   const data = framer.resourceID(id?.type === "channel" ? id.key : "");
-  const canCreate = Access.useCreateGranted(
-    own == null ? retention.TYPE_RESOURCE_ID : [],
-  );
-  const canUpdate = Access.useUpdateGranted([...target, ...rule]);
-  const canDelete = Access.useDeleteGranted([data, ...rule]);
-  return canCreate && canUpdate && canDelete;
+  const canDeleteData = Access.useDeleteGranted(data);
+  const canCreate = Access.useCreateGranted(retention.TYPE_RESOURCE_ID);
+  const canUpdateTarget = Access.useUpdateGranted(target);
+  const canUpdate = Access.useUpdateGranted(rule);
+  const canDelete = Access.useDeleteGranted(rule);
+  return {
+    canSet: canDeleteData && (own == null ? canCreate && canUpdateTarget : canUpdate),
+    canRemove: canDeleteData && own != null && canDelete && canUpdateTarget,
+  };
 };

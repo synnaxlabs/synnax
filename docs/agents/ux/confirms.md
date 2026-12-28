@@ -58,4 +58,6 @@ choose**
   Each range that loses data is in the list beside it.
 - The button says "Create rule", "Save", or "Remove rule". It stays disabled until the
   rule is changed, each exception has its ranges, and the preview fits the rule.
-- A user who may not change rules sees the same dialog with one "Close" button.
+- A user who may not change rules sees the same dialog with one "Close" button. A user
+  who may only change the rule, or only remove it, finds the button for the other
+  disabled, and its tooltip says why.

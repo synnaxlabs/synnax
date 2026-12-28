@@ -17,7 +17,7 @@ const useSetRule = () => {
   return () => open(Retention.ALL_CHANNELS);
 };
 
-const useCanSetRule = () => Retention.useCanEdit(Retention.ALL_CHANNELS);
+const useCanSetRule = () => Retention.useRights(Retention.ALL_CHANNELS).canSet;
 
 const SetRuleCommand = Command.create({
   key: "retention_rule_set_all",
