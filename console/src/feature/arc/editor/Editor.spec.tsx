@@ -9,7 +9,7 @@
 
 import { arc } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Panel as PlutoPanel } from "@synnaxlabs/pluto";
+import { Panel } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { screen } from "@testing-library/react";
 import { Suspense } from "react";
@@ -35,13 +35,13 @@ describe("Arc editor", () => {
     const { wrapper } = await createConsoleWrapper({ client });
     const { panelKey, tabKey } = await createResourceTab(client, arc.resourceID(a.key));
     const { container } = await renderSuspended(
-      <PlutoPanel.Scope.Provider value={panelKey}>
-        <PlutoPanel.TabScope.Provider value={tabKey}>
+      <Panel.Scope.Provider value={panelKey}>
+        <Panel.TabScope.Provider value={tabKey}>
           <Suspense fallback={null}>
             <Content />
           </Suspense>
-        </PlutoPanel.TabScope.Provider>
-      </PlutoPanel.Scope.Provider>,
+        </Panel.TabScope.Provider>
+      </Panel.Scope.Provider>,
       { wrapper },
     );
     expect(await screen.findByText("This graph Arc cannot be edited")).toBeDefined();

@@ -91,7 +91,7 @@ var _ = Describe("Restart", func() {
 		Expect(launch.Restart(ctx, out, stop, cfg)).
 			To(MatchError(ContainSubstring(" stopped the Core on ")))
 		Expect(calls).To(BeEmpty())
-		Expect(installation.ReadHold(dir)).ToNot(BeNil())
+		Expect(installation.ReadHold(dir)).To(HaveValue(HaveField("User", "ana")))
 		Expect(g.off).To(BeTrue())
 	})
 
@@ -111,7 +111,7 @@ var _ = Describe("Restart", func() {
 			return errors.Combine(stop(), launch.Hold(dir, "ana", g))
 		}, cfg)).To(MatchError(ContainSubstring(" stopped the Core on ")))
 		Expect(calls).To(Equal([]string{"stop"}))
-		Expect(installation.ReadHold(dir)).ToNot(BeNil())
+		Expect(installation.ReadHold(dir)).To(HaveValue(HaveField("User", "ana")))
 		Expect(g.off).To(BeTrue())
 	})
 })
@@ -148,7 +148,7 @@ var _ = Describe("Start", func() {
 		Expect(launch.Start(ctx, &bytes.Buffer{}, cfg)).
 			To(MatchError(ContainSubstring(" stopped the Core on ")))
 		Expect(starts).To(BeZero())
-		Expect(installation.ReadHold(dir)).ToNot(BeNil())
+		Expect(installation.ReadHold(dir)).To(HaveValue(HaveField("User", "ana")))
 		Expect(g.off).To(BeTrue())
 	})
 })

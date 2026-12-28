@@ -10,6 +10,11 @@
  */
 
 .console-download {
+    --pluto-modal-body-inset: var(--pluto-modal-inset);
+
+    width: min(176rem, calc(100vw - 8rem));
+    height: min(120rem, calc(100vh - 8rem));
+
     /* From, the arrow, and To, so the times of each span line up. */
     .console-download__spans {
         display: grid;
@@ -26,5 +31,10 @@
 
     .console-download__downsample-factor {
         width: 15rem;
+    }
+
+    .console-download__fields {
+        padding: 4rem 4.5rem;
+        overflow-y: auto;
     }
 }

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import reactRenderer from "@astrojs/react/server.js";
-import { experimental_AstroContainer as AstroContainer } from "astro/container";
+import { experimental_AstroContainer } from "astro/container";
 import { JSDOM } from "jsdom";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -30,7 +30,7 @@ describe("Footer", () => {
   let doc: Document;
 
   beforeAll(async () => {
-    const container = await AstroContainer.create();
+    const container = await experimental_AstroContainer.create();
     container.addServerRenderer({ name: "@astrojs/react", renderer: reactRenderer });
     const html = await container.renderToString(Footer, {
       props: { home: "https://synnaxlabs.com", columns: COLUMNS },

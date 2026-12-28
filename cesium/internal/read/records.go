@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/names"
-	"github.com/synnaxlabs/cesium/internal/recovery"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/internal/store"
@@ -50,7 +49,7 @@ func (r *Reads) EachRecord(
 	defer func() { <-r.scan }()
 	return r.E.ScanSegments(keys, f, func(p state.Part, chs []*state.Channel) {
 		for i, ch := range chs {
-			if recovery.MayHold(p, ch) {
+			if ch.MayHold(p.ID) {
 				unread(keys[i])
 			}
 		}
@@ -108,20 +107,6 @@ func readRecords(
 	return nil
 }
 
-// LiveKeys returns, in rising order, each stored key that no delete removes.
-func LiveKeys(e *store.Engine) []channel.Key {
-	e.Keys.RLock()
-	defer e.Keys.RUnlock()
-	var keys []channel.Key
-	for key := range e.State.Keys() {
-		if !e.DeleteRunning(key) {
-			keys = append(keys, key)
-		}
-	}
-	slices.Sort(keys)
-	return keys
-}
-
 // DiskSizes returns the size of the file of seg, a segment of key, up to its committed
 // length, and the part of it that its samples use. For a segment in an old data file,
 // both leave out what other segments use of that file.
@@ -164,9 +149,7 @@ func SegmentsReaching(
 	key channel.Key,
 	first, last telem.TimeStamp,
 ) ([]state.Segment, bool, error) {
-	chs := []*state.Channel{nil}
-	e.State.Load([]uint32{key}, chs)
-	ch := chs[0]
+	ch := e.LoadChannel(key)
 	if ch == nil {
 		return nil, false, nil
 	}

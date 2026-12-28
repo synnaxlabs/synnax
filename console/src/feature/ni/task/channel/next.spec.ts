@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni } from "@synnaxlabs/client";
+import { ni, type scale } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
 import { NI } from "@/feature/ni";
@@ -22,7 +22,7 @@ const aiChannel = (
   key: string,
   port: number,
   type: NI.Task.AIChannelType = "ai_voltage",
-  extra: { channel?: number } = {},
+  extra: { channel?: number; raw?: scale.RawReadings } = {},
 ): NI.Task.AIChannel => {
   const channel = NI.Task.createAIChannel(type);
   if (!("port" in channel)) throw new Error(`${type} carries no port`);
@@ -145,39 +145,34 @@ describe("Channel", () => {
       expect(result.channel).not.toBe(3);
     });
 
+    it("should save the raw readings of a copy to a channel of its own", () => {
+      const source = aiChannel("1", 0, "ai_bridge", {
+        channel: 3,
+        raw: { channel: 4 },
+      });
+      expect(Channel.createNextAI([source])).toMatchObject({
+        channel: 0,
+        raw: { channel: 0 },
+      });
+    });
+
     it("should give a new voltage channel a range of ±10 V", () => {
       expect(Channel.createNextAI([])).toMatchObject({
         range: { lower: -10, upper: 10 },
       });
     });
 
-    it("should give a copy on another device that device's range", () => {
+    it("should give a copy on another device that device's range and keep its scale", () => {
+      const scale = "6f1f5a5e-3c0b-4d5e-9a55-6f4f4a2f7c11";
       const source = {
         ...aiChannel("1", 0),
         device: "a",
         range: { lower: -60, upper: 60 },
+        scale,
       };
       expect(Channel.createNextAI([source], { device: "b" })).toMatchObject({
         range: { lower: -10, upper: 10 },
-      });
-    });
-
-    it("should keep the range of a scaled voltage copy on another device", () => {
-      const customScale: NI.Task.Scale = {
-        type: "linear",
-        slope: 2,
-        yIntercept: 0,
-        preScaledUnits: "Volts",
-        scaledUnits: "psi",
-      };
-      const source = {
-        ...aiChannel("1", 0),
-        device: "a",
-        range: { lower: 0, upper: 30 },
-        customScale,
-      };
-      expect(Channel.createNextAI([source], { device: "b" })).toMatchObject({
-        range: { lower: 0, upper: 30 },
+        scale,
       });
     });
 
@@ -350,6 +345,18 @@ describe("Channel", () => {
       expect(result.key.length).toBeGreaterThan(0);
       expect(result.port).toBe(2);
       expect(result.channel).not.toBe(3);
+    });
+
+    it("should save the raw readings of a copy to a channel of its own", () => {
+      const source: NI.Task.CIChannel = {
+        ...NI.Task.createCIChannel("ci_frequency"),
+        channel: 3,
+        raw: { channel: 4 },
+      };
+      expect(Channel.createNextCI([source])).toMatchObject({
+        channel: 0,
+        raw: { channel: 0 },
+      });
     });
 
     it("should copy properties from ci_edge_count channel type", () => {

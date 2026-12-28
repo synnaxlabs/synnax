@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
@@ -31,19 +32,53 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v2"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
+	"github.com/synnaxlabs/x/curve"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
+
+// putConfig stores cfg in db as a v0.62.1 Core left it, once migration has run.
+func putConfig[C any, E interface {
+	*C
+	gorp.Entry[uuid.UUID]
+}](ctx context.Context, db *gorp.DB, cfg E, migration gorp.Migration) {
+	GinkgoHelper()
+	Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+		DB:         db,
+		Namespace:  types.Name[E](),
+		Migrations: []gorp.Migration{migration},
+	})).To(Succeed())
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return gorp.NewCreate[uuid.UUID, E]().Entry(cfg).Exec(ctx, tx)
+	})).To(Succeed())
+}
+
+// getConfig returns the config that db holds under key.
+func getConfig[C any, E interface {
+	*C
+	gorp.Entry[uuid.UUID]
+}](ctx context.Context, db *gorp.DB, key uuid.UUID) C {
+	GinkgoHelper()
+	var got C
+	Expect(gorp.BindValue(
+		gorp.NewRetrieve[uuid.UUID, E]().Where(gorp.MatchKeys[uuid.UUID, E](key)), &got,
+	).Exec(ctx, db)).To(Succeed())
+	return got
+}
 
 var _ = Describe("Cutover", func() {
 	var (
@@ -54,6 +89,7 @@ var _ = Describe("Cutover", func() {
 		channels *channel.Service
 		devices  *legacy.Service
 		groups   *group.Service
+		scales   *scale.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
 		node = testutil.NewNode(ctx)
@@ -63,6 +99,7 @@ var _ = Describe("Cutover", func() {
 		rackSvc = env.Rack
 		rackKey = rackSvc.EmbeddedKey
 		channels = channeltestutil.OpenService(ctx, node, stat, groups)
+		scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: node.DB}))
 	})
 
 	// Opening the legacy service runs the legacy device migrations, so a spec can store
@@ -113,9 +150,26 @@ var _ = Describe("Cutover", func() {
 	openNI := func(ctx context.Context) *ni.Service {
 		GinkgoHelper()
 		return MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
-			DB:     node.DB,
-			Status: stat,
-			Legacy: devices,
+			DB:      node.DB,
+			Status:  stat,
+			Scale:   scales,
+			Legacy:  devices,
+			Channel: channels,
+		}))
+	}
+
+	openObserved := func(
+		ctx context.Context,
+		ins alamos.Instrumentation,
+	) *ni.Service {
+		GinkgoHelper()
+		return MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
+			DB:              node.DB,
+			Status:          stat,
+			Scale:           scales,
+			Legacy:          devices,
+			Channel:         channels,
+			Instrumentation: ins,
 		}))
 	}
 
@@ -479,19 +533,13 @@ var _ = Describe("Cutover", func() {
 	})
 
 	Describe("A channel on several ports", func() {
-		var logs *observer.ObservedLogs
-
-		openObserved := func(ctx context.Context) *ni.Service {
-			GinkgoHelper()
-			var ins alamos.Instrumentation
+		var (
+			ins  alamos.Instrumentation
+			logs *observer.ObservedLogs
+		)
+		BeforeEach(func() {
 			ins, logs = ObservedInstrumentation(zapcore.WarnLevel)
-			return MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
-				DB:              node.DB,
-				Status:          stat,
-				Legacy:          devices,
-				Instrumentation: ins,
-			}))
-		}
+		})
 
 		droppedPorts := func() []any {
 			entries := logs.
@@ -549,7 +597,7 @@ var _ = Describe("Cutover", func() {
 					},
 				},
 			})
-			svc := openObserved(ctx)
+			svc := openObserved(ctx, ins)
 			d := retrieveDevice(ctx, svc, "01BB4F2A")
 			Expect(d.Identifier).To(HaveValue(Equal("dev1")))
 			Expect(d.AnalogInput.Channels).
@@ -586,7 +634,7 @@ var _ = Describe("Cutover", func() {
 					},
 				},
 			})
-			d := retrieveDevice(ctx, openObserved(ctx), "01BB4F2A")
+			d := retrieveDevice(ctx, openObserved(ctx, ins), "01BB4F2A")
 			Expect(d.AnalogInput.Temperature).To(HaveValue(Equal(keys[0])))
 			Expect(d.DigitalInput).To(BeEmpty())
 			Expect(droppedPorts()).To(ConsistOf("port0/line1"))
@@ -661,7 +709,7 @@ var _ = Describe("Cutover", func() {
 				"device that keeps the first port and logs the repeat", func(
 				ctx SpecContext,
 			) {
-				d := retrieveDevice(ctx, openObserved(ctx), "01BB4F2A")
+				d := retrieveDevice(ctx, openObserved(ctx, ins), "01BB4F2A")
 				Expect(d.Identifier).To(HaveValue(Equal("dev1")))
 				Expect(d.Hardware).To(BeNil())
 				Expect(d.AnalogInput.Channels).
@@ -675,6 +723,191 @@ var _ = Describe("Cutover", func() {
 				Expect(got).To(HaveLen(2))
 				Expect(devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
 			})
+		})
+	})
+
+	Describe("The scales of a stored config", func() {
+		var (
+			ins  alamos.Instrumentation
+			logs *observer.ObservedLogs
+		)
+		BeforeEach(func() {
+			ins, logs = ObservedInstrumentation(zapcore.WarnLevel)
+		})
+		// stored returns the scales that the database holds, by name.
+		stored := func(ctx context.Context) map[string]scale.Scale {
+			GinkgoHelper()
+			var found []scale.Scale
+			Expect(scales.NewRetrieve().Entries(&found).Exec(ctx, node.DB)).
+				To(Succeed())
+			return lo.KeyBy(found, func(s scale.Scale) string { return s.Name })
+		}
+		custom := func(old v3.ScaleVariant) v3.CustomScale {
+			return v3.CustomScale{CustomScale: v3.Scale{Variant: old}}
+		}
+		named := func(ctx context.Context, key channel.Key) string {
+			GinkgoHelper()
+			var ch channel.Channel
+			Expect(channels.NewRetrieve().
+				Where(channel.MatchKeys(key)).
+				Entry(&ch).
+				Exec(ctx, node.DB)).To(Succeed())
+			return ch.Name
+		}
+		stand := func(
+			_ context.Context, _ gorp.Tx, keys []uuid.UUID,
+		) (map[uuid.UUID]string, error) {
+			return lo.SliceToMap(keys, func(key uuid.UUID) (uuid.UUID, string) {
+				return key, "Stand"
+			}), nil
+		}
+		psi := v3.LinearScale{
+			Slope: 50, PreScaledUnits: v3.UnitsVolts,
+			ScaledUnits: "PoundsPerSquareInch",
+		}
+
+		It("Should become records that analog inputs use", func(ctx SpecContext) {
+			ch := createChannels(ctx, 1)[0]
+			cfg := v3.AnalogReadConfig{Key: uuid.New(), Channels: []v3.AIChannel{
+				{Variant: v3.AIVoltageChannel{
+					BaseAIChannel: v3.BaseAIChannel{Key: "pt", Channel: ch},
+					MinMaxVal:     v3.MinMaxVal{MaxVal: 500},
+					CustomScale:   custom(psi),
+				}},
+				{Variant: v3.AIVoltageChannel{
+					BaseAIChannel: v3.BaseAIChannel{Key: "plain", Port: 1},
+					MinMaxVal:     v3.MinMaxVal{MinVal: -5, MaxVal: 5},
+					CustomScale:   custom(v3.NoneScale{}),
+				}},
+				{Variant: v3.AIVoltageChannel{
+					BaseAIChannel: v3.BaseAIChannel{Key: "open", Port: 2},
+					MinMaxVal:     v3.MinMaxVal{MaxVal: 5},
+					CustomScale:   custom(v3.TableScale{}),
+				}},
+			}}
+			putConfig(ctx, node.DB, &cfg, v3.AnalogReadMigration)
+			svc := openObserved(ctx, ins)
+			inTx(ctx, func(tx gorp.Tx) error {
+				return svc.AnalogScaleMigration(stand).Run(ctx, tx, ins)
+			})
+			found := stored(ctx)
+			Expect(found).To(HaveLen(1))
+			record := found[named(ctx, ch)]
+			Expect(record).To(Equal(scale.Scale{
+				Key:        record.Key,
+				Name:       record.Name,
+				InputUnit:  "V",
+				OutputUnit: "psi",
+				Curve:      curve.Curve{Variant: curve.LinearCurve{Slope: 50}},
+			}))
+			got := getConfig[ni.AnalogReadConfig](ctx, node.DB, cfg.Key)
+			Expect(got.Inline).To(BeNil())
+			Expect(got.Channels[0].Variant).To(SatisfyAll(
+				HaveField("Scale", HaveValue(Equal(record.Key))),
+				HaveField("Range", spatial.ClosedBounds{Lower: 0, Upper: 10}),
+				HaveField("Disabled", BeFalse()),
+			))
+			Expect(got.Channels[1].Variant).To(SatisfyAll(
+				HaveField("Scale", BeNil()),
+				HaveField("Range", spatial.ClosedBounds{Lower: -5, Upper: 5}),
+				HaveField("Disabled", BeFalse()),
+			))
+			Expect(got.Channels[2].Variant).To(SatisfyAll(
+				HaveField("Scale", BeNil()),
+				HaveField("Disabled", BeTrue()),
+			))
+			Expect(logs.FilterMessageSnippet("its scale was not finished").
+				FilterField(zap.String("task", "Stand")).
+				FilterField(zap.String("key", "open")).
+				Len()).To(Equal(1))
+		})
+
+		It("Should become records that counter inputs use", func(ctx SpecContext) {
+			ch := createChannels(ctx, 1)[0]
+			rpm := v3.LinearScale{
+				Slope: 60, PreScaledUnits: v3.UnitsHz, ScaledUnits: "RPM",
+			}
+			cfg := v3.CounterReadConfig{Key: uuid.New(), Channels: []v3.CIChannel{
+				{Variant: v3.CIFrequencyChannel{
+					BaseCIChannel: v3.BaseCIChannel{Key: "pump", Channel: ch},
+					MinMaxVal:     v3.MinMaxVal{MinVal: 120, MaxVal: 6000},
+					Units:         v3.CIFreqUnitsHz,
+					CustomScale:   custom(rpm),
+				}},
+				{Variant: v3.CIPeriodChannel{
+					BaseCIChannel: v3.BaseCIChannel{Key: "open", Port: 1},
+					Units:         v3.CITimeUnitsSeconds,
+					CustomScale:   custom(v3.PolynomialScale{}),
+				}},
+			}}
+			putConfig(ctx, node.DB, &cfg, v3.CounterReadMigration)
+			svc := openObserved(ctx, ins)
+			inTx(ctx, func(tx gorp.Tx) error {
+				return svc.CounterScaleMigration(stand).Run(ctx, tx, ins)
+			})
+			found := stored(ctx)
+			Expect(found).To(HaveLen(1))
+			record := found[named(ctx, ch)]
+			Expect(record.InputUnit).To(Equal("Hz"))
+			Expect(record.OutputUnit).To(Equal("RPM"))
+			got := getConfig[ni.CounterReadConfig](ctx, node.DB, cfg.Key)
+			Expect(got.Inline).To(BeNil())
+			Expect(got.Channels[0].Variant).To(SatisfyAll(
+				HaveField("Scale", HaveValue(Equal(record.Key))),
+				HaveField("Range", spatial.ClosedBounds{Lower: 2, Upper: 100}),
+				HaveField("Disabled", BeFalse()),
+			))
+			Expect(got.Channels[1].Variant).To(SatisfyAll(
+				HaveField("Scale", BeNil()),
+				HaveField("Disabled", BeTrue()),
+			))
+		})
+
+		It("Should become records that analog outputs use", func(ctx SpecContext) {
+			ch := createChannels(ctx, 1)[0]
+			cfg := v3.AnalogWriteConfig{Key: uuid.New(), Channels: []v3.AOChannel{
+				{Variant: v3.AOVoltageChannel{
+					BaseAOChannel:      v3.BaseAOChannel{Key: "regulator"},
+					MinMaxVal:          v3.MinMaxVal{MaxVal: 500},
+					CustomScale:        custom(psi),
+					CommandedAOChannel: v3.CommandedAOChannel{CmdChannel: ch},
+				}},
+				{Variant: v3.AOCurrentChannel{
+					BaseAOChannel: v3.BaseAOChannel{Key: "open", Port: 1},
+					CustomScale: custom(
+						v3.PolynomialScale{ForwardCoeffs: []float64{0, 1}},
+					),
+				}},
+				{Variant: v3.AOFuncGenChannel{
+					BaseAOChannel: v3.BaseAOChannel{Key: "wave", Port: 2},
+					WaveType:      v3.WaveTypeSine,
+					Frequency:     1,
+				}},
+			}}
+			putConfig(ctx, node.DB, &cfg, v3.AnalogWriteMigration)
+			svc := openObserved(ctx, ins)
+			inTx(ctx, func(tx gorp.Tx) error {
+				return svc.OutputScaleMigration(stand).Run(ctx, tx, ins)
+			})
+			found := stored(ctx)
+			Expect(found).To(HaveLen(1))
+			record := found[named(ctx, ch)]
+			Expect(record.InputUnit).To(Equal("V"))
+			Expect(record.OutputUnit).To(Equal("psi"))
+			Expect(record.Curve.Variant).To(Equal(curve.LinearCurve{Slope: 50}))
+			got := getConfig[ni.AnalogWriteConfig](ctx, node.DB, cfg.Key)
+			Expect(got.Inline).To(BeNil())
+			Expect(got.Channels[0].Variant).To(SatisfyAll(
+				HaveField("Scale", HaveValue(Equal(record.Key))),
+				HaveField("CmdChannel", ch),
+				HaveField("Range", spatial.ClosedBounds{Lower: 0, Upper: 10}),
+				HaveField("Disabled", BeFalse()),
+			))
+			Expect(got.Channels[1].Variant).To(SatisfyAll(
+				HaveField("Scale", BeNil()),
+				HaveField("Disabled", BeTrue()),
+			))
+			Expect(got.Channels[2].Variant).To(HaveField("Disabled", BeFalse()))
 		})
 	})
 
@@ -697,6 +930,7 @@ var _ = Describe("Cutover", func() {
 		pre := MustSucceed(ni.OpenService(ctx, ni.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
+			Scale:  scales,
 		}))
 		existing := device.Device{
 			Rack:         rackKey,
@@ -835,9 +1069,11 @@ var _ = Describe("Cutover", func() {
 			Properties: msgpack.EncodedJSON{"resource_name": "Dev1"},
 		})
 		first := MustSucceed(ni.OpenService(ctx, ni.ServiceConfig{
-			DB:     node.DB,
-			Status: stat,
-			Legacy: devices,
+			DB:      node.DB,
+			Status:  stat,
+			Scale:   scales,
+			Legacy:  devices,
+			Channel: channels,
 		}))
 		Expect(first.Close()).To(Succeed())
 		createLegacy(ctx, legacy.Device{
@@ -901,6 +1137,7 @@ var _ = Describe("Cutover", func() {
 		pre := MustSucceed(ni.OpenService(ctx, ni.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
+			Scale:  scales,
 		}))
 		existing := chassis.Chassis{
 			Rack:         rackKey,
@@ -938,6 +1175,7 @@ var _ = Describe("Cutover", func() {
 		pre := MustSucceed(ni.OpenService(ctx, ni.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
+			Scale:  scales,
 		}))
 		existing := chassis.Chassis{
 			Rack:         rackKey,
@@ -1013,6 +1251,7 @@ var _ = Describe("Cutover", func() {
 		pre := MustSucceed(ni.OpenService(ctx, ni.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
+			Scale:  scales,
 		}))
 		existing := device.Device{
 			Rack:         other.Key,

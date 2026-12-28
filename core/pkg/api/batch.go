@@ -36,9 +36,13 @@ const (
 	PathLabelDispatch           = "/label/dispatch"
 	PathColorDelete             = "/color/delete"
 	PathColorDispatch           = "/color/dispatch"
+	PathCleanupRuleDispatch     = "/cleanup/rule/dispatch"
 	PathEnumerationCreate       = "/enumeration/create"
 	PathEnumerationDelete       = "/enumeration/delete"
 	PathEnumerationDispatch     = "/enumeration/dispatch"
+	PathScaleCreate             = "/scale/create"
+	PathScaleDelete             = "/scale/delete"
+	PathScaleDispatch           = "/scale/dispatch"
 	PathRackDispatch            = "/rack/dispatch"
 	PathTaskDispatch            = "/task/dispatch"
 	PathArcDispatch             = "/arc/dispatch"
@@ -59,6 +63,7 @@ const (
 	PathEtherCATSlaveDispatch   = "/ethercat/slave/dispatch"
 	PathMQTTBrokerDispatch      = "/mqtt/broker/dispatch"
 	PathKafkaClusterDispatch    = "/kafka/cluster/dispatch"
+	PathGitRemoteDispatch       = "/git/remote/dispatch"
 	PathSiftEnvironmentDispatch = "/sift/environment/dispatch"
 	PathTCPServerDispatch       = "/tcp/server/dispatch"
 	PathSerialPortDispatch      = "/serial/port/dispatch"
@@ -95,9 +100,13 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathLabelDispatch:           batch.Route(l.Label.Dispatch),
 		PathColorDelete:             batch.Route(l.Color.Delete),
 		PathColorDispatch:           batch.Route(l.Color.Dispatch),
+		PathCleanupRuleDispatch:     batch.Route(l.Cleanup.Dispatch),
 		PathEnumerationCreate:       batch.Route(l.Enumeration.Create),
 		PathEnumerationDelete:       batch.Route(l.Enumeration.Delete),
 		PathEnumerationDispatch:     batch.Route(l.Enumeration.Dispatch),
+		PathScaleCreate:             batch.Route(l.Scale.Create),
+		PathScaleDelete:             batch.Route(l.Scale.Delete),
+		PathScaleDispatch:           batch.Route(l.Scale.Dispatch),
 		PathRackDispatch:            batch.Route(l.Rack.Dispatch),
 		PathTaskDispatch:            batch.Route(l.Task.Dispatch),
 		PathArcDispatch:             batch.Route(l.Arc.Dispatch),
@@ -118,6 +127,7 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathEtherCATSlaveDispatch:   batch.Route(l.EtherCATSlave.Dispatch),
 		PathMQTTBrokerDispatch:      batch.Route(l.MQTTBroker.Dispatch),
 		PathKafkaClusterDispatch:    batch.Route(l.KafkaCluster.Dispatch),
+		PathGitRemoteDispatch:       batch.Route(l.GitRemote.Dispatch),
 		PathSiftEnvironmentDispatch: batch.Route(l.SiftEnvironment.Dispatch),
 		PathTCPServerDispatch:       batch.Route(l.TCPServer.Dispatch),
 		PathSerialPortDispatch:      batch.Route(l.SerialPort.Dispatch),

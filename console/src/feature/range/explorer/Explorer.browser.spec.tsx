@@ -13,7 +13,7 @@ import {
   NotFoundError,
   panel,
   ranger,
-  type Synnax as Client,
+  type Synnax,
   view,
 } from "@synnaxlabs/client";
 import { createTestClient, rejectRequests } from "@synnaxlabs/client/testutil";
@@ -107,7 +107,7 @@ const createLaggingClock = (lag: TimeSpan): LaggingClock => {
 
 /** Renders the explorer in a tab. */
 const renderExplorer = async (
-  as: Client = client,
+  as: Synnax = client,
   { core, shown, width, clock }: RenderOptions = {},
 ): Promise<TestStore> => {
   const { wrapper, store } = await createTabWrapper({
@@ -717,6 +717,58 @@ describe("range/explorer/Explorer", () => {
       );
     });
 
+    it("should take a deleted range out of the selection", async () => {
+      const token = uniqueToken();
+      const kept = await createRange(`${token} kept`);
+      const gone = await createRange(`${token} gone`);
+      await renderExplorer();
+      await search(token);
+      await findSearchedItem(kept.name, token);
+      await findSearchedItem(gone.name, token);
+      fireEvent.click(checkboxOf(kept.name));
+      fireEvent.click(checkboxOf(gone.name));
+      await screen.findByText("2 selected");
+      await client.ranges.delete(gone.key);
+      await screen.findByText("1 selected");
+      expect(checkboxOf(kept.name).checked).toBe(true);
+    });
+
+    it("should act on a selected range that is scrolled out of the list", async () => {
+      const writeText = stubClipboardWriteText();
+      const token = uniqueToken();
+      // Ended long ago, so the ranges never crowd those that specs in parallel read.
+      const start = TimeStamp.now().sub(TimeSpan.days(365));
+      const ranges = await client.ranges.create(
+        Array.from({ length: 60 }, (_, i) => ({
+          name: `${token} ${i}`,
+          timeRange: new TimeRange(
+            start.add(TimeSpan.seconds(i)),
+            start.add(TimeSpan.hours(1)),
+          ),
+        })),
+      );
+      onTestFinished(async () => await client.ranges.delete(ranges.map((r) => r.key)));
+      const [newest, oldest] = [ranges[59].name, ranges[0].name];
+      await renderExplorer();
+      await search(token);
+      await findSearchedItem(newest, token);
+      fireEvent.click(checkboxOf(newest));
+      const list = screen.getByRole("list", { name: "Ranges" });
+      await waitFor(() => {
+        list.scrollTop = list.scrollHeight;
+        itemOf(oldest);
+      });
+      expect(screen.queryByRole("listitem", { name: newest })).toBeNull();
+      fireEvent.click(checkboxOf(oldest));
+      await screen.findByText("2 selected");
+      await openContextMenu(() => itemOf(oldest));
+      const copy = await openSubmenu("Copy");
+      fireEvent.click(within(copy).getByRole("menuitem", { name: "Names" }));
+      await waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith(`${newest}\n${oldest}`),
+      );
+    });
+
     it("should open a new line plot of the range on Plot", async () => {
       const rng = await createRange(uniqueName("plotted"));
       const store = await renderExplorer();
@@ -1103,7 +1155,7 @@ describe("range/explorer/Explorer", () => {
 
   describe("permissions", () => {
     /** @returns a client whose subject may read views but not update them. */
-    const createReader = async (): Promise<Client> =>
+    const createReader = async (): Promise<Synnax> =>
       await createTestClientWithGrants(client, {
         retrieve: [
           ranger.TYPE_RESOURCE_ID,

@@ -36,10 +36,16 @@ import (
 
 type InstrumentationConfig struct {
 	// Trace enables tracing for this instrumentation.
+	//
+	// [OPTIONAL] - Defaults to false.
 	Trace *bool
 	// Log enables logging for this instrumentation.
+	//
+	// [OPTIONAL] - Defaults to false.
 	Log *bool
 	// Report enables reports for this instrumentation.
+	//
+	// [OPTIONAL] - Defaults to false.
 	Report *bool
 }
 

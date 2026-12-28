@@ -16,7 +16,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
-from synnax import channel as channel_, icd as icd_, task
+from synnax import channel as channel_, icd as icd_, scale as scale_, task
 from synnax.mqtt import broker
 from x import control, telem
 
@@ -197,6 +197,8 @@ class SparkplugReadEntry(BaseReadEntry):
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     name: str = ""
     data_type: telem.DataType = telem.DataType("float64")
+    scale: scale_.Key | None = None
+    raw: scale_.RawReadings | None = None
 
 
 # Is a single source of an MQTT read task. The type field selects a plain topic

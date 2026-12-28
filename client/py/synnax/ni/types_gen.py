@@ -16,9 +16,10 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field, model_validator
 
-from synnax import channel as channel_, task
+from synnax import channel as channel_, scale as scale_, task
 from synnax.ni import device as device_
 from synnax.ni.range import MinMaxVal
+from synnax.ni.scaled import Scaled
 from x import spatial, telem
 
 EXCITATION_SOURCE_INTERNAL: Literal["Internal"] = "Internal"
@@ -39,13 +40,6 @@ BRIDGE_CONFIG_QUARTER_BRIDGE: Literal["QuarterBridge"] = "QuarterBridge"
 
 BridgeConfig = Literal["FullBridge", "HalfBridge", "QuarterBridge"]
 
-ELECTRICAL_UNITS_M_VOLTS_PER_VOLT: Literal["mVoltsPerVolt"] = "mVoltsPerVolt"
-
-ELECTRICAL_UNITS_VOLTS_PER_VOLT: Literal["VoltsPerVolt"] = "VoltsPerVolt"
-
-
-ElectricalUnits = Literal["mVoltsPerVolt", "VoltsPerVolt"]
-
 RESISTANCE_CONFIG_WIRE_2: Literal["2Wire"] = "2Wire"
 
 RESISTANCE_CONFIG_WIRE_3: Literal["3Wire"] = "3Wire"
@@ -65,96 +59,6 @@ Z_INDEX_PHASE_A_LOW_B_LOW: Literal["ALowBLow"] = "ALowBLow"
 
 
 ZIndexPhase = Literal["AHighBHigh", "AHighBLow", "ALowBHigh", "ALowBLow"]
-
-UNITS_VOLTS: Literal["Volts"] = "Volts"
-
-UNITS_AMPS: Literal["Amps"] = "Amps"
-
-UNITS_DEG_F: Literal["DegF"] = "DegF"
-
-UNITS_DEG_C: Literal["DegC"] = "DegC"
-
-UNITS_DEG_R: Literal["DegR"] = "DegR"
-
-UNITS_KELVINS: Literal["Kelvins"] = "Kelvins"
-
-UNITS_STRAIN: Literal["Strain"] = "Strain"
-
-UNITS_OHMS: Literal["Ohms"] = "Ohms"
-
-UNITS_HZ: Literal["Hz"] = "Hz"
-
-UNITS_SECONDS: Literal["Seconds"] = "Seconds"
-
-UNITS_METERS: Literal["Meters"] = "Meters"
-
-UNITS_INCHES: Literal["Inches"] = "Inches"
-
-UNITS_DEGREES: Literal["Degrees"] = "Degrees"
-
-UNITS_RADIANS: Literal["Radians"] = "Radians"
-
-UNITS_G: Literal["g"] = "g"
-
-UNITS_METERS_PER_SECOND_SQUARED: Literal["MetersPerSecondSquared"] = (
-    "MetersPerSecondSquared"
-)
-
-UNITS_NEWTONS: Literal["Newtons"] = "Newtons"
-
-UNITS_POUNDS: Literal["Pounds"] = "Pounds"
-
-UNITS_KILOGRAM_FORCE: Literal["KilogramForce"] = "KilogramForce"
-
-UNITS_POUNDS_PER_SQUARE_INCH: Literal["PoundsPerSquareInch"] = "PoundsPerSquareInch"
-
-UNITS_BAR: Literal["Bar"] = "Bar"
-
-UNITS_PASCALS: Literal["Pascals"] = "Pascals"
-
-UNITS_VOLTS_PER_VOLT: Literal["VoltsPerVolt"] = "VoltsPerVolt"
-
-UNITS_M_VOLTS_PER_VOLT: Literal["mVoltsPerVolt"] = "mVoltsPerVolt"
-
-UNITS_NEWTON_METERS: Literal["NewtonMeters"] = "NewtonMeters"
-
-UNITS_INCH_POUNDS: Literal["InchPounds"] = "InchPounds"
-
-UNITS_INCH_OUNCES: Literal["InchOunces"] = "InchOunces"
-
-UNITS_FOOT_POUNDS: Literal["FootPounds"] = "FootPounds"
-
-
-Units = Literal[
-    "Volts",
-    "Amps",
-    "DegF",
-    "DegC",
-    "DegR",
-    "Kelvins",
-    "Strain",
-    "Ohms",
-    "Hz",
-    "Seconds",
-    "Meters",
-    "Inches",
-    "Degrees",
-    "Radians",
-    "g",
-    "MetersPerSecondSquared",
-    "Newtons",
-    "Pounds",
-    "KilogramForce",
-    "PoundsPerSquareInch",
-    "Bar",
-    "Pascals",
-    "VoltsPerVolt",
-    "mVoltsPerVolt",
-    "NewtonMeters",
-    "InchPounds",
-    "InchOunces",
-    "FootPounds",
-]
 
 ACCEL_SENSITIVITY_UNITS_M_VOLTS_PER_G: Literal["mVoltsPerG"] = "mVoltsPerG"
 
@@ -185,6 +89,13 @@ FORCE_UNITS_KILOGRAM_FORCE: Literal["KilogramForce"] = "KilogramForce"
 
 ForceUnits = Literal["Newtons", "Pounds", "KilogramForce"]
 
+ELECTRICAL_UNITS_M_VOLTS_PER_VOLT: Literal["mVoltsPerVolt"] = "mVoltsPerVolt"
+
+ELECTRICAL_UNITS_VOLTS_PER_VOLT: Literal["VoltsPerVolt"] = "VoltsPerVolt"
+
+
+ElectricalUnits = Literal["mVoltsPerVolt", "VoltsPerVolt"]
+
 SHUNT_RESISTOR_LOCATION_DEFAULT: Literal["Default"] = "Default"
 
 SHUNT_RESISTOR_LOCATION_INTERNAL: Literal["Internal"] = "Internal"
@@ -202,28 +113,6 @@ FORCE_SENSITIVITY_UNITS_M_VOLTS_PER_POUND: Literal["mVoltsPerPound"] = "mVoltsPe
 
 
 ForceSensitivityUnits = Literal["mVoltsPerNewton", "mVoltsPerPound"]
-
-PRESSURE_UNITS_POUNDS_PER_SQUARE_INCH: Literal["PoundsPerSquareInch"] = (
-    "PoundsPerSquareInch"
-)
-
-PRESSURE_UNITS_PASCALS: Literal["Pascals"] = "Pascals"
-
-PRESSURE_UNITS_BAR: Literal["Bar"] = "Bar"
-
-
-PressureUnits = Literal["PoundsPerSquareInch", "Pascals", "Bar"]
-
-TORQUE_UNITS_NEWTON_METERS: Literal["NewtonMeters"] = "NewtonMeters"
-
-TORQUE_UNITS_INCH_OUNCES: Literal["InchOunces"] = "InchOunces"
-
-TORQUE_UNITS_INCH_POUNDS: Literal["InchPounds"] = "InchPounds"
-
-TORQUE_UNITS_FOOT_POUNDS: Literal["FootPounds"] = "FootPounds"
-
-
-TorqueUnits = Literal["NewtonMeters", "InchOunces", "InchPounds", "FootPounds"]
 
 TEMPERATURE_UNITS_DEG_C: Literal["DegC"] = "DegC"
 
@@ -497,20 +386,6 @@ class Bridge(BaseModel):
     nominal_bridge_resistance: float = 1
 
 
-class BridgePolynomial(BaseModel):
-    """Scales bridge electrical output to physical units with a polynomial.
-
-    Attributes:
-        forward_coeffs: Are the coefficients mapping electrical to physical values.
-        reverse_coeffs: Are the coefficients mapping physical to electrical values.
-        electrical_units: Are the electrical output units of the bridge.
-    """
-
-    forward_coeffs: list[float] = Field(default_factory=list)
-    reverse_coeffs: list[float] = Field(default_factory=list)
-    electrical_units: ElectricalUnits = "mVoltsPerVolt"
-
-
 class Resistance(BaseModel):
     """Configures the wiring of a resistance measurement.
 
@@ -520,63 +395,6 @@ class Resistance(BaseModel):
     """
 
     resistance_config: ResistanceConfig = "2Wire"
-
-
-class Table(BaseModel):
-    """Scales bridge electrical output to physical units with a lookup table.
-
-    Attributes:
-        electrical_vals: Are the electrical breakpoints of the calibration table.
-        electrical_units: Are the units of the electrical breakpoints.
-        physical_vals: Are the physical values corresponding to each electrical
-            breakpoint.
-    """
-
-    electrical_vals: list[float] = Field(default_factory=list)
-    electrical_units: ElectricalUnits = "mVoltsPerVolt"
-    physical_vals: list[float] = Field(default_factory=list)
-
-
-class TwoPointLin(BaseModel):
-    """Scales bridge electrical output to physical units between two calibration points.
-
-    Attributes:
-        first_electrical_val: Is the first electrical calibration point.
-        second_electrical_val: Is the second electrical calibration point.
-        electrical_units: Are the units of the electrical calibration points.
-        first_physical_val: Is the physical value at the first electrical point.
-        second_physical_val: Is the physical value at the second electrical point.
-    """
-
-    first_electrical_val: float = 0
-    second_electrical_val: float = 1
-    electrical_units: ElectricalUnits = "mVoltsPerVolt"
-    first_physical_val: float = 0
-    second_physical_val: float = 1
-
-
-class BaseAIChannel(BaseModel):
-    """Carries the fields every NI analog input channel shares.
-
-    Attributes:
-        key: Uniquely identifies the channel within the task.
-        name: Is the human-readable channel name.
-        disabled: Is true when the channel is excluded from acquisition.
-        channel: Is the Synnax channel that raw samples are written to.
-        port: Is the physical port the channel reads from.
-        device: Is the key of the device the channel belongs to, if any.
-    """
-
-    key: str = Field(default_factory=lambda: str(uuid4()))
-    name: str = ""
-    disabled: bool = False
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    port: int = Field(default=0, ge=0, le=65535)
-    device: device_.Key | None = None
-
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
 
 
 class ZIndex(BaseModel):
@@ -593,30 +411,6 @@ class ZIndex(BaseModel):
     z_index_val: float = 0
     z_index_phase: ZIndexPhase = "AHighBHigh"
     terminal_z: str = ""
-
-
-class BaseCIChannel(BaseModel):
-    """Carries the fields every NI counter input channel shares.
-
-    Attributes:
-        key: Uniquely identifies the channel within the task.
-        name: Is the human-readable channel name.
-        disabled: Is true when the channel is excluded from acquisition.
-        channel: Is the Synnax channel that raw samples are written to.
-        port: Is the physical counter the channel uses.
-        device: Is the key of the device the counter belongs to, if any.
-    """
-
-    key: str = Field(default_factory=lambda: str(uuid4()))
-    name: str = ""
-    disabled: bool = False
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    port: int = Field(default=0, ge=0, le=65535)
-    device: device_.Key | None = None
-
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
 
 
 class BaseAOChannel(BaseModel):
@@ -724,7 +518,7 @@ class ScanConfig(task.ScanConfig):
         return hash(self.key)
 
 
-class CommandedAOChannel(BaseModel):
+class CommandedAOChannel(Scaled):
     """Carries the command and state channels of a commanded analog output.
 
     Attributes:
@@ -738,6 +532,16 @@ class CommandedAOChannel(BaseModel):
     state_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     cmd_channel_name: str = ""
     state_channel_name: str = ""
+
+
+class ScaledInput(Scaled):
+    """Holds the scale of an input and where its readings are saved.
+
+    Attributes:
+        raw: Says where the task saves the readings, if it does.
+    """
+
+    raw: scale_.RawReadings | None = None
 
 
 class BuiltinCJC(BaseModel):
@@ -765,61 +569,6 @@ class ChanCJC(BaseModel):
 CJC = Annotated[
     BuiltinCJC | ConstValCJC | ChanCJC,
     Field(discriminator="source"),
-]
-
-
-class LinearScale(BaseModel):
-    """Maps raw values to engineering units with a slope and intercept."""
-
-    type: Literal["linear"] = "linear"
-    slope: float = 1
-    y_intercept: float = 0
-    pre_scaled_units: Units = "Volts"
-    scaled_units: str = "Volts"
-
-
-class MapScale(BaseModel):
-    """Maps a raw range linearly onto a scaled range."""
-
-    type: Literal["map"] = "map"
-    pre_scaled_min: float = 0
-    pre_scaled_max: float = 1
-    scaled_min: float = 0
-    scaled_max: float = 1
-    pre_scaled_units: Units = "Volts"
-    scaled_units: str = "Volts"
-
-
-class TableScale(BaseModel):
-    """Maps raw values to engineering units via a lookup table."""
-
-    type: Literal["table"] = "table"
-    pre_scaled_vals: list[float] = Field(default_factory=list)
-    scaled_vals: list[float] = Field(default_factory=list)
-    pre_scaled_units: Units = "Volts"
-    scaled_units: str = "Volts"
-
-
-class PolynomialScale(BaseModel):
-    """Maps raw values to engineering units with a polynomial."""
-
-    type: Literal["polynomial"] = "polynomial"
-    forward_coeffs: list[float] = Field(default_factory=list)
-    reverse_coeffs: list[float] = Field(default_factory=list)
-    pre_scaled_units: Units = "Volts"
-    scaled_units: str = "Volts"
-
-
-class NoneScale(BaseModel):
-    """Applies no scaling; the raw value is used directly."""
-
-    type: Literal["none"] = "none"
-
-
-# Determines how raw sensor values are transformed to engineering units.
-Scale = Annotated[
-    LinearScale | MapScale | TableScale | PolynomialScale | NoneScale,
-    Field(discriminator="type"),
 ]
 
 
@@ -865,24 +614,106 @@ class DigitalWriteConfig(WriteConfig):
         return hash(self.key)
 
 
-class CustomScale(BaseModel):
-    """Applies a user-defined scale to the raw measurement.
+class AOCurrentChannel(BaseAOChannel, MinMaxVal, CommandedAOChannel):
+    """Drives a current output."""
+
+    type: Literal["ao_current"] = "ao_current"
+
+
+class AOFuncGenChannel(BaseAOChannel):
+    """Generates a waveform from task start to task stop, with no commands."""
+
+    type: Literal["ao_func_gen"] = "ao_func_gen"
+    wave_type: WaveType = "Sine"
+    frequency: float = Field(gt=0, allow_inf_nan=False)
+    amplitude: float = 0
+    offset: float = 0
+
+
+class AOVoltageChannel(BaseAOChannel, MinMaxVal, CommandedAOChannel):
+    """Drives a voltage output."""
+
+    type: Literal["ao_voltage"] = "ao_voltage"
+
+
+# Is a single NI analog output channel. The type field selects the output mode and
+# the fields that accompany it.
+AOChannel = Annotated[
+    AOCurrentChannel | AOFuncGenChannel | AOVoltageChannel,
+    Field(discriminator="type"),
+]
+
+
+class BaseAIChannel(ScaledInput):
+    """Carries the fields every NI analog input channel shares.
 
     Attributes:
-        custom_scale: Is the scale applied to the raw measurement.
+        key: Uniquely identifies the channel within the task.
+        name: Is the human-readable channel name.
+        disabled: Is true when the channel is excluded from acquisition.
+        channel: Is the Synnax channel that raw samples are written to.
+        port: Is the physical port the channel reads from.
+        device: Is the key of the device the channel belongs to, if any.
     """
 
-    custom_scale: Scale = Field(default_factory=lambda: NoneScale(type="none"))
+    key: str = Field(default_factory=lambda: str(uuid4()))
+    name: str = ""
+    disabled: bool = False
+    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+    port: int = Field(default=0, ge=0, le=65535)
+    device: device_.Key | None = None
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
 
 
-class AIVoltageChannel(BaseAIChannel, MinMaxVal, Terminal, CustomScale):
+class BaseCIChannel(ScaledInput):
+    """Carries the fields every NI counter input channel shares.
+
+    Attributes:
+        key: Uniquely identifies the channel within the task.
+        name: Is the human-readable channel name.
+        disabled: Is true when the channel is excluded from acquisition.
+        channel: Is the Synnax channel that raw samples are written to.
+        port: Is the physical counter the channel uses.
+        device: Is the key of the device the counter belongs to, if any.
+    """
+
+    key: str = Field(default_factory=lambda: str(uuid4()))
+    name: str = ""
+    disabled: bool = False
+    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+    port: int = Field(default=0, ge=0, le=65535)
+    device: device_.Key | None = None
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
+
+
+class AnalogWriteConfig(WriteConfig):
+    """Configures an NI analog write task.
+
+    Attributes:
+        channels: Are the analog output channels the task drives.
+    """
+
+    channels: list[AOChannel] = Field(default_factory=list)
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
+
+
+class AIVoltageChannel(BaseAIChannel, MinMaxVal, Terminal):
     """Reads a voltage."""
 
     type: Literal["ai_voltage"] = "ai_voltage"
 
 
 class AIAccelChannel(
-    BaseAIChannel, MinMaxVal, Terminal, Sensitivity, CurrentExcitation, CustomScale
+    BaseAIChannel, MinMaxVal, Terminal, Sensitivity, CurrentExcitation
 ):
     """Reads acceleration from an accelerometer."""
 
@@ -891,14 +722,14 @@ class AIAccelChannel(
     sensitivity_units: AccelSensitivityUnits = "mVoltsPerG"
 
 
-class AIBridgeChannel(BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, CustomScale):
+class AIBridgeChannel(BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation):
     """Reads a generic bridge-based sensor."""
 
     type: Literal["ai_bridge"] = "ai_bridge"
     units: ElectricalUnits = "mVoltsPerVolt"
 
 
-class AICurrentChannel(BaseAIChannel, MinMaxVal, Terminal, CustomScale):
+class AICurrentChannel(BaseAIChannel, MinMaxVal, Terminal):
     """Reads a current."""
 
     type: Literal["ai_current"] = "ai_current"
@@ -906,28 +737,8 @@ class AICurrentChannel(BaseAIChannel, MinMaxVal, Terminal, CustomScale):
     ext_shunt_resistor_val: float = 1
 
 
-class AIForceBridgeTableChannel(
-    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, Table, CustomScale
-):
-    """Reads force from a bridge with a calibration table."""
-
-    type: Literal["ai_force_bridge_table"] = "ai_force_bridge_table"
-    units: ForceUnits = "Newtons"
-    physical_units: ForceUnits = "Newtons"
-
-
-class AIForceBridgeTwoPointLinChannel(
-    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, TwoPointLin, CustomScale
-):
-    """Reads force from a bridge with two-point linear calibration."""
-
-    type: Literal["ai_force_bridge_two_point_lin"] = "ai_force_bridge_two_point_lin"
-    units: ForceUnits = "Newtons"
-    physical_units: ForceUnits = "Newtons"
-
-
 class AIForceIEPEChannel(
-    BaseAIChannel, MinMaxVal, Terminal, Sensitivity, CurrentExcitation, CustomScale
+    BaseAIChannel, MinMaxVal, Terminal, Sensitivity, CurrentExcitation
 ):
     """Reads force from an IEPE sensor."""
 
@@ -936,7 +747,7 @@ class AIForceIEPEChannel(
     sensitivity_units: ForceSensitivityUnits = "mVoltsPerNewton"
 
 
-class AIMicrophoneChannel(BaseAIChannel, Terminal, CurrentExcitation, CustomScale):
+class AIMicrophoneChannel(BaseAIChannel, Terminal, CurrentExcitation):
     """Reads sound pressure from a microphone."""
 
     type: Literal["ai_microphone"] = "ai_microphone"
@@ -944,31 +755,7 @@ class AIMicrophoneChannel(BaseAIChannel, Terminal, CurrentExcitation, CustomScal
     max_snd_press_level: float = 0
 
 
-class AIPressureBridgeTableChannel(
-    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, Table, CustomScale
-):
-    """Reads pressure from a bridge with a calibration table."""
-
-    type: Literal["ai_pressure_bridge_table"] = "ai_pressure_bridge_table"
-    units: PressureUnits = "PoundsPerSquareInch"
-    physical_units: PressureUnits = "PoundsPerSquareInch"
-
-
-class AIPressureBridgeTwoPointLinChannel(
-    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, TwoPointLin, CustomScale
-):
-    """Reads pressure from a bridge with two-point linear calibration."""
-
-    type: Literal["ai_pressure_bridge_two_point_lin"] = (
-        "ai_pressure_bridge_two_point_lin"
-    )
-    units: PressureUnits = "PoundsPerSquareInch"
-    physical_units: PressureUnits = "PoundsPerSquareInch"
-
-
-class AIResistanceChannel(
-    BaseAIChannel, MinMaxVal, Resistance, CurrentExcitation, CustomScale
-):
+class AIResistanceChannel(BaseAIChannel, MinMaxVal, Resistance, CurrentExcitation):
     """Reads a resistance."""
 
     type: Literal["ai_resistance"] = "ai_resistance"
@@ -983,7 +770,7 @@ class AIRTDChannel(BaseAIChannel, MinMaxVal, Resistance, CurrentExcitation):
     r0: float = 0
 
 
-class AIStrainGaugeChannel(BaseAIChannel, MinMaxVal, VoltageExcitation, CustomScale):
+class AIStrainGaugeChannel(BaseAIChannel, MinMaxVal, VoltageExcitation):
     """Reads strain from a strain gauge."""
 
     type: Literal["ai_strain_gauge"] = "ai_strain_gauge"
@@ -999,6 +786,8 @@ class AITempBuiltinChannel(BaseModel):
     """Reads temperature from the device's built-in sensor."""
 
     type: Literal["ai_temp_builtin"] = "ai_temp_builtin"
+    scale: scale_.Key | None = None
+    raw: scale_.RawReadings | None = None
     key: str = Field(default_factory=lambda: str(uuid4()))
     name: str = ""
     disabled: bool = False
@@ -1016,28 +805,8 @@ class AIThermocoupleChannel(BaseAIChannel, MinMaxVal):
     cjc: CJC = Field(default_factory=lambda: BuiltinCJC(source="builtin"))
 
 
-class AITorqueBridgeTableChannel(
-    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, Table, CustomScale
-):
-    """Reads torque from a bridge with a calibration table."""
-
-    type: Literal["ai_torque_bridge_table"] = "ai_torque_bridge_table"
-    units: TorqueUnits = "NewtonMeters"
-    physical_units: TorqueUnits = "NewtonMeters"
-
-
-class AITorqueBridgeTwoPointLinChannel(
-    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, TwoPointLin, CustomScale
-):
-    """Reads torque from a bridge with two-point linear calibration."""
-
-    type: Literal["ai_torque_bridge_two_point_lin"] = "ai_torque_bridge_two_point_lin"
-    units: TorqueUnits = "NewtonMeters"
-    physical_units: TorqueUnits = "NewtonMeters"
-
-
 class AIVelocityIEPEChannel(
-    BaseAIChannel, MinMaxVal, Terminal, Sensitivity, CurrentExcitation, CustomScale
+    BaseAIChannel, MinMaxVal, Terminal, Sensitivity, CurrentExcitation
 ):
     """Reads velocity from an IEPE sensor."""
 
@@ -1047,7 +816,7 @@ class AIVelocityIEPEChannel(
 
 
 class AIAccel4WireDCVoltageChannel(
-    BaseAIChannel, MinMaxVal, Terminal, Sensitivity, VoltageExcitation, CustomScale
+    BaseAIChannel, MinMaxVal, Terminal, Sensitivity, VoltageExcitation
 ):
     """Reads acceleration from a 4-wire DC-voltage accelerometer."""
 
@@ -1057,9 +826,7 @@ class AIAccel4WireDCVoltageChannel(
     scaled_by_excitation: bool = False
 
 
-class AIAccelChargeChannel(
-    BaseAIChannel, MinMaxVal, Terminal, Sensitivity, CustomScale
-):
+class AIAccelChargeChannel(BaseAIChannel, MinMaxVal, Terminal, Sensitivity):
     """Reads acceleration from a charge-mode accelerometer."""
 
     type: Literal["ai_accel_charge"] = "ai_accel_charge"
@@ -1067,14 +834,14 @@ class AIAccelChargeChannel(
     sensitivity_units: AccelChargeSensitivityUnits = "PicoCoulombsPerG"
 
 
-class AIChargeChannel(BaseAIChannel, MinMaxVal, Terminal, CustomScale):
+class AIChargeChannel(BaseAIChannel, MinMaxVal, Terminal):
     """Reads a raw charge."""
 
     type: Literal["ai_charge"] = "ai_charge"
     units: ChargeUnits = "Coulombs"
 
 
-class AICurrentRMSChannel(BaseAIChannel, MinMaxVal, Terminal, CustomScale):
+class AICurrentRMSChannel(BaseAIChannel, MinMaxVal, Terminal):
     """Reads RMS current."""
 
     type: Literal["ai_current_rms"] = "ai_current_rms"
@@ -1082,32 +849,12 @@ class AICurrentRMSChannel(BaseAIChannel, MinMaxVal, Terminal, CustomScale):
     ext_shunt_resistor_val: float = 1
 
 
-class AIForceBridgePolynomialChannel(
-    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, BridgePolynomial, CustomScale
-):
-    """Reads force from a bridge with polynomial calibration."""
-
-    type: Literal["ai_force_bridge_polynomial"] = "ai_force_bridge_polynomial"
-    units: ForceUnits = "Newtons"
-    physical_units: ForceUnits = "Newtons"
-
-
-class AIFreqVoltageChannel(BaseAIChannel, MinMaxVal, CustomScale):
+class AIFreqVoltageChannel(BaseAIChannel, MinMaxVal):
     """Reads frequency from a voltage signal."""
 
     type: Literal["ai_freq_voltage"] = "ai_freq_voltage"
     threshold_level: float = 0
     hysteresis: float = 0
-
-
-class AIPressureBridgePolynomialChannel(
-    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, BridgePolynomial, CustomScale
-):
-    """Reads pressure from a bridge with polynomial calibration."""
-
-    type: Literal["ai_pressure_bridge_polynomial"] = "ai_pressure_bridge_polynomial"
-    units: PressureUnits = "PoundsPerSquareInch"
-    physical_units: PressureUnits = "PoundsPerSquareInch"
 
 
 class AIThermistorIExChannel(BaseAIChannel, MinMaxVal, Resistance, CurrentExcitation):
@@ -1131,25 +878,13 @@ class AIThermistorVExChannel(BaseAIChannel, MinMaxVal, Resistance, VoltageExcita
     r1: float = 0
 
 
-class AITorqueBridgePolynomialChannel(
-    BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation, BridgePolynomial, CustomScale
-):
-    """Reads torque from a bridge with polynomial calibration."""
-
-    type: Literal["ai_torque_bridge_polynomial"] = "ai_torque_bridge_polynomial"
-    units: TorqueUnits = "NewtonMeters"
-    physical_units: TorqueUnits = "NewtonMeters"
-
-
-class AIVoltageRMSChannel(BaseAIChannel, MinMaxVal, Terminal, CustomScale):
+class AIVoltageRMSChannel(BaseAIChannel, MinMaxVal, Terminal):
     """Reads RMS voltage."""
 
     type: Literal["ai_voltage_rms"] = "ai_voltage_rms"
 
 
-class AIVoltageWithExcitChannel(
-    BaseAIChannel, MinMaxVal, Terminal, VoltageExcitation, CustomScale
-):
+class AIVoltageWithExcitChannel(BaseAIChannel, MinMaxVal, Terminal, VoltageExcitation):
     """Reads a voltage with excitation."""
 
     type: Literal["ai_voltage_with_excit"] = "ai_voltage_with_excit"
@@ -1164,37 +899,28 @@ AIChannel = Annotated[
     | AIAccelChannel
     | AIBridgeChannel
     | AICurrentChannel
-    | AIForceBridgeTableChannel
-    | AIForceBridgeTwoPointLinChannel
     | AIForceIEPEChannel
     | AIMicrophoneChannel
-    | AIPressureBridgeTableChannel
-    | AIPressureBridgeTwoPointLinChannel
     | AIResistanceChannel
     | AIRTDChannel
     | AIStrainGaugeChannel
     | AITempBuiltinChannel
     | AIThermocoupleChannel
-    | AITorqueBridgeTableChannel
-    | AITorqueBridgeTwoPointLinChannel
     | AIVelocityIEPEChannel
     | AIAccel4WireDCVoltageChannel
     | AIAccelChargeChannel
     | AIChargeChannel
     | AICurrentRMSChannel
-    | AIForceBridgePolynomialChannel
     | AIFreqVoltageChannel
-    | AIPressureBridgePolynomialChannel
     | AIThermistorIExChannel
     | AIThermistorVExChannel
-    | AITorqueBridgePolynomialChannel
     | AIVoltageRMSChannel
     | AIVoltageWithExcitChannel,
     Field(discriminator="type"),
 ]
 
 
-class CIFrequencyChannel(BaseCIChannel, CustomScale, MinMaxVal):
+class CIFrequencyChannel(BaseCIChannel, MinMaxVal):
     """Measures signal frequency."""
 
     type: Literal["ci_frequency"] = "ci_frequency"
@@ -1221,7 +947,7 @@ class CIEdgeCountChannel(BaseCIChannel):
     terminal: str = ""
 
 
-class CIPeriodChannel(BaseCIChannel, CustomScale, MinMaxVal):
+class CIPeriodChannel(BaseCIChannel, MinMaxVal):
     """Measures signal period."""
 
     type: Literal["ci_period"] = "ci_period"
@@ -1238,7 +964,7 @@ class CIPeriodChannel(BaseCIChannel, CustomScale, MinMaxVal):
     terminal: str = ""
 
 
-class CIPulseWidthChannel(BaseCIChannel, CustomScale, MinMaxVal):
+class CIPulseWidthChannel(BaseCIChannel, MinMaxVal):
     """Measures pulse width."""
 
     type: Literal["ci_pulse_width"] = "ci_pulse_width"
@@ -1250,7 +976,7 @@ class CIPulseWidthChannel(BaseCIChannel, CustomScale, MinMaxVal):
     )
 
 
-class CISemiPeriodChannel(BaseCIChannel, CustomScale, MinMaxVal):
+class CISemiPeriodChannel(BaseCIChannel, MinMaxVal):
     """Measures semi-period."""
 
     type: Literal["ci_semi_period"] = "ci_semi_period"
@@ -1261,7 +987,7 @@ class CISemiPeriodChannel(BaseCIChannel, CustomScale, MinMaxVal):
     )
 
 
-class CITwoEdgeSepChannel(BaseCIChannel, CustomScale, MinMaxVal):
+class CITwoEdgeSepChannel(BaseCIChannel, MinMaxVal):
     """Measures the separation between two edges."""
 
     type: Literal["ci_two_edge_sep"] = "ci_two_edge_sep"
@@ -1275,7 +1001,7 @@ class CITwoEdgeSepChannel(BaseCIChannel, CustomScale, MinMaxVal):
     )
 
 
-class CIVelocityLinearChannel(BaseCIChannel, CustomScale, MinMaxVal):
+class CIVelocityLinearChannel(BaseCIChannel, MinMaxVal):
     """Measures linear velocity from an encoder."""
 
     type: Literal["ci_velocity_linear"] = "ci_velocity_linear"
@@ -1289,7 +1015,7 @@ class CIVelocityLinearChannel(BaseCIChannel, CustomScale, MinMaxVal):
     )
 
 
-class CIVelocityAngularChannel(BaseCIChannel, CustomScale, MinMaxVal):
+class CIVelocityAngularChannel(BaseCIChannel, MinMaxVal):
     """Measures angular velocity from an encoder."""
 
     type: Literal["ci_velocity_angular"] = "ci_velocity_angular"
@@ -1303,7 +1029,7 @@ class CIVelocityAngularChannel(BaseCIChannel, CustomScale, MinMaxVal):
     )
 
 
-class CIPositionLinearChannel(BaseCIChannel, CustomScale, ZIndex):
+class CIPositionLinearChannel(BaseCIChannel, ZIndex):
     """Measures linear position from an encoder."""
 
     type: Literal["ci_position_linear"] = "ci_position_linear"
@@ -1315,7 +1041,7 @@ class CIPositionLinearChannel(BaseCIChannel, CustomScale, ZIndex):
     terminal_b: str = ""
 
 
-class CIPositionAngularChannel(BaseCIChannel, CustomScale, ZIndex):
+class CIPositionAngularChannel(BaseCIChannel, ZIndex):
     """Measures angular position from an encoder."""
 
     type: Literal["ci_position_angular"] = "ci_position_angular"
@@ -1327,7 +1053,7 @@ class CIPositionAngularChannel(BaseCIChannel, CustomScale, ZIndex):
     terminal_b: str = ""
 
 
-class CIDutyCycleChannel(BaseCIChannel, CustomScale, MinMaxVal):
+class CIDutyCycleChannel(BaseCIChannel, MinMaxVal):
     """Measures the duty cycle of a signal."""
 
     type: Literal["ci_duty_cycle"] = "ci_duty_cycle"
@@ -1352,36 +1078,6 @@ CIChannel = Annotated[
     | CIPositionLinearChannel
     | CIPositionAngularChannel
     | CIDutyCycleChannel,
-    Field(discriminator="type"),
-]
-
-
-class AOCurrentChannel(BaseAOChannel, MinMaxVal, CustomScale, CommandedAOChannel):
-    """Drives a current output."""
-
-    type: Literal["ao_current"] = "ao_current"
-
-
-class AOFuncGenChannel(BaseAOChannel):
-    """Generates a waveform from task start to task stop, with no commands."""
-
-    type: Literal["ao_func_gen"] = "ao_func_gen"
-    wave_type: WaveType = "Sine"
-    frequency: float = Field(gt=0, allow_inf_nan=False)
-    amplitude: float = 0
-    offset: float = 0
-
-
-class AOVoltageChannel(BaseAOChannel, MinMaxVal, CustomScale, CommandedAOChannel):
-    """Drives a voltage output."""
-
-    type: Literal["ao_voltage"] = "ao_voltage"
-
-
-# Is a single NI analog output channel. The type field selects the output mode and
-# the fields that accompany it.
-AOChannel = Annotated[
-    AOCurrentChannel | AOFuncGenChannel | AOVoltageChannel,
     Field(discriminator="type"),
 ]
 
@@ -1440,17 +1136,3 @@ class CounterReadConfig(task.ReadConfig):
                 "there are none"
             )
         return self
-
-
-class AnalogWriteConfig(WriteConfig):
-    """Configures an NI analog write task.
-
-    Attributes:
-        channels: Are the analog output channels the task drives.
-    """
-
-    channels: list[AOChannel] = Field(default_factory=list)
-
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)

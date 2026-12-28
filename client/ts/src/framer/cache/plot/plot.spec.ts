@@ -98,12 +98,16 @@ const expectTimed = (key: channel.Key, { series, time }: framer.Snapshot): void 
   series.series.forEach((s, i) => expectPair(key, s, time!.series[i]));
 };
 
-// Returns the largest span inside the snapshot that no series draws.
-const largestGap = (points: cachePlot.Plot): bigint => {
-  const sorted = points
+// Returns the time ranges of the series that the plot draws, oldest first.
+const drawnRanges = (points: cachePlot.Plot): TimeRange[] =>
+  points
     .value()
     .series.series.map((s) => s.timeRange)
     .sort((a, b) => TimeRange.sort(a, b));
+
+// Returns the largest span inside the snapshot that no series draws.
+const largestGap = (points: cachePlot.Plot): bigint => {
+  const sorted = drawnRanges(points);
   let end = sorted[0].end.valueOf();
   let gap = 0n;
   for (const tr of sorted.slice(1)) {
@@ -150,6 +154,8 @@ interface Setup {
   timed?: boolean;
   /** Runs before each read of a range. */
   onRead?: (read: Read) => void | Promise<void>;
+  /** Runs once a read of a range has its samples, before it lands. */
+  onAnswer?: (read: Read) => void | Promise<void>;
   /** Runs once a read of newest samples has them, before it lands. */
   onLatest?: () => void | Promise<void>;
   /** Runs once a read of oldest samples has them, before it lands. */
@@ -167,6 +173,7 @@ const createPlot = (
     store: storeProps,
     timed = true,
     onRead = () => {},
+    onAnswer = () => {},
     onLatest = () => {},
     onEarliest = () => {},
     maxRetries,
@@ -184,6 +191,7 @@ const createPlot = (
       timed || reduction == null
         ? await core.readTimed(tr, keys, reduction)
         : core.read(tr, keys, reduction);
+    await onAnswer(read);
     return read.frame;
   };
   const latest: TimeRange[] = [];
@@ -469,6 +477,7 @@ describe("Plot", () => {
         const from = END.sub(TimeSpan.minutes(1));
         core.truncate(from);
         h.store.invalidate(key, new TimeRange(from, TimeStamp.MAX));
+        expect(points.value().end).toEqual(LAST);
         await endsAt(points, LAST.sub(TimeSpan.minutes(1)));
       },
     );
@@ -649,6 +658,32 @@ describe("Plot", () => {
       expect(points.value().series.series.length).toBeLessThan(64);
     });
 
+    it("should draw no span twice while the tiles of a new window land", async () => {
+      const core = createCore();
+      let gate = Promise.resolve();
+      const { promise: stalled, resolve: release } = Promise.withResolvers<void>();
+      await using h = createPlot(core, {
+        onRead: async ({ reduction }) => {
+          if (reduction != null) await gate;
+        },
+      });
+      // Its last tile reaches past the start of the raw samples of the next window.
+      const ended = minutes(0, 9.5);
+      const points = h.subscribe(core.index.key, staticWindow(ended), TILED);
+      await loads(points);
+      gate = stalled;
+      points.update(dynamicWindow(TimeSpan.minutes(10)), TILED);
+      await expect
+        .poll(() => points.value().series.bounds.upper, POLL)
+        .toBeGreaterThan(Number(ended.end.valueOf()));
+      const ranges = drawnRanges(points);
+      ranges
+        .slice(1)
+        .forEach((tr, i) => expect(tr.overlapsWith(ranges[i])).toBe(false));
+      release();
+      await loads(points);
+    });
+
     it("should read each tile once as the edge moves", async () => {
       const core = createSlow();
       await using h = createPlot(core);
@@ -761,21 +796,35 @@ describe("Plot", () => {
       }
     });
 
-    it("should give history a calculation's samples that a catch-up read trusted past the commit point", async () => {
+    it("should keep a calculation drawn across a block edge beside a plot of its input", async () => {
       const tile = cacheBlock.rawTile(START.add(TimeSpan.minutes(10)));
       const { end } = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile });
-      // The catch-up read fills the block up to the clock, past the commit point, and
-      // the stream writes none of the block.
-      const core = createCore({
-        now: end.sub(TimeSpan.milliseconds(500)),
-        derived: true,
-      });
+      const core = createCore({ now: end.sub(TimeSpan.seconds(1)), derived: true });
       const { key } = core.calculated!;
+      const input = core.data[0].key;
       await using h = createPlot(core);
       const points = h.subscribe(key, LIVE, RAW);
+      h.subscribe(input, LIVE, RAW);
+      await Promise.all([h.joined(key), h.joined(input)]);
+      // The input's commit point passes the edge before the calculation's does.
+      const reach = end.sub(TimeSpan.seconds(20));
+      while (core.now().before(end.add(TimeSpan.seconds(7)))) {
+        core.advance(TimeSpan.milliseconds(250));
+        await sleep.sleep(TimeSpan.milliseconds(20));
+        expect(drawnRanges(points)[0].start.before(reach)).toBe(true);
+        expect(largestGap(points)).toBeLessThanOrEqual(PERIOD);
+      }
+    });
+
+    describe("a catch-up read past the commit point", () => {
+      const tile = cacheBlock.rawTile(START.add(TimeSpan.minutes(10)));
+      const { end } = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile });
       const trusted = new TimeRange(end.sub(TimeSpan.milliseconds(1500)), end);
+      // The read fills the block up to this clock, past the commit point.
+      const NOW = end.sub(TimeSpan.milliseconds(500));
+
       // Returns the drawn values whose stamps are in the trusted range.
-      const drawn = (): number[] => {
+      const drawn = (points: cachePlot.Plot): number[] => {
         const { series, time } = points.value();
         return series.series.flatMap((s, i) =>
           Array.from(s, Number).filter((_, j) => {
@@ -784,14 +833,71 @@ describe("Plot", () => {
           }),
         );
       };
-      await h.joined(key);
-      await expect.poll(() => drawn().length, POLL).toBeGreaterThanOrEqual(99);
-      const count = drawn().length;
-      core.pause([key], TimeSpan.milliseconds(500));
-      // An input that arrives late changes the history of the trusted samples.
-      core.rewrite(key, trusted, 1000);
-      await streamPast(core, end);
-      await expect.poll(() => drawn().filter((v) => v > 500).length, POLL).toBe(count);
+
+      it("should give its samples to history when the stream writes none of the block", async () => {
+        const core = createCore({ now: NOW, derived: true });
+        const { key } = core.calculated!;
+        await using h = createPlot(core);
+        const points = h.subscribe(key, LIVE, RAW);
+        await h.joined(key);
+        await expect.poll(() => drawn(points).length, POLL).toBeGreaterThanOrEqual(99);
+        const count = drawn(points).length;
+        core.pause([key], TimeSpan.milliseconds(500));
+        // An input that arrives late changes the history of the trusted samples.
+        core.rewrite(key, trusted, 1000);
+        await streamPast(core, end);
+        await expect
+          .poll(() => drawn(points).filter((v) => v > 500).length, POLL)
+          .toBe(count);
+      });
+
+      it("should give the samples of a block before the newest one to history", async () => {
+        const core = createCore({
+          now: end.add(TimeSpan.milliseconds(500)),
+          derived: true,
+        });
+        const { key } = core.calculated!;
+        await using h = createPlot(core);
+        const points = h.subscribe(key, LIVE, RAW);
+        await h.joined(key);
+        await expect.poll(() => drawn(points).length, POLL).toBeGreaterThanOrEqual(149);
+        const count = drawn(points).length;
+        core.rewrite(key, trusted, 1000);
+        await streamPast(core, end);
+        await expect
+          .poll(() => drawn(points).filter((v) => v > 500).length, POLL)
+          .toBe(count);
+      });
+
+      it("should give its samples to history when it lands after the stream left the block", async () => {
+        const core = createCore({ now: NOW, derived: true });
+        const { key } = core.calculated!;
+        const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+        let answered = false;
+        await using h = createPlot(core, {
+          onAnswer: async ({ tr, keys }) => {
+            if (!keys.includes(key) || !tr.end.equals(TimeStamp.MAX)) return;
+            answered = true;
+            await gate;
+          },
+        });
+        const points = h.subscribe(key, LIVE, RAW);
+        try {
+          await expect.poll(() => answered, POLL).toBe(true);
+          core.pause([key], TimeSpan.milliseconds(500));
+          core.rewrite(key, trusted, 1000);
+          core.advance(TimeSpan.milliseconds(500));
+        } finally {
+          release();
+        }
+        await h.joined(key);
+        const count = drawn(points).length;
+        expect(count).toBeGreaterThanOrEqual(99);
+        await streamPast(core, end);
+        await expect
+          .poll(() => drawn(points).filter((v) => v > 500).length, POLL)
+          .toBe(count);
+      });
     });
   });
 
@@ -990,6 +1096,23 @@ describe("Plot", () => {
       await loads(points);
     });
 
+    it("should use one retry for all the tiles that fail together", async () => {
+      const core = createCore();
+      const failures = 2;
+      await using h = createPlot(core, {
+        onRead: ({ tr }) => {
+          if (h.reads.filter((r) => r.tr.equals(tr)).length <= failures)
+            throw new Error("connection reset");
+        },
+        maxRetries: failures,
+      });
+      const points = h.subscribe(core.data[0].key, HOME, TILED);
+      await loads(points);
+      expect(new Set(h.reads.map((r) => r.tr.toString())).size).toBeGreaterThan(
+        failures,
+      );
+    });
+
     it("should stop finding a channel once its retries run out", async () => {
       const core = createCore();
       let retrieves = 0;
@@ -1082,6 +1205,12 @@ describe("Plot", () => {
       expect(points.value().status).toMatchObject(failure);
       points.update(HOME, { ...TILED, count: 200 });
       await loads(points);
+      const before = h.reads.length;
+      points.update(HOME, TILED);
+      points.value();
+      await expect
+        .poll(() => h.reads.slice(before).some((r) => r.tr.equals(tr)), POLL)
+        .toBe(true);
     });
   });
 
@@ -1108,6 +1237,21 @@ describe("Plot", () => {
       await loads(points);
       points.update(HOME, TILED);
       expect(points.value().series.bounds).toEqual(whole);
+    });
+
+    it("should draw held tiles while a view zooms in twice", async () => {
+      const core = createCore();
+      await using h = createPlot(core);
+      const view = minutes(2, 4);
+      const points = h.subscribe(core.index.key, HOME, { ...TILED, view });
+      await loads(points);
+      // No read lands inside the loop, as it never waits.
+      for (const zoomed of [minutes(2.5, 3), minutes(2.6, 2.7)]) {
+        points.update(HOME, { ...TILED, view: zoomed });
+        const { lower, upper } = points.value().series.bounds;
+        expect(lower).toBeLessThanOrEqual(Number(zoomed.start.valueOf()));
+        expect(upper).toBeGreaterThanOrEqual(Number(zoomed.end.valueOf()));
+      }
     });
 
     it("should draw a view that reaches past a static window", async () => {

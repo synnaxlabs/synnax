@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel as channelClient, DataType, impact } from "@synnaxlabs/client";
+import { channel, DataType, impact } from "@synnaxlabs/client";
 import {
   createTestClient,
   newStoredChannel,
@@ -64,8 +64,8 @@ const roles = new RoleClients(client);
 const Item = Channel.TREE_ITEMS.channel;
 
 const createChannel = async (
-  overrides: Partial<channelClient.Payload> = {},
-): Promise<channelClient.Channel> =>
+  overrides: Partial<channel.Payload> = {},
+): Promise<channel.Channel> =>
   await client.channels.create({
     name: uniqueName("ch"),
     dataType: DataType.FLOAT32,
@@ -73,7 +73,7 @@ const createChannel = async (
   });
 
 // Clients cannot create built-in channels, so this reads one the Core made.
-const retrieveBuiltinChannel = async (): Promise<channelClient.Channel> => {
+const retrieveBuiltinChannel = async (): Promise<channel.Channel> => {
   const [ch] = await client.channels.retrieve({ builtin: true, limit: 1 });
   assertDefined(ch);
   return ch;
@@ -102,7 +102,7 @@ describe("channel/tree", () => {
     ])("hauls a %s channel as a channel item", async (_, find) => {
       const ch = await find();
       const items = Item.haulItems(
-        createResource(channelClient.resourceID(ch.key), ch.name),
+        createResource(channel.resourceID(ch.key), ch.name),
         client,
       );
       expect(items).toHaveLength(1);
@@ -113,8 +113,8 @@ describe("channel/tree", () => {
 
   describe("haulPreview", () => {
     // The preview renders above every provider, so the spec renders it with none.
-    const factsOf = (ch: { key: channelClient.Key; name: string }): string | null => {
-      const resource = createResource(channelClient.resourceID(ch.key), ch.name);
+    const factsOf = (ch: { key: channel.Key; name: string }): string | null => {
+      const resource = createResource(channel.resourceID(ch.key), ch.name);
       const preview = Item.haulPreview({
         resource,
         client,
@@ -300,7 +300,7 @@ describe("channel/tree", () => {
     it("should show the calculation icon to a reader that cannot read the calculation", async () => {
       const calc = await createTestCalculatedChannel(client);
       const reader = await createTestClientWithGrants(client, {
-        retrieve: [channelClient.TYPE_RESOURCE_ID],
+        retrieve: [channel.TYPE_RESOURCE_ID],
       });
       const read = await reader.channels.retrieve(calc.key);
       expect(read.calculated).toBe(true);
@@ -337,7 +337,7 @@ describe("channel/tree", () => {
       assertDefined(Item.ContextMenu);
       await renderTreeContextMenu(Item.ContextMenu, {
         client,
-        resources: [createResource(channelClient.resourceID(ch.key), ch.name)],
+        resources: [createResource(channel.resourceID(ch.key), ch.name)],
       });
       expect(await screen.findByText("Reload Console")).toBeTruthy();
     });
@@ -351,9 +351,10 @@ describe("copy properties", () => {
     assertDefined(Item.ContextMenu);
     await renderTreeContextMenu(Item.ContextMenu, {
       client,
-      resources: [createResource(channelClient.resourceID(ch.key), ch.name)],
+      resources: [createResource(channel.resourceID(ch.key), ch.name)],
     });
-    fireEvent.click(await screen.findByText("Copy as JSON"));
+    fireEvent.click(await screen.findByText("Copy"));
+    fireEvent.click(await screen.findByText("JSON"));
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(
         binary.JSON_CODEC.encodeString(ch.payload),
@@ -368,9 +369,9 @@ describe("permission to write the channel", () => {
     assertDefined(Item.ContextMenu);
     await renderTreeContextMenu(Item.ContextMenu, {
       client: await roles.get("Viewer"),
-      resources: [createResource(channelClient.resourceID(ch.key), ch.name)],
+      resources: [createResource(channel.resourceID(ch.key), ch.name)],
     });
-    expect(await screen.findByText("Copy as JSON")).toBeTruthy();
+    expect(await screen.findByText("Copy")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Group selection")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();

@@ -20,6 +20,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	device "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/versions/v4"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -29,23 +30,17 @@ import (
 
 var (
 	fullyPopulatedBaseAIChannel = v4.BaseAIChannel{
-		Key:      "test_1",
-		Name:     "test_2",
-		Disabled: true,
-		Channel:  channel.Key(5),
-		Port:     6,
-		Device:   new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+		Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+		Raw:      new(scale.RawReadings{Channel: channel.Key(4)}),
+		Key:      "test_4",
+		Name:     "test_5",
+		Disabled: false,
+		Channel:  channel.Key(8),
+		Port:     9,
+		Device:   new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 	}
-	fullyPopulatedMinMaxVal   = v4.MinMaxVal{Range: spatial.ClosedBounds{Lower: 2.5, Upper: 3.5}}
-	fullyPopulatedTerminal    = v4.Terminal{TerminalConfig: device.TerminalConfig("Cfg_Default")}
-	fullyPopulatedCustomScale = v4.CustomScale{
-		CustomScale: v4.Scale{Variant: v4.LinearScale{
-			Slope:          2.5,
-			YIntercept:     3.5,
-			PreScaledUnits: v4.Units("Volts"),
-			ScaledUnits:    "test_5",
-		}},
-	}
+	fullyPopulatedMinMaxVal         = v4.MinMaxVal{Range: spatial.ClosedBounds{Lower: 2.5, Upper: 3.5}}
+	fullyPopulatedTerminal          = v4.Terminal{TerminalConfig: device.TerminalConfig("Cfg_Default")}
 	fullyPopulatedSensitivity       = v4.Sensitivity{Sensitivity: 1.5}
 	fullyPopulatedCurrentExcitation = v4.CurrentExcitation{
 		CurrentExcitSource: v4.ExcitationSource("Internal"),
@@ -59,24 +54,7 @@ var (
 		VoltageExcitSource: v4.ExcitationSource("Internal"),
 		VoltageExcitVal:    2.5,
 	}
-	fullyPopulatedTable = v4.Table{
-		ElectricalVals:  []float64{1.5},
-		ElectricalUnits: v4.ElectricalUnits("mVoltsPerVolt"),
-		PhysicalVals:    []float64{3.5},
-	}
-	fullyPopulatedTwoPointLin = v4.TwoPointLin{
-		FirstElectricalVal:  1.5,
-		SecondElectricalVal: 2.5,
-		ElectricalUnits:     v4.ElectricalUnits("mVoltsPerVolt"),
-		FirstPhysicalVal:    4.5,
-		SecondPhysicalVal:   5.5,
-	}
-	fullyPopulatedResistance       = v4.Resistance{ResistanceConfig: v4.ResistanceConfig("2Wire")}
-	fullyPopulatedBridgePolynomial = v4.BridgePolynomial{
-		ForwardCoeffs:   []float64{1.5},
-		ReverseCoeffs:   []float64{2.5},
-		ElectricalUnits: v4.ElectricalUnits("mVoltsPerVolt"),
-	}
+	fullyPopulatedResistance    = v4.Resistance{ResistanceConfig: v4.ResistanceConfig("2Wire")}
 	fullyPopulatedBaseAOChannel = v4.BaseAOChannel{
 		Key:      "test_1",
 		Disabled: false,
@@ -84,18 +62,21 @@ var (
 		Device:   new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 	}
 	fullyPopulatedCommandedAOChannel = v4.CommandedAOChannel{
-		CmdChannel:       channel.Key(2),
-		StateChannel:     channel.Key(3),
-		CmdChannelName:   "test_3",
-		StateChannelName: "test_4",
+		Scale:            new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+		CmdChannel:       channel.Key(3),
+		StateChannel:     channel.Key(4),
+		CmdChannelName:   "test_4",
+		StateChannelName: "test_5",
 	}
 	fullyPopulatedBaseCIChannel = v4.BaseCIChannel{
-		Key:      "test_1",
-		Name:     "test_2",
-		Disabled: true,
-		Channel:  channel.Key(5),
-		Port:     6,
-		Device:   new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+		Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+		Raw:      new(scale.RawReadings{Channel: channel.Key(4)}),
+		Key:      "test_4",
+		Name:     "test_5",
+		Disabled: false,
+		Channel:  channel.Key(8),
+		Port:     9,
+		Device:   new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 	}
 	fullyPopulatedZIndex = v4.ZIndex{
 		ZIndexEnabled: true,
@@ -121,7 +102,6 @@ var _ = Describe("Codec", func() {
 				BaseAIChannel: fullyPopulatedBaseAIChannel,
 				MinMaxVal:     fullyPopulatedMinMaxVal,
 				Terminal:      fullyPopulatedTerminal,
-				CustomScale:   fullyPopulatedCustomScale,
 			}}),
 			Entry("ai_accel variant", v4.AIChannel{Variant: v4.AIAccelChannel{
 				BaseAIChannel:     fullyPopulatedBaseAIChannel,
@@ -129,7 +109,6 @@ var _ = Describe("Codec", func() {
 				Terminal:          fullyPopulatedTerminal,
 				Sensitivity:       fullyPopulatedSensitivity,
 				CurrentExcitation: fullyPopulatedCurrentExcitation,
-				CustomScale:       fullyPopulatedCustomScale,
 				Units:             v4.AccelUnits("g"),
 				SensitivityUnits:  v4.AccelSensitivityUnits("mVoltsPerG"),
 			}}),
@@ -138,36 +117,14 @@ var _ = Describe("Codec", func() {
 				MinMaxVal:         fullyPopulatedMinMaxVal,
 				Bridge:            fullyPopulatedBridge,
 				VoltageExcitation: fullyPopulatedVoltageExcitation,
-				CustomScale:       fullyPopulatedCustomScale,
 				Units:             v4.ElectricalUnits("mVoltsPerVolt"),
 			}}),
 			Entry("ai_current variant", v4.AIChannel{Variant: v4.AICurrentChannel{
 				BaseAIChannel:       fullyPopulatedBaseAIChannel,
 				MinMaxVal:           fullyPopulatedMinMaxVal,
 				Terminal:            fullyPopulatedTerminal,
-				CustomScale:         fullyPopulatedCustomScale,
 				ShuntResistorLoc:    v4.ShuntResistorLocation("Default"),
 				ExtShuntResistorVal: 2.5,
-			}}),
-			Entry("ai_force_bridge_table variant", v4.AIChannel{Variant: v4.AIForceBridgeTableChannel{
-				BaseAIChannel:     fullyPopulatedBaseAIChannel,
-				MinMaxVal:         fullyPopulatedMinMaxVal,
-				Bridge:            fullyPopulatedBridge,
-				VoltageExcitation: fullyPopulatedVoltageExcitation,
-				Table:             fullyPopulatedTable,
-				CustomScale:       fullyPopulatedCustomScale,
-				Units:             v4.ForceUnits("Newtons"),
-				PhysicalUnits:     v4.ForceUnits("Newtons"),
-			}}),
-			Entry("ai_force_bridge_two_point_lin variant", v4.AIChannel{Variant: v4.AIForceBridgeTwoPointLinChannel{
-				BaseAIChannel:     fullyPopulatedBaseAIChannel,
-				MinMaxVal:         fullyPopulatedMinMaxVal,
-				Bridge:            fullyPopulatedBridge,
-				VoltageExcitation: fullyPopulatedVoltageExcitation,
-				TwoPointLin:       fullyPopulatedTwoPointLin,
-				CustomScale:       fullyPopulatedCustomScale,
-				Units:             v4.ForceUnits("Newtons"),
-				PhysicalUnits:     v4.ForceUnits("Newtons"),
 			}}),
 			Entry("ai_force_iepe variant", v4.AIChannel{Variant: v4.AIForceIEPEChannel{
 				BaseAIChannel:     fullyPopulatedBaseAIChannel,
@@ -175,7 +132,6 @@ var _ = Describe("Codec", func() {
 				Terminal:          fullyPopulatedTerminal,
 				Sensitivity:       fullyPopulatedSensitivity,
 				CurrentExcitation: fullyPopulatedCurrentExcitation,
-				CustomScale:       fullyPopulatedCustomScale,
 				Units:             v4.ForceUnits("Newtons"),
 				SensitivityUnits:  v4.ForceSensitivityUnits("mVoltsPerNewton"),
 			}}),
@@ -183,36 +139,14 @@ var _ = Describe("Codec", func() {
 				BaseAIChannel:     fullyPopulatedBaseAIChannel,
 				Terminal:          fullyPopulatedTerminal,
 				CurrentExcitation: fullyPopulatedCurrentExcitation,
-				CustomScale:       fullyPopulatedCustomScale,
 				MicSensitivity:    1.5,
 				MaxSndPressLevel:  2.5,
-			}}),
-			Entry("ai_pressure_bridge_table variant", v4.AIChannel{Variant: v4.AIPressureBridgeTableChannel{
-				BaseAIChannel:     fullyPopulatedBaseAIChannel,
-				MinMaxVal:         fullyPopulatedMinMaxVal,
-				Bridge:            fullyPopulatedBridge,
-				VoltageExcitation: fullyPopulatedVoltageExcitation,
-				Table:             fullyPopulatedTable,
-				CustomScale:       fullyPopulatedCustomScale,
-				Units:             v4.PressureUnits("PoundsPerSquareInch"),
-				PhysicalUnits:     v4.PressureUnits("PoundsPerSquareInch"),
-			}}),
-			Entry("ai_pressure_bridge_two_point_lin variant", v4.AIChannel{Variant: v4.AIPressureBridgeTwoPointLinChannel{
-				BaseAIChannel:     fullyPopulatedBaseAIChannel,
-				MinMaxVal:         fullyPopulatedMinMaxVal,
-				Bridge:            fullyPopulatedBridge,
-				VoltageExcitation: fullyPopulatedVoltageExcitation,
-				TwoPointLin:       fullyPopulatedTwoPointLin,
-				CustomScale:       fullyPopulatedCustomScale,
-				Units:             v4.PressureUnits("PoundsPerSquareInch"),
-				PhysicalUnits:     v4.PressureUnits("PoundsPerSquareInch"),
 			}}),
 			Entry("ai_resistance variant", v4.AIChannel{Variant: v4.AIResistanceChannel{
 				BaseAIChannel:     fullyPopulatedBaseAIChannel,
 				MinMaxVal:         fullyPopulatedMinMaxVal,
 				Resistance:        fullyPopulatedResistance,
 				CurrentExcitation: fullyPopulatedCurrentExcitation,
-				CustomScale:       fullyPopulatedCustomScale,
 			}}),
 			Entry("ai_rtd variant", v4.AIChannel{Variant: v4.AIRTDChannel{
 				BaseAIChannel:     fullyPopulatedBaseAIChannel,
@@ -227,7 +161,6 @@ var _ = Describe("Codec", func() {
 				BaseAIChannel:         fullyPopulatedBaseAIChannel,
 				MinMaxVal:             fullyPopulatedMinMaxVal,
 				VoltageExcitation:     fullyPopulatedVoltageExcitation,
-				CustomScale:           fullyPopulatedCustomScale,
 				StrainConfig:          v4.StrainConfig("FullBridgeI"),
 				GageFactor:            2.5,
 				InitialBridgeVoltage:  3.5,
@@ -236,11 +169,13 @@ var _ = Describe("Codec", func() {
 				LeadWireResistance:    6.5,
 			}}),
 			Entry("ai_temp_builtin variant", v4.AIChannel{Variant: v4.AITempBuiltinChannel{
-				Key:      "test_1",
-				Name:     "test_2",
-				Disabled: true,
-				Channel:  channel.Key(5),
-				Device:   new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+				Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+				Raw:      new(scale.RawReadings{Channel: channel.Key(4)}),
+				Key:      "test_4",
+				Name:     "test_5",
+				Disabled: false,
+				Channel:  channel.Key(8),
+				Device:   new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 				Units:    v4.TemperatureUnits("DegC"),
 			}}),
 			Entry("ai_thermocouple variant", v4.AIChannel{Variant: v4.AIThermocoupleChannel{
@@ -250,33 +185,12 @@ var _ = Describe("Codec", func() {
 				ThermocoupleType: v4.ThermocoupleType("J"),
 				CJC:              v4.CJC{Variant: v4.BuiltinCJC{}},
 			}}),
-			Entry("ai_torque_bridge_table variant", v4.AIChannel{Variant: v4.AITorqueBridgeTableChannel{
-				BaseAIChannel:     fullyPopulatedBaseAIChannel,
-				MinMaxVal:         fullyPopulatedMinMaxVal,
-				Bridge:            fullyPopulatedBridge,
-				VoltageExcitation: fullyPopulatedVoltageExcitation,
-				Table:             fullyPopulatedTable,
-				CustomScale:       fullyPopulatedCustomScale,
-				Units:             v4.TorqueUnits("NewtonMeters"),
-				PhysicalUnits:     v4.TorqueUnits("NewtonMeters"),
-			}}),
-			Entry("ai_torque_bridge_two_point_lin variant", v4.AIChannel{Variant: v4.AITorqueBridgeTwoPointLinChannel{
-				BaseAIChannel:     fullyPopulatedBaseAIChannel,
-				MinMaxVal:         fullyPopulatedMinMaxVal,
-				Bridge:            fullyPopulatedBridge,
-				VoltageExcitation: fullyPopulatedVoltageExcitation,
-				TwoPointLin:       fullyPopulatedTwoPointLin,
-				CustomScale:       fullyPopulatedCustomScale,
-				Units:             v4.TorqueUnits("NewtonMeters"),
-				PhysicalUnits:     v4.TorqueUnits("NewtonMeters"),
-			}}),
 			Entry("ai_velocity_iepe variant", v4.AIChannel{Variant: v4.AIVelocityIEPEChannel{
 				BaseAIChannel:     fullyPopulatedBaseAIChannel,
 				MinMaxVal:         fullyPopulatedMinMaxVal,
 				Terminal:          fullyPopulatedTerminal,
 				Sensitivity:       fullyPopulatedSensitivity,
 				CurrentExcitation: fullyPopulatedCurrentExcitation,
-				CustomScale:       fullyPopulatedCustomScale,
 				Units:             v4.VelocityUnits("MetersPerSecond"),
 				SensitivityUnits:  v4.VelocitySensitivityUnits("MillivoltsPerMillimeterPerSecond"),
 			}}),
@@ -286,7 +200,6 @@ var _ = Describe("Codec", func() {
 				Terminal:           fullyPopulatedTerminal,
 				Sensitivity:        fullyPopulatedSensitivity,
 				VoltageExcitation:  fullyPopulatedVoltageExcitation,
-				CustomScale:        fullyPopulatedCustomScale,
 				Units:              v4.AccelUnits("g"),
 				SensitivityUnits:   v4.AccelSensitivityUnits("mVoltsPerG"),
 				ScaledByExcitation: true,
@@ -296,7 +209,6 @@ var _ = Describe("Codec", func() {
 				MinMaxVal:        fullyPopulatedMinMaxVal,
 				Terminal:         fullyPopulatedTerminal,
 				Sensitivity:      fullyPopulatedSensitivity,
-				CustomScale:      fullyPopulatedCustomScale,
 				Units:            v4.AccelUnits("g"),
 				SensitivityUnits: v4.AccelChargeSensitivityUnits("PicoCoulombsPerG"),
 			}}),
@@ -304,43 +216,20 @@ var _ = Describe("Codec", func() {
 				BaseAIChannel: fullyPopulatedBaseAIChannel,
 				MinMaxVal:     fullyPopulatedMinMaxVal,
 				Terminal:      fullyPopulatedTerminal,
-				CustomScale:   fullyPopulatedCustomScale,
 				Units:         v4.ChargeUnits("Coulombs"),
 			}}),
 			Entry("ai_current_rms variant", v4.AIChannel{Variant: v4.AICurrentRMSChannel{
 				BaseAIChannel:       fullyPopulatedBaseAIChannel,
 				MinMaxVal:           fullyPopulatedMinMaxVal,
 				Terminal:            fullyPopulatedTerminal,
-				CustomScale:         fullyPopulatedCustomScale,
 				ShuntResistorLoc:    v4.ShuntResistorLocation("Default"),
 				ExtShuntResistorVal: 2.5,
-			}}),
-			Entry("ai_force_bridge_polynomial variant", v4.AIChannel{Variant: v4.AIForceBridgePolynomialChannel{
-				BaseAIChannel:     fullyPopulatedBaseAIChannel,
-				MinMaxVal:         fullyPopulatedMinMaxVal,
-				Bridge:            fullyPopulatedBridge,
-				VoltageExcitation: fullyPopulatedVoltageExcitation,
-				BridgePolynomial:  fullyPopulatedBridgePolynomial,
-				CustomScale:       fullyPopulatedCustomScale,
-				Units:             v4.ForceUnits("Newtons"),
-				PhysicalUnits:     v4.ForceUnits("Newtons"),
 			}}),
 			Entry("ai_freq_voltage variant", v4.AIChannel{Variant: v4.AIFreqVoltageChannel{
 				BaseAIChannel:  fullyPopulatedBaseAIChannel,
 				MinMaxVal:      fullyPopulatedMinMaxVal,
-				CustomScale:    fullyPopulatedCustomScale,
 				ThresholdLevel: 1.5,
 				Hysteresis:     2.5,
-			}}),
-			Entry("ai_pressure_bridge_polynomial variant", v4.AIChannel{Variant: v4.AIPressureBridgePolynomialChannel{
-				BaseAIChannel:     fullyPopulatedBaseAIChannel,
-				MinMaxVal:         fullyPopulatedMinMaxVal,
-				Bridge:            fullyPopulatedBridge,
-				VoltageExcitation: fullyPopulatedVoltageExcitation,
-				BridgePolynomial:  fullyPopulatedBridgePolynomial,
-				CustomScale:       fullyPopulatedCustomScale,
-				Units:             v4.PressureUnits("PoundsPerSquareInch"),
-				PhysicalUnits:     v4.PressureUnits("PoundsPerSquareInch"),
 			}}),
 			Entry("ai_thermistor_iex variant", v4.AIChannel{Variant: v4.AIThermistorIExChannel{
 				BaseAIChannel:     fullyPopulatedBaseAIChannel,
@@ -363,28 +252,16 @@ var _ = Describe("Codec", func() {
 				C:                 4.5,
 				R1:                5.5,
 			}}),
-			Entry("ai_torque_bridge_polynomial variant", v4.AIChannel{Variant: v4.AITorqueBridgePolynomialChannel{
-				BaseAIChannel:     fullyPopulatedBaseAIChannel,
-				MinMaxVal:         fullyPopulatedMinMaxVal,
-				Bridge:            fullyPopulatedBridge,
-				VoltageExcitation: fullyPopulatedVoltageExcitation,
-				BridgePolynomial:  fullyPopulatedBridgePolynomial,
-				CustomScale:       fullyPopulatedCustomScale,
-				Units:             v4.TorqueUnits("NewtonMeters"),
-				PhysicalUnits:     v4.TorqueUnits("NewtonMeters"),
-			}}),
 			Entry("ai_voltage_rms variant", v4.AIChannel{Variant: v4.AIVoltageRMSChannel{
 				BaseAIChannel: fullyPopulatedBaseAIChannel,
 				MinMaxVal:     fullyPopulatedMinMaxVal,
 				Terminal:      fullyPopulatedTerminal,
-				CustomScale:   fullyPopulatedCustomScale,
 			}}),
 			Entry("ai_voltage_with_excit variant", v4.AIChannel{Variant: v4.AIVoltageWithExcitChannel{
 				BaseAIChannel:      fullyPopulatedBaseAIChannel,
 				MinMaxVal:          fullyPopulatedMinMaxVal,
 				Terminal:           fullyPopulatedTerminal,
 				VoltageExcitation:  fullyPopulatedVoltageExcitation,
-				CustomScale:        fullyPopulatedCustomScale,
 				BridgeConfig:       v4.BridgeConfig("FullBridge"),
 				ScaledByExcitation: false,
 			}}),
@@ -404,7 +281,6 @@ var _ = Describe("Codec", func() {
 			Entry("ao_current variant", v4.AOChannel{Variant: v4.AOCurrentChannel{
 				BaseAOChannel:      fullyPopulatedBaseAOChannel,
 				MinMaxVal:          fullyPopulatedMinMaxVal,
-				CustomScale:        fullyPopulatedCustomScale,
 				CommandedAOChannel: fullyPopulatedCommandedAOChannel,
 			}}),
 			Entry("ao_func_gen variant", v4.AOChannel{Variant: v4.AOFuncGenChannel{
@@ -417,7 +293,6 @@ var _ = Describe("Codec", func() {
 			Entry("ao_voltage variant", v4.AOChannel{Variant: v4.AOVoltageChannel{
 				BaseAOChannel:      fullyPopulatedBaseAOChannel,
 				MinMaxVal:          fullyPopulatedMinMaxVal,
-				CustomScale:        fullyPopulatedCustomScale,
 				CommandedAOChannel: fullyPopulatedCommandedAOChannel,
 			}}),
 		)
@@ -444,7 +319,6 @@ var _ = Describe("Codec", func() {
 						BaseAIChannel: fullyPopulatedBaseAIChannel,
 						MinMaxVal:     fullyPopulatedMinMaxVal,
 						Terminal:      fullyPopulatedTerminal,
-						CustomScale:   fullyPopulatedCustomScale,
 					}},
 				},
 			}),
@@ -491,7 +365,6 @@ var _ = Describe("Codec", func() {
 					{Variant: v4.AOCurrentChannel{
 						BaseAOChannel:      fullyPopulatedBaseAOChannel,
 						MinMaxVal:          fullyPopulatedMinMaxVal,
-						CustomScale:        fullyPopulatedCustomScale,
 						CommandedAOChannel: fullyPopulatedCommandedAOChannel,
 					}},
 				},
@@ -531,6 +404,8 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("fully populated", fullyPopulatedBaseAIChannel),
 			Entry("zero values", v4.BaseAIChannel{
+				Scale:    nil,
+				Raw:      nil,
 				Key:      "",
 				Name:     "",
 				Disabled: false,
@@ -573,6 +448,8 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("fully populated", fullyPopulatedBaseCIChannel),
 			Entry("zero values", v4.BaseCIChannel{
+				Scale:    nil,
+				Raw:      nil,
 				Key:      "",
 				Name:     "",
 				Disabled: false,
@@ -595,7 +472,6 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("ci_frequency variant", v4.CIChannel{Variant: v4.CIFrequencyChannel{
 				BaseCIChannel: fullyPopulatedBaseCIChannel,
-				CustomScale:   fullyPopulatedCustomScale,
 				MinMaxVal:     fullyPopulatedMinMaxVal,
 				Units:         v4.CIFreqUnits("Hz"),
 				Edge:          v4.CIEdge("Rising"),
@@ -613,7 +489,6 @@ var _ = Describe("Codec", func() {
 			}}),
 			Entry("ci_period variant", v4.CIChannel{Variant: v4.CIPeriodChannel{
 				BaseCIChannel: fullyPopulatedBaseCIChannel,
-				CustomScale:   fullyPopulatedCustomScale,
 				MinMaxVal:     fullyPopulatedMinMaxVal,
 				Units:         v4.CITimeUnits("Seconds"),
 				StartingEdge:  v4.CIEdge("Rising"),
@@ -624,7 +499,6 @@ var _ = Describe("Codec", func() {
 			}}),
 			Entry("ci_pulse_width variant", v4.CIChannel{Variant: v4.CIPulseWidthChannel{
 				BaseCIChannel: fullyPopulatedBaseCIChannel,
-				CustomScale:   fullyPopulatedCustomScale,
 				MinMaxVal:     fullyPopulatedMinMaxVal,
 				Units:         v4.CITimeUnits("Seconds"),
 				StartingEdge:  v4.CIEdge("Rising"),
@@ -632,14 +506,12 @@ var _ = Describe("Codec", func() {
 			}}),
 			Entry("ci_semi_period variant", v4.CIChannel{Variant: v4.CISemiPeriodChannel{
 				BaseCIChannel: fullyPopulatedBaseCIChannel,
-				CustomScale:   fullyPopulatedCustomScale,
 				MinMaxVal:     fullyPopulatedMinMaxVal,
 				Units:         v4.CITimeUnits("Seconds"),
 				Terminal:      "test_2",
 			}}),
 			Entry("ci_two_edge_sep variant", v4.CIChannel{Variant: v4.CITwoEdgeSepChannel{
 				BaseCIChannel:  fullyPopulatedBaseCIChannel,
-				CustomScale:    fullyPopulatedCustomScale,
 				MinMaxVal:      fullyPopulatedMinMaxVal,
 				Units:          v4.CITimeUnits("Seconds"),
 				FirstEdge:      v4.CIEdge("Rising"),
@@ -649,7 +521,6 @@ var _ = Describe("Codec", func() {
 			}}),
 			Entry("ci_velocity_linear variant", v4.CIChannel{Variant: v4.CIVelocityLinearChannel{
 				BaseCIChannel: fullyPopulatedBaseCIChannel,
-				CustomScale:   fullyPopulatedCustomScale,
 				MinMaxVal:     fullyPopulatedMinMaxVal,
 				Units:         v4.CILinearVelocityUnits("m/s"),
 				DecodingType:  v4.CIDecodingType("X1"),
@@ -659,7 +530,6 @@ var _ = Describe("Codec", func() {
 			}}),
 			Entry("ci_velocity_angular variant", v4.CIChannel{Variant: v4.CIVelocityAngularChannel{
 				BaseCIChannel: fullyPopulatedBaseCIChannel,
-				CustomScale:   fullyPopulatedCustomScale,
 				MinMaxVal:     fullyPopulatedMinMaxVal,
 				Units:         v4.CIAngularVelocityUnits("RPM"),
 				DecodingType:  v4.CIDecodingType("X1"),
@@ -669,7 +539,6 @@ var _ = Describe("Codec", func() {
 			}}),
 			Entry("ci_position_linear variant", v4.CIChannel{Variant: v4.CIPositionLinearChannel{
 				BaseCIChannel: fullyPopulatedBaseCIChannel,
-				CustomScale:   fullyPopulatedCustomScale,
 				ZIndex:        fullyPopulatedZIndex,
 				Units:         v4.CILinearPositionUnits("Meters"),
 				DecodingType:  v4.CIDecodingType("X1"),
@@ -680,7 +549,6 @@ var _ = Describe("Codec", func() {
 			}}),
 			Entry("ci_position_angular variant", v4.CIChannel{Variant: v4.CIPositionAngularChannel{
 				BaseCIChannel: fullyPopulatedBaseCIChannel,
-				CustomScale:   fullyPopulatedCustomScale,
 				ZIndex:        fullyPopulatedZIndex,
 				Units:         v4.CIAngularPositionUnits("Degrees"),
 				DecodingType:  v4.CIDecodingType("X1"),
@@ -691,7 +559,6 @@ var _ = Describe("Codec", func() {
 			}}),
 			Entry("ci_duty_cycle variant", v4.CIChannel{Variant: v4.CIDutyCycleChannel{
 				BaseCIChannel: fullyPopulatedBaseCIChannel,
-				CustomScale:   fullyPopulatedCustomScale,
 				MinMaxVal:     fullyPopulatedMinMaxVal,
 				ActiveEdge:    v4.CIEdge("Rising"),
 				Terminal:      "test_2",
@@ -714,6 +581,27 @@ var _ = Describe("Codec", func() {
 			Entry("chan variant", v4.CJC{Variant: v4.ChanCJC{Port: 2}}),
 		)
 	})
+	Describe("CommandedAOChannel", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v4.CommandedAOChannel) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v4.CommandedAOChannel
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", fullyPopulatedCommandedAOChannel),
+			Entry("zero values", v4.CommandedAOChannel{
+				Scale:            nil,
+				CmdChannel:       channel.Key(0),
+				StateChannel:     channel.Key(0),
+				CmdChannelName:   "",
+				StateChannelName: "",
+			}),
+		)
+	})
 	Describe("CounterReadConfig", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v4.CounterReadConfig) {
@@ -734,7 +622,6 @@ var _ = Describe("Codec", func() {
 				Channels: []v4.CIChannel{
 					{Variant: v4.CIFrequencyChannel{
 						BaseCIChannel: fullyPopulatedBaseCIChannel,
-						CustomScale:   fullyPopulatedCustomScale,
 						MinMaxVal:     fullyPopulatedMinMaxVal,
 						Units:         v4.CIFreqUnits("Hz"),
 						Edge:          v4.CIEdge("Rising"),
@@ -952,6 +839,41 @@ var _ = Describe("Codec", func() {
 			Entry("zero values", v4.MinMaxVal{Range: spatial.ClosedBounds{Lower: 0, Upper: 0}}),
 		)
 	})
+	Describe("Scaled", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v4.Scaled) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v4.Scaled
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v4.Scaled{
+				Scale: new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+			}),
+			Entry("zero values", v4.Scaled{Scale: nil}),
+		)
+	})
+	Describe("ScaledInput", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v4.ScaledInput) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v4.ScaledInput
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v4.ScaledInput{
+				Scale: new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+				Raw:   new(scale.RawReadings{Channel: channel.Key(4)}),
+			}),
+			Entry("zero values", v4.ScaledInput{Scale: nil, Raw: nil}),
+		)
+	})
 	Describe("Terminal", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v4.Terminal) {
@@ -1001,7 +923,6 @@ func BenchmarkEncodeDecodeAIChannel(b *testing.B) {
 		BaseAIChannel: fullyPopulatedBaseAIChannel,
 		MinMaxVal:     fullyPopulatedMinMaxVal,
 		Terminal:      fullyPopulatedTerminal,
-		CustomScale:   fullyPopulatedCustomScale,
 	}}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1022,7 +943,6 @@ func BenchmarkEncodeDecodeAOChannel(b *testing.B) {
 	seed := v4.AOChannel{Variant: v4.AOCurrentChannel{
 		BaseAOChannel:      fullyPopulatedBaseAOChannel,
 		MinMaxVal:          fullyPopulatedMinMaxVal,
-		CustomScale:        fullyPopulatedCustomScale,
 		CommandedAOChannel: fullyPopulatedCommandedAOChannel,
 	}}
 	w := orc.NewWriter(0)
@@ -1052,7 +972,6 @@ func BenchmarkEncodeDecodeAnalogReadConfig(b *testing.B) {
 				BaseAIChannel: fullyPopulatedBaseAIChannel,
 				MinMaxVal:     fullyPopulatedMinMaxVal,
 				Terminal:      fullyPopulatedTerminal,
-				CustomScale:   fullyPopulatedCustomScale,
 			}},
 		},
 	}
@@ -1082,7 +1001,6 @@ func BenchmarkEncodeDecodeAnalogWriteConfig(b *testing.B) {
 			{Variant: v4.AOCurrentChannel{
 				BaseAOChannel:      fullyPopulatedBaseAOChannel,
 				MinMaxVal:          fullyPopulatedMinMaxVal,
-				CustomScale:        fullyPopulatedCustomScale,
 				CommandedAOChannel: fullyPopulatedCommandedAOChannel,
 			}},
 		},
@@ -1156,7 +1074,6 @@ func BenchmarkEncodeDecodeBaseCIChannel(b *testing.B) {
 func BenchmarkEncodeDecodeCIChannel(b *testing.B) {
 	seed := v4.CIChannel{Variant: v4.CIFrequencyChannel{
 		BaseCIChannel: fullyPopulatedBaseCIChannel,
-		CustomScale:   fullyPopulatedCustomScale,
 		MinMaxVal:     fullyPopulatedMinMaxVal,
 		Units:         v4.CIFreqUnits("Hz"),
 		Edge:          v4.CIEdge("Rising"),
@@ -1197,6 +1114,23 @@ func BenchmarkEncodeDecodeCJC(b *testing.B) {
 	}
 }
 
+func BenchmarkEncodeDecodeCommandedAOChannel(b *testing.B) {
+	seed := fullyPopulatedCommandedAOChannel
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v4.CommandedAOChannel
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeCounterReadConfig(b *testing.B) {
 	seed := v4.CounterReadConfig{
 		Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -1207,7 +1141,6 @@ func BenchmarkEncodeDecodeCounterReadConfig(b *testing.B) {
 		Channels: []v4.CIChannel{
 			{Variant: v4.CIFrequencyChannel{
 				BaseCIChannel: fullyPopulatedBaseCIChannel,
-				CustomScale:   fullyPopulatedCustomScale,
 				MinMaxVal:     fullyPopulatedMinMaxVal,
 				Units:         v4.CIFreqUnits("Hz"),
 				Edge:          v4.CIEdge("Rising"),
@@ -1372,6 +1305,45 @@ func BenchmarkEncodeDecodeMinMaxVal(b *testing.B) {
 	}
 }
 
+func BenchmarkEncodeDecodeScaled(b *testing.B) {
+	seed := v4.Scaled{
+		Scale: new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v4.Scaled
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeScaledInput(b *testing.B) {
+	seed := v4.ScaledInput{
+		Scale: new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+		Raw:   new(scale.RawReadings{Channel: channel.Key(4)}),
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v4.ScaledInput
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeTerminal(b *testing.B) {
 	seed := fullyPopulatedTerminal
 	w := orc.NewWriter(0)
@@ -1418,7 +1390,6 @@ func FuzzDecodeAIChannel(f *testing.F) {
 			BaseAIChannel: fullyPopulatedBaseAIChannel,
 			MinMaxVal:     fullyPopulatedMinMaxVal,
 			Terminal:      fullyPopulatedTerminal,
-			CustomScale:   fullyPopulatedCustomScale,
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1433,7 +1404,6 @@ func FuzzDecodeAIChannel(f *testing.F) {
 			Terminal:          fullyPopulatedTerminal,
 			Sensitivity:       fullyPopulatedSensitivity,
 			CurrentExcitation: fullyPopulatedCurrentExcitation,
-			CustomScale:       fullyPopulatedCustomScale,
 			Units:             v4.AccelUnits("g"),
 			SensitivityUnits:  v4.AccelSensitivityUnits("mVoltsPerG"),
 		}}
@@ -1449,7 +1419,6 @@ func FuzzDecodeAIChannel(f *testing.F) {
 			MinMaxVal:         fullyPopulatedMinMaxVal,
 			Bridge:            fullyPopulatedBridge,
 			VoltageExcitation: fullyPopulatedVoltageExcitation,
-			CustomScale:       fullyPopulatedCustomScale,
 			Units:             v4.ElectricalUnits("mVoltsPerVolt"),
 		}}
 		w := orc.NewWriter(0)
@@ -1463,43 +1432,8 @@ func FuzzDecodeAIChannel(f *testing.F) {
 			BaseAIChannel:       fullyPopulatedBaseAIChannel,
 			MinMaxVal:           fullyPopulatedMinMaxVal,
 			Terminal:            fullyPopulatedTerminal,
-			CustomScale:         fullyPopulatedCustomScale,
 			ShuntResistorLoc:    v4.ShuntResistorLocation("Default"),
 			ExtShuntResistorVal: 2.5,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v4.AIChannel{Variant: v4.AIForceBridgeTableChannel{
-			BaseAIChannel:     fullyPopulatedBaseAIChannel,
-			MinMaxVal:         fullyPopulatedMinMaxVal,
-			Bridge:            fullyPopulatedBridge,
-			VoltageExcitation: fullyPopulatedVoltageExcitation,
-			Table:             fullyPopulatedTable,
-			CustomScale:       fullyPopulatedCustomScale,
-			Units:             v4.ForceUnits("Newtons"),
-			PhysicalUnits:     v4.ForceUnits("Newtons"),
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v4.AIChannel{Variant: v4.AIForceBridgeTwoPointLinChannel{
-			BaseAIChannel:     fullyPopulatedBaseAIChannel,
-			MinMaxVal:         fullyPopulatedMinMaxVal,
-			Bridge:            fullyPopulatedBridge,
-			VoltageExcitation: fullyPopulatedVoltageExcitation,
-			TwoPointLin:       fullyPopulatedTwoPointLin,
-			CustomScale:       fullyPopulatedCustomScale,
-			Units:             v4.ForceUnits("Newtons"),
-			PhysicalUnits:     v4.ForceUnits("Newtons"),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1514,7 +1448,6 @@ func FuzzDecodeAIChannel(f *testing.F) {
 			Terminal:          fullyPopulatedTerminal,
 			Sensitivity:       fullyPopulatedSensitivity,
 			CurrentExcitation: fullyPopulatedCurrentExcitation,
-			CustomScale:       fullyPopulatedCustomScale,
 			Units:             v4.ForceUnits("Newtons"),
 			SensitivityUnits:  v4.ForceSensitivityUnits("mVoltsPerNewton"),
 		}}
@@ -1529,43 +1462,8 @@ func FuzzDecodeAIChannel(f *testing.F) {
 			BaseAIChannel:     fullyPopulatedBaseAIChannel,
 			Terminal:          fullyPopulatedTerminal,
 			CurrentExcitation: fullyPopulatedCurrentExcitation,
-			CustomScale:       fullyPopulatedCustomScale,
 			MicSensitivity:    1.5,
 			MaxSndPressLevel:  2.5,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v4.AIChannel{Variant: v4.AIPressureBridgeTableChannel{
-			BaseAIChannel:     fullyPopulatedBaseAIChannel,
-			MinMaxVal:         fullyPopulatedMinMaxVal,
-			Bridge:            fullyPopulatedBridge,
-			VoltageExcitation: fullyPopulatedVoltageExcitation,
-			Table:             fullyPopulatedTable,
-			CustomScale:       fullyPopulatedCustomScale,
-			Units:             v4.PressureUnits("PoundsPerSquareInch"),
-			PhysicalUnits:     v4.PressureUnits("PoundsPerSquareInch"),
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v4.AIChannel{Variant: v4.AIPressureBridgeTwoPointLinChannel{
-			BaseAIChannel:     fullyPopulatedBaseAIChannel,
-			MinMaxVal:         fullyPopulatedMinMaxVal,
-			Bridge:            fullyPopulatedBridge,
-			VoltageExcitation: fullyPopulatedVoltageExcitation,
-			TwoPointLin:       fullyPopulatedTwoPointLin,
-			CustomScale:       fullyPopulatedCustomScale,
-			Units:             v4.PressureUnits("PoundsPerSquareInch"),
-			PhysicalUnits:     v4.PressureUnits("PoundsPerSquareInch"),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1579,7 +1477,6 @@ func FuzzDecodeAIChannel(f *testing.F) {
 			MinMaxVal:         fullyPopulatedMinMaxVal,
 			Resistance:        fullyPopulatedResistance,
 			CurrentExcitation: fullyPopulatedCurrentExcitation,
-			CustomScale:       fullyPopulatedCustomScale,
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1608,7 +1505,6 @@ func FuzzDecodeAIChannel(f *testing.F) {
 			BaseAIChannel:         fullyPopulatedBaseAIChannel,
 			MinMaxVal:             fullyPopulatedMinMaxVal,
 			VoltageExcitation:     fullyPopulatedVoltageExcitation,
-			CustomScale:           fullyPopulatedCustomScale,
 			StrainConfig:          v4.StrainConfig("FullBridgeI"),
 			GageFactor:            2.5,
 			InitialBridgeVoltage:  3.5,
@@ -1624,11 +1520,13 @@ func FuzzDecodeAIChannel(f *testing.F) {
 	}
 	{
 		seed := v4.AIChannel{Variant: v4.AITempBuiltinChannel{
-			Key:      "test_1",
-			Name:     "test_2",
-			Disabled: true,
-			Channel:  channel.Key(5),
-			Device:   new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"))),
+			Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+			Raw:      new(scale.RawReadings{Channel: channel.Key(4)}),
+			Key:      "test_4",
+			Name:     "test_5",
+			Disabled: false,
+			Channel:  channel.Key(8),
+			Device:   new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 			Units:    v4.TemperatureUnits("DegC"),
 		}}
 		w := orc.NewWriter(0)
@@ -1652,47 +1550,12 @@ func FuzzDecodeAIChannel(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v4.AIChannel{Variant: v4.AITorqueBridgeTableChannel{
-			BaseAIChannel:     fullyPopulatedBaseAIChannel,
-			MinMaxVal:         fullyPopulatedMinMaxVal,
-			Bridge:            fullyPopulatedBridge,
-			VoltageExcitation: fullyPopulatedVoltageExcitation,
-			Table:             fullyPopulatedTable,
-			CustomScale:       fullyPopulatedCustomScale,
-			Units:             v4.TorqueUnits("NewtonMeters"),
-			PhysicalUnits:     v4.TorqueUnits("NewtonMeters"),
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v4.AIChannel{Variant: v4.AITorqueBridgeTwoPointLinChannel{
-			BaseAIChannel:     fullyPopulatedBaseAIChannel,
-			MinMaxVal:         fullyPopulatedMinMaxVal,
-			Bridge:            fullyPopulatedBridge,
-			VoltageExcitation: fullyPopulatedVoltageExcitation,
-			TwoPointLin:       fullyPopulatedTwoPointLin,
-			CustomScale:       fullyPopulatedCustomScale,
-			Units:             v4.TorqueUnits("NewtonMeters"),
-			PhysicalUnits:     v4.TorqueUnits("NewtonMeters"),
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
 		seed := v4.AIChannel{Variant: v4.AIVelocityIEPEChannel{
 			BaseAIChannel:     fullyPopulatedBaseAIChannel,
 			MinMaxVal:         fullyPopulatedMinMaxVal,
 			Terminal:          fullyPopulatedTerminal,
 			Sensitivity:       fullyPopulatedSensitivity,
 			CurrentExcitation: fullyPopulatedCurrentExcitation,
-			CustomScale:       fullyPopulatedCustomScale,
 			Units:             v4.VelocityUnits("MetersPerSecond"),
 			SensitivityUnits:  v4.VelocitySensitivityUnits("MillivoltsPerMillimeterPerSecond"),
 		}}
@@ -1709,7 +1572,6 @@ func FuzzDecodeAIChannel(f *testing.F) {
 			Terminal:           fullyPopulatedTerminal,
 			Sensitivity:        fullyPopulatedSensitivity,
 			VoltageExcitation:  fullyPopulatedVoltageExcitation,
-			CustomScale:        fullyPopulatedCustomScale,
 			Units:              v4.AccelUnits("g"),
 			SensitivityUnits:   v4.AccelSensitivityUnits("mVoltsPerG"),
 			ScaledByExcitation: true,
@@ -1726,7 +1588,6 @@ func FuzzDecodeAIChannel(f *testing.F) {
 			MinMaxVal:        fullyPopulatedMinMaxVal,
 			Terminal:         fullyPopulatedTerminal,
 			Sensitivity:      fullyPopulatedSensitivity,
-			CustomScale:      fullyPopulatedCustomScale,
 			Units:            v4.AccelUnits("g"),
 			SensitivityUnits: v4.AccelChargeSensitivityUnits("PicoCoulombsPerG"),
 		}}
@@ -1741,7 +1602,6 @@ func FuzzDecodeAIChannel(f *testing.F) {
 			BaseAIChannel: fullyPopulatedBaseAIChannel,
 			MinMaxVal:     fullyPopulatedMinMaxVal,
 			Terminal:      fullyPopulatedTerminal,
-			CustomScale:   fullyPopulatedCustomScale,
 			Units:         v4.ChargeUnits("Coulombs"),
 		}}
 		w := orc.NewWriter(0)
@@ -1755,26 +1615,8 @@ func FuzzDecodeAIChannel(f *testing.F) {
 			BaseAIChannel:       fullyPopulatedBaseAIChannel,
 			MinMaxVal:           fullyPopulatedMinMaxVal,
 			Terminal:            fullyPopulatedTerminal,
-			CustomScale:         fullyPopulatedCustomScale,
 			ShuntResistorLoc:    v4.ShuntResistorLocation("Default"),
 			ExtShuntResistorVal: 2.5,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v4.AIChannel{Variant: v4.AIForceBridgePolynomialChannel{
-			BaseAIChannel:     fullyPopulatedBaseAIChannel,
-			MinMaxVal:         fullyPopulatedMinMaxVal,
-			Bridge:            fullyPopulatedBridge,
-			VoltageExcitation: fullyPopulatedVoltageExcitation,
-			BridgePolynomial:  fullyPopulatedBridgePolynomial,
-			CustomScale:       fullyPopulatedCustomScale,
-			Units:             v4.ForceUnits("Newtons"),
-			PhysicalUnits:     v4.ForceUnits("Newtons"),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1786,26 +1628,8 @@ func FuzzDecodeAIChannel(f *testing.F) {
 		seed := v4.AIChannel{Variant: v4.AIFreqVoltageChannel{
 			BaseAIChannel:  fullyPopulatedBaseAIChannel,
 			MinMaxVal:      fullyPopulatedMinMaxVal,
-			CustomScale:    fullyPopulatedCustomScale,
 			ThresholdLevel: 1.5,
 			Hysteresis:     2.5,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v4.AIChannel{Variant: v4.AIPressureBridgePolynomialChannel{
-			BaseAIChannel:     fullyPopulatedBaseAIChannel,
-			MinMaxVal:         fullyPopulatedMinMaxVal,
-			Bridge:            fullyPopulatedBridge,
-			VoltageExcitation: fullyPopulatedVoltageExcitation,
-			BridgePolynomial:  fullyPopulatedBridgePolynomial,
-			CustomScale:       fullyPopulatedCustomScale,
-			Units:             v4.PressureUnits("PoundsPerSquareInch"),
-			PhysicalUnits:     v4.PressureUnits("PoundsPerSquareInch"),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1849,28 +1673,10 @@ func FuzzDecodeAIChannel(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v4.AIChannel{Variant: v4.AITorqueBridgePolynomialChannel{
-			BaseAIChannel:     fullyPopulatedBaseAIChannel,
-			MinMaxVal:         fullyPopulatedMinMaxVal,
-			Bridge:            fullyPopulatedBridge,
-			VoltageExcitation: fullyPopulatedVoltageExcitation,
-			BridgePolynomial:  fullyPopulatedBridgePolynomial,
-			CustomScale:       fullyPopulatedCustomScale,
-			Units:             v4.TorqueUnits("NewtonMeters"),
-			PhysicalUnits:     v4.TorqueUnits("NewtonMeters"),
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
 		seed := v4.AIChannel{Variant: v4.AIVoltageRMSChannel{
 			BaseAIChannel: fullyPopulatedBaseAIChannel,
 			MinMaxVal:     fullyPopulatedMinMaxVal,
 			Terminal:      fullyPopulatedTerminal,
-			CustomScale:   fullyPopulatedCustomScale,
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1884,7 +1690,6 @@ func FuzzDecodeAIChannel(f *testing.F) {
 			MinMaxVal:          fullyPopulatedMinMaxVal,
 			Terminal:           fullyPopulatedTerminal,
 			VoltageExcitation:  fullyPopulatedVoltageExcitation,
-			CustomScale:        fullyPopulatedCustomScale,
 			BridgeConfig:       v4.BridgeConfig("FullBridge"),
 			ScaledByExcitation: false,
 		}}
@@ -1921,7 +1726,6 @@ func FuzzDecodeAOChannel(f *testing.F) {
 		seed := v4.AOChannel{Variant: v4.AOCurrentChannel{
 			BaseAOChannel:      fullyPopulatedBaseAOChannel,
 			MinMaxVal:          fullyPopulatedMinMaxVal,
-			CustomScale:        fullyPopulatedCustomScale,
 			CommandedAOChannel: fullyPopulatedCommandedAOChannel,
 		}}
 		w := orc.NewWriter(0)
@@ -1948,7 +1752,6 @@ func FuzzDecodeAOChannel(f *testing.F) {
 		seed := v4.AOChannel{Variant: v4.AOVoltageChannel{
 			BaseAOChannel:      fullyPopulatedBaseAOChannel,
 			MinMaxVal:          fullyPopulatedMinMaxVal,
-			CustomScale:        fullyPopulatedCustomScale,
 			CommandedAOChannel: fullyPopulatedCommandedAOChannel,
 		}}
 		w := orc.NewWriter(0)
@@ -1992,7 +1795,6 @@ func FuzzDecodeAnalogReadConfig(f *testing.F) {
 					BaseAIChannel: fullyPopulatedBaseAIChannel,
 					MinMaxVal:     fullyPopulatedMinMaxVal,
 					Terminal:      fullyPopulatedTerminal,
-					CustomScale:   fullyPopulatedCustomScale,
 				}},
 			},
 		}
@@ -2066,7 +1868,6 @@ func FuzzDecodeAnalogWriteConfig(f *testing.F) {
 				{Variant: v4.AOCurrentChannel{
 					BaseAOChannel:      fullyPopulatedBaseAOChannel,
 					MinMaxVal:          fullyPopulatedMinMaxVal,
-					CustomScale:        fullyPopulatedCustomScale,
 					CommandedAOChannel: fullyPopulatedCommandedAOChannel,
 				}},
 			},
@@ -2140,6 +1941,8 @@ func FuzzDecodeBaseAIChannel(f *testing.F) {
 	}
 	{
 		seed := v4.BaseAIChannel{
+			Scale:    nil,
+			Raw:      nil,
 			Key:      "",
 			Name:     "",
 			Disabled: false,
@@ -2230,6 +2033,8 @@ func FuzzDecodeBaseCIChannel(f *testing.F) {
 	}
 	{
 		seed := v4.BaseCIChannel{
+			Scale:    nil,
+			Raw:      nil,
 			Key:      "",
 			Name:     "",
 			Disabled: false,
@@ -2269,7 +2074,6 @@ func FuzzDecodeCIChannel(f *testing.F) {
 	{
 		seed := v4.CIChannel{Variant: v4.CIFrequencyChannel{
 			BaseCIChannel: fullyPopulatedBaseCIChannel,
-			CustomScale:   fullyPopulatedCustomScale,
 			MinMaxVal:     fullyPopulatedMinMaxVal,
 			Units:         v4.CIFreqUnits("Hz"),
 			Edge:          v4.CIEdge("Rising"),
@@ -2301,7 +2105,6 @@ func FuzzDecodeCIChannel(f *testing.F) {
 	{
 		seed := v4.CIChannel{Variant: v4.CIPeriodChannel{
 			BaseCIChannel: fullyPopulatedBaseCIChannel,
-			CustomScale:   fullyPopulatedCustomScale,
 			MinMaxVal:     fullyPopulatedMinMaxVal,
 			Units:         v4.CITimeUnits("Seconds"),
 			StartingEdge:  v4.CIEdge("Rising"),
@@ -2319,7 +2122,6 @@ func FuzzDecodeCIChannel(f *testing.F) {
 	{
 		seed := v4.CIChannel{Variant: v4.CIPulseWidthChannel{
 			BaseCIChannel: fullyPopulatedBaseCIChannel,
-			CustomScale:   fullyPopulatedCustomScale,
 			MinMaxVal:     fullyPopulatedMinMaxVal,
 			Units:         v4.CITimeUnits("Seconds"),
 			StartingEdge:  v4.CIEdge("Rising"),
@@ -2334,7 +2136,6 @@ func FuzzDecodeCIChannel(f *testing.F) {
 	{
 		seed := v4.CIChannel{Variant: v4.CISemiPeriodChannel{
 			BaseCIChannel: fullyPopulatedBaseCIChannel,
-			CustomScale:   fullyPopulatedCustomScale,
 			MinMaxVal:     fullyPopulatedMinMaxVal,
 			Units:         v4.CITimeUnits("Seconds"),
 			Terminal:      "test_2",
@@ -2348,7 +2149,6 @@ func FuzzDecodeCIChannel(f *testing.F) {
 	{
 		seed := v4.CIChannel{Variant: v4.CITwoEdgeSepChannel{
 			BaseCIChannel:  fullyPopulatedBaseCIChannel,
-			CustomScale:    fullyPopulatedCustomScale,
 			MinMaxVal:      fullyPopulatedMinMaxVal,
 			Units:          v4.CITimeUnits("Seconds"),
 			FirstEdge:      v4.CIEdge("Rising"),
@@ -2365,7 +2165,6 @@ func FuzzDecodeCIChannel(f *testing.F) {
 	{
 		seed := v4.CIChannel{Variant: v4.CIVelocityLinearChannel{
 			BaseCIChannel: fullyPopulatedBaseCIChannel,
-			CustomScale:   fullyPopulatedCustomScale,
 			MinMaxVal:     fullyPopulatedMinMaxVal,
 			Units:         v4.CILinearVelocityUnits("m/s"),
 			DecodingType:  v4.CIDecodingType("X1"),
@@ -2382,7 +2181,6 @@ func FuzzDecodeCIChannel(f *testing.F) {
 	{
 		seed := v4.CIChannel{Variant: v4.CIVelocityAngularChannel{
 			BaseCIChannel: fullyPopulatedBaseCIChannel,
-			CustomScale:   fullyPopulatedCustomScale,
 			MinMaxVal:     fullyPopulatedMinMaxVal,
 			Units:         v4.CIAngularVelocityUnits("RPM"),
 			DecodingType:  v4.CIDecodingType("X1"),
@@ -2399,7 +2197,6 @@ func FuzzDecodeCIChannel(f *testing.F) {
 	{
 		seed := v4.CIChannel{Variant: v4.CIPositionLinearChannel{
 			BaseCIChannel: fullyPopulatedBaseCIChannel,
-			CustomScale:   fullyPopulatedCustomScale,
 			ZIndex:        fullyPopulatedZIndex,
 			Units:         v4.CILinearPositionUnits("Meters"),
 			DecodingType:  v4.CIDecodingType("X1"),
@@ -2417,7 +2214,6 @@ func FuzzDecodeCIChannel(f *testing.F) {
 	{
 		seed := v4.CIChannel{Variant: v4.CIPositionAngularChannel{
 			BaseCIChannel: fullyPopulatedBaseCIChannel,
-			CustomScale:   fullyPopulatedCustomScale,
 			ZIndex:        fullyPopulatedZIndex,
 			Units:         v4.CIAngularPositionUnits("Degrees"),
 			DecodingType:  v4.CIDecodingType("X1"),
@@ -2435,7 +2231,6 @@ func FuzzDecodeCIChannel(f *testing.F) {
 	{
 		seed := v4.CIChannel{Variant: v4.CIDutyCycleChannel{
 			BaseCIChannel: fullyPopulatedBaseCIChannel,
-			CustomScale:   fullyPopulatedCustomScale,
 			MinMaxVal:     fullyPopulatedMinMaxVal,
 			ActiveEdge:    v4.CIEdge("Rising"),
 			Terminal:      "test_2",
@@ -2515,6 +2310,51 @@ func FuzzDecodeCJC(f *testing.F) {
 	})
 }
 
+func FuzzDecodeCommandedAOChannel(f *testing.F) {
+	{
+		seed := fullyPopulatedCommandedAOChannel
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v4.CommandedAOChannel{
+			Scale:            nil,
+			CmdChannel:       channel.Key(0),
+			StateChannel:     channel.Key(0),
+			CmdChannelName:   "",
+			StateChannelName: "",
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v4.CommandedAOChannel
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v4.CommandedAOChannel
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
 func FuzzDecodeCounterReadConfig(f *testing.F) {
 	{
 		seed := v4.CounterReadConfig{
@@ -2526,7 +2366,6 @@ func FuzzDecodeCounterReadConfig(f *testing.F) {
 			Channels: []v4.CIChannel{
 				{Variant: v4.CIFrequencyChannel{
 					BaseCIChannel: fullyPopulatedBaseCIChannel,
-					CustomScale:   fullyPopulatedCustomScale,
 					MinMaxVal:     fullyPopulatedMinMaxVal,
 					Units:         v4.CIFreqUnits("Hz"),
 					Edge:          v4.CIEdge("Rising"),
@@ -2896,6 +2735,89 @@ func FuzzDecodeMinMaxVal(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v4.MinMaxVal
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeScaled(f *testing.F) {
+	{
+		seed := v4.Scaled{
+			Scale: new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v4.Scaled{Scale: nil}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v4.Scaled
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v4.Scaled
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeScaledInput(f *testing.F) {
+	{
+		seed := v4.ScaledInput{
+			Scale: new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+			Raw:   new(scale.RawReadings{Channel: channel.Key(4)}),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v4.ScaledInput{Scale: nil, Raw: nil}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v4.ScaledInput
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v4.ScaledInput
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

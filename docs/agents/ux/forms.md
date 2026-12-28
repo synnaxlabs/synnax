@@ -13,9 +13,10 @@
 - Footer: no divider. Cancel, then the primary button, at the trailing edge. The leading
   edge holds only Back, a mode switch ("Create more"), a status summary, or, in a dialog
   that creates an item, a text button that imports the item instead (Import group in New
-  group, Import symbol in the editor of a new symbol). Under a body, the footer lines up
-  with the content edge of the body: a leading summary starts on it, with its
-  description under its message, not centered, and the last button ends on it.
+  group, Import symbol in the editor of a new symbol). A dialog that deletes for good
+  says "This cannot be undone." there. Under a body, the footer lines up with the
+  content edge of the body: a leading summary starts on it, with its description under
+  its message, not centered, and the last button ends on it.
 - A two-pane modal with a bar under its header, such as Add data (`ICD.Picker`), is the
   exception: a gray step 6 divider sits above the bar and above the footer, so the side
   list ends on a line. Its hint sits under each pane title, above the values it
@@ -26,6 +27,41 @@
   (`PlatformDevice.ConnectFrame`), so the modal keeps its size between steps.
 - A confirmation is narrow. Its title names the action and the object ("Delete
   channel"), its body states the result once, and its button is the verb ("Delete").
+
+## Dialogs of cards
+
+A large dialog whose parts work on each other, such as Delete data, Download data, and
+Upload to Sift, puts each part in a card. `Modals.Cards` is its body.
+
+- One card for each question or answer: the channels, the time, what the delete takes.
+  The control of a value and the picture of it share a card, such as the time fields and
+  the timeline. No divider crosses the dialog; a card can hold one under its controls.
+- A card has a 1 px gray step 5 border, the large radius, and the l1 fill. The gaps
+  between the cards are equal, 12 px (2 rem), and the outer cards line up with the
+  header and the footer.
+- The channels stand at the side, over the full height. The rest stacks beside them, and
+  the result comes last, above the button.
+- Below 900 px, the cards stack, and the body scrolls. The footer stays.
+
+## Choosing many channels
+
+`Channel.Chooser` is the list for a dialog or a task that acts on many channels at once,
+such as Delete data, Download data, and a Sift stream task. In a form it is
+`Channel.ChooserField`. A plot, a table cell, or a task field that takes a few channels
+keeps the select.
+
+- The channels sit in their folders, with a checkbox on each line. The first line takes
+  everything shown: "All channels", "12 matches", or "Selected".
+- A folder with some channels chosen shows the minus mark and "2 of 16". Its checkbox
+  takes the rest, and a second click clears them. A click on its line opens it.
+- Enter in the search adds every match to the choice. A pasted list searches for each
+  name and gives the ones with no channel under "Not found". `*` stands for any text.
+- A Shift click takes every line from the last one clicked.
+- The foot shows the count, a button that clears the choice, and "Show selected". A line
+  keeps its place when its check goes, so a wrong click is easy to undo.
+- Chosen channels that are not in the list show as a count at the top, with "Remove".
+- A user who cannot edit sees only the chosen channels, with no checkboxes.
+- A dialog about disk space shows the size of each line and sorts by name or by size.
 
 ## Forms
 
@@ -151,7 +187,8 @@ bound, a log precision, or the line plot X channel.
   frees it, the cell shows the stored value again. A pasted item with such a value saves
   with a free value, and its cell shows the value it repeats, marked.
 - Paste keeps the values that parse. A cell whose text does not parse keeps its value
-  and shows the error until an edit. A first row in which no number or boolean parses is
-  a heading, and paste drops it. A single value pasted into a text cell goes to that
-  cell. Into a checkbox, a custom cell, or a cell whose column has its own reader, it
-  parses like a block. Elsewhere, such as on a select, paste ignores it.
+  and shows the error until an edit. A blank number or boolean cell does not parse. A
+  first row with words in its number or boolean cells, and none that parse, is a
+  heading, and paste drops it. A single value pasted into a text cell goes to that cell.
+  Into a checkbox, a custom cell, or a cell whose column has its own reader, it parses
+  like a block. Elsewhere, such as on a select, paste ignores it.

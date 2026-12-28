@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/read"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/internal/store"
-	"github.com/synnaxlabs/cesium/internal/write"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
@@ -41,7 +40,7 @@ import (
 func DeleteChannels(r *read.Reads, asked []channel.Key) error {
 	asked = lo.Uniq(asked)
 	for {
-		// write.IsClock can read a part, so it runs between the locks, and only for the
+		// read.IsClock can read a part, so it runs between the locks, and only for the
 		// keys that can be hidden clocks. A writer can turn a clock into a data key in
 		// between. The delete then ends it as a clock, which logs the same intent.
 		r.E.Keys.RLock()
@@ -49,7 +48,7 @@ func DeleteChannels(r *read.Reads, asked []channel.Key) error {
 			return r.E.Keys.MayHideClock(key)
 		})
 		r.E.Keys.RUnlock()
-		checked, own := set.New(maybe...), write.ClocksAmong(r.E, maybe)
+		checked, own := set.New(maybe...), read.ClocksAmong(r.E, maybe)
 		r.E.Keys.Lock()
 		if r.E.Keys.Closed.Load() {
 			r.E.Keys.Unlock()
@@ -196,11 +195,8 @@ func RemoveDeleted(ctx context.Context, e *store.Engine) {
 		))
 		return
 	}
-	pending := set.New(snapshot.Intents...)
-	for key := range failed {
-		pending.Remove(key)
-	}
-	users := store.ClockUsers(snapshot)
+	pending := set.New(snapshot.Intents...).Difference(failed)
+	users := store.SnapshotClockUsers(snapshot)
 	kills := lo.GroupBy(
 		snapshot.Kills,
 		func(k state.Kill) channel.Key { return k.Key },

@@ -102,8 +102,8 @@ export const channelToCopy = <C extends Channel>(
   copy?: string,
 ): C | undefined => channels.find(({ key }) => key === copy) ?? channels.at(-1);
 
-// Spread over a duplicated channel to reset its Synnax channel bindings.
-export const READ_CHANNEL_OVERRIDE = { channel: 0, name: "" } as const;
+// Spread over a duplicated channel to reset its Synnax channel bindings. unbindRead
+// resets those of a read channel.
 export const WRITE_CHANNEL_OVERRIDE = {
   cmdChannel: 0,
   stateChannel: 0,
