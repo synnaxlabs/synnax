@@ -39,6 +39,7 @@ import (
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
@@ -268,6 +269,123 @@ var _ = Describe("Service", func() {
 				"labjack_read",
 				"labjack_write",
 				"labjack_scan",
+			))
+		})
+	})
+
+	Describe("Slots", func() {
+		var stand device.Device
+		BeforeEach(func(ctx SpecContext) {
+			stand = dev
+			stand.Key = uuid.Nil()
+			stand.Name = "T7 " + uuid.New().String()
+			stand.Serial = rand.Uint32()
+			stand.Identifier = "stand"
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Devices.NewWriter(tx).Create(ctx, &stand)
+			})).To(Succeed())
+		})
+		slots := func(
+			ctx SpecContext,
+			store config.Store,
+			d device.Device,
+			channels ...any,
+		) ([]config.Slot, error) {
+			GinkgoHelper()
+			key := MustSucceed(tasks.Create(ctx, store, msgpack.EncodedJSON{
+				"device":   d.Key.String(),
+				"channels": channels,
+			}))
+			return store.Slots(ctx, db, key)
+		}
+
+		It("Should return the channel of each input, then its raw readings", func(
+			ctx SpecContext,
+		) {
+			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 1))[0]
+			found := MustSucceed(slots(
+				ctx, svc.Read, stand,
+				map[string]any{
+					"type": "analog", "key": "a", "port": "AIN0",
+					"raw": map[string]any{"channel": 0},
+				},
+				map[string]any{
+					"type": "digital", "key": "b", "port": "DIO4",
+					"name": "valve", "channel": ch, "disabled": true,
+				},
+			))
+			Expect(found).To(HaveLen(3))
+			Expect(found[0].Accepts).To(SatisfyAll(
+				ContainElements(telem.Float32T, telem.Int16T),
+				Not(ContainElement(telem.Uint8T)),
+			))
+			found[0].Accepts = nil
+			Expect(found).To(Equal([]config.Slot{
+				{
+					Name:      "stand_AIN0",
+					DataType:  telem.Float32T,
+					Path:      []string{"channels", "a", "channel"},
+					Position:  []string{"channels", "0", "channel"},
+					Exclusive: true,
+				},
+				{
+					Path:      []string{"channels", "a", "raw", "channel"},
+					Position:  []string{"channels", "0", "raw", "channel"},
+					Exclusive: true,
+					RawOf:     true,
+				},
+				{
+					Name:      "valve",
+					DataType:  telem.Uint8T,
+					Accepts:   []telem.DataType{telem.Uint8T},
+					Path:      []string{"channels", "b", "channel"},
+					Position:  []string{"channels", "1", "channel"},
+					Channel:   ch,
+					Disabled:  true,
+					Exclusive: true,
+				},
+			}))
+		})
+
+		It("Should return the command and the state of each output", func(
+			ctx SpecContext,
+		) {
+			found := MustSucceed(slots(
+				ctx, svc.Write, stand,
+				map[string]any{"type": "digital", "key": "a", "port": "DIO4"},
+				map[string]any{
+					"type": "analog", "key": "b", "port": "DAC0",
+					"cmd_channel_name": "heat", "state_channel_name": "heat_now",
+				},
+			))
+			names := make([]string, len(found))
+			for i, s := range found {
+				names[i] = s.Name
+			}
+			Expect(names).
+				To(Equal([]string{"stand_DIO4_cmd", "stand_DIO4_state", "heat", "heat_now"}))
+			Expect(found[0].Path).To(Equal([]string{"channels", "a", "cmd_channel"}))
+			Expect(found[1].Path).To(Equal([]string{"channels", "a", "state_channel"}))
+			Expect(found[0].Exclusive).To(BeFalse())
+			Expect(found[1].Exclusive).To(BeTrue())
+			Expect(found[0].DataType).To(Equal(telem.Uint8T))
+			Expect(found[2].DataType).To(Equal(telem.Float32T))
+		})
+
+		It("Should refuse a device that has no identifier", func(ctx SpecContext) {
+			for _, store := range []config.Store{svc.Read, svc.Write} {
+				Expect(slots(ctx, store, dev)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("device: configure device")),
+				))
+			}
+		})
+
+		It("Should refuse a config with no device", func(ctx SpecContext) {
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{}))
+			Expect(svc.Read.Slots(ctx, db, key)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("device: choose a device")),
 			))
 		})
 	})
