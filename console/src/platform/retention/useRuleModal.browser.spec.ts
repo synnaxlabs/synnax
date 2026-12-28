@@ -697,7 +697,7 @@ describe("useRuleModal", () => {
     it("should name what the rule does to each stretch of data", async () => {
       const target = await createHistory();
       const now = TimeStamp.now();
-      await createTestRange(client, {
+      const { name } = await createTestRange(client, {
         timeRange: new TimeRange(
           now.sub(TimeSpan.days(95)),
           now.sub(TimeSpan.days(75)),
@@ -708,6 +708,23 @@ describe("useRuleModal", () => {
       expect(await screen.findByText("Will be deleted")).toBeTruthy();
       expect(screen.getByText("Newer than 50 days")).toBeTruthy();
       expect(screen.getByText("Any range, kept forever")).toBeTruthy();
+
+      const surface = await findSurface();
+      const over = (el: HTMLElement, part: number) => {
+        const { left, top, width, height } = el.getBoundingClientRect();
+        fireEvent.pointerMove(surface, {
+          ...POINTER,
+          clientX: left + width * part,
+          clientY: top + height / 2,
+        });
+      };
+      // The card at the pointer says it again, for the range or the bar there.
+      over(screen.getByText(name), 0.5);
+      expect(await screen.findAllByText("Any range, kept forever")).toHaveLength(2);
+      const card = /^Will be deleted: \d+ B$/;
+      for (let part = 0; part < 1 && screen.queryByText(card) == null; part += 0.005)
+        over(surface, part);
+      expect(screen.getByText(card)).toBeTruthy();
     });
 
     it("should say that no data is old enough to delete", async () => {
