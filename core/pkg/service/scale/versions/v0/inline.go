@@ -57,8 +57,8 @@ func (l InlineList) OrNil() *InlineList {
 }
 
 // curveOf returns the curve that gives the same values as old, or nil when old was not
-// finished and so gives none. It puts the points of a table in order of reading, and
-// the two points of a map too, which leaves its line the same.
+// finished and so gives none. It puts the points of a table in order of raw reading,
+// and the two points of a map too, which leaves its line the same.
 func curveOf(old task.Scale) *curve.Curve {
 	var c curve.Curve
 	switch s := old.Variant.(type) {

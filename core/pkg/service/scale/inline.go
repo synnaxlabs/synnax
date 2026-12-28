@@ -30,7 +30,7 @@ type InlineInput struct {
 	// or 0 for none.
 	Channel channel.Key
 	// Unit is the unit of the port, or empty when the config does not say. The record
-	// takes it when its scale names no input unit of its own.
+	// takes it when its scale names no raw unit of its own.
 	Unit string
 	// Use points the input or the output at the scale with key.
 	Use func(key Key)

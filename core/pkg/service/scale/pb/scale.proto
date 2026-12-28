@@ -22,9 +22,9 @@ message ResourceIdList {
   repeated .service.resource.pb.ID values = 1;
 }
 
-// Scale turns the reading of a sensor into a value in its engineering unit. An input
-// holds its key, so one scale serves each input that reads the sensor. It also records
-// the calibration of the sensor.
+// Scale turns the raw reading of a sensor into a scaled value in its engineering unit.
+// An input holds its key, so one scale serves each input that reads the sensor. It also
+// records the calibration of the sensor.
 message Scale {
   reserved 10;
   // key is the key of the scale.
@@ -78,9 +78,9 @@ message Where {
   optional .x.filter.pb.String name = 5;
 }
 
-// RawReadings says where a task saves the readings of an input, before the scale and
-// the tare.
+// RawReadings says where a task saves the raw readings of an input, before the scale
+// and the tare.
 message RawReadings {
-  // channel is the channel that the readings are written to. Zero until it exists.
+  // channel is the channel that the raw readings are written to. Zero until it exists.
   uint32 channel = 1;
 }

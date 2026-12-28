@@ -108,12 +108,12 @@ func inputScaleOf(variant any) (channelScale, bool) {
 	}
 	if custom, ok := customScaleOf(variant); ok {
 		if calibrated {
-			steps = append(steps, conversion(cal.physicalUnits, custom.input))
+			steps = append(steps, conversion(cal.physicalUnits, custom.rawUnit))
 		} else {
-			s.RawUnit = readingUnit(variant, custom.input)
+			s.RawUnit = readingUnit(variant, custom.rawUnit)
 		}
 		steps = append(steps, custom.step)
-		s.ScaledUnit = custom.output
+		s.ScaledUnit = custom.scaledUnit
 	} else if calibrated {
 		steps = append(steps, conversion(cal.physicalUnits, cal.units))
 	}
@@ -154,8 +154,8 @@ func outputScaleOf(variant any) (channelScale, bool) {
 	}
 	steps := []step{custom.step}
 	s := channelScale{
-		RawUnit:    custom.input,
-		ScaledUnit: custom.output,
+		RawUnit:    custom.rawUnit,
+		ScaledUnit: custom.scaledUnit,
 		readings:   readingsOf(steps, limits),
 	}
 	s.Channel, _ = embedded[string](variant, "Key")
@@ -165,9 +165,9 @@ func outputScaleOf(variant any) (channelScale, bool) {
 
 // customScale is the custom scale of a v3 input or output.
 type customScale struct {
-	step          step
-	polynomial    bool
-	input, output string
+	step                step
+	polynomial          bool
+	rawUnit, scaledUnit string
 }
 
 func customScaleOf(variant any) (customScale, bool) {
@@ -178,8 +178,8 @@ func customScaleOf(variant any) (customScale, bool) {
 	switch c := custom.CustomScale.Variant.(type) {
 	case v3.LinearScale:
 		return customScale{
-			step:  newStep(task.LinearScale{Slope: c.Slope, Offset: c.YIntercept}),
-			input: string(c.PreScaledUnits), output: c.ScaledUnits,
+			step:    newStep(task.LinearScale{Slope: c.Slope, Offset: c.YIntercept}),
+			rawUnit: string(c.PreScaledUnits), scaledUnit: c.ScaledUnits,
 		}, true
 	case v3.MapScale:
 		return customScale{
@@ -189,7 +189,7 @@ func customScaleOf(variant any) (customScale, bool) {
 				ScaledMin:    c.ScaledMin,
 				ScaledMax:    c.ScaledMax,
 			}),
-			input: string(c.PreScaledUnits), output: c.ScaledUnits,
+			rawUnit: string(c.PreScaledUnits), scaledUnit: c.ScaledUnits,
 		}, true
 	case v3.TableScale:
 		return customScale{
@@ -197,13 +197,13 @@ func customScaleOf(variant any) (customScale, bool) {
 				PreScaledVals: c.PreScaledVals,
 				ScaledVals:    c.ScaledVals,
 			}),
-			input: string(c.PreScaledUnits), output: c.ScaledUnits,
+			rawUnit: string(c.PreScaledUnits), scaledUnit: c.ScaledUnits,
 		}, true
 	case v3.PolynomialScale:
 		return customScale{
 			step:       newPolynomialStep(c.ForwardCoeffs, c.ReverseCoeffs),
 			polynomial: true,
-			input:      string(c.PreScaledUnits), output: c.ScaledUnits,
+			rawUnit:    string(c.PreScaledUnits), scaledUnit: c.ScaledUnits,
 		}, true
 	}
 	return customScale{}, false

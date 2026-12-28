@@ -79,9 +79,9 @@ func (x *ResourceIdList) GetValues() []*pb.ID {
 	return nil
 }
 
-// Scale turns the reading of a sensor into a value in its engineering unit. An input
-// holds its key, so one scale serves each input that reads the sensor. It also records
-// the calibration of the sensor.
+// Scale turns the raw reading of a sensor into a scaled value in its engineering unit.
+// An input holds its key, so one scale serves each input that reads the sensor. It also
+// records the calibration of the sensor.
 type Scale struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// key is the key of the scale.
@@ -426,11 +426,11 @@ func (x *Where) GetName() *pb2.String {
 	return nil
 }
 
-// RawReadings says where a task saves the readings of an input, before the scale and
-// the tare.
+// RawReadings says where a task saves the raw readings of an input, before the scale
+// and the tare.
 type RawReadings struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// channel is the channel that the readings are written to. Zero until it exists.
+	// channel is the channel that the raw readings are written to. Zero until it exists.
 	Channel       uint32 `protobuf:"varint,1,opt,name=channel,proto3" json:"channel,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

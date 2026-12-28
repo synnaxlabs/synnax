@@ -36,11 +36,11 @@ export interface NextScale {
  */
 const nextValue = (
   { curve: c, unit }: NextScale,
-  raw: number,
+  reading: number,
   value: number,
   tare: number,
 ): string | undefined => {
-  const next = c == null ? raw : curve.evaluate(c, raw);
+  const next = c == null ? reading : curve.evaluate(c, reading);
   const scaled = value + tare;
   // The difference of two equal values that are not finite is NaN.
   if (Object.is(next, scaled) || Math.abs(next - scaled) <= 10 ** -digitsOf(next))
@@ -68,8 +68,8 @@ export interface LiveValueProps {
 
 /**
  * The newest value of a channel, with its unit. Nothing until the channel has one. With
- * raw readings, it starts at the raw one, as "0.5509 V → 6.2 psi", and says what a
- * deploy makes of the same reading.
+ * raw readings, it starts at the newest one, as "0.5509 V → 6.2 psi", and says what a
+ * deploy makes of it.
  */
 export const LiveValue = ({
   channel,

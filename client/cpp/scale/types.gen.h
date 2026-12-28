@@ -55,11 +55,11 @@ constexpr const char *ORDER_FIELD_NAME = "name";
 
 using Key = x::uuid::UUID;
 
-/// @brief RawReadings says where a task saves the readings of an input, before the
+/// @brief RawReadings says where a task saves the raw readings of an input, before the
 /// scale and the tare.
 struct RawReadings {
-    /// @brief channel is the channel that the readings are written to. Zero until it
-    /// exists.
+    /// @brief channel is the channel that the raw readings are written to. Zero until
+    /// it exists.
     ::synnax::channel::Key channel = ::synnax::channel::Key(0);
 
     static RawReadings parse(x::json::Parser parser);
@@ -72,9 +72,9 @@ struct RawReadings {
     from_proto(const ::service::scale::pb::RawReadings &pb);
 };
 
-/// @brief Scale turns the reading of a sensor into a value in its engineering unit. An
-/// input holds its key, so one scale serves each input that reads the sensor. It also
-/// records the calibration of the sensor.
+/// @brief Scale turns the raw reading of a sensor into a scaled value in its
+/// engineering unit. An input holds its key, so one scale serves each input that reads
+/// the sensor. It also records the calibration of the sensor.
 struct Scale {
     /// @brief key is the key of the scale.
     Key key;

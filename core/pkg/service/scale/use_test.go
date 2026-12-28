@@ -61,9 +61,9 @@ var _ = Describe("Use", func() {
 				}
 			},
 			Entry("the slope", 125, true, "curve", "slope"),
-			Entry("the input unit", "mV", true, "raw_unit"),
+			Entry("the raw unit", "mV", true, "raw_unit"),
 			Entry("the name", "PT-105", false, "name"),
-			Entry("the output unit", "bar", false, "scaled_unit"),
+			Entry("the scaled unit", "bar", false, "scaled_unit"),
 			Entry("the serial number", "88213", false, "serial_number"),
 		)
 
@@ -143,8 +143,8 @@ var _ = Describe("Use", func() {
 		)
 
 		DescribeTable("Should compare the units that only a port reads in",
-			func(ctx SpecContext, port, input string, same bool) {
-				sc := scale.Scale{Name: "LC-203", RawUnit: input, Curve: line}
+			func(ctx SpecContext, port, raw string, same bool) {
+				sc := scale.Scale{Name: "LC-203", RawUnit: raw, Curve: line}
 				Expect(createOne(ctx, w, &sc)).To(Succeed())
 				err := svc.CheckUnits(ctx, tx, []scale.Use{
 					{Name: "ai0", Unit: port, Scale: sc.Key},
@@ -166,7 +166,7 @@ var _ = Describe("Use", func() {
 			Entry("a unit and text that names no unit", "mV/V", "counts", true),
 		)
 
-		It("Should pass a scale that does not say its input unit", func(
+		It("Should pass a scale that does not say its raw unit", func(
 			ctx SpecContext,
 		) {
 			open := scale.Scale{Name: "TC-12", Curve: line}

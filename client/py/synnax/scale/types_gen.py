@@ -30,10 +30,12 @@ Key: TypeAlias = UUID
 
 
 class RawReadings(BaseModel):
-    """Says where a task saves the readings of an input, before the scale and the tare.
+    """Says where a task saves the raw readings of an input, before the scale and the
+    tare.
 
     Attributes:
-        channel: Is the channel that the readings are written to. Zero until it exists.
+        channel: Is the channel that the raw readings are written to. Zero until it
+            exists.
     """
 
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
@@ -52,9 +54,9 @@ class Order(BaseModel):
 
 
 class Scale(BaseModel):
-    """Turns the reading of a sensor into a value in its engineering unit. An input
-    holds its key, so one scale serves each input that reads the sensor. It also records
-    the calibration of the sensor.
+    """Turns the raw reading of a sensor into a scaled value in its engineering unit. An
+    input holds its key, so one scale serves each input that reads the sensor. It also
+    records the calibration of the sensor.
 
     Attributes:
         key: Is the key of the scale.

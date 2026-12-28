@@ -109,10 +109,11 @@ class Client:
             created from the keyword arguments.
         :param name: The name of the scale. Each parameter from here to ``project``
             applies only when ``scales`` is omitted.
-        :param curve: The curve that turns a reading into a value, such as
+        :param curve: The curve that turns a raw reading into a scaled value, such as
             ``synnax.curve.map((0.5, 4.5), (0, 500))``.
-        :param raw_unit: The unit of the readings that the scale takes, such as V.
-        :param scaled_unit: The unit of the values that the scale gives, such as psi.
+        :param raw_unit: The unit of the raw readings that the scale takes, such as V.
+        :param scaled_unit: The unit of the scaled values that the scale gives, such as
+            psi.
         :param serial_number: The serial number of the sensor.
         :param calibrated: The day of the last calibration, such as
             ``date(2026, 3, 3)``. A timestamp gives its day in UTC.

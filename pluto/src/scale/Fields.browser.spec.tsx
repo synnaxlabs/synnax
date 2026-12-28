@@ -108,7 +108,7 @@ describe("Scale.InlineFields", () => {
     );
   });
 
-  it("should leave out the unit of the reading, which the input gives", async () => {
+  it("should leave out the raw unit, which the input gives", async () => {
     await renderFields(await createScale());
     expect(screen.queryByLabelText("Raw unit")).toBeNull();
   });

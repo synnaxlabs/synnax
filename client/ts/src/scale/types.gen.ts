@@ -23,14 +23,16 @@ export interface OrderFieldZ extends OrderFieldZSchema {}
 export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
 const rawReadingsZSchema = z.object({
-  /** channel is the channel that the readings are written to. Zero until it exists. */
+  /**
+   * channel is the channel that the raw readings are written to. Zero until it exists.
+   */
   channel: channel.keyZ.default(0),
 });
 type RawReadingsZSchema = typeof rawReadingsZSchema;
 export interface RawReadingsZ extends RawReadingsZSchema {}
 /**
- * RawReadings says where a task saves the readings of an input, before the scale and
- * the tare.
+ * RawReadings says where a task saves the raw readings of an input, before the scale
+ * and the tare.
  */
 export const rawReadingsZ: RawReadingsZ = rawReadingsZSchema;
 export interface RawReadings extends z.infer<typeof rawReadingsZ> {}
@@ -71,9 +73,9 @@ const scaleZSchema = z.object({
 type ScaleZSchema = typeof scaleZSchema;
 export interface ScaleZ extends ScaleZSchema {}
 /**
- * Scale turns the reading of a sensor into a value in its engineering unit. An input
- * holds its key, so one scale serves each input that reads the sensor. It also records
- * the calibration of the sensor.
+ * Scale turns the raw reading of a sensor into a scaled value in its engineering unit.
+ * An input holds its key, so one scale serves each input that reads the sensor. It also
+ * records the calibration of the sensor.
  */
 export const scaleZ: ScaleZ = scaleZSchema;
 export interface Scale extends z.infer<typeof scaleZ> {}

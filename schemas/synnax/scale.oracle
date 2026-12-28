@@ -99,9 +99,9 @@ Scale struct {
 
     @create
     @doc value     """
-        turns the reading of a sensor into a value in its engineering unit. An input
-        holds its key, so one scale serves each input that reads the sensor. It also
-        records the calibration of the sensor.
+        turns the raw reading of a sensor into a scaled value in its engineering unit.
+        An input holds its key, so one scale serves each input that reads the sensor. It
+        also records the calibration of the sensor.
     """
     @go entry
     @go imex       body
@@ -166,7 +166,7 @@ InlineList struct {
 RawReadings struct {
     channel channel.Key = 0 {
         @doc value     """
-            is the channel that the readings are written to. Zero until it exists.
+            is the channel that the raw readings are written to. Zero until it exists.
         """
         @ref direction write
         @ref kind      use
@@ -174,7 +174,8 @@ RawReadings struct {
     }
 
     @doc value  """
-        says where a task saves the readings of an input, before the scale and the tare.
+        says where a task saves the raw readings of an input, before the scale and the
+        tare.
     """
     @go marshal
 }

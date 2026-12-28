@@ -193,7 +193,7 @@ describe("AnalogRead", () => {
     }
   });
 
-  it("should show the range before the scale, in the units of the reading", async () => {
+  it("should show the range before the scale, in the raw unit", async () => {
     const psi = await createScale(client);
     await renderAnalogRead({
       ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),

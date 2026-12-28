@@ -83,7 +83,7 @@ describe("scale.Client", () => {
             ],
           },
         }),
-      ).rejects.toThrow("raw");
+      ).rejects.toThrow("must be greater than the item before it");
     });
 
     it("should create many scales", async () => {

@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package curve defines the curves that turn readings into values, and evaluates them.
+// Package curve defines the curves that turn raw readings into scaled values, and
+// evaluates them.
 package curve
 
 import (
