@@ -29,7 +29,12 @@ import {
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import { DisconnectedError, NotFoundError, ValidationError } from "@/errors";
+import {
+  AccessDeniedError,
+  DisconnectedError,
+  NotFoundError,
+  ValidationError,
+} from "@/errors";
 import type { framer } from "@/framer";
 import type { project } from "@/project";
 import { query } from "@/query";
@@ -295,7 +300,8 @@ export class Task<S extends Schemas = Schemas> {
   /**
    * Sends a command and waits for the reply of the task.
    * @throws once the timeout passes, or with the status of the rack once the Driver
-   * that runs the task goes down, or once the connection to the Core drops.
+   * that runs the task goes down, or once the connection to the Core drops. When that
+   * Driver is starting, it throws the status of the rack and sends nothing.
    */
   async executeCommandSync(
     params: TaskExecuteCommandSyncParams,
@@ -1165,6 +1171,8 @@ export class Client extends query.Retriever<
    * @returns the final status of each command, in the order of the commands.
    * @throws once the timeout passes, or with the status of a rack once the Driver
    * that runs one of the tasks goes down, or once the connection to the Core drops.
+   * When one of those Drivers is starting, it throws the status of its rack and sends
+   * nothing.
    */
   async executeCommandSync<StatusData extends z.ZodType = z.ZodNever>(
     params: ExecuteCommandsSyncParams<StatusData>,
@@ -1173,7 +1181,8 @@ export class Client extends query.Retriever<
   /**
    * Sends a command and waits for the reply of the task.
    * @throws once the timeout passes, or with the status of the rack once the Driver
-   * that runs the task goes down, or once the connection to the Core drops.
+   * that runs the task goes down, or once the connection to the Core drops. When that
+   * Driver is starting, it throws the status of the rack and sends nothing.
    */
   async executeCommandSync<StatusData extends z.ZodType = z.ZodNever>(
     params: ExecuteCommandSyncParams<StatusData>,
@@ -1216,7 +1225,23 @@ export class Client extends query.Retriever<
   // The change stream carries every status, so a wait while it is live opens nothing.
   private readonly openStatuses: StatusOpener = async ({ onStatus, onError }) => {
     const { cache, framer, statuses } = this.cfg;
-    if (!cache.live) return await streamStatuses(framer)({ onStatus, onError });
+    const retrieveOwned = async (owners: resource.ID[]) => {
+      // While the change stream is live, it keeps each status that the cache holds.
+      const held = cache.live ? owners.map((o) => statuses.ownedBy(o)) : [];
+      const cached = held.filter((s) => s != null);
+      if (cached.length === owners.length) return cached;
+      try {
+        return await statuses.retrieveOwned(owners);
+      } catch (e) {
+        // A command needs no read access to statuses, so its reply or timeout decides.
+        if (AccessDeniedError.matches(e)) return cached;
+        throw errors.fromUnknown(e);
+      }
+    };
+    if (!cache.live) {
+      const { close } = await streamStatuses(framer)({ onStatus, onError });
+      return { close, retrieveOwned };
+    }
     // A local status is a stand-in reply of this client, not the Driver's.
     const stopWrites = statuses.onWrite((stat, { local }) => {
       if (!local) onStatus(stat);
@@ -1224,10 +1249,11 @@ export class Client extends query.Retriever<
     const stopDown = cache.onStreamDown(() =>
       onError(new DisconnectedError("The connection to the Core dropped.")),
     );
-    return () => {
+    const close = () => {
       stopWrites();
       stopDown();
     };
+    return { close, retrieveOwned };
   };
 
   // Reads only cached tasks: a fetch would make a command need read access to its task.
@@ -1314,11 +1340,19 @@ interface StatusHandlers {
   onError: (error: Error) => void;
 }
 
+/** The open statuses of a wait. */
+interface OpenStatuses {
+  /** Ends the calls to the handlers. */
+  close: destructor.Destructor;
+  /** Returns the current statuses that the resources own. Absent without a cache. */
+  retrieveOwned?: (owners: resource.ID[]) => Promise<status.Status[]>;
+}
+
 /**
- * Calls the handlers until the returned destructor runs. Once it resolves, each status
- * that the Core writes reaches onStatus, so no reply to a later command is lost.
+ * Calls the handlers until the returned close runs. Once it resolves, each status that
+ * the Core writes reaches onStatus, so no reply to a later command is lost.
  */
-export type StatusOpener = (handlers: StatusHandlers) => Promise<destructor.Destructor>;
+export type StatusOpener = (handlers: StatusHandlers) => Promise<OpenStatuses>;
 
 /** @returns an opener that opens a streamer of statuses for each wait. */
 const streamStatuses =
@@ -1338,10 +1372,11 @@ const streamStatuses =
     read().catch((e: unknown) => {
       if (!closed) onError(errors.fromUnknown(e));
     });
-    return () => {
+    const close = () => {
       closed = true;
       streamer.close();
     };
+    return { close };
   };
 
 interface ExecuteCommandSyncInternalParams<StatusData extends z.ZodType = z.ZodNever>
@@ -1405,10 +1440,9 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
   if (frameClient == null) throw new Error("Task not created");
   // No reply would ever end the wait, and no timeout would start.
   if (commands.length === 0) return [];
+  const rackKeys = racks.filter((r) => primitive.isNonZero(r));
   const rackOwners = new Set(
-    racks
-      .filter((r) => primitive.isNonZero(r))
-      .map((r) => resource.idToString(rack.resourceID(r))),
+    rackKeys.map((r) => resource.idToString(rack.resourceID(r))),
   );
   const cmds = keyCommands(commands);
   const cmdKeys = cmds.map((c) => c.key);
@@ -1417,6 +1451,8 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
     ? parsedTimeout
     : FINAL_STATUS_TIMEOUT;
   const { promise, resolve, reject } = Promise.withResolvers<Status<StatusData>[]>();
+  // The connection can drop before the wait below starts to await the promise.
+  promise.catch(() => {});
   let current: timer.Timer | undefined;
   const timeOutAfter = (span: TimeSpan): void => {
     current?.cancel();
@@ -1462,7 +1498,17 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
     replies.set(state.details.cmd, state);
     if (replies.size === cmdKeys.length) resolve(cmdKeys.map((k) => replies.get(k)!));
   };
-  const close = await openStatuses({ onStatus, onError: reject });
+  const { close, retrieveOwned } = await openStatuses({ onStatus, onError: reject });
+  try {
+    // A Driver that starts loses the command, so the command is not sent.
+    const owners = rackKeys.map((r) => rack.resourceID(r));
+    const held = owners.length > 0 ? await retrieveOwned?.(owners) : undefined;
+    const starting = held?.find(({ variant }) => variant === "loading");
+    if (starting != null) throw status.toError(starting);
+  } catch (e) {
+    close();
+    throw errors.fromUnknown(e);
+  }
   let ended = false;
   // The timeout starts once the write ends, so a slow link does not use it up.
   const written = writeCommands(frameClient, cmds).then(() => {

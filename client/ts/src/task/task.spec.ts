@@ -1922,6 +1922,33 @@ describe("Task", async () => {
         await ended;
       });
 
+      it("should send nothing while the Driver of the task starts", async () => {
+        const r = await sender.racks.create({ name: `starting-${id.create()}` });
+        const t = await r.createTask({
+          name: `starting-${id.create()}`,
+          config: {},
+          type: "pagerduty_alert",
+        });
+        await writer.statuses.set({
+          owner: rack.resourceID(r.key),
+          name: "Rack Status",
+          variant: "loading",
+          message: "Driver is starting",
+          time: TimeStamp.now(),
+          details: { running: false },
+        });
+        if (cache)
+          await expect
+            .poll(() => sender.statuses.ownedBy(rack.resourceID(r.key))?.message)
+            .toBe("Driver is starting");
+        const openWriter = vi.spyOn(sender, "openWriter");
+        onTestFinished(() => openWriter.mockRestore());
+        await expect(
+          t.executeCommandSync({ type: "start", timeout: TimeSpan.milliseconds(300) }),
+        ).rejects.toMatchObject({ message: "Driver is starting" });
+        expect(openWriter).not.toHaveBeenCalled();
+      });
+
       it("should start the timeout once the command write ends", async () => {
         const r = await createRunningRack(sender);
         const t = await r.createTask({
