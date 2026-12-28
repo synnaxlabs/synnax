@@ -665,7 +665,7 @@ func (p *pacer) run(
 		if err = p.failed(); err != nil {
 			return false, err
 		}
-		ok, err = p.move(ctx, req, p.next, send)
+		ok, err = p.move(ctx, req, send)
 	case CommandPrev:
 		if err = p.failed(); err != nil {
 			return false, err
@@ -675,7 +675,7 @@ func (p *pacer) run(
 				return false, err
 			}
 		}
-		ok, err = p.move(ctx, req, p.prev, send)
+		ok, err = p.move(ctx, req, send)
 	case CommandSetBounds:
 		p.bounds, p.positioned, p.pass, p.pending = req.Bounds, false, pass{}, framer.Frame{}
 		p.apart, p.floor, p.late = false, nil, nil
@@ -697,18 +697,20 @@ func (p *pacer) run(
 	return ok, err
 }
 
-// move runs the Next or the Prev req: with step on the pacer, or on the pacer of each
-// requested calculation while each one is at its own position.
+// move runs the Next or the Prev req on the pacer, or on the pacer of each requested
+// calculation while each one is at its own position.
 func (p *pacer) move(
 	ctx context.Context,
 	req Request,
-	step func(context.Context, telem.TimeSpan, func(framer.Frame) error) (bool, error),
 	send func(framer.Frame) error,
 ) (bool, error) {
 	if p.apart && p.own != nil {
 		return p.runOwn(ctx, req, send)
 	}
-	return step(ctx, req.Span, send)
+	if req.Command == CommandPrev {
+		return p.prev(ctx, req.Span, send)
+	}
+	return p.next(ctx, req.Span, send)
 }
 
 // clearErr clears the error of the pacer and of each clock, so that Close does not
