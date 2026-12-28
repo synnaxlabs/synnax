@@ -31,8 +31,10 @@ CATCH_UP_TIMEOUT = 1 * sy.TimeSpan.MINUTE
 # The live data after the outage that must reach the Core too.
 AFTER_SAMPLES = 200
 CHANNEL_COUNT = 20
-# The time after the outage in which a task with CHANNEL_COUNT channels sends live data
-# again. It takes 45 s when the Driver reads the stored samples of each channel alone.
+TEXT_CHANNEL_COUNT = 4
+# The time after the outage in which a task with all these channels sends live data
+# again. It takes 45 s when the Driver reads the stored samples of each channel alone,
+# and more than 70 s when it reads the text channels one sample at a time.
 LIVE_TIMEOUT = 25 * sy.TimeSpan.SECOND
 
 
@@ -147,10 +149,13 @@ class OutageManyChannels(ModbusOutageCase):
             self.core.channels.create(name=name, data_type=sy.DataType.UINT8)
             for name in names
         ]
-        text = self.core.channels.create(
-            name="outage_many_text", data_type=sy.DataType.STRING
-        )
-        names.append(text.name)
+        texts = [
+            self.core.channels.create(
+                name=f"outage_many_text_{i}", data_type=sy.DataType.STRING
+            )
+            for i in range(TEXT_CHANNEL_COUNT)
+        ]
+        names.extend(text.name for text in texts)
         device = self.core.modbus.servers.create(
             ModbusSim.create_server(self.core, self.rack.key)
         )
@@ -170,6 +175,7 @@ class OutageManyChannels(ModbusOutageCase):
                     sy.modbus.InputRegisterStringReadChannel(
                         channel=text.key, address=STRING_START, length=6
                     )
+                    for text in texts
                 ],
             )
         )
