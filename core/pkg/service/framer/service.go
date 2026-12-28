@@ -74,6 +74,9 @@ const (
 	IteratorCommandError           = iterator.CommandError
 	IteratorCommandSetBounds       = iterator.CommandSetBounds
 	IteratorAutoSpan               = iterator.AutoSpan
+	HistoryAdded                   = framer.HistoryAdded
+	HistoryDeleted                 = framer.HistoryDeleted
+	HistoryLost                    = framer.HistoryLost
 	WriterCommandOpen              = writer.CommandOpen
 	WriterCommandWrite             = writer.CommandWrite
 	WriterCommandCommit            = writer.CommandCommit

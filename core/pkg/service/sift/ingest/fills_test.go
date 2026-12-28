@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/ingest"
 	"github.com/synnaxlabs/x/breaker"
@@ -30,118 +31,7 @@ import (
 )
 
 var _ = Describe("Fills", func() {
-	const (
-		a channel.Key = 1
-		b channel.Key = 2
-	)
-
-	fill := func(key channel.Key, start, end int) ingest.Fill {
-		return ingest.Fill{Channel: key, TimeRange: at(start).Range(at(end))}
-	}
-
-	var fills *ingest.Fills
-
-	BeforeEach(func() {
-		fills = ingest.NewFills()
-		fills.Track(channel.Keys{a, b})
-	})
-
-	Describe("Start", func() {
-		It("Should replace every fill with the ones it is given", func() {
-			Expect(fills.Started()).To(BeFalse())
-			fills.Start(at(0))
-			Expect(fills.Started()).To(BeTrue())
-			Expect(fills.Add(fill(a, 1, 2))).To(BeTrue())
-			fills.Start(at(0), fill(b, 5, 6))
-			Expect(fills.All()).To(Equal([]ingest.Fill{fill(b, 5, 6)}))
-		})
-	})
-
-	Describe("Add", func() {
-		It("Should ignore a fill before Start", func() {
-			Expect(fills.Add(fill(a, 1, 2))).To(BeFalse())
-			fills.Start(at(0))
-			Expect(fills.All()).To(BeEmpty())
-		})
-
-		DescribeTable("Should keep what the stream owes",
-			func(added []ingest.Fill, last bool, want ...ingest.Fill) {
-				fills.Start(at(10))
-				var changed bool
-				for _, f := range added {
-					changed = fills.Add(f)
-				}
-				Expect(changed).To(Equal(last))
-				Expect(fills.All()).To(Equal(want))
-			},
-			Entry("each of two spans with a gap",
-				[]ingest.Fill{fill(a, 30, 40), fill(a, 10, 20)}, true,
-				fill(a, 10, 20), fill(a, 30, 40)),
-			Entry("one span for two that touch",
-				[]ingest.Fill{fill(a, 10, 20), fill(a, 20, 30)}, true,
-				fill(a, 10, 30)),
-			Entry("one span for three that overlap",
-				[]ingest.Fill{
-					fill(a, 10, 20), fill(a, 30, 40), fill(a, 15, 35),
-				}, true,
-				fill(a, 10, 40)),
-			Entry("no change for a span inside another",
-				[]ingest.Fill{fill(a, 10, 20), fill(a, 12, 14)}, false,
-				fill(a, 10, 20)),
-			Entry("the same span of two channels",
-				[]ingest.Fill{fill(a, 10, 20), fill(b, 10, 20)}, true,
-				fill(a, 10, 20), fill(b, 10, 20)),
-			Entry("only the part from the start on",
-				[]ingest.Fill{fill(a, 5, 15)}, true,
-				fill(a, 10, 15)),
-		)
-
-		It("Should join the two nearest spans of a channel above 1,000", func() {
-			fills.Start(at(0))
-			Expect(fills.Add(fill(b, 1, 2))).To(BeTrue())
-			want := make([]ingest.Fill, 0, 1001)
-			for i := range 1001 {
-				start := 20 * i
-				if i == 501 {
-					// The gap before this span is 5 s, and every other one 10 s or
-					// more.
-					start -= 5
-				}
-				span := fill(a, start, 20*i+10)
-				Expect(fills.Add(span)).To(BeTrue())
-				if i == 501 {
-					want[500].TimeRange.End = span.TimeRange.End
-				} else {
-					want = append(want, span)
-				}
-			}
-			Expect(want).To(HaveLen(1000))
-			Expect(fills.All()).To(Equal(append(want, fill(b, 1, 2))))
-		})
-
-		DescribeTable("Should ignore what the stream does not owe",
-			func(f ingest.Fill) {
-				fills.Start(at(10))
-				Expect(fills.Add(f)).To(BeFalse())
-				Expect(fills.All()).To(BeEmpty())
-			},
-			Entry("a span before the start", fill(a, 5, 10)),
-			Entry("an empty span", fill(a, 12, 12)),
-			Entry("a channel that is not tracked", fill(9, 10, 20)),
-		)
-	})
-
-	Describe("Track", func() {
-		It("Should drop the fills of the channels that it leaves out", func() {
-			fills.Start(at(0))
-			Expect(fills.Add(fill(a, 3, 4))).To(BeTrue())
-			Expect(fills.Add(fill(b, 3, 4))).To(BeTrue())
-			fills.Track(channel.Keys{b})
-			Expect(fills.All()).To(Equal([]ingest.Fill{fill(b, 3, 4)}))
-			fills.Track(nil)
-			Expect(fills.All()).To(BeEmpty())
-		})
-	})
+	var fills *late.Fills
 
 	Describe("Stream", func() {
 		var (
@@ -151,9 +41,9 @@ var _ = Describe("Fills", func() {
 			mu     sync.Mutex
 			// owed holds the fills at each checkpoint, and kept the fills at each
 			// retry.
-			owed, kept [][]ingest.Fill
+			owed, kept [][]late.Fill
 			// onOwed receives the fills at each checkpoint, unless it is nil.
-			onOwed func([]ingest.Fill)
+			onOwed func([]late.Fill)
 			// interval is the checkpoint interval of the engine.
 			interval telem.TimeSpan
 		)
@@ -166,10 +56,10 @@ var _ = Describe("Fills", func() {
 			))
 			rec, owed, kept, onOwed = &recorder{}, nil, nil, nil
 			interval = 10 * telem.Millisecond
-			fills = ingest.NewFills()
+			fills = late.NewFills()
 			DeferCleanup(framerSvc.OnHistoryChange(
 				func(_ context.Context, c framer.HistoryChange) {
-					fills.Add(ingest.Fill{Channel: c.Key, TimeRange: c.TimeRange})
+					fills.Add(late.Fill{Channel: c.Key, TimeRange: c.TimeRange})
 				},
 			))
 		})
@@ -306,7 +196,7 @@ var _ = Describe("Fills", func() {
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(100.0)})
 				writeLong(ctx, ch, count)
 				failed := false
-				onOwed = func(owed []ingest.Fill) {
+				onOwed = func(owed []late.Fill) {
 					if failed || len(owed) == 0 || owed[0].TimeRange.Start <= at(1) {
 						return
 					}
@@ -539,7 +429,7 @@ var _ = Describe("Fills", func() {
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(100.0)})
 				stream(ctx, ingest.Positions{ch.Key(): at(0), mixed.Key(): at(0)}, ch)
 				fills.Track(channel.Keys{ch.Key(), mixed.Key()})
-				Expect(fills.Add(ingest.Fill{
+				Expect(fills.Add(late.Fill{
 					Channel: mixed.Key(), TimeRange: at(5).Range(at(6)),
 				})).To(BeTrue())
 				Eventually(fills.All).Should(BeEmpty())

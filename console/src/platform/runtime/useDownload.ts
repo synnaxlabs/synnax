@@ -21,8 +21,11 @@ interface WindowWithShowSaveFilePicker extends Window {
 }
 
 export interface DownloadParams {
-  /** The stream to download. */
-  stream: ReadableStream<Uint8Array>;
+  /**
+   * Opens the stream to download, after the user picks a place. A stream that waits for
+   * a save dialog can be cut off.
+   */
+  open: () => Promise<ReadableStream<Uint8Array>>;
   /**
    * The resource name. It titles the save dialog and names the statuses; its sanitized
    * form names the file.
@@ -61,7 +64,7 @@ export const canStreamDownload = (): boolean => getMethod() !== "memory";
 export const useDownload = (): ((params: DownloadParams) => Promise<void>) => {
   const addStatus = Status.useAdder();
   return async ({
-    stream,
+    open,
     name,
     extension,
     onDownloadStart,
@@ -84,40 +87,62 @@ export const useDownload = (): ((params: DownloadParams) => Promise<void>) => {
         description: `Saved to ${location}.`,
       });
     const method = getMethod();
-    if (method === "picker")
+    if (method === "picker") {
+      let fileHandle: FileSystemFileHandle;
       try {
-        const fileHandle = await (
-          window as WindowWithShowSaveFilePicker
-        ).showSaveFilePicker({ suggestedName: nameWithExtension });
-        const writable = await fileHandle.createWritable();
-        addStartStatus(Status.inlineCode(fileHandle.name));
-        await stream.pipeTo(writable);
-        addFinishStatus(Status.inlineCode(fileHandle.name));
-        return;
+        fileHandle = await (window as WindowWithShowSaveFilePicker).showSaveFilePicker({
+          suggestedName: nameWithExtension,
+        });
       } catch (error) {
-        // A rejection before pipeTo starts leaves the response stream open, so cancel
-        // it. After a pipeTo failure, pipeTo has canceled the source and this cancel
-        // rejects.
-        await stream.cancel().catch(console.error);
         if (error instanceof DOMException && error.name === "AbortError") return;
         throw errors.fromUnknown(error);
       }
+      const location = Status.inlineCode(fileHandle.name);
+      let writable: FileSystemWritableFileStream | undefined;
+      try {
+        writable = await fileHandle.createWritable();
+        const stream = await open();
+        addStartStatus(location);
+        await stream.pipeTo(writable);
+      } catch (error) {
+        if (writable != null) await writable.abort().catch(console.error);
+        // The picker made the file, or cleared it, and only a whole download fills it.
+        throw new Error(`${location} is empty, because the download failed`, {
+          cause: error,
+        });
+      }
+      addFinishStatus(location);
+      return;
+    }
     if (method === "tauri") {
       const savePath = await save({
         title: `Download ${name}`,
         defaultPath: nameWithExtension,
         filters: [{ name: extension.toUpperCase(), extensions: [extension] }],
       });
-      if (savePath == null) {
-        await stream.cancel();
-        return;
+      if (savePath == null) return;
+      const location = Status.inlineCode(savePath);
+      const stream = await open();
+      addStartStatus(location);
+      let failure: Error | undefined;
+      try {
+        await writeFile(savePath, stream);
+      } catch (error) {
+        // Tauri rejects with a string, and a status shows only an Error as a cause.
+        failure = errors.fromUnknown(error);
       }
-      addStartStatus(Status.inlineCode(savePath));
-      await writeFile(savePath, stream);
-      addFinishStatus(Status.inlineCode(savePath));
+      if (failure != null) {
+        // The cancel of a stream that failed rejects with the error that ended it.
+        await stream.cancel().catch(() => {});
+        throw new Error(`${location} may be incomplete, because the download failed`, {
+          cause: failure,
+        });
+      }
+      addFinishStatus(location);
       return;
     }
     // The fallback loads the file into memory.
+    const stream = await open();
     addStartStatus("Downloads");
     const blob = await new Response(stream).blob();
     const link = document.createElement("a");
