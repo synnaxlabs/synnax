@@ -482,9 +482,15 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	if err != nil || runCtx.Err() != nil {
 		return err
 	}
-	// The server opens after the router runs, and the closer drains it before the
-	// lifetimes stop, so the streams end after the server drains.
-	b.lifetimes.Go(serviceLife, "router", router.Run, nil)
+	routerLife := b.lifetimes.Go(serviceLife, "router", router.Run, nil)
+	// The framer drops a command sent before the Driver takes commands, and a change
+	// committed before the signals writer opens publishes nothing.
+	if !b.service.AwaitReady(runCtx, b.lifetimes) {
+		return nil
+	}
+	if err = b.listen(routerLife); err != nil || runCtx.Err() != nil {
+		return err
+	}
 	return b.serve(runCtx, c.ready)
 }
 
@@ -732,17 +738,9 @@ func (b *boot) reportRootPassword(password string) error {
 	return err
 }
 
-// serve serves clients until ctx ends or a component fails. It closes ready once
-// clients can connect.
+// serve opens the Driver and closes ready, as clients can then connect. It returns
+// once ctx ends or a component fails.
 func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
-	// The framer drops a command sent before the Driver takes commands, and a change
-	// committed before the signals writer opens publishes nothing.
-	if !b.lifetimes.Await(ctx, b.service.Driver.Ready(), b.service.Signals.Ready()) {
-		return nil
-	}
-	if err := b.listen(); err != nil || ctx.Err() != nil {
-		return err
-	}
 	if err := b.openDriver(ctx); err != nil || ctx.Err() != nil {
 		return err
 	}
@@ -908,9 +906,11 @@ func (b *boot) openAPI() (*http.Router, error) {
 	return r, nil
 }
 
-func (b *boot) listen() error {
+// listen opens the server and runs it on a child of ctx. The server is newer than the
+// router, so it stops and drains before the streams of the router end.
+func (b *boot) listen(ctx context.Context) error {
 	b.cfg.Reporter.Step(installation.StepPort)
-	rootServer, err := server.Serve(server.Config{
+	rootServer, err := server.Open(ctx, server.Config{
 		Branches:        b.branches,
 		Debug:           b.cfg.debug,
 		Listeners:       b.listeners,
@@ -920,7 +920,7 @@ func (b *boot) listen() error {
 	if err != nil {
 		return err
 	}
-	b.closer = append(b.closer, rootServer)
+	b.lifetimes.Go(ctx, "server", rootServer.Run, rootServer.Close)
 	b.addresses = rootServer.Addresses()
 	b.advertised = b.addresses[b.cfg.listeners.AdvertiseIndex()]
 	return nil
