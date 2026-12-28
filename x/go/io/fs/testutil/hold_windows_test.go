@@ -25,9 +25,9 @@ var _ = Describe("HoldAlone", func() {
 		path := filepath.Join(GinkgoT().TempDir(), "file")
 		Expect(os.WriteFile(path, []byte("held"), xfs.UserRW)).To(Succeed())
 		release := testutil.HoldAlone(path)
-		Expect(os.ReadFile(path)).Error().
+		Expect(os.ReadFile(filepath.Clean(path))).Error().
 			To(MatchError(windows.ERROR_SHARING_VIOLATION))
 		release()
-		Expect(os.ReadFile(path)).To(BeEquivalentTo("held"))
+		Expect(os.ReadFile(filepath.Clean(path))).To(BeEquivalentTo("held"))
 	})
 })

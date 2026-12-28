@@ -657,8 +657,12 @@ describe("rack update", () => {
     return core;
   };
 
-  const openUpdate = async (r: rack.Rack): Promise<HTMLElement> =>
+  const openUpdate = async (r: rack.Rack): Promise<void> => {
     await openFromMenu(r, "Update or restart");
+  };
+
+  // Each state draws a new dialog, so a spec reads the one on screen.
+  const dialogText = (): string | null => screen.getByRole("dialog").textContent;
 
   const createTask = async (r: rack.Rack, autoStart: boolean): Promise<task.Task> =>
     await r.createTask({
@@ -680,14 +684,14 @@ describe("rack update", () => {
     await reportTaskRunning(client, again);
     await reportTaskRunning(client, stays, "older");
     const core = answerUpdates({});
-    const dialog = await openUpdate(r);
+    await openUpdate(r);
     expect(await screen.findByText(`Update ${r.name} to v0.64.1`)).toBeTruthy();
-    expect(dialog.textContent).toContain("It has v0.64.0 now.");
+    expect(dialogText()).toContain("It has v0.64.0 now.");
     await waitFor(() => {
-      expect(dialog.textContent).toContain(`${again.name}Starts again`);
-      expect(dialog.textContent).toContain(`${stays.name}Stays stopped`);
+      expect(dialogText()).toContain(`${again.name}Starts again`);
+      expect(dialogText()).toContain(`${stays.name}Stays stopped`);
     });
-    expect(dialog.textContent).not.toContain(stopped.name);
+    expect(dialogText()).not.toContain(stopped.name);
     fireEvent.click(findModalButton("Update and restart"));
     await waitFor(() => expect(core.requests).toHaveLength(1));
     const [request] = core.requests as (rack.update.Request & { key: rack.Key })[];
@@ -713,9 +717,9 @@ describe("rack update", () => {
   ])("should offer only a restart when the Core has $name", async ({ version }) => {
     const r = await createRack();
     answerUpdates({ version });
-    const dialog = await openUpdate(r);
+    await openUpdate(r);
     expect(await screen.findByText(`Restart ${r.name}`)).toBeTruthy();
-    expect(dialog.textContent).not.toContain("Update and restart");
+    expect(dialogText()).not.toContain("Update and restart");
   });
 
   it.each([
@@ -728,9 +732,9 @@ describe("rack update", () => {
   ])("should ask nothing and say: $text", async ({ state, text }) => {
     const r = await createRack();
     answerUpdates(state);
-    const dialog = await openUpdate(r);
+    await openUpdate(r);
     expect(await screen.findByText(text)).toBeTruthy();
-    expect(dialog.textContent).not.toContain("Restart only");
+    expect(dialogText()).not.toContain("Restart only");
   });
 
   it("should ask nothing when it cannot read the tasks of the Driver", async () => {
@@ -739,11 +743,11 @@ describe("rack update", () => {
     answerRoute("/api/v1/task/retrieve", () =>
       Response.json({ type: "validation", data: "no tasks" }, { status: 400 }),
     );
-    const dialog = await openUpdate(r);
+    await openUpdate(r);
     expect(
       await screen.findByText("Failed to read the tasks of the Driver"),
     ).toBeTruthy();
-    expect(dialog.textContent).not.toContain("Update and restart");
+    expect(dialogText()).not.toContain("Update and restart");
   });
 
   it("should follow an update, and name the tasks that do not run after it", async () => {
@@ -766,7 +770,7 @@ describe("rack update", () => {
       tasks: [again.key, stays.key],
     };
     const core = answerUpdates({ requested });
-    const dialog = await openUpdate(r);
+    await openUpdate(r);
     expect(await screen.findByText("Waiting for the Driver to start")).toBeTruthy();
     const working = { ...CHECK, request: requested.key };
     core.state = { ...core.state, check: working };
@@ -789,8 +793,8 @@ describe("rack update", () => {
     };
     await readAgain();
     expect(await screen.findByText("Driver runs v0.64.1")).toBeTruthy();
-    await waitFor(() => expect(dialog.textContent).toContain(stays.name));
-    expect(dialog.textContent).not.toContain(again.name);
+    await waitFor(() => expect(dialogText()).toContain(stays.name));
+    expect(dialogText()).not.toContain(again.name);
   });
 
   it("should show why the last update failed, and offer it again", async () => {

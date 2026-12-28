@@ -30,14 +30,15 @@ var _ = Describe("A file that another program does not share", func() {
 	It("Should be in use until its release", func() {
 		release := HoldAlone(path)
 		inUse := func(err error) bool { return xfs.IsInUse(err) }
-		Expect(os.ReadFile(path)).Error().To(MatchError(inUse, "xfs.IsInUse"))
+		Expect(os.ReadFile(filepath.Clean(path))).Error().
+			To(MatchError(inUse, "xfs.IsInUse"))
 		Expect(os.OpenInRoot(filepath.Dir(path), "file")).Error().To(
 			MatchError(func(err error) bool {
 				return inUse(errors.Wrap(err, "failed to open the file"))
 			}, "xfs.IsInUse"),
 		)
 		release()
-		Expect(os.ReadFile(path)).To(BeEquivalentTo("content"))
+		Expect(os.ReadFile(filepath.Clean(path))).To(BeEquivalentTo("content"))
 	})
 
 	It("Should open after its release", func() {
@@ -48,7 +49,7 @@ var _ = Describe("A file that another program does not share", func() {
 			if calls == 3 {
 				release()
 			}
-			return os.ReadFile(path)
+			return os.ReadFile(filepath.Clean(path))
 		})).To(BeEquivalentTo("content"))
 		Expect(calls).To(Equal(3))
 	})
@@ -56,7 +57,7 @@ var _ = Describe("A file that another program does not share", func() {
 	It("Should return the error when nothing releases it", func() {
 		HoldAlone(path)
 		Expect(xfs.RetryInUse(func() ([]byte, error) {
-			return os.ReadFile(path)
+			return os.ReadFile(filepath.Clean(path))
 		})).Error().To(MatchError(xfs.IsInUse, "xfs.IsInUse"))
 	})
 })
