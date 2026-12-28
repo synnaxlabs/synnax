@@ -31,9 +31,10 @@ struct CreatePayload {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief ConfigurationAttachedPayload reports that a person attached a configuration
-/// to the range. A client reads the range again to get the commits that its user may
-/// see. Emitted by the Core; clients never dispatch it.
+/// @brief ConfigurationAttachedPayload reports that the configuration of the range
+/// changed, or that a create in the same batch left it out. A client reads the range
+/// again to get the commits that its user may see. Emitted by the Core; clients never
+/// dispatch it.
 struct ConfigurationAttachedPayload {
 
     static ConfigurationAttachedPayload parse(x::json::Parser parser);

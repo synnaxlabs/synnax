@@ -28,9 +28,9 @@ class CreatePayload(BaseModel):
 
 
 class ConfigurationAttachedPayload(BaseModel):
-    """Reports that a person attached a configuration to the range. A client reads the
-    range again to get the commits that its user may see. Emitted by the Core; clients
-    never dispatch it.
+    """Reports that the configuration of the range changed, or that a create in the same
+    batch left it out. A client reads the range again to get the commits that its user
+    may see. Emitted by the Core; clients never dispatch it.
     """
 
 
