@@ -829,7 +829,7 @@ describe("rack update", () => {
     answerUpdates({ requested, check: { ...CHECK, request: requested.key } });
     await openUpdate(r);
     expect(await screen.findByText("Waiting to restart the Driver")).toBeTruthy();
-    expect(dialogText()).toContain("It must run for 30 seconds first");
+    expect(dialogText()).toContain("It must run for a minute first");
   });
 
   it("should show why the last update failed, and offer it again", async () => {

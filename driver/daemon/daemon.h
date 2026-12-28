@@ -76,7 +76,8 @@ x::errors::Error clear_update();
 
 /// @brief puts a release file from update_dir in the place of the binary of the
 /// service. The caller checked its signatures. The process then exits with an error, so
-/// its service starts the new binary.
+/// its service starts the new binary. If another task started, it goes on, and a later
+/// call can install again.
 /// @returns NIL when the new binary is in place, update::UNKNOWN_OUTCOME when it can be
 /// in place, or else why the old one still is.
 x::errors::Error

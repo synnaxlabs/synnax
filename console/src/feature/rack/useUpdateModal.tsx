@@ -130,15 +130,15 @@ const progress = (
           variant: "loading",
           message: "Waiting to restart the Driver",
           description:
-            "The Driver started a moment ago. It must run for 30 seconds first, or its " +
+            "The Driver started a moment ago. It must run for a minute first, or its " +
             "service can refuse to start it again. Its tasks run on.",
         }
       : {
           variant: "loading",
           message: `Getting ${Version.format(version)} ready`,
           description:
-            "The Driver downloads and checks the release. It also runs for at least 30 " +
-            "seconds before it restarts. Its tasks run on.",
+            "The Driver downloads and checks the release. If it started less than a " +
+            "minute ago, it then waits before it restarts. Its tasks run on.",
         };
   return { variant: "loading", message: "Waiting for the Driver to start" };
 };

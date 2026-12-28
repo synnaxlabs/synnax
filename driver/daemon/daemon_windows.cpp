@@ -250,10 +250,18 @@ fs::path old_binary_path(const fs::path &binary) {
 
 /// @brief puts release in the place of binary, which can run now.
 x::errors::Error replace_binary(const fs::path &release, const fs::path &binary) {
+    constexpr DWORD flags = MOVEFILE_WRITE_THROUGH;
+    // After an update with no restart, the binary that runs is already at old, so
+    // nothing uses this one. Windows refuses this move while it runs.
+    if (MoveFileExW(
+            release.c_str(),
+            binary.c_str(),
+            flags | MOVEFILE_REPLACE_EXISTING
+        ) != 0)
+        return x::errors::NIL;
     const auto old = old_binary_path(binary);
     if (MoveFileExW(binary.c_str(), old.c_str(), MOVEFILE_REPLACE_EXISTING) == 0)
         return windows_error("failed to move the old binary");
-    constexpr DWORD flags = MOVEFILE_WRITE_THROUGH;
     if (MoveFileExW(release.c_str(), binary.c_str(), flags) != 0) return x::errors::NIL;
     auto err = windows_error("failed to move the new binary");
     if (MoveFileExW(old.c_str(), binary.c_str(), flags) == 0)

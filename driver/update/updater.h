@@ -87,10 +87,11 @@ struct Config {
     /// Core can need long to get it, and the tasks work without it. The time of the
     /// install comes on top.
     x::telem::TimeSpan patience = x::telem::SECOND * 30;
-    /// @brief how long this Updater must run before it does the request of a person. A
-    /// service manager stops a service that starts too often: systemd and the init
-    /// script of NI Linux after 3 starts in 60 s.
-    x::telem::TimeSpan min_uptime = x::telem::SECOND * 30;
+    /// @brief how long this Updater must run before it does the request of a person.
+    /// systemd and the init script of NI Linux refuse a fourth start in 60 s, so after
+    /// this time no earlier start counts. The reset period in daemon_windows.cpp must
+    /// stay below this time plus its first wait.
+    x::telem::TimeSpan min_uptime = x::telem::MINUTE;
 };
 
 /// @brief updates this Driver from a thread of its own: when a person asks the Core for

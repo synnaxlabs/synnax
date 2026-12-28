@@ -256,10 +256,12 @@ that the person agreed to stop. The Core keeps it in memory, and it ends when th
 starts again or does not ask for 30 s, so a request never acts late.
 
 A service manager counts a requested restart as a failure, and systemd and the init
-script refuse a fourth start in 60 s. So the Driver does a request only after it ran for
-30 s. An update at a connect does not repeat, and needs no wait. Windows waits 5, 10,
-then 20 s before a start, and counts again from 5 s when two failures are more than 30 s
-apart. So a requested restart waits 5 s each time, and a crash loop up to 20 s.
+script refuse a fourth start in a minute. So the Driver gets the release ready at once,
+but installs it and restarts only after it ran for a minute. Then no earlier start
+counts. An update at a connect has the same limit after two crashes, but does not wait,
+because that would hold back the tasks at each start of the computer. Windows waits 5,
+10, then 20 s before a start, and counts again from 5 s when two failures are more than
+30 s apart. So a requested restart waits 5 s each time, and a crash loop up to 20 s.
 
 The Driver does these steps in order, and its tasks go on until the last one:
 
@@ -277,7 +279,7 @@ The Driver does these steps in order, and its tasks go on until the last one:
 | NI Linux RT | The Driver, which is root    | The supervisor in the init script     |
 | Windows     | The Driver, as LocalSystem   | The recovery actions of the service   |
 | macOS       | The Driver, which is root    | `KeepAlive` of the launchd service    |
-| `start -s`  | Nobody: no self-update       | The rack status names what to install |
+| By hand     | Nobody: no self-update       | The rack status names what to install |
 
 An update replaces only the binary. A change to a unit, the init script, or the settings
 of the service arrives with the next `install`, so a new binary must work with the older

@@ -8,17 +8,16 @@
 // included in the file licenses/APL.txt.
 
 // Stands in for the Driver in test_driver_service.sh. It installs the real units of the
-// Driver service, and trusts the throwaway keys of driver/update/testdata. Its Core
-// asks for a restart in each check until the service started RESTARTS times.
+// Driver service, and trusts the throwaway keys of driver/update/testdata. When RESTART
+// exists, it crashes in its first starts, and then its Core asks for restarts.
 
 #include <algorithm>
-#include <condition_variable>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
-#include <mutex>
+#include <latch>
 #include <string>
 #include <utility>
 #include <vector>
@@ -41,8 +40,10 @@ const fs::path RELEASE_DIR = "/opt/driver-release";
 const std::string NAME = "synnax-driver-v0.63.0-linux";
 /// @brief the last line is the outcome of the update.
 const fs::path RESULT = "/var/lib/synnax-driver/data/result";
-/// @brief holds how often the service must start. Without it, the Driver updates.
-const fs::path RESTARTS = RELEASE_DIR / "restarts";
+/// @brief makes the Driver test its restarts. Without it, the Driver updates.
+const fs::path RESTART = RELEASE_DIR / "restart";
+constexpr int CRASHES = 2;
+constexpr int RESTARTS = 2;
 /// @brief one line for each start.
 const fs::path STARTS = "/var/lib/synnax-driver/data/starts";
 
@@ -66,8 +67,9 @@ x::errors::Error update() {
     return err;
 }
 
-/// @brief does each restart that the Core asks for, with the real wait before it.
-int restart(const int want) {
+/// @brief crashes CRASHES times, then does the RESTARTS that the Core asks for, with
+/// the real wait before each.
+int restart() {
     std::ofstream(STARTS, std::ios::app) << "start\n";
     std::ifstream f(STARTS);
     const auto starts = std::count(
@@ -75,14 +77,13 @@ int restart(const int want) {
         std::istreambuf_iterator<char>(),
         '\n'
     );
-    if (starts >= want) return EXIT_SUCCESS;
+    if (starts <= CRASHES) return EXIT_FAILURE;
+    if (starts > CRASHES + RESTARTS) return EXIT_SUCCESS;
     const driver::update::Request request{
         .key = x::uuid::create(),
         .version = "0.63.0",
     };
-    std::mutex mu;
-    std::condition_variable stopped;
-    bool stop = false;
+    std::latch restarted{1};
     driver::update::Updater updater({
         .self = {.version = request.version, .updatable = true},
         .check = [&](const driver::update::Check &, x::telem::TimeSpan)
@@ -90,16 +91,9 @@ int restart(const int want) {
             return {{.request = request}, x::errors::NIL};
         },
         .running_tasks = [] { return std::vector<driver::update::RunningTask>{}; },
-        .restart =
-            [&] {
-                const std::lock_guard lock{mu};
-                stop = true;
-                stopped.notify_all();
-            },
+        .restart = [&] { restarted.count_down(); },
     });
-    std::unique_lock lock{mu};
-    stopped.wait(lock, [&] { return stop; });
-    lock.unlock();
+    restarted.wait();
     updater.stop();
     return EXIT_FAILURE;
 }
@@ -134,7 +128,7 @@ int main(const int argc, char **argv) {
     if (command == "internal-update") return report(serve());
     if (command == "internal-start")
         return driver::daemon::run({.callback = [] {
-            if (fs::exists(RESTARTS)) return restart(std::stoi(read(RESTARTS)));
+            if (fs::exists(RESTART)) return restart();
             const auto err = update();
             std::ofstream(RESULT) << (err ? err.data() : "installed") << '\n';
             return EXIT_SUCCESS;

@@ -177,6 +177,17 @@ cc_test(
         "@platforms//os:linux": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
+    deps = ["@googletest//:gtest_main"],
+)
+
+cc_test(
+    name = "supervisor_test",
+    size = "small",
+    srcs = ["supervisor_test.cpp"],
+    target_compatible_with = select({
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
     deps = [
         ":supervisor",
         "@googletest//:gtest_main",

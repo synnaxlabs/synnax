@@ -79,8 +79,9 @@ cmp "$driver" "$binary"
 expect "root still waits for a request" \
     "$(systemctl is-active synnax-driver-update.path)" active
 
-# systemd refuses the fourth start in 60 s, so quick restarts must not reach it.
-echo 6 > "$release/restarts"
+# systemd refuses the fourth start in 60 s. So after two crashes, the Driver must wait
+# before a restart that a person asks for. It starts 5 times, in about 2.5 minutes.
+touch "$release/restart"
 # Forgets the starts above. It fails when systemd has unloaded the unit, and with it
 # the count.
 systemctl reset-failed synnax-driver 2> /dev/null || true
@@ -90,9 +91,9 @@ for _ in $(seq 300); do
     systemctl is-failed --quiet synnax-driver && break
     sleep 1
 done
-expect "the Driver comes back from each restart that a person asks for" \
-    "$(wc -l < "$starts") $(systemctl is-active synnax-driver)" "6 inactive"
-rm "$release/restarts"
+expect "the Driver comes back from two crashes and two restarts" \
+    "$(wc -l < "$starts") $(systemctl is-active synnax-driver)" "5 inactive"
+rm "$release/restart"
 
 printf driver > "$release/$name"
 expect "root installs the release" "$(update)" installed
