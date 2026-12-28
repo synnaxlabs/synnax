@@ -505,6 +505,12 @@ func (l *Layer) Start(ctx context.Context, s *lifetime.Stack) context.Context {
 	return serviceLife
 }
 
+// AwaitReady waits until the services that Start runs on s can take clients. It returns
+// false when ctx ends or a lifetime of s fails first.
+func (l *Layer) AwaitReady(ctx context.Context, s *lifetime.Stack) bool {
+	return s.Await(ctx, l.Driver.Ready(), l.Signals.Ready())
+}
+
 // Run runs the goroutines of the services in the Layer until ctx ends or one of them
 // fails, then waits for all of them to stop and returns the first error. A second Run,
 // or a Run after Close, returns an error.
