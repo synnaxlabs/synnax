@@ -108,13 +108,10 @@ type ViewKey struct {
 	// outside is true for a data key that parts hold and that has no sample in the
 	// bounds. It has no window, so it reads no part.
 	outside bool
-	// A frozen key keeps ch and the use of count, the load of ch, so the files that ch
-	// names stay until the call ends. It reads windows of its parts as a live key does.
+	// A frozen key keeps ch and the use of the load of ch, so the files that ch names
+	// stay until the call ends. It reads windows of its parts as a live key does.
 	frozen bool
-	count  uint64
-	// named reports whether a frozen key holds in clocks every clock that the records
-	// of its parts can name.
-	named  bool
+	// clocks holds every clock that the records of the parts of a frozen key can name.
 	clocks []uint32
 	// fault is the error of a failed part read of the key. The key reads nothing else
 	// until the call ends.
@@ -750,7 +747,7 @@ func (v *LogView) freeze() bool {
 		}
 		froze = true
 		v.live--
-		v.Chs[i].frozen, v.Chs[i].count = true, v.cur
+		v.Chs[i].frozen = true
 		if k.fault == nil {
 			v.hold(i)
 		}
@@ -807,7 +804,6 @@ func (v *LogView) timesFrozen(i int) bool {
 func (v *LogView) hold(i int) {
 	k := &v.Chs[i]
 	if v.isClock(i) || k.ch.Oldest == 0 {
-		k.named, k.fault = true, nil
 		return
 	}
 	clocks, err := v.Shared.E.Ckpt.Cache().Clocks(k.ch)
@@ -815,7 +811,7 @@ func (v *LogView) hold(i int) {
 		k.fault, k.win = err, nil
 		return
 	}
-	k.named, k.clocks = true, clocks
+	k.clocks = clocks
 }
 
 // use adds n uses of count and reports whether the view already held it.
@@ -1037,14 +1033,7 @@ func (c *logCursor) load() {
 
 // at moves the cursor to position pos of ch.
 func (c *logCursor) at(pos int) bool {
-	var (
-		r  state.Range
-		ok bool
-	)
-	if c.ch != nil {
-		r, ok = c.ch.At(pos)
-	}
-	if c.take(r, ok) {
+	if c.take(c.ch.At(pos)) {
 		c.pos = pos
 	}
 	return c.valid
@@ -1065,26 +1054,17 @@ func (c *logCursor) merge() checkpoint.Merge {
 	return checkpoint.Merge{Channel: c.ch, Window: c.win}
 }
 
-// seek moves the cursor to position pos of the load that a seek just made. A seek that
-// finds no range leaves the cursor at pos with no range, so it never offers a range
-// outside its load.
+// seek moves the cursor to position pos of ch, which a seek just loaded. A seek that
+// finds no range leaves the cursor with none, so it never offers a range outside its
+// load.
 func (c *logCursor) seek(pos int) bool {
+	r, ok := c.ch.At(pos)
 	if c.parked {
-		var (
-			r  state.Range
-			ok bool
-		)
-		if c.ch != nil {
-			r, ok = c.ch.At(pos)
-		}
 		c.unpark(r, ok)
 	} else if !c.valid || pos < c.pos-1 || pos > c.pos+1 {
 		c.seeked = true
 	}
-	if !c.at(pos) {
-		c.pos, c.cur = pos, state.Range{}
-	}
-	return c.valid
+	return c.finish(r, ok, pos)
 }
 
 // land moves the cursor to r, which a seek just found with its merge, or to no range
@@ -1095,7 +1075,12 @@ func (c *logCursor) land(r state.Range, ok bool) bool {
 	} else if !c.valid || !ok || !c.beside(r) {
 		c.seeked = true
 	}
-	c.pos = noPosition
+	return c.finish(r, ok, noPosition)
+}
+
+// finish ends a seek at r and pos, or at no range when r is not valid.
+func (c *logCursor) finish(r state.Range, ok bool, pos int) bool {
+	c.pos = pos
 	if !c.take(r, ok) {
 		c.cur = state.Range{}
 	}
@@ -1152,7 +1137,7 @@ func (c *logCursor) SeekLE(_ context.Context, stamp telem.TimeStamp) bool {
 	c.live()
 	c.kept = false
 	if c.load(); c.ch == nil {
-		return c.seek(-1)
+		return c.land(state.Range{}, false)
 	}
 	if c.win != nil {
 		return c.land(c.merge().SeekLE(stamp))
@@ -1165,7 +1150,7 @@ func (c *logCursor) SeekGE(_ context.Context, stamp telem.TimeStamp) bool {
 	c.live()
 	c.kept = false
 	if c.load(); c.ch == nil {
-		return c.seek(0)
+		return c.land(state.Range{}, false)
 	}
 	if c.win != nil {
 		return c.land(c.merge().SeekGE(stamp))
