@@ -26,6 +26,7 @@ import {
   type NextScale,
 } from "@/platform/scale/LiveValue";
 import { OpenInLibrary } from "@/platform/scale/OpenInLibrary";
+import { Tare } from "@/platform/scale/Tare";
 import { Task } from "@/platform/task";
 
 const CLASS = "scale-section";
@@ -167,6 +168,8 @@ export interface SectionProps extends Paths {
   range?: closedBounds.ClosedBounds;
   /** The scale of each channel of the task that has one. */
   scales: scale.Key[];
+  /** The task can tare its float channels. */
+  tareable?: boolean;
   /** Called when the user gives a scale to a channel that had none. */
   onScaled?: () => void;
 }
@@ -186,6 +189,7 @@ export const Section = ({
   unit = "",
   range = DEFAULT_RANGE,
   scales,
+  tareable = false,
   onScaled,
 }: SectionProps): ReactElement => {
   const client = Synnax.use();
@@ -195,6 +199,9 @@ export const Section = ({
   const isRunning = Task.useIsRunning();
   const isPreview = Task.useIsPreview();
   const isDrifted = Task.useDrifted();
+  const tare = Form.useFieldValue(Task.formPath.tares).find(
+    (t) => t.channel === channel,
+  );
   const { data: main } = Channel.useResult(channel === 0 ? null : { key: channel });
   const result = Scale.useResult(
     picked == null ? null : { key: picked, includeUses: true },
@@ -259,7 +266,13 @@ export const Section = ({
         (rawPath == null ? (
           <LiveValue key={stateChannel} {...live} />
         ) : (
-          <LiveInput key={stateChannel} rawPath={rawPath} next={next} {...live} />
+          <LiveInput
+            key={stateChannel}
+            rawPath={rawPath}
+            next={next}
+            tare={tare?.offset}
+            {...live}
+          />
         ))
       }
     >
@@ -287,6 +300,9 @@ export const Section = ({
           scale={current.key}
           autoFocus={current.key === created?.key}
         />
+      )}
+      {tareable && main?.dataType.isFloat === true && (
+        <Tare channel={main.key} tare={tare} unit={units.unit} />
       )}
       {rawPath != null && (
         <RawReadings key={channel} rawPath={rawPath} name={channelName} />

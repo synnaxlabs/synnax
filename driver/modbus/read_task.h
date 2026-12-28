@@ -286,6 +286,10 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 ch.field_err("channel", "another channel in the task reads into it");
                 return;
             }
+            auto &settings = bound_input->second.settings;
+            settings = common::reading_settings(ch.get_json(), this->device_key);
+            settings["swap_bytes"] = this->props.connection.bytes_swapped;
+            settings["swap_words"] = this->props.connection.words_swapped;
             auto *bound = &bindings;
             if (const auto *c = std::get_if<
                     ::synnax::modbus::HoldingRegisterReadChannel>(&parsed)) {
