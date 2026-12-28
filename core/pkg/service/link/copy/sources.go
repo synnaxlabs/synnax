@@ -45,19 +45,18 @@ func itemID(item *Item) resource.ID {
 	}
 	switch i := item.Variant.(type) {
 	case ProjectItem:
-		return project.ResourceID(i.Key)
+		return project.ResourceID(i.Project)
 	case GroupItem:
-		return group.ResourceID(i.Key)
+		return group.ResourceID(i.Group)
 	case ChannelItem:
-		return channel.ResourceID(i.Key)
+		return channel.ResourceID(i.Channel)
 	default:
 		return resource.ID{}
 	}
 }
 
 // goneItems names each item of sources that this Core no longer has. stored holds the
-// key
-// of each channel of the Core.
+// key of each channel of the Core.
 func (c FactoryConfig) goneItems(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -76,18 +75,18 @@ func (c FactoryConfig) goneItems(
 		)
 		switch i := s.Item.Variant.(type) {
 		case ProjectItem:
-			name = "project `" + i.Key.String() + "`"
+			name = "project `" + i.Project.String() + "`"
 			held, err = c.Project.NewRetrieve().
-				Where(project.MatchKeys(i.Key)).
+				Where(project.MatchKeys(i.Project)).
 				Exists(ctx, snap)
 		case GroupItem:
-			name = "folder `" + i.Key.String() + "`"
+			name = "folder `" + i.Group.String() + "`"
 			held, err = c.Group.NewRetrieve().
-				Where(group.MatchKeys(i.Key)).
+				Where(group.MatchKeys(i.Group)).
 				Exists(ctx, snap)
 		case ChannelItem:
-			name = "channel `" + i.Key.String() + "`"
-			held = stored.Contains(i.Key)
+			name = "channel `" + i.Channel.String() + "`"
+			held = stored.Contains(i.Channel)
 		default:
 			continue
 		}

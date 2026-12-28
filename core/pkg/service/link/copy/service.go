@@ -130,7 +130,7 @@ func (s *Service) checkSources(
 		}
 		var g group.Group
 		err := s.cfg.Group.NewRetrieve().
-			Where(group.MatchKeys(folder.Key)).
+			Where(group.MatchKeys(folder.Group)).
 			Entry(&g).
 			Exec(ctx, snap)
 		if errors.Is(err, query.ErrNotFound) {

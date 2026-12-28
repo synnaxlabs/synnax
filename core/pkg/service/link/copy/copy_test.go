@@ -246,7 +246,7 @@ func path(ctx context.Context, c testutil.Core, ch channel.Channel) string {
 }
 
 func item(key channel.Key) *copy.Item {
-	return &copy.Item{Variant: copy.ChannelItem{Key: key}}
+	return &copy.Item{Variant: copy.ChannelItem{Channel: key}}
 }
 
 var _ = Describe("Copy", func() {
@@ -636,7 +636,7 @@ var _ = Describe("Copy", func() {
 			},
 			Entry("a project",
 				func(key project.Key, _ group.Key, _ channel.Key) copy.Item {
-					return copy.Item{Variant: copy.ProjectItem{Key: key}}
+					return copy.Item{Variant: copy.ProjectItem{Project: key}}
 				},
 				func(
 					ctx context.Context,
@@ -649,7 +649,7 @@ var _ = Describe("Copy", func() {
 				}, "project"),
 			Entry("a folder",
 				func(_ project.Key, key group.Key, _ channel.Key) copy.Item {
-					return copy.Item{Variant: copy.GroupItem{Key: key}}
+					return copy.Item{Variant: copy.GroupItem{Group: key}}
 				},
 				func(
 					ctx context.Context,
@@ -696,7 +696,7 @@ var _ = Describe("Copy", func() {
 			}, "sources.1.item: must not be in the sources twice"),
 			Entry("with a folder of racks", func(folder group.Key) []copy.Source {
 				return []copy.Source{{
-					Item:  &copy.Item{Variant: copy.GroupItem{Key: folder}},
+					Item:  &copy.Item{Variant: copy.GroupItem{Group: folder}},
 					Every: 1,
 				}}
 			}, "sources.0.item: must be a folder of channels"),

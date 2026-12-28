@@ -21,7 +21,7 @@ import "schemas/x/telem"
 
 Item union on type {
     project {
-        key project.Key {
+        project project.Key {
             @doc value     "is the key of the project."
             @ref direction read
             @ref kind      use
@@ -31,7 +31,7 @@ Item union on type {
         @doc value "is every channel of a project."
     }
     group {
-        key group.Key {
+        group group.Key {
             @doc value     "is the key of the folder."
             @ref direction read
             @ref kind      use
@@ -41,7 +41,7 @@ Item union on type {
         @doc value "is every channel of a channel folder and of the folders in it."
     }
     channel {
-        key channel.Key {
+        channel channel.Key {
             @doc value     "is the key of the channel."
             @ref direction read
             @ref kind      use
