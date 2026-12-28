@@ -481,6 +481,71 @@ var _ = Describe("Engine", func() {
 		Expect(w.Close()).To(Succeed())
 	})
 
+	It("Should send nothing twice when it starts while samples come", func(
+		ctx SpecContext,
+	) {
+		// A line that is too slow for a loaded computer would send late spans.
+		cfg.MaxLag, cfg.ScanInterval = 5*telem.Second, 6*telem.Second
+		w := open(ctx, svcframer.WriterModePersistStream)
+		write(w, 1)
+		var (
+			written = []int64{1}
+			stopped = make(chan struct{})
+			started = make(chan struct{})
+		)
+		go func() {
+			defer GinkgoRecover()
+			defer close(stopped)
+			for next := int64(2); ; next++ {
+				select {
+				case <-started:
+					return
+				case <-time.After(2 * time.Millisecond):
+					write(w, next)
+					written = append(written, next)
+				}
+			}
+		}()
+		for range 5 {
+			e, stop := start(ctx)
+			Eventually(func() telem.TimeStamp { return e.State().Positions[keys[0]] }).
+				Should(BeNumerically(">", cfg.Positions[keys[0]]))
+			stop()
+			cfg.Positions = e.State().Positions
+		}
+		start(ctx)
+		close(started)
+		Eventually(stopped).Should(BeClosed())
+		arrive(ctx, written...)
+		Expect(line.asked).To(BeZero())
+		Expect(w.Close()).To(Succeed())
+	})
+
+	It("Should send samples that this Core stores in the time of a delete", func(
+		ctx SpecContext,
+	) {
+		e, stop := start(ctx)
+		store(ctx, svcframer.WriterModePersistStream, 10, 11, 12, 13)
+		arrive(ctx, 10, 11, 12, 13)
+		remove := func() {
+			GinkgoHelper()
+			Expect(from.Framer.DeleteTimeRange(
+				ctx, keys, (11 * telem.SecondTS).Range(20*telem.SecondTS),
+			)).To(Succeed())
+		}
+		By("Storing one while the Engine works")
+		remove()
+		store(ctx, svcframer.WriterModePersistStream, 12)
+		arrive(ctx, 10, 12)
+		By("Storing one while the Engine does not work")
+		stop()
+		remove()
+		store(ctx, svcframer.WriterModePersistStream, 11)
+		cfg.Positions = e.State().Positions
+		start(ctx)
+		arrive(ctx, 10, 11)
+	})
+
 	It("Should make a delete of this Core beside its own live writer", func(
 		ctx SpecContext,
 	) {

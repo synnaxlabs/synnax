@@ -12,6 +12,7 @@ package engine
 import (
 	"context"
 	"io"
+	"slices"
 	"time"
 
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -38,6 +39,10 @@ type liveSender struct {
 	// stored holds, for each channel, the end of what this Core stored at the last
 	// scan.
 	stored map[channel.Key]telem.TimeStamp
+	// known holds, for each channel, a time before which every sample is in the late
+	// spans or with the other Core: those from before a scan, and later ones since this
+	// Core reports each sample that it stores before its newest.
+	known map[channel.Key]telem.TimeStamp
 	// dropped holds the last late span of each channel that a slow line left.
 	dropped map[channel.Key]telem.TimeRange
 }
@@ -106,7 +111,7 @@ func (s *liveSender) skipStored() {
 	dropped := s.dropped
 	s.dropped = make(map[channel.Key]telem.TimeRange)
 	s.writer.Skip(s.stored)
-	s.dropped = dropped
+	s.dropped, s.known = dropped, s.stored
 }
 
 // scan reads the end of what this Core stores for each channel.
@@ -169,11 +174,18 @@ func (s *liveSender) deleteThere(ctx, wCtx context.Context) error {
 	if err := s.close(); err != nil {
 		return err
 	}
-	err := s.makeDeletes(ctx)
-	return errors.Combine(err, s.open(wCtx, s.writer.Positions()))
+	positions := s.writer.Positions()
+	err := s.makeDeletes(ctx, positions)
+	return errors.Combine(err, s.open(wCtx, positions))
 }
 
-func (s *liveSender) makeDeletes(ctx context.Context) error {
+// makeDeletes makes the deletes on the other Core. This Core can have stored samples in
+// their time since, and those from before positions would not go out as live ones.
+func (s *liveSender) makeDeletes(
+	ctx context.Context,
+	positions map[channel.Key]telem.TimeStamp,
+) error {
+	s.stored, s.known = nil, nil
 	s.deleting.Store(true)
 	s.parts.Lock()
 	defer s.parts.Unlock()
@@ -183,10 +195,20 @@ func (s *liveSender) makeDeletes(ctx context.Context) error {
 		if !ok {
 			return nil
 		}
-		var there channel.Keys
+		var (
+			there channel.Keys
+			since []late.Fill
+		)
 		for _, key := range d.Channels {
-			if copied, ok := s.copies[key]; ok {
-				there = append(there, copied.Key)
+			copied, ok := s.copies[key]
+			if !ok {
+				continue
+			}
+			there = append(there, copied.Key)
+			tr := d.TimeRange
+			tr.End = min(tr.End, positions[key])
+			if tr.Start < tr.End {
+				since = append(since, late.Fill{Channel: key, TimeRange: tr})
 			}
 		}
 		if len(there) > 0 {
@@ -197,6 +219,7 @@ func (s *liveSender) makeDeletes(ctx context.Context) error {
 			); err != nil {
 				return err
 			}
+			s.owe(since)
 		}
 		s.cfg.Deletes.made(d)
 	}
@@ -204,6 +227,9 @@ func (s *liveSender) makeDeletes(ctx context.Context) error {
 
 // onSkip keeps the spans that the writer left out.
 func (s *liveSender) onSkip(fills []late.Fill) {
+	fills = slices.DeleteFunc(fills, func(f late.Fill) bool {
+		return f.TimeRange.End <= s.known[f.Channel]
+	})
 	for i, f := range fills {
 		last := s.dropped[f.Channel]
 		if gap := f.TimeRange.Start - last.End; gap >= 0 &&
