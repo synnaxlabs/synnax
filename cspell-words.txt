@@ -380,6 +380,7 @@ golines
 gomega
 gomegatypes
 gomod
+gopls
 goprimitives
 goproxy
 gopsutil
