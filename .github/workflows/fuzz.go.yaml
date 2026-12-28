@@ -38,7 +38,7 @@ jobs:
       - name: Cut the targets into shards
         id: matrix
         run: |
-          matrix=$(.github/scripts/fuzz_shards.py)
+          matrix=$(python3 .github/scripts/fuzz_shards.py)
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   fuzz:

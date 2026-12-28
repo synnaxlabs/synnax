@@ -7,8 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-#!/usr/bin/env python3
-
 """Prints the job matrix that fuzzes every Go target of the repo, as JSON.
 
 Each module gets as many shards as its targets need, so new targets add shards instead
