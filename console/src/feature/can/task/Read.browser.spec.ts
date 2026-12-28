@@ -7,19 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { can } from "@synnaxlabs/client";
+import { can, icd } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
-import { assertDefined } from "@synnaxlabs/x/testutil";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { CAN } from "@/feature/can";
 import { createBus, createBusRack } from "@/feature/can/testutil";
-import { expectRefused, typeText } from "@/platform/icd/testutil";
+import { createEntry, expectRefused, typeText } from "@/platform/icd/testutil";
 import {
   awaitEditableForm,
   clickListButton,
+  deployAndAwaitTask,
   findDetailsButton,
   preloadForms,
   renderTaskFormTab,
@@ -69,6 +70,52 @@ const awaitRequest = async () =>
   });
 
 describe("CAN read task form", () => {
+  it("should start after an edit of the bus in the same session", async () => {
+    const { key: rack } = await createBusRack(client);
+    const { key: device } = await createBus(client, rack);
+    const payload = icd.binaryPayloadZ.parse({
+      format: "binary",
+      identifier: { type: "can", id: 0x100 },
+      fields: [
+        icd.unsignedBinaryFieldZ.parse({
+          kind: "unsigned",
+          name: "pressure",
+          bitLength: 8,
+        }),
+      ],
+    });
+    const draft = await client.tasks.create(
+      {
+        name: uniqueName("can_read"),
+        type: CAN.Task.READ_TYPE,
+        config: CAN.Task.READ_SCHEMAS.config.parse({
+          device,
+          entries: [await createEntry(client, payload)],
+        }),
+      },
+      CAN.Task.READ_SCHEMAS,
+    );
+    const { container } = await renderTaskFormTab(CAN.Task.FORMS[CAN.Task.READ_TYPE], {
+      client,
+      taskKey: draft.key,
+    });
+    await awaitEditableForm();
+    await client.can.buses.dispatch(
+      device,
+      can.bus.set({ path: ["name"], value: uniqueName("can_bus") }),
+    );
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      CAN.Task.READ_SCHEMAS,
+    );
+    const { channel } = config.entries[0].messages[0].bindings[0];
+    await expect(client.channels.retrieve(channel)).resolves.toMatchObject({
+      key: channel,
+    });
+  });
+
   it("should make a request from a typed CAN ID and bytes", async () => {
     await addEntry();
     await typeText(/^Add request bytes/, "7df#02 01 0D");

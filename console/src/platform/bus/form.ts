@@ -78,12 +78,14 @@ export const createForm = <D extends FormDevice, C extends ConfigZ>({
   });
   const onConfigure: Task.OnConfigure<C> = async (client, config, _, key) => {
     if (config.device == null) throw new Error("Device is required");
-    const holder = await channels.retrieve(client, config.device);
-    // A deploy that fails partway keeps the channels it made for the next one.
-    const before = deep.copy({ read: holder.read, write: holder.write });
+    const stored = await channels.retrieve(client, config.device);
+    const before = { read: stored.read, write: stored.write };
+    // The client can freeze its record, and configure writes new channels into holder.
+    const holder = deep.copy(stored);
     try {
       await configure(client, config, holder, key);
     } finally {
+      // A deploy that fails partway keeps the channels it made for the next one.
       await channels.store(client, holder, before);
     }
     return [config, holder.rack];
