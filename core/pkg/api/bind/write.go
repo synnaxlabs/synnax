@@ -309,6 +309,30 @@ func WriteUnchecked[RQ, RS freighter.Payload](
 	}
 }
 
+// WriteUncheckedPrepared returns a handler that runs prepare outside any transaction,
+// then runs apply with what prepare returns, as WriteUnchecked runs it. An error from
+// prepare returns before the transaction opens. Both prepare and apply check their own
+// access.
+func WriteUncheckedPrepared[RQ, RS freighter.Payload, P any](
+	db *gorp.DB,
+	prepare func(context.Context, RQ) (P, error),
+	apply func(context.Context, gorp.Tx, RQ, P) (RS, error),
+) freighter.UnaryHandler[RQ, RS] {
+	return func(ctx context.Context, req RQ) (RS, error) {
+		prepared, err := prepare(ctx, req)
+		if err != nil {
+			var zero RS
+			return zero, err
+		}
+		return WriteUnchecked(
+			db,
+			func(ctx context.Context, tx gorp.Tx, req RQ) (RS, error) {
+				return apply(ctx, tx, req, prepared)
+			},
+		)(ctx, req)
+	}
+}
+
 // unchanged returns the records that res returns and tx did not change.
 func unchanged[RS any](tx gorp.Tx, res RS) []resource.ID {
 	r, ok := any(res).(Returns)
