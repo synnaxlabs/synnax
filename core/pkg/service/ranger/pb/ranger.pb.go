@@ -109,7 +109,10 @@ type Range struct {
 	Labels []string `protobuf:"bytes,6,rep,name=labels,proto3" json:"labels,omitempty"`
 	// parent is the key of the range this range is nested in. Empty for a top-level
 	// range.
-	Parent        *string `protobuf:"bytes,7,opt,name=parent,proto3,oneof" json:"parent,omitempty"`
+	Parent *string `protobuf:"bytes,7,opt,name=parent,proto3,oneof" json:"parent,omitempty"`
+	// origin is the cluster key of the Core that the range was copied from. Absent for a
+	// range that was made on this Core. Only a create sets it.
+	Origin        *string `protobuf:"bytes,9,opt,name=origin,proto3,oneof" json:"origin,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -189,6 +192,13 @@ func (x *Range) GetLabels() []string {
 func (x *Range) GetParent() string {
 	if x != nil && x.Parent != nil {
 		return *x.Parent
+	}
+	return ""
+}
+
+func (x *Range) GetOrigin() string {
+	if x != nil && x.Origin != nil {
+		return *x.Origin
 	}
 	return ""
 }
@@ -628,7 +638,7 @@ var File_core_pkg_service_ranger_pb_ranger_proto protoreflect.FileDescriptor
 
 const file_core_pkg_service_ranger_pb_ranger_proto_rawDesc = "" +
 	"\n" +
-	"'core/pkg/service/ranger/pb/ranger.proto\x12\x11service.ranger.pb\x1a%core/pkg/service/color/pb/color.proto\x1a\x1bx/go/filter/pb/filter.proto\x1a\x19x/go/telem/pb/telem.proto\"\x88\x02\n" +
+	"'core/pkg/service/ranger/pb/ranger.proto\x12\x11service.ranger.pb\x1a%core/pkg/service/color/pb/color.proto\x1a\x1bx/go/filter/pb/filter.proto\x1a\x19x/go/telem/pb/telem.proto\"\xb0\x02\n" +
 	"\x05Range\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12!\n" +
@@ -637,9 +647,11 @@ const file_core_pkg_service_ranger_pb_ranger_proto_rawDesc = "" +
 	"time_range\x18\x04 \x01(\v2\x15.x.telem.pb.TimeRangeR\ttimeRange\x120\n" +
 	"\x05color\x18\x05 \x01(\v2\x15.service.color.pb.RefH\x00R\x05color\x88\x01\x01\x12\x16\n" +
 	"\x06labels\x18\x06 \x03(\tR\x06labels\x12\x1b\n" +
-	"\x06parent\x18\a \x01(\tH\x01R\x06parent\x88\x01\x01B\b\n" +
+	"\x06parent\x18\a \x01(\tH\x01R\x06parent\x88\x01\x01\x12\x1b\n" +
+	"\x06origin\x18\t \x01(\tH\x02R\x06origin\x88\x01\x01B\b\n" +
 	"\x06_colorB\t\n" +
-	"\a_parentJ\x04\b\b\x10\t\"=\n" +
+	"\a_parentB\t\n" +
+	"\a_originJ\x04\b\b\x10\t\"=\n" +
 	"\tWhereList\x120\n" +
 	"\x06values\x18\x01 \x03(\v2\x18.service.ranger.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +

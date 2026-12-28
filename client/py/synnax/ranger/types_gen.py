@@ -226,6 +226,8 @@ class RetrieveRequest(BaseModel):
         order: Sorts the ranges. An absent order returns them in no set order.
         after: Starts the ranges strictly past this position in their order.
         limit: Is the most ranges to return.
+        origin_core: Keeps only the ranges that were copied from one Core, by its
+            cluster key.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -235,6 +237,7 @@ class RetrieveRequest(BaseModel):
     order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
+    origin_core: UUID | None = None
 
 
 class Payload(BaseModel):
@@ -255,6 +258,8 @@ class Payload(BaseModel):
             range.
         configuration: Is the configuration that the range used. Absent until a person
             attaches it.
+        origin: Is the cluster key of the Core that the range was copied from. Absent
+            for a range that was made on this Core. Only a create sets it.
     """
 
     key: Key
@@ -265,6 +270,7 @@ class Payload(BaseModel):
     labels: list[label.Key] = Field(default_factory=list)
     parent: Key | None = None
     configuration: Configuration | None = None
+    origin: Annotated[UUID, AfterValidator(validate.non_nil_uuid)] | None = None
 
     @_override
     def __hash__(self) -> int:

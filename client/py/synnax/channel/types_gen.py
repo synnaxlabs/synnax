@@ -11,13 +11,14 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
+from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 from synnax import group as group_, node, project as project_, resource
 from synnax.resource import ID
-from x import control, filter, telem
+from x import control, filter, telem, validate
 from x.filter import shorthand
 
 Key: TypeAlias = int
@@ -35,6 +36,18 @@ ORDER_FIELD_NAME: Literal["name"] = "name"
 OrderField = Literal["name"]
 
 Name: TypeAlias = str
+
+
+class Origin(BaseModel):
+    """Names the channel on another Core that a channel is a copy of.
+
+    Attributes:
+        core: Is the cluster key of the Core that the channel was copied from.
+        channel: Is the key of the channel on that Core.
+    """
+
+    core: Annotated[UUID, AfterValidator(validate.non_nil_uuid)]
+    channel: Key = Field(gt=0, le=4294967295)
 
 
 class CommandStatePair(BaseModel):
@@ -206,6 +219,8 @@ class RetrieveRequest(BaseModel):
         limit: Is the most channels to return.
         include_uses: Includes the uses of each record.
         include_path: Includes the path of each record.
+        origin_core: Keeps only the channels that were copied from one Core, by its
+            cluster key.
         project: Is the project to read each path of the where in, and each name of a
             strict where: from the top of the project and of the Global tier. An absent
             project reads them in every project. A project that does not exist fails as
@@ -214,8 +229,8 @@ class RetrieveRequest(BaseModel):
             is the channel of that name at the top level, and a missing one fails as not
             found. A strict where holds only key, name, and path matches, at the top
             level or as the branches of one or. A strict retrieve takes no search term,
-            order, cursor, or limit. A name or path at which several projects hold a
-            channel fails.
+            order, cursor, limit, or origin_core. A name or path at which several
+            projects hold a channel fails.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -227,6 +242,7 @@ class RetrieveRequest(BaseModel):
     limit: int | None = Field(default=None, ge=0, le=4294967295)
     include_uses: bool = False
     include_path: bool = False
+    origin_core: UUID | None = None
     project: project_.Key | None = None
     strict: bool = False
 
@@ -260,6 +276,8 @@ class Payload(BaseModel):
         calculated: Is true if a calculation writes the channel, whether or not the
             caller can retrieve the calculation.
         project: Is the project that holds the channel. Absent when global.
+        origin: Is the channel on another Core that this channel is a copy of. Absent
+            for a channel that was made on this Core. Only a create sets it.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
@@ -275,6 +293,7 @@ class Payload(BaseModel):
     description: str = Field(max_length=1024, default="")
     calculated: bool = False
     project: project_.Key | None = None
+    origin: Origin | None = None
 
     @_override
     def __hash__(self) -> int:

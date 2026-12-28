@@ -49,6 +49,9 @@ message Range {
   // parent is the key of the range this range is nested in. Empty for a top-level
   // range.
   optional string parent = 7;
+  // origin is the cluster key of the Core that the range was copied from. Absent for a
+  // range that was made on this Core. Only a create sets it.
+  optional string origin = 9;
 }
 message WhereList {
   repeated Where values = 1;

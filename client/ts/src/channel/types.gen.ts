@@ -41,6 +41,20 @@ type OrderFieldZSchema = typeof orderFieldZSchema;
 export interface OrderFieldZ extends OrderFieldZSchema {}
 export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
+const originZSchema = z.object({
+  /** core is the cluster key of the Core that the channel was copied from. */
+  core: z
+    .uuid()
+    .min(1, "Core is required")
+    .refine((v) => v !== "00000000-0000-0000-0000-000000000000", "Core is required"),
+  /** channel is the key of the channel on that Core. */
+  channel: keyZ.refine((v) => v !== 0, "Channel is required"),
+});
+type OriginZSchema = typeof originZSchema;
+export interface OriginZ extends OriginZSchema {}
+/** Origin names the channel on another Core that a channel is a copy of. */
+export const originZ: OriginZ = originZSchema;
+export interface Origin extends z.infer<typeof originZ> {}
 const commandStatePairZSchema = z.object({
   /** command is the channel that commands the port. */
   command: keyZ.refine((v) => v !== 0, "Command is required"),
@@ -248,6 +262,11 @@ const payloadZSchema = z.object({
   calculation: z.uuid().optional(),
   /** project is the project that holds the channel. Absent when global. */
   project: project.keyZ.optional(),
+  /**
+   * origin is the channel on another Core that this channel is a copy of. Absent for a
+   * channel that was made on this Core. Only a create sets it.
+   */
+  origin: originZ.optional(),
 });
 type PayloadZSchema = typeof payloadZSchema;
 export interface PayloadZ extends PayloadZSchema {}
@@ -270,6 +289,11 @@ const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** includePath includes the path of each record. */
   includePath: z.boolean().optional(),
   /**
+   * originCore keeps only the channels that were copied from one Core, by its cluster
+   * key.
+   */
+  originCore: z.uuid().optional(),
+  /**
    * project is the project to read each path of the where in, and each name of a strict
    * where: from the top of the project and of the Global tier. An absent project reads
    * them in every project. A project that does not exist fails as not found.
@@ -279,8 +303,8 @@ const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
    * strict looks up each key, name, and path of the where as the Core does: a name is
    * the channel of that name at the top level, and a missing one fails as not found. A
    * strict where holds only key, name, and path matches, at the top level or as the
-   * branches of one or. A strict retrieve takes no search term, order, cursor, or
-   * limit. A name or path at which several projects hold a channel fails.
+   * branches of one or. A strict retrieve takes no search term, order, cursor, limit,
+   * or origin_core. A name or path at which several projects hold a channel fails.
    */
   strict: z.boolean().optional(),
 });
