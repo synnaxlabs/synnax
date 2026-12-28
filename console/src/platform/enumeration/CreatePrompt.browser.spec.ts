@@ -104,19 +104,17 @@ describe("Enumeration.CreatePromptProvider", () => {
   });
 
   it("should refuse a name that an enumeration in a project has", async () => {
-    const { key: project } = await client.projects.create({
-      name: `Stand ${id.create()}`,
-    });
+    const project = await client.projects.create({ name: `Stand ${id.create()}` });
     const { name } = await client.enumerations.create({
       name: `Pump ${id.create()}`,
-      project,
+      project: project.key,
     });
     await openPrompt({ name, entries: [] });
     await nameField();
     fireEvent.click(screen.getByRole("button", { name: /^Create/ }));
     expect(
       await screen.findByText(
-        `An enumeration named ${name} already exists in a project`,
+        `An enumeration named ${name} already exists in the project ${project.name}`,
       ),
     ).toBeTruthy();
   });
