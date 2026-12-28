@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import json
 from pathlib import Path
 
 import pytest
@@ -32,6 +33,10 @@ class TestGroup:
             "core": [("./.", "FuzzRoot")],
             "x/go": [("./a", "FuzzA"), ("./b", "FuzzB")],
         }
+
+    def test_skips_a_line_that_is_no_target(self) -> None:
+        """Should ignore a function whose name only starts like a target."""
+        assert fuzz_shards.group(["x/go/a_test.go:func Fuzz()"], ["x/go"]) == {}
 
     def test_refuses_a_target_outside_a_module(self) -> None:
         """Should fail when no module can run a target."""
@@ -87,3 +92,29 @@ class TestFind:
         found = fuzz_shards.find()
         monkeypatch.chdir(Path(__file__).parents[3] / "core")
         assert fuzz_shards.find() == found
+
+
+class TestMain:
+    def test_prints_the_targets_of_each_planned_shard(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Should list every target of the repo once over the planned shards."""
+        fuzz_shards.main(["matrix"])
+        printed = []
+        for row in json.loads(capsys.readouterr().out):
+            args = ["targets", row["module"], str(row["shard"]), str(row["shards"])]
+            fuzz_shards.main(args)
+            printed += [
+                (row["module"], *line.split())
+                for line in capsys.readouterr().out.splitlines()
+            ]
+        assert printed == [
+            (module, *target)
+            for module, found in fuzz_shards.find().items()
+            for target in found
+        ]
+
+    def test_shows_the_usage_for_unknown_arguments(self) -> None:
+        """Should stop with the usage when the arguments fit no command."""
+        with pytest.raises(SystemExit, match=r"Usage: fuzz_shards\.py matrix"):
+            fuzz_shards.main([])
