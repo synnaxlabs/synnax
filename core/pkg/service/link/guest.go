@@ -271,8 +271,7 @@ func (s *Service) guestName(
 
 // openGuest opens a session on the other Core of p. Its errors say that the call was
 // not sent, and never that the session of the person here ended. Other calls can wait
-// for the
-// session, so the end of one call does not end the login.
+// for the session, so the end of one call does not end the login.
 func (s *Service) openGuest(p *peer, scope auth.Scope) (openedSession, error) {
 	ctx, cancel := context.WithTimeout(p.ctx, openTimeout)
 	defer cancel()
