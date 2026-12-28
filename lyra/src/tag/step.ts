@@ -46,8 +46,10 @@ interface Measure {
 const px = (value: string): number => parseFloat(value) || 0;
 
 // An element's border-box width in its own CSS pixels. Unlike a bounding box, it does
-// not change with the page's zoom.
+// not change with the page's zoom. An element with no box, such as one under a hidden
+// parent, keeps its declared width, such as 100%, in its computed style, so it reads 0.
 const cssWidth = (el: Element): number => {
+  if (el.getClientRects().length === 0) return 0;
   const cs = getComputedStyle(el);
   const w = px(cs.width);
   if (cs.boxSizing === "border-box") return w;
@@ -398,6 +400,7 @@ export class Steps {
     unseen.forEach((el) => {
       // A hidden group measures once it shows, and its resize refits it.
       if (cssWidth(el) > 0) this.fits.set(el, fit(el));
+      else this.fits.delete(el);
     });
     changed.forEach((el) => el.removeAttribute(MEASURING));
     unseen.forEach((el) => {

@@ -26,9 +26,7 @@ TEST(Server, RoundTrips) {
     s.rack = 1;
     s.name = "Telemetry feed";
     s.address = x::net::Endpoint{.host = "10.0.0.5", .port = 5020};
-    x::json::Parser parser(s.to_json());
-    const auto parsed = Server::parse(parser);
-    ASSERT_NIL(parser.error());
+    const auto parsed = x::testutil::expect_json_round_trip(s);
     ASSERT_EQ(parsed.key, s.key);
     ASSERT_EQ(parsed.name, "Telemetry feed");
     ASSERT_EQ(parsed.address.host, "10.0.0.5");
@@ -107,9 +105,7 @@ TEST(StatusDetails, RoundTripsConnected) {
         .server = x::uuid::create(),
         .connected = true
     };
-    x::json::Parser parser(details.to_json());
-    const auto parsed = StatusDetails::parse(parser);
-    ASSERT_NIL(parser.error());
+    const auto parsed = x::testutil::expect_json_round_trip(details);
     ASSERT_TRUE(parsed.connected);
     const auto pb = ASSERT_NIL_P(details.to_proto());
     ASSERT_TRUE(pb.connected());

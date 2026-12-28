@@ -59,7 +59,11 @@ var _ = Describe("Server keys", func() {
 		Expect(cfg.Device).To(HaveValue(Equal(typed)))
 		Expect(cfg.Key).To(Equal(old.Key))
 		Expect(cfg.SampleRate).To(Equal(old.SampleRate))
-		Expect(cfg.Channels).To(Equal(old.Channels))
+		Expect(cfg.Channels).To(Equal([]v4.ReadChannel{{
+			Variant: v4.CoilReadChannel{
+				BaseReadChannel: v4.BaseReadChannel{Key: "a", Address: 4, Channel: 9},
+			},
+		}}))
 	})
 
 	It("Should key a write task by its legacy device and keep its fields", func(

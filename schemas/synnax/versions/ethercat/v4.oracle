@@ -9,6 +9,7 @@
 
 import "schemas/synnax/versions/channel/v0"
 import "schemas/synnax/versions/ethercat_slave/v0"
+import "schemas/synnax/versions/scale/v0"
 import "schemas/synnax/versions/task/v2"
 import "schemas/x/versions/telem/v0"
 
@@ -55,10 +56,10 @@ ReadChannel union on type extends BaseReadChannel {
                 values, with the gain and offset that the slave stores for the entry.
             """
         }
-        scale      task.Scale = none {
+        scale      scale.Key?      {
             @doc value """
-                is the scale applied to raw samples after acquisition. A scaled channel
-                writes to a float Synnax channel.
+                is the key of the scale that turns the reading into the value of the
+                channel, if any.
             """
         }
 
@@ -129,6 +130,14 @@ WriteChannel union on type extends BaseWriteChannel {
 }
 
 ReadConfig struct extends v3.ReadConfig {
+    inline scale.InlineList? {
+        @doc value  """
+            holds the scales of a config from before scales were records. A write makes
+            a scale for each, and clears them.
+        """
+        @go marshal omit
+    }
+
     @validate max_samples_per_read 100000000 sample_rate stream_rate channels unless disabled
 }
 

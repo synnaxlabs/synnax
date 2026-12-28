@@ -1,0 +1,107 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/secret/v1"
+import "schemas/synnax/versions/tls/v0"
+
+Key = uuid {
+    @doc value "uniquely identifies a Git remote."
+}
+
+Auth union on type {
+    github_app extends tls.TLS {
+        client_id   string     {
+            @doc value         "is the client ID of the GitHub App."
+            @validate required
+        }
+        private_key secret.Key {
+            @doc value         "is the secret that holds the private key of the App."
+            @validate required
+        }
+
+        @doc value """
+            reads a repository on GitHub or GitHub Enterprise Server as a GitHub App.
+        """
+    }
+    gitlab_token extends tls.TLS {
+        token secret.Key {
+            @doc value         "is the secret that holds the access token."
+            @validate required
+        }
+
+        @doc value """
+            reads a repository on GitLab with an access token. The Core warns before the
+            token expires.
+        """
+    }
+    token extends tls.TLS {
+        username string     {
+            @doc value         "is the user name that goes with the token."
+            @validate required
+        }
+        token    secret.Key {
+            @doc value         "is the secret that holds the token."
+            @validate required
+        }
+
+        @doc value "reads a repository over HTTPS with a user name and a token."
+    }
+    ssh {
+        private_key secret.Key {
+            @doc value         "is the secret that holds the private key."
+            @validate required
+        }
+        host_key    string     {
+            @doc value         """
+                is the public key of the host, as a line of an authorized_keys file. The
+                Core connects to no host with another key.
+            """
+            @validate required
+        }
+
+        @doc value "reads a repository over SSH with a key."
+    }
+
+    @doc value  "is how the Core proves to the host that it may read the repository."
+    @go marshal
+}
+
+Remote struct {
+    key    Key = create {
+        @doc value "uniquely identifies the remote."
+        @key
+    }
+    url    string {
+        @doc value         """
+            is the address of the repository, such as https://github.com/fridge/rig.git
+            or ssh://git@gitlab.com/fridge/rig.git.
+        """
+        @validate pattern  "^(https://(\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9._-]+)(:[0-9]+)?|ssh://[A-Za-z0-9._-]+@(\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9._-]+)(:[0-9]+)?)(/[A-Za-z0-9._~%+-]+)+/?$" "must be https://host/owner/repository.git or ssh://git@host/owner/repository.git. Put a password or a token in a secret."
+        @validate required
+    }
+    branch string = "main" {
+        @doc value "is the branch that the Core follows."
+    }
+    folder string = "" {
+        @doc value """
+            is the folder of the configuration in the repository. Empty for the root.
+        """
+    }
+    auth   Auth   {
+        @doc value "is how the Core proves that it may read the repository."
+    }
+
+    @doc value     """
+        is the Git repository that the Core reads its configuration from.
+    """
+    @go entry      "git_remote"
+    @go marshal
+    @go migrate
+    @resource type "git_remote"
+}

@@ -362,22 +362,18 @@ const COLUMNS: { [E in Encoding]: Column<FieldOf<E>>[] } = {
   ],
 };
 
-const createJSON = (name: string, pointer: string): icd.JSONField => ({
-  key: uuid.create(),
-  name,
-  scale: 1,
-  offset: 0,
-  units: "",
-  type: "float",
-  pointer,
-});
-
 const createBase = (name: string) => ({
   key: uuid.create(),
   name,
   scale: 1,
   offset: 0,
   units: "",
+});
+
+const createJSON = (name: string, pointer: string): icd.JSONField => ({
+  ...createBase(name),
+  type: "float",
+  pointer,
 });
 
 const createBinary = (name: string, startBit: number = 0): icd.BinaryField => ({

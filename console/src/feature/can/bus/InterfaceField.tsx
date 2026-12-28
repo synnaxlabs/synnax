@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { can, rack, Synnax as Client } from "@synnaxlabs/client";
+import type { can, rack, Synnax } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import type { Input } from "@synnaxlabs/lyra/input";
 import { deep } from "@synnaxlabs/x";
@@ -67,7 +67,7 @@ const NO_INTERFACES: can.Interface[] = [];
 
 const FIND_PARAMS = {
   name: "CAN interfaces",
-  list: async (client: Client, key: rack.Key) => await client.can.listInterfaces(key),
+  list: async (client: Synnax, key: rack.Key) => await client.can.listInterfaces(key),
   isEmpty: ({ interfaces, failures }: can.Listing) =>
     interfaces.length + failures.length === 0,
   describeEmpty: (name: string) =>

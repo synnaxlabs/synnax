@@ -27,9 +27,7 @@ TEST(Socket, RoundTrips) {
     s.name = "Telemetry downlink";
     s.local = x::net::BindAddress{.port = 5020};
     s.remote = x::net::Endpoint{.host = "10.0.0.5", .port = 6000};
-    x::json::Parser parser(s.to_json());
-    const auto parsed = Socket::parse(parser);
-    ASSERT_NIL(parser.error());
+    const auto parsed = x::testutil::expect_json_round_trip(s);
     ASSERT_EQ(parsed.key, s.key);
     ASSERT_FALSE(parsed.local.host.has_value());
     ASSERT_EQ(parsed.local.port, std::optional<std::uint16_t>{5020});
