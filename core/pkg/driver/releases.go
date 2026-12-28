@@ -98,7 +98,7 @@ type Releases struct {
 	// ctx ends the downloads when the Releases close.
 	ctx    context.Context
 	cancel context.CancelFunc
-	// downloads lets the requests that wait for one file share one download.
+	// downloads lets the requests that wait for one platform share one download.
 	downloads singleflight.Group
 }
 
@@ -143,8 +143,7 @@ func (r *Releases) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	if err != nil {
-		r.cfg.L.Warn("failed to serve a Driver release",
-			zap.String("file", name), zap.Error(err))
+		r.cfg.L.Warn("failed to serve a Driver release", zap.Error(err))
 		// The route needs no login, so the answer does not show the error.
 		http.Error(w, "The Core could not get this file. Read its log for the cause.",
 			http.StatusBadGateway)
@@ -188,7 +187,7 @@ func (r *Releases) open(name string) (*os.File, error) {
 	}
 	// The requests share a failure too, so a Core with no internet answers all of them
 	// after one attempt.
-	if _, err, _ = r.downloads.Do(file.Name(), func() (any, error) {
+	if _, err, _ = r.downloads.Do(string(file.Platform), func() (any, error) {
 		return nil, r.download(file.Platform)
 	}); err != nil {
 		return nil, err

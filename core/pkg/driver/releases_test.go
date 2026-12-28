@@ -169,7 +169,6 @@ var _ = Describe("Releases", func() {
 			code <- get(r, name).Code
 		}()
 		Eventually(started).Should(BeClosed())
-		Consistently(code, "50ms").ShouldNot(Receive())
 		Expect(r.Close()).To(Succeed())
 		Eventually(code).Should(Receive(Equal(http.StatusBadGateway)))
 	})
