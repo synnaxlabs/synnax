@@ -222,7 +222,7 @@ struct Drops {
     /// of their channels, so it may have dropped them.
     size_t uncontrolled = 0;
     /// @brief replayed frames that the Core refused as not valid, such as frames older
-    /// than ones it holds.
+    /// than ones it holds, and frames that are too large for it.
     size_t refused = 0;
     /// @brief frames that the live writer sent with no confirmed commit when a Core
     /// error ended the writer, which the forwarder cannot send again without a spool.
@@ -813,7 +813,7 @@ class Forwarder {
         add(dropped.failed, "a Core error stopped delivery");
         add(dropped.unspooled, "the Driver could not keep them for the Core");
         add(dropped.uncontrolled, "the task lacked control when it sent them again");
-        add(dropped.refused, "the Core refused them when the Driver sent them again");
+        add(dropped.refused, "the Core refused them");
         add(dropped.unconfirmed, "an error came before the Core confirmed them");
         return description;
     }
@@ -897,7 +897,8 @@ class Forwarder {
             this->show(
                 "The Core refused frames",
                 this->with_drops(
-                    (this->spool == nullptr
+                    (this->spool == nullptr ||
+                             this->refused_err.matches(freighter::RESOURCE_EXHAUSTED)
                          ? std::string("The Driver goes on with newer frames. ")
                          : "The Driver sends each frame again alone, drops and counts "
                            "the ones the Core refuses, and skips the ones at a time "
@@ -3504,9 +3505,9 @@ class Forwarder {
 
     /// @brief drops and counts as refused the largest of the live frames that the Core
     /// has not confirmed, after it refused one of them for its size with err. They are
-    /// the frames sent since the last commit and the op at the front of the queue,
-    /// which the live writer sent last. The largest one is always over the limit, as
-    /// one of them is.
+    /// the frames sent since the last commit and the ones at the front of the queue
+    /// that one send takes. The largest one is always over the limit, as one of them
+    /// is.
     /// @returns false when there is no such frame.
     bool drop_largest(const x::errors::Error &err) {
         const auto bytes_of = [](const Entry &entry) {
@@ -3519,14 +3520,20 @@ class Forwarder {
         {
             std::lock_guard lock(this->mu);
             if (!this->queue.empty()) {
-                auto &entry = this->queue.front();
-                if (const auto bytes = bytes_of(entry); bytes > largest) {
+                const auto n = std::max<size_t>(lacking_run(this->queue), 1);
+                const auto entry = std::ranges::max_element(
+                    this->queue.begin(),
+                    this->queue.begin() + static_cast<std::ptrdiff_t>(n),
+                    {},
+                    bytes_of
+                );
+                if (const auto bytes = bytes_of(*entry); bytes > largest) {
                     dropped = bytes;
-                    this->unqueue(entry);
-                    this->budget->release(entry.bytes);
-                    this->queue.pop_front();
+                    this->unqueue(*entry);
+                    this->budget->release(entry->bytes);
+                    this->queue.erase(entry);
                 } else if (
-                    const auto *run = std::get_if<std::shared_ptr<Spill>>(&entry.op);
+                    const auto *run = std::get_if<std::shared_ptr<Spill>>(&entry->op);
                     // A spill whose thread runs was not sent yet.
                     run != nullptr && !(*run)->thread.joinable()
                 ) {
@@ -3786,7 +3793,7 @@ class Forwarder {
             // A replay sends many frames as one op, and the frames that lack channels
             // go together through a writer of their own, so their time is not the
             // cost of one op. Both commit.
-            const size_t lacking = this->lacking_run();
+            const size_t lacking = lacking_run(this->batch);
             const bool replay = lacking > 0 ||
                                 std::holds_alternative<std::shared_ptr<Spill>>(op);
             const auto start = this->clock();
@@ -3847,15 +3854,15 @@ class Forwarder {
         return x::errors::NIL;
     }
 
-    /// @returns the number of frames at the front of batch that lack the same
+    /// @returns the number of frames at the front of entries that lack the same
     /// channels that the authority filter dropped, up to MAX_UNCONFIRMED_FRAMES. The
     /// live writer opens on all channels, so it cannot send them.
-    [[nodiscard]] size_t lacking_run() const {
-        const auto *first = dropped_of(this->batch.front());
+    [[nodiscard]] static size_t lacking_run(const std::deque<Entry> &entries) {
+        const auto *first = dropped_of(entries.front());
         if (first == nullptr) return 0;
         size_t n = 1;
-        while (n < std::min(this->batch.size(), MAX_UNCONFIRMED_FRAMES)) {
-            const auto *dropped = dropped_of(this->batch[n]);
+        while (n < std::min(entries.size(), MAX_UNCONFIRMED_FRAMES)) {
+            const auto *dropped = dropped_of(entries[n]);
             if (dropped == nullptr || *dropped != *first) break;
             n++;
         }

@@ -553,10 +553,13 @@ TEST(Forwarder, GoesOnAfterFramesThatAreTooLongForTheCore) {
         ASSERT_NIL(forwarder.write(fr));
     };
     // A good frame before and after a frame that is too long.
+    // clang-tidy refuses a constructor with this length.
+    std::string too_long;
+    too_long.resize(34'000'000, 'a');
     const auto write_around = [&] {
         for (int i = 0; i < 3; i++) {
             const auto value = std::to_string(written);
-            write(i == 1 ? std::string(34'000'000, 'a') : value);
+            write(i == 1 ? too_long : value);
             if (i != 1) want.push_back(value);
         }
     };

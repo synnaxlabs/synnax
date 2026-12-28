@@ -1331,14 +1331,12 @@ TEST_F(DrainerTest, DropsAFrameThatIsTooLongForTheCore) {
     header.time_groups = {{text.key}};
     const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
     const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+    // clang-tidy refuses a constructor with this length.
+    std::string too_long;
+    too_long.resize(TOO_LONG_TEXT, 'a');
     for (int i = 0; i < 5; i++) {
         x::telem::Frame fr;
-        fr.emplace(
-            text.key,
-            x::telem::Series(
-                i == 2 ? std::string(TOO_LONG_TEXT, 'a') : std::to_string(i)
-            )
-        );
+        fr.emplace(text.key, x::telem::Series(i == 2 ? too_long : std::to_string(i)));
         fr.emplace_time(0, x::telem::Series(start + i * x::telem::MILLISECOND));
         ASSERT_NIL(writer->write(fr));
     }
