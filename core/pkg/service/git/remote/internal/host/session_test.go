@@ -15,8 +15,10 @@ import (
 	"crypto/tls"
 	"encoding/binary"
 	"io"
+	"maps"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"time"
@@ -51,6 +53,33 @@ func newClient(s testutil.HTTPS, d host.Dialer) *http.Client {
 	c := host.NewClient(&tls.Config{RootCAs: s.Roots()}, d)
 	DeferCleanup(c.CloseIdleConnections)
 	return c
+}
+
+// answering makes a server give its branches for service, a command of Git, and answer
+// each other request with answer. It gets the branches from Git before the spec
+// connects, because Git can start slower than a short time of silence.
+func answering(
+	service string,
+	answer http.HandlerFunc,
+) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		GinkgoHelper()
+		r := httptest.NewRequest(
+			http.MethodGet, testutil.Path+"/info/refs?service="+service, http.NoBody,
+		)
+		r.SetBasicAuth(testutil.Username, testutil.Password)
+		branches := httptest.NewRecorder()
+		next.ServeHTTP(branches, r)
+		Expect(branches.Code).To(Equal(http.StatusOK))
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				answer(w, r)
+				return
+			}
+			maps.Copy(w.Header(), branches.Header())
+			MustSucceed(w.Write(branches.Body.Bytes()))
+		})
+	}
 }
 
 var _ = Describe("Session", func() {
@@ -226,20 +255,17 @@ var _ = Describe("Session", func() {
 
 		It("Should fail when the host stops in a pack", func(ctx SpecContext) {
 			hash := repository.Commit(map[string]string{"README.md": "Fridge"})
-			s := repository.ServeHTTPS(func(next http.Handler) http.Handler {
-				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					if r.Method == http.MethodGet {
-						next.ServeHTTP(w, r)
-						return
-					}
+			s := repository.ServeHTTPS(answering(
+				"git-upload-pack",
+				func(w http.ResponseWriter, r *http.Request) {
 					// The server closes the request when the answer starts, so read it
 					// first. Then comes a block of the pack whose end never comes.
 					MustSucceed(io.Copy(io.Discard, r.Body))
 					MustSucceed(io.WriteString(w, "0008NAK\n00ff\x01PACK"))
 					Expect(http.NewResponseController(w).Flush()).To(Succeed())
 					<-r.Context().Done()
-				})
-			})
+				},
+			))
 			session := MustOpen(
 				host.OpenHTTPS(
 					ctx,
@@ -255,18 +281,7 @@ var _ = Describe("Session", func() {
 		DescribeTable("Should tell why the host sends no pack",
 			func(ctx SpecContext, answer http.HandlerFunc, cause error) {
 				hash := repository.Commit(map[string]string{"README.md": "Fridge"})
-				s := repository.ServeHTTPS(func(next http.Handler) http.Handler {
-					return http.HandlerFunc(func(
-						w http.ResponseWriter,
-						r *http.Request,
-					) {
-						if r.Method == http.MethodGet {
-							next.ServeHTTP(w, r)
-							return
-						}
-						answer(w, r)
-					})
-				})
+				s := repository.ServeHTTPS(answering("git-upload-pack", answer))
 				session := MustOpen(host.OpenHTTPS(
 					ctx,
 					newClient(s, host.Dialer{Silence: 200 * time.Millisecond}),

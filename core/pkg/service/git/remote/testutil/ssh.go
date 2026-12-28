@@ -119,7 +119,7 @@ func (r Repository) serveSSH(
 				answer(channel)
 				continue
 			}
-			status := r.uploadPack(channel, string(req.Payload[4:]))
+			status := r.serveCommand(channel, string(req.Payload[4:]))
 			if _, err := channel.SendRequest("exit-status", false, status); err != nil {
 				break
 			}
@@ -133,10 +133,13 @@ func (r Repository) serveSSH(
 	}
 }
 
-// uploadPack runs the command of a client and returns its exit status, encoded.
-func (r Repository) uploadPack(channel ssh.Channel, command string) []byte {
-	path := strings.Trim(strings.TrimPrefix(command, "git-upload-pack "), "'")
-	cmd := exec.Command("git", "upload-pack", r.root+path)
+// serveCommand runs the command of a client, git-upload-pack or git-receive-pack, and
+// returns its exit status, encoded.
+func (r Repository) serveCommand(channel ssh.Channel, command string) []byte {
+	service, path, _ := strings.Cut(command, " ")
+	cmd := exec.Command(
+		"git", strings.TrimPrefix(service, "git-"), r.root+strings.Trim(path, "'"),
+	)
 	cmd.Env = gitEnv()
 	cmd.Stdout, cmd.Stderr = channel, channel.Stderr()
 	failed := []byte{0, 0, 0, 1}
