@@ -32,11 +32,22 @@ type Config struct {
 	// NoBlank has a marker but no blank line before it.
 	// [REQUIRED]
 	NoBlank string // want "field NoBlank of config Config must end"
-	// MarkerFirst has its marker before the end of its comment.
+	// Wrapped has a marker line that wraps onto a second line.
+	//
+	// [OPTIONAL] - Defaults to a long value that does not fit on the line of the
+	// marker.
+	Wrapped string
+	// MarkerFirst has its marker before the last paragraph of its comment.
 	//
 	// [OPTIONAL]
+	//
 	// More text.
 	MarkerFirst string // want "field MarkerFirst of config Config must end"
+	// MidMarker has a marker line in its last paragraph after other text.
+	//
+	// More text.
+	// [OPTIONAL]
+	MidMarker string // want "field MidMarker of config Config must end"
 	// Embedded has no marker.
 	*Embedded // want "field Embedded of config Config must end"
 	// A, B share a marker.

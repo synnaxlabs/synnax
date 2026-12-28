@@ -20,16 +20,17 @@ import (
 )
 
 // Analyzer reports each exported or embedded field of a config whose doc comment does
-// not end with a blank // line and then a [REQUIRED] or [OPTIONAL] marker line. A
-// config is a struct type T with the methods Override(T) T and Validate() error, as
-// config.Config requires.
+// not end with a blank // line and then a paragraph that starts with a [REQUIRED] or
+// [OPTIONAL] marker. A config is a struct type T with the methods Override(T) T and
+// Validate() error, as config.Config requires.
 var Analyzer = &analysis.Analyzer{
 	Name: "configmarker",
 	Doc: `requires a [REQUIRED] or [OPTIONAL] marker on each field of a config.
 
 A config is a struct type T with the methods Override(T) T and Validate() error. The
-doc comment of each exported or embedded field ends with a blank // line, then a line
-that starts with [REQUIRED] or [OPTIONAL], so a caller knows which fields to set.`,
+doc comment of each exported or embedded field ends with a blank // line, then a
+paragraph that starts with [REQUIRED] or [OPTIONAL], so a caller knows which fields to
+set.`,
 	Run: run,
 }
 
@@ -133,11 +134,20 @@ func embeddedName(expr ast.Expr) string {
 	}
 }
 
+// hasMarker reports whether the last paragraph of doc starts with a marker line. A
+// marker line wraps onto more lines when it is long.
 func hasMarker(doc *ast.CommentGroup) bool {
-	if doc == nil || len(doc.List) < 2 {
+	if doc == nil {
 		return false
 	}
-	last := doc.List[len(doc.List)-1].Text
-	blank := doc.List[len(doc.List)-2].Text
-	return marker.MatchString(last) && blank == "//"
+	for i := len(doc.List) - 1; i >= 1; i-- {
+		text := doc.List[i].Text
+		if text == "//" {
+			return false
+		}
+		if marker.MatchString(text) {
+			return doc.List[i-1].Text == "//"
+		}
+	}
+	return false
 }
