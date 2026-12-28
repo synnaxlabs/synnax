@@ -120,9 +120,9 @@ export const useMenu = ({
       (id) => resource.idToString(id),
     );
     const ancestorKeys = ancestors.map((list) => new Set(resource.idToString(list)));
-    // Each list ends with the root, so a common ancestor always exists.
+    // The top is empty when each selected resource was deleted while the menu is open.
     const ancestorID =
-      ancestors[0].find((id) =>
+      ancestors[0]?.find((id) =>
         ancestorKeys.every((keys) => keys.has(resource.idToString(id))),
       ) ?? root;
     const props: ContextMenuProps = {
