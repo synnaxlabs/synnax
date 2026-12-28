@@ -30,8 +30,8 @@ The work is seven pull requests.
   date. A new calibration means a search through the tasks that use the sensor.
 - **The reading is lost**: Synnax stores only the scaled value. A wrong scale that
   clips, or that gives one value for two readings, cannot be undone later.
-- **A tare is lost**: The Driver holds it in memory (`driver/transform/transform.h`), so
-  a deploy or a restart of the Driver removes it with no word.
+- **A tare is lost**: The Driver holds it in memory (`driver/common/tare.h`), so a
+  deploy or a restart of the Driver removes it with no word.
 
 ## 2 Principles
 
@@ -171,10 +171,10 @@ it counts as a deploy.
 
 The **Scaling** section of an input holds a scale picker, and under it the fields of the
 scale that is picked. These fields edit the record, as the ICD fields of a task do. The
-section shows "Used by N tasks" when others use it, and the live reading and value when
-the channels of the task carry them. It is in every read form. The reference is the
-channel list of HBK's test software, which shows the sensor and the zero value beside
-each reading.
+section says how many other inputs and tasks share the scale, and shows the live reading
+and value when the channels of the task carry them. It is in every read form. The
+reference is the channel list of HBK's test software, which shows the sensor and the
+zero value beside each reading.
 
 - **New scale** makes a record in place, named after the channel. The form saves as the
   user types, so the input uses the record at once. When the user picks another scale or
@@ -287,9 +287,9 @@ records. `config.StagedMigration` does this for ICDs today
 too.
 
 - **One record for each scaled input**: It takes the name of the input's channel, or of
-  the task when the input has no channel, with a number when the name is taken. It takes
-  the project of the task. Two inputs with equal numbers get two records, because
-  nothing says that they share a sensor.
+  the task when the input has no channel, with a number when the name is taken. It is in
+  no project, as each task of 0.62 is. Two inputs with equal numbers get two records,
+  because nothing says that they share a sensor.
 - **Units**: `input_unit` is the unit that the input reads in. An NI scale names that
   unit again, and DAQmx uses the one of the scale. So the input takes it, and the curve
   keeps the numbers that the user typed.
@@ -355,4 +355,4 @@ scale would not clear a tare.
 | 4     | Read NI bridge sensors as a bridge and scale | `schemas/synnax`, `driver/ni`, `core/pkg/service/ni`, `client`, `console/src/feature/ni`, `site/docs`                                                                                                                                                  | 3          |
 | 5     | Scale NI and LabJack analog outputs          | `schemas/synnax`, `x/cpp/curve`, `driver/ni`, `driver/labjack`, `core/pkg/service`, `client`, `console/src/feature`, `site/docs`                                                                                                                       | 3          |
 | 6     | Save the raw reading of an input             | `schemas/synnax`, `driver/common`, `core/pkg/service`, `client`, `console/src/platform/scale`, `console/src/feature`, `site/docs`                                                                                                                      | 3          |
-| 7     | Keep a tare after a deploy or a restart      | `schemas/synnax`, `core/pkg/service/task`, `core/pkg/api/task`, `core/pkg/transport`, `client`, `driver/transform`, `driver/common`, `console/src/platform/task`, `site/docs`                                                                          | 3          |
+| 7     | Keep a tare after a deploy or a restart      | `schemas/synnax`, `core/pkg/service/task`, `core/pkg/api/task`, `core/pkg/transport`, `client`, `driver/common`, `console/src/platform/task`, `site/docs`                                                                                              | 3          |

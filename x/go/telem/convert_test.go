@@ -304,7 +304,8 @@ var _ = Describe("Convert", func() {
 	})
 
 	Describe("AppendSaturated", func() {
-		DescribeTable("Should append the closest value that the type holds",
+		DescribeTable(
+			"Should append the closest value that the type holds",
 			func(v float64, want telem.Series, wantFits bool) {
 				data, fits := telem.AppendSaturated([]byte{9}, want.DataType, v)
 				Expect(data).To(Equal(append([]byte{9}, want.Data...)))
@@ -316,7 +317,12 @@ var _ = Describe("Convert", func() {
 			Entry("below unsigned", -1.0, telem.NewSeriesV[uint8](0), false),
 			Entry("above uint8", 300.0, telem.NewSeriesV[uint8](255), false),
 			Entry("above uint16", 1e9, telem.NewSeriesV[uint16](65535), false),
-			Entry("above uint32", 1e12, telem.NewSeriesV[uint32](math.MaxUint32), false),
+			Entry(
+				"above uint32",
+				1e12,
+				telem.NewSeriesV[uint32](math.MaxUint32),
+				false,
+			),
 			Entry(
 				"above uint64", 0x1p64, telem.NewSeriesV[uint64](math.MaxUint64), false,
 			),
@@ -332,10 +338,16 @@ var _ = Describe("Convert", func() {
 			Entry("NaN integer", math.NaN(), telem.NewSeriesV[int32](0), false),
 			Entry("NaN unsigned", math.NaN(), telem.NewSeriesV[uint32](0), false),
 			Entry(
-				"above float32", 1e300, telem.NewSeriesV[float32](math.MaxFloat32), false,
+				"above float32",
+				1e300,
+				telem.NewSeriesV[float32](math.MaxFloat32),
+				false,
 			),
 			Entry(
-				"below float32", -1e300, telem.NewSeriesV[float32](-math.MaxFloat32), false,
+				"below float32",
+				-1e300,
+				telem.NewSeriesV[float32](-math.MaxFloat32),
+				false,
 			),
 			Entry(
 				"infinity float32",

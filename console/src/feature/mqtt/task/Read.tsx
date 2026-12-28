@@ -1017,7 +1017,7 @@ const TagDetails: FC<TagDetailsProps> = ({ path, device }) => {
             hideDataTypes={SPARKPLUG_HIDDEN_DATA_TYPES}
           />
         </PForm.Section>
-        {(Scale.holdsScaled(entry.dataType) || entry.scale != null) && (
+        {Scale.shows(entry) && (
           <Scale.Section
             path={path.scale}
             channel={entry.channel}

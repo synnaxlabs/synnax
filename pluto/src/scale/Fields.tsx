@@ -324,7 +324,7 @@ const KindAndUnit = ({ autoFocus }: InlineFieldsProps): ReactElement => {
           grow={false}
           inputProps={{
             "aria-label": "Unit of the value",
-            placeholder: "Unit",
+            placeholder: "None",
             autoFocus,
             className: CSS.BE(CLASS, "unit"),
           }}
