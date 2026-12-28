@@ -36,15 +36,24 @@ func ReplaceFile(path string, r io.Reader, mode os.FileMode) error {
 	}
 	err := writeNew(temp, r, mode)
 	if err == nil {
-		// Windows refuses the rename while a reader has the old file open.
-		for range replaceAttempts {
-			if err = os.Rename(temp, path); err == nil {
-				return nil
-			}
-			time.Sleep(replaceInterval)
-		}
+		err = replace(os.Rename, temp, path)
+	}
+	if err == nil {
+		return nil
 	}
 	return errors.Combine(err, errors.Skip(os.Remove(temp), os.ErrNotExist))
+}
+
+// replace moves the file temp over the file path with rename. Windows refuses that
+// while another program has one of them open, so replace then tries again for a moment.
+func replace(rename func(from, to string) error, temp, path string) error {
+	for range replaceAttempts - 1 {
+		if err := rename(temp, path); !isHeld(err) {
+			return err
+		}
+		time.Sleep(replaceInterval)
+	}
+	return rename(temp, path)
 }
 
 func writeNew(path string, r io.Reader, mode os.FileMode) (err error) {
