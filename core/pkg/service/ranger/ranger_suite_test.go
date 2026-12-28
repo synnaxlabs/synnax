@@ -20,6 +20,7 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -52,6 +53,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	colorSvc = MustOpen(color.OpenService(ctx, color.ServiceConfig{
 		DB: db, Group: g,
 	}))
+	MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
 	svc = MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
 		DB: db, Group: g,
 	}))
