@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/idle"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/setting"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/version"
@@ -112,6 +113,11 @@ func Run(ctx context.Context, cfg Config) error {
 		ins.L.Warn("the Core reports no state", zap.Error(err))
 	}
 	reporter.ConsoleUpdates(installation.ConsoleUpdates(cfg.Path))
+	if settings, err := setting.Read(cfg.Path); err == nil {
+		reporter.Settings(settings)
+	} else if configErr == nil {
+		ins.L.Warn("the Core reports no settings", zap.Error(err))
+	}
 	if err = copies.Open(installation.CopiesConfig{
 		Dir:          cfg.StateDir,
 		ConfigPath:   cfg.Path,

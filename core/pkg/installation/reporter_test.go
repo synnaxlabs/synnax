@@ -267,6 +267,34 @@ var _ = Describe("Reporter", func() {
 			Should(HaveField("ConsoleUpdates", BeFalse()))
 	}, SpecTimeout(time.Minute))
 
+	It("Should write the settings and the disk, also after the stop", func(
+		ctx SpecContext,
+	) {
+		r := open()
+		settings := installation.Settings{
+			Listener: &installation.ListenerSettings{Port: 9090, Networks: "all"},
+			Driver:   true,
+		}
+		disk := installation.Disk{
+			Telemetry: 3 * telem.Gigabyte,
+			Free:      5 * telem.Gigabyte,
+			Total:     20 * telem.Gigabyte,
+			Reserve:   telem.Gigabyte,
+		}
+		r.Settings(settings)
+		r.Disk(disk)
+		clock.Advance(time.Second)
+		eventually(ctx, current).Should(And(
+			HaveField("Settings", HaveValue(Equal(settings))),
+			HaveField("Disk", HaveValue(Equal(disk))),
+		))
+		r.Close(cause)
+		Expect(read()).To(And(
+			HaveField("Settings", HaveValue(Equal(settings))),
+			HaveField("Disk", HaveValue(Equal(disk))),
+		))
+	}, SpecTimeout(time.Minute))
+
 	It("Should not say after a stop that the disk is full", func(ctx SpecContext) {
 		r := open()
 		r.DiskFull(true)
@@ -423,6 +451,8 @@ var _ = Describe("Reporter", func() {
 		r.Activities(nil)
 		r.DiskFull(true)
 		r.ConsoleUpdates(true)
+		r.Settings(installation.Settings{})
+		r.Disk(installation.Disk{})
 		Expect(r.Idle()).To(BeZero())
 		r.GoBack(nil)
 		r.Setup(nil)

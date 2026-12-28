@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -171,6 +172,22 @@ var _ = Describe("Run", func() {
 		Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
 		// Windows deletes no file that is open.
 		Expect(os.Remove(copies.Log)).To(Succeed())
+	}, SpecTimeout(2*time.Minute))
+
+	It("Should report the settings of the config file", func(ctx SpecContext) {
+		write(valid + "verbose: true\ndisk-reserve: 2000\n")
+		runCtx, stop := context.WithCancel(ctx)
+		defer stop()
+		errs := run(runCtx)
+		Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
+		Expect(read().Settings).To(HaveValue(And(
+			HaveField("Listener", HaveValue(HaveField("Networks", "all"))),
+			HaveField("DiskReserve", HaveValue(Equal(2*telem.Gigabyte))),
+			HaveField("Driver", BeFalse()),
+			HaveField("Verbose", BeTrue()),
+		)))
+		stop()
+		Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
 	}, SpecTimeout(2*time.Minute))
 
 	It("Should copy the last crash log for each user", func(ctx SpecContext) {
@@ -446,6 +463,7 @@ var _ = Describe("Run", func() {
 			Expect(read().Phase).To(Equal(installation.PhaseFailed))
 			Expect(read().Step).To(Equal(installation.StepConfig))
 			Expect(read().Data).To(BeEmpty())
+			Expect(read().Settings).To(BeNil())
 			Expect(read().Cause.Variant).
 				To(BeAssignableToTypeOf(installation.ConfigInvalidCause{}))
 			Expect(read().Cause.Base().Message).To(And(

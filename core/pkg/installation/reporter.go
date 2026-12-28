@@ -246,6 +246,16 @@ func (r *Reporter) ConsoleUpdates(on bool) {
 	}
 }
 
+// Settings reports the settings that the Core read from its config file.
+func (r *Reporter) Settings(settings Settings) {
+	r.update(func(s *State) { s.Settings = &settings })
+}
+
+// Disk reports how the disk that holds the data is used.
+func (r *Reporter) Disk(disk Disk) {
+	r.update(func(s *State) { s.Disk = &disk })
+}
+
 // Stopping reports that the Core stops.
 func (r *Reporter) Stopping() {
 	r.update(func(s *State) { s.Phase = PhaseStopping })
