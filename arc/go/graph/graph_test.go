@@ -110,7 +110,8 @@ var _ = Describe("Graph", func() {
 				},
 			}
 			parsed := MustSucceed(graph.Parse(g))
-			block := parsed.Functions[0].Body.AST.(parser.IBlockContext)
+			block, ok := parsed.Functions[0].Body.AST.(parser.IBlockContext)
+			Expect(ok).To(BeTrue())
 			ret := block.Statement(0).ReturnStatement()
 			Expect(ret.Expression().GetText()).To(Equal("a+b"))
 			Expect(g.Functions[0].Body.AST).To(BeNil())
