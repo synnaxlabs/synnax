@@ -15,7 +15,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { List } from "@synnaxlabs/lyra/list";
 import { DataType, deep, id, primitive } from "@synnaxlabs/x";
-import type { FC } from "react";
+import { type FC, useState } from "react";
 
 import { Server } from "@/feature/modbus/server";
 import { AddressField } from "@/feature/modbus/task/AddressField";
@@ -46,6 +46,7 @@ import {
   type ReadSchemas,
   UNSUPPORTED_DATA_TYPES,
 } from "@/feature/modbus/task/types";
+import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<ReadSchemas>>();
@@ -69,6 +70,7 @@ const COLUMNS: List.Column[] = [
     width: "var(--console-modbus-byte-order-width, 27rem)",
     field: true,
   },
+  { name: "Scale", width: "22rem", field: true },
 ];
 
 const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
@@ -77,18 +79,22 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
   const dev = Server.useFromConfig();
   const overlapping = useOverlaps(path.config.channels, itemKey);
   const planned = Task.usePlannedName(ch.key);
-  return (
+  const [scaling, setScaling] = useState(false);
+  const scalePath = isVariableDensityReadChannel(ch)
+    ? deep.variant(entry, "type", ch.type).scale
+    : undefined;
+  const defaultName =
+    planned ??
+    (dev == null
+      ? undefined
+      : readChannelName(channel.escapeInvalidName(dev.name), ch));
+  const item = (
     <Task.Views.ListChannelItem
       {...rest}
       itemKey={itemKey}
       path={entry}
       channel={ch.channel}
-      defaultName={
-        planned ??
-        (dev == null
-          ? undefined
-          : readChannelName(channel.escapeInvalidName(dev.name), ch))
-      }
+      defaultName={defaultName}
     >
       <List.Cell>
         <RegisterField path={entry} schemas={READ_CHANNEL_SCHEMAS} />
@@ -117,7 +123,25 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
           />
         )}
       </List.Cell>
+      <List.Cell>
+        {scalePath != null && (
+          <Scale.Toggle path={scalePath} open={scaling} onOpenChange={setScaling} />
+        )}
+      </List.Cell>
     </Task.Views.ListChannelItem>
+  );
+  return (
+    <>
+      {item}
+      {scaling && scalePath != null && (
+        <Scale.Drawer
+          path={scalePath}
+          channel={ch.channel}
+          defaultName={defaultName ?? ""}
+          inputs={path.config.channels}
+        />
+      )}
+    </>
   );
 };
 
@@ -260,6 +284,9 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   return [config, server.rack];
 };
 
+const useRedeployTooltip = () =>
+  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(path.config.channels)));
+
 export const Read = Task.wrapForm({
   Properties,
   Form,
@@ -267,5 +294,5 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "modbus_read",
   onConfigure,
-  useRedeployTooltip: Task.useDeviceRedeployTooltip,
+  useRedeployTooltip,
 });

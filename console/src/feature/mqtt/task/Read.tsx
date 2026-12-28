@@ -16,6 +16,7 @@ import {
   type enumeration,
   icd,
   mqtt,
+  type scale,
   type Synnax,
 } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
@@ -79,6 +80,7 @@ import { CSS } from "@/platform/css";
 import type { Device as PlatformDevice } from "@/platform/device";
 import { Empty } from "@/platform/empty";
 import { ICD } from "@/platform/icd";
+import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<ReadSchemas>>();
@@ -839,8 +841,8 @@ const LastPayload = ({ topic, ...rest }: LastPayloadProps) => (
   />
 );
 
-interface FieldDetailsProps extends MessagePanelProps {
-  field: ICD.TreeField;
+interface FieldDetailsProps
+  extends MessagePanelProps, Pick<ICD.FieldDetailsProps, "field" | "scales"> {
   /** The listen of the topic, when it listens. */
   lastPayload?: ICD.LastPayloadState;
 }
@@ -979,6 +981,12 @@ const tagField = (
   dataType: entry.dataType,
 });
 
+/** @returns the scale of each tag and of each field of entries that has one. */
+const scalesOf = (entries: ReadEntry[]): scale.Key[] => [
+  ...ICD.scalesOf(entries.filter(isPlain)),
+  ...Scale.keysOf(entries.filter((e) => e.type === "sparkplug")),
+];
+
 interface TagDetailsProps {
   path: deep.Path<SparkplugReadEntry>;
   device: StoredBroker;
@@ -986,6 +994,7 @@ interface TagDetailsProps {
 
 const TagDetails: FC<TagDetailsProps> = ({ path, device }) => {
   const entry = PForm.useFieldValue(path);
+  const entries = PForm.useFieldValue(root.config.entries);
   const plan = useContext(TagPlansContext).get(entry.key);
   const planned = plan == null ? undefined : Task.newChannelName(plan, entry.key);
   return (
@@ -1008,6 +1017,14 @@ const TagDetails: FC<TagDetailsProps> = ({ path, device }) => {
             hideDataTypes={SPARKPLUG_HIDDEN_DATA_TYPES}
           />
         </PForm.Section>
+        {(Scale.holdsScaled(entry.dataType) || entry.scale != null) && (
+          <Scale.Section
+            path={path.scale}
+            channel={entry.channel}
+            defaultName={sparkplugChannelName(device.name, entry)}
+            scales={scalesOf(entries)}
+          />
+        )}
       </PForm.Sections>
     </Flex.Box>
   );
@@ -1268,6 +1285,7 @@ const Entries: FC<EntriesProps> = ({
         format={entryFormat}
         device={device}
         lastPayload={lastPayload}
+        scales={scalesOf(entries)}
       />
     );
   } else if (entry != null && current?.kind === "message" && entryFormat != null) {
@@ -1564,7 +1582,10 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
 
 const useRedeployTooltip = () => {
   const entries = PForm.useFieldValue(root.config.entries);
-  return ICD.useRedeployTooltip(entries.filter(isPlain).map(({ icd }) => icd));
+  return ICD.useRedeployTooltip(
+    entries.filter(isPlain).map(({ icd }) => icd),
+    { scales: scalesOf(entries) },
+  );
 };
 
 export const Read = Task.wrapForm({

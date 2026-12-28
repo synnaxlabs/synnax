@@ -55,3 +55,9 @@
     height: var(--pluto-height-medium);
     min-width: 0;
 }
+
+/* A fixed width, so the scales of a list line up and a long name fades. */
+.console-opc-channel__scale {
+    width: 22rem;
+    flex-shrink: 0;
+}

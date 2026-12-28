@@ -15,8 +15,6 @@ import { Task } from "@/platform/task";
 
 export const PREFIX = rack.integrationZ.enum.labjack;
 
-const NO_SCALE: task.Scale = { type: "none" };
-
 export type TemperatureUnits = labjack.TemperatureUnits;
 export type ThermocoupleType = labjack.ThermocoupleType;
 
@@ -29,16 +27,10 @@ export type ReadChannelType = labjack.ReadChannelType;
 export const READ_CHANNEL_SCHEMAS = labjack.READ_CHANNEL_SCHEMAS;
 
 // The scale union has no schema default, so analog and thermocouple seed it explicitly.
-const READ_CHANNEL_SEEDS: Record<ReadChannelType, object> = {
-  analog: { type: "analog", scale: NO_SCALE },
-  digital: { type: "digital" },
-  thermocouple: { type: "thermocouple", scale: NO_SCALE },
-};
-
 export const createReadChannel = <T extends ReadChannelType>(
   type: T,
 ): Extract<ReadChannel, { type: T }> =>
-  READ_CHANNEL_SCHEMAS[type].parse(READ_CHANNEL_SEEDS[type]);
+  READ_CHANNEL_SCHEMAS[type].parse({ type });
 
 export type WriteChannel = labjack.WriteChannel;
 export type WriteChannelType = labjack.WriteChannelType;

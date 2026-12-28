@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, ethercat, type task } from "@synnaxlabs/client";
+import { channel, ethercat, type scale, type task } from "@synnaxlabs/client";
 import { DataType, id, primitive } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -142,7 +142,7 @@ const isAt =
   (b: Device.Settings.Address): boolean =>
     b.index === index && b.subIndex === subIndex;
 
-const isScaled = (ch: EntryReadChannel): boolean => ch.scale.type !== "none";
+const isScaled = (ch: EntryReadChannel): boolean => ch.scale != null;
 
 /**
  * @returns whether the Driver turns the samples of the input entry at the address into
