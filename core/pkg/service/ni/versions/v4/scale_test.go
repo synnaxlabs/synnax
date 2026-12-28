@@ -25,9 +25,9 @@ import (
 var _ = Describe("Custom scales", func() {
 	voltage := func(custom v3.ScaleVariant, lower, upper float64) v3.AIVoltageChannel {
 		return v3.AIVoltageChannel{
-			BaseAIChannel: v3.BaseAIChannel{Key: "ai"},
-			MinMaxVal:     v3.MinMaxVal{MinVal: lower, MaxVal: upper},
-			CustomScale:   v3.CustomScale{CustomScale: v3.Scale{Variant: custom}},
+			Key:    "ai",
+			MinVal: lower, MaxVal: upper,
+			CustomScale: v3.CustomScale{CustomScale: v3.Scale{Variant: custom}},
 		}
 	}
 	migrate := func(ctx context.Context, ch v3.AIChannelVariant) v4.AnalogReadConfig {
@@ -180,13 +180,13 @@ var _ = Describe("Custom scales", func() {
 		var def v4.AICurrentChannel
 		def.SetDefaults()
 		cfg := migrate(ctx, v3.AICurrentChannel{
-			MinMaxVal: v3.MinMaxVal{MaxVal: 1},
+			MaxVal: 1,
 			CustomScale: v3.CustomScale{
 				CustomScale: v3.Scale{Variant: v3.LinearScale{}},
 			},
 		})
 		Expect(cfg.Channels[0].Variant).To(HaveField(
-			"MinMaxVal.Range", def.MinMaxVal.Range,
+			"MinMaxVal.Range", def.Range,
 		))
 	})
 
@@ -224,9 +224,9 @@ var _ = Describe("Custom scales", func() {
 				"MinMaxVal.Range", spatial.ClosedBounds{Lower: 2, Upper: 100},
 			))
 			duty := migrateCounter(ctx, v3.CIDutyCycleChannel{
-				BaseCIChannel: v3.BaseCIChannel{Key: "ci"},
-				MinMaxVal:     limits,
-				CustomScale:   custom,
+				Key:         "ci",
+				MinMaxVal:   limits,
+				CustomScale: custom,
 			})
 			Expect(duty.Channels[0].Variant).To(HaveField(
 				"MinMaxVal.Range", spatial.ClosedBounds{Lower: 120, Upper: 6000},

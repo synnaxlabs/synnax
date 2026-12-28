@@ -218,10 +218,7 @@ func readingsWithin(
 		if lower <= p.Scaled && p.Scaled <= upper {
 			include(p.PreScaled)
 		}
-		if i == 0 {
-			continue
-		}
-		prev := points[i-1]
+		prev := points[max(i-1, 0)]
 		for _, end := range []float64{lower, upper} {
 			if (prev.Scaled < end) != (p.Scaled < end) {
 				part := (end - prev.Scaled) / (p.Scaled - prev.Scaled)
