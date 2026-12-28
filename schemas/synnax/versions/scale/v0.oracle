@@ -68,10 +68,10 @@ Scale struct {
 }
 
 Inline struct {
-    channel string {
+    channel     string       {
         @doc value "is the key, within the config, of the channel that has the scale."
     }
-    curve   curve.Curve? {
+    curve       curve.Curve? {
         @doc value "is the curve of the scale. Absent when the scale was not finished."
     }
     input_unit  string = "" {

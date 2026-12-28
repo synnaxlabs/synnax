@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field, model_validator
 from synnax import channel as channel_, scale as scale_, task
 from synnax.ni import device as device_
 from synnax.ni.range import MinMaxVal
+from synnax.ni.scaled import Scaled
 from x import spatial, telem
 
 EXCITATION_SOURCE_INTERNAL: Literal["Internal"] = "Internal"
@@ -396,7 +397,7 @@ class Resistance(BaseModel):
     resistance_config: ResistanceConfig = "2Wire"
 
 
-class BaseAIChannel(BaseModel):
+class BaseAIChannel(Scaled):
     """Carries the fields every NI analog input channel shares.
 
     Attributes:
@@ -406,8 +407,6 @@ class BaseAIChannel(BaseModel):
         channel: Is the Synnax channel that raw samples are written to.
         port: Is the physical port the channel reads from.
         device: Is the key of the device the channel belongs to, if any.
-        scale: Is the key of the scale that turns the reading into the value of the
-            channel, if any.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
@@ -416,7 +415,6 @@ class BaseAIChannel(BaseModel):
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     port: int = Field(default=0, ge=0, le=65535)
     device: device_.Key | None = None
-    scale: scale_.Key | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -439,7 +437,7 @@ class ZIndex(BaseModel):
     terminal_z: str = ""
 
 
-class BaseCIChannel(BaseModel):
+class BaseCIChannel(Scaled):
     """Carries the fields every NI counter input channel shares.
 
     Attributes:
@@ -449,8 +447,6 @@ class BaseCIChannel(BaseModel):
         channel: Is the Synnax channel that raw samples are written to.
         port: Is the physical counter the channel uses.
         device: Is the key of the device the counter belongs to, if any.
-        scale: Is the key of the scale that turns the reading into the value of the
-            channel, if any.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
@@ -459,7 +455,6 @@ class BaseCIChannel(BaseModel):
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     port: int = Field(default=0, ge=0, le=65535)
     device: device_.Key | None = None
-    scale: scale_.Key | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -571,24 +566,20 @@ class ScanConfig(task.ScanConfig):
         return hash(self.key)
 
 
-class CommandedAOChannel(BaseModel):
-    """Carries the command and state channels of a commanded analog output, and the
-    scale of its commands.
+class CommandedAOChannel(Scaled):
+    """Carries the command and state channels of a commanded analog output.
 
     Attributes:
         cmd_channel: Is the Synnax channel commands are read from.
         state_channel: Is the Synnax channel the output state is written to.
         cmd_channel_name: Is the human-readable name of the command channel.
         state_channel_name: Is the human-readable name of the state channel.
-        scale: Is the key of the scale that turns the volts or amperes of the port into
-            the unit of the command, if any. The task uses it backwards.
     """
 
     cmd_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     state_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     cmd_channel_name: str = ""
     state_channel_name: str = ""
-    scale: scale_.Key | None = None
 
 
 class BuiltinCJC(BaseModel):
@@ -933,12 +924,12 @@ class AITempBuiltinChannel(BaseModel):
     """Reads temperature from the device's built-in sensor."""
 
     type: Literal["ai_temp_builtin"] = "ai_temp_builtin"
+    scale: scale_.Key | None = None
     key: str = Field(default_factory=lambda: str(uuid4()))
     name: str = ""
     disabled: bool = False
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     device: device_.Key | None = None
-    scale: scale_.Key | None = None
     units: TemperatureUnits = "DegC"
 
 

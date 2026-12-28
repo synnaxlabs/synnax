@@ -46,7 +46,7 @@ ReadChannel union on type extends BaseReadChannel {
                 values, with the gain and offset that the slave stores for the entry.
             """
         }
-        scale      scale.Key? {
+        scale      scale.Key?      {
             @doc value """
                 is the key of the scale that turns the reading into the value of the
                 channel, if any.

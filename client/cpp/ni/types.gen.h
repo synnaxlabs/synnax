@@ -31,16 +31,17 @@ namespace synnax::ni {
 struct MinMaxVal;
 struct Terminal;
 struct Sensitivity;
-struct BaseAIChannel;
-struct BaseCIChannel;
 struct BaseAOChannel;
 struct DIChannel;
 struct DOChannel;
 struct WriteConfig;
 struct ScanConfig;
-struct CommandedAOChannel;
+struct Scaled;
 struct DigitalReadConfig;
 struct DigitalWriteConfig;
+struct BaseAIChannel;
+struct BaseCIChannel;
+struct CommandedAOChannel;
 struct CurrentExcitation;
 struct VoltageExcitation;
 struct Bridge;
@@ -209,50 +210,6 @@ struct Sensitivity {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief BaseAIChannel carries the fields every NI analog input channel shares.
-struct BaseAIChannel {
-    /// @brief key uniquely identifies the channel within the task.
-    std::string key;
-    /// @brief name is the human-readable channel name.
-    std::string name = "";
-    /// @brief disabled is true when the channel is excluded from acquisition.
-    bool disabled = false;
-    /// @brief channel is the Synnax channel that raw samples are written to.
-    ::synnax::channel::Key channel = ::synnax::channel::Key(0);
-    /// @brief port is the physical port the channel reads from.
-    std::uint16_t port = 0;
-    /// @brief device is the key of the device the channel belongs to, if any.
-    std::optional<::synnax::ni::device::Key> device;
-    /// @brief scale is the key of the scale that turns the reading into the value of
-    /// the channel, if any.
-    std::optional<::synnax::scale::Key> scale;
-
-    static BaseAIChannel parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief BaseCIChannel carries the fields every NI counter input channel shares.
-struct BaseCIChannel {
-    /// @brief key uniquely identifies the channel within the task.
-    std::string key;
-    /// @brief name is the human-readable channel name.
-    std::string name = "";
-    /// @brief disabled is true when the channel is excluded from acquisition.
-    bool disabled = false;
-    /// @brief channel is the Synnax channel that raw samples are written to.
-    ::synnax::channel::Key channel = ::synnax::channel::Key(0);
-    /// @brief port is the physical counter the channel uses.
-    std::uint16_t port = 0;
-    /// @brief device is the key of the device the counter belongs to, if any.
-    std::optional<::synnax::ni::device::Key> device;
-    /// @brief scale is the key of the scale that turns the reading into the value of
-    /// the channel, if any.
-    std::optional<::synnax::scale::Key> scale;
-
-    static BaseCIChannel parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
 /// @brief BaseAOChannel carries the fields every NI analog output channel shares.
 struct BaseAOChannel {
     /// @brief key uniquely identifies the channel within the task.
@@ -334,22 +291,13 @@ struct ScanConfig : public ::synnax::task::ScanConfig {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief CommandedAOChannel carries the command and state channels of a commanded
-/// analog output, and the scale of its commands.
-struct CommandedAOChannel {
-    /// @brief cmd_channel is the Synnax channel commands are read from.
-    ::synnax::channel::Key cmd_channel = ::synnax::channel::Key(0);
-    /// @brief state_channel is the Synnax channel the output state is written to.
-    ::synnax::channel::Key state_channel = ::synnax::channel::Key(0);
-    /// @brief cmd_channel_name is the human-readable name of the command channel.
-    std::string cmd_channel_name = "";
-    /// @brief state_channel_name is the human-readable name of the state channel.
-    std::string state_channel_name = "";
-    /// @brief scale is the key of the scale that turns the volts or amperes of the port
-    /// into the unit of the command, if any. The task uses it backwards.
+/// @brief Scaled holds the scale of a port.
+struct Scaled {
+    /// @brief scale is the key of the scale that turns the value of the port into the
+    /// value of the channel, if any. An output uses it backwards.
     std::optional<::synnax::scale::Key> scale;
 
-    static CommandedAOChannel parse(x::json::Parser parser);
+    static Scaled parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -403,6 +351,60 @@ struct DigitalWriteConfig : public WriteConfig {
     std::vector<DOChannel> channels;
 
     static DigitalWriteConfig parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief BaseAIChannel carries the fields every NI analog input channel shares.
+struct BaseAIChannel : public Scaled {
+    /// @brief key uniquely identifies the channel within the task.
+    std::string key;
+    /// @brief name is the human-readable channel name.
+    std::string name = "";
+    /// @brief disabled is true when the channel is excluded from acquisition.
+    bool disabled = false;
+    /// @brief channel is the Synnax channel that raw samples are written to.
+    ::synnax::channel::Key channel = ::synnax::channel::Key(0);
+    /// @brief port is the physical port the channel reads from.
+    std::uint16_t port = 0;
+    /// @brief device is the key of the device the channel belongs to, if any.
+    std::optional<::synnax::ni::device::Key> device;
+
+    static BaseAIChannel parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief BaseCIChannel carries the fields every NI counter input channel shares.
+struct BaseCIChannel : public Scaled {
+    /// @brief key uniquely identifies the channel within the task.
+    std::string key;
+    /// @brief name is the human-readable channel name.
+    std::string name = "";
+    /// @brief disabled is true when the channel is excluded from acquisition.
+    bool disabled = false;
+    /// @brief channel is the Synnax channel that raw samples are written to.
+    ::synnax::channel::Key channel = ::synnax::channel::Key(0);
+    /// @brief port is the physical counter the channel uses.
+    std::uint16_t port = 0;
+    /// @brief device is the key of the device the counter belongs to, if any.
+    std::optional<::synnax::ni::device::Key> device;
+
+    static BaseCIChannel parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief CommandedAOChannel carries the command and state channels of a commanded
+/// analog output.
+struct CommandedAOChannel : public Scaled {
+    /// @brief cmd_channel is the Synnax channel commands are read from.
+    ::synnax::channel::Key cmd_channel = ::synnax::channel::Key(0);
+    /// @brief state_channel is the Synnax channel the output state is written to.
+    ::synnax::channel::Key state_channel = ::synnax::channel::Key(0);
+    /// @brief cmd_channel_name is the human-readable name of the command channel.
+    std::string cmd_channel_name = "";
+    /// @brief state_channel_name is the human-readable name of the state channel.
+    std::string state_channel_name = "";
+
+    static CommandedAOChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -648,6 +650,9 @@ struct AIStrainGaugeChannel : public BaseAIChannel,
 /// @brief AITempBuiltinChannel reads temperature from the device's built-in sensor.
 struct AITempBuiltinChannel {
     std::string type = ::synnax::ni::device::AI_CHANNEL_TYPE_AI_TEMP_BUILTIN;
+    /// @brief scale is the key of the scale that turns the value of the port into the
+    /// value of the channel, if any. An output uses it backwards.
+    std::optional<::synnax::scale::Key> scale;
     /// @brief key uniquely identifies the channel within the task.
     std::string key;
     /// @brief name is the human-readable channel name.
@@ -658,9 +663,6 @@ struct AITempBuiltinChannel {
     ::synnax::channel::Key channel = ::synnax::channel::Key(0);
     /// @brief device is the key of the device the channel belongs to, if any.
     std::optional<::synnax::ni::device::Key> device;
-    /// @brief scale is the key of the scale that turns the reading into the value of
-    /// the channel, if any.
-    std::optional<::synnax::scale::Key> scale;
     /// @brief units are the units of the temperature measurement.
     std::string units = TEMPERATURE_UNITS_DEG_C;
 

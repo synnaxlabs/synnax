@@ -9,7 +9,11 @@
 
 package ni
 
-import "reflect"
+import (
+	"reflect"
+
+	"github.com/synnaxlabs/x/errors"
+)
 
 // unitSymbols holds the symbol of each unit that a config names.
 var unitSymbols = map[string]string{
@@ -87,6 +91,10 @@ func portUnit(variant any) string {
 	case CIDutyCycleChannel, CIEdgeCountChannel, nil:
 		return ""
 	default:
-		return unitSymbol(reflect.ValueOf(v).FieldByName("Units").String())
+		units := reflect.ValueOf(v).FieldByName("Units")
+		if !units.IsValid() {
+			panic(errors.Newf("input variant %T has no Units field", variant))
+		}
+		return unitSymbol(units.String())
 	}
 }

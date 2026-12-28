@@ -130,29 +130,29 @@ inline x::json::json Resistance::to_json() const {
 }
 
 inline BaseAIChannel BaseAIChannel::parse(x::json::Parser parser) {
-    return BaseAIChannel{
-        .key = parser.field<std::string>("key", x::uuid::create().to_string()),
-        .name = parser.field<std::string>("name", ""),
-        .disabled = parser.field<bool>("disabled", false),
-        .channel = parser.field<::synnax::channel::Key>(
-            "channel",
-            ::synnax::channel::Key(0)
-        ),
-        .port = parser.field<std::uint16_t>("port", 0),
-        .device = parser.field<std::optional<::synnax::ni::device::Key>>("device"),
-        .scale = parser.field<std::optional<::synnax::scale::Key>>("scale"),
-    };
+    BaseAIChannel result;
+    static_cast<Scaled &>(result) = Scaled::parse(parser);
+    result.key = parser.field<std::string>("key", x::uuid::create().to_string());
+    result.name = parser.field<std::string>("name", "");
+    result.disabled = parser.field<bool>("disabled", false);
+    result.channel = parser.field<::synnax::channel::Key>(
+        "channel",
+        ::synnax::channel::Key(0)
+    );
+    result.port = parser.field<std::uint16_t>("port", 0);
+    result.device = parser.field<std::optional<::synnax::ni::device::Key>>("device");
+    return result;
 }
 
 inline x::json::json BaseAIChannel::to_json() const {
     x::json::json j = x::json::json::object();
+    if (const auto parent = Scaled::to_json(); parent.is_object()) j.update(parent);
     j["key"] = this->key;
     j["name"] = this->name;
     j["disabled"] = this->disabled;
     j["channel"] = this->channel;
     j["port"] = this->port;
     if (this->device.has_value()) j["device"] = this->device->to_json();
-    if (this->scale.has_value()) j["scale"] = this->scale->to_json();
     return j;
 }
 
@@ -175,29 +175,29 @@ inline x::json::json ZIndex::to_json() const {
 }
 
 inline BaseCIChannel BaseCIChannel::parse(x::json::Parser parser) {
-    return BaseCIChannel{
-        .key = parser.field<std::string>("key", x::uuid::create().to_string()),
-        .name = parser.field<std::string>("name", ""),
-        .disabled = parser.field<bool>("disabled", false),
-        .channel = parser.field<::synnax::channel::Key>(
-            "channel",
-            ::synnax::channel::Key(0)
-        ),
-        .port = parser.field<std::uint16_t>("port", 0),
-        .device = parser.field<std::optional<::synnax::ni::device::Key>>("device"),
-        .scale = parser.field<std::optional<::synnax::scale::Key>>("scale"),
-    };
+    BaseCIChannel result;
+    static_cast<Scaled &>(result) = Scaled::parse(parser);
+    result.key = parser.field<std::string>("key", x::uuid::create().to_string());
+    result.name = parser.field<std::string>("name", "");
+    result.disabled = parser.field<bool>("disabled", false);
+    result.channel = parser.field<::synnax::channel::Key>(
+        "channel",
+        ::synnax::channel::Key(0)
+    );
+    result.port = parser.field<std::uint16_t>("port", 0);
+    result.device = parser.field<std::optional<::synnax::ni::device::Key>>("device");
+    return result;
 }
 
 inline x::json::json BaseCIChannel::to_json() const {
     x::json::json j = x::json::json::object();
+    if (const auto parent = Scaled::to_json(); parent.is_object()) j.update(parent);
     j["key"] = this->key;
     j["name"] = this->name;
     j["disabled"] = this->disabled;
     j["channel"] = this->channel;
     j["port"] = this->port;
     if (this->device.has_value()) j["device"] = this->device->to_json();
-    if (this->scale.has_value()) j["scale"] = this->scale->to_json();
     return j;
 }
 
@@ -500,27 +500,39 @@ inline x::json::json ScanConfig::to_json() const {
 }
 
 inline CommandedAOChannel CommandedAOChannel::parse(x::json::Parser parser) {
-    return CommandedAOChannel{
-        .cmd_channel = parser.field<::synnax::channel::Key>(
-            "cmd_channel",
-            ::synnax::channel::Key(0)
-        ),
-        .state_channel = parser.field<::synnax::channel::Key>(
-            "state_channel",
-            ::synnax::channel::Key(0)
-        ),
-        .cmd_channel_name = parser.field<std::string>("cmd_channel_name", ""),
-        .state_channel_name = parser.field<std::string>("state_channel_name", ""),
-        .scale = parser.field<std::optional<::synnax::scale::Key>>("scale"),
-    };
+    CommandedAOChannel result;
+    static_cast<Scaled &>(result) = Scaled::parse(parser);
+    result.cmd_channel = parser.field<::synnax::channel::Key>(
+        "cmd_channel",
+        ::synnax::channel::Key(0)
+    );
+    result.state_channel = parser.field<::synnax::channel::Key>(
+        "state_channel",
+        ::synnax::channel::Key(0)
+    );
+    result.cmd_channel_name = parser.field<std::string>("cmd_channel_name", "");
+    result.state_channel_name = parser.field<std::string>("state_channel_name", "");
+    return result;
 }
 
 inline x::json::json CommandedAOChannel::to_json() const {
     x::json::json j = x::json::json::object();
+    if (const auto parent = Scaled::to_json(); parent.is_object()) j.update(parent);
     j["cmd_channel"] = this->cmd_channel;
     j["state_channel"] = this->state_channel;
     j["cmd_channel_name"] = this->cmd_channel_name;
     j["state_channel_name"] = this->state_channel_name;
+    return j;
+}
+
+inline Scaled Scaled::parse(x::json::Parser parser) {
+    return Scaled{
+        .scale = parser.field<std::optional<::synnax::scale::Key>>("scale"),
+    };
+}
+
+inline x::json::json Scaled::to_json() const {
+    x::json::json j = x::json::json::object();
     if (this->scale.has_value()) j["scale"] = this->scale->to_json();
     return j;
 }
@@ -806,6 +818,7 @@ inline x::json::json AIStrainGaugeChannel::to_json() const {
 
 inline AITempBuiltinChannel AITempBuiltinChannel::parse(x::json::Parser parser) {
     AITempBuiltinChannel result;
+    result.scale = parser.field<std::optional<::synnax::scale::Key>>("scale");
     result.key = parser.field<std::string>("key", x::uuid::create().to_string());
     result.name = parser.field<std::string>("name", "");
     result.disabled = parser.field<bool>("disabled", false);
@@ -814,7 +827,6 @@ inline AITempBuiltinChannel AITempBuiltinChannel::parse(x::json::Parser parser) 
         ::synnax::channel::Key(0)
     );
     result.device = parser.field<std::optional<::synnax::ni::device::Key>>("device");
-    result.scale = parser.field<std::optional<::synnax::scale::Key>>("scale");
     result.units = parser.field<std::string>("units", "DegC");
     result.type = parser.field<std::string>("type");
     return result;
@@ -822,12 +834,12 @@ inline AITempBuiltinChannel AITempBuiltinChannel::parse(x::json::Parser parser) 
 
 inline x::json::json AITempBuiltinChannel::to_json() const {
     x::json::json j = x::json::json::object();
+    if (this->scale.has_value()) j["scale"] = this->scale->to_json();
     j["key"] = this->key;
     j["name"] = this->name;
     j["disabled"] = this->disabled;
     j["channel"] = this->channel;
     if (this->device.has_value()) j["device"] = this->device->to_json();
-    if (this->scale.has_value()) j["scale"] = this->scale->to_json();
     j["units"] = this->units;
     j["type"] = this->type;
     return j;

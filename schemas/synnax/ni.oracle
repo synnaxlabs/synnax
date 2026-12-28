@@ -371,7 +371,7 @@ Resistance struct {
     @go marshal
 }
 
-BaseAIChannel struct {
+BaseAIChannel struct extends Scaled {
     key      string = create {
         @doc value "uniquely identifies the channel within the task."
         @key
@@ -393,14 +393,6 @@ BaseAIChannel struct {
     }
     device   ni_device.Key? {
         @doc value     "is the key of the device the channel belongs to, if any."
-        @ref kind      use
-        @ref on_delete restrict
-    }
-    scale    scale.Key?     {
-        @doc value     """
-            is the key of the scale that turns the reading into the value of the
-            channel, if any.
-        """
         @ref kind      use
         @ref on_delete restrict
     }
@@ -812,7 +804,7 @@ ZIndex struct {
     @go marshal
 }
 
-BaseCIChannel struct {
+BaseCIChannel struct extends Scaled {
     key      string = create {
         @doc value "uniquely identifies the channel within the task."
         @key
@@ -834,14 +826,6 @@ BaseCIChannel struct {
     }
     device   ni_device.Key? {
         @doc value     "is the key of the device the counter belongs to, if any."
-        @ref kind      use
-        @ref on_delete restrict
-    }
-    scale    scale.Key?     {
-        @doc value     """
-            is the key of the scale that turns the reading into the value of the
-            channel, if any.
-        """
         @ref kind      use
         @ref on_delete restrict
     }
@@ -1369,7 +1353,7 @@ AccelChargeSensitivityUnits enum {
     @doc value "are the units of a charge-mode accelerometer's sensitivity rating."
 }
 
-CommandedAOChannel struct {
+CommandedAOChannel struct extends Scaled {
     cmd_channel        channel.Key = 0 {
         @doc value     "is the Synnax channel commands are read from."
         @ref direction read
@@ -1388,18 +1372,23 @@ CommandedAOChannel struct {
     state_channel_name string = "" {
         @doc value "is the human-readable name of the state channel."
     }
-    scale              scale.Key?  {
+
+    @doc value  "carries the command and state channels of a commanded analog output."
+    @go marshal
+}
+
+Scaled struct {
+    scale scale.Key? {
         @doc value     """
-            is the key of the scale that turns the volts or amperes of the port into the
-            unit of the command, if any. The task uses it backwards.
+            is the key of the scale that turns the value of the port into the value of
+            the channel, if any. An output uses it backwards.
         """
         @ref kind      use
         @ref on_delete restrict
     }
 
-    @doc value  """
-        carries the command and state channels of a commanded analog output, and the
-        scale of its commands.
-    """
+    @doc value  "holds the scale of a port."
     @go marshal
+    @py hand
+    @py include "client/py/synnax/ni/scaled"
 }

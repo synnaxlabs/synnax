@@ -832,10 +832,13 @@ export interface AIChannelFormProps {
   channelsPath: deep.Target<AIChannel[]>;
 }
 
+const unitOf = (c: AIChannel) => aiRangeUnits(c).units;
+
+const rangeOf = (c: AIChannel) => ("range" in c ? c.range : undefined);
+
 const TypeFields = createTypeFields<AIChannel>(CHANNEL_FORMS);
 
 export const AIChannelForm = ({ type, path, channelsPath }: AIChannelFormProps) => {
-  const channel = Form.useFieldValue(path);
   const device = useChannelDevice(path);
   const port = useAnalogInputPort(path);
   const types = allowedTypes(AI_CHANNEL_TYPES, type, port, PORTLESS_TYPES);
@@ -863,13 +866,13 @@ export const AIChannelForm = ({ type, path, channelsPath }: AIChannelFormProps) 
       </Form.Section>
       <RangeSection path={path} hardware={device?.hardware} />
       <InputScaling
-        channel={channel}
-        path={path.scale}
+        path={path}
+        scalePath={path.scale}
         channelsPath={channelsPath}
         device={device}
         kind={ANALOG_INPUT}
-        unit={aiRangeUnits(channel).units}
-        range={"range" in channel ? channel.range : undefined}
+        unitOf={unitOf}
+        rangeOf={rangeOf}
       />
     </Form.Sections>
   );

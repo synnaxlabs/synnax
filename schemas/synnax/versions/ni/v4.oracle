@@ -106,18 +106,24 @@ Bridge = v2.Bridge
 
 Resistance = v2.Resistance
 
-BaseAIChannel struct extends v3.BaseAIChannel {
+Scaled struct {
+    scale scale.Key? {
+        @doc value """
+            is the key of the scale that turns the value of the port into the value of
+            the channel, if any. An output uses it backwards.
+        """
+    }
+
+    @doc value  "holds the scale of a port."
+    @go marshal
+}
+
+BaseAIChannel struct extends v3.BaseAIChannel, Scaled {
     port   uint16 = 0 {
         @doc value "is the physical port the channel reads from."
     }
     device ni_device.Key? {
         @doc value "is the key of the device the channel belongs to, if any."
-    }
-    scale  scale.Key? {
-        @doc value """
-            is the key of the scale that turns the reading into the value of the
-            channel, if any.
-        """
     }
 }
 
@@ -375,18 +381,12 @@ ZIndexPhase = v2.ZIndexPhase
 
 ZIndex = v2.ZIndex
 
-BaseCIChannel struct extends v3.BaseCIChannel {
+BaseCIChannel struct extends v3.BaseCIChannel, Scaled {
     port   uint16 = 0 {
         @doc value "is the physical counter the channel uses."
     }
     device ni_device.Key? {
         @doc value "is the key of the device the counter belongs to, if any."
-    }
-    scale  scale.Key? {
-        @doc value """
-            is the key of the scale that turns the reading into the value of the
-            channel, if any.
-        """
     }
 }
 
@@ -402,7 +402,7 @@ CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
             @doc value "selects the measurement method."
         }
         meas_time   telem.TimeSpan = 6us {
-            @doc value "is the averaging window for high-frequency measurement."
+            @doc value    "is the averaging window for high-frequency measurement."
             @validate max 9007199254740991ns
             @validate min 1ns
         }
@@ -446,7 +446,7 @@ CIChannel union on type ni_device.CIChannelType extends BaseCIChannel {
             @doc value "selects the measurement method."
         }
         meas_time     telem.TimeSpan = 1ms {
-            @doc value "is the averaging window for high-frequency measurement."
+            @doc value    "is the averaging window for high-frequency measurement."
             @validate max 9007199254740991ns
             @validate min 1ns
         }
@@ -636,19 +636,7 @@ BaseAOChannel struct extends v3.BaseAOChannel {
     }
 }
 
-CommandedAOChannel struct extends v3.CommandedAOChannel {
-    scale scale.Key? {
-        @doc value """
-            is the key of the scale that turns the volts or amperes of the port into the
-            unit of the command, if any. The task uses it backwards.
-        """
-    }
-
-    @doc value  """
-        carries the command and state channels of a commanded analog output, and the
-        scale of its commands.
-    """
-}
+CommandedAOChannel struct extends v3.CommandedAOChannel, Scaled {}
 
 AOChannel union on type ni_device.AOChannelType extends BaseAOChannel {
     ao_current extends MinMaxVal, CommandedAOChannel {

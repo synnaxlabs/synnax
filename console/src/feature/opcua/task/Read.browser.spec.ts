@@ -384,6 +384,30 @@ describe("Read", () => {
     ).toBe(config.channels[1].channel);
   });
 
+  it("should create a channel that keeps the fraction of a scaled integer", async () => {
+    const s = await createScale(client);
+    const dev = await createOPCServer(client);
+    const channels = [
+      createReadChannel({ dataType: "int16", scale: s.key }),
+      createReadChannel({ dataType: "int16" }),
+    ];
+    const draft = await createDraft(client, createReadConfig(dev.key, channels));
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    await screen.findByText(new RegExp(channels[1].nodeName));
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      OPCUA.Task.READ_SCHEMAS,
+    );
+    const types = await Promise.all(
+      config.channels.map(async ({ channel }) =>
+        (await client.channels.retrieve(channel)).dataType.toString(),
+      ),
+    );
+    expect(types).toEqual(["float64", "int16"]);
+  });
+
   it("should map structure field channels by node and field on deploy", async () => {
     const dev = await createOPCServer(client);
     // An underscore and a capital pin that the device keeps the case of each field.

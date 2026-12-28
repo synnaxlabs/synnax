@@ -121,18 +121,18 @@ func readingsOf(steps []step, limits v3.MinMaxVal) spatial.ClosedBounds {
 	}
 	// The error of the math could put a bound that is at the end of a device range past
 	// it.
-	digits := math.Pow10(
+	precision := math.Pow10(
 		11 - int(math.Log10(max(math.Abs(r.Lower), math.Abs(r.Upper)))),
 	)
 	return spatial.ClosedBounds{
-		Lower: roundTo(r.Lower, digits),
-		Upper: roundTo(r.Upper, digits),
+		Lower: roundTo(r.Lower, precision),
+		Upper: roundTo(r.Upper, precision),
 	}
 }
 
-// roundTo returns v rounded to one part of digits.
-func roundTo(v, digits float64) float64 {
-	if rounded := math.Round(v*digits) / digits; rounded != 0 {
+// roundTo returns v rounded to a multiple of 1/precision.
+func roundTo(v, precision float64) float64 {
+	if rounded := math.Round(v*precision) / precision; rounded != 0 {
 		return rounded
 	}
 	// A negative zero reads as -0 in a form.

@@ -12,7 +12,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 import synnax as sy
 from x import spatial
@@ -716,3 +716,31 @@ class TestMinMaxVal:
                     "min_val": -10,
                 }
             )
+
+
+@pytest.mark.ni
+class TestScaled:
+    @pytest.mark.parametrize(
+        "channel",
+        [
+            sy.ni.AIVoltageChannel,
+            sy.ni.AIMicrophoneChannel,
+            sy.ni.CIPositionLinearChannel,
+        ],
+    )
+    @pytest.mark.parametrize(
+        "custom",
+        [sy.ni.LinearScale(slope=2, y_intercept=1), {"type": "linear", "slope": 2}],
+    )
+    def test_refuses_custom_scale(self, channel: type[BaseModel], custom: Any) -> None:
+        """Should refuse the removed keyword, not drop it, on an input."""
+        with pytest.raises(ValidationError, match="custom_scale is removed"):
+            channel.model_validate({"port": 0, "channel": 1, "custom_scale": custom})
+
+    @pytest.mark.parametrize("custom", [sy.ni.NoneScale(type="none"), {"type": "none"}])
+    def test_takes_a_custom_scale_of_type_none(self, custom: Any) -> None:
+        """Should take the keyword when it asked for no scale."""
+        ch = sy.ni.AIVoltageChannel.model_validate(
+            {"port": 0, "channel": 1, "custom_scale": custom}
+        )
+        assert ch.scale is None

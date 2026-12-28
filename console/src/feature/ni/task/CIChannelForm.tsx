@@ -566,7 +566,7 @@ const deviceOf = (c: CIChannel) => c.device;
 const DUTY_CYCLES: closedBounds.ClosedBounds = { lower: 0, upper: 1 };
 
 // The range of a duty cycle channel is the frequency of the signal, not its reading.
-const readings = (c: CIChannel): closedBounds.ClosedBounds | undefined => {
+const rangeOf = (c: CIChannel): closedBounds.ClosedBounds | undefined => {
   if (c.type === "ci_duty_cycle") return DUTY_CYCLES;
   return "range" in c ? c.range : undefined;
 };
@@ -574,7 +574,6 @@ const readings = (c: CIChannel): closedBounds.ClosedBounds | undefined => {
 const TypeFields = createTypeFields<CIChannel>(CHANNEL_FORMS);
 
 export const CIChannelForm = ({ type, path, channelsPath }: CIChannelFormProps) => {
-  const channel = Form.useFieldValue(path);
   const device = useChannelDevice(path);
   const port = Form.useFieldValue(path.port);
   const counter = device?.hardware?.counterInputs.find((c) => c.port === port);
@@ -599,13 +598,13 @@ export const CIChannelForm = ({ type, path, channelsPath }: CIChannelFormProps) 
         <TypeFields type={type} path={path} />
       </Form.Section>
       <InputScaling
-        channel={channel}
-        path={path.scale}
+        path={path}
+        scalePath={path.scale}
         channelsPath={channelsPath}
         device={device}
         kind={COUNTER_INPUT}
-        unit={ciReadingUnits(channel)}
-        range={readings(channel)}
+        unitOf={ciReadingUnits}
+        rangeOf={rangeOf}
       />
     </Form.Sections>
   );

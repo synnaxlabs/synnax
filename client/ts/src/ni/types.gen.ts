@@ -331,30 +331,6 @@ export interface ResistanceZ extends ResistanceZSchema {}
 /** Resistance configures the wiring of a resistance measurement. */
 export const resistanceZ: ResistanceZ = resistanceZSchema;
 export interface Resistance extends z.infer<typeof resistanceZ> {}
-const baseAIChannelZSchema = z.object({
-  /** key uniquely identifies the channel within the task. */
-  key: z.string().default(id.create),
-  /** name is the human-readable channel name. */
-  name: z.string().default(""),
-  /** disabled is true when the channel is excluded from acquisition. */
-  disabled: z.boolean().default(false),
-  /** channel is the Synnax channel that raw samples are written to. */
-  channel: channel.keyZ.default(0),
-  /** port is the physical port the channel reads from. */
-  port: zod.uint16.default(0),
-  /** device is the key of the device the channel belongs to, if any. */
-  device: zod.nullToUndefined(niDevice.keyZ),
-  /**
-   * scale is the key of the scale that turns the reading into the value of the channel,
-   * if any.
-   */
-  scale: zod.nullToUndefined(scale.keyZ),
-});
-type BaseAIChannelZSchema = typeof baseAIChannelZSchema;
-export interface BaseAIChannelZ extends BaseAIChannelZSchema {}
-/** BaseAIChannel carries the fields every NI analog input channel shares. */
-export const baseAIChannelZ: BaseAIChannelZ = baseAIChannelZSchema;
-export interface BaseAIChannel extends z.infer<typeof baseAIChannelZ> {}
 const zIndexZSchema = z.object({
   /** zIndexEnabled is true when the encoder's Z index resets the count. */
   zIndexEnabled: z.boolean().default(false),
@@ -370,30 +346,6 @@ export interface ZIndexZ extends ZIndexZSchema {}
 /** ZIndex configures the Z-index reset behavior of an encoder. */
 export const zIndexZ: ZIndexZ = zIndexZSchema;
 export interface ZIndex extends z.infer<typeof zIndexZ> {}
-const baseCIChannelZSchema = z.object({
-  /** key uniquely identifies the channel within the task. */
-  key: z.string().default(id.create),
-  /** name is the human-readable channel name. */
-  name: z.string().default(""),
-  /** disabled is true when the channel is excluded from acquisition. */
-  disabled: z.boolean().default(false),
-  /** channel is the Synnax channel that raw samples are written to. */
-  channel: channel.keyZ.default(0),
-  /** port is the physical counter the channel uses. */
-  port: zod.uint16.default(0),
-  /** device is the key of the device the counter belongs to, if any. */
-  device: zod.nullToUndefined(niDevice.keyZ),
-  /**
-   * scale is the key of the scale that turns the reading into the value of the channel,
-   * if any.
-   */
-  scale: zod.nullToUndefined(scale.keyZ),
-});
-type BaseCIChannelZSchema = typeof baseCIChannelZSchema;
-export interface BaseCIChannelZ extends BaseCIChannelZSchema {}
-/** BaseCIChannel carries the fields every NI counter input channel shares. */
-export const baseCIChannelZ: BaseCIChannelZ = baseCIChannelZSchema;
-export interface BaseCIChannel extends z.infer<typeof baseCIChannelZ> {}
 const baseAOChannelZSchema = z.object({
   /** key uniquely identifies the channel within the task. */
   key: z.string().default(id.create),
@@ -470,29 +422,18 @@ type ScanConfigZSchema = typeof scanConfigZSchema;
 export interface ScanConfigZ extends ScanConfigZSchema {}
 export const scanConfigZ: ScanConfigZ = scanConfigZSchema;
 export interface ScanConfig extends z.infer<typeof scanConfigZ> {}
-const commandedAOChannelZSchema = z.object({
-  /** cmdChannel is the Synnax channel commands are read from. */
-  cmdChannel: channel.keyZ.default(0),
-  /** stateChannel is the Synnax channel the output state is written to. */
-  stateChannel: channel.keyZ.default(0),
-  /** cmdChannelName is the human-readable name of the command channel. */
-  cmdChannelName: z.string().default(""),
-  /** stateChannelName is the human-readable name of the state channel. */
-  stateChannelName: z.string().default(""),
+const scaledZSchema = z.object({
   /**
-   * scale is the key of the scale that turns the volts or amperes of the port into the
-   * unit of the command, if any. The task uses it backwards.
+   * scale is the key of the scale that turns the value of the port into the value of
+   * the channel, if any. An output uses it backwards.
    */
   scale: zod.nullToUndefined(scale.keyZ),
 });
-type CommandedAOChannelZSchema = typeof commandedAOChannelZSchema;
-export interface CommandedAOChannelZ extends CommandedAOChannelZSchema {}
-/**
- * CommandedAOChannel carries the command and state channels of a commanded analog
- * output, and the scale of its commands.
- */
-export const commandedAOChannelZ: CommandedAOChannelZ = commandedAOChannelZSchema;
-export interface CommandedAOChannel extends z.infer<typeof commandedAOChannelZ> {}
+type ScaledZSchema = typeof scaledZSchema;
+export interface ScaledZ extends ScaledZSchema {}
+/** Scaled holds the scale of a port. */
+export const scaledZ: ScaledZ = scaledZSchema;
+export interface Scaled extends z.infer<typeof scaledZ> {}
 
 const builtinCJCZSchema = z.object({
   source: z.literal("builtin"),
@@ -554,286 +495,6 @@ export const CJC_SCHEMAS: {
   chan: chanCJCZ,
 };
 
-const ciFrequencyChannelZSchema = baseCIChannelZ.extend(minMaxValZ.shape).extend({
-  type: z.literal("ci_frequency"),
-  /** units are the units of the frequency measurement. */
-  units: ciFreqUnitsZ.default("Hz"),
-  /** edge selects the edge the counter responds to. */
-  edge: ciEdgeZ.default("Rising"),
-  /** measMethod selects the measurement method. */
-  measMethod: ciMeasMethodZ.default("DynamicAvg"),
-  /** measTime is the averaging window for high-frequency measurement. */
-  measTime: telem.numericTimeSpanZ
-    .check(z.gte(1), z.lte(9007199254740991))
-    .default(6000),
-  /** range is the expected frequency range. */
-  range: spatial.closedBoundsZ().prefault({ lower: 2, upper: 100 }),
-  /** divisor is the counter divisor for large-range measurement. */
-  divisor: z.uint32().min(1).default(4),
-  /** terminal is the terminal the counter signal is wired to. */
-  terminal: z.string().default(""),
-});
-type CIFrequencyChannelZSchema = typeof ciFrequencyChannelZSchema;
-export interface CIFrequencyChannelZ extends CIFrequencyChannelZSchema {}
-/** CIFrequencyChannel measures signal frequency. */
-export const ciFrequencyChannelZ: CIFrequencyChannelZ = ciFrequencyChannelZSchema;
-export interface CIFrequencyChannel extends z.infer<typeof ciFrequencyChannelZ> {}
-
-const ciEdgeCountChannelZSchema = baseCIChannelZ.extend({
-  type: z.literal("ci_edge_count"),
-  /** activeEdge selects the edge that increments the count. */
-  activeEdge: ciEdgeZ.default("Rising"),
-  /** countDirection selects the direction the counter counts. */
-  countDirection: ciCountDirectionZ.default("CountUp"),
-  /** initialCount is the value the counter starts at. */
-  initialCount: z.uint32().default(0),
-  /** terminal is the terminal the counter signal is wired to. */
-  terminal: z.string().default(""),
-});
-type CIEdgeCountChannelZSchema = typeof ciEdgeCountChannelZSchema;
-export interface CIEdgeCountChannelZ extends CIEdgeCountChannelZSchema {}
-/** CIEdgeCountChannel counts signal edges. */
-export const ciEdgeCountChannelZ: CIEdgeCountChannelZ = ciEdgeCountChannelZSchema;
-export interface CIEdgeCountChannel extends z.infer<typeof ciEdgeCountChannelZ> {}
-
-const ciPeriodChannelZSchema = baseCIChannelZ.extend(minMaxValZ.shape).extend({
-  type: z.literal("ci_period"),
-  /** units are the units of the period measurement. */
-  units: ciTimeUnitsZ.default("Seconds"),
-  /** startingEdge selects the edge that starts a period measurement. */
-  startingEdge: ciEdgeZ.default("Rising"),
-  /** measMethod selects the measurement method. */
-  measMethod: ciMeasMethodZ.default("DynamicAvg"),
-  /** measTime is the averaging window for high-frequency measurement. */
-  measTime: telem.numericTimeSpanZ
-    .check(z.gte(1), z.lte(9007199254740991))
-    .default(1000000),
-  /** range is the expected period range, in the selected units. */
-  range: spatial.closedBoundsZ().prefault({ lower: 0.000001, upper: 0.1 }),
-  /** divisor is the counter divisor for large-range measurement. */
-  divisor: z.uint32().min(1).default(4),
-  /** terminal is the terminal the counter signal is wired to. */
-  terminal: z.string().default(""),
-});
-type CIPeriodChannelZSchema = typeof ciPeriodChannelZSchema;
-export interface CIPeriodChannelZ extends CIPeriodChannelZSchema {}
-/** CIPeriodChannel measures signal period. */
-export const ciPeriodChannelZ: CIPeriodChannelZ = ciPeriodChannelZSchema;
-export interface CIPeriodChannel extends z.infer<typeof ciPeriodChannelZ> {}
-
-const ciPulseWidthChannelZSchema = baseCIChannelZ.extend(minMaxValZ.shape).extend({
-  type: z.literal("ci_pulse_width"),
-  /** units are the units of the pulse-width measurement. */
-  units: ciTimeUnitsZ.default("Seconds"),
-  /** startingEdge selects the edge that starts a pulse-width measurement. */
-  startingEdge: ciEdgeZ.default("Rising"),
-  /** terminal is the terminal the counter signal is wired to. */
-  terminal: z.string().default(""),
-  /** range is the expected pulse width range, in the selected units. */
-  range: spatial.closedBoundsZ().prefault({ lower: 0.000001, upper: 0.1 }),
-});
-type CIPulseWidthChannelZSchema = typeof ciPulseWidthChannelZSchema;
-export interface CIPulseWidthChannelZ extends CIPulseWidthChannelZSchema {}
-/** CIPulseWidthChannel measures pulse width. */
-export const ciPulseWidthChannelZ: CIPulseWidthChannelZ = ciPulseWidthChannelZSchema;
-export interface CIPulseWidthChannel extends z.infer<typeof ciPulseWidthChannelZ> {}
-
-const ciSemiPeriodChannelZSchema = baseCIChannelZ.extend(minMaxValZ.shape).extend({
-  type: z.literal("ci_semi_period"),
-  /** units are the units of the semi-period measurement. */
-  units: ciTimeUnitsZ.default("Seconds"),
-  /** terminal is the terminal the counter signal is wired to. */
-  terminal: z.string().default(""),
-  /** range is the expected semi-period range, in the selected units. */
-  range: spatial.closedBoundsZ().prefault({ lower: 0.000001, upper: 0.1 }),
-});
-type CISemiPeriodChannelZSchema = typeof ciSemiPeriodChannelZSchema;
-export interface CISemiPeriodChannelZ extends CISemiPeriodChannelZSchema {}
-/** CISemiPeriodChannel measures semi-period. */
-export const ciSemiPeriodChannelZ: CISemiPeriodChannelZ = ciSemiPeriodChannelZSchema;
-export interface CISemiPeriodChannel extends z.infer<typeof ciSemiPeriodChannelZ> {}
-
-const ciTwoEdgeSepChannelZSchema = baseCIChannelZ.extend(minMaxValZ.shape).extend({
-  type: z.literal("ci_two_edge_sep"),
-  /** units are the units of the two-edge-separation measurement. */
-  units: ciTimeUnitsZ.default("Seconds"),
-  /** firstEdge selects the edge that starts the measurement. */
-  firstEdge: ciEdgeZ.default("Rising"),
-  /** secondEdge selects the edge that stops the measurement. */
-  secondEdge: ciEdgeZ.default("Falling"),
-  /** firstTerminal is the terminal the first edge's signal is wired to. */
-  firstTerminal: z.string().default(""),
-  /** secondTerminal is the terminal the second edge's signal is wired to. */
-  secondTerminal: z.string().default(""),
-  /** range is the expected separation range, in the selected units. */
-  range: spatial.closedBoundsZ().prefault({ lower: 0.000001, upper: 1 }),
-});
-type CITwoEdgeSepChannelZSchema = typeof ciTwoEdgeSepChannelZSchema;
-export interface CITwoEdgeSepChannelZ extends CITwoEdgeSepChannelZSchema {}
-/** CITwoEdgeSepChannel measures the separation between two edges. */
-export const ciTwoEdgeSepChannelZ: CITwoEdgeSepChannelZ = ciTwoEdgeSepChannelZSchema;
-export interface CITwoEdgeSepChannel extends z.infer<typeof ciTwoEdgeSepChannelZ> {}
-
-const ciVelocityLinearChannelZSchema = baseCIChannelZ.extend(minMaxValZ.shape).extend({
-  type: z.literal("ci_velocity_linear"),
-  /** units are the units of the velocity measurement. */
-  units: ciLinearVelocityUnitsZ.default("m/s"),
-  /** decodingType selects the encoder decoding type. */
-  decodingType: ciDecodingTypeZ.default("X4"),
-  /** distPerPulse is the linear distance per encoder pulse. */
-  distPerPulse: z.number().default(0.001),
-  /** terminalA is the terminal for encoder channel A. */
-  terminalA: z.string().default(""),
-  /** terminalB is the terminal for encoder channel B. */
-  terminalB: z.string().default(""),
-  /** range is the expected velocity range. */
-  range: spatial.closedBoundsZ().prefault({ lower: 0, upper: 1 }),
-});
-type CIVelocityLinearChannelZSchema = typeof ciVelocityLinearChannelZSchema;
-export interface CIVelocityLinearChannelZ extends CIVelocityLinearChannelZSchema {}
-/** CIVelocityLinearChannel measures linear velocity from an encoder. */
-export const ciVelocityLinearChannelZ: CIVelocityLinearChannelZ =
-  ciVelocityLinearChannelZSchema;
-export interface CIVelocityLinearChannel extends z.infer<
-  typeof ciVelocityLinearChannelZ
-> {}
-
-const ciVelocityAngularChannelZSchema = baseCIChannelZ.extend(minMaxValZ.shape).extend({
-  type: z.literal("ci_velocity_angular"),
-  /** units are the units of the velocity measurement. */
-  units: ciAngularVelocityUnitsZ.default("RPM"),
-  /** decodingType selects the encoder decoding type. */
-  decodingType: ciDecodingTypeZ.default("X4"),
-  /** pulsesPerRev is the number of encoder pulses per revolution. */
-  pulsesPerRev: z.uint32().min(1).default(24),
-  /** terminalA is the terminal for encoder channel A. */
-  terminalA: z.string().default(""),
-  /** terminalB is the terminal for encoder channel B. */
-  terminalB: z.string().default(""),
-  /** range is the expected velocity range. */
-  range: spatial.closedBoundsZ().prefault({ lower: 0, upper: 1 }),
-});
-type CIVelocityAngularChannelZSchema = typeof ciVelocityAngularChannelZSchema;
-export interface CIVelocityAngularChannelZ extends CIVelocityAngularChannelZSchema {}
-/** CIVelocityAngularChannel measures angular velocity from an encoder. */
-export const ciVelocityAngularChannelZ: CIVelocityAngularChannelZ =
-  ciVelocityAngularChannelZSchema;
-export interface CIVelocityAngularChannel extends z.infer<
-  typeof ciVelocityAngularChannelZ
-> {}
-
-const ciPositionLinearChannelZSchema = baseCIChannelZ.extend(zIndexZ.shape).extend({
-  type: z.literal("ci_position_linear"),
-  /** units are the units of the position measurement. */
-  units: ciLinearPositionUnitsZ.default("Meters"),
-  /** decodingType selects the encoder decoding type. */
-  decodingType: ciDecodingTypeZ.default("X4"),
-  /** distPerPulse is the linear distance per encoder pulse. */
-  distPerPulse: z.number().default(0.000001),
-  /** initialPos is the position the encoder starts at. */
-  initialPos: z.number().default(0),
-  /** terminalA is the terminal for encoder channel A. */
-  terminalA: z.string().default(""),
-  /** terminalB is the terminal for encoder channel B. */
-  terminalB: z.string().default(""),
-});
-type CIPositionLinearChannelZSchema = typeof ciPositionLinearChannelZSchema;
-export interface CIPositionLinearChannelZ extends CIPositionLinearChannelZSchema {}
-/** CIPositionLinearChannel measures linear position from an encoder. */
-export const ciPositionLinearChannelZ: CIPositionLinearChannelZ =
-  ciPositionLinearChannelZSchema;
-export interface CIPositionLinearChannel extends z.infer<
-  typeof ciPositionLinearChannelZ
-> {}
-
-const ciPositionAngularChannelZSchema = baseCIChannelZ.extend(zIndexZ.shape).extend({
-  type: z.literal("ci_position_angular"),
-  /** units are the units of the position measurement. */
-  units: ciAngularPositionUnitsZ.default("Degrees"),
-  /** decodingType selects the encoder decoding type. */
-  decodingType: ciDecodingTypeZ.default("X4"),
-  /** pulsesPerRev is the number of encoder pulses per revolution. */
-  pulsesPerRev: z.uint32().min(1).default(24),
-  /** initialAngle is the angle the encoder starts at. */
-  initialAngle: z.number().default(0),
-  /** terminalA is the terminal for encoder channel A. */
-  terminalA: z.string().default(""),
-  /** terminalB is the terminal for encoder channel B. */
-  terminalB: z.string().default(""),
-});
-type CIPositionAngularChannelZSchema = typeof ciPositionAngularChannelZSchema;
-export interface CIPositionAngularChannelZ extends CIPositionAngularChannelZSchema {}
-/** CIPositionAngularChannel measures angular position from an encoder. */
-export const ciPositionAngularChannelZ: CIPositionAngularChannelZ =
-  ciPositionAngularChannelZSchema;
-export interface CIPositionAngularChannel extends z.infer<
-  typeof ciPositionAngularChannelZ
-> {}
-
-const ciDutyCycleChannelZSchema = baseCIChannelZ.extend(minMaxValZ.shape).extend({
-  type: z.literal("ci_duty_cycle"),
-  /** activeEdge selects the edge the counter responds to. */
-  activeEdge: ciEdgeZ.default("Rising"),
-  /** terminal is the terminal the counter signal is wired to. */
-  terminal: z.string().default(""),
-  /** range is the expected duty-cycle frequency range. */
-  range: spatial.closedBoundsZ().prefault({ lower: 2, upper: 10000 }),
-});
-type CIDutyCycleChannelZSchema = typeof ciDutyCycleChannelZSchema;
-export interface CIDutyCycleChannelZ extends CIDutyCycleChannelZSchema {}
-/** CIDutyCycleChannel measures the duty cycle of a signal. */
-export const ciDutyCycleChannelZ: CIDutyCycleChannelZ = ciDutyCycleChannelZSchema;
-export interface CIDutyCycleChannel extends z.infer<typeof ciDutyCycleChannelZ> {}
-
-const ciChannelZSchema = z.discriminatedUnion("type", [
-  ciFrequencyChannelZ,
-  ciEdgeCountChannelZ,
-  ciPeriodChannelZ,
-  ciPulseWidthChannelZ,
-  ciSemiPeriodChannelZ,
-  ciTwoEdgeSepChannelZ,
-  ciVelocityLinearChannelZ,
-  ciVelocityAngularChannelZ,
-  ciPositionLinearChannelZ,
-  ciPositionAngularChannelZ,
-  ciDutyCycleChannelZ,
-]);
-type CIChannelZSchema = typeof ciChannelZSchema;
-export interface CIChannelZ extends CIChannelZSchema {}
-/**
- * CIChannel is a single NI counter input channel. The type field selects the
- * measurement mode and the fields that accompany it.
- */
-export const ciChannelZ: CIChannelZ = ciChannelZSchema;
-export type CIChannel =
-  | CIFrequencyChannel
-  | CIEdgeCountChannel
-  | CIPeriodChannel
-  | CIPulseWidthChannel
-  | CISemiPeriodChannel
-  | CITwoEdgeSepChannel
-  | CIVelocityLinearChannel
-  | CIVelocityAngularChannel
-  | CIPositionLinearChannel
-  | CIPositionAngularChannel
-  | CIDutyCycleChannel;
-
-export const CI_CHANNEL_SCHEMAS: {
-  [K in niDevice.CIChannelType]: z.ZodType<Extract<CIChannel, { type: K }>>;
-} = {
-  ci_frequency: ciFrequencyChannelZ,
-  ci_edge_count: ciEdgeCountChannelZ,
-  ci_period: ciPeriodChannelZ,
-  ci_pulse_width: ciPulseWidthChannelZ,
-  ci_semi_period: ciSemiPeriodChannelZ,
-  ci_two_edge_sep: ciTwoEdgeSepChannelZ,
-  ci_velocity_linear: ciVelocityLinearChannelZ,
-  ci_velocity_angular: ciVelocityAngularChannelZ,
-  ci_position_linear: ciPositionLinearChannelZ,
-  ci_position_angular: ciPositionAngularChannelZ,
-  ci_duty_cycle: ciDutyCycleChannelZ,
-};
-
 const digitalReadConfigZSchema = task.readConfigZ
   .extend({
     channels: diChannelZ.array().default(() => []),
@@ -863,70 +524,42 @@ export interface DigitalWriteConfigZ extends DigitalWriteConfigZSchema {}
 export const digitalWriteConfigZ: DigitalWriteConfigZ = digitalWriteConfigZSchema;
 export interface DigitalWriteConfig extends z.infer<typeof digitalWriteConfigZ> {}
 
-const aoCurrentChannelZSchema = baseAOChannelZ
-  .extend(minMaxValZ.shape)
-  .extend(commandedAOChannelZ.shape)
-  .extend({
-    type: z.literal("ao_current"),
-  });
-type AOCurrentChannelZSchema = typeof aoCurrentChannelZSchema;
-export interface AOCurrentChannelZ extends AOCurrentChannelZSchema {}
-/** AOCurrentChannel drives a current output. */
-export const aoCurrentChannelZ: AOCurrentChannelZ = aoCurrentChannelZSchema;
-export interface AOCurrentChannel extends z.infer<typeof aoCurrentChannelZ> {}
-
-const aoFuncGenChannelZSchema = baseAOChannelZ.extend({
-  type: z.literal("ao_func_gen"),
-  /** waveType selects the waveform to generate. */
-  waveType: waveTypeZ.default("Sine"),
-  /** frequency is the waveform frequency, in Hertz. */
-  frequency: z.number().gt(0),
-  /** amplitude is the waveform amplitude. */
-  amplitude: z.number().default(0),
-  /** offset is the waveform DC offset. */
-  offset: z.number().default(0),
+const baseAIChannelZSchema = scaledZ.extend({
+  key: z.string().default(id.create),
+  name: z.string().default(""),
+  disabled: z.boolean().default(false),
+  channel: channel.keyZ.default(0),
+  port: zod.uint16.default(0),
+  device: zod.nullToUndefined(niDevice.keyZ),
 });
-type AOFuncGenChannelZSchema = typeof aoFuncGenChannelZSchema;
-export interface AOFuncGenChannelZ extends AOFuncGenChannelZSchema {}
-/**
- * AOFuncGenChannel generates a waveform from task start to task stop, with no commands.
- */
-export const aoFuncGenChannelZ: AOFuncGenChannelZ = aoFuncGenChannelZSchema;
-export interface AOFuncGenChannel extends z.infer<typeof aoFuncGenChannelZ> {}
+type BaseAIChannelZSchema = typeof baseAIChannelZSchema;
+export interface BaseAIChannelZ extends BaseAIChannelZSchema {}
+export const baseAIChannelZ: BaseAIChannelZ = baseAIChannelZSchema;
+export interface BaseAIChannel extends z.infer<typeof baseAIChannelZ> {}
 
-const aoVoltageChannelZSchema = baseAOChannelZ
-  .extend(minMaxValZ.shape)
-  .extend(commandedAOChannelZ.shape)
-  .extend({
-    type: z.literal("ao_voltage"),
-  });
-type AOVoltageChannelZSchema = typeof aoVoltageChannelZSchema;
-export interface AOVoltageChannelZ extends AOVoltageChannelZSchema {}
-/** AOVoltageChannel drives a voltage output. */
-export const aoVoltageChannelZ: AOVoltageChannelZ = aoVoltageChannelZSchema;
-export interface AOVoltageChannel extends z.infer<typeof aoVoltageChannelZ> {}
+const baseCIChannelZSchema = scaledZ.extend({
+  key: z.string().default(id.create),
+  name: z.string().default(""),
+  disabled: z.boolean().default(false),
+  channel: channel.keyZ.default(0),
+  port: zod.uint16.default(0),
+  device: zod.nullToUndefined(niDevice.keyZ),
+});
+type BaseCIChannelZSchema = typeof baseCIChannelZSchema;
+export interface BaseCIChannelZ extends BaseCIChannelZSchema {}
+export const baseCIChannelZ: BaseCIChannelZ = baseCIChannelZSchema;
+export interface BaseCIChannel extends z.infer<typeof baseCIChannelZ> {}
 
-const aoChannelZSchema = z.discriminatedUnion("type", [
-  aoCurrentChannelZ,
-  aoFuncGenChannelZ,
-  aoVoltageChannelZ,
-]);
-type AOChannelZSchema = typeof aoChannelZSchema;
-export interface AOChannelZ extends AOChannelZSchema {}
-/**
- * AOChannel is a single NI analog output channel. The type field selects the output
- * mode and the fields that accompany it.
- */
-export const aoChannelZ: AOChannelZ = aoChannelZSchema;
-export type AOChannel = AOCurrentChannel | AOFuncGenChannel | AOVoltageChannel;
-
-export const AO_CHANNEL_SCHEMAS: {
-  [K in niDevice.AOChannelType]: z.ZodType<Extract<AOChannel, { type: K }>>;
-} = {
-  ao_current: aoCurrentChannelZ,
-  ao_func_gen: aoFuncGenChannelZ,
-  ao_voltage: aoVoltageChannelZ,
-};
+const commandedAOChannelZSchema = scaledZ.extend({
+  cmdChannel: channel.keyZ.default(0),
+  stateChannel: channel.keyZ.default(0),
+  cmdChannelName: z.string().default(""),
+  stateChannelName: z.string().default(""),
+});
+type CommandedAOChannelZSchema = typeof commandedAOChannelZSchema;
+export interface CommandedAOChannelZ extends CommandedAOChannelZSchema {}
+export const commandedAOChannelZ: CommandedAOChannelZ = commandedAOChannelZSchema;
+export interface CommandedAOChannel extends z.infer<typeof commandedAOChannelZ> {}
 
 const aiVoltageChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
@@ -1380,6 +1013,372 @@ export const AI_CHANNEL_SCHEMAS: {
   ai_voltage_with_excit: aiVoltageWithExcitChannelZ,
 };
 
+const ciFrequencyChannelZSchema = baseCIChannelZ.extend(minMaxValZ.shape).extend({
+  type: z.literal("ci_frequency"),
+  /** units are the units of the frequency measurement. */
+  units: ciFreqUnitsZ.default("Hz"),
+  /** edge selects the edge the counter responds to. */
+  edge: ciEdgeZ.default("Rising"),
+  /** measMethod selects the measurement method. */
+  measMethod: ciMeasMethodZ.default("DynamicAvg"),
+  /** measTime is the averaging window for high-frequency measurement. */
+  measTime: telem.numericTimeSpanZ
+    .check(z.gte(1), z.lte(9007199254740991))
+    .default(6000),
+  /** range is the expected frequency range. */
+  range: spatial.closedBoundsZ().prefault({ lower: 2, upper: 100 }),
+  /** divisor is the counter divisor for large-range measurement. */
+  divisor: z.uint32().min(1).default(4),
+  /** terminal is the terminal the counter signal is wired to. */
+  terminal: z.string().default(""),
+});
+type CIFrequencyChannelZSchema = typeof ciFrequencyChannelZSchema;
+export interface CIFrequencyChannelZ extends CIFrequencyChannelZSchema {}
+/** CIFrequencyChannel measures signal frequency. */
+export const ciFrequencyChannelZ: CIFrequencyChannelZ = ciFrequencyChannelZSchema;
+export interface CIFrequencyChannel extends z.infer<typeof ciFrequencyChannelZ> {}
+
+const ciEdgeCountChannelZSchema = baseCIChannelZ.extend({
+  type: z.literal("ci_edge_count"),
+  /** activeEdge selects the edge that increments the count. */
+  activeEdge: ciEdgeZ.default("Rising"),
+  /** countDirection selects the direction the counter counts. */
+  countDirection: ciCountDirectionZ.default("CountUp"),
+  /** initialCount is the value the counter starts at. */
+  initialCount: z.uint32().default(0),
+  /** terminal is the terminal the counter signal is wired to. */
+  terminal: z.string().default(""),
+});
+type CIEdgeCountChannelZSchema = typeof ciEdgeCountChannelZSchema;
+export interface CIEdgeCountChannelZ extends CIEdgeCountChannelZSchema {}
+/** CIEdgeCountChannel counts signal edges. */
+export const ciEdgeCountChannelZ: CIEdgeCountChannelZ = ciEdgeCountChannelZSchema;
+export interface CIEdgeCountChannel extends z.infer<typeof ciEdgeCountChannelZ> {}
+
+const ciPeriodChannelZSchema = baseCIChannelZ.extend(minMaxValZ.shape).extend({
+  type: z.literal("ci_period"),
+  /** units are the units of the period measurement. */
+  units: ciTimeUnitsZ.default("Seconds"),
+  /** startingEdge selects the edge that starts a period measurement. */
+  startingEdge: ciEdgeZ.default("Rising"),
+  /** measMethod selects the measurement method. */
+  measMethod: ciMeasMethodZ.default("DynamicAvg"),
+  /** measTime is the averaging window for high-frequency measurement. */
+  measTime: telem.numericTimeSpanZ
+    .check(z.gte(1), z.lte(9007199254740991))
+    .default(1000000),
+  /** range is the expected period range, in the selected units. */
+  range: spatial.closedBoundsZ().prefault({ lower: 0.000001, upper: 0.1 }),
+  /** divisor is the counter divisor for large-range measurement. */
+  divisor: z.uint32().min(1).default(4),
+  /** terminal is the terminal the counter signal is wired to. */
+  terminal: z.string().default(""),
+});
+type CIPeriodChannelZSchema = typeof ciPeriodChannelZSchema;
+export interface CIPeriodChannelZ extends CIPeriodChannelZSchema {}
+/** CIPeriodChannel measures signal period. */
+export const ciPeriodChannelZ: CIPeriodChannelZ = ciPeriodChannelZSchema;
+export interface CIPeriodChannel extends z.infer<typeof ciPeriodChannelZ> {}
+
+const ciPulseWidthChannelZSchema = baseCIChannelZ.extend(minMaxValZ.shape).extend({
+  type: z.literal("ci_pulse_width"),
+  /** units are the units of the pulse-width measurement. */
+  units: ciTimeUnitsZ.default("Seconds"),
+  /** startingEdge selects the edge that starts a pulse-width measurement. */
+  startingEdge: ciEdgeZ.default("Rising"),
+  /** terminal is the terminal the counter signal is wired to. */
+  terminal: z.string().default(""),
+  /** range is the expected pulse width range, in the selected units. */
+  range: spatial.closedBoundsZ().prefault({ lower: 0.000001, upper: 0.1 }),
+});
+type CIPulseWidthChannelZSchema = typeof ciPulseWidthChannelZSchema;
+export interface CIPulseWidthChannelZ extends CIPulseWidthChannelZSchema {}
+/** CIPulseWidthChannel measures pulse width. */
+export const ciPulseWidthChannelZ: CIPulseWidthChannelZ = ciPulseWidthChannelZSchema;
+export interface CIPulseWidthChannel extends z.infer<typeof ciPulseWidthChannelZ> {}
+
+const ciSemiPeriodChannelZSchema = baseCIChannelZ.extend(minMaxValZ.shape).extend({
+  type: z.literal("ci_semi_period"),
+  /** units are the units of the semi-period measurement. */
+  units: ciTimeUnitsZ.default("Seconds"),
+  /** terminal is the terminal the counter signal is wired to. */
+  terminal: z.string().default(""),
+  /** range is the expected semi-period range, in the selected units. */
+  range: spatial.closedBoundsZ().prefault({ lower: 0.000001, upper: 0.1 }),
+});
+type CISemiPeriodChannelZSchema = typeof ciSemiPeriodChannelZSchema;
+export interface CISemiPeriodChannelZ extends CISemiPeriodChannelZSchema {}
+/** CISemiPeriodChannel measures semi-period. */
+export const ciSemiPeriodChannelZ: CISemiPeriodChannelZ = ciSemiPeriodChannelZSchema;
+export interface CISemiPeriodChannel extends z.infer<typeof ciSemiPeriodChannelZ> {}
+
+const ciTwoEdgeSepChannelZSchema = baseCIChannelZ.extend(minMaxValZ.shape).extend({
+  type: z.literal("ci_two_edge_sep"),
+  /** units are the units of the two-edge-separation measurement. */
+  units: ciTimeUnitsZ.default("Seconds"),
+  /** firstEdge selects the edge that starts the measurement. */
+  firstEdge: ciEdgeZ.default("Rising"),
+  /** secondEdge selects the edge that stops the measurement. */
+  secondEdge: ciEdgeZ.default("Falling"),
+  /** firstTerminal is the terminal the first edge's signal is wired to. */
+  firstTerminal: z.string().default(""),
+  /** secondTerminal is the terminal the second edge's signal is wired to. */
+  secondTerminal: z.string().default(""),
+  /** range is the expected separation range, in the selected units. */
+  range: spatial.closedBoundsZ().prefault({ lower: 0.000001, upper: 1 }),
+});
+type CITwoEdgeSepChannelZSchema = typeof ciTwoEdgeSepChannelZSchema;
+export interface CITwoEdgeSepChannelZ extends CITwoEdgeSepChannelZSchema {}
+/** CITwoEdgeSepChannel measures the separation between two edges. */
+export const ciTwoEdgeSepChannelZ: CITwoEdgeSepChannelZ = ciTwoEdgeSepChannelZSchema;
+export interface CITwoEdgeSepChannel extends z.infer<typeof ciTwoEdgeSepChannelZ> {}
+
+const ciVelocityLinearChannelZSchema = baseCIChannelZ.extend(minMaxValZ.shape).extend({
+  type: z.literal("ci_velocity_linear"),
+  /** units are the units of the velocity measurement. */
+  units: ciLinearVelocityUnitsZ.default("m/s"),
+  /** decodingType selects the encoder decoding type. */
+  decodingType: ciDecodingTypeZ.default("X4"),
+  /** distPerPulse is the linear distance per encoder pulse. */
+  distPerPulse: z.number().default(0.001),
+  /** terminalA is the terminal for encoder channel A. */
+  terminalA: z.string().default(""),
+  /** terminalB is the terminal for encoder channel B. */
+  terminalB: z.string().default(""),
+  /** range is the expected velocity range. */
+  range: spatial.closedBoundsZ().prefault({ lower: 0, upper: 1 }),
+});
+type CIVelocityLinearChannelZSchema = typeof ciVelocityLinearChannelZSchema;
+export interface CIVelocityLinearChannelZ extends CIVelocityLinearChannelZSchema {}
+/** CIVelocityLinearChannel measures linear velocity from an encoder. */
+export const ciVelocityLinearChannelZ: CIVelocityLinearChannelZ =
+  ciVelocityLinearChannelZSchema;
+export interface CIVelocityLinearChannel extends z.infer<
+  typeof ciVelocityLinearChannelZ
+> {}
+
+const ciVelocityAngularChannelZSchema = baseCIChannelZ.extend(minMaxValZ.shape).extend({
+  type: z.literal("ci_velocity_angular"),
+  /** units are the units of the velocity measurement. */
+  units: ciAngularVelocityUnitsZ.default("RPM"),
+  /** decodingType selects the encoder decoding type. */
+  decodingType: ciDecodingTypeZ.default("X4"),
+  /** pulsesPerRev is the number of encoder pulses per revolution. */
+  pulsesPerRev: z.uint32().min(1).default(24),
+  /** terminalA is the terminal for encoder channel A. */
+  terminalA: z.string().default(""),
+  /** terminalB is the terminal for encoder channel B. */
+  terminalB: z.string().default(""),
+  /** range is the expected velocity range. */
+  range: spatial.closedBoundsZ().prefault({ lower: 0, upper: 1 }),
+});
+type CIVelocityAngularChannelZSchema = typeof ciVelocityAngularChannelZSchema;
+export interface CIVelocityAngularChannelZ extends CIVelocityAngularChannelZSchema {}
+/** CIVelocityAngularChannel measures angular velocity from an encoder. */
+export const ciVelocityAngularChannelZ: CIVelocityAngularChannelZ =
+  ciVelocityAngularChannelZSchema;
+export interface CIVelocityAngularChannel extends z.infer<
+  typeof ciVelocityAngularChannelZ
+> {}
+
+const ciPositionLinearChannelZSchema = baseCIChannelZ.extend(zIndexZ.shape).extend({
+  type: z.literal("ci_position_linear"),
+  /** units are the units of the position measurement. */
+  units: ciLinearPositionUnitsZ.default("Meters"),
+  /** decodingType selects the encoder decoding type. */
+  decodingType: ciDecodingTypeZ.default("X4"),
+  /** distPerPulse is the linear distance per encoder pulse. */
+  distPerPulse: z.number().default(0.000001),
+  /** initialPos is the position the encoder starts at. */
+  initialPos: z.number().default(0),
+  /** terminalA is the terminal for encoder channel A. */
+  terminalA: z.string().default(""),
+  /** terminalB is the terminal for encoder channel B. */
+  terminalB: z.string().default(""),
+});
+type CIPositionLinearChannelZSchema = typeof ciPositionLinearChannelZSchema;
+export interface CIPositionLinearChannelZ extends CIPositionLinearChannelZSchema {}
+/** CIPositionLinearChannel measures linear position from an encoder. */
+export const ciPositionLinearChannelZ: CIPositionLinearChannelZ =
+  ciPositionLinearChannelZSchema;
+export interface CIPositionLinearChannel extends z.infer<
+  typeof ciPositionLinearChannelZ
+> {}
+
+const ciPositionAngularChannelZSchema = baseCIChannelZ.extend(zIndexZ.shape).extend({
+  type: z.literal("ci_position_angular"),
+  /** units are the units of the position measurement. */
+  units: ciAngularPositionUnitsZ.default("Degrees"),
+  /** decodingType selects the encoder decoding type. */
+  decodingType: ciDecodingTypeZ.default("X4"),
+  /** pulsesPerRev is the number of encoder pulses per revolution. */
+  pulsesPerRev: z.uint32().min(1).default(24),
+  /** initialAngle is the angle the encoder starts at. */
+  initialAngle: z.number().default(0),
+  /** terminalA is the terminal for encoder channel A. */
+  terminalA: z.string().default(""),
+  /** terminalB is the terminal for encoder channel B. */
+  terminalB: z.string().default(""),
+});
+type CIPositionAngularChannelZSchema = typeof ciPositionAngularChannelZSchema;
+export interface CIPositionAngularChannelZ extends CIPositionAngularChannelZSchema {}
+/** CIPositionAngularChannel measures angular position from an encoder. */
+export const ciPositionAngularChannelZ: CIPositionAngularChannelZ =
+  ciPositionAngularChannelZSchema;
+export interface CIPositionAngularChannel extends z.infer<
+  typeof ciPositionAngularChannelZ
+> {}
+
+const ciDutyCycleChannelZSchema = baseCIChannelZ.extend(minMaxValZ.shape).extend({
+  type: z.literal("ci_duty_cycle"),
+  /** activeEdge selects the edge the counter responds to. */
+  activeEdge: ciEdgeZ.default("Rising"),
+  /** terminal is the terminal the counter signal is wired to. */
+  terminal: z.string().default(""),
+  /** range is the expected duty-cycle frequency range. */
+  range: spatial.closedBoundsZ().prefault({ lower: 2, upper: 10000 }),
+});
+type CIDutyCycleChannelZSchema = typeof ciDutyCycleChannelZSchema;
+export interface CIDutyCycleChannelZ extends CIDutyCycleChannelZSchema {}
+/** CIDutyCycleChannel measures the duty cycle of a signal. */
+export const ciDutyCycleChannelZ: CIDutyCycleChannelZ = ciDutyCycleChannelZSchema;
+export interface CIDutyCycleChannel extends z.infer<typeof ciDutyCycleChannelZ> {}
+
+const ciChannelZSchema = z.discriminatedUnion("type", [
+  ciFrequencyChannelZ,
+  ciEdgeCountChannelZ,
+  ciPeriodChannelZ,
+  ciPulseWidthChannelZ,
+  ciSemiPeriodChannelZ,
+  ciTwoEdgeSepChannelZ,
+  ciVelocityLinearChannelZ,
+  ciVelocityAngularChannelZ,
+  ciPositionLinearChannelZ,
+  ciPositionAngularChannelZ,
+  ciDutyCycleChannelZ,
+]);
+type CIChannelZSchema = typeof ciChannelZSchema;
+export interface CIChannelZ extends CIChannelZSchema {}
+/**
+ * CIChannel is a single NI counter input channel. The type field selects the
+ * measurement mode and the fields that accompany it.
+ */
+export const ciChannelZ: CIChannelZ = ciChannelZSchema;
+export type CIChannel =
+  | CIFrequencyChannel
+  | CIEdgeCountChannel
+  | CIPeriodChannel
+  | CIPulseWidthChannel
+  | CISemiPeriodChannel
+  | CITwoEdgeSepChannel
+  | CIVelocityLinearChannel
+  | CIVelocityAngularChannel
+  | CIPositionLinearChannel
+  | CIPositionAngularChannel
+  | CIDutyCycleChannel;
+
+export const CI_CHANNEL_SCHEMAS: {
+  [K in niDevice.CIChannelType]: z.ZodType<Extract<CIChannel, { type: K }>>;
+} = {
+  ci_frequency: ciFrequencyChannelZ,
+  ci_edge_count: ciEdgeCountChannelZ,
+  ci_period: ciPeriodChannelZ,
+  ci_pulse_width: ciPulseWidthChannelZ,
+  ci_semi_period: ciSemiPeriodChannelZ,
+  ci_two_edge_sep: ciTwoEdgeSepChannelZ,
+  ci_velocity_linear: ciVelocityLinearChannelZ,
+  ci_velocity_angular: ciVelocityAngularChannelZ,
+  ci_position_linear: ciPositionLinearChannelZ,
+  ci_position_angular: ciPositionAngularChannelZ,
+  ci_duty_cycle: ciDutyCycleChannelZ,
+};
+
+const aoCurrentChannelZSchema = baseAOChannelZ
+  .extend(minMaxValZ.shape)
+  .extend(commandedAOChannelZ.shape)
+  .extend({
+    type: z.literal("ao_current"),
+  });
+type AOCurrentChannelZSchema = typeof aoCurrentChannelZSchema;
+export interface AOCurrentChannelZ extends AOCurrentChannelZSchema {}
+/** AOCurrentChannel drives a current output. */
+export const aoCurrentChannelZ: AOCurrentChannelZ = aoCurrentChannelZSchema;
+export interface AOCurrentChannel extends z.infer<typeof aoCurrentChannelZ> {}
+
+const aoFuncGenChannelZSchema = baseAOChannelZ.extend({
+  type: z.literal("ao_func_gen"),
+  /** waveType selects the waveform to generate. */
+  waveType: waveTypeZ.default("Sine"),
+  /** frequency is the waveform frequency, in Hertz. */
+  frequency: z.number().gt(0),
+  /** amplitude is the waveform amplitude. */
+  amplitude: z.number().default(0),
+  /** offset is the waveform DC offset. */
+  offset: z.number().default(0),
+});
+type AOFuncGenChannelZSchema = typeof aoFuncGenChannelZSchema;
+export interface AOFuncGenChannelZ extends AOFuncGenChannelZSchema {}
+/**
+ * AOFuncGenChannel generates a waveform from task start to task stop, with no commands.
+ */
+export const aoFuncGenChannelZ: AOFuncGenChannelZ = aoFuncGenChannelZSchema;
+export interface AOFuncGenChannel extends z.infer<typeof aoFuncGenChannelZ> {}
+
+const aoVoltageChannelZSchema = baseAOChannelZ
+  .extend(minMaxValZ.shape)
+  .extend(commandedAOChannelZ.shape)
+  .extend({
+    type: z.literal("ao_voltage"),
+  });
+type AOVoltageChannelZSchema = typeof aoVoltageChannelZSchema;
+export interface AOVoltageChannelZ extends AOVoltageChannelZSchema {}
+/** AOVoltageChannel drives a voltage output. */
+export const aoVoltageChannelZ: AOVoltageChannelZ = aoVoltageChannelZSchema;
+export interface AOVoltageChannel extends z.infer<typeof aoVoltageChannelZ> {}
+
+const aoChannelZSchema = z.discriminatedUnion("type", [
+  aoCurrentChannelZ,
+  aoFuncGenChannelZ,
+  aoVoltageChannelZ,
+]);
+type AOChannelZSchema = typeof aoChannelZSchema;
+export interface AOChannelZ extends AOChannelZSchema {}
+/**
+ * AOChannel is a single NI analog output channel. The type field selects the output
+ * mode and the fields that accompany it.
+ */
+export const aoChannelZ: AOChannelZ = aoChannelZSchema;
+export type AOChannel = AOCurrentChannel | AOFuncGenChannel | AOVoltageChannel;
+
+export const AO_CHANNEL_SCHEMAS: {
+  [K in niDevice.AOChannelType]: z.ZodType<Extract<AOChannel, { type: K }>>;
+} = {
+  ao_current: aoCurrentChannelZ,
+  ao_func_gen: aoFuncGenChannelZ,
+  ao_voltage: aoVoltageChannelZ,
+};
+
+const analogReadConfigZSchema = task.readConfigZ
+  .extend({
+    channels: aiChannelZ.array().default(() => []),
+  })
+  .refine(
+    (v) =>
+      v.streamRate <= 0 ||
+      Math.floor(v.sampleRate / v.streamRate) *
+        Math.max(v.channels.filter((c) => !c.disabled).length, 1) <=
+        100000000,
+    {
+      path: ["sampleRate"],
+      error:
+        "must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
+    },
+  );
+type AnalogReadConfigZSchema = typeof analogReadConfigZSchema;
+export interface AnalogReadConfigZ extends AnalogReadConfigZSchema {}
+export const analogReadConfigZ: AnalogReadConfigZ = analogReadConfigZSchema;
+export interface AnalogReadConfig extends z.infer<typeof analogReadConfigZ> {}
+
 const counterReadConfigZSchema = task.readConfigZ
   .extend({
     channels: ciChannelZ.array().default(() => []),
@@ -1408,24 +1407,3 @@ type AnalogWriteConfigZSchema = typeof analogWriteConfigZSchema;
 export interface AnalogWriteConfigZ extends AnalogWriteConfigZSchema {}
 export const analogWriteConfigZ: AnalogWriteConfigZ = analogWriteConfigZSchema;
 export interface AnalogWriteConfig extends z.infer<typeof analogWriteConfigZ> {}
-
-const analogReadConfigZSchema = task.readConfigZ
-  .extend({
-    channels: aiChannelZ.array().default(() => []),
-  })
-  .refine(
-    (v) =>
-      v.streamRate <= 0 ||
-      Math.floor(v.sampleRate / v.streamRate) *
-        Math.max(v.channels.filter((c) => !c.disabled).length, 1) <=
-        100000000,
-    {
-      path: ["sampleRate"],
-      error:
-        "must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
-    },
-  );
-type AnalogReadConfigZSchema = typeof analogReadConfigZSchema;
-export interface AnalogReadConfigZ extends AnalogReadConfigZSchema {}
-export const analogReadConfigZ: AnalogReadConfigZ = analogReadConfigZSchema;
-export interface AnalogReadConfig extends z.infer<typeof analogReadConfigZ> {}

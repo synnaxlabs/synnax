@@ -11,6 +11,7 @@ from synnax.ni import chassis, device
 from synnax.ni.client import Client
 from synnax.ni.device import TerminalConfig
 from synnax.ni.range import MinMaxVal
+from synnax.ni.scaled import Scaled
 from synnax.ni.types import (
     MAKE,
     AnalogReadTask,
@@ -203,6 +204,7 @@ __all__ = [
     "RTDType",
     "ResistanceConfig",
     "Scale",
+    "Scaled",
     "ScanConfig",
     "ShuntResistorLocation",
     "StrainConfig",

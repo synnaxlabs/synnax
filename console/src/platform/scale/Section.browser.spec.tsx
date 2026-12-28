@@ -56,7 +56,9 @@ const client = createTestClient();
 
 type OnConfigure = Task.OnConfigure<(typeof schemas)["config"]>;
 
-interface RenderOptions extends Pick<Scale.SectionProps, "unit" | "range"> {
+interface RenderOptions extends Partial<
+  Pick<Scale.SectionProps, "defaultName" | "unit" | "range">
+> {
   as?: Synnax;
   onConfigure?: OnConfigure;
 }
@@ -155,6 +157,16 @@ describe("Scale.Section", () => {
     expect(s.curve).toMatchObject({ type: "map", preScaled: { lower: -5, upper: 5 } });
   });
 
+  it("should make a new scale for an input that has no name yet", async () => {
+    const tsk = await createTask({});
+    await renderSection(tsk, { defaultName: "" });
+    await awaitEditableForm();
+    await clickNewScale();
+    const s = await awaitScaleOf(client, tsk.key);
+    // The picker lists it beside "New scale", so it needs a name of its own.
+    expect(s.name).toMatch(/^Untitled( \(\d+\))?$/);
+  });
+
   it("should delete a new scale that nobody edited once the input leaves it", async () => {
     const other = await createScale(client);
     const tsk = await createTask({});
@@ -200,7 +212,9 @@ describe("Scale.Section", () => {
     await waitFor(async () =>
       expect((await awaitScaleOf(client, tsk.key)).key).toBe(other.key),
     );
-    await client.scales.dispatch(
+    const editor = createTestClient();
+    await editor.scales.retrieve(key);
+    await editor.scales.dispatch(
       key,
       scale.set({ path: ["outputUnit"], value: "psi" }),
     );

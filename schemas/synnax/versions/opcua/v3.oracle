@@ -24,7 +24,7 @@ ReadChannel struct extends BaseChannel {
             and '&' escapes the next character. Empty reads the whole value.
         """
     }
-    scale   scale.Key? {
+    scale   scale.Key?  {
         @doc value """
             is the key of the scale that turns the reading into the value of the
             channel, if any.
