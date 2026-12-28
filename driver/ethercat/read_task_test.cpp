@@ -933,7 +933,8 @@ TEST_F(EtherCATReadTest, SourceAppliesTheCalibrationOfTheSlave) {
 }
 
 /// @brief it should give the physical values of a scaled, calibrated channel to the
-/// task as float64, so the scale applies to them, for a channel of any number type.
+/// task as float64, so the scale applies to them and they are the raw readings, for a
+/// channel of any number type.
 TEST_F(EtherCATReadTest, SourceCalibratesAScaledChannelBeforeItsScale) {
     this->calibrate_slave();
     this->mock_master->set_object(1, 0x8040, 0x15, std::bit_cast<uint32_t>(2.0F));
@@ -943,8 +944,11 @@ TEST_F(EtherCATReadTest, SourceCalibratesAScaledChannelBeforeItsScale) {
     const auto data_ch = this->create_data_channel("sensor", x::telem::INT32_T);
     auto cfg = this->create_sensor_config(data_ch);
     cfg["channels"][0]["scale"] = scale.key.to_string();
+    const auto raw = this->create_data_channel("raw", x::telem::FLOAT64_T);
+    cfg["channels"][0]["raw"] = {{"channel", raw.key}};
     auto source = this->create_source(cfg);
     EXPECT_TRUE(source.inputs().at(0).curve.has_value());
+    EXPECT_EQ(source.inputs().at(0).raw_ch.value().key, raw.key);
     ASSERT_NIL(source.start("start_cmd", this->cancel));
     this->mock_master->set_input<int32_t>(2, -100);
     x::breaker::Breaker brk;

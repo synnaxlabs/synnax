@@ -231,6 +231,16 @@ func (arc *AnalogReadChannel) Patch(c patch.Cursor) error {
 		return patch.OptionalValue(&arc.NegChan, c.Next())
 	case "scale":
 		return patch.OptionalValue(&arc.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || arc.Raw == nil {
+			return patch.OptionalValue(&arc.Raw, c)
+		}
+		next := *arc.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		arc.Raw = &next
+		return nil
 	default:
 		return c.UnknownField()
 	}
@@ -254,6 +264,12 @@ func (arc *AnalogReadChannel) HashContent(h *content.Hash) {
 	} else {
 		h.Bool(true)
 		h.Bytes((*arc.Scale)[:])
+	}
+	if arc.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		arc.Raw.HashContent(h)
 	}
 }
 
@@ -322,6 +338,16 @@ func (trc *ThermocoupleReadChannel) Patch(c patch.Cursor) error {
 		})
 	case "scale":
 		return patch.OptionalValue(&trc.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || trc.Raw == nil {
+			return patch.OptionalValue(&trc.Raw, c)
+		}
+		next := *trc.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		trc.Raw = &next
+		return nil
 	default:
 		return c.UnknownField()
 	}
@@ -350,4 +376,145 @@ func (trc *ThermocoupleReadChannel) HashContent(h *content.Hash) {
 		h.Bool(true)
 		h.Bytes((*trc.Scale)[:])
 	}
+	if trc.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		trc.Raw.HashContent(h)
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (wc *WriteChannel) Patch(c patch.Cursor) error {
+	switch v := wc.Variant.(type) {
+	case AnalogWriteChannel:
+		c, ok := c.Guard("type", "analog")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(wc, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		wc.Variant = v
+		return nil
+	case DigitalWriteChannel:
+		c, ok := c.Guard("type", "digital")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(wc, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		wc.Variant = v
+		return nil
+	default:
+		return patch.Absent(wc, c, "type")
+	}
+}
+
+// PatchKey returns the key that paths name the value by in a list.
+func (wc *WriteChannel) PatchKey() string {
+	switch v := wc.Variant.(type) {
+	case AnalogWriteChannel:
+		return v.BaseWriteChannel.Key
+	case DigitalWriteChannel:
+		return v.BaseWriteChannel.Key
+	}
+	return ""
+}
+
+// HashContent writes the content of the value to h, without its keys.
+func (wc *WriteChannel) HashContent(h *content.Hash) {
+	switch v := wc.Variant.(type) {
+	case AnalogWriteChannel:
+		h.String("analog")
+		v.HashContent(h)
+	case DigitalWriteChannel:
+		h.String("digital")
+		v.HashContent(h)
+	default:
+		h.String("")
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (awc *AnalogWriteChannel) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "key":
+		return patch.Value(&awc.BaseWriteChannel.Key, c.Next())
+	case "disabled":
+		return patch.Value(&awc.BaseWriteChannel.Disabled, c.Next())
+	case "cmd_channel":
+		return patch.Value(&awc.BaseWriteChannel.CmdChannel, c.Next())
+	case "state_channel":
+		return patch.Value(&awc.BaseWriteChannel.StateChannel, c.Next())
+	case "cmd_channel_name":
+		return patch.Value(&awc.BaseWriteChannel.CmdChannelName, c.Next())
+	case "state_channel_name":
+		return patch.Value(&awc.BaseWriteChannel.StateChannelName, c.Next())
+	case "port":
+		return patch.Defaulted(&awc.BaseWriteChannel.Port, c.Next(), func(def *AnalogWriteChannel) {
+			awc.BaseWriteChannel.Port = def.BaseWriteChannel.Port
+		})
+	case "scale":
+		return patch.OptionalValue(&awc.Scale, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// HashContent writes the content of the value to h, without its keys.
+func (awc *AnalogWriteChannel) HashContent(h *content.Hash) {
+	h.Bool(awc.BaseWriteChannel.Disabled)
+	h.Uint(uint64(awc.BaseWriteChannel.CmdChannel))
+	h.Uint(uint64(awc.BaseWriteChannel.StateChannel))
+	h.String(awc.BaseWriteChannel.CmdChannelName)
+	h.String(awc.BaseWriteChannel.StateChannelName)
+	h.String(awc.BaseWriteChannel.Port)
+	if awc.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*awc.Scale)[:])
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (dwc *DigitalWriteChannel) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "key":
+		return patch.Value(&dwc.BaseWriteChannel.Key, c.Next())
+	case "disabled":
+		return patch.Value(&dwc.BaseWriteChannel.Disabled, c.Next())
+	case "cmd_channel":
+		return patch.Value(&dwc.BaseWriteChannel.CmdChannel, c.Next())
+	case "state_channel":
+		return patch.Value(&dwc.BaseWriteChannel.StateChannel, c.Next())
+	case "cmd_channel_name":
+		return patch.Value(&dwc.BaseWriteChannel.CmdChannelName, c.Next())
+	case "state_channel_name":
+		return patch.Value(&dwc.BaseWriteChannel.StateChannelName, c.Next())
+	case "port":
+		return patch.Defaulted(&dwc.BaseWriteChannel.Port, c.Next(), func(def *DigitalWriteChannel) {
+			dwc.BaseWriteChannel.Port = def.BaseWriteChannel.Port
+		})
+	default:
+		return c.UnknownField()
+	}
+}
+
+// HashContent writes the content of the value to h, without its keys.
+func (dwc *DigitalWriteChannel) HashContent(h *content.Hash) {
+	h.Bool(dwc.BaseWriteChannel.Disabled)
+	h.Uint(uint64(dwc.BaseWriteChannel.CmdChannel))
+	h.Uint(uint64(dwc.BaseWriteChannel.StateChannel))
+	h.String(dwc.BaseWriteChannel.CmdChannelName)
+	h.String(dwc.BaseWriteChannel.StateChannelName)
+	h.String(dwc.BaseWriteChannel.Port)
 }

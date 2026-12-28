@@ -114,29 +114,51 @@ func scaledInputs(c *ReadConfig) []scale.Input {
 	return inputs
 }
 
-// hashRead writes to h what each scale of an enabled channel of c does to a reading.
-func (s *Service) hashRead(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	c *ReadConfig,
-	h *content.Hash,
-) error {
-	return s.scales.Hash(ctx, snap, h, lo.Map(
-		scaledInputs(c), func(in scale.Input, _ int) scale.Key { return in.Scale },
-	)...)
+// scaledOutputs returns the enabled channels of c that use a scale.
+func scaledOutputs(c *WriteConfig) []scale.Input {
+	return lo.FilterMap(c.Channels, func(ch WriteChannel, _ int) (scale.Input, bool) {
+		v, ok := ch.Variant.(AnalogWriteChannel)
+		if !ok || v.Scale == nil || v.Disabled {
+			return scale.Input{}, false
+		}
+		return scale.Input{
+			Name:  "port " + v.Port,
+			Unit:  analogUnit,
+			Scale: *v.Scale,
+		}, true
+	})
 }
 
-// checkReadStart returns a validation error when an enabled channel of c reads in
-// another unit than its scale takes.
-func (s *Service) checkReadStart(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	c *ReadConfig,
-) error {
-	return s.scales.CheckUnits(ctx, snap, scaledInputs(c))
+// hashScales returns the config.ServiceConfig.HashReferences of a config of type C. It
+// writes the curve of each scale of an enabled channel. scaledOf returns the enabled
+// channels of a config that use a scale.
+func (s *Service) hashScales[C any](
+	scaledOf func(*C) []scale.Input,
+) func(context.Context, gorp.Snapshot, *C, *content.Hash) error {
+	return func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		c *C,
+		h *content.Hash,
+	) error {
+		return s.scales.Hash(ctx, snap, h, lo.Map(
+			scaledOf(c), func(in scale.Input, _ int) scale.Key { return in.Scale },
+		)...)
+	}
 }
 
-// analogUnit is the unit that an analog channel reads in.
+// checkScales returns the config.ServiceConfig.CheckReferences of a config of type C.
+// It fails when the port of an enabled channel is in another unit than its scale takes.
+// scaledOf returns the enabled channels of a config that use a scale.
+func (s *Service) checkScales[C any](
+	scaledOf func(*C) []scale.Input,
+) func(context.Context, gorp.Snapshot, *C) error {
+	return func(ctx context.Context, snap gorp.Snapshot, c *C) error {
+		return s.scales.CheckUnits(ctx, snap, scaledOf(c))
+	}
+}
+
+// analogUnit is the unit of the port of an analog channel.
 const analogUnit = "V"
 
 // temperatureUnit returns the name of the unit that a thermocouple reads in, or an

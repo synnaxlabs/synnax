@@ -22,7 +22,13 @@ import {
   createLabJackDevice,
   createThermocoupleReadChannel,
 } from "@/feature/labjack/testutil";
-import { awaitScaleOf, clickNewScale, createScale } from "@/platform/scale/testutil";
+import {
+  awaitScaleOf,
+  clickNewScale,
+  createScale,
+  expectRawChannel,
+  saveRawReading,
+} from "@/platform/scale/testutil";
 import {
   awaitEditableForm,
   awaitTare,
@@ -205,7 +211,7 @@ describe("Read", () => {
     await renderRead({ client, taskKey: draft.key });
     fireEvent.click(await findChannelListItem("AIN0"));
     expect(
-      await screen.findByText(`${volts.name} takes V, but this input reads °C`),
+      await screen.findByText(`${volts.name} takes V, but this signal is in °C`),
     ).toBeTruthy();
   });
 
@@ -415,6 +421,26 @@ describe("Read", () => {
     expect(updated.properties.DI.channels.DIO8).toBe(di.channel);
   });
 
+  it.each([
+    ["an analog", createAnalogReadChannel("AIN0")],
+    ["a thermocouple", createThermocoupleReadChannel("AIN0")],
+  ])("should save the raw readings of %s input beside its values", async (_, ch) => {
+    const dev = await createLabJackDevice(client);
+    const draft = await createDraft(client, createConfig(dev.key, [ch]));
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    fireEvent.click(await findChannelListItem("AIN0"));
+    await saveRawReading();
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      LabJack.Task.READ_SCHEMAS,
+    );
+    const [input] = config.channels;
+    if (input.type === "digital") throw new Error("expected an input with a scale");
+    await expectRawChannel(client, input);
+  });
+
   it("should bind a new entry to the channel the device already maps", async () => {
     const dev = await createLabJackDevice(client);
     const config = createConfig(dev.key, [createAnalogReadChannel("AIN0")]);
@@ -531,6 +557,34 @@ describe("Read ports", () => {
         ["analog", "AIN2"],
       ]),
     );
+  });
+
+  it("should save the raw readings of a copy to a channel of its own", async () => {
+    const name = uniqueName("tank");
+    const [ch, raw] = await client.channels.create(
+      [name, `${name}_raw`].map((n) => ({
+        name: n,
+        dataType: "float32",
+        virtual: true,
+      })),
+    );
+    const source = {
+      ...createAnalogReadChannel("AIN0"),
+      channel: ch.key,
+      raw: { channel: raw.key },
+    };
+    const { draft } = await renderWith([source]);
+    fireEvent.click(await screen.findByText("Add channel"));
+    await waitFor(async () => {
+      const { config } = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: LabJack.Task.READ_SCHEMAS,
+      });
+      expect(config.channels).toMatchObject([
+        { channel: ch.key, raw: { channel: raw.key } },
+        { port: "AIN1", channel: 0, raw: { channel: 0 } },
+      ]);
+    });
   });
 
   it("should move a channel to the lowest free port of its new type", async () => {

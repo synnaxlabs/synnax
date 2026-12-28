@@ -21,7 +21,13 @@ import {
   createTypedNIDevice,
   renderNITaskForm,
 } from "@/feature/ni/task/testutil";
-import { awaitScaleOf, clickNewScale, createScale } from "@/platform/scale/testutil";
+import {
+  awaitScaleOf,
+  clickNewScale,
+  createScale,
+  expectRawChannel,
+  saveRawReading,
+} from "@/platform/scale/testutil";
 import {
   awaitTare,
   clickDeploy,
@@ -235,7 +241,7 @@ describe("AnalogRead", () => {
     fireEvent.click(await findDialogTriggerByText("Voltage"));
     fireEvent.click(await screen.findByText("Thermocouple"));
     expect(
-      await screen.findByText(`${psi.name} takes V, but this input reads °C`),
+      await screen.findByText(`${psi.name} takes V, but this signal is in °C`),
     ).toBeTruthy();
   });
 
@@ -300,6 +306,24 @@ describe("AnalogRead", () => {
     expect(screen.queryByText("Terminal configuration")).toBeNull();
     const port = screen.getByDisplayValue("3");
     expect(port).toBeTruthy();
+  });
+
+  it("should save the raw readings of a channel beside its values", async () => {
+    const dev = await createNIDevice(client);
+    const name = uniqueName("tank");
+    const { container, draft } = await renderAnalogRead({
+      ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
+      channels: [createChannel("ai_voltage", 0, { device: dev.key, name })],
+    });
+    fireEvent.click(await findChannelListItem(name));
+    await saveRawReading();
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      NI.Task.ANALOG_READ_SCHEMAS,
+    );
+    await expectRawChannel(client, config.channels[0]);
   });
 
   it("should create data channels, update the device, and save the task", async () => {

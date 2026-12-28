@@ -10,7 +10,7 @@
 import geistMono from "@fontsource/geist-mono/files/geist-mono-latin-400-normal.woff2";
 import interStandard from "@fontsource-variable/inter/files/inter-latin-standard-normal.woff2";
 import interWeight from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2";
-import { Theming as Base } from "@synnaxlabs/lyra/theming";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { type PropsWithChildren, type ReactElement, useEffect } from "react";
 
 import { Aether } from "@/aether";
@@ -31,7 +31,7 @@ const FONT_URLS: theming.FontSpec[] = [
 ];
 
 const WorkerBridge = ({ children }: PropsWithChildren): ReactElement => {
-  const theme = Base.use();
+  const theme = Theming.use();
   const { path, setState } = Aether.useLifecycle({
     type: theming.Provider.TYPE,
     schema: theming.Provider.z,
@@ -45,14 +45,14 @@ const WorkerBridge = ({ children }: PropsWithChildren): ReactElement => {
 };
 
 /** Props for {@link Provider}. */
-export interface ProviderProps extends Base.ProviderProps {}
+export interface ProviderProps extends Theming.ProviderProps {}
 
 /**
  * The lyra theming provider plus a bridge that hands the theme and its fonts to the
  * Aether worker thread. Mount it inside the Aether provider.
  */
 export const Provider = ({ children, ...rest }: ProviderProps): ReactElement => (
-  <Base.Provider {...rest}>
+  <Theming.Provider {...rest}>
     <WorkerBridge>{children}</WorkerBridge>
-  </Base.Provider>
+  </Theming.Provider>
 );

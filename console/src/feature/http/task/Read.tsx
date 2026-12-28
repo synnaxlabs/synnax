@@ -24,7 +24,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Tree } from "@synnaxlabs/lyra/tree";
-import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { ICD as PICD, Synnax } from "@synnaxlabs/pluto";
 import { deep, type http as xhttp, payload, uuid } from "@synnaxlabs/x";
 import {
   type Dispatch,
@@ -440,7 +440,7 @@ const Endpoints: FC<EndpointsProps> = ({
   onExpand,
   made,
 }) => {
-  const client = PSynnax.use();
+  const client = Synnax.use();
   const ctx = PForm.useContext();
   const handleError = Status.useErrorHandler();
   const formats = ICD.useFormats();
@@ -992,5 +992,6 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "http_read",
   onConfigure,
+  inputs: ({ endpoints }) => ICD.readInputs(endpoints.filter(readsICD)),
   useRedeployTooltip,
 });

@@ -19,7 +19,7 @@ import {
   type resource,
   rtsp,
   status,
-  type Synnax as Client,
+  type Synnax,
   task,
   udp,
 } from "@synnaxlabs/client";
@@ -98,7 +98,7 @@ const rackResource = (key: number, name: string) =>
 
 const renderMenu = async (
   racks: { key: number; name: string }[],
-  as: Client = client,
+  as: Synnax = client,
   onCaughtError?: RenderOptions["onCaughtError"],
 ) => {
   assertDefined(Item.ContextMenu);

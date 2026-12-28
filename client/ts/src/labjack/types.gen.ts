@@ -77,6 +77,11 @@ const analogWriteChannelZSchema = baseWriteChannelZ.extend({
   type: z.literal("analog"),
   /** port is the physical port the channel writes to (e.g. 'DAC0', 'DIO4'). */
   port: z.string().default("DAC0"),
+  /**
+   * scale is the key of the scale that turns the volts of the port into the unit of the
+   * command, if any. The task uses it backwards.
+   */
+  scale: zod.nullToUndefined(scale.keyZ),
 });
 type AnalogWriteChannelZSchema = typeof analogWriteChannelZSchema;
 export interface AnalogWriteChannelZ extends AnalogWriteChannelZSchema {}
@@ -141,6 +146,8 @@ const analogReadChannelZSchema = baseReadChannelZ.extend({
    * if any.
    */
   scale: zod.nullToUndefined(scale.keyZ),
+  /** raw says where the task saves the readings, if it does. */
+  raw: zod.nullToUndefined(scale.rawReadingsZ),
 });
 type AnalogReadChannelZSchema = typeof analogReadChannelZSchema;
 export interface AnalogReadChannelZ extends AnalogReadChannelZSchema {}
@@ -188,6 +195,8 @@ const thermocoupleReadChannelZSchema = baseReadChannelZ.extend({
    * if any.
    */
   scale: zod.nullToUndefined(scale.keyZ),
+  /** raw says where the task saves the readings, if it does. */
+  raw: zod.nullToUndefined(scale.rawReadingsZ),
 });
 type ThermocoupleReadChannelZSchema = typeof thermocoupleReadChannelZSchema;
 export interface ThermocoupleReadChannelZ extends ThermocoupleReadChannelZSchema {}

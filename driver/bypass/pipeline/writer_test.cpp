@@ -305,15 +305,15 @@ TEST(WriterTest, PublishesToBusAndForwardsToCore) {
 }
 
 /// @brief it should publish a frame that it moves into the queue for the Core, and
-/// leave the frame empty.
-TEST(WriterTest, WriteAndClearMovesTheFrameToTheCore) {
+/// leave an empty frame while no sent frame is left.
+TEST(WriterTest, WriteAndSwapMovesTheFrameToTheCore) {
     Rig r;
     auto sub = r.bus->subscribe({1});
     auto writer = ASSERT_NIL_P(
         r.factory.open_writer({.channels = {1}, .subject = TASK}, nullptr)
     );
     x::telem::Frame frame(1, x::telem::Series(static_cast<float>(42.0)));
-    ASSERT_NIL(writer->write_and_clear(frame));
+    ASSERT_NIL(writer->write_and_swap(frame));
     ASSERT_TRUE(frame.empty());
     ASSERT_EVENTUALLY_EQ(r.mock_factory->writes->size(), 1);
     ASSERT_EQ(r.mock_factory->writes->at(0).at<float>(1, 0), 42.0f);

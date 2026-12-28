@@ -60,96 +60,6 @@ Z_INDEX_PHASE_A_LOW_B_LOW: Literal["ALowBLow"] = "ALowBLow"
 
 ZIndexPhase = Literal["AHighBHigh", "AHighBLow", "ALowBHigh", "ALowBLow"]
 
-UNITS_VOLTS: Literal["Volts"] = "Volts"
-
-UNITS_AMPS: Literal["Amps"] = "Amps"
-
-UNITS_DEG_F: Literal["DegF"] = "DegF"
-
-UNITS_DEG_C: Literal["DegC"] = "DegC"
-
-UNITS_DEG_R: Literal["DegR"] = "DegR"
-
-UNITS_KELVINS: Literal["Kelvins"] = "Kelvins"
-
-UNITS_STRAIN: Literal["Strain"] = "Strain"
-
-UNITS_OHMS: Literal["Ohms"] = "Ohms"
-
-UNITS_HZ: Literal["Hz"] = "Hz"
-
-UNITS_SECONDS: Literal["Seconds"] = "Seconds"
-
-UNITS_METERS: Literal["Meters"] = "Meters"
-
-UNITS_INCHES: Literal["Inches"] = "Inches"
-
-UNITS_DEGREES: Literal["Degrees"] = "Degrees"
-
-UNITS_RADIANS: Literal["Radians"] = "Radians"
-
-UNITS_G: Literal["g"] = "g"
-
-UNITS_METERS_PER_SECOND_SQUARED: Literal["MetersPerSecondSquared"] = (
-    "MetersPerSecondSquared"
-)
-
-UNITS_NEWTONS: Literal["Newtons"] = "Newtons"
-
-UNITS_POUNDS: Literal["Pounds"] = "Pounds"
-
-UNITS_KILOGRAM_FORCE: Literal["KilogramForce"] = "KilogramForce"
-
-UNITS_POUNDS_PER_SQUARE_INCH: Literal["PoundsPerSquareInch"] = "PoundsPerSquareInch"
-
-UNITS_BAR: Literal["Bar"] = "Bar"
-
-UNITS_PASCALS: Literal["Pascals"] = "Pascals"
-
-UNITS_VOLTS_PER_VOLT: Literal["VoltsPerVolt"] = "VoltsPerVolt"
-
-UNITS_M_VOLTS_PER_VOLT: Literal["mVoltsPerVolt"] = "mVoltsPerVolt"
-
-UNITS_NEWTON_METERS: Literal["NewtonMeters"] = "NewtonMeters"
-
-UNITS_INCH_POUNDS: Literal["InchPounds"] = "InchPounds"
-
-UNITS_INCH_OUNCES: Literal["InchOunces"] = "InchOunces"
-
-UNITS_FOOT_POUNDS: Literal["FootPounds"] = "FootPounds"
-
-
-Units = Literal[
-    "Volts",
-    "Amps",
-    "DegF",
-    "DegC",
-    "DegR",
-    "Kelvins",
-    "Strain",
-    "Ohms",
-    "Hz",
-    "Seconds",
-    "Meters",
-    "Inches",
-    "Degrees",
-    "Radians",
-    "g",
-    "MetersPerSecondSquared",
-    "Newtons",
-    "Pounds",
-    "KilogramForce",
-    "PoundsPerSquareInch",
-    "Bar",
-    "Pascals",
-    "VoltsPerVolt",
-    "mVoltsPerVolt",
-    "NewtonMeters",
-    "InchPounds",
-    "InchOunces",
-    "FootPounds",
-]
-
 ACCEL_SENSITIVITY_UNITS_M_VOLTS_PER_G: Literal["mVoltsPerG"] = "mVoltsPerG"
 
 ACCEL_SENSITIVITY_UNITS_VOLTS_PER_G: Literal["VoltsPerG"] = "VoltsPerG"
@@ -487,30 +397,6 @@ class Resistance(BaseModel):
     resistance_config: ResistanceConfig = "2Wire"
 
 
-class BaseAIChannel(Scaled):
-    """Carries the fields every NI analog input channel shares.
-
-    Attributes:
-        key: Uniquely identifies the channel within the task.
-        name: Is the human-readable channel name.
-        disabled: Is true when the channel is excluded from acquisition.
-        channel: Is the Synnax channel that raw samples are written to.
-        port: Is the physical port the channel reads from.
-        device: Is the key of the device the channel belongs to, if any.
-    """
-
-    key: str = Field(default_factory=lambda: str(uuid4()))
-    name: str = ""
-    disabled: bool = False
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    port: int = Field(default=0, ge=0, le=65535)
-    device: device_.Key | None = None
-
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
-
-
 class ZIndex(BaseModel):
     """Configures the Z-index reset behavior of an encoder.
 
@@ -525,30 +411,6 @@ class ZIndex(BaseModel):
     z_index_val: float = 0
     z_index_phase: ZIndexPhase = "AHighBHigh"
     terminal_z: str = ""
-
-
-class BaseCIChannel(Scaled):
-    """Carries the fields every NI counter input channel shares.
-
-    Attributes:
-        key: Uniquely identifies the channel within the task.
-        name: Is the human-readable channel name.
-        disabled: Is true when the channel is excluded from acquisition.
-        channel: Is the Synnax channel that raw samples are written to.
-        port: Is the physical counter the channel uses.
-        device: Is the key of the device the counter belongs to, if any.
-    """
-
-    key: str = Field(default_factory=lambda: str(uuid4()))
-    name: str = ""
-    disabled: bool = False
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    port: int = Field(default=0, ge=0, le=65535)
-    device: device_.Key | None = None
-
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
 
 
 class BaseAOChannel(BaseModel):
@@ -656,7 +518,7 @@ class ScanConfig(task.ScanConfig):
         return hash(self.key)
 
 
-class CommandedAOChannel(BaseModel):
+class CommandedAOChannel(Scaled):
     """Carries the command and state channels of a commanded analog output.
 
     Attributes:
@@ -670,6 +532,16 @@ class CommandedAOChannel(BaseModel):
     state_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     cmd_channel_name: str = ""
     state_channel_name: str = ""
+
+
+class ScaledInput(Scaled):
+    """Holds the scale of an input and where its readings are saved.
+
+    Attributes:
+        raw: Says where the task saves the readings, if it does.
+    """
+
+    raw: scale_.RawReadings | None = None
 
 
 class BuiltinCJC(BaseModel):
@@ -700,57 +572,350 @@ CJC = Annotated[
 ]
 
 
-class LinearScale(BaseModel):
-    """Maps raw values to engineering units with a slope and intercept."""
+class DigitalReadConfig(task.ReadConfig):
+    """Configures an NI digital read task.
 
-    type: Literal["linear"] = "linear"
-    slope: float = 1
-    y_intercept: float = 0
-    pre_scaled_units: Units = "Volts"
-    scaled_units: str = "Volts"
+    Attributes:
+        channels: Are the digital input channels the task acquires.
+    """
 
+    channels: list[DIChannel] = Field(default_factory=list)
 
-class MapScale(BaseModel):
-    """Maps a raw range linearly onto a scaled range."""
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
 
-    type: Literal["map"] = "map"
-    pre_scaled_min: float = 0
-    pre_scaled_max: float = 1
-    scaled_min: float = 0
-    scaled_max: float = 1
-    pre_scaled_units: Units = "Volts"
-    scaled_units: str = "Volts"
-
-
-class TableScale(BaseModel):
-    """Maps raw values to engineering units via a lookup table."""
-
-    type: Literal["table"] = "table"
-    pre_scaled_vals: list[float] = Field(default_factory=list)
-    scaled_vals: list[float] = Field(default_factory=list)
-    pre_scaled_units: Units = "Volts"
-    scaled_units: str = "Volts"
+    @model_validator(mode="after")
+    def _check_max_samples_per_read(self) -> Self:
+        if self.stream_rate <= 0:
+            return self
+        counted = sum(1 for c in self.channels if not c.disabled)
+        samples = (self.sample_rate / self.stream_rate) // 1 * max(counted, 1)
+        if not samples <= 100000000:
+            raise ValueError(
+                "sample_rate: must be at most 100,000,000 times the stream rate, "
+                "divided by the number of channels that are not disabled, or by 1 when "
+                "there are none"
+            )
+        return self
 
 
-class PolynomialScale(BaseModel):
-    """Maps raw values to engineering units with a polynomial."""
+class DigitalWriteConfig(WriteConfig):
+    """Configures an NI digital write task.
 
-    type: Literal["polynomial"] = "polynomial"
-    forward_coeffs: list[float] = Field(default_factory=list)
-    reverse_coeffs: list[float] = Field(default_factory=list)
-    pre_scaled_units: Units = "Volts"
-    scaled_units: str = "Volts"
+    Attributes:
+        channels: Are the digital output channels the task drives.
+    """
 
+    channels: list[DOChannel] = Field(default_factory=list)
 
-class NoneScale(BaseModel):
-    """Applies no scaling; the raw value is used directly."""
-
-    type: Literal["none"] = "none"
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
 
 
-# Determines how raw sensor values are transformed to engineering units.
-Scale = Annotated[
-    LinearScale | MapScale | TableScale | PolynomialScale | NoneScale,
+class AOCurrentChannel(BaseAOChannel, MinMaxVal, CommandedAOChannel):
+    """Drives a current output."""
+
+    type: Literal["ao_current"] = "ao_current"
+
+
+class AOFuncGenChannel(BaseAOChannel):
+    """Generates a waveform from task start to task stop, with no commands."""
+
+    type: Literal["ao_func_gen"] = "ao_func_gen"
+    wave_type: WaveType = "Sine"
+    frequency: float = Field(gt=0, allow_inf_nan=False)
+    amplitude: float = 0
+    offset: float = 0
+
+
+class AOVoltageChannel(BaseAOChannel, MinMaxVal, CommandedAOChannel):
+    """Drives a voltage output."""
+
+    type: Literal["ao_voltage"] = "ao_voltage"
+
+
+# Is a single NI analog output channel. The type field selects the output mode and
+# the fields that accompany it.
+AOChannel = Annotated[
+    AOCurrentChannel | AOFuncGenChannel | AOVoltageChannel,
+    Field(discriminator="type"),
+]
+
+
+class BaseAIChannel(ScaledInput):
+    """Carries the fields every NI analog input channel shares.
+
+    Attributes:
+        key: Uniquely identifies the channel within the task.
+        name: Is the human-readable channel name.
+        disabled: Is true when the channel is excluded from acquisition.
+        channel: Is the Synnax channel that raw samples are written to.
+        port: Is the physical port the channel reads from.
+        device: Is the key of the device the channel belongs to, if any.
+    """
+
+    key: str = Field(default_factory=lambda: str(uuid4()))
+    name: str = ""
+    disabled: bool = False
+    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+    port: int = Field(default=0, ge=0, le=65535)
+    device: device_.Key | None = None
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
+
+
+class BaseCIChannel(ScaledInput):
+    """Carries the fields every NI counter input channel shares.
+
+    Attributes:
+        key: Uniquely identifies the channel within the task.
+        name: Is the human-readable channel name.
+        disabled: Is true when the channel is excluded from acquisition.
+        channel: Is the Synnax channel that raw samples are written to.
+        port: Is the physical counter the channel uses.
+        device: Is the key of the device the counter belongs to, if any.
+    """
+
+    key: str = Field(default_factory=lambda: str(uuid4()))
+    name: str = ""
+    disabled: bool = False
+    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+    port: int = Field(default=0, ge=0, le=65535)
+    device: device_.Key | None = None
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
+
+
+class AnalogWriteConfig(WriteConfig):
+    """Configures an NI analog write task.
+
+    Attributes:
+        channels: Are the analog output channels the task drives.
+    """
+
+    channels: list[AOChannel] = Field(default_factory=list)
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
+
+
+class AIVoltageChannel(BaseAIChannel, MinMaxVal, Terminal):
+    """Reads a voltage."""
+
+    type: Literal["ai_voltage"] = "ai_voltage"
+
+
+class AIAccelChannel(
+    BaseAIChannel, MinMaxVal, Terminal, Sensitivity, CurrentExcitation
+):
+    """Reads acceleration from an accelerometer."""
+
+    type: Literal["ai_accel"] = "ai_accel"
+    units: AccelUnits = "g"
+    sensitivity_units: AccelSensitivityUnits = "mVoltsPerG"
+
+
+class AIBridgeChannel(BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation):
+    """Reads a generic bridge-based sensor."""
+
+    type: Literal["ai_bridge"] = "ai_bridge"
+    units: ElectricalUnits = "mVoltsPerVolt"
+
+
+class AICurrentChannel(BaseAIChannel, MinMaxVal, Terminal):
+    """Reads a current."""
+
+    type: Literal["ai_current"] = "ai_current"
+    shunt_resistor_loc: ShuntResistorLocation = "Default"
+    ext_shunt_resistor_val: float = 1
+
+
+class AIForceIEPEChannel(
+    BaseAIChannel, MinMaxVal, Terminal, Sensitivity, CurrentExcitation
+):
+    """Reads force from an IEPE sensor."""
+
+    type: Literal["ai_force_iepe"] = "ai_force_iepe"
+    units: ForceUnits = "Newtons"
+    sensitivity_units: ForceSensitivityUnits = "mVoltsPerNewton"
+
+
+class AIMicrophoneChannel(BaseAIChannel, Terminal, CurrentExcitation):
+    """Reads sound pressure from a microphone."""
+
+    type: Literal["ai_microphone"] = "ai_microphone"
+    mic_sensitivity: float = 0
+    max_snd_press_level: float = 0
+
+
+class AIResistanceChannel(BaseAIChannel, MinMaxVal, Resistance, CurrentExcitation):
+    """Reads a resistance."""
+
+    type: Literal["ai_resistance"] = "ai_resistance"
+
+
+class AIRTDChannel(BaseAIChannel, MinMaxVal, Resistance, CurrentExcitation):
+    """Reads temperature from an RTD."""
+
+    type: Literal["ai_rtd"] = "ai_rtd"
+    units: TemperatureUnits = "DegC"
+    rtd_type: RTDType = "Pt3750"
+    r0: float = 0
+
+
+class AIStrainGaugeChannel(BaseAIChannel, MinMaxVal, VoltageExcitation):
+    """Reads strain from a strain gauge."""
+
+    type: Literal["ai_strain_gauge"] = "ai_strain_gauge"
+    strain_config: StrainConfig = "FullBridgeI"
+    gage_factor: float = 0
+    initial_bridge_voltage: float = 0
+    nominal_gage_resistance: float = 0
+    poisson_ratio: float = 0
+    lead_wire_resistance: float = 0
+
+
+class AITempBuiltinChannel(BaseModel):
+    """Reads temperature from the device's built-in sensor."""
+
+    type: Literal["ai_temp_builtin"] = "ai_temp_builtin"
+    scale: scale_.Key | None = None
+    raw: scale_.RawReadings | None = None
+    key: str = Field(default_factory=lambda: str(uuid4()))
+    name: str = ""
+    disabled: bool = False
+    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+    device: device_.Key | None = None
+    units: TemperatureUnits = "DegC"
+
+
+class AIThermocoupleChannel(BaseAIChannel, MinMaxVal):
+    """Reads temperature from a thermocouple."""
+
+    type: Literal["ai_thermocouple"] = "ai_thermocouple"
+    units: TemperatureUnits = "DegC"
+    thermocouple_type: ThermocoupleType = "J"
+    cjc: CJC = Field(default_factory=lambda: BuiltinCJC(source="builtin"))
+
+
+class AIVelocityIEPEChannel(
+    BaseAIChannel, MinMaxVal, Terminal, Sensitivity, CurrentExcitation
+):
+    """Reads velocity from an IEPE sensor."""
+
+    type: Literal["ai_velocity_iepe"] = "ai_velocity_iepe"
+    units: VelocityUnits = "MetersPerSecond"
+    sensitivity_units: VelocitySensitivityUnits = "MillivoltsPerMillimeterPerSecond"
+
+
+class AIAccel4WireDCVoltageChannel(
+    BaseAIChannel, MinMaxVal, Terminal, Sensitivity, VoltageExcitation
+):
+    """Reads acceleration from a 4-wire DC-voltage accelerometer."""
+
+    type: Literal["ai_accel_4_wire_dc_voltage"] = "ai_accel_4_wire_dc_voltage"
+    units: AccelUnits = "g"
+    sensitivity_units: AccelSensitivityUnits = "mVoltsPerG"
+    scaled_by_excitation: bool = False
+
+
+class AIAccelChargeChannel(BaseAIChannel, MinMaxVal, Terminal, Sensitivity):
+    """Reads acceleration from a charge-mode accelerometer."""
+
+    type: Literal["ai_accel_charge"] = "ai_accel_charge"
+    units: AccelUnits = "g"
+    sensitivity_units: AccelChargeSensitivityUnits = "PicoCoulombsPerG"
+
+
+class AIChargeChannel(BaseAIChannel, MinMaxVal, Terminal):
+    """Reads a raw charge."""
+
+    type: Literal["ai_charge"] = "ai_charge"
+    units: ChargeUnits = "Coulombs"
+
+
+class AICurrentRMSChannel(BaseAIChannel, MinMaxVal, Terminal):
+    """Reads RMS current."""
+
+    type: Literal["ai_current_rms"] = "ai_current_rms"
+    shunt_resistor_loc: ShuntResistorLocation = "Default"
+    ext_shunt_resistor_val: float = 1
+
+
+class AIFreqVoltageChannel(BaseAIChannel, MinMaxVal):
+    """Reads frequency from a voltage signal."""
+
+    type: Literal["ai_freq_voltage"] = "ai_freq_voltage"
+    threshold_level: float = 0
+    hysteresis: float = 0
+
+
+class AIThermistorIExChannel(BaseAIChannel, MinMaxVal, Resistance, CurrentExcitation):
+    """Reads temperature from a current-excited thermistor."""
+
+    type: Literal["ai_thermistor_iex"] = "ai_thermistor_iex"
+    units: TemperatureUnits = "DegC"
+    a: float = 0
+    b: float = 0
+    c: float = 0
+
+
+class AIThermistorVExChannel(BaseAIChannel, MinMaxVal, Resistance, VoltageExcitation):
+    """Reads temperature from a voltage-excited thermistor."""
+
+    type: Literal["ai_thermistor_vex"] = "ai_thermistor_vex"
+    units: TemperatureUnits = "DegC"
+    a: float = 0
+    b: float = 0
+    c: float = 0
+    r1: float = 0
+
+
+class AIVoltageRMSChannel(BaseAIChannel, MinMaxVal, Terminal):
+    """Reads RMS voltage."""
+
+    type: Literal["ai_voltage_rms"] = "ai_voltage_rms"
+
+
+class AIVoltageWithExcitChannel(BaseAIChannel, MinMaxVal, Terminal, VoltageExcitation):
+    """Reads a voltage with excitation."""
+
+    type: Literal["ai_voltage_with_excit"] = "ai_voltage_with_excit"
+    bridge_config: BridgeConfig = "FullBridge"
+    scaled_by_excitation: bool = False
+
+
+# Is a single NI analog input channel. The type field selects the measurement mode
+# and the fields that accompany it.
+AIChannel = Annotated[
+    AIVoltageChannel
+    | AIAccelChannel
+    | AIBridgeChannel
+    | AICurrentChannel
+    | AIForceIEPEChannel
+    | AIMicrophoneChannel
+    | AIResistanceChannel
+    | AIRTDChannel
+    | AIStrainGaugeChannel
+    | AITempBuiltinChannel
+    | AIThermocoupleChannel
+    | AIVelocityIEPEChannel
+    | AIAccel4WireDCVoltageChannel
+    | AIAccelChargeChannel
+    | AIChargeChannel
+    | AICurrentRMSChannel
+    | AIFreqVoltageChannel
+    | AIThermistorIExChannel
+    | AIThermistorVExChannel
+    | AIVoltageRMSChannel
+    | AIVoltageWithExcitChannel,
     Field(discriminator="type"),
 ]
 
@@ -917,299 +1082,6 @@ CIChannel = Annotated[
 ]
 
 
-class DigitalReadConfig(task.ReadConfig):
-    """Configures an NI digital read task.
-
-    Attributes:
-        channels: Are the digital input channels the task acquires.
-    """
-
-    channels: list[DIChannel] = Field(default_factory=list)
-
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
-
-    @model_validator(mode="after")
-    def _check_max_samples_per_read(self) -> Self:
-        if self.stream_rate <= 0:
-            return self
-        counted = sum(1 for c in self.channels if not c.disabled)
-        samples = (self.sample_rate / self.stream_rate) // 1 * max(counted, 1)
-        if not samples <= 100000000:
-            raise ValueError(
-                "sample_rate: must be at most 100,000,000 times the stream rate, "
-                "divided by the number of channels that are not disabled, or by 1 when "
-                "there are none"
-            )
-        return self
-
-
-class DigitalWriteConfig(WriteConfig):
-    """Configures an NI digital write task.
-
-    Attributes:
-        channels: Are the digital output channels the task drives.
-    """
-
-    channels: list[DOChannel] = Field(default_factory=list)
-
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
-
-
-class AIVoltageChannel(BaseAIChannel, MinMaxVal, Terminal):
-    """Reads a voltage."""
-
-    type: Literal["ai_voltage"] = "ai_voltage"
-
-
-class AIAccelChannel(
-    BaseAIChannel, MinMaxVal, Terminal, Sensitivity, CurrentExcitation
-):
-    """Reads acceleration from an accelerometer."""
-
-    type: Literal["ai_accel"] = "ai_accel"
-    units: AccelUnits = "g"
-    sensitivity_units: AccelSensitivityUnits = "mVoltsPerG"
-
-
-class AIBridgeChannel(BaseAIChannel, MinMaxVal, Bridge, VoltageExcitation):
-    """Reads a generic bridge-based sensor."""
-
-    type: Literal["ai_bridge"] = "ai_bridge"
-    units: ElectricalUnits = "mVoltsPerVolt"
-
-
-class AICurrentChannel(BaseAIChannel, MinMaxVal, Terminal):
-    """Reads a current."""
-
-    type: Literal["ai_current"] = "ai_current"
-    shunt_resistor_loc: ShuntResistorLocation = "Default"
-    ext_shunt_resistor_val: float = 1
-
-
-class AIForceIEPEChannel(
-    BaseAIChannel, MinMaxVal, Terminal, Sensitivity, CurrentExcitation
-):
-    """Reads force from an IEPE sensor."""
-
-    type: Literal["ai_force_iepe"] = "ai_force_iepe"
-    units: ForceUnits = "Newtons"
-    sensitivity_units: ForceSensitivityUnits = "mVoltsPerNewton"
-
-
-class AIMicrophoneChannel(BaseAIChannel, Terminal, CurrentExcitation):
-    """Reads sound pressure from a microphone."""
-
-    type: Literal["ai_microphone"] = "ai_microphone"
-    mic_sensitivity: float = 0
-    max_snd_press_level: float = 0
-
-
-class AIResistanceChannel(BaseAIChannel, MinMaxVal, Resistance, CurrentExcitation):
-    """Reads a resistance."""
-
-    type: Literal["ai_resistance"] = "ai_resistance"
-
-
-class AIRTDChannel(BaseAIChannel, MinMaxVal, Resistance, CurrentExcitation):
-    """Reads temperature from an RTD."""
-
-    type: Literal["ai_rtd"] = "ai_rtd"
-    units: TemperatureUnits = "DegC"
-    rtd_type: RTDType = "Pt3750"
-    r0: float = 0
-
-
-class AIStrainGaugeChannel(BaseAIChannel, MinMaxVal, VoltageExcitation):
-    """Reads strain from a strain gauge."""
-
-    type: Literal["ai_strain_gauge"] = "ai_strain_gauge"
-    strain_config: StrainConfig = "FullBridgeI"
-    gage_factor: float = 0
-    initial_bridge_voltage: float = 0
-    nominal_gage_resistance: float = 0
-    poisson_ratio: float = 0
-    lead_wire_resistance: float = 0
-
-
-class AITempBuiltinChannel(BaseModel):
-    """Reads temperature from the device's built-in sensor."""
-
-    type: Literal["ai_temp_builtin"] = "ai_temp_builtin"
-    scale: scale_.Key | None = None
-    key: str = Field(default_factory=lambda: str(uuid4()))
-    name: str = ""
-    disabled: bool = False
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    device: device_.Key | None = None
-    units: TemperatureUnits = "DegC"
-
-
-class AIThermocoupleChannel(BaseAIChannel, MinMaxVal):
-    """Reads temperature from a thermocouple."""
-
-    type: Literal["ai_thermocouple"] = "ai_thermocouple"
-    units: TemperatureUnits = "DegC"
-    thermocouple_type: ThermocoupleType = "J"
-    cjc: CJC = Field(default_factory=lambda: BuiltinCJC(source="builtin"))
-
-
-class AIVelocityIEPEChannel(
-    BaseAIChannel, MinMaxVal, Terminal, Sensitivity, CurrentExcitation
-):
-    """Reads velocity from an IEPE sensor."""
-
-    type: Literal["ai_velocity_iepe"] = "ai_velocity_iepe"
-    units: VelocityUnits = "MetersPerSecond"
-    sensitivity_units: VelocitySensitivityUnits = "MillivoltsPerMillimeterPerSecond"
-
-
-class AIAccel4WireDCVoltageChannel(
-    BaseAIChannel, MinMaxVal, Terminal, Sensitivity, VoltageExcitation
-):
-    """Reads acceleration from a 4-wire DC-voltage accelerometer."""
-
-    type: Literal["ai_accel_4_wire_dc_voltage"] = "ai_accel_4_wire_dc_voltage"
-    units: AccelUnits = "g"
-    sensitivity_units: AccelSensitivityUnits = "mVoltsPerG"
-    scaled_by_excitation: bool = False
-
-
-class AIAccelChargeChannel(BaseAIChannel, MinMaxVal, Terminal, Sensitivity):
-    """Reads acceleration from a charge-mode accelerometer."""
-
-    type: Literal["ai_accel_charge"] = "ai_accel_charge"
-    units: AccelUnits = "g"
-    sensitivity_units: AccelChargeSensitivityUnits = "PicoCoulombsPerG"
-
-
-class AIChargeChannel(BaseAIChannel, MinMaxVal, Terminal):
-    """Reads a raw charge."""
-
-    type: Literal["ai_charge"] = "ai_charge"
-    units: ChargeUnits = "Coulombs"
-
-
-class AICurrentRMSChannel(BaseAIChannel, MinMaxVal, Terminal):
-    """Reads RMS current."""
-
-    type: Literal["ai_current_rms"] = "ai_current_rms"
-    shunt_resistor_loc: ShuntResistorLocation = "Default"
-    ext_shunt_resistor_val: float = 1
-
-
-class AIFreqVoltageChannel(BaseAIChannel, MinMaxVal):
-    """Reads frequency from a voltage signal."""
-
-    type: Literal["ai_freq_voltage"] = "ai_freq_voltage"
-    threshold_level: float = 0
-    hysteresis: float = 0
-
-
-class AIThermistorIExChannel(BaseAIChannel, MinMaxVal, Resistance, CurrentExcitation):
-    """Reads temperature from a current-excited thermistor."""
-
-    type: Literal["ai_thermistor_iex"] = "ai_thermistor_iex"
-    units: TemperatureUnits = "DegC"
-    a: float = 0
-    b: float = 0
-    c: float = 0
-
-
-class AIThermistorVExChannel(BaseAIChannel, MinMaxVal, Resistance, VoltageExcitation):
-    """Reads temperature from a voltage-excited thermistor."""
-
-    type: Literal["ai_thermistor_vex"] = "ai_thermistor_vex"
-    units: TemperatureUnits = "DegC"
-    a: float = 0
-    b: float = 0
-    c: float = 0
-    r1: float = 0
-
-
-class AIVoltageRMSChannel(BaseAIChannel, MinMaxVal, Terminal):
-    """Reads RMS voltage."""
-
-    type: Literal["ai_voltage_rms"] = "ai_voltage_rms"
-
-
-class AIVoltageWithExcitChannel(BaseAIChannel, MinMaxVal, Terminal, VoltageExcitation):
-    """Reads a voltage with excitation."""
-
-    type: Literal["ai_voltage_with_excit"] = "ai_voltage_with_excit"
-    bridge_config: BridgeConfig = "FullBridge"
-    scaled_by_excitation: bool = False
-
-
-# Is a single NI analog input channel. The type field selects the measurement mode
-# and the fields that accompany it.
-AIChannel = Annotated[
-    AIVoltageChannel
-    | AIAccelChannel
-    | AIBridgeChannel
-    | AICurrentChannel
-    | AIForceIEPEChannel
-    | AIMicrophoneChannel
-    | AIResistanceChannel
-    | AIRTDChannel
-    | AIStrainGaugeChannel
-    | AITempBuiltinChannel
-    | AIThermocoupleChannel
-    | AIVelocityIEPEChannel
-    | AIAccel4WireDCVoltageChannel
-    | AIAccelChargeChannel
-    | AIChargeChannel
-    | AICurrentRMSChannel
-    | AIFreqVoltageChannel
-    | AIThermistorIExChannel
-    | AIThermistorVExChannel
-    | AIVoltageRMSChannel
-    | AIVoltageWithExcitChannel,
-    Field(discriminator="type"),
-]
-
-
-class CustomScale(BaseModel):
-    """Applies a user-defined scale to the raw measurement.
-
-    Attributes:
-        custom_scale: Is the scale applied to the raw measurement.
-    """
-
-    custom_scale: Scale = Field(default_factory=lambda: NoneScale(type="none"))
-
-
-class CounterReadConfig(task.ReadConfig):
-    """Configures an NI counter read task. Each channel carries its own device.
-
-    Attributes:
-        channels: Are the counter input channels the task acquires.
-    """
-
-    channels: list[CIChannel] = Field(default_factory=list)
-
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
-
-    @model_validator(mode="after")
-    def _check_max_samples_per_read(self) -> Self:
-        if self.stream_rate <= 0:
-            return self
-        counted = sum(1 for c in self.channels if not c.disabled)
-        samples = (self.sample_rate / self.stream_rate) // 1 * max(counted, 1)
-        if not samples <= 100000000:
-            raise ValueError(
-                "sample_rate: must be at most 100,000,000 times the stream rate, "
-                "divided by the number of channels that are not disabled, or by 1 when "
-                "there are none"
-            )
-        return self
-
-
 class AnalogReadConfig(task.ReadConfig):
     """Configures an NI analog read task. Each channel carries its own device.
 
@@ -1238,45 +1110,29 @@ class AnalogReadConfig(task.ReadConfig):
         return self
 
 
-class AOCurrentChannel(BaseAOChannel, MinMaxVal, CustomScale, CommandedAOChannel):
-    """Drives a current output."""
-
-    type: Literal["ao_current"] = "ao_current"
-
-
-class AOFuncGenChannel(BaseAOChannel):
-    """Generates a waveform from task start to task stop, with no commands."""
-
-    type: Literal["ao_func_gen"] = "ao_func_gen"
-    wave_type: WaveType = "Sine"
-    frequency: float = Field(gt=0, allow_inf_nan=False)
-    amplitude: float = 0
-    offset: float = 0
-
-
-class AOVoltageChannel(BaseAOChannel, MinMaxVal, CustomScale, CommandedAOChannel):
-    """Drives a voltage output."""
-
-    type: Literal["ao_voltage"] = "ao_voltage"
-
-
-# Is a single NI analog output channel. The type field selects the output mode and
-# the fields that accompany it.
-AOChannel = Annotated[
-    AOCurrentChannel | AOFuncGenChannel | AOVoltageChannel,
-    Field(discriminator="type"),
-]
-
-
-class AnalogWriteConfig(WriteConfig):
-    """Configures an NI analog write task.
+class CounterReadConfig(task.ReadConfig):
+    """Configures an NI counter read task. Each channel carries its own device.
 
     Attributes:
-        channels: Are the analog output channels the task drives.
+        channels: Are the counter input channels the task acquires.
     """
 
-    channels: list[AOChannel] = Field(default_factory=list)
+    channels: list[CIChannel] = Field(default_factory=list)
 
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
+
+    @model_validator(mode="after")
+    def _check_max_samples_per_read(self) -> Self:
+        if self.stream_rate <= 0:
+            return self
+        counted = sum(1 for c in self.channels if not c.disabled)
+        samples = (self.sample_rate / self.stream_rate) // 1 * max(counted, 1)
+        if not samples <= 100000000:
+            raise ValueError(
+                "sample_rate: must be at most 100,000,000 times the stream rate, "
+                "divided by the number of channels that are not disabled, or by 1 when "
+                "there are none"
+            )
+        return self

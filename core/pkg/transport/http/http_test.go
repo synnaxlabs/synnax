@@ -517,6 +517,11 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/git/unit/retrieve",
 			),
 			Entry(
+				"unary Git push",
+				http.MethodPost,
+				"/api/v1/git/push",
+			),
+			Entry(
 				"unary Sift environment create",
 				http.MethodPost,
 				"/api/v1/sift/environment/create",
@@ -598,6 +603,21 @@ var _ = Describe("HTTP", func() {
 				"unary certificate create",
 				http.MethodPost,
 				"/api/v1/certificate/create",
+			),
+			Entry(
+				"unary cleanup rule create",
+				http.MethodPost,
+				"/api/v1/cleanup/rule/create",
+			),
+			Entry(
+				"unary cleanup rule preview",
+				http.MethodPost,
+				"/api/v1/cleanup/rule/preview",
+			),
+			Entry(
+				"unary cleanup rule applied",
+				http.MethodPost,
+				"/api/v1/cleanup/rule/applied",
 			),
 		)
 

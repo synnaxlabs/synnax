@@ -9,7 +9,7 @@
 
 import { ethercat, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Menu as PMenu } from "@synnaxlabs/lyra/menu";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -92,9 +92,9 @@ const renderContextMenu = async (slaves: ethercat.slave.Slave[]) => {
     result.rerender(
       <>
         {loaders}
-        <PMenu.Menu>
+        <Menu.Menu>
           <Items {...props} />
-        </PMenu.Menu>
+        </Menu.Menu>
         <Modals.Stack />
       </>,
     );

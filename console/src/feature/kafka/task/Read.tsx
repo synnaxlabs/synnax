@@ -20,7 +20,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Tree } from "@synnaxlabs/lyra/tree";
-import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { ICD as PICD, Synnax } from "@synnaxlabs/pluto";
 import { deep, payload, unique, uuid } from "@synnaxlabs/x";
 import {
   type Dispatch,
@@ -58,7 +58,7 @@ import {
   type StartOffset,
 } from "@/feature/kafka/task/types";
 import { CSS } from "@/platform/css";
-import type { Device as PlatformDevice } from "@/platform/device";
+import type { Device } from "@/platform/device";
 import { Empty } from "@/platform/empty";
 import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
@@ -522,7 +522,7 @@ const Records: FC<RecordsProps> = ({
   onExpand,
   made,
 }) => {
-  const client = PSynnax.use();
+  const client = Synnax.use();
   const ctx = PForm.useContext();
   const handleError = Status.useErrorHandler();
   const formats = ICD.useFormats();
@@ -1046,9 +1046,7 @@ const Plans = ({ device, children }: PlansProps): ReactElement => {
   return <ICD.Plans plans={reads}>{children}</ICD.Plans>;
 };
 
-const Content = ({
-  device,
-}: PlatformDevice.TaskFormContentProps<kafka.cluster.Cluster>) => {
+const Content = ({ device }: Device.TaskFormContentProps<kafka.cluster.Cluster>) => {
   const topics = PForm.useFieldValue(root.config.topics);
   const records = topics.flatMap((t) => t.records);
   const [selected, setSelected] = useState<string[]>(() =>
@@ -1148,5 +1146,6 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: READ_TYPE,
   onConfigure,
+  inputs: ({ topics }) => ICD.readInputs(topics.flatMap(({ records }) => records)),
   useRedeployTooltip,
 });

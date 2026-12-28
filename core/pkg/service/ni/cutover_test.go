@@ -726,7 +726,7 @@ var _ = Describe("Cutover", func() {
 		})
 	})
 
-	Describe("The scales of a stored read config", func() {
+	Describe("The scales of a stored config", func() {
 		var (
 			ins  alamos.Instrumentation
 			logs *observer.ObservedLogs
@@ -818,7 +818,7 @@ var _ = Describe("Cutover", func() {
 			))
 			Expect(logs.FilterMessageSnippet("its scale was not finished").
 				FilterField(zap.String("task", "Stand")).
-				FilterField(zap.String("input", "open")).
+				FilterField(zap.String("key", "open")).
 				Len()).To(Equal(1))
 		})
 
@@ -861,6 +861,53 @@ var _ = Describe("Cutover", func() {
 				HaveField("Scale", BeNil()),
 				HaveField("Disabled", BeTrue()),
 			))
+		})
+
+		It("Should become records that analog outputs use", func(ctx SpecContext) {
+			ch := createChannels(ctx, 1)[0]
+			cfg := v3.AnalogWriteConfig{Key: uuid.New(), Channels: []v3.AOChannel{
+				{Variant: v3.AOVoltageChannel{
+					BaseAOChannel:      v3.BaseAOChannel{Key: "regulator"},
+					MinMaxVal:          v3.MinMaxVal{MaxVal: 500},
+					CustomScale:        custom(psi),
+					CommandedAOChannel: v3.CommandedAOChannel{CmdChannel: ch},
+				}},
+				{Variant: v3.AOCurrentChannel{
+					BaseAOChannel: v3.BaseAOChannel{Key: "open", Port: 1},
+					CustomScale: custom(
+						v3.PolynomialScale{ForwardCoeffs: []float64{0, 1}},
+					),
+				}},
+				{Variant: v3.AOFuncGenChannel{
+					BaseAOChannel: v3.BaseAOChannel{Key: "wave", Port: 2},
+					WaveType:      v3.WaveTypeSine,
+					Frequency:     1,
+				}},
+			}}
+			putConfig(ctx, node.DB, &cfg, v3.AnalogWriteMigration)
+			svc := openObserved(ctx, ins)
+			inTx(ctx, func(tx gorp.Tx) error {
+				return svc.OutputScaleMigration(stand).Run(ctx, tx, ins)
+			})
+			found := stored(ctx)
+			Expect(found).To(HaveLen(1))
+			record := found[named(ctx, ch)]
+			Expect(record.InputUnit).To(Equal("V"))
+			Expect(record.OutputUnit).To(Equal("psi"))
+			Expect(record.Curve.Variant).To(Equal(curve.LinearCurve{Slope: 50}))
+			got := getConfig[ni.AnalogWriteConfig](ctx, node.DB, cfg.Key)
+			Expect(got.Inline).To(BeNil())
+			Expect(got.Channels[0].Variant).To(SatisfyAll(
+				HaveField("Scale", HaveValue(Equal(record.Key))),
+				HaveField("CmdChannel", ch),
+				HaveField("Range", spatial.ClosedBounds{Lower: 0, Upper: 10}),
+				HaveField("Disabled", BeFalse()),
+			))
+			Expect(got.Channels[1].Variant).To(SatisfyAll(
+				HaveField("Scale", BeNil()),
+				HaveField("Disabled", BeTrue()),
+			))
+			Expect(got.Channels[2].Variant).To(HaveField("Disabled", BeFalse()))
 		})
 	})
 

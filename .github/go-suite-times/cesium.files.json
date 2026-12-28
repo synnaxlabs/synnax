@@ -153,7 +153,6 @@
     "split_index_reopen_test.go": 0.1,
     "stamp_lookup_log_test.go": 0.6,
     "stamped_model_check_test.go": 7.6,
-    "stored_stamps_check_test.go": 2.7,
     "stream_only_check_test.go": 0.6,
     "stretch_check_test.go": 93.7,
     "stretch_order_check_test.go": 0.3,

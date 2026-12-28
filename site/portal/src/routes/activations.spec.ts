@@ -12,7 +12,7 @@ import type { APIRoute } from "astro";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { POST as downloadRoute } from "@/pages/api/activations/[key]/download";
+import { POST } from "@/pages/api/activations/[key]/download";
 import { POST as nameRoute } from "@/pages/api/activations/[key]/name";
 import { POST as releaseRoute } from "@/pages/api/activations/[key]/release";
 import { schema } from "@/server/db";
@@ -100,9 +100,9 @@ describe("activation routes", () => {
 
   describe("POST /api/activations/[key]/download", () => {
     const post = async (): Promise<Response> =>
-      await h.call(downloadRoute, { params: { key: act.key } });
+      await h.call(POST, { params: { key: act.key } });
 
-    describeAccess(downloadRoute);
+    describeAccess(POST);
 
     it("should download a fresh license key for the machine", async () => {
       h.signIn(MEMBER);

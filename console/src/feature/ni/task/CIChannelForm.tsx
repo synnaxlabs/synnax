@@ -607,6 +607,7 @@ export const CIChannelForm = ({ type, path, channelsPath }: CIChannelFormProps) 
       <InputScaling
         path={path}
         scalePath={path.scale}
+        rawPath={path.raw}
         channelsPath={channelsPath}
         device={device}
         kind={COUNTER_INPUT}

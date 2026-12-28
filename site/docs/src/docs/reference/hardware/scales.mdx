@@ -14,16 +14,16 @@ export const components = mdxOverrides;
 
 A scale turns a raw reading into a value in the unit that you use. For example, it turns
 the 0.5 V to 4.5 V of a pressure transducer into 0 psi to 500 psi. A read task applies
-the scale to each sample, then writes the value to the channel.
+the scale to each sample, then writes the value to the channel. An analog output uses a
+scale backwards: the command is in psi, and the device gets the volts.
 
-Each scale is an item in the Library, so more than one input can use it. It can also
-hold the facts from the calibration sheet of a sensor: its serial number, the date of
-its calibration, and the date when the next one is due.
+Each scale is an item in the Library, so more than one task can use it. It can also hold
+the facts from the calibration sheet of a sensor: its serial number, the date of its
+calibration, and the date when the next one is due.
 
 Each number that a read task reads can have a scale, such as an analog input of an NI
-module, a Modbus register, or a field of an MQTT message. An NI analog write task does
-not use scales from the Library. It has its own
-[custom scaling](/reference/hardware/ni/analog-write-task#custom-scaling).
+module, a Modbus register, or a field of an MQTT message. The voltage and current
+outputs of an NI module and the analog outputs of a LabJack can have one too.
 
 <Divider.Divider x />
 
@@ -55,6 +55,11 @@ A table draws a straight line between each pair of points, and each reading must
 higher than the one before it. A polynomial gives
 `c0 + c1 × reading + c2 × reading² + ...`.
 
+To fill a table in the Console, paste two columns from a spreadsheet into it, or click
+**Load CSV** and select a file with two columns of numbers. When the file has more, the
+Console takes the first two and shows **Readings** and **Values**, where you can select
+others. A file can have a heading on its first line, and its points can be in any order.
+
 <Divider.Divider x />
 
 ## Scale an input
@@ -71,7 +76,8 @@ higher than the one before it. A polynomial gives
 5. Click <Icon.Play /> (**Deploy and start**).
 
 The Console saves the scale in the Library as you type. While the task runs, **Scaling**
-shows the newest value of the channel.
+shows the newest value of the channel. To see the reading beside it,
+[save the raw readings](#save-raw-readings).
 
   </Fragment>
   <Fragment slot="python">
@@ -129,15 +135,112 @@ const channel = {
 
 ### Units
 
-When Synnax knows the unit of an input and the unit that its scale takes, and the two
-are different, the task does not start. A unit that Synnax does not know, or no unit,
-passes the check.
+When Synnax knows the unit of an input or output and the unit that its scale takes, and
+the two are different, the task does not start. A unit that Synnax does not know, or no
+unit, passes the check.
 
 ### Data types
 
 The task calculates each value as a `float64`, then converts it to the data type of the
 channel. By default, the forms make a `float64` or `float32` channel for a new scaled
 input. An integer channel drops the fraction of each value.
+
+<Divider.Divider x />
+
+## Save raw readings
+
+An input can save each reading to a second channel, before the scale changes it. Then
+you have the volts of a sensor beside its pressure, and can
+[correct old data](#correct-old-data) when a calibration was wrong.
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. Open the read task and go to **Scaling** of the input.
+2. Select **Save raw reading**. The Console shows the name of the new channel, such as
+   `tank_pressure_raw` for `tank_pressure` or `tank_pressure_scaled`. If another channel
+   has that name, the new one gets a number, such as `tank_pressure_raw_2`.
+3. Click <Icon.Play /> (**Deploy and start**).
+
+While the task runs, **Scaling** shows the newest reading and its value, such as 2.500 V
+and 250.0 psi. When you edit the scale, it also shows the value that the channel gets
+after a redeploy.
+
+  </Fragment>
+  <Fragment slot="python">
+
+Create a channel for the readings, then give its key to the input as `raw`:
+
+```python
+raw = client.channels.create(name="tank_pressure_raw", data_type="float64")
+
+channel = sy.labjack.AnalogReadChannel(
+    port="AIN0",
+    channel=pressure.key,
+    scale=scale.key,
+    raw=sy.scale.RawReadings(channel=raw.key),
+)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+Create a channel for the readings, then give its key to the input as `raw`:
+
+```typescript
+const raw = await client.channels.create({
+  name: "tank_pressure_raw",
+  dataType: "float64",
+});
+
+const channel = {
+  type: "analog",
+  port: "AIN0",
+  channel: pressure.key,
+  scale: scale.key,
+  raw: { channel: raw.key },
+};
+```
+
+  </Fragment>
+</Client.Tabs>
+
+The raw channel holds what the scale takes: the volts of an analog input, the number in
+a register, or the value of an ICD field. It does not hold the counts of a converter. A
+tare does not change it. An input with no scale can save its raw readings too.
+
+The Console gives the raw channel the data type of the input's channel, or `float64`
+when that type is an integer. In code, use a `float64` channel. If the channel of the
+input is virtual, its raw channel must be virtual too.
+
+### Correct old data
+
+When you find that a calibration was wrong, make a
+[calculated channel](/reference/channels/calculated) from the raw channel, with the
+correct numbers:
+
+```arc
+return (tank_pressure_raw - 0.52) * 125.0
+```
+
+It gives the correct value for past data too. The values that the task recorded stay as
+they were.
+
+<Divider.Divider x />
+
+## Scale an output
+
+An output takes the same scale, used backwards. Make the scale as for an input: the
+reading is the signal of the port, such as volts, and the value is the command, such as
+psi. Then select it in **Scaling** of the output. In a LabJack write task, click **No
+scale** next to the output. In code, set `scale` on the channel, as for an input.
+
+The state channel holds the command, in the unit of the value. The task skips a command
+that needs a signal outside the range of the output, and shows the warning "Skipped
+out-of-range command".
+
+Over the range of the output, the curve must only rise or only fall. Otherwise one
+command matches two signals, or none, and the task does not start.
 
 <Divider.Divider x />
 
@@ -205,8 +308,8 @@ const found = await client.scales.retrieve({ searchTerm: "4471823" });
 ## Change a scale
 
 You can edit a scale on the **Scales** page of the Library or in **Scaling** of an input
-that uses it. An edit applies to each input that uses the scale. When other inputs or
-tasks use it, **Scaling** says so.
+or output that uses it. An edit applies to each channel that uses the scale. When other
+channels or tasks use it, **Scaling** says so.
 
 A task that runs keeps the old curve until you
 [redeploy it](/reference/hardware/start-and-stop-tasks#apply-edits-to-a-running-task),
@@ -265,17 +368,32 @@ of a client names one. Pick another scale in each task, then delete the scale.
 
 <Problem.List>
 
-<Problem.Item message={"... reads in ..., but its scale ... takes ..."}>
+<Problem.Item message={"... is in ..., but its scale ... takes ..."}>
 <Problem.Cause>
 
-The input reads in one unit, and its scale takes a different one. For example, the input
-reads volts, but the scale takes `mA`.
+The input or output is in one unit, and its scale takes a different one. For example, an
+input reads volts, but its scale takes `mA`.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Select a scale for the unit of the input, or correct the unit of the reading on the
-**Scales** page of the Library.
+Select a scale for the unit of the input or output, or correct the unit of the reading
+on the **Scales** page of the Library.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={["Channel ... cannot use its scale over the range of its output", "the curve does not only rise or only fall in the range", "no part of the table is in the range"]}>
+<Problem.Cause>
+
+In the range of the output, the curve turns or is flat, or its table has no points. The
+task cannot find the one signal for each command.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Select another scale, or change the range of the output to a part where the curve only
+rises or only falls.
 
 </Problem.Fix>
 </Problem.Item>
@@ -316,6 +434,48 @@ The input has a scale, but its channel does not hold numbers.
 <Problem.Fix>
 
 Use a channel with a number type, or select **No scale** for the input.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"... saves its raw readings, but has no channel for them"}>
+<Problem.Cause>
+
+The `raw` of the input has no `channel`. The Console makes the channel when you deploy
+the task, but a script must set it.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Set `channel` to the key of a `float64` channel, or leave out `raw`.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={["Channel ... cannot take the raw readings of ...", "channel ... cannot take raw readings", "so its raw readings have no time"]}>
+<Problem.Cause>
+
+The task already writes to the raw channel, the raw channel does not have a data type
+for the readings, or it stores its samples while the channel of the input is virtual.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Use a `float64` channel that the task does not write to yet. If the channel of the input
+is virtual, use a virtual one.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={["Channel ... saves its raw readings, but its data type is ...", "channel ... has no raw readings, because it does not hold numbers"]}>
+<Problem.Cause>
+
+The input does not read numbers, so it has no raw readings.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Clear **Save raw reading** for the input. In code, leave out `raw`.
 
 </Problem.Fix>
 </Problem.Item>

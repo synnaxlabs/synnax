@@ -65,12 +65,15 @@ type ServiceConfig struct {
 	// record of each scale that an old config held for a channel. A record takes the
 	// name of its task when Channel is nil.
 	//
-	// [REQUIRED when Legacy is set]
+	// [REQUIRED] when Legacy is set.
 	Channel *channel.Service
 	// Scale stores the scales that read channels use.
 	//
 	// [REQUIRED]
 	Scale *scale.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -163,7 +166,7 @@ func (s *Service) openTasks(
 	) {
 		return err
 	}
-	if s.Write, err = config.OpenService(ctx, writeServiceConfig(cfg)); !ok(
+	if s.Write, err = config.OpenService(ctx, s.writeServiceConfig(cfg)); !ok(
 		err, s.Write,
 	) {
 		return err
@@ -212,8 +215,8 @@ func (s *Service) readServiceConfig(
 		SetEntryKey:     (*ReadConfig).SetKey,
 		PatchEntry:      (*ReadConfig).Patch,
 		HashEntry:       (*ReadConfig).HashContent,
-		HashReferences:  s.hashRead,
-		CheckReferences: s.checkReadStart,
+		HashReferences:  s.hashScales(scaledInputs),
+		CheckReferences: s.checkScales(scaledInputs),
 		HashedTables:    scale.HashedTables(),
 		ResolveEntry: func(
 			ctx context.Context,
@@ -309,7 +312,7 @@ func validateRead(c *ReadConfig) error {
 	return v.Error()
 }
 
-func writeServiceConfig(
+func (s *Service) writeServiceConfig(
 	cfg ServiceConfig,
 ) config.ServiceConfig[WriteConfig, *WriteConfig] {
 	return config.ServiceConfig[WriteConfig, *WriteConfig]{
@@ -326,10 +329,13 @@ func writeServiceConfig(
 			v4.WriteMigration,
 			gorp.DanglingMigration("v63_labjack_write_dangling_devices"),
 		},
-		SetEntryKey:   (*WriteConfig).SetKey,
-		PatchEntry:    (*WriteConfig).Patch,
-		HashEntry:     (*WriteConfig).HashContent,
-		ValidateEntry: (*WriteConfig).Validate,
+		SetEntryKey:     (*WriteConfig).SetKey,
+		PatchEntry:      (*WriteConfig).Patch,
+		HashEntry:       (*WriteConfig).HashContent,
+		HashReferences:  s.hashScales(scaledOutputs),
+		CheckReferences: s.checkScales(scaledOutputs),
+		HashedTables:    scale.HashedTables(),
+		ValidateEntry:   (*WriteConfig).Validate,
 	}
 }
 

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { arc, type Synnax as Client, task } from "@synnaxlabs/client";
+import { arc, type Synnax, task } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
@@ -54,7 +54,7 @@ const createAutomation = async () =>
 
 const renderControls = async (
   arcKey: arc.Key,
-  as: Client = client,
+  as: Synnax = client,
   analytics: Analytics.Sink = Analytics.NOOP,
 ) => {
   const { wrapper } = await createConsoleWrapper({ client: as });
