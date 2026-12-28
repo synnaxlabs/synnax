@@ -248,8 +248,8 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
 
   /**
    * Exports the project as a zip archive with one JSON file per record, in a folder per
-   * type. It also holds each global item that the project uses. Two exports of a project
-   * that did not change give the same bytes.
+   * type. It also holds each global item that the project uses. Two exports of a
+   * project that did not change give the same bytes.
    * @param options - the export options, including the serialization the files are
    * written in.
    */

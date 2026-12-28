@@ -36,8 +36,8 @@ export interface Params {
 }
 
 const describeUnnamed = ({ path, field, name }: imex.UnnamedLink): string => {
-  const place = [path, field].map(Status.inlineCode).join(", ");
-  return `${place}: ${name ?? "a record that you cannot read, or that is gone"}`;
+  const target = name ?? "A record that you cannot read, or that is gone";
+  return `${target}: ${Status.inlineCode(field)} in ${Status.inlineCode(path)}`;
 };
 
 /**

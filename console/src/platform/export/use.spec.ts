@@ -111,9 +111,9 @@ describe("Export.use", () => {
             description: [
               "The file cannot name these records, so an import leaves out these links, " +
                 "and each panel tab that shows one.",
-              "`projects/stand/panels/operations.json`, `root.tabs.0.resource`: Fill 1",
-              "`projects/stand/panels/operations.json`, `root.tabs.1.resource`: " +
-                "a record that you cannot read, or that is gone",
+              "Fill 1: `root.tabs.0.resource` in `projects/stand/panels/operations.json`",
+              "A record that you cannot read, or that is gone: `root.tabs.1.resource` " +
+                "in `projects/stand/panels/operations.json`",
             ].join("\n"),
           },
         ]),
