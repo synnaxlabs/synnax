@@ -18,10 +18,12 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 )
 
 // Changes returns what the Core has and Git does not, by unit: the files whose records
@@ -31,9 +33,9 @@ import (
 // unit with no change, a project that allowed refuses, and each file with a record, a
 // folder, or a link to a record that allowed refuses.
 //
-// Changes asks the host for the branch when no fetch brought it yet. It returns an error
-// wrapping query.ErrNotFound when the Core has no remote, and one wrapping git.ErrMoved
-// when the remote changed meanwhile.
+// Changes asks the host for the branch when no fetch brought it yet. It returns an
+// error wrapping query.ErrNotFound when the Core has no remote, and one wrapping
+// git.ErrMoved when the remote changed meanwhile.
 func (s *Service) Changes(
 	ctx context.Context,
 	allowed func(resource.ID) bool,
@@ -42,26 +44,10 @@ func (s *Service) Changes(
 	if err != nil {
 		return nil, err
 	}
-	var (
-		r        *repository
-		projects []project.Project
-	)
-	if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		if followed, err = s.cfg.Remote.Reread(ctx, snap, followed); err != nil {
-			return err
-		}
-		if r, err = s.readRepository(ctx, snap, followed); err != nil {
-			return err
-		}
-		return s.cfg.Project.NewRetrieve().Entries(&projects).Exec(ctx, snap)
-	}); err != nil {
+	r, projects, err := s.readUnits(ctx, followed)
+	if err != nil {
 		return nil, err
 	}
-	slices.SortFunc(projects, func(a, b project.Project) int {
-		return cmp.Or(
-			cmp.Compare(a.Name, b.Name), cmp.Compare(a.Key.String(), b.Key.String()),
-		)
-	})
 	units := []*project.Project{nil}
 	for i, p := range projects {
 		if allowed(p.ResourceID()) {
@@ -72,33 +58,69 @@ func (s *Service) Changes(
 	for _, p := range units {
 		// No write commits while a snapshot is open, so each unit has its own.
 		if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-			c, err := s.compareUnit(ctx, snap, r, p, allowed)
-			if err != nil {
-				return err
+			c, err := s.changesOf(ctx, snap, r, p, allowed)
+			if err == nil && len(c.Files) > 0 {
+				out = append(out, c)
 			}
-			var changes Changes
-			if p != nil {
-				changes.Project = &p.Key
-			}
-			for _, l := range c.lines {
-				err = s.refuse(ctx, snap, allowed, l)
-				if _, ok := errors.AsType[resource.DeniedError](err); ok {
-					continue
-				}
-				if err != nil {
-					return err
-				}
-				changes.Files = append(changes.Files, l.change)
-			}
-			if len(changes.Files) > 0 {
-				out = append(out, changes)
-			}
-			return nil
+			return err
 		}); err != nil {
 			return nil, err
 		}
 	}
 	return out, nil
+}
+
+// readUnits returns what the repository holds of the branch, and every project of the
+// Core by its name.
+func (s *Service) readUnits(
+	ctx context.Context,
+	followed remote.Followed,
+) (r *repository, projects []project.Project, err error) {
+	err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		if followed, err = s.cfg.Remote.Reread(ctx, snap, followed); err != nil {
+			return err
+		}
+		if r, err = s.readRepository(ctx, snap, followed); err != nil {
+			return err
+		}
+		return s.cfg.Project.NewRetrieve().Entries(&projects).Exec(ctx, snap)
+	})
+	slices.SortFunc(projects, func(a, b project.Project) int {
+		return cmp.Or(
+			cmp.Compare(a.Name, b.Name), cmp.Compare(a.Key.String(), b.Key.String()),
+		)
+	})
+	return r, projects, err
+}
+
+// changesOf returns the changed files that allowed lets a person see of the project p,
+// or of the Global tier when p is nil.
+func (s *Service) changesOf(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	r *repository,
+	p *project.Project,
+	allowed func(resource.ID) bool,
+) (Changes, error) {
+	unit, err := s.compareUnit(ctx, snap, r, p, allowed)
+	if err != nil {
+		return Changes{}, err
+	}
+	var c Changes
+	if p != nil {
+		c.Project = &p.Key
+	}
+	for _, l := range unit.lines {
+		err = s.refuse(ctx, snap, allowed, l)
+		if _, ok := errors.AsType[resource.DeniedError](err); ok {
+			continue
+		}
+		if err != nil {
+			return Changes{}, err
+		}
+		c.Files = append(c.Files, l.change)
+	}
+	return c, nil
 }
 
 // line is a file with records that the Core changed.
@@ -141,8 +163,8 @@ type comparison struct {
 	lines  []line
 }
 
-// compareUnit returns what the Core changed in the project p, or in the Global tier when p
-// is nil. It finds the links that allowed refuses, and refuses none itself.
+// compareUnit returns what the Core changed in the project p, or in the Global tier
+// when p is nil. It finds the links that allowed refuses, and refuses none itself.
 func (s *Service) compareUnit(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -154,63 +176,42 @@ func (s *Service) compareUnit(
 	if err != nil {
 		return comparison{}, err
 	}
-	var (
-		c = comparison{files: files}
-		// of returns the files of the unit in t, by their paths from its folder.
-		of   = func(t tree) tree { return t.unit("") }
-		last = r.commits[project.Key{}]
-	)
+	c := comparison{files: files}
 	if p != nil {
-		last = r.commits[p.Key]
-		of = func(t tree) tree {
-			if folder := r.folderOf(*p, t); folder != "" {
-				return t.unit(folder)
-			}
-			return nil
-		}
 		if c.folder = r.folderOf(*p, r.head); c.folder == "" {
 			c.folder = r.newFolder(rootOf(files))
 		}
 	}
-	stored, err := r.read(ctx, last.Hash, last.Path)
+	in, err := r.versionsOf(ctx, p)
 	if err != nil {
 		return comparison{}, err
 	}
-	if p == nil {
-		stored = stored.unit("")
-	}
-	base, own, theirs, head := of(r.base), of(r.own), of(r.theirs), of(r.head)
-	now, err := s.cfg.Applier.Compare(ctx, files, c.folder, head.in(c.folder))
+	now, err := s.cfg.Applier.Compare(ctx, files, c.folder, in.head.in(c.folder))
 	if err != nil {
 		return comparison{}, err
 	}
 	before := now
-	if !maps.Equal(stored, head) {
+	if !maps.Equal(in.stored, in.head) {
 		if before, err = s.cfg.Applier.Compare(
-			ctx, files, c.folder, stored.in(c.folder),
+			ctx, files, c.folder, in.stored.in(c.folder),
 		); err != nil {
 			return comparison{}, err
 		}
 	}
 	// since are the files that the Core changed after the last commit of the unit.
-	since := make(map[string]bool, len(before))
+	since := make(set.Set[string], len(before))
 	for _, f := range before {
-		since[identify(f)] = !f.Equal
+		if !f.Equal {
+			since.Add(identify(f))
+		}
 	}
 	for _, f := range now {
 		paths := pathsOf(f, c.folder)
-		isPending := slices.ContainsFunc(paths, func(p string) bool {
-			return own.differs(base, p)
-		})
-		if f.Equal || !since[identify(f)] && !isPending {
+		if f.Equal || !since.Contains(identify(f)) && !in.isUnpushed(paths) {
 			continue
 		}
 		l := line{Compared: f, change: FileChange{
-			Path: f.Path,
-			Kind: kindOf(f),
-			Conflict: slices.ContainsFunc(paths, func(p string) bool {
-				return theirs.differs(stored, p)
-			}),
+			Path: f.Path, Kind: kindOf(f), Conflict: in.isConflict(paths),
 		}}
 		if f.File != nil {
 			l.change.Records, l.hidden = f.File.Records, hidden[f.File.Path]

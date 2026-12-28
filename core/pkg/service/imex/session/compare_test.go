@@ -136,16 +136,16 @@ var _ = Describe("Applier.Compare", func() {
 			ctx, export(ctx), strings.TrimSuffix(root, "/"), tree,
 		)).To(HaveExactElements(
 			session.Compared{
-				Path:    events,
-				File:    file(ctx, record.ResourceID()),
-				Exists:  true,
-				Equal:   true,
+				Path:   events,
+				File:   file(ctx, record.ResourceID()),
+				Exists: true,
+				Equal:  true,
 			},
 			session.Compared{
-				Path:    root + "project.json",
-				File:    file(ctx, stand.ResourceID()),
-				Exists:  true,
-				Equal:   true,
+				Path:   root + "project.json",
+				File:   file(ctx, stand.ResourceID()),
+				Exists: true,
+				Equal:  true,
 			},
 		))
 	})
@@ -167,11 +167,13 @@ var _ = Describe("Applier.Compare", func() {
 
 	It("Should return the text of a changed record", func(ctx SpecContext) {
 		hideTimestamps(ctx)
-		Expect(slices.Collect(maps.Values(changed(ctx)))).To(HaveExactElements(session.Compared{
-			Path:    events,
-			File:    file(ctx, record.ResourceID()),
-			Exists:  true,
-			Write:   map[string]string{events: texts(ctx)[events]},
+		Expect(
+			slices.Collect(maps.Values(changed(ctx))),
+		).To(HaveExactElements(session.Compared{
+			Path:   events,
+			File:   file(ctx, record.ResourceID()),
+			Exists: true,
+			Write:  map[string]string{events: texts(ctx)[events]},
 		}))
 	})
 
@@ -220,7 +222,9 @@ var _ = Describe("Applier.Compare", func() {
 		c.write(ctx, func(tx gorp.Tx) error {
 			return c.Log.NewWriter(tx).Delete(ctx, record.Key)
 		})
-		Expect(slices.Collect(maps.Values(changed(ctx)))).To(HaveExactElements(session.Compared{
+		Expect(
+			slices.Collect(maps.Values(changed(ctx))),
+		).To(HaveExactElements(session.Compared{
 			Path: events, Exists: true, Remove: []string{events},
 		}))
 	})
@@ -274,7 +278,9 @@ var _ = Describe("Applier.Compare", func() {
 
 	It("Should remove a second file with one record", func(ctx SpecContext) {
 		tree[root+"logs/feed/copy.json"] = tree[events]
-		Expect(slices.Collect(maps.Values(changed(ctx)))).To(HaveExactElements(session.Compared{
+		Expect(
+			slices.Collect(maps.Values(changed(ctx))),
+		).To(HaveExactElements(session.Compared{
 			Path:   root + "logs/feed/copy.json",
 			Exists: true,
 			Remove: []string{root + "logs/feed/copy.json"},

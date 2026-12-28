@@ -57,8 +57,8 @@ type env struct {
 	db *gorp.DB
 }
 
-// openEnv opens a service layer on a new database, with the services that a unit service
-// reads.
+// openEnv opens a service layer on a new database, with the services that a unit
+// service reads.
 func openEnv(ctx context.Context) *env {
 	GinkgoHelper()
 	node := disttestutil.NewNode(ctx)

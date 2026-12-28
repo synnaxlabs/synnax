@@ -180,8 +180,66 @@ func (r *repository) read(
 	return out, nil
 }
 
+// versions are the files of one unit in the trees of a repository, by their paths from
+// the folder of the unit.
+type versions struct {
+	base, own, theirs, head tree
+	// stored are the files at the last commit of the unit.
+	stored tree
+}
+
+// versionsOf returns the versions of the project p, or of the Global tier when p is
+// nil.
+func (r *repository) versionsOf(
+	ctx context.Context,
+	p *project.Project,
+) (versions, error) {
+	if p == nil {
+		stored, err := r.read(ctx, r.commits[project.Key{}].Hash, "")
+		return versions{
+			base:   r.base.unit(""),
+			own:    r.own.unit(""),
+			theirs: r.theirs.unit(""),
+			head:   r.head.unit(""),
+			stored: stored.unit(""),
+		}, err
+	}
+	in := func(t tree) tree {
+		if folder := r.folderOf(*p, t); folder != "" {
+			return t.unit(folder)
+		}
+		return nil
+	}
+	last := r.commits[p.Key]
+	stored, err := r.read(ctx, last.Hash, last.Path)
+	return versions{
+		base:   in(r.base),
+		own:    in(r.own),
+		theirs: in(r.theirs),
+		head:   in(r.head),
+		stored: stored,
+	}, err
+}
+
+// isUnpushed reports whether a commit of the Core that the remote does not have changed
+// one of paths.
+func (v versions) isUnpushed(paths []string) bool {
+	return slices.ContainsFunc(paths, func(p string) bool {
+		return v.own.differs(v.base, p)
+	})
+}
+
+// isConflict reports whether the remote changed one of paths after the last commit of
+// the unit.
+func (v versions) isConflict(paths []string) bool {
+	return slices.ContainsFunc(paths, func(p string) bool {
+		return v.theirs.differs(v.stored, p)
+	})
+}
+
 // folderOf returns the folder that p has in t: the one of its last commit, or else one
-// whose project file names p and that no other project has. It is empty when t has none.
+// whose project file names p and that no other project has. It is empty when t has
+// none.
 func (r *repository) folderOf(p project.Project, t tree) string {
 	if c, ok := r.commits[p.Key]; ok {
 		if _, ok = t[path.Join(c.Path, projectFile)]; ok {

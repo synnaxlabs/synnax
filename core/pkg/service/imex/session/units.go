@@ -114,7 +114,8 @@ func (t *Tree) unit(
 			}
 			shown.Add(id)
 			files[i].Folders = lo.Map(
-				rec.folders, func(r resource.Resource, _ int) resource.ID { return r.ID },
+				rec.folders,
+				func(r resource.Resource, _ int) resource.ID { return r.ID },
 			)
 		}
 		shown.Add(files[i].Folders...)

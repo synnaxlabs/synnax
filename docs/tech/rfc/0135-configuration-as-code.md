@@ -713,10 +713,12 @@ a tree from the last stable release, and single files that v0.62 exported.
     applied, or last pushed to the branch it follows (§4.7), in one small record, keyed
     by its project, with a fixed key for the Global unit, as built-in records use. It
     holds the commit hash, the unit's path in the tree at that commit, the user, and the
-    time, and it deletes with its project. The path is there because a project rename
-    moves the folder, and the base is in the old one. A field on the project was the
-    other option, but the Global unit has no record, so the fact would have two homes.
-    AVEVA System Platform keeps a DeployedVersion on each instance for the same job.
+    time, and it deletes with its project. The path is there because a person can move
+    the folder in Git, and `sy export` gives a renamed project a new one. The base is
+    then in the old one. A commit from the Core (§4.7) keeps the folder. A field on the
+    project was the other option, but the Global unit has no record, so the fact would
+    have two homes. AVEVA System Platform keeps a DeployedVersion on each instance for
+    the same job.
 16. **A restored record gets a new key**: The files relink it by name. This departs from
     stored-data principle 11.8. Every tracked link to a record refuses, detaches, or
     cascades on delete, so no stored link holds the old key. One loss is known: a panel

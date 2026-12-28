@@ -101,8 +101,8 @@ type comparer struct {
 	// ours and theirs are the records of texts and of tree. They leave out each file
 	// that isCopy reports.
 	ours, theirs side
-	// taken are the paths in the tree that belong to a file of the Core, and given those
-	// that a commit writes one to.
+	// taken are the paths in the tree that belong to a file of the Core, and given
+	// those that a commit writes one to.
 	taken, given set.Set[string]
 }
 

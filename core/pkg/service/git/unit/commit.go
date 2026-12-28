@@ -60,15 +60,9 @@ func (s *Service) Commit(
 	if err != nil {
 		return "", err
 	}
-	var p *project.Project
-	if c.Project != nil {
-		p = new(project.Project)
-		if err = s.cfg.Project.NewRetrieve().
-			Where(project.MatchKeys(*c.Project)).
-			Entry(p).
-			Exec(ctx, tx); err != nil {
-			return "", err
-		}
+	p, err := s.projectOf(ctx, tx, c)
+	if err != nil {
+		return "", err
 	}
 	if followed, err = s.cfg.Remote.Reread(ctx, tx, followed); err != nil {
 		return "", err
@@ -116,6 +110,23 @@ func (s *Service) Commit(
 		}
 	}
 	return s.cfg.Git.NewWriter(tx).Commit(ctx, followed.Remote.Branch, change)
+}
+
+// projectOf returns the project of c, or nil for the Global tier.
+func (s *Service) projectOf(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	c Commit,
+) (*project.Project, error) {
+	if c.Project == nil {
+		return nil, nil
+	}
+	var p project.Project
+	err := s.cfg.Project.NewRetrieve().
+		Where(project.MatchKeys(*c.Project)).
+		Entry(&p).
+		Exec(ctx, snap)
+	return &p, err
 }
 
 // authorOf returns the user with key as the author of a commit.

@@ -137,9 +137,7 @@ var _ = Describe("The changes of the Core", func() {
 	theirs := func(ctx context.Context, change func(files)) {
 		GinkgoHelper()
 		r := e.Git.NewReader(e.db)
-		on := files(MustSucceed(
-			r.Files(ctx, MustSucceed(r.RemoteHead(ctx, "main")), ""),
-		))
+		on := MustSucceed(r.Files(ctx, MustSucceed(r.RemoteHead(ctx, "main")), ""))
 		change(on)
 		to := repository.Commit(on)
 		stop := StartRun(e.GitRemote.Run)
