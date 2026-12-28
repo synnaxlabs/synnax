@@ -355,7 +355,10 @@ TEST(RackTests, testCheckUpdateDeadline) {
     const auto client = new_test_client();
     ASSERT_NIL_P(client.racks.create("deadline rack"));
     ASSERT_OCCURRED_AS_P(
-        client.racks.check_update({}, std::chrono::system_clock::now()),
+        client.racks.check_update(
+            {},
+            std::chrono::system_clock::now() - std::chrono::seconds(1)
+        ),
         freighter::TIMEOUT
     );
 }
