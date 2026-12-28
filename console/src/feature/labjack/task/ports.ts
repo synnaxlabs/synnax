@@ -46,14 +46,16 @@ export interface Bank {
 
 const TERMINAL_REGEX = /^(\D+)(\d+)$/;
 
-const split = (port: Device.Port): [string, number] => {
+/** Splits the port's terminal name into its prefix and its number. */
+export const split = (port: Device.Port): [string, number] => {
   const name = terminal(port);
   const match = TERMINAL_REGEX.exec(name);
   if (match == null) throw new Error(`LabJack terminal ${name} has no number`);
   return [match[1], Number(match[2])];
 };
 
-const connectorOf = ({ connector }: Device.Port): string | null =>
+/** The accessory connector the port is on, such as "Mux80 X3", or null for none. */
+export const connectorOf = ({ connector }: Device.Port): string | null =>
   connector == null ? null : `${connector.accessory} ${connector.name}`;
 
 /** Splits the ports into banks where the terminal prefix or the connector changes. */

@@ -101,8 +101,8 @@ type Task struct {
 	// drift.
 	ConfigHash string `json:"config_hash" msgpack:"config_hash"`
 	// Tares are the tares of the channels that the task writes, at most one for each.
-	// The Core changes them only through the tare commands of the task, and ignores
-	// them on every other write.
+	// Only the tare commands of the task change them: a create stores none, and the
+	// Core refuses an action that sets them.
 	Tares []Tare `json:"tares" msgpack:"tares"`
 	// Internal is true if this is an internal system task.
 	Internal bool `json:"internal" msgpack:"internal"`

@@ -1645,6 +1645,79 @@ var _ = Describe("Tombstone", func() {
 			return seal
 		}
 
+		empty := func() {
+			GinkgoHelper()
+			Expect(a.durable([]log.Record{
+				&log.Tombstone{Key: 6, Start: 0, End: 35},
+			})).To(Succeed())
+		}
+		DescribeTable("Should go to the log once when the state logs it before its "+
+			"writer takes back",
+			func(before, after func()) {
+				a = &appended{}
+				s = MustSucceed(state.Open(config(a), sample()))
+				a.s, a.seq = s, sample().Sequence
+				run(s)
+				w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+					Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+					Clock: 5,
+					Start: 40,
+				}))
+				before()
+				seal := MustSucceed(w.Seal(6))
+				Expect(s.Refused([]log.Record{&seal}, errors.New("log file is full"))).
+					To(Succeed())
+				after()
+				Expect(s.Settle()).To(Succeed())
+				Expect(a.seals()).To(HaveExactElements(seal))
+				Expect(w.TakeBack()).To(BeEmpty())
+				Expect(a.durable([]log.Record{&seal})).To(Succeed())
+				MustSucceed(s.Snapshot())
+				Expect(w.Close()).To(Succeed())
+				Expect(s.Err()).To(Succeed())
+			},
+			Entry("at once, for a segment that a delete emptied", empty, func() {}),
+			Entry("with the delete that empties its segment", func() {}, empty),
+			Entry("in the first entry of the next log", func() {}, func() {
+				Expect(s.Switch(4)).To(Succeed())
+			}),
+		)
+
+		It("Should not go to the log with a delete before the take back of its "+
+			"samples, and go at its durable length at the take back, which leaves its "+
+			"segment empty", func() {
+			a = &appended{}
+			s = MustSucceed(state.Open(rewriting(a), sample()))
+			a.s, a.seq = s, sample().Sequence
+			run(s)
+			w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+				Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+				Clock: 5,
+				Start: 40,
+			}))
+			seg, ok := MustSucceed2(w.Held(6))
+			Expect(ok).To(BeTrue(), "the writer takes over open segment 3")
+			c := commit(1, 2, 0, 40, 40, slot(seg.ID, seg.Length+4))
+			Expect(w.Commit(nil, c)).Error().To(Succeed())
+			seal := MustSucceed(w.Seal(6))
+			Expect(s.Refused([]log.Record{c, &seal}, errors.New("log file is full"))).
+				To(Succeed())
+			// The delete leaves 4 live bytes of 16, enough dead ones for a rewrite.
+			empty()
+			Expect(s.Settle()).To(Succeed())
+			Expect(a.seals()).To(BeEmpty())
+			seals, taken := MustSucceed2(w.TakeBack())
+			Expect(seals).To(BeEmpty())
+			Expect(taken).To(Equal([]state.Taken{
+				{Key: 6, TimeRange: telem.TimeRange{Start: 40, End: 41}},
+			}))
+			Expect(a.seals()).To(HaveExactElements(*sealThree))
+			Expect(a.durable([]log.Record{sealThree})).To(Succeed())
+			Expect(a.takeDead(s)).To(HaveExactElements(deadSegment(3, 6, a.last())))
+			Expect(w.Close()).To(Succeed())
+			Expect(s.Err()).To(Succeed())
+		})
+
 		It("Should go to the log with the delete that empties its segment", func() {
 			seal := sealRefused()
 			Expect(s.Durable(10, []log.Record{

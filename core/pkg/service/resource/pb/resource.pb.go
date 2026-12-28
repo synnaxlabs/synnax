@@ -88,7 +88,7 @@ const (
 	Type_TYPE_COMMIT           Type = 50
 	Type_TYPE_SCALE            Type = 51
 	Type_TYPE_GIT_REMOTE       Type = 52
-	Type_TYPE_CLEANUP_RULE     Type = 53
+	Type_TYPE_RETENTION_RULE     Type = 53
 	Type_TYPE_CORE_LINK        Type = 54
 )
 
@@ -147,7 +147,7 @@ var (
 		50: "TYPE_COMMIT",
 		51: "TYPE_SCALE",
 		52: "TYPE_GIT_REMOTE",
-		53: "TYPE_CLEANUP_RULE",
+		53: "TYPE_RETENTION_RULE",
 		54: "TYPE_CORE_LINK",
 	}
 	Type_value = map[string]int32{
@@ -203,7 +203,7 @@ var (
 		"TYPE_COMMIT":           50,
 		"TYPE_SCALE":            51,
 		"TYPE_GIT_REMOTE":       52,
-		"TYPE_CLEANUP_RULE":     53,
+		"TYPE_RETENTION_RULE":     53,
 		"TYPE_CORE_LINK":        54,
 	}
 )
@@ -368,7 +368,7 @@ const file_core_pkg_service_resource_pb_resource_proto_rawDesc = "" +
 	"\n" +
 	"TYPE_SCALE\x103\x12\x13\n" +
 	"\x0fTYPE_GIT_REMOTE\x104\x12\x15\n" +
-	"\x11TYPE_CLEANUP_RULE\x105\x12\x12\n" +
+	"\x11TYPE_RETENTION_RULE\x105\x12\x12\n" +
 	"\x0eTYPE_CORE_LINK\x106\"\x04\b\x0f\x10\x0fB\xcc\x01\n" +
 	"\x17com.service.resource.pbB\rResourceProtoP\x01Z4github.com/synnaxlabs/synnax/pkg/service/resource/pb\xa2\x02\x03SRP\xaa\x02\x13Service.Resource.Pb\xca\x02\x13Service\\Resource\\Pb\xe2\x02\x1fService\\Resource\\Pb\\GPBMetadata\xea\x02\x15Service::Resource::Pbb\x06proto3"
 

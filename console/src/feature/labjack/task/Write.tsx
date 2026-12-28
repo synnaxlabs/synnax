@@ -356,10 +356,8 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   return [config, dev.rack];
 };
 
-const useRedeployTooltip = (): string =>
-  Task.redeployTooltip(
-    Scale.useRedeployParts(Scale.keysOf(PForm.useFieldValue(path.config.channels))),
-  );
+const useRedeployTooltip = () =>
+  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(path.config.channels)));
 
 export const Write = Task.wrapForm({
   Properties,

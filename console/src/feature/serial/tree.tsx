@@ -24,6 +24,7 @@ const TreeItem = Device.createStatusTreeItem({
   useRetrieve: Port.useRetrieve,
   useDelete: Port.useDelete,
   useConnectModal: Port.useConnectModal,
+  children: Device.listChannels,
   location: { value: ({ path }) => path, format: Port.NETWORK.location },
   taskItems: TASK_ITEMS,
   linkable: true,
