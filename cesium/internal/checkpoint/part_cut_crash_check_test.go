@@ -615,7 +615,7 @@ func (w *cutSwitch) end(generation uint64, s *state.Snapshot) cutOutcome {
 func (w *cutSwitch) head(generation uint64, s *state.Snapshot) cutOutcome {
 	GinkgoHelper()
 	o := w.end(generation, s)
-	Expect(o.err).To(Succeed())
+	Expect(o.err).ToNot(HaveOccurred())
 	return o
 }
 

@@ -53,46 +53,63 @@ func wire(fs xfs.FS, exec func(func()), has owns) *wiring {
 		errs:     &ownerErrs{},
 	}
 	if has.state {
-		w.st = MustSucceed(state.Open(state.Config{
-			Versions: set.New[uint16](1),
-			Version:  testutil.Version(1),
-			Append: func(e *log.Entry) {
-				if has.log {
-					w.l.Append(e)
-				}
-			},
-			Executor: exec,
-			OnHead: func(g uint64, s *state.Snapshot) {
-				if has.heads {
-					w.cp.Head(g, s)
-				}
-			},
-			Bounds: state.Bounds{
-				Length:   1 << 30,
-				Pointers: 4096,
-				Span:     7 * telem.Day,
-			},
-			Now: func() telem.TimeStamp { return 0 },
-		}, &state.Snapshot{Limits: state.Limits{Segments: 1, Alignments: 1}}))
+		w.openState(exec)
 	}
 	if has.heads {
-		w.cp = MustSucceed(checkpoint.New(checkpoint.Config{
-			FS:      fs,
-			DB:      db,
-			LogSize: logSize,
-			OnPrepared: func(next uint64, err error) {
-				w.l.Prepared(next, err)
-				if err == nil {
-					w.ready <- next
-				}
-			},
-			OnFailed: func(_ uint64, err error) { w.errs.add(err) },
-			Executor: exec,
-		}))
+		w.openHeads(fs, exec)
 	}
-	if !has.log {
-		return w
+	if has.log {
+		w.startLog(fs, exec)
 	}
+	return w
+}
+
+func (w *wiring) openState(exec func(func())) {
+	GinkgoHelper()
+	w.st = MustSucceed(state.Open(state.Config{
+		Versions: set.New[uint16](1),
+		Version:  testutil.Version(1),
+		Append: func(e *log.Entry) {
+			if w.l != nil {
+				w.l.Append(e)
+			}
+		},
+		Executor: exec,
+		OnHead: func(g uint64, s *state.Snapshot) {
+			if w.cp != nil {
+				w.cp.Head(g, s)
+			}
+		},
+		Bounds: state.Bounds{
+			Length:   1 << 30,
+			Pointers: 4096,
+			Span:     7 * telem.Day,
+		},
+		Now: func() telem.TimeStamp { return 0 },
+	}, &state.Snapshot{Limits: state.Limits{Segments: 1, Alignments: 1}}))
+}
+
+func (w *wiring) openHeads(fs xfs.FS, exec func(func())) {
+	GinkgoHelper()
+	w.cp = MustSucceed(checkpoint.New(checkpoint.Config{
+		FS:      fs,
+		DB:      db,
+		LogSize: logSize,
+		OnPrepared: func(next uint64, err error) {
+			w.l.Prepared(next, err)
+			if err == nil {
+				w.ready <- next
+			}
+		},
+		OnFailed: func(_ uint64, err error) { w.errs.add(err) },
+		Executor: exec,
+	}))
+}
+
+// startLog starts log 1 over the owners that w has. With no checkpointer, the spec
+// prepares log 2 before the start.
+func (w *wiring) startLog(fs xfs.FS, exec func(func())) {
+	GinkgoHelper()
 	cfg := log.Config{
 		FS:        fs,
 		Executor:  exec,
@@ -102,7 +119,6 @@ func wire(fs xfs.FS, exec func(func()), has owns) *wiring {
 			w.cp.Head(g, &state.Snapshot{})
 			w.switched <- g
 		},
-		// With no checkpointer, the spec prepares log 2 before the start.
 		Prepare: func(next uint64) {
 			if next == 2 {
 				w.l.Prepared(next, nil)
@@ -113,10 +129,10 @@ func wire(fs xfs.FS, exec func(func()), has owns) *wiring {
 		Sequence:      1,
 		DeleteReserve: reserve,
 	}
-	if has.heads {
+	if w.cp != nil {
 		cfg.Prepare = w.cp.Prepare
 	}
-	if has.state {
+	if w.st != nil {
 		cfg.OnDurable = func(sequence uint64, records []log.Record) {
 			w.errs.add(w.st.Durable(sequence, records))
 		}
@@ -129,7 +145,6 @@ func wire(fs xfs.FS, exec func(func()), has owns) *wiring {
 		}
 	}
 	w.l = MustSucceed(log.Start(cfg))
-	return w
 }
 
 // owners runs the log, the state, and the checkpointer of fs on exec, and returns the
