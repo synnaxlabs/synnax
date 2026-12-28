@@ -9,7 +9,9 @@
   [RFC 0102 - Deployment updates](0102-deployment-updates.md)
 
 Plan review: 2026-12-23, revised: 7 PRs, and fixes to the first update, undo, elevated
-input, restart, encryption, and trust.
+input, restart, encryption, and trust. Phases 8 to 10: 2026-12-28, revised: still 3 PRs,
+and fixes to the copies of the log, the restart on Windows, the limit to one network,
+and the move of the data.
 
 ## 0 Summary
 
@@ -99,9 +101,9 @@ something directly in it, or can change `config.yaml`.
 | `core.json`   | The Core         | Version, data folder, phase, process, addresses, CA certificate, cause, activity, disk, first password, go back, settings |
 | `hold.json`   | `synnax service` | Who stopped the Core, when, and the old start type                                                                        |
 | `update.json` | `synnax update`  | Versions, step, and result of the last update                                                                             |
-| `move.json`   | `synnax service` | The new folder and the progress of a move of the data (§5.7)                                                              |
+| `move.json`   | `synnax service` | The new folder, the process, and the progress of a move of the data (§5.7)                                                |
 | `synnax.log`  | The Core         | The last 10 MB of the log, with each secret of the config file removed                                                    |
-| `crash.log`   | The Core         | The text of the last Go panic                                                                                             |
+| `crash.log`   | The Core         | The text of the last Go panic, with the same secrets removed                                                              |
 | `config.yaml` | The Core         | The config file that the Core started with, with each secret removed                                                      |
 
 `core.json` has one phase: `starting`, `running`, `stopping`, `stopped`, or `failed`.
@@ -139,13 +141,17 @@ stops the Core. Nothing on the frame path touches it.
   minute, and the free and the whole space of its disk. The size leaves out the
   key-value store, which is small.
 - **Settings**: What §5.6 shows, as the Core reads it from its config file at its start.
-  It has no listener when the file has several, because the window cannot change those.
+  It has no listener when the file has several, or one with several networks, because
+  the window cannot change those.
 - **The log and the config file**: They are copies, because the folder of the originals
   stays closed: an old log can hold what an old version wrote. The Core removes the
   secrets before it writes a line, with the list that the support file already uses,
-  which shows a value only when its key is known to hold no secret. Access to the
-  original log was rejected for the same reason, and a verb of the control job because
-  Windows has no such job.
+  which shows a value only when its key is known to hold no secret. It opens the copies
+  only after it sets the rights of the state folder, and makes them readable, because
+  the log library makes a file for its owner only. `synnax service status`, `log`, and
+  `support-file` read the copies for every caller. Access to the original log was
+  rejected for the same reason, and a verb of the control job because Windows has no
+  such job.
 - **Full disk**: Whether the Core saves nothing because its disk is full. The storage
   layer finds that out and reports it as a fault, and the reporter of faults passes it
   on, so nothing reads the disk a second time. If the full disk has no room for a
@@ -155,14 +161,18 @@ stops the Core. Nothing on the frame path touches it.
   file, and a reader ignores a field it does not know.
 - **What it shows**: Names of tasks and client writers, versions, addresses, the CA
   certificate with its SHA-256 and its last day, the path of the data folder, and the
-  administrator behind a hold. It holds no private key, password, or channel value.
+  administrator behind a hold. It holds no private key, password, or channel value. The
+  log also shows what the Core logs, such as user names. Only the secrets of the config
+  file are removed from it, so no log line may hold another one.
 - **A stale file**: `core.json` counts only while its process ID and start time match
   the process of the service, which any user can read. If the service has no process and
   the file says `starting` or `running`, the Core "stopped by itself" at the last write.
   If the service runs another process, the tool shows the state of the service with no
   details.
-- **A crash**: It cannot write its cause, so the Core sends the text of a Go panic to
-  `crash.log` in the state folder (`debug.SetCrashOutput`).
+- **A crash**: It cannot write its cause, so Go writes the text of a panic to a file in
+  the closed log folder (`debug.SetCrashOutput`). Nothing can remove a secret from that
+  text on its way, so the next start, which follows by itself (§4.3), writes the copy in
+  the state folder.
 
 An API call or a pipe was rejected: neither can answer when the Core is down, and an
 answer without a login would show task names to everyone who reaches the port.
@@ -204,28 +214,34 @@ restart ends with a running Core. A stop does not, so it stays with the administ
 The window shows no lock: the system asks for the password when it needs one. On
 Windows, the button that opens the UAC question has the shield, as Windows asks.
 
-- **Windows**: The service gives interactive users the start right (`RP`), and the right
-  to send it a control code of its own (`DT`), and no other new right. The Core knows
-  one such code, and starts `synnax service restart` for it as a process of its own, as
-  it does for the Console (§6). The stop right was rejected, because Windows cannot tie
-  it to a start. A Core that hangs does not answer the code. The tool then says so, and
-  an administrator can stop it. For every other action, the tool opens the program of
-  the service through UAC, once for each. Windows names that program, and only an
-  administrator can change it. The tool never holds administrator rights.
+- **Windows**: The service gives interactive users the start right (`RP`), and no other
+  new right. For a restart, the tool sends the service a control code of its own, which
+  Windows lets each local user do (`CR`). The Core then starts `synnax service restart`
+  as a process of its own, as it does for the Console (§6). The stop right was rejected,
+  because Windows cannot tie it to a start.
+- **What the code cannot do**: Windows delivers it only while the service runs, not
+  while it starts or stops. So no user can end an update of the data, and a start that
+  hangs needs an administrator. The tool learns only that the code arrived. It then
+  watches `core.json`, and says so when no stop follows in 15 s. When the Core refuses,
+  it logs why.
+- **UAC**: For every other action, the tool opens the program of the service through
+  UAC, once for each. Windows names that program, and only an administrator can change
+  it. The tool never holds administrator rights.
 - **macOS**: launchd gives no user the right to start a system job, so a root program
   must. That is the control job: the `synnax` binary with a hidden command, which
   launchd starts when a program connects to its Unix socket, and which exits after one
-  request. It accepts a fixed list of verbs. An update, an undo, the first setup, and
-  the uninstall each start one `synnax` command, which can replace the job. The job does
-  the others itself, with the functions behind the commands. The only arguments are a
-  version, or a listed setting and its value, each parsed first. `start` and `restart`
-  need nothing. Every other verb needs a macOS Authorization right,
-  `com.synnaxlabs.core.manage`, that the tool gets with Touch ID or a password and the
-  control job checks. The four verbs of the Core itself are the exception: start the
-  update that waits, and update now, update when idle, and resume for the Console (§6).
-  The job takes them only from root, which it reads from the socket, and parses the
-  version again. A root helper with a longer life or a wider protocol was rejected: that
-  class has the longest list of public failures.
+  request. It accepts a fixed list of verbs. An update, an undo, the first setup, the
+  uninstall, and a move of the data each start one `synnax` command, which outlives the
+  job. The job does the others itself, with the functions behind the commands. The only
+  argument is a version, which the job parses first. Settings, and the folder of a move,
+  follow as bytes, because a path can hold a space. `start` and `restart` need nothing.
+  Every other verb needs a macOS Authorization right, `com.synnaxlabs.core.manage`, that
+  the tool gets with Touch ID or a password and the control job checks. The four verbs
+  of the Core itself are the exception: start the update that waits, and update now,
+  update when idle, and resume for the Console (§6). The job takes them only from root,
+  which it reads from the socket, and parses the version again. A root helper with a
+  longer life or a wider protocol was rejected: that class has the longest list of
+  public failures.
 - **Bytes, never paths**: An elevated command never opens a path that the tool names,
   because that path could lead to a file of the system. A password, an update file, and
   new settings cross the socket, or a named pipe on Windows, as bytes. The tool reads
@@ -256,7 +272,9 @@ Windows, the button that opens the UAC question has the shield, as Windows asks.
   then old, or `stop --hold` fails with the cause, and the Core goes on.
 - **A restart during other work**: `synnax service restart` refuses while an update, an
   undo, or a move of the data works, as it does under a hold, so no user can end one in
-  the middle.
+  the middle. Each of them names its process in its file, so one that a power cut ended
+  blocks nothing. An update, an undo, a move, and a save of the settings share the lock
+  that keeps two updaters apart today, so only one of them works at a time.
 
 ### 4.3 Restart after an error
 
@@ -434,11 +452,12 @@ exits, and the Core gives the cause to the Console.
 
 `synnax service support-file` writes one archive, like the diagnostics of Desktop (RFC
 0063): versions, the state folder, the service state, the last 10 MB of logs,
-`crash.log`, the update history, the free disk space, and `config.yaml` with every
-secret value replaced. All of it comes from the state folder (§4.0) and from what any
-user can ask the system, so the command needs no administrator. The person chooses where
-to save it, and nothing is sent anywhere. "Log" opens a copy of the recent log in the
-same way.
+`crash.log`, the last update, the free disk space, and `config.yaml` with every secret
+value replaced. On Windows and macOS, all of it comes from the state folder (§4.0) and
+from what any user can ask the system, so the command needs no administrator. It adds
+the list of backups only for a caller who can read the data folder. The person chooses
+where to save it, and nothing is sent anywhere. "Log" opens a copy of the recent log in
+the same way.
 
 ### 5.6 Settings
 
@@ -452,17 +471,22 @@ the text editor that the person has.
   with one question for an administrator and one restart. `synnax service set` therefore
   takes several settings, `synnax service set port 9091 encryption on`. It checks all
   before it writes the file once, and puts the old file back when the Core does not
-  start. The page keeps what the person typed. Only updates from the Console need no
-  restart.
+  start. The page keeps what the person typed. It sends only what the person changed, so
+  a save keeps a change that someone made in the file. Only updates from the Console
+  need no restart.
 - **Recordings**: The save button says how many recordings it interrupts, and asks
   first. A stopped Core gets **Save and start**. While a hold is on, the page saves
   nothing that needs a restart, and says why.
 - **The keys**: `synnax service set` takes `networks` (§7.1) in place of
-  `other-computers`, and three new keys: `disk-reserve`, `driver`, and `debug`. No
-  stable release has `other-computers`.
-- **A file that the page cannot change**: With several listeners, the page shows that
-  the file decides, in place of the network fields. With a file that the Core cannot
-  read, the page shows the error of the Core.
+  `other-computers`, with `none`, `all`, or one network. It takes three new keys:
+  `disk-reserve`, `driver`, and `verbose`. The key `debug` was rejected for the detail
+  of the log, because it also opens the debug endpoints of the Core. No stable release
+  has `other-computers`.
+- **The networks**: The tool reads them from the system, so the list also shows while
+  the Core is stopped. A network of the file stays in the list while its cable is out.
+- **A file that the page cannot change**: With several listeners, or several networks
+  for one, the page shows that the file decides, in place of the network fields. With a
+  file that the Core cannot read, the page shows the error of the Core.
 - **The settings file**: "Show settings file" selects `config.yaml` in Finder. On
   Windows, where its folder is closed, "Open settings file" opens it in Notepad through
   UAC. On macOS, the file stays readable for administrators only, so TextEdit cannot
@@ -473,22 +497,46 @@ the text editor that the person has.
 ### 5.7 Move the data
 
 **Move** asks for a folder, and `synnax service set data <folder>` moves the data there.
-A move by hand needs a terminal, because the folder is closed.
+A move by hand needs a terminal, because the folder is closed. The copy is a function of
+`core/pkg/storage`, which knows the files and their lock.
 
-- **Two copies**: The command copies the data while the Core still records, stops the
-  Core, and copies again only the files that changed. So the Core stops for seconds, not
-  for the hours that a large copy can take. It then writes the config file and starts
-  the Core.
-- **During the second copy**: The command holds the lock of the old data. A Core that a
-  user starts then fails with "the data is locked", and can write nothing that the copy
-  would miss. The lock ends with the process, so a power cut leaves the old Core.
+- **Copy, then stop**: The command copies the data while the Core still records, and
+  again until little is left to copy. It then stops the Core, copies the files that
+  changed, writes the config file, and starts the Core. PostgreSQL documents the same
+  method for a
+  [backup with little downtime](https://www.postgresql.org/docs/current/backup-file.html).
+  The Core stops for the time of the last copy, not for the hours that the first one can
+  take. That copy holds the open file of each channel that records, up to 1 GB each, so
+  it takes seconds for most Cores, and minutes for one with many fast channels.
+- **What a copy does**: It copies a file again when its size or time changed, or when
+  that time was less than 2 s before the last copy. It removes what the Core removed,
+  and syncs each file before the config file changes. It leaves out the `LOCK` files: on
+  Windows no other program can open them, and on macOS a program that closes one also
+  gives up its own lock on it. On Windows, it opens each file so that the Core can still
+  rename and remove it.
+- **The lock**: From the stop until the Core serves again, the command holds the lock of
+  the old data. A Core that a user starts in between, and that read the old config file,
+  then fails with "the data is locked", and records nothing that the copy would miss.
+- **Its own process**: A log out ends the programs that a person started, and a first
+  copy can take the night. So the command only checks the folder and writes `move.json`.
+  On Windows it then sends the service a second control code (§4.2), and the Core starts
+  the move that `move.json` names. On macOS the control job starts it. When the Core
+  does not run, the command moves the data itself.
 - **The new folder**: The command makes it, or takes an empty one, and closes it as the
   Core closes its data folder. It refuses a relative path, a link, a folder in the old
-  one or around it, a disk without room for the data and the free space to keep, and a
-  parent folder where another user can replace it.
-- **A failure**: The command puts the config file back, starts the Core with the old
-  data, and removes the new copy. After a success, the old folder stays until the person
-  deletes it, and the window says where it is.
+  one or around it, the root of a disk, a network drive, a disk that keeps no access
+  rights, a disk without room for the data and the free space to keep, and a parent
+  folder where another user can replace it. It measures the data itself, because the
+  size in `core.json` leaves out the key-value store and the backups.
+- **A disk that is not there**: The Core of a service makes its data folder, but no
+  longer the folders above it. So it does not start while the disk of the data is not
+  mounted, and says why. Today it would make an empty store on the disk of the system,
+  and the data would seem to be gone.
+- **A failure**: The command stops the Core, puts the config file back, starts the Core
+  with the old data, and removes the new copy. When a power cut ends the command, the
+  Core starts with the old data, and the next move removes what is left of the copy.
+  After a success, the old folder stays until the person deletes it, and the window says
+  where it is.
 - **Progress**: `move.json` holds the bytes copied and the whole size, so each user of
   the computer sees the move and none can restart the Core in the middle.
 
@@ -626,11 +674,16 @@ restarts the Core.
 - **One network**: The Core binds every interface, whatever host its `listen` address
   names (`bindAddress` in `core/pkg/server/server.go`). So a listener gets one new key,
   `networks`, a list of networks such as `192.168.1.0/24`. The Core closes a connection
-  before it reads from it, unless it came to a loopback address or to an interface with
-  an address in one of these networks. It reads the interfaces again for an address that
-  it does not know, so it needs no restart for a cable or a new address. A bind to the
-  address of the network was rejected: the Core would not start while the cable is out,
-  and an install with such an address today would lose its other networks.
+  before it reads from it, unless it comes from this computer, or came to an interface
+  with an address in one of these networks. So the Driver and each program on this
+  computer connect to any of its addresses, as today. The Core reads the interfaces
+  again for an address that it does not know, so it needs no restart for a cable or a
+  new address. A bind to the address of the network was rejected: the Core would not
+  start while the cable is out, and an install with such an address today would lose its
+  other networks.
+- **A wrong list**: The Core does not start with an empty list, with a value that is no
+  network, or with `networks` beside `loopback`. To ignore it, as the Core does with a
+  key that it does not know, would open every network.
 - **License**: A Desktop license works only on a Core that listens on loopback, so the
   page says that other computers need an Enterprise license.
 - **Trust in the Console**: The desktop Console cannot connect to a Core with its own
@@ -677,6 +730,9 @@ PR description names.
 - **Phase 8** gives the tool its name on screen, in each installer, and in the docs.
 - **Phase 9** brings the new layout of the panel and the window with the settings page,
   because the page replaces the switches of the old window.
+- **Phase 10** moves the data of a Core that records, on Windows and on a Mac. On the
+  Mac it also tries an external disk, because macOS can keep a background program from
+  one.
 - **Phases 8 to 10** ship in the same stable release as phases 1 to 7, so the old names,
   verbs, and settings need no compatibility.
 
@@ -689,9 +745,9 @@ PR description names.
 | 5     | Encrypt new installs and trust them in the Console  | `core/pkg/server`, `core/pkg/security`, `core/cmd/listener`, `core/cmd/service`, `.github`, `manager`, `console`                                                                                                         | 4          |
 | 6     | Show the health and log of the Core in the Console  | `client/ts`, `console`, `core/cmd/instrumentation`, `core/cmd/service`, `core/cmd/start`, `core/pkg/api`, `core/pkg/installation`, `core/pkg/service/fault`, `core/pkg/transport`, `manager`, `pluto`, `schemas`, `site` | 2          |
 | 7     | Update the Core from the Console                    | `client/ts`, `console`, `core/cmd/service`, `core/cmd/start`, `core/cmd/update`, `core/pkg/api`, `core/pkg/installation`, `core/pkg/transport`, `manager`, `schemas`, `site`                                             | 3, 5, 6    |
-| 8     | Let each user restart the Core and read its log     | `core/cmd/service`, `core/cmd/instrumentation`, `core/cmd/update`, `core/pkg/installation`, `manager`, `console`, `.github`, `site`                                                                                      | 7          |
-| 9     | Change the settings of the Core in the tool         | `core/cmd/listener`, `core/cmd/service`, `core/cmd/start`, `core/pkg/installation`, `core/pkg/server`, `core/pkg/storage`, `client/ts`, `console`, `manager`, `schemas`, `docs/agents/ux`, `site`                        | 8          |
-| 10    | Move the data of the Core from the tool             | `core/cmd/service`, `core/pkg/installation`, `core/pkg/storage`, `client/ts`, `manager`, `schemas`, `site`                                                                                                               | 9          |
+| 8     | Let each user restart the Core and read its log     | `core/cmd/service`, `core/cmd/instrumentation`, `core/cmd/update`, `core/pkg/installation`, `core/pkg/manager`, `manager`, `console`, `.github`, `site`                                                                  | 7          |
+| 9     | Change the settings of the Core in the tool         | `core/cmd/listener`, `core/cmd/service`, `core/cmd/start`, `core/cmd/update`, `core/pkg/installation`, `core/pkg/server`, `core/pkg/storage`, `client/ts`, `console`, `manager`, `schemas`, `docs/agents/ux`, `site`     | 8          |
+| 10    | Move the data of the Core from the tool             | `core/cmd/service`, `core/cmd/start`, `core/pkg/installation`, `core/pkg/storage`, `x/go/io/fs`, `client/ts`, `manager`, `schemas`, `site`                                                                               | 9          |
 
 ### 8.0 Compatibility
 
@@ -700,9 +756,11 @@ starts. Once that version serves, the install also gets the start right from pha
 the tool from phase 2. Its port, data, encryption, and start type do not change. No
 stored record changes shape. `config.yaml` gains optional keys, which an older Core
 ignores after an undo: it then redirects plain connections from the same computer to
-TLS, as today. Phase 5 pins that with a spec. Phase 2 tests three paths against the last
-stable release: an update, an update that fails, and an undo. Linux gains only the
-Console page and `synnax service support-file`.
+TLS, as today. Phase 5 pins that with a spec. `networks` needs a warning: Core 0.62
+ignores it and serves every network, so the window says so before an undo to that
+version. Phase 2 tests three paths against the last stable release: an update, an update
+that fails, and an undo. Linux gains only the Console page and
+`synnax service support-file`.
 
 ## 9 What this RFC does not cover
 
