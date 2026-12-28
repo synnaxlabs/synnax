@@ -393,6 +393,8 @@ type Transport struct {
 	TaskDelete   freighter.UnaryServer[task.DeleteRequest, struct{}]
 	// TaskDispatch applies path actions to a task.
 	TaskDispatch freighter.UnaryServer[task.DispatchRequest, task.DispatchResponse]
+	// TaskTare stores and removes the tares of a task.
+	TaskTare freighter.UnaryServer[task.TareRequest, struct{}]
 	// NI DEVICE
 	NIDeviceCreate   freighter.UnaryServer[nidevice.CreateRequest, nidevice.CreateResponse]
 	NIDeviceRetrieve freighter.UnaryServer[nidevice.RetrieveRequest, nidevice.RetrieveResponse]
@@ -490,6 +492,7 @@ type Transport struct {
 
 	// GIT UNIT
 	GitUnitRetrieve freighter.UnaryServer[unit.RetrieveRequest, unit.RetrieveResponse]
+	GitPush         freighter.UnaryServer[unit.PushRequest, unit.PushResponse]
 
 	// SIFT ENVIRONMENT
 	SiftEnvironmentCreate freighter.UnaryServer[
@@ -1021,6 +1024,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.TaskRetrieve,
 		t.TaskDelete,
 		t.TaskDispatch,
+		t.TaskTare,
 
 		// NI DEVICE
 		t.NIDeviceCreate,
@@ -1102,6 +1106,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.GitRemoteDispatch,
 		t.GitRemoteDelete,
 		t.GitUnitRetrieve,
+		t.GitPush,
 
 		// SIFT ENVIRONMENT
 		t.SiftEnvironmentCreate,
@@ -1378,7 +1383,9 @@ func (l *Layer) BindTo(t Transport) {
 	t.RangeDelete.BindHandler(bind.Write(l.binder, l.Range.Delete))
 	t.RangeDispatch.BindHandler(bind.Write(l.binder, l.Range.Dispatch))
 	t.RangeAttachConfiguration.BindHandler(
-		bind.WriteUnchecked(db, l.Range.AttachConfiguration),
+		bind.WriteUncheckedPrepared(
+			db, l.Range.PrepareAttachConfiguration, l.Range.AttachConfiguration,
+		),
 	)
 
 	// KV
@@ -1528,6 +1535,7 @@ func (l *Layer) BindTo(t Transport) {
 		bind.WritePrepared(l.binder, l.Task.PrepareDelete, l.Task.Delete),
 	)
 	t.TaskDispatch.BindHandler(bind.Write(l.binder, l.Task.Dispatch))
+	t.TaskTare.BindHandler(bind.Write(l.binder, l.Task.Tare))
 
 	// NI DEVICE
 	bind.Create(l.binder, t.NIDeviceCreate, l.NIDevice.Create, l.NIDevice.Replay())
@@ -1664,6 +1672,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.GitUnitRetrieve,
 		l.GitUnit.RetrieveHandler(l.binder),
 	)
+	t.GitPush.BindHandler(l.GitUnit.PushHandler(l.binder))
 
 	// SIFT ENVIRONMENT
 	bind.Create(
@@ -2002,6 +2011,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Range, err = ranger.NewService(ranger.ServiceConfig{
+		DB:            cfg.Distribution.DB,
 		Ranger:        cfg.Service.Ranger,
 		Configuration: cfg.Service.RangeConfiguration,
 		RBAC:          cfg.Service.RBAC,
@@ -2222,7 +2232,8 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.GitUnit, err = unit.NewService(unit.ServiceConfig{
-		Unit: cfg.Service.GitUnit,
+		Unit:   cfg.Service.GitUnit,
+		Remote: cfg.Service.GitRemote,
 	}); err != nil {
 		return nil, err
 	}

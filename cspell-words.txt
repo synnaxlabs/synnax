@@ -13,6 +13,7 @@ alamostestutil
 algoliasearch
 alives
 allclose
+altssh
 analysistest
 anlg
 anypb
@@ -204,6 +205,7 @@ cpptypes
 cpufreq
 cpuset
 cquery
+crand
 crashable
 crdt
 crio
@@ -758,6 +760,7 @@ rdynamic
 readback
 rebindable
 reboiler
+receivepack
 recenters
 recompiles
 reconfig
@@ -1001,6 +1004,7 @@ trustme
 truststore
 tsan
 tsfs
+tstill
 tstypes
 turbopump
 twmb

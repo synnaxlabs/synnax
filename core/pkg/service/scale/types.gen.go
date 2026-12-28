@@ -31,6 +31,10 @@ type Inline = versions.Inline
 // InlineList holds the scales of a task config from before scales were records.
 type InlineList = versions.InlineList
 
+// RawReadings says where a task saves the readings of an input, before the scale and
+// the tare.
+type RawReadings = versions.RawReadings
+
 // Where is a filter that selects scales.
 type Where struct {
 	// And matches when every child matches.

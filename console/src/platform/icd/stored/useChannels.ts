@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, query } from "@synnaxlabs/client";
-import { Channel as PChannel } from "@synnaxlabs/pluto";
+import { Channel } from "@synnaxlabs/pluto";
 import { unique } from "@synnaxlabs/x";
 
 import type { Task } from "@/platform/task";
@@ -30,7 +30,7 @@ export const useChannels = (
   const keys = unique
     .unique(Object.values(read).flatMap(({ channels }) => Object.values(channels)))
     .filter((key) => key !== 0);
-  const { data, variant } = PChannel.useResultMultiple(
+  const { data, variant } = Channel.useResultMultiple(
     keys.length === 0 ? null : query.keysRequest(keys),
   );
   return {

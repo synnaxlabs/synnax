@@ -942,6 +942,30 @@ var _ = Describe("Run", func() {
 		Expect(statusOf(ctx, key)).To(HaveField("Variant", status.VariantSuccess))
 	})
 
+	It("Should try again when every channel refuses", func(ctx SpecContext) {
+		var (
+			held = f.createChannel(ctx, nil, 38)
+			key  = f.createRules(ctx, cleanup.Rule{
+				Target: new(held.ResourceID()), Keep: new(30 * day),
+			})[0]
+		)
+		f.createChannel(ctx, nil, 200)
+		w := f.openWriter(ctx, held, f.ago(40), framer.WriterModePersistOnly)
+		f.record(w, held, f.ago(40), 24)
+		start()
+		advance(day)
+		Expect(statusOf(ctx, key)).To(SatisfyAll(
+			HaveField("Variant", status.VariantWarning),
+			HaveField("Message", "Failed to delete the old data of 1 channel"),
+			HaveField("Description", ContainSubstring(held.Name)),
+		))
+		Expect(w.Close()).To(Succeed())
+		Expect(stored(ctx, held)).To(Equal(append([]int{40}, from(38, 1)...)))
+		advance(telem.Hour)
+		Expect(stored(ctx, held)).To(Equal(from(29, 1)))
+		Expect(statusOf(ctx, key)).To(HaveField("Variant", status.VariantSuccess))
+	})
+
 	It("Should keep the newest sample of a recording, which goes on",
 		func(ctx SpecContext) {
 			ch := f.createChannel(ctx, nil, 0)

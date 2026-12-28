@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/git"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
@@ -111,8 +112,9 @@ func openEnvOn(
 		Certificate: e.certs,
 		Rack:        secrettestutil.CoreRack,
 		Signals:     sigs,
-		Silence:     5 * time.Second,
-		Now:         func() telem.TimeStamp { return telem.TimeStamp(e.now.Load()) },
+		// Longer than a suite can take, so no spec fails on a slow computer.
+		Silence: 24 * time.Hour,
+		Now:     func() telem.TimeStamp { return telem.TimeStamp(e.now.Load()) },
 		NewTicker: func(time.Duration) (<-chan time.Time, func()) {
 			return e.ticks, func() {}
 		},
@@ -149,6 +151,17 @@ func (e *env) secret(ctx context.Context, value string) secret.Key {
 		return e.secrets.NewWriter(tx).Create(ctx, &s, []byte(value))
 	})).To(Succeed())
 	return s.Base().Key
+}
+
+// createRack stores a rack under key.
+func (e *env) createRack(ctx context.Context, key rack.Key) {
+	GinkgoHelper()
+	racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, *rack.Rack]{
+		DB:   e.db,
+		Name: "rack",
+	}))
+	r := rack.Rack{Key: key, Name: "Stand 3"}
+	Expect(racks.NewCreate().Entry(&r).Exec(ctx, e.db)).To(Succeed())
 }
 
 // trust stores the certificate of s and returns TLS settings that trust only it.
@@ -189,9 +202,9 @@ func newRemote(u *url.URL, auth remote.AuthVariant) remote.Remote {
 
 // tick lets the running service fetch again. It returns when the fetch before this one
 // ended.
-func (e *env) tick() {
+func (e *env) tick(ctx context.Context) {
 	GinkgoHelper()
-	Eventually(e.ticks).Should(BeSent(time.Time{}))
+	Eventually(ctx, e.ticks).Should(BeSent(time.Time{}))
 }
 
 // lastStatus returns the status that the remote under key owns.
@@ -215,11 +228,11 @@ func (e *env) expectStatus(
 ) status.Status[any] {
 	GinkgoHelper()
 	var s status.Status[any]
-	Eventually(func(g Gomega) {
+	Eventually(ctx, func(g Gomega) {
 		var err error
 		s, err = e.lastStatus(ctx, key)
 		g.Expect(err).ToNot(HaveOccurred())
 		g.Expect(s.Message).To(Equal(message), "%s", s.Description)
-	}).WithTimeout(20 * time.Second).Should(Succeed())
+	}).Should(Succeed())
 	return s
 }

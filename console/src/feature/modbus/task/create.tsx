@@ -50,9 +50,9 @@ export const getOpenReadChannel = (
       key: id.create(),
     };
   return {
-    ...next,
-    ...Task.READ_CHANNEL_OVERRIDE,
+    ...Task.unbindRead(next),
     key: id.create(),
+    name: "",
   };
 };
 
@@ -68,8 +68,9 @@ export const getOpenWriteChannel = (
     };
   return {
     ...next,
-    ...Task.READ_CHANNEL_OVERRIDE,
     key: id.create(),
+    channel: 0,
+    name: "",
   };
 };
 
