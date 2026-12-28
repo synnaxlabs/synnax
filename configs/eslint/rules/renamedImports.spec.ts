@@ -96,6 +96,11 @@ tester.run("renamed-imports", renamedImports, {
       errors: [{ messageId: "alias" }],
     },
     {
+      code: 'import { foo as _foo } from "a";\nexport const f = _foo;',
+      output: 'import { foo } from "a";\nexport const f = foo;',
+      errors: [{ messageId: "alias" }],
+    },
+    {
       code: 'import { a as b, c as d } from "a";\nexport const x = [b, d];',
       // ESLint applies the second fix in its next pass.
       output: 'import { a, c as d } from "a";\nexport const x = [a, d];',
