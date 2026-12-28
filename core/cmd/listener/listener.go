@@ -82,7 +82,8 @@ func (c Config) Validate() error {
 // only its own inputs: file gets the PEM paths (falling back to the node certificate
 // when the listener sets none), auto and tailscale get the listener host. The node-wide
 // filesystem and CA authority are injected, not read from the listener config. It
-// returns validate.ErrValidation when the node certificate is not usable.
+// returns validate.ErrValidation when the node certificate is not usable or the source
+// is unknown.
 func (c Config) source(fs xfs.FS, ca *cert.Factory) (cert.Source, error) {
 	switch c.Cert.Source {
 	case file.SourceType:
@@ -104,7 +105,11 @@ func (c Config) source(fs xfs.FS, ca *cert.Factory) (cert.Source, error) {
 	case tailscale.SourceType:
 		return tailscale.NewSource(tailscale.DefaultClient(), c.Address.Host)
 	default:
-		return nil, errors.Newf("unknown certificate source %q", c.Cert.Source)
+		return nil, validate.PathedError(
+			validate.Errorf("unknown certificate source %q", c.Cert.Source),
+			"cert",
+			"source",
+		)
 	}
 }
 
