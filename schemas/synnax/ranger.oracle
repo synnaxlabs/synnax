@@ -165,8 +165,9 @@ UnitCommit struct {
     modified bool?        {
         @doc value """
             is true when the records of the unit differed from the commit just before
-            the attach. A record with no file in the commit counts. Absent when the Core
-            did not compare them.
+            the attach. A record that the commit has no file for counts. One that no
+            file can hold, such as a device, does not. Absent when the Core did not
+            compare them.
         """
     }
 
@@ -210,8 +211,7 @@ AttachWarning union on type {
         }
 
         @doc value """
-            means that the records of a unit differ from the commit that the range
-            records.
+            means that the records of a unit differ from its commit in the range.
         """
     }
     not_compared {
@@ -224,7 +224,7 @@ AttachWarning union on type {
 
         @doc value """
             means that the Core could not tell whether the records of a unit differ from
-            the commit that the range records.
+            its commit in the range.
         """
     }
     changed_since_deploy {
@@ -236,8 +236,7 @@ AttachWarning union on type {
         }
 
         @doc value """
-            means that tasks of a unit run a config from before the one that the range
-            records.
+            means that tasks of a unit run an older config than the one in the Core.
         """
     }
 

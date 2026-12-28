@@ -100,8 +100,9 @@ type UnitCommit struct {
 	// repository.
 	Path string `json:"path" msgpack:"path"`
 	// Modified is true when the records of the unit differed from the commit just
-	// before the attach. A record with no file in the commit counts. Absent when the
-	// Core did not compare them.
+	// before the attach. A record that the commit has no file for counts. One that no
+	// file can hold, such as a device, does not. Absent when the Core did not compare
+	// them.
 	Modified *bool `json:"modified,omitzero" msgpack:"modified,omitempty"`
 }
 

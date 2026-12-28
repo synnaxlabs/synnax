@@ -54,8 +54,8 @@ const unitCommitZSchema = z.object({
   path: z.string(),
   /**
    * modified is true when the records of the unit differed from the commit just before
-   * the attach. A record with no file in the commit counts. Absent when the Core did
-   * not compare them.
+   * the attach. A record that the commit has no file for counts. One that no file can
+   * hold, such as a device, does not. Absent when the Core did not compare them.
    */
   modified: z.boolean().optional(),
 });
@@ -118,8 +118,8 @@ const modifiedAttachWarningZSchema = z.object({
 type ModifiedAttachWarningZSchema = typeof modifiedAttachWarningZSchema;
 export interface ModifiedAttachWarningZ extends ModifiedAttachWarningZSchema {}
 /**
- * ModifiedAttachWarning means that the records of a unit differ from the commit that
- * the range records.
+ * ModifiedAttachWarning means that the records of a unit differ from its commit in the
+ * range.
  */
 export const modifiedAttachWarningZ: ModifiedAttachWarningZ =
   modifiedAttachWarningZSchema;
@@ -136,7 +136,7 @@ type NotComparedAttachWarningZSchema = typeof notComparedAttachWarningZSchema;
 export interface NotComparedAttachWarningZ extends NotComparedAttachWarningZSchema {}
 /**
  * NotComparedAttachWarning means that the Core could not tell whether the records of a
- * unit differ from the commit that the range records.
+ * unit differ from its commit in the range.
  */
 export const notComparedAttachWarningZ: NotComparedAttachWarningZ =
   notComparedAttachWarningZSchema;
@@ -155,8 +155,8 @@ type ChangedSinceDeployAttachWarningZSchema =
   typeof changedSinceDeployAttachWarningZSchema;
 export interface ChangedSinceDeployAttachWarningZ extends ChangedSinceDeployAttachWarningZSchema {}
 /**
- * ChangedSinceDeployAttachWarning means that tasks of a unit run a config from before
- * the one that the range records.
+ * ChangedSinceDeployAttachWarning means that tasks of a unit run an older config than
+ * the one in the Core.
  */
 export const changedSinceDeployAttachWarningZ: ChangedSinceDeployAttachWarningZ =
   changedSinceDeployAttachWarningZSchema;

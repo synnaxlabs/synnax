@@ -53,8 +53,9 @@ class UnitCommit(BaseModel):
             Empty for the root. It starts at the root of the tree when the Core followed
             no repository.
         modified: Is true when the records of the unit differed from the commit just
-            before the attach. A record with no file in the commit counts. Absent when
-            the Core did not compare them.
+            before the attach. A record that the commit has no file for counts. One that
+            no file can hold, such as a device, does not. Absent when the Core did not
+            compare them.
     """
 
     project: Annotated[project_.Key, AfterValidator(validate.non_nil_uuid)] | None = (
@@ -96,15 +97,15 @@ class CommitMissingAttachWarning(BaseModel):
 
 
 class ModifiedAttachWarning(BaseModel):
-    """Means that the records of a unit differ from the commit that the range records."""
+    """Means that the records of a unit differ from its commit in the range."""
 
     type: Literal["modified"] = "modified"
     project: project_.Key | None = None
 
 
 class NotComparedAttachWarning(BaseModel):
-    """Means that the Core could not tell whether the records of a unit differ from the
-    commit that the range records.
+    """Means that the Core could not tell whether the records of a unit differ from its
+    commit in the range.
     """
 
     type: Literal["not_compared"] = "not_compared"
@@ -113,9 +114,7 @@ class NotComparedAttachWarning(BaseModel):
 
 
 class ChangedSinceDeployAttachWarning(BaseModel):
-    """Means that tasks of a unit run a config from before the one that the range
-    records.
-    """
+    """Means that tasks of a unit run an older config than the one in the Core."""
 
     type: Literal["changed_since_deploy"] = "changed_since_deploy"
     project: project_.Key | None = None

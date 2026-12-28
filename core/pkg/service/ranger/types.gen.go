@@ -83,14 +83,14 @@ const (
 	// CommitMissingAttachWarningType means that the range records the commit of a unit,
 	// but the Core does not hold it, so nobody can open that version from the range.
 	CommitMissingAttachWarningType AttachWarningType = "commit_missing"
-	// ModifiedAttachWarningType means that the records of a unit differ from the commit
-	// that the range records.
+	// ModifiedAttachWarningType means that the records of a unit differ from its commit
+	// in the range.
 	ModifiedAttachWarningType AttachWarningType = "modified"
 	// NotComparedAttachWarningType means that the Core could not tell whether the
-	// records of a unit differ from the commit that the range records.
+	// records of a unit differ from its commit in the range.
 	NotComparedAttachWarningType AttachWarningType = "not_compared"
-	// ChangedSinceDeployAttachWarningType means that tasks of a unit run a config from
-	// before the one that the range records.
+	// ChangedSinceDeployAttachWarningType means that tasks of a unit run an older
+	// config than the one in the Core.
 	ChangedSinceDeployAttachWarningType AttachWarningType = "changed_since_deploy"
 )
 
@@ -121,8 +121,8 @@ type CommitMissingAttachWarning struct {
 
 func (CommitMissingAttachWarning) isAttachWarningVariant() {}
 
-// ModifiedAttachWarning means that the records of a unit differ from the commit that
-// the range records.
+// ModifiedAttachWarning means that the records of a unit differ from its commit in the
+// range.
 type ModifiedAttachWarning struct {
 	// Project is the project that is the unit. Absent for the Global tier.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
@@ -131,7 +131,7 @@ type ModifiedAttachWarning struct {
 func (ModifiedAttachWarning) isAttachWarningVariant() {}
 
 // NotComparedAttachWarning means that the Core could not tell whether the records of a
-// unit differ from the commit that the range records.
+// unit differ from its commit in the range.
 type NotComparedAttachWarning struct {
 	// Project is the project that is the unit. Absent for the Global tier.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
@@ -141,8 +141,8 @@ type NotComparedAttachWarning struct {
 
 func (NotComparedAttachWarning) isAttachWarningVariant() {}
 
-// ChangedSinceDeployAttachWarning means that tasks of a unit run a config from before
-// the one that the range records.
+// ChangedSinceDeployAttachWarning means that tasks of a unit run an older config than
+// the one in the Core.
 type ChangedSinceDeployAttachWarning struct {
 	// Project is the project that is the unit. Absent for the Global tier.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
