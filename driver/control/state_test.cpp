@@ -7,10 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -1433,5 +1436,282 @@ TEST(StatesTest, AReplacedWriterLeavesTheGateOfItsReplacement) {
     ASSERT_TRUE(states.is_authorized(1, ARC));
     states.close_gate(ARC, 7);
     ASSERT_TRUE(states.is_authorized(1, OPERATOR));
+}
+
+namespace {
+/// @brief ARC open on the Core at authority 100 on channels 1 and 2, with OPERATOR as
+/// the holder of channel 1 at 255. It records what reaches the bus.
+struct TieRig {
+    std::chrono::steady_clock::time_point now{std::chrono::hours(1)};
+    States states{[this] { return this->now; }};
+    /// @brief the first sample of each series of channel 1 on the bus, in order.
+    std::vector<double> published;
+    /// @brief the first sample of each series of channel 2 on the bus, in order.
+    std::vector<double> untied;
+    /// @brief the write time of the last frame, when it did not publish at once.
+    std::optional<std::chrono::steady_clock::time_point> at;
+    Publish publish = [this](const x::telem::Frame &fr, const auto written) {
+        if (fr.contains(1)) this->published.push_back(fr.at<double>(1, 0));
+        if (fr.contains(2)) this->untied.push_back(fr.at<double>(2, 0));
+        this->at = written;
+    };
+
+    explicit TieRig(std::unordered_set<synnax::channel::Key> shared = {}) {
+        this->states.set({operator_at(255)});
+        this->states.opened_on_core(ARC, 1, std::move(shared));
+        this->states.open_gate(ARC, 1, {1, 2}, {100});
+    }
+
+    static x::control::State<synnax::channel::Key>
+    operator_at(const x::control::Authority authority) {
+        return {.subject = OPERATOR, .resource = 1, .authority = authority};
+    }
+
+    static x::control::State<synnax::channel::Key>
+    arc_at(const x::control::Authority authority) {
+        return {.subject = ARC, .resource = 1, .authority = authority};
+    }
+
+    Tied raise(const x::control::Authority authority = 255) {
+        return this->states.set_authority(ARC, 1, 1, authority);
+    }
+
+    void write(const double v) { this->states.route(sample(v), ARC, this->publish); }
+};
+}
+
+/// @brief it should let a writer at the authority of the holder of a shared channel
+/// write at once, and still stop one below it.
+TEST(StatesTest, WritesBesideTheHolderOfASharedChannel) {
+    TieRig r({1});
+    r.write(1);
+    ASSERT_TRUE(r.published.empty());
+    ASSERT_TRUE(r.raise(254).channels.empty());
+    r.write(2);
+    ASSERT_TRUE(r.published.empty());
+    ASSERT_TRUE(r.raise().channels.empty());
+    r.write(3);
+    ASSERT_EQ(r.published, std::vector<double>{3});
+    ASSERT_TRUE(r.states.is_authorized(1, ARC));
+    ASSERT_EQ(r.states.writable(ARC, {1}), std::vector<synnax::channel::Key>{1});
+    r.raise(200);
+    r.write(4);
+    ASSERT_EQ(r.published, std::vector<double>{3});
+}
+
+/// @brief it should let both local writers of a shared channel write at one authority.
+TEST(StatesTest, TwoLocalWritersShareAChannelAtOneAuthority) {
+    States states;
+    states.set({});
+    states.opened_on_core(ARC, 1, {1});
+    states.open_gate(ARC, 1, {1}, {200});
+    states.opened_on_core(OPERATOR, 2, {1});
+    states.open_gate(OPERATOR, 2, {1}, {200});
+    ASSERT_TRUE(states.is_authorized(1, ARC));
+    ASSERT_TRUE(states.is_authorized(1, OPERATOR));
+}
+
+/// @brief it should keep a shared channel with the outside holder at a tie while the
+/// Core is lost.
+TEST(StatesTest, ALostCoreEndsTheShareOfAChannel) {
+    TieRig r({1});
+    r.raise();
+    r.states.disconnect();
+    r.write(1);
+    ASSERT_TRUE(r.published.empty());
+}
+
+/// @brief it should hold the frames of a tied channel, then publish them once and in
+/// order with the time of their write when the Core gives the channel to the writer.
+TEST(StatesTest, PublishesTheHeldFramesOfAWonTie) {
+    TieRig r;
+    const auto tied = r.raise();
+    ASSERT_EQ(tied.channels, std::vector<synnax::channel::Key>{1});
+    ASSERT_EQ(tied.authorities, std::vector<x::control::Authority>{255});
+    const auto written = r.now;
+    r.write(1);
+    r.write(2);
+    ASSERT_TRUE(r.published.empty());
+    r.now += std::chrono::seconds(1);
+    r.states.settle(ARC, tied.id, {TieRig::arc_at(255)});
+    const std::vector<double> held{1, 2};
+    ASSERT_EQ(r.published, held);
+    ASSERT_EQ(r.at, std::optional(written));
+    r.write(3);
+    const std::vector<double> all{1, 2, 3};
+    ASSERT_EQ(r.published, all);
+    ASSERT_FALSE(r.states.is_authorized(1, OPERATOR));
+}
+
+/// @brief it should drop the frames of a tied channel when the Core keeps the holder.
+TEST(StatesTest, DropsTheHeldFramesOfALostTie) {
+    TieRig r;
+    const auto tied = r.raise();
+    r.write(1);
+    r.states.settle(ARC, tied.id, {TieRig::operator_at(255)});
+    r.write(2);
+    ASSERT_TRUE(r.published.empty());
+    ASSERT_TRUE(r.states.is_authorized(1, OPERATOR));
+}
+
+/// @brief it should publish a channel with no tie at once, also from a frame that
+/// holds a tied one.
+TEST(StatesTest, AnUntiedChannelDoesNotWait) {
+    TieRig r;
+    const auto tied = r.states.set_authority(ARC, 1, {1, 2}, {255});
+    ASSERT_EQ(tied.channels, std::vector<synnax::channel::Key>{1});
+    x::telem::Frame fr;
+    fr.emplace(1, x::telem::Series(1.0));
+    fr.emplace(2, x::telem::Series(2.0));
+    const auto routed = r.states.route(fr, ARC, r.publish);
+    ASSERT_FALSE(routed.checked);
+    ASSERT_EQ(r.untied, std::vector<double>{2});
+    ASSERT_TRUE(r.published.empty());
+    r.states.settle(ARC, tied.id, {TieRig::arc_at(255)});
+    ASSERT_EQ(r.published, std::vector<double>{1});
+    ASSERT_EQ(r.untied, std::vector<double>{2});
+}
+
+/// @brief it should let other writers publish while a tie waits.
+TEST(StatesTest, ATieDoesNotHoldOtherWriters) {
+    TieRig r;
+    r.raise();
+    r.states.route(sample(1), OPERATOR, r.publish);
+    ASSERT_EQ(r.published, std::vector<double>{1});
+}
+
+/// @brief it should end the wait at a transfer that gives the channel to the writer at
+/// the authority of the raise, and not at one from before the raise.
+TEST(StatesTest, ATransferToTheWriterEndsItsWait) {
+    TieRig r;
+    const auto tied = r.raise();
+    r.write(1);
+    acquire(r.states, ARC, 100);
+    r.write(2);
+    ASSERT_TRUE(r.published.empty());
+    acquire(r.states, ARC, 255);
+    const std::vector<double> want{1, 2};
+    ASSERT_EQ(r.published, want);
+    r.states.settle(ARC, tied.id, {TieRig::arc_at(255)});
+    ASSERT_EQ(r.published, want);
+}
+
+/// @brief it should drop frames that waited for the longest time, at the decision, at
+/// a transfer, and at the next frame.
+TEST(StatesTest, DropsFramesThatWaitTooLong) {
+    const auto limit = States::MAX_TIE_WAIT.chrono();
+    TieRig decided;
+    const auto tied = decided.raise();
+    decided.write(1);
+    decided.now += limit;
+    decided.states.settle(ARC, tied.id, {TieRig::arc_at(255)});
+    ASSERT_TRUE(decided.published.empty());
+    decided.write(2);
+    ASSERT_EQ(decided.published, std::vector<double>{2});
+
+    TieRig transferred;
+    transferred.raise();
+    transferred.write(1);
+    transferred.now += limit;
+    acquire(transferred.states, ARC, 255);
+    ASSERT_TRUE(transferred.published.empty());
+
+    TieRig written;
+    written.raise();
+    written.write(1);
+    written.now += limit;
+    written.write(2);
+    acquire(written.states, ARC, 255);
+    ASSERT_TRUE(written.published.empty());
+}
+
+/// @brief it should drop the frames of a tie that holds too many.
+TEST(StatesTest, DropsATieWithTooManyFrames) {
+    TieRig r;
+    const auto tied = r.raise();
+    for (size_t i = 0; i <= States::MAX_HELD; i++)
+        r.write(1);
+    r.states.settle(ARC, tied.id, {TieRig::arc_at(255)});
+    ASSERT_TRUE(r.published.empty());
+}
+
+/// @brief it should drop the frames of a tie when the Core is lost, the stream of the
+/// writer is lost, or the writer closes or gives way to a new one.
+TEST(StatesTest, AnEndedWriterDropsItsTie) {
+    const std::vector<std::function<void(States &)>> ends{
+        [](States &s) { s.disconnect(); },
+        [](States &s) { s.closed_on_core(ARC, 1); },
+        [](States &s) { s.close_gate(ARC, 1); },
+        [](States &s) { s.open_gate(ARC, 2, {1}, {100}); },
+    };
+    for (const auto &end: ends) {
+        TieRig r;
+        const auto tied = r.raise();
+        r.write(1);
+        end(r.states);
+        r.states.settle(ARC, tied.id, {TieRig::arc_at(255)});
+        acquire(r.states, ARC, 255);
+        ASSERT_TRUE(r.published.empty());
+    }
+}
+
+/// @brief it should drop the frames of a tie at a new authority, and ignore the
+/// decision of the old tie in the wait of a new one.
+TEST(StatesTest, ANewAuthorityEndsATie) {
+    TieRig r;
+    const auto first = r.raise();
+    r.write(1);
+    r.raise(200);
+    r.write(2);
+    const auto second = r.raise();
+    ASSERT_NE(first.id, second.id);
+    r.write(3);
+    r.states.settle(ARC, first.id, {TieRig::arc_at(255)});
+    ASSERT_TRUE(r.published.empty());
+    r.states.settle(ARC, second.id, {TieRig::arc_at(255)});
+    ASSERT_EQ(r.published, std::vector<double>{3});
+}
+
+/// @brief it should keep the wait when the writer sets the same authority again.
+TEST(StatesTest, TheSameAuthorityKeepsATie) {
+    TieRig r;
+    const auto tied = r.raise();
+    r.write(1);
+    ASSERT_TRUE(r.raise().channels.empty());
+    r.states.settle(ARC, tied.id, {TieRig::arc_at(255)});
+    ASSERT_EQ(r.published, std::vector<double>{1});
+}
+
+/// @brief it should ask the Core about a tie of two local writers, since the earlier
+/// gate on the Core wins it.
+TEST(StatesTest, TheCoreDecidesATieOfTwoLocalWriters) {
+    TieRig r;
+    r.states.set({});
+    r.states.opened_on_core(OPERATOR, 2);
+    r.states.open_gate(OPERATOR, 2, {1}, {200});
+    ASSERT_TRUE(r.states.is_authorized(1, OPERATOR));
+    const auto tied = r.raise(200);
+    ASSERT_EQ(tied.channels, std::vector<synnax::channel::Key>{1});
+    r.write(1);
+    ASSERT_TRUE(r.published.empty());
+    r.states.settle(ARC, tied.id, {TieRig::arc_at(200)});
+    ASSERT_EQ(r.published, std::vector<double>{1});
+    ASSERT_FALSE(r.states.is_authorized(1, OPERATOR));
+}
+
+/// @brief it should keep the order of frames when a read of the control state holds
+/// the bus while a tie waits.
+TEST(StatesTest, AHoldKeepsTheOrderOfATie) {
+    TieRig r;
+    const auto tied = r.raise();
+    r.write(1);
+    r.states.hold();
+    r.write(2);
+    r.states.set({TieRig::operator_at(255)});
+    r.write(3);
+    ASSERT_TRUE(r.published.empty());
+    r.states.settle(ARC, tied.id, {TieRig::arc_at(255)});
+    const std::vector<double> want{1, 2, 3};
+    ASSERT_EQ(r.published, want);
 }
 }

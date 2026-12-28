@@ -50,4 +50,35 @@ TEST(SynnaxWriter, CommitReportsALackOfControl) {
     ASSERT_NIL(low->close());
     ASSERT_NIL(high->close());
 }
+
+/// @brief it should return the holder that the Core picks when a writer raises its
+/// authority to that of the holder: the writer that opened first.
+TEST(SynnaxWriter, ConfirmAuthorityGivesTheHolderOfATie) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto data = create_stored_channel(*client);
+    SynnaxWriterFactory factory(client);
+    synnax::framer::WriterConfig cfg;
+    cfg.channels = {data.key};
+    cfg.time_groups = {{data.key}};
+    cfg.start = x::telem::Timestamp::now();
+    cfg.authorities = {100};
+    cfg.subject = {.name = "first"};
+    auto first = ASSERT_NIL_P(factory.open_writer(cfg, nullptr));
+    ASSERT_NE(first, nullptr);
+    cfg.authorities = {200};
+    cfg.subject = {.name = "second"};
+    auto second = ASSERT_NIL_P(factory.open_writer(cfg, nullptr));
+    ASSERT_NE(second, nullptr);
+    const auto holder = [&](Writer &writer, const x::control::Authority authority) {
+        const auto holders = ASSERT_NIL_P(
+            writer.confirm_authority({.keys = {data.key}, .authorities = {authority}})
+        );
+        return holders.size() == 1 ? holders[0].subject.name : "";
+    };
+    EXPECT_EQ(holder(*first, 150), "second");
+    EXPECT_EQ(holder(*first, 200), "first");
+    EXPECT_EQ(holder(*second, 200), "first");
+    ASSERT_NIL(second->close());
+    ASSERT_NIL(first->close());
+}
 }

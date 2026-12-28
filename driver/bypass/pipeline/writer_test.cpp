@@ -1901,4 +1901,185 @@ TEST(SubjectFilterTest, DropsTheTimeOfAGroupWithNoChannelLeft) {
     EXPECT_EQ(*frozen.channels, (std::vector<std::uint32_t>{1}));
     EXPECT_EQ(time_groups(frozen), (std::vector<std::uint32_t>{0}));
 }
+
+namespace {
+/// @brief a Core that answers who holds channel 1 when the test tells it.
+class DecidingFactory final : public ::driver::pipeline::WriterFactory {
+    std::mutex mu;
+    std::condition_variable cv;
+    std::optional<x::control::Subject> holder;
+    bool ended = false;
+
+    class Writer final : public ::driver::pipeline::Writer {
+        DecidingFactory &factory;
+
+    public:
+        explicit Writer(DecidingFactory &factory): factory(factory) {}
+
+        x::errors::Error write(const x::telem::Frame &fr) override {
+            this->factory.writes.push_back(fr.deep_copy());
+            return x::errors::NIL;
+        }
+
+        std::pair<
+            std::vector<x::control::State<synnax::channel::Key>>,
+            x::errors::Error>
+        confirm_authority(const ::driver::pipeline::Authorities &authorities) override {
+            this->factory.asked.push_back(authorities);
+            std::unique_lock lock(this->factory.mu);
+            this->factory.cv.wait(lock, [this] {
+                return this->factory.holder.has_value() || this->factory.ended;
+            });
+            if (this->factory.ended) return {{}, freighter::UNREACHABLE};
+            return {{held(*this->factory.holder, 255)}, x::errors::NIL};
+        }
+
+        void cancel() override { this->factory.end(); }
+
+        x::errors::Error close() override { return x::errors::NIL; }
+    };
+
+public:
+    x::sync::List<x::telem::Frame> writes;
+    /// @brief the authorities of each question.
+    x::sync::List<::driver::pipeline::Authorities> asked;
+
+    /// @brief gives channel 1 to subject at 255.
+    void decide(const x::control::Subject &subject) {
+        {
+            std::lock_guard lock(this->mu);
+            this->holder = subject;
+        }
+        this->cv.notify_all();
+    }
+
+    /// @brief ends the question in progress and each later one, as a lost Core does.
+    void end() {
+        {
+            std::lock_guard lock(this->mu);
+            this->ended = true;
+        }
+        this->cv.notify_all();
+    }
+
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        return {std::make_unique<Writer>(*this), x::errors::NIL};
+    }
+};
+
+/// @brief an Arc writer at authority 100 on channel 1, which an operator outside the
+/// Driver holds at 255.
+struct TieRig {
+    const x::control::Subject arc{.key = "arc-1", .name = "arc"};
+    const x::control::Subject op{.key = "op-1", .name = "operator"};
+    std::shared_ptr<DecidingFactory> core = std::make_shared<DecidingFactory>();
+    std::shared_ptr<Bus> bus = std::make_shared<Bus>();
+    std::shared_ptr<control::States> states = std::make_shared<control::States>();
+    std::shared_ptr<Subscription> sub = this->bus->subscribe({1});
+    WriterFactory factory;
+    std::unique_ptr<::driver::pipeline::Writer> writer;
+
+    explicit TieRig(const bool is_virtual):
+        factory(
+            this->core,
+            this->bus,
+            this->states,
+            0,
+            [is_virtual](
+                const std::vector<synnax::channel::Key> &,
+                const std::shared_ptr<freighter::Canceler> &
+            ) {
+                synnax::channel::Channel ch;
+                ch.key = 1;
+                ch.is_virtual = is_virtual;
+                return std::pair{std::vector{ch}, x::errors::NIL};
+            },
+            {.drain_timeout = 10 * x::telem::MILLISECOND,
+             .breaker = {.base_interval = x::telem::HOUR}}
+        ) {
+        this->states->set({held(this->op, 255)});
+        this->writer = open_writer(this->factory, 100, this->arc);
+    }
+
+    /// @brief raises the Arc to 255 and writes the values, as an abort does.
+    void abort(const std::vector<float> &values) const {
+        ASSERT_NIL(this->writer->set_authority({.keys = {}, .authorities = {255}}));
+        for (const auto v: values)
+            ASSERT_NIL(this->writer->write(frame(v)));
+    }
+
+    /// @returns the values that reached the bus since the last call.
+    [[nodiscard]] std::vector<float> received() const {
+        std::vector<float> out;
+        x::telem::Frame fr;
+        while (this->sub->try_pop(fr))
+            out.push_back(fr.at<float>(1, 0));
+        return out;
+    }
+};
+}
+
+/// @brief it should publish an abort at once on a virtual channel that an operator
+/// holds at the same authority, and ask the Core nothing.
+TEST(WriterTest, AnAbortWritesBesideAnOperatorOnAVirtualChannel) {
+    const TieRig r(true);
+    ASSERT_NO_FATAL_FAILURE(r.abort({1, 2}));
+    const std::vector<float> want{1, 2};
+    ASSERT_EQ(r.received(), want);
+    ASSERT_NIL(r.writer->close());
+    ASSERT_EQ(r.core->asked.size(), 0);
+}
+
+/// @brief it should publish an abort once on a stored channel when the Core gives it
+/// the tie, because the Arc opened first, and then stop the operator.
+TEST(WriterTest, AnAbortThatOpenedFirstTakesAStoredChannel) {
+    const TieRig r(false);
+    ASSERT_NO_FATAL_FAILURE(r.abort({1, 2}));
+    ASSERT_TRUE(r.received().empty());
+    r.core->decide(r.arc);
+    ASSERT_EVENTUALLY_EQ(r.core->writes.size(), 2);
+    const std::vector<float> want{1, 2};
+    ASSERT_EQ(r.received(), want);
+    ASSERT_FALSE(r.states->is_authorized(1, r.op));
+    const auto asked = r.core->asked.snapshot();
+    ASSERT_EQ(asked.size(), 1);
+    ASSERT_EQ(asked[0].keys, std::vector<synnax::channel::Key>{1});
+    ASSERT_EQ(asked[0].authorities, std::vector<x::control::Authority>{255});
+}
+
+/// @brief it should drop an abort on a stored channel when the Core keeps the operator,
+/// who opened first.
+TEST(WriterTest, AnOperatorThatOpenedFirstKeepsAStoredChannel) {
+    const TieRig r(false);
+    ASSERT_NO_FATAL_FAILURE(r.abort({1, 2}));
+    r.core->decide(r.op);
+    ASSERT_EVENTUALLY_EQ(r.core->writes.size(), 2);
+    ASSERT_TRUE(r.received().empty());
+    ASSERT_TRUE(r.states->is_authorized(1, r.op));
+}
+
+/// @brief it should drop the frames of a tie when the Core is lost before it decides.
+TEST(WriterTest, ALostCoreDropsAnUndecidedAbort) {
+    const TieRig r(false);
+    ASSERT_NO_FATAL_FAILURE(r.abort({1}));
+    ASSERT_EVENTUALLY_EQ(r.core->asked.size(), 1);
+    r.core->end();
+    ASSERT_NIL(r.writer->close());
+    ASSERT_TRUE(r.received().empty());
+}
+
+/// @brief it should close at once and drop the frames of a tie when the task stops
+/// before the Core decides.
+TEST(WriterTest, AStopDropsAnUndecidedAbort) {
+    const TieRig r(false);
+    ASSERT_NO_FATAL_FAILURE(r.abort({1}));
+    ASSERT_EVENTUALLY_EQ(r.core->asked.size(), 1);
+    ASSERT_NIL(r.writer->close());
+    r.core->decide(r.arc);
+    ASSERT_TRUE(r.received().empty());
+}
 }
