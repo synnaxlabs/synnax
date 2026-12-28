@@ -110,7 +110,7 @@ var _ = Describe("Graph", func() {
 				},
 			}
 			parsed := MustSucceed(graph.Parse(g))
-			Expect(parsed.Functions[0].Body.AST).ToNot(BeNil())
+			Expect(parsed.Functions[0].Body.AST.GetText()).To(Equal("{returna+b}"))
 			Expect(g.Functions[0].Body.AST).To(BeNil())
 		})
 
