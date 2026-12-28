@@ -121,14 +121,7 @@ func (c *Core) serve(root user.User) {
 	unary[apiframer.TimesWithDataRequest, apiframer.TimesWithDataResponse](
 		router, root, "times-with-data", svc.TimesWithData,
 	)
-	unary[apiframer.DeleteRequest, struct{}](
-		router,
-		root,
-		"delete",
-		func(ctx context.Context, req apiframer.DeleteRequest) (struct{}, error) {
-			return struct{}{}, svc.Delete(ctx, req)
-		},
-	)
+	unary[apiframer.DeleteRequest, struct{}](router, root, "delete", svc.Delete)
 	server := httptest.NewServer(router)
 	DeferCleanup(server.Close)
 	c.Client = MustSucceed(http.NewClient(http.ClientConfig{
