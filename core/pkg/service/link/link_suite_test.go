@@ -92,11 +92,20 @@ func openServices(
 
 func (s services) createSecret(ctx context.Context, tx gorp.Tx) secret.Key {
 	GinkgoHelper()
-	apiKey := secret.Secret{Variant: secret.StoredSecret{
+	return s.storeSecret(ctx, tx, "key")
+}
+
+func (s services) storeSecret(
+	ctx context.Context,
+	tx gorp.Tx,
+	apiKey string,
+) secret.Key {
+	GinkgoHelper()
+	stored := secret.Secret{Variant: secret.StoredSecret{
 		Base: secret.Base{Name: uuid.New().String()},
 	}}
-	Expect(s.secrets.NewWriter(tx).Create(ctx, &apiKey, []byte("key"))).To(Succeed())
-	return apiKey.Base().Key
+	Expect(s.secrets.NewWriter(tx).Create(ctx, &stored, []byte(apiKey))).To(Succeed())
+	return stored.Base().Key
 }
 
 // createUser stores a user with no role, which a link does not read.

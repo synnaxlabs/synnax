@@ -122,6 +122,8 @@ type runningCore struct {
 	// logins counts the logins, and token is the one that the last login got.
 	logins atomic.Int32
 	token  atomic.Pointer[string]
+	// refusals counts the connections with a token that the Core does not know.
+	refusals atomic.Int32
 	// scoped is false for a Core that opens each session without the scope.
 	scoped bool
 	// scope is the scope that the last login asked for.
@@ -234,6 +236,7 @@ func (c *runningCore) logIn(w http.ResponseWriter, r *http.Request) {
 
 func (c *runningCore) connect(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "Bearer "+*c.token.Load() {
+		c.refusals.Add(1)
 		c.refuse(w, auth.ErrInvalidToken)
 		return
 	}
@@ -466,7 +469,27 @@ var _ = Describe("Connections", func() {
 					return b.statusOf(ctx, key)
 				}).Should(beConnected())
 				Expect(a.logins.Load()).To(BeEquivalentTo(2))
+				Expect(a.refusals.Load()).To(BeEquivalentTo(1))
 			})
+
+		It("Should log in with a new secret at once", func(ctx SpecContext) {
+			a.apiKey = "new key"
+			key := b.dial(ctx, a, "Core A", false)
+			b.keep()
+			// The next try with the refused key waits for the clock, which stands
+			// still.
+			Expect(waitOf()).To(Equal(time.Second))
+			var changed secret.Key
+			Expect(b.db.WithTx(ctx, func(tx gorp.Tx) error {
+				changed = b.storeSecret(ctx, tx, "new key")
+				return nil
+			})).To(Succeed())
+			b.apply(ctx, key, link.NewSetAction(link.SetPayload{
+				Path: []string{"secret"}, Value: changed,
+			}))
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+			Expect(a.logins.Load()).To(BeEquivalentTo(1))
+		})
 
 		It("Should connect once it can read the links again", func(ctx SpecContext) {
 			key := b.dial(ctx, a, "Core A", false)
