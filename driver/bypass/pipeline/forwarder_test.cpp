@@ -10407,6 +10407,88 @@ TEST(ForwarderTest, StopsWithNoSpoolOnASecondRefusal) {
     EXPECT_EQ(server->writer_opens.load(), 2);
 }
 
+/// @brief a Core that receives frames of up to 10 samples. As with gRPC, a longer frame
+/// ends the stream, and the write of it or the next call reports that.
+class SmallCore final : public ::driver::pipeline::WriterFactory {
+    std::mutex mu;
+    std::vector<float> values;
+    const bool at_write;
+
+    class Writer final : public ::driver::pipeline::Writer {
+        SmallCore &core;
+        x::errors::Error err;
+
+    public:
+        explicit Writer(SmallCore &core): core(core) {}
+
+        x::errors::Error write(const x::telem::Frame &fr) override {
+            if (this->err) return this->err;
+            if (fr.series->at(0).size() > 10) {
+                this->err = freighter::RESOURCE_EXHAUSTED;
+                return this->core.at_write ? this->err : x::errors::NIL;
+            }
+            std::lock_guard lock(this->core.mu);
+            this->core.values.push_back(fr.series->at(0).at<float>(0));
+            return x::errors::NIL;
+        }
+
+        [[nodiscard]] x::errors::Error commit() override { return this->err; }
+
+        x::errors::Error close() override { return this->err; }
+    };
+
+public:
+    explicit SmallCore(const bool at_write): at_write(at_write) {}
+
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        return {std::make_unique<Writer>(*this), x::errors::NIL};
+    }
+
+    /// @returns the first value of each frame that the Core took, in order.
+    std::vector<float> taken() {
+        std::lock_guard lock(this->mu);
+        return this->values;
+    }
+};
+
+/// @brief it should drop each frame that is too large for the Core with no spool, and
+/// go on, whether the write of the frame or the next call reports it.
+TEST(ForwarderTest, GoesOnWithNoSpoolAfterFramesThatAreTooLarge) {
+    for (const bool at_write: {true, false}) {
+        SCOPED_TRACE(at_write);
+        const auto core = std::make_shared<SmallCore>(at_write);
+        const auto warnings = std::make_shared<Warnings>();
+        Forwarder forwarder(
+            core,
+            {.channels = {1}},
+            {.commit_frames = 1, .warn = record(warnings)}
+        );
+        ASSERT_NIL(forwarder.opened());
+        for (int i = 0; i < 6; i++) {
+            const size_t samples = i % 2 == 0 ? 1 : 11;
+            auto fr = x::telem::Frame(
+                1,
+                x::telem::Series(std::vector<float>(samples, static_cast<float>(i)))
+            );
+            ASSERT_NIL(forwarder.write(fr));
+        }
+        ASSERT_TRUE(awaited(
+            [&] { return same(forwarder.dropped().refused, 3); },
+            "forwarder.dropped().refused == 3"
+        ));
+        ASSERT_NIL(forwarder.close());
+        EXPECT_EQ(forwarder.dropped().total(), 3);
+        EXPECT_EQ(core->taken(), (std::vector<float>{0, 2, 4}));
+        EXPECT_TRUE(std::ranges::any_of(warnings->snapshot(), [](const auto &w) {
+            return w.first == "The Core refused frames";
+        }));
+    }
+}
+
 /// @brief a Core that takes no frame at or before the last time it holds. As on the
 /// Core, such a frame is out of order for the writer that sent the last one, and an
 /// overlap for each later writer, and the next call after the write reports it.

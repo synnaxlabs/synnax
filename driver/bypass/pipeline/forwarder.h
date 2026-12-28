@@ -1629,9 +1629,11 @@ class Forwarder {
     }
 
     /// @brief true when the Core refused the frames of a replay as not valid, such as
-    /// frames older than ones it holds.
+    /// frames older than ones it holds, or as too large for it to receive.
     [[nodiscard]] static bool refused(const x::errors::Error &err) {
-        return err.matches(x::errors::VALIDATION) && !err.matches(x::errors::OVERLAP);
+        return (err.matches(x::errors::VALIDATION) &&
+                !err.matches(x::errors::OVERLAP)) ||
+               err.matches(freighter::RESOURCE_EXHAUSTED);
     }
 
     /// @returns the first channel of the time group of channel in header, which names
@@ -3500,6 +3502,61 @@ class Forwarder {
                std::chrono::steady_clock::now() >= this->backlog_at;
     }
 
+    /// @brief drops and counts as refused the largest of the live frames that the Core
+    /// has not confirmed, after it refused one of them for its size with err. They are
+    /// the frames sent since the last commit and the op at the front of the queue,
+    /// which the live writer sent last. The largest one is always over the limit, as
+    /// one of them is.
+    /// @returns false when there is no such frame.
+    bool drop_largest(const x::errors::Error &err) {
+        const auto bytes_of = [](const Entry &entry) {
+            const auto *fr = std::get_if<x::telem::Frame>(&entry.op);
+            return fr == nullptr ? size_t{0} : frame_bytes(*fr);
+        };
+        const auto sent = std::ranges::max_element(this->unconfirmed, {}, bytes_of);
+        const size_t largest = sent == this->unconfirmed.end() ? 0 : bytes_of(*sent);
+        size_t dropped = 0;
+        {
+            std::lock_guard lock(this->mu);
+            if (!this->queue.empty()) {
+                auto &entry = this->queue.front();
+                if (const auto bytes = bytes_of(entry); bytes > largest) {
+                    dropped = bytes;
+                    this->unqueue(entry);
+                    this->budget->release(entry.bytes);
+                    this->queue.pop_front();
+                } else if (
+                    const auto *run = std::get_if<std::shared_ptr<Spill>>(&entry.op);
+                    // A spill whose thread runs was not sent yet.
+                    run != nullptr && !(*run)->thread.joinable()
+                ) {
+                    auto &unstored = (*run)->unstored;
+                    const auto kept = std::ranges::max_element(
+                        unstored,
+                        {},
+                        [](const Kept &k) { return frame_bytes(k.frame); }
+                    );
+                    if (kept != unstored.end() && frame_bytes(kept->frame) > largest) {
+                        dropped = frame_bytes(kept->frame);
+                        unstored.erase(kept);
+                    }
+                }
+            }
+        }
+        if (dropped == 0) {
+            if (largest == 0) return false;
+            dropped = largest;
+            this->unconfirmed_bytes -= sent->bytes;
+            this->budget->release_sent(sent->bytes);
+            this->unconfirmed.erase(sent);
+        }
+        LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
+                     << " dropped a frame of " << format_size(dropped)
+                     << ", which is too large for the Core: " << err;
+        this->note_refused(err, 1);
+        return true;
+    }
+
     /// @brief waits out the backoff after a Core error, or until retry(), and reports
     /// the queue while it waits. When spooled, it spools the queue and returns true
     /// with the queue spooled and synced, so the backlog writer of the next open sends
@@ -3532,11 +3589,12 @@ class Forwarder {
 
     /// @brief backs off after a transient Core error, or a refusal for the control
     /// subject within subject_wait. After a live overlap it always reopens, after a
-    /// wait when overlaps repeat within REFUSAL_WINDOW. It also reopens after the first
-    /// live refusal within REFUSAL_WINDOW. With a spool, it spools the queue first. Any
-    /// other Core error stops the forwarder. After each live error, it keeps the frames
-    /// sent since the last commit in the spool, or drops and counts them. Returns false
-    /// when the forwarder must stop.
+    /// wait when overlaps repeat within REFUSAL_WINDOW. It drops a live frame that is
+    /// too large for the Core, and always reopens at once. It also reopens after the
+    /// first live refusal within REFUSAL_WINDOW. With a spool, it spools the queue
+    /// first. Any other Core error stops the forwarder. After each live error, it keeps
+    /// the frames sent since the last commit in the spool, or drops and counts them.
+    /// Returns false when the forwarder must stop.
     /// @param live is true for an error from the frames or changes that the forwarder
     /// sent to an open writer, not from an open or a claim.
     bool wait(const x::errors::Error &err, const bool live = false) {
@@ -3544,6 +3602,15 @@ class Forwarder {
              err.matches(SPILL_BACKLOG)) &&
             !this->expired())
             return true;
+        // The Core takes the frames around one that is too large for it, so the
+        // forwarder goes on without that frame, however often one comes.
+        if (live && err.matches(freighter::RESOURCE_EXHAUSTED) && !this->expired() &&
+            this->drop_largest(err)) {
+            this->settle();
+            this->keep_unconfirmed();
+            if (this->spool != nullptr) this->spool_queue();
+            return true;
+        }
         // The Core holds a live frame, such as one that a lost writer sent. The live
         // writer claims no time before its first frame, so the Core reports this at
         // a write and not at the open. The backlog writer skips the frames that the
