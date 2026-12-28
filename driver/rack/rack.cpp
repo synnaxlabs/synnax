@@ -21,6 +21,7 @@
 #include "x/cpp/thread/thread.h"
 
 #include "driver/common/common.h"
+#include "driver/daemon/daemon.h"
 #include "driver/journal/journal.h"
 #include "driver/outbox/outbox.h"
 #include "driver/rack/state.h"
@@ -356,11 +357,74 @@ bool Rack::should_exit(
         if (reconnecting ? this->breaker.wait_unlimited(err) : this->breaker.wait(err))
             return false;
     }
-    // A stop came first, so the error did not stop the rack.
-    if (!this->breaker.running()) return true;
-    this->run_err = err;
-    if (on_shutdown) on_shutdown();
+    this->end_run(err, on_shutdown);
     return true;
+}
+
+void Rack::end_run(
+    const x::errors::Error &err,
+    const std::function<void()> &on_shutdown
+) {
+    {
+        const std::lock_guard lock{this->mu};
+        // A stop came first, so the error did not stop the rack.
+        if (!this->breaker.running()) return;
+        this->run_err = err;
+    }
+    if (on_shutdown) on_shutdown();
+}
+
+std::unique_ptr<update::Updater> Rack::new_updater(
+    const Config &cfg,
+    const std::shared_ptr<synnax::Synnax> &client,
+    const std::function<void()> &on_shutdown
+) {
+    const auto update_err = daemon::can_update();
+    if (update_err)
+        LOG(INFO) << "[update] off: " << update_err.data();
+    else if (const auto err = daemon::clear_update())
+        LOG(WARNING) << "[update] " << err.data();
+    return std::make_unique<update::Updater>(update::Config{
+        .self =
+            {
+                .version = driver::version::get(),
+                .platform = daemon::platform(),
+                .instance = x::uuid::create(),
+                .updatable = !update_err,
+            },
+        .check =
+            [client](const update::Check &check, const x::telem::TimeSpan timeout) {
+                return client->racks.check_update(
+                    check,
+                    std::chrono::system_clock::now() +
+                        std::chrono::duration_cast<std::chrono::system_clock::duration>(
+                            timeout.chrono()
+                        )
+                );
+            },
+        .prepare = [&cfg](const std::string &version, x::breaker::Breaker &breaker)
+            -> std::pair<std::filesystem::path, x::errors::Error> {
+            const auto [source, err] = cfg.update_source();
+            if (err) return {{}, err};
+            return update::prepare(
+                source,
+                {.version = version, .platform = daemon::platform()},
+                daemon::update_dir(),
+                breaker
+            );
+        },
+        .running_tasks =
+            [this] {
+                std::vector<update::RunningTask> out;
+                const std::lock_guard lock{this->mu};
+                if (this->task_manager == nullptr) return out;
+                for (auto &[key, name]: this->task_manager->running_tasks())
+                    out.push_back({.key = key, .name = std::move(name)});
+                return out;
+            },
+        .install = daemon::install_update,
+        .restart = [this, on_shutdown] { this->end_run(RESTARTING, on_shutdown); },
+    });
 }
 
 void Rack::warn_while_waiting(const x::errors::Error &err) {
@@ -378,16 +442,16 @@ void Rack::reached_core() {
 
 namespace {
 /// @returns the rack status while the Core runs another minor, which err describes.
-status::Health needs_update(const x::errors::Error &err) {
+/// advice is what a person does about it, from update_advice.
+status::Health needs_update(const x::errors::Error &err, const std::string &advice) {
     return {
         .variant = synnax::status::VARIANT_ERROR,
         .message = NEEDS_UPDATE_MSG,
         .description =
             sentence(err) +
             " The Driver keeps its running tasks and starts no new ones. The "
-            "Console cannot stop the tasks until the Driver restarts. "
-            "Install the Driver release that matches the Core, then restart "
-            "the Driver.",
+            "Console cannot stop the tasks until the Driver restarts. " +
+            advice,
     };
 }
 }
@@ -441,21 +505,33 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
         std::vector<std::shared_ptr<freighter::Middleware>>{gate}
     );
     cfg.hold.client = cfg.new_client({}, closing->auth);
-    // It has no gate, so the lines reach a Core that this Driver cannot work with too.
+    // They have no gate, so they reach a Core that this Driver cannot work with too.
     std::unique_ptr<log::Sender> log_sender;
-    if (!cfg.sends_log())
+    std::unique_ptr<update::Updater> updater;
+    if (!cfg.logs_in_as_rack())
         this->log.reset();
-    else
+    else {
+        const auto ungated = std::make_shared<synnax::Synnax>(
+            closing_cfg,
+            std::vector<std::shared_ptr<freighter::Middleware>>{},
+            closing->auth
+        );
         log_sender = std::make_unique<log::Sender>(
             *this->log,
-            [client = std::make_shared<synnax::Synnax>(
-                 closing_cfg,
-                 std::vector<std::shared_ptr<freighter::Middleware>>{},
-                 closing->auth
-             )](const log::Entries &entries) {
-                return client->racks.write_log(entries);
+            [ungated](const log::Entries &entries) {
+                return ungated->racks.write_log(entries);
             }
         );
+        updater = this->new_updater(cfg, ungated, on_shutdown);
+    }
+    // Updates the Driver if it can, and returns what a person does if it did not.
+    const auto update = [&] {
+        if (updater == nullptr) return update_advice(false);
+        const auto failure = updater->connect(this->breaker);
+        return update_advice(updater->updatable(), failure);
+    };
+    cfg.update_advice = update();
+    if (!this->breaker.running()) return;
     const auto client = cfg.new_client({gate}, closing->auth);
     auto outbox = open_outbox(cfg, closing);
     // A Driver that logs in with a password has no key to renew.
@@ -551,14 +627,18 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
         if (this->breaker.running()) gate->close();
         if (this->should_exit(err, on_shutdown, true) || !this->breaker.running())
             return;
+        // One try for each connect, because a failure can last for days.
+        std::optional<std::string> advice;
         // The factories hold the Core version and cluster from startup, so a new
         // cluster, or a Core that became compatible, needs a new Driver process.
         while (
             const auto check_err = cfg.check_core(*cfg.hold.client, this->compatible)) {
             if (check_err.matches(NEEDS_UPDATE)) {
+                if (!advice.has_value()) advice = update();
+                if (!this->breaker.running()) return;
                 if (cfg.hold.update->get() == std::nullopt)
                     LOG(ERROR) << NEEDS_UPDATE_MSG << ". " << check_err.data();
-                cfg.hold.update->raise(needs_update(check_err));
+                cfg.hold.update->raise(needs_update(check_err, *advice));
                 // The state can last for days, so the wait logs nothing.
                 this->breaker.wait_for(this->update_check_interval);
                 if (!this->breaker.running()) return;
@@ -569,6 +649,8 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
                            << check_err.data();
             if (this->should_exit(check_err, on_shutdown, true)) return;
         }
+        if (!advice.has_value()) advice = update();
+        if (!this->breaker.running()) return;
         cfg.hold.update->clear();
         gate->open();
     }

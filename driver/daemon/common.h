@@ -10,6 +10,7 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <string>
 
 #include <sys/types.h>
@@ -20,6 +21,11 @@ namespace driver::daemon {
 /// @brief the environment file of the Driver service.
 const std::string ENV_FILE = "/etc/synnax/driver.env";
 
+/// @brief the binary of the Driver could not be replaced. The old one is in place.
+inline const x::errors::Error INSTALL_ERROR = x::errors::SY.sub("driver").sub(
+    "daemon.install"
+);
+
 /// @brief creates the synnax system user the service runs as, if it does not exist.
 x::errors::Error create_system_user();
 
@@ -29,7 +35,8 @@ x::errors::Error install_binary(
     const std::filesystem::path &src,
     const std::filesystem::path &dst,
     uid_t uid,
-    gid_t gid
+    gid_t gid,
+    const std::function<x::errors::Error(const std::filesystem::path &copy)> &check = {}
 );
 
 /// @brief creates the Driver's environment file, owned by root with mode 0600, so only

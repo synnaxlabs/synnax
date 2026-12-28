@@ -61,6 +61,7 @@
 #include "driver/outbox/outbox.h"
 #include "driver/rack/rack.h"
 #include "driver/tcp/tcp.h"
+#include "driver/version/version.h"
 
 namespace driver::rack {
 const std::string RACK_DIR = (std::filesystem::temp_directory_path() /
@@ -141,22 +142,24 @@ x::args::Parser piped_args(
 }
 
 /// @brief returns arguments that run the Driver of rack with the API key in token.
+/// @param extra more arguments of the Driver.
 x::args::Parser keyed_args(
     const synnax::Synnax &client,
     const synnax::rack::Rack &rack,
-    const std::string &token
+    const std::string &token,
+    const std::vector<std::string> &extra = {}
 ) {
     const auto conn = test_client_config();
-    auto args = fresh_args({
+    std::vector<std::string> values{
         "--host",
         conn.host,
         "--port",
         std::to_string(conn.port),
         "--api-key",
         token,
-        "--renew-lead",
-        "0.95",
-    });
+    };
+    values.insert(values.end(), extra.begin(), extra.end());
+    auto args = fresh_args(values);
     const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
     const auto cluster_key = client.connectivity->check().cluster_key;
     EXPECT_NIL(kv->set(
@@ -958,7 +961,7 @@ TEST_F(RackTest, ShowsAPIKeyWarningOnRackStatus) {
         synnax::rack::resource_id(rack.key),
         x::telem::MINUTE
     ));
-    auto args = keyed_args(client, rack, key.token);
+    auto args = keyed_args(client, rack, key.token, {"--renew-lead", "0.95"});
     Rack r;
     r.start(args, [] {});
     const auto warned = [&] {
@@ -997,6 +1000,32 @@ TEST_F(RackTest, SendsItsLogToTheCore) {
         return !err && res.dump().contains(line);
     };
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(sent(), TIMEOUT, INTERVAL);
+    ASSERT_NIL(r.stop());
+    ASSERT_NIL(client.api_keys.del({key.key.key}));
+}
+
+/// @brief it should ask the Core for updates, and say that it cannot replace itself
+/// when it runs outside its service.
+TEST_F(RackTest, AsksTheCoreForUpdates) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("updating rack"));
+    const auto key = ASSERT_NIL_P(
+        client.api_keys.create("updating key", synnax::rack::resource_id(rack.key))
+    );
+    auto args = keyed_args(client, rack, key.token);
+    Rack r;
+    r.start(args, [] {});
+    const auto check = [&]() -> x::json::json {
+        const auto [res, err] = post_api(
+            "/rack/update/retrieve",
+            x::json::json{{"key", rack.key}}
+        );
+        if (err || !res.contains("state")) return nullptr;
+        return res.at("state").value("check", x::json::json(nullptr));
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(!check().is_null(), TIMEOUT, INTERVAL);
+    EXPECT_EQ(check().at("version"), driver::version::get());
+    EXPECT_FALSE(check().value("updatable", false));
     ASSERT_NIL(r.stop());
     ASSERT_NIL(client.api_keys.del({key.key.key}));
 }

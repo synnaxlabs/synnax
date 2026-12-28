@@ -44,7 +44,9 @@ int start(x::args::Parser &args) {
       << "stopping the Driver. This can take up to 10 seconds. Please be patient"
       << x::log::RESET();
     const auto err = r.stop();
-    if (err)
+    if (err.matches(rack::RESTARTING))
+        LOG(INFO) << x::log::BLUE() << "stopped to start again" << x::log::RESET();
+    else if (err)
         LOG(ERROR) << "stopped with error: " << err;
     else
         LOG(INFO) << x::log::BLUE() << "stopped" << x::log::RESET();

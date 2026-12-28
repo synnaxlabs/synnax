@@ -163,6 +163,10 @@ Transport::Transport(
         grpc::rack::WriteLogRequest,
         google::protobuf::Empty,
         grpc::rack::RackWriteLogService>(pool, base_target, versions);
+    this->rack_check_update = unary<
+        ::service::rack_update::pb::Check,
+        ::service::rack_update::pb::Answer,
+        grpc::rack::RackCheckUpdateService>(pool, base_target, versions);
     this->task_create = unary<
         grpc::task::CreateRequest,
         grpc::task::CreateResponse,
@@ -491,6 +495,7 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     rack_delete->use(mw);
     rack_dispatch->use(mw);
     rack_write_log->use(mw);
+    rack_check_update->use(mw);
     task_create->use(mw);
     task_retrieve->use(mw);
     task_delete->use(mw);

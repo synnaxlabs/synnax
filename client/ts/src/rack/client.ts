@@ -39,6 +39,7 @@ import {
   type Status,
   statusZ,
 } from "@/rack/types.gen";
+import { rackUpdate } from "@/rack/update";
 import { LINES } from "@/rack/where";
 import {
   compareCursors,
@@ -89,6 +90,14 @@ const createResZ = z.object({ racks: payloadZ.array() });
 
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
+
+const requestUpdateReqZ = z.object({
+  key: keyZ,
+  version: z.string(),
+  tasks: z.uuid().array(),
+});
+const retrieveUpdateReqZ = z.object({ key: keyZ });
+const retrieveUpdateResZ = z.object({ state: rackUpdate.stateZ });
 
 const retrieveLogReqZ = z.object({ key: keyZ });
 const retrieveLogResZ = z.object({ entries: installation.logEntryZ.array() });
@@ -246,6 +255,46 @@ export class Client extends query.Retriever<
       retrieveLogResZ,
     );
     return entries;
+  }
+
+  /**
+   * Asks the Driver on the rack to update to version, or to restart when it has that
+   * version. The Driver does it at its next check, and refuses when a task runs that is
+   * not in tasks. See retrieveUpdate for the outcome.
+   * @param tasks - the keys of the running tasks that may stop.
+   * @throws {AccessDeniedError} if the caller cannot update the rack.
+   * @throws {NotFoundError} if the rack does not exist.
+   * @throws {ValidationError} if the rack is embedded, as its Driver updates with the
+   * Core, or if the Driver cannot do it now.
+   */
+  async requestUpdate(
+    key: Key,
+    { version, tasks }: Pick<rackUpdate.Request, "version" | "tasks">,
+  ): Promise<void> {
+    await this.cfg.unary.send(
+      "/rack/update/request",
+      { key, version, tasks },
+      requestUpdateReqZ,
+      emptyResZ,
+    );
+  }
+
+  /**
+   * @returns what the Core knows about the update of the Driver on the rack. The Core
+   * keeps it until it stops.
+   * @throws {AccessDeniedError} if the caller cannot update the rack.
+   * @throws {NotFoundError} if the rack does not exist.
+   * @throws {ValidationError} if the rack is embedded, as its Driver updates with the
+   * Core.
+   */
+  async retrieveUpdate(key: Key): Promise<rackUpdate.State> {
+    const { state } = await this.cfg.unary.send(
+      "/rack/update/retrieve",
+      { key },
+      retrieveUpdateReqZ,
+      retrieveUpdateResZ,
+    );
+    return state;
   }
 
   /**

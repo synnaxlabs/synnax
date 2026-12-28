@@ -78,6 +78,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
+	"github.com/synnaxlabs/synnax/pkg/service/rack/update"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
 	"github.com/synnaxlabs/x/encoding/zip"
 )
@@ -766,6 +767,16 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/rack/log/retrieve",
 		),
+		// Racks alone check for updates, through gRPC.
+		RackCheckUpdate: noop.UnaryServer[update.Check, update.Answer]{},
+		RackRequestUpdate: unary[rack.RequestUpdateRequest, struct{}](
+			router,
+			"/api/v1/rack/update/request",
+		),
+		RackRetrieveUpdate: unary[
+			rack.RetrieveUpdateRequest,
+			rack.RetrieveUpdateResponse,
+		](router, "/api/v1/rack/update/retrieve"),
 
 		// TASK
 		TaskCreate: unary[task.CreateRequest, task.CreateResponse](

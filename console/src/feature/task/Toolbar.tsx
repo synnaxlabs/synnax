@@ -18,7 +18,6 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { stopPropagation } from "@synnaxlabs/lyra/util";
 import { Access, Arc, Task } from "@synnaxlabs/pluto";
 import { useState } from "react";
@@ -235,14 +234,7 @@ const TaskListItem = ({
               overflow="fade"
               weight={500}
             />
-            {isDrifted && (
-              <Tooltip.Dialog>
-                <Text.Text level="small">Configuration changed since deploy</Text.Text>
-                <Text.Text level="small" status="warning">
-                  <Icon.Refresh />
-                </Text.Text>
-              </Tooltip.Dialog>
-            )}
+            {isDrifted && <PlatformTask.Drifted />}
           </Flex.Box>
         </Flex.Box>
         <Text.Text level="tiny" color={8}>

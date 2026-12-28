@@ -90,22 +90,12 @@ func read[T content](dir, name string) (*T, error) {
 	return &v, nil
 }
 
-const (
-	readAttempts = 10
-	readInterval = 20 * time.Millisecond
-)
-
 // readFile returns the content of the file at path. It waits for a write that replaces
 // the file at that moment.
 func readFile(path string) ([]byte, error) {
-	for range readAttempts - 1 {
-		data, err := os.ReadFile(filepath.Clean(path))
-		if !isBeingReplaced(err) {
-			return data, err
-		}
-		time.Sleep(readInterval)
-	}
-	return os.ReadFile(filepath.Clean(path))
+	return xfs.RetryInUse(func() ([]byte, error) {
+		return os.ReadFile(filepath.Clean(path))
+	})
 }
 
 func remove(dir, name string) error {
