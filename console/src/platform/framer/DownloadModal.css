@@ -9,7 +9,13 @@
  * included in the file licenses/APL.txt.
  */
 
+/* Two cards with equal gaps, as in the delete dialog. */
 .console-download {
+    --pluto-modal-body-inset: var(--pluto-modal-inset);
+
+    width: min(176rem, calc(100vw - 8rem));
+    height: min(120rem, calc(100vh - 8rem));
+
     /* From, the arrow, and To, so the times of each span line up. */
     .console-download__spans {
         display: grid;
@@ -26,5 +32,36 @@
 
     .console-download__downsample-factor {
         width: 15rem;
+    }
+
+    .console-download__body {
+        display: grid;
+        grid-template: minmax(0, 1fr) / minmax(0, 60rem) minmax(0, 1fr);
+        flex: 1 1 0;
+        min-height: 0;
+        gap: 2rem;
+        padding: 0.5rem var(--pluto-modal-inset) 2.5rem;
+    }
+
+    .console-download__fields {
+        padding: 4rem 4.5rem;
+    }
+
+    .console-download__fields,
+    .console-download__channels {
+        min-height: 0;
+        overflow: hidden;
+        border: 1px solid var(--pluto-gray-l5);
+        border-radius: var(--pluto-border-radius-large);
+        background: var(--pluto-gray-l1);
+    }
+}
+
+.console-download__channels {
+    display: flex;
+
+    & > * {
+        flex: 1 1 0;
+        min-width: 0;
     }
 }

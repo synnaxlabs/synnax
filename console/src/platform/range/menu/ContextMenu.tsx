@@ -81,6 +81,7 @@ export const ContextMenu = ({
   const stop = useStop();
   const openCreate = useCreateModal();
   const openDownload = Framer.useDownloadModal();
+  const openDeleteData = Framer.useDeleteDataModal();
   const handleError = Status.useErrorHandler();
   const confirm = Modals.useConfirmDelete({
     type: "Range",
@@ -204,6 +205,15 @@ export const ContextMenu = ({
         <Icon.DownloadData />
         Download data
       </Menu.Item>
+      {single != null && (
+        <Menu.Item
+          itemKey="deleteData"
+          onClick={() => openDeleteData({ range: single.key })}
+        >
+          <Icon.Delete />
+          Delete data
+        </Menu.Item>
+      )}
       {extraMenuItems}
       <Menu.Divider />
       {canDelete && <Base.DeleteItem onClick={handleDelete} />}

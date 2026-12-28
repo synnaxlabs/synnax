@@ -67,6 +67,7 @@ export const ContextMenu = ({
   const places = new Map(keys.map((key, i) => [key, i]));
   const placeOf = ({ key }: channel.Channel): number => places.get(key) ?? keys.length;
   const channels = data.toSorted((a, b) => placeOf(a) - placeOf(b));
+  const openDeleteData = Framer.useDeleteDataModal();
   const ids = channel.resourceID(keys);
   const canUpdate = Access.useUpdateGranted(ids);
   const canDelete = Access.useDeleteGranted(ids);
@@ -141,6 +142,15 @@ export const ContextMenu = ({
         <Menu.Item itemKey="download" onClick={handleDownload}>
           <Icon.DownloadData />
           Download data
+        </Menu.Item>
+      )}
+      {channels.some((c) => !c.virtual) && (
+        <Menu.Item
+          itemKey="deleteData"
+          onClick={() => openDeleteData({ channels: keys })}
+        >
+          <Icon.Delete />
+          Delete data
         </Menu.Item>
       )}
       {extraMenuItems}
