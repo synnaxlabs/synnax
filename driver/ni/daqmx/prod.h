@@ -25,9 +25,10 @@ public:
     /// @brief loads the library that NI installs.
     static std::pair<std::shared_ptr<API>, x::errors::Error> load();
 
-    /// @brief loads the library at the given path.
+    /// @brief loads the library at the given path. Logs a warning that names the
+    /// functions it lacks when only some channel types need them.
     /// @returns x::lib::LOAD_ERROR when the library does not load, or when it lacks a
-    /// function that every task calls.
+    /// function that tasks of every channel type need.
     static std::pair<std::shared_ptr<API>, x::errors::Error>
     load(const std::string &library);
 

@@ -7,10 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// cspell:words libfake libold
+// cspell:words libfake libold libunreadable
 
 #include <string>
 
+#include "absl/log/scoped_mock_log.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -59,12 +60,43 @@ TEST(ProdAPITest, testMissingVariadicFunctionReturnsError) {
     );
 }
 
+/// @brief it should log one warning that names each function that the library lacks and
+/// the Driver uses, once, and none that the Driver does not use.
+TEST(ProdAPITest, testWarnsAboutMissingUsedFunctions) {
+    absl::ScopedMockLog log(absl::MockLogDefault::kIgnoreUnexpected);
+    std::string warning;
+    EXPECT_CALL(log, Log(absl::LogSeverity::kWarning, ::testing::_, ::testing::_))
+        .WillOnce(::testing::SaveArg<2>(&warning));
+    log.StartCapturingLogs();
+    ASSERT_NIL_P(ProdAPI::load(FAKE_LIBRARY));
+    log.StopCapturingLogs();
+    EXPECT_THAT(warning, ::testing::HasSubstr("DAQmxCreateAIAccelChargeChan"));
+    EXPECT_THAT(warning, ::testing::HasSubstr("Install a newer version"));
+    EXPECT_THAT(
+        warning,
+        ::testing::Not(::testing::HasSubstr("DAQmxSetRuntimeEnvironment"))
+    );
+    const std::string repeated = "DAQmxGetDeviceAttribute";
+    const auto first = warning.find(repeated);
+    ASSERT_NE(first, std::string::npos);
+    EXPECT_EQ(warning.find(repeated, first + 1), std::string::npos);
+}
+
 /// @brief it should refuse a library that lacks a function that every task calls, and
 /// name the function.
 TEST(ProdAPITest, testRefusesLibraryWithoutRequiredFunction) {
     const auto [api, err] = ProdAPI::load("./driver/ni/daqmx/libold_nidaqmx.so");
     ASSERT_OCCURRED_AS(err, x::lib::LOAD_ERROR);
     EXPECT_THAT(err.data(), ::testing::HasSubstr("DAQmxTaskControl"));
+    EXPECT_EQ(api, nullptr);
+}
+
+/// @brief it should refuse a library that lacks a read function, though a task would
+/// call it only after it starts.
+TEST(ProdAPITest, testRefusesLibraryWithoutReadFunction) {
+    const auto [api, err] = ProdAPI::load("./driver/ni/daqmx/libunreadable_nidaqmx.so");
+    ASSERT_OCCURRED_AS(err, x::lib::LOAD_ERROR);
+    EXPECT_THAT(err.data(), ::testing::HasSubstr("DAQmxReadAnalogF64"));
     EXPECT_EQ(api, nullptr);
 }
 }

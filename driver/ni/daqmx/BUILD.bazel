@@ -7,7 +7,7 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# cspell:words libfake libold linkshared
+# cspell:words libfake libold libunreadable linkshared
 
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
@@ -31,6 +31,7 @@ cc_library(
         "//driver/ni/errors",
         "//x/cpp/lib",
         "@abseil-cpp//absl/log",
+        "@abseil-cpp//absl/strings",
     ],
 )
 
@@ -104,12 +105,27 @@ cc_binary(
     deps = [":nidaqmx_official"],
 )
 
+cc_binary(
+    name = "libunreadable_nidaqmx.so",
+    testonly = True,
+    srcs = ["fake_nidaqmx.cpp"],
+    linkshared = True,
+    # Leaves out the analog read function.
+    local_defines = ["UNREADABLE_LIBRARY"],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [":nidaqmx_official"],
+)
+
 cc_test(
     name = "prod_test",
     srcs = ["prod_test.cpp"],
     data = [
         ":libfake_nidaqmx.so",
         ":libold_nidaqmx.so",
+        ":libunreadable_nidaqmx.so",
     ],
     target_compatible_with = select({
         "@platforms//os:windows": ["@platforms//:incompatible"],
@@ -119,6 +135,7 @@ cc_test(
         ":daqmx",
         "//x/cpp/lib",
         "//x/cpp/testutil",
+        "@abseil-cpp//absl/log:scoped_mock_log",
         "@googletest//:gtest_main",
     ],
 )

@@ -13,8 +13,10 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "absl/log/log.h"
+#include "absl/strings/str_join.h"
 
 #include "x/cpp/lib/lib.h"
 
@@ -60,9 +62,16 @@ ProdAPI::load(const std::string &library) {
         if (!x::lib::resolve(*lib, fn, name) && missing.empty()) missing = name;
     };
     const auto optional = [&](auto &fn, const char *name) {
-        if (x::lib::resolve(*lib, fn, name)) return;
+        if (x::lib::resolve(*lib, fn, name)) return true;
         VLOG(1) << "[ni] the NI-DAQmx library has no function " << name;
         fn = Missing<std::remove_reference_t<decltype(fn)>>::call;
+        return false;
+    };
+    std::vector<std::string> lacking;
+    const auto used = [&](auto &fn, const char *name) {
+        if (optional(fn, name)) return;
+        // One function reads attributes of several types.
+        if (lacking.empty() || lacking.back() != name) lacking.emplace_back(name);
     };
     // Every task calls these.
     require(f.CreateTask, "DAQmxCreateTask");
@@ -71,7 +80,72 @@ ProdAPI::load(const std::string &library) {
     require(f.StopTask, "DAQmxStopTask");
     require(f.TaskControl, "DAQmxTaskControl");
     require(f.GetExtendedErrorInfo, "DAQmxGetExtendedErrorInfo");
-    // Only some tasks call these, so a library that lacks one still loads.
+    // Tasks of every channel type time, read, or write with these.
+    require(f.CfgSampClkTiming, "DAQmxCfgSampClkTiming");
+    require(f.GetTaskAttributeUInt32, "DAQmxGetTaskAttribute");
+    require(f.GetTimingAttributeDouble, "DAQmxGetTimingAttribute");
+    require(f.GetReadTotalSampPerChanAcquired, "DAQmxGetReadTotalSampPerChanAcquired");
+    require(f.ReadAnalogF64, "DAQmxReadAnalogF64");
+    require(f.ReadCounterF64, "DAQmxReadCounterF64");
+    require(f.ReadDigitalLines, "DAQmxReadDigitalLines");
+    require(f.SetReadAttributeBool, "DAQmxSetReadAttribute");
+    require(f.SetReadOverWrite, "DAQmxSetReadOverWrite");
+    require(f.WaitForNextSampleClock, "DAQmxWaitForNextSampleClock");
+    require(f.WriteAnalogF64, "DAQmxWriteAnalogF64");
+    require(f.WriteDigitalLines, "DAQmxWriteDigitalLines");
+    // Only some channel types, scales, and hardware reads call these, so a library that
+    // lacks one still loads.
+    used(f.CreateAIAccel4WireDCVoltageChan, "DAQmxCreateAIAccel4WireDCVoltageChan");
+    used(f.CreateAIAccelChan, "DAQmxCreateAIAccelChan");
+    used(f.CreateAIAccelChargeChan, "DAQmxCreateAIAccelChargeChan");
+    used(f.CreateAIBridgeChan, "DAQmxCreateAIBridgeChan");
+    used(f.CreateAIChargeChan, "DAQmxCreateAIChargeChan");
+    used(f.CreateAICurrentChan, "DAQmxCreateAICurrentChan");
+    used(f.CreateAICurrentRMSChan, "DAQmxCreateAICurrentRMSChan");
+    used(f.CreateAIForceIEPEChan, "DAQmxCreateAIForceIEPEChan");
+    used(f.CreateAIFreqVoltageChan, "DAQmxCreateAIFreqVoltageChan");
+    used(f.CreateAIMicrophoneChan, "DAQmxCreateAIMicrophoneChan");
+    used(f.CreateAIRTDChan, "DAQmxCreateAIRTDChan");
+    used(f.CreateAIResistanceChan, "DAQmxCreateAIResistanceChan");
+    used(f.CreateAIStrainGageChan, "DAQmxCreateAIStrainGageChan");
+    used(f.CreateAITempBuiltInSensorChan, "DAQmxCreateAITempBuiltInSensorChan");
+    used(f.CreateAIThrmcplChan, "DAQmxCreateAIThrmcplChan");
+    used(f.CreateAIThrmstrChanIex, "DAQmxCreateAIThrmstrChanIex");
+    used(f.CreateAIThrmstrChanVex, "DAQmxCreateAIThrmstrChanVex");
+    used(f.CreateAIVelocityIEPEChan, "DAQmxCreateAIVelocityIEPEChan");
+    used(f.CreateAIVoltageChan, "DAQmxCreateAIVoltageChan");
+    used(f.CreateAIVoltageChanWithExcit, "DAQmxCreateAIVoltageChanWithExcit");
+    used(f.CreateAIVoltageRMSChan, "DAQmxCreateAIVoltageRMSChan");
+    used(f.CreateAOCurrentChan, "DAQmxCreateAOCurrentChan");
+    used(f.CreateAOFuncGenChan, "DAQmxCreateAOFuncGenChan");
+    used(f.CreateAOVoltageChan, "DAQmxCreateAOVoltageChan");
+    used(f.CreateCIAngEncoderChan, "DAQmxCreateCIAngEncoderChan");
+    used(f.CreateCIAngVelocityChan, "DAQmxCreateCIAngVelocityChan");
+    used(f.CreateCICountEdgesChan, "DAQmxCreateCICountEdgesChan");
+    used(f.CreateCIDutyCycleChan, "DAQmxCreateCIDutyCycleChan");
+    used(f.CreateCIFreqChan, "DAQmxCreateCIFreqChan");
+    used(f.CreateCILinEncoderChan, "DAQmxCreateCILinEncoderChan");
+    used(f.CreateCILinVelocityChan, "DAQmxCreateCILinVelocityChan");
+    used(f.CreateCIPeriodChan, "DAQmxCreateCIPeriodChan");
+    used(f.CreateCIPulseWidthChan, "DAQmxCreateCIPulseWidthChan");
+    used(f.CreateCISemiPeriodChan, "DAQmxCreateCISemiPeriodChan");
+    used(f.CreateCITwoEdgeSepChan, "DAQmxCreateCITwoEdgeSepChan");
+    used(f.CreateDIChan, "DAQmxCreateDIChan");
+    used(f.CreateDOChan, "DAQmxCreateDOChan");
+    used(f.CreateLinScale, "DAQmxCreateLinScale");
+    used(f.CreateMapScale, "DAQmxCreateMapScale");
+    used(f.CreatePolynomialScale, "DAQmxCreatePolynomialScale");
+    used(f.CreateTableScale, "DAQmxCreateTableScale");
+    used(f.GetChanAttributeInt32, "DAQmxGetChanAttribute");
+    used(f.GetDeviceAttributeDouble, "DAQmxGetDeviceAttribute");
+    used(f.GetDeviceAttributeDoubleArray, "DAQmxGetDeviceAttribute");
+    used(f.GetDeviceAttributeInt32, "DAQmxGetDeviceAttribute");
+    used(f.GetDeviceAttributeString, "DAQmxGetDeviceAttribute");
+    used(f.GetPhysicalChanAttributeInt32, "DAQmxGetPhysicalChanAttribute");
+    used(f.GetPhysicalChanAttributeInt32Array, "DAQmxGetPhysicalChanAttribute");
+    used(f.GetPhysicalChanAttributeUInt32, "DAQmxGetPhysicalChanAttribute");
+    used(f.SetChanAttributeString, "DAQmxSetChanAttribute");
+    // The Driver does not call these.
     optional(f.AddCDAQSyncConnection, "DAQmxAddCDAQSyncConnection");
     optional(f.AddGlobalChansToTask, "DAQmxAddGlobalChansToTask");
     optional(f.AddNetworkDevice, "DAQmxAddNetworkDevice");
@@ -108,7 +182,6 @@ ProdAPI::load(const std::string &library) {
     optional(f.CfgInputBuffer, "DAQmxCfgInputBuffer");
     optional(f.CfgOutputBuffer, "DAQmxCfgOutputBuffer");
     optional(f.CfgPipelinedSampClkTiming, "DAQmxCfgPipelinedSampClkTiming");
-    optional(f.CfgSampClkTiming, "DAQmxCfgSampClkTiming");
     optional(f.CfgTimeStartTrig, "DAQmxCfgTimeStartTrig");
     optional(f.CfgWatchdogAOExpirStates, "DAQmxCfgWatchdogAOExpirStates");
     optional(f.CfgWatchdogCOExpirStates, "DAQmxCfgWatchdogCOExpirStates");
@@ -118,13 +191,6 @@ ProdAPI::load(const std::string &library) {
     optional(f.ConfigureTEDS, "DAQmxConfigureTEDS");
     optional(f.ConnectTerms, "DAQmxConnectTerms");
     optional(f.ControlWatchdogTask, "DAQmxControlWatchdogTask");
-    optional(f.CreateAIAccel4WireDCVoltageChan, "DAQmxCreateAIAccel4WireDCVoltageChan");
-    optional(f.CreateAIAccelChan, "DAQmxCreateAIAccelChan");
-    optional(f.CreateAIAccelChargeChan, "DAQmxCreateAIAccelChargeChan");
-    optional(f.CreateAIBridgeChan, "DAQmxCreateAIBridgeChan");
-    optional(f.CreateAIChargeChan, "DAQmxCreateAIChargeChan");
-    optional(f.CreateAICurrentChan, "DAQmxCreateAICurrentChan");
-    optional(f.CreateAICurrentRMSChan, "DAQmxCreateAICurrentRMSChan");
     optional(
         f.CreateAIForceBridgePolynomialChan,
         "DAQmxCreateAIForceBridgePolynomialChan"
@@ -134,9 +200,6 @@ ProdAPI::load(const std::string &library) {
         f.CreateAIForceBridgeTwoPointLinChan,
         "DAQmxCreateAIForceBridgeTwoPointLinChan"
     );
-    optional(f.CreateAIForceIEPEChan, "DAQmxCreateAIForceIEPEChan");
-    optional(f.CreateAIFreqVoltageChan, "DAQmxCreateAIFreqVoltageChan");
-    optional(f.CreateAIMicrophoneChan, "DAQmxCreateAIMicrophoneChan");
     optional(
         f.CreateAIPosEddyCurrProxProbeChan,
         "DAQmxCreateAIPosEddyCurrProxProbeChan"
@@ -152,14 +215,7 @@ ProdAPI::load(const std::string &library) {
         f.CreateAIPressureBridgeTwoPointLinChan,
         "DAQmxCreateAIPressureBridgeTwoPointLinChan"
     );
-    optional(f.CreateAIRTDChan, "DAQmxCreateAIRTDChan");
-    optional(f.CreateAIResistanceChan, "DAQmxCreateAIResistanceChan");
     optional(f.CreateAIRosetteStrainGageChan, "DAQmxCreateAIRosetteStrainGageChan");
-    optional(f.CreateAIStrainGageChan, "DAQmxCreateAIStrainGageChan");
-    optional(f.CreateAITempBuiltInSensorChan, "DAQmxCreateAITempBuiltInSensorChan");
-    optional(f.CreateAIThrmcplChan, "DAQmxCreateAIThrmcplChan");
-    optional(f.CreateAIThrmstrChanIex, "DAQmxCreateAIThrmstrChanIex");
-    optional(f.CreateAIThrmstrChanVex, "DAQmxCreateAIThrmstrChanVex");
     optional(
         f.CreateAITorqueBridgePolynomialChan,
         "DAQmxCreateAITorqueBridgePolynomialChan"
@@ -169,36 +225,13 @@ ProdAPI::load(const std::string &library) {
         f.CreateAITorqueBridgeTwoPointLinChan,
         "DAQmxCreateAITorqueBridgeTwoPointLinChan"
     );
-    optional(f.CreateAIVelocityIEPEChan, "DAQmxCreateAIVelocityIEPEChan");
-    optional(f.CreateAIVoltageChan, "DAQmxCreateAIVoltageChan");
-    optional(f.CreateAIVoltageChanWithExcit, "DAQmxCreateAIVoltageChanWithExcit");
-    optional(f.CreateAIVoltageRMSChan, "DAQmxCreateAIVoltageRMSChan");
-    optional(f.CreateAOCurrentChan, "DAQmxCreateAOCurrentChan");
-    optional(f.CreateAOFuncGenChan, "DAQmxCreateAOFuncGenChan");
-    optional(f.CreateAOVoltageChan, "DAQmxCreateAOVoltageChan");
-    optional(f.CreateCIAngEncoderChan, "DAQmxCreateCIAngEncoderChan");
-    optional(f.CreateCIAngVelocityChan, "DAQmxCreateCIAngVelocityChan");
-    optional(f.CreateCICountEdgesChan, "DAQmxCreateCICountEdgesChan");
-    optional(f.CreateCIDutyCycleChan, "DAQmxCreateCIDutyCycleChan");
-    optional(f.CreateCIFreqChan, "DAQmxCreateCIFreqChan");
     optional(f.CreateCIGPSTimestampChan, "DAQmxCreateCIGPSTimestampChan");
-    optional(f.CreateCILinEncoderChan, "DAQmxCreateCILinEncoderChan");
-    optional(f.CreateCILinVelocityChan, "DAQmxCreateCILinVelocityChan");
-    optional(f.CreateCIPeriodChan, "DAQmxCreateCIPeriodChan");
     optional(f.CreateCIPulseChanFreq, "DAQmxCreateCIPulseChanFreq");
     optional(f.CreateCIPulseChanTicks, "DAQmxCreateCIPulseChanTicks");
     optional(f.CreateCIPulseChanTime, "DAQmxCreateCIPulseChanTime");
-    optional(f.CreateCIPulseWidthChan, "DAQmxCreateCIPulseWidthChan");
-    optional(f.CreateCISemiPeriodChan, "DAQmxCreateCISemiPeriodChan");
-    optional(f.CreateCITwoEdgeSepChan, "DAQmxCreateCITwoEdgeSepChan");
     optional(f.CreateCOPulseChanFreq, "DAQmxCreateCOPulseChanFreq");
     optional(f.CreateCOPulseChanTicks, "DAQmxCreateCOPulseChanTicks");
     optional(f.CreateCOPulseChanTime, "DAQmxCreateCOPulseChanTime");
-    optional(f.CreateDIChan, "DAQmxCreateDIChan");
-    optional(f.CreateDOChan, "DAQmxCreateDOChan");
-    optional(f.CreateLinScale, "DAQmxCreateLinScale");
-    optional(f.CreateMapScale, "DAQmxCreateMapScale");
-    optional(f.CreatePolynomialScale, "DAQmxCreatePolynomialScale");
     optional(f.CreateTEDSAIAccelChan, "DAQmxCreateTEDSAIAccelChan");
     optional(f.CreateTEDSAIBridgeChan, "DAQmxCreateTEDSAIBridgeChan");
     optional(f.CreateTEDSAICurrentChan, "DAQmxCreateTEDSAICurrentChan");
@@ -220,7 +253,6 @@ ProdAPI::load(const std::string &library) {
         f.CreateTEDSAIVoltageChanWithExcit,
         "DAQmxCreateTEDSAIVoltageChanWithExcit"
     );
-    optional(f.CreateTableScale, "DAQmxCreateTableScale");
     optional(f.CreateWatchdogTimerTask, "DAQmxCreateWatchdogTimerTask");
     optional(f.CreateWatchdogTimerTaskEx, "DAQmxCreateWatchdogTimerTaskEx");
     optional(f.DeleteNetworkDevice, "DAQmxDeleteNetworkDevice");
@@ -253,15 +285,10 @@ ProdAPI::load(const std::string &library) {
     optional(f.GetChanAttributeBool, "DAQmxGetChanAttribute");
     optional(f.GetChanAttributeDouble, "DAQmxGetChanAttribute");
     optional(f.GetChanAttributeDoubleArray, "DAQmxGetChanAttribute");
-    optional(f.GetChanAttributeInt32, "DAQmxGetChanAttribute");
     optional(f.GetChanAttributeString, "DAQmxGetChanAttribute");
     optional(f.GetChanAttributeUInt32, "DAQmxGetChanAttribute");
     optional(f.GetDeviceAttributeBool, "DAQmxGetDeviceAttribute");
-    optional(f.GetDeviceAttributeDouble, "DAQmxGetDeviceAttribute");
-    optional(f.GetDeviceAttributeDoubleArray, "DAQmxGetDeviceAttribute");
-    optional(f.GetDeviceAttributeInt32, "DAQmxGetDeviceAttribute");
     optional(f.GetDeviceAttributeInt32Array, "DAQmxGetDeviceAttribute");
-    optional(f.GetDeviceAttributeString, "DAQmxGetDeviceAttribute");
     optional(f.GetDeviceAttributeUInt32, "DAQmxGetDeviceAttribute");
     optional(f.GetDeviceAttributeUInt32Array, "DAQmxGetDeviceAttribute");
     optional(
@@ -293,10 +320,7 @@ ProdAPI::load(const std::string &library) {
     optional(f.GetPhysicalChanAttributeBytes, "DAQmxGetPhysicalChanAttribute");
     optional(f.GetPhysicalChanAttributeDouble, "DAQmxGetPhysicalChanAttribute");
     optional(f.GetPhysicalChanAttributeDoubleArray, "DAQmxGetPhysicalChanAttribute");
-    optional(f.GetPhysicalChanAttributeInt32, "DAQmxGetPhysicalChanAttribute");
-    optional(f.GetPhysicalChanAttributeInt32Array, "DAQmxGetPhysicalChanAttribute");
     optional(f.GetPhysicalChanAttributeString, "DAQmxGetPhysicalChanAttribute");
-    optional(f.GetPhysicalChanAttributeUInt32, "DAQmxGetPhysicalChanAttribute");
     optional(f.GetPhysicalChanAttributeUInt32Array, "DAQmxGetPhysicalChanAttribute");
     optional(f.GetReadAttributeBool, "DAQmxGetReadAttribute");
     optional(f.GetReadAttributeDouble, "DAQmxGetReadAttribute");
@@ -320,9 +344,7 @@ ProdAPI::load(const std::string &library) {
     optional(f.GetSystemInfoAttributeUInt32, "DAQmxGetSystemInfoAttribute");
     optional(f.GetTaskAttributeBool, "DAQmxGetTaskAttribute");
     optional(f.GetTaskAttributeString, "DAQmxGetTaskAttribute");
-    optional(f.GetTaskAttributeUInt32, "DAQmxGetTaskAttribute");
     optional(f.GetTimingAttributeBool, "DAQmxGetTimingAttribute");
-    optional(f.GetTimingAttributeDouble, "DAQmxGetTimingAttribute");
     optional(f.GetTimingAttributeExBool, "DAQmxGetTimingAttributeEx");
     optional(f.GetTimingAttributeExDouble, "DAQmxGetTimingAttributeEx");
     optional(f.GetTimingAttributeExInt32, "DAQmxGetTimingAttributeEx");
@@ -362,13 +384,11 @@ ProdAPI::load(const std::string &library) {
         f.PerformThrmcplLeadOffsetNullingCal,
         "DAQmxPerformThrmcplLeadOffsetNullingCal"
     );
-    optional(f.ReadAnalogF64, "DAQmxReadAnalogF64");
     optional(f.ReadAnalogScalarF64, "DAQmxReadAnalogScalarF64");
     optional(f.ReadBinaryI16, "DAQmxReadBinaryI16");
     optional(f.ReadBinaryI32, "DAQmxReadBinaryI32");
     optional(f.ReadBinaryU16, "DAQmxReadBinaryU16");
     optional(f.ReadBinaryU32, "DAQmxReadBinaryU32");
-    optional(f.ReadCounterF64, "DAQmxReadCounterF64");
     optional(f.ReadCounterF64Ex, "DAQmxReadCounterF64Ex");
     optional(f.ReadCounterScalarF64, "DAQmxReadCounterScalarF64");
     optional(f.ReadCounterScalarU32, "DAQmxReadCounterScalarU32");
@@ -380,7 +400,6 @@ ProdAPI::load(const std::string &library) {
     optional(f.ReadCtrTicksScalar, "DAQmxReadCtrTicksScalar");
     optional(f.ReadCtrTime, "DAQmxReadCtrTime");
     optional(f.ReadCtrTimeScalar, "DAQmxReadCtrTimeScalar");
-    optional(f.ReadDigitalLines, "DAQmxReadDigitalLines");
     optional(f.ReadDigitalScalarU32, "DAQmxReadDigitalScalarU32");
     optional(f.ReadDigitalU16, "DAQmxReadDigitalU16");
     optional(f.ReadDigitalU32, "DAQmxReadDigitalU32");
@@ -425,7 +444,6 @@ ProdAPI::load(const std::string &library) {
     optional(f.SetChanAttributeDouble, "DAQmxSetChanAttribute");
     optional(f.SetChanAttributeDoubleArray, "DAQmxSetChanAttribute");
     optional(f.SetChanAttributeInt32, "DAQmxSetChanAttribute");
-    optional(f.SetChanAttributeString, "DAQmxSetChanAttribute");
     optional(f.SetChanAttributeUInt32, "DAQmxSetChanAttribute");
     optional(
         f.SetDigitalLogicFamilyPowerUpState,
@@ -439,7 +457,6 @@ ProdAPI::load(const std::string &library) {
     optional(f.SetExportedSignalAttributeString, "DAQmxSetExportedSignalAttribute");
     optional(f.SetExportedSignalAttributeUInt32, "DAQmxSetExportedSignalAttribute");
     optional(f.SetFirstSampClkWhen, "DAQmxSetFirstSampClkWhen");
-    optional(f.SetReadAttributeBool, "DAQmxSetReadAttribute");
     optional(f.SetReadAttributeDouble, "DAQmxSetReadAttribute");
     optional(f.SetReadAttributeInt32, "DAQmxSetReadAttribute");
     optional(f.SetReadAttributeString, "DAQmxSetReadAttribute");
@@ -493,10 +510,8 @@ ProdAPI::load(const std::string &library) {
     optional(f.UnregisterEveryNSamplesEvent, "DAQmxRegisterEveryNSamplesEvent");
     optional(f.UnregisterSignalEvent, "DAQmxRegisterSignalEvent");
     optional(f.UnreserveNetworkDevice, "DAQmxUnreserveNetworkDevice");
-    optional(f.WaitForNextSampleClock, "DAQmxWaitForNextSampleClock");
     optional(f.WaitForValidTimestamp, "DAQmxWaitForValidTimestamp");
     optional(f.WaitUntilTaskDone, "DAQmxWaitUntilTaskDone");
-    optional(f.WriteAnalogF64, "DAQmxWriteAnalogF64");
     optional(f.WriteAnalogScalarF64, "DAQmxWriteAnalogScalarF64");
     optional(f.WriteBinaryI16, "DAQmxWriteBinaryI16");
     optional(f.WriteBinaryI32, "DAQmxWriteBinaryI32");
@@ -508,7 +523,6 @@ ProdAPI::load(const std::string &library) {
     optional(f.WriteCtrTicksScalar, "DAQmxWriteCtrTicksScalar");
     optional(f.WriteCtrTime, "DAQmxWriteCtrTime");
     optional(f.WriteCtrTimeScalar, "DAQmxWriteCtrTimeScalar");
-    optional(f.WriteDigitalLines, "DAQmxWriteDigitalLines");
     optional(f.WriteDigitalScalarU32, "DAQmxWriteDigitalScalarU32");
     optional(f.WriteDigitalU16, "DAQmxWriteDigitalU16");
     optional(f.WriteDigitalU32, "DAQmxWriteDigitalU32");
@@ -518,9 +532,14 @@ ProdAPI::load(const std::string &library) {
     optional(f.WriteToTEDSFromFile, "DAQmxWriteToTEDSFromFile");
     optional(f.SetReadRelativeTo, "DAQmxSetReadRelativeTo");
     optional(f.SetReadOffset, "DAQmxSetReadOffset");
-    optional(f.SetReadOverWrite, "DAQmxSetReadOverWrite");
-    optional(f.GetReadTotalSampPerChanAcquired, "DAQmxGetReadTotalSampPerChanAcquired");
     if (!missing.empty()) return {nullptr, errors::old_lib(LIBRARY_INFO, missing)};
+    if (!lacking.empty())
+        LOG(WARNING) << "[ni] the installed NI-DAQmx library is too old for some "
+                        "channels. A task that needs one of these functions does not "
+                        "start: "
+                     << absl::StrJoin(lacking, ", ")
+                     << ". Install a newer version, then restart the Driver: "
+                     << LIBRARY_INFO.url;
     return {std::shared_ptr<API>(new ProdAPI(std::move(lib), f)), x::errors::NIL};
 }
 

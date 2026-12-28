@@ -228,26 +228,27 @@ Scanner::find(const common::ScannerContext &ctx) {
 x::errors::Error Scanner::scan(const common::ScannerContext &ctx) {
     auto [found, err] = this->find(ctx);
     if (err) return err;
-    for (auto &dev: found)
-        if (!dev.is_chassis) this->read_hardware(dev);
-    return this->resources->sync(found);
+    // Loads the library with no devices too, so that the user learns of an old one
+    // before a task needs it.
+    const auto [dmx, load_err] = this->dmx->get();
+    if (!load_err)
+        for (auto &dev: found)
+            if (!dev.is_chassis) this->read_hardware(*dmx, dev);
+    if (const auto sync_err = this->resources->sync(found)) return sync_err;
+    return load_err;
 }
 
-void Scanner::read_hardware(Device &dev) {
+void Scanner::read_hardware(daqmx::SugaredAPI &dmx, Device &dev) {
     if (const auto stored = this->resources->stored_hardware(dev);
         stored.has_value() && is_complete(*stored))
         return;
-    auto [dmx, err] = this->dmx->get();
+    auto [hardware, err] = probe(dmx, dev.alias);
     if (!err) {
-        auto [hardware, probe_err] = probe(*dmx, dev.alias);
-        err = probe_err;
-        if (!err) {
-            const bool complete = is_complete(hardware);
-            dev.hardware = std::move(hardware);
-            if (complete) {
-                this->unread_keys.erase(dev.key);
-                return;
-            }
+        const bool complete = is_complete(hardware);
+        dev.hardware = std::move(hardware);
+        if (complete) {
+            this->unread_keys.erase(dev.key);
+            return;
         }
     }
     std::ostringstream msg;
