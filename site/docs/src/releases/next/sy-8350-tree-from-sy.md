@@ -9,7 +9,8 @@ Three commands put the configuration of a Core in Git and bring it back.
 - `sy export rig` writes one JSON file for each schematic, task, Arc automation, panel,
   and other record, in a folder for each project. The channels of a folder and their
   calculations share one file. The same records always give the same files, so a commit
-  shows only what a person changed.
+  shows only what a person changed. A link that no path names, such as a panel tab with
+  a record of another project, is not in the files, and the export lists each one.
 - `sy plan "rig/projects/stand 3"` shows what the files of one project change in the
   Core, and changes nothing. A record that has a new name shows as renamed, not as
   deleted and made again. When a person changed the same record in the Console since the
