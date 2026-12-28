@@ -19,12 +19,15 @@ import {
   createTestClient,
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
+import { Flex } from "@synnaxlabs/lyra/flex";
+import { Form } from "@synnaxlabs/lyra/form";
 import type { Channel as PChannel } from "@synnaxlabs/pluto";
-import { TimeStamp } from "@synnaxlabs/x";
+import { deep, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { type ReactElement, useState } from "react";
 import { describe, expect, it } from "vitest";
+import * as z from "zod";
 
 import { Channel } from "@/platform/channel";
 import { createConsoleWrapper, renderSuspended } from "@/testutil";
@@ -76,13 +79,19 @@ interface HarnessProps {
   of: channel.Channel[];
   initial?: channel.Channel[];
   sized?: boolean;
+  preview?: boolean;
 }
 
 const keysOf = (channels: channel.Channel[]): channel.Key[] =>
   channels.map(({ key }) => key);
 
 /** Shows the chooser with the keys of its choice, in order, below it. */
-const Harness = ({ of, initial = [], sized = false }: HarnessProps): ReactElement => {
+const Harness = ({
+  of,
+  initial = [],
+  sized = false,
+  preview,
+}: HarnessProps): ReactElement => {
   const [query] = useState<PChannel.ListQuery>(() => ({
     where: { key: { in: keysOf(of) } },
   }));
@@ -96,6 +105,7 @@ const Harness = ({ of, initial = [], sized = false }: HarnessProps): ReactElemen
         value={value}
         onChange={setValue}
         sizes={sized ? sizes : undefined}
+        preview={preview}
       />
       <output>{value.toSorted((a, b) => a - b).join(" ")}</output>
     </div>
@@ -105,7 +115,27 @@ const Harness = ({ of, initial = [], sized = false }: HarnessProps): ReactElemen
 const renderChooser = async (props: HarnessProps, viewer = client): Promise<void> => {
   const { wrapper } = await createConsoleWrapper({ client: viewer });
   await renderSuspended(<Harness {...props} />, { wrapper });
-  await screen.findByRole("checkbox", { name: "Select All channels" });
+  await screen.findByRole("tree", { name: "Channels" });
+};
+
+const fieldZ = z.object({
+  channels: channel.keyZ.array().min(1, "Select at least one channel"),
+});
+const path = deep.path<z.infer<typeof fieldZ>>();
+
+/** Shows the chooser as a form field in a box with a set height. */
+const FieldHarness = ({ of }: { of: channel.Channel[] }): ReactElement => {
+  const [query] = useState<PChannel.ListQuery>(() => ({
+    where: { key: { in: keysOf(of) } },
+  }));
+  const form = Form.use({ schema: fieldZ, values: { channels: keysOf(of) } });
+  return (
+    <Flex.Box y role="group" style={{ width: 500, height: 600 }}>
+      <Form.Form<typeof fieldZ> {...form}>
+        <Channel.ChooserField path={path.channels} query={query} />
+      </Form.Form>
+    </Flex.Box>
+  );
 };
 
 const expectChosen = async (channels: channel.Channel[]): Promise<void> =>
@@ -243,6 +273,40 @@ describe("Channel.Chooser", () => {
     expect((await findCheck(line)).checked).toBe(false);
     fireEvent.click(screen.getByText("Show all"));
     expect(await findCheck("Select All channels")).toBeTruthy();
+  });
+
+  it("should name the chosen channels that are not in the list, and take them out", async () => {
+    const { pressure, valve } = await createStand();
+    await renderChooser({
+      of: valve.channels,
+      initial: [pressure.channels[0], valve.channels[0]],
+    });
+    expect(screen.getByText("1 selected channel is not in this list")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await expectChosen([valve.channels[0]]);
+    expect(screen.queryByText(/not in this list/)).toBeNull();
+  });
+
+  it("should show only the chosen channels in a preview, and no way to change them", async () => {
+    const { all, pressure, valve } = await createStand();
+    const [first] = valve.channels;
+    await renderChooser({ of: all, initial: [first], preview: true });
+    const line = await screen.findByText(new RegExp(first.name));
+    expect(screen.queryByText(new RegExp(pressure.name))).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: /1 selected/ })).toBeNull();
+    fireEvent.click(line);
+    fireEvent.keyDown(search(first.name), { key: "Enter", code: "Enter" });
+    await expectChosen([first]);
+  });
+
+  it("should fill the box of its form field", async () => {
+    const { all } = await createStand();
+    const { wrapper } = await createConsoleWrapper({ client });
+    await renderSuspended(<FieldHarness of={all} />, { wrapper });
+    const list = await screen.findByRole("tree", { name: "Channels" });
+    const box = screen.getByRole("group").getBoundingClientRect();
+    expect(list.getBoundingClientRect().height).toBeGreaterThan(box.height / 2);
   });
 
   it("should clear the search on Escape", async () => {

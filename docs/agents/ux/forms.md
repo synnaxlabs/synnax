@@ -30,8 +30,8 @@
 
 ## Dialogs of cards
 
-A large dialog whose parts work on each other, such as Delete data and Download data,
-puts each part in a card.
+A large dialog whose parts work on each other, such as Delete data, Download data, and
+Upload to Sift, puts each part in a card. `Modals.Cards` is its body.
 
 - One card for each question or answer: the channels, the time, what the delete takes.
   The control of a value and the picture of it share a card, such as the time fields and
@@ -45,9 +45,10 @@ puts each part in a card.
 
 ## Choosing many channels
 
-`Channel.Chooser` is the list for a dialog that acts on many channels at once, such as
-Delete data and Download data. A plot, a table cell, or a task field that takes a few
-channels keeps the select.
+`Channel.Chooser` is the list for a dialog or a task that acts on many channels at once,
+such as Delete data, Download data, and a Sift stream task. In a form it is
+`Channel.ChooserField`. A plot, a table cell, or a task field that takes a few channels
+keeps the select.
 
 - The channels sit in their folders, with a checkbox on each line. The first line takes
   everything shown: "All channels", "12 matches", or "Selected".
@@ -58,6 +59,8 @@ channels keeps the select.
 - A Shift click takes every line from the last one clicked.
 - The foot shows the count, a button that clears the choice, and "Show selected". A line
   keeps its place when its check goes, so a wrong click is easy to undo.
+- A chosen channel that is not in the list gets a line at the top with "Remove".
+- A user who cannot edit sees only the chosen channels, with no checkboxes.
 - A dialog about disk space shows the size of each line and sorts by name or by size.
 
 ## Forms

@@ -9,9 +9,30 @@
  * included in the file licenses/APL.txt.
  */
 
-/* The form has no channel list, so its sections fill the box that holds one. */
+/* The channels at the side, as in a task with a channel list, beside the rest. */
 .console-sift-stream {
-    flex-grow: 1;
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 60rem) minmax(0, 1fr);
+    flex: 1 1 0;
+    min-width: 0;
+
+    & > :first-child {
+        min-height: 0;
+        border-right: var(--pluto-border);
+    }
+
+    @container (max-width: 700px) {
+        grid-template: 45rem auto / minmax(0, 1fr);
+        overflow-y: auto;
+
+        & > :first-child {
+            border-right: none;
+            border-bottom: var(--pluto-border);
+        }
+    }
+}
+
+.console-sift-stream__details {
     padding: 3.5rem;
     overflow-y: auto;
 }

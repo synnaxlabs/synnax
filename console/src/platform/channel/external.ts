@@ -15,6 +15,7 @@ export {
   nameChoices,
 } from "@/platform/channel/choices";
 export { Chooser, useChoices, useSizes } from "@/platform/channel/Chooser";
+export * from "@/platform/channel/ChooserField";
 export { DescriptionInput } from "@/platform/channel/DescriptionField";
 export { FolderSelect } from "@/platform/channel/FolderSelect";
 export { MoveToFolder } from "@/platform/channel/MoveToFolder";

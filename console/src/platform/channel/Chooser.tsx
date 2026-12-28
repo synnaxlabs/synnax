@@ -27,6 +27,7 @@ import {
   type ClipboardEvent,
   type KeyboardEvent,
   type MouseEvent,
+  type PropsWithChildren,
   type ReactElement,
   useRef,
   useState,
@@ -102,6 +103,7 @@ export const useSizes = (): Sizes | null => {
 
 interface LineContextValue {
   pick: (key: string) => void;
+  preview: boolean;
   highlight?: string;
 }
 
@@ -131,7 +133,7 @@ const Count = ({ line: { picked, chosen, total } }: CountProps): ReactElement =>
 const LineItem = (props: Tree.ItemRenderProps<string>): ReactElement | null => {
   const { itemKey } = props;
   const line = List.useItem<string, Line>(itemKey);
-  const { pick, highlight } = useLineContext("Chooser.LineItem");
+  const { pick, preview, highlight } = useLineContext("Chooser.LineItem");
   if (line == null) return null;
   const { name, project, channel: ch, picked, size } = line;
   const root = itemKey === ROOT;
@@ -142,13 +144,15 @@ const LineItem = (props: Tree.ItemRenderProps<string>): ReactElement | null => {
       {...props}
       className={CSS.cls(CSS.BE(B, "line"), root && CSS.BEM(B, "line", "root"))}
     >
-      <Input.Checkbox
-        value={picked === "all"}
-        indeterminate={picked === "some"}
-        onChange={() => pick(itemKey)}
-        size="small"
-        aria-label={`Select ${name}`}
-      />
+      {!preview && (
+        <Input.Checkbox
+          value={picked === "all"}
+          indeterminate={picked === "some"}
+          onChange={() => pick(itemKey)}
+          size="small"
+          aria-label={`Select ${name}`}
+        />
+      )}
       {!root && <Resolved />}
       <Text.Text
         level="small"
@@ -182,11 +186,14 @@ const lineItem = Component.renderProp(LineItem);
 
 const SEARCH_ICON = <Icon.Search color={9} />;
 
-const NO_LINES = (
+const NoLines = ({ children }: PropsWithChildren): ReactElement => (
   <Flex.Box center full>
-    <Text.Text color={9}>No channels match</Text.Text>
+    <Text.Text color={9}>{children}</Text.Text>
   </Flex.Box>
 );
+
+const NO_MATCH = <NoLines>No channels match</NoLines>;
+const NOTHING_SELECTED = <NoLines>No channels selected</NoLines>;
 
 const NONE: string[] = [];
 
@@ -240,6 +247,8 @@ export interface ChooserProps {
    * the chooser shows no sizes.
    */
   sizes?: Sizes | null;
+  /** Shows only the chosen channels, with no way to change the choice. */
+  preview?: boolean;
 }
 
 /**
@@ -264,13 +273,20 @@ interface LoadedProps extends Omit<ChooserProps, "choices"> {
   root: Branch;
 }
 
-const Loaded = ({ root, value, onChange, sizes }: LoadedProps): ReactElement => {
+const Loaded = ({
+  root,
+  value,
+  onChange,
+  sizes,
+  preview = false,
+}: LoadedProps): ReactElement => {
   const selected = new Set(value);
   const [term, setTerm] = useState("");
   const [order, setOrder] = useState<Order>("name");
   // The channels that "Show selected" listed when it was pressed, so a line stays under
   // the pointer when its check goes.
-  const [only, setOnly] = useState<ReadonlySet<channel.Key> | null>(null);
+  const [listed, setOnly] = useState<ReadonlySet<channel.Key> | null>(null);
+  const only = preview ? selected : listed;
   const [open, setOpen] = useState<string[]>(() =>
     [...toLines(root, selected).values()]
       .filter(({ picked }) => picked === "some")
@@ -285,6 +301,8 @@ const Loaded = ({ root, value, onChange, sizes }: LoadedProps): ReactElement => 
   const searching = !search.isBlank(term);
   const filtered = searching || only != null;
   const { branch, missing } = show(root, term, only);
+  const choosable = new Set(keysOf(root));
+  const unlisted = value.filter((key) => !choosable.has(key));
   const lines = toLines(branch, selected, sizes ?? undefined);
   const all = lines.get(ROOT)!;
   lines.set(ROOT, { ...all, name: nameRoot(all, searching, only != null) });
@@ -308,6 +326,7 @@ const Loaded = ({ root, value, onChange, sizes }: LoadedProps): ReactElement => 
   });
 
   const set = (keys: channel.Key[], on: boolean): void => {
+    if (preview) return;
     const next = new Set(selected);
     keys.forEach((key) => (on ? next.add(key) : next.delete(key)));
     onChange([...next]);
@@ -421,6 +440,24 @@ const Loaded = ({ root, value, onChange, sizes }: LoadedProps): ReactElement => 
           Not found: {missing.join(", ")}
         </Text.Text>
       )}
+      {unlisted.length > 0 && (
+        <Flex.Box x align="center" justify="between" className={CSS.BE(B, "unlisted")}>
+          <Text.Text level="small" status="warning">
+            {unlisted.length === 1
+              ? "1 selected channel is not in this list"
+              : `${unlisted.length.toLocaleString()} selected channels are not in this list`}
+          </Text.Text>
+          {!preview && (
+            <Button.Button
+              variant="text"
+              size="small"
+              onClick={() => set(unlisted, false)}
+            >
+              Remove
+            </Button.Button>
+          )}
+        </Flex.Box>
+      )}
       <div
         className={CSS.BE(B, "lines")}
         onClickCapture={(e: MouseEvent) => {
@@ -430,6 +467,7 @@ const Loaded = ({ root, value, onChange, sizes }: LoadedProps): ReactElement => 
         <LineContext
           value={{
             pick,
+            preview,
             highlight: searching && isPlain(term) ? term : undefined,
           }}
         >
@@ -445,47 +483,49 @@ const Loaded = ({ root, value, onChange, sizes }: LoadedProps): ReactElement => 
               else tree.toggle(clicked);
             }}
             itemHeight={LINE_HEIGHT}
-            emptyContent={NO_LINES}
+            emptyContent={preview && !searching ? NOTHING_SELECTED : NO_MATCH}
             aria-label="Channels"
           >
             {lineItem}
           </Tree.Tree>
         </LineContext>
       </div>
-      <Flex.Box x align="center" justify="between" className={CSS.BE(B, "foot")}>
-        {value.length === 0 ? (
-          <Text.Text level="small" color={9}>
-            Nothing selected
-          </Text.Text>
-        ) : (
-          <Button.Button
-            variant="text"
-            size="small"
-            gap="small"
-            tooltip="Clear selection"
-            onClick={() => {
-              onChange([]);
-              setOnly(null);
-            }}
-          >
-            {value.length.toLocaleString()} selected
-            <Icon.Close />
-          </Button.Button>
-        )}
-        {(value.length > 0 || only != null) && (
-          <Button.Button
-            variant="text"
-            size="small"
-            textColor={9}
-            onClick={() => {
-              setClosed([]);
-              setOnly(only == null ? selected : null);
-            }}
-          >
-            {only == null ? "Show selected" : "Show all"}
-          </Button.Button>
-        )}
-      </Flex.Box>
+      {!preview && (
+        <Flex.Box x align="center" justify="between" className={CSS.BE(B, "foot")}>
+          {value.length === 0 ? (
+            <Text.Text level="small" color={9}>
+              Nothing selected
+            </Text.Text>
+          ) : (
+            <Button.Button
+              variant="text"
+              size="small"
+              gap="small"
+              tooltip="Clear selection"
+              onClick={() => {
+                onChange([]);
+                setOnly(null);
+              }}
+            >
+              {value.length.toLocaleString()} selected
+              <Icon.Close />
+            </Button.Button>
+          )}
+          {(value.length > 0 || only != null) && (
+            <Button.Button
+              variant="text"
+              size="small"
+              textColor={9}
+              onClick={() => {
+                setClosed([]);
+                setOnly(only == null ? selected : null);
+              }}
+            >
+              {only == null ? "Show selected" : "Show all"}
+            </Button.Button>
+          )}
+        </Flex.Box>
+      )}
     </Flex.Box>
   );
 };
