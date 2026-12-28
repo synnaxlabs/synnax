@@ -479,13 +479,28 @@ describe("PlayVideo", () => {
   });
 
   describe("play", () => {
+    // Holds the clock of the player, so that only pollPlay moves it. On a real clock, a
+    // late animation frame skips to the newest picture that is due.
+    const holdClock = (): void =>
+      void vi.useFakeTimers({ toFake: ["requestAnimationFrame", "performance"] });
+
+    // Polls the value, and moves the held clock by the time of one picture before each.
+    const pollPlay = <T>(value: () => T) =>
+      expect.poll(() => {
+        vi.advanceTimersByTime(FRAME.milliseconds);
+        return value();
+      });
+
+    afterEach(() => vi.useRealTimers());
+
     it("should play each picture at its time, and pause at the end", async () => {
       await record();
       await goTo(2);
       const seen = watch();
+      holdClock();
       const start = performance.now();
       player.play();
-      await expect.poll(() => player.playing).toBe(false);
+      await pollPlay(() => player.playing).toBe(false);
       expect(seen).toEqual([2, 3, 4, 5, 6, 7]);
       expect(performance.now() - start).toBeGreaterThan(450);
       expect(player.position).toEqual(at(7));
@@ -496,8 +511,9 @@ describe("PlayVideo", () => {
       await load();
       await goTo(28);
       const seen = watch();
+      holdClock();
       player.play();
-      await expect.poll(() => player.playing).toBe(false);
+      await pollPlay(() => player.playing).toBe(false);
       expect(seen).toEqual([28, 29, 30, 31]);
       expect(color()).toBe("blue");
     });
@@ -526,8 +542,9 @@ describe("PlayVideo", () => {
       await sleep.sleep(TimeSpan.milliseconds(200));
       expect(shown()).toBe(paused);
       const seen = watch();
+      holdClock();
       player.play();
-      await expect.poll(shown).toBeGreaterThan(paused + 2);
+      await pollPlay(shown).toBeGreaterThan(paused + 2);
       expect(seen.slice(0, 2)).toEqual([paused, paused + 1]);
     });
 
@@ -573,8 +590,9 @@ describe("PlayVideo", () => {
       await load();
       await goTo(6);
       const seen = watch();
+      holdClock();
       player.play();
-      await expect.poll(() => player.playing).toBe(false);
+      await pollPlay(() => player.playing).toBe(false);
       expect(seen).toEqual([6, 7, ...Array.from({ length: 8 }, (_, i) => 20_000 + i)]);
     });
 
@@ -585,8 +603,9 @@ describe("PlayVideo", () => {
       await load();
       await goTo(6);
       const seen = watch();
+      holdClock();
       player.play();
-      await expect.poll(() => player.playing).toBe(false);
+      await pollPlay(() => player.playing).toBe(false);
       expect(seen).toEqual([6, 7, 22, 23, 24, 25]);
     });
 
@@ -627,13 +646,18 @@ describe("PlayVideo", () => {
       await load();
       player.pauseAt(start);
       const seen = watch();
+      const decode = vi.spyOn(VideoDecoder.prototype, "decode");
+      onTestFinished(() => decode.mockRestore());
+      holdClock();
       player.play();
-      await expect.poll(() => seen.length).toBeGreaterThan(1);
+      await pollPlay(() => seen.length).toBeGreaterThan(1);
       core.advance(TimeSpan.seconds(1));
       camera.extend(film());
+      // The player returns to live when it shows the last picture before it reads more.
+      await expect.poll(() => decode.mock.calls.length).toBeGreaterThan(film().length);
       const first = Number(START.span(start).valueOf()) / 1e8;
       // The decoder can hold the last picture until it gets the next sample.
-      await expect.poll(() => seen.at(-1)).toBeGreaterThan(first + 13);
+      await pollPlay(() => seen.at(-1)).toBeGreaterThan(first + 13);
       expect(seen).toEqual(seen.map((_, i) => first + 1 + i));
     });
 
@@ -652,8 +676,9 @@ describe("PlayVideo", () => {
       onTestFinished(() => void vi.unstubAllGlobals());
       player.pauseAt(start);
       const seen = watch();
+      holdClock();
       player.play();
-      await expect.poll(() => player.position).toBeNull();
+      await pollPlay(() => player.position).toBeNull();
       expect(seen[0]).toBe(Number(START.span(start).valueOf()) / 1e8 + 1);
     });
 
