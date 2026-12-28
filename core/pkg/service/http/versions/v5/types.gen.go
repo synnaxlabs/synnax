@@ -154,6 +154,7 @@ type ReadConfig struct {
 	// NaNFillEnabled is true when a float field that is missing or fails to convert is
 	// written as NaN. When false, the task skips every field of the response that
 	// writes a stored channel, or only the field when it writes a virtual channel.
+	// Fields that different multiplexor values select skip separately.
 	NaNFillEnabled bool `json:"nan_fill_enabled" msgpack:"nan_fill_enabled"`
 }
 

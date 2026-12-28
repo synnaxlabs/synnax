@@ -87,7 +87,8 @@ struct ReadConfig : public ::synnax::task::PersistConfig {
     /// @brief nan_fill_enabled is true when a float field that is missing or fails to
     /// convert is written as NaN. When false, the task skips every field of the
     /// response that writes a stored channel, or only the field when it writes a
-    /// virtual channel.
+    /// virtual channel. Fields that different multiplexor values select skip
+    /// separately.
     bool nan_fill_enabled = false;
 
     static ReadConfig parse(x::json::Parser parser);
