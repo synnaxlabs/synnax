@@ -242,8 +242,7 @@ func restartFromCore() error {
 }
 
 // requestRestart asks the Core for a restart, and waits until it serves again. It
-// writes
-// each step of the start to w.
+// writes each step of the start to w.
 func requestRestart(ctx context.Context, w io.Writer) error {
 	return launch.RequestRestart(ctx, w, core().RequestRestart, launchConfig())
 }
