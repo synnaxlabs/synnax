@@ -7,10 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type icd, type Synnax, ValidationError } from "@synnaxlabs/client";
+import {
+  channel,
+  type icd,
+  type scale,
+  type Synnax,
+  ValidationError,
+} from "@synnaxlabs/client";
 import { DataType } from "@synnaxlabs/x";
 
-import { bindingDataType, converts, defaultDataType } from "@/platform/icd/dataType";
+import {
+  bindingDataType,
+  converts,
+  defaultDataType,
+  takesScale,
+} from "@/platform/icd/dataType";
 import { kindOf } from "@/platform/icd/inferred";
 import {
   type Field,
@@ -149,11 +160,14 @@ const planMessage = (
       field: f.key,
       channel: 0,
     };
+    // An edit of the ICD can leave a scale on a field that no longer holds numbers.
+    const through = takesScale(f) ? binding.scale : undefined;
     const stored = planner.retrieve(held[storedKey(f)] ?? 0);
     const free = stored != null && !own.has(stored.key) && !written.has(stored.key);
     return {
       f,
       binding,
+      through,
       ch: planner.retrieve(binding.channel),
       stored: free ? stored : null,
     };
@@ -165,29 +179,33 @@ const planMessage = (
   // fixed-density field that needs a new channel. Else it streams them.
   const stores =
     time != null ||
-    current.some(({ f, binding, ch, stored }) => {
+    current.some(({ f, binding, through, ch, stored }) => {
       const reused = binding.channel === 0 ? stored : ch;
       if (reused != null && !reused.virtual) return true;
-      if (reused != null && converts(f, reused.dataType.toString())) return false;
-      return !new DataType(defaultDataType(f)).isVariable;
+      if (reused != null && converts(f, reused.dataType.toString(), through))
+        return false;
+      return !new DataType(defaultDataType(f, through)).isVariable;
     });
   // An edit of the field's kind since the last deploy, or a streamed field that the
   // message now stores, needs a new channel.
-  const suits = (f: Field, ch: channel.Channel | null): boolean =>
-    ch != null && converts(f, ch.dataType.toString()) && !(stores && ch.virtual);
-  const planned = current.map(({ f, binding, ch, stored }): MessageField => {
-    const { dataType: named, ...unTyped } = binding;
+  const suits = (f: Field, ch: channel.Channel | null, through?: scale.Key): boolean =>
+    ch != null &&
+    converts(f, ch.dataType.toString(), through) &&
+    !(stores && ch.virtual);
+  const planned = current.map(({ f, binding, through, ch, stored }): MessageField => {
+    const { dataType: named, scale: _, ...rest } = binding;
+    const unTyped = through == null ? rest : { ...rest, scale: through };
     const dataType =
-      named != null && named !== "" && converts(f, named) ? named : undefined;
-    const keeps = suits(f, ch);
-    if (!suits(f, stored) && !(keeps && held[storedKey(f)] === ch?.key))
+      named != null && named !== "" && converts(f, named, through) ? named : undefined;
+    const keeps = suits(f, ch, through);
+    if (!suits(f, stored, through) && !(keeps && held[storedKey(f)] === ch?.key))
       delete held[storedKey(f)];
     const name = channel.escapeInvalidName(f.name);
     return {
       key: f.key,
       pointer: storedKey(f),
       name: `${clashes.has(name) ? kindPrefix : prefix}_${name}`,
-      dataType: bindingDataType({ dataType }, f),
+      dataType: bindingDataType({ dataType, scale: through }, f),
       channel: keeps ? binding.channel : 0,
       replaces: keeps || ch == null ? 0 : ch.key,
       binding: dataType == null ? unTyped : { ...unTyped, dataType },

@@ -15,6 +15,7 @@ import * as z from "zod";
 import { channel } from "@/channel";
 import { icd } from "@/icd";
 import { mqttBroker } from "@/mqtt/broker";
+import { scale } from "@/scale";
 import { task } from "@/task";
 
 export const SPARKPLUG_DATA_TYPES = [
@@ -239,6 +240,11 @@ const sparkplugReadEntryZSchema = baseReadEntryZ.extend({
   name: z.string().default(""),
   /** dataType is the data type of the channel. */
   dataType: z.string().default("float64"),
+  /**
+   * scale is the key of the scale that turns the reading into the value of the channel,
+   * if any.
+   */
+  scale: zod.nullToUndefined(scale.keyZ),
 });
 type SparkplugReadEntryZSchema = typeof sparkplugReadEntryZSchema;
 export interface SparkplugReadEntryZ extends SparkplugReadEntryZSchema {}

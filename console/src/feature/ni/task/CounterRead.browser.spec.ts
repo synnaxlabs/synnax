@@ -9,7 +9,7 @@
 
 import { ni, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { caseconv, id } from "@synnaxlabs/x";
+import { caseconv, type closedBounds, id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -20,6 +20,7 @@ import {
   createNIDevice,
   renderNITaskForm,
 } from "@/feature/ni/task/testutil";
+import { awaitScaleOf, clickNewScale } from "@/platform/scale/testutil";
 import {
   clickDeploy,
   createWithHook,
@@ -89,7 +90,7 @@ describe("CounterRead", () => {
       ["ci_edge_count", "Count direction"],
       ["ci_period", "Measurement method"],
       ["ci_pulse_width", "Starting edge"],
-      ["ci_semi_period", "Scaled units"],
+      ["ci_semi_period", "Units"],
       ["ci_two_edge_sep", "Edge 1"],
       ["ci_velocity_linear", "Distance / pulse"],
       ["ci_velocity_angular", "Pulses / rev"],
@@ -115,19 +116,43 @@ describe("CounterRead", () => {
     }
   });
 
-  it("should hide the scale section for unscaled channel types", async () => {
-    await renderCounterRead(
-      createConfig([
-        createChannel("ci_edge_count", 0, { name: "chan_unscaled" }),
-        createChannel("ci_frequency", 1, { name: "chan_scaled" }),
-      ]),
-    );
-    fireEvent.click(await screen.findByText("chan_scaled"));
-    await waitFor(() => expect(screen.getByText("Custom scaling")).toBeTruthy());
-    fireEvent.click(screen.getByText("chan_unscaled"));
-    await waitFor(() => expect(screen.getByText("Count direction")).toBeTruthy());
-    expect(screen.queryByText("Custom scaling")).toBeNull();
-  });
+  it.each<
+    [
+      NI.Task.CIChannelType,
+      Partial<NI.Task.CIChannel>,
+      string,
+      closedBounds.ClosedBounds,
+    ]
+  >([
+    [
+      "ci_frequency",
+      { units: "Ticks", range: { lower: 2, upper: 50 } },
+      "ticks",
+      { lower: 2, upper: 50 },
+    ],
+    [
+      "ci_velocity_angular",
+      { units: "Degrees/s", range: { lower: 0, upper: 90 } },
+      "°/s",
+      { lower: 0, upper: 90 },
+    ],
+    // The range of a duty cycle is the frequency of the signal.
+    ["ci_duty_cycle", {}, "", { lower: 0, upper: 1 }],
+    ["ci_edge_count", {}, "", { lower: 0, upper: 10 }],
+  ])(
+    "should start a new scale of a %s channel",
+    async (type, overrides, unit, preScaled) => {
+      const { draft } = await renderCounterRead(
+        createConfig([createChannel(type, 0, { ...overrides, name: "chan" })]),
+      );
+      fireEvent.click(await findChannelListItem("chan"));
+      await clickNewScale();
+      const s = await awaitScaleOf(client, draft.key);
+      expect(s.name).toMatch(/^chan/);
+      expect(s.inputUnit).toBe(unit);
+      expect(s.curve).toMatchObject({ type: "map", preScaled });
+    },
+  );
 
   it("should reveal the measurement time field for two-counter high-frequency measurement", async () => {
     await renderCounterRead(
@@ -197,15 +222,6 @@ describe("CounterRead", () => {
     await selectFromDropdown("Frequency", "Edge count");
     await waitFor(() => expect(screen.getByText("Count direction")).toBeTruthy());
     expect(screen.queryByText("Measurement method")).toBeNull();
-  });
-
-  it("should drop the scale section on a swap to an unscaled type and restore it", async () => {
-    await renderCounterRead(createConfig([createChannel("ci_frequency", 0)]));
-    await screen.findByText("Custom scaling");
-    await selectFromDropdown("Frequency", "Edge count");
-    await waitFor(() => expect(screen.queryByText("Custom scaling")).toBeNull());
-    await selectFromDropdown("Edge count", "Frequency");
-    await screen.findByText("Custom scaling");
   });
 
   it("should create counter channels and update the device", async () => {

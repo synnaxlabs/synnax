@@ -186,6 +186,7 @@ colortestutil
 colorv
 configdc
 configlegacy
+configmarker
 confluencetestutil
 controllerpb
 copyrightignore
@@ -497,6 +498,7 @@ labelversions
 labjack
 labjackdevice
 labjackdeviceversions
+labjackv
 lastexitcode
 launchpadcontent
 legacydevice
@@ -807,6 +809,7 @@ sarif
 satteri
 sayf
 scalepb
+scaletestutil
 schem
 schemadiff
 schematicv

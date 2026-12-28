@@ -1495,6 +1495,20 @@ public:
         cast_and_apply_numeric_op(rhs, Divide());
     }
 
+    /// @brief returns the samples of the series, to change in place. A shallow copy of
+    /// the series keeps its samples. The next write to the series invalidates the span.
+    /// @throws std::runtime_error if T is not the C++ type of a sample of the series.
+    template<typename T>
+    [[nodiscard]] std::span<T> samples_inplace() const {
+        if (const auto dt = DataType::infer<T>(); this->data_type() != dt)
+            throw std::runtime_error(
+                "cannot change the samples of a " + this->data_type().name() +
+                " series as " + dt.name()
+            );
+        this->ensure_exclusive();
+        return {reinterpret_cast<T *>(this->buffer.get()), this->size()};
+    }
+
     /// @brief replaces each value v with f(v). f takes and returns a double, and the
     /// result is cast back to the data type of the series.
     /// @throws std::runtime_error if the data type of the series is not numeric.
@@ -1544,27 +1558,18 @@ public:
     }
 
     /// @brief Series-Series division operator. Returns a new Series.
-    /// @throws std::runtime_error if series lengths or types don't match.
+    /// @throws std::runtime_error if series lengths or types don't match, or if an
+    /// element of other is zero in an integer series.
     Series operator/(const Series &other) const {
-        return apply_binary_op(other, [](auto a, auto b) {
-            if constexpr (std::is_integral_v<decltype(a)>)
-                return wrapping_div(a, b);
-            else
-                return a / b;
-        });
+        return apply_binary_op(other, Divide());
     }
 
     /// @brief Series-Series modulo operator. Returns a new Series.
     /// Uses % for integer types, std::fmod for floating-point types.
-    /// @throws std::runtime_error if series lengths or types don't match.
+    /// @throws std::runtime_error if series lengths or types don't match, or if an
+    /// element of other is zero in an integer series.
     Series operator%(const Series &other) const {
-        return apply_binary_op(other, [](auto a, auto b) {
-            if constexpr (std::is_integral_v<decltype(a)>) {
-                return wrapping_mod(a, b);
-            } else {
-                return std::fmod(a, b);
-            }
-        });
+        return apply_binary_op(other, Modulo());
     }
 
     /// @brief Series + scalar operator. Returns a new Series.

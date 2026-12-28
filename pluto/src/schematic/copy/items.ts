@@ -22,7 +22,7 @@ export interface Items {
 /** SelectionParams tell a copy what a person selects, and where it draws. */
 export interface SelectionParams {
   /** selected holds the keys of the selection, read when a copy starts. */
-  selected: RefObject<string[] | undefined>;
+  selected: RefObject<string[]>;
   /** onSelect takes the selection that a cut, a paste, or a duplicate leaves. */
   onSelect: (keys: string[]) => void;
   /** sizeOf returns the size a node draws at, or null before it has one. */
