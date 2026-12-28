@@ -16,6 +16,7 @@ import ssl
 import threading
 import weakref
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any, Self, overload, override
 
 from urllib3.exceptions import MaxRetryError, SSLError
@@ -255,6 +256,7 @@ class Synnax(framer.Client):
         clock_skew_threshold: TimeSpan = TimeSpan.SECOND,
         ca_cert: str | None = None,
         api_key: str = "",
+        _linked: "_Linked | None" = None,
     ):
         """Creates a new client. Each option comes from the argument, then from its
         SYNNAX_CLIENT_* environment variable, then from the default. When neither gives
@@ -324,15 +326,23 @@ class Synnax(framer.Client):
             instrumentation=instrumentation,
             registry=registry,
             replayable=replayable.allows,
+            linked=_linked,
         )
+        proof: auth.Proof | None
+        if _linked is not None:
+            # The linked Core must never get the login of the person on this one.
+            proof = None
+        elif opts.api_key:
+            proof = auth.APIKeyProof(key=opts.api_key)
+        else:
+            proof = auth.PasswordProof(username=opts.username, password=opts.password)
         auth_client = auth.Client(
             transport=transport.unary,
-            proof=(
-                auth.APIKeyProof(key=opts.api_key)
-                if opts.api_key
-                else auth.PasswordProof(username=opts.username, password=opts.password)
-            ),
+            proof=proof,
+            load_token=None if _linked is None else _linked.client.auth.live_token,
         )
+        transport.use(auth_client.middleware())
+        transport.use_async(auth_client.async_middleware())
         try:
             auth_client.authenticate()
         except Unreachable as e:
@@ -348,8 +358,6 @@ class Synnax(framer.Client):
                     target=e.target, message=DESKTOP_NOT_RUNNING_MSG
                 ) from e
             raise
-        transport.use(auth_client.middleware())
-        transport.use_async(auth_client.async_middleware())
         connectivity = connection.Checker(
             client=transport.unary_no_retry,
             client_version=VERSION,
@@ -374,10 +382,11 @@ class Synnax(framer.Client):
             "keep_alive_timeout": keep_alive_timeout,
             "max_retries": max_retries,
             "clock_skew_threshold": clock_skew_threshold,
+            "_linked": _linked,
         }
         self._registry = registry
         self._transport = transport
-        self.auth = auth_client
+        self.auth: auth.Client = auth_client
         self.connectivity = connectivity
         self._build_lock = threading.RLock()
         self._instrumentation = instrumentation
@@ -491,9 +500,15 @@ class Synnax(framer.Client):
         return kafka_.Client(client=self._transport.unary)
 
     @_Lazy
-    def links(self) -> link.Client:
+    def links(self) -> "link.Client[Synnax]":
         """The client of the links from the Core to other Cores."""
-        return link.Client(client=self._transport.unary)
+        return link.Client(client=self._transport.unary, connect=self._connect_link)
+
+    def _connect_link(self, key: link.Key) -> "Synnax":
+        return Synnax(
+            **{**self._arguments, "_linked": _Linked(client=self, key=key)},
+            instrumentation=self._instrumentation,
+        )
 
     @_Lazy
     def mqtt(self) -> mqtt_.Client:
@@ -710,6 +725,15 @@ class Synnax(framer.Client):
             self.auth.log_out()
         except (Unreachable, Timeout):
             pass
+        linked: _Linked | None = self._arguments["_linked"]
+        if linked is not None and linked.is_copy:
+            linked.client.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
 
 
 class _Unconnected(Synnax):
@@ -746,6 +770,20 @@ class _Unconnected(Synnax):
         Synnax.close(self)
 
 
+@dataclass(frozen=True)
+class _Linked:
+    """How a client reaches a Core through a link of another client."""
+
+    client: Synnax
+    key: link.Key
+    # Whether client came from the same pickle, so nobody else can close it.
+    is_copy: bool = False
+
+    @override
+    def __reduce__(self) -> tuple[Any, ...]:
+        return _Linked, (self.client, self.key, True)
+
+
 def _configure_transport(
     *,
     opts: Options,
@@ -757,8 +795,12 @@ def _configure_transport(
     registry: Registry,
     instrumentation: Instrumentation,
     replayable: Callable[[str, dict[str, str] | None], bool],
+    linked: _Linked | None,
 ) -> Transport:
     return Transport(
+        root="/api/v1/"
+        if linked is None
+        else linked.client._transport.linked_root(linked.key),
         instrumentation=instrumentation,
         registry=registry,
         url=URL(host=opts.host, port=opts.port),

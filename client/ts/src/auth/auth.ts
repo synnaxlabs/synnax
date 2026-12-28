@@ -12,6 +12,7 @@ import {
   type Middleware,
   type Next,
   type UnaryClient,
+  Unreachable,
   viaTLSProxy,
 } from "@synnaxlabs/freighter";
 import { errors, url, zod } from "@synnaxlabs/x";
@@ -299,6 +300,11 @@ export interface Authority {
   loadAPIKey?: () => Promise<string>;
   /** The token of an earlier login to resume. */
   token?: string;
+  /**
+   * Loads the token to resume on each login, in place of every other proof, for a
+   * client that shares the session of another one. See {@link Client.liveToken}.
+   */
+  loadToken?: () => Promise<string>;
   /** Whether the Core keeps the token in a cookie the client never sees. */
   cookie?: boolean;
   /** Whether the session outlives the client, so closing the client leaves it open. */
@@ -335,6 +341,7 @@ export class Client {
   private oidcCredentials?: OIDCCredentials;
   private loadAPIKey?: () => Promise<string>;
   private resumeToken?: string;
+  private readonly loadToken?: () => Promise<string>;
   private readonly cookie: boolean;
   private readonly persistent: boolean;
   private readonly observer: Observer;
@@ -359,6 +366,7 @@ export class Client {
     this.oidcCredentials = authority.oidc == null ? undefined : { ...authority.oidc };
     this.loadAPIKey = authority.loadAPIKey;
     this.resumeToken = authority.token;
+    this.loadToken = authority.loadToken;
     this.cookie = authority.cookie ?? false;
     this.persistent = authority.persistent ?? false;
     this.observer = observer;
@@ -483,6 +491,16 @@ export class Client {
   }
 
   /**
+   * Checks the session and logs in again when it ended.
+   * @returns a token that the Core takes now, or an empty string for a cookie session.
+   * @throws {AuthError} when the client cannot log in again.
+   */
+  async liveToken(): Promise<string> {
+    await this.renew();
+    return this.token ?? "";
+  }
+
+  /**
    * Gives the API key that the client logged in with a new secret. The session stays
    * open, and later logins use the new token. The old token logs in until the new
    * token does. The key lasts as long as it did before, at most the Core's lifetime
@@ -511,11 +529,14 @@ export class Client {
   /**
    * Ends the client's own session and forgets it and the credentials, so later requests
    * fail until new credentials are set. Waits for a login in flight, then ends its
-   * session too. A session the Core already ended counts as logged out.
+   * session too. A session the Core already ended counts as logged out. A client of a
+   * linked Core ends no session, and logs in again on its next request.
    * @throws {Error} when the Core cannot be reached or rejects the delete for another
    * reason.
    */
   async logOut(): Promise<void> {
+    // the session belongs to the client that opened the link
+    if (this.loadToken != null) return await this.release();
     // a login still in flight would open a session this logout never ends
     if (!this.authState.authenticated) await this.authenticating;
     const { authState } = this;
@@ -620,16 +641,10 @@ export class Client {
         state = { authenticated: true, token: res.token, session: res.session };
         u = res.user;
         owned = res.session.key;
-      } else if (this.resumeToken != null || this.cookie) {
+      } else if (this.loadToken != null || this.resumeToken != null || this.cookie) {
         // a cookie session has no token; the browser attaches the cookie
-        const token = this.resumeToken ?? "";
-        const res = await this.sendAs(
-          token,
-          SESSION_RENEW_ENDPOINT,
-          undefined,
-          z.void(),
-          renewResZ,
-        );
+        const token = (await this.loadToken?.()) ?? this.resumeToken ?? "";
+        const res = await this.resume(token);
         state = { authenticated: true, token, session: res.session };
         u = res.user;
         // the token a spent code left names the session this client opened
@@ -663,6 +678,21 @@ export class Client {
         this.observer.onFailure?.(parsed);
       }
       return parsed;
+    }
+  }
+
+  private async resume(token: string): Promise<z.output<typeof renewResZ>> {
+    const renew = async () =>
+      await this.sendAs(token, SESSION_RENEW_ENDPOINT, undefined, z.void(), renewResZ);
+    try {
+      return await renew();
+    } catch (err) {
+      // The token works on the Core that passes the calls on. That Core opens a new
+      // session on the linked Core after the linked Core refused the last one.
+      const parsed = errors.fromUnknown(err);
+      if (this.loadToken != null && RETRY_ON.some((e) => e.matches(parsed)))
+        return await renew();
+      throw parsed;
     }
   }
 
@@ -720,6 +750,17 @@ export class Client {
           const ended = new SessionEndedError(parsed.message, { cause: parsed });
           if (generation === this.generation) this.observer.onFailure?.(ended);
           throw ended;
+        }
+        // A Core that passes a stream on refuses it before the socket opens, and the
+        // runtime hides the reason. A call logs in again, or throws the reason.
+        if (
+          this.loadToken != null &&
+          reqCtx.protocol === "websocket" &&
+          Unreachable.matches(parsed) &&
+          retries === 0
+        ) {
+          await this.renew();
+          return await attempt(reqCtx, next, retries + 1);
         }
         if (!cookieLost && !RETRY_ON.some((e) => e.matches(parsed))) throw parsed;
         if (retries < MAX_RETRIES) {

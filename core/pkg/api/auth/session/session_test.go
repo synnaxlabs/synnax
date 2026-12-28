@@ -483,6 +483,43 @@ var _ = Describe("Sessions", func() {
 			Expect(authSvc.Authenticate(ctx, bobToken)).Error().
 				To(MatchError(auth.ErrInvalidToken))
 		})
+		Describe("In a narrowed session", func() {
+			open := func(ctx SpecContext) session.CreateResponse {
+				GinkgoHelper()
+				return MustSucceed(apiSvc.Create(requestCtx(ctx), session.CreateRequest{
+					Proof: passwordProof(creds.Username, creds.Password),
+					Scope: &auth.Scope{
+						Name: "Alice, through Core B",
+						Permissions: []auth.Permission{{
+							Types:   []resource.Type{resource.TypeUser},
+							Actions: access.AllActions,
+						}},
+					},
+				}))
+			}
+			It("Should end itself", func(ctx SpecContext) {
+				narrowed := open(ctx)
+				MustSucceed(deleteSessions(
+					authed(ctx, narrowed.Token),
+					session.DeleteRequest{
+						Keys: []auth.SessionKey{narrowed.Session.Key},
+					},
+				))
+				Expect(authSvc.Authenticate(ctx, narrowed.Token)).Error().
+					To(MatchError(auth.ErrInvalidToken))
+			})
+			It("Should end no other session of its user", func(ctx SpecContext) {
+				narrowed, other := open(ctx), open(ctx)
+				Expect(deleteSessions(
+					authed(ctx, narrowed.Token),
+					session.DeleteRequest{Keys: []auth.SessionKey{
+						narrowed.Session.Key, other.Session.Key,
+					}},
+				)).Error().To(MatchError(access.ErrDenied))
+				MustSucceed(authSvc.Authenticate(ctx, narrowed.Token))
+				MustSucceed(authSvc.Authenticate(ctx, other.Token))
+			})
+		})
 		It("Should ignore unknown keys", func(ctx SpecContext) {
 			Expect(deleteSessions(
 				authed(ctx, bobToken),

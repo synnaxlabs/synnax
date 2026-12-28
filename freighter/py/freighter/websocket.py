@@ -18,13 +18,14 @@ from collections.abc import Buffer, Callable, MutableMapping
 from contextlib import ExitStack
 from typing import Any, Literal, Self, override
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from websockets.asyncio.client import ClientConnection as AsyncClientConnection, connect
 from websockets.client import ClientProtocol
 from websockets.exceptions import (
     ConnectionClosed,
     ConnectionClosedError as ConnectionClosedError,
     ConnectionClosedOK,
+    InvalidStatus,
 )
 from websockets.sync.client import (
     ClientConnection as SyncClientProtocol,
@@ -133,6 +134,17 @@ def _decode_close_exception(
     # A close without an error is a clean close.
     exc = registry.decode(exc_pld)
     return EOF() if exc is None else exc
+
+
+def _decode_refusal(registry: Registry, refused: InvalidStatus) -> Exception:
+    """Returns the error in the answer of a server that refused the upgrade, or refused
+    itself when the answer holds none, such as that of a proxy."""
+    try:
+        payload = ExceptionPayload.model_validate_json(bytes(refused.response.body))
+    except ValidationError:
+        return refused
+    exc = registry.decode(payload)
+    return refused if exc is None else exc
 
 
 class Message[P: BaseModel](BaseModel):
@@ -786,14 +798,17 @@ class AsyncWebsocketClient(_Base, AsyncMiddlewareCollector, AsyncStreamClient):
 
         async def finalizer(ctx: Context) -> Context:
             out_ctx = Context(protocol="websocket", target=target, role="client")
-            ws = await connect(
-                self._url(target),
-                additional_headers=self.additional_headers(ctx.params),
-                max_size=self._max_message_size,
-                ssl=self._ssl_context,
-                proxy=self._proxy,
-                **self._kwargs,
-            )
+            try:
+                ws = await connect(
+                    self._url(target),
+                    additional_headers=self.additional_headers(ctx.params),
+                    max_size=self._max_message_size,
+                    ssl=self._ssl_context,
+                    proxy=self._proxy,
+                    **self._kwargs,
+                )
+            except InvalidStatus as e:
+                raise _decode_refusal(self._registry, e) from e
             socket = AsyncWebsocketStream[RQ, RS](
                 encoder=self._encoder,
                 registry=self._registry,
@@ -850,14 +865,17 @@ class WebsocketClient(_Base, MiddlewareCollector, StreamClient):
                 create_connection=_SyncConnection,
                 **self._kwargs,
             )
-            socket = SyncWebsocketStream[RQ, RS](
-                encoder=self._encoder,
-                registry=self._registry,
-                connector=connector,
-                res_t=res_t,
-                liveness=self._liveness(target),
-                receive_limit=self._receive_limit,
-            )
+            try:
+                socket = SyncWebsocketStream[RQ, RS](
+                    encoder=self._encoder,
+                    registry=self._registry,
+                    connector=connector,
+                    res_t=res_t,
+                    liveness=self._liveness(target),
+                    receive_limit=self._receive_limit,
+                )
+            except InvalidStatus as e:
+                raise _decode_refusal(self._registry, e) from e
             socket.receive_open_ack()
             socket_container[0] = socket
             return out_ctx

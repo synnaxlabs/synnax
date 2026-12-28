@@ -2027,6 +2027,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("CleanupRule", resource.TypeCleanupRule),
 		Entry("Color", resource.TypeColor),
 		Entry("Commit", resource.TypeCommit),
+		Entry("CoreLink", resource.TypeCoreLink),
 		Entry("Enumeration", resource.TypeEnumeration),
 		Entry("EtherCATMaster", resource.TypeEtherCATMaster),
 		Entry("EtherCATSlave", resource.TypeEtherCATSlave),

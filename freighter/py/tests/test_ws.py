@@ -11,6 +11,7 @@ import asyncio
 import threading
 import time
 from collections.abc import Iterator
+from http import HTTPStatus
 from typing import Literal, override
 from uuid import uuid4
 
@@ -20,6 +21,7 @@ from websockets.asyncio.server import (
     ServerConnection as AsyncServerConnection,
     serve as async_serve,
 )
+from websockets.exceptions import InvalidStatus
 from websockets.protocol import State
 from websockets.sync.server import ServerConnection
 
@@ -224,6 +226,39 @@ class TestFailedOpen:
         with pytest.raises(RuntimeError):
             client.stream("/", Empty, Empty)
         assert closed.wait(2)
+
+
+class TestRefusedUpgrade:
+    """A server that refuses the upgrade itself, as a Core does for a linked Core."""
+
+    @pytest.fixture(params=[True, False], ids=["error", "no error"])
+    def refusal(self, request: pytest.FixtureRequest) -> tuple[str, type[Exception]]:
+        """The body of the refusal, and the exception that the client raises for it."""
+        if request.param:
+            return '{"type": "integration.error", "data": "7,busy"}', Error
+        return "<html>Bad gateway</html>", InvalidStatus
+
+    @pytest.mark.asyncio
+    async def test_refused(
+        self, host: str, refusal: tuple[str, type[Exception]]
+    ) -> None:
+        """Should raise the error of the server, or the refusal when it has none."""
+        body, expected = refusal
+        async with async_serve(
+            _ignore,
+            host,
+            0,
+            process_request=lambda ws, _: ws.respond(HTTPStatus.BAD_REQUEST, body),
+        ) as server:
+            url = URL(host=host, port=next(iter(server.sockets)).getsockname()[1])
+            with pytest.raises(expected):
+                await create_async_ws_client(url).stream("/", Empty, Empty)
+            with pytest.raises(expected):
+                await asyncio.to_thread(create_ws_client(url).stream, "/", Empty, Empty)
+
+
+async def _ignore(_: AsyncServerConnection) -> None:
+    """Handles no message."""
 
 
 class TestWithCodec:

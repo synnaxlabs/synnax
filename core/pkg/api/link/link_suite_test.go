@@ -71,6 +71,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		return svc.Core.NewWriter(tx).Rename(ctx, "Core B")
 	})).To(Succeed())
 	apiSvc = MustSucceed(apilink.NewService(apilink.ServiceConfig{
+		DB:     db,
+		Access: svc.RBAC,
 		Link:   svc.Link,
 		Status: svc.Status,
 	}))

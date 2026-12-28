@@ -463,6 +463,9 @@ type Transport struct {
 	// LinkConnect is the route over which another Core opens a link. The transport
 	// binds its handler, which needs the request itself.
 	LinkConnect freighter.Transport
+	// LinkPass is the route that passes calls on to the other Core of a link. The
+	// transport binds its handler, which needs the request itself.
+	LinkPass freighter.Transport
 
 	// GIT REMOTE
 	GitRemoteCreate freighter.UnaryServer[
@@ -1078,6 +1081,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.LinkDispatch,
 		t.LinkDelete,
 		t.LinkConnect,
+		t.LinkPass,
 
 		// GIT REMOTE
 		t.GitRemoteCreate,
@@ -1780,7 +1784,11 @@ func (l *Layer) BindTo(t Transport) {
 	// IMPORT/EXPORT
 	t.ImExImport.BindHandler(bind.WriteRights(l.binder, l.ImEx.Import))
 	bind.Retrieve(l.binder, t.ImExExport, l.ImEx.Export)
-	l.binder.RejectKeys(t.all()...)
+	// Only the Core that owns a route knows whether it takes a key, so a call that a
+	// link passes on keeps its key.
+	keyless := t
+	keyless.LinkPass = nil
+	l.binder.RejectKeys(keyless.all()...)
 }
 
 // all returns every server of t.
@@ -2177,6 +2185,8 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Link, err = link.NewService(link.ServiceConfig{
+		DB:     cfg.Distribution.DB,
+		Access: cfg.Service.RBAC,
 		Link:   cfg.Service.Link,
 		Status: cfg.Service.Status,
 	}); err != nil {

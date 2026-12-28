@@ -796,9 +796,11 @@ var _ = Describe("HTTP", func() {
 							"ws"+strings.TrimPrefix(srv.URL, "http")+path,
 							headers,
 						)
-						if res.StatusCode == http.StatusBadRequest {
+						if errors.Is(err, websocket.ErrBadHandshake) {
 							// A raw route answers like a unary one.
-							Expect(err).To(MatchError(websocket.ErrBadHandshake))
+							Expect(
+								res.StatusCode,
+							).To(Equal(http.StatusBadRequest), path)
 							var pld errors.Payload
 							Expect(json.Unmarshal(res.Body, &pld)).To(Succeed(), path)
 							return pld.Type
@@ -829,7 +831,10 @@ var _ = Describe("HTTP", func() {
 				Expect(patterns).ToNot(BeEmpty())
 				Expect(lo.Reject(patterns, func(pattern string, _ int) bool {
 					method, path, ok := strings.Cut(pattern, " ")
-					Expect(ok).To(BeTrue(), pattern)
+					if !ok {
+						// The route takes every method.
+						method, path = http.MethodPost, pattern
+					}
 					return refusal(method, path) == code
 				})).To(ConsistOf(open))
 			},

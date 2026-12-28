@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/core"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
@@ -30,7 +31,6 @@ import (
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
-	xtime "github.com/synnaxlabs/x/time"
 )
 
 func TestLink(t *testing.T) {
@@ -51,17 +51,43 @@ type services struct {
 	cfg     link.ServiceConfig
 }
 
-// openServices opens the services of a Core that has a name.
+// openServices opens the services of a Core that has a name. Its link service cannot
+// pass a call, because that alone reads the policies.
 func openServices(
 	ctx context.Context,
 	db *gorp.DB,
 	stat *status.Service,
 	racks *rack.Service,
 	sigs *signals.Provider,
-	clock xtime.Clock,
 	cfgs ...link.ServiceConfig,
+) services {
+	GinkgoHelper()
+	cfg := link.ServiceConfig{
+		DB:      db,
+		Status:  stat,
+		Access:  new(rbac.Service),
+		Signals: sigs,
+	}
+	for _, c := range cfgs {
+		cfg = cfg.Override(c)
+	}
+	return openServicesFor(
+		ctx,
+		MustOpen(user.OpenService(ctx, user.ServiceConfig{DB: db})),
+		racks,
+		cfg,
+	)
+}
+
+func openServicesFor(
+	ctx context.Context,
+	users *user.Service,
+	racks *rack.Service,
+	cfg link.ServiceConfig,
 ) (s services) {
 	GinkgoHelper()
+	db := cfg.DB
+	s.users = users
 	s.secrets = secrettestutil.OpenService(
 		ctx,
 		db,
@@ -74,11 +100,10 @@ func openServices(
 	s.certs = MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
 		DB:      db,
 		Secret:  s.secrets,
-		Status:  stat,
+		Status:  cfg.Status,
 		Rack:    racks.EmbeddedKey,
 		HostKey: 1,
 	}))
-	s.users = MustOpen(user.OpenService(ctx, user.ServiceConfig{DB: db}))
 	s.core = MustOpen(core.OpenService(ctx, core.ServiceConfig{
 		DB:      db,
 		Storage: DeferClose(storagetestutil.OpenLayer(ctx)).Layer,
@@ -87,17 +112,10 @@ func openServices(
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return s.core.NewWriter(tx).Rename(ctx, "Core B")
 	})).To(Succeed())
-	s.cfg = link.ServiceConfig{
-		DB:          db,
-		Core:        s.core,
-		Status:      stat,
-		Secret:      s.secrets,
-		Certificate: s.certs,
-		Rack:        racks.EmbeddedKey,
-		Signals:     sigs,
-		Clock:       clock,
-	}
-	s.link = MustOpen(link.OpenService(ctx, append(cfgs, s.cfg)...))
+	cfg.Core, cfg.Secret, cfg.Certificate = s.core, s.secrets, s.certs
+	cfg.User, cfg.Rack = users, racks.EmbeddedKey
+	s.cfg = cfg
+	s.link = MustOpen(link.OpenService(ctx, s.cfg))
 	return s
 }
 

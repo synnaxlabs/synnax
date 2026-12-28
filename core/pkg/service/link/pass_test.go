@@ -1,0 +1,776 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package link_test
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+	"uuid"
+
+	ws "github.com/gorilla/websocket"
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/freighter"
+	fhttptestutil "github.com/synnaxlabs/freighter/http/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/link"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/x/errors"
+	httptestutil "github.com/synnaxlabs/x/http/testutil"
+	"github.com/synnaxlabs/x/query"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// guestSessions are the sessions that a runningCore holds for people on another Core.
+type guestSessions struct {
+	sync.Mutex
+	byToken map[string]auth.Session
+	logins  int
+	// refusesKey is true for a Core that no longer takes the key of the other one.
+	refusesKey bool
+	// held gets a value for each login that waits until release closes.
+	held    chan struct{}
+	release chan struct{}
+}
+
+// holdLogins makes each login wait until the returned function is called.
+func (g *guestSessions) holdLogins() (release func()) {
+	g.Lock()
+	defer g.Unlock()
+	g.held, g.release = make(chan struct{}, 10), make(chan struct{})
+	release = sync.OnceFunc(func() { close(g.release) })
+	DeferCleanup(release)
+	return release
+}
+
+func (g *guestSessions) wait() {
+	g.Lock()
+	held, release := g.held, g.release
+	g.Unlock()
+	if held != nil {
+		held <- struct{}{}
+		<-release
+	}
+}
+
+func (g *guestSessions) refused() bool {
+	g.wait()
+	g.Lock()
+	defer g.Unlock()
+	return g.refusesKey
+}
+
+func (g *guestSessions) refuseKey() {
+	g.Lock()
+	defer g.Unlock()
+	g.refusesKey = true
+}
+
+func (g *guestSessions) open(scope auth.Scope) (auth.SessionKey, string) {
+	g.Lock()
+	defer g.Unlock()
+	g.logins++
+	s := auth.Session{Key: uuid.New(), Scope: &scope}
+	if g.byToken == nil {
+		g.byToken = make(map[string]auth.Session)
+	}
+	g.byToken["guest-"+s.Key.String()] = s
+	return s.Key, "guest-" + s.Key.String()
+}
+
+func (g *guestSessions) count() int {
+	g.Lock()
+	defer g.Unlock()
+	return g.logins
+}
+
+// scopes returns the scope of each open session.
+func (g *guestSessions) scopes() []auth.Scope {
+	g.Lock()
+	defer g.Unlock()
+	return lo.MapToSlice(g.byToken, func(_ string, s auth.Session) auth.Scope {
+		return *s.Scope
+	})
+}
+
+// end ends each open session, as an admin of the Core can.
+func (g *guestSessions) end() {
+	g.Lock()
+	defer g.Unlock()
+	clear(g.byToken)
+}
+
+func (g *guestSessions) of(r *http.Request) (auth.Session, bool) {
+	g.Lock()
+	defer g.Unlock()
+	s, ok := g.byToken[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
+	return s, ok
+}
+
+// bind adds the routes of c that need the session of a guest to mux.
+func (g *guestSessions) bind(c *runningCore, mux *http.ServeMux) {
+	serve := func(
+		handle func(http.ResponseWriter, *http.Request, auth.Session),
+	) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			defer GinkgoRecover()
+			s, ok := g.of(r)
+			if !ok {
+				c.refuse(w, auth.ErrInvalidToken)
+				return
+			}
+			handle(w, r, s)
+		}
+	}
+	mux.HandleFunc("POST /api/v1/auth/session/renew", serve(
+		func(w http.ResponseWriter, _ *http.Request, s auth.Session) {
+			c.respond(w, http.StatusOK, map[string]any{"session": s})
+		},
+	))
+	deleteGuest := serve(
+		func(w http.ResponseWriter, r *http.Request, s auth.Session) {
+			var req struct {
+				Keys []auth.SessionKey `json:"keys"`
+			}
+			Expect(json.Codec.DecodeStream(r.Body, &req)).To(Succeed())
+			Expect(req.Keys).To(Equal([]auth.SessionKey{s.Key}))
+			g.Lock()
+			delete(g.byToken, "guest-"+s.Key.String())
+			g.Unlock()
+			c.respond(w, http.StatusOK, struct{}{})
+		},
+	)
+	mux.HandleFunc("POST /api/v1/auth/session/delete",
+		func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") != "Bearer "+*c.token.Load() {
+				deleteGuest(w, r)
+				return
+			}
+			c.token.Store(new("none"))
+			c.respond(w, http.StatusOK, struct{}{})
+		})
+	mux.HandleFunc("/api/v1/", serve(
+		func(w http.ResponseWriter, r *http.Request, _ auth.Session) { c.api(w, r) },
+	))
+}
+
+var _ = Describe("Pass", func() {
+	const login = "sys_of-alice"
+	var (
+		a, b  *runningCore
+		key   link.Key
+		alice user.User
+		// session is the session of Alice on Core B, which end ends.
+		session auth.Session
+		end     context.CancelCauseFunc
+		address string
+	)
+	echo := func(w http.ResponseWriter, r *http.Request) {
+		GinkgoHelper()
+		defer GinkgoRecover()
+		MustSucceed(w.Write(MustSucceed(httputil.DumpRequest(r, true))))
+	}
+	grant := func(ctx context.Context, action access.Action, on ...resource.ID) {
+		GinkgoHelper()
+		MustSucceed(rbactestutil.Grant(
+			ctx, b.db, b.access, b.users, alice.Key, []access.Action{action}, on...,
+		))
+	}
+	BeforeEach(func(ctx SpecContext) {
+		a, b = openCore(ctx, "Core A"), openCore(ctx, "Core B")
+		a.api = echo
+		alice = MustSucceed(rbactestutil.CreateUser(
+			ctx, b.db, b.access, b.users, user.User{Name: "Alice"},
+		))
+		session = auth.Session{Key: uuid.New(), Subject: alice.ResourceID()}
+		var alive context.Context
+		alive, end = context.WithCancelCause(context.Background())
+		DeferCleanup(func() { end(nil) })
+		srv := httptest.NewServer(http.HandlerFunc(
+			func(w http.ResponseWriter, r *http.Request) {
+				ctx, cancel := context.WithCancelCause(r.Context())
+				defer cancel(nil)
+				defer context.AfterFunc(alive, func() {
+					cancel(context.Cause(alive))
+				})()
+				_, path, _ := strings.Cut(r.URL.EscapedPath(), "/pass/")
+				if err := b.link.Pass(w, r.WithContext(ctx), link.PassedCall{
+					Link: key, Path: path, Session: session,
+				}); err != nil {
+					b.refuse(w, err)
+				}
+			},
+		))
+		DeferCleanup(srv.Close)
+		address = srv.URL + "/pass/"
+		key = b.dial(ctx, a, "Core A", false)
+		b.keep()
+		Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+	})
+	newRequest := func(ctx context.Context, method, path, body string) *http.Request {
+		GinkgoHelper()
+		return MustSucceed(http.NewRequestWithContext(
+			ctx, method, address+path, strings.NewReader(body),
+		))
+	}
+	send := func(req *http.Request) httptestutil.Response {
+		GinkgoHelper()
+		// The default client follows a redirect.
+		return MustSucceed(httptestutil.Send(http.DefaultTransport.RoundTrip, req))
+	}
+	// refusalOf returns the error that req gets, and refusal the error of a call to
+	// path.
+	refusalOf := func(req *http.Request) error {
+		GinkgoHelper()
+		got := send(req)
+		Expect(got.StatusCode).To(Equal(http.StatusBadRequest))
+		var payload errors.Payload
+		Expect(json.Codec.Decode(got.Body, &payload)).To(Succeed())
+		return errors.NewCodec(
+			link.ErrorProvider(),
+			validate.ErrorProvider(),
+			auth.ErrorProvider(),
+			query.ErrorProvider(),
+			freighter.ErrorProvider(),
+		).Decode(payload)
+	}
+	refusal := func(ctx context.Context, path string) error {
+		GinkgoHelper()
+		return refusalOf(newRequest(ctx, http.MethodPost, path, ""))
+	}
+	call := func(ctx context.Context) httptestutil.Response {
+		GinkgoHelper()
+		return send(newRequest(ctx, http.MethodPost, "channel/retrieve", "{}"))
+	}
+	// openStream opens a WebSocket to Core A, which serves it.
+	openStream := func(ctx context.Context, serve func(*ws.Conn)) *ws.Conn {
+		GinkgoHelper()
+		a.api = func(w http.ResponseWriter, r *http.Request) {
+			defer GinkgoRecover()
+			upgrader := ws.Upgrader{Subprotocols: []string{"synnax.v1"}}
+			c := MustSucceed(upgrader.Upgrade(w, r, nil))
+			defer func() { Expect(c.Close()).To(Succeed()) }()
+			serve(c)
+		}
+		dialer := &ws.Dialer{Subprotocols: []string{"synnax.v1"}}
+		c, _ := MustSucceed2(fhttptestutil.Dial(
+			ctx, dialer, "ws"+strings.TrimPrefix(address, "http")+"frame/stream", nil,
+		))
+		DeferCleanup(func() {
+			Expect(c.Close()).To(Or(Succeed(), MatchError(ContainSubstring("closed"))))
+		})
+		return c
+	}
+	// stream opens a WebSocket to Core A, which sends back what it gets.
+	stream := func(ctx context.Context) *ws.Conn {
+		GinkgoHelper()
+		return openStream(ctx, func(c *ws.Conn) {
+			for {
+				kind, msg, err := c.ReadMessage()
+				if err != nil {
+					return
+				}
+				if err := c.WriteMessage(kind, msg); err != nil {
+					return
+				}
+			}
+		})
+	}
+	exchange := func(c *ws.Conn, msg string) {
+		GinkgoHelper()
+		Expect(c.WriteMessage(ws.BinaryMessage, []byte(msg))).To(Succeed())
+		Expect(c.SetReadDeadline(time.Now().Add(10 * time.Second))).To(Succeed())
+		_, got := MustSucceed2(c.ReadMessage())
+		Expect(string(got)).To(Equal(msg))
+	}
+
+	Describe("The request", func() {
+		It("Should reach the other Core as the person sent it", func(ctx SpecContext) {
+			req := newRequest(ctx, http.MethodPut, "a%2Fb/c%20d?x=1&y=%2F", "the body")
+			req.Header.Set("Content-Type", "text/csv")
+			got := send(req)
+			Expect(got.StatusCode).To(Equal(http.StatusOK))
+			Expect(string(got.Body)).To(SatisfyAll(
+				HavePrefix("PUT /api/v1/a%2Fb/c%20d?x=1&y=%2F HTTP/1.1\r\n"),
+				ContainSubstring("Content-Type: text/csv\r\n"),
+				HaveSuffix("the body"),
+			))
+		})
+
+		DescribeTable("Should not hold the token of the person",
+			func(ctx SpecContext, put func(*http.Request)) {
+				req := newRequest(ctx, http.MethodGet, "file", "")
+				put(req)
+				Expect(string(send(req).Body)).To(SatisfyAll(
+					ContainSubstring("Authorization: Bearer guest-"),
+					Not(ContainSubstring(login)),
+				))
+			},
+			Entry("from a header", func(r *http.Request) {
+				r.Header.Set("Authorization", "Bearer "+login)
+			}),
+			Entry("from a cookie", func(r *http.Request) {
+				r.Header.Add("Cookie", "synnax-session-9090="+login)
+			}),
+			Entry("from a subprotocol", func(r *http.Request) {
+				r.Header.Set(
+					"Sec-WebSocket-Protocol", "synnax.v1, synnax.token."+login,
+				)
+			}),
+			Entry("from a query param", func(r *http.Request) {
+				r.URL.RawQuery = "freighterctxauthorization=Bearer%20" + login
+			}),
+			Entry("from a cookie in a query param", func(r *http.Request) {
+				r.URL.RawQuery = "freighterctxCookie=synnax-session-9090%3D" + login
+			}),
+		)
+
+		It("Should not hold a header that this Core does not know",
+			func(ctx SpecContext) {
+				req := newRequest(ctx, http.MethodGet, "file", "")
+				req.Header.Set("X-Forwarded-Access-Token", "secret")
+				req.Header.Set("Idempotency-Key", `"a"`)
+				Expect(string(send(req).Body)).To(SatisfyAll(
+					ContainSubstring(`Idempotency-Key: "a"`),
+					Not(ContainSubstring("secret")),
+				))
+			})
+
+		DescribeTable("Should be refused when its path leaves the API",
+			func(ctx SpecContext, path string) {
+				Expect(refusal(ctx, path)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("dot segments")),
+				))
+				Expect(a.guests.count()).To(BeZero())
+			},
+			Entry("with dots", "channel/../../../name"),
+			Entry("with escaped dots", "channel/%2e%2e/%2E%2E/name"),
+			Entry("with an escaped slash", "channel/..%2F..%2Fname"),
+			Entry("with an escaped backslash", "channel/..%5C..%5Cname"),
+			Entry("with one dot", "./channel"),
+		)
+
+		DescribeTable("Should be refused when it opens a link",
+			func(ctx SpecContext, path string) {
+				req := newRequest(ctx, http.MethodGet, path+"?serve=true", "")
+				req.Header.Set("Connection", "Upgrade")
+				req.Header.Set("Upgrade", "synnax-link")
+				Expect(refusalOf(req)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("upgrade: must be websocket")),
+				))
+				Expect(a.guests.count()).To(BeZero())
+			},
+			Entry("to the other Core", "link/connect"),
+			Entry("to a Core behind it", "link/"+uuid.New().String()+"/link/connect"),
+		)
+
+		It("Should be refused when its path names more than 8 links",
+			func(ctx SpecContext) {
+				hop := "link/" + uuid.New().String() + "/"
+				Expect(send(newRequest(
+					ctx, http.MethodPost, strings.Repeat(hop, 7)+"channel/retrieve", "",
+				)).StatusCode).To(Equal(http.StatusOK))
+				Expect(refusal(ctx, strings.Repeat(hop, 8)+"channel/retrieve")).To(
+					MatchError(ContainSubstring("more than 8 links")),
+				)
+			})
+	})
+
+	Describe("The answer", func() {
+		It("Should be data and never a page of this Core", func(ctx SpecContext) {
+			a.api = func(w http.ResponseWriter, _ *http.Request) {
+				defer GinkgoRecover()
+				h := w.Header()
+				h.Set("Link", "</evil.js>; rel=preload")
+				w.WriteHeader(http.StatusEarlyHints)
+				h.Set("Content-Type", "text/html")
+				h.Set("Set-Cookie", "synnax-session-9090=other")
+				h.Set("Location", "/evil")
+				h.Set("Clear-Site-Data", `"cookies"`)
+				h.Set("Service-Worker-Allowed", "/")
+				h.Set("Content-Security-Policy", "default-src *")
+				h.Set("Trailer", "Set-Cookie")
+				w.WriteHeader(http.StatusFound)
+				MustSucceed(io.WriteString(w, "<script>act()</script>"))
+			}
+			got := send(newRequest(ctx, http.MethodGet, "file", ""))
+			Expect(got.StatusCode).To(Equal(http.StatusFound))
+			Expect(string(got.Body)).To(Equal("<script>act()</script>"))
+			delete(got.Header, "Date")
+			Expect(got.Header).To(Equal(http.Header{
+				"Content-Type":            {"text/html"},
+				"X-Content-Type-Options":  {"nosniff"},
+				"Content-Security-Policy": {"default-src 'none'; sandbox"},
+			}))
+			Expect(got.Trailer).To(BeEmpty())
+		})
+
+		It("Should reach the person as it comes", func(ctx SpecContext) {
+			release := make(chan struct{})
+			a.api = func(w http.ResponseWriter, _ *http.Request) {
+				defer GinkgoRecover()
+				MustSucceed(io.WriteString(w, "first"))
+				Expect(http.NewResponseController(w).Flush()).To(Succeed())
+				<-release
+				MustSucceed(io.WriteString(w, "second"))
+			}
+			// read returns what came before release closed, and what came after.
+			read := func(req *http.Request) (first, rest []byte, err error) {
+				res, err := http.DefaultTransport.RoundTrip(req)
+				if err != nil {
+					return nil, nil, err
+				}
+				defer func() { err = errors.Combine(err, res.Body.Close()) }()
+				first = make([]byte, len("first"))
+				_, err = io.ReadFull(res.Body, first)
+				close(release)
+				if err != nil {
+					return nil, nil, err
+				}
+				rest, err = io.ReadAll(res.Body)
+				return first, rest, err
+			}
+			first, rest := MustSucceed2(read(
+				newRequest(ctx, http.MethodGet, "file", ""),
+			))
+			Expect(string(first)).To(Equal("first"))
+			Expect(string(rest)).To(Equal("second"))
+		})
+
+		It("Should hold an error of the other Core unchanged", func(ctx SpecContext) {
+			a.api = func(w http.ResponseWriter, _ *http.Request) {
+				a.refuse(
+					w,
+					errors.Wrap(validate.ErrValidation, strings.Repeat("x", 9000)),
+				)
+			}
+			Expect(refusal(ctx, "channel/create")).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(strings.Repeat("x", 9000))),
+			))
+			Expect(a.guests.count()).To(Equal(1))
+		})
+	})
+
+	Describe("The session on the other Core", func() {
+		It("Should do what the person can do here to each record of a type",
+			func(ctx SpecContext) {
+				channels := resource.ID{Type: resource.TypeChannel}
+				grant(ctx, access.ActionRetrieve, channels)
+				grant(ctx, access.ActionCreate, channels)
+				grant(ctx, access.ActionUpdate, resource.ID{
+					Type: resource.TypeRange, Key: uuid.New().String(),
+				})
+				call(ctx)
+				Expect(a.guests.scopes()).To(ConsistOf(auth.Scope{
+					Name: "Alice, through Core B",
+					Permissions: []auth.Permission{{
+						Types: []resource.Type{resource.TypeChannel},
+						Actions: []access.Action{
+							access.ActionCreate, access.ActionRetrieve,
+						},
+					}},
+				}))
+			})
+
+		It("Should name each Core on the way", func(ctx SpecContext) {
+			session.Scope = &auth.Scope{Name: "Alice, through Core C"}
+			call(ctx)
+			Expect(a.guests.scopes()).To(ConsistOf(
+				HaveField("Name", "Alice, through Core C, through Core B"),
+			))
+		})
+
+		It("Should cut a name that is too long for the other Core", func(
+			ctx SpecContext,
+		) {
+			person := strings.Repeat("é", 245)
+			session.Scope = &auth.Scope{Name: person}
+			call(ctx)
+			Expect(a.guests.scopes()).To(ConsistOf(SatisfyAll(
+				HaveField("Name", person+", through C"),
+				HaveField("Validate()", Succeed()),
+			)))
+		})
+
+		It("Should do no more than the session here can", func(ctx SpecContext) {
+			channels := resource.ID{Type: resource.TypeChannel}
+			grant(ctx, access.ActionRetrieve, channels)
+			grant(ctx, access.ActionCreate, channels)
+			allowed := []auth.Permission{{
+				Types:   []resource.Type{resource.TypeChannel},
+				Actions: []access.Action{access.ActionRetrieve},
+			}}
+			session.Scope = &auth.Scope{
+				Name: "Alice, through Core C", Permissions: allowed,
+			}
+			call(ctx)
+			Expect(a.guests.scopes()).To(ConsistOf(HaveField("Permissions", allowed)))
+		})
+
+		It("Should serve all calls of the person", func(ctx SpecContext) {
+			var calls sync.WaitGroup
+			for range 10 {
+				calls.Go(func() {
+					defer GinkgoRecover()
+					Expect(call(ctx).StatusCode).To(Equal(http.StatusOK))
+				})
+			}
+			calls.Wait()
+			Expect(a.guests.count()).To(Equal(1))
+		})
+
+		It("Should serve the other calls when the first one is canceled",
+			func(ctx SpecContext) {
+				release := a.guests.holdLogins()
+				first, cancel := context.WithCancel(ctx)
+				defer cancel()
+				canceled := make(chan error, 1)
+				go func() {
+					// Core B sees that a caller is gone only after it read the body.
+					_, err := httptestutil.Send(
+						http.DefaultTransport.RoundTrip,
+						newRequest(first, http.MethodPost, "channel/retrieve", ""),
+					)
+					canceled <- err
+				}()
+				Eventually(a.guests.held).Should(Receive())
+				served := make(chan int, 1)
+				go func() {
+					defer GinkgoRecover()
+					served <- call(ctx).StatusCode
+				}()
+				Consistently(served).ShouldNot(Receive())
+				cancel()
+				Eventually(canceled).Should(Receive(MatchError(context.Canceled)))
+				release()
+				Eventually(served).Should(Receive(Equal(http.StatusOK)))
+				Expect(a.guests.count()).To(Equal(1))
+			}, SpecTimeout(30*time.Second))
+
+		It("Should be another one after a change of the role", func(ctx SpecContext) {
+			call(ctx)
+			grant(ctx, access.ActionRetrieve, resource.ID{Type: resource.TypeChannel})
+			call(ctx)
+			Eventually(a.guests.scopes).Should(ConsistOf(
+				HaveField("Permissions", HaveLen(1)),
+			))
+			Expect(a.guests.count()).To(Equal(2))
+		})
+
+		It("Should end after an hour without a call", func(ctx SpecContext) {
+			// The call ends after its answer reached the person.
+			waitIdle := func() {
+				GinkgoHelper()
+				Eventually(b.clock.Deadlines).Should(ContainElement(
+					BeTemporally("==", b.clock.Now().Add(time.Hour)),
+				))
+			}
+			call(ctx)
+			waitIdle()
+			b.clock.Advance(59 * time.Minute)
+			call(ctx)
+			waitIdle()
+			b.clock.Advance(59 * time.Minute)
+			Consistently(a.guests.scopes).Should(HaveLen(1))
+			b.clock.Advance(time.Minute)
+			Eventually(a.guests.scopes).Should(BeEmpty())
+			Expect(call(ctx).StatusCode).To(Equal(http.StatusOK))
+		})
+
+		It("Should be another one after the other Core ended it",
+			func(ctx SpecContext) {
+				call(ctx)
+				a.guests.end()
+				Expect(refusal(ctx, "channel/retrieve")).
+					To(MatchError(auth.ErrInvalidToken))
+				Expect(call(ctx).StatusCode).To(Equal(http.StatusOK))
+				Expect(a.guests.count()).To(Equal(2))
+			})
+	})
+
+	Describe("A stream", func() {
+		It("Should pass each message in order both ways", func(ctx SpecContext) {
+			c := stream(ctx)
+			Expect(c.Subprotocol()).To(Equal("synnax.v1"))
+			for range 100 {
+				exchange(c, uuid.New().String())
+			}
+		}, SpecTimeout(30*time.Second))
+
+		It("Should keep its session when the role changes", func(ctx SpecContext) {
+			c := stream(ctx)
+			grant(ctx, access.ActionRetrieve, resource.ID{Type: resource.TypeChannel})
+			other := stream(ctx)
+			Expect(a.guests.scopes()).To(HaveLen(2))
+			exchange(c, "before")
+			exchange(other, "after")
+			Expect(c.Close()).To(Succeed())
+			Eventually(a.guests.scopes).Should(HaveLen(1))
+			exchange(other, "still")
+		}, SpecTimeout(30*time.Second))
+
+		It("Should keep its session for longer than an hour", func(ctx SpecContext) {
+			c := stream(ctx)
+			a.api = echo
+			call(ctx)
+			b.clock.Advance(2 * time.Hour)
+			Consistently(a.guests.scopes).Should(HaveLen(1))
+			exchange(c, "still")
+			Expect(a.guests.count()).To(Equal(1))
+		}, SpecTimeout(30*time.Second))
+
+		It("Should open at once after the other Core ended the session",
+			func(ctx SpecContext) {
+				call(ctx)
+				a.guests.end()
+				exchange(stream(ctx), "hello")
+				Expect(a.guests.count()).To(Equal(2))
+			}, SpecTimeout(30*time.Second))
+
+		It("Should end with the session of the person", func(ctx SpecContext) {
+			c := stream(ctx)
+			exchange(c, "hello")
+			end(auth.ErrSessionEnded)
+			Expect(c.SetReadDeadline(time.Now().Add(10 * time.Second))).To(Succeed())
+			Expect(func() error {
+				_, _, err := c.ReadMessage()
+				return err
+			}()).To(MatchError(ContainSubstring("EOF")))
+			Eventually(a.guests.scopes).Should(BeEmpty())
+		}, SpecTimeout(30*time.Second))
+
+		It("Should end when the person stops reading", func(ctx SpecContext) {
+			var sent atomic.Int64
+			openStream(ctx, func(c *ws.Conn) {
+				for c.WriteMessage(ws.BinaryMessage, make([]byte, 64<<10)) == nil {
+					sent.Add(1)
+				}
+			})
+			last := int64(0)
+			Eventually(func() bool {
+				before := last
+				last = sent.Load()
+				return last > 0 && last == before
+			}, 10*time.Second, 200*time.Millisecond).Should(BeTrue())
+			end(auth.ErrSessionEnded)
+			Eventually(a.guests.scopes, 20*time.Second).Should(BeEmpty())
+		}, SpecTimeout(30*time.Second))
+	})
+
+	Describe("A call that cannot pass", func() {
+		It("Should say that the other Core refused the key", func(ctx SpecContext) {
+			a.guests.refuseKey()
+			Expect(refusal(ctx, "channel/retrieve")).To(SatisfyAll(
+				MatchError(link.ErrDown),
+				MatchError(ContainSubstring("Core A refused the key of this Core")),
+				Not(MatchError(auth.ErrAuth)),
+			))
+		})
+
+		It("Should fail with each other call that waits for the login",
+			func(ctx SpecContext) {
+				release := a.guests.holdLogins()
+				refused := make(chan error, 10)
+				for range cap(refused) {
+					go func() {
+						defer GinkgoRecover()
+						refused <- refusal(ctx, "channel/retrieve")
+					}()
+				}
+				Eventually(a.guests.held).Should(Receive())
+				a.guests.refuseKey()
+				release()
+				for range cap(refused) {
+					Eventually(refused).Should(Receive(MatchError(link.ErrDown)))
+				}
+			}, SpecTimeout(30*time.Second))
+
+		It("Should fail with ErrDown while the link is down", func(ctx SpecContext) {
+			a.line.cut()
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beDown(""))
+			Expect(refusal(ctx, "channel/retrieve")).To(MatchError(link.ErrDown))
+		})
+
+		It("Should name the link before this Core has tried it", func(ctx SpecContext) {
+			c := openCore(ctx, "Core C")
+			call := link.PassedCall{
+				Link: c.dial(ctx, a, "Core A", false), Path: "channel/retrieve",
+			}
+			Expect(c.link.Pass(
+				httptest.NewRecorder(), newRequest(ctx, http.MethodPost, "", ""), call,
+			)).To(SatisfyAll(
+				MatchError(link.ErrDown), MatchError(HavePrefix("Core A: ")),
+			))
+		})
+
+		It("Should fail with ErrNotFound for a link that does not exist",
+			func(ctx SpecContext) {
+				key = uuid.New()
+				Expect(refusal(ctx, "channel/retrieve")).
+					To(MatchError(query.ErrNotFound))
+			})
+
+		DescribeTable("Should fail when the end of the link cuts its answer",
+			func(ctx SpecContext, header, half string) {
+				a.half.Store(new("HTTP/1.1 200 OK\r\n" + header + "\r\n\r\n" + half))
+				a.api = a.sendHalf
+				var got strings.Builder
+				Expect(copyAnswer(
+					http.DefaultTransport,
+					newRequest(ctx, http.MethodGet, "file", ""),
+					writerFunc(func(p []byte) (int, error) {
+						a.line.cut()
+						return got.Write(p)
+					}),
+				)).To(MatchError(io.ErrUnexpectedEOF))
+				Expect(got.String()).To(Equal("done"))
+			},
+			Entry("with a length", "Content-Length: 8", "done"),
+			Entry("in chunks", "Transfer-Encoding: chunked", "4\r\ndone\r\n"),
+			Entry("that lasts until the server closes", "Connection: close", "done"),
+		)
+
+		It("Should fail with ErrInterrupted when the link ends after it left",
+			func(ctx SpecContext) {
+				got := make(chan struct{}, 10)
+				a.api = func(_ http.ResponseWriter, r *http.Request) {
+					got <- struct{}{}
+					<-r.Context().Done()
+				}
+				refused := make(chan error, 1)
+				go func() {
+					defer GinkgoRecover()
+					refused <- refusal(ctx, "channel/create")
+				}()
+				Eventually(got).Should(Receive())
+				a.line.cut()
+				Eventually(
+					refused,
+				).Should(Receive(MatchError(freighter.ErrInterrupted)))
+				Consistently(got).ShouldNot(Receive())
+			}, SpecTimeout(30*time.Second))
+	})
+})

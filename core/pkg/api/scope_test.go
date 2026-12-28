@@ -241,14 +241,15 @@ var _ = Describe("A narrowed session", func() {
 			}, nil)).To(MatchError(access.ErrDenied))
 		})
 
-		It("Should be refused the end of its own session", func() {
+		It("Should end its own session", func() {
 			var res session.RenewResponse
 			renew := "/api/v1/auth/session/renew"
 			Expect(post(token, renew, struct{}{}, &res)).To(Succeed())
 			Expect(post(token, "/api/v1/auth/session/delete", session.DeleteRequest{
 				Keys: []auth.SessionKey{res.Session.Key},
-			}, nil)).To(MatchError(access.ErrDenied))
-			Expect(post(token, renew, struct{}{}, nil)).To(Succeed())
+			}, nil)).To(Succeed())
+			Expect(post(token, renew, struct{}{}, nil)).
+				To(MatchError(auth.ErrInvalidToken))
 		})
 
 		It("Should be refused a new secret for the API key that it logged in with",

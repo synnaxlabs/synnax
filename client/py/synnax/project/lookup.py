@@ -8,7 +8,6 @@
 #  included in the file licenses/APL.txt.
 
 from typing import TypeAlias
-from uuid import UUID
 
 from freighter import UnaryClient
 from synnax.exceptions import NotFoundError
@@ -19,20 +18,12 @@ from synnax.project.types_gen import (
     RetrieveResponse,
     Where,
 )
+from synnax.util import parse_key
 from x import filter
 
 Lookup: TypeAlias = Key | str | Project
 """A project as a caller names it: its key, its name, or the project. A string in the
 format of a key is a key, and any other string is a name."""
-
-
-def _parse_key(text: str) -> Key | None:
-    try:
-        key = UUID(text)
-    except ValueError:
-        return None
-    # UUID also reads forms that no key has, such as one with no hyphens.
-    return key if str(key) == text.lower() else None
 
 
 def look_up_key(client: UnaryClient, project: Lookup) -> Key:
@@ -46,7 +37,7 @@ def look_up_key(client: UnaryClient, project: Lookup) -> Key:
         return project.key
     if not isinstance(project, str):
         return project
-    key = _parse_key(project)
+    key = parse_key(project)
     if key is not None:
         return key
     req = RetrieveRequest(where=Where(name=filter.String(eq=project)))

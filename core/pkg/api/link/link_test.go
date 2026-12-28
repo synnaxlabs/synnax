@@ -103,6 +103,8 @@ var _ = Describe("Service", func() {
 			func(field string, unset func(*apilink.ServiceConfig)) {
 				cfg := apilink.ServiceConfig{
 					Link:   svc.Link,
+					DB:     db,
+					Access: svc.RBAC,
 					Status: svc.Status,
 				}
 				unset(&cfg)
@@ -112,13 +114,17 @@ var _ = Describe("Service", func() {
 			Entry("link", "link", func(c *apilink.ServiceConfig) {
 				c.Link = nil
 			}),
+			Entry("db", "db", func(c *apilink.ServiceConfig) { c.DB = nil }),
+			Entry("access", "access", func(c *apilink.ServiceConfig) {
+				c.Access = nil
+			}),
 			Entry("status", "status", func(c *apilink.ServiceConfig) {
 				c.Status = nil
 			}),
 		)
 
 		It("Should let a later config override an earlier one", func() {
-			base := apilink.ServiceConfig{Link: svc.Link}
+			base := apilink.ServiceConfig{Link: svc.Link, DB: db, Access: svc.RBAC}
 			Expect(apilink.NewService(base, apilink.ServiceConfig{
 				Status: svc.Status,
 			})).ToNot(BeNil())

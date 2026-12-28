@@ -7,14 +7,30 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { uuid } from "@synnaxlabs/x";
+import { runtime, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { NotFoundError } from "@/index";
+import type { access } from "@/access";
+import type { auth } from "@/auth";
+import type { channel } from "@/channel";
+import {
+  AccessDeniedError,
+  InvalidTokenError,
+  NotFoundError,
+  type Synnax,
+  type SynnaxParams,
+} from "@/index";
 import { link } from "@/link";
 import { query } from "@/query";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  createTestClient,
+  createTestUser,
+  expectLive,
+  testCoreAddress,
+  waitForStreamLive,
+} from "@/testutil";
+import { user } from "@/user";
 
 const client = createTestClient();
 const other = createTestClient();
@@ -37,6 +53,386 @@ describe("Link", () => {
       route: { type: "dial", address: { host: "core-a.example.com" } },
       secret,
     });
+
+  describe("open", () => {
+    // The test Core has a link to itself, so it is both the Core that passes the calls
+    // of a person on and the linked Core.
+    const target = testCoreAddress();
+    let key: link.Key;
+    let apiKey: auth.apiKey.Key;
+    let visitor: user.User;
+    const role = async (name: string): Promise<access.role.Key> => {
+      const found = (await client.access.roles.retrieve({})).find(
+        (r) => r.name === name,
+      );
+      if (found == null) throw new NotFoundError(`no role named ${name}`);
+      return found.key;
+    };
+    beforeAll(async () => {
+      ({ user: visitor } = await createTestUser(client, { role: await role("Owner") }));
+      const created = await client.auth.apiKeys.create({
+        name: "link",
+        subject: user.resourceID(visitor.key),
+      });
+      apiKey = created.key.key;
+      const stored = await client.secrets.create({
+        name: uniqueName("Core A API key"),
+        source: "stored",
+        value: created.token,
+      });
+      ({ key } = await client.links.create({
+        name: uniqueName("Core A"),
+        route: {
+          type: "dial",
+          address: target,
+          transport: { type: "plaintext" },
+        },
+        secret: stored.key,
+      }));
+      await vi.waitFor(
+        async () => {
+          const { status } = await client.links.retrieve({ key, includeStatus: true });
+          expect(status?.message).toEqual("Connected");
+        },
+        { timeout: 10_000 },
+      );
+    });
+
+    /** Opens the link with a client that logs in with params, and records its calls. */
+    const open = async (params: Partial<SynnaxParams> = {}) => {
+      const targets: string[] = [];
+      const person = createTestClient({
+        ...params,
+        middleware: [
+          ...(params.middleware ?? []),
+          async (ctx, next) => {
+            targets.push(ctx.target);
+            return await next(ctx);
+          },
+        ],
+      });
+      const linked = await person.links.open(key);
+      onTestFinished(async () => await linked.close());
+      return {
+        person,
+        linked,
+        calls: (path: string) =>
+          targets.filter((t) => t.endsWith(`/link/${key}${path}`)).length,
+      };
+    };
+
+    /** Makes one call that no cache answers. */
+    const call = async (caller: Synnax): Promise<channel.Channel> =>
+      await caller.channels.create({
+        name: uniqueName("call"),
+        dataType: "float32",
+        virtual: true,
+      });
+
+    /** Ends each session that the Core opened for people on the linked Core. */
+    const endSessions = async (): Promise<void> => {
+      const sessions = await client.auth.sessions.retrieve([
+        user.resourceID(visitor.key),
+      ]);
+      const passed = sessions.filter((s) => s.scope?.name?.includes(", through "));
+      expect(passed.length).toBeGreaterThan(0);
+      await client.auth.sessions.delete(...passed.map((s) => s.key));
+    };
+
+    it("should call the linked Core as the user of the link", async () => {
+      const { linked } = await open();
+      const { key: created, name } = await call(linked);
+      await expect(client.channels.retrieve(created)).resolves.toMatchObject({ name });
+      expect(linked.auth.subject).toEqual(user.resourceID(visitor.key));
+    });
+
+    it("should open a link by its name", async () => {
+      const { name } = await client.links.retrieve({ key });
+      const linked = await client.links.open(name);
+      onTestFinished(async () => await linked.close());
+      await expect(linked.links.retrieve({ key })).resolves.toMatchObject({ name });
+    });
+
+    it("should open the links of the linked Core", async () => {
+      const { linked } = await open();
+      const further = await linked.links.open(key);
+      onTestFinished(async () => await further.close());
+      const { key: created, name } = await call(further);
+      await expect(client.channels.retrieve(created)).resolves.toMatchObject({ name });
+    });
+
+    it("should refuse a link that does not exist", async () => {
+      await expect(client.links.open(uuid.create())).rejects.toThrow(NotFoundError);
+    });
+
+    it("should let an operator write and stream samples", async () => {
+      const operator = await createTestUser(client, { role: await role("Operator") });
+      const { linked } = await open(operator);
+      const channel = await client.channels.create({
+        name: uniqueName("virtual"),
+        dataType: "float32",
+        virtual: true,
+      });
+      const streamer = await linked.openStreamer(channel.key);
+      onTestFinished(() => streamer.close());
+      const writer = await linked.openWriter(channel.key);
+      onTestFinished(async () => await writer.close());
+      await writer.write(channel.key, new Float32Array([1, 2]));
+      const frame = await streamer.read();
+      expect(Array.from(frame.get(channel.key))).toEqual([1, 2]);
+    });
+
+    it("should give a viewer no more than its role on this Core", async () => {
+      const viewer = await createTestUser(client, { role: await role("Viewer") });
+      const { linked } = await open(viewer);
+      const { key: created, name } = await call(client);
+      await expect(linked.channels.retrieve(created)).resolves.toMatchObject({ name });
+      await expect(call(linked)).rejects.toThrow(AccessDeniedError);
+    });
+
+    it("should end no session when the linked client logs out", async () => {
+      const { linked, calls } = await open();
+      await call(linked);
+      await linked.auth.logOut();
+      expect(calls("/auth/session/delete")).toEqual(0);
+      await expect(call(linked)).resolves.toBeDefined();
+    });
+
+    it("should keep the login of the client when it closes", async () => {
+      const { person, linked } = await open();
+      await call(linked);
+      await linked.close();
+      const session = person.auth.session?.key;
+      await person.auth.renew();
+      expect(person.auth.session?.key).toEqual(session);
+    });
+
+    /** Opens a session of root for a client that is made later. */
+    const logIn = async (): Promise<string> => {
+      const first = createTestClient({ sessionPersistent: true });
+      await first.auth.sessions.retrieve();
+      const { token } = first.auth;
+      if (token == null) throw new Error("the client has no session");
+      return token;
+    };
+
+    /** Sends a call through the link, and returns the body of its one answer. */
+    const post = async (
+      path: string,
+      token: string,
+      body: unknown,
+      headers: Record<string, string> = {},
+    ): Promise<unknown> => {
+      const res = await fetch(
+        `http://${target.host}:${target.port}/api/v1/link/${key}${path}`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+            ...headers,
+          },
+          body: JSON.stringify(body),
+        },
+      );
+      return await res.json();
+    };
+
+    it("should act once on a call sent again with its idempotency key", async () => {
+      const token = await logIn();
+      const name = uniqueName("once");
+      const body = { labels: [{ name, color: { type: "fixed", value: "#000000" } }] };
+      const send = async (headers?: Record<string, string>) =>
+        await post("/label/create", token, body, headers);
+      const keyed = { "Idempotency-Key": `"${uuid.create()}"` };
+      const first = await send(keyed);
+      expect(first).toMatchObject({ labels: [{ name }] });
+      await expect(send(keyed)).resolves.toEqual(first);
+      // A retry can also come in a new session on the linked Core.
+      await endSessions();
+      await expect(send(keyed)).resolves.toMatchObject({
+        type: InvalidTokenError.TYPE,
+      });
+      await expect(send(keyed)).resolves.toEqual(first);
+      // The name of a label is unique, so a second create fails.
+      await expect(send()).resolves.toMatchObject({
+        type: expect.stringContaining("validation"),
+      });
+    });
+
+    it("should pass no call with the token of a person who logged out", async () => {
+      const token = await logIn();
+      const { person } = await open({
+        username: undefined,
+        password: undefined,
+        token,
+      });
+      const create = async (name: string): Promise<unknown> =>
+        await post("/channel/create", token, {
+          channels: [{ name, data_type: "float64", virtual: true }],
+        });
+      const [before, after] = [uniqueName("before"), uniqueName("after")];
+      await expect(create(before)).resolves.toMatchObject({
+        channels: [{ name: before }],
+      });
+      const session = person.auth.session?.key;
+      if (session == null) throw new Error("the person has no session");
+      await client.auth.sessions.delete(session);
+      await expect(create(after)).resolves.toMatchObject({
+        type: InvalidTokenError.TYPE,
+      });
+      // The linked Core still holds the session of the person, and got no call.
+      await expect(client.channels.retrieve(after)).rejects.toThrow(NotFoundError);
+    });
+
+    /**
+     * Starts a server that passes each request on to the Core with what a browser adds
+     * on its own: the session cookie, and the origin of the page. It closes when the
+     * test ends.
+     * @returns the port of the server.
+     */
+    const startBrowser = async (token: string): Promise<number> => {
+      // Imported here so that the spec loads in a browser.
+      const { connect, createServer } = await import("node:net");
+      let port = 0;
+      const addHeaders = (chunk: Buffer): Buffer =>
+        Buffer.from(
+          chunk
+            .toString("latin1")
+            .replace(
+              /^[A-Z]+ \S+ HTTP\/1\.1\r\n/,
+              `$&Cookie: synnax-session-${port}=${token}\r\n` +
+                `Origin: http://localhost:${port}\r\n`,
+            ),
+          "latin1",
+        );
+      const server = createServer((page) => {
+        const core = connect(target.port, target.host);
+        page.on("data", (chunk) => core.write(addHeaders(Buffer.from(chunk))));
+        core.pipe(page);
+        const destroy = () => {
+          page.destroy();
+          core.destroy();
+        };
+        for (const socket of [page, core]) socket.on("error", destroy);
+        for (const socket of [page, core]) socket.on("close", destroy);
+      });
+      await new Promise<void>((resolve) => {
+        server.listen(0, "localhost", resolve);
+      });
+      onTestFinished(() => {
+        server.close();
+      });
+      const address = server.address();
+      if (address == null || typeof address === "string")
+        throw new Error("the server has no port");
+      ({ port } = address);
+      return port;
+    };
+
+    const persons: {
+      login: string;
+      nodeOnly?: boolean;
+      resume: () => Promise<Partial<SynnaxParams>>;
+    }[] = [
+      { login: "a password", resume: async () => ({}) },
+      {
+        login: "a saved token",
+        resume: async () => ({
+          username: undefined,
+          password: undefined,
+          token: await logIn(),
+        }),
+      },
+      {
+        login: "a cookie",
+        nodeOnly: true,
+        resume: async () => ({
+          host: "localhost",
+          port: await startBrowser(await logIn()),
+          username: undefined,
+          password: undefined,
+          sessionCookie: true,
+        }),
+      },
+    ];
+
+    const runnable = persons.filter(
+      ({ nodeOnly }) => nodeOnly !== true || runtime.RUNTIME === "node",
+    );
+    describe.each(runnable)("for a person with $login", ({ resume }) => {
+      it("should send a call twice when the linked Core ends its session", async () => {
+        const { person, linked, calls } = await open(await resume());
+        await call(linked);
+        const session = person.auth.session?.key;
+        let most = 0;
+        // The client also makes calls of its own, and one of them can be the first that
+        // the linked Core refuses.
+        await vi.waitFor(async () => {
+          await endSessions();
+          const before = calls("/channel/create");
+          await call(linked);
+          const tries = calls("/channel/create") - before;
+          most = Math.max(most, tries);
+          expect(tries).toBeGreaterThan(1);
+        });
+        expect(most).toEqual(2);
+        await person.auth.renew();
+        expect(person.auth.session?.key).toEqual(session);
+      });
+
+      it("should send each of ten calls at once at most twice", async () => {
+        const { person, linked, calls } = await open(await resume());
+        await call(linked);
+        const session = person.auth.session?.key;
+        await endSessions();
+        const before = calls("/channel/create");
+        await Promise.all(Array.from({ length: 10 }, async () => await call(linked)));
+        expect(calls("/channel/create") - before).toBeLessThanOrEqual(20);
+        await person.auth.renew();
+        expect(person.auth.session?.key).toEqual(session);
+      });
+
+      it("should open a stream after the linked Core ends its session", async () => {
+        const { person, linked } = await open(await resume());
+        await call(linked);
+        const session = person.auth.session?.key;
+        await endSessions();
+        const channel = await client.channels.create({
+          name: uniqueName("virtual"),
+          dataType: "float32",
+          virtual: true,
+        });
+        const streamer = await linked.openStreamer(channel.key);
+        streamer.close();
+        await person.auth.renew();
+        expect(person.auth.session?.key).toEqual(session);
+      });
+
+      it("should open a link whose last session ended", async () => {
+        const params = await resume();
+        const { person, linked } = await open(params);
+        await call(linked);
+        await endSessions();
+        const again = await person.links.open(key);
+        onTestFinished(async () => await again.close());
+        await expect(call(again)).resolves.toBeDefined();
+      });
+    });
+
+    it("should keep the person logged in when the key of the link is deleted", async () => {
+      const { person, linked } = await open();
+      await call(linked);
+      const session = person.auth.session?.key;
+      await client.auth.apiKeys.delete(apiKey);
+      // A call that is on its way when the link ends fails with another error.
+      await vi.waitFor(async () => {
+        await expect(call(linked)).rejects.toThrow("the link is down");
+      });
+      await person.auth.renew();
+      expect(person.auth.session?.key).toEqual(session);
+    });
+  });
 
   describe("create", () => {
     it("should store a link with its defaults, not connected", async () => {

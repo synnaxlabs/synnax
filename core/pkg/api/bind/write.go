@@ -19,9 +19,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	svcauth "github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/types"
 )
 
 // Copy is a request that reads records to make what it writes, as a copy or a replace
@@ -47,7 +49,7 @@ type Returns interface {
 //   - for a changed record with no resource type, update on the record that it is
 //     placed in, its owner. A held record (ServiceConfig.Held) needs the action of the
 //     change on its owner instead, unless the subject is that owner. A subject that a
-//     scope narrows cannot change a held record;
+//     scope narrows cannot change a held record, but each session can end itself;
 //   - update on the target of each place link added or removed, except a link to the
 //     owner or to an owned record that the subject owns. For an owned record, a target
 //     in ServiceConfig.OwnedPlaces needs only retrieve. A target that the record
@@ -385,6 +387,9 @@ func (s *Service) changeNeeds(
 	carriers map[gorp.Target]gorp.Change,
 	needs accessNeeds,
 ) error {
+	if endsOwnSession(ctx, c) {
+		return nil
+	}
 	owned := s.owned(c, subject)
 	owner, err := s.recordNeeds(c, owned, subject, createdOrDeleted, needs)
 	if err != nil {
@@ -464,6 +469,14 @@ func (s *Service) carry(
 		changed[i].Target = carrier.Target
 	}
 	return own, nil
+}
+
+// endsOwnSession reports whether c deletes the session of the request.
+func endsOwnSession(ctx context.Context, c gorp.Change) bool {
+	return c.Kind == gorp.ChangeDelete && c.Record == gorp.NewTarget(
+		types.Name[svcauth.Session](),
+		auth.GetSession(ctx).Key,
+	)
 }
 
 // recordNeeds adds the access that subject needs on the record of c, or on its owner

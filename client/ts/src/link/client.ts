@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type Synnax from "@/client";
 import { createOf, reduceAll } from "@/link/actions";
 import {
   type Action,
@@ -48,7 +49,10 @@ const schemas = statused.createSchemas(keyZ, retrieveRequestZ, retrieveInputZ);
 
 export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
-export interface ClientConfig extends statused.Config {}
+export interface ClientConfig extends statused.Config {
+  /** Creates a client of the Core that the link with the key leads to. */
+  connect: (key: Key) => Synnax;
+}
 
 const LINES: Lines = {
   users: ({ route }, users) => route.type === "answer" && users.includes(route.user),
@@ -70,6 +74,8 @@ export class Client extends statused.Client<
   New,
   "links"
 > {
+  private readonly connect: ClientConfig["connect"];
+
   constructor(cfg: ClientConfig) {
     super(cfg, schemas, {
       type: "core_link",
@@ -93,5 +99,24 @@ export class Client extends statused.Client<
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },
     });
+    this.connect = cfg.connect;
+  }
+
+  /**
+   * Opens a client of the Core that a link leads to. This Core passes its calls on, and
+   * they can do what both the person here and the user of the link can. Its own links
+   * lead one Core further.
+   *
+   * Close the client when you are done with it. It uses the login of this client, so
+   * close it before this one, which does not close it.
+   * @param link - The key or the name of the link. A string in the format of a key is a
+   * key, and any other string is a name.
+   * @throws {NotFoundError} if no link has the key or the name.
+   */
+  async open(link: Key | string): Promise<Synnax> {
+    const { key } = await this.retrieve(
+      keyZ.safeParse(link).success ? { key: link } : { name: link },
+    );
+    return this.connect(key);
   }
 }

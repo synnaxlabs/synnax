@@ -11,6 +11,7 @@ import asyncio
 import base64
 import threading
 import warnings
+from collections.abc import Callable
 from contextvars import ContextVar
 from uuid import UUID
 
@@ -104,7 +105,8 @@ class Client:
     """
 
     client: UnaryClient
-    proof: Proof
+    # None for a client that shares the session of another one.
+    proof: Proof | None
     token: str
     session: Session | None
     user: User | None
@@ -114,10 +116,17 @@ class Client:
         self,
         *,
         transport: UnaryClient,
-        proof: Proof,
+        proof: Proof | None = None,
+        load_token: Callable[[], str] | None = None,
     ) -> None:
+        """
+        :param proof: The proof to log in with. Give either proof or load_token.
+        :param load_token: Loads the token of a session to resume on each login, for a
+            client that shares the session of another one.
+        """
         self.client = transport
         self.proof = proof
+        self._load_token = load_token
         self.token = ""
         self.session = None
         self.user = None
@@ -136,34 +145,56 @@ class Client:
             on_unanswered=self._on_unanswered,
             hold_logins=self._login_lock,
         )
-        # Scoped to the caller's thread or task, so only the logout's own request
-        # carries the ended token.
-        self._logout_token: ContextVar[str | None] = ContextVar(
-            "logout_token", default=None
-        )
+        # Scoped to the caller's thread or task, so only the request of the logout or
+        # of the resumed login carries the token.
+        self._own_token: ContextVar[str | None] = ContextVar("own_token", default=None)
 
     def authenticate(self) -> None:
-        """Opens a session with the stored proof."""
-        res = self._create_session()
+        """Opens a session with the stored proof, or resumes that of another client."""
+        if self._load_token is not None:
+            self._resume(self._load_token())
+            return
+        assert self.proof is not None
+        res = self._create_session(self.proof)
         self.token = res.token
         self.session = res.session
         self.user = res.user
         self.authenticated = True
 
-    def _create_session(self) -> _SessionCreateResponse:
+    def _resume(self, token: str) -> None:
+        reset = self._own_token.set(token)
+        try:
+            self.renew()
+        except _RETRY_ON_ERRORS:
+            # The token works on the Core that passes the calls on. That Core opens a
+            # new session on the linked Core after the linked Core refused the last one.
+            self.renew()
+        finally:
+            self._own_token.reset(reset)
+        self.token = token
+        self.authenticated = True
+
+    def live_token(self) -> str:
+        """Checks the session, logs in again when it ended, and returns a token that
+        the Core takes now.
+        """
+        self.renew()
+        return self.token
+
+    def _create_session(self, stored: Proof) -> _SessionCreateResponse:
         """Opens a session with the proof, or else with the first unanswered password
         that the Core accepts, which then changes places with the proof's.
         """
         # A busy Core checked no password, so the next login tries them all again.
         try:
-            return self._prove(self.proof)
+            return self._prove(stored)
         except Busy:
             raise
         except AuthError:
-            if not isinstance(self.proof, PasswordProof):
+            if not isinstance(stored, PasswordProof):
                 raise
             for i, candidate in enumerate(self._unanswered):
-                proof = self.proof.model_copy(update={"password": candidate})
+                proof = stored.model_copy(update={"password": candidate})
                 try:
                     res = self._prove(proof)
                 except Busy:
@@ -172,7 +203,7 @@ class Client:
                     continue
                 # A change that the Core still applies can end this session later, so
                 # the other password stays a candidate.
-                self._unanswered[i] = self.proof.password
+                self._unanswered[i] = stored.password
                 self.proof = proof
                 return res
             raise
@@ -247,9 +278,13 @@ class Client:
         # A login or password change in flight would open a session that this logout
         # never ends.
         with self._login_lock:
+            if self._load_token is not None:
+                # The session belongs to the other client.
+                self.authenticated = False
+                return
             if not self.authenticated or self.session is None:
                 return
-            key, reset = self.session.key, self._logout_token.set(self.token)
+            key, reset = self.session.key, self._own_token.set(self.token)
             self.authenticated = False
             self.token = ""
             self.session = None
@@ -258,7 +293,7 @@ class Client:
         except _RETRY_ON_ERRORS:
             pass
         finally:
-            self._logout_token.reset(reset)
+            self._own_token.reset(reset)
 
     def logout(self) -> None:
         """Deprecated: use log_out. The next minor release removes it."""
@@ -282,16 +317,19 @@ class Client:
                 self.authenticate()
 
     def _prepare(self, ctx: Context) -> bool:
-        """Attaches a logout's token. Reports whether the request needs a session."""
+        """Attaches the token of a logout or of a resumed login. Reports whether the
+        request needs a session."""
         target = ctx.target.rstrip("/")
         # The Core serves these without a token, so they must not trigger a login.
         if target.endswith((_METHODS_ENDPOINT, _SESSION_CREATE_ENDPOINT)):
             return False
-        # A logout ends the session its token belongs to; a dead one must not log in
-        # again.
-        logout_token = self._logout_token.get()
-        if logout_token is not None and target.endswith(session.DELETE_ENDPOINT):
-            ctx.set(_AUTHORIZATION_HEADER, _TOKEN_PREFIX + logout_token)
+        # These must not log in again: a logout ends the session of its token, and a
+        # resumed login is one.
+        own = self._own_token.get()
+        if own is not None and target.endswith(
+            (session.DELETE_ENDPOINT, _SESSION_RENEW_ENDPOINT)
+        ):
+            ctx.set(_AUTHORIZATION_HEADER, _TOKEN_PREFIX + own)
             return False
         return True
 

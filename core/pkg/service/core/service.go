@@ -93,13 +93,13 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 // Close closes the service and releases its resources.
 func (s *Service) Close() error { return s.table.Close() }
 
-// Name returns the name of this Core as tx reads it, and false when nobody has given it
-// one.
-func (s *Service) Name(ctx context.Context, tx gorp.Tx) (string, bool, error) {
+// Name returns the name of this Core as snap reads it, and false when nobody has given
+// it one.
+func (s *Service) Name(ctx context.Context, snap gorp.Snapshot) (string, bool, error) {
 	var c Core
 	err := gorp.BindValue(s.table.NewRetrieve().
 		Where(gorp.MatchKeys[Key, *Core](s.key)), &c).
-		Exec(ctx, tx)
+		Exec(ctx, snap)
 	if errors.Is(err, query.ErrNotFound) {
 		return "", false, nil
 	}

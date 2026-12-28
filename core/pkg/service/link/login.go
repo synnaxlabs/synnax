@@ -25,6 +25,8 @@ import (
 const (
 	checkPath   = "/api/v1/connectivity/check"
 	loginPath   = "/api/v1/auth/session/create"
+	renewPath   = "/api/v1/auth/session/renew"
+	logoutPath  = "/api/v1/auth/session/delete"
 	connectPath = "/api/v1/link/connect"
 )
 
@@ -75,20 +77,29 @@ type (
 	loginResponse struct {
 		Token   string `json:"token"`
 		Session struct {
-			Scope *auth.Scope `json:"scope"`
+			Key   auth.SessionKey `json:"key"`
+			Scope *auth.Scope     `json:"scope"`
 		} `json:"session"`
+	}
+	logoutRequest struct {
+		Keys []auth.SessionKey `json:"keys"`
 	}
 )
 
-// logIn logs in to the Core that client calls and returns the token of a session that
-// scope narrows. It refuses a session without the scope, which a Core that does not
-// know scopes opens.
+// openedSession is a session of this Core on another one.
+type openedSession struct {
+	token string
+	key   auth.SessionKey
+}
+
+// logIn logs in to the Core that client calls and returns a session that scope narrows.
+// It refuses a session without the scope, which a Core that does not know scopes opens.
 func logIn(
 	ctx context.Context,
 	client *http.Client,
 	key []byte,
 	scope auth.Scope,
-) (string, error) {
+) (openedSession, error) {
 	res, err := client.Send[loginRequest, loginResponse](
 		ctx, loginPath, "", loginRequest{
 			Proof: auth.Proof{Variant: auth.APIKeyProof{
@@ -98,11 +109,13 @@ func logIn(
 		},
 	)
 	if err != nil {
-		return "", err
+		return openedSession{}, err
 	}
 	if got := res.Session.Scope; got == nil || got.Name != scope.Name ||
 		len(got.Permissions) != len(scope.Permissions) {
-		return "", errors.New("the other Core opened a session with too many rights")
+		return openedSession{}, errors.New(
+			"the other Core opened a session with too many rights",
+		)
 	}
-	return res.Token, nil
+	return openedSession{token: res.Token, key: res.Session.Key}, nil
 }
