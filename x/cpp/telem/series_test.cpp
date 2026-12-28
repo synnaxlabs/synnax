@@ -3071,6 +3071,15 @@ TEST(TestSeriesOperators, IntegerSeriesZeroDivisorThrows) {
     ASSERT_THROW(1.0 % zero, std::runtime_error);
 }
 
+/// @brief it should throw instead of trapping when an integer series is divided by a
+/// series that holds a zero.
+TEST(TestSeriesOperators, IntegerSeriesZeroSeriesDivisorThrows) {
+    const Series s(std::vector<int32_t>{4, 6});
+    const Series zero(std::vector<int32_t>{2, 0});
+    ASSERT_THROW(s / zero, std::runtime_error);
+    ASSERT_THROW(s % zero, std::runtime_error);
+}
+
 /// @brief it should apply a floating-point scalar to an integer series using
 /// integer arithmetic.
 TEST(TestSeriesOperators, FloatScalarOnIntegerSeries) {
