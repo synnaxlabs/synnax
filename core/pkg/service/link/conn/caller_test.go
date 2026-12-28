@@ -277,6 +277,58 @@ var _ = Describe("Caller and Listener", func() {
 		Expect(c.post(ctx, "/ping")).Error().To(MatchError(conn.ErrDown))
 	})
 
+	DescribeTable("Should say that it shuts down, whoever dialed",
+		func(ctx SpecContext, isDialerCalling bool) {
+			c := startCore(http.HandlerFunc(echo))
+			calling, serving, _ := open(ctx, conn.DialConfig{})
+			if !isDialerCalling {
+				calling, serving = serving, calling
+			}
+			c.connect(calling, serving)
+			c.lis.Leave()
+			Eventually(c.used).Should(Receive(MatchError(conn.ErrShutDown)))
+			Eventually(c.served).Should(Receive(MatchError(net.ErrClosed)))
+
+			By("saying it again to a Core that connects later")
+			calling, serving, _ = open(ctx, conn.DialConfig{})
+			go func() { c.served <- c.lis.Serve(serving) }()
+			Expect(c.caller.Use(calling, func() error {
+				_, err := c.post(ctx, "/ping")
+				return err
+			})).To(MatchError(conn.ErrShutDown))
+			Eventually(c.served).Should(Receive(MatchError(net.ErrClosed)))
+		},
+		Entry("the Core that dialed calls", true),
+		Entry("the Core that answered calls", false),
+	)
+
+	It("Should not wait long to shut down when the line is dead", func(
+		ctx SpecContext,
+	) {
+		c := startCore(http.HandlerFunc(echo))
+		dialed, accepted, l := open(ctx, conn.DialConfig{})
+		c.connect(dialed, accepted)
+		l.isHeld.Store(true)
+		left := make(chan struct{})
+		go func() {
+			c.lis.Leave()
+			close(left)
+		}()
+		Eventually(left).WithTimeout(5 * maxAge).Should(BeClosed())
+		Eventually(c.served).Should(Receive())
+		Eventually(c.used).Should(Receive(Not(MatchError(conn.ErrShutDown))))
+	})
+
+	It("Should shut down at once when no Core is connected", func(ctx SpecContext) {
+		c := startCore(http.HandlerFunc(echo))
+		c.lis.Leave()
+		dialed, accepted, _ := open(ctx, conn.DialConfig{})
+		Expect(accepted.Close()).To(Succeed())
+		Expect(c.lis.Serve(accepted)).To(MatchError(net.ErrClosed))
+		Expect(dialed.Close()).To(Succeed())
+		c.lis.Leave()
+	})
+
 	It("Should say that a request never left when no connection is up", func(
 		ctx SpecContext,
 	) {

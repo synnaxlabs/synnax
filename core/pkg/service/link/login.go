@@ -45,21 +45,22 @@ type checkResponse struct {
 	NodeVersion string `json:"node_version"`
 }
 
-// checkRelease returns ErrRelease when the Core that client calls, which people here
-// call name, runs another minor release than ours.
+// checkRelease returns the version of the Core that client calls, which people here
+// call
+// name. It returns ErrRelease too when that is another minor release than ours.
 func checkRelease(
 	ctx context.Context,
 	client *http.Client,
 	name, ours string,
-) error {
+) (theirs string, err error) {
 	res, err := client.Send[struct{}, checkResponse](ctx, checkPath, "", struct{}{})
 	if err != nil {
-		return err
+		return "", err
 	}
-	if minor(res.NodeVersion) == minor(ours) {
-		return nil
+	if minor(res.NodeVersion) != minor(ours) {
+		err = newReleaseError(name, res.NodeVersion, ours)
 	}
-	return newReleaseError(name, res.NodeVersion, ours)
+	return res.NodeVersion, err
 }
 
 // minor returns the major and the minor of a semantic version, such as "0.63".

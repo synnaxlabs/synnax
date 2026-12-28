@@ -178,10 +178,12 @@ var _ = Describe("Service", func() {
 			Expect(l.Key).ToNot(Equal(uuid.Nil()))
 			Expect(retrieve(ctx, l.Key)).To(Equal(l))
 			st := MustSucceed(retrieveStatus(ctx, l.Key))
-			Expect(st.Variant).To(Equal(status.VariantInfo))
+			Expect(st.Variant).To(Equal(status.VariantWarning))
 			Expect(st.Message).To(Equal("Not connected"))
 			Expect(st.Name).To(Equal(l.Name))
-			Expect(st.Details).To(Equal(link.StatusDetails{Link: l.Key}))
+			Expect(st.Details).To(Equal(link.StatusDetails{
+				Link: l.Key, State: link.StateDisconnected,
+			}))
 		})
 
 		It("Should keep a key that the caller set", func(ctx SpecContext) {

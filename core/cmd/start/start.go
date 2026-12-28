@@ -509,6 +509,8 @@ type boot struct {
 	addresses  []net.Address
 	advertised net.Address
 	secretsKey secret.EncryptionKey
+	// stopped is true once Stop ended a Core that served clients.
+	stopped bool
 }
 
 // close closes what b opened, the storage layer last, and returns err with the errors
@@ -518,8 +520,22 @@ func (b *boot) close(ctx context.Context, err error) error {
 	err = errors.Combine(err, b.closer.Close())
 	stopCtx, cancel := context.WithTimeout(ctx, stopTimeout)
 	defer cancel()
+	// The Driver has stopped, so its last samples could still cross a link.
+	if b.stopped && !b.hasFailed() {
+		b.service.Link.Leave()
+	}
 	// A failed run is the cause of the errors it leads to, so it comes first.
 	return errors.Combine(b.lifetimes.Stop(stopCtx), err)
+}
+
+// hasFailed reports whether a lifetime of b failed.
+func (b *boot) hasFailed() bool {
+	select {
+	case <-b.lifetimes.Failed():
+		return true
+	default:
+		return false
+	}
 }
 
 // undo ends an update that the start did not commit: it puts back the data after a
@@ -760,6 +776,7 @@ func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
 	close(ready)
 	select {
 	case <-ctx.Done():
+		b.stopped = errors.Is(context.Cause(ctx), errStopped)
 	case <-b.lifetimes.Failed():
 	}
 	return nil

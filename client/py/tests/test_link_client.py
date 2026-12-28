@@ -53,6 +53,7 @@ class TestLinkClient:
         assert got.status is not None
         assert got.status.message == "Not connected"
         assert got.status.details == link.StatusDetails(link=created.key)
+        assert got.status.details.state == "disconnected"
 
     def test_create_list(self, client: sy.Synnax, api_key: secret.Secret) -> None:
         """Should create a list of links and return them as a list."""

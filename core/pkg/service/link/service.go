@@ -190,6 +190,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 // call concurrently with any other service methods.
 func (s *Service) Close() error { return s.closer.Close() }
 
+// Leave tells each linked Core that this one shuts down, so that its status does not
+// warn, and ends the connections over which other Cores call this one. Call it when a
+// person or an update stops this Core, and never when a failure does. It returns after
+// about one second at most, and at once when no other Core is connected.
+func (s *Service) Leave() { s.listener.Leave() }
+
 // NewWriter opens a writer that runs its operations in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{

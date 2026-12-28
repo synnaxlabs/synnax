@@ -155,7 +155,7 @@ var _ = Describe("Service", func() {
 				Time:    telem.Now(),
 				Variant: status.VariantSuccess,
 				Message: "Connected",
-				Details: link.StatusDetails{Link: s.Key, Connected: true},
+				Details: link.StatusDetails{Link: s.Key, State: link.StateConnected},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Status.NewWriter(tx).Set(ctx, &st)

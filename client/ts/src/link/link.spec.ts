@@ -449,7 +449,10 @@ describe("Link", () => {
       });
       expect(stored).toEqual(created);
       expect(status?.message).toEqual("Not connected");
-      expect(status?.details).toEqual({ link: created.key, connected: false });
+      expect(status?.details).toEqual({
+        link: created.key,
+        state: "disconnected",
+      });
     });
 
     it("should refuse a secret that does not exist", async () => {

@@ -50,6 +50,7 @@ import (
 	"github.com/synnaxlabs/x/kv"
 	xnet "github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
@@ -489,7 +490,8 @@ func beConnected() OmegaMatcher {
 	return SatisfyAll(
 		HaveField("Variant", status.VariantSuccess),
 		HaveField("Message", "Connected"),
-		HaveField("Details.Connected", BeTrue()),
+		HaveField("Details.State", link.StateConnected),
+		HaveField("Details.Version", HaveValue(Equal(version.Get()))),
 	)
 }
 
@@ -497,8 +499,34 @@ func beDown(reason string) OmegaMatcher {
 	return SatisfyAll(
 		HaveField("Variant", status.VariantWarning),
 		HaveField("Message", "Not connected"),
-		HaveField("Details.Connected", BeFalse()),
+		HaveField("Details.State", link.StateDisconnected),
 		HaveField("Description", ContainSubstring(reason)),
+	)
+}
+
+// closeSilently ends the link service of c and its connections, as a Core that fails
+// does.
+func closeSilently(c *runningCore) {
+	GinkgoHelper()
+	Expect(c.link.Close()).To(Succeed())
+	Expect(c.link.Listener().Close()).To(Succeed())
+}
+
+// endConnection matches the status of a link whose connection ended for no known cause.
+func endConnection(name string) OmegaMatcher {
+	return beDown("The connection to " + name + " ended")
+}
+
+// beShutDown matches the status of a link to the Core with the given name, which said
+// that it shut down.
+func beShutDown(name string) OmegaMatcher {
+	return SatisfyAll(
+		HaveField("Variant", status.VariantDisabled),
+		HaveField("Message", "Shut down"),
+		HaveField("Description", name+" said that it shut down. This link opens again "+
+			"on its own when "+name+" is on."),
+		HaveField("Details.State", link.StateShutDown),
+		HaveField("Details.Version", HaveValue(Equal(version.Get()))),
 	)
 }
 
@@ -507,6 +535,13 @@ var _ = Describe("Connections", func() {
 	BeforeEach(func(ctx SpecContext) {
 		a, b = openCore(ctx, "Core A"), openCore(ctx, "Core B")
 	})
+
+	// waitOf returns how long b waits before it dials again.
+	waitOf := func() time.Duration {
+		GinkgoHelper()
+		Eventually(b.clock.Deadlines).Should(HaveLen(1))
+		return b.clock.Deadlines()[0].Sub(b.clock.Now())
+	}
 
 	Describe("Run", func() {
 		It("Should connect a stored link and show it", func(ctx SpecContext) {
@@ -578,13 +613,6 @@ var _ = Describe("Connections", func() {
 			Eventually(b.statusOf).WithArguments(ctx, key).
 				Should(beDown("no link of this Core answers the user"))
 		})
-
-		// waitOf returns how long b waits before it dials again.
-		waitOf := func() time.Duration {
-			GinkgoHelper()
-			Eventually(b.clock.Deadlines).Should(HaveLen(1))
-			return b.clock.Deadlines()[0].Sub(b.clock.Now())
-		}
 
 		It("Should wait longer before each try, and at most 10 seconds",
 			func(ctx SpecContext) {
@@ -931,6 +959,113 @@ var _ = Describe("Connections", func() {
 				}).Should(MatchError(link.ErrDown))
 				Eventually(a.statusOf).WithArguments(ctx, toB).Should(beDown(""))
 			})
+	})
+
+	Describe("Leave", func() {
+		DescribeTable("the status on the other Core, whoever dialed",
+			func(ctx SpecContext, isDialer bool, end func(*runningCore), want func(
+				name string,
+			) OmegaMatcher,
+			) {
+				ends, sees, name := a, b, "Core A"
+				var key link.Key
+				if isDialer {
+					ends, sees, name = b, a, "Core B"
+					key = a.keepAnswering(ctx)
+					b.dial(ctx, a, "Core A", true)
+				} else {
+					key = b.dial(ctx, a, "Core A", false)
+				}
+				b.keep()
+				Eventually(sees.statusOf).WithArguments(ctx, key).
+					Should(beConnected())
+				end(ends)
+				Eventually(sees.statusOf).WithArguments(ctx, key).Should(want(name))
+			},
+			Entry("a Core that answered shuts down",
+				false, func(c *runningCore) { c.link.Leave() }, beShutDown),
+			Entry("a Core that dialed shuts down",
+				true, func(c *runningCore) { c.link.Leave() }, beShutDown),
+			Entry("a Core that answered closes and says nothing",
+				false, closeSilently, endConnection),
+			Entry("a Core that dialed closes and says nothing",
+				true, closeSilently, endConnection),
+		)
+
+		It("Should warn when a Core that shut down comes back and refuses",
+			func(ctx SpecContext) {
+				key := b.dial(ctx, a, "Core A", false)
+				b.keep()
+				Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+				a.link.Leave()
+				Eventually(b.statusOf).WithArguments(ctx, key).
+					Should(beShutDown("Core A"))
+				a.version.Store(new("9.41.0"))
+				b.clock.Advance(waitOf())
+				Eventually(b.statusOf).WithArguments(ctx, key).Should(SatisfyAll(
+					beDown("Core A runs 9.41.0"),
+					HaveField("Details.Version", HaveValue(Equal("9.41.0"))),
+				))
+			})
+
+		It("Should keep the status while the Core is off", func(ctx SpecContext) {
+			key := b.dial(ctx, a, "Core A", false)
+			b.keep()
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+			a.link.Leave()
+			a.server.Close()
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beShutDown("Core A"))
+			first := MustSucceed(b.statusOf(ctx, key))
+			for range 3 {
+				b.clock.Advance(waitOf())
+			}
+			waitOf()
+			Expect(b.statusOf(ctx, key)).To(Equal(first))
+		})
+
+		It("Should keep the status over a restart of this Core", func(
+			ctx SpecContext,
+		) {
+			a.server.Close()
+			key := b.dial(ctx, a, "Core A", false)
+			before := link.Status{
+				Owner:       new(link.ResourceID(key)),
+				Name:        "Core A",
+				Time:        telem.Now(),
+				Variant:     status.VariantDisabled,
+				Message:     "Shut down",
+				Description: "Core A said that it shut down.",
+				Details: link.StatusDetails{
+					Link: key, State: link.StateShutDown, Version: new("0.63.0"),
+				},
+			}
+			Expect(b.db.WithTx(ctx, func(tx gorp.Tx) error {
+				return b.status.NewWriter(tx).Set(ctx, &before)
+			})).To(Succeed())
+			b.keep()
+			for range 3 {
+				b.clock.Advance(waitOf())
+			}
+			waitOf()
+			Expect(b.statusOf(ctx, key)).To(Equal(before))
+		})
+
+		It("Should not say that another address shut down", func(ctx SpecContext) {
+			silent := MustOpen(net.Listen("tcp", "127.0.0.1:0"))
+			key := b.dial(ctx, a, "Core A", false)
+			b.keep()
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+			a.link.Leave()
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beShutDown("Core A"))
+			b.apply(ctx, key, link.NewSetAction(link.SetPayload{
+				Path:  []string{"route", "address"},
+				Value: MustSucceed(xnet.Parse(silent.Addr().String())),
+			}))
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(SatisfyAll(
+				beDown("this Core has not connected yet"),
+				HaveField("Details.Version", BeNil()),
+			))
+		})
 	})
 
 	Describe("Accept", func() {

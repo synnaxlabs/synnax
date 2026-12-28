@@ -57,14 +57,8 @@ func (w Writer) Create(ctx context.Context, l *Link) error {
 	if err := w.named.Create(ctx, w.tx, l); err != nil {
 		return err
 	}
-	if err := w.status.Set(ctx, &Status{
-		Owner:   new(l.ResourceID()),
-		Name:    l.Name,
-		Time:    telem.Now(),
-		Variant: status.VariantInfo,
-		Message: messageDown,
-		Details: StatusDetails{Link: l.Key},
-	}); err != nil {
+	st := newStatus(*l, telem.Now(), StateDisconnected)
+	if err := w.status.Set(ctx, &st); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, l.Key, NewCreateAction(CreatePayload{Link: *l}))

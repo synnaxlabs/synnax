@@ -308,6 +308,7 @@ class _Faults(_LinkedCores):
         with self._open() as client:
             middle = self._cores[1]
             self._break("kill_middle", client, middle.kill, middle.start)
+        self._check_ends()
 
     def _break(
         self,
@@ -327,6 +328,44 @@ class _Faults(_LinkedCores):
         self._check(what, operator, valve)
         if len(operator.errors()) == 0:
             self.fail(f"{what}: the person was not told that the link ended")
+
+    def _check_ends(self) -> None:
+        """Fails unless Core B tells a Core A that was killed from one that was shut
+        down, and shows no warning while Core A restarts."""
+        core = self._cores[0]
+        version = self._link_status().details.version
+        core.kill()
+        self._wait_status("Not connected")
+        core.start()
+        self._wait_status("Connected")
+        core.stop()
+        self._wait_status("Shut down")
+        status = self._link_status()
+        if status.variant != "disabled" or status.details.version != version:
+            self.fail(f"The status of Core A, which ran {version}, is {status}")
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            started = pool.submit(core.start)
+            self._wait_status("Connected", passing="Shut down")
+            started.result()
+
+    def _link_status(self) -> link.Status:
+        """Returns the status that Core B shows for its link to Core A."""
+        status = self.b.links.retrieve(name="Core A", include_status=True).status
+        assert status is not None
+        return status
+
+    def _wait_status(self, message: str, passing: str | None = None) -> None:
+        """Waits until Core B shows message for its link to Core A. With passing, it
+        fails when another message than passing comes before."""
+
+        def shown() -> bool | None:
+            now = self._link_status().message
+            if passing is not None and now not in (message, passing):
+                self.fail(f"Core B shows {now!r} for Core A, not {passing!r}")
+            return now == message or None
+
+        if not sy.poll(shown, timeout=CONNECT_TIMEOUT, interval=0.05):
+            self.fail(f"Core B did not show {message!r} for Core A")
 
     def _check_streamers(self, client: sy.Synnax) -> None:
         """Cuts a link while the person watches a stored and a calculated channel of

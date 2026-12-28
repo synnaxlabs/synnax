@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/errors"
 	xnet "github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
@@ -51,8 +52,6 @@ const (
 	// serveParam is the query parameter of a connection over which the Core that dials
 	// serves its API.
 	serveParam = "serve"
-	// messageDown is the message of the status of a link that is not connected.
-	messageDown = "Not connected"
 )
 
 // peer keeps one stored link connected while Run holds it.
@@ -69,8 +68,12 @@ type peer struct {
 	// the goroutine that dials uses it. A login for each try would store a session on
 	// the other Core each time.
 	token string
-	// reported is the last status that report stored. Reports of a peer never overlap.
+	// reported is the last status that is stored for the link. Reports of a peer never
+	// overlap.
 	reported Status
+	// version is the version of the other Core at the last contact, or nil. Only the
+	// goroutine that reports uses it.
+	version *string
 	// done closes when the peer dials no more. It is nil when the other Core dials.
 	done chan struct{}
 	// guests are the sessions of the people here on the other Core.
@@ -149,6 +152,12 @@ func (s *Service) keep(ctx context.Context, dialing *sync.WaitGroup, links []Lin
 		p.link.Store(&l)
 		p.ctx, p.cancel = context.WithCancel(ctx)
 		p.guests.bySession = make(map[auth.SessionKey]*guest)
+		ended, isReplacement := ending[key]
+		// The status of a link that changed can be about another Core.
+		if !isReplacement {
+			p.reported = s.storedStatus(ctx, l)
+			p.version = p.reported.Details.Version
+		}
 		route, isDialing := l.Route.Variant.(DialRoute)
 		// The stored status can still say that the link is connected. Nothing else can
 		// report on p before it is in the map.
@@ -167,7 +176,7 @@ func (s *Service) keep(ctx context.Context, dialing *sync.WaitGroup, links []Lin
 		dialing.Go(func() {
 			defer close(p.done)
 			// The other Core refuses a second connection of one link.
-			if ended, ok := ending[key]; ok {
+			if ended != nil {
 				<-ended
 			}
 			s.dialUntilStopped(p, route)
@@ -175,8 +184,25 @@ func (s *Service) keep(ctx context.Context, dialing *sync.WaitGroup, links []Lin
 	}
 }
 
+// storedStatus returns the status that this Core stored for l before it started, or a
+// zero status.
+func (s *Service) storedStatus(ctx context.Context, l Link) Status {
+	var st Status
+	if err := s.cfg.Status.NewRetrieve[StatusDetails]().
+		Where(status.MatchOwners[StatusDetails](l.ResourceID())).
+		Entry(&st).
+		Exec(ctx, s.cfg.DB); err != nil {
+		if errors.Skip(err, query.ErrNotFound) != nil && ctx.Err() == nil {
+			s.cfg.L.Error("failed to read the status of a link", zap.Error(err))
+		}
+		return Status{}
+	}
+	return st
+}
+
 // endPeers ends each peer that can hold none of links. It returns the links that need a
-// new peer, and what closes when an ended peer dials no more.
+// new peer, and an entry for each ended peer: what closes when it dials no more, or nil
+// when the other Core dials.
 func (s *Service) endPeers(links []Link) (map[Key]Link, map[Key]<-chan struct{}) {
 	wanted := make(map[Key]Link, len(links))
 	for _, l := range links {
@@ -193,9 +219,7 @@ func (s *Service) endPeers(links []Link) (map[Key]Link, map[Key]<-chan struct{})
 		}
 		p.cancel()
 		p.guests.end()
-		if p.done != nil {
-			ending[key] = p.done
-		}
+		ending[key] = p.done
 		delete(s.peers.byKey, key)
 	}
 	return wanted, ending
@@ -306,7 +330,11 @@ func (s *Service) reach(
 	if err != nil {
 		return nil, err
 	}
-	return client, checkRelease(ctx, client, p.link.Load().Name, version.Get())
+	theirs, err := checkRelease(ctx, client, p.link.Load().Name, version.Get())
+	if theirs != "" {
+		p.version = &theirs
+	}
+	return client, err
 }
 
 // logIn logs in to the Core that client calls with the key of the link of p. The
@@ -487,7 +515,8 @@ func (p *peer) RoundTrip(r *nethttp.Request) (*nethttp.Response, error) {
 }
 
 // report sets the status of the link of p: connected, or why it is not. It leaves a
-// status that says the same, so the time of a status says since when it holds.
+// status that says the same, so the time of a status says since when it holds. A Core
+// that said that it shuts down does not answer, so that also changes nothing.
 func (s *Service) report(p *peer, cause error) {
 	if p.ctx.Err() != nil {
 		return
@@ -497,18 +526,15 @@ func (s *Service) report(p *peer, cause error) {
 	} else {
 		p.refusal.Store(nil)
 	}
-	st := Status{
-		Owner:   new(p.link.Load().ResourceID()),
-		Name:    p.link.Load().Name,
-		Time:    telem.NewTimeStamp(s.cfg.Clock.Now()),
-		Variant: status.VariantSuccess,
-		Message: "Connected",
-		Details: StatusDetails{Link: p.link.Load().Key, Connected: true},
+	if p.reported.Details.State == StateShutDown && isUnanswered(cause) {
+		return
 	}
+	st := newStatus(
+		*p.link.Load(), telem.NewTimeStamp(s.cfg.Clock.Now()), stateAfter(cause),
+	)
+	st.Details.Version = p.version
 	if cause != nil {
-		st.Variant, st.Message = status.VariantWarning, messageDown
 		st.Description = describe(cause, st.Name)
-		st.Details.Connected = false
 	}
 	if st.Variant == p.reported.Variant && st.Message == p.reported.Message &&
 		st.Description == p.reported.Description {
@@ -539,6 +565,38 @@ func (s *Service) report(p *peer, cause error) {
 		return
 	}
 	p.reported = st
+}
+
+// stateAfter returns the state of a link that cause ended, or that is up when cause is
+// nil.
+func stateAfter(cause error) State {
+	switch {
+	case cause == nil:
+		return StateConnected
+	case errors.Is(cause, conn.ErrShutDown):
+		return StateShutDown
+	default:
+		return StateDisconnected
+	}
+}
+
+// newStatus returns the status of l since at.
+func newStatus(l Link, at telem.TimeStamp, state State) Status {
+	st := Status{
+		Owner:   new(l.ResourceID()),
+		Name:    l.Name,
+		Time:    at,
+		Details: StatusDetails{Link: l.Key, State: state},
+	}
+	switch state {
+	case StateConnected:
+		st.Variant, st.Message = status.VariantSuccess, "Connected"
+	case StateShutDown:
+		st.Variant, st.Message = status.VariantDisabled, "Shut down"
+	default:
+		st.Variant, st.Message = status.VariantWarning, "Not connected"
+	}
+	return st
 }
 
 func (s *Service) close(c *conn.Conn) {

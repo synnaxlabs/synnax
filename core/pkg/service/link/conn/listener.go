@@ -38,6 +38,11 @@ type Listener struct {
 	streams chan net.Conn
 	done    chan struct{}
 	end     sync.Once
+	// leaving closes when Leave begins.
+	leaving chan struct{}
+	leave   sync.Once
+	// held is held for reading while a connection of Serve lives.
+	held sync.RWMutex
 }
 
 var _ net.Listener = (*Listener)(nil)
@@ -45,7 +50,10 @@ var _ net.Listener = (*Listener)(nil)
 // NewListener returns a Listener that is ready for Serve.
 func NewListener(ins alamos.Instrumentation) *Listener {
 	return &Listener{
-		ins: ins, streams: make(chan net.Conn), done: make(chan struct{}),
+		ins:     ins,
+		streams: make(chan net.Conn),
+		done:    make(chan struct{}),
+		leaving: make(chan struct{}),
 	}
 }
 
@@ -68,9 +76,13 @@ func (l *Listener) Serve(conn *Conn) error {
 		ReadHeaderTimeout: maxAge,
 	}
 	accepted := make(chan struct{})
+	l.held.RLock()
 	go func() {
 		defer close(accepted)
+		defer l.held.RUnlock()
 		select {
+		case <-l.leaving:
+			conn.leave()
 		case <-l.done:
 			conn.stop(net.ErrClosed)
 		case <-conn.done:
@@ -111,7 +123,17 @@ func (l *Listener) Accept() (net.Conn, error) {
 	}
 }
 
-// Close implements net.Listener. It ends each connection of Serve.
+// Leave tells each other Core that this one shuts down, and ends the connections of
+// Serve. The Caller.Use there returns ErrShutDown. Leave returns once the connections
+// have ended, after about one second at most. A later Serve does the same at once.
+func (l *Listener) Leave() {
+	l.leave.Do(func() { close(l.leaving) })
+	l.held.Lock()
+	defer l.held.Unlock()
+}
+
+// Close implements net.Listener. It ends each connection of Serve, and does not tell
+// the other Core why.
 func (l *Listener) Close() error {
 	l.end.Do(func() { close(l.done) })
 	return nil

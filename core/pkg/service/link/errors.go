@@ -57,6 +57,22 @@ func newReleaseError(name, theirs, ours string) error {
 	)
 }
 
+// isUnanswered reports whether cause says only that nobody answered, which is what a
+// Core that is off looks like.
+func isUnanswered(cause error) bool {
+	failed, isNet := errors.AsType[*net.OpError](cause)
+	return isNet && failed.Op != "remote error" || errors.IsAny(
+		cause,
+		errConnecting,
+		errWaiting,
+		context.DeadlineExceeded,
+		io.EOF,
+		io.ErrUnexpectedEOF,
+		net.ErrClosed,
+		conn.ErrStale,
+	)
+}
+
 // describe returns why a link to the Core with the given name is not connected, and
 // what to do now. The text of one cause is the same at each try.
 func describe(cause error, name string) string {
@@ -68,6 +84,9 @@ func describe(cause error, name string) string {
 		_, isPlaintext        = errors.AsType[tls.RecordHeaderError](cause)
 	)
 	switch {
+	case errors.Is(cause, conn.ErrShutDown):
+		return name + " said that it shut down. This link opens again on its own when " +
+			name + " is on."
 	case errors.Is(cause, auth.ErrInvalidCredentials):
 		return name + " refused the API key of this link. Give the link a new secret."
 	case isUntrusted:

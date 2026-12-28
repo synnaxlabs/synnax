@@ -47,7 +47,8 @@ func NewCaller(ins alamos.Instrumentation) *Caller { return &Caller{ins: ins} }
 
 // Use sends requests over conn until it ends, and returns why it ended. The other Core
 // must give its end of the connection to Listener.Serve. One Use can run at a time. Use
-// calls up once requests can go out, and ends conn when up fails.
+// calls up once requests can go out, and ends conn when up fails. It then returns the
+// error of up, unless that failed because the other Core shut down.
 func (c *Caller) Use(conn *Conn, up func() error) error {
 	carrier := &http.Transport{
 		Protocols: onlyHTTP2(),
@@ -72,7 +73,11 @@ func (c *Caller) Use(conn *Conn, up func() error) error {
 	c.calls.Store(calls)
 	defer c.calls.CompareAndSwap(calls, nil)
 	if err := up(); err != nil {
-		return errors.Combine(err, conn.Close())
+		err = errors.Combine(err, conn.Close())
+		if cause := conn.wait(); errors.Is(cause, ErrShutDown) {
+			return cause
+		}
+		return err
 	}
 	return conn.wait()
 }

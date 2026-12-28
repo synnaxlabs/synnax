@@ -60,10 +60,16 @@ const (
 	frameBeat
 	// frameEcho returns the content of a beat.
 	frameEcho
+	// frameLeave says that the Core that sends it shuts down.
+	frameLeave
 )
 
 // ErrStale is the cause of the end of a Conn that got no proof of fresh data in time.
 var ErrStale = errors.Newf("no data younger than %s came from the other Core", maxAge)
+
+// ErrShutDown is the cause of the end of a Conn whose other Core said that it shuts
+// down.
+var ErrShutDown = errors.New("the other Core shut down")
 
 // Conn is a connection to another Core that hands over no byte which left that Core
 // more than one second ago. When it cannot prove that, it ends. So a message that
@@ -112,6 +118,9 @@ type Conn struct {
 		pieces  []piece
 	}
 
+	// isLeaving is true once leave began, so the other Core ends c next.
+	isLeaving atomic.Bool
+
 	end      sync.Once
 	cause    error
 	done     chan struct{}
@@ -159,6 +168,18 @@ func (c *Conn) Close() error {
 	c.stop(net.ErrClosed)
 	c.routines.Wait()
 	return nil
+}
+
+// leave tells the other Core that this one shuts down, and ends c. It waits until the
+// other Core has closed the connection, for maxAge at most, because a close at once can
+// lose what is on the way.
+func (c *Conn) leave() {
+	defer time.AfterFunc(maxAge, func() { c.stop(net.ErrClosed) }).Stop()
+	c.isLeaving.Store(true)
+	// A write that fails waits for the end of c too.
+	if c.writeLeave() == nil {
+		<-c.done
+	}
 }
 
 func (c *Conn) stop(cause error) {
@@ -303,6 +324,12 @@ func (c *Conn) writeOwed() error {
 	return c.write(echo)
 }
 
+func (c *Conn) writeLeave() error {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	return c.write(appendFrame(nil, frameLeave, nil))
+}
+
 // appendOwed appends the return of the beat that this side owes, if there is one. The
 // caller holds writeMu.
 func (c *Conn) appendOwed(b []byte) []byte {
@@ -361,6 +388,9 @@ func (c *Conn) beat() {
 func (c *Conn) receive() {
 	for {
 		if err := c.receiveFrame(); err != nil {
+			if c.isLeaving.Load() {
+				err = net.ErrClosed
+			}
 			c.stop(err)
 			return
 		}
@@ -373,7 +403,7 @@ func (c *Conn) receiveFrame() error {
 		return err
 	}
 	kind, size := head[0], binary.BigEndian.Uint32(head[1:])
-	if size > maxFrame || kind > frameEcho || kind != frameData && size != beatSize {
+	if !isFrame(kind, size) {
 		return errors.Newf("got a frame of kind %d with %d bytes", kind, size)
 	}
 	content := make([]byte, size)
@@ -394,10 +424,26 @@ func (c *Conn) receiveFrame() error {
 		}
 	case frameEcho:
 		c.prove(content)
+	case frameLeave:
+		return ErrShutDown
 	default:
 		return c.keep(content)
 	}
 	return nil
+}
+
+// isFrame reports whether a Conn sends frames of kind with size bytes of content.
+func isFrame(kind byte, size uint32) bool {
+	switch kind {
+	case frameData:
+		return size <= maxFrame
+	case frameBeat, frameEcho:
+		return size == beatSize
+	case frameLeave:
+		return size == 0
+	default:
+		return false
+	}
 }
 
 func (c *Conn) prove(beat []byte) {
