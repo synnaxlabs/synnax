@@ -98,7 +98,7 @@ class TestExport:
 
     def test_text(self, core: Core, tmp_path: Path) -> None:
         """Should write the exact text of each file, in place of the old one."""
-        text = '{"type": "log", "version": 6, "name": "Überdruck"}\n'
+        text = '{"type": "log", "version": 6, "name": "Café"}\n'
         write(tmp_path, {"synnax.json": "{}", "logs/events.json": "old " * 100})
         core.reply_export({**FILES, "logs/events.json": text})
         core.tree.export(tmp_path)
