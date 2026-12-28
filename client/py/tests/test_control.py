@@ -36,6 +36,9 @@ HANDSHAKE_TIMEOUT = 5
 BLOCKED_WAIT = 30 * sy.TimeSpan.SECOND
 # Seconds a wait gets when no frame is coming, so only the first check can end it.
 QUIET_WAIT = 0.25
+# The window of a condition that needs samples in it. Long enough that a slow machine
+# cannot leave it empty.
+SAMPLED_WINDOW = 1 * sy.TimeSpan.SECOND
 
 
 def create_valve_set(client: sy.Synnax) -> tuple[sy.Channel, sy.Channel]:
@@ -237,7 +240,7 @@ class TestController:
                     assertions["acked"] = cycle_valve(auto, press_en_cmd, press_en)
                     assertions["remained_true"] = auto.remains_true_for(
                         lambda c: not c[press_en.key],
-                        duration=100 * sy.TimeSpan.MILLISECOND,
+                        duration=SAMPLED_WINDOW,
                     )
             finally:
                 stop.set()
@@ -282,7 +285,7 @@ class TestController:
 
                     assertions["remained_true"] = auto.remains_true_for(
                         is_closed,
-                        duration=100 * sy.TimeSpan.MILLISECOND,
+                        duration=SAMPLED_WINDOW,
                         percentage=0.5,
                     )
                     assertions["remained_true_count"] = c
