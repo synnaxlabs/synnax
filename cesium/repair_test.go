@@ -5883,29 +5883,43 @@ var _ = Describe("Repair", func() {
 			expectRead(ctx, seconds(10, 11, 12), []int64{10, 11, 12})
 		}
 
-		It("Should give the same report when any one read of a log header is bad", func(
-			ctx SpecContext,
-		) {
-			writeSealed(ctx)
-			breakHeads()
-			no := func(cesium.Report) bool { return false }
-			want := MustSucceed(repair(ctx, no))
-			root, reads := fs, 0
-			eachReadBad(root, func(c *Call) bool {
-				return c.Op == OpReadAt && c.Offset == 0 &&
-					strings.HasSuffix(c.Path, ".log")
-			}, func(disk xfs.FS) {
-				reads++
-				fs = disk
-				rep, err := repair(ctx, no)
-				Expect(err).ToNot(HaveOccurred(), "read %d", reads)
-				Expect(rep).To(Equal(want), "read %d", reads)
-			})
-			Expect(reads).To(BeNumerically(">", 1))
-			fs = root
-			Expect(MustSucceed(repair(ctx, yes)).Repaired).To(BeTrue())
-			expectAll(ctx)
-		})
+		DescribeTable(
+			"Should give the same report when any one read of a log header is bad",
+			func(ctx SpecContext, write func(ctx context.Context)) {
+				write(ctx)
+				breakHeads()
+				no := func(cesium.Report) bool { return false }
+				want := MustSucceed(repair(ctx, no))
+				root, reads := fs, 0
+				eachReadBad(root, func(c *Call) bool {
+					return c.Op == OpReadAt && c.Offset == 0 &&
+						strings.HasSuffix(c.Path, ".log")
+				}, func(disk xfs.FS) {
+					reads++
+					fs = disk
+					rep, err := repair(ctx, no)
+					Expect(err).ToNot(HaveOccurred(), "read %d", reads)
+					Expect(rep).To(Equal(want), "read %d", reads)
+				})
+				Expect(reads).To(BeNumerically(">", 1))
+				fs = root
+				Expect(MustSucceed(repair(ctx, yes)).Repaired).To(BeTrue())
+				expectAll(ctx)
+			},
+			Entry("of two logs", func(ctx context.Context) { writeSealed(ctx) }),
+			Entry("of the only log", func(ctx context.Context) {
+				session(ctx, func(db *cesium.DB) {
+					commitEach(
+						ctx,
+						db,
+						keys,
+						[]telem.TimeStamp{10},
+						[]telem.TimeStamp{11},
+						[]telem.TimeStamp{12},
+					)
+				})
+			}),
+		)
 
 		DescribeTable("Should rebuild the state from the logs, and list each lost head",
 			func(ctx SpecContext, lose func() (heads []string, bad []any)) {
