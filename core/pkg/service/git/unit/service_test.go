@@ -38,10 +38,10 @@ var _ = Describe("Service", func() {
 	BeforeEach(func(ctx SpecContext) { e = openEnv(ctx) })
 
 	DescribeTable("Should refuse a configuration with no",
-		func(ctx SpecContext, drop func(*unit.ServiceConfig), field string) {
+		func(drop func(*unit.ServiceConfig), field string) {
 			cfg := e.config()
 			drop(&cfg)
-			Expect(unit.OpenService(ctx, cfg)).Error().To(SatisfyAll(
+			Expect(unit.OpenService(cfg)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(field+": must be non-nil")),
 			))
@@ -82,7 +82,7 @@ var _ = Describe("Service", func() {
 			e.apply(
 				ctx, off, "2175161a62710248f09740f07840553b47c89acf", "projects/bf_06",
 			)
-			Expect(e.open(ctx).Retrieve()).To(ConsistOf(
+			Expect(e.run().Retrieve(ctx)).To(ConsistOf(
 				unitOf(nil, unit.CurrentState{}),
 				unitOf(current, unit.CurrentState{}),
 				unitOf(behind, unit.BehindState{Commits: 2}),
@@ -106,7 +106,7 @@ var _ = Describe("Service", func() {
 			})
 			e.apply(ctx, nil, first, "")
 			e.apply(ctx, p, first, stand)
-			Expect(e.open(ctx).Retrieve()).To(ConsistOf(
+			Expect(e.run().Retrieve(ctx)).To(ConsistOf(
 				unitOf(nil, unit.CurrentState{}),
 				unitOf(p, unit.BehindState{Commits: 1}),
 			))
@@ -129,12 +129,12 @@ var _ = Describe("Service", func() {
 			e.apply(ctx, nil, first, "")
 			e.apply(ctx, p, first, stand)
 			second := e.push(ctx, "main", first, at("2", "1"))
-			Expect(e.open(ctx).Retrieve()).To(ConsistOf(
+			Expect(e.run().Retrieve(ctx)).To(ConsistOf(
 				unitOf(nil, unit.CurrentState{}),
 				unitOf(p, unit.CurrentState{}),
 			))
 			e.push(ctx, "main", second, at("2", "2"))
-			Expect(e.open(ctx).Retrieve()).To(ConsistOf(
+			Expect(e.run().Retrieve(ctx)).To(ConsistOf(
 				unitOf(nil, unit.BehindState{Commits: 1}),
 				unitOf(p, unit.BehindState{Commits: 1}),
 			))
@@ -145,7 +145,7 @@ var _ = Describe("Service", func() {
 		) {
 			head := e.push(ctx, "main", "", files{a: "1"})
 			e.apply(ctx, e.project(ctx), head, stand)
-			Expect(e.open(ctx).Retrieve()).To(BeEmpty())
+			Expect(e.run().Retrieve(ctx)).To(BeEmpty())
 		})
 
 		It("Should return none before the first fetch", func(ctx SpecContext) {
@@ -156,7 +156,7 @@ var _ = Describe("Service", func() {
 				"2175161a62710248f09740f07840553b47c89acf",
 				stand,
 			)
-			Expect(e.open(ctx).Retrieve()).To(BeEmpty())
+			Expect(e.run().Retrieve(ctx)).To(BeEmpty())
 		})
 
 		It("Should give a list that the caller can change", func(ctx SpecContext) {
@@ -164,9 +164,24 @@ var _ = Describe("Service", func() {
 			head := e.push(ctx, "main", "", files{a: "1"})
 			p := e.project(ctx)
 			e.apply(ctx, p, head, stand)
-			svc := e.open(ctx)
-			svc.Retrieve()[0] = unit.Unit{}
-			Expect(svc.Retrieve()).To(Equal([]unit.Unit{
+			svc := e.run()
+			MustSucceed(svc.Retrieve(ctx))[0] = unit.Unit{}
+			Expect(svc.Retrieve(ctx)).To(Equal([]unit.Unit{
+				unitOf(p, unit.CurrentState{}),
+			}))
+		})
+
+		It("Should wait for the first compare", func(ctx SpecContext) {
+			e.follow(ctx, "")
+			head := e.push(ctx, "main", "", files{a: "1"})
+			p := e.project(ctx)
+			e.apply(ctx, p, head, stand)
+			svc := e.open()
+			ended, cancel := context.WithCancel(ctx)
+			cancel()
+			Expect(svc.Retrieve(ended)).Error().To(MatchError(context.Canceled))
+			StartRun(svc.Run)
+			Expect(svc.Retrieve(ctx)).To(Equal([]unit.Unit{
 				unitOf(p, unit.CurrentState{}),
 			}))
 		})
@@ -181,34 +196,35 @@ var _ = Describe("Service", func() {
 			// changes receives each notification.
 			changes chan string
 		)
+		expectUnits := func(ctx context.Context, units ...unit.Unit) {
+			GinkgoHelper()
+			Eventually(changes).Should(Receive(Equal("units")))
+			Expect(svc.Retrieve(ctx)).To(ConsistOf(units))
+		}
 		BeforeEach(func(ctx SpecContext) {
 			r = e.follow(ctx, "")
 			p = e.project(ctx)
 			first = e.push(ctx, "main", "", files{a: "1"})
 			e.apply(ctx, p, first, stand)
-			svc = e.open(ctx)
+			svc = e.open()
 			changes = make(chan string, 10)
 			DeferCleanup(svc.Observe().OnChange(func(_ context.Context, s string) {
 				changes <- s
 			}))
 			StartRun(svc.Run)
+			expectUnits(ctx, unitOf(p, unit.CurrentState{}))
 		})
-		expectUnits := func(units ...unit.Unit) {
-			GinkgoHelper()
-			Eventually(changes).Should(Receive(Equal("units")))
-			Expect(svc.Retrieve()).To(ConsistOf(units))
-		}
-
 		It("Should follow a fetch, and then an apply", func(ctx SpecContext) {
 			second := e.push(ctx, "main", first, files{a: "2"})
-			expectUnits(unitOf(p, unit.BehindState{Commits: 1}))
+			expectUnits(ctx, unitOf(p, unit.BehindState{Commits: 1}))
 			e.apply(ctx, p, second, stand)
-			expectUnits(unitOf(p, unit.CurrentState{}))
+			expectUnits(ctx, unitOf(p, unit.CurrentState{}))
 		})
 
 		It("Should follow the first apply of a unit", func(ctx SpecContext) {
 			e.apply(ctx, nil, first, "")
 			expectUnits(
+				ctx,
 				unitOf(nil, unit.CurrentState{}),
 				unitOf(p, unit.CurrentState{}),
 			)
@@ -221,29 +237,29 @@ var _ = Describe("Service", func() {
 					remote.SetPayload{Path: []string{"branch"}, Value: "stands/bf_03"},
 				))
 			})
-			expectUnits(unitOf(p, unit.OffBranchState{}))
+			expectUnits(ctx, unitOf(p, unit.OffBranchState{}))
 		})
 
 		It("Should lose the units of a tree that moved until the next apply", func(
 			ctx SpecContext,
 		) {
 			moved := e.push(ctx, "main", first, files{"synnax/" + a: "1"})
-			expectUnits(unitOf(p, unit.MissingState{}))
+			expectUnits(ctx, unitOf(p, unit.MissingState{}))
 			e.write(ctx, func(tx gorp.Tx) error {
 				return e.remote.NewWriter(tx).Apply(ctx, r.Key, remote.NewSetAction(
 					remote.SetPayload{Path: []string{"folder"}, Value: "synnax"},
 				))
 			})
-			expectUnits(unitOf(p, unit.OffBranchState{}))
+			expectUnits(ctx, unitOf(p, unit.OffBranchState{}))
 			e.apply(ctx, p, moved, stand)
-			expectUnits(unitOf(p, unit.CurrentState{}))
+			expectUnits(ctx, unitOf(p, unit.CurrentState{}))
 		})
 
 		It("Should drop a project that is deleted", func(ctx SpecContext) {
 			e.write(ctx, func(tx gorp.Tx) error {
 				return e.projects.NewWriter(tx).Delete(ctx, *p)
 			})
-			expectUnits()
+			expectUnits(ctx)
 		})
 
 		It("Should drop every unit when the remote is deleted", func(
@@ -252,7 +268,7 @@ var _ = Describe("Service", func() {
 			e.write(ctx, func(tx gorp.Tx) error {
 				return e.remote.NewWriter(tx).Delete(ctx, r.Key)
 			})
-			expectUnits()
+			expectUnits(ctx)
 		})
 
 		It("Should drop every unit until it can read the branch again", func(
@@ -261,9 +277,9 @@ var _ = Describe("Service", func() {
 			broken := e.pushTree(ctx, "main", first, plumbing.NewHash(
 				"2175161a62710248f09740f07840553b47c89acf",
 			))
-			expectUnits()
+			expectUnits(ctx)
 			e.push(ctx, "main", broken, files{a: "1"})
-			expectUnits(unitOf(p, unit.CurrentState{}))
+			expectUnits(ctx, unitOf(p, unit.CurrentState{}))
 		})
 
 		It("Should stay silent when no unit changed", func(ctx SpecContext) {
@@ -274,7 +290,7 @@ var _ = Describe("Service", func() {
 				files{a: "1", "projects/bf_04/a.json": "1"},
 			)
 			e.push(ctx, "main", other, files{a: "2", "projects/bf_04/a.json": "1"})
-			expectUnits(unitOf(p, unit.BehindState{Commits: 1}))
+			expectUnits(ctx, unitOf(p, unit.BehindState{Commits: 1}))
 			Expect(changes).ToNot(Receive())
 		})
 	})

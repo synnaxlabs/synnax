@@ -105,9 +105,17 @@ func (e *env) config() unit.ServiceConfig {
 }
 
 // open opens a unit service and does not run it.
-func (e *env) open(ctx context.Context) *unit.Service {
+func (e *env) open() *unit.Service {
 	GinkgoHelper()
-	return MustOpen(unit.OpenService(ctx, e.config()))
+	return MustOpen(unit.OpenService(e.config()))
+}
+
+// run opens a unit service and runs it until the spec ends.
+func (e *env) run() *unit.Service {
+	GinkgoHelper()
+	svc := e.open()
+	StartRun(svc.Run)
+	return svc
 }
 
 func (e *env) write(ctx context.Context, f func(gorp.Tx) error) {

@@ -42,7 +42,7 @@ var _ = Describe("Signals", func() {
 		changes := svctestutil.OpenStreamer(ctx, l.Framer, ch.Key())
 		e.apply(ctx, p, head, stand)
 		Expect(svctestutil.ReceiveJSON[string](changes)).To(Equal("units"))
-		Expect(l.GitUnit.Retrieve()).To(Equal([]unit.Unit{
+		Expect(l.GitUnit.Retrieve(ctx)).To(Equal([]unit.Unit{
 			unitOf(p, unit.CurrentState{}),
 		}))
 	})

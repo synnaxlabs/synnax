@@ -1458,7 +1458,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.GitRemote) {
 		return nil, err
 	}
-	if l.GitUnit, err = unit.OpenService(ctx, unit.ServiceConfig{
+	if l.GitUnit, err = unit.OpenService(unit.ServiceConfig{
 		Instrumentation: cfg.Child("git.unit"),
 		DB:              cfg.Distribution.DB,
 		Git:             l.Git,

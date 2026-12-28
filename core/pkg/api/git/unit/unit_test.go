@@ -97,11 +97,11 @@ var _ = Describe("Retrieve", func() {
 			}
 			return commits.Set(ctx, &commit.Commit{Hash: head})
 		})).To(Succeed())
-		apiSvc := MustSucceed(apiunit.NewService(apiunit.ServiceConfig{
-			Unit: MustOpen(unit.OpenService(ctx, unit.ServiceConfig{
-				DB: db, Git: svc.Git, Remote: svc.GitRemote, Commit: svc.Commit,
-			})),
+		units := MustOpen(unit.OpenService(unit.ServiceConfig{
+			DB: db, Git: svc.Git, Remote: svc.GitRemote, Commit: svc.Commit,
 		}))
+		StartRun(units.Run)
+		apiSvc := MustSucceed(apiunit.NewService(apiunit.ServiceConfig{Unit: units}))
 		retrieve := bind.Read(NewBinder(db, svc), apiSvc.Retrieve)
 		u := CreateUser(ctx, db, svc)
 		current := unit.State{Variant: unit.CurrentState{}}

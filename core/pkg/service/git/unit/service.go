@@ -97,15 +97,16 @@ type Service struct {
 	changes observe.Observer[string]
 	// stale holds a value when a fact changed that the units come from.
 	stale chan struct{}
+	// ready closes when Run has compared the units once.
+	ready chan struct{}
 	stop  []observe.Disconnect
 	// mu guards units.
 	mu    sync.RWMutex
 	units []Unit
 }
 
-// OpenService opens a Service and compares the units once. Run keeps them up to date.
-// Close the Service after use.
-func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
+// OpenService opens a Service. Run compares the units. Close the Service after use.
+func OpenService(cfgs ...ServiceConfig) (*Service, error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
@@ -114,11 +115,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		cfg:     cfg,
 		changes: observe.New[string](),
 		stale:   make(chan struct{}, 1),
+		ready:   make(chan struct{}),
 	}
 	s.watch(cfg.Git.Observe())
 	s.watch(cfg.Remote.Observe())
 	s.watch(cfg.Commit.Observe())
-	s.update(ctx)
 	return s, nil
 }
 
@@ -132,9 +133,11 @@ func (s *Service) watch[T any](o observe.Observable[T]) {
 	}))
 }
 
-// Run compares the units again after each change of the branch, of the remote, or of
-// the commit of a unit, until ctx ends, then returns nil.
+// Run compares the units, and does so again after each change of the branch, of the
+// remote, or of the commit of a unit, until ctx ends, then returns nil. Call it once.
 func (s *Service) Run(ctx context.Context) error {
+	s.update(ctx)
+	close(s.ready)
 	for {
 		select {
 		case <-ctx.Done():
@@ -160,10 +163,19 @@ func (s *Service) Observe() observe.Observable[string] { return s.changes }
 // Retrieve returns each unit that has applied a commit, as of the last fetch. It
 // returns none when the Core follows no branch, did not fetch it yet, or failed to read
 // it, which the log says.
-func (s *Service) Retrieve() []Unit {
+//
+// It waits until Run has compared the units once, which takes about a second for each
+// 10,000 commits that a unit is behind. It returns the error of ctx when ctx ends
+// first.
+func (s *Service) Retrieve(ctx context.Context) ([]Unit, error) {
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-s.ready:
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return slices.Clone(s.units)
+	return slices.Clone(s.units), nil
 }
 
 // update compares the units and notifies when the result changed. A failure leaves no

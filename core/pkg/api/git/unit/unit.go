@@ -73,14 +73,15 @@ type (
 // Retrieve returns each project that has applied a commit and that the subject can
 // retrieve, and the Global tier when it has applied one.
 func (s *Service) Retrieve(
-	_ context.Context,
+	ctx context.Context,
 	snap bind.Snapshot,
 	_ RetrieveRequest,
 ) (RetrieveResponse, error) {
-	return RetrieveResponse{Units: lo.Filter(
-		s.cfg.Unit.Retrieve(),
-		func(u unit.Unit, _ int) bool {
-			return u.Project == nil || snap.Allowed(project.ResourceID(*u.Project))
-		},
-	)}, nil
+	units, err := s.cfg.Unit.Retrieve(ctx)
+	if err != nil {
+		return RetrieveResponse{}, err
+	}
+	return RetrieveResponse{Units: lo.Filter(units, func(u unit.Unit, _ int) bool {
+		return u.Project == nil || snap.Allowed(project.ResourceID(*u.Project))
+	})}, nil
 }
