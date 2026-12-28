@@ -78,8 +78,7 @@ type Report struct {
 	Lost []RepairRecord
 	// Refused is true when a record with no damage before it breaks a rule: no bad
 	// frame, no bad part, and a head that passes its checks. The root does not open,
-	// and
-	// the repair skips each record that breaks one.
+	// and the repair skips each record that breaks one.
 	Refused bool
 	// Skipped holds each record of a valid frame that breaks a rule, which the repair
 	// skips. Reason names the rule. A repair skips only the channels of a Commit that
