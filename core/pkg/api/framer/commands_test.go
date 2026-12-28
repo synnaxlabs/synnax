@@ -236,11 +236,10 @@ var _ = Describe("Task commands", func() {
 
 	DescribeTable("ActsOn",
 		func(taskType, cmdType string, args msgpack.EncodedJSON, expected resource.ID) {
-			id, ok, err := apiframer.ActsOn(
+			id, ok := MustSucceed2(apiframer.ActsOn(
 				task.Task{Type: taskType, Rack: new(rack.Key(7))},
 				task.Command{Type: cmdType, Args: args},
-			)
-			Expect(err).ToNot(HaveOccurred())
+			))
 			Expect(id).To(Equal(expected))
 			Expect(ok).To(Equal(expected != resource.ID{}))
 		},
@@ -266,11 +265,10 @@ var _ = Describe("Task commands", func() {
 	)
 
 	It("Should need update access on all racks for a task on no rack", func() {
-		id, ok, err := apiframer.ActsOn(
+		id, ok := MustSucceed2(apiframer.ActsOn(
 			task.Task{Type: "file_browser"},
 			task.Command{Type: "list"},
-		)
-		Expect(err).ToNot(HaveOccurred())
+		))
 		Expect(ok).To(BeTrue())
 		Expect(id).To(Equal(resource.ID{Type: resource.TypeRack}))
 	})
@@ -319,6 +317,10 @@ var _ = Describe("Task commands", func() {
 
 	DescribeTable("A set_standalone command that names no device",
 		func(ctx SpecContext, args msgpack.EncodedJSON) {
+			Expect(apiframer.ActsOn(
+				task.Task{Type: "ethercat_scan"},
+				task.Command{Type: "set_standalone", Args: args},
+			)).Error().To(MatchError(validate.ErrValidation))
 			t := createTask(ctx, "ethercat_scan")
 			subject := operator(ctx, access.ActionUpdate, t.ResourceID())
 			Expect(send(ctx, subject, command(t, "set_standalone", args))).
