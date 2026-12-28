@@ -285,39 +285,6 @@ export const ProjectName = ({
   </Errors.SuspenseBoundary>
 );
 
-export interface ControlFieldsProps {
-  icon: Icon.ReactElement;
-  /** What the visualization holds, such as "3 symbols". */
-  summary: string;
-  controls: channel.Key[];
-  reads: channel.Key[];
-  project?: project.Key;
-}
-
-/** The facts of a visualization that commands channels, such as a schematic. */
-export const ControlFields = ({
-  icon,
-  summary,
-  controls,
-  reads,
-  project,
-}: ControlFieldsProps): ReactElement => (
-  <Fields
-    fields={[
-      { value: <Entry icon={icon}>{summary}</Entry> },
-      {
-        label: "Controls",
-        value: controls.length > 0 ? <ChannelList keys={controls} /> : null,
-      },
-      {
-        label: "Reads",
-        value: reads.length > 0 ? <ChannelList keys={reads} /> : null,
-      },
-      { value: project != null ? <ProjectName projectKey={project} /> : null },
-    ]}
-  />
-);
-
 /** The name of the rack that runs a task. */
 export const RackName = ({ rackKey }: { rackKey: rack.Key }): ReactElement | null => {
   const rck = Rack.useResult({ key: rackKey }).data;

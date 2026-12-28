@@ -29,12 +29,27 @@ const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
   const controls = configs.flatMap(controlsOf).filter(primitive.isNonZero);
   const reads = configs.flatMap(readsOf).filter(primitive.isNonZero);
   return (
-    <Search.ControlFields
-      icon={ICON}
-      summary={`${strings.count(rows.length, "row")}, ${strings.count(columns.length, "column")}`}
-      controls={controls}
-      reads={reads}
-      project={project}
+    <Search.Fields
+      fields={[
+        {
+          value: (
+            <Search.Entry icon={<Icon.Table />}>
+              {`${strings.count(rows.length, "row")}, ${strings.count(columns.length, "column")}`}
+            </Search.Entry>
+          ),
+        },
+        {
+          label: "Controls",
+          value: controls.length > 0 ? <Search.ChannelList keys={controls} /> : null,
+        },
+        {
+          label: "Reads",
+          value: reads.length > 0 ? <Search.ChannelList keys={reads} /> : null,
+        },
+        {
+          value: project != null ? <Search.ProjectName projectKey={project} /> : null,
+        },
+      ]}
     />
   );
 };
