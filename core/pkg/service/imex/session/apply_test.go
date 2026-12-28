@@ -248,7 +248,7 @@ var _ = Describe("Applier", func() {
 		It("Should name each missing service", func() {
 			Expect(session.NewApplier()).Error().To(SatisfyAll(
 				MatchError(ContainSubstring("imex")),
-				MatchError(ContainSubstring("retention")),
+				MatchError(ContainSubstring("cleanup: ")),
 				MatchError(ContainSubstring("cleanup_runtime")),
 				MatchError(ContainSubstring("channel_tree")),
 				MatchError(ContainSubstring("impact")),
