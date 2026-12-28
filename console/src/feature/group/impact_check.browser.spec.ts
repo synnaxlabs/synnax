@@ -16,7 +16,7 @@ import {
   resource,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import type { Tree as PTree } from "@synnaxlabs/lyra/tree";
+import type { Tree } from "@synnaxlabs/lyra/tree";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -49,7 +49,7 @@ const nodeKey = (g: group.Group) => resource.idToString(group.resourceID(g.key))
 
 /** Opens the menu of folder, open and empty under parent, and presses Delete. */
 const pressDelete = async (folder: group.Group, parent: group.Group): Promise<void> => {
-  const nodes: PTree.Node<string>[] = [
+  const nodes: Tree.Node<string>[] = [
     { key: nodeKey(parent), children: [{ key: nodeKey(folder), children: [] }] },
   ];
   assertDefined(ChannelFolder.ContextMenu);

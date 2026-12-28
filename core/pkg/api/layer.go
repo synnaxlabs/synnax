@@ -39,6 +39,7 @@ import (
 	canbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/api/certificate"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
+	"github.com/synnaxlabs/synnax/pkg/api/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
 	"github.com/synnaxlabs/synnax/pkg/api/config"
 	"github.com/synnaxlabs/synnax/pkg/api/connectivity"
@@ -90,6 +91,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
+	svccleanup "github.com/synnaxlabs/synnax/pkg/service/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
@@ -212,6 +214,11 @@ type Transport struct {
 	RangeDelete   freighter.UnaryServer[ranger.DeleteRequest, struct{}]
 	// RangeDispatch applies path actions to a range.
 	RangeDispatch freighter.UnaryServer[ranger.DispatchRequest, ranger.DispatchResponse]
+	// RangeAttachConfiguration stores the commit of each unit of the Core on a range.
+	RangeAttachConfiguration freighter.UnaryServer[
+		ranger.AttachConfigurationRequest,
+		ranger.AttachConfigurationResponse,
+	]
 	// KV
 	KVCreate   freighter.UnaryServer[kv.CreateRequest, kv.CreateResponse]
 	KVRetrieve freighter.UnaryServer[kv.RetrieveRequest, kv.RetrieveResponse]
@@ -298,6 +305,16 @@ type Transport struct {
 	ColorDispatch freighter.UnaryServer[color.DispatchRequest, color.DispatchResponse]
 	// ColorRetrieveBuiltins returns the shipped values of the built-in named colors.
 	ColorRetrieveBuiltins freighter.UnaryServer[struct{}, color.RetrieveBuiltinsResponse]
+	// CLEANUP RULE
+	CleanupRuleCreate   freighter.UnaryServer[cleanup.CreateRequest, cleanup.CreateResponse]
+	CleanupRuleRetrieve freighter.UnaryServer[cleanup.RetrieveRequest, cleanup.RetrieveResponse]
+	CleanupRuleDelete   freighter.UnaryServer[cleanup.DeleteRequest, struct{}]
+	// CleanupRuleDispatch applies path actions to a cleanup rule.
+	CleanupRuleDispatch freighter.UnaryServer[cleanup.DispatchRequest, struct{}]
+	// CleanupRulePreview returns what a cleanup rule would delete.
+	CleanupRulePreview freighter.UnaryServer[cleanup.PreviewRequest, svccleanup.Preview]
+	// CleanupRuleApplied returns the cleanup rules that apply to channels.
+	CleanupRuleApplied freighter.UnaryServer[cleanup.AppliedRequest, cleanup.AppliedResponse]
 	// CALCULATION
 	CalculationCreate freighter.UnaryServer[
 		calculation.CreateRequest,
@@ -644,6 +661,7 @@ type Layer struct {
 	Table           *table.Service
 	Panel           *panel.Service
 	Label           *label.Service
+	Cleanup         *cleanup.Service
 	Color           *color.Service
 	Enumeration     *enumeration.Service
 	Scale           *scale.Service
@@ -824,6 +842,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.RangeRetrieve,
 		t.RangeDelete,
 		t.RangeDispatch,
+		t.RangeAttachConfiguration,
 
 		// KV
 		t.KVCreate,
@@ -906,6 +925,14 @@ func (l *Layer) BindTo(t Transport) {
 		t.ColorDelete,
 		t.ColorDispatch,
 		t.ColorRetrieveBuiltins,
+
+		// CLEANUP RULE
+		t.CleanupRuleCreate,
+		t.CleanupRuleRetrieve,
+		t.CleanupRuleDelete,
+		t.CleanupRuleDispatch,
+		t.CleanupRulePreview,
+		t.CleanupRuleApplied,
 
 		// CALCULATION
 		t.CalculationCreate,
@@ -1280,6 +1307,9 @@ func (l *Layer) BindTo(t Transport) {
 	bind.Create(l.binder, t.RangeCreate, l.Range.Create, l.Range.Replay())
 	t.RangeDelete.BindHandler(bind.Write(l.binder, l.Range.Delete))
 	t.RangeDispatch.BindHandler(bind.Write(l.binder, l.Range.Dispatch))
+	t.RangeAttachConfiguration.BindHandler(
+		bind.WriteUnchecked(db, l.Range.AttachConfiguration),
+	)
 
 	// KV
 	t.KVCreate.BindHandler(bind.Write(l.binder, l.KV.Create))
@@ -1370,6 +1400,14 @@ func (l *Layer) BindTo(t Transport) {
 	t.ColorDelete.BindHandler(bind.Write(l.binder, l.Color.Delete))
 	t.ColorDispatch.BindHandler(bind.Write(l.binder, l.Color.Dispatch))
 	t.ColorRetrieveBuiltins.BindHandler(l.Color.RetrieveBuiltins)
+
+	// CLEANUP RULE
+	bind.Create(l.binder, t.CleanupRuleCreate, l.Cleanup.Create, l.Cleanup.Replay())
+	bind.Retrieve(l.binder, t.CleanupRuleRetrieve, l.Cleanup.Retrieve)
+	t.CleanupRuleDelete.BindHandler(bind.Write(l.binder, l.Cleanup.Delete))
+	t.CleanupRuleDispatch.BindHandler(bind.Write(l.binder, l.Cleanup.Dispatch))
+	t.CleanupRulePreview.BindHandler(l.Cleanup.Preview)
+	bind.Retrieve(l.binder, t.CleanupRuleApplied, l.Cleanup.Applied)
 
 	// CALCULATION
 	t.CalculationCreate.BindHandler(
@@ -1864,7 +1902,9 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Range, err = ranger.NewService(ranger.ServiceConfig{
-		Ranger: cfg.Service.Ranger,
+		Ranger:        cfg.Service.Ranger,
+		Configuration: cfg.Service.RangeConfiguration,
+		RBAC:          cfg.Service.RBAC,
 	}); err != nil {
 		return nil, err
 	}
@@ -1922,6 +1962,14 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	if l.Color, err = color.NewService(color.ServiceConfig{
 		Color: cfg.Service.Color,
+	}); err != nil {
+		return nil, err
+	}
+	if l.Cleanup, err = cleanup.NewService(cleanup.ServiceConfig{
+		Cleanup: cfg.Service.Cleanup,
+		Runtime: cfg.Service.CleanupRuntime,
+		DB:      cfg.Distribution.DB,
+		RBAC:    cfg.Service.RBAC,
 	}); err != nil {
 		return nil, err
 	}

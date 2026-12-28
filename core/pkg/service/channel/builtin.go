@@ -153,7 +153,13 @@ func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 			return err
 		}
 	}
-	key := ch.Key()
+	w.addBuiltin(ch.Key())
+	return nil
+}
+
+// addBuiltin adds key to the built-in channels as the transaction of w commits, and
+// takes it out again when the commit fails.
+func (w Writer) addBuiltin(key Key) {
 	var added bool
 	gorp.BeforeCommit(w.tx, func(context.Context) error {
 		w.svc.mu.Lock()
@@ -173,7 +179,6 @@ func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 			w.svc.builtins.Store(w.svc.builtins.Load().without(key))
 		}
 	})
-	return nil
 }
 
 // computed reports whether the holder of a use of the channel with key computes it.

@@ -291,12 +291,12 @@ export const pressSubmit = (): void => {
  * Finds the rendered button whose subtree contains the given text. Pluto buttons nest
  * their label, so role-name queries often miss them.
  */
-export const findButton = (text: string): HTMLButtonElement => {
+export const findButton = (text: string | RegExp): HTMLButtonElement => {
   const btn = screen
     .getAllByText(text)
     .map((el) => el.closest<HTMLButtonElement>("button"))
     .find((b) => b != null);
-  if (btn == null) throw new Error(`button with text ${text} not found`);
+  if (btn == null) throw new Error(`button with text ${String(text)} not found`);
   return btn;
 };
 

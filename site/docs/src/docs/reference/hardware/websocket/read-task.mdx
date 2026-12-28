@@ -290,13 +290,13 @@ in Python, or `requests: [{ message: { message: query.key }, rate: 2 }]` in Type
 
 An entry has these settings:
 
-| Field           | Default | Notes                                                                                              |
-| --------------- | ------- | -------------------------------------------------------------------------------------------------- |
-| `icd`           |         | The ICD that holds the messages. **Message format** in the Console.                                |
-| `messages`      | `[]`    | The messages that the entry reads, and the channel of each field.                                  |
-| `start_request` |         | The message that the task sends each time the connection opens. Absent when the server needs none. |
-| `requests`      | `[]`    | The messages that the task sends, each with the values of its open fields and its `rate` in Hz.    |
-| `disabled`      | `false` | The task does not read a disabled entry.                                                           |
+| Field           | Default | Notes                                                                                                     |
+| --------------- | ------- | --------------------------------------------------------------------------------------------------------- |
+| `icd`           |         | The ICD that holds the messages. **Message format** in the Console.                                       |
+| `messages`      | `[]`    | The messages that the entry reads, and the channel and [scale](/reference/hardware/scales) of each field. |
+| `start_request` |         | The message that the task sends each time the connection opens. Absent when the server needs none.        |
+| `requests`      | `[]`    | The messages that the task sends, each with the values of its open fields and its `rate` in Hz.           |
+| `disabled`      | `false` | The task does not read a disabled entry.                                                                  |
 
 <Divider.Divider x />
 

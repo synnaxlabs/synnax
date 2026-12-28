@@ -493,9 +493,16 @@ broken.
 
 ### 4.6 Ranges and old versions
 
-A person attaches the commit of every unit to a range. At attach, the Core warns when a
-deployed task or Arc program differs from its commit. It also warns for each unit that
-has no stored commit, or whose records differ from it, as they do before a push.
+A person attaches the commit of every unit to a range. The range stores the time of the
+attach and, for each unit, its project, its commit, and its folder from the root of the
+repository, since the tree can move later. On a Core that follows no repository, the
+folder starts at the root of the tree. A second attach replaces the first, and an attach
+fails when no unit has a commit. The range keeps the commit of a project that is deleted
+later. A reader sees only the commits of projects that they can retrieve.
+
+At attach, the Core warns when a deployed task or Arc program differs from its commit.
+It also warns for each unit that has no stored commit, or whose records differ from it,
+as they do before a push.
 
 The Console opens an old version read-only from the Core's repository, with the shared
 records as they were. A channel renamed since then is found by following each rename
@@ -698,12 +705,11 @@ a tree from the last stable release.
 15. **One record for each unit's applied commit**: Each unit records the commit it last
     applied, or last pushed to the branch it follows (§4.7), in one small record, keyed
     by its project, with a fixed key for the Global unit, as built-in records use. It
-    holds the commit hash, the unit's path in the repository at that commit, the user,
-    and the time, and it deletes with its project. The path is there because a project
-    rename moves the folder, and the base is in the old one. A field on the project was
-    the other option, but the Global unit has no record, so the fact would have two
-    homes. AVEVA System Platform keeps a DeployedVersion on each instance for the same
-    job.
+    holds the commit hash, the unit's path in the tree at that commit, the user, and the
+    time, and it deletes with its project. The path is there because a project rename
+    moves the folder, and the base is in the old one. A field on the project was the
+    other option, but the Global unit has no record, so the fact would have two homes.
+    AVEVA System Platform keeps a DeployedVersion on each instance for the same job.
 16. **A restored record gets a new key**: The files relink it by name. This departs from
     stored-data principle 11.8. Every tracked link to a record refuses, detaches, or
     cascades on delete, so no stored link holds the old key. One loss is known: a panel

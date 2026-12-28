@@ -262,8 +262,9 @@ func (r readResolver) hash(
 }
 
 // checkReferences checks each enabled endpoint of cfg as check does. It also refuses an
-// endpoint with no request, a message of an endpoint that binds no field, and a message
-// that is not a reply of the request of its endpoint, which a save keeps as a draft.
+// endpoint with no request, a message of an endpoint that binds no field, a scale that
+// takes another unit than its field has, and a message that is not a reply of the
+// request of its endpoint, which a save keeps as a draft.
 func (r readResolver) checkReferences(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -281,7 +282,7 @@ func (r readResolver) checkReferences(
 	if err = r.writes.Check(ctx, snap, requests, icds, nil, nil); err != nil {
 		return err
 	}
-	if err = r.reads.CheckBound(ctx, snap, reads); err != nil {
+	if err = r.reads.CheckStart(ctx, snap, reads); err != nil {
 		return err
 	}
 	return checkReplies(cfg, icds)

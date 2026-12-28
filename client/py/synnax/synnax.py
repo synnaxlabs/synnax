@@ -32,6 +32,7 @@ from synnax import (
     can as can_,
     certificate,
     channel,
+    cleanup,
     color,
     connection,
     control as control_,
@@ -537,6 +538,10 @@ class Synnax(framer.Client):
     @_Lazy
     def labels(self) -> label.Client:
         return label.Client(self._transport.unary)
+
+    @_Lazy
+    def cleanup_rules(self) -> cleanup.Client:
+        return cleanup.Client(self._transport.unary)
 
     @_Lazy
     def colors(self) -> color.Client:

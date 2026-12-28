@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -228,20 +227,13 @@ printf '  \033[1mhttps://git.example.com/new\033[0m\n'`)
 
 		DescribeTable("Should tell why there is no answer to a push",
 			func(ctx SpecContext, answer http.HandlerFunc, matcher OmegaMatcher) {
-				s := repository.ServeHTTPS(answering("git-receive-pack", answer))
+				s := repository.ServeHTTPS(answering(answer))
 				session := MustOpen(host.OpenHTTPSPush(
-					ctx,
-					newClient(s, host.Dialer{Silence: 200 * time.Millisecond}),
-					s.Repository(),
-					password,
+					ctx, newClient(s, patient), s.Repository(), password,
 				))
 				Expect(session.Push(ctx, move("main", "", commit("1")))).Error().
 					To(matcher)
 			},
-			Entry("when the host stays silent",
-				func(_ http.ResponseWriter, r *http.Request) { testutil.Stall(r) },
-				MatchError(host.ErrSilent),
-			),
 			Entry("when it sends the Core to another host",
 				func(w http.ResponseWriter, r *http.Request) {
 					http.Redirect(w, r, "https://git.example.com/fridge.git",
@@ -277,23 +269,47 @@ printf '  \033[1mhttps://git.example.com/new\033[0m\n'`)
 			),
 		)
 
-		It("Should keep the answer of a host that then stops", func(ctx SpecContext) {
-			const report = "000e" + "unpack ok\n0017ok refs/heads/main\n0000"
-			s := repository.ServeHTTPS(answering(
-				"git-receive-pack",
-				func(w http.ResponseWriter, r *http.Request) {
-					defer GinkgoRecover()
-					MustSucceed(io.Copy(io.Discard, r.Body))
-					MustSucceed(io.WriteString(w, "002e\x01"+report+"00ff\x02Visit"))
-					Expect(http.NewResponseController(w).Flush()).To(Succeed())
-					<-r.Context().Done()
-				},
-			))
+		It("Should fail when the host stops before its answer", func(ctx SpecContext) {
+			var wait silence
+			s := repository.ServeHTTPS(answering(func(
+				_ http.ResponseWriter, r *http.Request,
+			) {
+				MustSucceed(io.Copy(io.Discard, r.Body))
+				wait.end()
+				<-r.Context().Done()
+			}))
 			session := MustOpen(host.OpenHTTPSPush(
-				ctx,
-				newClient(s, host.Dialer{Silence: 200 * time.Millisecond}),
-				s.Repository(),
-				password,
+				ctx, newClient(s, wait.dialer()), s.Repository(), password,
+			))
+			Expect(session.Push(ctx, move("main", "", commit("1")))).Error().
+				To(MatchError(host.ErrSilent))
+		})
+
+		It("Should keep the answer when the connection breaks after it", func(
+			ctx SpecContext,
+		) {
+			const report = "000e" + "unpack ok\n0017ok refs/heads/main\n0000"
+			s := repository.ServeHTTPS(func(next http.Handler) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.Method == http.MethodGet {
+						next.ServeHTTP(w, r)
+						return
+					}
+					func() {
+						defer GinkgoRecover()
+						MustSucceed(io.Copy(io.Discard, r.Body))
+						MustSucceed(
+							io.WriteString(w, "002e\x01"+report+"00ff\x02Visit"),
+						)
+						Expect(http.NewResponseController(w).Flush()).To(Succeed())
+					}()
+					// The server ends the connection when a handler panics with this
+					// error.
+					panic(http.ErrAbortHandler)
+				})
+			})
+			session := MustOpen(host.OpenHTTPSPush(
+				ctx, newClient(s, patient), s.Repository(), password,
 			))
 			Expect(session.Push(ctx, move("main", "", commit("1")))).
 				To(HaveField("Moved", BeTrue()))
@@ -332,6 +348,26 @@ printf '  \033[1mhttps://git.example.com/new\033[0m\n'`)
 				MatchError(host.ErrRepository),
 				MatchError(ContainSubstring("The key is marked as read only.")),
 			))
+		})
+
+		It("Should fail when the host stops before the push", func(ctx SpecContext) {
+			private, public := testutil.NewKeyPair()
+			closed := make(chan struct{})
+			s := repository.ServeSSH(public, func(_ string, c ssh.Channel) bool {
+				defer GinkgoRecover()
+				defer close(closed)
+				MustSucceed(io.WriteString(c, "004b"+strings.Repeat("0", 40)+
+					" capabilities^{}\x00report-status\n0000"))
+				Expect(io.Copy(io.Discard, c)).To(BeZero())
+				return true
+			})
+			var wait silence
+			session := MustOpen(host.OpenSSHPush(ctx, s.Repository(),
+				host.Key{Private: private, Host: s.HostKey}, wait.dialer()))
+			wait.end()
+			Eventually(ctx, closed).Should(BeClosed())
+			Expect(session.Push(ctx, move("main", "", commit("1")))).Error().
+				To(MatchError(host.ErrSilent))
 		})
 	})
 })

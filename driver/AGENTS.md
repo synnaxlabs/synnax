@@ -31,8 +31,8 @@ Synnax.
    `Factory → {Read|Write|Scan}Task → Source/Sink → Device API`.
 
 Shared task bases in `/driver/common/`: `sample_clock.h` (hardware/software timed),
-`read_task.h` (`common::Source`), `write_task.h` (`common::Sink`), `scan_task.h`,
-`status.h`, `factory.h`.
+`read_task.h` (`common::Source`), `input.h` (a channel and its scale), `scaler.h`,
+`tare.h`, `write_task.h` (`common::Sink`), `scan_task.h`, `status.h`, `factory.h`.
 
 ## Integrations
 
