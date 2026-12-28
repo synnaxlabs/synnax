@@ -169,7 +169,6 @@ const RetentionRule = ({
   const clock = useClock();
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
-  const canEdit = useCanEdit();
   const [opened] = useState(() => clock());
   const [edited, setEdited] = useState<Edited>();
   const [lit, setLit] = useState<Fate>();
@@ -177,16 +176,26 @@ const RetentionRule = ({
 
   const { scope, error: scopeError } = useScope(target);
   const { own, above } = scope ?? {};
+  const canEdit = useCanEdit(target, own);
   const current = edited ?? startOf(scope);
   const { follows } = current;
   const draft = follows && above != null ? draftOf(above.rule) : current.draft;
   const applied = follows && above == null ? NO_RULE : draft;
   const { colors, nameOf } = useLook(applied);
 
+  const { source, error, retry } = useSource(scope?.channels);
+  const { stored, ranges = [] } = source ?? {};
+  // What a rule deletes changes with the channels and with the ranges around it.
+  const around = [
+    scope?.channels.join(),
+    ...ranges.map(({ key, name, timeRange, labels }) =>
+      [key, name, timeRange.toString(), ...labels].join(" "),
+    ),
+  ].join();
   const plan = SavedData.useLoaded(
     client == null || scope == null || !canEdit || applied.keep == null
       ? null
-      : `${follows} ${own?.key} ${above?.rule.key} ${hash(draft)}`,
+      : `${follows} ${own?.key} ${above?.rule.key} ${hash(draft)} ${around}`,
     async () => await loadPlan(client!, target, scope!, current, opened),
   );
   const { starts: next } = plan.value ?? {};
@@ -194,8 +203,6 @@ const RetentionRule = ({
   const deletesAt = starts ?? opened;
   const at = Number(deletesAt.valueOf());
 
-  const { source, error, retry } = useSource(scope?.channels);
-  const { stored, ranges = [] } = source ?? {};
   // The data gets older until the rule deletes, so the time to show goes on to then.
   const all =
     stored == null
@@ -205,16 +212,17 @@ const RetentionRule = ({
   const result = SavedData.useLoaded(
     client == null || pieces.length === 0
       ? null
-      : [
-          scope?.channels.join(),
-          ...pieces.map((p) => `${p.start} ${p.kind}`),
-          ...ranges.map((r) => `${r.key} ${r.name} ${r.timeRange.toString()}`),
-        ].join(),
+      : [around, ...pieces.map((p) => `${p.start} ${p.kind}`)].join(),
     async () => await loadEffect(client!, scope!.channels, pieces, ranges),
   );
   const effect = source != null && stored == null ? NO_DATA : result.value;
 
-  const change = (next: Draft): void => setEdited({ follows: false, draft: next });
+  const handleFollow = (): void => setEdited({ follows: true, draft });
+  const change = (next: Draft): void => {
+    // With no rule above, a rule that never deletes is the same as no rule.
+    if (next.keep == null && above == null) handleFollow();
+    else setEdited({ follows: false, draft: next });
+  };
   const handleKeep = (fate: Fate, keep?: TimeSpan): void => {
     if (fate === "newer") change({ ...draft, keep });
     else
@@ -223,7 +231,6 @@ const RetentionRule = ({
         exceptions: draft.exceptions.map((e) => (e.id === fate ? { ...e, keep } : e)),
       });
   };
-  const handleFollow = (): void => setEdited({ follows: true, draft });
 
   const changed = follows
     ? own != null
@@ -310,7 +317,8 @@ const RetentionRule = ({
                 onLight={setLit}
                 hovered={hovered}
                 onHover={setHovered}
-                onKeep={canEdit && !follows ? handleKeep : undefined}
+                // With no rule above, a drag to forever and back goes on.
+                onKeep={canEdit && (!follows || above == null) ? handleKeep : undefined}
               />
             )}
           </>

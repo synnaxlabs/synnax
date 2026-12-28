@@ -80,15 +80,10 @@ export const Form = ({
 }: FormProps): ReactElement => {
   const { own, above } = scope;
   const deletes = draft.keep != null && (!follows || above != null);
-  const handleKeep = (keep?: TimeSpan): void => {
-    // With no rule above, a rule that never deletes is the same as no rule.
-    if (keep == null && above == null) onFollow();
-    else onChange({ ...draft, keep });
-  };
   let hint = "No rule applies here. The Core keeps all of this data.";
   if (!follows && above != null)
     hint = `Keeps all of this data. The rule of ${above.name} does not apply here.`;
-  else if (above != null) hint = "Keeps all of this data.";
+  else if (!follows || above != null) hint = "Keeps all of this data.";
   else if (own != null)
     hint = "Removes the rule. The Core then keeps all of this data.";
   else if (!preview)
@@ -112,7 +107,7 @@ export const Form = ({
                 }
           }
           preview={preview}
-          onChange={handleKeep}
+          onChange={(keep) => onChange({ ...draft, keep })}
         />
         {!deletes && (
           <Text.Text level="small" color={9}>

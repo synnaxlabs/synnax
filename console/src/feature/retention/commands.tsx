@@ -17,12 +17,14 @@ const useSetRule = () => {
   return () => open(Retention.ALL_CHANNELS);
 };
 
+const useCanSetRule = () => Retention.useCanEdit(Retention.ALL_CHANNELS);
+
 const SetRuleCommand = Command.create({
   key: "retention_rule_set_all",
   name: "Set retention rule for all channels",
   icon: <Icon.Time />,
   useOnSelect: useSetRule,
-  useVisible: Retention.useCanEdit,
+  useVisible: useCanSetRule,
 });
 
 export const COMMANDS = [SetRuleCommand];
