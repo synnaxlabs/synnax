@@ -110,8 +110,11 @@ describe("Window", () => {
       pretendSnapshot("running", { snapshot: { fileVault: true, ...snapshot } }),
     );
     expect(measureOverflow(getCards(container))).toBe(0);
+    // The last recording that has room stands there whole.
     const list = getByRole("list", { name: "Recording now" }).element();
-    expect(measureOverflow(list.parentElement)).toBe(0);
+    const card = list.closest(".manager-page__card--scrolls");
+    const first = list.firstElementChild?.getBoundingClientRect();
+    expect(first?.bottom).toBeLessThan(card?.getBoundingClientRect().bottom ?? 0);
   });
 
   it.each([
@@ -131,7 +134,7 @@ describe("Window", () => {
       );
       expect(measureOverflow(getCards(container))).toBe(0);
       const list = getByRole("list", { name: "Recording now" }).element();
-      const group = list.parentElement;
+      const group = list.closest(".manager-page__card--scrolls");
       expect(measureOverflow(group)).toBeGreaterThan(0);
       // The first recording always stands there whole.
       const first = list.firstElementChild?.getBoundingClientRect();
@@ -185,7 +188,7 @@ describe("Window", () => {
         { fileVault: true, iconHidden: true, update: waiting },
       ],
     ])(
-      "should show a full disk and %s, with no scroll",
+      "should keep a full disk, %s, and the warnings in view",
       async (_, snapshot, bridge) => {
         const { container, getByRole, getByText } = await renderWindow(
           pretendSnapshot("running", {
@@ -197,9 +200,9 @@ describe("Window", () => {
           }),
           bridge,
         );
-        // Only the list of recordings scrolls.
         expect(measureOverflow(container.querySelector(".manager-window"))).toBe(0);
-        expect(measureOverflow(getCards(container))).toBe(0);
+        if (snapshot.firewallOpen === false)
+          expect(isInView(getByText(/^Windows Firewall/).element())).toBe(true);
         for (const el of [
           getByText("Data is not being saved"),
           getByText(/^The disk that holds/),
@@ -210,17 +213,6 @@ describe("Window", () => {
           expect(isInView(el.element())).toBe(true);
       },
     );
-
-    const listLines = (el: Element): DOMRect[] => {
-      const lines: DOMRect[] = [];
-      const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-      while (texts.nextNode() != null) {
-        const range = document.createRange();
-        range.selectNodeContents(texts.currentNode);
-        lines.push(...range.getClientRects());
-      }
-      return lines;
-    };
 
     it.each<[string, Partial<installation.State>, Partial<Core.Snapshot>, boolean]>([
       ["macOS", { ...PRETEND_FUTURE, diskFull: true }, { fileVault: true }, false],
@@ -238,12 +230,9 @@ describe("Window", () => {
         const cards = getCards(container);
         if (cards == null) throw new Error("the window has no cards");
         expect(measureOverflow(cards)).toBeGreaterThan(0);
-        // A line cut in half shows that more follow.
-        const { bottom } = cards.getBoundingClientRect();
-        const cut = listLines(cards).filter(
-          (line) => line.top + 3 < bottom && line.bottom - 3 > bottom,
-        );
-        expect(cut).not.toHaveLength(0);
+        // The cards fade out where more follow, and the last one ends above the fade.
+        const { maskImage, paddingBottom } = getComputedStyle(cards);
+        expect(maskImage).toContain(`${paddingBottom})`);
         const dismiss = getByRole("button", { name: "Dismiss" }).element();
         if (!(dismiss instanceof HTMLElement)) throw new Error("not an element");
         // On macOS, WebKit skips a button on Tab until a person changes a setting.
@@ -508,19 +497,33 @@ describe("Window", () => {
     expect(isInView(getByRole("button", { name: /^Log/ }).element())).toBe(true);
   });
 
-  it("should give the width of a long name to the button beside it", async () => {
+  it("should give the width of a long name to the time beside it", async () => {
     const name = "Combustion chamber thermocouples of the second stage, left side";
-    const { getByRole, getByText } = await renderWindow(
+    const { getByText } = await renderWindow(
       pretendSnapshot("running", {
         state: { activities: [{ ...ACTIVITIES[0], name }] },
+      }),
+    );
+    const label = getByText(name).element();
+    expect(label.scrollWidth).toBeGreaterThan(label.clientWidth);
+    const time = label.closest("li")?.lastElementChild;
+    expect(time?.scrollWidth).toBeLessThanOrEqual(time?.clientWidth ?? 0);
+    expect(time?.getBoundingClientRect().right).toBeLessThan(window.innerWidth);
+  });
+
+  it("should say on two lines that an update waits, beside its buttons", async () => {
+    const { getByRole, getByText } = await renderWindow(
+      pretendSnapshot("running", {
         snapshot: { update: pretendUpdate({ phase: "waiting" }) },
       }),
     );
-    const label = getByText(/^Waits for Combustion/).element();
-    expect(label.scrollWidth).toBeGreaterThan(label.clientWidth);
-    const button = getByRole("button", { name: /^Update now/ }).element();
-    expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth);
-    expect(button.getBoundingClientRect().right).toBeLessThan(window.innerWidth);
+    for (const text of ["0.64.0 installs later", "Waits for 3 recordings"]) {
+      const el = getByText(text).element();
+      const line = parseFloat(getComputedStyle(el).lineHeight);
+      expect(el.getBoundingClientRect().height, text).toBeLessThan(2 * line);
+    }
+    for (const name of ["Cancel", "Update now"])
+      expect(isInView(getByRole("button", { name }).element())).toBe(true);
   });
 
   it("should show the whole path of the data folder", async () => {

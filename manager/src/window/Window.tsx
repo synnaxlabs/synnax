@@ -31,6 +31,9 @@ export const Window = (): ReactElement => {
   useEffect(() => bridge.watchQuestion(setQuestion), [bridge]);
   // A question that lost its reason must not come back when the reason does.
   if (question != null && !Core.canAsk(question, core)) setQuestion(null);
+  // Once the Core uses the changes, a later change from elsewhere must show.
+  const used = Core.readSettings(core.state);
+  if (edits != null && used != null && Core.isSaved(used, edits)) setEdits({});
   return (
     <Flex.Box y empty className={CSS.B("window")}>
       <TitleBar />

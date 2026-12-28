@@ -30,7 +30,7 @@ import { Prompt } from "@/window/Prompt";
 
 const MEGABYTES = 1000;
 // The Core takes a whole number of megabytes in 32 bits.
-const RESERVES = { lower: 0, upper: 4294968 };
+const RESERVES = { lower: 0, upper: 4294967 };
 
 /** @returns whether the Core would stop saving at once with the new reserve. */
 const isReserveTooLarge = (

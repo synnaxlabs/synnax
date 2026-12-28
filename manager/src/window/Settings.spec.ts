@@ -17,8 +17,8 @@ import {
   PRETEND_ENCRYPTED,
   PRETEND_SETTINGS,
   PRETEND_SHARED,
-  pretendSnapshot,
   type PretendOptions,
+  pretendSnapshot,
 } from "@/native/testutil";
 import { renderWindow } from "@/window/testutil";
 
@@ -186,6 +186,13 @@ describe("Settings", () => {
         "9200",
       );
       expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
+      // Someone changes the port again with the command.
+      const other = { ...listener, port: 9300 };
+      setCore(idle({ state: { settings: { ...PRETEND_SETTINGS, listener: other } } }));
+      expect(screen.getByRole("textbox", { name: "Port" })).toHaveProperty(
+        "value",
+        "9300",
+      );
     });
 
     it("should say why the Core did not take the values, and keep them", () => {

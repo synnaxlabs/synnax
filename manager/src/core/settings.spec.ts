@@ -78,6 +78,17 @@ describe("settings", () => {
     });
   });
 
+  describe("Core.isSaved", () => {
+    it.each<[Core.Settings, boolean]>([
+      [{}, false],
+      [{ port: 9091 }, false],
+      [{ port: 9090, verbose: true }, false],
+      [{ port: 9090, verbose: false }, true],
+    ])("should tell for %o: %s", (changes, saved) => {
+      expect(Core.isSaved(USED, changes)).toBe(saved);
+    });
+  });
+
   describe("Core.mustRestart", () => {
     it.each<[Core.Settings, boolean]>([
       [{}, false],

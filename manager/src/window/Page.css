@@ -9,25 +9,22 @@
  * included in the file licenses/APL.txt.
  */
 
-/* The state of the Core keeps its place when the cards under it change. Its spaces get
-   smaller when the cards need the room. */
+/* Its parts stand in the window itself, so the spaces around them get smaller when the
+   cards need the room. */
 .manager-page__hero {
-    display: flex;
-    flex-direction: column;
-    flex-shrink: 9999;
-    align-items: center;
-    min-height: fit-content;
-    padding: 0 3rem;
+    display: contents;
 
     &::before,
     &::after {
         content: "";
-        flex: 0 1 5rem;
+        flex: 0 9999 5rem;
         min-height: 1.5rem;
     }
 
     & > * {
         flex-shrink: 0;
+        align-self: center;
+        max-width: calc(100% - 6rem);
     }
 
     & > * + * {
@@ -40,8 +37,11 @@
     flex-direction: column;
     gap: 1.5rem;
     min-height: 0;
-    padding: 0 1.5rem;
+    padding: 0 1.5rem 1.5rem;
     overflow-y: auto;
+
+    /* What scrolls fades out above the buttons. */
+    mask-image: linear-gradient(to top, transparent, black 1.5rem);
 }
 
 .manager-page__card {
@@ -109,7 +109,7 @@
     margin-top: auto;
     flex-shrink: 0;
     align-items: center;
-    padding: 1.5rem;
+    padding: 0 1.5rem 1.5rem;
 }
 
 .manager-page__heading {

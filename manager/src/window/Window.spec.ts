@@ -511,13 +511,12 @@ describe("Window", () => {
       };
 
       it.each([
-        [["A"], "Waits for A"],
-        [["A", "B"], "Waits for A and B"],
-        [["A", "B", "C"], "Waits for A and 2 more"],
-        [[], "Nothing is recording, so it starts soon"],
+        [["A"], "Waits for 1 recording"],
+        [["A", "B", "C"], "Waits for 3 recordings"],
+        [[], "Starts soon"],
       ])("should say what the update waits for with %o", (activities, text) => {
         renderWindow(waiting(activities));
-        expect(screen.getByText("0.64.0 installs after recording")).toBeTruthy();
+        expect(screen.getByText("0.64.0 installs later")).toBeTruthy();
         expect(screen.getByText(text)).toBeTruthy();
       });
 

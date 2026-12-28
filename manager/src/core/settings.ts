@@ -64,6 +64,11 @@ export const diffSettings = (used: Settings, next: Settings): Settings => {
   );
 };
 
+/** @returns whether the Core uses the changes now. False when there are none. */
+export const isSaved = (used: Settings, changes: Settings): boolean =>
+  Object.keys(changes).length > 0 &&
+  Object.keys(diffSettings(used, changes)).length === 0;
+
 /** @returns whether the Core must restart before it uses the changes. */
 export const mustRestart = (changes: Settings): boolean =>
   Object.keys(changes).some((name) => name !== "consoleUpdates");

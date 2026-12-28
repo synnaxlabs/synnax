@@ -90,7 +90,7 @@ describe("Settings", () => {
         withNetworks("172.16.0.0/12"),
       );
       await getByText("172.16.0.0/12").click();
-      await expect.element(getByRole("option", { name: "Wi-Fi" })).toBeVisible();
+      await expect.element(getByRole("option", { name: /^Wi-Fi/ })).toBeVisible();
       await getByRole("option", { name: /^All networks/ }).click();
       await getByText("All networks").click();
       await expect
@@ -125,8 +125,9 @@ describe("Settings", () => {
       edge,
       0,
     );
-    const boxes = container.querySelectorAll(".manager-settings__check svg");
+    const boxes = container.querySelectorAll(".lyra-input__checkbox-indicator");
     expect(boxes).toHaveLength(3);
+    for (const box of boxes) expect(right(box)).toBeCloseTo(edge, 0);
   });
 
   it.each<[string, Core.Snapshot]>([
@@ -138,7 +139,7 @@ describe("Settings", () => {
       platform: "windows",
     });
     await getByLabelText("Detailed log").click();
-    for (const name of ["Discard", /^Save and/]) {
+    for (const name of ["Discard", /Save and/]) {
       const button = getByRole("button", { name }).element();
       expect(isInView(button)).toBe(true);
       expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth);

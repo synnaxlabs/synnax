@@ -31,12 +31,17 @@ export const UpdateOffer = ({ onAsk }: UpdateOfferProps): ReactElement | null =>
   const { latest, refused, state, update } = core;
   const waiting = Core.isWaiting(core);
   const icon = <Icon.Download className={CSS.BE("page", "update-icon")} />;
-  if (Core.isUpdateWaiting(core))
+  if (Core.isUpdateWaiting(core)) {
+    const activities = state?.activities ?? [];
     return (
       <Notice
         icon={<Icon.Time className={CSS.BE("page", "update-icon")} />}
-        title={`${update?.to} installs after recording`}
-        detail={installation.describeWait(state?.activities ?? [])}
+        title={`${update?.to} installs later`}
+        detail={
+          activities.length === 0
+            ? "Starts soon"
+            : `Waits for ${installation.countRecordings(activities)}`
+        }
       >
         <Change.Button size="small" change={{ type: "cancel_update" }}>
           Cancel
@@ -52,6 +57,7 @@ export const UpdateOffer = ({ onAsk }: UpdateOfferProps): ReactElement | null =>
         )}
       </Notice>
     );
+  }
   if (update?.phase === "running" && core.condition !== "updating")
     return (
       <Notice
