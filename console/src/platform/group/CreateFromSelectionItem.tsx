@@ -21,7 +21,7 @@ export const CreateFromSelectionItem = (
   props: Tree.ContextMenuProps,
 ): ReactElement | null => {
   const {
-    selection: { ids, rootID, parentID },
+    selection: { ids, rootID },
     state: { shape },
   } = props;
   const createFromSelection = useCreateFromSelection();
@@ -30,7 +30,6 @@ export const CreateFromSelectionItem = (
       ids={ids}
       shape={shape}
       rootID={rootID}
-      parentID={parentID}
       onClick={() => createFromSelection(props)}
     />
   );

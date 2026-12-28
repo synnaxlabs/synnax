@@ -888,6 +888,7 @@ describe("Tree.Tree", () => {
         [loose.key, nested.key].toSorted(),
       );
       expect(props.selection.parentID).toBeNull();
+      expect(props.selection.ancestorID).toEqual(rootID);
     });
 
     it("should drop a deleted resource from the selection backing the menu", async () => {

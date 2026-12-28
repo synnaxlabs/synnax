@@ -267,6 +267,8 @@ export interface CreateSelectionParams {
   ids: resource.ID[];
   rootID?: resource.ID;
   parentID?: resource.ID | null;
+  /** Defaults to the parent, or to the root when the parent is null. */
+  ancestorID?: resource.ID;
 }
 
 /** Builds the selection portion of {@link Tree.ContextMenuProps}. */
@@ -274,11 +276,13 @@ export const createSelection = ({
   ids,
   rootID = channel.TYPE_RESOURCE_ID,
   parentID = rootID,
+  ancestorID = parentID ?? rootID,
 }: CreateSelectionParams): Tree.ContextMenuProps["selection"] => ({
   ids: array.toArray(ids),
   top: array.toArray(ids),
   rootID,
   parentID,
+  ancestorID,
 });
 
 export interface CreateBasePropsParams {

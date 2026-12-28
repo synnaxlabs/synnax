@@ -42,7 +42,7 @@ const renderItems = async (ui: ReactElement) => {
 // Renders an item that shows the group item next to one with the props, and expects
 // only the first to show it.
 const expectHidden = async (props: Partial<Group.ContextMenuItemProps>) => {
-  const base = { ids: [childID], rootID, parentID, shape };
+  const base = { ids: [childID], rootID, shape };
   await renderItems(
     <>
       <Group.ContextMenuItem {...base} />
@@ -57,12 +57,7 @@ describe("Group.ContextMenuItem", () => {
     const onChange = vi.fn();
     await renderItems(
       <Menu.Menu onChange={onChange}>
-        <Group.ContextMenuItem
-          ids={[childID]}
-          rootID={rootID}
-          parentID={parentID}
-          shape={shape}
-        />
+        <Group.ContextMenuItem ids={[childID]} rootID={rootID} shape={shape} />
       </Menu.Menu>,
     );
     const item = await waitFor(() => screen.getByText("Group selection"));
@@ -72,12 +67,7 @@ describe("Group.ContextMenuItem", () => {
 
   it("should show the group item for a top-level selection", async () => {
     await renderItems(
-      <Group.ContextMenuItem
-        ids={[parentID]}
-        rootID={rootID}
-        parentID={rootID}
-        shape={shape}
-      />,
+      <Group.ContextMenuItem ids={[parentID]} rootID={rootID} shape={shape} />,
     );
     await waitFor(() => expect(screen.getByText("Group selection")).toBeTruthy());
   });
@@ -88,11 +78,7 @@ describe("Group.ContextMenuItem", () => {
 
   it("should hide the group item when the selection is absent from the tree", async () => {
     const absentID = channel.resourceID(3);
-    await expectHidden({ ids: [absentID], parentID: rootID });
-  });
-
-  it("should hide the group item when the selection has more than one parent", async () => {
-    await expectHidden({ parentID: null });
+    await expectHidden({ ids: [absentID] });
   });
 
   it("should show the group item for a multi-item selection sharing the same minimum depth", async () => {
@@ -106,7 +92,6 @@ describe("Group.ContextMenuItem", () => {
       <Group.ContextMenuItem
         ids={[childID, siblingID]}
         rootID={rootID}
-        parentID={parentID}
         shape={multiShape}
       />,
     );
@@ -118,12 +103,7 @@ describe("Group.ContextMenuItem permissions", () => {
   const renderAs = async (as: Synnax) => {
     const { wrapper } = await createConsoleWrapper({ client: as });
     return render(
-      <Group.ContextMenuItem
-        ids={[childID]}
-        rootID={rootID}
-        parentID={parentID}
-        shape={shape}
-      />,
+      <Group.ContextMenuItem ids={[childID]} rootID={rootID} shape={shape} />,
       { wrapper },
     );
   };

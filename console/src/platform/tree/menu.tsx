@@ -114,14 +114,22 @@ export const useMenu = ({
       state.shape,
       (key) => keys.includes(key) && !contained.has(key),
     );
+    const ancestors = top.map((key) => store.getAncestors(key));
     const parents = unique.by(
-      top.map((key) => store.getAncestors(key)[0]),
+      ancestors.map(([parent]) => parent),
       (id) => resource.idToString(id),
     );
+    const ancestorKeys = ancestors.map((list) => new Set(resource.idToString(list)));
+    // Each list ends with the root, so a common ancestor always exists.
+    const ancestorID =
+      ancestors[0].find((id) =>
+        ancestorKeys.every((keys) => keys.has(resource.idToString(id))),
+      ) ?? root;
     const props: ContextMenuProps = {
       selection: {
         rootID: root,
         parentID: parents.length === 1 ? parents[0] : null,
+        ancestorID,
         ids,
         top: top.map((key) => resource.parseID(key)),
       },
