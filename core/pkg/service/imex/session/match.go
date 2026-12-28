@@ -437,7 +437,7 @@ func (m *matcher) pairRenames() error {
 			m.pairBase(to[0], from[0])
 			delete(fresh, key)
 			if key.typ == resource.TypeChannel {
-				moved[from[0].path()] = to[0].target.path()
+				moved[from[0].fileRecord.path()] = to[0].target.fileRecord.path()
 				paired = true
 			}
 		}
