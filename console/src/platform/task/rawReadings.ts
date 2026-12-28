@@ -47,8 +47,12 @@ export const unbindRead = <B extends ReadBinding>(binding: B): B => ({
   ...(binding.raw != null && { raw: { channel: 0 } }),
 });
 
-/** @returns the name of the channel for the raw readings of the channel with name. */
-export const rawChannelName = (name: string): string => `${name}_raw`;
+/**
+ * @returns the name of the channel for the raw readings of the channel with name:
+ * `tank_raw` for `tank` and for `tank_scaled`.
+ */
+export const rawChannelName = (name: string): string =>
+  `${name.replace(/_scaled$/, "")}_raw`;
 
 type RawChannel = Pick<
   channel.Channel,

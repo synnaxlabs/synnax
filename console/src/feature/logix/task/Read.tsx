@@ -42,7 +42,7 @@ const Form = createForm({
   side: READS,
   createChannel: createReadChannel,
   tareable: true,
-  getScalePath: (channel) => channel.scale,
+  getScaling: ({ scale, raw }) => ({ path: scale, rawPath: raw }),
 });
 
 const useRedeployTooltip = () =>

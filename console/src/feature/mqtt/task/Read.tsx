@@ -997,6 +997,8 @@ const TagDetails: FC<TagDetailsProps> = ({ path, device }) => {
   const entries = PForm.useFieldValue(root.config.entries);
   const plan = useContext(TagPlansContext).get(entry.key);
   const planned = plan == null ? undefined : Task.newChannelName(plan, entry.key);
+  const defaultName = planned ?? sparkplugChannelName(device.name, entry);
+  const name = primitive.isNonZero(entry.name) ? entry.name : defaultName;
   const { set } = PForm.useContext();
   // A new channel keeps the fraction of its scaled values. The user can pick another
   // data type after.
@@ -1013,7 +1015,7 @@ const TagDetails: FC<TagDetailsProps> = ({ path, device }) => {
           <Task.ChannelNameField
             channel={entry.channel}
             namePath={path.name}
-            defaultName={planned ?? sparkplugChannelName(device.name, entry)}
+            defaultName={defaultName}
             plannedName={planned}
             skipped={entry.disabled}
           />
@@ -1026,8 +1028,9 @@ const TagDetails: FC<TagDetailsProps> = ({ path, device }) => {
         {Scale.shows(entry) && (
           <Scale.Section
             path={path.scale}
+            rawPath={path.raw}
             channel={entry.channel}
-            defaultName={sparkplugChannelName(device.name, entry)}
+            defaultName={name}
             scales={scalesOf(entries)}
             onScaled={handleScaled}
           />
