@@ -333,14 +333,14 @@ func configFromFlags(ins alamos.Instrumentation) CoreConfig {
 			Username: viper.GetString(FlagUsername),
 			Password: viper.GetString(FlagPassword),
 		},
-		noDriver:             new(viper.GetBool(FlagNoDriver)),
-		updateBackupDisabled: new(viper.GetBool(FlagNoUpdateBackup)),
-		resetSecretsKey:      viper.GetBool(FlagResetSecretsKey),
-		readsChecked:         new(viper.GetBool(FlagCheckReads)),
-		enabledIntegrations:  viper.GetStringSlice(FlagEnableIntegrations),
-		disabledIntegrations: viper.GetStringSlice(FlagDisableIntegrations),
-		authMethods:          authMethodsFromViper(),
-		keyExchange:          security.KeyExchange(viper.GetString(flagKeyExchange)),
+		noDriver:               new(viper.GetBool(FlagNoDriver)),
+		updateBackupDisabled:   new(viper.GetBool(FlagNoUpdateBackup)),
+		secretsKeyResetAllowed: viper.GetBool(FlagResetSecretsKey),
+		readsChecked:           new(viper.GetBool(FlagCheckReads)),
+		enabledIntegrations:    viper.GetStringSlice(FlagEnableIntegrations),
+		disabledIntegrations:   viper.GetStringSlice(FlagDisableIntegrations),
+		authMethods:            authMethodsFromViper(),
+		keyExchange:            security.KeyExchange(viper.GetString(flagKeyExchange)),
 	}
 }
 

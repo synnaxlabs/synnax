@@ -51,9 +51,9 @@ var _ = Describe("Secrets key reset", func() {
 		creds auth.Credentials,
 	) (*service.Layer, error) {
 		return layer.Open(ctx, n, service.LayerConfig{
-			SecretsKey:      key,
-			ResetSecretsKey: reset,
-			RootCredentials: creds,
+			SecretsKey:             key,
+			SecretsKeyResetAllowed: reset,
+			RootCredentials:        creds,
 		})
 	}
 	logIn := func(ctx context.Context, l *service.Layer, c auth.Credentials) error {
@@ -184,9 +184,9 @@ var _ = Describe("Secrets key reset", func() {
 		It("Should generate a root password that logs in", func(ctx SpecContext) {
 			generated := noPassword
 			l := MustOpenContext(layer.Open(ctx, n, service.LayerConfig{
-				SecretsKey:      newKey,
-				ResetSecretsKey: true,
-				RootCredentials: noPassword,
+				SecretsKey:             newKey,
+				SecretsKeyResetAllowed: true,
+				RootCredentials:        noPassword,
 				ReportRootPassword: func(pwd string) error {
 					generated.Password = pwd
 					return nil
@@ -202,9 +202,9 @@ var _ = Describe("Secrets key reset", func() {
 		) {
 			generated := auth.Credentials{Username: "Root"}
 			l := MustOpenContext(layer.Open(ctx, n, service.LayerConfig{
-				SecretsKey:      newKey,
-				ResetSecretsKey: true,
-				RootCredentials: generated,
+				SecretsKey:             newKey,
+				SecretsKeyResetAllowed: true,
+				RootCredentials:        generated,
 				ReportRootPassword: func(pwd string) error {
 					generated.Password = pwd
 					return nil
@@ -226,10 +226,10 @@ var _ = Describe("Secrets key reset", func() {
 		) {
 			errReport := errors.New("no terminal")
 			Expect(layer.Open(ctx, n, service.LayerConfig{
-				SecretsKey:         newKey,
-				ResetSecretsKey:    true,
-				RootCredentials:    noPassword,
-				ReportRootPassword: func(string) error { return errReport },
+				SecretsKey:             newKey,
+				SecretsKeyResetAllowed: true,
+				RootCredentials:        noPassword,
+				ReportRootPassword:     func(string) error { return errReport },
 			})).Error().To(MatchError(errReport))
 			generated := noPassword
 			l := MustOpenContext(layer.Open(ctx, n, service.LayerConfig{
@@ -267,10 +267,10 @@ var _ = Describe("Secrets key reset", func() {
 			ZapLogger: zap.New(core),
 		}))
 		l := MustOpenContext(layer.Open(ctx, n, service.LayerConfig{
-			SecretsKey:      oldKey,
-			ResetSecretsKey: true,
-			RootCredentials: root,
-			Instrumentation: alamos.New("layer", alamos.WithLogger(logger)),
+			SecretsKey:             oldKey,
+			SecretsKeyResetAllowed: true,
+			RootCredentials:        root,
+			Instrumentation:        alamos.New("layer", alamos.WithLogger(logger)),
 		}))
 		Expect(logs.FilterMessageSnippet("Remove --reset-secrets-key").Len()).
 			To(Equal(1))

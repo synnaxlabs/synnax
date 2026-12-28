@@ -87,6 +87,7 @@ var publicKeys = keys{
 		"pictures-disabled":      nil,
 		"user-creation-disabled": nil,
 	},
+	"reset-secrets-key":     nil,
 	"secrets-dir":           nil,
 	"secrets-key-file":      nil,
 	"session-idle-timeout":  nil,

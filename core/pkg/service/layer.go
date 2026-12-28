@@ -225,13 +225,13 @@ type LayerConfig struct {
 	//
 	// [REQUIRED]
 	SecretsKey secret.EncryptionKey
-	// ResetSecretsKey starts the layer with SecretsKey when it cannot decrypt the data
-	// that an earlier start encrypted. The layer then clears the value of each stored
-	// secret and the hash of each password, and keeps their records. When SecretsKey
-	// decrypts that data, the layer logs a warning and resets nothing.
+	// SecretsKeyResetAllowed lets the layer start with a SecretsKey that cannot decrypt
+	// the data that an earlier start encrypted. The layer then clears the value of each
+	// stored secret and the hash of each password, and keeps their records. When
+	// SecretsKey decrypts that data, the layer logs a warning and resets nothing.
 	//
 	// [OPTIONAL] - Defaults to false.
-	ResetSecretsKey bool
+	SecretsKeyResetAllowed bool
 	// SecretsDir is the folder that holds the file secrets of the Core's rack. Empty
 	// when the Core has none.
 	//
@@ -286,7 +286,7 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 		other.SecretsKey != secret.EncryptionKey{},
 	)
 	c.SecretsDir = override.String(c.SecretsDir, other.SecretsDir)
-	c.ResetSecretsKey = c.ResetSecretsKey || other.ResetSecretsKey
+	c.SecretsKeyResetAllowed = c.SecretsKeyResetAllowed || other.SecretsKeyResetAllowed
 	return c
 }
 
@@ -596,7 +596,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			return nil, err
 		}
 	}
-	if cfg.ResetSecretsKey {
+	if cfg.SecretsKeyResetAllowed {
 		if err = secret.ResetEncryptionKey(
 			ctx,
 			cfg.Distribution.DB,
@@ -613,7 +613,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if resetPending {
 		cfg.L.Warn("the secrets key was reset, so the Core clears the value of each " +
 			"stored secret and the password of each user")
-	} else if cfg.ResetSecretsKey {
+	} else if cfg.SecretsKeyResetAllowed {
 		cfg.L.Warn("the secrets key opens the stored secrets and passwords, so the " +
 			"Core resets nothing. Remove --reset-secrets-key")
 	}

@@ -84,15 +84,15 @@ type CoreConfig struct {
 	Installation *installation.Service
 	insecure     *bool
 	// fips is nil when no flag, environment variable, or config file sets it.
-	fips                 *bool
-	weakPasswordHashes   *bool
-	debug                *bool
-	autoCert             *bool
-	memBacked            *bool
-	noDriver             *bool
-	updateBackupDisabled *bool
-	resetSecretsKey      bool
-	readsChecked         *bool
+	fips                   *bool
+	weakPasswordHashes     *bool
+	debug                  *bool
+	autoCert               *bool
+	memBacked              *bool
+	noDriver               *bool
+	updateBackupDisabled   *bool
+	secretsKeyResetAllowed bool
+	readsChecked           *bool
 	alamos.Instrumentation
 	dataPath string
 	// serviceConfigPath is the config file of the Core service, or is empty for none.
@@ -254,9 +254,10 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			other.secretsKey,
 			other.secretsKey != secret.EncryptionKey{},
 		),
-		secretsKeyFile:  override.String(c.secretsKeyFile, other.secretsKeyFile),
-		resetSecretsKey: c.resetSecretsKey || other.resetSecretsKey,
-		secretsDir:      override.String(c.secretsDir, other.secretsDir),
+		secretsKeyFile: override.String(c.secretsKeyFile, other.secretsKeyFile),
+		secretsKeyResetAllowed: c.secretsKeyResetAllowed ||
+			other.secretsKeyResetAllowed,
+		secretsDir: override.String(c.secretsDir, other.secretsDir),
 		slowConsumerTimeout: override.Numeric(
 			c.slowConsumerTimeout,
 			other.slowConsumerTimeout,
@@ -704,7 +705,7 @@ func (b *boot) openService(ctx context.Context) (err error) {
 			Loopback: new(b.cfg.listeners.Loopback()),
 		},
 		SecretsKey:             b.secretsKey,
-		ResetSecretsKey:        b.cfg.resetSecretsKey,
+		SecretsKeyResetAllowed: b.cfg.secretsKeyResetAllowed,
 		SecretsDir:             b.cfg.secretsDir,
 		EmbeddedDriverDisabled: !b.cfg.driverEnabled() || !driver.Bundled(),
 	})
