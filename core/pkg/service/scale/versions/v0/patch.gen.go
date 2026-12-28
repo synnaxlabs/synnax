@@ -11,7 +11,41 @@
 
 package v0
 
-import "github.com/synnaxlabs/x/patch"
+import (
+	"github.com/synnaxlabs/x/content"
+	"github.com/synnaxlabs/x/patch"
+)
+
+// HashContent writes the content of the value to h, without its keys.
+func (i *Inline) HashContent(h *content.Hash) {
+	h.String(i.Channel)
+	if i.Curve == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		i.Curve.HashContent(h)
+	}
+	h.String(i.InputUnit)
+	h.String(i.OutputUnit)
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (il *InlineList) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "scales":
+		return patch.Value(&il.Scales, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// HashContent writes the content of the value to h, without its keys.
+func (il *InlineList) HashContent(h *content.Hash) {
+	h.Len(len(il.Scales))
+	for i0 := range il.Scales {
+		il.Scales[i0].HashContent(h)
+	}
+}
 
 // Patch applies the path action at c, which is not done, to the value.
 func (s *Scale) Patch(c patch.Cursor) error {

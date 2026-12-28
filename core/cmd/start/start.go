@@ -92,6 +92,9 @@ type CoreConfig struct {
 	noDriver             *bool
 	updateBackupDisabled *bool
 	readsChecked         *bool
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	dataPath string
 	// serviceConfigPath is the config file of the Core service, or is empty for none.

@@ -1021,6 +1021,7 @@ func (t *impl) writeBlocked(ctx context.Context, b *blocked) {
 		// A stop waits for the write in progress instead of canceling it.
 		if err := t.status.SetBackground(
 			context.WithoutCancel(ctx),
+			driver.BackgroundBlockedWrites,
 			b.warning(),
 		); err != nil {
 			t.factoryCfg.L.Error("failed to set blocked writes warning", zap.Error(err))

@@ -360,6 +360,27 @@ export const createBusSlave = async (
   return slave;
 };
 
+/**
+ * @returns a function that creates a slave at the end of the bus of the one master of a
+ * rack. It creates the master of each rack on first use.
+ */
+export const createRackSlaveFactory = (
+  client: Synnax,
+): ((
+  rackKey: rack.Key,
+  overrides?: Partial<ethercat.slave.New>,
+) => Promise<ethercat.slave.Slave>) => {
+  const masters = new Map<rack.Key, Promise<ethercat.master.Master>>();
+  return async (rackKey, overrides = {}) => {
+    let master = masters.get(rackKey);
+    if (master == null) {
+      master = createMaster(client, rackKey);
+      masters.set(rackKey, master);
+    }
+    return await createBusSlave(client, await master, overrides);
+  };
+};
+
 /** Gives the slave the status that a scan gives a slave on the bus. */
 export const createReachedStatus = async (
   client: Synnax,

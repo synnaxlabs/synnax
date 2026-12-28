@@ -25,6 +25,7 @@ apibus
 apicalculation
 apicertificate
 apichannel
+apicleanup
 apicolor
 apicontrol
 apicontroller
@@ -74,6 +75,7 @@ arcdirectory
 arcjoin
 arclang
 arcparser
+arcpb
 arcstatus
 arctask
 arctext
@@ -167,6 +169,7 @@ ches
 choco
 cigps
 ckpt
+cleanupruntime
 clks
 closability
 closables
@@ -185,6 +188,7 @@ colortestutil
 colorv
 configdc
 configlegacy
+configmarker
 confluencetestutil
 controllerpb
 copyrightignore
@@ -379,6 +383,7 @@ golines
 gomega
 gomegatypes
 gomod
+gopls
 goprimitives
 goproxy
 gopsutil
@@ -496,6 +501,7 @@ labelversions
 labjack
 labjackdevice
 labjackdeviceversions
+labjackv
 lastexitcode
 launchpadcontent
 legacydevice
@@ -601,6 +607,7 @@ nestif
 nethttp
 netsh
 networkidle
+newermt
 nichassis
 nichassisversions
 nico
@@ -727,10 +734,12 @@ qstr
 qualifiedname
 quser
 rackless
+rackpb
 racktask
 racktestutil
 rackversions
 randn
+rangerpb
 rangerv
 rangerversions
 rawfile
@@ -804,6 +813,7 @@ sarif
 satteri
 sayf
 scalepb
+scaletestutil
 schem
 schemadiff
 schematicv
@@ -858,6 +868,7 @@ starassign
 statedeclare
 statefuls
 statused
+statuspb
 statusv
 statusversions
 stderrors
@@ -892,6 +903,7 @@ suspendable
 svcarc
 svcauth
 svcchannel
+svccleanup
 svccontroller
 svcdevice
 svcframer
@@ -927,6 +939,7 @@ tareable
 taskconfig
 taskkill
 tasklegacy
+taskpb
 taskreporter
 taskset
 tasktestutil

@@ -50,8 +50,8 @@ interface SelectAOChannelTypeFieldProps extends Pick<
 > {
   path: deep.Path<AOChannel>;
   /**
-   * The hardware of the channel's device. An unscaled switch to current takes its
-   * widest current range.
+   * The hardware of the channel's device. A switch to current takes its widest current
+   * range.
    */
   hardware?: ni.device.Hardware;
 }
@@ -71,9 +71,7 @@ export const SelectAOChannelTypeField = ({
       const prevParent = get(path).value;
       const schema = AO_CHANNEL_SCHEMAS[value];
       const merged = deep.overrideValidItems(next, prevParent, schema);
-      // A custom scale gives the range in scaled units, not in device units.
-      const unscaled = "customScale" in merged && merged.customScale.type === "none";
-      const range = unscaled ? defaultAORange(value, hardware) : undefined;
+      const range = defaultAORange(value, hardware);
       set(path, {
         ...merged,
         ...(range != null && { range }),

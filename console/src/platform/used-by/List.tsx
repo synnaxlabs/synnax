@@ -43,18 +43,12 @@ export type Selects = Partial<Record<resource.Type, (key: string) => void>>;
 
 type Open = (record: resource.Resource) => void;
 
-interface RowsProps extends Pick<ListProps, "selects"> {
-  rows: readonly ResolvedUse[];
-  /** Returns the click handler for a row, or undefined for a plain name. */
-  action: (row: ResolvedUse, open?: Open) => (() => void) | undefined;
-}
-
-interface EntryProps extends Pick<RowsProps, "action" | "selects"> {
+interface EntryProps extends Pick<ListProps, "selects" | "onSelect"> {
   row: ResolvedUse;
 }
 
 /** A use of the item. A click opens it as a double click on its tree item does. */
-const Entry = ({ row, action, selects }: EntryProps): ReactElement => {
+const Entry = ({ row, selects, onSelect }: EntryProps): ReactElement => {
   const { resource: r } = row;
   const Item = Tree.useItems()[r.id.type] ?? Tree.DefaultItem;
   const content = (
@@ -70,34 +64,36 @@ const Entry = ({ row, action, selects }: EntryProps): ReactElement => {
       )}
     </>
   );
-  const renderButton = (onClick: () => void) => (
-    <Button.Button
-      variant="text"
-      size="small"
-      justify="start"
-      full="x"
-      className={CSS.BE("used-by", "resource")}
-      tooltip={`Open ${r.name}`}
-      tooltipLocation="left"
-      onClick={onClick}
-    >
-      {content}
-    </Button.Button>
-  );
   const render = (open?: Open) => {
-    const click = action(row, open);
-    if (click != null) return renderButton(click);
+    if (open == null)
+      return (
+        <Text.Text
+          el="div"
+          level="small"
+          x
+          align="center"
+          gap="small"
+          className={CSS.BE("used-by", "row")}
+        >
+          {content}
+        </Text.Text>
+      );
     return (
-      <Text.Text
-        el="div"
-        level="small"
-        x
-        align="center"
-        gap="small"
-        className={CSS.BE("used-by", "row")}
+      <Button.Button
+        variant="text"
+        size="small"
+        justify="start"
+        full="x"
+        className={CSS.BE("used-by", "resource")}
+        tooltip={`Open ${r.name}`}
+        tooltipLocation="left"
+        onClick={() => {
+          onSelect?.();
+          open(r);
+        }}
       >
         {content}
-      </Text.Text>
+      </Button.Button>
     );
   };
   const select = selects?.[r.id.type];
@@ -223,37 +219,22 @@ const Resolved = ({ kind, uses, selects, onSelect }: ListProps): ReactElement =>
   const resolved = resolve(uses, resources);
   if (resolved.length === 0) return <Unused kind={kind} />;
   return (
-    <Rows
-      rows={resolved}
-      selects={selects}
-      action={({ resource: r }, open) => {
-        if (open == null) return;
-        return () => {
-          onSelect?.();
-          open(r);
-        };
-      }}
-    />
+    <>
+      {groupResolved(resolved).map(({ title, items }) => (
+        <Section key={title ?? ""} title={title} count={items.length}>
+          {items.map((row) => (
+            <Entry
+              key={resource.idToString(row.resource.id)}
+              row={row}
+              selects={selects}
+              onSelect={onSelect}
+            />
+          ))}
+        </Section>
+      ))}
+    </>
   );
 };
-
-/** Groups already resolved uses without starting another resource lookup. */
-const Rows = ({ rows, action, selects }: RowsProps): ReactElement => (
-  <>
-    {groupResolved(rows).map(({ title, items }) => (
-      <Section key={title ?? ""} title={title} count={items.length}>
-        {items.map((row) => (
-          <Entry
-            key={resource.idToString(row.resource.id)}
-            row={row}
-            selects={selects}
-            action={action}
-          />
-        ))}
-      </Section>
-    ))}
-  </>
-);
 
 export interface ListProps {
   /** The kind of the item, such as "secret". */

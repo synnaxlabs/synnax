@@ -427,9 +427,7 @@ func (s *Server) Completion(
 		return nil, nil
 	}
 
-	displayContent := doc.displayContent()
-
-	line, ok := lsp.GetLine(displayContent, params.Position.Line)
+	line, ok := lsp.GetLine(doc.Content, params.Position.Line)
 	if !ok {
 		return &protocol.CompletionList{}, nil
 	}
@@ -443,7 +441,7 @@ func (s *Server) Completion(
 	prefix := line[start:col]
 
 	items := s.getCompletionItems(ctx, doc, prefix, doc.toRunes(params.Position))
-	lines := strings.Split(displayContent, "\n")
+	lines := strings.Split(doc.Content, "\n")
 	for _, item := range items {
 		if edit, ok := item.TextEdit.(*protocol.TextEdit); ok {
 			edit.Range = utf16Range(lines, edit.Range)
@@ -463,7 +461,7 @@ func (s *Server) getCompletionItems(
 	pos protocol.Position,
 ) []protocol.CompletionItem {
 	cfg := parser.Config{}
-	completionCtx := DetectCompletionContext(doc.displayContent(), pos, cfg)
+	completionCtx := DetectCompletionContext(doc.Content, pos, cfg)
 
 	if completionCtx == ContextComment || completionCtx == ContextNone {
 		return []protocol.CompletionItem{}
@@ -486,7 +484,7 @@ func (s *Server) getCompletionItems(
 	// A block document is a func body, so a call in it takes positional arguments.
 	if !doc.isBlock() && (completionCtx == ContextInputParamName ||
 		completionCtx == ContextInputParamValue) {
-		inputInfo := extractInputContext(doc.displayContent(), pos, cfg)
+		inputInfo := extractInputContext(doc.Content, pos, cfg)
 		if inputInfo != nil {
 			if completionCtx == ContextInputParamName {
 				return s.getInputParamCompletions(ctx, doc, prefix, inputInfo, root)
@@ -497,7 +495,7 @@ func (s *Server) getCompletionItems(
 
 	if doc.IR.Symbols == nil && doc.metadata != nil && strings.HasSuffix(prefix, ".") {
 		// A trailing dot does not parse, so the text before it gives the symbols.
-		if content, ok := withoutDotBefore(doc.displayContent(), pos); ok {
+		if content, ok := withoutDotBefore(doc.Content, pos); ok {
 			// The content differs from the document, so it gets its own token cache.
 			tokens := &tokenCache{}
 			_, doc.IR, _ = s.analyze(ctx, doc.URI, content, *doc.metadata, tokens)
@@ -564,7 +562,7 @@ func detectCursorNesting(
 	pos protocol.Position,
 	cfg parser.Config,
 ) nestingKind {
-	tokens := tokenizeContent(doc.displayContent(), cfg)
+	tokens := tokenizeContent(doc.Content, cfg)
 	nesting := detectNesting(getTokensBeforeCursor(tokens, pos))
 	if doc.isBlock() && nesting == nestingTopLevel {
 		return nestingFunction
@@ -837,19 +835,10 @@ func symbolCompletionItem(sym *symbol.Symbol) protocol.CompletionItem {
 			Detail: protocol.NewOptional("module"),
 		}
 	}
-	var (
-		kind   protocol.CompletionItemKind
-		detail string
-	)
-	if typeStr := sym.Type.String(); typeStr != "" {
-		if strings.Contains(typeStr, "->") {
-			kind = protocol.CompletionItemKindFunction
-		} else {
-			kind = protocol.CompletionItemKindVariable
-		}
-		detail = typeStr
-	} else {
-		kind = protocol.CompletionItemKindVariable
+	detail := sym.Type.String()
+	kind := protocol.CompletionItemKindVariable
+	if strings.Contains(detail, "->") {
+		kind = protocol.CompletionItemKindFunction
 	}
 	if sym.Kind == symbol.KindConstant {
 		kind = protocol.CompletionItemKindConstant
@@ -932,7 +921,7 @@ func (s *Server) getImportPathCompletions(
 // analyzer drops its symbol tree. The lexer succeeds even when the parser fails, so
 // the scan stays accurate while the user types.
 func sourceImportAlias(content, moduleName string, cfg parser.Config) (string, bool) {
-	tokens := parserTokens(content, cfg)
+	tokens := visibleTokens(tokenizeContent(content, cfg))
 	for i := 0; i < len(tokens); i++ {
 		if tokens[i].GetTokenType() != parser.ArcLexerIMPORT {
 			continue
@@ -956,22 +945,6 @@ func sourceImportAlias(content, moduleName string, cfg parser.Config) (string, b
 		}
 	}
 	return "", false
-}
-
-func parserTokens(content string, cfg parser.Config) []antlr.Token {
-	raw := tokenizeContent(content, cfg)
-	tokens := make([]antlr.Token, 0, len(raw))
-	for _, t := range raw {
-		tt := t.GetTokenType()
-		if tt == antlr.TokenEOF ||
-			tt == parser.ArcLexerWS ||
-			tt == parser.ArcLexerSINGLE_LINE_COMMENT ||
-			tt == parser.ArcLexerMULTI_LINE_COMMENT {
-			continue
-		}
-		tokens = append(tokens, t)
-	}
-	return tokens
 }
 
 // importBlockAlias scans the entries of an import block from tokens[i] and returns
@@ -1072,7 +1045,7 @@ func importBinding(
 	moduleName string,
 	cfg parser.Config,
 ) (string, []protocol.TextEdit) {
-	if alias, ok := sourceImportAlias(doc.displayContent(), moduleName, cfg); ok {
+	if alias, ok := sourceImportAlias(doc.Content, moduleName, cfg); ok {
 		return alias, nil
 	}
 	return moduleName, formatter.AddImport(doc.IR.Symbols, moduleName)
@@ -1084,7 +1057,6 @@ func buildAutoImportEditFromSnapshot(
 	content string,
 	symbols *symbol.Symbol,
 	moduleName string,
-	cfg parser.Config,
 ) []protocol.TextEdit {
 	// The analyzer's symbol tree is dropped whenever the document has a
 	// parse error — which happens routinely while the user is mid-typing
@@ -1092,7 +1064,7 @@ func buildAutoImportEditFromSnapshot(
 	// token-level fallback the dot completion would re-add the import
 	// the user just inserted. A textual scan answers "is moduleName
 	// already imported?" without needing a valid AST.
-	if _, ok := sourceImportAlias(content, moduleName, cfg); ok {
+	if _, ok := sourceImportAlias(content, moduleName, parser.Config{}); ok {
 		return nil
 	}
 	return formatter.AddImport(symbols, moduleName)
@@ -1184,7 +1156,7 @@ func (s *Server) getAuthorityEntryCompletions(
 	root *symbol.Symbol,
 ) []protocol.CompletionItem {
 	existing := extractAuthorityExistingChannels(
-		doc.displayContent(),
+		doc.Content,
 		pos,
 		parser.Config{},
 	)

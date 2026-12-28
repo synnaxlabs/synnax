@@ -32,7 +32,7 @@ channel::InputRegister holding(
     );
     const auto cfg = ::synnax::modbus::HoldingRegisterReadChannel::parse(p);
     channel::InputRegister ch(cfg, device::ConnectionConfig{});
-    ch.ch = synnax::channel::Channel{.key = key, .name = name, .data_type = dt};
+    ch.input.ch = synnax::channel::Channel{.key = key, .name = name, .data_type = dt};
     return ch;
 }
 
@@ -54,7 +54,7 @@ channel::InputRegister input_string(
     );
     const auto cfg = ::synnax::modbus::InputRegisterStringReadChannel::parse(p);
     channel::InputRegister ch(cfg, device::ConnectionConfig{});
-    ch.ch = synnax::channel::Channel{
+    ch.input.ch = synnax::channel::Channel{
         .key = key,
         .name = name,
         .data_type = x::telem::STRING_T,
@@ -79,7 +79,7 @@ channel::InputRegister holding_bit(
     channel::InputRegister ch(
         ::synnax::modbus::HoldingRegisterBitReadChannel::parse(p)
     );
-    ch.ch = synnax::channel::Channel{
+    ch.input.ch = synnax::channel::Channel{
         .key = key,
         .name = name,
         .data_type = x::telem::UINT8_T,
@@ -96,7 +96,7 @@ channel::InputDiscrete coil(
         x::json::json{{"type", "coil"}, {"address", address}, {"channel", key}}
     );
     channel::InputDiscrete ch(::synnax::modbus::CoilReadChannel::parse(p));
-    ch.ch = synnax::channel::Channel{
+    ch.input.ch = synnax::channel::Channel{
         .key = key,
         .name = name,
         .data_type = x::telem::UINT8_T,
@@ -109,8 +109,8 @@ std::pair<x::telem::Frame, x::errors::Error>
 read_once(Reader &reader, const std::shared_ptr<device::Device> &dev) {
     const auto inputs = reader.inputs();
     x::telem::Frame fr(inputs.size());
-    for (const auto *in: inputs)
-        fr.emplace(in->synnax_key, x::telem::Series(in->ch.data_type, 1));
+    for (const auto &in: inputs)
+        fr.emplace(in.ch.key, x::telem::Series(in.read_type(), 1));
     std::size_t offset = 0;
     auto err = reader.read(dev, fr, offset);
     return {std::move(fr), err};
@@ -191,9 +191,9 @@ TEST(RegisterReader, CastsToChannelDataType) {
     auto dev = ASSERT_NIL_P(device::Manager().acquire({"127.0.0.1", slave.port()}));
 
     auto level = holding(1, 4, x::telem::UINT16_T, "level");
-    level.ch.data_type = x::telem::FLOAT32_T;
+    level.input.ch.data_type = x::telem::FLOAT32_T;
     auto low = holding(2, 4, x::telem::UINT16_T, "low");
-    low.ch.data_type = x::telem::UINT8_T;
+    low.input.ch.data_type = x::telem::UINT8_T;
     RegisterReader reader(device::HoldingRegister, {level, low});
     const auto fr = ASSERT_NIL_P(read_once(reader, dev));
     EXPECT_FLOAT_EQ(fr.at<float>(1, 0), 1234.0F);
@@ -212,7 +212,7 @@ TEST(BitReader, CastsToChannelDataType) {
     auto dev = ASSERT_NIL_P(device::Manager().acquire({"127.0.0.1", slave.port()}));
 
     auto state = coil(1, 2, "state");
-    state.ch.data_type = x::telem::FLOAT64_T;
+    state.input.ch.data_type = x::telem::FLOAT64_T;
     BitReader reader(device::Coil, {state});
     const auto fr = ASSERT_NIL_P(read_once(reader, dev));
     EXPECT_DOUBLE_EQ(fr.at<double>(1, 0), 1.0);

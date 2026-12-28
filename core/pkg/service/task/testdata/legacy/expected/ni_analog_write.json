@@ -4,20 +4,20 @@
     {
       "cmd_channel": 2010,
       "cmd_channel_name": "fixture_ao_voltage_cmd",
-      "custom_scale": {
-        "pre_scaled_units": "Volts",
-        "scaled_units": "valve-percent",
-        "slope": 0.5,
-        "type": "linear",
-        "y_intercept": 1.25
-      },
       "device": "cbab5cea-e5f1-53ef-b113-deabb2007cf2",
       "disabled": false,
       "key": "ch-ao-voltage",
       "port": 0,
       "range": {
-        "lower": -9.5,
-        "upper": 9.5
+        "lower": -21.5,
+        "upper": 16.5
+      },
+      "scale": {
+        "input_unit": "V",
+        "offset": 1.25,
+        "output_unit": "valve-percent",
+        "slope": 0.5,
+        "type": "linear"
       },
       "state_channel": 2011,
       "state_channel_name": "fixture_ao_voltage_state",
@@ -26,22 +26,26 @@
     {
       "cmd_channel": 2020,
       "cmd_channel_name": "fixture_ao_current_cmd",
-      "custom_scale": {
-        "pre_scaled_max": 0.02,
-        "pre_scaled_min": 0.004,
-        "pre_scaled_units": "Amps",
-        "scaled_max": 100.5,
-        "scaled_min": 0.5,
-        "scaled_units": "percent-open",
-        "type": "map"
-      },
       "device": "cbab5cea-e5f1-53ef-b113-deabb2007cf2",
       "disabled": true,
       "key": "ch-ao-current",
       "port": 1,
       "range": {
-        "lower": 0.004,
-        "upper": 0.02
+        "lower": 0.00392064,
+        "upper": 0.0039232
+      },
+      "scale": {
+        "input_unit": "A",
+        "output_unit": "percent-open",
+        "pre_scaled": {
+          "lower": 0.004,
+          "upper": 0.02
+        },
+        "scaled": {
+          "lower": 0.5,
+          "upper": 100.5
+        },
+        "type": "map"
       },
       "state_channel": 2021,
       "state_channel_name": "fixture_ao_current_state",
