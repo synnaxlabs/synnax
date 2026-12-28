@@ -3012,7 +3012,52 @@ sequence main() {
 			},
 		)
 
+		It(
+			"Should reject a func with named outputs before a mapped parameter",
+			func(bCtx SpecContext) {
+				ast := MustSucceed(parser.Parse(`
+			func demux() {value f64} (high f64, low f64) {
+			    high = value
+			    low = value
+			}
+
+			func amplifier() {value f64} f64 {
+			    return value * 10.0
+			}
+
+			sensor_chan -> demux() -> {
+			    high: amplifier() -> demux(): value
+			} -> amplifier()`))
+				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
+				analyzer.AnalyzeProgram(ctx)
+				Expect(*ctx.Diagnostics).To(HaveLen(1))
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring(
+					"func 'demux' has named outputs and requires explicit output selection",
+				))
+			},
+		)
+
 		Context("Input routing tables", func() {
+			It(
+				"Should analyze each node before the parameter of an input routing entry",
+				func(bCtx SpecContext) {
+					ast := MustSucceed(parser.Parse(`
+				func combiner() {a f64, b f64} f64 {
+				    return a + b
+				}
+
+				 {
+				    sensor_chan: missing_chan -> a
+				} -> combiner()`))
+					ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
+					analyzer.AnalyzeProgram(ctx)
+					Expect(*ctx.Diagnostics).To(ContainElement(HaveField(
+						"Message",
+						ContainSubstring("undefined symbol: missing_chan"),
+					)))
+				},
+			)
+
 			It(
 				"Should analyze input routing table mapping sources to parameters",
 				func(bCtx SpecContext) {
@@ -4156,11 +4201,11 @@ var _ = Describe("Flow Sink Type Compatibility", func() {
 	It(
 		"Should report an unknown qualified func source without a sink mismatch",
 		func(bCtx SpecContext) {
-			ast := MustSucceed(parser.Parse("import time\ntime.nosuch() -> num_u8"))
+			ast := MustSucceed(parser.Parse("import time\ntime.missing() -> num_u8"))
 			ctx := context.NewRoot(bCtx, ast, NewRoot(nil, sinkResolver...))
 			analyzer.AnalyzeProgram(ctx)
 			Expect(ctx.Diagnostics.Ok()).To(BeFalse())
-			Expect(ctx.Diagnostics.String()).To(ContainSubstring("nosuch"))
+			Expect(ctx.Diagnostics.String()).To(ContainSubstring("missing"))
 			Expect(ctx.Diagnostics.String()).ToNot(ContainSubstring("does not match"))
 		},
 	)

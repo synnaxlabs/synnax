@@ -58,17 +58,16 @@ type Check func(ctx context.Context, locate func(name string) []protocol.Range) 
 // Config defines the configuration for opening an arc LSP Server.
 type Config struct {
 	// NewRoot builds a fresh analyzer root scope. The LSP calls it once per document
-	// analysis (so per-document imports don't bleed across files) and again for
-	// completion fallback when the document has no analyzed scope yet. Callers compose
-	// STL, their custom globals, and any dynamic resolvers (cluster channels, etc.)
-	// into the returned root.
+	// analysis (so per-document imports don't bleed across files), once per completion,
+	// and for a hover on a document with no analyzed scope yet. Callers compose STL,
+	// their custom globals, and any dynamic resolvers (cluster channels, etc.) into the
+	// returned root.
 	//
 	// [REQUIRED]
 	NewRoot func() *symbol.Symbol
-	// NewDocumentRoot builds the root and the check of each analysis of the document at
-	// doc, in place of NewRoot. A nil Check checks nothing, and an error becomes one
-	// error diagnostic. Completion of an import path takes the modules of the root and
-	// offers none on an error. Other completion and hover never call it.
+	// NewDocumentRoot builds each root for the document at doc in place of NewRoot, and
+	// the check of its analysis. A nil Check checks nothing. An error becomes one error
+	// diagnostic of an analysis, gives a completion no items, and fails a hover.
 	//
 	// [OPTIONAL] - Defaults to NewRoot and no check.
 	NewDocumentRoot func(ctx context.Context, doc uri.URI) (*symbol.Symbol, Check, error)
@@ -145,11 +144,22 @@ const (
 	errorsPage = "https://docs.synnaxlabs.com/reference/control/arc/reference/errors"
 )
 
-// translateDiagnostics converts diags to protocol diagnostics. Each one with a code
-// links to the entry of its code on the errors page.
-func translateDiagnostics(diags diagnostics.Diagnostics) []protocol.Diagnostic {
+// translateDiagnostics converts diags of content to protocol diagnostics, with ranges
+// in the UTF-16 units of LSP clients. Each one with a code links to the entry of its
+// code on the errors page.
+func translateDiagnostics(
+	diags diagnostics.Diagnostics,
+	content string,
+) []protocol.Diagnostic {
 	translated := lsp.TranslateDiagnostics(diags, translateSource)
+	lines := strings.Split(content, "\n")
 	for i, d := range diags {
+		translated[i].Range = utf16Range(lines, translated[i].Range)
+		for j, note := range translated[i].RelatedInformation {
+			translated[i].RelatedInformation[j].Location.Range = utf16Range(
+				lines, note.Location.Range,
+			)
+		}
 		if d.Code != "" {
 			translated[i].CodeDescription.Href = uri.URI(
 				errorsPage + "#" + strings.ToLower(string(d.Code)),
@@ -617,7 +627,7 @@ func (s *Server) analyze(
 // diagnostic and no IR.
 func failedAnalysis(err error) ([]protocol.Diagnostic, ir.IR, diagnostics.Diagnostics) {
 	docDiag := failure(err)
-	return translateDiagnostics(docDiag), ir.IR{}, docDiag
+	return translateDiagnostics(docDiag, ""), ir.IR{}, docDiag
 }
 
 // failure returns the one error diagnostic of err.
@@ -650,7 +660,7 @@ func (s *Server) analyzeFunctionBlock(
 	t, parseDiag := parser.ParseBody(content, cfg)
 	if parseDiag != nil {
 		docDiag := *parser.UnwrapDiagnostics(parseDiag, content)
-		return translateDiagnostics(docDiag), ir.IR{}, docDiag
+		return translateDiagnostics(docDiag, content), ir.IR{}, docDiag
 	}
 	root, check, err := s.documentRoot(ctx, docURI)
 	if err != nil {
@@ -666,7 +676,7 @@ func (s *Server) analyzeFunctionBlock(
 			checkAnalysis(ctx, check, tokens, content, docIR, true)...,
 		)
 	}
-	return translateDiagnostics(docDiag), docIR, docDiag
+	return translateDiagnostics(docDiag, content), docIR, docDiag
 }
 
 // analyzeProgram analyzes content as a program, or as a module when module is true.
@@ -680,7 +690,7 @@ func (s *Server) analyzeProgram(
 ) ([]protocol.Diagnostic, ir.IR, diagnostics.Diagnostics) {
 	t, diag := text.Parse(text.Text{Raw: content}, cfg)
 	if diag != nil {
-		return translateDiagnostics(*diag), ir.IR{}, *diag
+		return translateDiagnostics(*diag, content), ir.IR{}, *diag
 	}
 	root, check, err := s.documentRoot(ctx, docURI)
 	if err != nil {
@@ -704,7 +714,7 @@ func (s *Server) analyzeProgram(
 	if len(docDiag) == 0 {
 		return nil, docIR, nil
 	}
-	return translateDiagnostics(docDiag), docIR, docDiag
+	return translateDiagnostics(docDiag, content), docIR, docDiag
 }
 
 // checkAnalysis returns the diagnostics of check. analysis is the analysis of content,

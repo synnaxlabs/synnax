@@ -107,7 +107,7 @@ func storeV062(
 			Virtual: true,
 		}
 	}
-	keys := MustSucceed(n.Channel.Allocate(ctx, alloc))
+	keys := MustSucceed(n.CreateChannels(ctx, alloc))
 	stored := make([]channelv1.Channel, len(keys))
 	for i, k := range keys {
 		stored[i] = channelv1.Channel{
@@ -467,7 +467,7 @@ var _ = Describe("Name upgrade", func() {
 			prog := MustSucceed(arc.CompileText(
 				ctx,
 				arc.Text{Raw: "pt -> out"},
-				symboltestutil.NewRoot(resolver.New(l.Channel, n.DB)),
+				symboltestutil.NewRoot(resolver.New(l.Channel, n.DB, nil)),
 			))
 			deps := MustSucceed(runtime.NewDependencies(ctx, n.DB, l.Channel, prog))
 			Expect(deps.Reads.Contains(bound)).To(BeTrue())

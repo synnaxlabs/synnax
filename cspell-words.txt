@@ -51,6 +51,7 @@ apirack
 apiranger
 apiresource
 apirole
+apiscale
 apischematic
 apisecret
 apiserver
@@ -152,6 +153,7 @@ channeltestutil
 channelv
 channelversions
 chans
+chassispb
 checkpointer
 ches
 choco
@@ -179,6 +181,7 @@ confluencetestutil
 controllerpb
 copyrightignore
 coverprofile
+cpath
 cppjson
 cppnaming
 cppprimitives
@@ -209,6 +212,7 @@ deadcode
 dealias
 dealiased
 debouncer
+debouncers
 debugf
 debugw
 decaday
@@ -241,6 +245,7 @@ dewesoft
 dframes
 diffable
 differencer
+disps
 distchannel
 distframer
 distincts
@@ -260,6 +265,7 @@ driftv
 dsamples
 dsymutil
 dtestutil
+dwfvabp
 DWMWA
 DWMWCP
 DWMWINDOWATTRIBUTE
@@ -306,6 +312,7 @@ fhttptestutil
 fieldtest
 findstr
 flatnonzero
+flippable
 flowmeters
 fmock
 forbidigo
@@ -374,13 +381,17 @@ gridlines
 groupv
 groupversions
 grpcauth
+grpcchassis
 grpccontroller
 grpcdevice
 grpcenumeration
 grpcframer
 grpcicd
 grpclogixcontroller
+grpcmaster
+grpcscale
 grpcserver
+grpcslave
 grpcstatus
 größe
 gstruct
@@ -429,6 +440,7 @@ ingestv
 instdir
 interleavings
 interner
+invalidf
 ioav
 iovs
 issubdtype
@@ -507,8 +519,10 @@ mapbox
 markable
 marshalers
 massflow
+masterpb
 mbar
 mbedtls
+mbxprot
 megasecond
 megaseconds
 memkv
@@ -589,6 +603,7 @@ nsis
 ntdll
 objcopy
 oici
+oidx
 okalias
 okdot
 oldlayout
@@ -678,6 +693,7 @@ rcgen
 rdiv
 rdynamic
 readback
+rebindable
 reboiler
 recenters
 recompiles
@@ -737,6 +753,7 @@ samps
 sarif
 satteri
 sayf
+scalepb
 schem
 schemadiff
 schematicversions
@@ -769,6 +786,7 @@ sizekind
 sizeversions
 skia
 slashassign
+slavepb
 socketcan
 soem
 soheilhy
@@ -800,6 +818,7 @@ stltestutil
 stltime
 storagetest
 storagetestutil
+storer
 straightenable
 stratifier
 streamless
@@ -811,6 +830,7 @@ subpackages
 subtabs
 suiteconfig
 superproject
+suspendable
 svcarc
 svcauth
 svcchannel
@@ -819,6 +839,7 @@ svcdevice
 svcframer
 svclayer
 svcs
+svcscale
 svcserver
 svctestutil
 swaggo
@@ -845,11 +866,13 @@ tailscaled
 tareable
 taskconfig
 taskkill
+tasklegacy
 taskreporter
 taskset
 tasktestutil
 taskv
 taskversions
+tcrc
 tdms
 teardowns
 tedsai
@@ -892,6 +915,7 @@ tsfs
 tstypes
 turbopump
 twmb
+twoinput
 txitem
 typeless
 typeutil
@@ -962,6 +986,7 @@ unstreamed
 untaken
 unthemed
 untimed
+unuse
 unvalidated
 upserts
 uptrace
@@ -980,6 +1005,7 @@ versionless
 versiontest
 vmihailenco
 vmsgpack
+vsym
 vxcan
 wago
 warningf

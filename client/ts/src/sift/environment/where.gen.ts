@@ -116,6 +116,7 @@ export const LIST_FIELDS: readonly string[] = [
   "key",
   "rack",
   "name",
+  "api_key",
   "group",
   "project",
 ];

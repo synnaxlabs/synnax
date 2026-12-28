@@ -31,6 +31,7 @@ import { telemTest } from "@/telem/aether/testutil";
 import { click, createControl } from "@/telem/control/parts/testutil";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
+import { Mode } from "@/vis/diagram/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
 import { value } from "@/vis/value/aether";
@@ -83,16 +84,21 @@ const renderNode = (
     <Wrapper>
       <ReactFlowProvider>
         {/* The diagram's node holds each symbol, and a readout measures itself in it. */}
-        <div className="react-flow__node">
-          <Node.REGISTRY.symbol.Node
-            nodeKey="s1"
-            selected={false}
-            name=""
-            onNameChange={() => {}}
-            onConfigChange={onConfigChange}
-            config={schematic.symbolNodeConfigZ.parse({ variant: "symbol", ...config })}
-          />
-        </div>
+        <Mode>
+          <div className="react-flow__node">
+            <Node.REGISTRY.symbol.Node
+              nodeKey="s1"
+              selected={false}
+              name=""
+              onNameChange={() => {}}
+              onConfigChange={onConfigChange}
+              config={schematic.symbolNodeConfigZ.parse({
+                variant: "symbol",
+                ...config,
+              })}
+            />
+          </div>
+        </Mode>
       </ReactFlowProvider>
     </Wrapper>,
   );
@@ -104,7 +110,7 @@ const createCustomSymbol = async (
 ): Promise<{ key: string; client: Synnax; Wrapper: FC<PropsWithChildren> }> => {
   const client = createTestClient();
   const { key } = await client.schematics.symbols.create({
-    name: "Custom",
+    name: `Custom ${id.create()}`,
     data: { drawing: { type: "svg", markup }, ...data },
   });
   const Wrapper = await createAsyncSynnaxWrapper({
@@ -431,7 +437,7 @@ describe("Symbol node", () => {
       value: { type: "fixed", value: 1 },
     });
     const { key } = await client.schematics.symbols.create({
-      name: "Pair",
+      name: `Pair ${id.create()}`,
       data: {
         drawing: { type: "svg", markup: MARKUP },
         states: [state("a"), state("b")],
@@ -801,7 +807,7 @@ describe("Symbol node", () => {
   it("should stroke a valve in the color of its entry in a colored node", async () => {
     const client = createTestClient();
     const { key: enumeration } = await client.enumerations.create({
-      name: "Colored valve",
+      name: `Colored valve ${id.create()}`,
       entries: [
         { key: "closed", value: 0, name: "Closed" },
         {
@@ -1040,7 +1046,7 @@ describe("Symbol node", () => {
   it("should show the unknown indicator for a local value that names no entry", async () => {
     const client = createTestClient();
     const { key: enumeration } = await client.enumerations.create({
-      name: "Valve",
+      name: `Valve ${id.create()}`,
       entries: [
         { key: "closed", value: 0, name: "Closed" },
         { key: "open", value: 1, name: "Open" },

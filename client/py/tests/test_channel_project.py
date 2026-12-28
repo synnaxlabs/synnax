@@ -34,6 +34,22 @@ def in_folder(client: sy.Synnax) -> tuple[sy.Channel, str]:
     return ch, f"{g.name}.{ch.name}"
 
 
+def create_at(
+    client: sy.Synnax, folder: str, project: sy.project.Project | None = None
+) -> sy.Channel:
+    """Creates a channel named pt_01 in a new folder, at the top of the project or of
+    Global.
+    """
+    g = client.groups.create(
+        folder,
+        scope="channel",
+        parent=None if project is None else sy.project.resource_id(project.key),
+    )
+    return client.channels.create(
+        name="pt_01", data_type=sy.DataType.FLOAT32, virtual=True, group=g.key
+    )
+
+
 @pytest.fixture
 def project(client: sy.Synnax) -> sy.project.Project:
     return client.projects.create(name=f"Stand {random_name()}")
@@ -196,6 +212,124 @@ class TestChannelProject:
             await client.open_async_streamer(path, project=MISSING)
 
 
+@pytest.mark.channel
+class TestChannelsOfTwoProjects:
+    """Tests of the channels of two projects and of Global."""
+
+    def test_find_three_channels(self, client: sy.Synnax) -> None:
+        """Should find a different channel at one path in each project, and at a
+        global path.
+        """
+        pressure, facility = random_name(), random_name()
+        stands = [
+            client.projects.create(name=f"stand_{n}_{random_name()}") for n in (3, 4)
+        ]
+        in_3, in_4 = (create_at(client, pressure, stand) for stand in stands)
+        in_global = create_at(client, facility)
+        path = f"{pressure}.pt_01"
+        found = [
+            client.channels.retrieve(path, project=stands[0]),
+            client.channels.retrieve(path, project=stands[1]),
+            client.channels.retrieve(f"{facility}.pt_01"),
+        ]
+        assert [ch.key for ch in found] == [in_3.key, in_4.key, in_global.key]
+        assert len({ch.key for ch in found}) == 3
+        assert [ch.project for ch in found] == [stands[0].key, stands[1].key, None]
+        with pytest.raises(sy.MultipleFoundError):
+            client.channels.retrieve(path)
+
+    def test_refuse_a_global_folder(
+        self, client: sy.Synnax, project: sy.project.Project
+    ) -> None:
+        """Should refuse a global folder of a name that a folder in a project has,
+        and name the project.
+        """
+        folder = random_name()
+        create_at(client, folder, project)
+        with pytest.raises(sy.ValidationError, match=re.escape(project.name)):
+            client.groups.create(folder, scope="channel")
+
+    def test_create_at_the_top_of_a_project(
+        self, client: sy.Synnax, project: sy.project.Project
+    ) -> None:
+        """Should create a channel, from fields and from a channel, that only a lookup
+        in its project finds.
+        """
+        fields = client.channels.create(
+            name=random_name(), data_type="float32", virtual=True, project=project.key
+        )
+        whole = client.channels.create(
+            sy.Channel(
+                name=random_name(),
+                data_type="float32",
+                virtual=True,
+                project=project.key,
+            )
+        )
+        other = client.projects.create(name=f"Stand {random_name()}")
+        for ch in (fields, whole):
+            assert ch.project == project.key
+            found = client.channels.retrieve(ch.name, project=project)
+            assert found.key == ch.key
+            with pytest.raises(sy.NotFoundError):
+                client.channels.retrieve(ch.name, project=other)
+
+    def test_retrieve_if_name_exists(
+        self, client: sy.Synnax, project: sy.project.Project
+    ) -> None:
+        """Should return the channel of the name in the project, not make another."""
+        name = random_name()
+        first, again = (
+            client.channels.create(
+                name=name,
+                data_type="float32",
+                virtual=True,
+                project=project.key,
+                retrieve_if_name_exists=True,
+            )
+            for _ in range(2)
+        )
+        assert again.key == first.key
+
+    def test_retrieve_by_projects(
+        self, client: sy.Synnax, project: sy.project.Project
+    ) -> None:
+        """Should keep the channels of the projects."""
+        other = client.projects.create(name=f"Stand {random_name()}")
+        folder = random_name()
+        first, second = (
+            create_at(client, folder, project),
+            create_at(client, folder, other),
+        )
+        listed = client.channels.retrieve(projects=project.key)
+        assert [ch.key for ch in listed] == [first.key]
+        listed = client.channels.retrieve(projects=[project.key, other.key])
+        assert {ch.key for ch in listed} == {first.key, second.key}
+        assert client.channels.retrieve(projects=[]) == []
+
+    def test_leave_a_group(
+        self, client: sy.Synnax, project: sy.project.Project
+    ) -> None:
+        """Should keep a channel that leaves its group in its project."""
+        ch = create_at(client, random_name(), project)
+        client.channels.set_group(ch.key)
+        moved = client.channels.retrieve(ch.key)
+        assert moved.group is None
+        assert moved.project == project.key
+
+    def test_calculation(self, client: sy.Synnax, project: sy.project.Project) -> None:
+        """Should make an output in the project, from a path in the project."""
+        folder, name = random_name(), random_name()
+        create_at(client, folder, project)
+        create_at(client, folder, client.projects.create(name=random_name()))
+        calc = client.calculations.create(
+            name=name, expression=f"return {folder}.pt_01 * 2", project=project.key
+        )
+        output = client.channels.retrieve(name, project=project)
+        assert output.key == calc.output
+        assert output.project == project.key
+
+
 PATH = "pressure.pt_01"
 AT_PATH = [
     sy.channel.Payload(key=k, name="pt_01", path=PATH, data_type=sy.DataType.INT8)
@@ -259,15 +393,6 @@ class TestProjectLookup:
             client.channels.retrieve(path, project=name)
         with pytest.raises(sy.NotFoundError, match=f"project {name} not found"):
             client.control.acquire("", read=path, write=None, project=name)
-
-    def test_shared_name(self, client: sy.Synnax) -> None:
-        """Should raise MultipleFoundError that gives the key of each project."""
-        _, path = in_folder(client)
-        name = f"Stand {random_name()}"
-        keys = [client.projects.create(name=name).key for _ in range(2)]
-        with pytest.raises(sy.MultipleFoundError) as exc:
-            client.channels.retrieve(path, project=name)
-        assert all(str(key) in str(exc.value) for key in keys)
 
     def test_retrieve_by_name(
         self, client: sy.Synnax, project: sy.project.Project

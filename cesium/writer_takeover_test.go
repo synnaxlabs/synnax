@@ -23,6 +23,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/internal/segment"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	xerrors "github.com/synnaxlabs/x/errors"
@@ -43,8 +44,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		opens            *segmentOpens
 		db               *cesium.DB
 		stop             func()
-		mu               sync.Mutex
-		handled          []error
+		errs             *errorLog
 		idx, fixed, text cesium.ChannelKey
 		keys             []cesium.ChannelKey
 		written          []sample
@@ -52,23 +52,13 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 	BeforeEach(func() {
 		DeferCleanup(func() { fs, opens, db, stop = nil, nil, nil, nil })
 	})
-	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
-	errs := func() []error {
-		mu.Lock()
-		defer mu.Unlock()
-		return handled
-	}
 	// openOnly opens db on fs and does not run it.
 	openOnly := func(ctx context.Context) {
 		GinkgoHelper()
 		db = MustOpenContext(cesium.Open(ctx, "",
 			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithLogFileSize(minLogFileSize),
-			cesium.WithErrorHandler(func(err error) {
-				mu.Lock()
-				defer mu.Unlock()
-				handled = append(handled, err)
-			}),
+			errs.handler(),
 		))
 	}
 	open := func(ctx context.Context) {
@@ -87,7 +77,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		open(ctx)
 	}
 	BeforeEach(func(ctx SpecContext) {
-		opens, written, handled = &segmentOpens{}, nil, nil
+		opens, written, errs = &segmentOpens{}, nil, &errorLog{}
 		fs = segmentOpenFS{FS: xfs.NewMem(), opens: opens}
 		open(ctx)
 		DeferCleanup(func(ctx SpecContext) {
@@ -175,6 +165,22 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		}
 	}
 
+	// expectStamps expects the clock to hold the stamp of each written sample, in the
+	// order of the writes, and no other.
+	expectStamps := func(ctx context.Context) {
+		GinkgoHelper()
+		stamps := make([]telem.TimeStamp, 0, len(written))
+		for _, s := range MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx)).
+			Get(idx).Series {
+			stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
+		}
+		want := make([]telem.TimeStamp, len(written))
+		for i, s := range written {
+			want[i] = s.at
+		}
+		Expect(stamps).To(Equal(want))
+	}
+
 	It("Should start a new segment for a session whose first stamp is before the last "+
 		"stamp of the open segment, and read both in time order", func(
 		ctx SpecContext,
@@ -207,7 +213,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		}
 		expectSegments(1)
 		expectWritten(ctx, 0)
-		Expect(errs()).To(BeEmpty())
+		Expect(errs.sent()).To(BeEmpty())
 	})
 
 	It("Should read back the variable samples of each takeover across a reopen", func(
@@ -221,46 +227,94 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		expectWritten(ctx, 0)
 	})
 
-	// damageTail flips the last byte of the one segment of key.
-	damageTail := func(key cesium.ChannelKey) {
-		GinkgoHelper()
-		names := segments(key)
-		Expect(names).To(HaveLen(1))
-		dir := MustSucceed(fs.Sub(strconv.Itoa(int(key))))
-		f := MustSucceed(dir.Open(names[0], os.O_RDWR))
-		last := MustSucceed(f.Stat()).Size() - 1
-		b := make([]byte, 1)
-		MustSucceed(f.ReadAt(b, last))
-		b[0] ^= 0xFF
-		MustSucceed(f.WriteAt(b, last))
-		Expect(f.Close()).To(Succeed())
-	}
-
+	// Each variable sample is a 4 byte length and then its bytes.
+	const (
+		short     = 100
+		twoBlocks = 2*segment.BlockSize + 17 - (4 + short) - 4
+	)
 	DescribeTable(
 		"Should seal a segment whose tail fails its check, report the error, "+
 			"and start a new segment",
-		func(ctx SpecContext, reopened bool) {
-			session(ctx, 10*telem.SecondTS, 100)
-			damageTail(fixed)
+		func(
+			ctx SpecContext,
+			reopened bool,
+			sizes []int,
+			key *cesium.ChannelKey,
+			flip int64,
+			cause string,
+		) {
+			w := openWriter(ctx, 10*telem.SecondTS)
+			for i, size := range sizes {
+				write(ctx, w, size, telem.TimeStamp(10+i)*telem.SecondTS)
+			}
+			Expect(w.Close(ctx)).To(Succeed())
+			names := segments(*key)
+			Expect(names).To(HaveLen(1))
+			dir := MustSucceed(fs.Sub(strconv.Itoa(int(*key))))
+			f := MustSucceed(dir.Open(names[0], os.O_RDWR))
+			b := make([]byte, 1)
+			MustSucceed(f.ReadAt(b, flip))
+			b[0] ^= 0xFF
+			MustSucceed(f.WriteAt(b, flip))
+			Expect(f.Close()).To(Succeed())
 			if reopened {
 				reopen(ctx)
 			}
-			session(ctx, 20*telem.SecondTS, 100)
-			Expect(segments(fixed)).To(HaveLen(2))
-			Expect(segments(idx)).To(HaveLen(1))
-			Expect(segments(text)).To(HaveLen(1))
-			Expect(errs()).To(ConsistOf(SatisfyAll(
+			session(ctx, 20*telem.SecondTS, short)
+			for _, k := range keys {
+				if k != *key {
+					Expect(segments(k)).To(HaveLen(1), "channel %d", k)
+				}
+			}
+			Expect(segments(*key)).To(SatisfyAll(
+				HaveLen(2),
+				ContainElement(names[0]),
+			))
+			id := MustSucceed(
+				strconv.ParseUint(strings.TrimSuffix(names[0], ".seg"), 16, 64),
+			)
+			Expect(errs.sent()).To(ConsistOf(SatisfyAll(
 				MatchError(place.ErrCorrupt),
-				MatchError(ContainSubstring(fmt.Sprintf(
-					"of channel %d, whose tail fails its check",
-					fixed,
+				MatchError(HavePrefix(fmt.Sprintf(
+					"sealed segment %d of channel %d, whose tail fails its check: %s",
+					id,
+					*key,
+					cause,
 				))),
 			)))
-			expectWritten(ctx, 3)
+			expectWritten(ctx, len(sizes))
 		},
-		Entry("with no reopen", false),
+		Entry(
+			"with no reopen",
+			false,
+			[]int{short, short, short},
+			&fixed,
+			int64(23),
+			"block at stream offset 0 failed its check, kept records may be wrong: "+
+				"corrupt",
+		),
 		// A clean stop logs no Restart, so the open leaves the tail to the takeover.
-		Entry("after a clean reopen", true),
+		Entry(
+			"after a clean reopen",
+			true,
+			[]int{short, short, short},
+			&fixed,
+			int64(1),
+			"block at stream offset 0 failed its check, kept records may be wrong: "+
+				"corrupt",
+		),
+		// Sample 1 starts in block 0, spans block 1, and ends 17 bytes into block 2.
+		// The check of the tail reads blocks 1 and 2. The resume walks back to block 0,
+		// the last block with a sample start. The flip is in first_pos of its trailer,
+		// which only the checksum of the trailer covers.
+		Entry(
+			"with a damaged trailer in the block that the resume walks back to",
+			false,
+			[]int{short, twoBlocks},
+			&text,
+			int64(segment.BlockSize),
+			"read of the trailer of segment block 0: ",
+		),
 	)
 
 	It("Should seal a segment whose tail it cannot read, report the read error as no "+
@@ -271,8 +325,8 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		session(ctx, 20*telem.SecondTS, 100)
 		opens.failReads.Store(false)
 		expectSegments(2)
-		Expect(errs()).To(HaveLen(3))
-		Expect(errs()).To(ContainElement(SatisfyAll(
+		Expect(errs.sent()).To(HaveLen(3))
+		Expect(errs.sent()).To(ContainElement(SatisfyAll(
 			MatchError(opens.err),
 			Not(beMarked(place.ErrCorrupt)),
 			MatchError(ContainSubstring(fmt.Sprintf(
@@ -292,7 +346,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		// The second key of the writer, fixed, resumes second.
 		opens.failAt.Store(2)
 		session(ctx, 20*telem.SecondTS, 100)
-		Expect(errs()).To(ConsistOf(SatisfyAll(
+		Expect(errs.sent()).To(ConsistOf(SatisfyAll(
 			MatchError(opens.err),
 			MatchError(ContainSubstring(fmt.Sprintf(
 				"of channel %d, whose file cannot be opened",
@@ -306,7 +360,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		opens.failAt.Store(0)
 		session(ctx, 30*telem.SecondTS, 100)
 		Expect(segments(fixed)).To(HaveLen(2))
-		Expect(errs()).To(HaveLen(1))
+		Expect(errs.sent()).To(HaveLen(1))
 		expectWritten(ctx, 0)
 	})
 
@@ -324,7 +378,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		opens.failCreate.Store(false)
 		reopen(ctx)
 		session(ctx, 20*telem.SecondTS, 100)
-		Expect(errs()).To(BeEmpty())
+		Expect(errs.sent()).To(BeEmpty())
 		expectSegments(1)
 		expectWritten(ctx, 0)
 	})
@@ -332,6 +386,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 	It("Should roll a segment at the commit that reaches 7 days from its first stamp",
 		func(ctx SpecContext) {
 			start := 10 * telem.SecondTS
+			before := opens.open.Load()
 			w := openWriter(ctx, start)
 			counts := make([]int, 0, 4)
 			for _, at := range []telem.TimeStamp{
@@ -344,6 +399,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 				counts = append(counts, len(segments(fixed)))
 			}
 			Expect(w.Close(ctx)).To(Succeed())
+			Expect(opens.open.Load()).To(Equal(before))
 			Expect(counts).To(Equal([]int{1, 1, 1, 2}))
 			expectWritten(ctx, 0)
 		})
@@ -372,9 +428,10 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		name := segments(fixed)[0]
 		size := MustSucceed(dir.Stat(name)).Size()
 		session(ctx, 10*telem.SecondTS+week, 100)
-		Expect(segments(fixed)).To(HaveLen(2))
+		expectSegments(2)
 		Expect(MustSucceed(dir.Stat(name)).Size()).To(Equal(size))
 		expectWritten(ctx, 0)
+		expectStamps(ctx)
 	})
 
 	It("Should resume a segment with no commit from its start", func(ctx SpecContext) {
@@ -385,12 +442,18 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 			telem.NewSeriesV("x"),
 		}), nil))
 		Expect(w.Close(ctx)).To(Succeed())
-		names := segments(fixed)
-		Expect(names).To(HaveLen(1))
+		expectSegments(1)
+		names := make([][]string, len(keys))
+		for i, key := range keys {
+			names[i] = segments(key)
+		}
 		session(ctx, 20*telem.SecondTS, 100)
-		Expect(segments(fixed)).To(Equal(names))
-		Expect(errs()).To(BeEmpty())
+		for i, key := range keys {
+			Expect(segments(key)).To(Equal(names[i]), "channel %d", key)
+		}
+		Expect(errs.sent()).To(BeEmpty())
 		expectWritten(ctx, 0)
+		expectStamps(ctx)
 	})
 
 	It("Should open a writer at once during the orphan pass, and hold its first write "+
@@ -439,7 +502,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		reopen(ctx)
 		Expect(size()).To(Equal(before))
 		expectWritten(ctx, 0)
-		Expect(errs()).To(BeEmpty())
+		Expect(errs.sent()).To(BeEmpty())
 	})
 
 	It("Should break the writer when the context ends while its first write waits for "+

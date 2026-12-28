@@ -32,6 +32,12 @@ func KeptOnMove(prevHolder, nextHolder resource.ID, prev, next *Key) bool {
 // and directly under a project. Such a record is Core-wide or belongs to one project.
 func Tiered(t resource.Type) bool { return memberRules[t].tiered }
 
+// InProject reports whether each record of type t belongs to one project, so that a
+// group that holds one sits under a project.
+func InProject(t resource.Type) bool {
+	return memberRules[t].scope == resource.TypeProject
+}
+
 func tieredScope(scope resource.Type) bool {
 	for _, r := range memberRules {
 		if r.scope == scope && r.tiered {
@@ -42,7 +48,7 @@ func tieredScope(scope resource.Type) bool {
 }
 
 // CheckMember returns a validation error when a record of type t cannot sit in the
-// group with key, as seen by tx. The group's scope must hold t. holder is the record
+// group with key, as seen by snap. The group's scope must hold t. holder is the record
 // that holds a device: its parent, such as a device, chassis, or master, or else its
 // rack. A device sits only in a group under its rack, and a device held by any record
 // but a rack sits in no group. A rack sits only in a group with no top parent. Pass a
@@ -50,7 +56,7 @@ func tieredScope(scope resource.Type) bool {
 // have.
 func CheckMember(
 	ctx context.Context,
-	tx gorp.Tx,
+	snap gorp.Snapshot,
 	key *Key,
 	t resource.Type,
 	holder *resource.ID,
@@ -73,7 +79,7 @@ func CheckMember(
 			validate.ErrValidation, "a %s cannot sit in a group", t,
 		), "group")
 	}
-	g, err := retrieveGroup(ctx, tx, *key)
+	g, err := retrieveGroup(ctx, snap, *key)
 	if err != nil {
 		return validate.PathedError(err, "group")
 	}
@@ -88,7 +94,7 @@ func CheckMember(
 	if !rule.pinned {
 		return nil
 	}
-	actual, err := topParent(ctx, tx, g)
+	actual, err := topParent(ctx, snap, g)
 	if err != nil || sameID(actual, holder) {
 		return err
 	}
