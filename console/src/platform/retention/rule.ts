@@ -200,7 +200,5 @@ export const MIN_KEEP = TimeSpan.HOUR;
 /** Reads "45 days", "6 months", "2y", or "45" for days. Null for any other text. */
 export const parseKeep = (text: string): TimeSpan | null => {
   const keep = TimeSpan.parse(BARE_NUMBER.test(text) ? `${text.trim()} days` : text);
-  if (keep == null || keep.lessThan(MIN_KEEP) || keep.greaterThan(TimeSpan.MAX))
-    return null;
-  return keep;
+  return keep?.greaterThan(TimeSpan.MAX) === true ? null : keep;
 };

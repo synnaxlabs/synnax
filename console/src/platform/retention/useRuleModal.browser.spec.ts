@@ -219,7 +219,8 @@ describe("useRuleModal", () => {
     await open(targetOf(ch));
     openList(AGE, 0);
     await typeTime("30 minutes");
-    expect(await screen.findByText('No times match "30 minutes"')).toBeTruthy();
+    expect(await screen.findByText("The shortest time is 1 hour.")).toBeTruthy();
+    expect(screen.getByText('No times match "30 minutes"')).toBeTruthy();
   });
 
   it("should name the ranges that lose data without an exception", async () => {
@@ -417,6 +418,22 @@ describe("useRuleModal", () => {
     await open(targetOf(ch));
     expect(triggers(AGE)[0].textContent).toContain(`Same as ${name}: 90 days`);
     expect(await screen.findByText("160 B")).toBeTruthy();
+  });
+
+  it("should keep an open list when a project gets a rule from elsewhere", async () => {
+    const other = createTestClient();
+    const { key, name } = await other.projects.create({ name: uniqueName("project") });
+    const { ch } = await createTestSavedData(client, { project: key });
+    await open(targetOf(ch));
+    openList(AGE, 0);
+    const field = await screen.findByPlaceholderText("Search times...");
+    const rule = await other.retentionRules.create({
+      target: project.resourceID(key),
+      keep: TimeSpan.days(90),
+    });
+    onTestFinished(async () => await other.retentionRules.delete(rule.key));
+    expect(await screen.findAllByText(`Same as ${name}: 90 days`)).toBeTruthy();
+    expect(field.isConnected).toBe(true);
   });
 
   it("should follow a change to the rule of the folder that the user picked", async () => {

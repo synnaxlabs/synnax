@@ -19,7 +19,13 @@ import { type ReactElement, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { Label } from "@/platform/label";
-import { ANY_RANGE, type Exception, parseKeep } from "@/platform/retention/rule";
+import {
+  ANY_RANGE,
+  type Exception,
+  MIN_KEEP,
+  nameKeep,
+  parseKeep,
+} from "@/platform/retention/rule";
 
 const B = "retention-rule";
 
@@ -89,12 +95,13 @@ export const KeepSelect = ({
   });
   const text = term.trim().toLowerCase();
   const typed = parseKeep(text);
+  const tooShort = typed?.lessThan(MIN_KEEP) === true;
   const presets = (above == null ? PRESETS : [ABOVE, ...PRESETS])
     .map(createEntry)
     .filter(({ name }) => name.toLowerCase().includes(text));
   const shown = [
     ...new Set([
-      ...(typed == null ? [] : [keyOf(typed)]),
+      ...(typed == null || tooShort ? [] : [keyOf(typed)]),
       ...presets.map(({ key }) => key),
     ]),
   ];
@@ -127,7 +134,9 @@ export const KeepSelect = ({
       dialogProps={KEEP_DIALOG_PROPS}
       footer={
         <Text.Text level="small" color={9} className={CSS.BE(B, "typed")}>
-          Or type a time, such as 45 days
+          {tooShort
+            ? `The shortest time is ${nameKeep(MIN_KEEP)}.`
+            : "Or type a time, such as 45 days"}
         </Text.Text>
       }
     >

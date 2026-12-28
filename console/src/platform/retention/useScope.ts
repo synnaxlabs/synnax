@@ -14,7 +14,7 @@ import {
   resource,
   type retention,
 } from "@synnaxlabs/client";
-import { Channel, Group, Resource, Retention } from "@synnaxlabs/pluto";
+import { Channel, Group, Project, Retention } from "@synnaxlabs/pluto";
 
 /** What a rule is for. A null ID is every channel in the Core. */
 export interface Target {
@@ -52,11 +52,11 @@ const createScope = (
   rules: readonly retention.Rule[],
   channels: readonly channel.Channel[],
   folders: readonly group.Group[],
-  projects: readonly resource.Resource[],
+  projects: readonly project.Project[],
 ): Scope => {
   const parents = new Map<string, string>();
   const names = new Map([[CORE, ALL_CHANNELS.name]]);
-  projects.forEach(({ id, name }) => names.set(hash(id), name));
+  projects.forEach(({ key, name }) => names.set(hash(project.resourceID(key)), name));
   folders.forEach(({ key, name, parent }) => {
     const id = hash({ type: "group", key });
     names.set(id, name);
@@ -100,6 +100,7 @@ const createScope = (
 const EVERY_RULE: retention.RetrieveMultipleParams = {};
 const STORED: Channel.ListQuery = { where: { virtual: false } };
 const FOLDERS: group.RetrieveMultipleParams = { where: { scope: { eq: "channel" } } };
+const EVERY_PROJECT: project.RetrieveMultipleParams = {};
 
 export interface ScopeResult {
   /** Absent until everything around the target loads. */
@@ -112,23 +113,14 @@ export const useScope = (target: Target): ScopeResult => {
   const rules = Retention.useResultList(EVERY_RULE);
   const channels = Channel.useResultList(STORED);
   const folders = Group.useResultList(FOLDERS);
-  const ids = (rules.data ?? []).flatMap(({ target }) =>
-    target?.type === "project" ? [target] : [],
-  );
-  const projects = Resource.useResultMultiple(ids.length === 0 ? null : { ids });
+  const projects = Project.useResultList(EVERY_PROJECT);
   if (rules.variant === "error") return { error: rules.status.details.error };
   if (channels.variant === "error") return { error: channels.status.details.error };
   if (folders.variant === "error") return { error: folders.status.details.error };
   if (projects.variant === "error") return { error: projects.status.details.error };
-  if (rules.data == null || channels.data == null || folders.data == null) return {};
-  if (ids.length > 0 && projects.data == null) return {};
+  if (rules.data == null || channels.data == null) return {};
+  if (folders.data == null || projects.data == null) return {};
   return {
-    scope: createScope(
-      target,
-      rules.data,
-      channels.data,
-      folders.data,
-      projects.data ?? [],
-    ),
+    scope: createScope(target, rules.data, channels.data, folders.data, projects.data),
   };
 };
