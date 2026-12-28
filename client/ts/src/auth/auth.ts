@@ -299,6 +299,11 @@ export interface Authority {
   loadAPIKey?: () => Promise<string>;
   /** The token of an earlier login to resume. */
   token?: string;
+  /**
+   * Loads the token to resume on each login, in place of every other proof, for a
+   * client that shares the session of another one. See {@link Client.liveToken}.
+   */
+  loadToken?: () => Promise<string>;
   /** Whether the Core keeps the token in a cookie the client never sees. */
   cookie?: boolean;
   /** Whether the session outlives the client, so closing the client leaves it open. */
@@ -335,6 +340,7 @@ export class Client {
   private oidcCredentials?: OIDCCredentials;
   private loadAPIKey?: () => Promise<string>;
   private resumeToken?: string;
+  private readonly loadToken?: () => Promise<string>;
   private readonly cookie: boolean;
   private readonly persistent: boolean;
   private readonly observer: Observer;
@@ -359,6 +365,7 @@ export class Client {
     this.oidcCredentials = authority.oidc == null ? undefined : { ...authority.oidc };
     this.loadAPIKey = authority.loadAPIKey;
     this.resumeToken = authority.token;
+    this.loadToken = authority.loadToken;
     this.cookie = authority.cookie ?? false;
     this.persistent = authority.persistent ?? false;
     this.observer = observer;
@@ -480,6 +487,16 @@ export class Client {
     )
       this.authState = { ...this.authState, session: res.session };
     return res.session;
+  }
+
+  /**
+   * Checks the session and logs in again when it ended.
+   * @returns a token that the Core takes now, or an empty string for a cookie session.
+   * @throws {AuthError} when the client cannot log in again.
+   */
+  async liveToken(): Promise<string> {
+    await this.renew();
+    return this.token ?? "";
   }
 
   /**
@@ -620,16 +637,10 @@ export class Client {
         state = { authenticated: true, token: res.token, session: res.session };
         u = res.user;
         owned = res.session.key;
-      } else if (this.resumeToken != null || this.cookie) {
+      } else if (this.loadToken != null || this.resumeToken != null || this.cookie) {
         // a cookie session has no token; the browser attaches the cookie
-        const token = this.resumeToken ?? "";
-        const res = await this.sendAs(
-          token,
-          SESSION_RENEW_ENDPOINT,
-          undefined,
-          z.void(),
-          renewResZ,
-        );
+        const token = (await this.loadToken?.()) ?? this.resumeToken ?? "";
+        const res = await this.resume(token);
         state = { authenticated: true, token, session: res.session };
         u = res.user;
         // the token a spent code left names the session this client opened
@@ -663,6 +674,20 @@ export class Client {
         this.observer.onFailure?.(parsed);
       }
       return parsed;
+    }
+  }
+
+  private async resume(token: string): Promise<z.output<typeof renewResZ>> {
+    const renew = async () =>
+      await this.sendAs(token, SESSION_RENEW_ENDPOINT, undefined, z.void(), renewResZ);
+    try {
+      return await renew();
+    } catch (err) {
+      // The token works on the Core that passes the calls on. That Core opens a new
+      // session on the linked Core after the linked Core refused the last one.
+      if (this.loadToken != null && RETRY_ON.some((e) => e.matches(err)))
+        return await renew();
+      throw err;
     }
   }
 

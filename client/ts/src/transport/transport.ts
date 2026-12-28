@@ -27,6 +27,8 @@ import { registerErrors } from "@/errors";
 export interface TransportConfig {
   /** The address of the Core. */
   url: url.URL;
+  /** The path of the API of the Core. Defaults to that of the Core at the address. */
+  root?: string;
   /** How the unary client retries a request that fails. Defaults to the breaker's. */
   retry?: breaker.Config;
   /** Whether to connect without TLS, to a Core that runs with --insecure. */
@@ -53,6 +55,8 @@ export interface TransportConfig {
   streamKeepAlive?: Partial<KeepAlive>;
 }
 
+const API_ROOT = "/api/v1/";
+
 export class Transport {
   readonly url: url.URL;
   readonly unary: UnaryClient;
@@ -66,6 +70,7 @@ export class Transport {
 
   constructor({
     url,
+    root = API_ROOT,
     retry = {},
     insecure,
     onRetry,
@@ -76,7 +81,7 @@ export class Transport {
   }: TransportConfig) {
     registerErrors();
     const secure = !insecure;
-    this.url = url.child("/api/v1/");
+    this.url = url.child(root);
     const codec = new binary.JSONCodec();
     // The streaming file client and the unary client share one HTTPClient, so
     // middleware (e.g. auth) registered through unary applies to file too. The file
@@ -94,6 +99,11 @@ export class Transport {
       openTimeout: streamOpenTimeout,
       keepAlive: streamKeepAlive,
     });
+  }
+
+  /** @returns the path of the API of the Core that the link with the key leads to. */
+  linkedRoot(key: string): string {
+    return `${this.url.path}link/${key}/`;
   }
 
   use(...middleware: Middleware[]): void {

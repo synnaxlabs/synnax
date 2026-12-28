@@ -7,7 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import Any, Literal, overload
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, Literal, overload
 
 from pydantic import BaseModel, Field
 
@@ -24,6 +25,9 @@ from synnax.link.types_gen import (
 )
 from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x.lists import normalize
+
+if TYPE_CHECKING:
+    from synnax.synnax import Synnax
 
 SET_CHANNEL = "sy_core_link_set"
 DELETE_CHANNEL = "sy_core_link_delete"
@@ -42,8 +46,27 @@ class Client:
 
     _client: UnaryClient
 
-    def __init__(self, *, client: UnaryClient) -> None:
+    def __init__(
+        self,
+        *,
+        client: UnaryClient,
+        connect: Callable[[Key], "Synnax"],
+    ) -> None:
         self._client = client
+        self._connect = connect
+
+    def open(self, link: Key | str) -> "Synnax":
+        """Opens a client of the Core that a link leads to. This Core passes its calls
+        on, and they can do what both the caller here and the user of the link can. The
+        client uses the login of this one, so close it first. Its own links lead one
+        Core further.
+
+        :param link: The key or the name of the link.
+        :raises NotFoundError: If no link has the key or the name.
+        """
+        if isinstance(link, str):
+            link = self.retrieve(name=link).key
+        return self._connect(link)
 
     @overload
     def create(self, links: Link) -> Link: ...

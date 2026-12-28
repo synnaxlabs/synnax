@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/core"
@@ -23,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
@@ -56,6 +58,15 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Certificate *certificate.Service
+	// Access reads what a person may do here, which bounds what they may do on another
+	// Core.
+	//
+	// [REQUIRED]
+	Access *rbac.Service
+	// User reads the name of a person, which another Core shows.
+	//
+	// [REQUIRED]
+	User *user.Service
 	// Signals publishes the actions on links.
 	//
 	// [OPTIONAL]
@@ -84,6 +95,8 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Secret = override.Nil(c.Secret, other.Secret)
 	c.Certificate = override.Nil(c.Certificate, other.Certificate)
+	c.Access = override.Nil(c.Access, other.Access)
+	c.User = override.Nil(c.User, other.User)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.PlaintextServed = override.Nil(c.PlaintextServed, other.PlaintextServed)
 	c.Clock = override.Nil(c.Clock, other.Clock)
@@ -99,6 +112,8 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)
 	v.NotNil("certificate", c.Certificate)
+	v.NotNil("access", c.Access)
+	v.NotNil("user", c.User)
 	v.NotNil("clock", c.Clock)
 	return v.Error()
 }

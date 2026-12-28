@@ -7,12 +7,17 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import contextlib
+import pickle
+import time
+from collections.abc import Iterator
 from uuid import uuid4
 
 import pytest
 
+import freighter
 import synnax as sy
-from synnax import link, secret
+from synnax import link, secret, tls
 from x import net
 
 
@@ -94,3 +99,152 @@ class TestLinkClient:
         client.links.delete(created.key)
         with pytest.raises(sy.NotFoundError):
             client.links.retrieve(created.key)
+
+
+class _Calls:
+    """A middleware that counts the requests that a client sends to list sessions."""
+
+    def __init__(self) -> None:
+        self.count = 0
+
+    def __call__(
+        self, ctx: freighter.Context, next: freighter.Next
+    ) -> freighter.Context:
+        # The HTTP transport puts the URL in protocol, so check both fields.
+        if "/auth/session/retrieve" in ctx.target + ctx.protocol:
+            self.count += 1
+        return next(ctx)
+
+
+@pytest.mark.link
+class TestOpenLink:
+    """The test Core has a link to itself, so it is both the Core that passes the calls
+    of a person on and the linked Core."""
+
+    @pytest.fixture(scope="class")
+    def visitor(self, client: sy.Synnax) -> sy.User:
+        owner = client.access.roles.retrieve(name="Owner")
+        return client.users.create(name=f"link_{uuid4()}", role=owner.key)
+
+    @pytest.fixture(scope="class")
+    def key(
+        self,
+        client: sy.Synnax,
+        visitor: sy.User,
+        login_info: tuple[str, int, str, str],
+    ) -> link.Key:
+        host, port, _, _ = login_info
+        client.core.rename("Core B")
+        token, _ = client.auth.api_keys.create(
+            "link", subject=sy.user.resource_id(visitor.key)
+        )
+        stored = client.secrets.create(name=f"Core A API key {uuid4()}", value=token)
+        created = client.links.create(
+            link.Link(
+                name=f"Core A {uuid4()}",
+                route=link.DialRoute(
+                    address=net.Address(host=host, port=port),
+                    transport=tls.PlaintextTransport(),
+                ),
+                secret=stored.key,
+            )
+        )
+        until = time.monotonic() + 10
+        while time.monotonic() < until:
+            got = client.links.retrieve(created.key, include_status=True)
+            assert got.status is not None
+            if got.status.message == "Connected":
+                return created.key
+            time.sleep(0.05)
+        pytest.fail(f"the link did not connect: {got.status}")
+
+    @pytest.fixture
+    def linked(self, fresh_client: sy.Synnax, key: link.Key) -> Iterator[sy.Synnax]:
+        opened = fresh_client.links.open(key)
+        yield opened
+        opened.close()
+
+    @staticmethod
+    def _end_sessions(client: sy.Synnax, visitor: sy.User) -> None:
+        """Ends each session that the Core opened for people on the linked Core."""
+        passed = [
+            s.key
+            for s in client.auth.sessions.retrieve([sy.user.resource_id(visitor.key)])
+            if s.scope is not None and ", through " in s.scope.name
+        ]
+        assert len(passed) > 0
+        client.auth.sessions.delete(*passed)
+
+    def test_open(self, linked: sy.Synnax, visitor: sy.User) -> None:
+        """Should call the linked Core as the user of the link."""
+        assert linked.auth.subject == sy.user.resource_id(visitor.key)
+
+    def test_open_by_name(self, client: sy.Synnax, key: link.Key) -> None:
+        """Should open a link by its name, and read its own links."""
+        name = client.links.retrieve(key).name
+        with contextlib.closing(client.links.open(name)) as opened:
+            assert opened.links.retrieve(key).name == name
+
+    def test_open_missing(self, client: sy.Synnax) -> None:
+        """Should refuse a link that does not exist."""
+        with pytest.raises(sy.NotFoundError):
+            client.links.open(uuid4())
+
+    def test_write_and_stream(
+        self, client: sy.Synnax, linked: sy.Synnax, virtual_channel: sy.Channel
+    ) -> None:
+        """Should stream the live samples of the linked Core."""
+        with linked.open_streamer(virtual_channel.key) as streamer:
+            with client.open_writer(sy.Timestamp.now(), virtual_channel.key) as writer:
+                writer.write({virtual_channel.key: [1.0, 2.0]})
+                frame = streamer.read(timeout=10)
+        assert frame is not None
+        assert list(frame[virtual_channel.key]) == [1.0, 2.0]
+
+    def test_ended_session(
+        self,
+        client: sy.Synnax,
+        fresh_client: sy.Synnax,
+        linked: sy.Synnax,
+        visitor: sy.User,
+    ) -> None:
+        """Should send a call twice when the linked Core ends its session, and keep the
+        login of the client that opened the link."""
+        calls = _Calls()
+        linked._transport.use(calls)
+        linked.auth.sessions.retrieve()
+        assert calls.count == 1
+        assert fresh_client.auth.session is not None
+        before = fresh_client.auth.session.key
+        self._end_sessions(client, visitor)
+        linked.auth.sessions.retrieve()
+        assert calls.count == 3
+        assert fresh_client.auth.renew().key == before
+
+    def test_open_after_ended_session(
+        self,
+        client: sy.Synnax,
+        fresh_client: sy.Synnax,
+        linked: sy.Synnax,
+        key: link.Key,
+        visitor: sy.User,
+    ) -> None:
+        """Should open a link whose last session ended."""
+        linked.auth.sessions.retrieve()
+        self._end_sessions(client, visitor)
+        with contextlib.closing(fresh_client.links.open(key)) as again:
+            assert len(again.auth.sessions.retrieve()) > 0
+
+    def test_close(self, fresh_client: sy.Synnax, key: link.Key) -> None:
+        """Should keep the login of the client that opened the link."""
+        assert fresh_client.auth.session is not None
+        before = fresh_client.auth.session.key
+        fresh_client.links.open(key).close()
+        assert fresh_client.auth.renew().key == before
+
+    def test_pickle(self, fresh_client: sy.Synnax, key: link.Key) -> None:
+        """Should reach the linked Core from a copy of the client."""
+        with contextlib.closing(fresh_client.links.open(key)) as opened:
+            copied = pickle.loads(pickle.dumps(opened))
+            assert copied.auth.subject == opened.auth.subject
+            copied.close()

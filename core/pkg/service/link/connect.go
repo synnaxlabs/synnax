@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/link/conn"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctls "github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -63,6 +64,8 @@ type peer struct {
 	refusal atomic.Pointer[error]
 	// done closes when the peer dials no more.
 	done chan struct{}
+	// guests are the sessions of the people here on the other Core.
+	guests guests
 }
 
 // Run keeps each stored link connected until ctx ends. Call it once.
@@ -120,6 +123,7 @@ func (s *Service) keep(ctx context.Context, links []Link) {
 			done: make(chan struct{}),
 		}
 		p.ctx, p.cancel = context.WithCancel(ctx)
+		p.guests.bySession = make(map[auth.SessionKey]*guest)
 		s.peers.byKey[key] = p
 		route, isDialing := l.Route.Variant.(DialRoute)
 		if !isDialing {
@@ -247,11 +251,24 @@ func (s *Service) logIn(
 	if !ok {
 		return "", errNameless
 	}
-	keys, err := s.cfg.Secret.Reveal(ctx, s.cfg.DB, p.link.Secret)
+	session, err := s.openSession(ctx, client, p.link.Secret, auth.Scope{Name: name})
+	return session.token, err
+}
+
+// openSession logs in to the Core that client calls with the API key that the secret
+// with
+// key holds.
+func (s *Service) openSession(
+	ctx context.Context,
+	client *http.Client,
+	key secret.Key,
+	scope auth.Scope,
+) (openedSession, error) {
+	keys, err := s.cfg.Secret.Reveal(ctx, s.cfg.DB, key)
 	if err != nil {
-		return "", err
+		return openedSession{}, err
 	}
-	return logIn(ctx, client, keys[p.link.Secret], auth.Scope{Name: name})
+	return logIn(ctx, client, keys[key], scope)
 }
 
 // Accept takes the connection that another Core opens with r, and holds it until it
@@ -361,15 +378,25 @@ type transport struct {
 
 // RoundTrip implements http.RoundTripper.
 func (t transport) RoundTrip(r *nethttp.Request) (*nethttp.Response, error) {
-	t.svc.peers.Lock()
-	p, ok := t.svc.peers.byKey[t.key]
-	t.svc.peers.Unlock()
+	p, ok := t.svc.peer(t.key)
 	if !ok {
 		if r.Body != nil {
 			return nil, errors.Combine(ErrDown, r.Body.Close())
 		}
 		return nil, ErrDown
 	}
+	return p.RoundTrip(r)
+}
+
+func (s *Service) peer(key Key) (*peer, bool) {
+	s.peers.Lock()
+	defer s.peers.Unlock()
+	p, ok := s.peers.byKey[key]
+	return p, ok
+}
+
+// RoundTrip implements http.RoundTripper.
+func (p *peer) RoundTrip(r *nethttp.Request) (*nethttp.Response, error) {
 	res, err := p.caller.RoundTrip(r)
 	if err == nil {
 		return res, nil

@@ -15,6 +15,7 @@ import time
 import warnings
 from collections.abc import Callable, Sequence
 from typing import Any, Self, override
+from uuid import UUID
 
 import truststore
 from pydantic import BaseModel, SerializeAsAny
@@ -334,6 +335,7 @@ class Transport:
         url: URL,
         instrumentation: Instrumentation,
         registry: Registry,
+        root: str = "/api/v1/",
         secure: bool = False,
         open_timeout: CrudeTimeSpan = TimeSpan.SECOND * 5,
         read_timeout: CrudeTimeSpan = TimeSpan.SECOND * 5,
@@ -350,6 +352,7 @@ class Transport:
     ) -> None:
         """
         :param registry: Decodes the errors that the Core returns.
+        :param root: The path of the API of the Core.
         :param secure: Whether to use TLS. The client then verifies the Core's
             certificate against only ca_cert, or against the operating system
             certificate store when ca_cert is None.
@@ -409,7 +412,8 @@ class Transport:
             gap = _cnsa2_gap(python_version, openssl_version, _groups_configured)
             if gap is None:
                 _offer_groups(ssl_context)
-        self.url = url.child("/api/v1/")
+        self.url = url.child(root)
+        self._root = root
         codec = JSONCodec()
         max_message_size = int(Size.MB * 5)
         ws_options: dict[str, Any] = {
@@ -453,6 +457,11 @@ class Transport:
             self.use_async(_async_cnsa2_middleware(gap))
         self.use(instrumentation_middleware(instrumentation))
         self.use_async(async_instrumentation_middleware(instrumentation))
+
+    def linked_root(self, key: UUID) -> str:
+        """Returns the path of the API of the Core that the link with the key leads
+        to."""
+        return f"{self._root}link/{key}/"
 
     def use(self, *middleware: Middleware) -> None:
         self.unary.use(*middleware)

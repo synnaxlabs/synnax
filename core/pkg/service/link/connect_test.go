@@ -25,9 +25,12 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
-	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -36,6 +39,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -81,6 +85,7 @@ type runningCore struct {
 	services
 	db     *gorp.DB
 	status *status.Service
+	access *rbac.Service
 	server *httptest.Server
 	line   *cuttable
 	clock  *timetestutil.Clock
@@ -95,22 +100,36 @@ type runningCore struct {
 	hold chan struct{}
 	// held gets a value for each request that waits on /hold.
 	held chan struct{}
+	// api answers the calls of a guest. Set it before the first call.
+	api    http.HandlerFunc
+	guests guestSessions
 }
 
 // openCore opens a Core with the given name. Its routes run until the spec ends.
 func openCore(ctx SpecContext, name string) *runningCore {
 	GinkgoHelper()
-	env := racktestutil.OpenServices(ctx)
+	db := DeferClose(gorp.Wrap(memkv.New()))
+	StartRun(db.Run)
+	channeltestutil.OpenGroups(ctx, db)
+	MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
+	stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+	users := MustOpen(user.OpenService(ctx, user.ServiceConfig{DB: db}))
+	acc := MustOpen(rbactestutil.Open(ctx, rbactestutil.Config{
+		DB: db, Status: stat, User: users,
+	}))
 	clock := timetestutil.NewClock(time.Now())
 	c := &runningCore{
-		services: openServices(ctx, env.DB, env.Status, env.Rack, nil, clock),
-		clock:    clock,
-		db:       env.DB,
-		status:   env.Status,
-		user:     uuid.New(),
-		scoped:   true,
-		hold:     make(chan struct{}),
-		held:     make(chan struct{}, 1),
+		services: openServicesFor(ctx, users, acc.Rack, link.ServiceConfig{
+			DB: db, Status: stat, Access: acc.RBAC, Clock: clock,
+		}),
+		clock:  clock,
+		db:     db,
+		status: stat,
+		access: acc.RBAC,
+		user:   uuid.New(),
+		scoped: true,
+		hold:   make(chan struct{}),
+		held:   make(chan struct{}, 1),
 	}
 	c.version.Store(new(version.Get()))
 	Expect(c.db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -121,6 +140,7 @@ func openCore(ctx SpecContext, name string) *runningCore {
 	mux.HandleFunc("POST /api/v1/connectivity/check", c.check)
 	mux.HandleFunc("POST /api/v1/auth/session/create", c.logIn)
 	mux.HandleFunc("GET /api/v1/link/connect", c.connect)
+	c.guests.bind(c, mux)
 	mux.HandleFunc("GET /name", func(w http.ResponseWriter, _ *http.Request) {
 		defer GinkgoRecover()
 		MustSucceed(io.WriteString(w, name))
@@ -170,16 +190,21 @@ func (c *runningCore) logIn(w http.ResponseWriter, r *http.Request) {
 		Scope *auth.Scope `json:"scope"`
 	}
 	Expect(json.Codec.DecodeStream(r.Body, &req)).To(Succeed())
-	if p, ok := req.Proof.Variant.(auth.APIKeyProof); !ok || p.Key != "key" {
+	if p, ok := req.Proof.Variant.(auth.APIKeyProof); !ok || p.Key != "key" ||
+		c.guests.refused() {
 		c.refuse(w, auth.ErrInvalidCredentials)
 		return
 	}
-	c.scope.Store(req.Scope)
-	session := map[string]any{}
+	session, opened := map[string]any{}, token
+	if strings.Contains(req.Scope.Name, ", through ") {
+		session["key"], opened = c.guests.open(*req.Scope)
+	} else {
+		c.scope.Store(req.Scope)
+	}
 	if c.scoped {
 		session["scope"] = req.Scope
 	}
-	c.respond(w, http.StatusOK, map[string]any{"token": token, "session": session})
+	c.respond(w, http.StatusOK, map[string]any{"token": opened, "session": session})
 }
 
 func (c *runningCore) connect(w http.ResponseWriter, r *http.Request) {

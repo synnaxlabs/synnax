@@ -93,6 +93,8 @@ func Bind(layer *api.Layer, router *http.Router) {
 	csvEncoder := framer.NewCSVEncoder()
 	linkConnect := router.NewRawServer("GET /api/v1/link/connect")
 	linkConnect.BindHandler(layer.Link.Connect)
+	linkPass := router.NewRawServer("/api/v1/link/{key}/{path...}")
+	linkPass.BindHandler(layer.Link.Pass)
 	t := api.Transport{
 		// AUTH
 		AuthMethods: unary[struct{}, auth.MethodsResponse](
@@ -963,6 +965,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			"/api/v1/link/delete",
 		),
 		LinkConnect: linkConnect,
+		LinkPass:    linkPass,
 
 		// SIFT ENVIRONMENT
 		SiftEnvironmentCreate: unary[

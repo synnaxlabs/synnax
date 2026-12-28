@@ -59,6 +59,41 @@ func subprotocolToken(header string) (string, bool) {
 	return "", false
 }
 
+// DropCredentials removes from r each place where a client can put its session token:
+// the
+// Authorization and Cookie headers, a WebSocket subprotocol, and a query param. It also
+// removes what says which page sent r, so that another server can answer r.
+func DropCredentials(r *http.Request) {
+	for name := range r.Header {
+		if name == headerAuthorization || name == headerCookie || name == "Referer" ||
+			setByBrowser(name) {
+			r.Header.Del(name)
+		}
+	}
+	var kept []string
+	for _, header := range r.Header.Values(headerSecWebSocketProtocol) {
+		for entry := range strings.SplitSeq(header, ",") {
+			entry = strings.TrimSpace(entry)
+			if !strings.HasPrefix(entry, authSubprotocolPrefix) {
+				kept = append(kept, entry)
+			}
+		}
+	}
+	r.Header.Del(headerSecWebSocketProtocol)
+	if len(kept) > 0 {
+		r.Header.Set(headerSecWebSocketProtocol, strings.Join(kept, ", "))
+	}
+	query := r.URL.Query()
+	for param := range query {
+		name, ok := strings.CutPrefix(param, freighterCtxPrefix)
+		name = http.CanonicalHeaderKey(name)
+		if ok && (name == headerAuthorization || name == headerCookie) {
+			query.Del(param)
+		}
+	}
+	r.URL.RawQuery = query.Encode()
+}
+
 // parseRequest builds the server context of a request that net/http serves. The caller
 // sets its Context.
 func parseRequest(

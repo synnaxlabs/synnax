@@ -246,6 +246,14 @@ export interface ConstructorParams extends Omit<SynnaxParams, "host" | "port"> {
   port?: number | string;
 }
 
+/** How a client reaches a Core through a link of another client. */
+interface Linked {
+  /** The path of the API of the linked Core. */
+  root: string;
+  /** Loads the token of the session of the other client. */
+  loadToken: () => Promise<string>;
+}
+
 const SUPPORT_DOCS =
   "https://docs.synnaxlabs.com/reference/client#typescript-client-support";
 
@@ -533,7 +541,7 @@ export default class Synnax extends framer.Client {
    * @throws {Error} in Node, if HTTP_PROXY or HTTPS_PROXY is set to a value that is not
    * an http or https URL.
    */
-  constructor(params: ConstructorParams = {}) {
+  constructor(params: ConstructorParams = {}, linked?: Linked) {
     checkRuntime();
     // A page, such as an Electron renderer with nodeIntegration, reads no variables.
     const node = runtime.usesNodeNetwork();
@@ -564,6 +572,7 @@ export default class Synnax extends framer.Client {
     if (tlsProxy != null) connector = viaTLSProxy(tlsProxy, connector);
     const transport = new Transport({
       url: address,
+      root: linked?.root,
       retry,
       insecure,
       onRetry: parsedParams.onRetry,
@@ -626,7 +635,8 @@ export default class Synnax extends framer.Client {
     this.cache = cache;
     this.conn = new connection.Client({
       unary: transport.unaryNoRetry,
-      tokenless: tokenless.unaryNoRetry,
+      // A Core passes on only the calls of a person who is logged in.
+      tokenless: linked == null ? tokenless.unaryNoRetry : undefined,
       address: url.formatAddress(host, Number(port)),
       name: parsedParams.name,
       clockSkewThreshold: new TimeSpan(clockSkewThreshold).abs(),
@@ -646,13 +656,16 @@ export default class Synnax extends framer.Client {
     const identity = new observe.Observer<user.User | undefined>();
     // The auth client fails fast: login retries belong to the request that triggered
     // them (the breaker-wrapped unary or the check loop), never stacked beneath it.
-    const authority = {
-      ...authorityOf(parsedParams),
-      loadAPIKey:
-        loadAPIKey == null
-          ? undefined
-          : async () => await loadAPIKey(this.closing.signal),
-    };
+    const authority: auth.Authority =
+      linked == null
+        ? {
+            ...authorityOf(parsedParams),
+            loadAPIKey:
+              loadAPIKey == null
+                ? undefined
+                : async () => await loadAPIKey(this.closing.signal),
+          }
+        : { cookie: parsedParams.sessionCookie, loadToken: linked.loadToken };
     this.auth = new auth.Client(transport.unaryNoRetry, authority, {
       onUser: (u) => identity.notify(u),
       onSuccess: (session) => this.conn.notify({ type: "auth.success", session }),
@@ -789,7 +802,16 @@ export default class Synnax extends framer.Client {
     this.ethercat = new ethercat.Client({ unary, cache, statuses: this.statuses });
     this.http = new http.Client({ unary, cache, statuses: this.statuses });
     this.kafka = new kafka.Client({ unary, cache, statuses: this.statuses });
-    this.links = new link.Client({ unary, cache, statuses: this.statuses });
+    this.links = new link.Client({
+      unary,
+      cache,
+      statuses: this.statuses,
+      connect: (key) =>
+        new Synnax(params, {
+          root: transport.linkedRoot(key),
+          loadToken: async () => await this.auth.liveToken(),
+        }),
+    });
     this.labjack = new labjack.Client({ unary, cache, statuses: this.statuses });
     this.mqtt = new mqtt.Client({ unary, cache, statuses: this.statuses });
     this.sift = new sift.Client({
