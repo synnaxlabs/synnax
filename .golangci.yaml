@@ -137,6 +137,7 @@ linters:
         - G402 # Broker trust is a user setting: MQTT can skip certificate checks.
         - G404 # Seeded specs need a reproducible math/rand; no secret comes from it.
         - G407 # gosec reads the nil nonce that NewGCMWithRandomNonce requires as fixed.
+        - G504 # net/http/cgi drops the Proxy header since Go 1.6.3.
         - G505 # SHA-1 makes v5 UUIDs and certificate fingerprints, not security checks.
         - G710 # Redirects keep the request path; gosec flags any path from a request.
       config:

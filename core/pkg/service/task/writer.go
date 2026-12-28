@@ -224,25 +224,9 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 	}
 	var computed []Action
 	if len(cursors) > 0 {
-		// The links of the config are checked against the project of the stored task,
-		// so a new project is stored first.
-		if !sameKey(prev.Project, next.Project) {
-			if err = w.writeRow(ctx, next); err != nil {
-				return nil, group.SiblingError(err)
-			}
-		}
-		if computed, err = w.editConfig(ctx, &next, cursors); err != nil {
+		moved := !sameKey(prev.Project, next.Project)
+		if computed, err = w.applyConfig(ctx, &next, cursors, moved); err != nil {
 			return nil, err
-		}
-		placed := next.Rack
-		if err := w.place(ctx, &next); err != nil {
-			return nil, err
-		}
-		if !sameKey(next.Rack, placed) {
-			computed = append(computed, NewSetAction(SetPayload{
-				Path:  []string{"rack"},
-				Value: next.Rack,
-			}))
 		}
 	}
 	if err := w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
@@ -252,6 +236,40 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 		if err := renameStatus(ctx, w.status, ResourceID(key), next.Name); err != nil {
 			return nil, err
 		}
+	}
+	return computed, nil
+}
+
+// applyConfig applies the cursors to the config of t, and moves t to the rack of the
+// devices of the new config. moved is true when t has a new project that is not stored
+// yet. It returns the actions of editConfig, then a set of the rack when t moves to
+// another one.
+func (w Writer) applyConfig(
+	ctx context.Context,
+	t *Task,
+	cursors []patch.Cursor,
+	moved bool,
+) ([]Action, error) {
+	// The links of the config are checked against the project of the stored task, so a
+	// new project is stored first.
+	if moved {
+		if err := w.writeRow(ctx, *t); err != nil {
+			return nil, group.SiblingError(err)
+		}
+	}
+	computed, err := w.editConfig(ctx, t, cursors)
+	if err != nil {
+		return nil, err
+	}
+	placed := t.Rack
+	if err = w.place(ctx, t); err != nil {
+		return nil, err
+	}
+	if !sameKey(t.Rack, placed) {
+		computed = append(computed, NewSetAction(SetPayload{
+			Path:  []string{"rack"},
+			Value: t.Rack,
+		}))
 	}
 	return computed, nil
 }

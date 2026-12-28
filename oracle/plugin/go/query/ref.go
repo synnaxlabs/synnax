@@ -203,11 +203,7 @@ func extractRef(
 	fail := func(problem string) (refInfo, error) {
 		return refInfo{}, refError(typ, field, problem)
 	}
-	elem := field.Type
-	isSlice := elem.Name == "Array" && len(elem.TypeArgs) == 1
-	if isSlice {
-		elem = elem.TypeArgs[0]
-	}
+	elem, isSlice := refElem(field)
 	onDelete, kind, problem := refMode(field)
 	if problem != "" {
 		return fail(problem)
@@ -296,6 +292,15 @@ func checkOneOwner(typ resolution.Type, refs []refInfo) error {
 		first = ref.FieldName
 	}
 	return nil
+}
+
+// refElem returns the type of each reference in field, which is the element type of an
+// array, and whether field is an array.
+func refElem(field resolution.Field) (elem resolution.TypeRef, isSlice bool) {
+	if field.Type.Name == "Array" && len(field.Type.TypeArgs) == 1 {
+		return field.Type.TypeArgs[0], true
+	}
+	return field.Type, false
 }
 
 // refError returns the error of the @ref field of typ with problem.
