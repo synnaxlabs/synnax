@@ -119,7 +119,11 @@ var _ = Describe("Schema", Ordered, func() {
 		without := lo.PickBy(formats, func(typ string, f imex.Format) bool {
 			return f.Definition == "" || typ == string(resource.TypeCalculation)
 		})
-		Expect(lo.Keys(without)).To(ConsistOf("arc", "calculation"))
+		Expect(lo.Keys(without)).To(ConsistOf(
+			"arc", "calculation",
+			// An import refuses each type of task that a release removed.
+			"sequence", "heartbeat", "opcScanner", "Rack State",
+		))
 		// A project has no Importer.
 		Expect(MustSucceed(session.Schema(c.ImEx)).Properties["type"].Enum).
 			To(HaveLen(len(formats) - len(without) + 1))
