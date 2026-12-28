@@ -25,11 +25,16 @@ namespace {
 Input saved(
     const synnax::channel::Key key,
     const x::telem::DataType &dt,
-    const x::telem::DataType &raw_dt
+    const x::telem::DataType &raw_dt,
+    const bool raw_virtual = false
 ) {
     return {
         .ch = {.key = key, .data_type = dt},
-        .raw_ch = synnax::channel::Channel{.key = key * 10, .data_type = raw_dt},
+        .raw_ch = synnax::channel::Channel{
+            .key = key * 10,
+            .data_type = raw_dt,
+            .is_virtual = raw_virtual,
+        },
     };
 }
 }
@@ -96,8 +101,6 @@ TEST(TestRawCopier, testSkipsAnInputWithNoReadings) {
 /// @brief it should write each channel that saves readings in its own type, and time a
 /// stored one with the channel of its input.
 TEST(TestAddRawChannels, testJoinsTheTimeGroupOfTheInput) {
-    auto unstored = saved(3, x::telem::FLOAT32_T, x::telem::FLOAT32_T);
-    unstored.raw_ch->is_virtual = true;
     synnax::framer::WriterConfig cfg{
         .channels = {1, 2, 3},
         .time_groups = {{1}, {2, 3}},
@@ -107,7 +110,7 @@ TEST(TestAddRawChannels, testJoinsTheTimeGroupOfTheInput) {
         {
             {.ch = {.key = 1, .data_type = x::telem::FLOAT64_T}},
             saved(2, x::telem::INT16_T, x::telem::FLOAT64_T),
-            unstored,
+            saved(3, x::telem::FLOAT32_T, x::telem::FLOAT32_T, true),
         }
     );
     using Keys = std::vector<synnax::channel::Key>;
