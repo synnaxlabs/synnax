@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// cspell:ignore mertz
+
 package iterator_test
 
 import (
@@ -3532,7 +3534,7 @@ var _ = Describe("Read failure", func() {
 
 	It("Should fail the open or the first read of a calculation at each read that "+
 		"storage fails", func(ctx SpecContext) {
-		for i, name := range []string{"nobile_fast", "nobile_slow"} {
+		for i, name := range []string{"storm_fast", "storm_slow"} {
 			ch := &channel.Channel{Name: name, DataType: telem.Float32T}
 			channeltestutil.Create(ctx, node.DB, channelSvc, ch)
 			writeSamples(
@@ -3546,14 +3548,14 @@ var _ = Describe("Read failure", func() {
 			)
 		}
 		MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "nobile_doubled",
+			Name:       "storm_doubled",
 			DataType:   telem.Float32T,
-			Expression: "return nobile_slow * 2",
+			Expression: "return storm_slow * 2",
 		}))
 		sum := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "nobile_sum",
+			Name:       "storm_sum",
 			DataType:   telem.Float32T,
-			Expression: "return nobile_fast + nobile_doubled",
+			Expression: "return storm_fast + storm_doubled",
 		}))
 		// read opens an iterator and reads from 5 s on with storage that fails after n
 		// reads. It returns the error of the read and whether storage failed.
