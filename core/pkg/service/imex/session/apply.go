@@ -190,14 +190,6 @@ func (a *Applier) apply(
 	if err = w.show(m); err != nil {
 		return UnitResult{}, err
 	}
-	if err = w.services.Commit.NewWriter(tx).Set(ctx, &commit.Commit{
-		Project: w.opts.project,
-		Hash:    unit.Commit,
-		Path:    unit.Path,
-		User:    opts.User,
-	}); err != nil {
-		return UnitResult{}, err
-	}
 	return w.finish()
 }
 

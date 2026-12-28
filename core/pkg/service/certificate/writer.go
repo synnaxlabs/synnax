@@ -268,22 +268,25 @@ func keyName(certificate string) string { return certificate + " private key" }
 var numberSuffix = regexp.MustCompile(` \(\d+\)$`)
 
 // ownsKey reports whether the secret of the private key of c, which has or had name,
-// goes with c: it has the name that Create gave it, and no other record uses it. Create
-// numbers the names of the certificate and of the secret apart. A person can name one
-// secret in the files of two certificates.
-func (w Writer) ownsKey(
+// goes with c: it has the name that Create gave it, and only the certificates with the
+// keys in users use it. Create numbers the names of the certificate and of the secret
+// apart. A person can name one secret in the files of two certificates.
+func ownsKey(
 	ctx context.Context,
+	snap gorp.Snapshot,
+	secrets *secret.Service,
 	c StoredCertificate,
 	name string,
+	users []Key,
 ) (bool, error) {
 	if c.PrivateKey == nil {
 		return false, nil
 	}
 	var key secret.Secret
-	if err := w.secrets.NewRetrieve().
+	if err := secrets.NewRetrieve().
 		Where(secret.MatchKeys(*c.PrivateKey)).
 		Entry(&key).
-		Exec(ctx, w.tx); errors.Skip(err, query.ErrNotFound) != nil {
+		Exec(ctx, snap); errors.Skip(err, query.ErrNotFound) != nil {
 		return false, err
 	}
 	created := numberSuffix.ReplaceAllString(key.Base().Name, "")
@@ -291,12 +294,14 @@ func (w Writer) ownsKey(
 		created != keyName(numberSuffix.ReplaceAllString(name, "")) {
 		return false, nil
 	}
-	uses, err := w.secrets.Uses(ctx, w.tx, *c.PrivateKey)
+	uses, err := secrets.Uses(ctx, snap, *c.PrivateKey)
 	if err != nil {
 		return false, err
 	}
 	return !slices.ContainsFunc(uses, func(id resource.ID) bool {
-		return id != ResourceID(c.Key)
+		return !slices.ContainsFunc(users, func(k Key) bool {
+			return id == ResourceID(k)
+		})
 	}), nil
 }
 
@@ -304,7 +309,7 @@ func (w Writer) renameKey(ctx context.Context, c StoredCertificate, prev string)
 	if c.Name == prev {
 		return nil
 	}
-	owns, err := w.ownsKey(ctx, c, prev)
+	owns, err := ownsKey(ctx, w.tx, w.secrets, c, prev, []Key{c.Key})
 	if err != nil || !owns {
 		return err
 	}
@@ -383,10 +388,8 @@ func (w Writer) Rename(ctx context.Context, key Key, name string) error {
 // their private keys, and their expiry statuses. It keeps a secret that another record
 // uses or that a person named. Delete is idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
-	var certs []Certificate
-	if err := gorp.BindValues(w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, *Certificate](keys...)), &certs).
-		Exec(ctx, w.tx); errors.Skip(err, query.ErrNotFound) != nil {
+	owned, err := ownedSecrets(ctx, w.tx, w.table, w.secrets, keys)
+	if err != nil {
 		return err
 	}
 	if err := w.table.NewDelete().
@@ -394,22 +397,49 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	var privateKeys []secret.Key
+	if len(owned) == 0 {
+		return nil
+	}
+	return w.keys.Delete(ctx, owned...)
+}
+
+// OwnedSecrets returns the secrets in snap that Writer.Delete deletes with the
+// certificates with keys: those that a create made for their private keys, and that no
+// other record uses.
+func (s *Service) OwnedSecrets(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys ...Key,
+) ([]secret.Key, error) {
+	return ownedSecrets(ctx, snap, s.table, s.cfg.Secret, keys)
+}
+
+func ownedSecrets(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	table *gorp.Table[Key, *Certificate],
+	secrets *secret.Service,
+	keys []Key,
+) ([]secret.Key, error) {
+	var certs []Certificate
+	if err := gorp.BindValues(table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Certificate](keys...)), &certs).
+		Exec(ctx, snap); errors.Skip(err, query.ErrNotFound) != nil {
+		return nil, err
+	}
+	var owned []secret.Key
 	for _, c := range certs {
 		stored, ok := c.Variant.(StoredCertificate)
 		if !ok {
 			continue
 		}
-		owns, err := w.ownsKey(ctx, stored, stored.Name)
+		owns, err := ownsKey(ctx, snap, secrets, stored, stored.Name, keys)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if owns {
-			privateKeys = append(privateKeys, *stored.PrivateKey)
+		if owns && !slices.Contains(owned, *stored.PrivateKey) {
+			owned = append(owned, *stored.PrivateKey)
 		}
 	}
-	if len(privateKeys) == 0 {
-		return nil
-	}
-	return w.keys.Delete(ctx, privateKeys...)
+	return owned, nil
 }
