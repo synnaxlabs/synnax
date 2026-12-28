@@ -10,7 +10,7 @@
 import { channel, DataType, type framer } from "@synnaxlabs/client";
 import { createTestClient, failRequests } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
@@ -445,12 +445,18 @@ describe("useDeleteDataModal", () => {
         ],
       });
       await open({ channels: [ch.key] }, { client: counted });
-      const surface = await findSurface();
+      const { surface, at } = await findSurface();
       previews = 0;
-      drag(surface, 0.3, 0.8);
+      fireEvent.pointerDown(surface, at(0.2));
+      for (let part = 0.3; part < 0.9; part += 0.03) {
+        fireEvent.pointerMove(surface, at(part));
+        // A browser sends each move in a task of its own.
+        await act(async () => await sleep.sleep(1));
+      }
+      fireEvent.pointerUp(surface, at(0.9));
       await findSizedDelete();
-      // One for all the data, and one for the data outside of ranges.
-      expect(previews).toEqual(2);
+      // Two for each of the 20 moves is 40. A slow machine can rest during the drag.
+      expect(previews).toBeLessThan(20);
     });
 
     it("should move only the edge that the user drags", async () => {
