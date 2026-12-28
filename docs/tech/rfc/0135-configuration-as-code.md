@@ -361,11 +361,11 @@ scan finds the second kind, but the Driver writes two fields of an OPC UA server
   cannot name its device or its ICD keeps every path. So each file holds what its own
   record holds, and no export loses a channel.
 - **A channel from the device**: When the task file leaves out the channel of an entry,
-  an apply gives the entry the one that its device holds for its place. When the device
-  holds none or several, the entry stays empty, and the apply warns and names the place.
-  A path in the task file wins, and an entry with no channel says `"channel": 0`, so it
-  stays empty. The config keeps its copy of the channel until a follow-up to RFC 0120
-  Phase 54 removes it.
+  an apply gives the entry the one that its device holds for its place. When the entry
+  has no device, or the device holds none or several, the entry stays empty, and the
+  apply warns and names the place. A path in the task file wins, and an entry with no
+  channel says `"channel": 0`, so it stays empty. The config keeps its copy of the
+  channel until a follow-up to RFC 0120 Phase 54 removes it.
 - **A change of only the device file**: A stored task keeps its copy of the old channel
   until an apply writes the task again. So the plan gives a line to each task of a
   device that it changes, and writes the task after the device. A Global device can

@@ -12,6 +12,7 @@ package session_test
 import (
 	"encoding/json/v2"
 	"fmt"
+	"regexp"
 	"strings"
 	"uuid"
 
@@ -742,6 +743,23 @@ var _ = Describe("Wired task files", func() {
 				HaveField("Variant", status.VariantWarning),
 				HaveField("Description", ContainSubstring("ports.analog_input.AIN0")),
 			)))
+		})
+
+		It("Should warn when a person deletes the device from the file", func(
+			ctx SpecContext,
+		) {
+			wire(ctx, b.speed, b.speed)
+			file := b.text(ctx, resource.TypeTask)
+			named := regexp.MustCompile(`"device":"[^"]+",`)
+			Expect(file).To(MatchRegexp(named.String()))
+			b.apply(ctx, named.ReplaceAllString(file, ""))
+			Expect(read(ctx)).To(BeNumerically("==", 0))
+			Expect(b.warnings(ctx)).To(HaveExactElements(
+				HaveField("Description", SatisfyAll(
+					ContainSubstring("the task has no device"),
+					ContainSubstring("ports.analog_input.AIN0"),
+				)),
+			))
 		})
 
 		It("Should keep an entry that the file holds as empty", func(

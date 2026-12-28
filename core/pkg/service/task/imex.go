@@ -222,9 +222,9 @@ func unwiredWarning(name string, slots []wiring.Slot) status.Status[any] {
 		Variant: status.VariantWarning,
 		Message: "Imported a task without some of its channels",
 		Description: fmt.Sprintf(
-			"The file leaves the channels of these places to the device, but the "+
-				"device holds no channel, or more than one, for them: %s. Pick a "+
-				"channel for each one in the task.",
+			"The file leaves the channels of these places to the device, but the task "+
+				"has no device, or the device does not hold exactly one channel for "+
+				"them: %s. Pick a channel for each one in the task.",
 			strings.Join(places, ", "),
 		),
 	}

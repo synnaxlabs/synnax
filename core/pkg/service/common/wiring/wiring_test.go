@@ -30,11 +30,11 @@ var _ = Describe("Wiring", func() {
 	}
 	t7 := device("5f0c8f6a-6a50-4f52-8a4b-0f4f3c1d2e01")
 	t8 := device("5f0c8f6a-6a50-4f52-8a4b-0f4f3c1d2e02")
-	// field returns a slot of the channel field of ch, which holds wired at place.
-	field := func(ch *channel.Key, place string, wired ...channel.Key) wiring.Slot {
+	// field returns a slot of the channel field of ch, whose device holds wired.
+	field := func(ch *channel.Key, wired ...channel.Key) wiring.Slot {
 		return wiring.Slot{
 			Device:  t7,
-			Place:   place,
+			Place:   "AIN0",
 			Channel: *ch,
 			Set:     func(key channel.Key) { *ch = key },
 			Wired:   wired,
@@ -112,12 +112,13 @@ var _ = Describe("Wiring", func() {
 			Expect(reads).To(HaveLen(1))
 		})
 
-		It("Should leave out a slot of no device and of a device that is gone", func(
+		It("Should wire no slot of no device or of a device that is gone", func(
 			ctx SpecContext,
 		) {
-			Expect(wiring.Join(ctx, nil, []wiring.Slot{
+			slots := []wiring.Slot{
 				at(resource.ID{}, "AIN0"), at(t8, "AIN0"), at(t8, "AIN1"),
-			}, read)).To(BeEmpty())
+			}
+			Expect(wiring.Join(ctx, nil, slots, read)).To(Equal(slots))
 			Expect(reads).To(HaveLen(1))
 		})
 
@@ -157,7 +158,7 @@ var _ = Describe("Wiring", func() {
 
 	DescribeTable("Covered",
 		func(covered bool, ch channel.Key, wired ...channel.Key) {
-			slots := []wiring.Slot{field(&ch, "AIN0", wired...)}
+			slots := []wiring.Slot{field(&ch, wired...)}
 			if covered {
 				Expect(wiring.Covered(slots)).
 					To(HaveExactElements(HaveField("Channel", ch)))
@@ -176,7 +177,7 @@ var _ = Describe("Wiring", func() {
 
 	DescribeTable("Take",
 		func(want, ch channel.Key, wired ...channel.Key) {
-			empty := wiring.Take([]wiring.Slot{field(&ch, "AIN0", wired...)})
+			empty := wiring.Take([]wiring.Slot{field(&ch, wired...)})
 			Expect(ch).To(Equal(want))
 			if want == 0 {
 				Expect(empty).To(HaveExactElements(HaveField("Place", "AIN0")))
@@ -195,7 +196,7 @@ var _ = Describe("Wiring", func() {
 	It("Should put back every channel that Covered finds", func() {
 		// Two entries read one port, and one of them holds another channel.
 		first, second := channel.Key(1), channel.Key(2)
-		slots := []wiring.Slot{field(&first, "AIN0", 1), field(&second, "AIN0", 1)}
+		slots := []wiring.Slot{field(&first, 1), field(&second, 1)}
 		covered := wiring.Covered(slots)
 		Expect(covered).To(HaveLen(1))
 		first, covered[0].Channel = 0, 0

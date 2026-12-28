@@ -13,6 +13,7 @@ package wiring
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"uuid"
 
@@ -93,8 +94,9 @@ type Reader func(
 	key uuid.UUID,
 ) (Places, error)
 
-// Join sets Wired of each slot to what read returns for its device, which it reads one
-// time. It leaves out each slot that names no device, or a device that does not exist.
+// Join returns slots with Wired set to what read returns for the device of each one,
+// which it reads one time. Wired is empty for a slot that names no device, or a device
+// that does not exist.
 func Join(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -102,8 +104,8 @@ func Join(
 	read Reader,
 ) ([]Slot, error) {
 	devices := make(map[resource.ID]Places)
-	joined := make([]Slot, 0, len(slots))
-	for _, s := range slots {
+	joined := slices.Clone(slots)
+	for i, s := range slots {
 		if s.Device == (resource.ID{}) {
 			continue
 		}
@@ -119,10 +121,7 @@ func Join(
 			}
 			devices[s.Device] = places
 		}
-		if places != nil {
-			s.Wired = places[s.Place]
-			joined = append(joined, s)
-		}
+		joined[i].Wired = places[s.Place]
 	}
 	return joined, nil
 }
@@ -151,7 +150,8 @@ func Covered(slots []Slot) []Slot {
 }
 
 // Take gives each empty slot the channel that its device holds for the place. It
-// returns the slots that stay empty, because the device holds none or several.
+// returns the slots that stay empty, because there is no device, or it holds none or
+// several.
 func Take(slots []Slot) []Slot {
 	var empty []Slot
 	for _, s := range slots {
