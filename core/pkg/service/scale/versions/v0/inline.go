@@ -6,6 +6,9 @@
 // As of the Change Date specified in that file, in accordance with the Business Source
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
+
+// Package v0 holds the version 0 scale, the current one, and lifts the scales that task
+// configs held inline before scales were records.
 package v0
 
 import (
@@ -55,8 +58,11 @@ func curveOf(old task.Scale) *curve.Curve {
 		c.Variant = curve.LinearCurve{Slope: s.Slope, Offset: s.Offset}
 	case task.MapScale:
 		m := curve.MapCurve{
-			PreScaled: spatial.ClosedBounds{Lower: s.PreScaledMin, Upper: s.PreScaledMax},
-			Scaled:    spatial.Endpoints{Lower: s.ScaledMin, Upper: s.ScaledMax},
+			PreScaled: spatial.ClosedBounds{
+				Lower: s.PreScaledMin,
+				Upper: s.PreScaledMax,
+			},
+			Scaled: spatial.Endpoints{Lower: s.ScaledMin, Upper: s.ScaledMax},
 		}
 		if s.PreScaledMin > s.PreScaledMax {
 			m.PreScaled.Lower, m.PreScaled.Upper = m.PreScaled.Upper, m.PreScaled.Lower

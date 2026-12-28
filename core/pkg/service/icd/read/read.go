@@ -750,6 +750,9 @@ func holdsNumbers(dt telem.DataType) bool {
 	switch k, _ := payload.KindOf(dt); k {
 	case payload.KindFloat, payload.KindInteger, payload.KindUnsigned:
 		return true
+	case payload.KindString, payload.KindBoolean, payload.KindTimestamp,
+		payload.KindJSON, payload.KindUUID, payload.KindBytes:
+		fallthrough
 	default:
 		return false
 	}
