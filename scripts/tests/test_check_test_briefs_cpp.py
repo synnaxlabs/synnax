@@ -147,6 +147,13 @@ class TestMain:
         assert main([arg], root, root) == 2
         assert "No C++ test files" in capsys.readouterr().err
 
+    def test_should_fail_when_one_of_several_paths_has_no_test_files(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        root = git_repo(tmp_path, {"driver/b_test.cpp": GOOD})
+        assert main(["driver", "missing"], root, root) == 2
+        assert "No C++ test files under missing." in capsys.readouterr().err
+
     def test_should_fail_on_a_path_outside_the_repository(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:

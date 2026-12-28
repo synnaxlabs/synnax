@@ -89,8 +89,9 @@ def main(argv: list[str], root: Path = ROOT, cwd: Path | None = None) -> int:
             print(f"{arg} is outside the repository.", file=sys.stderr)
             return 2
         paths.append(str(path.relative_to(root.resolve())))
-    if not files(root, paths):
-        print(f"No C++ test files under {' '.join(argv)}.", file=sys.stderr)
+    empty = [p for p in paths if not files(root, [p])]
+    if empty:
+        print(f"No C++ test files under {' '.join(empty)}.", file=sys.stderr)
         return 2
     findings = check(root, paths)
     for finding in findings:
