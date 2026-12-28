@@ -67,7 +67,7 @@ var _ = Describe("Check: prepare after a failed sync", func() {
 			"a failed sync, run key "+itoa(int(key)), func() {
 			disk := MustSucceed(fault.New(fault.Config{RunKey: key}))
 			fs := Intercept(disk)
-			failSync(fs, named(log.Name(4)), 1)
+			failSync(fs, isFile(log.Name(4)), 1)
 			next := prepare(fs)
 			Expect(next()).To(MatchError(errSync))
 			Expect(next()).To(Succeed())

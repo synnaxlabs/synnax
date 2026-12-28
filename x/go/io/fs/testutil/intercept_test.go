@@ -82,7 +82,7 @@ var _ = Describe("Intercept", func() {
 			})
 
 			It(
-				"Should give a rule each open, change, and ReadAt with its path from the root",
+				"Should give a rule each open, change, and read with its path from the root",
 				func() {
 					fs := Intercept(open())
 					var calls []Call
@@ -101,6 +101,8 @@ var _ = Describe("Intercept", func() {
 					writeAt.Offset, writeAt.Data = 2, []byte("ab")
 					readAt := at(OpReadAt)
 					readAt.Offset, readAt.Data = 1, []byte("2ab")
+					read := at(OpRead)
+					read.Data = []byte("12")
 					Expect(calls).To(HaveExactElements(
 						Call{Op: OpSub, Path: "a"},
 						Call{Op: OpSub, Path: "a/b"},
@@ -111,6 +113,7 @@ var _ = Describe("Intercept", func() {
 						at(OpTruncate),
 						at(OpSync),
 						at(OpOpen),
+						read,
 						at(OpRename),
 						Call{Op: OpSyncDir, Path: "a/b"},
 						Call{Op: OpRemove, Path: "a/b/g"},
@@ -285,6 +288,7 @@ var _ = Describe("Intercept", func() {
 		Entry("an open that creates", Call{Op: OpOpen, Flag: os.O_CREATE}, true),
 		Entry("an open that empties", Call{Op: OpOpen, Flag: os.O_TRUNC}, true),
 		Entry("an open to read", Call{Op: OpOpen}, false),
+		Entry("a read", Call{Op: OpRead}, false),
 		Entry("a read at a place", Call{Op: OpReadAt}, false),
 		Entry("a sub", Call{Op: OpSub}, true),
 		Entry("a write", Call{Op: OpWrite}, true),

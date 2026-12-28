@@ -63,31 +63,32 @@ func loadIDs(fs xfs.FS, generation uint64) []uint64 {
 	return ids
 }
 
-// failHeads returns a file system in memory that fails the second sync of each head
-// file whose name match accepts, which follows the write of its header sector, and each
-// remove of it. refused counts the removes that it failed.
-func failHeads(match func(name string) bool) (fs *Interceptor, refused *atomic.Int32) {
+// failHeads fails the second sync of each head file whose name match accepts, which
+// follows the write of its header sector, and each remove of it. It returns the count
+// of
+// the removes that failed.
+func failHeads(fs *Interceptor, match func(name string) bool) *atomic.Int32 {
 	GinkgoHelper()
-	disk := xfs.NewMem()
-	fs, refused = Intercept(disk), &atomic.Int32{}
+	refused := &atomic.Int32{}
 	failSync(fs, match, 2)
 	fs.Add(
 		func(c *Call) bool { return c.Op == OpRemove && match(c.Path) },
 		func(c *Call, next func() error) error {
-			if ok, err := disk.Exists(c.Path); err != nil || ok {
+			if ok, err := fs.Exists(c.Path); err != nil || ok {
 				refused.Add(1)
 				return errors.Join(err, errRemove)
 			}
 			return next()
 		},
 	)
-	return fs, refused
+	return refused
 }
 
 var _ = Describe("Part undo check", func() {
 	It("Should keep the parts of a failed head that the switch could not remove",
 		func() {
-			fs, _ := failHeads(func(name string) bool {
+			fs := Intercept(xfs.NewMem())
+			failHeads(fs, func(name string) bool {
 				return strings.HasSuffix(name, ".head")
 			})
 			c, failed, stop := partOwner(fs)
@@ -101,7 +102,8 @@ var _ = Describe("Part undo check", func() {
 
 	It("Should write the next switch after a failed head that the switch could not "+
 		"remove", func() {
-		fs, refused := failHeads(named(checkpoint.Name(2)))
+		fs := Intercept(xfs.NewMem())
+		refused := failHeads(fs, isFile(checkpoint.Name(2)))
 		c, failed, stop := partOwner(fs)
 		c.Head(2, withSealed(sealed(1, 10)))
 		// Head 2 fails once its remove does.

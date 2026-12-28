@@ -11,7 +11,6 @@ package checkpoint_test
 
 import (
 	"context"
-	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -32,18 +31,12 @@ var _ = Describe("Check: logs while heads fail", func() {
 			Expect(log.Prepare(fs, g, logSize)).To(Succeed())
 		}
 		Expect(checkpoint.Write(fs, db, 1, &state.Snapshot{Sequence: 1})).To(Succeed())
-		failSync(fs, named(checkpoint.Name(2)), 1)
-		var removed atomic.Bool
-		fs.Add(
+		failSync(fs, isFile(checkpoint.Name(2)), 1)
+		kept := fs.Add(
 			func(c *Call) bool {
 				return c.Op == OpRemove && c.Path == checkpoint.Name(2)
 			},
-			func(_ *Call, next func() error) error {
-				if removed.CompareAndSwap(false, true) {
-					return errRemove
-				}
-				return next()
-			},
+			func(*Call, func() error) error { return errRemove },
 		)
 		// head runs an owner over fs for the head of generation until Close, and
 		// returns the error that the owner reports for that head.
@@ -70,6 +63,7 @@ var _ = Describe("Check: logs while heads fail", func() {
 			return errors.Join(failed.errs...)
 		}
 		Expect(head(2)).To(MatchError(errSync))
+		kept.Stop()
 		Expect(head(3)).To(Succeed())
 		Expect(readErr(fs, 3)).To(Succeed())
 		// Recovery falls back to the head before the newest when the newest fails on

@@ -144,7 +144,7 @@ var _ = Describe("Check: the parts that a switch keeps, drops, and undoes", func
 	It("Should remove the parts of a head that it could not write, and name only "+
 		"parts on disk in the next head", func() {
 		fs := Intercept(xfs.NewMem())
-		failSync(fs, named(checkpoint.Name(2)), 2)
+		failSync(fs, isFile(checkpoint.Name(2)), 2)
 		c, failed, stop := partOwner(fs)
 		c.Head(2, withSealed(sealed(1, 10)))
 		Eventually(func() int {

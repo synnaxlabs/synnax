@@ -17,7 +17,6 @@ import (
 	"os"
 	"reflect"
 	"slices"
-	"strings"
 	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -413,13 +412,13 @@ func cutNewest(fs xfs.FS) (uint64, cutView, error) {
 
 const cutRunKeys = 24
 
-// cutEntries returns an entry of over for each of the first n run keys, with params
-// after the run key.
+// cutEntries returns an entry for each of the first n run keys, whose title starts with
+// over, with params after the run key.
 func cutEntries(n uint64, over string, params ...any) []TableEntry {
 	entries := make([]TableEntry, 0, n)
 	for runKey := range n {
 		entries = append(entries, Entry(
-			strings.TrimPrefix(fmt.Sprintf("%s, run key %d", over, runKey), ", "),
+			fmt.Sprintf("%srun key %d", over, runKey),
 			append([]any{runKey}, params...)...,
 		))
 	}
@@ -714,9 +713,10 @@ func cutFaultPlanOf(runKey, generation uint64, rng *rand.Rand) cutFaultPlan {
 	return plan
 }
 
-// fixedCut returns the states of three switches. Head 2 writes part 1. Head 3 kills two
-// of its three segments, so it writes part 1 again as part 2. Head 4 removes head 2 and
-// part 1.
+// fixedCut is the cutStates of three switches. Head 2 writes part 1. Head 3 kills two
+// of
+// its three segments, so it writes part 1 again as part 2. Switch 4 removes head 2, and
+// no head that stays names part 1.
 func fixedCut(generation uint64) (*state.Snapshot, cutView) {
 	var s *state.Snapshot
 	switch generation {
@@ -737,7 +737,7 @@ var _ = Describe("Check: a switch over parted segments", func() {
 		"crash image, never one older than the newest synced head", func(
 		runKey, last uint64,
 		states cutStates,
-		images int,
+		minImages int,
 	) {
 		w := openCut(runKey, states)
 		im := w.images(runKey)
@@ -747,12 +747,12 @@ var _ = Describe("Check: a switch over parted segments", func() {
 		w.close()
 		w.expectNewest(last, w.want[last])
 		failures := im.check(w.want)
-		Expect(len(im.list)).To(BeNumerically(">", images))
+		Expect(len(im.list)).To(BeNumerically(">", minImages))
 		Expect(failures).To(BeEmpty(), "%d images", len(im.list))
 	},
-		cutEntries(cutRunKeys, "cut, buried, and dropped segments",
+		cutEntries(cutRunKeys, "cut, buried, and dropped segments, ",
 			uint64(cutGenerations), nil, 50),
-		cutEntries(16, "a part written again", uint64(4), fixedCut, 25),
+		cutEntries(16, "a part written again, ", uint64(4), fixedCut, 25),
 	)
 
 	DescribeTable(

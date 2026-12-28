@@ -108,7 +108,7 @@ func runOf(cp *checkpoint.Owner) func(context.Context) error {
 }
 
 var _ = Describe("Check: owners that share an executor", func() {
-	each := []TableEntry{
+	executors := []TableEntry{
 		Entry("that runs each job on a goroutine", false),
 		Entry("that runs one job at a time", true),
 	}
@@ -121,7 +121,7 @@ var _ = Describe("Check: owners that share an executor", func() {
 		runOwners(w.errs, w.st.Run, runOf(w.cp))
 		Expect(w.st.Switch(2)).To(Succeed())
 		Eventually(func() error { return readErr(fs, 2) }).Should(Succeed())
-	}, each)
+	}, executors)
 
 	DescribeTable("Should switch to the next log, when the log owner and the state "+
 		"owner share one", func(oneAtATime bool) {
@@ -132,7 +132,7 @@ var _ = Describe("Check: owners that share an executor", func() {
 		runOwners(w.errs, w.st.Run, w.l.Run)
 		Eventually(fill(w.l)).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
 		Expect(w.switched).To(Receive(Equal(uint64(2))))
-	}, each)
+	}, executors)
 
 	DescribeTable("Should switch to the next log, when the log owner and the "+
 		"checkpointer share one", func(oneAtATime bool) {
@@ -152,5 +152,5 @@ var _ = Describe("Check: owners that share an executor", func() {
 		Eventually(w.switched).WithTimeout(10 * time.Second).
 			Should(Receive(Equal(uint64(2))))
 		Eventually(func() error { return readErr(fs, 2) }).Should(Succeed())
-	}, each)
+	}, executors)
 })
