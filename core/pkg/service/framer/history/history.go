@@ -404,7 +404,7 @@ func (c *coalescer) dependents(
 		return nil, true
 	}
 	err := c.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		found, err = c.cfg.Calculation.Dependents(ctx, snap, changed)
+		found, err = c.cfg.Calculation.Dependents(ctx, snap, changed, c.stampAfter)
 		return err
 	})
 	if err == nil {
