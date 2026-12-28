@@ -27,7 +27,7 @@ import { framer } from "@/framer";
 import { block } from "@/framer/cache/block";
 import { join } from "@/framer/cache/join";
 import { latest as cacheLatest } from "@/framer/cache/latest";
-import { reader as cacheReader } from "@/framer/cache/reader";
+import { reader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 import { streamer as cacheStreamer } from "@/framer/cache/streamer";
 import { AccessDeniedError, UnsupportedError } from "@/index";
@@ -600,10 +600,7 @@ describe("Latest", () => {
     it("should stream a window that ends inside the commit margin", async () => {
       await using h = createLatest();
       const { key } = h.core.data[0];
-      const end = h.core
-        .now()
-        .sub(cacheReader.COMMIT_MARGIN)
-        .add(TimeSpan.milliseconds(1));
+      const end = h.core.now().sub(reader.COMMIT_MARGIN).add(TimeSpan.milliseconds(1));
       h.open({ window: staticWindow(START.range(end)) });
       await streams(h.core, key);
     });

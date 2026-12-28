@@ -23,7 +23,7 @@ import { assert, describe, expect, it, vi } from "vitest";
 
 import type { channel } from "@/channel";
 import { framer } from "@/framer";
-import { block as cacheBlock } from "@/framer/cache/block";
+import { block } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import {
   NotFoundError,
@@ -160,8 +160,8 @@ const settledData = async (
       const contiguous = series.every((s, i) => {
         const prev = series[i - 1];
         if (prev == null) return true;
-        if (cacheBlock.domainOf(prev.alignment) !== cacheBlock.domainOf(s.alignment))
-          return cacheBlock.offsetOf(s.alignment) === 0;
+        if (block.domainOf(prev.alignment) !== block.domainOf(s.alignment))
+          return block.offsetOf(s.alignment) === 0;
         return s.alignment === prev.alignment + BigInt(prev.length);
       });
       return (
@@ -194,8 +194,7 @@ const countedFeed = (core: SyntheticCore) => {
 const holesOf = (series: Series[]): number[] =>
   series.slice(1).flatMap((s, i) => {
     const prev = series[i];
-    if (cacheBlock.domainOf(prev.alignment) !== cacheBlock.domainOf(s.alignment))
-      return [];
+    if (block.domainOf(prev.alignment) !== block.domainOf(s.alignment)) return [];
     const missing = Number(s.alignment - prev.alignment) - prev.length;
     return missing === 0 ? [] : [missing];
   });
@@ -455,8 +454,8 @@ describe("Feed.subscribe", () => {
       // The view opens shortly before a block edge, and the commit point passes the
       // edge while the catch-up read waits.
       const edge = grid.tileRange({
-        level: cacheBlock.RAW_LEVEL,
-        tile: cacheBlock.rawTile(START.add(TimeSpan.minutes(10))),
+        level: block.RAW_LEVEL,
+        tile: block.rawTile(START.add(TimeSpan.minutes(10))),
       }).end;
       const core = createCore({ now: edge.sub(TimeSpan.seconds(5)) });
       const { promise: released, resolve: release } = Promise.withResolvers<void>();
@@ -595,8 +594,8 @@ describe("Feed.subscribe", () => {
     it("should hold the samples of a writer that lags the commit point", async () => {
       // The newest written sample trails a block edge that the commit point passed.
       const edge = grid.tileRange({
-        level: cacheBlock.RAW_LEVEL,
-        tile: cacheBlock.rawTile(START.add(TimeSpan.minutes(10))),
+        level: block.RAW_LEVEL,
+        tile: block.rawTile(START.add(TimeSpan.minutes(10))),
       }).start;
       const lag = TimeSpan.seconds(3);
       const core = createCore({ now: edge.add(TimeSpan.milliseconds(1500)), lag });
@@ -622,7 +621,7 @@ describe("Feed.subscribe", () => {
       series.series.forEach((s, i) => {
         const first = new TimeStamp(s.at(0, true) as bigint);
         const last = new TimeStamp(s.at(-1, true) as bigint);
-        expect(cacheBlock.rawTile(last)).toBe(cacheBlock.rawTile(first));
+        expect(block.rawTile(last)).toBe(block.rawTile(first));
         const prev = series.series[i - 1];
         // A cut at a block edge keeps the Core's alignment of each sample.
         if (prev != null)
@@ -857,8 +856,8 @@ describe("Feed.subscribe", () => {
     it("should draw samples stamped after the feed's clock", async () => {
       const core = createCore();
       const edge = grid.tileRange({
-        level: cacheBlock.RAW_LEVEL,
-        tile: cacheBlock.rawTile(core.now()) + 1,
+        level: block.RAW_LEVEL,
+        tile: block.rawTile(core.now()) + 1,
       }).start;
       core.advance(
         new TimeSpan(
@@ -1180,7 +1179,7 @@ describe("Feed.subscribe", () => {
         .poll(() => raw.slice(reads).some((tr) => tr.end.after(core.now())), POLL)
         .toBe(true);
       await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-      const edge = core.now().sub(grid.tileSpan(cacheBlock.RAW_LEVEL).mult(2));
+      const edge = core.now().sub(grid.tileSpan(block.RAW_LEVEL).mult(2));
       raw
         .slice(reads)
         .forEach((tr) =>
@@ -2057,8 +2056,8 @@ describe("Feed.subscribe", () => {
 
     it("should read a block again when a change names it just after the stream left it", async () => {
       const { end } = grid.tileRange({
-        level: cacheBlock.RAW_LEVEL,
-        tile: cacheBlock.rawTile(START.add(TimeSpan.minutes(10))),
+        level: block.RAW_LEVEL,
+        tile: block.rawTile(START.add(TimeSpan.minutes(10))),
       });
       const core = createCore({ now: end.sub(TimeSpan.milliseconds(500)) });
       await using feed = core.openFeed(OPTIONS);
@@ -2220,8 +2219,8 @@ describe("Feed.subscribe", () => {
       const span = TimeSpan.minutes(2);
       const changed = new TimeRange(
         grid.tileRange({
-          level: cacheBlock.RAW_LEVEL,
-          tile: cacheBlock.rawTile(core.now().sub(span)),
+          level: block.RAW_LEVEL,
+          tile: block.rawTile(core.now().sub(span)),
         }).start,
         core.now(),
       );

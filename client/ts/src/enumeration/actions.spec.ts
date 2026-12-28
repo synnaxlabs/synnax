@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color as xcolor } from "@synnaxlabs/x";
+import { color } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { enumeration } from "@/enumeration";
@@ -54,7 +54,7 @@ describe("enumeration.reduceAll", () => {
       ]);
       expect(next.entries[0].color).toEqual({
         type: "fixed",
-        value: xcolor.construct("#ff0000"),
+        value: color.construct("#ff0000"),
       });
     });
 
@@ -154,7 +154,7 @@ describe("enumeration.encode", () => {
       state,
       enumeration.set({
         path: ["entries", "closed", "color"],
-        value: { type: "fixed", value: xcolor.construct("#ff0000") },
+        value: { type: "fixed", value: color.construct("#ff0000") },
       }),
     );
     expect(encoded).toEqual(

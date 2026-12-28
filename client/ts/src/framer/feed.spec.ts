@@ -24,7 +24,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 
 import type { channel } from "@/channel";
 import type { framer } from "@/framer";
-import { block as cacheBlock } from "@/framer/cache/block";
+import { block } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import { AccessDeniedError, UnexpectedError, UnsupportedError } from "@/index";
 import {
@@ -476,8 +476,8 @@ describe("Feed", () => {
     // window no wider than two raw blocks draws only raw samples, and a 120 s window
     // holds the block before the boundary for 50 s past the latest start.
     const boundary = grid.tileRange({
-      level: cacheBlock.RAW_LEVEL,
-      tile: cacheBlock.rawTile(TimeStamp.now()),
+      level: block.RAW_LEVEL,
+      tile: block.rawTile(TimeStamp.now()),
     }).start;
     const since = boundary.span(TimeStamp.now());
     if (since.lessThan(TimeSpan.seconds(3)))

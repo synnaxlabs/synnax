@@ -26,7 +26,7 @@ import {
 import type { channel } from "@/channel";
 import { NotFoundError, UnsupportedError, ValidationError } from "@/errors";
 import type { ChannelRetriever } from "@/framer/adapter";
-import { block as cacheBlock } from "@/framer/cache/block";
+import { block } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import type { join } from "@/framer/cache/join";
 import { Neighbor, type Sample } from "@/framer/cache/plot/neighbor";
@@ -153,7 +153,7 @@ export class Plot {
   // outlasts the breaker.
   private rawRead: "idle" | "reading" | "stopped" = "idle";
   private loading = true;
-  private pins = new Set<cacheBlock.Block>();
+  private pins = new Set<block.Block>();
   private closed = false;
   private readonly notifier = new sync.Notifier();
   private readonly breaker: breaker.Breaker;
@@ -396,7 +396,7 @@ export class Plot {
   // samples, and tail: the number of its Core alignment.
   private stretches(tiled: Series[], raw: Series[], tail: join.Held[]): bigint[] {
     return [
-      ...[...tiled, ...raw].map((s) => cacheBlock.domainOf(s.alignment)),
+      ...[...tiled, ...raw].map((s) => block.domainOf(s.alignment)),
       ...tail.map((h) => h.stretch),
     ];
   }
@@ -406,7 +406,7 @@ export class Plot {
   private rawTime(s: Series): Series | undefined {
     if (s.clock === 0) return undefined;
     if (s.clock === this.key) return s;
-    const tile = cacheBlock.rawTile(s.timeRange.start);
+    const tile = block.rawTile(s.timeRange.start);
     const clock = this.props.store.findRaw(s.clock, tile);
     if (clock == null) return undefined;
     const open = this.props.store.open(this.key);
@@ -419,8 +419,8 @@ export class Plot {
     const commitMargin = this.props.store.commitMargin(this.key);
     const margin = commitMargin.valueOf();
     const committed = now.sub(commitMargin);
-    let until = nextEdge(now, cacheBlock.RAW_LEVEL);
-    const commit = nextEdge(committed, cacheBlock.RAW_LEVEL) + margin;
+    let until = nextEdge(now, block.RAW_LEVEL);
+    const commit = nextEdge(committed, block.RAW_LEVEL) + margin;
     if (commit < until) until = commit;
     if (!this.dynamic) {
       const end = home.end.valueOf() + margin;
@@ -613,14 +613,14 @@ export class Plot {
     if (!this.dynamic && !home.end.after(committed)) return home.end;
     const floor = this.floor()?.start ?? TimeStamp.MIN;
     const level = grid.level(home);
-    if (this.dynamic && level <= cacheBlock.RAW_LEVEL)
+    if (this.dynamic && level <= block.RAW_LEVEL)
       return TimeStamp.max(
         grid.tileRange({ level, tile: grid.tileAt(home.start, level) }).start,
         floor,
       );
     const edge = grid.tileRange({
-      level: cacheBlock.RAW_LEVEL,
-      tile: cacheBlock.rawTile(committed),
+      level: block.RAW_LEVEL,
+      tile: block.rawTile(committed),
     }).start;
     return TimeStamp.max(home.start, edge, floor);
   }
@@ -639,7 +639,7 @@ export class Plot {
   // Moves the boundary to at most one raw block behind rawFrom, so a window that never
   // draws stops growing.
   private cutoff(home: TimeRange): void {
-    const floor = this.rawFrom(home).sub(grid.tileSpan(cacheBlock.RAW_LEVEL));
+    const floor = this.rawFrom(home).sub(grid.tileSpan(block.RAW_LEVEL));
     this.boundary = TimeStamp.max(this.boundary, floor);
   }
 
@@ -655,8 +655,8 @@ export class Plot {
     // A raw series ends within its block, though an open one's range ends at MAX.
     const first = this.raw.find((s) => {
       const { end } = grid.tileRange({
-        level: cacheBlock.RAW_LEVEL,
-        tile: cacheBlock.rawTile(s.timeRange.start),
+        level: block.RAW_LEVEL,
+        tile: block.rawTile(s.timeRange.start),
       });
       return TimeStamp.min(s.timeRange.end, end).after(boundary);
     });
@@ -696,7 +696,7 @@ export class Plot {
     );
     if (!tiled.start.before(tiled.end)) return [];
     const level = grid.level(view);
-    const floor = this.streaming ? cacheBlock.RAW_LEVEL : level;
+    const floor = this.streaming ? block.RAW_LEVEL : level;
     return grid
       .tiles(tiled, level)
       .flatMap((tile) =>
@@ -798,10 +798,10 @@ export class Plot {
   // stored sample when a writer's clock runs ahead of the Core's. A static window stops
   // at its end.
   private lastBlock(tr: TimeRange): number {
-    const now = cacheBlock.rawTile(this.props.now());
+    const now = block.rawTile(this.props.now());
     const last = Math.max(now, this.props.store.newestBlock(this.key));
     if (this.dynamic) return last;
-    return Math.min(cacheBlock.rawTile(tr.end.sub(TimeSpan.nanoseconds(1))), last);
+    return Math.min(block.rawTile(tr.end.sub(TimeSpan.nanoseconds(1))), last);
   }
 
   // Sets raw to the samples of the raw range, and returns the blocks of it that wait
@@ -824,10 +824,10 @@ export class Plot {
     const joinFrom = this.streaming
       ? this.props.joins.catchUpFrom(this.key, now)
       : Infinity;
-    const current = cacheBlock.rawTile(now);
-    const blocks: cacheBlock.Raw[] = [];
+    const current = block.rawTile(now);
+    const blocks: block.Raw[] = [];
     // A block after the one of now only draws once it holds samples.
-    for (let i = cacheBlock.rawTile(stored.start); i <= last; i++) {
+    for (let i = block.rawTile(stored.start); i <= last; i++) {
       const b = i <= current ? store.raw(this.key, i) : store.findRaw(this.key, i);
       if (b != null) blocks.push(b);
     }
@@ -856,7 +856,7 @@ export class Plot {
       .flatMap((b) => b.seriesIn(stored, (clock) => store.findRaw(clock, b.tile)));
     const standIns = this.raw.filter(
       (s) =>
-        (filling.has(cacheBlock.rawTile(s.timeRange.start)) ||
+        (filling.has(block.rawTile(s.timeRange.start)) ||
           s.timeRange.start.before(kept)) &&
         !fresh.some((f) => f.timeRange.overlapsWith(s.timeRange)),
     );
@@ -880,7 +880,7 @@ export class Plot {
       return { raw: [], tail: [], filling: false };
     }
     this.raw = this.raw.filter((s) => s.timeRange.overlapsWith(tr));
-    const first = cacheBlock.rawTile(tr.start);
+    const first = block.rawTile(tr.start);
     const filling = [...fillingBlocks].some((i) => i >= first);
     const tail =
       this.live == null
@@ -934,14 +934,14 @@ export class Plot {
 
   // Pins the tiles and raw blocks the snapshot serves, and unpins the rest.
   private pin(home: TimeRange): void {
-    const next = new Set<cacheBlock.Block>(this.tiles.blocks());
+    const next = new Set<block.Block>(this.tiles.blocks());
     const raw = this.rawRange(home);
     if (raw.start.before(raw.end)) {
       const { store } = this.props;
       // The blocks of each clock find where the window's end cuts the channel's
       // samples, and tell their times.
       for (
-        let i = cacheBlock.rawTile(raw.start), last = this.lastBlock(raw);
+        let i = block.rawTile(raw.start), last = this.lastBlock(raw);
         i <= last;
         i++
       ) {

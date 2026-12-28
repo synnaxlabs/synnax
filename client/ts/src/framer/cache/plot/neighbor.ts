@@ -18,7 +18,7 @@ import {
 
 import type { channel } from "@/channel";
 import { UnsupportedError } from "@/errors";
-import { block as cacheBlock } from "@/framer/cache/block";
+import { block } from "@/framer/cache/block";
 import { type Frame, heldTime } from "@/framer/frame";
 import { createBreaker, isDefinitive } from "@/framer/retry";
 
@@ -168,8 +168,8 @@ export class Neighbor {
     const stamp = new TimeStamp(time.at(i) as bigint);
     const span = new TimeRange(stamp, stamp.add(TimeSpan.nanoseconds(1)));
     return {
-      series: cacheBlock.derive(s.sub(i, i + 1), { timeRange: span }),
-      time: cacheBlock.derive(time.sub(i, i + 1), { timeRange: span }),
+      series: block.derive(s.sub(i, i + 1), { timeRange: span }),
+      time: block.derive(time.sub(i, i + 1), { timeRange: span }),
       stamp,
     };
   }

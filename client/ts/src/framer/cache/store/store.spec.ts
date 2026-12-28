@@ -21,7 +21,7 @@ import { describe, expect, it } from "vitest";
 import { channel } from "@/channel";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
-import { reader as cacheReader } from "@/framer/cache/reader";
+import { reader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 import { alignmentOf } from "@/framer/cache/testutil";
 import { UnexpectedError } from "@/index";
@@ -958,7 +958,7 @@ describe("Store", () => {
       stream(store, 101, 0, [0.25]);
       store.yieldToHistory(calc.key, 100);
       for (const key of [index.key, calc.key]) expect(held(store, key)).toBe(2);
-      clock.advance(cacheReader.CALCULATION_COMMIT_MARGIN);
+      clock.advance(reader.CALCULATION_COMMIT_MARGIN);
       store.yieldToHistory(calc.key, 100);
       for (const key of [index.key, calc.key]) expect(held(store, key)).toBe(0);
     });
@@ -984,13 +984,13 @@ describe("Store", () => {
         dataType: DataType.FLOAT32,
       });
       store.setChannel(data);
-      expect(cacheReader.COMMIT_MARGIN).toEqual(TimeSpan.seconds(1));
-      expect(cacheReader.CALCULATION_COMMIT_MARGIN).toEqual(TimeSpan.seconds(5.5));
+      expect(reader.COMMIT_MARGIN).toEqual(TimeSpan.seconds(1));
+      expect(reader.CALCULATION_COMMIT_MARGIN).toEqual(TimeSpan.seconds(5.5));
       for (const key of [index.key, data.key])
-        expect(store.commitMargin(key)).toEqual(cacheReader.COMMIT_MARGIN);
+        expect(store.commitMargin(key)).toEqual(reader.COMMIT_MARGIN);
       // The last key is the clock of a calculation.
       for (const key of [calc.key, calc.key - channel.MIN_KEY])
-        expect(store.commitMargin(key)).toEqual(cacheReader.CALCULATION_COMMIT_MARGIN);
+        expect(store.commitMargin(key)).toEqual(reader.CALCULATION_COMMIT_MARGIN);
     });
 
     it("should give a calculation's blocks to history after the stream stops", () => {

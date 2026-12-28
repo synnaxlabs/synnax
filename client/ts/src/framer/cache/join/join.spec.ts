@@ -14,7 +14,7 @@ import { channel } from "@/channel";
 import { block } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import { join } from "@/framer/cache/join";
-import { reader as cacheReader } from "@/framer/cache/reader";
+import { reader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 
 // INDEX is an index channel, and its own clock. DATA streams on its clock.
@@ -441,7 +441,7 @@ describe("Joins", () => {
       expect(keysOf(joins)).toEqual([DATA]);
       joins.landed(INDEX, joins.waiting(INDEX));
       write(joins, dataAt([next + 2], 3));
-      now = now.add(cacheReader.COMMIT_MARGIN);
+      now = now.add(reader.COMMIT_MARGIN);
       expect(joins.invalidate(DATA, change).size).toBe(0);
     });
 
