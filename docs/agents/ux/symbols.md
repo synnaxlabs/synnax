@@ -238,12 +238,13 @@
   field for one item.
 - Items grow away from the body, so a long name or a live number never covers it.
 - The stale and unknown badges sit beside the name, 4 px away, on the side away from the
-  symbol: before the name, or after it when the name is on the right of the symbol. They
-  follow the name when a person moves it. They take no room, so a badge that comes or
-  goes moves nothing. Their ground is solid, and a click on one goes to the symbol.
+  symbol: before the name, or after it when the name is on the right of the symbol. When
+  another item is there, they take the free end of the name. They follow the name when a
+  person moves it. They take no room, so a badge that comes or goes moves nothing. Their
+  ground is solid, and a click on one goes to the symbol.
 - A symbol that shows no name shows no badge when a named symbol of the schematic shows
   the same problem of the same channel. Otherwise its badge sits at the right of the
-  body.
+  body, or on a side with no item.
 - Rejected places for the badges: the top right corner of the body, where a badge covers
   the drawing, and under or to the right of the symbol, where it covers the names of the
   symbols nearby.

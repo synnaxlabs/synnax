@@ -211,6 +211,18 @@ describe("Indicator", () => {
       expectBeside(BODY, "left");
     });
 
+    it("should go above the body when an item is on each side", async () => {
+      const readout = (
+        <Grid.Item itemKey="readout" location="left">
+          <div style={NEIGHBOR} />
+        </Grid.Item>
+      );
+      await renderThemed(
+        <Host name="" stale={[1]} leading={readout} neighbor="right" />,
+      );
+      expectBeside(BODY, "top");
+    });
+
     it("should move nothing when it comes", async () => {
       const { rerender } = await renderThemed(<Host name="" />);
       const before = rect(BODY);

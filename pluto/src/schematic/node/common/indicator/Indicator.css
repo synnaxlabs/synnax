@@ -91,4 +91,14 @@
         right: calc(100% - var(--pluto-grid-inset-left, 0px) + var(--gap));
         left: auto;
     }
+
+    /* An item is on each side, so the indicator goes above the body. */
+    .pluto-grid__item.lyra--location-left
+        ~ .pluto-grid__item.lyra--location-right
+        ~ *
+        > & {
+        inset: auto auto calc(100% - var(--pluto-grid-inset-top, 0px) + var(--gap))
+            var(--pluto-grid-center-x);
+        transform: translateX(-50%);
+    }
 }

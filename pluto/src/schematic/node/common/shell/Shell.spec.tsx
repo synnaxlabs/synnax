@@ -179,11 +179,12 @@ describe("Shell", () => {
     });
   });
 
-  // A drag gives the symbols that draw on the canvas a new position on each frame.
+  // A drag gives the symbols that draw on the canvas a new position on each frame, and
+  // each draw of a symbol lists its problems again.
   it("should not draw its grid again for a new position alone", () => {
     const place = vi.fn(() => null);
     const props = { grid: { place }, onConfigChange: vi.fn(), onNameChange: vi.fn() };
-    const moved = (x: number) => ({ ...props, position: { x, y: 0 } });
+    const moved = (x: number) => ({ ...props, stale: [1], position: { x, y: 0 } });
     const { rerender } = render(<Shelled {...moved(0)} />);
     const before = place.mock.calls.length;
     expect(before).toBeGreaterThan(0);
