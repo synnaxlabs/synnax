@@ -153,7 +153,8 @@ export class InProgressError extends SynnaxError.sub("idempotency.in_progress") 
 /**
  * Raised by a write that only stores samples while the disk of the Core is full. Write
  * the samples again later. A writer that also streams goes on, and its `commitResult`
- * says that samples were not saved.
+ * says that samples were not saved. A backup that the disk of the Core has no room for
+ * raises it too.
  */
 export class DiskFullError extends SynnaxError.sub("storage.full") {}
 

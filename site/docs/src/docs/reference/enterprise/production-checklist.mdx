@@ -160,6 +160,9 @@ client.core.download_backup("synnax-backup.tar")
   Core. Keep it as safe as the Core itself.
 </Note.Note>
 
+The Core refuses the backup when its disk has no room for a second copy of the metadata
+above the [`--disk-reserve`](/reference/enterprise/cli-reference#start).
+
 The file does not hold `secrets.key`, which opens the secrets and the password hashes.
 Keep a copy of that key in another place. To use the backup:
 

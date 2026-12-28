@@ -59,10 +59,11 @@ func (c checkpoints) path() string {
 	return c.kvFS.PathJoin(c.cfg.Dirname, kvDir, checkpointsDir)
 }
 
-// checkRoom returns ErrDiskFull when a second copy of the store would bring its disk to
-// the reserve. A backup takes that much when the store rewrites its files while a
-// client reads slowly. The Core stops when a write of the store finds a full disk, so a
-// backup must never fill it.
+// checkRoom returns ErrDiskFull when a second copy of the store would take its disk
+// below the reserve. A backup takes that much when the store rewrites its files while a
+// client reads slowly, and the Core stops when a write of the store finds a full disk.
+// The check reserves nothing, so it cannot see what other writes take during the
+// backup.
 func (c checkpoints) checkRoom() error {
 	usage, err := c.kvFS.GetDiskUsage(c.kvFS.PathJoin(c.cfg.Dirname, kvDir))
 	if errors.Is(err, vfs.ErrUnsupported) {

@@ -68,7 +68,7 @@ type backupRoomError struct{ needed, available uint64 }
 func (e backupRoomError) Error() string {
 	const megabyte = uint64(telem.Megabyte)
 	return fmt.Sprintf(
-		"a backup needs %d MB of free space, and the disk has %d MB",
+		"a backup needs %d MB of free space, and the disk of the Core has %d MB",
 		(e.needed+megabyte-1)/megabyte,
 		e.available/megabyte,
 	)
