@@ -15,9 +15,9 @@ import (
 	"maps"
 	"path"
 	"slices"
-	"strconv"
 	"strings"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 )
 
 // tree is the text of each file of a tree, or of one unit, by its path from there.
@@ -45,6 +46,42 @@ func (t tree) unit(folder string) tree {
 		}
 	}
 	return out
+}
+
+// in returns t by the paths of its files when t is in folder.
+func (t tree) in(folder string) tree {
+	return lo.MapKeys(t, func(_, p string) string { return path.Join(folder, p) })
+}
+
+// emptied returns the path of the name file of each folder that holds no other file
+// once
+// t has files and lacks removed. Some folders have no name file.
+func (t tree) emptied(files tree, removed []string) []string {
+	kept := make(set.Set[string])
+	keep := func(p string) {
+		if path.Base(p) == imex.FolderFilename {
+			return
+		}
+		for dir := path.Dir(p); dir != "." && !kept.Contains(dir); dir = path.Dir(dir) {
+			kept.Add(dir)
+		}
+	}
+	gone := set.New(removed...)
+	for p := range t {
+		if !gone.Contains(p) {
+			keep(p)
+		}
+	}
+	for p := range files {
+		keep(p)
+	}
+	var names []string
+	for _, p := range removed {
+		for dir := path.Dir(p); dir != "." && !kept.Contains(dir); dir = path.Dir(dir) {
+			names = append(names, path.Join(dir, imex.FolderFilename))
+		}
+	}
+	return names
 }
 
 // below returns the path p, which is in folder, from there.
@@ -74,8 +111,8 @@ type repository struct {
 	// commits are the commits that the units last applied or pushed. The zero key is
 	// the one of the Global tier.
 	commits map[project.Key]commit.Commit
-	// claimed are the projects of commits by their folders.
-	claimed map[string]project.Key
+	// claimed are the folders of the projects of commits.
+	claimed set.Set[string]
 }
 
 // readRepository reads the branch f as snap holds it.
@@ -88,7 +125,7 @@ func (s *Service) readRepository(
 		git:     s.cfg.Git.NewReader(snap),
 		folder:  f.Remote.Folder,
 		commits: make(map[project.Key]commit.Commit),
-		claimed: make(map[string]project.Key),
+		claimed: make(set.Set[string]),
 	}
 	var (
 		base  = f.Theirs
@@ -125,8 +162,10 @@ func (s *Service) readRepository(
 			continue
 		}
 		r.commits[*c.Project] = c
-		r.claimed[c.Path] = *c.Project
+		r.claimed.Add(c.Path)
 	}
+	// The caller reads the commits of the units by their hashes, also after snap ends.
+	r.git = s.cfg.Git.NewReader(s.cfg.DB)
 	return r, nil
 }
 
@@ -247,7 +286,7 @@ func (r *repository) folderOf(p project.Project, t tree) string {
 		}
 	}
 	for _, folder := range t.projects(p.Name) {
-		if _, ok := r.claimed[folder]; !ok {
+		if !r.claimed.Contains(folder) {
 			return folder
 		}
 	}
@@ -281,14 +320,17 @@ func nameOf(text string) string {
 
 // newFolder returns a folder for a project that the branch does not have: want, or the
 // first one with a number that nothing else has.
-func (r *repository) newFolder(want string) string {
-	for i := 0; ; i++ {
-		folder := want
-		if i > 0 {
-			folder += " (" + strconv.Itoa(i) + ")"
-		}
-		if _, ok := r.claimed[folder]; !ok && len(r.head.unit(folder)) == 0 {
-			return folder
+func (r *repository) newFolder(want string) (string, error) {
+	var taken []string
+	for folder := range r.claimed {
+		taken = append(taken, path.Base(folder))
+	}
+	for p := range r.head {
+		if rest, ok := strings.CutPrefix(p, projectsFolder+"/"); ok {
+			name, _, _ := strings.Cut(rest, "/")
+			taken = append(taken, name)
 		}
 	}
+	name, err := imex.NewClaims(taken...).Folder(path.Base(want))
+	return path.Join(projectsFolder, name), err
 }

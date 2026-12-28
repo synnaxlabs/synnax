@@ -111,6 +111,9 @@ func (s *Service) changesOf(
 		c.Project = &p.Key
 	}
 	for _, l := range unit.lines {
+		if l.hidden {
+			continue
+		}
 		err = s.refuse(ctx, snap, allowed, l)
 		if _, ok := errors.AsType[resource.DeniedError](err); ok {
 			continue
@@ -127,13 +130,13 @@ func (s *Service) changesOf(
 type line struct {
 	session.Compared
 	change FileChange
-	// hidden is a record that the file links to and that the person cannot retrieve,
-	// or the zero ID.
-	hidden resource.ID
+	// hidden reports whether the file links to a record that the person cannot
+	// retrieve.
+	hidden bool
 }
 
-// refuse returns the resource.DeniedError of a record that l shows and that allowed
-// refuses.
+// refuse returns the resource.DeniedError of a record or a folder that l shows and that
+// allowed refuses.
 func (s *Service) refuse(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -143,14 +146,9 @@ func (s *Service) refuse(
 	if l.File == nil {
 		return nil
 	}
-	shown := slices.Concat(l.File.Records, l.File.Folders)
-	if err := s.cfg.Resource.Refuse(ctx, snap, allowed, shown); err != nil {
-		return err
-	}
-	if !l.hidden.IsZero() {
-		return resource.DeniedError{ID: l.File.Records[0], Refused: l.hidden}
-	}
-	return nil
+	return s.cfg.Resource.Refuse(
+		ctx, snap, allowed, slices.Concat(l.File.Records, l.File.Folders),
+	)
 }
 
 // comparison is one unit of the Core beside the branch.
@@ -164,7 +162,8 @@ type comparison struct {
 }
 
 // compareUnit returns what the Core changed in the project p, or in the Global tier
-// when p is nil. It finds the links that allowed refuses, and refuses none itself.
+// when p is nil. It marks each file with a link that allowed refuses, and returns no
+// denial.
 func (s *Service) compareUnit(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -179,7 +178,9 @@ func (s *Service) compareUnit(
 	c := comparison{files: files}
 	if p != nil {
 		if c.folder = r.folderOf(*p, r.head); c.folder == "" {
-			c.folder = r.newFolder(rootOf(files))
+			if c.folder, err = r.newFolder(rootOf(files)); err != nil {
+				return comparison{}, err
+			}
 		}
 	}
 	in, err := r.versionsOf(ctx, p)
@@ -214,7 +215,8 @@ func (s *Service) compareUnit(
 			Path: f.Path, Kind: kindOf(f), Conflict: in.isConflict(paths),
 		}}
 		if f.File != nil {
-			l.change.Records, l.hidden = f.File.Records, hidden[f.File.Path]
+			l.change.Records = f.File.Records
+			l.hidden = hidden.Contains(f.File.Path)
 		}
 		c.lines = append(c.lines, l)
 	}
@@ -222,42 +224,48 @@ func (s *Service) compareUnit(
 }
 
 // export returns the files of the project p, or of the Global tier when p is nil, with
-// every link. hidden holds a record that allowed refuses for each file that links to
-// one, by the path of the file.
+// every link. hidden are the paths of the files with a link to a record that allowed
+// refuses, or to one in a folder that it refuses.
 func (s *Service) export(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	p *project.Project,
 	allowed func(resource.ID) bool,
-) (files []session.TreeFile, hidden map[string]resource.ID, err error) {
+) (files []session.TreeFile, hidden set.Set[string], err error) {
 	units := session.Units{Global: true}
 	if p != nil {
 		units = session.Units{Projects: []project.Key{p.Key}}
 	}
-	if files, _, err = s.cfg.Applier.Export(ctx, snap, units, allowed); err != nil {
-		return nil, nil, err
-	}
-	hidden = make(map[string]resource.ID)
-	for _, f := range files {
-		for _, u := range f.Unnamed {
-			if !allowed(u.Target) {
-				hidden[f.Path] = u.Target
-			}
-		}
-	}
-	if len(hidden) == 0 {
-		return files, nil, nil
+	refuses := false
+	if files, _, err = s.cfg.Applier.Export(ctx, snap, units, func(
+		id resource.ID,
+	) bool {
+		ok := allowed(id)
+		refuses = refuses || !ok
+		return ok
+	}); err != nil || !refuses {
+		return files, nil, err
 	}
 	// A file without a link would differ from the branch when the Core changed nothing.
-	files, _, err = s.cfg.Applier.Export(
-		ctx, snap, units, func(resource.ID) bool { return true },
-	)
-	return files, hidden, err
-}
-
-// in returns t, the files of one unit, by their paths when the unit is in folder.
-func (t tree) in(folder string) tree {
-	return lo.MapKeys(t, func(_, p string) string { return path.Join(folder, p) })
+	shown := files
+	if files, _, err = s.cfg.Applier.Export(ctx, snap, units, nil); err != nil {
+		return nil, nil, err
+	}
+	hidden = make(set.Set[string])
+	for i, f := range files {
+		all, err := f.Content()
+		if err != nil {
+			return nil, nil, err
+		}
+		seen, err := shown[i].Content()
+		if err != nil {
+			return nil, nil, err
+		}
+		if seen != all {
+			hidden.Add(f.Path)
+		}
+	}
+	return files, hidden, nil
 }
 
 // identify returns text that is equal for one file of the Core, or for one file that

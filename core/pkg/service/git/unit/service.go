@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package unit says how far each project, and the Global tier, is behind the Git branch
-// that the Core follows, and records at which commit each one is after a push.
+// Package unit compares each project, and the Global tier, with the Git branch that the
+// Core follows. It says how far each one is behind, lists and commits what the Core
+// changed, and records at which commit each one is after a push.
 package unit
 
 import (
@@ -66,7 +67,7 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Commit *commit.Service
-	// Project names the projects, which a push finds in the repository by name.
+	// Project names the projects, which the repository holds by name.
 	//
 	// [REQUIRED]
 	Project *project.Service

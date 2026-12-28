@@ -21,6 +21,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
@@ -273,6 +274,67 @@ var _ = Describe("The changes of the Core", func() {
 			}))
 		})
 
+		It("Should list a change that a commit took and the Core took back", func(
+			ctx SpecContext,
+		) {
+			commit(ctx)
+			push(ctx)
+			edit(ctx)
+			commit(ctx)
+			e.write(ctx, func(tx gorp.Tx) error {
+				_, err := e.Log.NewWriter(tx).Apply(
+					ctx, record.Key, log.NewSetTimestampsHiddenAction(
+						log.SetTimestampsHiddenPayload{},
+					),
+				)
+				return err
+			})
+			Expect(changes(ctx, all)).To(Equal([]unit.FileChange{
+				changeOf(events, unit.ChangeKindChanged, record.ResourceID()),
+			}))
+		})
+
+		It("Should list nothing when both have a commit to another file", func(
+			ctx SpecContext,
+		) {
+			createLog(ctx, "Alarms", nil)
+			commit(ctx)
+			push(ctx)
+			edit(ctx)
+			commit(ctx)
+			theirs(ctx, func(f files) {
+				f[alarms] = strings.Replace(f[alarms], "false", "true", 1)
+			})
+			Expect(changes(ctx, all)).To(BeEmpty())
+		})
+
+		It("Should mark a file that differs before the first commit", func(
+			ctx SpecContext,
+		) {
+			theirs := make(files)
+			written, _ := MustSucceed2(e.Applier.Export(ctx, e.db, session.Units{
+				Projects: []project.Key{rig.Key},
+			}, nil))
+			for _, f := range written {
+				theirs[f.Path] = MustSucceed(f.Content())
+			}
+			theirs[events] = strings.Replace(theirs[events], "false", "true", 1)
+			repository.Commit(theirs)
+			conflict := changeOf(events, unit.ChangeKindChanged, record.ResourceID())
+			conflict.Conflict = true
+			Expect(changes(ctx, all)).To(Equal([]unit.FileChange{conflict}))
+			Expect(tryCommit(ctx, ofRig(), all)).Error().
+				To(MatchError(unit.ErrPullFirst))
+		})
+
+		It("Should refuse a tree of a newer format", func(ctx SpecContext) {
+			repository.Commit(files{"synnax.json": `{"format": 1000}`})
+			Expect(svc.Changes(ctx, all)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("synnax.json")),
+			))
+		})
+
 		It("Should list the Global records first", func(ctx SpecContext) {
 			g := color.Named{Name: "Hot"}
 			commit(ctx)
@@ -313,6 +375,56 @@ var _ = Describe("The changes of the Core", func() {
 				)))
 			Expect(changes(ctx, except(rig.ResourceID()))).To(BeEmpty())
 		})
+
+		DescribeTable(
+			"Should leave out a file with a link that the person cannot retrieve",
+			func(ctx SpecContext, hidden func(channel.Channel, group.Group) resource.ID) {
+				sensors := group.Group{
+					Name: "Sensors", Parent: new(rig.ResourceID()),
+					Scope: resource.TypeChannel,
+				}
+				feed := virtual("feed_pt")
+				e.write(ctx, func(tx gorp.Tx) error {
+					if err := e.Group.NewWriter(tx).Create(ctx, &sensors); err != nil {
+						return err
+					}
+					w := e.Channel.NewWriter(tx)
+					if err := w.Create(ctx, &feed); err != nil {
+						return err
+					}
+					if err := w.SetGroup(ctx, &sensors.Key, feed.Key()); err != nil {
+						return err
+					}
+					_, err := e.Log.NewWriter(tx).Apply(
+						ctx, record.Key, log.NewAddChannelAction(
+							log.AddChannelPayload{Channel: feed.Key()},
+						),
+					)
+					return err
+				})
+				allowed := except(hidden(feed, sensors))
+				Expect(inGit(ctx, commit(ctx))).
+					To(HaveKeyWithValue(events, ContainSubstring("Sensors.feed_pt")))
+				Expect(changes(ctx, allowed)).To(BeEmpty())
+				edit(ctx)
+				Expect(
+					changes(ctx, all),
+				).To(HaveExactElements(HaveField("Path", events)))
+				Expect(changes(ctx, allowed)).To(BeEmpty())
+				Expect(tryCommit(ctx, ofRig(events), allowed)).Error().To(SatisfyAll(
+					MatchError(access.ErrDenied),
+					MatchError(ContainSubstring(events+" links to a record")),
+				))
+			},
+			Entry("to a channel", func(c channel.Channel, _ group.Group) resource.ID {
+				return c.ResourceID()
+			}),
+			Entry("to a channel in a hidden folder", func(
+				_ channel.Channel, g group.Group,
+			) resource.ID {
+				return g.ResourceID()
+			}),
+		)
 
 		It("Should keep the folder and the file names of a person", func(
 			ctx SpecContext,
@@ -405,6 +517,25 @@ var _ = Describe("The changes of the Core", func() {
 			Expect(inGit(ctx, commit(ctx, events))).
 				To(SatisfyAll(HaveKey(alarms), Not(HaveKey(events))))
 			Expect(changes(ctx, all)).To(BeEmpty())
+		})
+
+		It("Should remove the name of a folder with its last file", func(
+			ctx SpecContext,
+		) {
+			const dir = folder + "/logs/feed line/"
+			feed := createGroup(ctx, "Feed line")
+			valves := createLog(ctx, "Valves", &feed.Key)
+			pumps := createLog(ctx, "Pumps", &feed.Key)
+			Expect(inGit(ctx, commit(ctx))).To(HaveKey(dir + "folder.json"))
+			for _, key := range []log.Key{valves.Key, pumps.Key} {
+				e.write(ctx, func(tx gorp.Tx) error {
+					return e.Log.NewWriter(tx).Delete(ctx, key)
+				})
+			}
+			Expect(inGit(ctx, commit(ctx, dir+"valves.json"))).
+				To(HaveKey(dir + "folder.json"))
+			Expect(inGit(ctx, commit(ctx, dir+"pumps.json"))).
+				ToNot(HaveKey(HavePrefix(dir)))
 		})
 
 		It("Should keep the change of a colleague to another file", func(
@@ -562,6 +693,17 @@ var _ = Describe("The changes of the Core", func() {
 					"projects/rig (1)/project.json", ContainSubstring(`"name": "Rig"`),
 				),
 			))
+		})
+
+		It("Should give a project a folder that differs in more than case", func(
+			ctx SpecContext,
+		) {
+			repository.Commit(files{
+				"synnax.json":               `{"format": 1}`,
+				"projects/RIG/project.json": `{"name": "Other"}`,
+			})
+			Expect(inGit(ctx, commit(ctx))).
+				To(HaveKey("projects/rig (1)/project.json"))
 		})
 
 		It("Should return the head when nothing changed", func(ctx SpecContext) {

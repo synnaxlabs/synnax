@@ -11,11 +11,13 @@ package unit
 
 import (
 	"context"
+	"maps"
 	"path"
 	"strings"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -33,7 +35,8 @@ type Commit struct {
 	// User is the author.
 	User user.Key
 	// Paths are the files to commit, as FileChange.Path names them. Nil takes each
-	// added and changed file, and leaves out each removed one.
+	// added and changed file, and leaves out each removed one. An empty list takes
+	// none.
 	Paths []string
 	// Message says what changed. It is required.
 	Message string
@@ -45,10 +48,12 @@ type Commit struct {
 // to commit, it returns the head of the branch. followed is what
 // remote.Service.Followed returned before tx opened.
 //
-// Commit returns ErrPullFirst when a file of c is a conflict, and a
-// resource.DeniedError for a file with a record, a folder, or a link to a record that
-// allowed refuses. It returns a validation error for a path with no change, and an
-// error wrapping query.ErrNotFound when the project or the user does not exist.
+// Commit returns ErrPullFirst when a file of c is a conflict. It returns a
+// resource.DeniedError for a file with a record or a folder that allowed refuses, and
+// an error wrapping access.ErrDenied for a file with a link to one. It returns a
+// validation error for a path with no change, an error wrapping query.ErrNotFound when
+// the project or the user does not exist, and one wrapping git.ErrMoved when the remote
+// changed after Followed.
 func (s *Service) Commit(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -74,7 +79,7 @@ func (s *Service) Commit(
 	if err != nil {
 		return "", err
 	}
-	// After CatchUp, the two differ only when both branches changed one file.
+	// The commit goes on the branch of the Core, which CatchUp can leave as it was.
 	r.head = r.own
 	unit, err := s.compareUnit(ctx, tx, r, p, allowed)
 	if err != nil {
@@ -84,32 +89,41 @@ func (s *Service) Commit(
 	if err != nil {
 		return "", err
 	}
-	change := git.Change{
-		Author: author, Message: c.Message, Files: make(map[string]string),
-	}
 	// An error that names a file comes after the check that the person can see it.
 	for _, l := range lines {
 		if err = s.refuse(ctx, tx, allowed, l); err != nil {
 			return "", err
 		}
+		if l.hidden {
+			return "", errors.Wrapf(
+				access.ErrDenied,
+				"%s links to a record that %s cannot retrieve", l.Path, author.Name,
+			)
+		}
 	}
 	if err = checkConflicts(lines); err != nil {
 		return "", err
 	}
+	files, removed := make(tree), []string(nil)
 	for _, l := range lines {
-		for at, text := range l.Write {
-			change.Files[path.Join(r.folder, at)] = text
-		}
-		for _, at := range l.Remove {
-			change.Removed = append(change.Removed, path.Join(r.folder, at))
-		}
+		maps.Copy(files, l.Write)
+		removed = append(removed, l.Remove...)
 	}
 	if len(lines) > 0 {
-		if err = unit.addHeaders(r, change.Files); err != nil {
+		if err = unit.addHeaders(r, files); err != nil {
 			return "", err
 		}
 	}
-	return s.cfg.Git.NewWriter(tx).Commit(ctx, followed.Remote.Branch, change)
+	removed = append(removed, r.head.emptied(files, removed)...)
+	for i, p := range removed {
+		removed[i] = path.Join(r.folder, p)
+	}
+	return s.cfg.Git.NewWriter(tx).Commit(ctx, followed.Remote.Branch, git.Change{
+		Author:  author,
+		Message: c.Message,
+		Files:   files.in(r.folder),
+		Removed: removed,
+	})
 }
 
 // projectOf returns the project of c, or nil for the Global tier.
@@ -179,7 +193,7 @@ func checkConflicts(lines []line) error {
 // addHeaders adds to files the two files without which no apply reads the unit, when
 // the branch lacks them: the one of the tree and the one of the project. It returns a
 // validation error when another folder of the branch has the name of the project.
-func (c comparison) addHeaders(r *repository, files map[string]string) error {
+func (c comparison) addHeaders(r *repository, files tree) error {
 	header := path.Join(c.folder, projectFile)
 	for _, f := range c.files {
 		at := f.Path
@@ -195,9 +209,9 @@ func (c comparison) addHeaders(r *repository, files map[string]string) error {
 		if err != nil {
 			return err
 		}
-		files[path.Join(r.folder, at)] = text
+		files[at] = text
 	}
-	text, ok := files[path.Join(r.folder, header)]
+	text, ok := files[header]
 	if !ok || c.folder == "" {
 		return nil
 	}
