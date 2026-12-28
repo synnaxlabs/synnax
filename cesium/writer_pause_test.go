@@ -1013,10 +1013,14 @@ var _ = Describe("Pause moves", func() {
 				Expect(cut).To(BeTrue())
 				Expect(fr.Get(d2).Series).To(BeEmpty())
 				Expect(asked).To(ConsistOf(declared, d1, d2))
+				held = nil
+				fr, cut = writeSkip(ctx, w, skip, d1, d2)
+				Expect(cut).To(BeFalse())
+				Expect(fr.Get(d2).Series).To(HaveLen(1))
 				mustCommit(ctx, w)
 				Expect(w.Close(ctx)).To(Succeed())
-				Expect(all(ctx, d1)).To(HaveLen(1 + 64 + 2))
-				Expect(all(ctx, d2)).To(HaveLen(1 + 64*2 + 1))
+				Expect(all(ctx, d1)).To(HaveLen(1 + 64 + 3))
+				Expect(all(ctx, d2)).To(HaveLen(1 + 64*2 + 2))
 			},
 		)
 
