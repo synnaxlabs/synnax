@@ -59,6 +59,16 @@ func accept(
 	return c
 }
 
+// connect returns the two ends of a connection over l.
+func connect(g *WithT, uptime func() time.Duration, l *line) (a, b *conn.Conn) {
+	nearA, farA := net.Pipe()
+	nearB, farB := net.Pipe()
+	a, b = accept(g, uptime, nearA, farA), accept(g, uptime, nearB, farB)
+	l.pumps.Go(func() { l.pump(farB, farA, &l.there) })
+	l.pumps.Go(func() { l.pump(farA, farB, &l.back) })
+	return a, b
+}
+
 // traffic is what one side of a connection sends: size bytes, and again after every.
 type traffic struct {
 	size  int
@@ -105,11 +115,7 @@ func (s slowLine) isCut(t *testing.T, pause time.Duration) (isCut bool) {
 			})
 		}
 		for range s.count {
-			nearA, farA := net.Pipe()
-			nearB, farB := net.Pipe()
-			a, b := accept(g, uptime, nearA, farA), accept(g, uptime, nearB, farB)
-			l.pumps.Go(func() { l.pump(farB, farA, &l.there) })
-			l.pumps.Go(func() { l.pump(farA, farB, &l.back) })
+			a, b := connect(g, uptime, l)
 			use(a, b, s.there)
 			use(b, a, s.back)
 			conns = append(conns, a, b)
@@ -171,6 +177,36 @@ func TestSlowLine(t *testing.T) {
 			NewWithT(t).Expect(tc.line.isCut(t, tc.pause)).To(BeFalse())
 		})
 	}
+}
+
+// TestFullLine proves that a large request gets the whole line. It is copied in pieces
+// of 32 KiB, and HTTP/2 puts a head of 9 bytes in front of each.
+func TestFullLine(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := NewWithT(t)
+		started := time.Now()
+		uptime := func() time.Duration { return time.Since(started) }
+		const bytesPerSecond = 10e6 / 8
+		l := &line{}
+		l.rate.Store(bytesPerSecond)
+		l.delay.Store(int64(10 * time.Millisecond))
+		a, b := connect(g, uptime, l)
+		var users sync.WaitGroup
+		users.Go(func() { traffic{size: 32<<10 + 9}.send(a) })
+		const span = 10 * time.Second
+		began := time.Now()
+		got := 0
+		for p := make([]byte, 4096); time.Since(began) < span; {
+			n, err := b.Read(p)
+			g.Expect(err).ToNot(HaveOccurred())
+			got += n
+		}
+		g.Expect(a.Close()).To(Succeed())
+		g.Expect(b.Close()).To(Succeed())
+		users.Wait()
+		l.pumps.Wait()
+		g.Expect(got).To(BeNumerically(">=", 0.9*bytesPerSecond*span.Seconds()))
+	})
 }
 
 // deaf is a connection that takes no more data once isDeaf is set. What came in before

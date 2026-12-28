@@ -276,8 +276,8 @@ func (c *runningCore) logIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	session, opened := map[string]any{}, ""
-	if strings.Contains(req.Scope.Name, ", through ") {
-		session["key"], opened = c.guests.open(*req.Scope)
+	if req.Scope == nil || strings.Contains(req.Scope.Name, ", through ") {
+		session["key"], opened = c.guests.open(req.Scope)
 	} else {
 		c.scope.Store(req.Scope)
 		opened = fmt.Sprintf("token-%d", c.logins.Add(1))
@@ -286,7 +286,10 @@ func (c *runningCore) logIn(w http.ResponseWriter, r *http.Request) {
 	if c.scoped {
 		session["scope"] = req.Scope
 	}
-	c.respond(w, http.StatusOK, map[string]any{"token": opened, "session": session})
+	c.respond(w, http.StatusOK, map[string]any{
+		"token": opened, "session": session,
+		"user": user.User{Key: c.user, Name: "Backup of Core B"},
+	})
 }
 
 func (c *runningCore) connect(w http.ResponseWriter, r *http.Request) {
@@ -406,6 +409,19 @@ func (c *runningCore) answer(ctx context.Context) link.Key {
 	return c.create(ctx, "Core B", link.Route{Variant: link.AnswerRoute{User: c.user}})
 }
 
+// keepAnswering stores a link of c to Core B and keeps it. It returns once c takes the
+// connection of Core B, which never dials again after a refusal: its clock stands.
+func (c *runningCore) keepAnswering(ctx context.Context) link.Key {
+	GinkgoHelper()
+	key := c.answer(ctx)
+	c.keep()
+	Eventually(func() error {
+		_, err := c.get(ctx, key, "/name")
+		return err
+	}).Should(MatchError(ContainSubstring("Core B: the link is down")))
+	return key
+}
+
 func (c *runningCore) apply(ctx context.Context, key link.Key, acts ...link.Action) {
 	GinkgoHelper()
 	Expect(c.db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -511,10 +527,8 @@ var _ = Describe("Connections", func() {
 
 		It("Should let both Cores call when the Core that dials serves its API",
 			func(ctx SpecContext) {
-				toB := a.answer(ctx)
-				a.keep()
-				Eventually(a.statusOf).WithArguments(ctx, toB).
-					Should(beDown("has not connected yet"))
+				toB := a.keepAnswering(ctx)
+				Expect(a.statusOf(ctx, toB)).To(beDown("has not connected yet"))
 				toA := b.dial(ctx, a, "Core A", true)
 				b.keep()
 				Eventually(b.statusOf).WithArguments(ctx, toA).Should(beConnected())
@@ -598,8 +612,7 @@ var _ = Describe("Connections", func() {
 
 		It("Should end the login that shows which Core opened the link",
 			func(ctx SpecContext) {
-				toB := a.answer(ctx)
-				a.keep()
+				toB := a.keepAnswering(ctx)
 				b.dial(ctx, a, "Core A", true)
 				b.keep()
 				Eventually(a.statusOf).WithArguments(ctx, toB).Should(beConnected())
@@ -910,8 +923,7 @@ var _ = Describe("Connections", func() {
 
 		It("Should end the connection of a link that is deleted",
 			func(ctx SpecContext) {
-				toB := a.answer(ctx)
-				a.keep()
+				toB := a.keepAnswering(ctx)
 				toA := b.dial(ctx, a, "Core A", true)
 				b.keep()
 				Eventually(a.statusOf).WithArguments(ctx, toB).Should(beConnected())
@@ -943,8 +955,7 @@ var _ = Describe("Connections", func() {
 		})
 
 		It("Should refuse a second connection of one link", func(ctx SpecContext) {
-			toB := a.answer(ctx)
-			a.keep()
+			toB := a.keepAnswering(ctx)
 			b.dial(ctx, a, "Core A", true)
 			b.keep()
 			Eventually(a.statusOf).WithArguments(ctx, toB).Should(beConnected())

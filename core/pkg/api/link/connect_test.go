@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/conn"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -118,14 +117,13 @@ var _ = Describe("Connect", func() {
 
 	It("Should keep the session of a quiet link active", func(ctx SpecContext) {
 		_, ended := connect(ctx)
-		before := telem.Now()
 		Expect(svc.Auth.Sweep(ctx)).To(Succeed())
 		var stored auth.Session
 		Expect(svc.Auth.NewRetrieve().
 			Where(auth.MatchKeys(session.Key)).
 			Entry(&stored).
 			Exec(ctx, db)).To(Succeed())
-		Expect(stored.LastActive).To(BeNumerically(">=", before))
+		Expect(stored.LastActive).To(BeNumerically(">", session.LastActive))
 		Consistently(ended).ShouldNot(Receive())
 	})
 

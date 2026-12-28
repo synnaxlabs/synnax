@@ -1,0 +1,104 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package link
+
+import (
+	"context"
+	"io"
+
+	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/freighter/http"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
+	xhttp "github.com/synnaxlabs/x/http"
+)
+
+// Session is a login on the other Core of a link. It can do all that the user of the
+// link can do there, and it lives through a cut of the link.
+//
+// A call fails with ErrDown or ErrRelease when it never left this Core, and with an
+// error that wraps freighter.ErrInterrupted when the other Core may have acted on it.
+// It fails with auth.ErrInvalidToken or auth.ErrExpiredToken once the session has
+// ended, which a new route or secret of the link does too. Open a new Session then.
+type Session struct {
+	svc    *Service
+	peer   *peer
+	client *http.Client
+	opened openedSession
+}
+
+// Session logs in to the other Core of the link with key. The caller must close the
+// Session. It returns an error that wraps ErrDown or ErrRelease when it cannot log in.
+func (s *Service) Session(ctx context.Context, key Key) (*Session, error) {
+	p, ok := s.peer(key)
+	if !ok {
+		return nil, ErrDown
+	}
+	client, err := s.client(p)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := s.openSessionOn(ctx, p, nil)
+	if err != nil {
+		return nil, err
+	}
+	return &Session{svc: s, peer: p, client: client, opened: opened}, nil
+}
+
+// User returns the user on the other Core that the Session acts as.
+func (s *Session) User() user.User { return s.opened.user }
+
+// Send calls the unary route at path with req and returns its response.
+func (s *Session) Send[RQ, RS any](
+	ctx context.Context,
+	path string,
+	req RQ,
+) (RS, error) {
+	res, err := s.client.Send[RQ, RS](ctx, path, s.opened.token, req)
+	return res, s.explain(err)
+}
+
+// Download calls the unary route at path with req and returns the bytes of its response
+// in contentType. The caller must close them. Bytes that were cut short end with an
+// error that is not io.EOF.
+func (s *Session) Download[RQ any](
+	ctx context.Context,
+	path, contentType string,
+	req RQ,
+) (io.ReadCloser, error) {
+	body, err := s.client.Download(ctx, path, s.opened.token, contentType, req)
+	return body, s.explain(err)
+}
+
+// Stream opens the stream route at path, whose messages codec encodes, or returns the
+// error with which the other Core refuses it. The stream is that of http.Client.Stream:
+// it ends with ctx, and with an error that is not io.EOF when the link is cut.
+func (s *Session) Stream[RQ, RS freighter.Payload](
+	ctx context.Context,
+	path string,
+	codec xhttp.Codec,
+) (freighter.ClientStream[RQ, RS], error) {
+	stream, err := s.client.Stream[RQ, RS](ctx, path, s.opened.token, codec)
+	return stream, s.explain(err)
+}
+
+// Close logs out. A Core that it cannot reach ends the session after its own idle
+// timeout.
+func (s *Session) Close() { s.svc.logOut(s.peer, s.opened) }
+
+// explain adds auth.ErrSessionEnded to the error of a call when the link has another
+// route or secret, or is gone.
+func (s *Session) explain(err error) error {
+	if err != nil && s.peer.ctx.Err() != nil {
+		return errors.Combine(auth.ErrSessionEnded, err)
+	}
+	return err
+}

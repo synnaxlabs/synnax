@@ -12,6 +12,7 @@ package http
 import (
 	"bytes"
 	"context"
+	"io"
 	"net"
 	nethttp "net/http"
 
@@ -73,7 +74,8 @@ func (c ClientConfig) Validate() error {
 	return v.Error()
 }
 
-// Client calls the unary routes of a Router with JSON, and opens its streams.
+// Client calls the unary routes of a Router with requests in JSON, and opens its
+// streams.
 type Client struct{ cfg ClientConfig }
 
 // NewClient returns a Client. It returns a validation error when the configuration is
@@ -93,36 +95,55 @@ func (c *Client) Send[RQ, RS any](
 	path, token string,
 	req RQ,
 ) (res RS, err error) {
-	body, err := json.Codec.Encode(req)
+	body, err := c.Download(ctx, path, token, json.Codec.ContentType(), req)
 	if err != nil {
 		return res, err
+	}
+	defer func() { err = errors.Combine(err, body.Close()) }()
+	return res, json.Codec.DecodeStream(body, &res)
+}
+
+// Download calls the route at path as Send does, and returns the bytes of its response
+// in contentType. The caller must close them. Bytes that the server cut short end with
+// an error that is not io.EOF.
+func (c *Client) Download[RQ any](
+	ctx context.Context,
+	path, token, contentType string,
+	req RQ,
+) (io.ReadCloser, error) {
+	body, err := json.Codec.Encode(req)
+	if err != nil {
+		return nil, err
 	}
 	r, err := nethttp.NewRequestWithContext(
 		ctx, nethttp.MethodPost, c.cfg.URL+path, bytes.NewReader(body),
 	)
 	if err != nil {
-		return res, err
+		return nil, err
 	}
 	r.Header.Set(headerContentType, json.Codec.ContentType())
-	r.Header.Set(headerAccept, json.Codec.ContentType())
+	r.Header.Set(headerAccept, contentType)
 	if token != "" {
 		r.Header.Set(headerAuthorization, "Bearer "+token)
 	}
 	answer, err := c.cfg.Transport.RoundTrip(r)
 	if err != nil {
-		return res, err
+		return nil, err
 	}
-	defer func() { err = errors.Combine(err, answer.Body.Close()) }()
-	switch answer.StatusCode {
-	case nethttp.StatusOK:
-		return res, json.Codec.DecodeStream(answer.Body, &res)
-	case nethttp.StatusBadRequest:
-		var refusal errors.Payload
-		if err := json.Codec.DecodeStream(answer.Body, &refusal); err != nil {
-			return res, errors.Wrapf(err, "the server answered %s", answer.Status)
-		}
-		return res, c.cfg.Errors.Decode(refusal)
-	default:
-		return res, errors.Newf("the server answered %s", answer.Status)
+	if answer.StatusCode == nethttp.StatusOK {
+		return answer.Body, nil
 	}
+	return nil, errors.Combine(c.readRefusal(answer), answer.Body.Close())
+}
+
+// readRefusal returns the error that answer holds.
+func (c *Client) readRefusal(answer *nethttp.Response) error {
+	if answer.StatusCode != nethttp.StatusBadRequest {
+		return errors.Newf("the server answered %s", answer.Status)
+	}
+	var refusal errors.Payload
+	if err := json.Codec.DecodeStream(answer.Body, &refusal); err != nil {
+		return errors.Wrapf(err, "the server answered %s", answer.Status)
+	}
+	return c.cfg.Errors.Decode(refusal)
 }
