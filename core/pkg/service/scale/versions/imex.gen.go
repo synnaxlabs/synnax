@@ -30,6 +30,9 @@ const Latest = v0.Version
 var ScaleLadder = imex.Ladder[Scale]{
 	First:  v0.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "project", Type: "project"},
+	},
 	Decode: decodeScale,
 }
 
