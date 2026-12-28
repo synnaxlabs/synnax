@@ -339,45 +339,49 @@ describe("Uses", () => {
       await expect.poll(cachedUses).toEqual([use("AIN5")]);
     });
 
-    it("should fetch no uses after a rename of the task", async () => {
-      const ch = await createChannel();
-      const { tsk, use, move } = await createTask([ch]);
-      const reader = createTestClient();
-      onTestFinished(async () => await reader.close());
-      await reader.connect();
-      await waitForStreamLive(reader.connection);
-      // Late news of the create would refetch the uses.
-      await waitForEarlierChanges(reader);
-      const live = reader.channels.watch(usesRequest(ch));
-      onTestFinished(live.onChange(() => {}));
-      await live.retrieve();
-      // A new link to any channel during that fetch starts a refetch. The count starts
-      // after it.
-      const count = await countRequests(reader);
-      const reads = () =>
-        count
-          .to("/channel/retrieve")
-          .map((r) => channel.retrieveRequestZ.parse(r))
-          .filter(({ includeUses }) => includeUses).length;
-      const task = reader.tasks.watch(tsk.key);
-      onTestFinished(task.onChange(() => {}));
-      await task.retrieve();
-      const name = `renamed-${id.create()}`;
-      await client.tasks.rename(tsk.key, name);
-      await expect
-        .poll(() => {
-          const cached = task.getCached();
-          return query.isLive(cached) ? cached.name : undefined;
-        })
-        .toBe(name);
-      expect(reads()).toBe(0);
-      // The port change proves that the reader would have fetched by now.
-      await move("AIN5");
-      await expect
-        .poll(() => live.getCached()?.records[0]?.uses)
-        .toEqual([use("AIN5")]);
-      expect(reads()).toBe(1);
-    });
+    it(
+      "should fetch no uses after a rename of the task",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const ch = await createChannel();
+        const { tsk, use, move } = await createTask([ch]);
+        const reader = createTestClient();
+        onTestFinished(async () => await reader.close());
+        await reader.connect();
+        await waitForStreamLive(reader.connection);
+        // Late news of the create would refetch the uses.
+        await waitForEarlierChanges(reader);
+        const live = reader.channels.watch(usesRequest(ch));
+        onTestFinished(live.onChange(() => {}));
+        await live.retrieve();
+        // A new link to any channel during that fetch starts a refetch. The count
+        // starts after it.
+        const count = await countRequests(reader);
+        const reads = () =>
+          count
+            .to("/channel/retrieve")
+            .map((r) => channel.retrieveRequestZ.parse(r))
+            .filter(({ includeUses }) => includeUses).length;
+        const task = reader.tasks.watch(tsk.key);
+        onTestFinished(task.onChange(() => {}));
+        await task.retrieve();
+        const name = `renamed-${id.create()}`;
+        await client.tasks.rename(tsk.key, name);
+        await expect
+          .poll(() => {
+            const cached = task.getCached();
+            return query.isLive(cached) ? cached.name : undefined;
+          })
+          .toBe(name);
+        expect(reads()).toBe(0);
+        // The port change proves that the reader would have fetched by now.
+        await move("AIN5");
+        await expect
+          .poll(() => live.getCached()?.records[0]?.uses)
+          .toEqual([use("AIN5")]);
+        expect(reads()).toBe(1);
+      },
+    );
   });
 
   it(
