@@ -39,11 +39,11 @@ func RejectReactiveAssignment(
 	target *symbol.Symbol,
 ) {
 	assign := ctx.AST
-	name := parser.AssignmentName(assign).String()
+	name := parser.AssignmentName(assign)
 	diag := codes.AssignmentTarget.Atf(
 		assign,
 		"use '<value> -> %s' to write to '%s'",
-		name,
+		name.Text(),
 		name,
 	)
 	ctx.Diagnostics.Add(withFlowWrite(ctx, target, diag))
@@ -61,7 +61,7 @@ func withFlowWrite(
 	if ctx.Module || assign.IndexOrSlice() != nil {
 		return diag
 	}
-	name := parser.AssignmentName(assign).String()
+	name := parser.AssignmentName(assign).Text()
 	value := parser.GetExpressionText(assign.Expression())
 	if compound := assign.CompoundOp(); compound != nil {
 		op := strings.TrimSuffix(compound.GetText(), "=")
@@ -245,12 +245,8 @@ func desugarAnonymousDecls(ctx context.Context[parser.IProgramContext]) {
 	walk = func(enclosing *symbol.Symbol, node antlr.Tree) {
 		if fn, ok := node.(parser.IFlowNodeContext); ok {
 			if decl := parser.DeclarationOf(fn); decl != nil {
-				if synth := registerAnonymousBody(
-					ctx,
-					enclosing,
-					decl,
-					&counter,
-				); synth != nil {
+				synth := registerAnonymousBody(ctx, enclosing, decl, &counter)
+				if synth != nil {
 					walk(synth, decl)
 				}
 				return
@@ -616,8 +612,7 @@ func analyzeBody[T antlr.ParserRuleContext](
 		case sawStep:
 			ctx.Diagnostics.Add(lateDeclaration(varDecl))
 		}
-		decl := parser.DeclarationOf(item)
-		switch decl := decl.(type) {
+		switch decl := parser.DeclarationOf(item).(type) {
 		case parser.IStageDeclarationContext:
 			analyzeStage(ctx.Child(decl))
 		case parser.ISequenceDeclarationContext:
@@ -682,7 +677,7 @@ func reportHandler[T antlr.ParserRuleContext](
 		}
 		n := parser.IdentifierName(id)
 		switch {
-		case ctx.Scope.BodyInput(n.Head) == nil:
+		case ctx.Scope.BodyInput(n) == nil:
 		case n.Tail == "":
 			whole.Add(n.Head)
 		default:

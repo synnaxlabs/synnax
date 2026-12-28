@@ -9,7 +9,6 @@
 
 import { id } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
-import type { z } from "zod";
 
 import { channel } from "@/channel";
 import { connectLater, createPathFixtures } from "@/channel/testutil";
@@ -19,7 +18,6 @@ import {
   createTestClient,
   createTestClientWithPolicy,
   expectLive,
-  spyOnSend,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -141,35 +139,6 @@ describe("channel paths", () => {
       });
       expect(res.name).toEqual(ch.name);
       expect(res.path).toBeUndefined();
-    });
-  });
-
-  describe("requests", () => {
-    it("should send no path in the create of a channel built from a retrieved one", async () => {
-      const folder = await createFolder();
-      const ch = await createChannel(folder);
-      const [withPath] = await client.channels.retrieve({
-        where: { key: { in: [ch.key] } },
-        includePath: true,
-      });
-      expect(withPath.path).toEqual(`${folder.name}.${ch.name}`);
-      const send = spyOnSend(client);
-      onTestFinished(() => send.mockRestore());
-      const copy = await client.channels.create({
-        ...withPath.payload,
-        key: undefined,
-        name: `path_${id.create()}`,
-        path: withPath.path,
-      });
-      onTestFinished(async () => await client.channels.delete(copy.key));
-      // The request schema encodes the body, so the spec reads it as the wire does.
-      const [[, body, schema]] = send.mock.calls.filter(
-        ([target]) => target === "/channel/create",
-      );
-      const { channels } = (schema as z.ZodType<{ channels: object[] }>).parse(body);
-      expect(channels).toHaveLength(1);
-      expect(channels[0]).not.toHaveProperty("path");
-      expect(withPath.payload).not.toHaveProperty("path");
     });
   });
 

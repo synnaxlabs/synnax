@@ -8,16 +8,17 @@
 // included in the file licenses/APL.txt.
 
 import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
-import { resource } from "@/resource";
 import {
   createTestClient,
+  expectGroupMove,
   expectLive,
-  subscribeSearch,
+  expectProjectMove,
+  expectSearchRename,
   waitForStreamLive,
 } from "@/testutil";
 import { udp } from "@/udp";
@@ -34,7 +35,7 @@ const createEndpoints = (): Pick<udp.socket.New, "local" | "remote"> => ({
 describe("UDP socket", async () => {
   await other.connect();
   const rack = await client.racks.create({ name: "udp-socket-test" });
-  const createNew = (name = "Telemetry"): udp.socket.New => ({
+  const createNew = (name = uniqueName("Telemetry")): udp.socket.New => ({
     rack: rack.key,
     name,
     ...createEndpoints(),
@@ -50,8 +51,7 @@ describe("UDP socket", async () => {
     });
 
     it("should keep the channels that deploys made", async () => {
-      const [, lat, cmd] = await client.channels.create([
-        { name: `udp_time_${id.create()}`, dataType: "timestamp", isIndex: true },
+      const [lat, cmd] = await client.channels.create([
         { name: `udp_lat_${id.create()}`, dataType: "float64", virtual: true },
         { name: `udp_cmd_${id.create()}`, dataType: "float64", virtual: true },
       ]);
@@ -68,8 +68,7 @@ describe("UDP socket", async () => {
     });
 
     it("should set the reads and writes of a socket", async () => {
-      const [, lat, cmd] = await client.channels.create([
-        { name: `udp_time_${id.create()}`, dataType: "timestamp", isIndex: true },
+      const [lat, cmd] = await client.channels.create([
         { name: `udp_lat_${id.create()}`, dataType: "float64", virtual: true },
         { name: `udp_cmd_${id.create()}`, dataType: "float64", virtual: true },
       ]);
@@ -91,11 +90,13 @@ describe("UDP socket", async () => {
     });
 
     it("should create several sockets", async () => {
-      const sockets = await client.udp.sockets.create([createNew("A"), createNew("B")]);
-      expect(sockets.map((s) => s.name)).toEqual(["A", "B"]);
+      const [a, b] = [uniqueName("A"), uniqueName("B")];
+      const sockets = await client.udp.sockets.create([createNew(a), createNew(b)]);
+      expect(sockets.map((s) => s.name)).toEqual([a, b]);
     });
 
     it("should apply a dispatch sent right after the create", async () => {
+      const name = uniqueName("Right after");
       const key = uuid.create();
       const created = client.udp.sockets.create(
         { ...createNew(), key },
@@ -103,12 +104,12 @@ describe("UDP socket", async () => {
       );
       const renamed = client.udp.sockets.dispatch(
         key,
-        udp.socket.set({ path: ["name"], value: "Right after" }),
+        udp.socket.set({ path: ["name"], value: name }),
       );
       await created;
       await renamed;
       const retrieved = await client.udp.sockets.retrieve({ key });
-      expect(retrieved.name).toBe("Right after");
+      expect(retrieved.name).toBe(name);
     });
 
     it("should throw a ValidationError for a key that another socket holds", async () => {
@@ -217,15 +218,14 @@ describe("UDP socket", async () => {
 
   describe("dispatch", () => {
     it("should apply the actions to the cached socket before the Core replies", async () => {
+      const name = uniqueName("Pending");
       const s = await create();
       await client.udp.sockets.retrieve({ key: s.key });
       const sent = client.udp.sockets.dispatch(
         s.key,
-        udp.socket.set({ path: ["name"], value: "Pending" }),
+        udp.socket.set({ path: ["name"], value: name }),
       );
-      expect(expectLive(client.udp.sockets.watch(s.key).getCached()).name).toBe(
-        "Pending",
-      );
+      expect(expectLive(client.udp.sockets.watch(s.key).getCached()).name).toBe(name);
       await sent;
     });
 
@@ -254,13 +254,14 @@ describe("UDP socket", async () => {
     });
 
     it("should apply the actions and keep the other fields", async () => {
+      const name = uniqueName("Renamed");
       const s = await create();
       await client.udp.sockets.dispatch(
         s.key,
-        udp.socket.set({ path: ["name"], value: "Renamed" }),
+        udp.socket.set({ path: ["name"], value: name }),
       );
       const retrieved = await client.udp.sockets.retrieve({ key: s.key });
-      expect(retrieved.name).toBe("Renamed");
+      expect(retrieved.name).toBe(name);
       expect(retrieved).toMatchObject(createEndpoints());
     });
 
@@ -368,6 +369,7 @@ describe("UDP socket", async () => {
     });
 
     it("should receive a socket another client renames", async () => {
+      const name = uniqueName("Streamed");
       const s = await create();
       await other.udp.sockets.retrieve({ key: s.key });
       await waitForStreamLive(other.connection);
@@ -375,9 +377,9 @@ describe("UDP socket", async () => {
       const stop = other.udp.sockets.onSet((socket) => seen.push(socket.name));
       await client.udp.sockets.dispatch(
         s.key,
-        udp.socket.set({ path: ["name"], value: "Streamed" }),
+        udp.socket.set({ path: ["name"], value: name }),
       );
-      await expect.poll(() => seen).toContain("Streamed");
+      await expect.poll(() => seen).toContain(name);
       stop();
     });
 
@@ -397,38 +399,36 @@ describe("UDP socket", async () => {
     it("should rename a socket in a subscribed search", async () => {
       const token = `udp${Math.random().toString(36).slice(2)}`;
       const s = await create(token);
-      const params = { searchTerm: token, types: ["udp_socket" as const] };
-      expect(await client.resources.search(params)).toHaveLength(1);
-      const list = await subscribeSearch(client, params);
-      await client.udp.sockets.dispatch(
-        s.key,
-        udp.socket.set({ path: ["name"], value: `${token} renamed` }),
+      await expectSearchRename(
+        client,
+        udp.socket.resourceID(s.key),
+        token,
+        async (to) =>
+          await client.udp.sockets.dispatch(
+            s.key,
+            udp.socket.set({ path: ["name"], value: to }),
+          ),
       );
-      const key = resource.idToString(udp.socket.resourceID(s.key));
-      await expect
-        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
-        .toBe(`${token} renamed`);
     });
   });
 
   describe("group", () => {
     it("should move a socket into a group of its rack and back out", async () => {
-      const rackID = { type: "rack" as const, key: String(rack.key) };
-      const g = await client.groups.create({ name: "Pumps", parent: rackID });
       const { key } = await create();
-      const id = udp.socket.resourceID(key);
-      await client.batch.send(
-        client.groups.moveRequests([id], group.resourceID(g.key)),
-      );
-      expect((await client.udp.sockets.retrieve({ key })).group).toEqual(g.key);
-      const grouped = await client.udp.sockets.retrieve({ where: { groups: [g.key] } });
-      expect(grouped.map((r) => r.key)).toEqual([key]);
-      const loose = await client.udp.sockets.retrieve({
-        where: { rack: { eq: rack.key }, grouped: false },
+      await expectGroupMove({
+        client,
+        rack: rack.key,
+        records: client.udp.sockets,
+        key,
+        id: udp.socket.resourceID(key),
       });
-      expect(loose.map((r) => r.key)).not.toContain(key);
-      await client.batch.send(client.groups.moveRequests([id], rackID));
-      expect((await client.udp.sockets.retrieve({ key })).group).toBeUndefined();
+    });
+  });
+
+  describe("project", () => {
+    it("should move a socket into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.udp.sockets, key });
     });
   });
 });

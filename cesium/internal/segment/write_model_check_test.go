@@ -24,9 +24,11 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// variableTrailer is the stored size of the trailer of each block of a variable
-// density segment.
-const variableTrailer = 16
+// isKeyframe reports whether b starts with a sample, its length included, that is a
+// keyframe.
+func isKeyframe(b []byte) bool {
+	return binary.LittleEndian.Uint32(b) > 0 && b[4]&1 != 0
+}
 
 // shortFS fails the next write after it writes a prefix of fail bytes, when fail is
 // zero or more.
@@ -81,8 +83,11 @@ func reference(c segment.Config, stream []byte, starts []int64) []byte {
 			continue
 		}
 		var pos uint32
-		off := noStart
+		off, key := noStart, noStart
 		for _, s := range starts {
+			if s < int64(hi) && isKeyframe(stream[s:]) {
+				key = uint32(s)
+			}
 			if s < int64(lo) {
 				pos++
 			} else if s < int64(hi) && off == noStart {
@@ -91,6 +96,9 @@ func reference(c segment.Config, stream []byte, starts []int64) []byte {
 		}
 		t := binary.LittleEndian.AppendUint32(nil, pos)
 		t = binary.LittleEndian.AppendUint32(t, off)
+		if c.Version == segment.KeyframeVersion {
+			t = binary.LittleEndian.AppendUint32(t, key)
+		}
 		t = binary.LittleEndian.AppendUint32(t, crc)
 		t = binary.LittleEndian.AppendUint32(
 			t,
@@ -135,6 +143,20 @@ func batchOf(r *rand.Rand, c segment.Config, at int, n *int) ([]byte, []int64) {
 	return batch, starts
 }
 
+// eachRunKey calls f with each run key below n, each on its own goroutine, and returns
+// once every call returns.
+func eachRunKey(n uint64, f func(runKey uint64)) {
+	GinkgoHelper()
+	var wg sync.WaitGroup
+	for runKey := range n {
+		wg.Go(func() {
+			defer GinkgoRecover()
+			f(runKey)
+		})
+	}
+	wg.Wait()
+}
+
 var _ = Describe("Write model check", func() {
 	DescribeTable(
 		"Should write the reference bytes over random writes, commits, and short "+
@@ -159,13 +181,14 @@ var _ = Describe("Write model check", func() {
 					// An empty write writes nothing, so no fault can cut it short.
 					if len(batch) > 0 && r.IntN(5) == 0 {
 						sfs.mu.Lock()
-						sfs.fail = r.IntN(len(batch) + variableTrailer + 1)
+						trailer := c.FileOffset(segment.BlockSize) - segment.BlockSize
+						sfs.fail = r.IntN(len(batch) + int(trailer) + 1)
 						sfs.mu.Unlock()
 						Expect(w.Write(batch)).To(MatchError(syscall.ENOSPC))
 						stream, starts = stream[:committed], starts[:nStart]
-						Expect(
-							w.Len(),
-						).To(Equal(int64(len(stream))), "run key %d", runKey)
+						pending, _ := w.Pending()
+						Expect(pending).
+							To(Equal(uint32(len(stream))), "run key %d", runKey)
 						continue
 					}
 					Expect(w.Write(batch)).To(Succeed())
@@ -200,5 +223,6 @@ var _ = Describe("Write model check", func() {
 		},
 		Entry("fixed", cfg),
 		Entry("variable", varCfg),
+		Entry("keyframes", keyframeCfg),
 	)
 })

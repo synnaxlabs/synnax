@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -29,8 +28,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -49,33 +48,19 @@ var _ = Describe("Channel moves", Ordered, func() {
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		node := testutil.NewNode(ctx)
-		db = node.DB
-		layer = MustOpenContext(svclayer.Open(ctx, node))
+		layer, db = openLayer(ctx)
 		svc, binder := openRoutes(db, layer)
 		answer = svc.PlanHandler(binder)
 		plan = movePlanOf(answer)
 		applyAnswer = svc.ApplyHandler(binder)
 		apply = movePlanOf(applyAnswer)
-		proj = project.Project{Name: "moves"}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Project.NewWriter(tx).Create(ctx, &proj)
-		})).To(Succeed())
+		proj = createProject(ctx, db, layer, "moves")
 		*r = records{db: db, layer: layer, proj: proj.Key}
 	})
 
 	createFolder, createChannel := r.createFolder, r.createChannel
 	deleteShown, shown, groupOf := r.deleteShown, r.shown, r.groupOf
-	createUser := func(
-		ctx SpecContext,
-		actions []access.Action,
-		objects ...resource.ID,
-	) user.User {
-		GinkgoHelper()
-		u := CreateUser(ctx, db, layer)
-		Grant(ctx, db, layer, u, actions, objects...)
-		return u
-	}
+	createUser := r.createUserWith
 	moveChannels := func(g group.Group, keys ...channel.Key) apiimpact.Change {
 		return apiimpact.Change{Variant: apiimpact.MoveChannelsChange{
 			Channels: keys,
@@ -111,6 +96,46 @@ var _ = Describe("Channel moves", Ordered, func() {
 		)
 		return g, dead, live, s, u
 	}
+
+	It("Should plan a format_split note on a move and apply the move with the plan's "+
+		"token", func(ctx SpecContext) {
+		g := group.Group{
+			Name:  `rig "` + UniqueChannelName() + `"`,
+			Scope: resource.TypeChannel,
+		}
+		ch := createChannel(ctx, UniqueChannelName(), nil)
+		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+			Name: UniqueChannelName(),
+			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
+				Raw: "func a() str {\n    return rf\"{" + ch.Name + "}\"\n}",
+			}}},
+		}}}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Group.NewWriter(tx).Create(ctx, &g); err != nil {
+				return err
+			}
+			return layer.Arc.NewWriter(tx).Create(ctx, &a)
+		})).To(Succeed())
+		u := createUser(ctx, all, channel.ResourceID(ch.Key()), g.ResourceID())
+		Grant(ctx, db, layer, u, []access.Action{access.ActionRetrieve}, a.ResourceID())
+		noted := impact.Entry{
+			Record: a.ResourceID(),
+			Effect: impact.EffectKeep,
+			Notes:  []impact.Note{impact.NoteFormatSplit},
+		}
+		change := moveChannels(g, ch.Key())
+		planned := MustSucceed(plan(
+			AuthedCtx(ctx, u),
+			apiimpact.PlanRequest{Change: change},
+		))
+		Expect(planned.Entries).To(ConsistOf(noted))
+		applied := MustSucceed(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+			Change: change,
+			Token:  planned.Token,
+		}))
+		Expect(applied).To(Equal(planned))
+		Expect(groupOf(ctx, ch.Key())).To(Equal(&g.Key))
+	})
 
 	It("Should plan and apply a move that heals, moving a schematic onto the channel",
 		func(ctx SpecContext) {
@@ -259,6 +284,40 @@ var _ = Describe("Channel moves", Ordered, func() {
 			Expect(shown(ctx, s)).To(Equal(live.Key()))
 		})
 
+		It("Should plan and apply a rename with a description and a data type", func(
+			ctx SpecContext,
+		) {
+			live := createChannel(ctx, UniqueChannelName(), nil)
+			u := createUser(ctx, all, channel.ResourceID(live.Key()))
+			name, description := UniqueChannelName(), "Inlet pressure"
+			dt := telem.Float64T
+			Expect(live.DataType).ToNot(Equal(dt))
+			change := apiimpact.Change{Variant: apiimpact.RenameChannelChange{
+				Channel:     live.Key(),
+				Name:        name,
+				Description: &description,
+				DataType:    &dt,
+			}}
+			res := MustSucceed(answer(
+				AuthedCtx(ctx, u),
+				apiimpact.PlanRequest{Change: change},
+			))
+			planned, ok := res.Variant.(apiimpact.RenameChannelResponse)
+			Expect(ok).To(BeTrue())
+			MustSucceed(applyAnswer(
+				AuthedCtx(ctx, u),
+				apiimpact.ApplyRequest{Change: change, Token: planned.Plan.Token},
+			))
+			var ch channel.Channel
+			Expect(layer.Channel.NewRetrieve().
+				Where(channel.MatchKeys(live.Key())).
+				Entry(&ch).
+				Exec(ctx, db)).To(Succeed())
+			Expect(ch.Name).To(Equal(name))
+			Expect(ch.Description).To(Equal(description))
+			Expect(ch.DataType).To(Equal(dt))
+		})
+
 		It("Should refuse to plan the rename of a channel the subject cannot retrieve",
 			func(ctx SpecContext) {
 				live := createChannel(ctx, UniqueChannelName(), nil)
@@ -291,7 +350,7 @@ var _ = Describe("Channel moves", Ordered, func() {
 			keys := MustSucceed(arc.KeysFromResourceIDs([]resource.ID{id}))
 			src, ok := MustSucceed2(layer.Arc.ReadText(ctx, db, keys[0]))
 			Expect(ok).To(BeTrue())
-			return src
+			return src.Source
 		}
 		fn := func(body string) string { return "func a() f64 {\n    return " + body + "\n}" }
 		// renamed returns the plan of the rename that res carries.
@@ -357,6 +416,74 @@ var _ = Describe("Channel moves", Ordered, func() {
 			Expect(nameOf(ctx, live.Key())).To(Equal(live.Name))
 			Expect(returns(ctx, a)).To(Equal(fn(live.Name)))
 		})
+
+		DescribeTable(
+			"Should list each Arc that a folder edit with a pick and no token "+
+				"edits, and refuse one that the subject cannot retrieve",
+			func(
+				ctx SpecContext,
+				// edit returns the edit of folder, a folder in from, and the path of
+				// the folder after it.
+				edit func(from, folder, other group.Group) (apiimpact.Change, string),
+			) {
+				from, other := createFolder(ctx, nil), createFolder(ctx, nil)
+				folder := createFolder(ctx, &from)
+				ch := createChannel(ctx, UniqueChannelName(), &folder.Key)
+				before := from.Name + "." + folder.Name + "." + ch.Name
+				a := createArc(ctx, before)
+				u := createUser(
+					ctx,
+					all,
+					from.ResourceID(),
+					folder.ResourceID(),
+					other.ResourceID(),
+					ch.ResourceID(),
+				)
+				change, path := edit(from, folder, other)
+				req := apiimpact.ApplyRequest{
+					Change: change,
+					// The plan lists no entry of the channel, so the pick has no
+					// effect.
+					Picks: map[string]impact.Effect{
+						ch.ResourceID().String(): impact.EffectKeep,
+					},
+				}
+				Expect(applyAnswer(AuthedCtx(ctx, u), req)).Error().To(refused(a.Key))
+				Expect(returns(ctx, a)).To(Equal(fn(before)))
+				MustSucceed(rbactestutil.Grant(
+					ctx, db, layer.RBAC, layer.User, u.Key, all, a,
+				))
+				res := MustSucceed(applyAnswer(AuthedCtx(ctx, u), req))
+				Expect(res.Variant).To(HaveField(
+					"Plan.Entries", ConsistOf(HaveField("Record", a)),
+				))
+				Expect(returns(ctx, a)).To(Equal(fn(path + "." + ch.Name)))
+			},
+			Entry("of a rename", func(
+				from, folder, _ group.Group,
+			) (apiimpact.Change, string) {
+				name := UniqueChannelName()
+				return apiimpact.Change{Variant: apiimpact.RenameGroupChange{
+					Group: folder.Key,
+					Name:  name,
+				}}, from.Name + "." + name
+			}),
+			Entry("of a move into a folder", func(
+				_, folder, other group.Group,
+			) (apiimpact.Change, string) {
+				return apiimpact.Change{Variant: apiimpact.MoveGroupsChange{
+					Groups: []group.Key{folder.Key},
+					Parent: &other.Key,
+				}}, other.Name + "." + folder.Name
+			}),
+			Entry("of a move to the top", func(
+				_, folder, _ group.Group,
+			) (apiimpact.Change, string) {
+				return apiimpact.Change{Variant: apiimpact.MoveGroupsChange{
+					Groups: []group.Key{folder.Key},
+				}}, folder.Name
+			}),
+		)
 
 		It("Should refuse a rename of a channel the subject may only retrieve", func(
 			ctx SpecContext,

@@ -14,14 +14,11 @@ package panel
 import (
 	"context"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/panel/versions"
-	"github.com/synnaxlabs/synnax/pkg/service/project"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
@@ -33,9 +30,18 @@ import (
 
 // ServiceConfig is the configuration for creating a Service.
 type ServiceConfig struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
+	// Signals publishes changes to the panels.
+	//
+	// [OPTIONAL]
 	Signals *signals.Provider
-	DB      *gorp.DB
+	// DB is the database that stores the panels.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -145,8 +151,18 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
 		tx:         tx,
 		table:      s.table,
+		named:      s.indexes.named(s.table),
 		dispatcher: s.state.Dispatcher(),
 	}
+}
+
+// NumberDuplicateNames gives a free name to each stored panel whose name another one
+// holds at its place, and returns the renames.
+func (s *Service) NumberDuplicateNames(
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]group.Rename, error) {
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
 }
 
 // Idempotency returns the idempotency index of panels.
@@ -157,28 +173,4 @@ func (s *Service) NewRetrieve() Retrieve {
 		indexes: s.indexes,
 		gorp:    s.table.NewRetrieve(),
 	}
-}
-
-// MoveGroups moves the panels in groups into the project top, in tx, after those groups
-// move under top. It returns a validation error when one of the groups holds a panel
-// and top is not a project.
-func (s *Service) MoveGroups(
-	ctx context.Context,
-	tx gorp.Tx,
-	groups []group.Key,
-	top *resource.ID,
-) error {
-	var moved []Panel
-	if err := s.NewRetrieve().
-		Where(MatchGroups(groups...)).
-		Entries(&moved).
-		Exec(ctx, tx); err != nil || len(moved) == 0 {
-		return err
-	}
-	p, err := project.TopParentProject(top, resource.TypePanel)
-	if err != nil {
-		return err
-	}
-	keys := lo.Map(moved, func(e Panel, _ int) Key { return e.Key })
-	return s.NewWriter(tx).setProject(ctx, *p, keys...)
 }

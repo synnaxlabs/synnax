@@ -37,6 +37,22 @@ type segment struct {
 	dest uint8
 }
 
+// PayloadLength returns the number of bytes of each payload of p: its length, or else
+// the end of its last field, as the encoder sizes it. It skips a field whose bits are
+// not valid, which Check reports.
+func PayloadLength(p BinaryPayload) int {
+	if p.Length != nil {
+		return int(*p.Length)
+	}
+	n := 0
+	for _, f := range p.Fields {
+		if r, err := NewBitRange(f.Base()); err == nil {
+			n = max(n, r.End())
+		}
+	}
+	return n
+}
+
 // NewBitRange returns the bit range of f, whose start bit is numbered as in a DBC file.
 // It returns an error wrapping validate.ErrValidation when the bit length is not from 1
 // to 64, or the byte order is unknown.

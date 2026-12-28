@@ -100,6 +100,20 @@ const (
 	TypeCalculation Type = v0.TypeCalculation
 	// TypeWebsocketServer identifies a WebSocket server.
 	TypeWebsocketServer Type = v0.TypeWebsocketServer
+	// TypeRTSPCamera identifies an RTSP camera.
+	TypeRTSPCamera Type = v0.TypeRTSPCamera
+	// TypeVideo identifies a video view.
+	TypeVideo Type = v0.TypeVideo
+	// TypeLogixController identifies a Logix controller.
+	TypeLogixController Type = v0.TypeLogixController
+	// TypeCommit identifies the commit that a unit last applied.
+	TypeCommit Type = v0.TypeCommit
+	// TypeScale identifies a scale.
+	TypeScale Type = v0.TypeScale
+	// TypeGitRemote identifies the Git repository that the Core reads.
+	TypeGitRemote Type = v0.TypeGitRemote
+	// TypeCleanupRule identifies a cleanup rule.
+	TypeCleanupRule Type = v0.TypeCleanupRule
 )
 
 // ID is a unique identifier for a Resource. An example:

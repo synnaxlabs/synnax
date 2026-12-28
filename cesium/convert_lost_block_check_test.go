@@ -24,7 +24,9 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 const (
@@ -347,6 +349,11 @@ func (r lostRoot) read(
 	return found
 }
 
+// lostStartLog is the log message of the conversion for a pointer that it cuts whole,
+// since nothing places its samples.
+const lostStartLog = "cut a data pointer whose first stamp is lost, since nothing " +
+	"tells which stamps time its samples"
+
 var _ = Describe("Check: the conversion of a clock that lost stamps at a file end",
 	func() {
 		// check expects db to read each sample of r with a good stamp where a root that
@@ -356,7 +363,7 @@ var _ = Describe("Check: the conversion of a clock that lost stamps at a file en
 			ctx SpecContext,
 			r lostRoot,
 			db *cesium.DB,
-			logged bool,
+			cuts *observer.ObservedLogs,
 			when string,
 		) {
 			GinkgoHelper()
@@ -377,7 +384,8 @@ var _ = Describe("Check: the conversion of a clock that lost stamps at a file en
 				}
 				if !slices.Equal(all[key], every) {
 					Expect(all[key]).To(Equal(sure), "%s: key %d, %s", r, key, when)
-					Expect(logged).To(BeTrue(), "%s: key %d, %s", r, key, when)
+					Expect(cuts.FilterField(zap.Uint32("key", key)).All()).
+						ToNot(BeEmpty(), "%s: key %d, %s", r, key, when)
 				}
 			}
 			edges := []int{0, r.start, r.from, r.to, lostRoll, lostCount}
@@ -445,16 +453,15 @@ var _ = Describe("Check: the conversion of a clock that lost stamps at a file en
 							return openDBOnFS(
 								ctx,
 								fs,
-								cesium.WithPointerLog(),
 								cesium.WithInstrumentation(ins),
 							)
 						}
 						db := open()
-						logged := logs.Len() > 0
-						check(ctx, r, db, logged, "after the conversion")
+						cuts := logs.FilterMessage(lostStartLog)
+						check(ctx, r, db, cuts, "after the conversion")
 						Expect(db.Close(ctx)).To(Succeed())
 						db = open()
-						check(ctx, r, db, logged, "after the next open")
+						check(ctx, r, db, cuts, "after the next open")
 						Expect(db.Close(ctx)).To(Succeed())
 					}
 				}

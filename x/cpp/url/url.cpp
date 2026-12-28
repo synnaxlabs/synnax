@@ -16,7 +16,7 @@
 namespace x::url {
 /// @brief joins the two paths together to form a valid url with a trailing slash.
 std::string join_paths(const std::string &a, const std::string &b) {
-    std::string result = !a.empty() && a[0] == '/' ? a : "/" + a;
+    std::string result = a.starts_with('/') ? a : "/" + a;
     if (result.back() != '/') result += '/';
     if (b.empty()) return result;
     result += b[0] == '/' ? b.substr(1) : b;
@@ -45,7 +45,7 @@ std::pair<URL, errors::Error> URL::parse(const std::string &address) {
             return {URL(), errors::Error(INVALID, "bad text after ] in " + address)};
     } else
         url.ip = address.substr(0, host_end);
-    if (rest >= address.size()) return {url, errors::NIL};
+    if (rest >= address.size()) return {std::move(url), errors::NIL};
     const auto path_start = address.find('/', rest);
     if (address[rest] == ':') {
         const auto port_str = address.substr(rest + 1, path_start - rest - 1);
@@ -59,7 +59,7 @@ std::pair<URL, errors::Error> URL::parse(const std::string &address) {
     }
     if (path_start != std::string::npos)
         url.path = join_paths("", address.substr(path_start));
-    return {url, errors::NIL};
+    return {std::move(url), errors::NIL};
 }
 
 URL::URL(const std::string &address) {

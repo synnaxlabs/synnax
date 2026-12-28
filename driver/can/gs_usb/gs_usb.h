@@ -36,7 +36,8 @@ class Backend final : public can::Backend {
 
 public:
     /// @param host the USB devices of the host.
-    /// @param now the clock that times the polls of the state of a controller.
+    /// @param now the clock that times the polls of the state of a controller, and the
+    /// warnings about late reads.
     explicit Backend(
         std::shared_ptr<Host> host,
         transport::Clock now = std::chrono::steady_clock::now

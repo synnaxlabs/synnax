@@ -9,28 +9,22 @@
  * included in the file licenses/APL.txt.
  */
 
-@property --console-code-fade-x {
-    syntax: "<length>";
-    inherits: false;
-    initial-value: 0;
-}
-
 @property --console-code-fade-y {
     syntax: "<length>";
     inherits: false;
     initial-value: 0;
 }
 
-/* Code sits in the box of a code snippet. A short pane cuts the code, never the box,
-   and the code fades at each edge where it is cut. */
+/* Code sits in the box of a code snippet, and wraps at its side. A short pane cuts the
+   code, never the box, and cut code fades at the bottom. */
 .console-code-preview {
+    position: relative;
     display: flex;
     flex-direction: column;
     flex-shrink: 1;
-    gap: 1rem;
     min-width: 0;
     min-height: 0;
-    padding: 1.5rem 1.5rem 1.5rem 2rem;
+    padding: 1.333rem 2rem;
     border: var(--pluto-border);
     border-radius: var(--pluto-border-radius);
     background: var(--pluto-gray-l1);
@@ -40,30 +34,24 @@
         min-height: 0;
         margin: 0;
         overflow: hidden;
+        overflow-wrap: anywhere;
         font-family: var(--pluto-code-font-family);
         font-size: var(--pluto-small-size);
         font-variant-ligatures: none;
         line-height: 1.6;
         color: var(--pluto-gray-l10);
         text-overflow: clip;
-        white-space: pre;
-        mask-image:
-            linear-gradient(
-                to right,
-                black calc(100% - var(--console-code-fade-x)),
-                transparent
-            ),
-            linear-gradient(
-                to bottom,
-                black calc(100% - var(--console-code-fade-y)),
-                transparent
-            );
-        mask-composite: intersect;
+        white-space: pre-wrap;
+        mask-image: linear-gradient(
+            to bottom,
+            black calc(100% - var(--console-code-fade-y)),
+            transparent
+        );
 
-        /* Each fade is on only while the code overflows that way. */
-        animation-name: console-code-fade-x, console-code-fade-y;
+        /* The fade is on only while the code overflows. */
+        animation-name: console-code-fade-y;
         animation-timing-function: linear;
-        animation-timeline: scroll(self x), scroll(self y);
+        animation-timeline: scroll(self y);
     }
 }
 
@@ -72,15 +60,13 @@
     --console-code-fade-y: 2.5rem;
 }
 
+/* The count sits in the corner, so it takes no line from the code. */
 .console-code-preview__count {
-    flex-shrink: 0;
-}
-
-@keyframes console-code-fade-x {
-    0%,
-    100% {
-        --console-code-fade-x: 2.5rem;
-    }
+    position: absolute;
+    right: 2rem;
+    bottom: 1rem;
+    padding-left: 2rem;
+    background: var(--pluto-gray-l1);
 }
 
 @keyframes console-code-fade-y {

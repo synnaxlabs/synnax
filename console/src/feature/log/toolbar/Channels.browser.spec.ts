@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType, log, type Synnax as Client } from "@synnaxlabs/client";
+import { type channel, DataType, log, type Synnax } from "@synnaxlabs/client";
 import { RoleClients } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { dropHighlight } from "@synnaxlabs/lyra/styletest";
@@ -41,7 +41,7 @@ const entry = (
 
 const roles = new RoleClients(client);
 
-const renderChannels = (channels: log.ChannelEntry[] = [], as?: Client) =>
+const renderChannels = (channels: log.ChannelEntry[] = [], as?: Synnax) =>
   renderLog(Toolbar, { log: { channels }, as });
 
 // The channel rows, not counting the add-channel row.
@@ -191,6 +191,20 @@ describe("Log toolbar channels tab", () => {
     ).toBeNull();
   });
 
+  it("offers no video channel", async () => {
+    const prefix = id.create();
+    await createChannel(DataType.FLOAT32, `${prefix}_number`);
+    await createChannel(DataType.VIDEO, `${prefix}_video`);
+    await renderChannels();
+    fireEvent.click(await screen.findByText("Add channel"));
+    const search = await screen.findByPlaceholderText("Search channels...");
+    fireEvent.change(search, { target: { value: prefix } });
+    await screen.findByRole("option", { name: new RegExp(`${prefix}_number`) });
+    expect(
+      screen.queryByRole("option", { name: new RegExp(`${prefix}_video`) }),
+    ).toBeNull();
+  });
+
   describe("drop on a row's select", () => {
     const DRAG = { dataTransfer: new DataTransfer() };
 
@@ -279,6 +293,17 @@ describe("Log toolbar channels tab", () => {
     it("should not add a channel in the log dropped on the add row", async () => {
       const a = await createChannel();
       const { key } = await renderWithSource([a], a);
+      const [aCh] = await client.channels.retrieve([a]);
+      await selectOf(aCh.name);
+      fireEvent.dragStart(screen.getByRole("button", { name: "Drag channel" }), DRAG);
+      expect(dropHighlight(addRowSelect())).toBe("none");
+      fireEvent.drop(addRowSelect(), DRAG);
+      await expectAlways(async () => expect(await channelsOf(key)).toEqual([a]));
+    });
+
+    it("should not add a video channel dropped on the add row", async () => {
+      const a = await createChannel();
+      const { key } = await renderWithSource([a], await createChannel(DataType.VIDEO));
       const [aCh] = await client.channels.retrieve([a]);
       await selectOf(aCh.name);
       fireEvent.dragStart(screen.getByRole("button", { name: "Drag channel" }), DRAG);

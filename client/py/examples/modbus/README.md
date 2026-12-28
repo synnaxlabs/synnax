@@ -65,7 +65,7 @@ uv run python examples/modbus/read_task.py
 
 This example:
 
-- Creates channels for timestamps and two input registers (addresses 0, 1)
+- Creates channels for two input registers (addresses 0, 1)
 - Configures a read task sampling at 10 Hz, streaming at 10 Hz
 - Displays live values from the registers
 - Press Ctrl+C to stop

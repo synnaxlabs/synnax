@@ -73,7 +73,7 @@ func (d *document) valueField(
 	if scope == nil {
 		return nil, ""
 	}
-	tokens := d.tokens.of(d.displayContent()).tokens
+	tokens := d.tokens.of(d.Content).tokens
 	for idx, name := range structIdents(tokens) {
 		if name.Head == "" || !holds(tokenRange(tokens[idx]), pos) {
 			continue

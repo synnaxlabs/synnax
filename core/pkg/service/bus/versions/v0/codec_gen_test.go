@@ -20,27 +20,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/bus/versions/v0"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Codec", func() {
-	Describe("Poll", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v0.Poll) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v0.Poll
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("fully populated", v0.Poll{Query: []byte{1, 2, 3}, Rate: telem.Rate(2.5)}),
-			Entry("zero values", v0.Poll{Query: nil, Rate: telem.Rate(0)}),
-		)
-	})
 	Describe("ReadEntry", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v0.ReadEntry) {
@@ -65,12 +51,42 @@ var _ = Describe("Codec", func() {
 								Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
 								Channel:  channel.Key(10),
 								DataType: new(telem.DataType("test_10")),
+								Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
+								Raw:      new(scale.RawReadings{Channel: channel.Key(14)}),
 							},
 						},
 					},
 				},
-				StartRequest: []byte{11, 12, 13},
-				Poll:         new(v0.Poll{Query: []byte{13, 14, 15}, Rate: telem.Rate(14.5)}),
+				StartRequest: new(icd.WriteMessage{
+					Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"),
+					Bindings: []icd.WriteBinding{
+						{Variant: icd.ChannelWriteBinding{
+							WriteBaseBinding: icd.WriteBaseBinding{
+								Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
+							},
+							Channel:  channel.Key(19),
+							DataType: new(telem.DataType("test_19")),
+						}},
+					},
+				}),
+				Requests: []v0.Request{
+					{
+						Key: "test_21",
+						Message: icd.WriteMessage{
+							Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"),
+							Bindings: []icd.WriteBinding{
+								{Variant: icd.ChannelWriteBinding{
+									WriteBaseBinding: icd.WriteBaseBinding{
+										Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819"),
+									},
+									Channel:  channel.Key(27),
+									DataType: new(telem.DataType("test_27")),
+								}},
+							},
+						},
+						Rate: telem.Rate(28.5),
+					},
+				},
 			}),
 			Entry("zero values", v0.ReadEntry{
 				Key:          "",
@@ -78,15 +94,52 @@ var _ = Describe("Codec", func() {
 				ICD:          uuid.Nil(),
 				Messages:     []icd.ReadMessage{},
 				StartRequest: nil,
-				Poll:         nil,
+				Requests:     []v0.Request{},
 			}),
 			Entry("empty collections", v0.ReadEntry{
-				Key:          "test_1",
-				Disabled:     false,
-				ICD:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
-				Messages:     []icd.ReadMessage{},
-				StartRequest: []byte{5, 6, 7},
-				Poll:         new(v0.Poll{Query: []byte{7, 8, 9}, Rate: telem.Rate(8.5)}),
+				Key:      "test_1",
+				Disabled: false,
+				ICD:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
+				Messages: []icd.ReadMessage{},
+				StartRequest: new(icd.WriteMessage{
+					Message:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
+					Bindings: []icd.WriteBinding{},
+				}),
+				Requests: []v0.Request{},
+			}),
+		)
+	})
+	Describe("Request", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v0.Request) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v0.Request
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v0.Request{
+				Key: "test_1",
+				Message: icd.WriteMessage{
+					Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
+					Bindings: []icd.WriteBinding{
+						{Variant: icd.ChannelWriteBinding{
+							WriteBaseBinding: icd.WriteBaseBinding{
+								Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
+							},
+							Channel:  channel.Key(7),
+							DataType: new(telem.DataType("test_7")),
+						}},
+					},
+				},
+				Rate: telem.Rate(8.5),
+			}),
+			Entry("zero values", v0.Request{
+				Key:     "",
+				Message: icd.WriteMessage{Message: uuid.Nil(), Bindings: []icd.WriteBinding{}},
+				Rate:    telem.Rate(0),
 			}),
 		)
 	})
@@ -130,23 +183,6 @@ var _ = Describe("Codec", func() {
 	})
 })
 
-func BenchmarkEncodeDecodePoll(b *testing.B) {
-	seed := v0.Poll{Query: []byte{1, 2, 3}, Rate: telem.Rate(2.5)}
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v0.Poll
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
 func BenchmarkEncodeDecodeReadEntry(b *testing.B) {
 	seed := v0.ReadEntry{
 		Key:      "test_1",
@@ -161,12 +197,42 @@ func BenchmarkEncodeDecodeReadEntry(b *testing.B) {
 						Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
 						Channel:  channel.Key(10),
 						DataType: new(telem.DataType("test_10")),
+						Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
+						Raw:      new(scale.RawReadings{Channel: channel.Key(14)}),
 					},
 				},
 			},
 		},
-		StartRequest: []byte{11, 12, 13},
-		Poll:         new(v0.Poll{Query: []byte{13, 14, 15}, Rate: telem.Rate(14.5)}),
+		StartRequest: new(icd.WriteMessage{
+			Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"),
+			Bindings: []icd.WriteBinding{
+				{Variant: icd.ChannelWriteBinding{
+					WriteBaseBinding: icd.WriteBaseBinding{
+						Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
+					},
+					Channel:  channel.Key(19),
+					DataType: new(telem.DataType("test_19")),
+				}},
+			},
+		}),
+		Requests: []v0.Request{
+			{
+				Key: "test_21",
+				Message: icd.WriteMessage{
+					Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"),
+					Bindings: []icd.WriteBinding{
+						{Variant: icd.ChannelWriteBinding{
+							WriteBaseBinding: icd.WriteBaseBinding{
+								Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819"),
+							},
+							Channel:  channel.Key(27),
+							DataType: new(telem.DataType("test_27")),
+						}},
+					},
+				},
+				Rate: telem.Rate(28.5),
+			},
+		},
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -176,6 +242,38 @@ func BenchmarkEncodeDecodeReadEntry(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v0.ReadEntry
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeRequest(b *testing.B) {
+	seed := v0.Request{
+		Key: "test_1",
+		Message: icd.WriteMessage{
+			Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
+			Bindings: []icd.WriteBinding{
+				{Variant: icd.ChannelWriteBinding{
+					WriteBaseBinding: icd.WriteBaseBinding{
+						Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
+					},
+					Channel:  channel.Key(7),
+					DataType: new(telem.DataType("test_7")),
+				}},
+			},
+		},
+		Rate: telem.Rate(8.5),
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v0.Request
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -217,45 +315,6 @@ func BenchmarkEncodeDecodeWriteTarget(b *testing.B) {
 	}
 }
 
-func FuzzDecodePoll(f *testing.F) {
-	{
-		seed := v0.Poll{Query: []byte{1, 2, 3}, Rate: telem.Rate(2.5)}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.Poll{Query: nil, Rate: telem.Rate(0)}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v0.Poll
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v0.Poll
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
 func FuzzDecodeReadEntry(f *testing.F) {
 	{
 		seed := v0.ReadEntry{
@@ -271,12 +330,42 @@ func FuzzDecodeReadEntry(f *testing.F) {
 							Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
 							Channel:  channel.Key(10),
 							DataType: new(telem.DataType("test_10")),
+							Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
+							Raw:      new(scale.RawReadings{Channel: channel.Key(14)}),
 						},
 					},
 				},
 			},
-			StartRequest: []byte{11, 12, 13},
-			Poll:         new(v0.Poll{Query: []byte{13, 14, 15}, Rate: telem.Rate(14.5)}),
+			StartRequest: new(icd.WriteMessage{
+				Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"),
+				Bindings: []icd.WriteBinding{
+					{Variant: icd.ChannelWriteBinding{
+						WriteBaseBinding: icd.WriteBaseBinding{
+							Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
+						},
+						Channel:  channel.Key(19),
+						DataType: new(telem.DataType("test_19")),
+					}},
+				},
+			}),
+			Requests: []v0.Request{
+				{
+					Key: "test_21",
+					Message: icd.WriteMessage{
+						Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"),
+						Bindings: []icd.WriteBinding{
+							{Variant: icd.ChannelWriteBinding{
+								WriteBaseBinding: icd.WriteBaseBinding{
+									Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819"),
+								},
+								Channel:  channel.Key(27),
+								DataType: new(telem.DataType("test_27")),
+							}},
+						},
+					},
+					Rate: telem.Rate(28.5),
+				},
+			},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -291,7 +380,7 @@ func FuzzDecodeReadEntry(f *testing.F) {
 			ICD:          uuid.Nil(),
 			Messages:     []icd.ReadMessage{},
 			StartRequest: nil,
-			Poll:         nil,
+			Requests:     []v0.Request{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -301,12 +390,15 @@ func FuzzDecodeReadEntry(f *testing.F) {
 	}
 	{
 		seed := v0.ReadEntry{
-			Key:          "test_1",
-			Disabled:     false,
-			ICD:          uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
-			Messages:     []icd.ReadMessage{},
-			StartRequest: []byte{5, 6, 7},
-			Poll:         new(v0.Poll{Query: []byte{7, 8, 9}, Rate: telem.Rate(8.5)}),
+			Key:      "test_1",
+			Disabled: false,
+			ICD:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
+			Messages: []icd.ReadMessage{},
+			StartRequest: new(icd.WriteMessage{
+				Message:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
+				Bindings: []icd.WriteBinding{},
+			}),
+			Requests: []v0.Request{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -326,6 +418,64 @@ func FuzzDecodeReadEntry(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v0.ReadEntry
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeRequest(f *testing.F) {
+	{
+		seed := v0.Request{
+			Key: "test_1",
+			Message: icd.WriteMessage{
+				Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
+				Bindings: []icd.WriteBinding{
+					{Variant: icd.ChannelWriteBinding{
+						WriteBaseBinding: icd.WriteBaseBinding{
+							Field: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
+						},
+						Channel:  channel.Key(7),
+						DataType: new(telem.DataType("test_7")),
+					}},
+				},
+			},
+			Rate: telem.Rate(8.5),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Request{
+			Key:     "",
+			Message: icd.WriteMessage{Message: uuid.Nil(), Bindings: []icd.WriteBinding{}},
+			Rate:    telem.Rate(0),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v0.Request
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v0.Request
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

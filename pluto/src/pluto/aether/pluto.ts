@@ -21,6 +21,7 @@ import { table } from "@/table/aether";
 import { telem } from "@/telem/aether";
 import { control } from "@/telem/control/aether";
 import { theming } from "@/theming/aether";
+import { video, VideoFactory } from "@/video/aether";
 import { backdrop } from "@/vis/backdrop/aether";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { button } from "@/vis/button/aether";
@@ -63,10 +64,14 @@ export const createRegistry = (): aether.ComponentRegistry => ({
   ...stringValue.REGISTRY,
   ...symbolNode.REGISTRY,
   ...synnax.REGISTRY,
-  ...telem.createRegistry((client) => new LogFactory(client)),
+  ...telem.createRegistry(
+    (client) => new LogFactory(client),
+    (client) => new VideoFactory(client),
+  ),
   ...theming.REGISTRY,
   ...value.REGISTRY,
   ...log.REGISTRY,
+  ...video.REGISTRY,
   ...table.REGISTRY,
   ...gauge.REGISTRY,
 });

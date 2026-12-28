@@ -104,20 +104,25 @@ func resolveDetails(s *status.Status[any]) error {
 		resource.TypeNode, resource.TypePanel, resource.TypePolicy,
 		resource.TypeProject, resource.TypeRange, resource.TypeRole,
 		resource.TypeSchematic, resource.TypeSchematicSymbol,
-		resource.TypeStatus, resource.TypeTable, resource.TypeUser, resource.TypeView,
+		resource.TypeStatus, resource.TypeTable, resource.TypeUser, resource.TypeVideo,
+		resource.TypeView,
 		resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
 		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
 		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
-		resource.TypeSiftEnvironment,
+		resource.TypeCommit, resource.TypeSiftEnvironment, resource.TypeGitRemote,
+		resource.TypeCleanupRule,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
+		resource.TypeScale,
 		resource.TypeMqttBroker,
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,
 		resource.TypeUDPSocket,
 		resource.TypeSerialPort,
 		resource.TypeCANBus,
-		resource.TypeWebsocketServer:
+		resource.TypeWebsocketServer,
+		resource.TypeLogixController,
+		resource.TypeRTSPCamera:
 	case resource.TypeDevice:
 		fallthrough
 	default:

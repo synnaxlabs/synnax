@@ -65,8 +65,7 @@ func List[T any, P Entry[T]](dst *[]T, c Cursor) error {
 			panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 		}
 	}
-	entries := make([]T, len(list))
-	copy(entries, list)
+	entries := slices.Clone(list)
 	if err := P(&entries[i]).Patch(next); err != nil {
 		return err
 	}
@@ -106,8 +105,7 @@ func setEntry[T any](dst *[]T, i int, key string, c Cursor) error {
 		)
 	}
 	list := *dst
-	entries := make([]T, len(list))
-	copy(entries, list)
+	entries := slices.Clone(list)
 	if err := decode(&entries[i], c); err != nil {
 		return err
 	}
@@ -165,13 +163,8 @@ func moveEntry[T any, P Entry[T]](dst *[]T, c Cursor) error {
 	if err := c.unguarded(); err != nil {
 		return err
 	}
-	rest := make([]T, 0, len(list))
-	rest = append(rest, list[:i]...)
-	rest = append(rest, list[i+1:]...)
-	at := entryPosition[T, P](rest, c.after)
-	rest = append(rest[:at+1], rest[at:]...)
-	rest[at] = list[i]
-	*dst = rest
+	rest := slices.Delete(slices.Clone(list), i, i+1)
+	*dst = slices.Insert(rest, entryPosition[T, P](rest, c.after), list[i])
 	return nil
 }
 

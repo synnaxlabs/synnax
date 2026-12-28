@@ -16,10 +16,12 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -49,22 +51,30 @@ var _ = Describe("Delete intents of a converted old root", func() {
 		disk = fs.NewMem()
 		errs = make(chan error, 10)
 	})
-	// root writes an old root to disk with an empty index channel for each of keys,
-	// and intents as its delete intents.
+	// root writes an old root to disk with an index channel of one sample for each of
+	// keys, and intents as its delete intents.
 	root := func(intents []byte, keys ...cesium.ChannelKey) {
 		GinkgoHelper()
 		for _, k := range keys {
-			Expect(oldlayout.Write(disk, oldlayout.Key{Channel: oldlayout.Channel{
-				DataType: telem.TimestampT,
-				Key:      k,
-				Index:    k,
-				IsIndex:  true,
-				Version:  3,
-			}})).To(Succeed())
+			Expect(oldlayout.Write(disk, oldKey(
+				oldlayout.Channel{
+					DataType: telem.TimestampT,
+					Key:      k,
+					Index:    k,
+					IsIndex:  true,
+				},
+				telem.SecondTS.Range(telem.SecondTS+1),
+				telem.NewSeriesSecondsTSV(1),
+			))).To(Succeed())
 		}
 		f := MustSucceed(disk.Open("delete-intents", os.O_CREATE|os.O_RDWR))
 		MustSucceed(f.Write(intents))
 		Expect(f.Close()).To(Succeed())
+	}
+	// stored matches the StoredKey of key when the DB holds it and no delete of it
+	// runs.
+	stored := func(key cesium.ChannelKey) types.GomegaMatcher {
+		return SatisfyAll(HaveField("Key", key), HaveField("Deleted", false))
 	}
 	open := func(ctx SpecContext, on fs.FS) *cesium.DB {
 		GinkgoHelper()
@@ -79,9 +89,8 @@ var _ = Describe("Delete intents of a converted old root", func() {
 		deleted, kept := GenerateChannelKey(), GenerateChannelKey()
 		root(append(oldIntentBatch(0, deleted), 9, 9, 9), deleted, kept)
 		db := open(ctx, disk)
-		Expect(db.RetrieveChannel(ctx, deleted)).Error().
-			To(MatchError(cesium.ErrChannelNotFound))
-		MustSucceed(db.RetrieveChannel(ctx, kept))
+		Expect(db.Keys()).ToNot(ContainElement(stored(deleted)))
+		Expect(db.Keys()).To(ContainElement(stored(kept)))
 		Eventually(disk.Exists).
 			WithArguments(channelKeyToPath(deleted)).
 			Should(BeFalse())
@@ -94,17 +103,16 @@ var _ = Describe("Delete intents of a converted old root", func() {
 		gone, kept := GenerateChannelKey(), GenerateChannelKey()
 		root(oldIntentBatch(0, gone), kept)
 		db := open(ctx, disk)
-		Expect(db.RetrieveChannel(ctx, gone)).Error().
-			To(MatchError(cesium.ErrChannelNotFound))
-		MustSucceed(db.RetrieveChannel(ctx, kept))
+		Expect(db.Keys()).ToNot(ContainElement(stored(gone)))
+		Expect(db.Keys()).To(ContainElement(stored(kept)))
 		Expect(errs).ToNot(Receive())
 	})
 
-	DescribeTable("Should report a batch whose count is damaged before an intact one, "+
-		"and keep the intents after it", func(ctx SpecContext, count []byte) {
+	DescribeTable("Should report a damaged batch before an intact one, and keep its "+
+		"channel and the intents after it", func(ctx SpecContext, off int, bad []byte) {
 		damaged, intact := GenerateChannelKey(), GenerateChannelKey()
 		first := oldIntentBatch(0, damaged)
-		copy(first, count)
+		copy(first[off:], bad)
 		root(append(first, oldIntentBatch(len(first), intact)...), damaged, intact)
 		db := open(ctx, disk)
 		Eventually(errs).Should(Receive(SatisfyAll(
@@ -113,15 +121,18 @@ var _ = Describe("Delete intents of a converted old root", func() {
 				"1 damaged batches of the delete intents come before an intact one",
 			)),
 		)))
-		MustSucceed(db.RetrieveChannel(ctx, damaged))
-		Expect(db.RetrieveChannel(ctx, intact)).Error().
-			To(MatchError(cesium.ErrChannelNotFound))
+		Expect(db.Keys()).To(ContainElement(stored(damaged)))
+		frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, damaged))
+		Expect(frame.Get(damaged).Series[0].Data).
+			To(Equal(telem.NewSeriesSecondsTSV(1).Data))
+		Expect(db.Keys()).ToNot(ContainElement(stored(intact)))
 		Eventually(disk.Exists).
 			WithArguments(channelKeyToPath(intact)).
 			Should(BeFalse())
 	},
-		Entry("a count past the bytes", []byte{0xFF, 0xFF, 0xFF, 0x7F}),
-		Entry("a zero count", []byte{0, 0, 0, 0}),
+		Entry("a count past the bytes", 0, []byte{0xFF, 0xFF, 0xFF, 0x7F}),
+		Entry("a zero count", 0, []byte{0, 0, 0, 0}),
+		Entry("a zero checksum", 4, []byte{0, 0, 0, 0}),
 	)
 
 	It("Should read the intents again after a bad read, so the read loses none",
@@ -129,13 +140,11 @@ var _ = Describe("Delete intents of a converted old root", func() {
 			first, second := GenerateChannelKey(), GenerateChannelKey()
 			b := oldIntentBatch(0, first)
 			root(append(b, oldIntentBatch(len(b), second)...), first, second)
-			flip := &flipFS{FS: disk}
-			flip.arm("delete-intents", 1)
-			db := open(ctx, flip)
-			Expect(flip.reads).To(HaveKeyWithValue("delete-intents@0", 1))
+			on := fstestutil.Intercept(disk)
+			flipReads(on, readsOf("delete-intents"), 1)
+			db := open(ctx, on)
 			for _, key := range []cesium.ChannelKey{first, second} {
-				Expect(db.RetrieveChannel(ctx, key)).Error().
-					To(MatchError(cesium.ErrChannelNotFound))
+				Expect(db.Keys()).ToNot(ContainElement(stored(key)))
 			}
 			Expect(errs).ToNot(Receive())
 		})

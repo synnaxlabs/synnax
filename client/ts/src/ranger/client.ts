@@ -41,6 +41,8 @@ import {
 import { kv } from "@/ranger/kv";
 import type { Name } from "@/ranger/payload";
 import {
+  type AttachWarning,
+  type Configuration,
   type Key,
   keyZ,
   type New,
@@ -99,6 +101,7 @@ const createTables = (
 
   const kvPairs = cache.createTable<string, kv.Pair>({
     name: "range metadata",
+    revivable: true, // A pair that is deleted and set again keeps its key.
     listen: [
       query.createSetListener(kv.SET_CHANNEL_NAME, kv.pairZ, {
         key: (changed) => kv.createPairKey(changed),
@@ -137,6 +140,8 @@ export class Range {
    * range leaves, until the range is retrieved again.
    */
   readonly hasChildren: boolean;
+  /** The configuration that a person attached to the range. */
+  readonly configuration?: Configuration;
   private readonly frameClient: framer.Client;
   private readonly labelClient: label.Client;
   private readonly rangeClient: Client;
@@ -150,6 +155,7 @@ export class Range {
       parent,
       labels,
       hasChildren,
+      configuration,
     }: Payload,
     { frameClient, kv, labelClient, rangeClient }: RangeConstructionOptions,
   ) {
@@ -159,6 +165,7 @@ export class Range {
     this.parent = parent;
     this.labels = labels;
     this.hasChildren = hasChildren;
+    this.configuration = configuration;
     this.frameClient = frameClient;
     this.color = color_;
     this.kv = kv;
@@ -180,6 +187,7 @@ export class Range {
       hasChildren: this.hasChildren,
     };
     if (this.parent != null) r.parent = this.parent;
+    if (this.configuration != null) r.configuration = this.configuration;
     return r;
   }
 
@@ -200,12 +208,12 @@ export class Range {
   }
 
   async write(
-    channel: channel.Key | channel.Name,
+    channel: channel.Lookup | channel.Payload,
     data: CrudeSeries,
     opts?: framer.WriteChannelOptions,
   ): Promise<void>;
   async write(
-    channels: channel.Key[] | channel.Name[],
+    channels: (channel.Lookup | channel.Payload)[],
     data: CrudeSeries[],
     opts?: framer.WriteOptions,
   ): Promise<void>;
@@ -248,6 +256,11 @@ export class Range {
 
   async removeLabel(...labels: label.Key[]): Promise<void> {
     await this.rangeClient.editLabels(this.key, { removed: labels });
+  }
+
+  /** Attaches the configuration as {@link Client.attachConfiguration} does. */
+  async attachConfiguration(): Promise<AttachWarning[]> {
+    return await this.rangeClient.attachConfiguration(this.key);
   }
 
   static sort(a: Range, b: Range): number {
@@ -335,6 +348,9 @@ export class Client extends query.Retriever<
       },
     });
     const listener = dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ);
+    const attached = query
+      .createFetchListener<typeof keyZ, Key, Range>(ACTION_CHANNEL_NAME, keyZ)
+      .bind(ranges);
     // The Core derives hasChildren only on read, so a range that a create or a move
     // places under a parent marks the parent here. The parent keeps the mark after its
     // last child leaves.
@@ -347,6 +363,15 @@ export class Client extends query.Retriever<
             const parent = parentOf(action);
             if (parent != null) this.markParent(parent);
           }),
+        );
+        // An attach announces no commits, as they can name projects that this user
+        // cannot see. A read returns the ones that they can.
+        attached.onChange(
+          frames
+            .filter(({ actions }) =>
+              actions.some(({ type }) => type === "configuration_attached"),
+            )
+            .map(({ key }) => key),
         );
       },
     });
@@ -435,6 +460,7 @@ export class Client extends query.Retriever<
             ...r.payload,
             labels: cached.labels,
             hasChildren: r.hasChildren || cached.hasChildren,
+            configuration: cached.configuration,
           });
     });
     this.store.set(res);
@@ -512,6 +538,26 @@ export class Client extends query.Retriever<
       ...added.map((value) => insert({ path: ["labels"], value, after: value })),
       ...removed.map((k) => remove({ path: ["labels"], key: k })),
     ]);
+  }
+
+  /**
+   * Attaches the configuration of the Core to the range: the commit that each unit last
+   * applied. A unit is one project, or the Global tier. It replaces the configuration
+   * that the range had.
+   * @returns a warning for each unit that has applied no commit, and for each one whose
+   * commit the Core could not fetch from the Git host. It leaves out the units that you
+   * cannot retrieve.
+   * @throws {NotFoundError} if no range has the key.
+   * @throws {ValidationError} if no unit has applied a commit.
+   */
+  async attachConfiguration(key: Key): Promise<AttachWarning[]> {
+    const { range, warnings } = await this.writer.attachConfiguration(key);
+    this.store.mirrorSet(key, (p) =>
+      p == null
+        ? p
+        : this.sugarOne({ ...p.payload, configuration: range.configuration }),
+    );
+    return warnings;
   }
 
   private markParent(key: Key): void {
@@ -620,14 +666,16 @@ export class Client extends query.Retriever<
   }
 
   private async fetchKV(query: Key): Promise<kv.Pair[]> {
-    const pairs = await this.createKVClient(query).list();
-    const result: kv.Pair[] = Object.entries(pairs).map(([key, value]) => ({
-      range: query,
-      key,
-      value,
-    }));
-    result.forEach((p) => this.kvPairs.set(kv.createPairKey(p), p));
-    return result;
+    return await this.kvPairs.track(async (since) => {
+      const pairs = await this.createKVClient(query).list();
+      const result: kv.Pair[] = Object.entries(pairs).map(([key, value]) => ({
+        range: query,
+        key,
+        value,
+      }));
+      result.forEach((p) => this.kvPairs.ingest(kv.createPairKey(p), p, { since }));
+      return result;
+    });
   }
 
   getKV(range: Key): kv.Client {

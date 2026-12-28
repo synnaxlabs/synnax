@@ -50,13 +50,8 @@ class SelectReadoutEnumeration(ConsoleCase):
         CHANNEL_NAME = create_state_channel(client)
 
         self.log("Creating enumeration")
-        self.created.append(f"valve_state_{random_name()}")
-        valve = client.enumerations.create(
-            name=self.created[-1],
-            entries=[
-                enumeration.Entry(key="open", value=1, name="Open"),
-                enumeration.Entry(key="closed", value=2, name="Closed"),
-            ],
+        valve = self.create_enumeration(
+            f"valve_state_{random_name()}", ["Open", "Closed"]
         )
 
         self.log("Creating schematic")

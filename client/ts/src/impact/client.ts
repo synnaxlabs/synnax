@@ -32,6 +32,7 @@ import {
   type UngroupGroupsChange,
 } from "@/impact/types.gen";
 import { type Cached, sendAndWrite } from "@/impact/write";
+import type { query } from "@/query";
 import { resource } from "@/resource";
 
 /** A pick for the record of an entry of a plan. */
@@ -126,8 +127,14 @@ export class Client {
     { picks }: PlanOptions = {},
   ): Promise<Plan> {
     if (change.type === "import") {
-      const { file, filename, parent, group } = change;
-      const params = { filename, parent, group, picks: importPicks(picks) };
+      const { file, filename, parent, group, renameIfTaken } = change;
+      const params = {
+        filename,
+        parent,
+        group,
+        renameIfTaken,
+        picks: importPicks(picks),
+      };
       return await this.upload("/impact/import/plan", file, {
         encoding: "JSON",
         params,
@@ -174,8 +181,15 @@ export class Client {
     { token, picks = [] }: ApplyOptions = {},
   ): Promise<Plan> {
     if (change.type === "import") {
-      const { file, filename, parent, group } = change;
-      const params = { filename, parent, group, token, picks: importPicks(picks) };
+      const { file, filename, parent, group, renameIfTaken } = change;
+      const params = {
+        filename,
+        parent,
+        group,
+        renameIfTaken,
+        token,
+        picks: importPicks(picks),
+      };
       return await this.upload("/impact/import/apply", file, {
         encoding: "JSON",
         params,
@@ -246,15 +260,24 @@ export const moveChannels = (
   group: to,
 });
 
+/** The edits that a rename of a channel can make to it in the same write. */
+export interface RenameChannelEdits {
+  /** description is the new description of the channel. An empty one removes it. */
+  description?: RenameChannelChange["description"];
+  /** dataType is the new data type of the channel. */
+  dataType?: RenameChannelChange["dataType"];
+}
+
 /**
  * Returns the change that renames the channel with key to name, and heals the tombstone
- * at its new path.
+ * at its new path. It also makes edits to the channel. When the Core refuses the name
+ * or an edit, the channel keeps all its values.
  */
-export const renameChannel = (key: channel.Key, name: string): RenameChannelChange => ({
-  type: "rename_channel",
-  channel: key,
-  name,
-});
+export const renameChannel = (
+  key: channel.Key,
+  name: string,
+  edits: RenameChannelEdits = {},
+): RenameChannelChange => ({ type: "rename_channel", channel: key, name, ...edits });
 
 /** Returns the change that renames the channel folder with key to name. */
 export const renameGroup = (key: group.Key, name: string): RenameGroupChange => ({
@@ -280,7 +303,7 @@ export const moveGroups = (
  * ImportChange imports a file. Its plan and apply upload the file as the body of the
  * request, so the Core takes every file that `client.imex.import` takes.
  */
-export interface ImportChange {
+export interface ImportChange extends query.NameOptions {
   type: "import";
   /** file is the bytes of the file. The client sends it again for each request. */
   file: Blob | Uint8Array<ArrayBuffer>;
@@ -306,8 +329,8 @@ export type ImportFileOptions = Omit<ImportChange, "type" | "file">;
  */
 export const importFile = (
   file: Blob | Uint8Array<ArrayBuffer>,
-  { filename, parent, group }: ImportFileOptions,
-): ImportChange => ({ type: "import", file, filename, parent, group });
+  options: ImportFileOptions,
+): ImportChange => ({ type: "import", file, ...options });
 
 /** Returns the plan as it is now, which error carries. */
 export const planOf = (error: PlanChangedError): Plan =>

@@ -99,11 +99,10 @@ describe("Access Queries", () => {
       const { result } = await renderRangeGranted(userClient);
       await waitForValue(result, true);
       expect(result.current).toBe(true);
-      const policies = cachedPoliciesOf(userClient).filter(
-        (p) => p.name === policyName,
+      const policies = cachedPoliciesOf(userClient).filter((p) =>
+        p.name.startsWith(policyName),
       );
       expect(policies.length).toBe(1);
-      expect(policies[0].name).toBe(policyName);
     });
 
     it("should re-evaluate the grant when a policy is removed, without a remount", async () => {
@@ -280,8 +279,8 @@ describe("Access Queries", () => {
       );
       const { result: grantedResult } = await renderRangeGranted(userClient);
       await waitForValue(grantedResult, true);
-      const policies = cachedPoliciesOf(userClient).filter(
-        (p) => p.name === policyName,
+      const policies = cachedPoliciesOf(userClient).filter((p) =>
+        p.name.startsWith(policyName),
       );
       expect(policies.length).toBe(1);
       const resultRetrieve = Access.isGranted({
@@ -401,6 +400,38 @@ describe("Access Queries", () => {
         ]);
       });
       await client.access.policies.delete(labels.key);
+      await waitFor(() => {
+        expect(result.current).toEqual([ranger.TYPE_RESOURCE_ID]);
+      });
+    });
+  });
+
+  describe("useRetrievable", () => {
+    it("should keep only the resources the user can retrieve", async () => {
+      const userClient = await createUserClient(
+        [ranger.TYPE_RESOURCE_ID],
+        ["retrieve"],
+      );
+      const ids = [ranger.TYPE_RESOURCE_ID, label.TYPE_RESOURCE_ID];
+      const { result } = renderHook(() => Access.useRetrievable(ids), {
+        wrapper: await createAsyncSynnaxWrapper({ client: userClient }),
+      });
+      await waitFor(() => {
+        expect(result.current).toEqual([ranger.TYPE_RESOURCE_ID]);
+      });
+    });
+  });
+
+  describe("useCreatable", () => {
+    it("should keep only the resources the user can create", async () => {
+      const userClient = await createUserClient(
+        [ranger.TYPE_RESOURCE_ID],
+        ["retrieve", "create"],
+      );
+      const ids = [ranger.TYPE_RESOURCE_ID, label.TYPE_RESOURCE_ID];
+      const { result } = renderHook(() => Access.useCreatable(ids), {
+        wrapper: await createAsyncSynnaxWrapper({ client: userClient }),
+      });
       await waitFor(() => {
         expect(result.current).toEqual([ranger.TYPE_RESOURCE_ID]);
       });
@@ -567,8 +598,8 @@ describe("Access Queries", () => {
       await renderHookSuspended(() => Access.useEnsurePermissions({}), {
         wrapper: await createAsyncSynnaxWrapper({ client: userClient }),
       });
-      const policies = cachedPoliciesOf(userClient).filter(
-        (p) => p.name === policyName,
+      const policies = cachedPoliciesOf(userClient).filter((p) =>
+        p.name.startsWith(policyName),
       );
       expect(policies.length).toBe(1);
       expect(policies[0].actions).toContain("retrieve");

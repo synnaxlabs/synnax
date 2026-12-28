@@ -10,6 +10,7 @@
 package environment_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -69,23 +70,8 @@ var _ = Describe("Service", func() {
 	// update the rack r.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, allWrites, environmentType, statusType)
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionRetrieve},
-			secretType,
-		)
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionUpdate},
-			r.ResourceID(),
-		)
+		testutil.GrantWrites(ctx, db, svc, u, environmentType, r.ResourceID())
+		testutil.GrantRetrieve(ctx, db, svc, u, secretType)
 	}
 	retrieveEnvironment := func(
 		ctx SpecContext,
@@ -106,14 +92,7 @@ var _ = Describe("Service", func() {
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionRetrieve},
-			environmentType,
-		)
+		testutil.GrantRetrieve(ctx, db, svc, u, environmentType)
 	}
 	createEnvironment := func(
 		ctx SpecContext,
@@ -303,6 +282,25 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItRenamesIfTaken(func(
+			ctx context.Context, name string, renameIfTaken bool,
+		) (string, error) {
+			testutil.GrantWrites(
+				ctx, db, svc, u, environmentType, svc.Rack.EmbeddedKey.ResourceID(),
+			)
+			testutil.GrantRetrieve(ctx, db, svc, u, secretType)
+			record := newEnvironment()
+			record.Key, record.Name = uuid.Nil(), name
+			res, err := create(testutil.AuthedCtx(ctx, u), apienvironment.CreateRequest{
+				Environments:  []environment.Environment{record},
+				RenameIfTaken: renameIfTaken,
+			})
+			if err != nil {
+				return "", err
+			}
+			return res.Environments[0].Name, nil
+		})
+
 		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(
@@ -362,14 +360,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			testutil.Grant(ctx, db, svc, u, allWrites, environmentType, statusType)
-			testutil.Grant(
-				ctx,
-				db,
-				svc,
-				u,
-				[]access.Action{access.ActionRetrieve},
-				secretType,
-			)
+			testutil.GrantRetrieve(ctx, db, svc, u, secretType)
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
 				apienvironment.CreateRequest{

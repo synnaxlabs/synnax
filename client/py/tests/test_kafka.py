@@ -51,13 +51,14 @@ class TestKafkaClusterClient:
         self, client: sy.Synnax, kafka_cluster: sy.kafka.cluster.Cluster
     ) -> None:
         """Should rename a cluster with a set action."""
+        name = random_name()
         client.kafka.clusters.dispatch(
             kafka_cluster.key,
             sy.kafka.cluster.set(
-                sy.kafka.cluster.SetPayload(path=["name"], value="Renamed")
+                sy.kafka.cluster.SetPayload(path=["name"], value=name)
             ),
         )
-        assert client.kafka.clusters.retrieve(kafka_cluster.key).name == "Renamed"
+        assert client.kafka.clusters.retrieve(kafka_cluster.key).name == name
 
     def test_delete(
         self, client: sy.Synnax, kafka_cluster: sy.kafka.cluster.Cluster
@@ -136,12 +137,7 @@ class TestKafkaReadTask:
                 )
             ],
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            name="test-kafka-read-task",
-            type="kafka_read",
-            config=task.config.model_dump(exclude_none=True),
-        )
+        created = task_targets.create(task, "test-kafka-read-task")
         parsed = sy.kafka.ReadTask(created)
         assert parsed.config.data_saving_disabled is True
         assert parsed.config.start_offset == "earliest"
@@ -186,12 +182,7 @@ class TestKafkaWriteTask:
                 )
             ],
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            name="test-kafka-write-task",
-            type="kafka_write",
-            config=task.config.model_dump(exclude_none=True),
-        )
+        created = task_targets.create(task, "test-kafka-write-task")
         assert sy.kafka.WriteTask(created).config.targets == task.config.targets
 
 

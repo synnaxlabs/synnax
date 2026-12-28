@@ -26,8 +26,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -68,15 +70,14 @@ var _ = Describe("storage", func() {
 	) {
 		kvFS, tsFS := vfs.NewMem(), xfs.NewMem()
 		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname: "data",
-			Version: "0.0.0",
-			KVFS:    kvFS,
-			TSFS:    tsFS,
+			Dirname:     "data",
+			Version:     "0.0.0",
+			KVFS:        kvFS,
+			TSFS:        tsFS,
+			LogFileSize: LogFileSize,
 		}))
 		StartRun(l.Run)
-		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
-			Key: 1, IsIndex: true, DataType: telem.TimestampT,
-		})).To(Succeed())
+		write(ctx, l, 1, indexCh.Key)
 		Expect(kvFS.Stat(path.Join("data", "LOCK"))).Error().ToNot(HaveOccurred())
 		Expect(MustSucceed(kvFS.List(path.Join("data", "kv")))).ToNot(BeEmpty())
 		Expect(tsFS.Exists(path.Join("data", "cesium", "1"))).To(BeTrue())
@@ -94,10 +95,11 @@ var _ = Describe("storage", func() {
 		open := func(fs *fault.FS) *storage.Layer {
 			GinkgoHelper()
 			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-				Dirname: path.Join("parent", "data"),
-				Version: "0.0.0",
-				KVFS:    pebblefs.New(fs),
-				TSFS:    fs,
+				Dirname:     path.Join("parent", "data"),
+				Version:     "0.0.0",
+				KVFS:        pebblefs.New(fs),
+				TSFS:        fs,
+				LogFileSize: LogFileSize,
 			}))
 			StartRun(l.Run)
 			return l
@@ -130,11 +132,10 @@ var _ = Describe("storage", func() {
 			KVFS:         vfs.NewMem(),
 			TSFS:         tsFS,
 			ErrorHandler: func(err error) { errs <- err },
+			LogFileSize:  LogFileSize,
 		}))
 		StartRun(l.Run)
-		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
-			Key: 1, IsIndex: true, DataType: telem.TimestampT,
-		})).To(Succeed())
+		write(ctx, l, 1, indexCh.Key)
 		tsFS.SetOptions(WithFailRemove())
 		Expect(l.TS.Delete([]cesium.ChannelKey{1})).To(Succeed())
 		Eventually(errs).Should(Receive(SatisfyAll(
@@ -151,26 +152,25 @@ var _ = Describe("storage", func() {
 		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 		cleared := make(chan error, 10)
 		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname:           "data",
-			Version:           "0.0.0",
-			KVFS:              vfs.NewMem(),
-			TSFS:              xfs.NewMem(),
-			Clock:             clock,
-			Random:            rand.NewPCG(1, 2),
-			PointerLogEnabled: new(true),
-			LogFileSize:       8 << 20,
-			ClearHandler:      func(marker error) { cleared <- marker },
+			Dirname:      "data",
+			Version:      "0.0.0",
+			KVFS:         vfs.NewMem(),
+			TSFS:         xfs.NewMem(),
+			Clock:        clock,
+			Random:       rand.NewPCG(1, 2),
+			LogFileSize:  8 << 20,
+			ClearHandler: func(marker error) { cleared <- marker },
 		}))
 		StartRun(l.Run)
 		Expect(cleared).ToNot(Receive())
-		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
-			Key: 1, IsIndex: true, DataType: telem.TimestampT,
-		})).To(Succeed())
 		// A log switches only when it holds an entry.
 		w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{1},
-			Clock:    1,
-			Start:    10 * telem.SecondTS,
+			Types: testutil.Types(
+				testutil.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
+			),
+			Clock: 1,
+			Start: 10 * telem.SecondTS,
 		}))
 		MustSucceed2(w.Write(ctx, telem.UnaryFrame(
 			cesium.ChannelKey(1),
@@ -197,6 +197,7 @@ var _ = Describe("storage", func() {
 			Version:         "0.0.0",
 			KVFS:            vfs.NewMem(),
 			TSFS:            syncFailFS{FS: xfs.NewMem(), dir: "data"},
+			LogFileSize:     LogFileSize,
 		}))
 		entries := logs.FilterMessage("failed to sync storage directory").All()
 		Expect(entries).To(HaveLen(1))
@@ -233,13 +234,12 @@ var _ = Describe("storage", func() {
 	) {
 		tsFS := xfs.NewMem()
 		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname:           "data",
-			Version:           "0.0.0",
-			KVFS:              vfs.NewMem(),
-			TSFS:              tsFS,
-			Random:            rand.NewPCG(1, 2),
-			PointerLogEnabled: new(true),
-			LogFileSize:       8 << 20,
+			Dirname:     "data",
+			Version:     "0.0.0",
+			KVFS:        vfs.NewMem(),
+			TSFS:        tsFS,
+			Random:      rand.NewPCG(1, 2),
+			LogFileSize: 8 << 20,
 		}))
 		StartRun(l.Run)()
 		Expect(tsFS.Exists(
@@ -251,13 +251,12 @@ var _ = Describe("storage", func() {
 		func(ctx SpecContext) {
 			tsFS := xfs.NewMem()
 			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-				Dirname:           "data",
-				Version:           "0.0.0",
-				KVFS:              vfs.NewMem(),
-				TSFS:              tsFS,
-				Random:            rand.NewPCG(1, 2),
-				PointerLogEnabled: new(true),
-				LogFileSize:       8 << 20,
+				Dirname:     "data",
+				Version:     "0.0.0",
+				KVFS:        vfs.NewMem(),
+				TSFS:        tsFS,
+				Random:      rand.NewPCG(1, 2),
+				LogFileSize: 8 << 20,
 			}))
 			StartRun(l.Run)()
 			info := MustSucceed(tsFS.Stat(
@@ -266,16 +265,52 @@ var _ = Describe("storage", func() {
 			Expect(info.Size()).To(Equal(int64(8 << 20)))
 		})
 
+	DescribeTable("Should use small log files in memory",
+		func(ctx SpecContext, reserve telem.Size, expected int64) {
+			tsFS := xfs.NewMem()
+			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+				InMemory:         new(true),
+				TSFS:             tsFS,
+				LogDeleteReserve: reserve,
+			}))
+			StartRun(l.Run)
+			info := MustSucceed(tsFS.Stat("cesium/0000000000000001.log"))
+			Expect(info.Size()).To(Equal(expected))
+		},
+		Entry("with the default delete reserve", telem.Size(0), int64(8<<20)),
+		Entry("with a small delete reserve", telem.Size(64<<10), int64(8<<20)),
+		Entry("with a large delete reserve", telem.Size(2<<20), int64(16<<20)),
+	)
+
+	It("Should keep a small WAL in memory", func(ctx SpecContext) {
+		kvFS := vfs.NewMem()
+		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+			InMemory: new(true),
+			KVFS:     kvFS,
+		}))
+		StartRun(l.Run)
+		value := make([]byte, 1<<20)
+		for range 256 {
+			Expect(l.KV.Set(ctx, []byte("heartbeat"), value)).To(Succeed())
+		}
+		var wal int64
+		for _, name := range MustSucceed(kvFS.List("kv")) {
+			if path.Ext(name) == ".log" {
+				wal += MustSucceed(kvFS.Stat(path.Join("kv", name))).Size()
+			}
+		}
+		Expect(wal).To(BeNumerically("<=", 32<<20))
+	})
+
 	It("Should refuse a log file size below the minimum of the pointer log", func(
 		ctx SpecContext,
 	) {
 		Expect(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname:           "data",
-			Version:           "0.0.0",
-			KVFS:              vfs.NewMem(),
-			TSFS:              xfs.NewMem(),
-			PointerLogEnabled: new(true),
-			LogFileSize:       1 << 20,
+			Dirname:     "data",
+			Version:     "0.0.0",
+			KVFS:        vfs.NewMem(),
+			TSFS:        xfs.NewMem(),
+			LogFileSize: 1 << 20,
 		})).Error().To(MatchError(ContainSubstring("log file size 1048576")))
 	})
 
@@ -283,14 +318,13 @@ var _ = Describe("storage", func() {
 		"of the config", func(ctx SpecContext) {
 		tsFS := xfs.NewMem()
 		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname:           "data",
-			Version:           "0.0.0",
-			KVFS:              vfs.NewMem(),
-			TSFS:              tsFS,
-			Random:            rand.NewPCG(1, 2),
-			PointerLogEnabled: new(true),
-			LogFileSize:       512 << 10,
-			LogDeleteReserve:  64 << 10,
+			Dirname:          "data",
+			Version:          "0.0.0",
+			KVFS:             vfs.NewMem(),
+			TSFS:             tsFS,
+			Random:           rand.NewPCG(1, 2),
+			LogFileSize:      512 << 10,
+			LogDeleteReserve: 64 << 10,
 		}))
 		StartRun(l.Run)()
 		info := MustSucceed(tsFS.Stat(
@@ -302,23 +336,23 @@ var _ = Describe("storage", func() {
 	It("Should refuse a log delete reserve below the minimum of the pointer log",
 		func(ctx SpecContext) {
 			Expect(storage.OpenLayer(ctx, storage.LayerConfig{
-				Dirname:           "data",
-				Version:           "0.0.0",
-				KVFS:              vfs.NewMem(),
-				TSFS:              xfs.NewMem(),
-				PointerLogEnabled: new(true),
-				LogDeleteReserve:  32 << 10,
+				Dirname:          "data",
+				Version:          "0.0.0",
+				KVFS:             vfs.NewMem(),
+				TSFS:             xfs.NewMem(),
+				LogDeleteReserve: 32 << 10,
+				LogFileSize:      LogFileSize,
 			})).Error().To(MatchError(ContainSubstring("log delete reserve 32768")))
 		})
 
 	It("Should refuse a negative part size", func(ctx SpecContext) {
 		Expect(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname:           "data",
-			Version:           "0.0.0",
-			KVFS:              vfs.NewMem(),
-			TSFS:              xfs.NewMem(),
-			PointerLogEnabled: new(true),
-			PartSize:          -1,
+			Dirname:     "data",
+			Version:     "0.0.0",
+			KVFS:        vfs.NewMem(),
+			TSFS:        xfs.NewMem(),
+			PartSize:    -1,
+			LogFileSize: LogFileSize,
 		})).Error().To(MatchError(
 			ContainSubstring("part_size: must be greater than or equal to 0"),
 		))
@@ -333,19 +367,18 @@ var _ = Describe("storage", func() {
 		) ([]cesium.ChannelKey, error) {
 			GinkgoHelper()
 			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-				InMemory:          new(true),
-				PointerLogEnabled: new(true),
-				LogFileSize:       8 << 20,
+				InMemory:    new(true),
+				LogFileSize: 8 << 20,
 			}, cfg))
 			StartRun(l.Run)
-			Expect(l.TS.CreateChannel(
-				ctx,
-				cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
-			)).To(Succeed())
+			l.TS.SetRecordedClocks([]cesium.ChannelKey{1})
 			w, err := l.TS.OpenWriter(ctx, cesium.WriterConfig{
 				Groups: []cesium.Group{{Keys: []cesium.ChannelKey{2}}},
-				Start:  10 * telem.SecondTS,
+				Types: testutil.Types(
+					testutil.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
+					testutil.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
+				),
+				Start: 10 * telem.SecondTS,
 			})
 			if err != nil {
 				return nil, err
@@ -387,26 +420,24 @@ var _ = Describe("storage", func() {
 		"are on", func(ctx SpecContext) {
 		tsFS := xfs.NewMem()
 		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname:           "data",
-			Version:           "0.0.0",
-			KVFS:              vfs.NewMem(),
-			TSFS:              tsFS,
-			Random:            rand.NewPCG(1, 2),
-			PointerLogEnabled: new(true),
-			LogFileSize:       8 << 20,
-			ReadsChecked:      new(true),
+			Dirname:      "data",
+			Version:      "0.0.0",
+			KVFS:         vfs.NewMem(),
+			TSFS:         tsFS,
+			Random:       rand.NewPCG(1, 2),
+			LogFileSize:  8 << 20,
+			ReadsChecked: new(true),
 		}))
 		StartRun(l.Run)
 		keys := []cesium.ChannelKey{1, 2}
-		Expect(l.TS.CreateChannel(
-			ctx,
-			cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
-		)).To(Succeed())
 		w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
-			Clock:    1,
-			Start:    10 * telem.SecondTS,
+			Types: testutil.Types(
+				testutil.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
+			),
+			Clock: 1,
+			Start: 10 * telem.SecondTS,
 		}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(10, 11, 12),
@@ -500,8 +531,9 @@ var _ = Describe("storage", func() {
 			// fire while files are still open and fail RemoveAll on Windows.
 			DeferCleanup(func() { Expect(os.RemoveAll(tempDir)).To(Succeed()) })
 			cfg = storage.LayerConfig{
-				Dirname: filepath.Join(tempDir, "storage"),
-				Version: "0.0.0",
+				Dirname:     filepath.Join(tempDir, "storage"),
+				Version:     "0.0.0",
+				LogFileSize: LogFileSize,
 			}
 		})
 		Describe("Acquiring a lock", func() {
@@ -597,8 +629,6 @@ var _ = Describe("storage", func() {
 			iCfg := storage.LayerConfig{
 				Perm:                 xfs.UserRWX,
 				InMemory:             new(false),
-				KVEngine:             storage.KVEnginePebble,
-				TSEngine:             storage.TSEngineCesium,
 				UpdateBackupDisabled: new(false),
 			}
 			iCfg.Dirname = "foo"
@@ -625,13 +655,6 @@ var _ = Describe("storage", func() {
 					return cfg
 				},
 				"",
-			),
-			Entry("Invalid key-value engine",
-				func(cfg storage.LayerConfig) storage.LayerConfig {
-					cfg.KVEngine = 12
-					return cfg
-				},
-				"key-value engine",
 			),
 			Entry("Negative Gorp wait warning",
 				func(cfg storage.LayerConfig) storage.LayerConfig {

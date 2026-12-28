@@ -22,13 +22,9 @@ import (
 	"github.com/synnaxlabs/cesium"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
-
-// rewriteFast is a rate at which a rewrite of a few segments never waits.
-const rewriteFast telem.Size = 1 << 55
 
 type rewriteImage struct {
 	strict, lossy *fault.FS
@@ -172,7 +168,7 @@ func (im *rewriteImages) check(
 				disk:   disk,
 				fs:     disk,
 				clock:  timetestutil.NewClock(time.Unix(1_000_000, 0)),
-				rate:   rewriteFast,
+				rate:   unpaced,
 				nudges: 100,
 			}
 			r.open(ctx)
@@ -200,15 +196,9 @@ var _ = Describe("Check: a crash at each disk call of a rewrite", func() {
 			disk:  disk,
 			fs:    &rewriteFS{FS: disk, im: im},
 			clock: timetestutil.NewClock(time.Unix(1_000_000, 0)),
-			rate:  rewriteFast,
+			rate:  unpaced,
 		}
 		w.open(ctx)
-		Expect(w.db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: waitIndex, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: waitData, Index: waitIndex, DataType: telem.Float64T},
-			cesium.Channel{Key: waitNudge, IsIndex: true, DataType: telem.TimestampT},
-		)).To(Succeed())
 		all := []int{0, 1, 2}
 		w.write(ctx, all...)
 		w.switchHead(ctx)

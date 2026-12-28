@@ -74,11 +74,3 @@ func ResourceID(key Key) resource.ID {
 func ResourceIDs(keys []Key) []resource.ID {
 	return lo.Map(keys, func(k Key, _ int) resource.ID { return ResourceID(k) })
 }
-
-// ResourceIDsFromCertificates returns the resource IDs of the given certificates.
-func ResourceIDsFromCertificates(certs []Certificate) []resource.ID {
-	return lo.Map(
-		certs,
-		func(c Certificate, _ int) resource.ID { return c.ResourceID() },
-	)
-}

@@ -296,6 +296,16 @@ class TestSeries:
         assert list(j) == ["a", "b"]
         assert j.alignment == 3
 
+    def test_astype_between_bytes_and_video(self) -> None:
+        """Should convert between bytes and video with the same samples"""
+        samples = [b"\x01\x01\x67", b""]
+        video = telem.Series(samples).astype(telem.DataType.VIDEO)
+        assert video.data_type == telem.DataType.VIDEO
+        assert list(video) == samples
+        back = video.astype(telem.DataType.BYTES)
+        assert back.data_type == telem.DataType.BYTES
+        assert list(back) == samples
+
     @pytest.mark.parametrize(
         ("source", "target"),
         [

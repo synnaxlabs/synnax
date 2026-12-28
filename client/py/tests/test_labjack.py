@@ -60,7 +60,6 @@ class TestLabJackReadTask:
                             "port": "AIN0",
                             "channel": 1234,
                             "range": 10.0,
-                            "scale": {"type": "none"},
                         },
                     ],
                 },
@@ -85,7 +84,6 @@ class TestLabJackReadTask:
                             "cjc_slope": 1.0,
                             "cjc_offset": 0.0,
                             "units": "C",
-                            "scale": {"type": "none"},
                         },
                     ],
                 },
@@ -125,7 +123,6 @@ class TestLabJackReadTask:
                             "port": "AIN0",
                             "channel": 1000,
                             "range": 10.0,
-                            "scale": {"type": "none"},
                         },
                         {
                             "type": "analog",
@@ -134,7 +131,6 @@ class TestLabJackReadTask:
                             "port": "AIN1",
                             "channel": 2000,
                             "range": 1.0,
-                            "scale": {"type": "none"},
                         },
                         {
                             "type": "digital",
@@ -164,7 +160,6 @@ class TestLabJackReadTask:
                     port="AIN0",
                     channel=1234,
                     range=10.0,
-                    scale=sy.labjack.NoneScale(type="none"),
                 )
             ],
         )
@@ -196,7 +191,6 @@ class TestLabJackReadTask:
                 cjc_slope=1.0,
                 cjc_offset=0.0,
                 units="C",
-                scale=sy.labjack.NoneScale(type="none"),
             )
 
         # Invalid thermocouple type
@@ -211,7 +205,6 @@ class TestLabJackReadTask:
                 cjc_slope=1.0,
                 cjc_offset=0.0,
                 units="C",
-                scale=sy.labjack.NoneScale(type="none"),
             )
 
     def test_create_and_retrieve_read_task(
@@ -232,7 +225,6 @@ class TestLabJackReadTask:
                     port="AIN0",
                     channel=1234,
                     range=10.0,
-                    scale=sy.labjack.NoneScale(type="none"),
                 ),
                 sy.labjack.DigitalReadChannel(
                     type="digital",
@@ -242,13 +234,7 @@ class TestLabJackReadTask:
                 ),
             ],
         )
-        task_targets.attach(task.config)
-        created_task = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-labjack-read-task",
-            type="labjack_read",
-            config=task.config,
-        )
+        created_task = task_targets.create(task, "test-labjack-read-task")
         sy.labjack.ReadTask(created_task)
 
 
@@ -424,13 +410,7 @@ class TestLabJackWriteTask:
             ],
         )
 
-        task_targets.attach(original_task.config)
-        created_task = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-round-trip",
-            type="labjack_write",
-            config=original_task.config,
-        )
+        created_task = task_targets.create(original_task, "test-round-trip")
 
         retrieved_task = sy.labjack.WriteTask(created_task)
         assert retrieved_task.config.device == original_task.config.device

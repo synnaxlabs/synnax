@@ -76,6 +76,8 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	Status *status.Service
 	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// CollectionInterval sets the interval at which metrics will be collected from the
 	// host machine.
@@ -163,56 +165,19 @@ const channelBufferSize = 10
 const folderName = "Metrics"
 
 // openFolder returns the top-level channel folder named folderName, and creates it when
-// there is none. A top-level channel that holds the name yields first (yieldName).
+// there is none. Each channel and folder that refuses the name yields first
+// (channel.Writer.Vacate).
 func openFolder(ctx context.Context, cfg ServiceConfig) (group.Group, error) {
 	g, err := cfg.Group.CreateOrRetrieve(ctx, folderName, resource.TypeChannel)
 	if _, clash := errors.AsType[gorp.UniqueError](err); !clash {
 		return g, err
 	}
-	if err := yieldName(ctx, cfg); err != nil {
+	if err := cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return cfg.Channel.NewWriter(tx).Vacate(ctx, folderName, "its metrics folder")
+	}); err != nil {
 		return group.Group{}, err
 	}
 	return cfg.Group.CreateOrRetrieve(ctx, folderName, resource.TypeChannel)
-}
-
-// yieldName renames the top-level channel named folderName to the first free name of
-// the form Metrics_2, and writes a warning status that names the new name.
-func yieldName(ctx context.Context, cfg ServiceConfig) error {
-	return cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		var ch channel.Channel
-		if err := cfg.Channel.NewRetrieve().
-			Where(channel.MatchPaths(folderName)).
-			Entry(&ch).
-			Exec(ctx, tx); err != nil {
-			return err
-		}
-		w := cfg.Channel.NewWriter(tx)
-		for n := 2; ; n++ {
-			name := fmt.Sprintf("%s_%d", folderName, n)
-			err := w.Rename(ctx, ch.Key(), name, false)
-			if _, clash := errors.AsType[gorp.UniqueError](err); clash {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			s := status.Status[any]{
-				Name:    name,
-				Variant: status.VariantWarning,
-				Message: "Renamed channel",
-				Description: fmt.Sprintf(
-					"The Core renamed channel %q to %q, because its metrics folder "+
-						"keeps the top-level name %q. Update each reference to the "+
-						"old name.",
-					folderName,
-					name,
-					folderName,
-				),
-				Time: telem.Now(),
-			}
-			return cfg.Status.NewWriter(tx).Set(ctx, &s)
-		}
-	})
 }
 
 // OpenService opens a new metric.Service using the provided configuration. See the
@@ -276,46 +241,23 @@ func (s *Service) reportLimit(ctx context.Context, limitErr error) error {
 	})
 }
 
-// createChannels finds or creates the index and metric channels. It returns the metrics
-// bound to their stored channels.
+// createChannels finds or creates the metric channels, and returns the metrics bound to
+// their stored channels.
 func (s *Service) createChannels(
 	ctx context.Context,
 	namePrefix string,
 ) ([]metric, []channel.Channel, error) {
-	idx := channel.Channel{
-		Name:     namePrefix + "time",
-		DataType: telem.TimestampT,
-		IsIndex:  true,
-		Group:    &s.group.Key,
-	}
-	var (
-		metrics         []metric
-		metricsChannels []channel.Channel
-	)
+	metrics := s.createMetrics(namePrefix)
+	chs := lo.Map(metrics, func(m metric, _ int) channel.Channel { return m.ch })
 	if err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		chWriter := s.cfg.Channel.NewWriter(tx)
-		if err := chWriter.Create(
-			ctx,
-			&idx,
-			channel.RetrieveIfNameExists(),
-		); err != nil {
-			return err
-		}
-		metrics = s.createMetrics(namePrefix, idx.LocalKey)
-		metricsChannels = lo.Map(metrics, func(m metric, _ int) channel.Channel {
-			return m.ch
-		})
-		if err := s.findOrCreate(ctx, tx, metricsChannels); err != nil {
-			return err
-		}
-		for i, ch := range metricsChannels {
-			metrics[i].ch = ch
-		}
-		return nil
+		return s.findOrCreate(ctx, tx, chs)
 	}); err != nil {
 		return nil, nil, err
 	}
-	return metrics, metricsChannels, nil
+	for i, ch := range chs {
+		metrics[i].ch = ch
+	}
+	return metrics, chs, nil
 }
 
 // createCalculatedChannels finds or creates the calculated metrics. A calculated metric
@@ -460,7 +402,7 @@ func (s *Service) openWriter(
 				Name: fmt.Sprintf("Node %v Metrics Writer", s.cfg.HostKey),
 			},
 			Keys:                     channel.KeysFromChannels(s.channels),
-			AutoIndex:                new(true),
+			ArrivalTimed:             new(true),
 			AutoIndexPersistInterval: telem.Second * 30,
 		},
 	)

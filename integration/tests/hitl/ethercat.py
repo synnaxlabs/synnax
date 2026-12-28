@@ -17,18 +17,14 @@ Position | Slave
 4 to 7   | IOLITEr 32xDO BUS1
 """
 
+import re
+
 from pydantic import JsonValue
 
 import synnax as sy
 from framework.test_case import TestCase
-from framework.utils import hold
-from tests.driver.task import (
-    ReadTaskCase,
-    WriteTaskCase,
-    create_channel,
-    create_index,
-    delete_channels,
-)
+from framework.utils import create_channel, hold
+from tests.driver.task import ReadTaskCase, WriteTaskCase, delete_channels
 
 SLAVES = [
     "IOLITE GATE LATCH v2.00 BUS1",
@@ -60,6 +56,9 @@ STG_DC: dict[str, JsonValue] = {
 
 FAULT: str | None = None
 """Why every EtherCAT test skips, or None when the rig is wired right."""
+
+_NUMBER = re.compile(r" \(\d+\)$")
+"""The number that the Core adds to a device name that is taken."""
 
 _SCAN_TIMEOUT = 30 * sy.TimeSpan.SECOND
 START_TIMEOUT = sy.TimeSpan.MINUTE
@@ -119,7 +118,8 @@ def wait_for_slaves(
     timeout: sy.CrudeTimeSpan = _SCAN_TIMEOUT,
 ) -> dict[int, sy.ethercat.slave.Slave]:
     """Returns the slaves on the bus of a master of a rack by position, once its Driver
-    reports the slave of each name in names present at its position.
+    reports the slave of each name in names present at its position. A slave whose name
+    was taken has a number after it, which does not count.
 
     :raises TimeoutError: If the Driver does not report the slaves within timeout.
     """
@@ -139,7 +139,7 @@ def wait_for_slaves(
                 and (status := slaves[key].status) is not None
                 and status.variant == "success"
             }
-            present = {p: found[p].name for p in names if p in found}
+            present = {p: _NUMBER.sub("", found[p].name) for p in names if p in found}
             if present == names:
                 return found
         return None
@@ -169,7 +169,6 @@ def create_read_task(
     """Returns a task that reads u1 to u4 of the first 6xSTG into `hitl_ethercat_u1`
     to `hitl_ethercat_u4`, and the cycle counter of each 6xSTG into
     `hitl_ethercat_bufcounter_<position>`."""
-    idx = create_index(client, "hitl_ethercat_time")
     entries = [(stgs[0], f"u{i}", f"u{i}") for i in range(1, 5)] + [
         (stg, "BufCounter", f"bufcounter_{position(client, stg)}") for stg in stgs
     ]
@@ -187,8 +186,7 @@ def create_read_task(
                     client,
                     name=f"hitl_ethercat_{channel_name}",
                     data_type=data_type,
-                    index=idx.key,
-                ),
+                ).key,
             )
         )
     return sy.ethercat.ReadTask(
@@ -210,8 +208,6 @@ def create_write_task(
 ) -> sy.ethercat.WriteTask:
     """Returns a task that writes LED 1 and LED 2 of a 32xDO from
     `hitl_ethercat_do_cmd_<n>`, and reports them on `hitl_ethercat_do_state_<n>`."""
-    cmd_idx = create_index(client, "hitl_ethercat_do_cmd_time")
-    state_idx = create_index(client, "hitl_ethercat_do_state_time")
     channels: list[sy.ethercat.WriteChannel] = []
     for i in (1, 2):
         entry = sy.ethercat.find_entry(do, f"LED {i}", direction="output")
@@ -226,14 +222,12 @@ def create_write_task(
                     client,
                     name=f"hitl_ethercat_do_cmd_{i}",
                     data_type=data_type,
-                    index=cmd_idx.key,
-                ),
+                ).key,
                 state_channel=create_channel(
                     client,
                     name=f"hitl_ethercat_do_state_{i}",
                     data_type=data_type,
-                    index=state_idx.key,
-                ),
+                ).key,
             )
         )
     return sy.ethercat.WriteTask(name=name, state_rate=state_rate, channels=channels)

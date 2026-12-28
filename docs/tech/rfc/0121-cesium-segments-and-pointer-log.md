@@ -80,11 +80,10 @@ names another one or a tag.
    `Sync` keeps its writer and stream running (§4.2), and a write that cannot store
    fails as on `main` (§5.4). A bad data block fails its read. Cesium's one refusal to
    open is the identity check (§9.0), whose two ways on keep different data. From RFC
-   0120 Phase 50, a clock that has a channel record must never take a write, since the
-   write would put stamps in a user's channel. The Core then starts with an error status
-   that names the channel, the framer refuses writes to that channel, and continuation
-   never picks its key, since the Core names such keys to Cesium before any writer opens
-   (§5.8).
+   0120 Phase 50, a clock that has a channel record never takes the stamps of new data,
+   since they would show in a user's channel. The Core names such keys to Cesium before
+   any writer opens, so continuation never picks one (§5.8), and a write to that channel
+   stores data on a clock of its own.
 
 ## 4 The seam with the Core
 
@@ -175,12 +174,12 @@ Cesium's lifecycle is two calls: `Delete` and `Keys`. All delete policy is the C
    that `Keys` returns, the keys of other leases included (RFC 0120 §4.0). So a key that
    `Keys` returns is never given to a new channel after an undo or a lost metadata tail.
    A key with a record, a clock, and a key whose intent is live are accounted for. From
-   RFC 0120 Phase 50, a clock that has a record takes the open rule of principle 5 (RFC
-   0120 §4.10), and the channel service deletes each entry of the retired index table
-   whose key `Keys` no longer lists, so an entry ends with its clock after a delete, a
-   `synnax purge`, or a range delete. An entry holds no data, so this is no delete on
-   absence. Any other key with data is kept: the Core raises a warning status whose
-   description names the keys and their bytes and says: restore the records from a
+   RFC 0120 Phase 50, a clock that has a record takes no stamps of new data (principle
+   5, RFC 0120 §4.10), and the channel service deletes each entry of the retired index
+   table whose key `Keys` no longer lists, so an entry ends with its clock after a
+   delete, a `synnax purge`, or a range delete. An entry holds no data, so this is no
+   delete on absence. Any other key with data is kept: the Core raises a warning status
+   whose description names the keys and their bytes and says: restore the records from a
    backup to keep the data, or stop the Core and run `synnax purge <keys>` to remove it.
    A missing record can come from a restored backup or lost metadata, never only from a
    delete, so the Core deletes a key only from a note, never on absence. No writer or
@@ -277,28 +276,34 @@ between two truncations. The old binary warns about the unknown root file and ig
 log; `Delete` returns at its log sync. Its body is the key, then zero. The Drop record
 clears the intent of its key. A head holds every live intent in section 9, so an intent
 outlives a switch. The conversion carries the records of `delete-intents` into section 9
-of the first head.
+of the first head. The files of a key go after its Drop, so a crash between the two
+leaves a directory that no intent names. When that directory holds an entry other than a
+segment, check, undone, or channel file, such as a file of the old layout, the removal
+first writes the empty file `0000000000000000.dropped` in it and syncs both, then logs
+the Drop. An open removes each directory with that file and no segment. The removal
+takes the file last, after a sync of the other removals. An undo renames the file as it
+does each file of the new layout.
 
 ### 4.2 The Cesium API
 
-| Call                                                                  | Status                                                                                                                                                                   | Contract                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Open`, `DB.Run`                                                      | Kept                                                                                                                                                                     | `Open` takes the database identity that the Core holds (`WithIdentity`, NEW) and a function that stores a new one (`WithIdentityStore`, NEW; §9.0), and runs recovery or the conversion; options inject the file system, clock, random source, the executor of owner steps and syncs, and a handler of errors that no call returns (§7), and set `WithReadsChecked` (`cesium/options.go:201`) and `WithVersion0Rewritable` (NEW), both false by default. `Run` runs the owners of §7 until its context ends                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `DB.Identity`                                                         | NEW                                                                                                                                                                      | Returns the database identity, whether this open converted the old layout, each file that the conversion left unread or emptied, with its time range, and each channel directory that it skipped, with the reason, for the Core's statuses (§9). The Core stored it in the metadata store before the conversion wrote head 1 (§9.0)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `DB.OpenWriter`                                                       | Changed                                                                                                                                                                  | From RFC 0120 Phase 25 (one clock key before it), takes the groups (`Group`, NEW: its keys; the key whose stored stamps time them, or zero; and `Index`, until RFC 0120 Phase 50 the index key that is the group's clock, or zero), the type of each key, `Adaptive` (NEW: the one group may arrive in part, and a key that pauses often moves to a clock of its own), a start, `Bounded` (the claim grows with commits, as in `cesium/internal/unary/writer.go:129-134`), and `Unstored` (`cesium/writer_open.go:62-73`, for a stream-only write of a stored channel: it checks, stamps, and commits as any writer, takes no claim, writes no bytes, and streams with a number from 2^31 up that steps once per session, §5.7). Picks the clock of each group (§5.8), which `Writer.Clocks` (NEW) returns in the order of the groups. Refuses an overlap (§5.8)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `Writer.Write`, `Writer.Commit`                                       | Changed                                                                                                                                                                  | `Write` appends with no sync and returns the frame with alignments set. `Commit` makes the written samples visible and returns the end stamp. Both take the skip predicate of Phase 5 (§12); in test builds, a call into Cesium from inside it panics (`x/go/invariants`). `Commit` never syncs (§5.4). The framer persists a session as `main` does (`core/pkg/distribution/framer/writer/session.go:370-384`): it calls `Sync` after each commit with auto commit off, and after each auto commit with an auto persist interval of -1 (`writer.AlwaysIndexPersistOnAutoCommit`), and its background `Sync` covers the other auto commits on their interval (below). It answers such a commit only after the `Sync`, so the drainer, which commits with auto commit off, moves its offset only over durable samples, and the Kafka read task, which persists each auto commit, keeps RFC 0079's rule that an ack means the samples are on disk; a spec fills the disk during a drain A writer of data against stored stamps keeps the samples that it writes before the clock stamps its start, and stores them once those stamps are stored (§5.4). When the bytes that it keeps would pass the entry limit, `Write` refuses the frame with `ErrSamplesDropped` and the count of the refused samples of each key, and keeps the samples that it already held.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `Writer.Sync`, `Writer.Close`                                         | `Sync` on `main` (`cesium/writer.go:81`), `Close` changed                                                                                                                | `Sync` makes every commit of the writer durable and returns when the log is durable through its entries. It is safe beside `Write` and `Commit`: under a short lock it moves the writer's entry to the end of its pending list (NEW) and waits with no lock, so a `Commit` during the wait goes into a new entry. It syncs the segments that the list names, then queues the list to the log owner in order. An entry stays in the list, reachable under the lock, until it is queued (§5.4). `Close` does the same and releases the claims and its segments after its last entry is acked. It also syncs each segment that it wrote since its last sync, past the committed length too, so after a clean close no byte past a durable end is dirty. While the log is failing (§6), it takes §5.4 step 4 for its unacked entries, as every writer does, returns the error, and releases its claims and its segments; step 4 has sealed each segment that those entries name, so no writer takes one over On a writer of data against stored stamps, `Close` returns `ErrSamplesDropped`, with the count of each channel, for the samples that a commit asked to store and that no stored stamp times by then. It never drops them in silence.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `Writer.EndStretch`                                                   | NEW, replaces `EndDomain`                                                                                                                                                | Takes no keys. Commits, then ends the stretch of each of the writer's clocks (RFC 0095 §4.2)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `DB.Handoff`                                                          | On `main` (`cesium/writer_handoff.go:32`) as the hand of one writer of a clock to its next holder; the move of keys between writers below arrives with RFC 0120 Phase 25 | Pointer log only; on the old layout it fails. Moves keys from one writer to another as one event. The writer that loses a key commits its samples of the key first, then the claim moves, so no sample waits across the move. A same-clock handoff moves every open segment of the loser on that clock, the left segments of a pause move included, with every key of the loser on that clock, to the gainer in one step, and the gainer's predicate skips the keys that its session lacks (§12), so records and segments move together (invariant 6). Under the locks of both writers, taken in order of writer identity, the gainer takes the loser's records of that clock that are not yet queued, from the pending list and then the entry, in order. They go to the end of the gainer's pending list, ahead of its current entry, as a run of entries cut at the 4 MiB limit (§5.4, invariant 8). Records that the loser already queued are ahead of them in the log owner's queue. So the log keeps commit order, no sync waits, and the moved records become durable with the gainer's entries. The loser's `Sync` and `Close` then no longer cover them, so the framer keeps the sync acks of the old holder true: while moved records of the old holder are not durable, the next `Sync` of its session syncs the gainer's writer once, which the pending list lets run beside the gainer's writes. A failure of their segments sends its status to both sessions. On another clock the key continues the segment that the gainer's open made ready for it (§5.8), and the loser keeps its own segment of the key until its `Close` (§5.4, invariant 6). A handoff starts a new stretch. A key that stays, which is a key on another clock, keeps its uncommitted samples for the next commit. A start in stored data is refused, as at an open. The old holder's commit does no I/O, but it can fail. A failed commit breaks the old holder's writer, so its session fails on every clock and its client opens a new writer. The keys still move, and the new holder goes on (D-931). A later `Sync` that fails takes back every sample it covered, the old holder's included, as any visible sample that no `Sync` covered is lost (§5.4), returns the error to the session that called it, and raises one Core status through the error handler of §7 that names the channels and the time range. Each other session whose commits it covered gets the error at its next commit, sync, or close, as on `main` The loser's `Close` counts in the same error the samples of a moved key that had no stamp at the move. |
-| `DB.SetRecordedClocks`                                                | NEW                                                                                                                                                                      | From RFC 0120 Phase 50. Takes the clocks that have a channel record, which continuation and pause moves never pick (§5.8). The Core calls it after its start check and before any writer opens                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `DB.Types`                                                            | NEW                                                                                                                                                                      | Takes a key and a time range, and returns the types of the key's segments in it, from the pointer sets with no data read. Sift widens a flow's type from it (RFC 0120 §4.6)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `DB.OpenIterator`, `DB.Read`                                          | Kept                                                                                                                                                                     | One series per pointer, in time order, with its stored type, clock key, and alignment. A series runs from its pointer's first stamp to its last stamp plus 1 ns, so the left part of a series that a delete cuts ends 1 ns after its last kept stamp. `cesium.Iterator` is the one iterator: the stream iterator left Cesium in #8058, and the framer builds its stream stage over `cesium.Iterator`. Each read step loads every key of the read on one clock, and that clock, from one state step. A cursor never offers a range outside its current load                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `DB.DeleteTimeRange`                                                  | Kept                                                                                                                                                                     | §5.6                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `DB.Delete`, `DB.Keys`, `DB.Clocks`                                   | `Delete` and `Keys` on `main` (`cesium/delete.go:96`, `cesium/channel.go:435`), `Clocks` NEW                                                                             | §4.1. `DB.Clocks` arrives with RFC 0120 Phase 27                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `cesium.Repair`                                                       | NEW                                                                                                                                                                      | `Repair(ctx, dir, confirm, opts...)` runs §6.0 on a closed database: it builds the report of step 4, calls `confirm` with it, and writes only when `confirm` returns true                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `DB.OnHistoryChange`                                                  | Kept (`cesium/history.go:32`)                                                                                                                                            | Reports a time range for a commit before the newest stored stamp of its key (a backfill), for a delete, and for each take-back of §5.4 step 4 that removes visible samples, after a failed sync, a refused entry, or a failing log. Compaction and progression encoding change no sample and report nothing. Cesium calls the handlers only after it releases its own locks, and a live commit that is not a backfill does no extra work                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `DB.Write`, `DB.WriteSeries`                                          | Gone                                                                                                                                                                     | Gone from `main`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Relay, streamer, stream writer, control, virtual channels, meta files | Gone                                                                                                                                                                     | The relay, the streamer, and the stream writer left Cesium in #8654, control in #8879, and virtual channels in #9081. `cesium/internal/meta` goes. The framer runs sessions, the relay, virtual channels, and control                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Call                                                                  | Status                                                                                                                                                                         | Contract                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Open`, `DB.Run`                                                      | Kept                                                                                                                                                                           | `Open` takes the database identity that the Core holds (`WithIdentity`, NEW) and a function that stores a new one (`WithIdentityStore`, NEW; §9.0), and runs recovery or the conversion; options inject the file system, clock, random source, the executor of owner steps and syncs, and a handler of errors that no call returns (§7), and set `WithReadsChecked` (`cesium/options.go:201`) and `WithVersion0Rewritable` (NEW), both false by default. `Run` runs the owners of §7 until its context ends                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `DB.Identity`                                                         | NEW                                                                                                                                                                            | Returns the database identity, whether this open converted the old layout, each file that the conversion left unread or emptied, with its time range, and each channel directory that it skipped, with the reason, for the Core's statuses (§9). The Core stored it in the metadata store before the conversion wrote head 1 (§9.0)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `DB.OpenWriter`                                                       | Changed                                                                                                                                                                        | From RFC 0120 Phase 25 (one clock key before it), takes the groups (`Group`, NEW: its keys; the key whose stored stamps time them, or zero; and `Index`, until RFC 0120 Phase 50 the index key that is the group's clock, or zero), the type of each key, `Adaptive` (NEW: the one group may arrive in part, and a key that pauses often moves to a clock of its own), a start, `Bounded` (the claim grows with commits, as in `cesium/internal/unary/writer.go:129-134`), and `Unstored` (`cesium/writer_open.go:62-73`, for a stream-only write of a stored channel: it checks, stamps, and commits as any writer, takes no claim, writes no bytes, and streams with a number from 2^31 up that steps once per session, §5.7). Picks the clock of each group (§5.8), which `Writer.Clocks` (NEW) returns in the order of the groups. Refuses an overlap (§5.8)                                                                                                                                                                                                                  |
+| `Writer.Write`, `Writer.Commit`                                       | Changed                                                                                                                                                                        | `Write` appends with no sync and returns the frame with alignments set. `Commit` makes the written samples visible and returns the end stamp. Both take the skip predicate of Phase 5 (§12); in test builds, a call into Cesium from inside it panics (`x/go/invariants`). `Commit` never syncs (§5.4). The framer persists a session as `main` does (`core/pkg/distribution/framer/writer/session.go:370-384`): it calls `Sync` after each commit with auto commit off, and after each auto commit with an auto persist interval of -1 (`writer.AlwaysIndexPersistOnAutoCommit`), and its background `Sync` covers the other auto commits on their interval (below). It answers such a commit only after the `Sync`, so the drainer, which commits with auto commit off, moves its offset only over durable samples, and the Kafka read task, which persists each auto commit, keeps RFC 0079's rule that an ack means the samples are on disk; a spec fills the disk during a drain. A writer of data against stored stamps takes the time of each sample with its write (§5.4) |
+| `Writer.Sync`, `Writer.Close`                                         | `Sync` on `main` (`cesium/writer.go:81`), `Close` changed                                                                                                                      | `Sync` makes every commit of the writer durable and returns when the log is durable through its entries. It is safe beside `Write` and `Commit`: under a short lock it moves the writer's entry to the end of its pending list (NEW) and waits with no lock, so a `Commit` during the wait goes into a new entry. It syncs the segments that the list names, then queues the list to the log owner in order. An entry stays in the list, reachable under the lock, until it is queued (§5.4). `Close` does the same and releases the claims and its segments after its last entry is acked. It also syncs each segment that it wrote since its last sync, past the committed length too, so after a clean close no byte past a durable end is dirty. While the log is failing (§6), it takes §5.4 step 4 for its unacked entries, as every writer does, returns the error, and releases its claims and its segments; step 4 has sealed each segment that those entries name, so no writer takes one over                                                                          |
+| `Writer.EndStretch`                                                   | NEW, replaces `EndDomain`                                                                                                                                                      | Takes no keys. Commits, then ends the stretch of each of the writer's clocks (RFC 0095 §4.2)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `DB.Takeover`                                                         | NEW (`cesium/writer_takeover.go`). It took the place of `DB.Handoff`, the move between two writers of one clock, at RFC 0120 Phase 50, when each writer got a clock of its own | Pointer log only. Moves keys from one writer to another on a second clock, each clock of the first writer as one event. Under the locks of both writers, taken in the order of their opens, the first writer commits its samples of the clock with no skip and syncs them. Then the claims move, so no sample and no record waits across the move. The first writer seals its segment of each moved key, and the next writer starts a new one in its own type (§5.8), after the newest stored sample of the key. A later write of a moved key on the first writer fails until a `DB.Takeover` moves the key back. The call waits for stamps, for a sync in progress, and for a time range delete of a moved key, with both locks free. Stored data can refuse a commit, never a move. When the commit or the sync of the first writer fails, or that writer is closed or bounded, the keys stay, and the error is marked with `ErrTakeoverRefused`: the framer closes that writer, and the next write of the next writer claims the keys (D-931).                                 |
+| `DB.SetRecordedClocks`                                                | NEW                                                                                                                                                                            | From RFC 0120 Phase 50. Takes each stored timestamp channel, and each kept channel that timed others. Continuation and pause moves never pick one as a clock (§5.8). The Core calls it before the start check of §4.1 and before any writer opens, and again after a create or a delete of such a channel                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `DB.Types`                                                            | NEW                                                                                                                                                                            | Takes a key and a time range, and returns the types of the key's segments in it, from the pointer sets with no data read. Sift widens a flow's type from it (RFC 0120 §4.6)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `DB.OpenIterator`, `DB.Read`                                          | Kept                                                                                                                                                                           | One series per pointer, in time order, with its stored type, clock key, and alignment. A series runs from its pointer's first stamp to its last stamp plus 1 ns, so the left part of a series that a delete cuts ends 1 ns after its last kept stamp. `cesium.Iterator` is the one iterator: the stream iterator left Cesium in #8058, and the framer builds its stream stage over `cesium.Iterator`. Each read step loads every key of the read on one clock, and that clock, from one state step. A cursor never offers a range outside its current load                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `DB.DeleteTimeRange`                                                  | Kept                                                                                                                                                                           | §5.6                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `DB.Delete`, `DB.Keys`, `DB.Clocks`                                   | `Delete` and `Keys` on `main` (`cesium/delete.go:96`, `cesium/channel.go:435`), `Clocks` NEW                                                                                   | §4.1. `DB.Clocks` arrives with RFC 0120 Phase 27                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `cesium.Repair`                                                       | NEW                                                                                                                                                                            | `Repair(ctx, dir, confirm, opts...)` runs §6.0 on a closed database: it builds the report of step 4, calls `confirm` with it, and writes only when `confirm` returns true                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `DB.OnHistoryChange`                                                  | Kept (`cesium/history.go:32`)                                                                                                                                                  | Reports a time range for a commit before the newest stored stamp of its key (a backfill), for a delete, and for each take-back of §5.4 step 4 that removes visible samples, after a failed sync, a refused entry, or a failing log. Compaction and progression encoding change no sample and report nothing. Cesium calls the handlers only after it releases its own locks, and a live commit that is not a backfill does no extra work                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `DB.Write`, `DB.WriteSeries`                                          | Gone                                                                                                                                                                           | Gone from `main`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Relay, streamer, stream writer, control, virtual channels, meta files | Gone                                                                                                                                                                           | The relay, the streamer, and the stream writer left Cesium in #8654, control in #8879, and virtual channels in #9081. `cesium/internal/meta` goes. The framer runs sessions, the relay, virtual channels, and control                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 The error `ErrCorrupt` exists inside Cesium (`cesium/internal/place/place.go:23`), and
 `cesium` exports it (NEW). The framer calls `Sync` on the interval of auto commit from a
@@ -307,7 +312,7 @@ background task per writer, so a write and the relay never wait for a sync, and 
 command keeps its name. From RFC 0120 Phase 25 the framer opens one Cesium writer per
 session, over all of its groups. Before it, on the pointer log, it opens one per live
 clock, for the session that holds the clock (§12). On a control handoff, its region
-owner calls `DB.Handoff` as one event (RFC 0120 §4.8).
+owner calls `DB.Takeover` as one event (RFC 0120 §4.8).
 
 ### 4.3 Package boundaries
 
@@ -351,19 +356,19 @@ no channel file: the log writer makes the directory and syncs the root before th
 record of its first segment, and open loads a directory with no channel file as such a
 clock when the state holds at least one segment of its key and each is a clock segment
 of that key. With no segment, the directory is a create or a removal that a crash cut
-short: when it holds only segment, check, and undone files, open removes it as a drop
-does, which keeps each undone file (§9.0). Else open loads the key as torn, so a later
-create can write over it. A channel file that fails its check, or data segments with no
-channel file, still skip the key with a report. Open then skips that key alone: a data
-channel whose clock it skips still reads and deletes, since each segment names its clock
-and the clock's segments hold the stamps. A writer on that clock, and a create of a
-channel on it, are refused. `<g>`, `<p>`, and `<S>` are 16 lowercase hex digits, and
-`<key>` is decimal (`cesium/delete.go:69`). All integers are little-endian. Cesium
-renames no file while it runs, so no rename crosses two directories. `SyncDir` of the
-directory follows each create and each remove that a later step depends on. A file is
-unlinked only after a durable head or a durable later frame covers the record that makes
-it dead, and no reader pins it, so the cut of an acked frame (§6, fault 5d) never leaves
-a live segment with no file.
+short: when it holds only segment, check, and undone files, or the mark of a Drop
+(§4.1), open removes it as a drop does, which keeps each undone file (§9.0). Else open
+loads the key as torn, so a later create can write over it. A channel file that fails
+its check, or data segments with no channel file, still skip the key with a report. Open
+then skips that key alone: a data channel whose clock it skips still reads and deletes,
+since each segment names its clock and the clock's segments hold the stamps. A writer on
+that clock, and a create of a channel on it, are refused. `<g>`, `<p>`, and `<S>` are 16
+lowercase hex digits, and `<key>` is decimal (`cesium/delete.go:69`). All integers are
+little-endian. Cesium renames no file while it runs, so no rename crosses two
+directories. `SyncDir` of the directory follows each create and each remove that a later
+step depends on. A file is unlinked only after a durable head or a durable later frame
+covers the record that makes it dead, and no reader pins it, so the cut of an acked
+frame (§6, fault 5d) never leaves a live segment with no file.
 
 Every checksum is CRC32C (Castagnoli, initial value and final XOR `0xFFFFFFFF`) over a
 32-byte place and then the covered bytes. The place is never stored.
@@ -409,9 +414,10 @@ The unfinished last block has no trailer. Its checksum is `tail_crc`: the runnin
 the block, stored in the log with each commit. A writer continues from that value.
 
 - **Limits**: A segment seals at 2^30 sample bytes, at 7 days between its first and last
-  stamp, at 4,096 pointers (all config defaults), before 2^32 samples, on a change of
-  type or clock key, after an unclean stop, and after a failed sync. Files are not
-  preallocated: the file length is never data.
+  stamp, at 4,096 pointers (all config defaults; version 4 can pass them, as below),
+  before 2^32 samples, on a change of type or clock key, after an unclean stop, after a
+  failed sync, and early after a delete (§5.6). Files are not preallocated: the file
+  length is never data.
 - **Write**: `WriteAt` at the end, split at block ends, with the trailer of a full block
   in the same append. A failed write or a refused commit puts the length and the running
   CRC back to the last commit.
@@ -431,13 +437,33 @@ the block, stored in the log with each commit. A writer continues from that valu
   the same error, also when the disk reports the failure to one handle only, and a write
   never waits for a sync. The directory sync of a new segment takes the same lock.
 
+**Version 4, samples with keyframes**: The version of each segment of a type with
+keyframes, today `video` alone (RFC 0098 §4.2). A keyframe is a sample that a reader can
+decode with no earlier one. It is version 1 with a 20-byte trailer:
+
+| Offset | Size | Type          | Meaning                                                                                            |
+| ------ | ---- | ------------- | -------------------------------------------------------------------------------------------------- |
+| 65,536 | 8    | `uint32` each | `first_pos` and `first_off`, as in the variable trailer                                            |
+| 65,544 | 4    | `uint32`      | `last_key`: stream offset of the last keyframe that starts in or before the block, or `0xFFFFFFFF` |
+| 65,548 | 4    | `uint32`      | `crc` of the block                                                                                 |
+| 65,552 | 4    | `uint32`      | `tcrc` of the 16 bytes before it. Place offset: the file offset of the trailer                     |
+
+The writer reads the keyframe flag of each sample, so a rewrite sets `last_key` again. A
+writer that continues a segment takes it from the last trailer and the last block. A
+segment starts at a keyframe where it can: once a commit takes one to a limit of bytes,
+time, or pointers, the next one starts at the next keyframe that a write brings. When
+that keyframe follows samples of the same commit, the commit takes effect in two steps,
+up to the keyframe and then the rest, in one log entry. When the second step fails, the
+first stays. With no keyframe, the segment seals at twice the limit. Once no writer
+holds it, a log switch seals it at the limit itself (§5.3).
+
 **Version 2, a sealed clock as progressions**: The compactor rewrites a sealed version 1
 clock segment when the result is at most half the size. The encoding refuses a repeated
 stamp, so a converted clock that repeats one stays at version 1. The file is a version 1
 block stream that holds a raw area, an entry table, fences, and a footer, in that order.
-Every rewrite, of version 1 or 2, pads its output with zeros to a whole number of
-blocks, so each byte is checked by a trailer and none by a `tail_crc` alone; a version 2
-footer ends its last block.
+Every rewrite, of any version, pads its output with zeros to a whole number of blocks,
+so each byte is checked by a trailer and none by a `tail_crc` alone; a version 2 footer
+ends its last block.
 
 | Structure | Offset | Size        | Type          | Meaning                                                                                                                              |
 | --------- | ------ | ----------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -461,27 +487,30 @@ per write: 16 bytes for 125 stamps on a 25 kHz clock.
 **Version 0, an old file in place**: `<key>/<N>.domain` is a sealed segment with a new
 identity, no blocks, and a stream offset equal to its file offset. Its reads are
 unchecked until the check pass reaches it. The pass runs in the background, newest files
-first, under a rate limit, and ends after about 2 × old bytes / rate. It gets its
-segments from the orphan pass, which reads each record of the state and of the parts
-once at open (§5.5 step 10). A segment in a part that cannot be read waits for a later
-open. The pass reads each block twice, takes a CRC only from two reads that agree,
-writes `<S>.chk`, syncs it and its directory, and logs a Check record, which turns the
-checks on. In a clock file it also checks the stamps of each pointer. A stamp is bad
-when it lies outside the time range of its pointer, below the last kept stamp, or equal
-to it right after a bad stamp, so the pointers on the two sides of a cut never share a
-stamp. Any other stamp equal to the last kept one stays, since `core/v0.62.0` stored
-such repeats. Bad stamps that go on to the end of the file are a crash tail: the pass
-logs a Tombstone whose left cut is the first sample of that tail, by alignment, for the
-clock and for each key that it times at or past that position. Any other sample with a
-bad stamp is cut alone, for the clock and for each key that it times at that position,
-by a split of the pointer around it. A clock that ran back leaves a pointer whose stored
-last stamp is below an earlier one, at any segment version. So the part before a cut
-ends at its last kept stamp, and the state takes a last stamp that rises while it stays
-below the first stamp of each later pointer that the entry leaves. In a file of a
-variable type, it also walks the length prefixes of each pointer, since a damaged old
-index can give a pointer more samples than its bytes hold (§9). Samples past the last
-whole one are cut, by position, for that key only. A warning names the channel and the
-time range of each cut.
+first, under a rate limit. The syncs of a new file hold up those of the live writers, so
+each check file counts as 4 MiB under a second limit of the same rate. The encodes of
+the compactor share that limit (§5.6). So the pass ends after about 2 × old bytes /
+rate, or, when that is longer, after old files × 4 MiB / rate and the time that the
+encodes of the same period take from the limit. It gets its segments from the orphan
+pass, which reads each record of the state and of the parts once at open (§5.5 step 10).
+A segment in a part that cannot be read waits for a later open. The pass reads each
+block twice, takes a CRC only from two reads that agree, writes `<S>.chk`, syncs it and
+its directory, and logs a Check record, which turns the checks on. In a clock file it
+also checks the stamps of each pointer. A stamp is bad when it lies outside the time
+range of its pointer, below the last kept stamp, or equal to it right after a bad stamp,
+so the pointers on the two sides of a cut never share a stamp. Any other stamp equal to
+the last kept one stays, since `core/v0.62.0` stored such repeats. Bad stamps that go on
+to the end of the file are a crash tail: the pass logs a Tombstone whose left cut is the
+first sample of that tail, by alignment, for the clock and for each key that it times at
+or past that position. Any other sample with a bad stamp is cut alone, for the clock and
+for each key that it times at that position, by a split of the pointer around it. A
+clock that ran back leaves a pointer whose stored last stamp is below an earlier one, at
+any segment version. So the part before a cut ends at its last kept stamp, and the state
+takes a last stamp that rises while it stays below the first stamp of each later pointer
+that the entry leaves. In a file of a variable type, it also walks the length prefixes
+of each pointer, since a damaged old index can give a pointer more samples than its
+bytes hold (§9). Samples past the last whole one are cut, by position, for that key
+only. A warning names the channel and the time range of each cut.
 
 | Offset | Size | Type     | Check file of a version 0 segment of length `len`, from `f`, the block of its first pointer when the pass writes the file, with `n = ceil(len / 65,536) - f` |
 | ------ | ---- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -500,20 +529,34 @@ While an undo can restore the old layout, compaction and progression encoding sk
 version 0 file, so only a delete or a drop can remove one. An undo restores the old
 layout only from an update backup taken from a Core older than the first release that
 writes segments, a version constant in the binary that the Phase 8 release sets (RFC
-0102 §3.1 keeps the newest 3 backups). So at each start the Core lists its backups and
-passes `WithVersion0Rewritable` (NEW, false by default) to `Open` when none of them is
-that old. A backup whose name holds no version (`before-0.61.0`,
-`core/pkg/storage/version.go:34`) counts as that old. Nothing stores it: the backup list
-is the fact. From then, compaction and progression encoding treat a version 0 segment
-that has its check file as a sealed version 1 segment, and the compactor takes each one
-as a candidate once: they copy its live ranges, checked, to a new segment, and the files
-of the old segment go, by the rule above, when their pins drop. The orphan pass names
-the ones that parts hold (§5.5 step 10), and the compactor puts back the record of one
-at a time. The copy always goes in. When the progressions of a clock fail the half rule
-(§5.6), or the encoding refuses a repeated stamp, its copy is version 1, with a Kept
-record for the copy in the same entry. So no Kept record names a version 0 segment. A
-site that runs with `--no-update-backup` has no such backup and restores its own
+0102 §3.1 keeps the newest 3 backups). So at each start the Core passes
+`WithVersion0Rewritable` (off by default) to `Open` when no backup holds the old layout
+and the recorded version of the data is not that old. It reads the archive of each
+backup, since a name can hold no version (`before-0.61.0`,
+`core/pkg/storage/version.go:34`). A backup that it cannot read, and data with no
+recorded version, count as that old. Nothing stores the answer: the backups are the
+fact. A site that runs with `--no-update-backup` has no such backup and restores its own
 snapshot of the whole data directory, so its files are rewritable from the first start.
+
+With the option, the compactor copies each old file into segment files once, and the old
+file goes, by the rule above, when the pins of its segments drop. It gets the live
+version 0 segments from the orphan pass (§5.5 step 10). They are no candidates of the
+state, which would hold the record of each one in memory and write it in each head. It
+takes a whole file at a time, and only when each live segment in it has its check file,
+since a copy of a part of a file frees nothing. It puts back the record of one segment
+at a time, reads the live ranges against the check file, and logs a Create and a
+Replace. The copy always goes in: as version 2 when the progressions of a clock pass the
+half rule (§5.6), else with the version of new segments. A raw copy of a clock is a new
+segment that gets its own try, which ends in a Kept, so no Kept record names a version 0
+segment. A block that fails its check keeps the whole file until the next open.
+
+An old file whose dead bytes pass the threshold of compaction goes with the rewrites
+that free space, and can use the same room as they do. Each other old file goes last,
+the smallest copy first, and only when its copy fits in the free space above twice the
+disk reserve of the Core. Without that rule, the copies of files of up to 1 GB would
+stop each recording on a disk that is nearly full. No pass copies a file of a deleted
+key, such as a clock that the data of other keys still uses.
+
 A binary refuses to open on a format version it does not know.
 
 ### 5.2 Pointer log
@@ -523,31 +566,32 @@ allocate call, and a written file gives each log sync no size change. Every entr
 1 MiB before the end, at the commit limit, except the entries of the delete reserve: a
 delete (Tombstone, Intent, Drop), its own Seals, and a Restart. So a delete can be
 logged on a full disk of a file system that overwrites in place (§6). A delete's own
-Seals are the Seal of an open segment that its Tombstone left with no live pointer
-(§5.6), and the Seal that its Tombstone or Drop carries for a segment that §5.4 step 4
-sealed in memory: a delete frees nothing until its segment is sealed. The last 64 KiB of
-that room take only Restarts and the frames of the open check. Every frame stops two
-blocks before the end of the file, so the idle mark after a frame past the commit limit
-still fits, and it covers that frame at once. The log owner takes its size as a `Config`
-field: 64 MiB in a database, and at least 8 MiB, so a 4 MiB entry fits before three
-quarters. `C` makes the file of the next log right after each switch, so a switch at
-three quarters finds it ready. A batch goes out as frames of at most 16 MiB, and a frame
-never ends past the commit limit unless it holds only entries of the delete reserve, and
-never past the end of the file. A frame that would cross three quarters goes to the next
-log once its file is ready; until then frames stop at those limits. The first entry that
-does not fit before them waits, with every later entry, until the next log is ready, so
-the log stays a prefix of queue order; the `Sync` that sent them waits for one file
-create, and no `Commit` waits. When the file of the next log fails to be made, the first
-commit entry that does not fit is refused instead, and so is every later commit entry
-until the next log is ready, so the log stays a prefix of queue order for commits; each
-refused writer takes §5.4 step 4 and gets the error, as `main` returns a failed write. A
-log write that fails with ENOSPC is refused the same way: it leaves no synced byte in
-doubt, so each `Sync` tries the frame again. The entries of the delete reserve still go,
-and each `Sync` asks `C` to try the next log again, with one try in flight. The log
-owner sends a refusal only after the acks of each entry ahead of it. An entry larger
-than a frame is refused, so the compactor and progression encoding try no rewrite whose
-Replace would be larger than a frame. The file header is 64 bytes at offset 0, and again
-at 4,096. Frames start at 8,192.
+Seals are the Seal of an open segment that its Tombstone left with no live pointer, or
+with enough dead bytes for a rewrite (§5.6), and the Seal that its Tombstone or Drop
+carries for a segment that §5.4 step 4 sealed in memory: a delete frees nothing until
+its segment is sealed. The last 64 KiB of that room take only Restarts and the frames of
+the open check. Every frame stops two blocks before the end of the file, so the idle
+mark after a frame past the commit limit still fits, and it covers that frame at once.
+The log owner takes its size as a `Config` field: 64 MiB in a database, and at least 8
+MiB, so a 4 MiB entry fits before three quarters. `C` makes the file of the next log
+right after each switch, so a switch at three quarters finds it ready. A batch goes out
+as frames of at most 16 MiB, and a frame never ends past the commit limit unless it
+holds only entries of the delete reserve, and never past the end of the file. A frame
+that would cross three quarters goes to the next log once its file is ready; until then
+frames stop at those limits. The first entry that does not fit before them waits, with
+every later entry, until the next log is ready, so the log stays a prefix of queue
+order; the `Sync` that sent them waits for one file create, and no `Commit` waits. When
+the file of the next log fails to be made, the first commit entry that does not fit is
+refused instead, and so is every later commit entry until the next log is ready, so the
+log stays a prefix of queue order for commits; each refused writer takes §5.4 step 4 and
+gets the error, as `main` returns a failed write. A log write that fails with ENOSPC is
+refused the same way: it leaves no synced byte in doubt, so each `Sync` tries the frame
+again. The entries of the delete reserve still go, and each `Sync` asks `C` to try the
+next log again, with one try in flight. The log owner sends a refusal only after the
+acks of each entry ahead of it. An entry larger than a frame is refused, so the
+compactor and progression encoding try no rewrite whose Replace would be larger than a
+frame. The file header is 64 bytes at offset 0, and again at 4,096. Frames start at
+8,192.
 
 | Offset | Size | Type     | Meaning                                                      |
 | ------ | ---- | -------- | ------------------------------------------------------------ |
@@ -747,10 +791,10 @@ end limits, so a delete can still be logged on a file system that overwrites in 
    stays open, so a later session takes it over (§5.8). While the pointers of unheld
    open segments in the durable view pass 16 MiB (a config default), it also seals the
    unheld open segments with the most pointers, largest first. So the head holds open
-   segments of at most 4,096 pointers each, unheld ones of at most 7 days and at most 16
-   MiB of pointers in all. It sends the durable view, as references to immutable channel
-   states, to `C`. `L` sends later batches to log `g + 1`. A crash now recovers from
-   head `g` and both logs.
+   segments of at most 4,096 pointers each, or 8,192 at version 4, unheld ones of at
+   most 7 days and at most 16 MiB of pointers in all. It sends the durable view, as
+   references to immutable channel states, to `C`. `L` sends later batches to log
+   `g + 1`. A crash now recovers from head `g` and both logs.
 3. `C`, when the sealed records pass 8 MiB or a part must be written again: create
    `<p>.part`, write its body, sync, write its header sector, sync. A part that fails a
    read during its rewrite stays as it is, with its marks in the head. For each sealed
@@ -860,22 +904,27 @@ first error of a request, as `main` does: each later request gets it until the s
 closes (`core/pkg/distribution/framer/writer/branch.go:20-23`). The one exception is the
 background `Sync`, whose failure raises a status and keeps the writer and its stream
 running (§4.2). Every writer gets the error, so the drainer keeps its spool copy (RFC
-0113 §3.3). Specs: a full disk, EIO, and a read-only file system each return the error
-to a writer, and the Core and its other writers go on.
+0113 §3.3). At `--disk-reserve`, before the file system has no space, a writer that
+streams goes on and stores nothing. Only a writer that does not stream, or that takes
+the stamps of another channel, gets the error. Specs: a full disk, EIO, and a read-only
+file system each return the error to a writer, and the Core and its other writers go on.
 
-**Data written before its stamps**: A writer of data against stored stamps can write
-before the clock stores the stamp at its start, in any order of the two writers. Its
-samples stream at once on an unstored number (§5.7), and the writer keeps their bytes in
-memory, with no new record and no change to the checkpoint. A write, a commit, or the
-`Close` places them on the stamps once the clock stores them, every key at the same
-alignments, and they store as the later samples do. When the writer closes, or a handoff
-moves its keys, before those stamps exist, its `Close` returns `ErrSamplesDropped`, a
-validation error that names each channel, its count, and its index channel, and says to
-write and commit the timestamps first. The Core names both channels. The wire type is
-`sy.validation.unstamped`. The bytes kept are bounded by the entry limit: past it,
-`Write` refuses the new samples with the same error, and the samples already kept still
-land. Specs: an order table of the two writers, each entry checking the stored count,
-each value at its own stamp, and the error.
+**Data against stored stamps**: Each write of such a writer brings the times of its
+samples. Cesium finds the visible sample of the source with exactly each time, first the
+one after the last sample that it placed, else by one search. It checks the whole write
+before it appends: a time that the source holds no sample at, a time that does not rise,
+or a time before the start of the writer refuses all of it, with an error that names the
+time and the source, and the writer goes on. A stamp that another key left on the same
+clock is not a sample of the source. Inside one write a time can come as often as the
+source holds a sample with it, which only converted data does (§9). Nothing waits, so
+the writer keeps no samples in memory for a stamp, and `Close` drops none. A commit
+compares the first and the last stored stamp of each range with the times of its writes,
+and fails when a failed sync took them back. It does not look at the source again.
+Samples that the writer leaves out end the pointer, so each gap costs one pointer. A
+write that goes on to another clock commits what the writer holds before the move, with
+auto-commit off too. When a storage fault or a delete of the new clock then fails the
+write, its samples before the move stay stored, each at its time, and the session ends.
+The writer reads the end of its channel and goes on after it.
 
 ### 5.5 Recovery
 
@@ -915,12 +964,14 @@ each value at its own stamp, and the error.
    continues at the next 4 KiB boundary: the writer starts each frame at one offset, so
    no other frame can continue there. A record in a valid frame that breaks a rule of
    §5.2 refuses the open. Replay checks no Commit against a part: its writer made that
-   check before it logged. A Replace or a Drop makes its kill with no read of a part: a
-   Drop holds the key, and the Create of the new segment of a Replace holds it too. A
-   Kept names no segment that a part holds (§5.6). On a bad part, a Check does nothing:
-   it ends no record, so a kill would lose the samples of its segment, and the check
-   pass of a later open logs it again. A Tombstone names a time range, so it needs the
-   records of the part, and the open returns `ErrCorrupt`.
+   check before it logged. A Drop makes its kill with no read of a part, since it holds
+   the key. A Replace of a version 0 segment first puts back the record from its part,
+   so that the old file goes after the replay (§5.1). The Create of the new segment
+   holds its key, and the pointers hold its stamps. A Kept names no segment that a part
+   holds (§5.6). On a bad part, a Replace makes its kill alone, and the old file stays.
+   A Check does nothing there: it ends no record, so a kill would lose the samples of
+   its segment, and the check pass of a later open logs it again. A Tombstone names a
+   time range, so it needs the records of the part, and the open returns `ErrCorrupt`.
 6. At the first position `X` where no valid frame continues log `h`, at the end of the
    last frame or at the next 4 KiB boundary, look at log `h + 1`. A header there that
    passes and links to the last valid frame ends log `h`: go on in log `h + 1`.
@@ -995,7 +1046,7 @@ each value at its own stamp, and the error.
     the listing waits for the pass. In the root it keeps what the switch keeps: the live
     head, the older head, each log from the older generation on, each part that either
     head names, the next log, and every `.damaged` and `.undone` file. The pass then
-    cuts version 1 and version 2 segments to their lengths, and no other.
+    cuts each segment to its length, but no version 0 segment.
 11. When the sealed records of the head pass the part size (8 MiB), or the head is older
     than the live log, open asks the log for one switch (§5.3) and does not wait for it,
     so a switch that cannot run does not keep the database closed. It asks only while
@@ -1018,28 +1069,46 @@ each value at its own stamp, and the error.
   on the failure path (§5.4 step 4). Past the commit limit the failure path seals in
   memory, and a delete's entry, the next log, or a Restart logs the Seal later. The file
   is not written.
-- **Delete of a time range**: One Tombstone per key. The delete is refused, with the
-  claim error, while the claim of an open writer holds part of the range (RFC 0095
-  §4.0), or while a pointer in the range is visible and not durable, which also covers a
-  Commit that extends a pointer; a pointer outside the range never blocks it. The state
-  owner holds both views, so it is one check in one place, and it covers each path that
-  moves a claim before a Commit is durable, such as a cross-clock handoff. The file of a
-  sealed segment with no live pointer is unlinked, an old file by the rule of §5.1. When
-  the state owner applies a Tombstone that leaves an open segment that no writer holds
-  with no live pointer, it seals that segment in the same step, the step that serves
-  takeovers, and sends the Seal to the log owner (§5.4, invariant 7). So no takeover
-  passes the Seal, and the segment unlinks too. From RFC 0120 Phase 27 the Core passes
-  each clock that `DB.Clocks` returns for the keys and the range and that has no record
-  (§4.1). In the same entry, Cesium logs a Tombstone of the clock over each part of the
-  range that no live pointer of another key names, judged by alignment (§5.2), after the
-  cuts of the same entry. A part leaves out the reach of each writer claim, a pinned
-  claim too and an idle claim not, and each visible sample that is not durable yet,
-  since a writer moves its claim before its old stretch is durable. One key can get
-  several Tombstones in one entry, one for each free part. A clock is never refused: it
-  loses only what is free. A delete claim on each free part makes a writer open that
-  reaches it wait. When no live pointer of another key stays on the clock after the
-  entry, the entry ends the whole clock with its Intent in place of its Tombstones. A
-  range delete logs no other Intent.
+- **Delete of a time range**: One Tombstone per key and time range, those of a key
+  newest first. A delete of several time ranges logs as many of the newest as fit in
+  half of the delete reserve in one entry, so a full log still takes the entry and the
+  Seals that free its files, and then goes on with the older ones. It claims each time
+  range and never the time between them, so a writer there goes on, and one refused time
+  range refuses its whole entry. When no sample of a key lies between two of its time
+  ranges, both cuts name the same sample, and the older Tombstone leaves its right cut
+  out. In a key with keyframes, the range can end early, at the keyframe of the first
+  sample that stays (RFC 0098 §4.2), and the claim and the Tombstone of the key end
+  there too. The delete is refused, with the claim error, while the claim of a `Bounded`
+  writer holds part of the range (RFC 0095 §4.0), or while the range holds visible
+  samples of one that are not durable. A live writer goes on: the range of a key that it
+  records ends at the newest durable sample of the recording, or at the newest durable
+  one before the first sample that is not durable, and a Commit that reaches the claim
+  of a delete waits. An index ends at the first stamp that a live writer can use or that
+  a sample left on it uses. When the range also holds stored samples of a recorded key
+  that are newer than its recording, the delete is refused, since one range cannot leave
+  out its middle. The state owner holds both views, so it is one check in one place, and
+  it covers each path that moves a claim before a Commit is durable, such as a
+  cross-clock handoff. The file of a sealed segment with no live pointer is unlinked, an
+  old file by the rule of §5.1. When the state owner applies a Tombstone that leaves an
+  open segment that no writer holds with no live pointer, it seals that segment in the
+  same step, the step that serves takeovers, and sends the Seal to the log owner (§5.4,
+  invariant 7). So no takeover passes the Seal, and the segment unlinks too. It does the
+  same when the Tombstone leaves enough dead bytes for a rewrite. A segment that a
+  writer holds ends early in both cases: at the next sync of the writer, at its next
+  Commit when it has uncommitted samples, or, for a type with keyframes, at the next
+  keyframe. The next write of the key starts a new segment. From RFC 0120 Phase 27 the
+  Core passes each clock that `DB.Clocks` returns for the keys and the range and that
+  has no record (§4.1). In the same entry, Cesium logs a Tombstone of the clock over
+  each part of the range that no live pointer of another key names, judged by alignment
+  (§5.2), after the cuts of the same entry. A part leaves out the reach of each
+  `Bounded` or pinned claim, an idle claim not, and each visible sample that is not
+  durable yet, since a writer moves its claim before its old stretch is durable. The
+  parts of a clock that a live writer records end where a range of that clock would. One
+  key can get several Tombstones in one entry, one for each free part. A clock is never
+  refused: it loses only what is free. A delete claim on each free part makes a writer
+  open that reaches it wait. When no live pointer of another key stays on the clock
+  after the entry, the entry ends the whole clock with its Intent in place of its
+  Tombstones. A range delete logs no other Intent.
 - **Compaction**: When a rewrite of a sealed segment would free more than the threshold
   of its length (today `GCConfig`, `cesium/delete.go:36`), with its padding counted, the
   compactor copies the live ranges to a new segment, syncs the file and its directory,
@@ -1048,7 +1117,9 @@ each value at its own stamp, and the error.
   segments unless `WithVersion0Rewritable` (§5.1), pick only a segment whose sealing
   entry is acked, and rewrite one segment to one segment. A version 2 segment is never
   compacted: it holds at most half the bytes of its stamps, and it is unlinked when
-  nothing in it is live.
+  nothing in it is live. The segment with the fewest live bytes goes first, since its
+  copy needs the least room on a full disk. A pass that ended because the disk was full
+  starts again once a segment file is removed.
 - **Progression try**: A sealed version 1 clock segment with 2 blocks or more live and
   no Kept mark is a candidate of encoding. The compactor tries it once. The try ends in
   a Replace, or in a Kept record when the result is more than half the size or the
@@ -1060,12 +1131,19 @@ each value at its own stamp, and the error.
   uncut. The one exception is a version 0 segment that §5.1 makes rewritable: its copy
   always goes in, so a Kept names that copy, which is new, and never the old segment. So
   the head, or the log after it, always holds the segment that a Kept names. A pass does
-  the rewrites that free space first, then one try or one copy of a version 0 segment at
-  a time, and looks for new space to free between two of them. So a delete on a full
+  the rewrites that free space first, then one try or the copies of one version 0 file
+  at a time, and looks for new space to free between two of them. So a delete on a full
   disk does not wait while the compactor encodes old segments, such as each clock
   segment that the conversion made. The tries go on after the last segment that the pass
   before tried, and wrap around, so a clock that deletes keep changing holds up no
-  other.
+  other. Each try, and each copy of a version 0 file that frees too little space, waits
+  for the limit of the check files (§5.1), and each new file counts. A rewrite that
+  frees space does neither. The first of these in a pass goes in any case, so steady
+  deletes cannot stop the encoding. A delete that comes during one of them, or during
+  the wait before the first one, waits for its end, about a minute for a version 0 file
+  of 1 GB. A delete that comes during a later wait waits for the end of the wait, which
+  is at most half a second at the default rate, and longer after a version 0 file that
+  held several segments.
 
 ### 5.7 Alignment
 
@@ -1093,42 +1171,45 @@ through the log (`cesium/internal/state/writer.go:554-565`).
   The first sample of a stretch has index 0. A new segment inside a stretch takes no
   number.
 - **Continued stretches**: A session can go on with the stretch of its clock, with no
-  new number, only if the whole first write fits in the stretch. The previous session on
-  the clock must have written that stretch and closed cleanly. It must have committed
-  every alignment it gave and made those commits durable. The first stamp must come
-  after the last stamp the state owner keeps for the clock by less than 1.5 times the
-  step it keeps. No claim of a writer or a delete and no stored sample of the session's
-  keys may lie in that gap. The new session must hold the open segment of the clock
-  whose last pointer ends that stretch. In the same state step, the claim of the new
-  session moves back to the start of the gap. Its first commit extends that pointer over
-  the gap, so the gap stays stored after the session closes, and a later write into it
-  is refused as an overlap, as in the pause of one open session. So two stretches of a
-  clock never cross in time. The step is the smallest time between two stamps of the
-  stretch that follow each other. It holds the gap that a session goes on over, and a
-  gap with no step before it, but never a gap that breaks a stretch. One missed sample
-  makes a gap two steps long, so the claimed gap holds no time at which a steady
-  producer owed a sample, and a later write of a missed sample finds its time free. A
-  producer with uneven steps can miss a sample in a gap shorter than 1.5 times each step
-  so far, and a later write of that sample is refused. After a backfill, a live session
-  fails the gap. A close keeps its stretch only when its last stamp is after the one
-  that the clock keeps. A range delete of the stretch's tail and a Seal of the clock's
-  segment (§5.1) both end the stretch, since no open pointer then ends it: the next
-  session takes a new number. A reader draws one line through a stretch, so the gap rule
-  keeps a task stop out of a line, and a loop at a steady rate stays in one. The state
-  owner keeps the last number, the next index, the last stamp, and the step of each
-  clock in memory only, so after a restart each clock takes a new number at its next
-  session. So a `client.write` loop of one stamp per call takes a number at its first
-  two calls, at the two calls from a break on, and at each new segment of its clock.
+  new number, only if it opened with a start and the whole first write fits in the
+  stretch. The previous session on the clock must have written that stretch and closed
+  cleanly. It must have committed every alignment it gave and made those commits
+  durable. The first stamp must come after the last stamp the state owner keeps for the
+  clock by less than 1.5 times the step it keeps. No claim of a writer or a delete and
+  no stored sample of the session's keys may lie in that gap. The new session must hold
+  the open segment of the clock whose last pointer ends that stretch. In the same state
+  step, the claim of the new session moves back to the start of the gap. Its first
+  commit extends that pointer over the gap, so the gap stays stored after the session
+  closes, and a later write into it is refused as an overlap, as in the pause of one
+  open session. So two stretches of a clock never cross in time. The step is the
+  smallest time between two stamps of the stretch that follow each other. It holds the
+  gap that a session goes on over, and a gap with no step before it, but never a gap
+  that breaks a stretch. One missed sample makes a gap two steps long, so the claimed
+  gap holds no time at which a steady producer owed a sample, and a later write of a
+  missed sample finds its time free. A producer with uneven steps, or with one sample in
+  each session, can miss a sample in a gap shorter than 1.5 times each step so far, and
+  a later write of that sample is refused. So a session with no start never goes on with
+  a stretch, also not on a clock that a pause moves its keys to: it claims no time until
+  its first write, and the time before that write stays free. A Driver opens its live
+  writers so, and stores the samples of an outage behind them. After a backfill, a live
+  session fails the gap. A close keeps its stretch only when its last stamp is after the
+  one that the clock keeps. A range delete of the stretch's tail and a Seal of the
+  clock's segment (§5.1) both end the stretch, since no open pointer then ends it: the
+  next session takes a new number. A reader draws one line through a stretch, so the gap
+  rule keeps a task stop out of a line, and a loop at a steady rate stays in one. The
+  state owner keeps the last number, the next index, the last stamp, and the step of
+  each clock in memory only, so after a restart each clock takes a new number at its
+  next session. So a `client.write` loop of one stamp per call, which always gives a
+  start, takes a number at its first two calls, at the two calls from a break on, and at
+  each new segment of its clock.
 - **Data follows its clock**: The channels of a clock write take the alignment of the
-  clock, and data written against stored stamps takes the alignment of the stamp at its
-  start. Samples written before the clock stores that stamp stream on an unstored
-  number, and store on the alignments of their stamps once those exist (§5.4). Each
-  pointer stores the alignment of its first sample, so a live stream and every later
-  read agree. A read finds the stamps of a data pointer in its clock by this alignment,
-  never by a search for its first stamp, which finds the right sample only while the
-  stamps rise. A search by time is only for a bound that the caller gives. A number is
-  an identity, not an order in time: a backfill takes a higher number than later data
-  (RFC 0120).
+  clock, and data written against stored stamps takes the alignment of the stamp of each
+  sample (§5.4). Each pointer stores the alignment of its first sample, so a live stream
+  and every later read agree. A read finds the stamps of a data pointer in its clock by
+  this alignment, never by a search for its first stamp, which finds the right sample
+  only while the stamps rise. A search by time is only for a bound that the caller
+  gives. A number is an identity, not an order in time: a backfill takes a higher number
+  than later data (RFC 0120).
 
 Readers treat a break in a clock's alignment as a gap and index 0 as the start of a
 stretch: the frame codec merges series whose alignments touch
@@ -1169,10 +1250,10 @@ commit. Authority, transfers, and control state belong to the framer, which gate
 own writers on them (`core/pkg/distribution/framer/writer`). A key holds at most one
 live claim. A session that writes a key that another session's writer holds gets no
 claim on it at open. At its first write of the key, the key moves into that session's
-writer through `DB.Handoff` (§4.2), the one path that moves a key. A key that moves to a
-writer with no start and no write yet is held from the first write of that writer. When
-the holder has closed, that first write takes the free claim and takes over the key's
-segment as an open does (Segments, below), with the cursor and `tail_crc` that the
+writer through `DB.Takeover` (§4.2), the one path that moves a key. A key that moves to
+a writer with no start and no write yet is held from the first write of that writer.
+When the holder has closed, that first write takes the free claim and takes over the
+key's segment as an open does (Segments, below), with the cursor and `tail_crc` that the
 holder's `Close` left in the state owner, so it checks nothing on the frame path.
 `Close` releases a segment only after the log acks its last entry, or after step 4 seals
 it on a failing log (§4.2), so the first write takes over only durable commits.
@@ -1187,9 +1268,9 @@ it on a failing log (§4.2), so the first write takes over only durable commits.
   group, one that an open writer holds, one that another group of the same open took,
   one whose directory `Open` skipped for a bad or missing channel file, as a create
   refuses that key, one whose last stamp is not before the writer's start, and one that
-  the Core named as a clock with a channel record (`DB.SetRecordedClocks`, NEW, from RFC
-  0120 Phase 50). The Core calls it after its start check and before any writer opens,
-  since that check reads `Keys` from the open database. The group with the most keys on
+  the Core named (`DB.SetRecordedClocks`, NEW, from RFC 0120 Phase 50, §4.2). The Core
+  calls it before any writer opens, and before the start check of §4.1, whose storage
+  deletes end only clocks that the Core did not name. The group with the most keys on
   one candidate picks first, and on a tie the earlier group of the open. Each group
   takes the candidate that the most of its keys name, then the one with the latest last
   stamp, then the lowest key, and else leases a new key (RFC 0120 §4.0). A key of the
@@ -1204,78 +1285,88 @@ it on a failing log (§4.2), so the first write takes over only durable commits.
   drains a segment while the live writer writes the same index. The state owner keeps
   the writer of each clock and the holder of each open segment
   (`cesium/internal/state/view.go:37-38`).
-- **Pauses**: In an `Adaptive` writer, the keys that reach three quarters of P pauses
-  (48 of 64) in their open segments at one frame, with one last present frame, get one
-  clock from a background step off the frame path. The step reuses a clock that a
-  segment of one of those keys names, with every drop rule of continuation, where the
-  group is the writer and the writer's start is the first stamp of the frame that starts
-  the step. It picks among the rest as continuation does, and in one state owner step
-  takes the clock's claim and takes over the open segments of the keys on that clock, as
-  at open, so no other open takes the clock between three quarters of P and the move,
-  and makes the files of the keys whose segment there is sealed, missing, or of another
-  type. If no clock is left, it leases a key and makes the files. At P pauses the keys
-  move to that clock at the first commit after its files exist. Their open segments on
-  the clock they leave stay open, and the writer still holds them (§5.4, invariant 6),
-  so the switch cannot seal them ahead of their last Commits. A move back or a later
-  open after its `Close` takes them over, and a script that runs again reuses its clocks
-  and files. The writer then stores the group's stamps on that clock for each frame that
-  holds one of its keys: the one copy of stored stamps, at most one per cohort of keys
-  that moved together per frame, until the keys rejoin the group's clock at the next
-  open. A clock stores no stamps for a frame in which no key on it has a sample. A file
-  that the step made and no move used is an unused pause file, which a close removes.
+- **Pauses**: In an `Adaptive` writer, a key pauses at a frame that holds it when its
+  last sample does not end at the next stamp of its group. A key that comes back from
+  its P-th pause (64) in its open segment, once the writer committed each of its
+  samples, is ready. In the first step of the `Write` that holds it, the ready keys
+  whose last samples end at one stamp move to one clock, with each committed key of the
+  frame that ends there and has at least three quarters of P pauses (48). No key moves
+  when every key of its group would, and a `Bounded` or unstored writer moves no key.
+  The move reuses a clock that a segment of one of those keys names, with every drop
+  rule of continuation, where the group is the moving keys and the writer's start is the
+  first stamp of the frame. It picks among the rest as continuation does, and in one
+  state owner step takes the clock's claim and takes over the open segments of the keys
+  on that clock, as at open. If no clock is left, it leases a key. In the same `Write`,
+  as every new segment does, it makes the directory and the files of the keys whose
+  segment there is sealed, missing, or of another type. Their open segments on the clock
+  they leave stay open, and the writer still holds them (§5.4, invariant 6), so the
+  switch cannot seal them ahead of their last Commits. A move back or a later open after
+  its `Close` takes them over, and a script that runs again reuses its clocks and files.
+  The writer then stores the group's stamps on that clock for each frame that holds one
+  of its keys: the one copy of stored stamps, at most one per cohort of keys that moved
+  together per frame, until the keys rejoin the group's clock at the next open. A clock
+  stores no stamps for a frame in which no key on it has a sample. A move that fails
+  before the claims move leaves the keys on their clock, starts their counts again, and
+  sends the error to the error handler.
 - **Segments**: An open segment belongs to one writer, its holder (§5.4, invariant 6).
   At open, a later session with the same key, type, and clock key takes it over only
   after the commits of the earlier writer are durable, and only when the writer's start
   is after the segment's last stamp, so stamps still rise within it. If not, as for a
-  backfill into a gap of an index group, the key starts a new segment on that clock. At
-  a handoff, the gainer takes it over at once, with the loser's records of the clock
-  that are not yet queued (§4.2). Crash tests cover it: two open writers, a handoff, the
-  gainer's sync first, then a restart; and a handoff while the loser's `Sync` waits on
-  its segment syncs, once with the gainer's sync first and once with the loser's segment
-  sync failed after the gainer's sync of the same segment passed; and a pause move of
-  keys with old stamps, then a switch before the writer's next `Sync`. A takeover
-  appends at the committed length, and a takeover of a segment at a §5.1 limit seals it
-  and starts the next segment instead, in its spare when it has one. It judges the time
-  limit by the span from the segment's first stamp to the writer's start, as the spare
-  step does, so a live session after a quiet week seals at open and a backfill session
-  goes on; the switch keeps its own test for unheld segments. A spec makes 1,000
-  `client.write` calls of old, contiguous chunks and finds one segment per key. It first
-  checks the tail through the same helper as the open check (§5.5 step 9), and for a
-  variable type rebuilds the sample cursor from the file. A tail that fails its check
-  takes the path of the open check (§5.5 step 9): a short file gets the same Tombstones
-  on every key that the clock times, a failed checksum alone cuts nothing, then a Seal,
-  and an error to the error handler (§7). A cut that reaches the stamps of samples that
-  the taking writer committed refuses the takeover with a validation error instead,
-  since the cut would drop those samples. The key then starts a new segment. At a
-  handoff the gainer takes the loser's running CRC and sample cursor from memory instead
-  and checks nothing, so a handoff does no file I/O on the frame path. Two writers on
-  one key at once have two open segments. A background step makes and opens one spare
-  file for each held segment past three quarters of a §5.1 limit, by its pointers, its
-  sample bytes, or the span of its stamps, as a pause move makes its files at three
-  quarters of P, and a roll at that limit, or a takeover at it, takes it for the next
-  segment. A spare belongs to its segment, not to a session: a close keeps the spare of
-  each segment that stays open, and the next takeover inherits it. A segment that §5.4
-  step 4 seals keeps its spare for its key's next segment, and the writer's close
-  removes such a spare that no segment took. Else only a seal, the roll or takeover that
-  takes it, or the orphan pass removes a spare, so each segment makes at most one spare.
-  A spare's handle closes with its holder's `Close` and opens again when its roll takes
-  it, as the writer's own handle, outside the budget. A spare takes its identity when
-  the step makes it, since a file name is its identity and no file is renamed. A segment
-  that its holder no longer writes, such as a left segment of a pause move or a kept
-  segment of a cross-clock loser, gets no spare. So a call of a `client.write` loop
-  makes and removes no file. A roll with no spare, such as a burst that crosses the last
-  quarter before the step runs, makes its file in the write. A writer makes at open the
-  files of its new clocks and of each key new to a clock. For a key that another writer
-  holds, the open takes over the key's newest open segment on the writer's clock that no
-  writer holds, with the checks of a takeover, and makes a file only when there is none.
-  So handoffs onto a clock continue one open segment per key until a §5.1 limit, and a
-  move back to the loser continues the segment that it kept. The orphan pass (§5.5
-  step 10) removes a spare that a crash leaves.
+  backfill into a gap of an index group, the key starts a new segment on that clock. A
+  write can still come before that last stamp: a first write can lie before the writer's
+  start, a gained key can hold later samples, and a writer can end a stretch and go back
+  in time. Such a write seals the segment and starts a new one, since the repair relies
+  on stamps that rise (§5.5). At a handoff, the gainer takes the segment over at once,
+  with the loser's records of the clock that are not yet queued (§4.2). Crash tests
+  cover it: two open writers, a handoff, the gainer's sync first, then a restart; and a
+  handoff while the loser's `Sync` waits on its segment syncs, once with the gainer's
+  sync first and once with the loser's segment sync failed after the gainer's sync of
+  the same segment passed; and a pause move of keys with old stamps, then a switch
+  before the writer's next `Sync`. A takeover appends at the committed length, and a
+  takeover of a segment at a §5.1 limit seals it and starts the next segment instead, in
+  its spare when it has one. It judges the time limit by the span from the segment's
+  first stamp to the writer's start, as the spare step does, so a live session after a
+  quiet week seals at open and a backfill session goes on; the switch keeps its own test
+  for unheld segments. A spec makes 1,000 `client.write` calls of old, contiguous chunks
+  and finds one segment per key. It first checks the tail through the same helper as the
+  open check (§5.5 step 9), and for a variable type rebuilds the sample cursor from the
+  file. A tail that fails its check takes the path of the open check (§5.5 step 9): a
+  short file gets the same Tombstones on every key that the clock times, a failed
+  checksum alone cuts nothing, then a Seal, and an error to the error handler (§7). A
+  cut that reaches the stamps of samples that the taking writer committed refuses the
+  takeover with a validation error instead, since the cut would drop those samples. The
+  key then starts a new segment. At a handoff the gainer takes the loser's running CRC
+  and sample cursor from memory instead and checks nothing, so a handoff does no file
+  I/O on the frame path. Two writers on one key at once have two open segments. A
+  background step makes and opens one spare file for each held segment past three
+  quarters of a §5.1 limit, by its pointers, its sample bytes, or the span of its
+  stamps, and a roll at that limit, or a takeover at it, takes it for the next segment.
+  A spare belongs to its segment, not to a session: a close keeps the spare of each
+  segment that stays open, and the next takeover inherits it. A segment that §5.4 step 4
+  seals keeps its spare for its key's next segment, and the writer's close removes such
+  a spare that no segment took. Else only a seal, the roll or takeover that takes it, or
+  the orphan pass removes a spare, so each segment makes at most one spare. A spare's
+  handle closes with its holder's `Close` and opens again when its roll takes it, as the
+  writer's own handle, outside the budget. A spare takes its identity when the step
+  makes it, since a file name is its identity and no file is renamed. A segment that its
+  holder no longer writes, such as a left segment of a pause move or a kept segment of a
+  cross-clock loser, gets no spare. So a call of a `client.write` loop makes and removes
+  no file. A roll with no spare, such as a burst that crosses the last quarter before
+  the step runs, makes its file in the write. A writer makes at open the files of its
+  new clocks and of each key new to a clock. For a key that another writer holds, the
+  open takes over the key's newest open segment on the writer's clock that no writer
+  holds, with the checks of a takeover, and makes a file only when there is none. So
+  handoffs onto a clock continue one open segment per key until a §5.1 limit, and a move
+  back to the loser continues the segment that it kept. The orphan pass (§5.5 step 10)
+  removes a spare that a crash leaves.
 - **At open**: Cesium refuses a writer whose start lies in stored data of one of its
   keys, a `Bounded` claim that starts inside another claim, and a group whose key of
   stored stamps times itself, naming that key, so no data takes a self-timed key as its
-  clock (RFC 0120 §4.11, hard rule 4). These checks run before continuation leases a key
-  or makes a file, so a refused open costs neither.
+  clock (RFC 0120 §4.11, hard rule 4). An open can write a kept time channel beside a
+  data channel that it once timed when Cesium picks the clock and the newest samples of
+  the kept channel are data on another clock. Until then, and always with a named clock
+  or `time_of`, Cesium refuses it. These checks run before continuation leases a key or
+  makes a file, so a refused open costs neither.
 - **At commit**: Cesium refuses a commit whose time range overlaps any stored pointer or
   reaches another claim. The commits of one writer only touch. The stamps that a write
   adds to a segment strictly increase, so out-of-order writes stay refused. Only a
@@ -1290,17 +1381,18 @@ it on a failing log (§4.2), so the first write takes over only durable commits.
   one stored stamp per sample and ends where the stretch of its first stamp ends, so the
   writer sends one Commit per stretch. Its `Sync` waits for those stamps (§5.4).
 
-| Case of RFC 0095 §4.0                                    | Decided by | How                                                                                                                                                                                                     |
-| -------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Start before every other claim: opens                    | Cesium     | No claim holds the start. A second live claim on a key fails at any start: the framer keeps one live writer per key (§5.8, above)                                                                       |
-| Start inside another claim, at any authority: fails      | Both       | Cesium refuses a `Bounded` claim. A second live session opens its own Cesium writer with no claim on the key, and its first write of the key moves the key through `DB.Handoff` (above)                 |
-| No start, next to a live writer: opens                   | Cesium     | The claim of a `Bounded` writer holds no time yet. Its commit fails when it reaches the live claim. A second live session holds no claim on the key until its first write moves it through `DB.Handoff` |
-| A commit reaches a stored domain: write conflict         | Cesium     | The commit overlaps a stored pointer                                                                                                                                                                    |
-| A live writer opens over a persist claim: opens          | Cesium     | A live claim skips `Bounded` claims at open. An overlap shows at a commit                                                                                                                               |
-| A commit reaches another claim: fails, the other goes on | Cesium     | The commit rule                                                                                                                                                                                         |
-| A live writer moves back over uncommitted time: it wins  | Cesium     | The live claim moves back to its first stamp (RFC 0086 §6.0). The `Bounded` commit then fails                                                                                                           |
-| A delete reaches committed time of an open writer: fails | Cesium     | `DeleteTimeRange` checks claims, then holds a bounded claim on its range until its Tombstone is durable, so no commit reaches the range in between                                                      |
-| The writer opens on a virtual channel: samples drop      | The framer | A virtual channel never reaches Cesium                                                                                                                                                                  |
+| Case of RFC 0095 §4.0                                        | Decided by | How                                                                                                                                                                                                      |
+| ------------------------------------------------------------ | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Start before every other claim: opens                        | Cesium     | No claim holds the start. A second live claim on a key fails at any start: the framer keeps one live writer per key (§5.8, above)                                                                        |
+| Start inside another claim, at any authority: fails          | Both       | Cesium refuses a `Bounded` claim. A second live session opens its own Cesium writer with no claim on the key, and its first write of the key moves the key through `DB.Takeover` (above)                 |
+| No start, next to a live writer: opens                       | Cesium     | The claim of a `Bounded` writer holds no time yet. Its commit fails when it reaches the live claim. A second live session holds no claim on the key until its first write moves it through `DB.Takeover` |
+| A commit reaches a stored domain: write conflict             | Cesium     | The commit overlaps a stored pointer                                                                                                                                                                     |
+| A live writer opens over a persist claim: opens              | Cesium     | A live claim skips `Bounded` claims at open. An overlap shows at a commit                                                                                                                                |
+| A commit reaches another claim: fails, the other goes on     | Cesium     | The commit rule                                                                                                                                                                                          |
+| A live writer moves back over uncommitted time: it wins      | Cesium     | The live claim moves back to its first stamp (RFC 0086 §6.0). The `Bounded` commit then fails                                                                                                            |
+| A delete reaches time that a `Bounded` writer claims: fails  | Cesium     | `DeleteTimeRange` checks claims, then holds a bounded claim on its range until its Tombstone is durable, so no commit reaches the range in between                                                       |
+| A delete reaches committed time of a live writer: both go on | Cesium     | The delete ends at the newest durable sample of the recording (§5.6). A commit that reaches the claim of the delete waits                                                                                |
+| The writer opens on a virtual channel: samples drop          | The framer | A virtual channel never reaches Cesium                                                                                                                                                                   |
 
 ### 5.9 Struct storage, designed and not built
 
@@ -1372,7 +1464,7 @@ again, as the old files hold every sample. Cesium does not panic.
 | 5d Lasting corruption of any block of the last frame, before a later frame or mark is durable | The last frame fails, and nothing valid follows                                                                   | A torn tail: cut. That frame and the frames that share its first block are lost, durable acks included. A mark closes the window one log sync after the ack                                                                                                                                                                                                                                                                                                                                       |
 | 6 Misdirected write, stale bytes                                                              | The place differs, so the check fails where the block landed and where it should be                               | As 5b, 5c, or 5d, by position                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | 7 Sync error                                                                                  | The bytes after the last durable length of that file are unknown                                                  | Segment, or the directory of a new segment: the clock write fails (§5.4), its `Sync` returns the error, and the file is never synced or written again; a new segment whose Create the log did not take goes with its file. A failed `SyncDir` leaves the directory unsynced, so the next segment made in it syncs the directory again. Log: no ack until the next start (above). Head, part, or the root in a switch: the attempt is removed, and the next switch tries again                     |
-| 8 Full disk                                                                                   | A write fails with no space                                                                                       | The write returns the error of the file system, as on `main`, and the writer's length and CRC go back to its last durable commit. EIO and a read-only file system return their errors the same way. Reads go on. The log is already written, and its last 1 MiB takes the entries of the delete reserve on a file system that overwrites in place (§5.2, §6)                                                                                                                                      |
+| 8 Full disk                                                                                   | A write fails with no space                                                                                       | `--disk-reserve` stops the writes before this, unless other software fills the disk (§5.4). The write returns the error of the file system, as on `main`, and the writer's length and CRC go back to its last durable commit. EIO and a read-only file system return their errors the same way. Reads go on. The log is already written, and its last 1 MiB takes the entries of the delete reserve on a file system that overwrites in place (§5.2, §6)                                          |
 
 **The metadata store**: Gorp runs on Pebble, the only channel registry, and its bounds
 are Pebble's (v2.1.7, measured on the crash harness). Lasting corruption of the last 32
@@ -1520,19 +1612,21 @@ since a lost record can be all that named it.
    its key, no segment file of the clock stays unplaced, and the clock has or had no
    other stamp for it. Such a stamp lies after the last sample of the data's segment
    before the gap and before the first stamp of the next Commit of that segment, since
-   stamps rise in a segment. It is a free clock sample, one that the clock held before
-   the gap at an alignment with no sample of the key, or a stamp that the clock can have
-   lost: in an earlier gap that repair did not place, in a skipped Commit, or in a
-   segment whose file is gone or that repair cannot see. A later delete of the data or
-   of its clock holds the extent back too when it can have taken samples of it: when its
-   range holds a time that no known clock pointer covers, after that last sample and
-   before the first lost stamp of the clock, or before its own end when the log holds it
-   before the next Commit of the segment. Such an earlier delete that reaches past the
-   first stamp of that Commit holds the extent back in any case. The log keeps the range
-   of a delete and not what it took, so such a delete can also hold back data that was
-   right to place. Every other data extent is not placed and is listed. In three cases
-   of two faults at once, repair can place data at wrong stamps, and the list does not
-   show it:
+   stamps rise in a segment. A segment that the gap made has no such last sample, so any
+   older stamp counts, also when its next Commit names the clock: the log does not keep
+   which writer made a segment. The stamp is a free clock sample, one that the clock
+   held before the gap at an alignment with no sample of the key, or a stamp that the
+   clock can have lost: in an earlier gap that repair did not place, in a skipped
+   Commit, or in a segment whose file is gone or that repair cannot see. A later delete
+   of the data or of its clock holds the extent back too when it can have taken samples
+   of it: when its range holds a time that no known clock pointer covers, after that
+   last sample and before the first lost stamp of the clock, or before its own end when
+   the log holds it before the next Commit of the segment. Such an earlier delete that
+   reaches past the first stamp of that Commit holds the extent back in any case. The
+   log keeps the range of a delete and not what it took, so such a delete can also hold
+   back data that was right to place. Every other data extent is not placed and is
+   listed. In three cases of two faults at once, repair can place data at wrong stamps,
+   and the list does not show it:
    - A bad frame lost a delete of the data, and the clock then went on without that
      channel by the same count. A read then returns the data at a wrong stamp, and
      nothing on disk shows it.
@@ -2171,20 +2265,29 @@ has its first piece (PR #9423). A landed phase gets no new issue.
     its own. Before RFC 0120 Phase 50 a clock can be an index channel with a record,
     which Cesium cannot see.
 16. **No segment file on the frame path in steady state**: A spare for each held segment
-    past three quarters of a limit costs one empty file, an open takes over the unheld
-    segment of a key that another writer holds, so a handoff opens no file, and a pause
-    move makes its files in a background step at three quarters of P. Keys that pause
-    together move together, and a move reuses a clock that one of their segments names.
-    Rejected: a clock per moved key, which stores the stamps of 20 keys that pause
-    together 20 times. Rejected: a file made at a key's first write after a move.
+    past three quarters of a limit costs one empty file, and an open takes over the
+    unheld segment of a key that another writer holds, so a handoff opens no file. A
+    pause move makes its files in the `Write` that moves, as every new segment does, at
+    most once for each P pauses of a key. A stall check of 24 moves (plain build, load 9
+    to 12 on 12 cores) measured the `Write` that moves at a median of 45.7 µs and a
+    maximum of 154 µs, against 18.4 µs and 104 µs for a session's first `Write`: 27 µs
+    more at the median for each move, 2.5 times at the median and 1.5 times at the
+    maximum (1.47 times at the median on a build with invariants). Every overlapping
+    `Handoff` and `SyncClock` finished, and their longest took 372 µs, under the 649 µs
+    maximum of the same calls while no move ran. Keys that pause together move together,
+    and a move reuses a clock that one of their segments names. Rejected: a clock per
+    moved key, which stores the stamps of 20 keys that pause together 20 times.
+    Rejected: a background step that makes the files at three quarters of P. It costs a
+    second path and a pause file (with a claim held for a move that may never come, and
+    its removal at close) to save tens of microseconds once per move.
 
 17. **The Core starts past a clock with a record and an uncommitted conversion**: Each
     takes the most robust option, which keeps the Core operational. A clock with a
-    record raises an error status, and no write reaches it (principle 5). An uncommitted
-    conversion runs `--convert` with no step by hand beyond RFC 0102's
+    record takes no stamps of new data, since the Core names it to Cesium (principle 5).
+    An uncommitted conversion runs `--convert` with no step by hand beyond RFC 0102's
     `synnax update retry`. The identity refusal (§9.0) stays the one refusal, since its
     two ways on keep different data. Rejected: a refused start for each, which stops the
-    Core for a fault that loses no data once the framer refuses that channel.
+    Core for a state that loses no data.
 
 ## 14 Open questions
 

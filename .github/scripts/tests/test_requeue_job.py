@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 import yaml
-from scripts_common import FakeGH, stub_env
+from scripts_common import FakeGH, stub_env, write_stubs
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / ".github" / "scripts" / "requeue_job.sh"
@@ -232,15 +232,14 @@ class TestRequeueStep:
     ) -> tuple[int, list[str], str]:
         harness.jobs(*jobs)
         harness.gh.serve("api -X")
-        aws = harness.gh.bin_dir / "aws"
-        aws.write_text(
+        aws = (
             "#!/usr/bin/env bash\n"
             "case $2 in\n"
             "  list-secrets) echo login ;;\n"
             "  describe-secret) printf 'None\\tNone\\tNone\\t9999999999\\n' ;;\n"
             "esac\n"
         )
-        aws.chmod(0o755)
+        write_stubs(harness.gh.bin_dir, {"aws": aws})
         workflow = ROOT / ".github" / "workflows" / "agent.requeue.yaml"
         steps = yaml.safe_load(workflow.read_text())["jobs"]["requeue"]["steps"]
         [step] = [s for s in steps if s.get("id") == "requeue"]

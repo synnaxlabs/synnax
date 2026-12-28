@@ -10,15 +10,16 @@
 import { DataType, Series, TimeRange, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import type { channel } from "@/channel";
+import { channel } from "@/channel";
 import { block } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import { join } from "@/framer/cache/join";
+import { reader as cacheReader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 
 // INDEX is an index channel, and its own clock. DATA streams on its clock.
-const INDEX = 1;
-const DATA = 2;
+const INDEX = channel.MIN_KEY + 1;
+const DATA = channel.MIN_KEY + 2;
 const BLOCK = 100;
 const RANGE = grid.tileRange({ level: block.RAW_LEVEL, tile: BLOCK });
 
@@ -68,8 +69,8 @@ const dataAt = (seconds: number[], from: number, clock = INDEX): Entry => [
   createStamps(seconds, coreAlignment(from), clock),
 ];
 
-const createJoins = () => {
-  const store = new cacheStore.Store({ dynamicBufferSize: 100 });
+const createJoins = (now?: () => TimeStamp) => {
+  const store = new cacheStore.Store({ dynamicBufferSize: 100, now });
   const joins = new join.Joins(store);
   joins.join(DATA, INDEX);
   return { store, joins };
@@ -385,6 +386,34 @@ describe("Joins", () => {
     });
   });
 
+  it("should place every sample when frames of two stretches interleave", () => {
+    const { store, joins } = createJoins();
+    joins.landed(INDEX, joins.waiting(INDEX));
+    // A writer that stores, and a stream-only writer in the stretch above it.
+    const [stored, streamOnly] = [2n << 32n, 3n << 32n];
+    const turns: [number[], bigint][] = [
+      [[1, 2], stored],
+      [[3, 4], streamOnly],
+      [[5, 6], stored + 2n],
+      [[7, 8], streamOnly + 2n],
+      [[9, 10], stored + 4n],
+    ];
+    turns.forEach(([seconds, alignment]) => {
+      const stamps = createStamps(seconds, alignment);
+      const data = createData(
+        seconds.map((s) => s * 10),
+        alignment,
+      );
+      expect(write(joins, [INDEX, stamps], [DATA, data, stamps]).size).toBe(0);
+    });
+    const placed = store
+      .raw(DATA, BLOCK)
+      .fetched.flatMap((s) => Array.from(s).map(Number));
+    expect([...placed, ...streamed(store, DATA)]).toEqual([
+      10, 20, 30, 40, 50, 60, 70, 80, 90, 100,
+    ]);
+  });
+
   describe("invalidate", () => {
     it("should send back a member whose open block the change touches", () => {
       const { joins } = createJoined();
@@ -399,6 +428,32 @@ describe("Joins", () => {
       const earlier = grid.tileRange({ level: block.RAW_LEVEL, tile: BLOCK - 1 });
       expect(joins.invalidate(DATA, earlier).size).toBe(0);
       expect(joins.joined(DATA)).toBe(true);
+    });
+
+    it("should send back a member when the change touches the block of the commit point", () => {
+      let now = RANGE.end;
+      const { joins } = createJoins(() => now);
+      joins.landed(INDEX, joins.waiting(INDEX));
+      const next = RANGE.span.seconds;
+      write(joins, dataAt([1, 2], 0), dataAt([next + 1], 2));
+      const change = new TimeRange(at(1), at(2));
+      expect(joins.invalidate(DATA, change)).toEqual(new Set([INDEX]));
+      expect(keysOf(joins)).toEqual([DATA]);
+      joins.landed(INDEX, joins.waiting(INDEX));
+      write(joins, dataAt([next + 2], 3));
+      now = now.add(cacheReader.COMMIT_MARGIN);
+      expect(joins.invalidate(DATA, change).size).toBe(0);
+    });
+
+    it("should send back a waiting member when a change drops what its read brought", () => {
+      const { store, joins } = createJoins(() => at(10));
+      const waits = joins.waiting(INDEX);
+      fillRead(store, [1, 2]);
+      expect(joins.invalidate(DATA, new TimeRange(at(1), at(2)))).toEqual(
+        new Set([INDEX]),
+      );
+      joins.landed(INDEX, waits);
+      expect(keysOf(joins)).toEqual([DATA]);
     });
 
     it("should send back every join on a change to every channel", () => {

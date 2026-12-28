@@ -105,6 +105,20 @@ TYPE_CALCULATION: Literal["calculation"] = "calculation"
 
 TYPE_WEBSOCKET_SERVER: Literal["websocket_server"] = "websocket_server"
 
+TYPE_RTSP_CAMERA: Literal["rtsp_camera"] = "rtsp_camera"
+
+TYPE_VIDEO: Literal["video"] = "video"
+
+TYPE_LOGIX_CONTROLLER: Literal["logix_controller"] = "logix_controller"
+
+TYPE_COMMIT: Literal["commit"] = "commit"
+
+TYPE_SCALE: Literal["scale"] = "scale"
+
+TYPE_GIT_REMOTE: Literal["git_remote"] = "git_remote"
+
+TYPE_CLEANUP_RULE: Literal["cleanup_rule"] = "cleanup_rule"
+
 
 Type = Literal[
     "arc",
@@ -153,4 +167,11 @@ Type = Literal[
     "can_bus",
     "calculation",
     "websocket_server",
+    "rtsp_camera",
+    "video",
+    "logix_controller",
+    "commit",
+    "scale",
+    "git_remote",
+    "cleanup_rule",
 ]

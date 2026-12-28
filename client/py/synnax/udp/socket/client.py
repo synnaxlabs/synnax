@@ -25,27 +25,18 @@ from synnax.udp.socket.types_gen import (
     Where,
     WhereInput,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 
 
 class _CreateRequest(BaseModel):
     sockets: list[Socket]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
     sockets: list[Socket]
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[Action]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 class Client:
@@ -57,22 +48,31 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, sockets: Socket) -> Socket: ...
+    def create(self, sockets: Socket, *, rename_if_taken: bool = ...) -> Socket: ...
 
     @overload
-    def create(self, sockets: list[Socket]) -> list[Socket]: ...
+    def create(
+        self, sockets: list[Socket], *, rename_if_taken: bool = ...
+    ) -> list[Socket]: ...
 
-    def create(self, sockets: Socket | list[Socket]) -> Socket | list[Socket]:
+    def create(
+        self, sockets: Socket | list[Socket], *, rename_if_taken: bool = False
+    ) -> Socket | list[Socket]:
         """Creates sockets. The Core gives each new socket a disabled status, since
         nothing monitors a UDP socket.
 
         :param sockets: The sockets to create.
+        :param rename_if_taken: Whether a socket whose name is taken gets the first free
+            number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The stored sockets, without their statuses.
         :raises ValidationError: If a socket is invalid, its rack does not exist, or
             another socket holds its key.
         """
         is_single = not isinstance(sockets, list)
-        req = _CreateRequest(sockets=normalize(sockets))
+        req = _CreateRequest(
+            sockets=normalize(sockets), rename_if_taken=rename_if_taken
+        )
         res = self._client.send("/udp/socket/create", req, _CreateResponse)
         return res.sockets[0] if is_single else res.sockets
 
@@ -85,7 +85,7 @@ class Client:
         :raises NotFoundError: If no socket has the key.
         :raises ValidationError: If an action fails or the result is invalid.
         """
-        req = _DispatchRequest(key=key, actions=normalize(actions))
+        req = DispatchRequest[Key, Action](key=key, actions=normalize(actions))
         self._client.send("/udp/socket/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
@@ -94,7 +94,7 @@ class Client:
         :param keys: The keys of the sockets to delete.
         """
         self._client.send(
-            "/udp/socket/delete", _DeleteRequest(keys=normalize(keys)), Empty
+            "/udp/socket/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
 
     def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:

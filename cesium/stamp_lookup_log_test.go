@@ -16,14 +16,13 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
-	"go.uber.org/zap/zapcore"
 )
 
 // ownStamps returns the second of the stamp at the alignment of each value of data in
@@ -60,19 +59,11 @@ var _ = Describe("Stamps of a read on the pointer log", func() {
 		GinkgoHelper()
 		disk := xfs.NewMem()
 		Expect(oldlayout.Write(disk, keys...)).To(Succeed())
-		gate := newOpGateFS(disk)
-		ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
-		db, _ = startPass(
-			ctx,
-			gate,
-			func() { gate.arm("read", ".domain") },
-			cesium.WithInstrumentation(ins),
-		)
-		Eventually(gate.waiting).Should(Receive())
-		return db, func() {
+		p := holdPass(ctx, disk)
+		return p.DB, func() {
 			GinkgoHelper()
-			close(gate.release)
-			Eventually(counted(logs, roundDone)).Should(Equal(1))
+			p.release()
+			p.rounds(1)
 		}
 	}
 	// openFallen opens a converted DB whose index holds stamps in the pointers of
@@ -117,6 +108,12 @@ var _ = Describe("Stamps of a read on the pointer log", func() {
 			[][2]int{{0, 4}},
 			[][2]int{{0, 3}, {3, 4}},
 			map[int32]int64{1: 1, 2: 3, 4: 4},
+		),
+		Entry("in the sample after the start of a pointer of the values",
+			[]int64{10, 20, 16, 25},
+			[][2]int{{0, 4}},
+			[][2]int{{0, 1}, {1, 4}},
+			map[int32]int64{1: 10, 2: 20, 4: 25},
 		),
 		Entry("in the second of two pointers of the clock",
 			[]int64{1, 2, 10, 13, 12, 14},
@@ -241,13 +238,13 @@ var _ = Describe("Stamps of a read on the pointer log", func() {
 				FS:      xfs.NewMem(),
 				counted: strconv.Itoa(int(index)),
 				reads:   reads,
-			}, cesium.WithPointerLog())
-			createWithIndex(ctx, db, index, data, telem.Int32T)
+			})
 			write := func(key cesium.ChannelKey, start int, s telem.Series) {
 				GinkgoHelper()
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{key},
 					Clock:    index,
+					Types:    testutil.Types(withIndex(index, data, telem.Int32T)...),
 					Start:    telem.TimeStamp(start) * telem.SecondTS,
 				}))
 				MustSucceed2(w.Write(ctx, telem.UnaryFrame(key, s), nil))

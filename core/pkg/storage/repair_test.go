@@ -26,34 +26,26 @@ import (
 )
 
 var _ = Describe("Repair", func() {
-	var dir string
-	BeforeEach(func() { dir = GinkgoT().TempDir() })
+	var (
+		dir   string
+		asked bool
+	)
+	BeforeEach(func() {
+		dir = GinkgoT().TempDir()
+		asked = false
+	})
 	yes := func(cesium.Report) bool { return true }
-	noConfirm := func(cesium.Report) bool {
-		Fail("confirm called")
+	decline := func(cesium.Report) bool {
+		asked = true
 		return false
 	}
-
-	It("Should refuse with the old layout text when the Core uses the old layout",
-		func(ctx SpecContext) {
-			WriteSynced(ctx, dir, []telem.TimeStamp{1, 2})
-			Expect(storage.Repair(ctx, noConfirm, storage.LayerConfig{
-				Dirname:           dir,
-				Version:           "0.0.0",
-				PointerLogEnabled: new(false),
-			})).Error().To(And(
-				MatchError(errors.ErrUnsupported),
-				MatchError(ContainSubstring(
-					"nothing to repair: this Core uses the old storage layout",
-				)),
-			))
-		})
 
 	It("Should report nothing and call no confirm for data that opens", func(
 		ctx SpecContext,
 	) {
 		WriteSynced(ctx, dir, []telem.TimeStamp{1, 2})
-		rep := MustSucceed(storage.Repair(ctx, noConfirm, PointerLog(dir)))
+		rep := MustSucceed(storage.Repair(ctx, decline, PointerLog(dir)))
+		Expect(asked).To(BeFalse(), "Repair called confirm")
 		Expect(rep.BadFrames).To(BeEmpty())
 		Expect(rep.Repaired).To(BeFalse())
 		Expect(Stamps(ctx, dir)).To(HaveLen(2))
@@ -118,18 +110,14 @@ var _ = Describe("Repair", func() {
 				[]byte("backup\n0.60.0"),
 				0o600,
 			)).To(Succeed())
-			var asked bool
-			Expect(storage.Repair(ctx, func(cesium.Report) bool {
-				asked = true
-				return false
-			}, PointerLog(dir))).Error().To(And(
+			Expect(storage.Repair(ctx, decline, PointerLog(dir))).Error().To(And(
 				MatchError(func(err error) bool {
 					return errors.Is(err, storage.ErrRefused)
 				}, "storage.ErrRefused"),
 				MatchError(ContainSubstring("update of the data to Core 0.60.0")),
 				MatchError(ContainSubstring("`synnax repair`")),
 			))
-			Expect(asked).To(BeFalse())
+			Expect(asked).To(BeFalse(), "Repair called confirm")
 			Expect(os.ReadFile(logFile)).To(Equal(before))
 		})
 
@@ -139,14 +127,23 @@ var _ = Describe("Repair", func() {
 			[]telem.TimeStamp{5})
 		Expect(os.WriteFile(filepath.Join(dir, "VERSION"), []byte("0.63.0"), 0o600)).
 			To(Succeed())
-		older := storage.LayerConfig{Dirname: dir, Version: "0.63.0"}
-		newer := storage.LayerConfig{Dirname: dir, Version: "0.64.0"}
-		Expect(storage.Repair(ctx, noConfirm, newer)).Error().To(And(
+		older := storage.LayerConfig{
+			Dirname:     dir,
+			Version:     "0.63.0",
+			LogFileSize: LogFileSize,
+		}
+		newer := storage.LayerConfig{
+			Dirname:     dir,
+			Version:     "0.64.0",
+			LogFileSize: LogFileSize,
+		}
+		Expect(storage.Repair(ctx, decline, newer)).Error().To(And(
 			MatchError(func(err error) bool {
 				return errors.Is(err, storage.ErrRefused)
 			}, "storage.ErrRefused"),
 			MatchError(ContainSubstring("Start Core 0.64.0 on the data")),
 		))
+		Expect(asked).To(BeFalse(), "Repair called confirm")
 		l := MustSucceed(storage.OpenLayer(ctx, newer))
 		Expect(l.Close(ctx)).To(Succeed())
 		Expect(l.Update.Undo(ctx, errors.New("crashed"))).
@@ -171,11 +168,35 @@ var _ = Describe("Repair", func() {
 		}))
 	})
 
+	It("Should say that a directory on the old storage layout has nothing to repair",
+		func(ctx SpecContext) {
+			createOld(ctx, dir, "0.63.0")
+			writeOld(dir, 1, indexCh.Key, dataCh.Key)
+			Expect(storage.Repair(
+				ctx,
+				decline,
+				storage.LayerConfig{
+					Dirname:     dir,
+					Version:     "0.63.0",
+					LogFileSize: LogFileSize,
+				},
+			)).Error().To(And(
+				MatchError(func(err error) bool {
+					return errors.Is(err, errors.ErrUnsupported)
+				}, "errors.ErrUnsupported"),
+				MatchError(ContainSubstring(
+					"nothing to repair: the data directory uses the old storage layout",
+				)),
+			))
+			Expect(asked).To(BeFalse(), "Repair called confirm")
+		},
+	)
+
 	It("Should return ErrLocked when another process holds the data", func(
 		ctx SpecContext,
 	) {
 		WriteSynced(ctx, dir, []telem.TimeStamp{1, 2})
-		holder := exec.Command(os.Args[0])
+		holder := exec.Command(MustSucceed(os.Executable()))
 		holder.Env = append(os.Environ(), holdLockEnv+"="+dir)
 		stdin := MustSucceed(holder.StdinPipe())
 		stdout := MustSucceed(holder.StdoutPipe())
@@ -185,7 +206,8 @@ var _ = Describe("Repair", func() {
 			Expect(holder.Wait()).To(Succeed())
 		})
 		Expect(bufio.NewReader(stdout).ReadString('\n')).To(Equal("locked\n"))
-		Expect(storage.Repair(ctx, noConfirm, PointerLog(dir))).Error().
+		Expect(storage.Repair(ctx, decline, PointerLog(dir))).Error().
 			To(MatchError(locked, "storage.ErrLocked"))
+		Expect(asked).To(BeFalse(), "Repair called confirm")
 	})
 })

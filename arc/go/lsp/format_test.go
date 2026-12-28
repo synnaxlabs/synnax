@@ -29,17 +29,19 @@ var _ = Describe("Formatting", func() {
 		server, uri = SetupTestServer()
 	})
 
+	// format opens content at uri and formats it with the default options.
+	format := func(ctx SpecContext, content string) []protocol.TextEdit {
+		GinkgoHelper()
+		OpenArcDocument(server, ctx, uri, content)
+		return MustSucceed(server.Formatting(ctx, &protocol.DocumentFormattingParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: uri},
+			Options:      protocol.FormattingOptions{},
+		}))
+	}
+
 	Describe("Full Document Formatting", func() {
 		It("should format a simple function", func(ctx SpecContext) {
-			content := "func add() {x i32,y i32}i32{return x+y}"
-			OpenArcDocument(server, ctx, uri, content)
-
-			edits := MustSucceed(
-				server.Formatting(ctx, &protocol.DocumentFormattingParams{
-					TextDocument: protocol.TextDocumentIdentifier{URI: uri},
-					Options:      protocol.FormattingOptions{},
-				}),
-			)
+			edits := format(ctx, "func add() {x i32,y i32}i32{return x+y}")
 
 			Expect(edits).To(HaveLen(1))
 			Expect(edits[0]).To(Equal(protocol.TextEdit{
@@ -71,15 +73,7 @@ var _ = Describe("Formatting", func() {
 		})
 
 		It("should format binary operators with spaces", func(ctx SpecContext) {
-			content := "x:=a+b*c"
-			OpenArcDocument(server, ctx, uri, content)
-
-			edits := MustSucceed(
-				server.Formatting(ctx, &protocol.DocumentFormattingParams{
-					TextDocument: protocol.TextDocumentIdentifier{URI: uri},
-					Options:      protocol.FormattingOptions{},
-				}),
-			)
+			edits := format(ctx, "x:=a+b*c")
 
 			Expect(edits).To(HaveLen(1))
 			Expect(edits[0]).To(Equal(protocol.TextEdit{
@@ -109,15 +103,7 @@ var _ = Describe("Formatting", func() {
 		})
 
 		It("should preserve unit literals without space", func(ctx SpecContext) {
-			content := "delay:=100ms"
-			OpenArcDocument(server, ctx, uri, content)
-
-			edits := MustSucceed(
-				server.Formatting(ctx, &protocol.DocumentFormattingParams{
-					TextDocument: protocol.TextDocumentIdentifier{URI: uri},
-					Options:      protocol.FormattingOptions{},
-				}),
-			)
+			edits := format(ctx, "delay:=100ms")
 
 			Expect(edits).To(HaveLen(1))
 			Expect(edits[0]).To(Equal(protocol.TextEdit{
@@ -127,32 +113,6 @@ var _ = Describe("Formatting", func() {
 				},
 				NewText: "delay := 100ms\n",
 			}))
-		})
-	})
-
-	Describe("Dashed names", func() {
-		BeforeEach(func() {
-			server, uri = SetupTestServer(lsp.Config{AllowDashedNames: true})
-		})
-
-		It("should keep dashed channel names in a document", func(ctx SpecContext) {
-			OpenArcDocument(server, ctx, uri, "sensor-1 -> valve-2\n")
-			Expect(server.Formatting(ctx, &protocol.DocumentFormattingParams{
-				TextDocument: protocol.TextDocumentIdentifier{URI: uri},
-				Options:      protocol.FormattingOptions{},
-			})).To(BeNil())
-		})
-
-		It("should keep dashed channel names in a range", func(ctx SpecContext) {
-			OpenArcDocument(server, ctx, uri, "x:=1\nsensor-1 -> valve-2\n")
-			Expect(server.RangeFormatting(ctx, &protocol.DocumentRangeFormattingParams{
-				TextDocument: protocol.TextDocumentIdentifier{URI: uri},
-				Range: protocol.Range{
-					Start: protocol.Position{Line: 1, Character: 0},
-					End:   protocol.Position{Line: 1, Character: 19},
-				},
-				Options: protocol.FormattingOptions{},
-			})).To(BeNil())
 		})
 	})
 

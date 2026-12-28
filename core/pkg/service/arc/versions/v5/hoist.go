@@ -14,26 +14,29 @@ import (
 
 	"github.com/synnaxlabs/arc/formatter"
 	"github.com/synnaxlabs/arc/parser"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
+	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 )
 
 // HoistArc returns a with each variable that its text declares below another line of a
-// stage or sequence moved to the top of that stage or sequence.
-func HoistArc(a Arc, cfgs ...parser.Config) Arc {
+// stage or sequence moved to the top of that stage or sequence. A text that does not
+// parse (v4.ParseStored) stays as it is.
+func HoistArc(a Arc) Arc {
 	return rewriteText(a, func(src string) string {
-		src = formatter.SplitBodyLines(src, noStep, cfgs...)
-		return formatter.HoistDeclarations(src, noStep, cfgs...)
+		_, cfg, diag := v4.ParseStored(src)
+		if diag != nil {
+			return src
+		}
+		src = formatter.SplitBodyLines(src, noStep, cfg)
+		return formatter.HoistDeclarations(src, noStep, cfg)
 	})
 }
 
 // noStep reports that no call of a module is a step, as in each stable release.
 func noStep(parser.Name) bool { return false }
 
-// NewHoistMigration returns the migration that runs HoistArc on each Arc.
-func NewHoistMigration(cfg parser.Config) gorp.Migration {
-	return migrate.NewEntry(
-		"v63_hoist_declarations",
-		func(_ context.Context, a Arc) (Arc, error) { return HoistArc(a, cfg), nil },
-	)
-}
+// HoistMigration runs HoistArc on every stored Arc.
+var HoistMigration = migrate.NewEntry(
+	"v63_hoist_declarations",
+	func(_ context.Context, a Arc) (Arc, error) { return HoistArc(a), nil },
+)

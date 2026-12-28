@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -83,34 +84,42 @@ var _ = Describe("WaitRemoved check of a key in removal", func() {
 		db = DeferCloseContext(openDBOnFS(
 			ctx,
 			fs,
-			cesium.WithPointerLog(),
 			cesium.WithErrorHandler(func(err error) { errs <- err }),
 		))
 		StartRun(db.Run)
 		release = sync.OnceFunc(func() { close(fs.release) })
 		DeferCleanup(func() { release() })
 	})
-	createIndexes := func(ctx SpecContext, keys ...cesium.ChannelKey) {
+	// writeIndexes commits one sample to each of keys, each an index of its own.
+	writeIndexes := func(ctx SpecContext, keys ...cesium.ChannelKey) {
 		GinkgoHelper()
-		channels := make([]cesium.Channel, len(keys))
-		for i, key := range keys {
-			channels[i] = cesium.Channel{
-				Key: key, IsIndex: true, DataType: telem.TimestampT,
-			}
+		for _, key := range keys {
+			Expect(commitOn(
+				ctx, db, key, telem.SecondTS,
+				testutil.Types(testutil.Channel{
+					Key: key, IsIndex: true, DataType: telem.TimestampT,
+				}),
+				telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(1)),
+			)).To(Succeed())
 		}
-		Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
 	}
 	wait := func(ctx SpecContext, key cesium.ChannelKey) chan error {
 		waited := make(chan error, 1)
 		go func() { waited <- db.WaitRemoved(ctx, []cesium.ChannelKey{key}) }()
 		return waited
 	}
+	// expectGone waits until dir is gone. The wait for a key can end while an unlink of
+	// one of its segments is in flight, and the directory then goes after that unlink.
+	expectGone := func(dir string) {
+		GinkgoHelper()
+		Eventually(func() (bool, error) { return fs.Exists(dir) }).Should(BeFalse())
+	}
 
 	It("Should not end the wait on the failed removal of another key", func(
 		ctx SpecContext,
 	) {
 		failing, other := GenerateChannelKey(), GenerateChannelKey()
-		createIndexes(ctx, failing, other)
+		writeIndexes(ctx, failing, other)
 		failingDir, otherDir := strconv.Itoa(int(failing)), strconv.Itoa(int(other))
 		fs.refuse.Store(&failingDir)
 		Expect(db.Delete([]cesium.ChannelKey{failing})).To(Succeed())
@@ -122,14 +131,14 @@ var _ = Describe("WaitRemoved check of a key in removal", func() {
 		Consistently(waited, 100*time.Millisecond).ShouldNot(Receive())
 		release()
 		Eventually(waited).Should(Receive(BeNil()))
-		Expect(fs.Exists(otherDir)).To(BeFalse())
+		expectGone(otherDir)
 	})
 
 	It("Should end the wait for a removed key while the removal of a later key of the "+
 		"same delete is held", func(ctx SpecContext) {
 		first, later := GenerateChannelKey(), GenerateChannelKey()
 		Expect(first).To(BeNumerically("<", later))
-		createIndexes(ctx, first, later)
+		writeIndexes(ctx, first, later)
 		firstDir, laterDir := strconv.Itoa(int(first)), strconv.Itoa(int(later))
 		fs.hold.Store(&firstDir)
 		Expect(db.Delete([]cesium.ChannelKey{first, later})).To(Succeed())
@@ -140,9 +149,9 @@ var _ = Describe("WaitRemoved check of a key in removal", func() {
 		fs.release <- struct{}{}
 		Eventually(fs.held).Should(Receive())
 		Eventually(waited).Should(Receive(BeNil()))
-		Expect(fs.Exists(firstDir)).To(BeFalse())
+		expectGone(firstDir)
 		release()
 		Eventually(wait(ctx, later)).Should(Receive(BeNil()))
-		Expect(fs.Exists(laterDir)).To(BeFalse())
+		expectGone(laterDir)
 	})
 })

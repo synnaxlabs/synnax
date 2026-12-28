@@ -28,11 +28,8 @@ it runs while the task runs.
 Before you start, you need a
 [configured device](/reference/hardware/ni/configure-device).
 
-The Console gives the analog write tasks of a device one state index channel, and only
-one writer can hold an index channel. So only one of these tasks can run on a device at
-a time, even when the tasks use different ports. A second task stops right after it
-starts, with an error that names the running task. Tasks from a client library have this
-limit only when they share an index channel.
+Two tasks that write to the same channel cannot run at the same time. The second task
+stops right after it starts, with an error that names the running task.
 
 <Divider.Divider x />
 
@@ -54,9 +51,8 @@ limit only when they share an index channel.
 6. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates the channels. For a device with the identifier `dev1`, port 0 gives
-the command channel `dev1_ao_0_cmd` with the index `dev1_ao_0_cmd_time`, and the state
-channel `dev1_ao_0_state` with the index `dev1_ao_state_time`. The Console creates no
-channels for a function generator.
+the command channel `dev1_ao_0_cmd` and the state channel `dev1_ao_0_state`. The Console
+creates no channels for a function generator.
 
 <Video
   id="hardware/ni/analog-write-task"
@@ -74,20 +70,11 @@ from synnax import ni
 from x import spatial
 
 dev = client.ni.devices.retrieve(key="<device key>")
-state_time = client.channels.create(
-    name="dev1_ao_state_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
 state = client.channels.create(
     name="valve_setpoint_state",
-    index=state_time.key,
     data_type=sy.DataType.FLOAT32,
 )
-cmd_time = client.channels.create(
-    name="valve_setpoint_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-cmd = client.channels.create(
-    name="valve_setpoint_cmd", index=cmd_time.key, data_type=sy.DataType.FLOAT32
-)
+cmd = client.channels.create(name="valve_setpoint_cmd", data_type=sy.DataType.FLOAT32)
 
 task = ni.AnalogWriteTask(
     name="Valve setpoint",
@@ -169,21 +156,18 @@ all its outputs as one NI-DAQmx task.
 ## Channel reference
 
 Every channel has a `device`, the key of the NI device, a `port`, a `cmd_channel`, and a
-`state_channel`. Voltage and current channels also have a
-[`custom_scale`](#custom-scaling).
+`state_channel`. Voltage and current channels also have a `scale`, the key of a
+[scale](/reference/hardware/scales#scale-an-output) in the Library. With a scale, the
+command is in the unit of the value, such as psi, and the task turns it into volts or
+amps.
 
 NI-DAQmx uses **Range** to select the output range, and rejects a command outside it.
-With a [custom scale](#custom-scaling), the range is in the scaled units, and the
-Console first converts it to the prescaled units. The Console checks the range against
-the output ranges that the device reports. It skips the check for a table scale, a
-polynomial scale with no reverse coefficients, a linear scale with a slope of zero, a
-map scale whose scaled min equals its scaled max, or when **Prescaled units** is not
-volts (amps for current).
+The range is always in volts or amps, also when the channel has a scale. The Console
+checks the range against the output ranges that the device reports.
 
-A **Voltage** or **Current** channel with no custom scale also shows a menu of the
-output ranges that the device reports, beside **Range**. Select a range to set the
-minimum and the maximum to it. The menu shows **Custom** when the range matches none of
-them.
+A **Voltage** or **Current** channel also shows a menu of the output ranges that the
+device reports, beside **Range**. Select a range to set the minimum and the maximum to
+it. The menu shows **Custom** when the range matches none of them.
 
 <Channel.Types>
 
@@ -246,24 +230,6 @@ other channel types. If it does, use a task for each type.
 
 </Channel.Types>
 
-### Custom scaling
-
-A custom scale converts the commanded value (scaled) to the output value (pre-scaled).
-
-In the Console, select the scale in **Custom scaling**, in the **Scale** section of the
-channel. In code, set `custom_scale` to one of these scales:
-
-| Type           | Python class      | Fields                                                                                                                |
-| -------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `"none"`       | `NoneScale`       | No scaling. This is the default.                                                                                      |
-| `"linear"`     | `LinearScale`     | `slope` (default `1`) and `y_intercept` (default `0`).                                                                |
-| `"map"`        | `MapScale`        | `pre_scaled_min` and `pre_scaled_max` (defaults `0` and `1`) to `scaled_min` and `scaled_max` (defaults `0` and `1`). |
-| `"polynomial"` | `PolynomialScale` | `forward_coeffs` and `reverse_coeffs` (default `[]`), from c0 up.                                                     |
-| `"table"`      | `TableScale`      | `pre_scaled_vals` and `scaled_vals` pairs (default `[]`). In the Console, a CSV file can fill them.                   |
-
-Every scale except `"none"` also has `pre_scaled_units` and `scaled_units`, both with
-the default `"Volts"`.
-
 <Divider.Divider x />
 
 ## Troubleshooting
@@ -273,17 +239,18 @@ the default `"Volts"`.
 <Problem.Item symptom={"An output does not change after a command."}>
 <Problem.Cause>
 
-The command was outside the **Range** of its channel. NI-DAQmx rejects it, and the task
-shows the warning "Skipped out-of-range command" with the channel and the value. The
-output and its state channel keep the last value that was written. With an execution
-rate of 0, the other commands in the same write still apply. With a rate above 0, the
-task also drops each command sent with it in the same write. The next command that
-writes clears the warning.
+The command was outside the **Range** of its channel, or its scale turned the command
+into a signal outside that range. The task skips the command and shows the warning
+"Skipped out-of-range command" with the channel and the value. The output and its state
+channel keep the last value that was written. With an execution rate of 0, the other
+commands in the same write still apply. With a rate above 0, the task also drops each
+command sent with it in the same write. The next command that writes clears the warning.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Send a value inside the range.
+Send a value inside the range. For a channel with a scale, the warning gives the
+commands that it takes.
 
 </Problem.Fix>
 </Problem.Item>
@@ -344,7 +311,7 @@ Select a **Channel type** that the port takes.
 <Problem.Item message={"... has no control authority - it is currently held by ..."}>
 <Problem.Cause>
 
-Another running task writes to the same index channel. The error names that task.
+Another running task writes to the same channel. The error names that task.
 
 </Problem.Cause>
 <Problem.Fix>

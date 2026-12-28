@@ -206,7 +206,7 @@ func purge(
 	keys []channel.Key,
 	stop func(keys []channel.Key) error,
 ) error {
-	empty, ended, err := purgeKeys(ctx, layer, keys)
+	empty, ended, err := purgeKeys(ctx, layer, faults, keys)
 	purged := set.New(slices.Concat(keys, ended)...)
 	// stop waits for the removals, so a removal that fails reaches faults first.
 	var stored []cesium.StoredKey
@@ -278,33 +278,49 @@ func stillOnDisk(keys set.Set[channel.Key]) error {
 }
 
 // purgeKeys purges keys from layer as channel.Purge does, and also returns each clock
-// that the purge ends with its last key.
+// other than keys that the purge removes with its last user. It removes nothing when
+// storage sends faults the error of a part that it cannot read, as that part can name a
+// user of a clock.
 func purgeKeys(
 	ctx context.Context,
 	layer *storage.Layer,
+	faults *faultLog,
 	keys []channel.Key,
 ) (empty, ended channel.Keys, err error) {
-	clocks := func() (set.Set[channel.Key], error) {
-		stored, err := layer.TS.Keys()
-		return set.New(lo.FilterMap(stored, func(k cesium.StoredKey, _ int) (
-			channel.Key,
-			bool,
-		) {
-			return channel.Key(k.Key), k.Clock
-		})...), err
-	}
-	before, err := clocks()
+	read := len(faults.all())
+	before, err := layer.TS.Keys()
 	if err != nil {
 		return nil, nil, err
+	}
+	if slices.ContainsFunc(faults.all()[read:], func(err error) bool {
+		return errors.Is(err, cesium.ErrPartReadFailed)
+	}) {
+		return nil, nil, errors.Wrap(
+			cesium.ErrPartReadFailed,
+			"failed to read the users of each clock, so the purge removes nothing",
+		)
 	}
 	if empty, err = channel.Purge(ctx, layer.Gorp, layer.TS, keys); err != nil {
 		return nil, nil, err
 	}
-	after, err := clocks()
+	after, err := layer.TS.Keys()
 	if err != nil {
 		return nil, nil, err
 	}
-	return empty, before.Difference(after).Slice(), nil
+	held := set.New(lo.FilterMap(after, func(k cesium.StoredKey, _ int) (
+		channel.Key,
+		bool,
+	) {
+		return channel.Key(k.Key), !k.Deleted
+	})...)
+	named := set.New(keys...)
+	// An index with a channel record keeps its files after the purge removes its last
+	// user, so a clock ended only when storage no longer holds it.
+	ended = lo.FilterMap(before, func(k cesium.StoredKey, _ int) (channel.Key, bool) {
+		key := channel.Key(k.Key)
+		return key, len(k.Users) > 0 && !held.Contains(key) && !named.Contains(key)
+	})
+	return empty, ended, nil
 }
 
 // channels names keys as prose: "channel 12", "channels 12 and 13", or "channels 12,

@@ -23,44 +23,52 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/segment"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
-// noNextLogFS refuses to create the file of log 2, as a disk with no room for it does,
-// and keeps in end the furthest end of a synced write to the file of log 1.
-type noNextLogFS struct {
-	xfs.FS
-	end *atomic.Int64
+var errNoLog2 = errors.New("no room for log 2")
+
+// createsLog2 matches an open that can create log 2.
+func createsLog2(c *fstestutil.Call) bool {
+	return c.Op == fstestutil.OpOpen && c.Path == log.Name(2) && c.Flag&os.O_CREATE != 0
 }
 
-func (f noNextLogFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil || name != "" {
-		return sub, err
-	}
-	return noNextLogFS{FS: sub, end: f.end}, nil
-}
-
-func (f noNextLogFS) Open(name string, flag int) (xfs.File, error) {
-	switch {
-	case name == log.Name(2) && flag&os.O_CREATE != 0:
-		return nil, errors.New("no room for log 2")
-	case name == log.Name(1):
-		file, err := f.FS.Open(name, flag)
-		if err != nil {
-			return nil, err
+// syncedEnd returns the furthest end of a synced write of disk to log 1 from now on. A
+// crash keeps each byte before it.
+func syncedEnd(disk *fstestutil.Interceptor) *atomic.Int64 {
+	GinkgoHelper()
+	var pending, end atomic.Int64
+	raise := func(v *atomic.Int64, n int64) {
+		for last := v.Load(); n > last && !v.CompareAndSwap(last, n); {
+			last = v.Load()
 		}
-		return &liveLogFile{File: file, end: f.end}, nil
 	}
-	return f.FS.Open(name, flag)
+	disk.Add(func(c *fstestutil.Call) bool {
+		return c.Path == log.Name(1) &&
+			(c.Op == fstestutil.OpWriteAt || c.Op == fstestutil.OpSync)
+	}, func(c *fstestutil.Call, next func() error) error {
+		to, written := &pending, c.Offset+int64(len(c.Data))
+		if c.Op == fstestutil.OpSync {
+			// A write that comes in during the sync waits for the next one.
+			to, written = &end, pending.Swap(0)
+		}
+		if err := next(); err != nil {
+			return err
+		}
+		raise(to, written)
+		return nil
+	})
+	return &end
 }
 
-// openClock creates the index clock and opens a writer of it. The commit it returns
+// openClock opens a writer of the index clock. The commit it returns
 // writes the sample at second, commits it, and syncs it, which takes one block of the
 // log.
 func openClock(
@@ -69,15 +77,13 @@ func openClock(
 	clock cesium.ChannelKey,
 ) (*cesium.Writer, func(second telem.TimeStamp) error) {
 	GinkgoHelper()
-	Expect(db.CreateChannel(ctx, cesium.Channel{
-		Key:      clock,
-		IsIndex:  true,
-		DataType: telem.TimestampT,
-	})).To(Succeed())
 	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 		Channels: []cesium.ChannelKey{clock},
 		Clock:    clock,
 		Start:    telem.SecondTS,
+		Types: testutil.Types(
+			testutil.Channel{Key: clock, IsIndex: true, DataType: telem.TimestampT},
+		),
 	}))
 	return w, func(second telem.TimeStamp) error {
 		if _, _, err := w.Write(ctx, telem.UnaryFrame(
@@ -93,7 +99,7 @@ func openClock(
 	}
 }
 
-// fillLog creates the index clock and commits one synced sample of it at a time until
+// fillLog commits one synced sample of it at a time until
 // done reports true or the log refuses a commit. It returns the error of done or of the
 // refused commit.
 func fillLog(
@@ -136,7 +142,6 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 				ctx,
 				"",
 				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithLogFileSize(telem.Size(size)),
 			))
@@ -155,12 +160,13 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 		) (*fault.FS, *cesium.DB, *atomic.Int64, func() error) {
 			GinkgoHelper()
 			disk := MustSucceed(fault.New(fault.Config{}))
-			end := &atomic.Int64{}
+			full := fstestutil.Intercept(disk)
+			failEach(full, createsLog2, errNoLog2)
+			end := syncedEnd(full)
 			db := MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(noNextLogFS{FS: disk, end: end}), heldIdentity(disk),
-				cesium.WithPointerLog(),
+				cesium.WithFS(full), heldIdentity(disk),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithLogFileSize(telem.Size(size)),
 			))
@@ -171,19 +177,44 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 
 		exhaust := func(ctx SpecContext, db *cesium.DB, end *atomic.Int64) {
 			GinkgoHelper()
+			// Only a key with segments takes an intent, so each key that a delete
+			// below names gets one sample first, before the clock samples of fillLog.
+			channels := make([]testutil.Channel, 400)
+			for i := range channels {
+				channels[i] = testutil.Channel{
+					Key:      cesium.ChannelKey(1000 + i),
+					Index:    1,
+					DataType: telem.Int64T,
+				}
+			}
+			clock := testutil.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT}
+			for batch := range 4 {
+				chs := append(
+					[]testutil.Channel{clock},
+					channels[batch*100:(batch+1)*100]...,
+				)
+				keys := make([]cesium.ChannelKey, len(chs))
+				series := make([]telem.Series, len(chs))
+				start := telem.TimeStamp(batch + 1)
+				for i, ch := range chs {
+					keys[i] = ch.Key
+					series[i] = telem.NewSeriesV[int64](int64(i))
+				}
+				series[0] = telem.NewSeries([]telem.TimeStamp{start})
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: keys,
+					Clock:    clock.Key,
+					Start:    start,
+					Types:    testutil.Types(chs...),
+				}))
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
+			}
 			Expect(fillLog(ctx, db, 1, func() (bool, error) {
 				return false, nil
 			})).To(full)
 			// The commits stop at the delete reserve, which deletes then fill.
-			channels := make([]cesium.Channel, 400)
-			for i := range channels {
-				channels[i] = cesium.Channel{
-					Key:      cesium.ChannelKey(1000 + i),
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				}
-			}
-			Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
 			var err error
 			for i := 0; err == nil; i++ {
 				Expect(i).To(BeNumerically("<", len(channels)))
@@ -233,21 +264,20 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 			const kept = segment.BlockSize / 8
 			disk, db, end, stop := opened(ctx)
 			keys := make([]cesium.ChannelKey, 101)
-			chs := make([]cesium.Channel, len(keys))
+			chs := make([]testutil.Channel, len(keys))
 			for i := range keys {
 				keys[i] = clock + cesium.ChannelKey(i)
-				chs[i] = cesium.Channel{
+				chs[i] = testutil.Channel{
 					Key:      keys[i],
 					Index:    clock,
 					DataType: telem.Int64T,
 				}
 			}
-			chs[0] = cesium.Channel{
+			chs[0] = testutil.Channel{
 				Key:      clock,
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			}
-			Expect(db.CreateChannel(ctx, chs...)).To(Succeed())
 			stamps := make([]telem.TimeStamp, kept+2)
 			values := make([]int64, len(stamps))
 			for i := range stamps {
@@ -262,6 +292,7 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 				Channels: keys,
 				Clock:    clock,
 				Start:    telem.SecondTS,
+				Types:    testutil.Types(chs...),
 			}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
 			MustSucceed2(w.Commit(ctx, nil))
@@ -272,12 +303,9 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 			Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 			// A crash lost the last byte of each data segment.
 			for _, key := range keys[1:] {
-				names := segFiles(image, key)
+				names := segments(image, key)
 				Expect(names).To(HaveLen(1))
-				f := MustSucceed(image.Open(
-					channelKeyToPath(key)+"/"+names[0],
-					os.O_RDWR,
-				))
+				f := MustSucceed(image.Open(names[0], os.O_RDWR))
 				last := MustSucceed(f.Stat()).Size() - 1
 				Expect(f.Truncate(last)).To(Succeed())
 				Expect(f.Sync()).To(Succeed())
@@ -308,8 +336,7 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 				GinkgoHelper()
 				return MustSucceed(cesium.Open(
 					ctx, "",
-					cesium.WithFS(logSpaceFS{FS: fs, full: noSpace}), heldIdentity(fs),
-					cesium.WithPointerLog(),
+					cesium.WithFS(noLogSpace(fs, noSpace)), heldIdentity(fs),
 					cesium.WithClock(timer),
 					cesium.WithRandom(rand.NewPCG(1, 2)),
 					cesium.WithLogFileSize(2*size),

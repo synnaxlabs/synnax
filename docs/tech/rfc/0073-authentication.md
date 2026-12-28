@@ -189,8 +189,9 @@ provider. A site with smart cards puts the card check there.
 
 The Core validates the ID token and reads two claims: `sub` becomes `account`, which the
 [specification](https://openid.net/specs/openid-connect-core-1_0.html) says is never
-reassigned, and `name` fills a new user's `name`. Nothing else is stored, and every
-provider token is discarded.
+reassigned, and `name` fills a new user's `name`. After the login, the Core also copies
+the account's picture (RFC 0136 §3.4). It holds the access token in memory for that
+copy, and stores no provider token.
 
 1. The first login creates a user with the built-in Viewer role, so everyone in the
    provider's directory can read the Core's data. A provider setting turns this off.

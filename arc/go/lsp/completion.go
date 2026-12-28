@@ -257,7 +257,7 @@ var completions = []completionInfo{
 	{
 		Label:    "ghz",
 		Detail:   "Gigahertz",
-		Doc:      "1000000 hertz",
+		Doc:      "1000000000 hertz",
 		Insert:   "ghz",
 		Kind:     protocol.CompletionItemKindUnit,
 		Category: categoryUnit | categoryValue,
@@ -427,9 +427,7 @@ func (s *Server) Completion(
 		return nil, nil
 	}
 
-	displayContent := doc.displayContent()
-
-	line, ok := lsp.GetLine(displayContent, params.Position.Line)
+	line, ok := lsp.GetLine(doc.Content, params.Position.Line)
 	if !ok {
 		return &protocol.CompletionList{}, nil
 	}
@@ -442,7 +440,13 @@ func (s *Server) Completion(
 	}
 	prefix := line[start:col]
 
-	items := s.getCompletionItems(ctx, doc, prefix, params.Position)
+	items := s.getCompletionItems(ctx, doc, prefix, doc.toRunes(params.Position))
+	lines := strings.Split(doc.Content, "\n")
+	for _, item := range items {
+		if edit, ok := item.TextEdit.(*protocol.TextEdit); ok {
+			edit.Range = utf16Range(lines, edit.Range)
+		}
+	}
 
 	return &protocol.CompletionList{
 		IsIncomplete: false,
@@ -456,30 +460,31 @@ func (s *Server) getCompletionItems(
 	prefix string,
 	pos protocol.Position,
 ) []protocol.CompletionItem {
-	cfg := s.parserConfig()
-	completionCtx := DetectCompletionContext(doc.displayContent(), pos, cfg)
+	cfg := parser.Config{}
+	completionCtx := DetectCompletionContext(doc.Content, pos, cfg)
 
 	if completionCtx == ContextComment || completionCtx == ContextNone {
 		return []protocol.CompletionItem{}
 	}
 
-	var root *symbol.Symbol
-	if s.cfg.NewRoot != nil {
-		root = s.cfg.NewRoot()
+	// The names that a document can use depend on the record that it edits.
+	root, _, err := s.documentRoot(ctx, doc.URI)
+	if err != nil {
+		s.cfg.L.Error("failed to build the root of a completion", zap.Error(err))
+		return []protocol.CompletionItem{}
+	}
+	if completionCtx == contextImportPath {
+		return s.getImportPathCompletions(ctx, doc, prefix, pos, root)
 	}
 
 	if completionCtx == contextAuthorityEntry {
 		return s.getAuthorityEntryCompletions(ctx, doc, prefix, pos, root)
 	}
 
-	if completionCtx == contextImportPath {
-		return s.getImportPathCompletions(ctx, doc, prefix, pos, root)
-	}
-
 	// A block document is a func body, so a call in it takes positional arguments.
 	if !doc.isBlock() && (completionCtx == ContextInputParamName ||
 		completionCtx == ContextInputParamValue) {
-		inputInfo := extractInputContext(doc.displayContent(), pos, cfg)
+		inputInfo := extractInputContext(doc.Content, pos, cfg)
 		if inputInfo != nil {
 			if completionCtx == ContextInputParamName {
 				return s.getInputParamCompletions(ctx, doc, prefix, inputInfo, root)
@@ -490,9 +495,9 @@ func (s *Server) getCompletionItems(
 
 	if doc.IR.Symbols == nil && doc.metadata != nil && strings.HasSuffix(prefix, ".") {
 		// A trailing dot does not parse, so the text before it gives the symbols.
-		if content, ok := withoutDotBefore(doc.displayContent(), pos); ok {
+		if content, ok := withoutDotBefore(doc.Content, pos); ok {
 			// The content differs from the document, so it gets its own token cache.
-			tokens := &tokenCache{cfg: cfg}
+			tokens := &tokenCache{}
 			_, doc.IR, _ = s.analyze(ctx, doc.URI, content, *doc.metadata, tokens)
 		}
 	}
@@ -562,7 +567,7 @@ func detectCursorNesting(
 	pos protocol.Position,
 	cfg parser.Config,
 ) nestingKind {
-	tokens := tokenizeContent(doc.displayContent(), cfg)
+	tokens := tokenizeContent(doc.Content, cfg)
 	nesting := detectNesting(getTokensBeforeCursor(tokens, pos))
 	if doc.isBlock() && nesting == nestingTopLevel {
 		return nestingFunction
@@ -675,8 +680,9 @@ func withoutDotBefore(content string, pos protocol.Position) (string, bool) {
 			offset += len(line)
 			continue
 		}
-		col := lsp.CharacterToByte(line, pos.Character)
-		if col == 0 || col > len(line) || line[col-1] != '.' {
+		runes := []rune(line)
+		col := len(string(runes[:min(int(pos.Character), len(runes))]))
+		if col == 0 || line[col-1] != '.' {
 			return "", false
 		}
 		return content[:offset+col-1] + content[offset+col:], true
@@ -767,6 +773,9 @@ func scopeCompletions(
 			continue
 		}
 		item := symbolCompletionItem(sym)
+		if sym.Kind == symbol.KindChannel {
+			insertChannelText(&item, scope)
+		}
 		if sym.Kind == symbol.KindModule {
 			name, importEdit := importBinding(doc, sym.Name, cfg)
 			if name != sym.Name {
@@ -778,6 +787,14 @@ func scopeCompletions(
 		items = append(items, item)
 	}
 	return items
+}
+
+// insertChannelText makes item, whose label is the path of a channel, insert the text
+// that names the channel at scope.
+func insertChannelText(item *protocol.CompletionItem, scope *symbol.Symbol) {
+	if text := scope.ChannelText(item.Label); text != item.Label {
+		item.InsertText = protocol.NewOptional(text)
+	}
 }
 
 func qualifiedMemberItem(
@@ -823,19 +840,10 @@ func symbolCompletionItem(sym *symbol.Symbol) protocol.CompletionItem {
 			Detail: protocol.NewOptional("module"),
 		}
 	}
-	var (
-		kind   protocol.CompletionItemKind
-		detail string
-	)
-	if typeStr := sym.Type.String(); typeStr != "" {
-		if strings.Contains(typeStr, "->") {
-			kind = protocol.CompletionItemKindFunction
-		} else {
-			kind = protocol.CompletionItemKindVariable
-		}
-		detail = typeStr
-	} else {
-		kind = protocol.CompletionItemKindVariable
+	detail := sym.Type.String()
+	kind := protocol.CompletionItemKindVariable
+	if strings.Contains(detail, "->") {
+		kind = protocol.CompletionItemKindFunction
 	}
 	if sym.Kind == symbol.KindConstant {
 		kind = protocol.CompletionItemKindConstant
@@ -918,7 +926,7 @@ func (s *Server) getImportPathCompletions(
 // analyzer drops its symbol tree. The lexer succeeds even when the parser fails, so
 // the scan stays accurate while the user types.
 func sourceImportAlias(content, moduleName string, cfg parser.Config) (string, bool) {
-	tokens := parserTokens(content, cfg)
+	tokens := visibleTokens(tokenizeContent(content, cfg))
 	for i := 0; i < len(tokens); i++ {
 		if tokens[i].GetTokenType() != parser.ArcLexerIMPORT {
 			continue
@@ -942,22 +950,6 @@ func sourceImportAlias(content, moduleName string, cfg parser.Config) (string, b
 		}
 	}
 	return "", false
-}
-
-func parserTokens(content string, cfg parser.Config) []antlr.Token {
-	raw := tokenizeContent(content, cfg)
-	tokens := make([]antlr.Token, 0, len(raw))
-	for _, t := range raw {
-		tt := t.GetTokenType()
-		if tt == antlr.TokenEOF ||
-			tt == parser.ArcLexerWS ||
-			tt == parser.ArcLexerSINGLE_LINE_COMMENT ||
-			tt == parser.ArcLexerMULTI_LINE_COMMENT {
-			continue
-		}
-		tokens = append(tokens, t)
-	}
-	return tokens
 }
 
 // importBlockAlias scans the entries of an import block from tokens[i] and returns
@@ -1058,7 +1050,7 @@ func importBinding(
 	moduleName string,
 	cfg parser.Config,
 ) (string, []protocol.TextEdit) {
-	if alias, ok := sourceImportAlias(doc.displayContent(), moduleName, cfg); ok {
+	if alias, ok := sourceImportAlias(doc.Content, moduleName, cfg); ok {
 		return alias, nil
 	}
 	return moduleName, formatter.AddImport(doc.IR.Symbols, moduleName)
@@ -1070,7 +1062,6 @@ func buildAutoImportEditFromSnapshot(
 	content string,
 	symbols *symbol.Symbol,
 	moduleName string,
-	cfg parser.Config,
 ) []protocol.TextEdit {
 	// The analyzer's symbol tree is dropped whenever the document has a
 	// parse error — which happens routinely while the user is mid-typing
@@ -1078,7 +1069,7 @@ func buildAutoImportEditFromSnapshot(
 	// token-level fallback the dot completion would re-add the import
 	// the user just inserted. A textual scan answers "is moduleName
 	// already imported?" without needing a valid AST.
-	if _, ok := sourceImportAlias(content, moduleName, cfg); ok {
+	if _, ok := sourceImportAlias(content, moduleName, parser.Config{}); ok {
 		return nil
 	}
 	return formatter.AddImport(symbols, moduleName)
@@ -1170,22 +1161,20 @@ func (s *Server) getAuthorityEntryCompletions(
 	root *symbol.Symbol,
 ) []protocol.CompletionItem {
 	existing := extractAuthorityExistingChannels(
-		doc.displayContent(),
+		doc.Content,
 		pos,
-		s.parserConfig(),
+		parser.Config{},
 	)
 	existingSet := set.New(existing...)
 	var items []protocol.CompletionItem
-	appendChanCompletions := func(name string, t types.Type) {
-		if t.Kind != types.KindChan || existingSet.Contains(name) {
+	appendChanCompletions := func(scope, sym *symbol.Symbol) {
+		if existingSet.Contains(sym.Name) {
 			return
 		}
-		existingSet.Add(name)
-		items = append(items, protocol.CompletionItem{
-			Label:  name,
-			Kind:   protocol.CompletionItemKindVariable,
-			Detail: protocol.NewOptional(t.String()),
-		})
+		if item, ok := s.authorityItem(ctx, scope, sym); ok {
+			existingSet.Add(sym.Name)
+			items = append(items, item)
+		}
 	}
 	if root != nil {
 		symbols, err := root.Search(ctx, prefix)
@@ -1196,7 +1185,7 @@ func (s *Server) getAuthorityEntryCompletions(
 			)
 		}
 		for _, sym := range symbols {
-			appendChanCompletions(sym.Name, sym.Type)
+			appendChanCompletions(root, sym)
 		}
 	}
 	if doc.IR.Symbols != nil {
@@ -1208,10 +1197,37 @@ func (s *Server) getAuthorityEntryCompletions(
 			)
 		}
 		for _, scope := range scopes {
-			appendChanCompletions(scope.Name, scope.Type)
+			appendChanCompletions(doc.IR.Symbols, scope)
 		}
 	}
 	return items
+}
+
+// authorityItem returns the completion of an authority entry for sym, found by a search
+// of scope. It returns false when sym names no channel.
+func (s *Server) authorityItem(
+	ctx context.Context,
+	scope, sym *symbol.Symbol,
+) (protocol.CompletionItem, bool) {
+	_, ok, err := sym.ChannelKey(ctx)
+	if err != nil {
+		s.cfg.L.Error(
+			"failed to find the channel of an authority completion",
+			zap.Error(err),
+		)
+	}
+	if !ok {
+		return protocol.CompletionItem{}, false
+	}
+	item := protocol.CompletionItem{
+		Label:  sym.Name,
+		Kind:   protocol.CompletionItemKindVariable,
+		Detail: protocol.NewOptional(sym.Type.String()),
+	}
+	if sym.Kind == symbol.KindChannel {
+		insertChannelText(&item, scope)
+	}
+	return item, true
 }
 
 func (s *Server) resolveFunctionType(
@@ -1242,22 +1258,26 @@ func (s *Server) collectSymbols(
 ) []protocol.CompletionItem {
 	seen := make(set.Set[string])
 	var items []protocol.CompletionItem
-	addItem := func(name string, t types.Type) {
-		if seen.Contains(name) || !filter(t) {
+	addItem := func(scope, sym *symbol.Symbol) {
+		if seen.Contains(sym.Name) || !filter(sym.Type) {
 			return
 		}
-		seen.Add(name)
-		items = append(items, protocol.CompletionItem{
-			Label:  name,
+		seen.Add(sym.Name)
+		item := protocol.CompletionItem{
+			Label:  sym.Name,
 			Kind:   protocol.CompletionItemKindVariable,
-			Detail: protocol.NewOptional(t.String()),
-		})
+			Detail: protocol.NewOptional(sym.Type.String()),
+		}
+		if sym.Kind == symbol.KindChannel {
+			insertChannelText(&item, scope)
+		}
+		items = append(items, item)
 	}
 	if root != nil {
 		symbols, err := root.Search(ctx, prefix)
 		if err == nil {
 			for _, sym := range symbols {
-				addItem(sym.Name, sym.Type)
+				addItem(root, sym)
 			}
 		}
 	}
@@ -1265,7 +1285,7 @@ func (s *Server) collectSymbols(
 		scopes, err := doc.IR.Symbols.Search(ctx, prefix)
 		if err == nil {
 			for _, scope := range scopes {
-				addItem(scope.Name, scope.Type)
+				addItem(doc.IR.Symbols, scope)
 			}
 		}
 	}

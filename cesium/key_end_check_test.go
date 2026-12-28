@@ -14,13 +14,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/place"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -32,41 +32,34 @@ var _ = Describe("Check: a damaged data tail whose pointer ends inside a clock p
 		DescribeTable("Should cut only the data key at a take over and keep the clock",
 			func(ctx SpecContext, first telem.TimeStamp, n int, shared bool) {
 				var (
-					mu   sync.Mutex
-					errs []error
+					errs errorLog
 					fs   = xfs.NewMem()
 				)
 				db := MustOpenContext(cesium.Open(
 					ctx,
 					"",
 					cesium.WithFS(fs),
-					cesium.WithPointerLog(),
 					cesium.WithLogFileSize(minLogFileSize),
-					cesium.WithErrorHandler(func(err error) {
-						mu.Lock()
-						errs = append(errs, err)
-						mu.Unlock()
-					}),
+					errs.handler(),
 				))
 				StartRun(db.Run)
-				sent := func() []error {
-					mu.Lock()
-					defer mu.Unlock()
-					return slices.Clone(errs)
-				}
 				idx, data := GenerateChannelKey(), GenerateChannelKey()
 				keys := []cesium.ChannelKey{idx, data}
-				Expect(db.CreateChannel(
-					ctx,
-					cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-					cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-				)).To(Succeed())
+				types := testutil.Types(
+					testutil.Channel{
+						Key:      idx,
+						IsIndex:  true,
+						DataType: telem.TimestampT,
+					},
+					testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+				)
 				open := func(start telem.TimeStamp) *cesium.Writer {
 					GinkgoHelper()
 					return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 						Channels: keys,
 						Clock:    idx,
 						Start:    start * telem.SecondTS,
+						Types:    types,
 					}))
 				}
 				frame := func(stamps []telem.TimeStamp, values ...int64) cesium.Frame {
@@ -96,15 +89,14 @@ var _ = Describe("Check: a damaged data tail whose pointer ends inside a clock p
 				Expect(w.Close(ctx)).To(Succeed())
 				other := GenerateChannelKey()
 				if shared {
-					Expect(db.CreateChannel(ctx,
-						cesium.Channel{Key: other, Index: idx, DataType: telem.Int64T},
-					)).To(Succeed())
+					types[other] = telem.Int64T
 					w = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 						Channels: []cesium.ChannelKey{
 							other,
 						},
 						Clock: idx,
 						Start: stamps[n],
+						Types: types,
 					}))
 					MustSucceed2(
 						w.Write(
@@ -129,7 +121,7 @@ var _ = Describe("Check: a damaged data tail whose pointer ends inside a clock p
 				Expect(f.Truncate(last)).To(Succeed())
 				Expect(f.Close()).To(Succeed())
 				w = open(30)
-				reports := sent()
+				reports := errs.sent()
 				Expect(reports).To(HaveLen(1))
 				Expect(reports[0]).To(MatchError(place.ErrCorrupt))
 				msg := reports[0].Error()

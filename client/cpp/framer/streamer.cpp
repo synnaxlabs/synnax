@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <mutex>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "client/cpp/framer/framer.h"
 

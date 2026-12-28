@@ -13,14 +13,17 @@ APIs.
 
 ## Dependency floors
 
-The runtime floors of `synnax`, `synnax-freighter`, `synnax-x`, and `alamos` follow SPEC
-0: a floor is the oldest minor release of the last 24 months.
+The runtime floor of each dependency of `synnax`, `synnax-freighter`, `synnax-x`, and
+`alamos` is the newest release that is at least 7 days old. NumPy and pandas are the
+exceptions: their floors follow SPEC 0, the oldest minor release of the last 24 months.
+The client docs promise users that window.
 
-- A dependency upgrade changes `uv.lock` only. Do not raise a floor in it.
-- Raise a floor only when the code needs a newer release. Write why in a comment above
-  the line, and add the floor to `EXCEPTIONS` in `.github/scripts/check_spec0_py.py`.
-  That check fails a floor above the window, nightly and when a `pyproject.toml` floor
-  changes.
+- A dependency upgrade raises each floor except NumPy and pandas, together with
+  `uv.lock`.
+- `.github/scripts/check_spec0_py.py` fails a floor that has no wheel for a supported
+  Python and platform, and a NumPy or pandas floor above the window. It runs nightly and
+  when a `pyproject.toml` floor changes.
+- Do not add an upper cap to a runtime dependency.
 - When a floor has no wheel for a supported Python or for Windows ARM, add a marker line
   with the first release that has one.
 - Free-threaded builds are out of this rule: no marker can select them, so CI tests them
@@ -51,7 +54,8 @@ Always prefix with `uv run`. Client CLI: `uv run sy --help`.
   `ASYNC` (not in the client and Freighter `tests/**`), `EXE`, `FURB`, `PGH`, `PLW1508`,
   `T10`, `TID252`, `W605`, `YTT`, and `PT` (not in `integration`). The published
   packages also select the preview rule `PLW1514`: pass `encoding="utf-8"` to every text
-  file open.
+  file open. `.github/scripts` selects the preview rule `ASYNC401`: expect an exception
+  group with `pytest.RaisesGroup`, which checks what the group holds.
 - mypy strict with the Pydantic plugin. Fix type issues early.
 - Type hints on every function signature.
 - Pydantic models for validation at API boundaries (they validate at runtime).

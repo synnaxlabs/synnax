@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/plugin/go/query"
 	. "github.com/synnaxlabs/oracle/testutil"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("@ref", func() {
@@ -422,6 +423,22 @@ var _ = Describe("@ref", func() {
 				"if e.Parent == nil {",
 				"return []Key{*e.Parent}",
 			)
+	})
+
+	It("Should mark the reference to the owner of the record", func() {
+		resp := MustGenerate(device(`
+			rack rack.Key? {
+				@ref {
+					on_delete cascade
+					kind      place
+					owner
+				}
+			}
+		`), "device", loader, p)
+		ExpectContent(resp, "retrieve.gen.go").ToContain(
+			"Kind:     gorp.Place,",
+			"Owner:    true,",
+		)
 	})
 
 	Describe("union record", func() {
@@ -851,6 +868,46 @@ var _ = Describe("@ref", func() {
 				}
 			}`,
 			"@ref field rack can be acyclic only when it references its own type"),
+		Entry("to an owner with kind use", `rack rack.Key? {
+				@ref {
+					on_delete cascade
+					kind      use
+					owner
+				}
+			}`,
+			"@ref field rack needs kind place to name the owner"),
+		Entry("to several owners", `racks rack.Key[] {
+				@ref {
+					on_delete detach
+					kind      place
+					owner
+				}
+			}`,
+			"@ref field racks needs to hold one key, directly on the record, to name "+
+				"the owner"),
+		Entry("to an owner of its own type", `parent Key? {
+				@ref {
+					on_delete cascade
+					kind      place
+					owner
+				}
+			}`,
+			"@ref field parent cannot name an owner of its own type"),
+		Entry("to a second owner", `rack rack.Key? {
+				@ref {
+					on_delete cascade
+					kind      place
+					owner
+				}
+			}
+			spare rack.Key? {
+				@ref {
+					on_delete cascade
+					kind      place
+					owner
+				}
+			}`,
+			"@ref fields rack and spare both name the owner, and a record has one"),
 		Entry("with an index", `rack rack.Key {
 				@ref on_delete restrict
 				@ref kind use
@@ -939,6 +996,38 @@ var _ = Describe("@ref", func() {
 			)))
 		},
 	)
+
+	It("Should accept a key type that two types of one resource share", func() {
+		loader.Add("schemas/rack_api", `
+			import "schemas/rack"
+
+			@go output "core/pkg/api/rack"
+
+			APIRack struct {
+				key rack.Key {
+					@key
+				}
+				@resource type "rack"
+			}
+		`)
+		req := MustGenerateRequest(`
+			import "schemas/rack"
+			import "schemas/rack_api"
+
+			@go output "core/pkg/service/device"
+
+			Device struct {
+				key string {
+					@key
+				}
+				rack rack.Key @ref on_delete restrict @ref kind use
+				api  rack_api.APIRack?
+				@resource type "device"
+				@retrieve
+			}
+		`, "device", loader)
+		MustSucceed(p.Generate(req))
+	})
 
 	It(
 		"Should reject a reference on a type that no table stores",
@@ -1295,6 +1384,28 @@ var _ = Describe("@ref", func() {
 				inner Inner?
 			`).
 				ToContain("if e.Inner != nil {", "if e.Inner.Channel != 0 {")
+		})
+
+		It("Should check an optional fixed-size array of structs for nil before it "+
+			"ranges over it", func() {
+			generate(`
+				Inner struct {
+					channel channel.Key? @ref on_delete detach @ref kind use
+				}
+			`, `
+				inners Inner[4]?
+			`).
+				ToPreserveOrder(
+					"Targets: func(e *ReadConfig) []channel.Key {",
+					"if e.Inners != nil {",
+					"for _, v1 := range e.Inners {",
+				).
+				ToPreserveOrder(
+					"Retarget: func(",
+					"if e.Inners != nil {",
+					"for i",
+				).
+				ToBeValidGoSource()
 		})
 
 		It("Should hold no reference through a field that the codec omits", func() {

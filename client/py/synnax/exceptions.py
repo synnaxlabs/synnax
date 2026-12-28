@@ -160,6 +160,15 @@ class InProgressError(Error):
     TYPE = _FREIGHTER_EXCEPTION_PREFIX + "idempotency.in_progress"
 
 
+class DiskFullError(Error):
+    """Raised by a write that only stores samples while the disk of the Core is full.
+    Write the samples again later. A writer that also streams goes on, and its
+    commit_result says that samples were not saved.
+    """
+
+    TYPE = _FREIGHTER_EXCEPTION_PREFIX + "storage.full"
+
+
 class RouteError(Error):
     """Raised when an API routing error occurs, such as a 404."""
 
@@ -177,15 +186,6 @@ class TooLargeError(ValidationError):
     """
 
     TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.too_large"
-
-
-class SamplesDroppedError(ValidationError):
-    """Raised when the Core drops or refuses samples that their index has no timestamps
-    for: by the close of a writer, or by a write once the writer keeps too many such
-    samples. The message names each channel and the number of samples.
-    """
-
-    TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.unstamped"
 
 
 class ProviderLinked(ValidationError):
@@ -266,8 +266,6 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
                 return UnexpectedError(f"Failed to decode PathError: {e}")
         if encoded.type.startswith(TooLargeError.TYPE):
             return TooLargeError(encoded.data)
-        if encoded.type.startswith(SamplesDroppedError.TYPE):
-            return SamplesDroppedError(encoded.data)
         if encoded.type.startswith(ProviderLinked.TYPE):
             return ProviderLinked(encoded.data)
         if encoded.type.startswith(AccountLinked.TYPE):
@@ -283,6 +281,9 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
 
     if encoded.type == InProgressError.TYPE:
         return InProgressError(encoded.data)
+
+    if encoded.type == DiskFullError.TYPE:
+        return DiskFullError(encoded.data)
 
     if encoded.type.startswith(RouteError.TYPE):
         if encoded.data is None:

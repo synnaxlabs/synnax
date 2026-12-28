@@ -38,6 +38,13 @@ REGISTRY = (
     ' "https://ghcr.io/v2/synnaxlabs/synnax/manifests/latest": denied: denied\n'
     "2026-12-07T10:00:01.0000000Z ##[error]Process completed with exit code 1."
 )
+REGISTRY_TIMEOUT = (
+    "2026-12-22T21:01:10.0000000Z #16 ERROR: failed to push"
+    " ghcr.io/synnaxlabs/synnax:src-80756a27: failed to authorize: DeadlineExceeded:"
+    " context deadline exceeded\n"
+    "2026-12-22T21:01:10.0000000Z ##[error]buildx failed with: failed to build: failed"
+    " to solve: DeadlineExceeded: context deadline exceeded"
+)
 RATE_LIMIT = (
     "2026-12-07T10:00:00.0000000Z gh: API rate limit exceeded for installation ID 1."
     " (HTTP 403)\n"
@@ -163,6 +170,34 @@ class TestRead:
     def test_should_call_a_timed_out_cache_save_infra(self) -> None:
         verdict = read(fixture("action_timeout"))
         assert (verdict.kind, verdict.reason) == ("infra", "timeout")
+
+    def test_should_skip_a_checkout_timeout_that_a_retry_recovered(self) -> None:
+        verdict = read(fixture("checkout_retried"), "The action has timed out.\n")
+        assert (verdict.kind, verdict.reason) == ("unknown", "no test failed")
+        assert verdict.error == "pull request 12345 has no head commit"
+
+    def test_should_skip_a_checkout_error_that_a_retry_recovered(self) -> None:
+        lines = fixture("checkout_retried").splitlines()
+        failed = [
+            "2026-12-19T01:00:01.0000000Z fatal: unable to access"
+            " 'https://github.com/synnaxlabs/synnax/': Could not resolve host:"
+            " github.com",
+            "2026-12-19T01:00:01.1000000Z ##[error]The process '/usr/bin/git' failed"
+            " with exit code 128",
+        ]
+        log = "\n".join([*lines[:6], *failed, *lines[7:]])
+        notes = "The process '/usr/bin/git' failed with exit code 128\n"
+        verdict = read(log, notes)
+        assert (verdict.kind, verdict.reason) == ("unknown", "no test failed")
+        assert verdict.error == "pull request 12345 has no head commit"
+
+    def test_should_call_a_timeout_of_the_last_checkout_try_infra(self) -> None:
+        lines = fixture("checkout_retried").splitlines()
+        # The second try times out too, and no try follows it.
+        log = "\n".join([*lines[:13], lines[6]])
+        verdict = read(log, "The action has timed out.\nThe action has timed out.\n")
+        assert (verdict.kind, verdict.reason) == ("infra", "timeout")
+        assert verdict.error == "The action has timed out."
 
     def test_should_call_a_wait_for_a_group_that_left_the_queue_collateral(
         self,
@@ -403,6 +438,10 @@ class TestReadInfra:
 
     def test_should_find_a_denied_registry_pull(self) -> None:
         assert read(REGISTRY).reason == "registry"
+
+    def test_should_find_a_registry_that_did_not_answer_a_push(self) -> None:
+        verdict = read(REGISTRY_TIMEOUT)
+        assert (verdict.kind, verdict.reason) == ("infra", "registry")
 
     def test_should_find_a_rate_limit(self) -> None:
         assert read(RATE_LIMIT).reason == "rate limit"

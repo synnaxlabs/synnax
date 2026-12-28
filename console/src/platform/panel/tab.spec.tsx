@@ -7,13 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  panel,
-  project,
-  query,
-  schematic,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
+import { panel, project, query, schematic, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { type Flux, Schematic } from "@synnaxlabs/pluto";
@@ -108,16 +102,20 @@ describe("Panel tab", () => {
       });
       const schem = await client.schematics.create({ project, name: "Guarded" });
       const tabKey = uuid.create();
-      const existing = await createServerPanel(client, {
-        variant: "leaf",
-        tabs: [
-          {
-            variant: "resource",
-            key: tabKey,
-            resource: schematic.resourceID(schem.key),
-          },
-        ],
-      });
+      const existing = await createServerPanel(
+        client,
+        {
+          variant: "leaf",
+          tabs: [
+            {
+              variant: "resource",
+              key: tabKey,
+              resource: schematic.resourceID(schem.key),
+            },
+          ],
+        },
+        project,
+      );
       const { wrapper: Base } = await createPanelWrapper({
         client,
         panelKey: existing.key,
@@ -183,7 +181,8 @@ describe("Panel tab", () => {
   describe("createEditableTabName", () => {
     const renderName = async (
       mount: (Name: Panel.TabName) => ReactElement = (Name) => <Name />,
-      as: Client = client,
+      as: Synnax = client,
+      overrides: Partial<Panel.EditableTabNameService> = {},
     ) => {
       const project = (await client.projects.create({ name: uniqueName("proj") })).key;
       const { key: resourceKey } = await client.schematics.create({
@@ -191,16 +190,20 @@ describe("Panel tab", () => {
         project,
       });
       const tabKey = uuid.create();
-      const existing = await createServerPanel(client, {
-        variant: "leaf",
-        tabs: [
-          {
-            variant: "resource",
-            key: tabKey,
-            resource: schematic.resourceID(resourceKey),
-          },
-        ],
-      });
+      const existing = await createServerPanel(
+        client,
+        {
+          variant: "leaf",
+          tabs: [
+            {
+              variant: "resource",
+              key: tabKey,
+              resource: schematic.resourceID(resourceKey),
+            },
+          ],
+        },
+        project,
+      );
       const { wrapper: Base } = await createPanelWrapper({
         client: as,
         panelKey: existing.key,
@@ -214,6 +217,7 @@ describe("Panel tab", () => {
         useEnsure: ensureRetrieved,
         useName: () => "Resolved Name",
         useRename: () => ({ update: rename }),
+        ...overrides,
       };
       const Name = Panel.createEditableTabName(service, <Icon.Schematic />);
       render(mount(Name), { wrapper: Base });
@@ -236,6 +240,24 @@ describe("Panel tab", () => {
       await waitFor(() =>
         expect(rename).toHaveBeenCalledWith({ key: resourceKey, name: "Renamed Tab" }),
       );
+    });
+
+    it("shows the old name again when the service resolves false", async () => {
+      const update = vi.fn(async () => false);
+      await renderName(undefined, client, { useRename: () => ({ update }) });
+      fireEvent.doubleClick(screen.getByText("Resolved Name"));
+      const editing = await awaitTextEditingElement();
+      act(() => commitTextEdit(editing, "Refused"));
+      await waitFor(() => expect(update).toHaveBeenCalledOnce());
+      expect(await screen.findByText("Resolved Name")).toBeTruthy();
+    });
+
+    it("renders static text for a resource that keeps its name", async () => {
+      const { tabKey, resourceKey } = await renderName(undefined, client, {
+        useIsNameFixed: ({ key }) => key !== "",
+      });
+      expect(resourceKey).not.toBe("");
+      expect(countEditableText(Panel.tabNameID(tabKey))).toEqual(0);
     });
 
     it("renders static text that cannot be edited when renaming is not allowed", async () => {

@@ -186,9 +186,11 @@ A timespan is an `i64` in the unit of its literal. A timestamp is an `i64` in
 nanoseconds:
 
 ```arc
+import time
+
 duration := 100ms // i64 ms, holds 100
 interval := 5s // i64 s, holds 5
-timestamp := now() // i64 ns from now() builtin
+timestamp := time.now() // i64 ns
 ```
 
 ### Dimensional compatibility
@@ -313,15 +315,20 @@ Arc provides the following built-in functions:
 
 - `len(series)` - Returns the length of a series as `i64`
 - `len(str)` - Returns the length of a string as `i64`
-- `now()` - Returns the current timestamp as `i64` with nanosecond time units. The value
-  is constant within a cycle: every call in one cycle returns the same stamp
+
+`time.now()` returns the current timestamp as `i64` with nanosecond time units. The
+value is constant within a cycle: every call in one cycle returns the same stamp. It is
+a member of the `time` module, so it needs `import time`. A bare `now()` still compiles,
+with a deprecation warning.
 
 ```arc
+import time
+
 data := [1.0, 2.0, 3.0]
 length := len(data) // 3 (i64)
 msg := "hello"
 chars := len(msg) // 5 (i64)
-current := now() // current timestamp (i64 ns)
+current := time.now() // current timestamp (i64 ns)
 ```
 
 ### Stopping the task
@@ -558,6 +565,26 @@ func controller(input chan f64, output chan f64, threshold f64) {
 ```
 
 Functions can also reference global channels directly by name.
+
+`time.of(channel)` gives the timestamp of the sample that a read of `channel` gives in
+the same call: the stamp that the sample was written with, or its arrival stamp for a
+virtual channel. It gives 0 when the channel has no sample, or when the stamp of the
+sample has not arrived yet. The argument must name a channel: a local variable is a type
+error. The arrival is the moment the program takes the sample in, however much later a
+function reads it. As a flow statement, `time.of(channel) -> out` sends the timestamps
+of each new series of the channel. It skips a series that does not convert to the data
+type of the channel, and reports the error.
+
+```arc
+import time
+
+func stamp() {
+    if pressure > 2.0 {
+        alarm_at = time.of(pressure) // the stamp of the value that the if read
+    }
+}
+time.of(pressure) -> pressure_stamps
+```
 
 **Restrictions**: No closures, no nested functions. Recursion is allowed.
 
@@ -985,7 +1012,18 @@ names.
 
 **Variable scoping**: Variables are function-scoped. Cannot shadow global names.
 
-**Channel declaration**: Channels are external to Arc, referenced by name.
+**Channel declaration**: Channels are external to Arc, referenced by path.
+
+```
+ChannelPath ::= Identifier ('.' Identifier)* | "'" PathCharacter+ "'"
+PathCharacter ::= [^'\\\r\n] | "\'" | '\\' | '\n' | '\r'
+```
+
+A path joins the folder names and the channel name with dots. A path in single quotes,
+such as `'Stand A.pt-01'`, holds any name, always names a channel, and works at each
+place that takes a channel: a flow node, an expression, an assignment target, a call
+argument, an authority entry, and a format string placeholder. A path with no quotes
+that is also a member of an imported module does not compile.
 
 ## Language restrictions
 

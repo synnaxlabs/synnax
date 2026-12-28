@@ -39,7 +39,8 @@ struct OneGroupCase {
 
 class OneGroupWriterConfigTest : public testing::TestWithParam<OneGroupCase> {};
 
-/// @brief it should group the stored channels and open the writer on their indexes.
+/// @brief it should group the stored channels and open the writer on the channels
+/// alone.
 TEST_P(OneGroupWriterConfigTest, testGroupsStoredChannels) {
     const auto &c = GetParam();
     const auto cfg = one_group_writer_config(
@@ -57,23 +58,14 @@ INSTANTIATE_TEST_SUITE_P(
     testing::Values(
         OneGroupCase{
             .name = "MixOfVirtualAndStored",
-            .channels =
-                {{.key = 1, .index = 10},
-                 {.key = 2, .is_virtual = true},
-                 {.key = 3, .index = 10}},
-            .keys = {1, 2, 3, 10},
+            .channels = {{.key = 1}, {.key = 2, .is_virtual = true}, {.key = 3}},
+            .keys = {1, 2, 3},
             .groups = {{1, 3}},
         },
         OneGroupCase{
-            .name = "TwoIndexes",
-            .channels = {{.key = 1, .index = 20}, {.key = 2, .index = 10}},
-            .keys = {1, 2, 10, 20},
-            .groups = {{1, 2}},
-        },
-        OneGroupCase{
-            .name = "StoredWithNoIndex",
-            .channels = {{.key = 1}, {.key = 2, .index = 10}},
-            .keys = {1, 2, 10},
+            .name = "AllStored",
+            .channels = {{.key = 1}, {.key = 2}},
+            .keys = {1, 2},
             .groups = {{1, 2}},
         },
         OneGroupCase{

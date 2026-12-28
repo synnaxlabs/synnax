@@ -31,8 +31,10 @@ type readResolver struct {
 	icds         *icd.Service
 	enumerations *enumeration.Service
 	channels     icdv0.Channels
-	reads        read.Resolver
-	ins          alamos.Instrumentation
+	// imported is what converts the inline records of a v0.62 config.
+	imported icdv0.Channels
+	reads    read.Resolver
+	ins      alamos.Instrumentation
 }
 
 // resolve moves the inline records of cfg into a new ICD named name, then checks each
@@ -58,7 +60,7 @@ func (r readResolver) resolve(
 	}
 	in := enumeration.NewPendingInterner()
 	ic, ok, err := v1.ResolveReadConfig(
-		ctx, snap, r.channels, name, cfg, in.Intern, v1.NoteLift(r.ins, cfg.Key),
+		ctx, snap, r.imported, name, cfg, in.Intern, v1.NoteLift(r.ins, cfg.Key),
 	)
 	if err != nil {
 		return nil, err
@@ -72,28 +74,36 @@ func (r readResolver) resolve(
 		return nil, err
 	}
 	return func(ctx context.Context, tx gorp.Tx) error {
-		err := r.enumerations.NewWriter(tx).CreateMany(ctx, in.Pending())
+		err := r.enumerations.NewWriter(tx).
+			WithRenameIfTaken(true).
+			CreateMany(ctx, in.Pending())
 		if err != nil {
 			return err
 		}
-		return r.icds.NewWriter(tx).Create(ctx, &ic)
+		return r.icds.NewWriter(tx).WithRenameIfTaken(true).Create(ctx, &ic)
 	}, nil
 }
 
 // hash writes to h the payload of each ICD message that an enabled record of cfg reads,
-// so an edit to the format of one changes the config hash of the task.
+// and the data type of each channel that it binds, so an edit to the format of one or a
+// change to the data type of a channel changes the config hash of the task.
 func (r readResolver) hash(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg *ReadConfig,
 	h *content.Hash,
 ) error {
-	return r.reads.Hash(ctx, snap, h, readsOf(cfg))
+	reads := readsOf(cfg)
+	if err := r.reads.Hash(ctx, snap, h, reads); err != nil {
+		return err
+	}
+	return r.reads.HashChannels(ctx, snap, h, reads)
 }
 
 // checkReferences checks each enabled record of cfg against its ICD and its channels,
 // read through snap, as resolve does for a config that lifts nothing. It also checks
-// that each message of the record binds a field.
+// that each message of the record binds a field, and that each scale takes the unit of
+// its field.
 func (r readResolver) checkReferences(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -102,7 +112,7 @@ func (r readResolver) checkReferences(
 	if _, err := check(ctx, snap, r.reads, cfg, nil, nil, nil); err != nil {
 		return err
 	}
-	return r.reads.CheckBound(ctx, snap, readsOf(cfg))
+	return r.reads.CheckStart(ctx, snap, readsOf(cfg))
 }
 
 // detachReferences removes from the records of cfg each binding of a field that its
@@ -155,7 +165,7 @@ func check(
 		return read.Checker{}, err
 	}
 	for _, rd := range reads {
-		if err = c.Read(rd, keep); err != nil {
+		if err := c.Read(rd, keep); err != nil {
 			return read.Checker{}, err
 		}
 	}

@@ -27,10 +27,12 @@ from synnax import (
     access as access_,
     arc,
     auth,
+    avatar,
     calculation,
     can as can_,
     certificate,
     channel,
+    cleanup,
     color,
     connection,
     control as control_,
@@ -38,6 +40,7 @@ from synnax import (
     ethercat as ethercat_,
     exceptions,
     framer,
+    git as git_,
     group,
     http as http_,
     icd,
@@ -49,6 +52,7 @@ from synnax import (
     license as license_,
     lineplot,
     log,
+    logix as logix_,
     modbus as modbus_,
     mqtt as mqtt_,
     ni as ni_,
@@ -58,6 +62,8 @@ from synnax import (
     rack,
     ranger,
     resource,
+    rtsp as rtsp_,
+    scale,
     schematic,
     secret,
     serial as serial_,
@@ -69,6 +75,7 @@ from synnax import (
     tcp as tcp_,
     udp as udp_,
     user,
+    video,
     view,
     websocket as websocket_,
 )
@@ -424,6 +431,10 @@ class Synnax(framer.Client):
         return user.Client(self._transport.unary, self.auth.passwords.change_username)
 
     @_Lazy
+    def avatars(self) -> avatar.Client:
+        return avatar.Client(self._transport.unary)
+
+    @_Lazy
     def ranges(self) -> ranger.Client:
         return ranger.Client(
             unary_client=self._transport.unary,
@@ -463,6 +474,11 @@ class Synnax(framer.Client):
         return ethercat_.Client(client=self._transport.unary)
 
     @_Lazy
+    def git(self) -> git_.Client:
+        """The clients of the Git resources in the Core."""
+        return git_.Client(client=self._transport.unary)
+
+    @_Lazy
     def http(self) -> http_.Client:
         """The clients of the HTTP resources in the Core."""
         return http_.Client(client=self._transport.unary)
@@ -476,6 +492,11 @@ class Synnax(framer.Client):
     def mqtt(self) -> mqtt_.Client:
         """The clients of the MQTT resources in the Core."""
         return mqtt_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def rtsp(self) -> rtsp_.Client:
+        """The clients of the RTSP resources in the Core."""
+        return rtsp_.Client(client=self._transport.unary)
 
     @_Lazy
     def ni(self) -> ni_.Client:
@@ -519,12 +540,20 @@ class Synnax(framer.Client):
         return label.Client(self._transport.unary)
 
     @_Lazy
+    def cleanup_rules(self) -> cleanup.Client:
+        return cleanup.Client(self._transport.unary)
+
+    @_Lazy
     def colors(self) -> color.Client:
         return color.Client(self._transport.unary)
 
     @_Lazy
     def enumerations(self) -> enumeration.Client:
         return enumeration.Client(self._transport.unary)
+
+    @_Lazy
+    def scales(self) -> scale.Client:
+        return scale.Client(self._transport.unary)
 
     @_Lazy
     def calculations(self) -> calculation.Client:
@@ -547,6 +576,11 @@ class Synnax(framer.Client):
         return labjack_.Client(client=self._transport.unary)
 
     @_Lazy
+    def logix(self) -> logix_.Client:
+        """The clients of the Allen-Bradley Logix resources in the Core."""
+        return logix_.Client(client=self._transport.unary)
+
+    @_Lazy
     def modbus(self) -> modbus_.Client:
         """The clients of the Modbus resources in the Core."""
         return modbus_.Client(client=self._transport.unary)
@@ -564,7 +598,7 @@ class Synnax(framer.Client):
     @_Lazy
     def serial(self) -> serial_.Client:
         """The clients of the serial resources in the Core."""
-        return serial_.Client(client=self._transport.unary)
+        return serial_.Client(client=self._transport.unary, tasks=self.tasks)
 
     @_Lazy
     def sift(self) -> sift_.Client:
@@ -618,6 +652,10 @@ class Synnax(framer.Client):
     @_Lazy
     def logs(self) -> log.Client:
         return log.Client(self._transport.unary)
+
+    @_Lazy
+    def videos(self) -> video.Client:
+        return video.Client(self._transport.unary)
 
     @_Lazy
     def schematics(self) -> schematic.Client:

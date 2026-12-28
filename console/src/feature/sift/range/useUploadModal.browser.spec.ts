@@ -10,6 +10,7 @@
 import {
   access,
   type channel,
+  DataType,
   type ranger,
   sift,
   type task,
@@ -21,7 +22,7 @@ import {
   createTestClient,
   createTestClientWithPolicy,
   newCalculatedChannel,
-  newIndexedPair,
+  newStoredChannel,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import type { CrudeTimeRange } from "@synnaxlabs/x";
@@ -32,11 +33,17 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { Sift } from "@/feature/sift";
 import { createSiftEnvironment } from "@/feature/sift/testutil";
+import { chooseChannel, searchChooser } from "@/platform/channel/testutil";
 import { createRunningRack } from "@/platform/device/testutil";
 import { renderModalOpener } from "@/platform/modals/testutil";
 import { createTestRange } from "@/platform/range/testutil";
 import { answerNextCommand, type CommandAnswer } from "@/platform/task/testutil";
-import { CaptureStatuses, findDialogTriggerByText, pickOption } from "@/testutil";
+import {
+  CaptureStatuses,
+  findDialogTriggerByText,
+  pickOption,
+  resizePage,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -111,8 +118,7 @@ const fillAndUpload = async (
 ) => {
   await pickDevice(scan, dev.name, listAssets(["pad", "stand"]));
   expect(await screen.findByText("stand")).toBeTruthy();
-  fireEvent.click(screen.getByText("Select channels to upload"));
-  await pickOption(ch.name, "Search channels...");
+  await chooseChannel(ch.name);
   const { answered } = await answerNextCommand(client, scan, {
     type: sift.UPLOAD_COMMAND_TYPE,
     ...answer,
@@ -126,6 +132,18 @@ describe("Sift.Range.useUploadModal", () => {
   beforeAll(async () => {
     await createSiftEnvironment(client);
     await createSiftEnvironment(client);
+  });
+
+  it("should stack the environment and the asset at the same size", async () => {
+    await resizePage(1280, 800);
+    const rng = await createRange();
+    await openModal(rng.name, rng.key);
+    const environment = (await screen.findByText("Sift environment")).parentElement!;
+    const asset = screen.getByText("Asset").parentElement!;
+    const [above, below] = [environment, asset].map((el) => el.getBoundingClientRect());
+    expect(above.height).toBe(below.height);
+    expect(above.width).toBe(below.width);
+    expect(above.bottom).toBeLessThan(below.top);
   });
 
   it("should pick the device when it is the only one the user can see", async () => {
@@ -158,7 +176,7 @@ describe("Sift.Range.useUploadModal", () => {
   it("should queue an upload on the scan task of the device's rack", async () => {
     const { rack, scan } = await createScanTask();
     const dev = await createSiftEnvironment(client, { rack: rack.key });
-    const [, data] = await newIndexedPair(client);
+    const data = await newStoredChannel(client);
     const rng = await createRange();
     const statuses = await openModal(rng.name, rng.key);
     const cmd = await (await fillAndUpload(scan, dev, data)).answered;
@@ -225,7 +243,7 @@ describe("Sift.Range.useUploadModal", () => {
   it("should queue an upload of a plain time span", async () => {
     const { rack, scan } = await createScanTask();
     const dev = await createSiftEnvironment(client, { rack: rack.key });
-    const [, data] = await newIndexedPair(client);
+    const data = await newStoredChannel(client);
     const tr = new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(2));
     await openModal("Hotfire plot", tr.numeric);
     expect(await screen.findByText("Upload Hotfire plot to Sift")).toBeTruthy();
@@ -259,8 +277,12 @@ describe("Sift.Range.useUploadModal", () => {
     expect(await findDialogTriggerByText("stand")).toBeTruthy();
   });
 
-  it("should not list calculated channels, which the Core does not store", async () => {
-    const [, data] = await newIndexedPair(client);
+  it("should not list calculated channels or video, which Sift cannot store", async () => {
+    const data = await newStoredChannel(client);
+    const video = await client.channels.create({
+      name: `${data.name}_video`,
+      dataType: DataType.VIDEO,
+    });
     const calc = await newCalculatedChannel(
       client,
       `return ${data.name} * 2`,
@@ -268,19 +290,18 @@ describe("Sift.Range.useUploadModal", () => {
     );
     const rng = await createRange();
     await openModal(rng.name, rng.key);
-    fireEvent.click(await screen.findByText("Select channels to upload"));
-    const search = await screen.findByPlaceholderText("Search channels...");
-    fireEvent.change(search, { target: { value: data.name } });
-    expect(await screen.findByText(data.name)).toBeTruthy();
-    fireEvent.change(search, { target: { value: calc.name } });
-    await waitFor(() => expect(screen.queryByText(data.name)).toBeNull());
-    expect(screen.queryByText(calc.name)).toBeNull();
+    const check = (name: string) => ({ name: `Select ${name}` });
+    await searchChooser(data.name);
+    expect(await screen.findByRole("checkbox", check(data.name))).toBeTruthy();
+    expect(screen.queryByRole("checkbox", check(video.name))).toBeNull();
+    await searchChooser(calc.name);
+    expect(await screen.findByText("No channels match")).toBeTruthy();
   });
 
   it("should disable Upload while the scan task queues the upload", async () => {
     const { rack, scan } = await createScanTask();
     const dev = await createSiftEnvironment(client, { rack: rack.key });
-    const [, data] = await newIndexedPair(client);
+    const data = await newStoredChannel(client);
     const rng = await createRange();
     await openModal(rng.name, rng.key);
     const { answered } = await fillAndUpload(scan, dev, data);
@@ -294,7 +315,7 @@ describe("Sift.Range.useUploadModal", () => {
   it("should stay open and show why the scan task rejected an upload", async () => {
     const { rack, scan } = await createScanTask();
     const dev = await createSiftEnvironment(client, { rack: rack.key });
-    const [, data] = await newIndexedPair(client);
+    const data = await newStoredChannel(client);
     const rng = await createRange();
     const statuses = await openModal(rng.name, rng.key);
     await fillAndUpload(scan, dev, data, {

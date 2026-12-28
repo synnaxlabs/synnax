@@ -18,7 +18,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -28,15 +27,8 @@ import (
 var _ = Describe("Repair check", func() {
 	It("Should repair on the answer yes, written in full", func(ctx SpecContext) {
 		dir := GinkgoT().TempDir()
-		l, closeLayer := openDir(ctx, dir, false)
-		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
-			Key:      indexKey,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
-		commit(ctx, l, 1)
-		closeLayer()
-		l, closeLayer = openDir(ctx, dir, true)
+		createOld(ctx, dir, 1)
+		l, closeLayer := openDir(ctx, dir)
 		commit(ctx, l, 2)
 		Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
 		closeLayer()

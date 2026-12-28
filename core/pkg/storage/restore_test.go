@@ -12,6 +12,7 @@ package storage_test
 import (
 	"archive/tar"
 	"bytes"
+	"context"
 	"io"
 	"io/fs"
 	"os"
@@ -27,6 +28,7 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -88,6 +90,28 @@ func (f unlockFailFS) Lock(name string) (io.Closer, error) {
 	}), nil
 }
 
+// storedKeys returns each key that the time-series engine of l holds files for.
+func storedKeys(l *storage.Layer) []cesium.ChannelKey {
+	GinkgoHelper()
+	return lo.Map(
+		MustSucceed(l.TS.Keys()),
+		func(k cesium.StoredKey, _ int) cesium.ChannelKey { return k.Key },
+	)
+}
+
+// writeRunning writes as write does, while Run of l runs.
+func writeRunning(
+	ctx context.Context,
+	l *storage.Layer,
+	start int,
+	keys ...cesium.ChannelKey,
+) {
+	GinkgoHelper()
+	stop := StartRun(l.Run)
+	write(ctx, l, start, keys...)
+	stop()
+}
+
 var _ = Describe("Restore", func() {
 	var dir string
 	BeforeEach(func() { dir = newDataDir() })
@@ -102,11 +126,11 @@ var _ = Describe("Restore", func() {
 			writeOld(dir, 1, indexCh.Key, dataCh.Key)
 
 			l, closeLayer := MustSucceed2(openOnLog(ctx, storage.LayerConfig{
-				Dirname: dir,
-				Version: "0.60.0",
+				Dirname:     dir,
+				Version:     "0.60.0",
+				LogFileSize: LogFileSize,
 			}))
 			Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
-			Expect(l.TS.CreateChannel(ctx, addedCh)).To(Succeed())
 			write(ctx, l, 10, indexCh.Key, dataCh.Key, addedCh.Key)
 			Expect(closeLayer()).To(Succeed())
 
@@ -131,17 +155,17 @@ var _ = Describe("Restore", func() {
 			})).To(BeTrue())
 
 			l, closeLayer = MustSucceed2(openOnLog(ctx, storage.LayerConfig{
-				Dirname: dir,
-				Version: "0.59.0",
+				Dirname:     dir,
+				Version:     "0.59.0",
+				LogFileSize: LogFileSize,
 			}))
 			value, closer := MustSucceed2(l.KV.Get([]byte("key")))
 			Expect(string(value)).To(Equal("before"))
 			Expect(closer.Close()).To(Succeed())
-			Expect(l.TS.RetrieveChannel(ctx, addedCh.Key)).Error().
-				To(MatchError(cesium.ErrChannelNotFound))
+			Expect(storedKeys(l)).ToNot(ContainElement(addedCh.Key))
 			frame := MustSucceed(l.TS.Read(ctx, telem.TimeRangeMax, dataCh.Key))
 			Expect(frame.Len()).To(BeEquivalentTo(3))
-			Expect(l.TS.CreateChannel(ctx, addedCh)).To(Succeed())
+			write(ctx, l, 20, indexCh.Key, addedCh.Key)
 			Expect(closeLayer()).To(Succeed())
 			Expect(MustSucceed(newBackups(dir).List())).To(HaveLen(1))
 		},
@@ -158,7 +182,7 @@ var _ = Describe("Restore", func() {
 			disk := linkToDisk(dir, linked...)
 			l = openLayer(ctx, dir, "0.60.0")
 			Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
-			Expect(l.TS.CreateChannel(ctx, addedCh)).To(Succeed())
+			writeRunning(ctx, l, 10, indexCh.Key, addedCh.Key)
 			Expect(l.Close(ctx)).To(Succeed())
 
 			res := MustSucceed(newBackups(dir).Restore(onlyBackup(dir)))
@@ -169,8 +193,7 @@ var _ = Describe("Restore", func() {
 			}
 			l = openLayer(ctx, dir, "0.59.0")
 			Expect(readValue(l)).To(Equal("before"))
-			Expect(l.TS.RetrieveChannel(ctx, addedCh.Key)).Error().
-				To(MatchError(cesium.ErrChannelNotFound))
+			Expect(storedKeys(l)).ToNot(ContainElement(addedCh.Key))
 			Expect(l.Close(ctx)).To(Succeed())
 		},
 		Entry("the data disk"),
@@ -207,6 +230,7 @@ var _ = Describe("Restore", func() {
 			Instrumentation: ins,
 			Dirname:         dir,
 			Version:         "0.60.0",
+			LogFileSize:     LogFileSize,
 		}))
 		Expect(l.Update.Commit()).To(Succeed())
 		Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
@@ -314,10 +338,10 @@ var _ = Describe("Restore", func() {
 		moved := make([]string, 0, 2)
 		for range 2 {
 			l, closeLayer := MustSucceed2(openOnLog(ctx, storage.LayerConfig{
-				Dirname: dir,
-				Version: "0.60.0",
+				Dirname:     dir,
+				Version:     "0.60.0",
+				LogFileSize: LogFileSize,
 			}))
-			Expect(l.TS.CreateChannel(ctx, indexCh, addedCh)).To(Succeed())
 			write(ctx, l, 1, indexCh.Key, addedCh.Key)
 			Expect(closeLayer()).To(Succeed())
 			moved = append(
@@ -329,8 +353,10 @@ var _ = Describe("Restore", func() {
 		Expect(moved[0]).ToNot(Equal(moved[1]))
 		for _, orphaned := range moved {
 			Expect(entries(orphaned)).To(HaveLen(2))
-			Expect(filepath.Glob(filepath.Join(orphaned, "*", "channel.*.undone"))).
-				To(HaveLen(2))
+			for _, key := range entries(orphaned) {
+				Expect(filepath.Glob(filepath.Join(orphaned, key, "*.seg.*.undone"))).
+					ToNot(BeEmpty())
+			}
 		}
 	})
 
@@ -349,7 +375,7 @@ var _ = Describe("Restore", func() {
 		"Should not open the data until an interrupted restore runs again",
 		func(ctx SpecContext, interrupt func()) {
 			l := openLayer(ctx, dir, "0.59.0")
-			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+			writeRunning(ctx, l, 1, indexCh.Key, dataCh.Key)
 			Expect(l.Close(ctx)).To(Succeed())
 			l = openLayer(ctx, dir, "0.60.0")
 			Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
@@ -360,7 +386,11 @@ var _ = Describe("Restore", func() {
 			before := entries(dir)
 			Expect(storage.OpenLayer(
 				ctx,
-				storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
+				storage.LayerConfig{
+					Dirname:     dir,
+					Version:     "0.60.0",
+					LogFileSize: LogFileSize,
+				},
 			)).Error().To(MatchError(ContainSubstring(
 				"Run `synnax update undo %s` again", name,
 			)))
@@ -437,7 +467,11 @@ var _ = Describe("Restore", func() {
 			To(MatchError(ContainSubstring("VERSION.tmp")))
 		Expect(storage.OpenLayer(
 			ctx,
-			storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
+			storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.60.0",
+				LogFileSize: LogFileSize,
+			},
 		)).Error().To(And(
 			beRefused(),
 			MatchError(
@@ -465,7 +499,7 @@ var _ = Describe("Restore", func() {
 		func(ctx SpecContext, store, other string, mountPoint bool) {
 			openAt(ctx, dir, "0.59.0")
 			l := openLayer(ctx, dir, "0.60.0")
-			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+			writeRunning(ctx, l, 1, indexCh.Key, dataCh.Key)
 			Expect(l.Close(ctx)).To(Succeed())
 			name := onlyBackup(dir)
 			target := filepath.Join(linkToDisk(dir, store), store)
@@ -506,7 +540,11 @@ var _ = Describe("Restore", func() {
 		writeFile(filepath.Join(dir, "kv", "marker.format-version.999999.999"), "")
 		Expect(storage.OpenLayer(
 			ctx,
-			storage.LayerConfig{Dirname: dir, Version: "0.59.0"},
+			storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.59.0",
+				LogFileSize: LogFileSize,
+			},
 		)).Error().To(beRefused())
 		MustSucceed(newBackups(dir).Restore(onlyBackup(dir)))
 		openAt(ctx, dir, "0.59.0")
@@ -516,7 +554,7 @@ var _ = Describe("Restore", func() {
 		func(ctx SpecContext, remove func(store string), left ...string) {
 			l := openLayer(ctx, dir, "0.59.0")
 			Expect(l.KV.Set(ctx, []byte("key"), []byte("before"))).To(Succeed())
-			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+			writeRunning(ctx, l, 1, indexCh.Key, dataCh.Key)
 			Expect(l.Close(ctx)).To(Succeed())
 			openAt(ctx, dir, "0.60.0")
 			remove(filepath.Join(dir, "kv"))
@@ -574,7 +612,7 @@ var _ = Describe("Restore", func() {
 			openAt(ctx, dir, "0.59.0")
 			l := openLayer(ctx, dir, "0.60.0")
 			Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
-			Expect(l.TS.CreateChannel(ctx, indexCh)).To(Succeed())
+			writeRunning(ctx, l, 1, indexCh.Key)
 			Expect(l.Close(ctx)).To(Succeed())
 			name := onlyBackup(dir)
 			dropFromArchive(archiveFile(dir, name), missing)
@@ -587,8 +625,8 @@ var _ = Describe("Restore", func() {
 			value, closer := MustSucceed2(l.KV.Get([]byte("key")))
 			Expect(string(value)).To(Equal("after"))
 			Expect(closer.Close()).To(Succeed())
-			Expect(MustSucceed(l.TS.RetrieveChannel(ctx, indexCh.Key)).IsIndex).
-				To(BeTrue())
+			Expect(MustSucceed(l.TS.Read(ctx, telem.TimeRangeMax, indexCh.Key)).Len()).
+				To(BeEquivalentTo(3))
 			Expect(l.Close(ctx)).To(Succeed())
 		},
 	)
@@ -652,7 +690,11 @@ var _ = Describe("Restore", func() {
 		name := onlyBackup(dir)
 		MustOpenContext(storage.OpenLayer(
 			ctx,
-			storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
+			storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.60.0",
+				LogFileSize: LogFileSize,
+			},
 		))
 		Expect(newBackups(dir).Restore(name)).Error().
 			To(MatchError(ContainSubstring("Failed to acquire lock")))
@@ -756,7 +798,11 @@ var _ = Describe("Undo", func() {
 			MustSucceed(newBackups(dir).Undo())
 			MustOpenContext(storage.OpenLayer(
 				ctx,
-				storage.LayerConfig{Dirname: dir, Version: "0.59.0"},
+				storage.LayerConfig{
+					Dirname:     dir,
+					Version:     "0.59.0",
+					LogFileSize: LogFileSize,
+				},
 			))
 			Expect(newBackups(dir).Undo()).Error().
 				To(MatchError(ContainSubstring("Failed to acquire lock")))

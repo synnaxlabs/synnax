@@ -31,8 +31,8 @@ interface Samples {
 interface Vector {
   name: string;
   x: Samples;
-  // The samples of x before its first sample, which only fill its hold limit and held
-  // sample.
+  // The samples of x before its first sample, which only the stamps before that sample
+  // hold.
   back?: Samples;
   y: number[];
   // The value of x that each stamp of y holds, or null for no point.

@@ -26,7 +26,7 @@ from pools import POOLS, Pool, pool_of
 SCALER_CMD = "runner_scaler_cmd"
 # Beats the scaler's current state every heartbeat interval;
 SCALER_ENABLED = "runner_scaler_enabled"
-SCALER_ENABLED_INDEX = "runner_scaler_enabled_time"
+SCALER_ENABLED_TIME = "runner_scaler_enabled_time"
 # A controller that beat no state for this long does not run.
 BEAT_WINDOW = 30 * sy.TimeSpan.SECOND
 # Every line the scaler logs, one sample per line, stored on runner_scaler_history_time.
@@ -48,20 +48,20 @@ class Scaler:
     that takes a job after the decision keeps its instance. The runner's GitHub
     registration is deleted before each drain and before the stop, so GitHub cannot
     assign a job to a runner that is going down: a drain that stops the runner between
-    two jobs drops the second one. A
-    runner GitHub still has a job for is not drained, keeps its instance, and is enabled
-    again to take the job. The caller reports a runner GitHub does not list as offline,
-    and its start registers it again. A drain is sent again each RECOMMAND_DELAY while
-    the runner stays online. Once the instance is stopped, the runner is enabled again
-    for its next start, unless the gate is closed. While disabled, the writer is closed
-    and no drain, start, stop, or delete is sent, but idle time keeps accruing and each
-    decision is logged once, marked [DISABLED], so enabling clears whatever backlog
-    built up. A runner this scaler drained is enabled again while disabled, so no drain
-    outlives the switch. A pool starts its on-demand instances before its spot ones, so
-    a spot instance takes only the jobs the on-demand ones cannot. A runner whose
-    instance is still stopped RECOMMAND_DELAY after its start is not started again for
-    START_HOLD, so the pool starts its other instances. A queued job starts an instance
-    only once it waited START_GRACE, so a runner that ends its job can take it first.
+    two jobs drops the second one. A runner GitHub still has a job for is not drained,
+    keeps its instance, and is enabled again to take the job. The caller reports a
+    runner GitHub does not list as offline, and its start registers it again. A drain is
+    sent again each RECOMMAND_DELAY while the runner stays online. Once the instance is
+    stopped, the runner is enabled again for its next start, unless the gate is closed.
+    While disabled, the writer is closed and no drain, start, stop, or delete is sent,
+    but idle time keeps accruing and each decision is logged once, marked [DISABLED], so
+    enabling clears whatever backlog built up. A runner this scaler drained is enabled
+    again while disabled, so no drain outlives the switch. A pool starts its on-demand
+    instances before its spot ones, so a spot instance takes only the jobs the on-demand
+    ones cannot. A runner whose instance is still stopped RECOMMAND_DELAY after its
+    start is not started again for START_HOLD, so the pool starts its other instances. A
+    queued job starts an instance only once it waited START_GRACE, so a runner that ends
+    its job can take it first.
 
     :param gate: Sends the runner commands, and holds the last one of each runner.
     :param github: Deletes runner registrations.

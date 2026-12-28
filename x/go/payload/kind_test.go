@@ -21,7 +21,7 @@ var _ = Describe("KindOf", func() {
 	DescribeTable(
 		"should map a data type to its read field kind",
 		func(dt telem.DataType, expected payload.Kind) {
-			Expect(MustBeOk(payload.KindOf(dt))).To(Equal(expected))
+			Expect(MustBeOK(payload.KindOf(dt))).To(Equal(expected))
 		},
 		Entry("float32", telem.Float32T, payload.KindFloat),
 		Entry("float64", telem.Float64T, payload.KindFloat),
@@ -42,12 +42,13 @@ var _ = Describe("KindOf", func() {
 	)
 
 	DescribeTable(
-		"should not map an unknown data type",
+		"should not map a data type that no payload field holds",
 		func(dt telem.DataType) {
 			k, ok := payload.KindOf(dt)
 			Expect(ok).To(BeFalse())
 			Expect(k).To(BeZero())
 		},
+		Entry("video", telem.VideoT),
 		Entry("unknown", telem.DataType("custom")),
 		Entry("unlisted", telem.DataType("complex128")),
 	)

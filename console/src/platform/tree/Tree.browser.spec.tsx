@@ -7,13 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  channel,
-  DataType,
-  group,
-  resource,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
+import { channel, DataType, group, resource, type Synnax } from "@synnaxlabs/client";
 import {
   createTestClient,
   holdResponses,
@@ -55,6 +49,7 @@ import {
   createGroupItem,
   createScopeTree,
   createSearchTree,
+  createSpiedGroupItems,
   expandTreeRow,
   findTreeRow,
   getTreeRow,
@@ -130,7 +125,7 @@ const CONTEXT_MENUS: Tree.ContextMenus = {
   ),
 };
 
-const createWrapper = async (items: Tree.Items = GROUP_ITEMS, as: Client = client) => {
+const createWrapper = async (items: Tree.Items = GROUP_ITEMS, as: Synnax = client) => {
   const { wrapper: Console } = await createConsoleWrapper({ client: as });
   const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Console>
@@ -151,7 +146,7 @@ const PERMISSIONS_LOADING = "loading permissions";
 const renderTree = async (
   root: resource.ID | null,
   items: Tree.Items = GROUP_ITEMS,
-  as: Client = client,
+  as: Synnax = client,
   listRoot?: Tree.TreeProps["listRoot"],
 ) =>
   await renderSuspended(
@@ -548,7 +543,7 @@ describe("Tree.Tree", () => {
       await findTreeRow(folder.name);
       const tree = container.querySelector<HTMLElement>(".lyra-tree");
       if (tree == null) throw new Error("tree not found");
-      const { release } = holdResponses(
+      const { responded, release } = holdResponses(
         client,
         (target, req) =>
           target === "/group/retrieve" && JSON.stringify(req).includes(folder.key),
@@ -562,9 +557,11 @@ describe("Tree.Tree", () => {
       tree.addEventListener("scroll", onScroll);
       onTestFinished(() => tree.removeEventListener("scroll", onScroll));
       expandTreeRow(folder.name);
-      // One attempt sweeps the tree for longer than this timeout.
+      // The Core has answered, so the release alone decides when the leaf lands.
+      await responded;
+      // The timeout has passed before the first sweep starts.
       const { asyncUtilTimeout } = getConfig();
-      configure({ asyncUtilTimeout: 50 });
+      configure({ asyncUtilTimeout: 0 });
       onTestFinished(() => configure({ asyncUtilTimeout }));
       expect(await findTreeRow(leaf.name)).toBeTruthy();
     });
@@ -812,19 +809,12 @@ describe("Tree.Tree", () => {
       const parentID = group.resourceID(parent.key);
       const childName = uniqueName("child");
       const child = await client.groups.create({ parent: parentID, name: childName });
-      const menuSpy = vi.fn();
-      const TreeContextMenu = (props: Tree.ContextMenuProps): ReactElement => {
-        menuSpy(props);
-        return <span>group service menu</span>;
-      };
-      const items: Tree.Items = {
-        group: createGroupItem({ ContextMenu: TreeContextMenu }),
-      };
+      const { items, menuSpy } = createSpiedGroupItems();
       await renderTree(parentID, items);
       await screen.findByText(childName);
       fireEvent.contextMenu(getTreeRow(childName));
       await waitFor(() => expect(screen.getByText("group service menu")).toBeTruthy());
-      const [props] = menuSpy.mock.calls[0] as [Tree.ContextMenuProps];
+      const [props] = menuSpy.mock.calls[0];
       expect(props.selection.ids).toHaveLength(1);
       expect(props.selection.ids[0].key).toBe(child.key);
       expect(resource.idsEqual(props.selection.rootID, parentID)).toBe(true);
@@ -845,14 +835,7 @@ describe("Tree.Tree", () => {
         parent: group.resourceID(outer.key),
         name: uniqueName("inner"),
       });
-      const menuSpy = vi.fn();
-      const TreeContextMenu = (props: Tree.ContextMenuProps): ReactElement => {
-        menuSpy(props);
-        return <span>group service menu</span>;
-      };
-      const items: Tree.Items = {
-        group: createGroupItem({ ContextMenu: TreeContextMenu }),
-      };
+      const { items, menuSpy } = createSpiedGroupItems();
       await renderLiveTree({ client, root: rootID, items });
       // A click on a folded group selects it and opens it.
       fireEvent.click(await findTreeRow(outer.name));
@@ -879,14 +862,7 @@ describe("Tree.Tree", () => {
         parent: parentID,
         name: uniqueName("survivor"),
       });
-      const menuSpy = vi.fn();
-      const TreeContextMenu = (props: Tree.ContextMenuProps): ReactElement => {
-        menuSpy(props);
-        return <span>group service menu</span>;
-      };
-      const items: Tree.Items = {
-        group: createGroupItem({ ContextMenu: TreeContextMenu }),
-      };
+      const { items, menuSpy } = createSpiedGroupItems();
       await renderLiveTree({ client, root: parentID, items });
       await screen.findByText(doomed.name);
       await screen.findByText(survivor.name);

@@ -115,8 +115,6 @@ export const Rule = ({
     },
   });
 
-  const ref = useRef<HTMLDivElement>(null);
-
   const topStyle = { top: `calc(${drag ?? pixelPosition}px - 0.5rem)` };
 
   const borderColor = color.cssString(colorVal);
@@ -136,7 +134,7 @@ export const Rule = ({
   const shownPosition = (value ?? propsPosition).toFixed(2);
 
   const content = (
-    <div ref={ref} className={CSS.B("rule")} style={topStyle}>
+    <div className={CSS.B("rule")} style={topStyle}>
       <div
         className={CSS.cls(
           CSS.BE("rule", "drag-handle"),

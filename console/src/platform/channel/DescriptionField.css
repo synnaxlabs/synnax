@@ -11,8 +11,7 @@
 
 /* A description is prose: it wraps, and a long word breaks. Its text never sets the
    width of the form. The field grows with its text and scrolls past the cap. A short
-   window lowers the cap, so the dialog fits and an error under the field stays in
-   view. */
+   window lowers the cap, so an error under the field stays in view. */
 .console-channel__description textarea {
     contain: inline-size;
     width: 100%;

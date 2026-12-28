@@ -16,6 +16,7 @@ import (
 	"maps"
 	"math"
 	"math/big"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -334,13 +335,26 @@ func matchGroupImports(
 			continue
 		}
 		for i, iu := range group {
-			if t.FilePath == paths.EnsureOracleExtension(iu.path) {
+			if importDeclares(iu.path, t) {
 				matched[i] = true
 				anyMatch = true
 			}
 		}
 	}
 	return matched, anyMatch
+}
+
+// importDeclares reports whether an import of path brings t in: the file declares t, or
+// it is a version file and an earlier version of its chain declares t.
+func importDeclares(path string, t resolution.Type) bool {
+	path = paths.EnsureOracleExtension(path)
+	if t.FilePath == path {
+		return true
+	}
+	_, pin, isVersion := paths.VersionFile(path)
+	_, definer, defined := paths.VersionFile(t.FilePath)
+	return isVersion && defined && definer < pin &&
+		filepath.Dir(t.FilePath) == filepath.Dir(path)
 }
 
 func analyze(c *analysisCtx) {
@@ -1878,18 +1892,7 @@ func collectUnion(c *analysisCtx, def parser.IUnionDefContext) {
 
 	if body := def.UnionBody(); body != nil {
 		reportRepeatedActions(c, "union "+name, body.AllActionDef())
-		for _, v := range body.AllUnionVariant() {
-			inline, ok := v.(*parser.InlineVariantContext)
-			if !ok || inline.StructBody() == nil {
-				continue
-			}
-			owner := fmt.Sprintf(
-				"union %s variant %q",
-				name,
-				inline.VariantName().GetText(),
-			)
-			reportRepeatedNames(c, owner, "field", inline.StructBody().AllFieldDef())
-		}
+		reportRepeatedVariantFields(c, name, body)
 	}
 	decl, ok := collectUnionDecl(c, name, def, fileVersion(c))
 	if !ok {
@@ -1912,6 +1915,27 @@ func collectUnion(c *analysisCtx, def parser.IUnionDefContext) {
 		Domains:       domains,
 		AST:           def,
 	}))
+}
+
+// reportRepeatedVariantFields reports the repeated field names of each inline variant
+// in body, the body of the union name.
+func reportRepeatedVariantFields(
+	c *analysisCtx,
+	name string,
+	body parser.IUnionBodyContext,
+) {
+	for _, v := range body.AllUnionVariant() {
+		inline, ok := v.(*parser.InlineVariantContext)
+		if !ok || inline.StructBody() == nil {
+			continue
+		}
+		owner := fmt.Sprintf(
+			"union %s variant %q",
+			name,
+			inline.VariantName().GetText(),
+		)
+		reportRepeatedNames(c, owner, "field", inline.StructBody().AllFieldDef())
+	}
 }
 
 // unionDecl is a union declaration collected but not yet registered: no inline payload
@@ -2399,6 +2423,7 @@ func resolveTypeRefs(c *analysisCtx, typ *resolution.Type) {
 		typ.Form = form
 	case resolution.AliasForm:
 		resolveTypeRef(c, typ, &form.Target)
+		resolveTypeParamRefs(c, typ, form.TypeParams)
 		typ.Form = form
 	case resolution.DistinctForm:
 		resolveTypeRef(c, typ, &form.Base)

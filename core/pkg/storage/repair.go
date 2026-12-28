@@ -98,6 +98,7 @@ func repairAndOpen(
 	cfg LayerConfig,
 	fs xfs.FS,
 	db kv.DB,
+	backups *Backups,
 	held uint64,
 	damage error,
 ) (*cesium.DB, error) {
@@ -140,11 +141,12 @@ func repairAndOpen(
 			"repaired the time-series files, and failed to set their damaged files aside",
 		))
 	}
-	return openTS(ctx, cfg, fs, db)
+	return openTS(ctx, cfg, fs, db, backups)
 }
 
-// oldLayoutMsg says why a Core on the old storage layout has nothing to repair.
-const oldLayoutMsg = "nothing to repair: this Core uses the old storage layout"
+// oldLayoutMsg says why a data directory on the old storage layout has nothing to
+// repair.
+const oldLayoutMsg = "nothing to repair: the data directory uses the old storage layout"
 
 // Repair repairs the time-series data of the data directory of cfgs, as cesium.Repair
 // does, and returns the report. It calls confirm with the report before it writes, and
@@ -156,8 +158,7 @@ const oldLayoutMsg = "nothing to repair: this Core uses the old storage layout"
 // an update of the data has not committed, one that wraps ErrLocked while another
 // process holds the directory, one that wraps cesium.ErrIdentity when the telemetry
 // files belong to a database other than the one that the metadata store records, and
-// one that wraps errors.ErrUnsupported when the Core or the directory uses the old
-// storage layout.
+// one that wraps errors.ErrUnsupported when the directory uses the old storage layout.
 func Repair(
 	ctx context.Context,
 	confirm func(cesium.Report) bool,
@@ -172,9 +173,6 @@ func Repair(
 			rep = cesium.Report{}
 		}
 	}()
-	if !*d.cfg.PointerLogEnabled {
-		return cesium.Report{}, errors.Wrap(errors.ErrUnsupported, oldLayoutMsg)
-	}
 	if err = d.checkRepair(); err != nil {
 		return cesium.Report{}, err
 	}
@@ -366,15 +364,15 @@ func (d stoppedData) checkRepair() error {
 	if err != nil {
 		return err
 	}
-	_, version, pending, err := backups.pendingUpdate()
+	pending, err := backups.pendingUpdate()
 	if err != nil {
 		return err
 	}
-	if pending {
+	if pending != nil {
 		return errors.Mark(errors.Newf(
 			"An update of the data to Core %s did not commit. Start the Core on the "+
 				"data to undo it, then run `synnax repair` again.",
-			version,
+			pending.version,
 		), ErrRefused)
 	}
 	state, err := backups.UpdateState(d.cfg.Version)

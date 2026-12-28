@@ -142,7 +142,7 @@ const isAt =
   (b: Device.Settings.Address): boolean =>
     b.index === index && b.subIndex === subIndex;
 
-const isScaled = (ch: EntryReadChannel): boolean => ch.scale.type !== "none";
+const isScaled = (ch: EntryReadChannel): boolean => ch.scale != null;
 
 /**
  * @returns whether the Driver turns the samples of the input entry at the address into
@@ -360,8 +360,8 @@ export const createReadChannel = (
 ): ReadChannel => {
   const base: Partial<ReadChannel> = Task.channelToCopy(channels, copy) ?? {};
   return READ_CHANNEL_SCHEMAS.entry.parse({
-    ...base,
-    ...Task.READ_CHANNEL_OVERRIDE,
+    ...Task.unbindRead(base),
+    name: "",
     ...ZERO_ENTRY,
     type: "entry",
     key: id.create(),
@@ -427,7 +427,7 @@ export const getPortLabel = (ch: Channel): string => {
  * PDO name, or the address when the slave has no PDO name, tells it apart.
  * @throws {Error} if the slave has no entry at the address.
  */
-export const getEntryChannelName = (
+const getEntryChannelName = (
   identifier: string,
   entries: ethercat.PDOEntry[],
   address: Device.Settings.Address,

@@ -67,7 +67,6 @@ const (
 //go:generate go tool stringer -type=panicPolicy
 const (
 	propagatePanic panicPolicy = iota
-	recoverNoErr
 	recoverErr
 )
 
@@ -105,13 +104,6 @@ func WithKey(
 	return func(r *routineOptions) { r.key = key }
 }
 
-// WithKeyf attaches a formatted string to identify the routine.
-func WithKeyf(format string, args ...any) RoutineOption {
-	return func(r *routineOptions) {
-		r.key = fmt.Sprintf(format, args...)
-	}
-}
-
 type deferral struct {
 	f   func() error
 	key string
@@ -123,15 +115,6 @@ type deferral struct {
 func RecoverWithErrOnPanic() RoutineOption {
 	return func(r *routineOptions) {
 		r.panicPolicy = recoverErr
-	}
-}
-
-// RecoverWithoutErrOnPanic instructs the goroutine to recover if it panics, and exit
-// without error. Setting RecoverWithoutErrOnPanic will override a previously set panic
-// policy.
-func RecoverWithoutErrOnPanic() RoutineOption {
-	return func(r *routineOptions) {
-		r.panicPolicy = recoverNoErr
 	}
 }
 
@@ -237,6 +220,9 @@ func (r *routine) runPostlude(err error) error {
 	r.state.state = RoutineStateStopping
 	r.ctx.mu.Unlock()
 
+	if failure := withoutContextErrors(err); failure != nil {
+		err = failure
+	}
 	var deferErr, deferCtxErr error
 	for i := range r.deferrals {
 		dErr := r.deferrals[len(r.deferrals)-i-1].f()
@@ -341,9 +327,6 @@ func (r *routine) maybeRecover(panicReason any) error {
 			return errors.Wrapf(err, "routine %s recovered", r.key)
 		}
 		return errors.Newf("%s", panicReason)
-	case recoverNoErr:
-		r.state.state = RoutineStateExited
-		return nil
 	default:
 		msg := fmt.Sprintf("unknown panic policy %v", r.panicPolicy)
 		r.ctx.L.DPanic(msg)
@@ -390,8 +373,9 @@ func (r *routine) goRun(f func(context.Context) error) {
 		r.ctx.mu.Unlock()
 
 		r.ctx.internal.Go(func() (err error) {
+			var recovered bool
 			for {
-				recovered := false
+				recovered = false
 				func() {
 					defer func() {
 						if e := recover(); e != nil {
@@ -409,10 +393,11 @@ func (r *routine) goRun(f func(context.Context) error) {
 				r.ctx.mu.Unlock()
 			}
 			// When a breaker-managed routine exits its retry loop and the context is
-			// cancelled, always report the context error. This ensures deterministic
-			// behavior regardless of whether the cancellation landed during the
-			// breaker wait or during a re-execution of f.
-			if r.useBreaker && r.ctx.Err() != nil {
+			// cancelled, report the context error, whether the cancellation landed
+			// during the breaker wait or during a re-execution of f. An error that f
+			// returns is a failure, and stays.
+			if r.useBreaker && r.ctx.Err() != nil &&
+				(recovered || withoutContextErrors(err) == nil) {
 				err = r.ctx.Err()
 			}
 			err = r.runPostlude(err)

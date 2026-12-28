@@ -37,6 +37,7 @@ TEST(DataTypeCodeTest, RoundTrip) {
         {BYTES_T, 14},
         {JSON_T, 15},
         {BOOLEAN_T, 16},
+        {VIDEO_T, 17},
     };
     for (const auto &[dt, code]: codes) {
         ASSERT_EQ(static_cast<std::uint8_t>(dt.code()), code);
@@ -50,7 +51,7 @@ TEST(DataTypeCodeTest, Unknown) {
     ASSERT_EQ(DataType().code(), DataTypeCode::Unknown);
     ASSERT_EQ(DataType("int128").code(), DataTypeCode::Unknown);
     ASSERT_EQ(data_type_of(0), std::nullopt);
-    ASSERT_EQ(data_type_of(17), std::nullopt);
+    ASSERT_EQ(data_type_of(18), std::nullopt);
     ASSERT_EQ(data_type_of(255), std::nullopt);
 }
 }

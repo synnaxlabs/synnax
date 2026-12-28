@@ -259,7 +259,7 @@ func copyOrigin[T antlr.ParserRuleContext](
 	}
 	if variable == nil {
 		// Only a call knows the stage or sequence that a parameter names.
-		if param := ctx.Scope.BodyInput(name.Head); param != nil {
+		if param := ctx.Scope.BodyInput(name); param != nil {
 			return param, name.Tail
 		}
 		return nil, ""
@@ -1310,19 +1310,13 @@ func typeSource(t types.Type) (string, bool) {
 func analyzeReturnStatement(ctx context.Context[parser.IReturnStatementContext]) {
 	enclosingScope, err := ctx.Scope.ClosestAncestorOfKind(symbol.KindFunction)
 	if err != nil {
-		enclosingScope, err = ctx.Scope.ClosestAncestorOfKind(symbol.KindFunction)
-		if err != nil {
-			panic(
-				errors.New("return statement can only be used inside a function body"),
-			)
-		}
+		panic(errors.New("return statement can only be used inside a function body"))
 	}
 	funcName := enclosingScope.Name
 	var expectedReturnType types.Type
 	// A function with named outputs writes them and returns no value.
 	outputs := enclosingScope.Type.Outputs
-	if enclosingScope.Kind == symbol.KindFunction && len(outputs) == 1 &&
-		outputs[0].Name == ir.DefaultOutputParam {
+	if len(outputs) == 1 && outputs[0].Name == ir.DefaultOutputParam {
 		expectedReturnType = outputs[0].Type
 	}
 	returnExpr := ctx.AST.Expression()
@@ -1442,7 +1436,8 @@ func analyzeChannelAssignment(
 	ctx context.Context[parser.IAssignmentContext],
 	channelSym *symbol.Symbol,
 ) {
-	if !atypes.CheckChannel(ctx, channelSym) {
+	if !atypes.CheckChannel(ctx, channelSym) ||
+		!atypes.CheckWritable(ctx, channelSym) {
 		return
 	}
 	// Validate we're in a function context (channel writes only allowed in imperative

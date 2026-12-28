@@ -12,7 +12,6 @@ import {
   createTestClient,
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
-import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { id, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -66,34 +65,25 @@ describe("project/Splash", () => {
   });
 
   describe("session controls", () => {
-    it("should not offer Log out on the card", async () => {
+    it("should log out from the card", async () => {
       const { store } = await renderWithConsole(<Project.Splash />);
       act(() => {
         store.dispatch(Session.Core.select("LOCAL"));
       });
-      await screen.findByText("Projects");
-      expect(screen.queryByRole("button", { name: "Log out" })).toBeNull();
+      fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
+      expect(Session.Core.selectSelected(store.getState())).toBeUndefined();
     });
 
-    it("should open the connection menu from the connection island", async () => {
+    it("should show the badge in place of the connection status", async () => {
       const { store } = await renderWithConsole(
-        <Project.Splash connectionMenu={<Dialog.Dialog>Core menu</Dialog.Dialog>} />,
+        <Project.Splash badge={<span>Core badge</span>} />,
       );
       act(() => {
         store.dispatch(Session.Core.select("LOCAL"));
       });
-      fireEvent.click(await screen.findByRole("button", { name: "Core menu" }));
-      expect(await screen.findByText("Core menu")).toBeTruthy();
-    });
-
-    it("should name the selected Core in the connection island", async () => {
-      const { store } = await renderWithConsole(<Project.Splash />);
-      act(() => {
-        store.dispatch(Session.Core.select("LOCAL"));
-      });
-      const name = Session.Core.selectSelected(store.getState())?.name;
-      if (name == null) throw new Error("no Core is selected");
-      expect(await screen.findByText(name)).toBeTruthy();
+      expect(await screen.findByText("Core badge")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Connected" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Unreachable" })).toBeNull();
     });
   });
 

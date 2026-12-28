@@ -87,7 +87,6 @@ SYNNAX_EXPORT int32_t synnax_channel_retrieve_keys(
     const char *names,
     uint64_t name_count,
     uint32_t *out_keys,
-    uint32_t *out_index_keys,
     char *out_dtypes,
     uint64_t out_dtypes_size,
     uint8_t *err
@@ -97,8 +96,6 @@ SYNNAX_EXPORT int32_t synnax_channel_create(
     SynnaxClient client,
     const char *names,
     const char *data_types,
-    const uint8_t *is_index,
-    const uint32_t *index,
     const uint8_t *is_virtual,
     uint64_t count,
     uint32_t *out_keys,

@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -27,7 +28,7 @@ import (
 const openWait = 10 * time.Second
 
 var _ = Describe("Open after a crash", func() {
-	It("Should return from each Open on a crash image of creates and writes",
+	It("Should open each crash image of creates and writes in time",
 		func(ctx SpecContext) {
 			disk := MustSucceed(fault.New(fault.Config{}))
 			m := &createImager{disk: disk}
@@ -36,13 +37,16 @@ var _ = Describe("Open after a crash", func() {
 				cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 				cesium.WithLogFileSize(8 * log.MinDeleteReserve),
 			}
-			db := openDBOnFS(ctx, stepFS{FS: disk, m: m}, small...)
+			db := openDBOnFS(ctx, afterSteps(disk, m.take), small...)
 			stop := GoRun(ctx, db.Run)
 			// Fixed keys keep each image the same from run to run.
 			keys := []cesium.ChannelKey{1, 2}
-			createWithIndex(ctx, db, keys[0], keys[1], telem.Int64T)
+			chs := []testutil.Channel{
+				{Key: keys[0], IsIndex: true, DataType: telem.TimestampT},
+				{Key: keys[1], Index: keys[0], DataType: telem.Int64T},
+			}
 			m.armed.Store(true)
-			m.take("return of CreateChannel")
+			m.take("start of the writes")
 			for i := range 3 {
 				first := telem.TimeStamp(10*i + 1)
 				Expect(commitFrame(ctx, db, first*telem.SecondTS, telem.MultiFrame(
@@ -51,7 +55,7 @@ var _ = Describe("Open after a crash", func() {
 						telem.NewSeriesSecondsTSV(first, first+1),
 						telem.NewSeriesV[int64](1, 2),
 					},
-				))).To(Succeed())
+				), chs...)).To(Succeed())
 				m.take(fmt.Sprintf("return of write %d", i+1))
 			}
 			Expect(stop()).To(Succeed())
@@ -59,13 +63,15 @@ var _ = Describe("Open after a crash", func() {
 			Expect(m.err).ToNot(HaveOccurred())
 			Expect(m.images).ToNot(BeEmpty())
 			for _, img := range m.images {
-				// An Open may refuse a damaged image. It must return.
 				opened := make(chan error, 1)
 				go func() {
+					defer GinkgoRecover()
 					imageDB, err := cesium.Open(
 						context.WithoutCancel(ctx),
 						"",
-						append([]cesium.Option{cesium.WithFS(img.disk)}, small...)...,
+						append([]cesium.Option{
+							cesium.WithFS(img.disk), heldIdentity(img.disk),
+						}, small...)...,
 					)
 					if err == nil {
 						err = imageDB.Close(ctx)
@@ -73,8 +79,8 @@ var _ = Describe("Open after a crash", func() {
 					opened <- err
 				}()
 				Eventually(opened).WithTimeout(openWait).Should(
-					Receive(),
-					"the Open did not return after a crash at the %s",
+					Receive(Succeed()),
+					"the Open after a crash at the %s",
 					img.step,
 				)
 			}

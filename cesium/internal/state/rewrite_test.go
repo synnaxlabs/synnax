@@ -33,18 +33,13 @@ var _ = Describe("Rewrite", func() {
 		a.s, a.seq = s, 10
 		run(s)
 	})
-	// replacing starts the Replace of segment 3 by id, edited by edit, waits until it
-	// is in the log, and returns its records and the channel of its result.
-	replacing := func(id uint64, edit func(r *log.Replace)) ([]log.Record, chan error) {
+	// replacing starts the Replace of segment 3 by id, waits until it is in the log,
+	// and returns its records and the channel of its result.
+	replacing := func(id uint64) ([]log.Record, chan error) {
 		GinkgoHelper()
 		done := make(chan error, 1)
 		go func() {
-			done <- s.Replace(replaceThree(func(r *log.Replace) {
-				r.New = id
-				if edit != nil {
-					edit(r)
-				}
-			}))
+			done <- s.Replace(6, replaceThree(func(r *log.Replace) { r.New = id }))
 		}()
 		Eventually(a.replaceEntries).Should(HaveLen(1))
 		return a.replaceEntries()[0], done
@@ -89,7 +84,7 @@ var _ = Describe("Rewrite", func() {
 		It("Should log the Create of the new segment and the Replace in one entry, "+
 			"and return once the entry applies", func() {
 			id := MustSucceed(s.NewID())
-			records, done := replacing(id, nil)
+			records, done := replacing(id)
 			Expect(records).To(HaveLen(2))
 			Expect(records[0]).To(Equal(&log.Create{
 				Segment: id, Key: 6, Clock: 5, Version: 1, DataType: 4,
@@ -108,7 +103,7 @@ var _ = Describe("Rewrite", func() {
 
 		It("Should return the error of the log that refused its entry", func() {
 			errFull := errors.New("disk full")
-			records, done := replacing(MustSucceed(s.NewID()), nil)
+			records, done := replacing(MustSucceed(s.NewID()))
 			Expect(s.Refused(records, errFull)).To(Succeed())
 			Eventually(done).Should(Receive(SatisfyAll(
 				MatchError(errFull),
@@ -121,7 +116,7 @@ var _ = Describe("Rewrite", func() {
 
 		It("Should not mark the error of a failed log sync, after which the log can "+
 			"hold its entry", func() {
-			records, done := replacing(MustSucceed(s.NewID()), nil)
+			records, done := replacing(MustSucceed(s.NewID()))
 			Expect(s.Refused(records, log.ErrSyncFailed)).To(Succeed())
 			Eventually(done).Should(Receive(SatisfyAll(
 				MatchError(log.ErrSyncFailed),
@@ -135,7 +130,7 @@ var _ = Describe("Rewrite", func() {
 				Expect(a.durable([]log.Record{&log.Tombstone{
 					Key: 6, Start: 25, End: 35,
 				}})).To(Succeed())
-				Expect(s.Replace(replaceThree(func(r *log.Replace) { r.New = id }))).
+				Expect(s.Replace(6, replaceThree(func(r *log.Replace) { r.New = id }))).
 					To(stale("segment 3 changed after its copy"))
 				Expect(a.replaceEntries()).To(BeEmpty())
 			})
@@ -146,14 +141,14 @@ var _ = Describe("Rewrite", func() {
 				Expect(a.durable([]log.Record{&log.Tombstone{
 					Key: 6, Start: 0, End: 100,
 				}})).To(Succeed())
-				Expect(s.Replace(replaceThree(func(r *log.Replace) { r.New = id }))).
+				Expect(s.Replace(6, replaceThree(func(r *log.Replace) { r.New = id }))).
 					To(stale("segment 3 changed after its copy"))
 			})
 
 		It("Should refuse as stale a segment whose key has a delete intent", func() {
 			id := MustSucceed(s.NewID())
 			Expect(a.durable([]log.Record{&log.Intent{Key: 6}})).To(Succeed())
-			Expect(s.Replace(replaceThree(func(r *log.Replace) { r.New = id }))).
+			Expect(s.Replace(6, replaceThree(func(r *log.Replace) { r.New = id }))).
 				To(stale("key 6 of segment 3 has a delete intent"))
 		})
 
@@ -162,8 +157,8 @@ var _ = Describe("Rewrite", func() {
 				"is in flight",
 			func(key uint32) {
 				id := MustSucceed(s.NewID())
-				d := MustSucceed(s.BeginDelete([]uint32{key}, s.Drops(), 100, 200))
-				Expect(s.Replace(replaceThree(func(r *log.Replace) { r.New = id }))).
+				d := MustSucceed(beginDelete(s, []uint32{key}, s.Drops(), 100, 200))
+				Expect(s.Replace(6, replaceThree(func(r *log.Replace) { r.New = id }))).
 					To(stale("a delete of key"))
 				Expect(d.Release()).To(Succeed())
 			},
@@ -173,7 +168,7 @@ var _ = Describe("Rewrite", func() {
 
 		It("Should refuse a segment that is no candidate", func() {
 			id := MustSucceed(s.NewID())
-			Expect(s.Replace(&log.Replace{
+			Expect(s.Replace(6, &log.Replace{
 				Old: 2, New: id, Length: 24, TailCRC: 1,
 				Pointers: []log.Pointer{{
 					Length: 24, Samples: 3,
@@ -189,8 +184,8 @@ var _ = Describe("Rewrite", func() {
 
 		It("Should refuse a second Replace while one is in flight", func() {
 			id := MustSucceed(s.NewID())
-			records, done := replacing(id, nil)
-			Expect(s.Replace(replaceThree(func(r *log.Replace) { r.New = id + 1 }))).
+			records, done := replacing(id)
+			Expect(s.Replace(6, replaceThree(func(r *log.Replace) { r.New = id + 1 }))).
 				To(MatchError(ContainSubstring(
 					"replace of segment 3 while the replace of segment 3 is in flight",
 				)))
@@ -203,11 +198,11 @@ var _ = Describe("Rewrite", func() {
 				"Replace applies, then claim on the view that it leaves",
 			func(key uint32) {
 				id := MustSucceed(s.NewID())
-				records, done := replacing(id, nil)
+				records, done := replacing(id)
 				began := make(chan *state.Delete, 1)
 				go func() {
 					defer GinkgoRecover()
-					began <- MustSucceed(s.BeginDelete([]uint32{key}, s.Drops(), 0, 100))
+					began <- MustSucceed(beginDelete(s, []uint32{key}, s.Drops(), 0, 100))
 				}()
 				Consistently(began, 20*time.Millisecond).ShouldNot(Receive())
 				Expect(a.durable(records)).To(Succeed())
@@ -225,11 +220,11 @@ var _ = Describe("Rewrite", func() {
 				"log gives the live state",
 			func() {
 				id := MustSucceed(s.NewID())
-				records, done := replacing(id, nil)
+				records, done := replacing(id)
 				began := make(chan *state.Delete, 1)
 				go func() {
 					defer GinkgoRecover()
-					began <- MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 25, 35))
+					began <- MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 25, 35))
 				}()
 				Expect(a.durable(records)).To(Succeed())
 				Eventually(done).Should(Receive(Succeed()))
@@ -259,7 +254,7 @@ var _ = Describe("Rewrite", func() {
 		It("Should apply a Replace whose key gains a delete intent while it is in "+
 			"flight, and then the Drop of the key, as a replay does", func() {
 			id := MustSucceed(s.NewID())
-			records, done := replacing(id, nil)
+			records, done := replacing(id)
 			Expect(a.durable([]log.Record{&log.Intent{Key: 6}})).To(Succeed())
 			Expect(a.durable(records)).To(Succeed())
 			Eventually(done).Should(Receive(Succeed()))

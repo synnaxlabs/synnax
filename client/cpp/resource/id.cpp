@@ -67,7 +67,7 @@ x::json::json ID::to_json() const {
 std::pair<ID, x::errors::Error> ID::from_proto(const ::service::resource::pb::ID &pb) {
     auto [type_str, err] = type_from_pb(pb.type());
     if (!err.ok()) return {ID{}, err};
-    return {ID{.type = type_str, .key = pb.key()}, x::errors::NIL};
+    return {ID{.type = std::move(type_str), .key = pb.key()}, x::errors::NIL};
 }
 
 std::pair<::service::resource::pb::ID, x::errors::Error> ID::to_proto() const {
@@ -76,7 +76,7 @@ std::pair<::service::resource::pb::ID, x::errors::Error> ID::to_proto() const {
     ::service::resource::pb::ID pb;
     pb.set_type(rt);
     pb.set_key(this->key);
-    return {pb, x::errors::NIL};
+    return {std::move(pb), x::errors::NIL};
 }
 
 bool ID::operator==(const ID &other) const {
@@ -96,7 +96,7 @@ parse_ids(const std::vector<std::string> &strs) {
         if (!err.ok()) return {std::vector<ID>{}, err};
         ids.push_back(std::move(id));
     }
-    return {ids, x::errors::NIL};
+    return {std::move(ids), x::errors::NIL};
 }
 
 std::vector<std::string> ids_to_strings(const std::vector<ID> &ids) {

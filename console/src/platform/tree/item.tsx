@@ -14,7 +14,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Tree as Base } from "@synnaxlabs/lyra/tree";
+import { Tree } from "@synnaxlabs/lyra/tree";
 import type { color as xcolor } from "@synnaxlabs/x";
 import type { FC, ReactElement, ReactNode } from "react";
 
@@ -25,7 +25,7 @@ import type { ContextMenu, Resource } from "@/platform/tree/types";
 
 // ItemProps are the props the Tree passes to a resource type's Item. The Item owns its
 // own icon and double-click behavior, so neither is threaded through here.
-export interface ItemProps extends Omit<Base.ItemProps<string>, "id" | "resource"> {
+export interface ItemProps extends Omit<Tree.ItemProps<string>, "id" | "resource"> {
   resource: Resource;
   loading: boolean;
 }
@@ -111,9 +111,14 @@ export interface Item extends FC<ItemProps> {
   folder: boolean;
   children?: Children;
   canDrop: CanDrop;
+  /**
+   * Whether a node of this type takes drops. A drop on any other node goes to its
+   * parent.
+   */
+  droppable: boolean;
   drop?: Drop;
-  /** Returns the handler that moves dropped items into a node of this type. */
-  useDrop: () => Drop | undefined;
+  /** Renders its children with the handler that moves dropped items into the node. */
+  OnDrop: FC<OnDropProps>;
   haulItems: HaulItems;
   haulPreview: HaulPreview;
   ContextMenu?: ContextMenu;
@@ -137,6 +142,10 @@ export interface OnSelectProps {
   children: (onSelect: (resource: Resource) => void) => ReactNode;
 }
 
+export interface OnDropProps {
+  children: (drop: Drop | undefined) => ReactNode;
+}
+
 export interface OnRenameProps {
   children: (onRename: (resource: Resource) => void) => ReactNode;
 }
@@ -152,7 +161,7 @@ const DefaultRow = ({
 }: ContentProps): ReactElement => {
   const highlight = useHighlight();
   return (
-    <Base.Item {...rest} onDoubleClick={onDoubleClick}>
+    <Tree.Item {...rest} onDoubleClick={onDoubleClick}>
       {icon}
       <Text.MaybeEditable
         id={List.itemNameID(resource.key)}
@@ -164,7 +173,7 @@ const DefaultRow = ({
         highlight={highlight}
       />
       <MatchGroup id={resource.id} />
-    </Base.Item>
+    </Tree.Item>
   );
 };
 
@@ -247,6 +256,8 @@ export const createItem = ({
     const onRename = useOnRename();
     return children(onRename);
   };
+  const useItemDrop = useDrop ?? (() => drop);
+  const OnDrop = ({ children }: OnDropProps): ReactNode => children(useItemDrop());
   const item = Component as Item;
   item.icon = resolveIcon;
   item.OnSelect = OnSelect;
@@ -256,8 +267,9 @@ export const createItem = ({
   item.folder = folder;
   item.children = children;
   item.canDrop = canDrop;
+  item.droppable = drop != null || useDrop != null;
   item.drop = drop;
-  item.useDrop = useDrop ?? (() => drop);
+  item.OnDrop = OnDrop;
   item.haulItems = haulItems;
   item.haulPreview = haulPreview ?? defaultHaulPreview;
   item.ContextMenu = ContextMenu;

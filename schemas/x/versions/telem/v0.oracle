@@ -79,7 +79,7 @@ DataType string {
     @doc value """
         is a string identifier specifying the format of telemetry samples. Supports
         fixed-density types (float64, int32, timestamp, etc.) with known byte sizes and
-        variable-density types (String, JSON, Bytes) for flexible data storage.
+        variable-density types (String, JSON, Bytes, Video) for flexible data storage.
     """
 }
 
@@ -131,6 +131,9 @@ DataTypeName enum {
     }
     bytes     = "bytes" {
         @doc value "is a byte array of any length."
+    }
+    video     = "video" {
+        @doc value "is one encoded video frame of any length."
     }
 
     @doc value "names a data type."

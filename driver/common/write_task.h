@@ -37,7 +37,9 @@
 #include "driver/bypass/pipeline/factory.h"
 #include "driver/common/command_log.h"
 #include "driver/common/common.h"
+#include "driver/common/data_types.h"
 #include "driver/common/status.h"
+#include "driver/control/state.h"
 #include "driver/errors/errors.h"
 #include "driver/pipeline/acquisition.h"
 #include "driver/pipeline/control.h"
@@ -146,7 +148,7 @@ protected:
                 }
                 auto [converted, err] = x::telem::convert(s.sample(-1), c.data_type);
                 if (err) {
-                    this->refuse(key);
+                    this->refused.insert(key);
                     refused.push_back(
                         err.wrap("channel " + it->second.name).data() + "."
                     );
@@ -170,8 +172,25 @@ protected:
 
     /// @brief tells the task that the hardware did not take the command of channel in
     /// the current write, although write() returns no error. The task then keeps its
-    /// warning about an earlier command of the channel.
-    void refuse(const synnax::channel::Key channel) { this->refused.insert(channel); }
+    /// warning about an earlier command of the channel, and set_state() keeps the state
+    /// of the outputs of the channel.
+    void refuse(const synnax::channel::Key channel) {
+        this->refused.insert(channel);
+        const auto it = this->commands.channels.find(channel);
+        if (it == this->commands.channels.end()) return;
+        for (auto &c: it->second.converted)
+            c.value.reset();
+    }
+
+    /// @returns out_of_range with the warning about the commands of the same write that
+    /// did not convert, so that the task shows both.
+    static Warning with_invalid(const Warning &invalid, Warning out_of_range) {
+        if (invalid.empty()) return out_of_range;
+        return {
+            .message = "Skipped invalid and out-of-range commands",
+            .description = invalid.description + " " + out_of_range.description,
+        };
+    }
 
     /// @returns true when the task logs the current write. Check it before building an
     /// answer, so that a write the log skips costs nothing.
@@ -294,6 +313,13 @@ public:
     /// task calls it while the sink runs, from the write thread and another thread.
     [[nodiscard]] virtual Warning held_warning() { return {}; }
 
+    /// @brief returns the channel of each command that the sink dropped by itself after
+    /// write() took it, because the hardware did not take it within MAX_COMMAND_AGE. A
+    /// channel stays until the hardware takes a later command of it. The task names the
+    /// channels in its "Dropped command" warning. Called as held_warning() is, so the
+    /// sink reports a change with warning_changed().
+    [[nodiscard]] virtual std::vector<synnax::channel::Key> held_drops() { return {}; }
+
     /// @brief ends the commands that the sink still holds or sends in the background,
     /// by writing them or dropping them. The task calls it after the last write() and
     /// before stop().
@@ -325,10 +351,12 @@ public:
         chs.reserve(this->states.size());
         for (const auto &ch: this->states | std::views::values)
             chs.push_back(ch);
-        return one_group_writer_config(
+        auto cfg = one_group_writer_config(
             chs,
             data_saving_writer_mode(this->data_saving_disabled)
         );
+        name_data_types(cfg, chs);
+        return cfg;
     }
 
     /// @brief echoes the command that the last convert() gave each output to the state
@@ -437,16 +465,20 @@ class WriteTask final : public driver::task::Task {
         /// commands, with the held warning of the internal sink. Requires logged_mu.
         [[nodiscard]] Warning standing_locked() const {
             auto held = this->internal->held_warning();
-            if (this->dropped_names.empty() && this->skipped_names.empty()) return held;
-            auto lost = this->lost_locked();
+            auto dropped = this->dropped_names;
+            for (const auto channel: this->internal->held_drops())
+                this->add_name(dropped, channel);
+            if (dropped.empty() && this->skipped_names.empty()) return held;
+            auto lost = this->lost_locked(dropped);
             if (!held.empty())
                 lost.description += " " + held.message + ": " + held.description;
             return lost;
         }
 
-        /// @returns the warning about the dropped and skipped commands, of which there
-        /// is at least one. Requires logged_mu.
-        [[nodiscard]] Warning lost_locked() const {
+        /// @returns the warning about the skipped commands and those in dropped, of
+        /// which there is at least one. Requires logged_mu.
+        [[nodiscard]] Warning
+        lost_locked(const std::map<synnax::channel::Key, std::string> &dropped) const {
             std::string skips;
             if (!this->skipped_names.empty())
                 skips = "The hardware took the last command on " +
@@ -454,16 +486,16 @@ class WriteTask final : public driver::task::Task {
                         ", but may have missed earlier ones, which came while it was "
                         "away or busy. Check its state, and send them again if you "
                         "need them.";
-            if (this->dropped_names.empty())
+            if (dropped.empty())
                 return {.message = "Skipped earlier commands", .description = skips};
-            const bool one = this->dropped_names.size() == 1;
+            const bool one = dropped.size() == 1;
             auto description = std::format(
                 "The hardware did not take the last {} on {} within {:g} s.",
                 one ? "command" : "commands",
-                join(this->dropped_names),
+                join(dropped),
                 this->p.max_command_age.seconds()
             );
-            if (this->dropped_err)
+            if (!this->dropped_names.empty() && this->dropped_err)
                 description += " " + error_sentence(this->dropped_err);
             description += std::string(" Check the hardware, then send the ") +
                            (one ? "command" : "commands") + " again.";
@@ -520,26 +552,24 @@ class WriteTask final : public driver::task::Task {
 
         /// @brief implements pipeline::Sink.
         void stopped_with_err(const x::errors::Error &err) override {
-            {
-                std::lock_guard lock(this->p.state_mu);
-                if (this->p.opening) {
-                    this->p.state.error(err, "Failed to start task");
-                    this->p.answer_pending_starts();
-                } else if (
-                    err.matches(errors::TEMPORARY_HARDWARE_ERROR) &&
-                    this->p.cmd_write_pipe.running()
-                )
-                    this->p.state.error(
-                        {err,
-                         error_sentence(err) +
-                             " The task stopped after too many failed tries. Check the "
-                             "hardware, then start the task again."},
-                        "Failed to write commands"
-                    );
-                else
-                    this->p.state.error(err, "Failed to write commands");
-                this->p.request_stop();
-            }
+            std::lock_guard lock(this->p.state_mu);
+            if (this->p.opening) {
+                this->p.state.error(err, "Failed to start task");
+                this->p.answer_pending_starts();
+            } else if (
+                err.matches(errors::TEMPORARY_HARDWARE_ERROR) &&
+                this->p.cmd_write_pipe.running()
+            )
+                this->p.state.error(
+                    {err,
+                     error_sentence(err) +
+                         " The task stopped after too many failed tries. Check the "
+                         "hardware, then start the task again."},
+                    "Failed to write commands"
+                );
+            else
+                this->p.state.error(err, "Failed to write commands");
+            this->p.request_stop();
         }
 
         // The start status waits for the streamer, so a client that waits for it can
@@ -589,6 +619,10 @@ class WriteTask final : public driver::task::Task {
         /// @brief records that the command streamer reached the Core.
         void cmd_opened() {
             this->p.wait_opened(this->p.cmd_wait, this->p.cmd_wait_warning);
+        }
+
+        void arrived(const pipeline::ArrivalTimes &times) override {
+            this->internal->arrived(times);
         }
 
         x::errors::Error write(x::telem::Frame &frame) override {
@@ -659,15 +693,13 @@ class WriteTask final : public driver::task::Task {
         }
 
         void stopped_with_err(const x::errors::Error &err) override {
-            {
-                std::lock_guard lock(this->p.state_mu);
-                if (this->p.opening || !this->writer_open)
-                    this->p.state.error(err, "Failed to start task");
-                else
-                    this->p.state.error(err, "Failed to write commands");
-                if (this->p.opening) this->p.answer_pending_starts();
-                this->p.request_stop();
-            }
+            std::lock_guard lock(this->p.state_mu);
+            if (this->p.opening || !this->writer_open)
+                this->p.state.error(err, "Failed to start task");
+            else
+                this->p.state.error(err, "Failed to write commands");
+            if (this->p.opening) this->p.answer_pending_starts();
+            this->p.request_stop();
         }
 
         x::errors::Error read(
@@ -680,8 +712,7 @@ class WriteTask final : public driver::task::Task {
 
         [[nodiscard]] synnax::framer::WriterConfig writer_config() const {
             auto cfg = this->p.sink->internal->writer_config();
-            if (cfg.subject.key.empty())
-                cfg.subject.key = this->p.state.task.key.to_string();
+            cfg.subject.source = control::task_source(this->p.state.task.key);
             if (cfg.subject.name.empty()) cfg.subject.name = this->p.name();
             return cfg;
         }
@@ -1016,7 +1047,7 @@ public:
                     );
                 }
             ),
-            bypass::pipeline::create_streamer_factory(ctx, {task.name, task.name}),
+            bypass::pipeline::create_streamer_factory(ctx, task.name),
             max_command_age
         ) {}
 

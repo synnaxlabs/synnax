@@ -190,7 +190,7 @@ jobs:
 
       - name: Install Rust
         if: inputs.stage != 'bundle'
-        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
         with:
           cache-workspaces: console/src-tauri -> target
           cache-shared-key: ${{ runner.os }}-${{ env.PRODUCT }}
@@ -364,6 +364,18 @@ jobs:
           VITE_RELEASE: ${{ steps.config.outputs.release }}
         working-directory: console
         run: $TAURI --config src-tauri/release.tauri.conf.json --no-sign
+
+      # With no actool from Xcode 26 or later, Tauri leaves the layered icon out and
+      # still passes.
+      - name: Check the layered icon (macOS)
+        if: startsWith(matrix.os, 'macos') && inputs.stage != 'compile'
+        run: |
+          CATALOG="$BUNDLE_DIR/macos/${APP}.app/Contents/Resources/Assets.car"
+          if [ ! -f "$CATALOG" ]; then
+            echo "::error::The app has no layered icon. Is Xcode 26 or later selected?"
+            xcodebuild -version || true
+            exit 1
+          fi
 
       - name: Stage bundles
         if: inputs.stage != 'compile'

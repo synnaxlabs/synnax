@@ -34,6 +34,10 @@ describe("CAN.Bus.Select", async () => {
     const bus = await createBus(client, rack.key);
     await renderWithDeviceForm(<CAN.Bus.Select />, { deviceKey: "", client });
     fireEvent.click(await findDialogTrigger());
+    // Every spec file shares the Core, so the list may hold more buses than it shows.
+    fireEvent.change(await screen.findByPlaceholderText("Search devices..."), {
+      target: { value: bus.name },
+    });
     await waitFor(() => expect(screen.getAllByText("can0").length).toBeGreaterThan(0));
     await pickOption(bus.name, "Search devices...");
     const trigger = await findDialogTrigger();

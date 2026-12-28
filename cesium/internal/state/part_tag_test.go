@@ -38,7 +38,7 @@ var _ = Describe("Part tags", func() {
 	rangeOf := func() state.Range {
 		GinkgoHelper()
 		MustSucceed(s.Snapshot())
-		return MustBeOk(s.Channel(6).At(0))
+		return MustBeOK(s.Channel(6).At(0))
 	}
 
 	// parted hands tags to s as the tags of the head of generation 1.
@@ -57,7 +57,7 @@ var _ = Describe("Part tags", func() {
 		Expect(segment().Part).To(Equal(uint64(7)))
 		Expect(published).To(Equal(s.Count()))
 		Expect(published).To(BeNumerically(">", initial))
-		Expect(MustBeOk(before.At(0)).Segment.Part).To(BeZero())
+		Expect(MustBeOK(before.At(0)).Segment.Part).To(BeZero())
 		Expect(rangeOf().Segment.Part).To(Equal(uint64(7)))
 	})
 

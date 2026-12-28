@@ -16,7 +16,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -24,8 +23,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/synnax/pkg/service/user"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -40,9 +37,7 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		node := testutil.NewNode(ctx)
-		db = node.DB
-		layer = MustOpenContext(svclayer.Open(ctx, node))
+		layer, db = openLayer(ctx)
 		svc, binder := openRoutes(db, layer)
 		plan = svc.PlanHandler(binder)
 		apply = svc.ApplyHandler(binder)
@@ -59,16 +54,7 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 			Exec(ctx, db)).To(Succeed())
 		return got
 	}
-	createUser := func(
-		ctx SpecContext,
-		actions []access.Action,
-		objects ...resource.ID,
-	) user.User {
-		GinkgoHelper()
-		u := CreateUser(ctx, db, layer)
-		Grant(ctx, db, layer, u, actions, objects...)
-		return u
-	}
+	createUser := r.createUserWith
 	renameGroup := func(g group.Group, name string) apiimpact.Change {
 		return apiimpact.Change{Variant: apiimpact.RenameGroupChange{
 			Group: g.Key,
@@ -136,6 +122,39 @@ var _ = Describe("Folder renames and moves", Ordered, func() {
 		Expect(applied).To(Equal(planned))
 		Expect(retrieve(ctx, g).Parent).To(Equal(new(to.ResourceID())))
 	})
+
+	It("Should refuse the apply of a move onto a name that is taken after the plan",
+		func(ctx SpecContext) {
+			g, to := createFolder(ctx, nil), createFolder(ctx, nil)
+			held := createFolder(ctx, &to)
+			u := createUser(
+				ctx,
+				all,
+				g.ResourceID(),
+				to.ResourceID(),
+				held.ResourceID(),
+			)
+			change := moveGroups(to, g)
+			planned := MustSucceed(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
+				Change: change,
+			}))
+			moved, ok := planned.Variant.(apiimpact.MoveGroupsResponse)
+			Expect(ok).To(BeTrue())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Group.NewWriter(tx).Rename(ctx, held.Key, g.Name)
+			})).To(Succeed())
+			Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+				Change: change,
+				Token:  moved.Plan.Token,
+			})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"a group named "+g.Name+" already exists in the same group",
+				)),
+			))
+			Expect(retrieve(ctx, g).Parent).To(BeNil())
+		},
+	)
 
 	It("Should move folders to the top when the parent is absent", func(
 		ctx SpecContext,

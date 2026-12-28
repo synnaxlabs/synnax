@@ -12,7 +12,7 @@ import { type CrudeDataType, DataType } from "@/telem";
 
 /**
  * @returns the kind of a read field that writes to a channel of the given data type,
- * or undefined for the empty data type.
+ * or undefined for the empty data type and for one that no payload field holds.
  * @throws {Error} if dataType names no data type.
  */
 export const kindOf = (dataType: CrudeDataType): Kind | undefined => {

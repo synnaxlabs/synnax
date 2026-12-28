@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import stub_env
+from scripts_common import stub_env, write_stubs
 
 from login_expiry import PREFIX, check
 
@@ -145,11 +145,7 @@ def test_no_login_fails() -> None:
 def run(
     tmp_path: Path, *, expires: datetime, error: str = ""
 ) -> subprocess.CompletedProcess[str]:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    aws = bin_dir / "aws"
-    aws.write_text(AWS)
-    aws.chmod(0o755)
+    bin_dir = write_stubs(tmp_path / "bin", {"aws": AWS})
     tags = [{"Key": "expires", "Value": str(int(expires.timestamp()))}]
     return subprocess.run(
         [sys.executable, str(SCRIPT)],

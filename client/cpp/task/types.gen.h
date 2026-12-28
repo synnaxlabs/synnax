@@ -16,7 +16,6 @@
 #include <string>
 #include <type_traits>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include "client/cpp/rack/key.h"
@@ -72,8 +71,9 @@ struct StatusDetails {
     /// @brief config_hash is the hash of the config the running task instance was built
     /// from. Empty when no instance exists.
     std::string config_hash = "";
-    /// @brief rack is the key of the rack running the task instance.
-    ::synnax::rack::Key rack = ::synnax::rack::Key(0);
+    /// @brief rack is the key of the rack running the task instance. Absent when no
+    /// rack runs it.
+    std::optional<::synnax::rack::Key> rack;
     /// @brief data contains task-specific status data.
     std::optional<x::json::json::object_t> data;
 
@@ -96,75 +96,6 @@ struct KeyedConfig {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief LinearScale maps raw values to engineering units with a slope and offset.
-struct LinearScale {
-    std::string type = "linear";
-    /// @brief slope is the multiplier applied to the raw value.
-    double slope = 1;
-    /// @brief offset is the offset added after scaling.
-    double offset = 0;
-
-    static LinearScale parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief MapScale maps a raw range linearly onto a scaled range.
-struct MapScale {
-    std::string type = "map";
-    /// @brief pre_scaled_min is the lower bound of the raw input range.
-    double pre_scaled_min = 0;
-    /// @brief pre_scaled_max is the upper bound of the raw input range.
-    double pre_scaled_max = 1;
-    /// @brief scaled_min is the lower bound of the scaled output range.
-    double scaled_min = 0;
-    /// @brief scaled_max is the upper bound of the scaled output range.
-    double scaled_max = 1;
-
-    static MapScale parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief PolynomialScale maps raw values to engineering units with a polynomial.
-struct PolynomialScale {
-    std::string type = "polynomial";
-    /// @brief coeffs are the coefficients from the constant term up, so that index i
-    /// holds the coefficient of x^i.
-    std::vector<double> coeffs = {};
-
-    static PolynomialScale parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief TableScale maps raw values to engineering units by linear interpolation
-/// between the breakpoints, and clips raw values outside the table to its first or last
-/// scaled value.
-struct TableScale {
-    std::string type = "table";
-    /// @brief pre_scaled_vals are the raw breakpoints, in increasing order.
-    std::vector<double> pre_scaled_vals = {};
-    /// @brief scaled_vals are the engineering-unit values at each breakpoint.
-    std::vector<double> scaled_vals = {};
-
-    static TableScale parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief NoneScale applies no scaling; the raw value is used directly.
-struct NoneScale {
-    std::string type = "none";
-
-    static NoneScale parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief Scale determines how the raw values of a hardware read channel are
-/// transformed to engineering units.
-using Scale = std::
-    variant<LinearScale, MapScale, PolynomialScale, TableScale, NoneScale>;
-
-Scale parse_scale(x::json::Parser parser);
-[[nodiscard]] x::json::json to_json(const Scale &value);
-
 /// @brief Where is a filter that selects tasks.
 struct Where {
     /// @brief and_ matches when every child matches.
@@ -181,6 +112,8 @@ struct Where {
     ::x::filter::Field<::x::filter::String> type;
     /// @brief rack selects by rack.
     ::x::filter::Field<::x::filter::Set<::synnax::rack::Key>> rack;
+    /// @brief on_rack matches the tasks on a rack, or the drafts on no rack when false.
+    std::optional<bool> on_rack;
     /// @brief internal selects by internal.
     ::x::filter::Field<::x::filter::Bool> internal;
 
@@ -310,9 +243,9 @@ struct Order {
 struct Task {
     /// @brief key is the unique identifier for this task.
     Key key;
-    /// @brief rack is the key of the rack this task deploys to. Zero for a draft that
+    /// @brief rack is the key of the rack this task deploys to. Absent for a draft that
     /// has not been assigned a rack; required to start.
-    ::synnax::rack::Key rack = ::synnax::rack::Key(0);
+    std::optional<::synnax::rack::Key> rack;
     /// @brief name is a human-readable name for the task.
     std::string name;
     /// @brief type is the task type (e.g., 'modbus_read', 'labjack_write', 'opc_scan').

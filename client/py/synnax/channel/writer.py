@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from alamos import Instrumentation, trace
 from freighter import Empty, UnaryClient
-from synnax import group as group_
+from synnax import group as group_, project as project_
 from synnax.channel import actions
 from synnax.channel.payload import Key, Params, Payload, lookups
 from synnax.channel.types_gen import New
@@ -32,6 +32,7 @@ class _Response(BaseModel):
 class _DeleteRequest(BaseModel):
     keys: list[Key] | tuple[Key, ...] | None = None
     names: list[str] | tuple[str, ...] | None = None
+    project: project_.Key | None = None
 
 
 _DispatchRequest = DispatchRequest[Key, actions.Action]
@@ -62,11 +63,17 @@ class Writer:
         return self._client.send("/channel/create", req, _Response).channels
 
     @trace("debug")
-    def delete(self, channels: Params) -> None:
+    def delete(self, channels: Params, project: project_.Lookup | None = None) -> None:
         refs = lookups(channels)
+        names = [r for r in refs if isinstance(r, str)]
         req = _DeleteRequest(
             keys=[r for r in refs if not isinstance(r, str)],
-            names=[r for r in refs if isinstance(r, str)],
+            names=names,
+            project=(
+                None
+                if project is None or len(names) == 0
+                else project_.look_up_key(self._client, project)
+            ),
         )
         self._client.send("/channel/delete", req, Empty)
 

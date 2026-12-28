@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, schematic } from "@synnaxlabs/client";
+import { type channel, DataType, type vis } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { deep, notation } from "@synnaxlabs/x";
@@ -17,10 +17,7 @@ import { Channel } from "@/channel";
 import { Notation } from "@/notation";
 import { Staleness } from "@/vis/staleness";
 
-type ValueTelemFormT = Pick<
-  schematic.NumericTelemConfig,
-  "channel" | "rollingAverage" | "precision" | "notation"
-> & { units: string };
+type ValueTelemFormT = vis.NumericTelemConfig & { units: string };
 
 const path = deep.path<ValueTelemFormT>();
 
@@ -68,6 +65,16 @@ export const FormatSection = (): ReactElement => {
   );
 };
 
+/** Finds the channels that a value can show. */
+export const CHANNEL_QUERY: Channel.ListQuery = {
+  where: { not: { dataType: { eq: DataType.VIDEO } } },
+};
+
+/** Finds the channels that a sparkline can draw. */
+export const SPARKLINE_CHANNEL_QUERY: Channel.ListQuery = {
+  where: { not: { dataType: { in: DataType.ALL.filter((t) => !t.isNumeric) } } },
+};
+
 /**
  * TelemForm renders telemetry sections; place it inside `Form.Sections`. The children
  * are sections that go after the source.
@@ -80,6 +87,7 @@ export const TelemForm = ({ children }: PropsWithChildren): ReactElement => {
         <Input.Item label="Channel" padHelpText={false}>
           <Channel.SelectSingle
             value={value.channel}
+            query={CHANNEL_QUERY}
             onChange={(key: channel.Key | null) =>
               onChange({ ...value, channel: key ?? 0 })
             }

@@ -10,6 +10,7 @@
 import "schemas/synnax/channel"
 import "schemas/synnax/icd"
 import "schemas/synnax/mqtt_broker"
+import "schemas/synnax/scale"
 import "schemas/synnax/task"
 import "schemas/x/control"
 import "schemas/x/payload"
@@ -181,6 +182,17 @@ ReadEntry union on type extends BaseReadEntry {
             @doc value "is the data type of the channel."
             @ts type   "string"
         }
+        scale     scale.Key?         {
+            @doc value     """
+                is the key of the scale that turns the reading into the value of the
+                channel, if any.
+            """
+            @ref kind      use
+            @ref on_delete restrict
+        }
+        raw       scale.RawReadings? {
+            @doc value "says where the task saves the readings, if it does."
+        }
 
         @doc value "reads one Sparkplug B tag."
     }
@@ -213,7 +225,7 @@ ReadConfig struct extends task.PersistConfig {
 
     @doc value           """
         configures an MQTT read task, which subscribes to topics and Sparkplug B tags on
-        a broker device and writes their values to Synnax channels.
+        a broker and writes their values to Synnax channels.
     """
     @go entry            "mqtt_read_config"
     @go imex             body

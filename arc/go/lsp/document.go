@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unicode/utf16"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/ir"
@@ -72,8 +73,6 @@ type contentTokens struct {
 // tokenCache holds the tokens of one content until the content changes. The semantic
 // tokens, a rename, and each lookup by position share them.
 type tokenCache struct {
-	// cfg is the lexer configuration of the content.
-	cfg     parser.Config
 	mu      sync.Mutex
 	content string
 	lexed   bool
@@ -85,11 +84,13 @@ func (c *tokenCache) of(content string) contentTokens {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.lexed || c.content != content {
-		tokens := tokenizeContent(content, c.cfg)
-		placeholders := text.Placeholders(tokens, c.cfg)
-		placeholderPaths := make([]pathToken, 0, len(placeholders))
-		for _, inner := range placeholders {
-			placeholderPaths = append(placeholderPaths, linePaths(inner)...)
+		tokens := tokenizeContent(content, parser.Config{})
+		holders := text.Placeholders(tokens, parser.Config{})
+		placeholders := make([][]antlr.Token, 0, len(holders))
+		placeholderPaths := make([]pathToken, 0, len(holders))
+		for _, holder := range holders {
+			placeholders = append(placeholders, holder.Tokens)
+			placeholderPaths = append(placeholderPaths, linePaths(holder.Tokens)...)
 		}
 		c.content, c.lexed = content, true
 		c.contentTokens = contentTokens{
@@ -102,10 +103,10 @@ func (c *tokenCache) of(content string) contentTokens {
 	return c.contentTokens
 }
 
-// pathAt returns the dotted name whose text holds pos, in code or in a placeholder of a
-// format string.
+// pathAt returns the dotted or quoted name whose text holds pos, in code or in a
+// placeholder of a format string.
 func (d *document) pathAt(pos protocol.Position) (pathToken, bool) {
-	lexed := d.tokens.of(d.displayContent())
+	lexed := d.tokens.of(d.Content)
 	if p, ok := pathTokenAt(lexed.paths, pos); ok {
 		return p, true
 	}
@@ -141,10 +142,6 @@ func (d *document) stored() bool {
 	return d.metadata != nil && d.metadata.stored
 }
 
-func (d *document) displayContent() string {
-	return d.Content
-}
-
 func (d *document) toDocPosition(pos protocol.Position) protocol.Position {
 	if !d.isBlock() {
 		return pos
@@ -169,33 +166,20 @@ func (d *document) toDocLocation(loc *protocol.Location) *protocol.Location {
 	}
 }
 
-func (d *document) toDocLocations(locs []protocol.Location) []protocol.Location {
-	if locs == nil {
-		return nil
-	}
-	result := make([]protocol.Location, len(locs))
-	for i, loc := range locs {
-		result[i] = *d.toDocLocation(&loc)
-	}
-	return result
-}
-
 func (d *document) getWordAtPosition(pos protocol.Position) string {
-	return lsp.GetWordAtPosition(d.displayContent(), pos, d.wordChars)
+	return lsp.GetWordAtPosition(d.Content, pos, d.wordChars)
 }
 
 func (d *document) getWordRangeAtPosition(pos protocol.Position) *protocol.Range {
-	return lsp.GetWordRangeAtPosition(d.displayContent(), pos, d.wordChars)
+	return lsp.GetWordRangeAtPosition(d.Content, pos, d.wordChars)
 }
 
 func (d *document) findScopeAtPosition(pos protocol.Position) *symbol.Symbol {
 	return findScopeAt(d.IR.Symbols, d.isBlock(), pos)
 }
 
-// findScopeAt is the snapshot-friendly form of (*Document).findScopeAtPosition:
-// it operates on a symbol tree and isBlock flag passed in by the caller so
-// handlers can snapshot doc fields under the server lock and then resolve a
-// scope without touching the live Document.
+// findScopeAt returns the scope of symbols at pos, in a block document when isBlock is
+// true.
 func findScopeAt(
 	symbols *symbol.Symbol,
 	isBlock bool,
@@ -221,32 +205,77 @@ func (d *document) symbolAt(ctx context.Context, pos protocol.Position) *symbol.
 	return sym
 }
 
+// declaredHere returns sym, or nil when sym is nil or has its declaration in the text
+// of a module.
+func (d *document) declaredHere(sym *symbol.Symbol) *symbol.Symbol {
+	if sym == nil || sym.Root() != d.IR.Symbols {
+		return nil
+	}
+	return sym
+}
+
+// toRunes converts the character of pos from the UTF-16 units that LSP clients count to
+// the runes that ANTLR counts.
+func (d *document) toRunes(pos protocol.Position) protocol.Position {
+	return runePosition(d.Content, pos)
+}
+
+// runeRange converts the characters of r in content from UTF-16 units to runes.
+func runeRange(content string, r protocol.Range) protocol.Range {
+	return protocol.Range{
+		Start: runePosition(content, r.Start),
+		End:   runePosition(content, r.End),
+	}
+}
+
+// runePosition is the inverse of utf16Position, and also keeps the distance of a
+// position past the end of its line.
+func runePosition(content string, pos protocol.Position) protocol.Position {
+	line, ok := lsp.GetLine(content, pos.Line)
+	if !ok {
+		return pos
+	}
+	var units, extra uint32
+	for _, r := range line {
+		if units >= pos.Character {
+			break
+		}
+		n := uint32(utf16.RuneLen(r))
+		units += n
+		extra += n - 1
+	}
+	pos.Character -= extra
+	return pos
+}
+
+// resolveSymbolAtPosition returns the symbol at pos, a position of an LSP client.
 func (d *document) resolveSymbolAtPosition(
 	ctx context.Context,
 	pos protocol.Position,
 ) (*symbol.Symbol, error) {
-	scope := d.findScopeAtPosition(pos)
+	at := d.toRunes(pos)
+	scope := d.findScopeAtPosition(at)
 	if scope == nil {
 		return nil, nil
 	}
+	if param, argument := d.argumentAt(ctx, at); argument {
+		return d.declaredHere(param), nil
+	}
 	// A dotted name that names a channel is one symbol, whichever segment holds pos.
-	if p, ok := d.pathAt(pos); ok {
+	if p, ok := d.pathAt(at); ok {
 		sym, err := scope.ResolveName(ctx, p.name, symbol.WithoutUsageTracking)
+		// The words of a quoted name are no names of their own.
+		if p.name.Quoted {
+			return sym, err
+		}
 		if err == nil && sym.Kind == symbol.KindChannel {
 			return sym, nil
 		}
-		if member := copyMember(ctx, scope, p.prefixAt(pos)); member != nil {
-			// The declaration of a member of a module is in the text of the module.
-			if member.Root() != d.IR.Symbols {
-				return nil, nil
-			}
-			return member, nil
+		if member := copyMember(ctx, scope, p.prefixAt(at)); member != nil {
+			return d.declaredHere(member), nil
 		}
-		if member := structMember(ctx, scope, p.prefixAt(pos)); member != nil {
-			if member.Root() != d.IR.Symbols {
-				return nil, nil
-			}
-			return member, nil
+		if member := structMember(ctx, scope, p.prefixAt(at)); member != nil {
+			return d.declaredHere(member), nil
 		}
 	}
 	word := d.getWordAtPosition(pos)
@@ -255,7 +284,7 @@ func (d *document) resolveSymbolAtPosition(
 	}
 	return scope.ResolveName(
 		ctx,
-		parser.Name{Head: word, Callee: d.calleeAt(pos)},
+		parser.Name{Head: word, Callee: d.calleeAt(at)},
 		symbol.WithoutUsageTracking,
 		symbol.AsDeclared,
 	)
@@ -279,6 +308,9 @@ func channelReads(
 				paths.Contains(i) {
 				continue
 			}
+			if _, argument := text.ArgumentCallee(tokens, i); argument {
+				continue
+			}
 			start := diagnostics.TokenStart(t)
 			sym, err := findScopeAt(analysis.Symbols, block, start).ResolveName(
 				ctx,
@@ -296,18 +328,74 @@ func channelReads(
 	return ranges
 }
 
-// calleeAt reports whether a call follows the name of code that holds pos.
+// calleeAt reports whether a call follows the name that holds pos.
 func (d *document) calleeAt(pos protocol.Position) bool {
-	tokens := d.tokens.of(d.displayContent()).tokens
-	for i, t := range tokens {
-		if t.GetTokenType() != parser.ArcLexerIDENTIFIER {
-			continue
-		}
-		start, end := diagnostics.TokenStart(t), diagnostics.TokenEnd(t)
-		if start.Line == pos.Line && start.Character <= pos.Character &&
-			pos.Character <= end.Character {
-			return text.CalleeAt(tokens, i)
+	tokens, i := d.identifierAt(pos)
+	return i >= 0 && text.CalleeAt(tokens, i)
+}
+
+// argumentAt reports whether the name that holds pos names an argument of a call, and
+// returns the parameter that it names, or nil when the callee has no such parameter.
+func (d *document) argumentAt(
+	ctx context.Context,
+	pos protocol.Position,
+) (*symbol.Symbol, bool) {
+	tokens, i := d.identifierAt(pos)
+	if i < 0 {
+		return nil, false
+	}
+	return argumentParam(ctx, tokens, i, d.IR.Symbols, d.isBlock())
+}
+
+// identifierAt returns the identifier that holds pos or ends there, as its index in the
+// tokens of the code or of a placeholder of a format string, or -1 when none does.
+func (d *document) identifierAt(pos protocol.Position) ([]antlr.Token, int) {
+	lexed := d.tokens.of(d.Content)
+	for _, tokens := range append([][]antlr.Token{lexed.tokens}, lexed.placeholders...) {
+		for i, t := range tokens {
+			if t.GetTokenType() != parser.ArcLexerIDENTIFIER {
+				continue
+			}
+			start, end := diagnostics.TokenStart(t), diagnostics.TokenEnd(t)
+			if start.Line == pos.Line && start.Character <= pos.Character &&
+				pos.Character <= end.Character {
+				return tokens, i
+			}
 		}
 	}
-	return false
+	return nil, -1
+}
+
+// argumentParam reports whether the identifier at i names an argument of a call, and
+// returns the parameter that it names, or nil when the callee has no such parameter. A
+// parameter of the standard library has no declaration, so its symbol has no AST.
+func argumentParam(
+	ctx context.Context,
+	tokens []antlr.Token,
+	i int,
+	root *symbol.Symbol,
+	block bool,
+) (*symbol.Symbol, bool) {
+	call, argument := text.ArgumentCallee(tokens, i)
+	if !argument || len(call.Idents) == 0 || root == nil {
+		return nil, argument
+	}
+	start := diagnostics.TokenStart(tokens[call.Idents[0]])
+	callee, err := findScopeAt(root, block, start).
+		ResolveName(ctx, call.Name, symbol.WithoutUsageTracking)
+	if err != nil {
+		return nil, true
+	}
+	name := tokens[i].GetText()
+	for _, param := range callee.FilterChildrenByKind(symbol.KindInput) {
+		if param.Name == name {
+			return param, true
+		}
+	}
+	if param, ok := callee.Type.Inputs.Get(name); ok {
+		return &symbol.Symbol{
+			Name: name, Kind: symbol.KindInput, Type: param.Type,
+		}, true
+	}
+	return nil, true
 }

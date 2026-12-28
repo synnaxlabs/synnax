@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -175,44 +176,50 @@ func (w *linkWriter) prefix(folder group.Key) (link, error) {
 // LinkReader decodes the channel links of imported files. A JSON number is a raw key,
 // as every file of core/v0.62.0 and older holds. A raw key of no live channel in the
 // snapshot that it was made with decodes as 0, or as it is when the importer cannot
-// retrieve it. Each key passed to Drop decodes as 0. A JSON string is always the exact
-// path of a channel, also one of digits only, which it resolves once against that
-// snapshot. A path that matches no channel, or that passes a folder or names a channel
-// that the importer cannot retrieve, decodes as 0, and Err then fails, so an import
-// never shows that a hidden path exists. A LinkReader is not safe for concurrent use.
+// retrieve it or when a RetiredClock has it, since the import of a v0.62 file reads
+// the times of its channels by it. Each key passed to Drop decodes as 0. A JSON string
+// is always the exact path of a channel, also one of digits only, which it resolves
+// once against that snapshot. A path that matches no channel, or that passes a folder
+// or names a channel that the importer cannot retrieve, decodes as 0, and Err then
+// fails, so an import never shows that a hidden path exists. A LinkReader is not safe
+// for concurrent use.
 type LinkReader struct {
 	ctx      context.Context
 	snap     gorp.Snapshot
 	svc      *Service
+	project  uuid.UUID
 	readable func(resource.ID) bool
 	keys     map[string]Key
-	folders  map[string]group.Key
+	folders  map[string][]group.Key
 	missing  set.Set[string]
 	// raw holds each key other than 0 read as a number.
 	raw set.Set[Key]
-	// zero holds each key of raw that holds no live channel, and each key passed to
-	// Drop. Each reads as 0.
+	// zero holds each key of raw that no live channel and no RetiredClock holds, and
+	// each key passed to Drop. Each reads as 0.
 	zero set.Set[Key]
 }
 
-// NewLinkReader returns a LinkReader that resolves paths against snap through the
-// folders and channels that readable allows, or through every one when readable is
-// nil. Pass one value to every file of one import, so that Err lists every path that
-// matches nothing. The reader keeps each folder that a path passes, so snap must be one
-// read view, such as a gorp.Tx or the Snapshot that gorp.DB.WithSnapshot passes: every
-// path resolves as of snap.
+// NewLinkReader returns a LinkReader that resolves paths against snap as a record of
+// project reads them, or as a global record does when project is zero, through the
+// folders and channels that readable allows, or through every one when readable is nil.
+// Pass one value to every file of one import, so that Err lists every path that matches
+// nothing. The reader keeps each folder that a path passes, so snap must be one read
+// view, such as a gorp.Tx or the Snapshot that gorp.DB.WithSnapshot passes: every path
+// resolves as of snap.
 func (s *Service) NewLinkReader(
 	ctx context.Context,
 	snap gorp.Snapshot,
+	project uuid.UUID,
 	readable func(resource.ID) bool,
 ) *LinkReader {
 	return &LinkReader{
 		ctx:      ctx,
 		snap:     snap,
 		svc:      s,
+		project:  project,
 		readable: allowAll(readable),
 		keys:     make(map[string]Key),
-		folders:  make(map[string]group.Key),
+		folders:  make(map[string][]group.Key),
 		missing:  make(set.Set[string]),
 		raw:      make(set.Set[Key]),
 		zero:     make(set.Set[Key]),
@@ -291,15 +298,21 @@ func (r *LinkReader) readRaw(dec *jsontext.Decoder, k *Key) error {
 	return nil
 }
 
-// zeroDead makes r read key as 0 when no live channel holds it. A key that the subject
-// cannot retrieve stays as it is, so that the write refuses it whether or not a channel
-// holds it.
+// zeroDead makes r read key as 0 when no live channel and no RetiredClock holds it. A
+// key that the subject cannot retrieve stays as it is, so that the write refuses it
+// whether or not a channel holds it.
 func (r *LinkReader) zeroDead(key Key) error {
 	if !r.readable(ResourceID(key)) {
 		return nil
 	}
 	live, err := r.svc.NewRetrieve().Where(MatchKeys(key)).Exists(r.ctx, r.snap)
 	if err != nil || live {
+		return err
+	}
+	retired, err := gorp.NewRetrieve[Key, *RetiredClock]().
+		Where(gorp.MatchKeys[Key, *RetiredClock](key)).
+		Exists(r.ctx, r.snap)
+	if err != nil || retired {
 		return err
 	}
 	r.zero.Add(key)
@@ -313,7 +326,8 @@ func (r *LinkReader) resolve(path string) (Key, error) {
 	var found []Channel
 	if err := r.svc.NewRetrieve().
 		AllowFolders(r.readable).
-		Where(matchNamedPaths(r.folders, path)).
+		InUnit(r.project).
+		Where(matchPaths(r.folders, path)).
 		Entries(&found).
 		Exec(r.ctx, r.snap); err != nil {
 		return 0, err

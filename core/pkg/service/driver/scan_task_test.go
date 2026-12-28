@@ -179,7 +179,7 @@ var _ = Describe("ScanTask", func() {
 			Key:  uuid.New(),
 			Name: "scan-task-test",
 			Type: "mock",
-			Rack: rackKey,
+			Rack: new(rackKey),
 		}
 		createTask(ctx, t)
 		scanner = newMapScanner()
@@ -305,7 +305,7 @@ var _ = Describe("ScanTask", func() {
 					g.Expect(stat.Variant).To(Equal(status.VariantSuccess))
 					g.Expect(stat.Message).To(Equal("Broker connected"))
 					g.Expect(stat.Owner).To(HaveValue(Equal(up.ResourceID())))
-					g.Expect(stat.Details.Rack).To(Equal(rackKey))
+					g.Expect(stat.Details.Rack).To(HaveValue(Equal(rackKey)))
 				}).Should(Succeed())
 				stat := brokerStatus(ctx, down)
 				Expect(stat.Variant).To(Equal(status.VariantWarning))

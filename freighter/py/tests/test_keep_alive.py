@@ -21,7 +21,15 @@ from websockets.server import ServerProtocol
 from websockets.sync.client import ClientConnection as SyncClientConnection
 from websockets.sync.server import ServerConnection
 
-from freighter import EOF, URL, Empty, KeepAlive, Unreachable, websocket
+from freighter import (
+    EOF,
+    URL,
+    Empty,
+    KeepAlive,
+    ReceiveOverflow,
+    Unreachable,
+    websocket,
+)
 from freighter.keep_alive import Liveness
 from freighter.websocket import (
     AsyncWebsocketClient,
@@ -38,8 +46,10 @@ from .ws_server import serve_in_thread
 _INTERVAL = 0.05
 _TIMEOUT = 1.0
 _KEEP_ALIVE = KeepAlive(interval=_INTERVAL, timeout=_TIMEOUT)
-# How long an overdue stream waits for its next message before it fails.
+# How long an overdue stream waits for its next message before it fails, and how long
+# each of its waits lasts.
 STALL_GRACE = 0.5
+_WAIT = 0.1
 # The caller's timeout for each read of an overdue stream.
 _POLL = 0.05
 _CODEC = JSONCodec()
@@ -273,6 +283,36 @@ def _keep_alive(elapsed: float) -> str:
     return f'{{"type":"keep_alive","elapsed":{round(elapsed * 1e9)}}}'
 
 
+class _Link:
+    """Plays the connection of an overdue stream on a fake clock. Each wait takes the
+    next step: the seconds that pass while no message comes, or a message. After the
+    last step, no message comes and each wait ends on time.
+    """
+
+    def __init__(self, stream: Any, *steps: float | str | bytes) -> None:
+        self.waits: list[float] = []
+        self._steps = list(steps)
+        self._clock = _Clock()
+        stream._liveness = Liveness(_KEEP_ALIVE, "", self._clock)
+        stream._liveness.receive(_keep_alive(0))
+        self._clock.now += _TIMEOUT
+
+    def recv(self, timeout: float) -> str | bytes:
+        self.waits.append(timeout)
+        step = self._steps.pop(0) if self._steps else timeout
+        if isinstance(step, float):
+            self._clock.now += step
+            raise TimeoutError
+        return step
+
+    async def recv_within(self, _: Any, wait: float) -> str | bytes:
+        return self.recv(wait)
+
+
+# A process that stands still for this long uses up the time of every wait.
+_STOP = 10 * STALL_GRACE
+
+
 class TestLiveness:
     def test_unarmed(self) -> None:
         """Should set no deadline before the first keep-alive."""
@@ -334,6 +374,29 @@ class TestSyncStream:
         with pytest.raises(Unreachable):
             stream.receive()
 
+    def test_received_keep_alives(self, server: tuple[URL, _Server]) -> None:
+        """Should not count a keep-alive as a response."""
+        url, _ = server
+        stream = _sync(url).stream("", Empty, Empty)
+        end = time.monotonic() + 5 * _INTERVAL
+        while time.monotonic() < end:
+            assert not stream.received()
+            time.sleep(_INTERVAL / 5)
+        stream.close()
+
+    def test_received_stall(self, server: tuple[URL, _Server]) -> None:
+        """Should return True once the link stalls, so that receive raises."""
+        url, s = server
+        stream = _sync(url).stream("", Empty, Empty)
+        s.live.clear()
+        deadline = time.monotonic() + 10 * _TIMEOUT
+        while not stream.received():
+            assert time.monotonic() < deadline, "the stream reported no stall"
+            time.sleep(_POLL)
+        with pytest.raises(Unreachable):
+            stream.receive()
+        assert not stream.received()
+
     def test_stall_early_wake(
         self, server: tuple[URL, _Server], monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -346,6 +409,86 @@ class TestSyncStream:
             stream.receive()
         assert woke.is_set()
         assert time.monotonic() - s.sent_at >= _TIMEOUT + STALL_GRACE
+
+    def test_process_stop(
+        self, server: tuple[URL, _Server], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should not fail a healthy overdue stream when the process stands still during
+        a wait."""
+        stream = _sync(server[0]).stream("/", Empty, Empty)
+        link = _Link(stream, _STOP, _keep_alive(_TIMEOUT + _STOP), _DATA)
+        monkeypatch.setattr(stream._internal, "recv", link.recv)
+        assert stream.receive() == Empty()
+        stream.close()
+
+    def test_grace_waits(
+        self, server: tuple[URL, _Server], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should fail an overdue stream after five waits in a row bring no message."""
+        stream = _sync(server[0]).stream("/", Empty, Empty)
+        link = _Link(stream, _WAIT, _WAIT, _DATA)
+        monkeypatch.setattr(stream._internal, "recv", link.recv)
+        with pytest.raises(Unreachable, match="no keep-alive"):
+            stream.receive()
+        assert link.waits == pytest.approx([_WAIT] * 8)
+
+    def test_received_process_stop(
+        self, server: tuple[URL, _Server], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should not fail a healthy overdue stream when the process stands still
+        between two calls."""
+        stream = _sync(server[0]).stream("/", Empty, Empty)
+        link = _Link(stream, 0.0, _STOP, _keep_alive(_TIMEOUT + _STOP), _DATA)
+        monkeypatch.setattr(stream._internal, "recv", link.recv)
+        assert [stream.received() for _ in range(3)] == [False, False, True]
+        assert stream.receive() == Empty()
+        stream.close()
+
+    def test_received_grace(
+        self, server: tuple[URL, _Server], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should count calls in quick succession as one wait, and fail an overdue
+        stream once five waits pass."""
+        stream = _sync(server[0]).stream("/", Empty, Empty)
+        link = _Link(stream, *[0.0] * 20, *[_WAIT] * 5)
+        monkeypatch.setattr(stream._internal, "recv", link.recv)
+        assert not any(stream.received() for _ in range(24))
+        assert stream.received()
+        assert set(link.waits) == {0}
+        with pytest.raises(Unreachable):
+            stream.receive()
+
+    def test_slow_caller(
+        self, server: tuple[URL, _Server], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should fail an overdue stream at the sixth look of a caller, such as a
+        writer, that looks once per second and never waits."""
+        stream = _sync(server[0]).stream("/", Empty, Empty)
+        link = _Link(stream, *[1.0] * 6)
+        monkeypatch.setattr(stream._internal, "recv", link.recv)
+        for _ in range(5):
+            with pytest.raises(TimeoutError):
+                stream.receive(timeout=0)
+        with pytest.raises(Unreachable, match="no keep-alive"):
+            stream.receive(timeout=0)
+        assert max(link.waits) <= 0
+
+    def test_slow_caller_keep_alive(
+        self, server: tuple[URL, _Server], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should start the count again when a keep-alive arrives between two looks of a
+        caller that never waits."""
+        stream = _sync(server[0]).stream("/", Empty, Empty)
+        # The fourth look, 3 s past the deadline, reads the keep-alive.
+        keep_alive = _keep_alive(_TIMEOUT + 3)
+        link = _Link(stream, *[1.0] * 3, keep_alive, *[1.0] * 7)
+        monkeypatch.setattr(stream._internal, "recv", link.recv)
+        for _ in range(4 + 5):
+            with pytest.raises(TimeoutError):
+                stream.receive(timeout=0)
+        with pytest.raises(Unreachable, match="no keep-alive"):
+            stream.receive(timeout=0)
+        assert max(link.waits) <= 0
 
     def test_paused_reader(self, server: tuple[URL, _Server]) -> None:
         """Should not fail a healthy stream whose reader pauses past the timeout."""
@@ -368,6 +511,17 @@ class TestSyncStream:
         s.live.clear()
         time.sleep(_TIMEOUT * 2)
         with pytest.raises(Unreachable, match="no keep-alive"):
+            stream.receive()
+
+    def test_overflow_while_paused(self, server: tuple[URL, _Server]) -> None:
+        """Should fail the first read when the messages that it reads ahead pass the
+        limit."""
+        url, s = server
+        s.data_count = 100
+        stream = _sync(url, receive_limit=len(_DATA) * 10).stream("/", Empty, Empty)
+        s.live.clear()
+        time.sleep(_TIMEOUT + 0.1)
+        with pytest.raises(ReceiveOverflow):
             stream.receive()
 
     def test_close_while_paused(self, server: tuple[URL, _Server]) -> None:
@@ -480,6 +634,43 @@ class TestAsyncStream:
             await stream.receive()
         assert woke.is_set()
         assert time.monotonic() - s.sent_at >= _TIMEOUT + STALL_GRACE
+
+    async def test_process_stop(
+        self, server: tuple[URL, _Server], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should not fail a healthy overdue stream when the process stands still during
+        a wait."""
+        stream = await _async(server[0]).stream("/", Empty, Empty)
+        link = _Link(stream, _STOP, _keep_alive(_TIMEOUT + _STOP), _DATA)
+        monkeypatch.setattr(websocket, "_recv_within", link.recv_within)
+        assert await stream.receive() == Empty()
+        await stream.close()
+
+    async def test_grace_waits(
+        self, server: tuple[URL, _Server], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should fail an overdue stream after five waits in a row bring no message."""
+        stream = await _async(server[0]).stream("/", Empty, Empty)
+        link = _Link(stream, _WAIT, _WAIT, _DATA)
+        monkeypatch.setattr(websocket, "_recv_within", link.recv_within)
+        with pytest.raises(Unreachable, match="no keep-alive"):
+            await stream.receive()
+        assert link.waits == pytest.approx([_WAIT] * 8)
+
+    async def test_slow_caller(
+        self, server: tuple[URL, _Server], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should fail an overdue stream at the sixth look of a caller, such as a
+        writer, that looks once per second and never waits."""
+        stream = await _async(server[0]).stream("/", Empty, Empty)
+        link = _Link(stream, *[1.0] * 6)
+        monkeypatch.setattr(websocket, "_recv_within", link.recv_within)
+        for _ in range(5):
+            with pytest.raises(TimeoutError):
+                await stream.receive(timeout=0)
+        with pytest.raises(Unreachable, match="no keep-alive"):
+            await stream.receive(timeout=0)
+        assert max(link.waits) <= 0
 
     async def test_paused_reader(self, server: tuple[URL, _Server]) -> None:
         """Should not fail a healthy stream whose loop blocks past the timeout."""

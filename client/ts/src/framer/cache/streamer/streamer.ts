@@ -24,10 +24,11 @@ import {
 } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
-import { NotFoundError, UnexpectedError } from "@/errors";
+import { UnexpectedError } from "@/errors";
 import type { join } from "@/framer/cache/join";
+import { RECONNECTING, STREAMING, SUBSCRIBING } from "@/framer/cache/status";
 import type { store as cacheStore } from "@/framer/cache/store";
-import type { Frame } from "@/framer/frame";
+import { clockTimes, heldTime } from "@/framer/frame";
 import { isDefinitive } from "@/framer/retry";
 import type { MissedHandler, Streamer } from "@/framer/streamer";
 import { status } from "@/status";
@@ -57,24 +58,20 @@ export interface HardenedOpener {
   ): Promise<Streamer>;
 }
 
+/** Returns the time series that a frame holds for a clock. */
+export type TimesOn = (clock: number) => Series[];
+
 /**
  * Receives each frame of the shared stream: the series of each channel as the Core
- * streamed them, and the stamps the frame holds for each series.
+ * streamed them, the stamps the frame holds for each series, and the time series it
+ * holds for each clock. A frame with no series can bring the stamps of samples that an
+ * earlier frame brought.
  */
 export type FrameHandler = (
   frame: Map<channel.Key, Series[]>,
   timeOf: join.TimeOf,
+  timesOn: TimesOn,
 ) => void;
-
-/** Returns the stamps frame holds for the series, or undefined when it holds none. */
-export const timeIn = (frame: Frame, s: Series): Series | undefined => {
-  try {
-    return frame.time(s);
-  } catch (e) {
-    if (NotFoundError.matches(e)) return undefined;
-    throw errors.fromUnknown(e);
-  }
-};
 
 /** Receives per-key data-plane status transitions for demanded channels. */
 export type StatusHandler = (key: channel.Key, status: status.Status) => void;
@@ -153,10 +150,6 @@ const THROTTLE_RATE = Rate.hz(60).valueOf();
 // absorbs any other.
 const mergeLost = (a: TimeRange, b: TimeRange): TimeRange =>
   a.isZero || b.isZero ? TimeRange.ZERO : TimeRange.merge(a, b);
-
-const LOADING: status.Crude = { variant: "loading", message: "subscribing" };
-const STREAMING: status.Crude = { variant: "success", message: "streaming" };
-const RECONNECTING: status.Crude = { variant: "warning", message: "reconnecting" };
 
 /**
  * Multiplexes durable stream demands onto one shared frame stream. Demand registration
@@ -267,13 +260,13 @@ export class Multiplexed {
     };
     this.entries.add(entry);
     keys.forEach((key) => {
-      if (!this.statuses.has(key)) this.statuses.set(key, status.create(LOADING));
+      if (!this.statuses.has(key)) this.statuses.set(key, status.create(SUBSCRIBING));
       map.getOrInsert(this.entriesByKey, key, () => new Set()).add(entry);
     });
     this.scheduleReconcile();
     return {
       close: () => this.remove(entry),
-      status: (key) => this.statuses.get(key) ?? status.create(LOADING),
+      status: (key) => this.statuses.get(key) ?? status.create(SUBSCRIBING),
       onStatusChange: (statusHandler) => {
         entry.statusHandlers.add(statusHandler);
         return () => entry.statusHandlers.delete(statusHandler);
@@ -678,18 +671,18 @@ export class Multiplexed {
         frame.forEach((k, s) => {
           map.getOrInsert(grouped, k as channel.Key, () => []).push(s);
         });
-        const timeOf = (s: Series): Series | undefined => timeIn(frame, s);
+        const timeOf = (s: Series): Series | undefined => heldTime(frame, s);
+        const timesOn = (clock: number): Series[] => clockTimes(frame, clock);
         onWait(joins.write(grouped, timeOf));
         grouped.forEach((_, k) => this.setStatus(k, STREAMING));
-        if (grouped.size !== 0)
-          this.entries.forEach((e) => {
-            if (e.removed) return;
-            try {
-              e.handler(grouped, timeOf);
-            } catch (err) {
-              this.logFailure("stream handler failed", err);
-            }
-          });
+        this.entries.forEach((e) => {
+          if (e.removed) return;
+          try {
+            e.handler(grouped, timeOf, timesOn);
+          } catch (err) {
+            this.logFailure("stream handler failed", err);
+          }
+        });
       }
     } catch (e) {
       this.logFailure("streamer run loop failed", e);

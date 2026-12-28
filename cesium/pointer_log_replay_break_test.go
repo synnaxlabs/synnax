@@ -13,7 +13,6 @@ import (
 	"bytes"
 	"context"
 	"math/rand/v2"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,6 +22,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -70,24 +70,18 @@ func (s *brkSerial) stop() {
 	<-s.done
 }
 
+// waiting returns the count of jobs that wait for the job in progress.
+func (s *brkSerial) waiting() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.jobs)
+}
+
 func (s *brkSerial) run(f func()) {
 	s.mu.Lock()
 	s.jobs = append(s.jobs, f)
 	s.mu.Unlock()
 	s.cond.Signal()
-}
-
-// brkFiles returns the bytes of every file under dir of fs, by path.
-func brkFiles(fs xfs.FS, dir string, out map[string][]byte) {
-	GinkgoHelper()
-	for _, info := range MustSucceed(fs.List(dir)) {
-		name := path.Join(dir, info.Name())
-		if info.IsDir() {
-			brkFiles(fs, name, out)
-			continue
-		}
-		out[name] = brkReadFile(fs, name)
-	}
 }
 
 // brkLogView is what two runs of one workload share in a log file: both copies of its
@@ -111,7 +105,7 @@ func brkView(name string, b []byte) brkLogView {
 	)
 	var v brkLogView
 	rest := bytes.Clone(b)
-	db := MustBeOk(log.HeaderDB(b))
+	db := MustBeOK(log.HeaderDB(b))
 	if h, err := log.DecodeHeader(b, db, generation, 0); err == nil {
 		v.headers = [2]log.Header{
 			h,
@@ -147,7 +141,6 @@ var _ = Describe("Pointer log replay breaker", func() {
 				ctx,
 				"",
 				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithRandom(rand.NewPCG(9, 9)),
 				cesium.WithExecutor(serial.run),
@@ -155,32 +148,20 @@ var _ = Describe("Pointer log replay breaker", func() {
 		}
 		db := open()
 		stop := StartRun(db.Run)
-		idx, data, other := cesium.ChannelKey(
-			1,
-		), cesium.ChannelKey(
-			2,
-		), cesium.ChannelKey(
-			3,
-		)
+		const idx, data, other cesium.ChannelKey = 1, 2, 3
 		keys := []cesium.ChannelKey{idx, data, other}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-			cesium.Channel{
-				Key:      other,
-				Index:    idx,
-				DataType: telem.StringT,
-			},
-		)).To(Succeed())
+		types := testutil.Types(
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			testutil.Channel{Key: other, Index: idx, DataType: telem.StringT},
+		)
 		second := telem.TimeStamp(0)
 		for range 3 {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    idx,
 				Start:    (second + 1) * telem.SecondTS,
+				Types:    types,
 			}))
 			for i := range 40 {
 				second++
@@ -210,9 +191,7 @@ var _ = Describe("Pointer log replay breaker", func() {
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
 		serial.stop()
-		files := map[string][]byte{}
-		brkFiles(fs, "", files)
-		return files
+		return filesOf(fs)
 	}
 
 	It("Should log the same entries in two runs of one workload, and write the same "+

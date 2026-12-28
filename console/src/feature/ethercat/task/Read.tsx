@@ -32,12 +32,8 @@ import { ChannelUsage } from "@/feature/ethercat/task/ChannelUsage";
 import { slavesZ } from "@/feature/ethercat/task/checks";
 import {
   bindOrphanedChannels,
-  checkIndexNameFree,
   fillStartupParameters,
-  indexName,
   retrieveByName,
-  retrieveIndex,
-  retrieveOrphanIndex,
   retrieveSlaves,
 } from "@/feature/ethercat/task/configure";
 import { createSlaveReadChannel } from "@/feature/ethercat/task/create";
@@ -64,6 +60,7 @@ import {
   type TakeBack,
   takenBackChannel,
 } from "@/feature/ethercat/task/types";
+import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<ReadSchemas>>();
@@ -285,51 +282,25 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     missing: EntryReadChannel[],
   ): Promise<void> => {
     const before = deep.copy(slave);
-    const names = missing.map((ch) => nameOf(slave, ch));
-    let found = await retrieveIndex(client, slave, "inputs");
-    if (found === 0) {
-      const defaults = missing.filter((ch) => primitive.isZero(ch.name));
-      found = await retrieveOrphanIndex(
-        client,
-        slave,
-        defaults.map((ch) => nameOf(slave, ch)),
-      );
-    }
     const toCreate = await bindOrphanedChannels({
       client,
+      slave,
       channels: missing,
-      names,
-      index: () => found,
-      mapped: mappedChannels(slave),
+      names: missing.map((ch) => nameOf(slave, ch)),
+      isNamed: ({ name }) => primitive.isNonZero(name),
       bind: (ch, key) => bindReadChannel(slave, ch, key, dataTypes),
       getDataType: readDataType,
     });
-    const createNames = toCreate.map((ch) => nameOf(slave, ch));
-    if (createNames.length > 0 && found === 0)
-      checkIndexNameFree(slave, "inputs", createNames);
-    await Task.withSharedIndex(
-      client,
-      { found, name: indexName(slave, "inputs"), names: createNames },
-      async (index) => {
-        if (toCreate.length > 0) {
-          const shared = await index();
-          const created = await client.channels.create(
-            toCreate.map((ch, i) => ({
-              name: createNames[i],
-              dataType: readDataType(ch),
-              index: shared,
-            })),
-          );
-          created.forEach((c, i) =>
-            bindReadChannel(slave, toCreate[i], c.key, dataTypes),
-          );
-        }
-        await client.ethercat.slaves.dispatch(
-          slave.key,
-          diff(before, slave, ["readBindings"]),
-        );
-      },
-    );
+    await Task.withNewChannels(client, async (create) => {
+      const created = await create(
+        toCreate.map((ch) => ({ name: nameOf(slave, ch), dataType: readDataType(ch) })),
+      );
+      created.forEach((c, i) => bindReadChannel(slave, toCreate[i], c.key, dataTypes));
+      await client.ethercat.slaves.dispatch(
+        slave.key,
+        diff(before, slave, ["readBindings"]),
+      );
+    });
   };
 
   for (const { slave, channels, missing } of plans) {
@@ -342,6 +313,9 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   return [config, rack];
 };
 
+const useRedeployTooltip = () =>
+  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(path.config.channels)));
+
 export const Read = Task.wrapForm({
   Properties,
   Form,
@@ -349,5 +323,6 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "ethercat_read",
   onConfigure,
-  useRedeployTooltip: Task.useDeviceRedeployTooltip,
+  inputs: ({ channels }) => Task.readInputs(channels),
+  useRedeployTooltip,
 });

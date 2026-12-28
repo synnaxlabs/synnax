@@ -8,11 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import type { icd } from "@synnaxlabs/client";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Tree } from "@synnaxlabs/lyra/tree";
-import { ICD as PICD } from "@synnaxlabs/pluto";
+import { ICD } from "@synnaxlabs/pluto";
 import { deep, id, map, type payload, type record, unique, uuid } from "@synnaxlabs/x";
 import type {
   Dispatch,
@@ -75,7 +75,7 @@ const fieldsOf = (
 
 /** Starts or stops reading a field of a message. */
 const setRead = (
-  ctx: PForm.ContextValue,
+  ctx: Form.ContextValue,
   path: deep.Path<ReadSource>,
   read: number,
   field: TreeField,
@@ -119,7 +119,7 @@ const useIndex = <S extends Source>(
   sourceOf: (source: S) => ReadSource | null,
   formats: Formats,
 ): Index => {
-  const { get } = PForm.useContext();
+  const { get } = Form.useContext();
   const structure = useStructure(formats, (): Structure =>
     lists().map(([group, sources]): Structure[number] => [
       group,
@@ -178,8 +178,8 @@ interface MessageItemProps extends Tree.ItemRenderProps<string> {
 }
 
 const MessageItem = ({ path, read, ...props }: MessageItemProps) => {
-  const icdKey = PForm.useFieldValue(path.icd);
-  const message = PForm.useFieldValue(path.messages[read].message);
+  const icdKey = Form.useFieldValue(path.icd);
+  const message = Form.useFieldValue(path.messages[read].message);
   return (
     <Task.Views.TreeGroupItem
       {...props}
@@ -207,8 +207,8 @@ const FieldItem = ({
   ...props
 }: FieldItemProps) => {
   const bindingsPath = path.messages[read].bindings;
-  const bindings = PForm.useFieldValue(bindingsPath);
-  const sourceOff = PForm.useFieldValue(path.disabled);
+  const bindings = Form.useFieldValue(bindingsPath);
+  const sourceOff = Form.useFieldValue(path.disabled);
   const plan = usePlan(path, read);
   const i = bindings.findIndex(({ field: key }) => key === field.key);
   const replaced =
@@ -317,7 +317,7 @@ export interface UseReturn {
   addMessage: (source: string) => void;
   /**
    * Makes a source that reads one message read a message of any ICD, and each field of
-   * it that can share one index. When the message has one timestamp field, and that
+   * it that the Core can read. When the message has one timestamp field, and that
    * field has no constant default, the source takes its time from it. The message that
    * the source read leaves its ICD when the task made it, it has no fields, and no
    * other source reads it. `made` holds only the messages made while the form is open,
@@ -358,7 +358,7 @@ export const use = <
   treeRef,
   ...layout
 }: UseArgs<S, G>): UseReturn => {
-  const ctx = PForm.useContext();
+  const ctx = Form.useContext();
   const formats = useFormats();
   const deleteItem = useDeleteItem();
   const { groups: grouping } = layout;
@@ -422,8 +422,9 @@ export const use = <
         siblings.length > 0
           ? createSiblingPayload(siblings, "json")
           : fallbackPayload(),
+      replies: [],
     };
-    form.insert(PICD.formPath.messages, message, held.at(-1)?.key);
+    form.insert(ICD.formPath.messages, message, held.at(-1)?.key);
     made.current.add(message.key);
     ctx.set(path.messages, [
       ...source.messages,
@@ -467,10 +468,7 @@ export const use = <
       ctx.set(path.messages, [{ message: message.key, bindings: [] }]);
       for (const field of readable) read(sourceKey, 0, treeFieldOf(field), true, field);
       if (time != null)
-        ctx.set(
-          path.messages[0],
-          withTime(ctx.get(path.messages[0]).value, time.key, 0),
-        );
+        ctx.set(path.messages[0], withTime(ctx.get(path.messages[0]).value, time.key));
     });
   };
 
@@ -482,8 +480,9 @@ export const use = <
       key: uuid.create(),
       name: messageName(sourceKey, held),
       payload: createPayload(format),
+      replies: [],
     };
-    form.insert(PICD.formPath.messages, message, held.at(-1)?.key);
+    form.insert(ICD.formPath.messages, message, held.at(-1)?.key);
     made.current.add(message.key);
     setMessage(sourceKey, icdKey, message);
   };
@@ -569,7 +568,10 @@ export const use = <
         const value = ctx.get(bindings).value;
         const binding = value.find(({ field: key }) => key === field.key);
         if (binding != null)
-          ctx.set(bindings, [...value, { ...binding, field: copy.key, channel: 0 }]);
+          ctx.set(bindings, [
+            ...value,
+            { ...Task.unbindRead(binding), field: copy.key },
+          ]);
         keys.push(fieldKey(source, message, copy.key));
       }
     });
@@ -593,7 +595,7 @@ export const use = <
         );
         const messages = ctx.get(pathOf(source).messages).value.map((m) => ({
           ...m,
-          bindings: m.bindings.map((b) => ({ ...b, channel: 0 })),
+          bindings: m.bindings.map(Task.unbindRead),
         }));
         ctx.set(pathOf(key).messages, messages);
         copies.push({ key, messages });
@@ -641,7 +643,7 @@ export const use = <
       });
       if (removed.size > 0)
         lists().forEach(([, list]) =>
-          PForm.fieldListUtils(ctx, list).remove([...removed]),
+          Form.fieldListUtils(ctx, list).remove([...removed]),
         );
     });
     onSelect([]);
@@ -649,7 +651,7 @@ export const use = <
   /** Removes each chosen group with its sources. */
   const removeGroups = (chosen: string[]) => {
     if (grouping == null) throw new Error("The task tree has no groups to remove");
-    PForm.fieldListUtils(ctx, grouping.path).remove(chosen);
+    Form.fieldListUtils(ctx, grouping.path).remove(chosen);
     onSelect([]);
   };
   /**

@@ -23,8 +23,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -32,13 +34,13 @@ import (
 )
 
 var (
-	indexCh = cesium.Channel{
+	indexCh = cesiumtestutil.Channel{
 		Key:      1,
 		IsIndex:  true,
 		DataType: telem.TimestampT,
 	}
-	dataCh  = cesium.Channel{Key: 2, Index: 1, DataType: telem.Float64T}
-	addedCh = cesium.Channel{
+	dataCh  = cesiumtestutil.Channel{Key: 2, Index: 1, DataType: telem.Float64T}
+	addedCh = cesiumtestutil.Channel{
 		Key:      3,
 		Index:    1,
 		DataType: telem.Float64T,
@@ -59,7 +61,7 @@ func openLayer(ctx context.Context, dir, version string) *storage.Layer {
 	GinkgoHelper()
 	l := MustSucceed(storage.OpenLayer(
 		ctx,
-		storage.LayerConfig{Dirname: dir, Version: version},
+		storage.LayerConfig{Dirname: dir, Version: version, LogFileSize: LogFileSize},
 	))
 	if l.Update != nil {
 		Expect(l.Update.Commit()).To(Succeed())
@@ -89,11 +91,14 @@ func write(
 ) {
 	GinkgoHelper()
 	series := make([]telem.Series, len(keys))
+	types := make(map[cesium.ChannelKey]telem.DataType, len(keys))
 	for i, key := range keys {
 		series[i] = samples(start, key)
+		types[key] = series[i].DataType
 	}
 	w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
 		Channels: keys,
+		Types:    types,
 		Clock:    indexCh.Key,
 		Start:    telem.TimeStamp(start) * telem.SecondTS,
 	}))
@@ -138,7 +143,7 @@ func writeOldOn(fs xfs.FS, start int, keys ...cesium.ChannelKey) {
 	for i, key := range keys {
 		k, ok := held[key]
 		if !ok {
-			ch := map[cesium.ChannelKey]cesium.Channel{
+			ch := map[cesium.ChannelKey]cesiumtestutil.Channel{
 				indexCh.Key: indexCh,
 				dataCh.Key:  dataCh,
 				addedCh.Key: addedCh,
@@ -328,7 +333,11 @@ var _ = Describe("Backup", func() {
 				To(Succeed())
 			Expect(storage.OpenLayer(
 				ctx,
-				storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
+				storage.LayerConfig{
+					Dirname:     dir,
+					Version:     "0.60.0",
+					LogFileSize: LogFileSize,
+				},
 			)).Error().To(MatchError(ContainSubstring("failed to back up metadata")))
 			Expect(entries(filepath.Join(dir, "backups"))).
 				To(ConsistOf(HaveSuffix("-0.59.0.tar.partial")))

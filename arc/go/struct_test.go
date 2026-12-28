@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/arc/stl/channels"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Structs", func() {
@@ -582,10 +583,9 @@ run := main(`+value.String()+`out = a_out})
 
 trig => run
 `, nil, resolver)
-		expression, found := lo.Find(prog.Functions, func(f ir.Function) bool {
+		expression := MustBeOK(lo.Find(prog.Functions, func(f ir.Function) bool {
 			return strings.HasPrefix(f.Key, "expression_")
-		})
-		Expect(found).To(BeTrue())
+		}))
 		Expect(lo.Map(
 			expression.Inputs,
 			func(p types.Param, _ int) string { return p.Name },

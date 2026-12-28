@@ -32,27 +32,12 @@ const random = (seed: number): (() => number) => {
   };
 };
 
-// The held x value of each y stamp by the rule of arc/go/join, which fills the hold
-// limits from the samples before From: the last x value at or before the stamp, NaN
-// before x's first sample, and NaN past 3 times the median of the last 16 intervals of
-// x that end at the held sample, when at least 3 in 4 of them lie within a factor of 2
-// of the median.
+// The held x value of each y stamp by the rule of arc/go/join: the last x value at or
+// before the stamp, and NaN before x's first sample.
 const reference = (xStamps: bigint[], xValues: number[], yStamps: bigint[]): number[] =>
   yStamps.map((s) => {
-    let k = -1;
-    for (let i = 0; i < xStamps.length && xStamps[i] <= s; i++) k = i;
-    if (k < 0) return NaN;
-    const spans: number[] = [];
-    for (let j = Math.max(1, k - 15); j <= k; j++)
-      spans.push(Number(xStamps[j] - xStamps[j - 1]));
-    const n = spans.length;
-    if (n === 0) return xValues[k];
-    const sorted = spans.toSorted((a, b) => a - b);
-    const lo = sorted[(n - 1) >> 1];
-    const hi = sorted[n >> 1];
-    const near = sorted.filter((v) => v <= lo + hi && lo + hi <= 4 * v).length;
-    const limit = 4 * near >= 3 * n ? 3 * lo + Math.trunc((3 * (hi - lo)) / 2) : 0;
-    return limit === 0 || Number(s - xStamps[k]) <= limit ? xValues[k] : NaN;
+    const k = xStamps.findLastIndex((x) => x <= s);
+    return k < 0 ? NaN : xValues[k];
   });
 
 // Returns one series of the values and one of their stamps, on the clock.
@@ -109,24 +94,6 @@ const heldBack = (
 };
 
 describe("Hold with a look-back, against the rule of arc/go/join", () => {
-  it("should count the look-back's intervals in the limit of x's second sample", () => {
-    // x samples each second for 17 s before 0 s, then at 0 s and 0.1 s. The last 16
-    // intervals that end at 0.1 s give a median of 1 s, so x holds 3 s past 0.1 s.
-    const backStamps = Array.from(
-      { length: 17 },
-      (_, k) => BigInt(k - 17) * 1_000n * MS,
-    );
-    const back: [number[], bigint[]] = [backStamps.map((_, k) => k - 17), backStamps];
-    const x: [number[], bigint[]] = [
-      [100, 101],
-      [0n, 100n * MS],
-    ];
-    const yStamps = [50n * MS, 1_100n * MS];
-    expect(heldBack(back, x, yStamps)).toEqual(
-      reference([...back[1], ...x[1]], [...back[0], ...x[0]], yStamps),
-    );
-  });
-
   it.each(Array.from({ length: 200 }, (_, s) => s))(
     "should give the held x value of each y stamp after random samples, seed %i",
     (seed) => {

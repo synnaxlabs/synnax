@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package testutil opens the services that the framer service and its calculations
-// read from.
+// Package testutil opens the framer service and the services that it and its
+// calculations read from.
 package testutil
 
 import (
@@ -20,6 +20,7 @@ import (
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -28,7 +29,9 @@ import (
 
 // Services are the services that the framer service and its calculations read from.
 type Services struct {
+	Label        *label.Service
 	Status       *status.Service
+	Group        *group.Service
 	Channel      *channel.Service
 	Calculation  *calculation.Service
 	ChannelGraph *calcgraph.Graph
@@ -38,23 +41,21 @@ type Services struct {
 // services on node. They close when the spec or the container that opens them ends.
 func OpenServices(ctx context.Context, node testutil.Node) Services {
 	ginkgo.GinkgoHelper()
-	xtestutil.MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
 	s := Services{
+		Label: xtestutil.MustOpen(label.OpenService(ctx, label.ServiceConfig{
+			DB: node.DB,
+		})),
 		Status: xtestutil.MustOpen(status.OpenService(ctx, status.ServiceConfig{
 			DB: node.DB,
 		})),
+		Group: channeltestutil.OpenGroups(ctx, node.DB),
 	}
-	groups := xtestutil.MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        node.DB,
-		NameRules: channeltestutil.NameRules(),
-	}))
-	s.Channel = channeltestutil.OpenService(ctx, node, s.Status, groups)
+	s.Channel = channeltestutil.OpenService(ctx, node, s.Status, s.Group)
 	s.Calculation = xtestutil.MustOpen(calculation.OpenService(
 		ctx,
 		calculation.ServiceConfig{
 			DB:      node.DB,
 			Channel: s.Channel,
-			Framer:  node.Framer,
 		},
 	))
 	s.ChannelGraph = xtestutil.MustOpen(calcgraph.Open(ctx, calcgraph.Config{
@@ -62,7 +63,20 @@ func OpenServices(ctx context.Context, node testutil.Node) Services {
 		Calculation: s.Calculation,
 		Channel:     s.Channel,
 		Status:      s.Status,
-		Group:       groups,
+		Group:       s.Group,
 	}))
 	return s
+}
+
+// OpenFramer opens a framer service on node that computes calculations with s. It
+// closes when the spec or the container that opens it ends.
+func (s Services) OpenFramer(ctx context.Context, node testutil.Node) *framer.Service {
+	ginkgo.GinkgoHelper()
+	return xtestutil.MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
+		DB:           node.DB,
+		Framer:       node.Framer,
+		Channel:      s.Channel,
+		Calculation:  s.Calculation,
+		ChannelGraph: s.ChannelGraph,
+	}))
 }

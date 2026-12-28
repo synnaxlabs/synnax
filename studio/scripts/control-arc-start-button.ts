@@ -13,7 +13,7 @@ import type { Locator } from "playwright";
 
 import { capture, fixtures } from "@/index";
 
-import { AUTOMATION, channels, createTankIndex } from "./common/press-sequence";
+import { AUTOMATION, CHANNELS } from "./common/press-sequence";
 
 const PROGRAM = `import time
 
@@ -48,16 +48,8 @@ const STAGES = ["Idle", "Pressurizing", "Holding", "Venting"];
 const createChannels = async (): Promise<void> => {
   const client = fixtures.connect();
   try {
-    const tankTime = await createTankIndex(client);
-    const stageTime = await client.channels.create(
-      { name: "press_stage_time", isIndex: true, dataType: "timestamp" },
-      { retrieveIfNameExists: true },
-    );
     const [, , , , stage] = await client.channels.create(
-      [
-        ...channels(tankTime.key),
-        { name: "press_stage", dataType: "uint8", index: stageTime.key },
-      ],
+      [...CHANNELS, { name: "press_stage", dataType: "uint8" }],
       { retrieveIfNameExists: true },
     );
     const named = await client.enumerations.retrieve({ name: [STAGE_NAMES] });
@@ -68,9 +60,9 @@ const createChannels = async (): Promise<void> => {
       });
     const writer = await client.openWriter({
       start: TimeStamp.now(),
-      channels: [stageTime.key, stage.key],
+      channels: [stage.key],
     });
-    await writer.write({ [stageTime.key]: TimeStamp.now(), [stage.key]: 0 });
+    await writer.write({ time: TimeStamp.now(), [stage.key]: 0 });
     await writer.close();
   } finally {
     await client.close();

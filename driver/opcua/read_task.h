@@ -11,8 +11,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <cstdint>
-#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
@@ -41,6 +39,7 @@
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/common/input.h"
 #include "driver/common/last_stored.h"
 #include "driver/common/read_task.h"
 #include "driver/errors/errors.h"
@@ -76,24 +75,12 @@ struct InputChan {
     InputNode node;
     /// @brief the channel that the value of the node goes to.
     const synnax::channel::Key synnax_key;
-    /// @brief the channel of synnax_key, which the task retrieves from the Core.
-    synnax::channel::Channel ch;
 
     InputChan(const ::synnax::opcua::ReadChannel &parsed, x::json::Parser &parser):
         node(parser, parsed.field), synnax_key(parsed.channel) {
         if (this->synnax_key == 0)
             parser.field_err("channel", "channel must be specified");
     }
-
-    // synnax_key is const.
-    InputChan(InputChan &&other) noexcept:
-        node(std::move(other.node)),
-        synnax_key(other.synnax_key),
-        ch(std::move(other.ch)) {}
-
-    InputChan(const InputChan &) = delete;
-    InputChan &operator=(const InputChan &) = delete;
-    InputChan &operator=(InputChan &&) = delete;
 };
 
 struct ReadTaskConfig : common::BaseReadTaskConfig {
@@ -102,38 +89,21 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// @brief how the task samples each node.
     const ::synnax::opcua::Sampling sampling;
     /// @brief whether a bad value of a float channel writes NaN. Otherwise, a bad value
-    /// skips the read for every channel on the same index.
+    /// skips the read for every stored channel.
     const bool nan_fill_enabled;
-    /// @brief the index channels of the input channels, retrieved from the Core.
-    std::set<synnax::channel::Key> index_keys;
     /// @brief the enabled channels to read from the server.
     std::vector<std::unique_ptr<InputChan>> channels;
+    /// @brief the input of each of channels, by position.
+    std::vector<common::Input> inputs;
     /// @brief the number of samples to read on each iteration.
     const size_t samples_per_chan;
-    /// @brief the index of each channel, in the order of channels. An index channel is
-    /// its own index.
-    std::vector<synnax::channel::Key> indexes;
-    /// @brief the node that gives the time of each of index_keys, or nothing when the
-    /// Driver stamps them.
+    /// @brief the node that gives the time of each read, or nothing when the Driver
+    /// stamps it.
     std::optional<InputNode> time;
     /// @brief the name of the time node in warnings: its node name, else its node id.
     std::string time_name;
-    /// @brief whether the writer takes the time of each index as the time of a group,
-    /// which is so when no channel of the task reads into an index channel.
-    bool grouped = false;
 
-    ReadTaskConfig(ReadTaskConfig &&other) noexcept:
-        common::BaseReadTaskConfig(std::move(other)),
-        device_key(other.device_key),
-        sampling(other.sampling),
-        nan_fill_enabled(other.nan_fill_enabled),
-        index_keys(std::move(other.index_keys)),
-        channels(std::move(other.channels)),
-        samples_per_chan(other.samples_per_chan),
-        indexes(std::move(other.indexes)),
-        time(std::move(other.time)),
-        time_name(std::move(other.time_name)),
-        grouped(other.grouped) {}
+    ReadTaskConfig(ReadTaskConfig &&) noexcept = default;
 
     ReadTaskConfig(const ReadTaskConfig &) = delete;
 
@@ -170,20 +140,21 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
 
     /// @returns the name of node i in warnings.
     [[nodiscard]] const std::string &node_name(const std::size_t i) const {
-        if (i < this->channels.size()) return this->channels[i]->ch.name;
+        if (i < this->channels.size()) return this->inputs[i].ch.name;
         return this->time_name;
     }
 
-    /// @returns whether channel i reads into an index channel.
-    [[nodiscard]] bool reads_index(const std::size_t i) const {
-        return this->indexes[i] == this->channels[i]->synnax_key;
+    /// @returns whether the time of each read times channel i. A virtual channel has no
+    /// stored time.
+    [[nodiscard]] bool timed(const std::size_t i) const {
+        return !this->inputs[i].ch.is_virtual;
     }
 
-    /// @returns the position of the time group of index.
-    [[nodiscard]] std::uint32_t group(const synnax::channel::Key index) const {
-        return static_cast<std::uint32_t>(
-            std::distance(this->index_keys.begin(), this->index_keys.find(index))
-        );
+    /// @returns whether the time of each read times any channel.
+    [[nodiscard]] bool any_timed() const {
+        return std::ranges::any_of(this->inputs, [](const auto &input) {
+            return !input.ch.is_virtual;
+        });
     }
 
 private:
@@ -213,6 +184,7 @@ private:
             if (this->array() && !parsed.field.empty())
                 cp.field_err("field", "array sampling cannot read structure fields");
             channels.push_back(std::make_unique<InputChan>(parsed, cp));
+            this->inputs.push_back({.scale = parsed.scale, .raw = parsed.raw});
         });
         if (const auto t = parser.field<std::optional<::synnax::opcua::TimeNode>>(
                 "time"
@@ -246,51 +218,24 @@ private:
             );
             return;
         }
-        for (std::size_t i = 0; i < sy_channels.size(); i++) {
-            auto ch = sy_channels[i];
-            if (ch.index != 0) this->index_keys.insert(ch.index);
-            this->indexes.push_back(ch.is_index ? ch.key : ch.index);
-            this->channels[i]->ch = ch;
-        }
-        for (const auto &ch: sy_channels) {
-            if (ch.is_index && this->index_keys.contains(ch.key))
-                this->index_keys.erase(ch.key);
-        }
-        this->grouped = true;
-        for (std::size_t i = 0; i < this->channels.size(); ++i)
-            if (this->reads_index(i)) this->grouped = false;
+        for (std::size_t i = 0; i < sy_channels.size(); i++)
+            this->inputs[i].ch = std::move(sy_channels[i]);
+        if (const auto scale_err = common::bind_inputs(
+                client->channels,
+                client->scales,
+                this->inputs
+            ))
+            parser.field_err("channels", scale_err.data());
     }
 
 public:
-    [[nodiscard]] std::vector<synnax::channel::Channel> sy_channels() const {
-        std::vector<synnax::channel::Channel> chs;
-        chs.reserve(this->channels.size());
-        for (const auto &ch: this->channels)
-            chs.push_back(ch->ch);
-        return chs;
-    }
-
-    /// @brief the config of the writer of the task. When grouped, each of index_keys
-    /// times one group of the channels on it. The writer also opens on each of
-    /// index_keys, in no group, as the Core stores the time of a group under it.
+    /// @brief the config of the writer of the task, whose stored channels form one time
+    /// group.
     [[nodiscard]] synnax::framer::WriterConfig writer_config() const {
-        std::vector<synnax::channel::Key> channel_keys;
-        channel_keys.reserve(this->channels.size() + this->index_keys.size());
-        for (const auto &ch: this->channels)
-            channel_keys.push_back(ch->synnax_key);
-        for (const auto &idx: this->index_keys)
-            channel_keys.push_back(idx);
-        synnax::framer::WriterConfig cfg{
-            .channels = channel_keys,
-            .mode = common::data_saving_writer_mode(this->data_saving_disabled),
-        };
-        if (!this->grouped) return cfg;
-        for (const auto &idx: this->index_keys) {
-            auto &group = cfg.time_groups.emplace_back();
-            for (const auto &ch: this->channels)
-                if (ch->ch.index == idx) group.push_back(ch->synnax_key);
-        }
-        return cfg;
+        return common::one_group_writer_config(
+            common::channels_of(this->inputs),
+            common::data_saving_writer_mode(this->data_saving_disabled)
+        );
     }
 
     static std::pair<ReadTaskConfig, x::errors::Error> parse(
@@ -311,7 +256,7 @@ inline const UA_DataValue UNKNOWN_NAMESPACE = [] {
     return value;
 }();
 
-/// @brief how long the time of an index channel may stay at or before the last one
+/// @brief how long the time of the time node may stay at or before the last one
 /// written before a read warns. The delay keeps a coarse time, such as whole seconds
 /// read at 2 Hz, from raising a warning on each read.
 inline const x::telem::TimeSpan STALL_WARNING_DELAY = x::telem::SECOND * 5;
@@ -319,11 +264,10 @@ inline const x::telem::TimeSpan STALL_WARNING_DELAY = x::telem::SECOND * 5;
 /// @brief the problems with the values of one read, reported as one task warning.
 class Quality {
     std::vector<std::string> problems;
-    /// @brief the names of the index channels and time node whose time stopped
-    /// increasing.
-    std::set<std::string> stalled;
+    /// @brief the name of the time node when its time stopped increasing, else empty.
+    std::string stalled;
     bool bad = false;
-    /// @brief how long an index channel may drop samples before warning names it.
+    /// @brief how long the time node may drop samples before warning names it.
     x::telem::TimeSpan stall_delay;
 
 public:
@@ -340,25 +284,23 @@ public:
         this->problems.push_back(problem);
     }
 
-    /// @brief records that the index channel or time node name gave no time to a
-    /// reading.
+    /// @brief records that the time node name gave no time to a reading.
     /// @param since how long ago the last time that it gave arrived.
     void add_drop(const std::string &name, const x::telem::TimeSpan since) {
-        if (since >= this->stall_delay) this->stalled.insert(name);
+        if (since >= this->stall_delay) this->stalled = name;
     }
 
     [[nodiscard]] common::Warning warning() const {
         auto sentences = this->problems;
         if (!this->stalled.empty())
             sentences.push_back(
-                "The timestamps of " +
-                x::strings::join({this->stalled.begin(), this->stalled.end()}, ", ") +
-                " have not increased for " + this->stall_delay.to_string() +
+                "The timestamps of " + this->stalled + " have not increased for " +
+                this->stall_delay.to_string() +
                 " or more, so the Driver drops their samples. Check that the device "
                 "updates its clock."
             );
         if (sentences.empty()) return {};
-        std::string message = "Index timestamps not increasing";
+        std::string message = "Timestamps not increasing";
         if (this->bad)
             message = "Received bad values";
         else if (!this->problems.empty())
@@ -403,18 +345,17 @@ protected:
     std::optional<std::size_t> namespace_position;
     /// @brief when read_types last ran.
     x::telem::Timestamp types_read;
-    /// @brief the last time that an index channel took from the server.
+    /// @brief the last time that the task took from the time node.
     struct LastTime {
         x::telem::Timestamp time;
         /// @brief when the read that gave time arrived, or when the task started for a
         /// time that the Core held.
         x::telem::Timestamp arrived;
     };
-    /// @brief the last time of each index that takes its time from the server.
-    std::map<synnax::channel::Key, LastTime> last_times;
-    /// @brief when the task started, until load_last_times succeeds.
+    std::optional<LastTime> last_time;
+    /// @brief when the task started, until load_last_time succeeds.
     std::optional<x::telem::Timestamp> load_start;
-    /// @brief ends load_last_times when the task stops.
+    /// @brief ends load_last_time when the task stops.
     std::shared_ptr<freighter::Canceler> load_canceler;
     const x::telem::TimeSpan stall_warning_delay;
 
@@ -595,45 +536,34 @@ protected:
         return std::nullopt;
     }
 
-    /// @returns the NaN that replaces a bad value of channel i, or nothing when NaN
-    /// fill is off or the channel's data type holds no NaN, which skips the channel's
-    /// index, or the channel alone when it has no index.
+    /// @returns the NaN that replaces a bad reading of channel i, or nothing when NaN
+    /// fill is off or the channel's data type holds no NaN, which skips every timed
+    /// channel, or the channel alone when it is not timed.
     [[nodiscard]] std::optional<x::telem::SampleValue> fill(const std::size_t i) const {
-        if (!this->cfg.nan_fill_enabled) return std::nullopt;
-        return nan(this->cfg.channels[i]->ch.data_type);
+        const auto &input = this->cfg.inputs[i];
+        if (!this->cfg.nan_fill_enabled || !nan(input.ch.data_type).has_value())
+            return std::nullopt;
+        return nan(input.read_type());
     }
 
-    /// @brief sets the last time of each index that the task reads from the server to
-    /// the last one stored, once per start. The Core rejects a time at or before it.
+    /// @brief sets the last time to the last one stored in any timed channel, once per
+    /// start, when the time node times the reads. The Core rejects a time at or before
+    /// it.
     /// @returns a temporary error while the Core is unavailable, so the task waits.
-    x::errors::Error load_last_times() {
+    x::errors::Error load_last_time() {
         if (!this->load_start.has_value()) return x::errors::NIL;
-        if (!this->cfg.data_saving_disabled) {
-            for (std::size_t i = 0; i < this->cfg.channels.size(); ++i) {
-                const auto &ch = this->cfg.channels[i]->ch;
-                // A virtual index stores nothing, and the Core refuses to read it.
-                if (ch.is_virtual || !this->cfg.reads_index(i)) continue;
-                if (auto err = this->load_last_time(ch.key, ch.name)) return err;
-            }
-            if (this->cfg.time.has_value())
-                for (const auto &idx: this->cfg.index_keys)
-                    if (auto err = this->load_last_time(
-                            idx,
-                            "the index of " + this->cfg.time_name
-                        ))
-                        return err;
+        std::vector<synnax::channel::Key> keys;
+        if (this->cfg.time.has_value() && !this->cfg.data_saving_disabled)
+            for (std::size_t i = 0; i < this->cfg.channels.size(); ++i)
+                if (this->cfg.timed(i))
+                    keys.push_back(this->cfg.channels[i]->synnax_key);
+        if (keys.empty()) {
+            this->load_start.reset();
+            return x::errors::NIL;
         }
-        this->load_start.reset();
-        return x::errors::NIL;
-    }
-
-    /// @brief sets the last time of index to the last one stored in it. name names
-    /// index in an error.
-    x::errors::Error
-    load_last_time(const synnax::channel::Key index, const std::string &name) {
         const auto [time, err] = common::last_stored(
             this->client->telem,
-            index,
+            keys,
             this->load_canceler
         );
         if (err.matches(x::errors::CANCELLED))
@@ -644,52 +574,28 @@ protected:
                                kind == synnax::errors::Kind::INTERRUPTED;
             return x::errors::Error(
                 retry ? driver::errors::TEMPORARY_HARDWARE_ERROR : err,
-                "failed to read the last timestamp stored in " + name + ": " +
+                "failed to read the last timestamp stored in the channels of the "
+                "task: " +
                     err.data()
             );
         }
-        if (time.has_value())
-            this->advance(index, time.value(), this->load_start.value());
+        if (time.has_value()) this->advance(time.value(), this->load_start.value());
+        this->load_start.reset();
         return x::errors::NIL;
     }
 
-    /// @brief takes time, which arrived at arrival, as the next time of index.
+    /// @brief takes time, which arrived at arrival, as the next time.
     /// @returns false when time is at or before the last one, which the Core rejects.
-    bool advance(
-        const synnax::channel::Key index,
-        const x::telem::Timestamp time,
-        const x::telem::Timestamp arrival
-    ) {
-        const LastTime next{.time = time, .arrived = arrival};
-        const auto [it, first] = this->last_times.try_emplace(index, next);
-        if (first) return true;
-        if (time <= it->second.time) return false;
-        it->second = next;
+    bool advance(const x::telem::Timestamp time, const x::telem::Timestamp arrival) {
+        if (this->last_time.has_value() && time <= this->last_time->time) return false;
+        this->last_time = LastTime{.time = time, .arrived = arrival};
         return true;
     }
 
-    /// @brief adds to q that the node named name gave index no time from a reading
-    /// that arrived at arrival.
-    void add_drop(
-        const std::string &name,
-        const synnax::channel::Key index,
-        const x::telem::Timestamp arrival,
-        Quality &q
-    ) const {
-        q.add_drop(name, arrival - this->last_times.at(index).arrived);
-    }
-
-    /// @brief adds times, the time of index, to fr: as the time of the group of index
-    /// when the writer groups the channels, else as the samples of index.
-    void emplace_time(
-        x::telem::Frame &fr,
-        const synnax::channel::Key index,
-        x::telem::Series &&times
-    ) const {
-        if (this->cfg.grouped)
-            fr.emplace_time(this->cfg.group(index), std::move(times));
-        else
-            fr.emplace(index, std::move(times));
+    /// @brief adds to q that the time node gave no time to a reading that arrived at
+    /// arrival.
+    void add_drop(const x::telem::Timestamp arrival, Quality &q) const {
+        q.add_drop(this->cfg.time_name, arrival - this->last_time.value().arrived);
     }
 
     /// @brief reads the value of every channel. Connects first when the task has no
@@ -746,7 +652,7 @@ public:
     /// effect on restart. A server that is off or refuses Sessions does not stop the
     /// start, since the reads connect again.
     x::errors::Error start(const std::string &, x::breaker::Breaker &) override {
-        this->last_times.clear();
+        this->last_time.reset();
         this->load_start = x::telem::Timestamp::now();
         this->load_canceler = std::make_shared<freighter::Canceler>();
         auto [c, err] = this->connector.start();
@@ -786,7 +692,7 @@ class ArrayReadTaskSource final : public BaseReadTaskSource {
     x::telem::Timestamp prev_end = x::telem::Timestamp(0);
 
 public:
-    /// @param stall_warning_delay how long the time of an index channel may stay at or
+    /// @param stall_warning_delay how long the time of the time node may stay at or
     /// before the last one written before a read warns.
     ArrayReadTaskSource(
         std::shared_ptr<synnax::Synnax> client,
@@ -814,14 +720,14 @@ public:
         return BaseReadTaskSource::start(cmd_key, cancel);
     }
 
-    [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override {
-        return this->cfg.sy_channels();
+    [[nodiscard]] std::vector<common::Input> inputs() const override {
+        return this->cfg.inputs;
     }
 
     common::ReadResult
     read(x::breaker::Breaker &breaker, ::x::telem::Frame &fr) override {
         common::ReadResult res;
-        if (res.error = this->load_last_times(); res.error) return res;
+        if (res.error = this->load_last_time(); res.error) return res;
         this->timer.wait(breaker);
         auto [ua_res, read_err] = this->read_values();
         const auto end = x::telem::Timestamp::now();
@@ -831,7 +737,8 @@ public:
         const auto n = this->cfg.channels.size();
         std::vector<std::optional<x::telem::Series>> values;
         values.reserve(n);
-        std::set<synnax::channel::Key> skipped;
+        // Whether the block gives the timed channels no samples.
+        bool skipped = false;
         const auto &results = ua_res.get();
         const auto read_array = [&](const std::size_t i, const x::telem::DataType &dt) {
             return this->value<x::telem::Series>(
@@ -852,59 +759,43 @@ public:
             );
         };
         for (std::size_t i = 0; i < n; ++i) {
-            const auto &ch = this->cfg.channels[i]->ch;
-            auto series = read_array(i, ch.data_type);
+            const auto read_type = this->cfg.inputs[i].read_type();
+            auto series = read_array(i, read_type);
             if (!series.has_value())
                 if (const auto fill = this->fill(i); fill.has_value()) {
-                    series.emplace(ch.data_type, this->array_size);
+                    series.emplace(read_type, this->array_size);
                     for (std::size_t j = 0; j < this->array_size; ++j)
                         series->write(*fill);
                 }
-            if (!series.has_value() && this->cfg.indexes[i] != 0)
-                skipped.insert(this->cfg.indexes[i]);
+            if (!series.has_value() && this->cfg.timed(i)) skipped = true;
             values.push_back(std::move(series));
         }
         std::optional<x::telem::Series> times;
         if (this->cfg.time.has_value()) {
             times = read_array(n, x::telem::TIMESTAMP_T);
-            if (!times.has_value())
-                skipped.insert(
-                    this->cfg.index_keys.begin(),
-                    this->cfg.index_keys.end()
-                );
+            if (!times.has_value()) skipped = true;
         }
-        // The positions of the samples that an index takes, for each index that drops
-        // some of them.
-        std::map<synnax::channel::Key, std::vector<int>> taken;
-        const auto take = [&](const synnax::channel::Key idx,
-                              const x::telem::Series &stamps,
-                              const std::string &name) {
+        if (times.has_value() && !skipped && this->cfg.any_timed()) {
             std::vector<int> positions;
             for (int j = 0; std::cmp_less(j, this->array_size); ++j)
-                if (this->advance(idx, stamps.at<x::telem::Timestamp>(j), end))
+                if (this->advance(times->at<x::telem::Timestamp>(j), end))
                     positions.push_back(j);
             if (positions.empty()) {
-                skipped.insert(idx);
-                this->add_drop(name, idx, end, quality);
-            } else if (positions.size() < this->array_size)
-                taken.emplace(idx, std::move(positions));
-        };
-        for (std::size_t i = 0; i < n; ++i) {
-            const auto idx = this->cfg.indexes[i];
-            if (!this->cfg.reads_index(i) || skipped.contains(idx)) continue;
-            take(idx, values[i].value(), this->cfg.node_name(i));
+                skipped = true;
+                this->add_drop(end, quality);
+            } else if (positions.size() < this->array_size) {
+                times = samples_at(*times, positions);
+                for (std::size_t i = 0; i < n; ++i)
+                    if (this->cfg.timed(i))
+                        values[i] = samples_at(values[i].value(), positions);
+            }
         }
-        if (times.has_value())
-            for (const auto &idx: this->cfg.index_keys)
-                if (!skipped.contains(idx)) take(idx, *times, this->cfg.time_name);
-        for (std::size_t i = 0; i < n; ++i) {
-            const auto idx = this->cfg.indexes[i];
-            if (!values[i].has_value() || skipped.contains(idx)) continue;
-            auto &series = values[i].value();
-            if (const auto it = taken.find(idx); it != taken.end())
-                series = samples_at(series, it->second);
-            fr.emplace(this->cfg.channels[i]->synnax_key, std::move(series));
-        }
+        for (std::size_t i = 0; i < n; ++i)
+            if (values[i].has_value() && !(skipped && this->cfg.timed(i)))
+                fr.emplace(
+                    this->cfg.channels[i]->synnax_key,
+                    std::move(values[i].value())
+                );
         // The array holds the samples taken at the sample rate up to the read, so a
         // late read does not compress them. A block never starts before the previous
         // block's end or the start of the run, so stamps stay in order.
@@ -912,19 +803,13 @@ public:
             this->prev_end,
             end - this->cfg.sample_rate.period() * this->array_size
         );
-        for (const auto &idx: this->cfg.index_keys) {
-            if (skipped.contains(idx)) continue;
-            if (!times.has_value())
-                this->emplace_time(
-                    fr,
-                    idx,
-                    x::telem::Series::linspace(start, end, this->array_size)
-                );
-            else if (const auto it = taken.find(idx); it != taken.end())
-                this->emplace_time(fr, idx, samples_at(*times, it->second));
-            else
-                this->emplace_time(fr, idx, times->deep_copy());
-        }
+        if (!skipped && this->cfg.any_timed())
+            fr.emplace_time(
+                0,
+                times.has_value()
+                    ? std::move(*times)
+                    : x::telem::Series::linspace(start, end, this->array_size)
+            );
         this->prev_end = end;
         res.warning = quality.warning();
         return res;
@@ -936,17 +821,17 @@ class UnaryReadTaskSource final : public BaseReadTaskSource {
     x::loop::Timer timer;
     /// @brief the samples of each channel in the current read.
     std::vector<std::vector<x::telem::SampleValue>> samples;
-    /// @brief the stamps of each index in index_keys in the current read.
-    std::map<synnax::channel::Key, std::vector<x::telem::Timestamp>> stamps;
+    /// @brief the time of each sample of the timed channels in the current read.
+    std::vector<x::telem::Timestamp> stamps;
 
-    /// @brief adds the value of each channel read at ts, skipping every channel on the
-    /// index of a channel with a bad value, or on an index whose time is bad or did not
-    /// increase.
+    /// @brief adds the value of each channel read at ts. Skips every timed channel when
+    /// one of them has a bad value, or when the time is bad or did not increase.
     void collect(const UA_ReadResponse &res, const x::telem::Timestamp ts, Quality &q) {
         const auto n = this->cfg.channels.size();
         std::vector<std::optional<x::telem::SampleValue>> values;
         values.reserve(n);
-        std::set<synnax::channel::Key> skipped;
+        // Whether the reading gives the timed channels no sample.
+        bool skipped = false;
         // The structure at each place in res, decoded once for every field node on it.
         std::vector<std::optional<std::pair<types::Variant, x::errors::Error>>>
             structures;
@@ -971,46 +856,32 @@ class UnaryReadTaskSource final : public BaseReadTaskSource {
             );
         };
         for (std::size_t i = 0; i < n; ++i) {
-            auto sample = read_sample(i, this->cfg.channels[i]->ch.data_type);
+            auto sample = read_sample(i, this->cfg.inputs[i].read_type());
             if (!sample.has_value()) sample = this->fill(i);
-            if (!sample.has_value() && this->cfg.indexes[i] != 0)
-                skipped.insert(this->cfg.indexes[i]);
+            if (!sample.has_value() && this->cfg.timed(i)) skipped = true;
             values.push_back(std::move(sample));
         }
-        std::optional<x::telem::Timestamp> time;
+        auto time = ts;
         if (this->cfg.time.has_value()) {
-            if (const auto sample = read_sample(n, x::telem::TIMESTAMP_T);
-                sample.has_value())
+            const auto sample = read_sample(n, x::telem::TIMESTAMP_T);
+            if (!sample.has_value())
+                skipped = true;
+            else if (!skipped && this->cfg.any_timed()) {
                 time = x::telem::cast<x::telem::Timestamp>(sample.value());
-            else
-                skipped.insert(
-                    this->cfg.index_keys.begin(),
-                    this->cfg.index_keys.end()
-                );
-        }
-        for (std::size_t i = 0; i < n; ++i) {
-            const auto idx = this->cfg.indexes[i];
-            if (!this->cfg.reads_index(i) || skipped.contains(idx)) continue;
-            const auto t = x::telem::cast<x::telem::Timestamp>(values[i].value());
-            if (this->advance(idx, t, ts)) continue;
-            skipped.insert(idx);
-            this->add_drop(this->cfg.node_name(i), idx, ts, q);
-        }
-        if (time.has_value())
-            for (const auto &idx: this->cfg.index_keys) {
-                if (skipped.contains(idx) || this->advance(idx, *time, ts)) continue;
-                skipped.insert(idx);
-                this->add_drop(this->cfg.time_name, idx, ts, q);
+                if (!this->advance(time, ts)) {
+                    skipped = true;
+                    this->add_drop(ts, q);
+                }
             }
+        }
         for (std::size_t i = 0; i < n; ++i)
-            if (values[i].has_value() && !skipped.contains(this->cfg.indexes[i]))
+            if (values[i].has_value() && !(skipped && this->cfg.timed(i)))
                 this->samples[i].push_back(std::move(values[i].value()));
-        for (auto &[idx, idx_stamps]: this->stamps)
-            if (!skipped.contains(idx)) idx_stamps.push_back(time.value_or(ts));
+        if (!skipped && this->cfg.any_timed()) this->stamps.push_back(time);
     }
 
 public:
-    /// @param stall_warning_delay how long the time of an index channel may stay at or
+    /// @param stall_warning_delay how long the time of the time node may stay at or
     /// before the last one written before a read warns.
     UnaryReadTaskSource(
         std::shared_ptr<synnax::Synnax> client,
@@ -1027,27 +898,23 @@ public:
             stall_warning_delay
         ),
         timer(this->cfg.sample_rate),
-        samples(this->cfg.channels.size()) {
-        for (const auto &idx: this->cfg.index_keys)
-            this->stamps[idx] = {};
-    }
+        samples(this->cfg.channels.size()) {}
 
     common::ReadResult
     read(x::breaker::Breaker &breaker, ::x::telem::Frame &fr) override {
         common::ReadResult res;
-        if (res.error = this->load_last_times(); res.error) return res;
+        if (res.error = this->load_last_time(); res.error) return res;
         for (auto &s: this->samples)
             s.clear();
-        for (auto &[_, s]: this->stamps)
-            s.clear();
+        this->stamps.clear();
         Quality quality(this->stall_warning_delay);
-        const auto written = this->last_times;
+        const auto written = this->last_time;
         for (std::size_t i = 0; i < this->cfg.samples_per_chan; i++) {
             const auto start = ::x::telem::Timestamp::now();
             auto [ua_res, read_err] = this->read_values();
             if (res.error = read_err; res.error) {
                 // The task writes no sample of a read that fails.
-                this->last_times = written;
+                this->last_time = written;
                 return res;
             }
             const auto end = ::x::telem::Timestamp::now();
@@ -1059,20 +926,15 @@ public:
             if (!this->samples[i].empty())
                 fr.emplace(
                     this->cfg.channels[i]->synnax_key,
-                    telem::to_series(
-                        this->cfg.channels[i]->ch.data_type,
-                        this->samples[i]
-                    )
+                    telem::to_series(this->cfg.inputs[i].read_type(), this->samples[i])
                 );
-        for (const auto &[idx, idx_stamps]: this->stamps)
-            if (!idx_stamps.empty())
-                this->emplace_time(fr, idx, x::telem::Series(idx_stamps));
+        if (!this->stamps.empty()) fr.emplace_time(0, x::telem::Series(this->stamps));
         res.warning = quality.warning();
         return res;
     }
 
-    [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override {
-        return this->cfg.sy_channels();
+    [[nodiscard]] std::vector<common::Input> inputs() const override {
+        return this->cfg.inputs;
     }
 };
 }

@@ -21,27 +21,7 @@ import (
 func checkModuleRules(ctx acontext.Context[parser.IProgramContext]) {
 	for _, item := range ctx.AST.AllTopLevelItem() {
 		if ctx.Module {
-			if auth := item.AuthorityBlock(); auth != nil {
-				ctx.Diagnostics.Add(codes.ModuleAuthority.Atf(
-					auth, "a module cannot have an authority block",
-				).WithEdits("Remove authority block", formatter.RemoveStatement(auth)))
-			}
-			if flow := item.FlowStatement(); flow != nil {
-				ctx.Diagnostics.Add(codes.ModuleFlow.At(flow).
-					WithEdits("Remove flow", formatter.RemoveStatement(flow)))
-			}
-			// A parameter list or an export with no name has an error of its own.
-			if decl := parser.DeclarationOf(item); decl != nil &&
-				item.EXPORT() == nil &&
-				decl.IDENTIFIER() == nil && decl.LPAREN() == nil {
-				noun := "sequence"
-				if _, ok := decl.(parser.IStageDeclarationContext); ok {
-					noun = "stage"
-				}
-				ctx.Diagnostics.Add(codes.ModuleFlow.Atf(
-					decl, "a %s in a module needs a name", noun,
-				))
-			}
+			checkModuleItem(ctx, item)
 		}
 		if decl := item.StructDeclaration(); decl != nil && decl.EXPORT() != nil &&
 			!ctx.Module {
@@ -69,6 +49,35 @@ func checkModuleRules(ctx acontext.Context[parser.IProgramContext]) {
 				"Remove export", formatter.RemoveToken(item.EXPORT().GetSymbol()),
 			))
 		}
+	}
+}
+
+// checkModuleItem reports item when a module cannot hold it: an authority block, a
+// flow, or a declaration of a body with no name.
+func checkModuleItem(
+	ctx acontext.Context[parser.IProgramContext],
+	item parser.ITopLevelItemContext,
+) {
+	if auth := item.AuthorityBlock(); auth != nil {
+		ctx.Diagnostics.Add(codes.ModuleAuthority.Atf(
+			auth, "a module cannot have an authority block",
+		).WithEdits("Remove authority block", formatter.RemoveStatement(auth)))
+	}
+	if flow := item.FlowStatement(); flow != nil {
+		ctx.Diagnostics.Add(codes.ModuleFlow.At(flow).
+			WithEdits("Remove flow", formatter.RemoveStatement(flow)))
+	}
+	// A parameter list or an export with no name has an error of its own.
+	if decl := parser.DeclarationOf(item); decl != nil &&
+		item.EXPORT() == nil &&
+		decl.IDENTIFIER() == nil && decl.LPAREN() == nil {
+		noun := "sequence"
+		if _, ok := decl.(parser.IStageDeclarationContext); ok {
+			noun = "stage"
+		}
+		ctx.Diagnostics.Add(codes.ModuleFlow.Atf(
+			decl, "a %s in a module needs a name", noun,
+		))
 	}
 }
 

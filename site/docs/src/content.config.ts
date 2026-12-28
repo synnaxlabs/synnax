@@ -12,7 +12,7 @@ import { glob } from "astro/loaders";
 import { defineCollection } from "astro:content";
 import * as z from "zod";
 
-import { choice as platformChoice } from "@/components/platform/choice";
+import { choice } from "@/components/platform/choice";
 
 // The notes of the next release are .md files in next/, so the collection skips them.
 const releases = defineCollection({
@@ -50,7 +50,7 @@ const pageZ = z.object({
 const reference = defineCollection({
   loader: pages("reference"),
   schema: pageZ.extend({
-    platforms: z.array(z.enum(platformChoice.PLATFORMS)).optional(),
+    platforms: z.array(z.enum(choice.PLATFORMS)).optional(),
     breadcrumbHidden: z.boolean().default(false),
     onThisPageHidden: z.boolean().default(false),
   }),

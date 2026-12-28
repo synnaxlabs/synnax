@@ -21,9 +21,11 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/place"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -66,7 +68,6 @@ var _ = Describe("Checked reads on the pointer log", func() {
 				ctx,
 				"",
 				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithReadsChecked(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithLogFileSize(minLogFileSize),
@@ -74,18 +75,14 @@ var _ = Describe("Checked reads on the pointer log", func() {
 			StartRun(db.Run)
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{idx, data}
-			createWithIndex(ctx, db, idx, data, telem.Int64T)
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: keys,
-				Clock:    idx,
-				Start:    10 * telem.SecondTS,
-			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeriesSecondsTSV(10, 11, 12),
-				telem.NewSeriesV[int64](1, 2, 3),
-			}), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
+			chs := withIndex(idx, data, telem.Int64T)
+			Expect(commitOn(
+				ctx, db, idx, 10*telem.SecondTS, testutil.Types(chs...),
+				telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(10, 11, 12),
+					telem.NewSeriesV[int64](1, 2, 3),
+				}),
+			)).To(Succeed())
 			Expect(
 				MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Series,
 			).
@@ -100,15 +97,14 @@ var _ = Describe("Checked reads on the pointer log", func() {
 				To(HaveLen(1), "another key reads on")
 		})
 
-	It("Should check each block that the offset scan of a variable read reads, past "+
-		"the samples of the read", func(ctx SpecContext) {
+	It("Should read the samples of a variable type around a damaged block, and fail "+
+		"a read of a sample in it", func(ctx SpecContext) {
 		fs := xfs.NewMem()
 		open := func() (*cesium.DB, error) {
 			return cesium.Open(
 				ctx,
 				"",
 				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithReadsChecked(),
 				cesium.WithLogFileSize(minLogFileSize),
@@ -118,7 +114,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 		stop := StartRun(db.Run)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
-		createWithIndex(ctx, db, idx, data, telem.StringT)
+		chs := withIndex(idx, data, telem.StringT)
 		// 3,000 samples of 100 bytes fill blocks 0 to 3 of the segment.
 		const count = 3_000
 		stamps := make([]telem.TimeStamp, count)
@@ -127,26 +123,26 @@ var _ = Describe("Checked reads on the pointer log", func() {
 			stamps[i] = telem.SecondTS + telem.TimeStamp(i)*telem.MillisecondTS
 			values[i] = strings.Repeat("a", 99)
 		}
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    idx,
-			Start:    stamps[0],
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeries(stamps),
-			telem.NewSeries(values),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
+		Expect(commitOn(
+			ctx, db, idx, stamps[0], testutil.Types(chs...),
+			telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeries(stamps),
+				telem.NewSeries(values),
+			}),
+		)).To(Succeed())
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
 		flip(fs, data, 2*65_536+100)
-		// A new database has no offsets of the segment, so the read of the first sample
-		// scans the whole pointer for them before it reads the sample.
 		db = MustOpenContext(open())
 		StartRun(db.Run)
-		tr := telem.TimeRange{Start: stamps[0], End: stamps[0] + 1}
-		Expect(db.Read(ctx, tr, data)).Error().To(MatchError(place.ErrCorrupt))
+		read := func(i int) (cesium.Frame, error) {
+			return db.Read(ctx, stamps[i].SpanRange(1), data)
+		}
+		for _, i := range []int{0, count - 1} {
+			Expect(MustSucceed(read(i)).Get(data).Series).
+				To(HaveExactElements(MatchSeriesDataV(values[i])))
+		}
+		Expect(read(count / 2)).Error().To(MatchError(place.ErrCorrupt))
 	})
 
 	// The change is at stream offset 4 of the clock, in the first stamp, or of a key of
@@ -161,7 +157,6 @@ var _ = Describe("Checked reads on the pointer log", func() {
 				ctx,
 				"",
 				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithReadsChecked(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithLogFileSize(minLogFileSize),
@@ -175,18 +170,14 @@ var _ = Describe("Checked reads on the pointer log", func() {
 				dt, series = telem.StringT, telem.NewSeriesV("a", "bb", "ccc", "dddd")
 				changed = data
 			}
-			createWithIndex(ctx, db, idx, data, dt)
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: keys,
-				Clock:    idx,
-				Start:    10 * telem.SecondTS,
-			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeriesSecondsTSV(10, 11, 12, 13),
-				series,
-			}), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
+			chs := withIndex(idx, data, dt)
+			Expect(commitOn(
+				ctx, db, idx, 10*telem.SecondTS, testutil.Types(chs...),
+				telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+					series,
+				}),
+			)).To(Succeed())
 			flip(fs, changed, 4)
 			Expect(db.DeleteTimeRange(
 				ctx,
@@ -214,25 +205,20 @@ var _ = Describe("Reads on the pointer log of a segment whose file is missing", 
 				ctx,
 				"",
 				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithLogFileSize(minLogFileSize),
 			))
 			StartRun(db.Run)
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{idx, data}
-			createWithIndex(ctx, db, idx, data, telem.Int64T)
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: keys,
-				Clock:    idx,
-				Start:    10 * telem.SecondTS,
-			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeriesSecondsTSV(10, 11, 12),
-				telem.NewSeriesV[int64](1, 2, 3),
-			}), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
+			chs := withIndex(idx, data, telem.Int64T)
+			Expect(commitOn(
+				ctx, db, idx, 10*telem.SecondTS, testutil.Types(chs...),
+				telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(10, 11, 12),
+					telem.NewSeriesV[int64](1, 2, 3),
+				}),
+			)).To(Succeed())
 			name := segmentFile(fs, data)
 			Expect(fs.Remove(name)).To(Succeed())
 			Expect(db.Read(ctx, telem.TimeRangeMax, data)).Error().To(SatisfyAll(
@@ -248,9 +234,9 @@ var _ = Describe("Reads on the pointer log of a segment whose file is missing", 
 var _ = Describe("Reads on the pointer log with read checks off", func() {
 	It("Should look a stamp up in its clock with 8-byte reads", func(ctx SpecContext) {
 		rec := NewRecorder(xfs.NewMem())
-		db := mustOpenDBOnFS(ctx, rec, cesium.WithPointerLog())
+		db := mustOpenDBOnFS(ctx, rec)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
-		createWithIndex(ctx, db, idx, data, telem.Float32T)
+		chs := withIndex(idx, data, telem.Float32T)
 		// 100,000 stamps take 13 blocks, so a whole-block read differs from a stamp.
 		const n = 100_000
 		stamps := make([]telem.TimeStamp, n)
@@ -263,7 +249,7 @@ var _ = Describe("Reads on the pointer log with read checks off", func() {
 				telem.NewSeries(stamps),
 				telem.NewSeries(make([]float32, n)),
 			},
-		))).To(Succeed())
+		), chs...)).To(Succeed())
 		dir := strconv.FormatUint(uint64(idx), 10) + "/"
 		onClock := func(e Event) bool { return strings.HasPrefix(e.Name, dir) }
 		rec.Reset()
@@ -278,16 +264,16 @@ var _ = Describe("Reads on the pointer log with read checks off", func() {
 	It("Should refuse a segment file shorter than its pointer as corrupt, not as the "+
 		"end of the range", func(ctx SpecContext) {
 		fs := xfs.NewMem()
-		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+		db := mustOpenDBOnFS(ctx, fs)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
-		createWithIndex(ctx, db, idx, data, telem.Int64T)
+		chs := withIndex(idx, data, telem.Int64T)
 		Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
 			[]cesium.ChannelKey{idx, data},
 			[]telem.Series{
 				telem.NewSeriesSecondsTSV(10, 11, 12),
 				telem.NewSeriesV[int64](1, 2, 3),
 			},
-		))).To(Succeed())
+		), chs...)).To(Succeed())
 		dir := strconv.FormatUint(uint64(data), 10)
 		f := openSegment(fs, data)
 		Expect(f.Truncate(4)).To(Succeed())

@@ -598,6 +598,7 @@ var _ = Describe("Log", func() {
 				ctx, cancel := context.WithCancel(context.Background())
 				stop = cancel
 				go func() { ran <- l.Run(ctx) }()
+				DeferCleanup(cancel)
 				DeferCleanup(closeLog)
 				Expect(l.Append(of(&log.Drop{Key: 3})).Wait()).To(Equal(uint64(5)))
 				Expect(l.Append(of(&log.Drop{Key: 4})).Wait()).To(Equal(uint64(6)))
@@ -730,7 +731,7 @@ var _ = Describe("Log", func() {
 				open(logSize)
 				DeferCleanup(closeLog)
 				n := logSize - reserve - log.FramesStart - 24
-				Expect(l.Append(commitEntry(n)).Wait()).Error().
+				Expect(l.Append(fenced(n)).Wait()).Error().
 					To(MatchError(ContainSubstring(full)))
 				Expect(hook.refusals()).
 					To(HaveExactElements(MatchError(ContainSubstring("log file is full"))))
@@ -854,8 +855,27 @@ var _ = Describe("Log", func() {
 					To(MatchError(ContainSubstring("log file is full")))
 			})
 
-			It("Should refuse an entry larger than a frame", func() {
+			It("Should mark the frame acked ahead of an entry that does not fit, once "+
+				"the log refuses that entry", func() {
 				open(logSize)
+				DeferCleanup(closeLog)
+				release := fs.Hold()
+				// A failed check must not leave a sync held for closeLog.
+				DeferCleanup(fs.Free)
+				first := l.Append(of(&log.Drop{Key: 1}))
+				Eventually(fs.Held()).Should(Receive())
+				big := l.Append(commitEntry(logSize - reserve - log.FramesStart))
+				fs.Unhold()
+				Eventually(release).Should(BeSent(struct{}{}))
+				Expect(first.Wait()).To(Equal(uint64(5)))
+				Expect(big.Wait()).Error().
+					To(MatchError(ContainSubstring("log file is full")))
+				Eventually(hook.coverage).Should(Equal([]uint64{5, 6}))
+			})
+
+			It("Should refuse an entry larger than a frame", func() {
+				// The file has room for the entry, so only the frame limit refuses it.
+				open(17 << 20)
 				DeferCleanup(closeLog)
 				Expect(l.Append(bigEntry(log.MaxFrame)).Wait()).Error().
 					To(MatchError(ContainSubstring(full)))

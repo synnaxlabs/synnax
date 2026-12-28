@@ -34,6 +34,25 @@ func wrap(body string) string {
 	return "func f(n i32, m u64, b u8) {\n" + body + "\n}"
 }
 
+var _ = Describe("ParseStored", func() {
+	DescribeTable("Should return the config that a stored text parses with",
+		func(src string, dashed bool) {
+			_, cfg := MustSucceed2(v4.ParseStored(src))
+			Expect(cfg).To(Equal(parser.Config{AllowDashedNames: dashed}))
+		},
+		Entry("a subtraction", "func f(a f64, b f64) f64 {\n    return a-b\n}", false),
+		Entry("a declared name with a dash", "func my-fn() {}", true),
+		Entry("a name with a dash where a subtraction does not parse",
+			"func f() {\n    vent-cmd = 1\n}", true),
+	)
+
+	It("Should return the error of a text that parses in neither way", func() {
+		_, cfg, diag := v4.ParseStored("func f( {")
+		Expect(diag).To(MatchError(ContainSubstring("syntax error")))
+		Expect(cfg).To(Equal(parser.Config{}))
+	})
+})
+
 var _ = Describe("CastRanges", func() {
 	DescribeTable("Should cast mixed typed arguments to the type 0.60 picked",
 		func(ctx SpecContext, old, want string) {
@@ -91,9 +110,21 @@ var _ = Describe("CastRanges", func() {
 		ctx SpecContext,
 	) {
 		src := "func my-fn(n i32) {\n    for i := range(n, i64(100)) {}\n}"
-		Expect(v4.CastRanges(ctx, src)).To(Equal(src))
-		Expect(v4.CastRanges(ctx, src, parser.Config{AllowDashedNames: true})).
+		Expect(v4.CastRanges(ctx, src)).
 			To(Equal("func my-fn(n i32) {\n    for i := range(i64(n), i64(100)) {}\n}"))
+	})
+
+	It("Should keep a subtraction in a range() call", func(ctx SpecContext) {
+		src := "func f(n i32) {\n    for i := range(0, n-1) {}\n}"
+		Expect(v4.CastRanges(ctx, src)).To(Equal(src))
+	})
+
+	It("Should read a name with a dash where a subtraction does not parse", func(
+		ctx SpecContext,
+	) {
+		src := "func f(n i32) {\n    for i := range(n, i64(100)) {\n" +
+			"        vent-cmd = 1\n    }\n}"
+		Expect(v4.CastRanges(ctx, src)).To(ContainSubstring("range(i64(n), i64(100))"))
 	})
 
 	It("Should leave a program that does not parse unchanged", func(ctx SpecContext) {

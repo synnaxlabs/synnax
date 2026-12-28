@@ -16,7 +16,6 @@ import {
   type CreateOptions,
   type Factory,
 } from "@/telem/aether/factory";
-import { PipelineFactory } from "@/telem/aether/pipeline";
 import type {
   Result,
   Sink,
@@ -38,13 +37,11 @@ export class Context {
     this.parent = parent;
   }
 
-  child(factories: Factory | Factory[], parent?: Context): Context {
-    const next = new CompoundFactory([
-      ...this.factory.factories,
-      ...array.toArray(factories),
-    ]);
-    next.add(new PipelineFactory(next));
-    return new Context(next, parent);
+  child(factories: Factory | Factory[]): Context {
+    return new Context(
+      new CompoundFactory([...this.factory.factories, ...array.toArray(factories)]),
+      this,
+    );
   }
 
   create<T>(spec: Spec, options?: CreateOptions): T {
@@ -71,7 +68,7 @@ export const useChildContext = (
 ): Context => {
   const tCtx = useContext(ctx);
   if (tCtx != null && prev != null && tCtx.key === prev?.parent?.key) return prev;
-  const next = tCtx.child(factories, tCtx);
+  const next = tCtx.child(factories);
   ctx.set(CONTEXT_KEY, next);
   return next;
 };

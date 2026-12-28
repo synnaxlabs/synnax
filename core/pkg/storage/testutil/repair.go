@@ -38,7 +38,7 @@ var frameMagic = []byte("CPLF")
 
 // PointerLog returns the config of the data directory dir on the pointer log layout.
 func PointerLog(dir string) storage.LayerConfig {
-	return storage.LayerConfig{Dirname: dir, Version: "0.0.0"}
+	return storage.LayerConfig{Dirname: dir, Version: "0.0.0", LogFileSize: LogFileSize}
 }
 
 // WriteSynced writes one commit of stamps at each of seconds to channel IndexKey of the
@@ -65,16 +65,13 @@ func writeSynced(
 	GinkgoHelper()
 	l := MustSucceed(storage.OpenLayer(ctx, PointerLog(dir)))
 	stop := GoRun(ctx, l.Run)
+	types := make(map[cesium.ChannelKey]telem.DataType, len(keys))
 	for _, key := range keys {
-		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
-			Key:      key,
-			Index:    IndexKey,
-			IsIndex:  key == IndexKey,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
+		types[key] = telem.TimestampT
 	}
 	w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
 		Channels: keys,
+		Types:    types,
 		Clock:    IndexKey,
 		Start:    seconds[0][0] * telem.SecondTS,
 	}))

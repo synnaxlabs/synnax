@@ -13,14 +13,16 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Writer of data that starts on uncommitted stamps", func() {
+var _ = Describe("Writer of data that opens before the stamps at its start", func() {
 	var (
 		db     *cesium.DB
 		idx, d cesium.ChannelKey
@@ -32,20 +34,16 @@ var _ = Describe("Writer of data that starts on uncommitted stamps", func() {
 		GinkgoHelper()
 		db = mustOpenDBOnFS(ctx, fsys, opts...)
 		idx, d = GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: d, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
 	}
-	setup := func(ctx SpecContext, opts ...cesium.Option) {
+	setup := func(ctx SpecContext) {
 		GinkgoHelper()
-		setupOn(ctx, fs.NewMem(), opts...)
+		setupOn(ctx, fs.NewMem())
 	}
 	open := func(ctx SpecContext, key cesium.ChannelKey, start int) *cesium.Writer {
 		GinkgoHelper()
 		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels:         []cesium.ChannelKey{key},
+			Types:            testutil.Types(withIndex(idx, d, telem.Int64T)...),
 			Clock:            idx,
 			Start:            telem.TimeStamp(start) * telem.SecondTS,
 			EnableAutoCommit: new(false),
@@ -79,6 +77,8 @@ var _ = Describe("Writer of data that starts on uncommitted stamps", func() {
 			)
 		}
 	}
+	// closeAll closes ws in order. The clock goes first: its close makes the stamps
+	// durable, which the close of the data needs.
 	closeAll := func(ctx SpecContext, ws ...*cesium.Writer) {
 		GinkgoHelper()
 		for _, w := range ws {
@@ -86,94 +86,87 @@ var _ = Describe("Writer of data that starts on uncommitted stamps", func() {
 		}
 	}
 
-	DescribeTable(
-		"Should store each sample at its own stamp",
-		func(ctx SpecContext, opts ...cesium.Option) {
-			setup(ctx, opts...)
-			clock, w := open(ctx, idx, 10), open(ctx, d, 10)
-			for _, s := range []int64{10, 12} {
-				stamp(ctx, clock, s, s+1)
-				data(ctx, w, s, s+1)
-				mustCommit(ctx, clock)
-				mustCommit(ctx, w)
-			}
-			closeAll(ctx, clock, w)
-			expectEach(ctx, 10, 13)
-		},
-		Entry("in the old layout"),
-		Entry("in the pointer log layout", cesium.WithPointerLog()),
-	)
-
-	DescribeTable(
-		"Should store each sample at its own stamp when the data starts on stamps "+
-			"written after a commit of the clock",
-		func(ctx SpecContext, opts ...cesium.Option) {
-			setup(ctx, opts...)
-			clock := open(ctx, idx, 10)
-			stamp(ctx, clock, 10, 11)
-			mustCommit(ctx, clock)
-			stamp(ctx, clock, 12, 13)
-			w := open(ctx, d, 12)
-			data(ctx, w, 12, 13)
-			mustCommit(ctx, clock)
-			mustCommit(ctx, w)
-			closeAll(ctx, clock, w)
-			expectEach(ctx, 12, 13)
-		},
-		Entry("in the old layout"),
-		Entry("in the pointer log layout", cesium.WithPointerLog()),
-	)
-
-	DescribeTable(
-		"Should store samples that start past the uncommitted stamps on the next "+
-			"stamps of the clock",
-		func(ctx SpecContext, opts ...cesium.Option) {
-			setup(ctx, opts...)
-			clock := open(ctx, idx, 10)
-			stamp(ctx, clock, 10, 11)
-			w := open(ctx, d, 12)
-			data(ctx, w, 12, 13)
-			stamp(ctx, clock, 12, 13)
-			mustCommit(ctx, clock)
-			mustCommit(ctx, w)
-			closeAll(ctx, clock, w)
-			expectEach(ctx, 12, 13)
-		},
-		Entry("in the old layout"),
-		Entry("in the pointer log layout", cesium.WithPointerLog()),
-	)
-
-	It("Should report a failed read of the uncommitted stamps and store no sample "+
-		"under another stamp", func(ctx SpecContext) {
-		faulty := WrapFaultyFS(fs.NewMem())
-		errs := make(chan error, 16)
-		setupOn(ctx, faulty, cesium.WithPointerLog(), cesium.WithErrorHandler(
-			func(err error) {
-				select {
-				case errs <- err:
-				default:
-				}
-			},
+	DescribeTable("Should store each sample at its own stamp when the writer of data "+
+		"opens before the first commit of the clock", func(
+		ctx SpecContext,
+		autoCommit bool,
+	) {
+		var reports []error
+		setupOn(ctx, fs.NewMem(), cesium.WithErrorHandler(
+			func(err error) { reports = append(reports, err) },
 		))
-		clock := open(ctx, idx, 10)
-		stamp(ctx, clock, 10, 11)
+		clock := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels:         []cesium.ChannelKey{idx},
+			Types:            testutil.Types(withIndex(idx, d, telem.Int64T)...),
+			Clock:            idx,
+			Start:            10 * telem.SecondTS,
+			EnableAutoCommit: &autoCommit,
+		}))
 		w := open(ctx, d, 10)
-		faulty.SetOptions(WithFailReadAt())
+		stamp(ctx, clock, 10, 11)
+		if !autoCommit {
+			// Until the clock commits, the samples have no stamps.
+			samples := telem.UnaryFrame(d, telem.NewSeriesV[int64](10, 11))
+			Expect(w.Write(ctx, samples, nil)).Error().
+				To(MatchError(index.ErrDiscontinuous))
+			mustCommit(ctx, clock)
+		}
 		data(ctx, w, 10, 11)
-		faulty.SetOptions()
-		Expect(errs).To(Receive(SatisfyAll(
-			MatchError(ErrFault),
-			MatchError(ContainSubstring("did not commit")),
-		)))
+		mustCommit(ctx, w)
 		stamp(ctx, clock, 12, 13)
 		mustCommit(ctx, clock)
+		data(ctx, w, 12, 13)
 		mustCommit(ctx, w)
-		closeAll(ctx, clock)
-		Expect(w.Close(ctx)).To(SatisfyAll(
-			MatchError(cesium.ErrSamplesDropped),
-			MatchError(ContainSubstring("count 2")),
+		closeAll(ctx, clock, w)
+		Expect(waitCheckValues(ctx, db, d)).To(Equal([]int64{10, 11, 12, 13}))
+		expectEach(ctx, 10, 13)
+		Expect(reports).To(BeEmpty())
+	},
+		Entry("with a commit of each write of the clock", true),
+		Entry("with a commit of the clock by hand", false),
+	)
+
+	It("Should refuse the samples of a start that the clock wrote and did not commit, "+
+		"and store each at its own stamp after the commit", func(ctx SpecContext) {
+		setup(ctx)
+		clock := open(ctx, idx, 10)
+		stamp(ctx, clock, 10, 11)
+		mustCommit(ctx, clock)
+		stamp(ctx, clock, 12, 13)
+		w := open(ctx, d, 12)
+		samples := telem.UnaryFrame(d, telem.NewSeriesV[int64](12, 13))
+		Expect(w.Write(ctx, samples, nil)).Error().To(SatisfyAll(
+			MatchError(index.ErrDiscontinuous),
+			MatchError(ContainSubstring("channel <%d>: clock <%d>:", d, idx)),
 		))
-		series := MustSucceed(db.Read(ctx, telem.NewRangeSeconds(10, 14), d)).Get(d)
-		Expect(series.Series).To(BeEmpty())
+		mustCommit(ctx, clock)
+		mustWrite(ctx, w, samples)
+		mustCommit(ctx, w)
+		closeAll(ctx, clock, w)
+		expectEach(ctx, 12, 13)
+	})
+
+	It("Should fail a write whose read of the stamps fails, and store each sample at "+
+		"its own stamp in the next write", func(ctx SpecContext) {
+		faulty := WrapFaultyFS(fs.NewMem())
+		setupOn(ctx, faulty)
+		clock := open(ctx, idx, 10)
+		stamp(ctx, clock, 10, 11, 12)
+		mustCommit(ctx, clock)
+		w := open(ctx, d, 11)
+		samples := telem.UnaryFrame(d, telem.NewSeriesV[int64](11, 12))
+		faulty.SetOptions(WithFailReadAt())
+		Expect(w.Write(ctx, samples, nil)).Error().To(SatisfyAll(
+			MatchError(ErrFault),
+			MatchError(ContainSubstring("channel <%d>", d)),
+		))
+		faulty.SetOptions()
+		mustCommit(ctx, w)
+		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, d)).Get(d).Series).
+			To(BeEmpty())
+		mustWrite(ctx, w, samples)
+		mustCommit(ctx, w)
+		closeAll(ctx, clock, w)
+		expectEach(ctx, 11, 12)
 	})
 })

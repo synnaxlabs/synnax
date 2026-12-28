@@ -10,12 +10,13 @@
 package cesium_test
 
 import (
-	"strconv"
+	"path"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -29,17 +30,14 @@ var _ = Describe("Check: a channel whose segment file is missing", func() {
 	) {
 		fs := xfs.NewMem()
 		db, closeDB := breakOpen(ctx, fs)
-		ch := cesium.Channel{Key: breakData, Index: breakIdx, DataType: telem.Int64T}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: breakIdx, IsIndex: true, DataType: telem.TimestampT},
-			ch,
-		)).To(Succeed())
+		types := testutil.Types(
+			testutil.Channel{Key: breakIdx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: breakData, Index: breakIdx, DataType: telem.Int64T},
+		)
 		breakWrite(ctx, db, 10, 11, 12)
 		segs := breakSegments(fs)
 		Expect(segs).To(HaveLen(1))
-		dir := strconv.Itoa(int(breakData))
-		Expect(fs.Remove(dir + "/" + segs[0])).To(Succeed())
+		Expect(fs.Remove(segs[0])).To(Succeed())
 		if reopen {
 			closeDB()
 			db, closeDB = breakOpen(ctx, fs)
@@ -47,13 +45,24 @@ var _ = Describe("Check: a channel whose segment file is missing", func() {
 		DeferCleanup(func() { closeDB() })
 		Expect(breakRead(ctx, db)).Error().To(SatisfyAll(
 			beMarked(place.ErrCorrupt),
-			MatchError(ContainSubstring(segs[0])),
+			MatchError(ContainSubstring(path.Base(segs[0]))),
 		))
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, breakIdx))
 		Expect(fr.Get(breakIdx).Len()).To(BeEquivalentTo(3))
 		Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
-		Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
-		Eventually(db.CreateChannel).WithArguments(ctx, ch).Should(Succeed())
+		Eventually(fs.Exists).WithArguments(path.Dir(segs[0])).Should(BeFalse())
+		Eventually(func() error {
+			w, err := db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{breakIdx, breakData},
+				Clock:    breakIdx,
+				Start:    13 * telem.SecondTS,
+				Types:    types,
+			})
+			if err != nil {
+				return err
+			}
+			return w.Close(ctx)
+		}).Should(Succeed())
 		Expect(breakValues(ctx, db)).To(BeEmpty())
 	},
 		Entry("while the database stays open", false),

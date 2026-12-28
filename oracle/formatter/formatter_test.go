@@ -401,7 +401,7 @@ var _ = Describe("Format", func() {
 				loader := testutil.NewMockFileLoader().Add("t", source)
 				table, diag := analyzer.Analyze([]string{"t"}, loader, nil)
 				Expect(diag.Ok()).To(BeTrue(), diag.String())
-				expr := MustBeOk(
+				expr := MustBeOK(
 					table.MustGet("t.A").Domains["go"].Expressions.Find("output"),
 				)
 				return expr.Values[0].StringValue
@@ -424,7 +424,7 @@ var _ = Describe("Format", func() {
 				names := []string{"output", "name"}
 				out := make([]string, 0, len(names))
 				for _, name := range names {
-					expr := MustBeOk(dom.Expressions.Find(name))
+					expr := MustBeOK(dom.Expressions.Find(name))
 					out = append(out, expr.Values[0].StringValue)
 				}
 				return out

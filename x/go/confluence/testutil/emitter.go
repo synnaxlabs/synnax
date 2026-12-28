@@ -31,7 +31,8 @@ type Emitter[V confluence.Value] struct {
 func (e *Emitter[V]) Flow(ctx signal.Context, opts ...confluence.Option) {
 	fo := confluence.NewOptions(opts)
 	fo.AttachClosables(e.Out)
-	signal.GoTick(ctx, e.Interval, e.emit, fo.Signal...)
+	t := time.NewTicker(e.Interval)
+	signal.GoRange(ctx, t.C, e.emit, append(fo.Signal, signal.Defer(t.Stop))...)
 }
 
 func (e *Emitter[V]) emit(ctx context.Context, _ time.Time) error {

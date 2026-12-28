@@ -15,8 +15,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -80,25 +82,41 @@ func (t tagID) validate() error {
 type readTag struct {
 	tagID
 	channel channel.Key
-	// index is the index channel of channel. Zero for a virtual channel.
-	index    channel.Key
+	// virtual is true when the Core does not store channel.
+	virtual  bool
+	dataType telem.DataType
+	// converter scales the values of the tag. It is nil for a tag with no scale.
+	converter *scale.Converter
+	// raw takes the values before the scale. It is nil for a tag that does not save
+	// them.
+	raw *rawReadings
+}
+
+// rawReadings is the channel that takes the raw readings of a tag.
+type rawReadings struct {
+	channel channel.Key
+	// virtual is true when the Core does not store channel.
+	virtual  bool
 	dataType telem.DataType
 }
 
-// newReadTag validates entry, whose channel has the index channel index and the data
-// type dataType.
-func newReadTag(
-	entry SparkplugReadEntry,
-	index channel.Key,
-	dataType telem.DataType,
-) (readTag, error) {
+// newReadTag validates entry, which bound binds.
+func newReadTag(entry SparkplugReadEntry, bound read.BoundTag) (readTag, error) {
 	t := readTag{
-		node:     sparkplug.NodeID{Group: entry.Group, EdgeNode: entry.EdgeNode},
-		device:   entry.Device,
-		name:     entry.Tag,
-		channel:  entry.Channel,
-		index:    index,
-		dataType: dataType,
+		node:      sparkplug.NodeID{Group: entry.Group, EdgeNode: entry.EdgeNode},
+		device:    entry.Device,
+		name:      entry.Tag,
+		channel:   entry.Channel,
+		virtual:   bound.Channel.Virtual,
+		dataType:  bound.Channel.DataType,
+		converter: bound.Converter,
+	}
+	if bound.Raw != nil {
+		t.raw = &rawReadings{
+			channel:  entry.Raw.Channel,
+			virtual:  bound.Raw.Virtual,
+			dataType: bound.Raw.DataType,
+		}
 	}
 	if err := t.validate(); err != nil {
 		return readTag{}, err
@@ -106,11 +124,35 @@ func newReadTag(
 	return t, nil
 }
 
-func (t readTag) keys() channel.Keys {
-	if t.index == 0 {
+// appendSample appends v, a value of the tag, to dst, an empty buffer, as one sample of
+// its channel.
+func (t readTag) appendSample(dst []byte, v sparkplug.Value) ([]byte, error) {
+	if t.converter == nil {
+		return sparkplug.AppendSample(dst, t.dataType, v)
+	}
+	reading, err := sparkplug.AppendSample(dst, telem.Float64T, v)
+	if err != nil {
+		return nil, err
+	}
+	return t.converter.Convert(reading), nil
+}
+
+// timed returns the channels of the tag that share its times: its own channel, and the
+// channel of its raw readings when the Core stores it.
+func (t readTag) timed() channel.Keys {
+	if t.raw == nil || t.raw.virtual {
 		return channel.Keys{t.channel}
 	}
-	return channel.Keys{t.index, t.channel}
+	return channel.Keys{t.channel, t.raw.channel}
+}
+
+// timeKey returns the channel whose stored samples hold the times of the tag: its own
+// channel, or zero for a virtual channel, which has no time.
+func (t readTag) timeKey() channel.Key {
+	if t.virtual {
+		return 0
+	}
+	return t.channel
 }
 
 // takesTags reports whether a channel of type dt can take the values of a tag of some

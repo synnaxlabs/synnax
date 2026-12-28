@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { certificate, type rack, type Synnax as Client } from "@synnaxlabs/client";
+import { certificate, type rack, type Synnax } from "@synnaxlabs/client";
 import { CERTIFICATE, createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Haul } from "@synnaxlabs/lyra/haul";
@@ -56,7 +56,6 @@ import {
   getIconButton,
   interceptFilePicker,
   queryIconButton,
-  readBlob,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -139,7 +138,7 @@ interface RenderedField {
 }
 
 interface RenderOptions {
-  as?: Client;
+  as?: Synnax;
   mode?: Form.Mode;
   rack?: rack.Key;
   allowNone?: boolean;
@@ -335,7 +334,7 @@ describe("Certificate.Field", () => {
     fireEvent.click(await screen.findByText("Download as PEM"));
     await waitFor(() => expect(downloads.anchors).toHaveLength(1));
     expect(downloads.anchors[0].download).toBe(`${c.name}.pem`);
-    expect(await readBlob(downloads.blobs[0])).toBe(c.pem);
+    expect(await downloads.blobs[0].text()).toBe(c.pem);
   });
 
   it("downloads the leaf as DER", async () => {

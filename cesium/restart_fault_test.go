@@ -155,7 +155,7 @@ var _ = Describe("Restart frame limits", func() {
 			} else {
 				full.Store(true)
 				failure = syscall.ENOSPC
-				input = logSpaceFS{FS: fs, full: &full}
+				input = noLogSpace(fs, &full)
 			}
 		}
 		reports := make(chan error, 4)
@@ -173,7 +173,6 @@ var _ = Describe("Restart frame limits", func() {
 			return openDBOnFS(
 				ctx,
 				input,
-				cesium.WithPointerLog(),
 				cesium.WithClock(clock),
 				cesium.WithExecutor(exec),
 				cesium.WithErrorHandler(func(err error) { reports <- err }),
@@ -239,11 +238,9 @@ var _ = Describe("Restart frame limits", func() {
 			}).Should(Succeed())
 		}
 		key := cesium.ChannelKey(100)
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key: key, IsIndex: true, DataType: telem.TimestampT,
-		})).To(Succeed())
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{key}, Clock: key, Start: telem.SecondTS,
+			Types: map[cesium.ChannelKey]telem.DataType{key: telem.TimestampT},
 		}))
 		MustSucceed2(
 			w.Write(ctx, telem.UnaryFrame(key, telem.NewSeriesV(telem.SecondTS)), nil),
@@ -253,7 +250,7 @@ var _ = Describe("Restart frame limits", func() {
 		Expect(w.Close(ctx)).To(Succeed())
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
-		re := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+		re := mustOpenDBOnFS(ctx, fs)
 		Expect(
 			MustSucceed(re.Read(ctx, telem.TimeRangeMax, key)).Get(key).Len(),
 		).To(Equal(int64(1)))
@@ -282,17 +279,8 @@ var _ = Describe("Restart frame limits", func() {
 				Expect(log.Prepare(fs, 2, minLogFileSize)).To(Succeed())
 				fault.name = log.Name(2)
 			}
-			var reported []error
 			clock := timetestutil.NewClock(time.Now())
-			db := openDBOnFS(
-				ctx,
-				fault,
-				cesium.WithPointerLog(),
-				cesium.WithClock(clock),
-				cesium.WithErrorHandler(func(err error) {
-					reported = append(reported, err)
-				}),
-			)
+			db, reported := openReported(ctx, fault, cesium.WithClock(clock))
 			Expect(
 				reported,
 			).To(ConsistOf(SatisfyAll(MatchError(fault.fault), beMarked(log.ErrSyncFailed))))
@@ -353,16 +341,7 @@ var _ = Describe("Restart frame limits", func() {
 				).To(Succeed())
 			}
 			before := MustSucceed(xfs.ReadFile(fs, log.Name(1)))
-			var reported []error
-			db := openDBOnFS(
-				ctx,
-				fs,
-				cesium.WithPointerLog(),
-				cesium.WithLogFileSize(size),
-				cesium.WithErrorHandler(func(err error) {
-					reported = append(reported, err)
-				}),
-			)
+			db, reported := openReported(ctx, fs, cesium.WithLogFileSize(size))
 			Expect(
 				reported,
 			).To(ContainElement(MatchError(ContainSubstring(fmt.Sprintf("limit %d", log.MaxFrame)))))

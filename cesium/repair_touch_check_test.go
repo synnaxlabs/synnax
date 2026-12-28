@@ -29,7 +29,7 @@ var _ = Describe("Repair check of two parts whose segments touch", func() {
 		Expect(write(ctx, r.db, at, telem.MultiFrame(
 			[]cesium.ChannelKey{1, 2},
 			[]telem.Series{telem.NewSeriesV(at), telem.NewSeriesV[int64](12)},
-		))).To(Succeed())
+		), partChannels...)).To(Succeed())
 		second := checkpoint.PartName(2)
 		for range 4 {
 			if MustSucceed(r.Exists(second)) {
@@ -59,7 +59,6 @@ var _ = Describe("Repair check of two parts whose segments touch", func() {
 			"",
 			func(cesium.Report) bool { return true },
 			cesium.WithFS(r.unreadFS), cesium.WithIdentity(held),
-			cesium.WithPointerLog(),
 			cesium.WithClock(r.clock),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithPartSize(telem.Byte),

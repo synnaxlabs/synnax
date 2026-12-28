@@ -101,11 +101,9 @@ var _ = Describe("UniqueIndex breaker", func() {
 				Where(gorp.MatchKeys[string, *uniqueFolder](k)).
 				Exec(ctx, tx)
 		}
-	)
-
-	It(
-		"Should delete a folder whose child takes the folder's own name",
-		func(ctx SpecContext) {
+		// openFolderAndNamesake creates folder "a" and item 1 in it with the same name.
+		openFolderAndNamesake = func(ctx context.Context) {
+			GinkgoHelper()
 			openDB(memkv.New())
 			openFolders(ctx)
 			openItems(ctx)
@@ -114,27 +112,31 @@ var _ = Describe("UniqueIndex breaker", func() {
 			).To(Succeed())
 			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Folder: "a", Name: "pt"})).
 				To(Succeed())
-			Expect(deleteFolder(ctx, db, "a")).To(Succeed())
+		}
+		expectNamesakeDetached = func(ctx context.Context) {
+			GinkgoHelper()
 			var item *uniqueItem
 			Expect(items.NewRetrieve().
 				Where(gorp.MatchKeys[uint32, *uniqueItem](1)).
 				Entry(&item).
 				Exec(ctx, db)).To(Succeed())
 			Expect(item.Folder).To(BeEmpty())
+		}
+	)
+
+	It(
+		"Should delete a folder whose child takes the folder's own name",
+		func(ctx SpecContext) {
+			openFolderAndNamesake(ctx)
+			Expect(deleteFolder(ctx, db, "a")).To(Succeed())
+			expectNamesakeDetached(ctx)
 		},
 	)
 
 	It(
 		"Should apply a planned delete of a folder whose child takes the folder's name",
 		func(ctx SpecContext) {
-			openDB(memkv.New())
-			openFolders(ctx)
-			openItems(ctx)
-			Expect(
-				createFolder(ctx, db, &uniqueFolder{Key: "a", Name: "pt"}),
-			).To(Succeed())
-			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Folder: "a", Name: "pt"})).
-				To(Succeed())
+			openFolderAndNamesake(ctx)
 			tx := db.OpenTx()
 			DeferClose(tx)
 			effects := MustSucceed(folders.PlanDelete(ctx, tx, []string{"a"}))
@@ -144,12 +146,7 @@ var _ = Describe("UniqueIndex breaker", func() {
 				Planned(effects).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(tx.Commit(ctx)).To(Succeed())
-			var item *uniqueItem
-			Expect(items.NewRetrieve().
-				Where(gorp.MatchKeys[uint32, *uniqueItem](1)).
-				Entry(&item).
-				Exec(ctx, db)).To(Succeed())
-			Expect(item.Folder).To(BeEmpty())
+			expectNamesakeDetached(ctx)
 		},
 	)
 

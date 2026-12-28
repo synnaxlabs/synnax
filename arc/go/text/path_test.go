@@ -125,7 +125,7 @@ stand.trig -> f()
 		)), diagnostics.String())
 	})
 
-	It("Should offer only a folder rename for a path in a folder named authority", func(
+	It("Should offer quotes for a path in a folder named authority", func(
 		ctx SpecContext,
 	) {
 		_, diagnostics := analyze(ctx, "authority.pt_01 -> stand.valve_cmd")
@@ -134,9 +134,7 @@ stand.trig -> f()
 			"authority.pt_01 does not exist",
 		)), diagnostics.String())
 		Expect(diagnostics.String()).To(SatisfyAll(
-			ContainSubstring(
-				`note: folder "authority" cannot be read in Arc yet. rename the folder`,
-			),
+			ContainSubstring("note: to name a channel, write 'authority.pt_01'"),
 			Not(ContainSubstring("own name")),
 		))
 	})
@@ -232,13 +230,12 @@ stand.trig -> f()
 			return diagnostics.String()
 		}
 
-		DescribeTable("Should offer the rename of a folder as the text spells it",
-			func(ctx SpecContext, path, written, folder, stored string) {
+		DescribeTable("Should offer quotes around the path as the text spells it",
+			func(ctx SpecContext, path, written, quoted, absent string) {
 				source := "func f() f64 {\n    return " + written + "\n}"
 				Expect(hint(ctx, path, source)).To(SatisfyAll(
-					ContainSubstring(`note: folder "`+folder+`" cannot be read in `+
-						`Arc yet. rename the folder`),
-					Not(ContainSubstring(stored)),
+					ContainSubstring("note: to name a channel, write "+quoted),
+					Not(ContainSubstring(absent)),
 					Not(ContainSubstring(`no channel has the name "q.pt_01"`)),
 				))
 			},
@@ -246,21 +243,21 @@ stand.trig -> f()
 				"as the folder is stored",
 				"W q.pt_01",
 				"W q.pt_01",
-				"W q",
-				"W q.pt_01",
+				"'W q.pt_01'",
+				"did you mean",
 			),
 			Entry(
 				"at the end of a long line",
 				"W q.pt_01",
 				strings.Repeat("1.0 + ", 50)+"W q.pt_01",
-				"W q",
-				"W q.pt_01",
+				"'W q.pt_01'",
+				"did you mean",
 			),
 			Entry(
 				"in the normal form of a stored path that is not in NFC",
 				kelvin+" q.pt_01",
 				"K q.pt_01",
-				"K q",
+				"'K q.pt_01'",
 				kelvin,
 			),
 		)

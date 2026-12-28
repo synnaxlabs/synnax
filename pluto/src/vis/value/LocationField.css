@@ -1,0 +1,34 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.pluto-value-location {
+    display: grid;
+    width: fit-content;
+    grid-template-columns: repeat(3, 4.5rem);
+    gap: 0.25rem;
+}
+
+.pluto-value-location__spot {
+    height: 3.25rem;
+    padding: 0;
+    justify-content: center;
+}
+
+.pluto-value-location__mark {
+    width: 0.667rem;
+    height: 0.667rem;
+    background: currentcolor;
+    border-radius: 0.333rem;
+
+    .lyra--selected > & {
+        width: 1.667rem;
+    }
+}

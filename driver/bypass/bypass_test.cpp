@@ -13,7 +13,6 @@
 #include <latch>
 #include <memory>
 #include <thread>
-#include <unordered_map>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -24,37 +23,11 @@
 
 namespace driver::bypass {
 namespace {
-/// @brief returns channels with no index for the given keys.
-std::vector<synnax::channel::Channel>
-unindexed(const std::vector<synnax::channel::Key> &keys) {
-    std::vector<synnax::channel::Channel> channels(keys.size());
-    for (size_t i = 0; i < keys.size(); i++)
-        channels[i].key = keys[i];
-    return channels;
-}
-
 /// @returns a frame of value on channel 1.
 x::telem::Frame frame_of(const float value) {
     x::telem::Frame frame;
     frame.emplace(1, x::telem::Series(value));
     return frame;
-}
-
-/// @returns an index channel with the given key.
-synnax::channel::Channel index_channel(const synnax::channel::Key key) {
-    synnax::channel::Channel ch;
-    ch.key = key;
-    ch.is_index = true;
-    return ch;
-}
-
-/// @returns a channel with the given key on the given index.
-synnax::channel::Channel
-on_index(const synnax::channel::Key key, const synnax::channel::Key index) {
-    synnax::channel::Channel ch;
-    ch.key = key;
-    ch.index = index;
-    return ch;
 }
 
 /// @returns a frame with n samples on each of keys, and a time of n stamps from start
@@ -92,11 +65,14 @@ const x::telem::GroupTime *time_of(const x::telem::Frame &frame, std::uint32_t g
     return nullptr;
 }
 
-/// @returns the series of key in frame.
-const x::telem::Series &series_of(const x::telem::Frame &frame, std::uint32_t key) {
-    for (size_t i = 0; i < frame.size(); i++)
-        if (frame.channels->at(i) == key) return frame.series->at(i);
-    throw std::runtime_error("channel not found");
+/// @returns the stretch of the first series of frame.
+std::uint32_t stretch_of(const x::telem::Frame &frame) {
+    return frame.series->at(0).alignment.domain_index();
+}
+
+/// @returns the place of the first series of frame in its stretch.
+std::uint32_t place_of(const x::telem::Frame &frame) {
+    return frame.series->at(0).alignment.sample_index();
 }
 
 /// @returns an origin for writer with the given time groups, open on bus.
@@ -106,66 +82,15 @@ std::shared_ptr<const Origin> open_origin(
     std::vector<std::vector<synnax::channel::Key>> groups
 ) {
     auto origin = std::make_shared<const Origin>(writer, std::move(groups));
-    bus.open_writer(origin);
+    bus.open_writer(writer);
     return origin;
 }
-}
-
-/// @brief it should merge the groups that share an index, through a chain of groups,
-/// and keep a group with another index apart.
-TEST(MergeGroupsTest, ChainsGroupsThatShareAnIndex) {
-    const std::unordered_map<synnax::channel::Key, synnax::channel::Key> indexes{
-        {1, 10},
-        {2, 20},
-        {3, 20},
-        {4, 30},
-        {5, 40},
-    };
-    const auto merged = merge_groups(
-        {{1, 2}, {3, 4}, {5}},
-        [&](const synnax::channel::Key key) { return indexes.at(key); }
-    );
-    EXPECT_EQ(merged.of, (std::vector<std::uint32_t>{0, 0, 1}));
-    EXPECT_EQ(
-        merged.indexes,
-        (std::vector<std::vector<synnax::channel::Key>>{{10, 20, 30}, {40}})
-    );
-}
-
-/// @brief it should merge two groups that a later group joins.
-TEST(MergeGroupsTest, MergesGroupsThatALaterGroupJoins) {
-    const std::unordered_map<synnax::channel::Key, synnax::channel::Key> indexes{
-        {1, 10},
-        {2, 20},
-        {3, 30},
-        {4, 10},
-        {5, 20},
-    };
-    const auto merged = merge_groups(
-        {{1}, {2}, {3}, {4, 5}},
-        [&](const synnax::channel::Key key) { return indexes.at(key); }
-    );
-    EXPECT_EQ(merged.of, (std::vector<std::uint32_t>{0, 0, 1, 0}));
-    EXPECT_EQ(
-        merged.indexes,
-        (std::vector<std::vector<synnax::channel::Key>>{{10, 20}, {30}})
-    );
-}
-
-/// @brief it should keep apart the groups whose channels have no known index.
-TEST(MergeGroupsTest, KeepsGroupsWithNoIndexApart) {
-    const auto merged = merge_groups({{1, 2}, {3}}, [](synnax::channel::Key) {
-        return synnax::channel::Key{0};
-    });
-    EXPECT_EQ(merged.of, (std::vector<std::uint32_t>{0, 1}));
-    EXPECT_EQ(merged.indexes, (std::vector<std::vector<synnax::channel::Key>>{{}, {}}));
 }
 
 /// @brief it should give a subscription to one channel of a group that channel, its
 /// group, the writer, and the time of its group, and no other time.
 TEST(BusTest, GivesASubscriberTheTimeOfItsGroupOnly) {
     Bus bus;
-    bus.register_channels(unindexed({1, 2, 3}));
     const auto origin = open_origin(bus, 7, {{1, 2}, {3}});
     auto sub = bus.subscribe({1});
     bus.publish(timed({1, 2, 3}, {0, 1}, 2), *origin);
@@ -186,7 +111,6 @@ TEST(BusTest, GivesASubscriberTheTimeOfItsGroupOnly) {
 /// channels in place.
 TEST(BusTest, GivesEachSubscriberOfAGroupedFrameItsOwnChannels) {
     Bus bus;
-    bus.register_channels(unindexed({1, 2, 3}));
     const auto origin = open_origin(bus, 7, {{1, 2}, {3}});
     auto all = bus.subscribe({1, 2, 3});
     auto first = bus.subscribe({1});
@@ -210,43 +134,111 @@ TEST(BusTest, GivesEachSubscriberOfAGroupedFrameItsOwnChannels) {
     EXPECT_FALSE(all->try_pop(r));
 }
 
-/// @brief it should give every series of a group and its time one alignment past the
-/// alignment of each of its channels, and start the next frame past it.
-TEST(BusTest, GivesAGroupAndItsTimeOneAlignment) {
+/// @brief it should give every series of a frame and its times one alignment in a
+/// stretch of the bus, and start the next frame past it.
+TEST(BusTest, GivesAFrameOneAlignmentInAStretchOfTheBus) {
     Bus bus;
-    bus.register_channels(unindexed({1, 2}));
-    x::telem::Frame external;
-    auto s1 = x::telem::Series(1.0f);
-    s1.alignment = x::telem::Alignment(4);
-    external.emplace(1, std::move(s1));
-    auto s2 = x::telem::Series(1.0f);
-    s2.alignment = x::telem::Alignment(9);
-    external.emplace(2, std::move(s2));
-    bus.advance_alignments(external);
-    const auto origin = open_origin(bus, 7, {{1, 2}});
+    const auto origin = open_origin(bus, 7, {{1}, {2}});
     auto sub = bus.subscribe({1, 2});
-    for (const std::uint64_t want: {10, 13}) {
-        bus.publish(timed({1, 2}, {0}, 3), *origin);
+    std::uint32_t stretch = 0;
+    for (const std::uint32_t want: {0, 3}) {
+        bus.publish(timed({1, 2}, {0, 1}, 3), *origin);
         x::telem::Frame r;
         ASSERT_TRUE(sub->try_pop(r));
-        EXPECT_EQ(series_of(r, 1).alignment.uint64(), want);
-        EXPECT_EQ(series_of(r, 2).alignment.uint64(), want);
-        ASSERT_NE(time_of(r, 0), nullptr);
-        EXPECT_EQ(time_of(r, 0)->series.alignment.uint64(), want);
+        ASSERT_EQ(r.size(), 2);
+        EXPECT_GE(stretch_of(r), FIRST_STRETCH);
+        EXPECT_EQ(place_of(r), want);
+        const auto alignment = r.series->at(0).alignment.uint64();
+        for (const auto &s: *r.series)
+            EXPECT_EQ(s.alignment.uint64(), alignment);
+        ASSERT_EQ(r.times->size(), 2);
+        for (const auto &t: *r.times)
+            EXPECT_EQ(t.series.alignment.uint64(), alignment);
+        if (want == 0) stretch = stretch_of(r);
+        EXPECT_EQ(stretch_of(r), stretch);
     }
 }
 
-/// @brief it should never give two writers that publish one channel from two threads
-/// overlapping alignments.
-TEST(BusTest, NeverOverlapsTheAlignmentsOfTwoWriters) {
+/// @brief it should start the next frame past the longest series or time of a frame.
+TEST(BusTest, StartsTheNextFramePastTheLongestSeries) {
     Bus bus;
-    bus.register_channels(unindexed({1}));
+    const auto origin = open_origin(bus, 7, {{1}, {2}});
+    auto sub = bus.subscribe({1, 2});
+    auto frame = timed({1}, {0}, 2);
+    frame.emplace(2, x::telem::Series(std::vector<float>{1, 2, 3, 4, 5}));
+    bus.publish(frame, *origin);
+    bus.publish(timed({1}, {0}, 1), *origin);
+    x::telem::Frame r;
+    ASSERT_TRUE(sub->try_pop(r));
+    ASSERT_TRUE(sub->try_pop(r));
+    EXPECT_EQ(place_of(r), 5);
+}
+
+/// @brief it should give each of two open writers of one channel a stretch of its own,
+/// so a reader that gets their frames in the other order does not see an old sample.
+TEST(BusTest, GivesEachWriterItsOwnStretch) {
+    Bus bus;
+    const auto first = open_origin(bus, 1, {{1}});
+    const auto second = open_origin(bus, 2, {});
+    auto sub = bus.subscribe({1});
+    std::vector<std::uint32_t> stretches;
+    for (int i = 0; i < 2; i++)
+        for (const auto &origin: {first, second}) {
+            bus.publish(frame_of(1.0f), *origin);
+            x::telem::Frame r;
+            ASSERT_TRUE(sub->try_pop(r));
+            EXPECT_EQ(place_of(r), i);
+            stretches.push_back(stretch_of(r));
+        }
+    EXPECT_NE(stretches[0], stretches[1]);
+    EXPECT_EQ(stretches[2], stretches[0]);
+    EXPECT_EQ(stretches[3], stretches[1]);
+}
+
+/// @brief it should start a new stretch at place 0 for a frame that does not fit in
+/// the stretch of its writer, and stay in it.
+TEST(BusTest, StartsANewStretchWhenOneIsFull) {
+    Bus bus;
+    const auto origin = open_origin(bus, 7, {{1}});
+    const auto other = open_origin(bus, 8, {{1}});
+    auto sub = bus.subscribe({1});
+    // Nothing writes the samples, so the memory of the series is never touched.
+    constexpr size_t quarter = size_t{1} << 30;
+    x::telem::Series series(x::telem::UINT8_T, quarter);
+    series.resize(quarter);
+    x::telem::Frame frame;
+    frame.emplace(1, std::move(series));
+    x::telem::Frame r;
+    std::uint32_t stretch = 0;
+    for (std::uint32_t i = 0; i < 3; i++) {
+        bus.publish(frame, *origin);
+        ASSERT_TRUE(sub->try_pop(r));
+        if (i == 0) stretch = stretch_of(r);
+        EXPECT_EQ(stretch_of(r), stretch);
+        EXPECT_EQ(place_of(r), i * quarter);
+    }
+    for (std::uint32_t i = 0; i < 2; i++) {
+        bus.publish(frame, *origin);
+        ASSERT_TRUE(sub->try_pop(r));
+        EXPECT_GT(stretch_of(r), stretch + 1);
+        EXPECT_EQ(place_of(r), i * quarter);
+    }
+    bus.publish(frame, *other);
+    ASSERT_TRUE(sub->try_pop(r));
+    EXPECT_EQ(stretch_of(r), stretch + 1);
+    EXPECT_EQ(place_of(r), 0);
+}
+
+/// @brief it should never give two frames of one channel overlapping alignments, from
+/// two writers, or from one writer on two threads.
+TEST(BusTest, NeverOverlapsTheAlignmentsOfTwoFrames) {
+    Bus bus;
     const auto first = open_origin(bus, 1, {{1}});
     const auto second = open_origin(bus, 2, {{1}});
     auto sub = bus.subscribe({1});
     constexpr int frames = 200;
     constexpr size_t n = 3;
-    std::latch start(2);
+    std::latch start(3);
     const auto publish = [&](const Origin &origin) {
         start.arrive_and_wait();
         for (int i = 0; i < frames; i++)
@@ -254,13 +246,15 @@ TEST(BusTest, NeverOverlapsTheAlignmentsOfTwoWriters) {
     };
     std::thread a(publish, std::cref(*first));
     std::thread b(publish, std::cref(*second));
+    std::thread c(publish, std::cref(*first));
     a.join();
     b.join();
+    c.join();
     std::vector<std::uint64_t> starts;
     x::telem::Frame r;
     while (sub->try_pop(r))
         starts.push_back(r.series->at(0).alignment.uint64());
-    ASSERT_EQ(starts.size(), 2 * frames);
+    ASSERT_EQ(starts.size(), 3 * frames);
     std::ranges::sort(starts);
     for (size_t i = 1; i < starts.size(); i++)
         ASSERT_GE(starts[i], starts[i - 1] + n) << "at " << i;
@@ -270,7 +264,6 @@ TEST(BusTest, NeverOverlapsTheAlignmentsOfTwoWriters) {
 /// the moved frame, and keep the time of the group apart from that time.
 TEST(BusTest, GivesAGroupedFrameItsPublishTime) {
     Bus bus;
-    bus.register_channels({index_channel(10), on_index(1, 10)});
     const auto origin = open_origin(bus, 7, {{1}});
     auto copied = bus.subscribe({1});
     auto moved = bus.subscribe({1});
@@ -291,152 +284,75 @@ TEST(BusTest, GivesAGroupedFrameItsPublishTime) {
     }
 }
 
-/// @brief it should show the time of a group over two indexes under each index key,
-/// with the alignment of the group and the clock of the index.
-TEST(BusTest, ShowsTheTimeOfAGroupUnderEachOfItsIndexes) {
+/// @brief it should give a series and the time of its group one alignment and clock 0,
+/// whatever clock they came with.
+TEST(BusTest, GivesASeriesAndItsTimeOnePlaceAndNoClock) {
     Bus bus;
-    bus.register_channels(
-        {index_channel(10), index_channel(20), on_index(1, 10), on_index(2, 20)}
-    );
-    const auto origin = open_origin(bus, 7, {{1, 2}});
-    auto indexes = bus.subscribe({10, 20});
-    auto data = bus.subscribe({1});
-    bus.publish(timed({1, 2}, {0}, 2, 100), *origin);
-    x::telem::Frame r;
-    ASSERT_TRUE(indexes->try_pop(r));
-    ASSERT_EQ(r.size(), 2);
-    for (const synnax::channel::Key index: {10, 20}) {
-        const auto &s = series_of(r, index);
-        EXPECT_EQ(s.clock, index);
-        EXPECT_EQ(s.alignment.uint64(), 0);
-        EXPECT_EQ(s.at<x::telem::Timestamp>(0), x::telem::Timestamp(100));
-        EXPECT_EQ(s.at<x::telem::Timestamp>(1), x::telem::Timestamp(101));
-    }
-    EXPECT_EQ(time_of(r, 0), nullptr);
-    ASSERT_TRUE(data->try_pop(r));
-    EXPECT_EQ(*r.channels, (std::vector<std::uint32_t>{1}));
-    ASSERT_NE(time_of(r, 0), nullptr);
-    EXPECT_EQ(time_of(r, 0)->series.clock, 10);
-}
-
-/// @brief it should share one counter between groups that chain through shared
-/// indexes, and keep the declared position of each series and time.
-TEST(BusTest, MergesChainedGroupsAndKeepsTheirPositions) {
-    Bus bus;
-    bus.register_channels(
-        {on_index(1, 10), on_index(2, 20), on_index(3, 20), on_index(4, 30)}
-    );
-    const auto origin = open_origin(bus, 7, {{1, 2}, {3, 4}});
-    auto sub = bus.subscribe({1, 2, 3, 4, 10, 20, 30});
-    bus.publish(timed({1, 2}, {0}, 2), *origin);
-    x::telem::Frame r;
-    ASSERT_TRUE(sub->try_pop(r));
-    EXPECT_EQ(
-        *r.groups,
-        (std::vector<std::uint32_t>{
-            0,
-            0,
-            x::telem::NO_GROUP,
-            x::telem::NO_GROUP,
-            x::telem::NO_GROUP
-        })
-    );
-    EXPECT_EQ(*r.channels, (std::vector<std::uint32_t>{1, 2, 10, 20, 30}));
-    bus.publish(timed({3, 4}, {1}, 2), *origin);
-    ASSERT_TRUE(sub->try_pop(r));
-    EXPECT_EQ(*r.channels, (std::vector<std::uint32_t>{3, 4, 10, 20, 30}));
-    EXPECT_EQ(
-        (std::vector<std::uint32_t>{r.groups->at(0), r.groups->at(1)}),
-        (std::vector<std::uint32_t>{1, 1})
-    );
-    for (const auto &s: *r.series)
-        EXPECT_EQ(s.alignment.uint64(), 2);
-    ASSERT_NE(time_of(r, 1), nullptr);
-    EXPECT_EQ(time_of(r, 1)->series.alignment.uint64(), 2);
-}
-
-/// @brief it should show the time of a group under its index once the channel records
-/// arrive after the open.
-TEST(BusTest, ShowsIndexTimesOnceRecordsArriveAfterTheOpen) {
-    Bus bus;
-    bus.register_keys({1});
-    const auto origin = open_origin(bus, 7, {{1}});
-    auto index = bus.subscribe({10});
-    auto data = bus.subscribe({1});
-    bus.publish(timed({1}, {0}, 2), *origin);
-    x::telem::Frame r;
-    ASSERT_FALSE(index->try_pop(r));
-    ASSERT_TRUE(data->try_pop(r));
-    EXPECT_EQ(r.series->at(0).clock, 0);
-    bus.register_channels({on_index(1, 10)});
-    bus.publish(timed({1}, {0}, 2), *origin);
-    ASSERT_TRUE(index->try_pop(r));
-    EXPECT_EQ(*r.channels, (std::vector<std::uint32_t>{10}));
-    EXPECT_EQ(r.series->at(0).alignment.uint64(), 2);
-    ASSERT_TRUE(data->try_pop(r));
-    EXPECT_EQ(r.series->at(0).clock, 10);
-}
-
-/// @brief it should join the counters of groups that the channel records merge after
-/// the open, so the merged group starts past both.
-TEST(BusTest, JoinsTheCountersOfGroupsThatRecordsMerge) {
-    Bus bus;
-    bus.register_keys({1, 2});
-    const auto origin = open_origin(bus, 7, {{1}, {2}});
-    auto sub = bus.subscribe({1, 2});
-    bus.publish(timed({1}, {0}, 4), *origin);
-    x::telem::Frame r;
-    ASSERT_TRUE(sub->try_pop(r));
-    bus.register_channels({on_index(1, 10), on_index(2, 10)});
-    bus.publish(timed({2}, {1}, 2), *origin);
-    ASSERT_TRUE(sub->try_pop(r));
-    EXPECT_EQ(r.series->at(0).alignment.uint64(), 4);
-}
-
-/// @brief it should give a group with no index channel its time and an alignment
-/// before the Core gives any channel record.
-TEST(BusTest, PublishesAGroupWithNoIndexBeforeAnyRecord) {
-    Bus bus;
-    bus.register_keys({1});
     const auto origin = open_origin(bus, 7, {{1}});
     auto sub = bus.subscribe({1});
-    for (const std::uint64_t want: {0, 2}) {
-        bus.publish(timed({1}, {0}, 2), *origin);
+    for (const std::uint32_t want: {0, 2}) {
+        auto frame = timed({1}, {0}, 2);
+        frame.series->at(0).clock = 5;
+        frame.times->at(0).series.clock = 5;
+        bus.publish(frame, *origin);
         x::telem::Frame r;
         ASSERT_TRUE(sub->try_pop(r));
-        EXPECT_EQ(r.series->at(0).alignment.uint64(), want);
+        EXPECT_EQ(place_of(r), want);
         EXPECT_EQ(r.series->at(0).clock, 0);
         ASSERT_NE(time_of(r, 0), nullptr);
-        EXPECT_EQ(time_of(r, 0)->series.alignment.uint64(), want);
+        EXPECT_EQ(time_of(r, 0)->series.alignment.sample_index(), want);
         EXPECT_EQ(time_of(r, 0)->series.clock, 0);
     }
 }
 
-/// @brief it should give the frame of a closed writer alignments past the alignments
-/// of its channels, and make no counter for it.
-TEST(BusTest, MakesNoCounterForAFrameAfterItsWriterCloses) {
+/// @brief it should give each frame that a writer publishes after its close a new
+/// stretch at place 0, with its time, and not open the writer again.
+TEST(BusTest, GivesAFrameAfterItsWriterClosesANewStretch) {
     Bus bus;
-    bus.register_channels(unindexed({1}));
     const auto origin = open_origin(bus, 7, {{1}});
-    ASSERT_EQ(bus.counted_writers(), 1);
+    ASSERT_EQ(bus.open_writers(), 1);
     auto sub = bus.subscribe({1});
     bus.publish(timed({1}, {0}, 2), *origin);
     bus.close_writer(7);
-    ASSERT_EQ(bus.counted_writers(), 0);
-    bus.publish(timed({1}, {0}, 2), *origin);
-    ASSERT_EQ(bus.counted_writers(), 0);
+    ASSERT_EQ(bus.open_writers(), 0);
     x::telem::Frame r;
     ASSERT_TRUE(sub->try_pop(r));
-    ASSERT_TRUE(sub->try_pop(r));
-    EXPECT_EQ(r.series->at(0).alignment.uint64(), 2);
-    EXPECT_EQ(time_of(r, 0)->series.alignment.uint64(), 2);
+    auto stretch = stretch_of(r);
+    for (int i = 0; i < 2; i++) {
+        bus.publish(timed({1}, {0}, 2), *origin);
+        ASSERT_EQ(bus.open_writers(), 0);
+        ASSERT_TRUE(sub->try_pop(r));
+        EXPECT_GT(stretch_of(r), stretch);
+        stretch = stretch_of(r);
+        EXPECT_EQ(place_of(r), 0);
+        EXPECT_EQ(*r.channels, (std::vector<std::uint32_t>{1}));
+        ASSERT_NE(time_of(r, 0), nullptr);
+        EXPECT_EQ(
+            time_of(r, 0)->series.alignment.uint64(),
+            r.series->at(0).alignment.uint64()
+        );
+    }
 }
 
-/// @brief it should start the next writer of a channel past the alignments that a
-/// closed writer gave.
-TEST(BusTest, StartsTheNextWriterPastAClosedWriter) {
+/// @brief it should give each frame of no writer a new stretch.
+TEST(BusTest, GivesEachFrameOfNoWriterANewStretch) {
     Bus bus;
-    bus.register_channels(unindexed({1}));
+    auto sub = bus.subscribe({1});
+    std::uint32_t stretch = 0;
+    for (int i = 0; i < 2; i++) {
+        bus.publish(frame_of(1.0f));
+        x::telem::Frame r;
+        ASSERT_TRUE(sub->try_pop(r));
+        EXPECT_GE(stretch_of(r), FIRST_STRETCH);
+        EXPECT_GE(stretch_of(r), stretch + i);
+        stretch = stretch_of(r);
+        EXPECT_EQ(place_of(r), 0);
+    }
+}
+
+/// @brief it should give a writer that opens after a close a new stretch.
+TEST(BusTest, GivesTheNextWriterANewStretch) {
+    Bus bus;
     const auto first = open_origin(bus, 7, {{1}});
     auto sub = bus.subscribe({1});
     bus.publish(timed({1}, {0}, 5), *first);
@@ -445,52 +361,34 @@ TEST(BusTest, StartsTheNextWriterPastAClosedWriter) {
     bus.publish(timed({1}, {0}, 1), *second);
     x::telem::Frame r;
     ASSERT_TRUE(sub->try_pop(r));
+    const auto stretch = stretch_of(r);
     ASSERT_TRUE(sub->try_pop(r));
     EXPECT_EQ(r.writer, 8);
-    EXPECT_EQ(r.series->at(0).alignment.uint64(), 5);
+    EXPECT_GT(stretch_of(r), stretch);
+    EXPECT_EQ(place_of(r), 0);
 }
 
-/// @brief it should keep the counter of its channel for a series with no group.
-TEST(BusTest, KeepsTheCounterOfTheChannelForASeriesWithNoGroup) {
+/// @brief it should give a series with no group the alignment of its frame.
+TEST(BusTest, GivesASeriesWithNoGroupTheAlignmentOfItsFrame) {
     Bus bus;
-    bus.register_channels(unindexed({1, 9}));
     const auto origin = open_origin(bus, 7, {{1}});
     auto sub = bus.subscribe({9});
-    for (const std::uint64_t want: {0, 1}) {
+    for (const std::uint32_t want: {0, 4}) {
         auto frame = timed({1}, {0}, 4);
         frame.emplace(9, x::telem::Series(1.0f));
         bus.publish(frame, *origin);
         x::telem::Frame r;
         ASSERT_TRUE(sub->try_pop(r));
         EXPECT_EQ(*r.groups, (std::vector<std::uint32_t>{x::telem::NO_GROUP}));
-        EXPECT_EQ(r.series->at(0).alignment.uint64(), want);
+        EXPECT_EQ(place_of(r), want);
         EXPECT_TRUE(r.times == nullptr || r.times->empty());
     }
 }
 
-/// @brief it should give the series of a channel with an index that index as clock,
-/// one with no index zero, and each time the index of its group.
-TEST(BusTest, StampsTheClockOfEachSeriesAndTime) {
-    Bus bus;
-    bus.register_channels({index_channel(10), on_index(1, 10), on_index(2, 0)});
-    const auto origin = open_origin(bus, 7, {{1}, {2}});
-    auto sub = bus.subscribe({1, 2});
-    bus.publish(timed({1, 2}, {0, 1}, 2), *origin);
-    x::telem::Frame r;
-    ASSERT_TRUE(sub->try_pop(r));
-    EXPECT_EQ(series_of(r, 1).clock, 10);
-    EXPECT_EQ(series_of(r, 2).clock, 0);
-    EXPECT_EQ(time_of(r, 0)->series.clock, 10);
-    EXPECT_EQ(time_of(r, 1)->series.clock, 0);
-}
-
-/// @brief it should set the writer on a frame of a writer with no time groups and keep
-/// the counter of each channel.
+/// @brief it should set the writer on a frame of a writer with no time groups.
 TEST(BusTest, SetsTheWriterOfAFrameWithNoTimeGroups) {
     Bus bus;
-    bus.register_channels(unindexed({1}));
     const auto origin = open_origin(bus, 7, {});
-    ASSERT_EQ(bus.counted_writers(), 0);
     auto sub = bus.subscribe({1});
     bus.publish(frame_of(1.0f), *origin);
     x::telem::Frame r;
@@ -550,18 +448,6 @@ TEST(BusTest, DestroyedSubscriptionExpires) {
     { auto sub = bus.subscribe({1}); }
     auto frame = frame_of(1.0f);
     bus.publish(frame);
-}
-
-TEST(BusTest, DestroyedSubscriptionDoesNotReceive) {
-    Bus bus;
-    auto sub1 = bus.subscribe({1});
-    auto sub2 = bus.subscribe({1});
-    sub1.reset();
-    auto frame = frame_of(1.0f);
-    bus.publish(frame);
-    x::telem::Frame received;
-    ASSERT_TRUE(sub2->try_pop(received));
-    ASSERT_EQ(received.size(), 1);
 }
 
 TEST(BusTest, DeepCopyIsolation) {
@@ -726,119 +612,8 @@ TEST(BusTest, DeliveredFrameFiltersExtraChannelsMultipleSubscribers) {
     ASSERT_EQ(r2.at<float>(2, 0), 20.0f);
 }
 
-TEST(BusTest, PublishAssignsIncreasingAlignmentPerChannel) {
-    Bus bus;
-    bus.register_channels(unindexed({1, 2}));
-    auto sub = bus.subscribe({1, 2});
-    for (int i = 0; i < 3; i++) {
-        x::telem::Frame frame;
-        frame.emplace(1, x::telem::Series(static_cast<float>(i)));
-        frame.emplace(2, x::telem::Series(static_cast<float>(i)));
-        bus.publish(frame);
-    }
-    uint64_t prev_1 = 0, prev_2 = 0;
-    bool first = true;
-    for (int i = 0; i < 3; i++) {
-        x::telem::Frame r;
-        ASSERT_TRUE(sub->try_pop(r));
-        ASSERT_EQ(r.size(), 2);
-        auto a1 = r.series->at(0).alignment.uint64();
-        auto a2 = r.series->at(1).alignment.uint64();
-        if (!first) {
-            EXPECT_GT(a1, prev_1) << "channel 1 alignment did not increase at i=" << i;
-            EXPECT_GT(a2, prev_2) << "channel 2 alignment did not increase at i=" << i;
-        }
-        prev_1 = a1;
-        prev_2 = a2;
-        first = false;
-    }
-}
-
-TEST(BusTest, PublishAlignmentAdvancesBySeriesSize) {
-    Bus bus;
-    bus.register_channels(unindexed({1}));
-    auto sub = bus.subscribe({1});
-    auto multi = x::telem::Series(x::telem::FLOAT32_T, 3);
-    multi.write(1.0f);
-    multi.write(2.0f);
-    multi.write(3.0f);
-    x::telem::Frame frame;
-    frame.emplace(1, std::move(multi));
-    bus.publish(frame);
-
-    x::telem::Frame r1;
-    ASSERT_TRUE(sub->try_pop(r1));
-    auto first_alignment = r1.series->at(0).alignment.uint64();
-
-    x::telem::Frame frame2;
-    frame2.emplace(1, x::telem::Series(static_cast<float>(4.0)));
-    bus.publish(frame2);
-
-    x::telem::Frame r2;
-    ASSERT_TRUE(sub->try_pop(r2));
-    EXPECT_GE(r2.series->at(0).alignment.uint64(), first_alignment + 3);
-}
-
-TEST(BusTest, PublishAlignmentUnregisteredChannelLeftAtZero) {
-    Bus bus;
-    auto sub = bus.subscribe({1});
-    auto frame = frame_of(1.0f);
-    bus.publish(frame);
-    x::telem::Frame r;
-    ASSERT_TRUE(sub->try_pop(r));
-    EXPECT_EQ(r.series->at(0).alignment.uint64(), 0);
-}
-
-/// @brief it should give each series the clock of its channel, and zero to a channel
-/// that was not registered.
-TEST(BusTest, PublishStampsTheClockOfEachChannel) {
-    Bus bus;
-    synnax::channel::Channel index;
-    index.key = 1;
-    index.is_index = true;
-    synnax::channel::Channel data;
-    data.key = 2;
-    data.index = 1;
-    bus.register_channels({index, data});
-    auto sub = bus.subscribe({1, 2, 3});
-    x::telem::Frame frame;
-    frame.emplace(1, x::telem::Series(1.0f));
-    frame.emplace(2, x::telem::Series(1.0f));
-    frame.emplace(3, x::telem::Series(1.0f));
-    bus.publish(frame);
-    x::telem::Frame r;
-    ASSERT_TRUE(sub->try_pop(r));
-    EXPECT_EQ(r.series->at(0).clock, 1);
-    EXPECT_EQ(r.series->at(1).clock, 1);
-    EXPECT_EQ(r.series->at(2).clock, 0);
-}
-
-/// @brief it should keep a channel's alignment and take its new clock when the channel
-/// registers again.
-TEST(BusTest, RegisterAgainKeepsAlignmentAndTakesTheNewClock) {
-    Bus bus;
-    synnax::channel::Channel data;
-    data.key = 2;
-    data.index = 1;
-    bus.register_channels({data});
-    auto sub = bus.subscribe({2});
-    x::telem::Frame frame;
-    frame.emplace(2, x::telem::Series(1.0f));
-    bus.publish(frame);
-    data.index = 5;
-    bus.register_channels({data});
-    bus.publish(frame);
-    x::telem::Frame r;
-    ASSERT_TRUE(sub->try_pop(r));
-    EXPECT_EQ(r.series->at(0).clock, 1);
-    ASSERT_TRUE(sub->try_pop(r));
-    EXPECT_EQ(r.series->at(0).alignment.uint64(), 1);
-    EXPECT_EQ(r.series->at(0).clock, 5);
-}
-
 TEST(BusTest, ConcurrentPublishAndSubscribeLifecycle) {
     Bus bus;
-    bus.register_channels(unindexed({1, 2, 3}));
     auto persistent_sub = bus.subscribe({1, 2, 3});
     constexpr int num_publishers = 4;
     constexpr int num_subscribers = 4;
@@ -873,98 +648,6 @@ TEST(BusTest, ConcurrentPublishAndSubscribeLifecycle) {
     while (persistent_sub->try_pop(r))
         received++;
     ASSERT_EQ(received, num_publishers * frames_per_publisher);
-}
-
-TEST(BusTest, AdvanceAlignmentUpdatesCounter) {
-    Bus bus;
-    bus.register_channels(unindexed({1}));
-    auto sub = bus.subscribe({1});
-
-    x::telem::Frame external;
-    auto s = x::telem::Series(static_cast<float>(1.0));
-    s.alignment = x::telem::Alignment(500);
-    external.emplace(1, std::move(s));
-    bus.advance_alignments(external);
-
-    auto frame = frame_of(2.0f);
-    bus.publish(frame);
-
-    x::telem::Frame received;
-    ASSERT_TRUE(sub->try_pop(received));
-    EXPECT_GE(received.series->at(0).alignment.uint64(), 501);
-}
-
-TEST(BusTest, AdvanceAlignmentDoesNotDecrease) {
-    Bus bus;
-    bus.register_channels(unindexed({1}));
-    auto sub = bus.subscribe({1});
-
-    auto multi = x::telem::Series(x::telem::FLOAT32_T, 100);
-    for (int i = 0; i < 100; i++)
-        multi.write(static_cast<float>(i));
-    x::telem::Frame big;
-    big.emplace(1, std::move(multi));
-    bus.publish(big);
-    x::telem::Frame r1;
-    ASSERT_TRUE(sub->try_pop(r1));
-    auto after_publish = r1.series->at(0).alignment.uint64();
-
-    x::telem::Frame external;
-    auto s = x::telem::Series(static_cast<float>(1.0));
-    s.alignment = x::telem::Alignment(5);
-    external.emplace(1, std::move(s));
-    bus.advance_alignments(external);
-
-    x::telem::Frame frame2;
-    frame2.emplace(1, x::telem::Series(static_cast<float>(3.0)));
-    bus.publish(frame2);
-    x::telem::Frame r2;
-    ASSERT_TRUE(sub->try_pop(r2));
-    EXPECT_GE(r2.series->at(0).alignment.uint64(), after_publish + 100);
-}
-
-TEST(BusTest, AdvanceAlignmentSkipsUnregisteredChannels) {
-    Bus bus;
-    bus.register_channels(unindexed({1}));
-
-    x::telem::Frame external;
-    auto s = x::telem::Series(static_cast<float>(1.0));
-    s.alignment = x::telem::Alignment(999);
-    external.emplace(99, std::move(s));
-    bus.advance_alignments(external);
-}
-
-TEST(BusTest, AdvanceAlignmentConcurrentWithPublish) {
-    Bus bus;
-    bus.register_channels(unindexed({1}));
-    auto sub = bus.subscribe({1});
-
-    constexpr int iterations = 200;
-    std::thread advancer([&bus] {
-        for (int i = 0; i < iterations; i++) {
-            x::telem::Frame ext;
-            auto s = x::telem::Series(static_cast<float>(1.0));
-            s.alignment = x::telem::Alignment(static_cast<uint64_t>(i) * 10);
-            ext.emplace(1, std::move(s));
-            bus.advance_alignments(ext);
-        }
-    });
-    std::thread publisher([&bus] {
-        for (int i = 0; i < iterations; i++) {
-            auto frame = frame_of(static_cast<float>(i));
-            bus.publish(frame);
-        }
-    });
-    advancer.join();
-    publisher.join();
-
-    uint64_t prev = 0;
-    x::telem::Frame r;
-    while (sub->try_pop(r)) {
-        auto a = r.series->at(0).alignment.uint64();
-        EXPECT_GE(a, prev) << "alignment decreased: " << a << " < " << prev;
-        prev = a;
-    }
 }
 
 TEST(SubscriptionTest, Empty) {
@@ -1004,25 +687,5 @@ TEST(SubscriptionTest, QueueStaysAtCapacity) {
     while (sub.try_pop(r))
         count++;
     ASSERT_EQ(count, 3);
-}
-/// @brief it should stamp the clock on the part of a frame that a subscriber takes.
-TEST(BusTest, PublishStampsTheClockOnThePartOfAFrameASubscriberTakes) {
-    Bus bus;
-    synnax::channel::Channel index;
-    index.key = 1;
-    index.is_index = true;
-    synnax::channel::Channel data;
-    data.key = 2;
-    data.index = 1;
-    bus.register_channels({index, data});
-    auto sub = bus.subscribe({2});
-    x::telem::Frame frame;
-    frame.emplace(1, x::telem::Series(1.0f));
-    frame.emplace(2, x::telem::Series(1.0f));
-    bus.publish(frame);
-    x::telem::Frame r;
-    ASSERT_TRUE(sub->try_pop(r));
-    ASSERT_EQ(r.size(), 1);
-    EXPECT_EQ(r.series->at(0).clock, 1);
 }
 }

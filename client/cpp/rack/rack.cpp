@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <utility>
+
 #include "google/protobuf/empty.pb.h"
 
 #include "client/cpp/errors/errors.h"
@@ -77,7 +79,7 @@ x::errors::Error Client::create(Rack &rack) const {
     if (res.racks_size() == 0) return errors::unexpected_missing_error("rack");
     rack.key = res.racks().at(0).key();
     rack.tasks = this->tasks.scope_to_rack(rack.key);
-    return err;
+    return x::errors::NIL;
 }
 
 std::pair<Rack, x::errors::Error> Client::create(const std::string &name) const {
@@ -90,15 +92,17 @@ x::errors::Error
 Client::dispatch(const Key key, const std::vector<Action> &actions) const {
     grpc::rack::DispatchRequest req;
     req.set_key(key);
-    for (const auto &action: actions)
-        req.add_actions(to_json(action).dump());
+    for (const auto &action: actions) {
+        auto [encoded, err] = x::json::encode(to_json(action));
+        if (err) return err;
+        req.add_actions(std::move(encoded));
+    }
     return this->rack_dispatch_client->send("/rack/dispatch", req).second;
 }
 
 x::errors::Error Client::del(const Key key) const {
     auto req = grpc::rack::DeleteRequest();
     req.add_keys(key);
-    auto [res, err] = rack_delete_client->send("/rack/delete", req);
-    return err;
+    return rack_delete_client->send("/rack/delete", req).second;
 }
 }

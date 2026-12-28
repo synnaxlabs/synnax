@@ -11,10 +11,8 @@ package cesium_test
 
 import (
 	"bytes"
-	"encoding/binary"
+	"context"
 	"encoding/json"
-	"fmt"
-	"hash/crc32"
 	"io"
 	"maps"
 	"os"
@@ -29,6 +27,7 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
@@ -37,7 +36,6 @@ import (
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
-	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap/zapcore"
 )
 
@@ -109,22 +107,17 @@ var _ = Describe("Options", func() {
 				ctx,
 				"",
 				cesium.WithFS(mem), heldIdentity(mem),
-				cesium.WithPointerLog(),
 				cesium.WithClock(clock),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithPartSize(size),
 				watch,
 			))
 			stop := StartRun(db.Run)
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key:      1,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			})).To(Succeed())
 			Expect(write(ctx, db, telem.SecondTS, telem.UnaryFrame(
 				cesium.ChannelKey(1),
 				telem.NewSeries([]telem.TimeStamp{telem.SecondTS}),
-			))).To(Succeed())
+			), testutil.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT})).
+				To(Succeed())
 			switchTwice(clock, taken)
 			Expect(mem.Exists("0000000000000001.part")).To(Equal(moved))
 			stop()
@@ -142,16 +135,16 @@ var _ = Describe("Options", func() {
 var _ = Describe("Open", func() {
 	for fsName, openFS := range FileSystems {
 		Context("FS: "+fsName, Ordered, func() {
-			var fs fs.FS
+			var disk fs.FS
 			BeforeAll(func() {
 				ShouldNotLeakGoroutines()
-				fs = openFS()
+				disk = openFS()
 			})
 			Describe("Opening db on existing folder", func() {
 				It(
 					"Should not panic when opening a db in a directory with already existing files",
 					func(ctx SpecContext) {
-						s := MustSucceed(fs.Sub("sub"))
+						s := MustSucceed(disk.Sub("sub"))
 						MustSucceed(s.Sub("1234notnumeric"))
 						f := MustSucceed(s.Open("123.txt", os.O_CREATE))
 						Expect(f.Close()).To(Succeed())
@@ -165,7 +158,7 @@ var _ = Describe("Open", func() {
 					"Should skip and report a numeric folder whose metadata cannot be "+
 						"read, delete nothing, and load the rest",
 					func(ctx SpecContext, dir string, emptyMeta bool) {
-						s := MustSucceed(fs.Sub(dir))
+						s := MustSucceed(disk.Sub(dir))
 						key := GenerateChannelKey()
 						Expect(oldlayout.Write(s, oldlayout.Key{
 							Channel: oldlayout.Channel{
@@ -183,10 +176,8 @@ var _ = Describe("Open", func() {
 						}
 						db, errs := openReporting(ctx, s)
 						stop := GoRun(ctx, db.Run)
-						MustSucceed(db.RetrieveChannel(ctx, key))
+						Expect(openOwn(ctx, db, key)).To(Succeed())
 						expectSkipped(ctx, db, 999999, key)
-						Expect(db.RetrieveChannels(ctx, key, 999999)).Error().
-							To(beSkipped())
 						Expect(errs).To(Receive(SatisfyAll(
 							beMarked(cesium.ErrMetaInvalid),
 							MatchError(ContainSubstring("999999")),
@@ -200,10 +191,10 @@ var _ = Describe("Open", func() {
 				)
 
 				It(
-					"Should refuse a create on the key of a skipped directory, and "+
+					"Should refuse a writer on the key of a skipped directory, and "+
 						"remove the directory on a delete of the key",
 					func(ctx SpecContext) {
-						s := MustSucceed(fs.Sub("skipped_delete"))
+						s := MustSucceed(disk.Sub("skipped_delete"))
 						// An old directory whose metadata does not decode.
 						bad := MustSucceed(s.Sub("999999"))
 						f := MustSucceed(bad.Open("meta.json", os.O_CREATE))
@@ -211,69 +202,62 @@ var _ = Describe("Open", func() {
 						db, errs := openReporting(ctx, s)
 						Expect(errs).To(Receive(beMarked(cesium.ErrMetaInvalid)))
 						stop := GoRun(ctx, db.Run)
-						create := func() error {
-							return db.CreateChannel(ctx, cesium.Channel{
-								Key:      999999,
-								IsIndex:  true,
-								DataType: telem.TimestampT,
-							})
-						}
-						Expect(create()).To(SatisfyAll(
-							MatchError(validate.ErrValidation),
-							MatchError(ContainSubstring(
-								"Open skipped a directory with its key",
-							)),
-						))
+						Expect(openOwn(ctx, db, 999999)).To(beSkipped())
 						Expect(db.Delete([]cesium.ChannelKey{999999})).To(Succeed())
 						Eventually(s.Exists).WithArguments("999999").Should(BeFalse())
-						Eventually(create).Should(Succeed())
+						Eventually(openOwn).
+							WithArguments(ctx, db, cesium.ChannelKey(999999)).
+							Should(Succeed())
 						Expect(stop()).To(Succeed())
 						Expect(db.Close(ctx)).To(Succeed())
 					},
 				)
 
-				It(
-					"Should skip and report a channel with data whose channel file "+
-						"fails its check on the pointer log, and keep its files",
-					func(ctx SpecContext) {
-						s := MustSucceed(fs.Sub("skipped_log"))
-						db := openDBOnFS(ctx, s, cesium.WithPointerLog())
-						stop := GoRun(ctx, db.Run)
-						key, clock := GenerateChannelKey(), GenerateChannelKey()
-						for _, k := range []cesium.ChannelKey{key, clock} {
-							Expect(db.CreateChannel(ctx, cesium.Channel{
-								Key:      k,
-								IsIndex:  true,
-								DataType: telem.TimestampT,
-							})).To(Succeed())
-						}
-						Expect(writeSeries(
-							ctx,
-							db,
-							key,
-							10*telem.SecondTS,
-							telem.NewSeriesSecondsTSV(10, 11),
-						)).To(Succeed())
-						Expect(stop()).To(Succeed())
-						Expect(db.Close(ctx)).To(Succeed())
-						name := damageChannelFile(s, key)
-						db, errs := openReporting(ctx, s, cesium.WithPointerLog())
-						Expect(errs).To(Receive(beMarked(cesium.ErrMetaInvalid)))
-						Expect(errs).ToNot(Receive())
-						stop = GoRun(ctx, db.Run)
-						expectSkipped(ctx, db, key, clock)
-						Expect(stop()).To(Succeed())
-						Expect(db.Close(ctx)).To(Succeed())
-						Expect(s.Exists(name)).To(BeTrue())
-					},
-				)
-
-				It(
-					"Should skip and report a channel whose metadata names a data "+
-						"channel as its index, delete nothing, and load the rest",
-					func(ctx SpecContext) {
-						s := MustSucceed(fs.Sub("data_index"))
+				// change breaks the metadata of a root of two channels, and returns
+				// the keys that load and those that Open skips. The spec checks no key
+				// that is in neither.
+				DescribeTable(
+					"Should skip and report each channel whose metadata does not fit, load "+
+						"the rest, and delete nothing",
+					func(
+						ctx SpecContext,
+						change func(s fs.FS, idx, data cesium.ChannelKey) (
+							loaded, skipped []cesium.ChannelKey,
+						),
+					) {
+						s := MustSucceed(disk.Sub(
+							"skipped_" + strconv.Itoa(int(GenerateChannelKey())),
+						))
 						idx, data := writeOldIndexed(s)
+						loaded, skipped := change(s, idx, data)
+						db, errs := openReporting(ctx, s)
+						reports := make([]error, len(skipped))
+						expected := make([]types.GomegaMatcher, len(skipped))
+						for i, key := range skipped {
+							Expect(openOwn(ctx, db, key)).To(beSkipped())
+							Expect(errs).To(Receive(&reports[i]))
+							expected[i] = SatisfyAll(
+								beMarked(cesium.ErrMetaInvalid),
+								MatchError(
+									ContainSubstring("channel <%d>: skipped", key),
+								),
+							)
+						}
+						Expect(reports).To(ConsistOf(expected))
+						stop := StartRun(db.Run)
+						for _, key := range loaded {
+							Expect(openOwn(ctx, db, key)).To(Succeed())
+						}
+						Expect(errs).ToNot(Receive())
+						stop()
+						Expect(db.Close(ctx)).To(Succeed())
+						for _, key := range skipped {
+							Expect(s.Exists(strconv.Itoa(int(key)))).To(BeTrue())
+						}
+					},
+					Entry("a channel whose index is a data channel", func(
+						s fs.FS, idx, data cesium.ChannelKey,
+					) (loaded, skipped []cesium.ChannelKey) {
 						next := GenerateChannelKey()
 						Expect(oldlayout.Write(s, oldlayout.Key{
 							Channel: oldlayout.Channel{
@@ -284,181 +268,62 @@ var _ = Describe("Open", func() {
 							},
 						})).To(Succeed())
 						setMeta(s, next, map[string]any{"index": data})
-						db, errs := openReporting(ctx, s)
-						MustSucceed(db.RetrieveChannel(ctx, idx))
-						MustSucceed(db.RetrieveChannel(ctx, data))
-						Expect(db.RetrieveChannel(ctx, next)).Error().
-							To(beSkipped())
-						Expect(errs).To(Receive(SatisfyAll(
-							beMarked(cesium.ErrMetaInvalid),
-							MatchError(ContainSubstring(fmt.Sprintf(
-								"channel <%d>: skipped",
-								next,
-							))),
-						)))
-						Expect(errs).ToNot(Receive())
-						Expect(db.Close(ctx)).To(Succeed())
-						Expect(s.Exists(strconv.Itoa(int(next)))).To(BeTrue())
-					},
-				)
-
-				It(
-					"Should skip and report a data channel whose index is skipped, "+
-						"and delete nothing",
-					func(ctx SpecContext) {
-						s := MustSucceed(fs.Sub("skipped_index"))
-						idx, data := writeOldIndexed(s)
-						idxDir := MustSucceed(s.Sub(strconv.Itoa(int(idx))))
-						Expect(idxDir.Remove("meta.json")).To(Succeed())
-						db, errs := openReporting(ctx, s)
-						for _, key := range []cesium.ChannelKey{idx, data} {
-							Expect(db.RetrieveChannel(ctx, key)).Error().
-								To(beSkipped())
-						}
-						var first, second error
-						Expect(errs).To(Receive(&first))
-						Expect(errs).To(Receive(&second))
-						Expect(errs).ToNot(Receive())
-						Expect([]error{first, second}).To(ConsistOf(
-							SatisfyAll(
-								beMarked(cesium.ErrMetaInvalid),
-								MatchError(ContainSubstring(fmt.Sprintf(
-									"channel <%d>: skipped",
-									idx,
-								))),
-							),
-							SatisfyAll(
-								beMarked(cesium.ErrMetaInvalid),
-								MatchError(ContainSubstring(fmt.Sprintf(
-									"channel <%d>: skipped",
-									data,
-								))),
-							),
-						))
-						Expect(db.Close(ctx)).To(Succeed())
-						for _, key := range []cesium.ChannelKey{idx, data} {
-							Expect(s.Exists(strconv.Itoa(int(key)))).To(BeTrue())
-						}
-					},
-				)
-
-				It(
-					"Should skip and report a data channel whose metadata names it as "+
-						"its own index",
-					func(ctx SpecContext) {
-						s := MustSucceed(fs.Sub("self_index"))
-						idx, data := writeOldIndexed(s)
+						return []cesium.ChannelKey{idx, data}, []cesium.ChannelKey{next}
+					}),
+					Entry("a data channel whose index is skipped", func(
+						s fs.FS, idx, data cesium.ChannelKey,
+					) (loaded, skipped []cesium.ChannelKey) {
+						dir := MustSucceed(s.Sub(strconv.Itoa(int(idx))))
+						Expect(dir.Remove("meta.json")).To(Succeed())
+						return nil, []cesium.ChannelKey{idx, data}
+					}),
+					Entry("a data channel that is its own index", func(
+						s fs.FS, idx, data cesium.ChannelKey,
+					) (loaded, skipped []cesium.ChannelKey) {
 						setMeta(s, data, map[string]any{"index": data})
-						db, errs := openReporting(ctx, s)
-						MustSucceed(db.RetrieveChannel(ctx, idx))
-						Expect(db.RetrieveChannel(ctx, data)).Error().
-							To(beSkipped())
-						Expect(errs).To(Receive(SatisfyAll(
-							beMarked(cesium.ErrMetaInvalid),
-							MatchError(ContainSubstring(fmt.Sprintf(
-								"channel <%d>: skipped",
-								data,
-							))),
-						)))
-						Expect(errs).ToNot(Receive())
-						Expect(db.Close(ctx)).To(Succeed())
-						Expect(s.Exists(strconv.Itoa(int(data)))).To(BeTrue())
-					},
-				)
-
-				It(
-					"Should skip and report a channel directory whose metadata names "+
-						"another channel, and delete nothing",
-					func(ctx SpecContext) {
-						s := MustSucceed(fs.Sub("other_meta"))
-						idx, data := writeOldIndexed(s)
+						return []cesium.ChannelKey{idx}, []cesium.ChannelKey{data}
+					}),
+					Entry("an index whose directory names its data channel", func(
+						s fs.FS, idx, data cesium.ChannelKey,
+					) (loaded, skipped []cesium.ChannelKey) {
 						setMeta(s, idx, map[string]any{
 							"key":       data,
 							"is_index":  false,
 							"index":     idx,
 							"data_type": telem.Int64T,
 						})
-						db, errs := openReporting(ctx, s)
-						for _, key := range []cesium.ChannelKey{idx, data} {
-							Expect(db.RetrieveChannel(ctx, key)).Error().
-								To(beSkipped())
-						}
-						var first, second error
-						Expect(errs).To(Receive(&first))
-						Expect(errs).To(Receive(&second))
-						Expect(errs).ToNot(Receive())
-						skipped := func(key cesium.ChannelKey) types.GomegaMatcher {
-							return SatisfyAll(
-								beMarked(cesium.ErrMetaInvalid),
-								MatchError(ContainSubstring(fmt.Sprintf(
-									"channel <%d>: skipped",
-									key,
-								))),
-							)
-						}
-						Expect([]error{first, second}).To(ConsistOf(
-							skipped(idx),
-							skipped(data),
-						))
-						Expect(db.Close(ctx)).To(Succeed())
-						for _, key := range []cesium.ChannelKey{idx, data} {
-							Expect(s.Exists(strconv.Itoa(int(key)))).To(BeTrue())
-						}
-					},
-				)
-
-				It(
-					"Should skip and report a data channel whose index directory "+
-						"holds a virtual channel",
-					func(ctx SpecContext) {
-						s := MustSucceed(fs.Sub("virtual_index"))
-						idx, data := writeOldIndexed(s)
+						return nil, []cesium.ChannelKey{idx, data}
+					}),
+					Entry("a data channel whose index is virtual", func(
+						s fs.FS, idx, data cesium.ChannelKey,
+					) (loaded, skipped []cesium.ChannelKey) {
 						setMeta(s, idx, map[string]any{
 							"virtual":   true,
 							"is_index":  false,
 							"index":     0,
 							"data_type": telem.Int64T,
 						})
-						db, errs := openReporting(ctx, s)
-						Expect(db.RetrieveChannel(ctx, data)).Error().
-							To(beSkipped())
-						Expect(errs).To(Receive(SatisfyAll(
-							beMarked(cesium.ErrMetaInvalid),
-							MatchError(ContainSubstring(fmt.Sprintf(
-								"channel <%d>: skipped",
-								data,
-							))),
-						)))
-						Expect(errs).ToNot(Receive())
-						Expect(db.Close(ctx)).To(Succeed())
-						Expect(s.Exists(strconv.Itoa(int(data)))).To(BeTrue())
-					},
+						return nil, []cesium.ChannelKey{data}
+					}),
 				)
 
 				It(
 					"Should not error when db gets created with proper numeric folders",
 					func(ctx SpecContext) {
-						s := MustSucceed(fs.Sub("sub0"))
+						s := MustSucceed(disk.Sub("sub0"))
 						db := openDBOnFS(ctx, s)
 						key := GenerateChannelKey()
+						Expect(db.Close(ctx)).To(Succeed())
 
-						Expect(db.CreateChannel(ctx, cesium.Channel{
+						db = mustOpenDBOnFS(ctx, s)
+						Expect(write(ctx, db, 1*telem.SecondTS, telem.MultiFrame(
+							[]cesium.ChannelKey{key},
+							[]telem.Series{telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5)},
+						), testutil.Channel{
 							Key:      key,
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						})).To(Succeed())
-						Expect(db.Close(ctx)).To(Succeed())
-
-						db = mustOpenDBOnFS(ctx, s)
-						ch := MustSucceed(db.RetrieveChannel(ctx, key))
-
-						Expect(ch.Key).To(Equal(key))
-						Expect(ch.IsIndex).To(BeTrue())
-
-						Expect(write(ctx, db, 1*telem.SecondTS, telem.MultiFrame(
-							[]cesium.ChannelKey{key},
-							[]telem.Series{telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5)},
-						))).To(Succeed())
 
 						f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key))
 						Expect(
@@ -470,30 +335,21 @@ var _ = Describe("Open", func() {
 				It(
 					"Should not error when db is opened on existing directory",
 					func(ctx SpecContext) {
-						s := MustSucceed(fs.Sub("sub3"))
+						s := MustSucceed(disk.Sub("sub3"))
 						db := openDBOnFS(ctx, s)
 						stop := StartRun(db.Run)
 						indexKey := GenerateChannelKey()
 						key := GenerateChannelKey()
 
-						By("Opening two channels")
-						Expect(db.CreateChannel(ctx, cesium.Channel{
-							Key:      indexKey,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						})).To(Succeed())
-						Expect(db.CreateChannel(ctx, cesium.Channel{
-							Key:      key,
-							Index:    indexKey,
-							DataType: telem.Int64T,
-						})).To(Succeed())
+						chs := withIndex(indexKey, key, telem.Int64T)
+						By("Writing two channels")
 						Expect(write(ctx, db, 1*telem.SecondTS, telem.MultiFrame(
 							[]cesium.ChannelKey{indexKey, key},
 							[]telem.Series{
 								telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
 								telem.NewSeriesV[int64](1, 2, 3, 4, 5),
 							},
-						))).To(Succeed())
+						), chs...)).To(Succeed())
 
 						By("Closing the db")
 						stop()
@@ -501,17 +357,6 @@ var _ = Describe("Open", func() {
 
 						By("Reopening the db on the file system with existing data")
 						db = mustOpenDBOnFS(ctx, s)
-						ch := MustSucceed(db.RetrieveChannel(ctx, key))
-						Expect(ch).ToNot(BeNil())
-						Expect(ch.Key).To(Equal(key))
-						Expect(ch.Index).To(Equal(indexKey))
-						Expect(ch.DataType).To(Equal(telem.Int64T))
-
-						ch = MustSucceed(db.RetrieveChannel(ctx, indexKey))
-						Expect(ch).ToNot(BeNil())
-						Expect(ch.Key).To(Equal(indexKey))
-						Expect(ch.IsIndex).To(BeTrue())
-						Expect(ch.DataType).To(Equal(telem.TimestampT))
 
 						By("Asserting that writes to the db still occurs normally")
 						Expect(write(ctx, db, 11*telem.SecondTS, telem.MultiFrame(
@@ -520,7 +365,7 @@ var _ = Describe("Open", func() {
 								telem.NewSeriesV[int64](11, 12, 13, 14, 15),
 								telem.NewSeriesSecondsTSV(11, 12, 13, 14, 15),
 							},
-						))).To(Succeed())
+						), chs...)).To(Succeed())
 
 						f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key))
 						Expect(
@@ -610,8 +455,7 @@ var _ = Describe("Open with channels that a restore set aside", func() {
 			cesium.WithFS(fsys), heldIdentity(fsys),
 			cesium.WithInstrumentation(ins),
 		))
-		Expect(db.RetrieveChannel(ctx, key)).Error().
-			To(MatchError(cesium.ErrChannelNotFound))
+		Expect(db.Keys()).ToNot(ContainElement(HaveField("Key", key)))
 		Expect(logs.All()).To(BeEmpty())
 		for _, dir := range aside {
 			Expect(fsys.Exists(path.Join(dir, channelKeyToPath(key)))).To(BeTrue())
@@ -626,10 +470,12 @@ var _ = Describe("Open after a bad read", func() {
 			idx, data := writeOldIndexed(disk)
 			bad := &badMetaRead{dir: strconv.Itoa(int(idx)), bytes: []byte("{")}
 			db, errs := openReporting(ctx, bad.wrap(disk))
+			stop := StartRun(db.Run)
 			Expect(bad.done.Load()).To(BeTrue())
-			Expect(db.RetrieveChannel(ctx, idx)).To(HaveField("IsIndex", BeTrue()))
-			MustSucceed(db.RetrieveChannel(ctx, data))
+			Expect(openOwn(ctx, db, idx)).To(Succeed())
+			Expect(openOwn(ctx, db, data)).To(Succeed())
 			Expect(errs).ToNot(Receive())
+			stop()
 			Expect(db.Close(ctx)).To(Succeed())
 		})
 
@@ -640,13 +486,12 @@ var _ = Describe("Open after a bad read", func() {
 		other := MustSucceed(fs.ReadFile(disk, strconv.Itoa(int(data))+"/meta.json"))
 		bad := &badMetaRead{dir: strconv.Itoa(int(idx)), bytes: other}
 		db, errs := openReporting(ctx, bad.wrap(disk))
+		stop := StartRun(db.Run)
 		Expect(bad.done.Load()).To(BeTrue())
-		Expect(db.RetrieveChannel(ctx, idx)).To(SatisfyAll(
-			HaveField("Key", idx),
-			HaveField("IsIndex", BeTrue()),
-		))
-		Expect(db.RetrieveChannel(ctx, data)).To(HaveField("Index", idx))
+		Expect(openOwn(ctx, db, idx)).To(Succeed())
+		Expect(openOwn(ctx, db, data)).To(Succeed())
 		Expect(errs).ToNot(Receive())
+		stop()
 		Expect(db.Close(ctx)).To(Succeed())
 	})
 })
@@ -707,18 +552,9 @@ var _ = Describe("Open with a skipped channel that names a deleted index", func(
 // batch that holds a live delete of each of keys.
 func writeOldDeletes(disk fs.FS, keys ...cesium.ChannelKey) {
 	GinkgoHelper()
-	// A batch is the count of its records, a CRC32C of its offset and its records,
-	// then the records. A record is a key and zero flags.
-	var records []byte
-	for _, key := range keys {
-		records = binary.LittleEndian.AppendUint32(records, key)
-		records = binary.LittleEndian.AppendUint32(records, 0)
-	}
-	table := crc32.MakeTable(crc32.Castagnoli)
-	sum := crc32.Update(0, table, binary.LittleEndian.AppendUint64(nil, 0))
-	b := binary.LittleEndian.AppendUint32(nil, uint32(len(keys)))
-	b = binary.LittleEndian.AppendUint32(b, crc32.Update(sum, table, records))
-	Expect(fs.WriteFile(disk, "delete-intents", append(b, records...))).To(Succeed())
+	Expect(
+		fs.WriteFile(disk, "delete-intents", oldIntentBatch(0, keys...)),
+	).To(Succeed())
 }
 
 // badMetaRead serves bytes in place of the first read of the metadata file in the
@@ -836,28 +672,16 @@ func setMeta(s fs.FS, key cesium.ChannelKey, fields map[string]any) {
 	Expect(w.Close()).To(Succeed())
 }
 
-// damageChannelFile makes the channel file of key in s, on the pointer log layout, fail
-// its check, and returns the name of the file.
-func damageChannelFile(s fs.FS, key cesium.ChannelKey) string {
-	GinkgoHelper()
-	name := channelKeyToPath(key) + "/channel"
-	f := MustSucceed(s.Open(name, os.O_RDWR))
-	MustSucceed(f.WriteAt([]byte{0xFF}, 8))
-	Expect(f.Close()).To(Succeed())
-	return name
-}
-
-// openReporting opens a DB on s with opts and an error handler that sends each error to
-// the returned channel.
-func openReporting(
-	ctx SpecContext,
-	s fs.FS,
-	opts ...cesium.Option,
-) (*cesium.DB, <-chan error) {
+// openReporting opens a DB on s with an error handler that sends each error to the
+// returned channel.
+func openReporting(ctx SpecContext, s fs.FS) (*cesium.DB, <-chan error) {
 	GinkgoHelper()
 	errs := make(chan error, 4)
-	opts = append(opts, cesium.WithErrorHandler(func(err error) { errs <- err }))
-	return openDBOnFS(ctx, s, opts...), errs
+	return openDBOnFS(
+		ctx,
+		s,
+		cesium.WithErrorHandler(func(err error) { errs <- err }),
+	), errs
 }
 
 // beSkipped matches the error of a call that names a key whose directory Open skipped.
@@ -868,13 +692,27 @@ func beSkipped() types.GomegaMatcher {
 	)
 }
 
+// openOwn opens a writer of key on key as its own clock, closes it, and returns the
+// first error.
+func openOwn(ctx context.Context, db *cesium.DB, key cesium.ChannelKey) error {
+	w, err := db.OpenWriter(ctx, cesium.WriterConfig{
+		Start:    10 * telem.SecondTS,
+		Clock:    key,
+		Channels: []cesium.ChannelKey{key},
+		Types:    map[cesium.ChannelKey]telem.DataType{key: telem.TimestampT},
+	})
+	if err != nil {
+		return err
+	}
+	return w.Close(ctx)
+}
+
 // expectSkipped expects each call that names key, whose directory Open skipped, to fail
 // with ErrMetaInvalid. The writes name key as the clock, and as a channel of clock,
 // which is an index of db.
 func expectSkipped(ctx SpecContext, db *cesium.DB, key, clock cesium.ChannelKey) {
 	GinkgoHelper()
 	keys := []cesium.ChannelKey{key}
-	Expect(db.RetrieveChannel(ctx, key)).Error().To(beSkipped())
 	Expect(db.Read(ctx, telem.TimeRangeMax, key)).Error().To(beSkipped())
 	Expect(db.OpenIterator(cesium.IteratorConfig{
 		Bounds:   telem.TimeRangeMax,
@@ -885,14 +723,13 @@ func expectSkipped(ctx SpecContext, db *cesium.DB, key, clock cesium.ChannelKey)
 			Start:    10 * telem.SecondTS,
 			Clock:    c,
 			Channels: keys,
+			Types: map[cesium.ChannelKey]telem.DataType{
+				key:   telem.TimestampT,
+				clock: telem.TimestampT,
+			},
 		})).Error().To(beSkipped())
 	}
 	Expect(db.DeleteTimeRange(ctx, keys, nil, telem.TimeRangeMax)).To(beSkipped())
-	Expect(db.CreateChannel(ctx, cesium.Channel{
-		Key:      GenerateChannelKey(),
-		Index:    key,
-		DataType: telem.Float64T,
-	})).To(beSkipped())
 }
 
 // failExists is an FS whose Exists fails on one path.

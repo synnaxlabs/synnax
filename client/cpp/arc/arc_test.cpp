@@ -272,16 +272,12 @@ TEST(TestArc, testProgramField) {
 TEST(TestArc, testRetrieveWithCompile) {
     const auto client = new_test_client();
 
-    auto ox_pt_1 = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("ox_pt_1"),
+    auto ox_pt_1 = create_virtual_channel(client, x::telem::FLOAT32_T, "ox_pt_1");
+    auto ox_pt_doubled = create_virtual_channel(
+        client,
         x::telem::FLOAT32_T,
-        true
-    ));
-    auto ox_pt_doubled = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("ox_pt_doubled"),
-        x::telem::FLOAT32_T,
-        true
-    ));
+        "ox_pt_doubled"
+    );
 
     Arc arc = AutomationArc{{.name = random_arc_name("compile_test")}};
     std::string calc_arc_text = R"(
@@ -395,10 +391,11 @@ true => main()
 /// return every channel the Core read to compile them.
 TEST(TestArc, testCalculations) {
     const auto client = new_test_client();
-    const auto base_ch = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("calcs_base"),
-        x::telem::INT64_T
-    ));
+    const auto base_ch = create_virtual_channel(
+        client,
+        x::telem::INT64_T,
+        "calcs_base"
+    );
     const auto inner = ASSERT_NIL_P(create_calculated_channel(
         client,
         make_unique_channel_name("calcs_inner"),

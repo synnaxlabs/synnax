@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xerrors "github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -34,20 +35,20 @@ var _ = Describe("History handlers that call the DB", func() {
 		db = mustOpenDBOnFS(ctx, xfs.NewMem())
 		key, other = GenerateChannelKey(), GenerateChannelKey()
 		for _, k := range []cesium.ChannelKey{key, other} {
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: k, IsIndex: true, DataType: telem.TimestampT,
-			})).To(Succeed())
+			ch := testutil.Channel{Key: k, IsIndex: true, DataType: telem.TimestampT}
 			Expect(writeSeries(
 				ctx, db,
 				k,
 				10*telem.SecondTS,
 				telem.NewSeriesSecondsTSV(10, 11),
+				ch,
 			)).To(Succeed())
 			Expect(writeSeries(
 				ctx, db,
 				k,
 				0,
 				telem.NewSeriesSecondsTSV(0, 1),
+				ch,
 			)).To(Succeed())
 		}
 	})
@@ -63,15 +64,9 @@ var _ = Describe("History handlers that call the DB", func() {
 			_, err := db.Read(ctx, c.TimeRange, c.Key)
 			return err
 		},
-		"a create of a channel on the changed index": func(
-			ctx context.Context,
-			c cesium.HistoryChange,
-		) error {
-			return db.CreateChannel(ctx, cesium.Channel{
-				Key:      GenerateChannelKey(),
-				Index:    c.Key,
-				DataType: telem.Float32T,
-			})
+		"a list of the stored keys": func(context.Context, cesium.HistoryChange) error {
+			_, err := db.Keys()
+			return err
 		},
 		"a delete of the changed channel's data before the change": func(
 			ctx context.Context,
@@ -93,12 +88,14 @@ var _ = Describe("History handlers that call the DB", func() {
 				key,
 				2*telem.SecondTS,
 				telem.NewSeriesSecondsTSV(2, 3),
+				testutil.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT},
 			)
 		},
 		"a backfill commit that persists the index": func(ctx context.Context) error {
 			w, err := db.OpenWriter(ctx, cesium.WriterConfig{
 				Start:    2 * telem.SecondTS,
 				Channels: []cesium.ChannelKey{key},
+				Types:    map[cesium.ChannelKey]telem.DataType{key: telem.TimestampT},
 				Clock:    key,
 			})
 			if err != nil {

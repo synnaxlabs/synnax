@@ -11,9 +11,9 @@ import "@/button/Button.css";
 
 import { color, record, text, TimeSpan } from "@synnaxlabs/x";
 import {
-  type KeyboardEvent as ReactKeyboardEvent,
+  type KeyboardEvent,
   type KeyboardEventHandler,
-  type MouseEvent as ReactMouseEvent,
+  type MouseEvent,
   type ReactElement,
   useRef,
 } from "react";
@@ -159,13 +159,13 @@ export const Button = <E extends ElementType = "button">(
     onClick,
     onMouseDown,
     onClickDelay: TimeSpan.fromMilliseconds(onClickDelay),
-    disabled: isDisabled || preview === true,
+    disabled: isDisabled || preventClick,
   });
 
   const tabIndex =
     disabled || (preventClick && tabIndexProp == null) ? -1 : tabIndexProp;
 
-  const handleClick = (e: ReactMouseEvent<HTMLElement>) => {
+  const handleClick = (e: MouseEvent<HTMLElement>) => {
     if (!propagateClick) e.stopPropagation();
     if (isDisabled || preview === true || preventClick) return;
     hold.onClick(e);
@@ -178,7 +178,7 @@ export const Button = <E extends ElementType = "button">(
   const resolvedEl = Text.parseElement(levelProp, el, defaultEl, textVariant, href);
   const ownsActivation =
     (resolvedEl === "div" || resolvedEl === "label") && tabIndex != null;
-  const handleKeyDown = (e: ReactKeyboardEvent<HTMLElement>) => {
+  const handleKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     onKeyDown?.(e);
     hold.onKeyDown(e);
     if (!ownsActivation || e.defaultPrevented) return;
@@ -189,12 +189,12 @@ export const Button = <E extends ElementType = "button">(
     e.currentTarget.click();
   };
 
-  const handleKeyUp = (e: ReactKeyboardEvent<HTMLElement>) => {
+  const handleKeyUp = (e: KeyboardEvent<HTMLElement>) => {
     onKeyUp?.(e);
     hold.onKeyUp(e);
   };
 
-  const handleMouseDown = (e: ReactMouseEvent<HTMLElement>) => {
+  const handleMouseDown = (e: MouseEvent<HTMLElement>) => {
     // Preventing default on mousedown cancels a native dragstart, so skip it for
     // draggable buttons (e.g. roving-tabindex tabs that are also drag sources). The
     // cancelled default also moves focus, so skip it when a focusable descendant owns

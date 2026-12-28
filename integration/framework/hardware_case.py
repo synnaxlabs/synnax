@@ -42,11 +42,13 @@ def _rack_records(client: sy.Synnax) -> list[_RackRecords]:
         client.http.servers,
         client.kafka.clusters,
         client.labjack.devices,
+        client.logix.controllers,
         client.modbus.servers,
         client.mqtt.brokers,
         client.ni.chassis,
         client.ni.devices,
         client.opcua.servers,
+        client.rtsp.cameras,
         client.serial.ports,
         client.sift.environments,
         client.tcp.servers,
@@ -101,7 +103,10 @@ class HardwareCase(TestCase):
     def create_test_line_icd(self, name: str, message: sy.icd.Message) -> sy.ICD:
         """Create an ICD of message in delimited lines, which teardown deletes."""
         ic = self.client.icds.create(
-            sy.icd.ICD(name=name, messages=[message], framing=sy.icd.DelimitedFraming())
+            sy.icd.ICD(
+                name=name, messages=[message], framing=sy.icd.DelimitedFraming()
+            ),
+            rename_if_taken=True,
         )
         self.track_test_icds([ic])
         return ic

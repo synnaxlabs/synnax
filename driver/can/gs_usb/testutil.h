@@ -103,6 +103,8 @@ struct Adapter {
     /// starts, as a node sends the frames that no node acknowledged before.
     std::vector<Bytes> backlog;
 
+    /// @brief starved makes each transfer say that the host had no read left.
+    bool starved = false;
     /// @brief queue is the transfers that the host did not read yet.
     std::deque<Bytes> queue;
     /// @brief written is the transfers that the Driver sent.
@@ -292,7 +294,7 @@ class FakeHost final : public Host {
             return {answer.size(), x::errors::NIL};
         }
 
-        std::pair<std::size_t, x::errors::Error>
+        std::pair<Read, x::errors::Error>
         read(std::span<std::uint8_t> out, const x::telem::TimeSpan timeout) override {
             std::unique_lock lock(this->host.mu);
             auto &a = *this->adapter;
@@ -300,13 +302,16 @@ class FakeHost final : public Host {
                 return !a.queue.empty() || !a.plugged || a.error;
             });
             if (a.queue.empty()) {
-                if (!a.plugged) return {0, gone()};
-                return {0, a.error};
+                if (!a.plugged) return {{}, gone()};
+                return {{}, a.error};
             }
             const auto transfer = std::move(a.queue.front());
             a.queue.pop_front();
             std::ranges::copy(transfer, out.begin());
-            return {transfer.size(), x::errors::NIL};
+            return {
+                {.size = transfer.size(), .starved = a.starved},
+                x::errors::NIL,
+            };
         }
 
         x::errors::Error write(

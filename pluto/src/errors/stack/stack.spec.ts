@@ -243,7 +243,7 @@ describe("stack.resolve", () => {
     );
     const error = new Error("boom");
     error.stack = `Error: boom\n    at yte (${url}:1:11)`;
-    // An unparseable component stack fails its leg while the error leg resolves.
+    // An unparsable component stack fails its leg while the error leg resolves.
     const result = await stack.resolve(error, "");
     expect(result.stack).toBe("  at decode (client/ts/src/channel/payload.ts:42:9)");
     expect(result.componentStack).toBe("");

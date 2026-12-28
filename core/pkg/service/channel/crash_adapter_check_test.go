@@ -20,68 +20,23 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
-	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// storageKey returns the Cesium key of the channel with the local key.
-func storageKey(local distchannel.LocalKey) cesium.ChannelKey {
-	return cesium.ChannelKey(distchannel.NewKey(1, local))
-}
-
 // dataKey and scratchKey return the Cesium keys of d<k> and s<k>. The clock takes the
-// local key 1, and each commit creates d<k> and then s<k>.
+// first key, and each commit creates d<k> and then s<k>.
 func dataKey(k int) cesium.ChannelKey {
-	return storageKey(distchannel.LocalKey(2 * k))
+	return nthKey(2 * k)
 }
 
 func scratchKey(k int) cesium.ChannelKey {
-	return storageKey(distchannel.LocalKey(2*k + 1))
-}
-
-// createPair creates the channels d<id> and s<id>, as Commit does.
-func createPair(
-	ctx context.Context,
-	e *crashEngine,
-	id uint64,
-) (channel.Channel, channel.Channel) {
-	GinkgoHelper()
-	name := strconv.FormatUint(id, 10)
-	data, scratch := e.samples("d"+name), e.samples("s"+name)
-	Expect(e.create(ctx, &data)).To(Succeed())
-	Expect(e.create(ctx, &scratch)).To(Succeed())
-	return data, scratch
-}
-
-// writePair writes payload to the clock, data, and scratch, as Commit does.
-func writePair(
-	ctx context.Context,
-	e *crashEngine,
-	id uint64,
-	data, scratch channel.Channel,
-	payload []byte,
-) error {
-	clock := cesium.ChannelKey(e.clock.Key())
-	start := telem.TimeStamp(id) * telem.SecondTS
-	return commitFrame(ctx, e.cesium, clock, start, telem.MultiFrame(
-		[]cesium.ChannelKey{
-			clock,
-			cesium.ChannelKey(data.Key()),
-			cesium.ChannelKey(scratch.Key()),
-		},
-		[]telem.Series{
-			stamps(id, len(payload)),
-			telem.NewSeries(payload),
-			telem.NewSeries(payload),
-		},
-	))
+	return nthKey(2*k + 1)
 }
 
 // violations returns each violation of result as "rule: detail", once.
@@ -275,8 +230,12 @@ var _ = Describe("Crash adapter check", func() {
 			var first *crash.Violation
 			Expect(errors.As(err, &first)).To(BeTrue(), "no violation: %v", err)
 			Expect(lost).To(BeNumerically(">", 0))
+			// The read of the lost channel fails on its missing segment file.
 			Expect(violations(result)).To(
-				ContainElement(ContainSubstring("commit")),
+				ContainElement(SatisfyAll(
+					ContainSubstring("R4: the engine did not recover"),
+					ContainSubstring("is missing"),
+				)),
 				"%d recoveries lost a written-back commit",
 				lost,
 			)
@@ -311,11 +270,8 @@ var _ = Describe("Crash adapter check", func() {
 		},
 	)
 
-	// The violations stay when the record delete comes first: a crash between the
-	// durable Cesium create and the record commit keeps a Cesium channel with no
-	// record.
-	// A crash between the two deletes keeps the Cesium channel instead of losing the
-	// samples of d<k>.
+	// When the record delete comes first, a crash between the two deletes keeps the
+	// Cesium data of s<k> with no record, instead of losing the samples of d<k>.
 	DescribeTable("Should find the violations of a delete whose record goes first",
 		func(ctx SpecContext, dirsDurable bool, want []string) {
 			result, err := crash.Run(ctx, crash.Config{
@@ -335,11 +291,7 @@ var _ = Describe("Crash adapter check", func() {
 			Expect(errors.As(err, &first)).To(BeTrue(), "no violation: %v", err)
 			Expect(violations(result)).To(ConsistOf(want))
 		},
-		Entry("plain", false, orphans(1, 2, 3, 4, 5, 6, 7, 8, 9)),
-		Entry(
-			"with durable Cesium directories",
-			true,
-			orphans(1, 2, 3, 4, 5, 6, 7, 8, 9),
-		),
+		Entry("plain", false, orphans(3, 5, 7, 9)),
+		Entry("with durable Cesium directories", true, orphans(3, 5, 7, 9)),
 	)
 })

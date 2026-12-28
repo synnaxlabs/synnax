@@ -180,6 +180,17 @@ func outputGroups(prog arc.Program, channelDigests []channels.Digest) []channels
 	return channels.NewGroups(channelDigests, outputs, prog.TimeGroups)
 }
 
+// statelessHosts returns the hosts that need neither the runtime nor a program state.
+func statelessHosts() node.CompoundFactory {
+	return node.CompoundFactory{
+		selector.NewHost(),
+		constant.NewHost(),
+		variable.NewHost(),
+		stlop.NewHost(),
+		stable.NewHost(),
+	}
+}
+
 // newGroupsHarness runs prog with the outputs in groups.
 func newGroupsHarness(
 	ctx context.Context,
@@ -195,7 +206,13 @@ func newGroupsHarness(
 	authorityState := &control.ProgramState{}
 	wasmRT := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler())
 
-	timeMod := MustSucceed(time.NewHost(ctx, wasmRT, stringsState, discardReport))
+	timeMod := MustSucceed(time.NewHost(
+		ctx,
+		wasmRT,
+		stringsState,
+		channelState,
+		discardReport,
+	))
 	channelMod := MustSucceed(channels.NewHost(ctx, wasmRT, channelState, stringsState))
 	statefulMod := MustSucceed(stateful.NewHost(ctx, wasmRT, seriesState, stringsState))
 	MustSucceed(series.NewHost(ctx, wasmRT, seriesState))
@@ -203,18 +220,10 @@ func newGroupsHarness(
 	mathMod := MustSucceed(stlmath.NewHost(ctx, wasmRT))
 	errorsMod := MustSucceed(stlerrors.NewHost(ctx, wasmRT, nil))
 
-	factory := node.CompoundFactory{
-		channelMod,
-		statefulMod,
-		timeMod,
-		selector.NewHost(),
-		constant.NewHost(),
-		variable.NewHost(),
-		stlop.NewHost(),
-		stable.NewHost(),
-		control.NewHost(authorityState),
-		mathMod,
-	}
+	factory := append(
+		statelessHosts(),
+		channelMod, statefulMod, timeMod, control.NewHost(authorityState), mathMod,
+	)
 
 	h := &runtimeHarness{
 		channelState:   channelState,

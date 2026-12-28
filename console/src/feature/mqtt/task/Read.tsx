@@ -16,6 +16,7 @@ import {
   type enumeration,
   icd,
   mqtt,
+  type scale,
   type Synnax,
 } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
@@ -76,9 +77,10 @@ import {
 } from "@/feature/mqtt/task/types";
 import { wrapForm } from "@/feature/mqtt/task/wrapForm";
 import { CSS } from "@/platform/css";
-import type { Device as PlatformDevice } from "@/platform/device";
+import type { Device } from "@/platform/device";
 import { Empty } from "@/platform/empty";
 import { ICD } from "@/platform/icd";
+import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<ReadSchemas>>();
@@ -178,7 +180,7 @@ const createDraft = (
   };
 };
 
-/** @returns the leaves of a pick, with its index. */
+/** @returns the leaves of a pick, with its timestamp. */
 const pickedLeaves = ({ shape, pointers, index }: ShapePick): Leaf[] =>
   shape.leaves.filter((l) => pointers.has(l.pointer) || l.pointer === index);
 
@@ -407,7 +409,7 @@ const planICD = (name: string, drafts: Draft[], bind: Bind): NewICD => {
       read: {
         message: messages[i].key,
         time: d.time,
-        bindings: bind(d, d.fields, messages[i].key),
+        bindings: bind(d, ICD.fieldsToBind(d.fields, d.time), messages[i].key),
       },
     })),
   );
@@ -597,13 +599,17 @@ const placeDrafts = ({
       const fields = ICD.jsonFields(grow(key, extended, appended));
       const boundKey = (key: icd.FieldKey) => ICD.boundKey(fields, planned, time, key);
       const bound = new Set(planned.map(({ key }) => boundKey(key)));
+      const heldTime = time == null ? undefined : boundKey(time);
       placement.held.push({
         key: entry.key,
         read,
-        time: time == null ? undefined : boundKey(time),
+        time: heldTime,
         bindings: bind(
           draft,
-          fields.filter(({ key }) => bound.has(key)),
+          ICD.fieldsToBind(
+            fields.filter(({ key }) => bound.has(key)),
+            heldTime,
+          ),
           extended.key,
         ),
       });
@@ -623,12 +629,16 @@ const placeDrafts = ({
         draft.fields.flatMap((f) => holderOf(fields, f, draft)?.key ?? []),
       );
       const stamp = draft.fields.find(({ key }) => key === time);
+      const heldTime = stamp == null ? undefined : holderOf(fields, stamp, draft)?.key;
       const started: Read = {
         message: grown.key,
-        time: stamp == null ? undefined : holderOf(fields, stamp, draft)?.key,
+        time: heldTime,
         bindings: bind(
           draft,
-          fields.filter(({ key }) => holders.has(key)),
+          ICD.fieldsToBind(
+            fields.filter(({ key }) => holders.has(key)),
+            heldTime,
+          ),
           grown.key,
         ),
       };
@@ -642,7 +652,7 @@ const placeDrafts = ({
     inserterOf(key).insert(PICD.formPath.messages, created, prior.at(-1)?.key);
     placed.push(...ICD.jsonFields(created));
     messages.set(key, [...prior, created]);
-    const bindings = bind(draft, draft.fields, created.key);
+    const bindings = bind(draft, ICD.fieldsToBind(draft.fields, time), created.key);
     if (entry == null)
       placement.reads.push({
         topic: draft.topic,
@@ -725,8 +735,10 @@ const addTopics = async ({
   const requests: batch.Request[] = [
     ...(enumerations.length === 0
       ? []
-      : [client.enumerations.createRequest(enumerations)]),
-    ...(created == null ? [] : [client.icds.createRequest(created.icd)]),
+      : [client.enumerations.createRequest(enumerations, { renameIfTaken: true })]),
+    ...(created == null
+      ? []
+      : [client.icds.createRequest(created.icd, { renameIfTaken: true })]),
     ...[...actions].map(([key, pending]) => client.icds.dispatchRequest(key, pending)),
   ];
   if (requests.length > 0) await client.batch.send(requests);
@@ -766,14 +778,11 @@ const useMessageProps = (
   read: number,
 ): Omit<ICD.MessageSectionsProps, "format"> => {
   const topic = PForm.useFieldValue(path.topic);
-  const { time, bindings } = PForm.useFieldValue(path.messages[read]);
   const prefix = namePrefix(device.name, topic);
   return {
     path,
     read,
     prefix,
-    // A new time field keeps the index channel of the old one.
-    indexChannel: bindings.find(({ field }) => field === time)?.channel ?? 0,
     sourceLabel: "Arrival time",
   };
 };
@@ -832,8 +841,8 @@ const LastPayload = ({ topic, ...rest }: LastPayloadProps) => (
   />
 );
 
-interface FieldDetailsProps extends MessagePanelProps {
-  field: ICD.TreeField;
+interface FieldDetailsProps
+  extends MessagePanelProps, Pick<ICD.FieldDetailsProps, "field" | "scales"> {
   /** The listen of the topic, when it listens. */
   lastPayload?: ICD.LastPayloadState;
 }
@@ -951,7 +960,12 @@ const TopicDetails: FC<TopicDetailsProps> = ({
 };
 
 // A Sparkplug B DateTime tag reads into a timestamp channel.
-const SPARKPLUG_HIDDEN_DATA_TYPES = [DataType.UUID, DataType.JSON, DataType.BYTES];
+const SPARKPLUG_HIDDEN_DATA_TYPES = [
+  DataType.UUID,
+  DataType.JSON,
+  DataType.BYTES,
+  DataType.VIDEO,
+];
 
 /** @returns the field of a tag, which reads whole into one channel at pointer "". */
 const tagField = (
@@ -967,6 +981,12 @@ const tagField = (
   dataType: entry.dataType,
 });
 
+/** @returns the scale of each tag and of each field of entries that has one. */
+const scalesOf = (entries: ReadEntry[]): scale.Key[] => [
+  ...ICD.scalesOf(entries.filter(isPlain)),
+  ...Scale.keysOf(entries.filter((e) => e.type === "sparkplug")),
+];
+
 interface TagDetailsProps {
   path: deep.Path<SparkplugReadEntry>;
   device: StoredBroker;
@@ -974,8 +994,17 @@ interface TagDetailsProps {
 
 const TagDetails: FC<TagDetailsProps> = ({ path, device }) => {
   const entry = PForm.useFieldValue(path);
+  const entries = PForm.useFieldValue(root.config.entries);
   const plan = useContext(TagPlansContext).get(entry.key);
   const planned = plan == null ? undefined : Task.newChannelName(plan, entry.key);
+  const defaultName = planned ?? sparkplugChannelName(device.name, entry);
+  const name = planned ?? (primitive.isNonZero(entry.name) ? entry.name : defaultName);
+  const { set } = PForm.useContext();
+  // A new channel keeps the fraction of its scaled values. The user can pick another
+  // data type after.
+  const handleScaled = () => {
+    if (entry.channel === 0) set(path.dataType, "float64");
+  };
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
       <PForm.Sections>
@@ -986,7 +1015,7 @@ const TagDetails: FC<TagDetailsProps> = ({ path, device }) => {
           <Task.ChannelNameField
             channel={entry.channel}
             namePath={path.name}
-            defaultName={planned ?? sparkplugChannelName(device.name, entry)}
+            defaultName={defaultName}
             plannedName={planned}
             skipped={entry.disabled}
           />
@@ -996,6 +1025,16 @@ const TagDetails: FC<TagDetailsProps> = ({ path, device }) => {
             hideDataTypes={SPARKPLUG_HIDDEN_DATA_TYPES}
           />
         </PForm.Section>
+        {Scale.shows(entry) && (
+          <Scale.Section
+            path={path.scale}
+            rawPath={path.raw}
+            channel={entry.channel}
+            defaultName={name}
+            scales={scalesOf(entries)}
+            onScaled={handleScaled}
+          />
+        )}
       </PForm.Sections>
     </Flex.Box>
   );
@@ -1041,7 +1080,7 @@ const Entries: FC<EntriesProps> = ({
   const { push } = PForm.useFieldList(root.config.entries);
   const entries = PForm.useFieldValue(root.config.entries);
   const stored = device.properties.read;
-  const { channels: storedChannels, bindDisabled } = ICD.Stored.useChannels(stored);
+  const { dataTypes, bindDisabled } = ICD.Stored.useChannels(stored);
   const treeRef = useRef<HTMLDivElement>(null);
   const {
     tree,
@@ -1069,7 +1108,7 @@ const Entries: FC<EntriesProps> = ({
           ? ICD.Stored.channels(stored, storedSource(entry), entry.messages[0].message)
           : (ICD.Stored.of(stored, storedSource(entry), read)?.channels ?? {});
       const written = writtenChannels(ctx.get(root.config.entries).value);
-      return ICD.Stored.bindingsOf(channels, [field], written, storedChannels)[0];
+      return ICD.Stored.bindingsOf(channels, [field], written, dataTypes)[0];
     },
     messageName: (entry, held) =>
       nextMessageName(ctx.get(plainPath(entry)).value, held),
@@ -1144,7 +1183,7 @@ const Entries: FC<EntriesProps> = ({
         ICD.Stored.channels(stored, storedSource(entry), message),
         fields,
         written,
-        storedChannels,
+        dataTypes,
       );
     };
     const { added, held: grown } =
@@ -1256,6 +1295,7 @@ const Entries: FC<EntriesProps> = ({
         format={entryFormat}
         device={device}
         lastPayload={lastPayload}
+        scales={scalesOf(entries)}
       />
     );
   } else if (entry != null && current?.kind === "message" && entryFormat != null) {
@@ -1408,7 +1448,7 @@ const Plans = ({ device, children }: PlansProps): ReactElement => {
   );
 };
 
-const Content = ({ device }: PlatformDevice.TaskFormContentProps<StoredBroker>) => {
+const Content = ({ device }: Device.TaskFormContentProps<StoredBroker>) => {
   const entries = PForm.useFieldValue(root.config.entries);
   const [selected, setSelected] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string[]>(() =>
@@ -1481,7 +1521,6 @@ const planRead = (
       props: dev.properties.read[sparkplugPropertiesKey(entry)],
       fields: [field],
       namePrefix: field.name,
-      indexKey: "",
     });
   });
   return { messages, tags: plans };
@@ -1553,7 +1592,10 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
 
 const useRedeployTooltip = () => {
   const entries = PForm.useFieldValue(root.config.entries);
-  return ICD.useRedeployTooltip(entries.filter(isPlain).map(({ icd }) => icd));
+  return ICD.useRedeployTooltip(
+    entries.filter(isPlain).map(({ icd }) => icd),
+    { scales: scalesOf(entries) },
+  );
 };
 
 export const Read = Task.wrapForm({
@@ -1563,5 +1605,9 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "mqtt_read",
   onConfigure,
+  inputs: ({ entries }) => [
+    ...ICD.readInputs(entries.filter(isPlain)),
+    ...Task.readInputs(entries.filter((e) => e.type === "sparkplug")),
+  ],
   useRedeployTooltip,
 });

@@ -23,9 +23,13 @@ import (
 type LoggerConfig struct {
 	// ZapConfig builds the underlying zap.Logger when ZapLogger is nil. For a no-op
 	// logger, use a nil *Logger.
+	//
+	// [OPTIONAL] - Required when ZapLogger is nil.
 	ZapConfig zap.Config
 	// ZapLogger provides a custom zap logger to override the default logger defined
 	// in ZapConfig.
+	//
+	// [OPTIONAL]
 	ZapLogger *zap.Logger
 }
 
@@ -194,7 +198,9 @@ func (c customCore) Write(entry zapcore.Entry, fields []zapcore.Field) error {
 	var (
 		toRemove   = -1
 		cloned     bool
+		expected   bool
 		unexpected bool
+		errStack   string
 	)
 	for i, field := range fields {
 		if field.Key == "caller" && field.Type == zapcore.StringType &&
@@ -211,18 +217,24 @@ func (c customCore) Write(entry zapcore.Entry, fields []zapcore.Field) error {
 			continue
 		}
 		if !c.errs.Expected(err) {
-			entry.Stack = errors.GetStackTrace(err).String()
+			// An error with no stack of its own keeps the stack of the log call.
+			if s := errors.GetStackTrace(err).String(); s != "" {
+				errStack = s
+			}
 			unexpected = true
 			continue
 		}
-		if !unexpected {
-			entry.Stack = ""
-		}
+		expected = true
 		// A plain string field drops the stack trace that zap adds as errorVerbose.
 		if !cloned {
 			fields, cloned = slices.Clone(fields), true
 		}
 		fields[i] = zap.String(field.Key, err.Error())
+	}
+	if errStack != "" {
+		entry.Stack = errStack
+	} else if expected && !unexpected {
+		entry.Stack = ""
 	}
 	if toRemove >= 0 {
 		// Zap can write the same fields to another core, so delete from a copy.

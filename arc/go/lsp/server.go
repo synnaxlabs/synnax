@@ -58,24 +58,19 @@ type Check func(ctx context.Context, locate func(name string) []protocol.Range) 
 // Config defines the configuration for opening an arc LSP Server.
 type Config struct {
 	// NewRoot builds a fresh analyzer root scope. The LSP calls it once per document
-	// analysis (so per-document imports don't bleed across files) and again for
-	// completion fallback when the document has no analyzed scope yet. Callers compose
-	// STL, their custom globals, and any dynamic resolvers (cluster channels, etc.)
-	// into the returned root.
+	// analysis (so per-document imports don't bleed across files), once per completion,
+	// and for a hover on a document with no analyzed scope yet. Callers compose STL,
+	// their custom globals, and any dynamic resolvers (cluster channels, etc.) into the
+	// returned root.
 	//
 	// [REQUIRED]
 	NewRoot func() *symbol.Symbol
-	// NewDocumentRoot builds the root and the check of each analysis of the document at
-	// doc, in place of NewRoot. A nil Check checks nothing, and an error becomes one
-	// error diagnostic. Completion and hover never call it.
+	// NewDocumentRoot builds each root for the document at doc in place of NewRoot, and
+	// the check of its analysis. A nil Check checks nothing. An error becomes one error
+	// diagnostic of an analysis, gives a completion no items, and fails a hover.
 	//
 	// [OPTIONAL] - Defaults to NewRoot and no check.
 	NewDocumentRoot func(ctx context.Context, doc uri.URI) (*symbol.Symbol, Check, error)
-	// AllowDashedNames permits '-' inside channel-name identifiers, set when Core runs
-	// with channel-name validation disabled.
-	//
-	// [OPTIONAL]
-	AllowDashedNames bool
 	// OnRename is called on each channel rename, and on each other rename that has text
 	// edits. When nil, a rename changes only the source text.
 	//
@@ -88,17 +83,17 @@ type Config struct {
 	// [OPTIONAL]
 	OnExternalChange observe.Observable[struct{}]
 	// RepublishTimeout is the maximum time to wait for a republish operation to
-	// complete. If zero, defaults to 30 seconds.
+	// complete.
 	//
 	// [OPTIONAL] - Defaults to 30 seconds.
 	RepublishTimeout time.Duration
 	// DebounceDelay is the trailing-edge delay after the last keystroke before
-	// diagnostics are published. Defaults to 200ms.
+	// diagnostics are published.
 	//
 	// [OPTIONAL] - Defaults to 200ms.
 	DebounceDelay time.Duration
-	// MaxDebounceDelay caps the total delay from the first unprocessed change, ensuring
-	// fast typists still get periodic diagnostic updates. Defaults to 1s.
+	// MaxDebounceDelay caps the total delay from the first unprocessed change, so fast
+	// typists still get periodic diagnostic updates.
 	//
 	// [OPTIONAL] - Defaults to 1s.
 	MaxDebounceDelay time.Duration
@@ -127,11 +122,6 @@ func (c Config) Override(other Config) Config {
 	c.NewRoot = override.Nil(c.NewRoot, other.NewRoot)
 	c.NewDocumentRoot = override.Nil(c.NewDocumentRoot, other.NewDocumentRoot)
 	c.OnRename = override.Nil(c.OnRename, other.OnRename)
-	c.AllowDashedNames = override.If(
-		c.AllowDashedNames,
-		other.AllowDashedNames,
-		other.AllowDashedNames,
-	)
 	c.OnExternalChange = override.Nil(c.OnExternalChange, other.OnExternalChange)
 	c.RepublishTimeout = override.Numeric(c.RepublishTimeout, other.RepublishTimeout)
 	c.DebounceDelay = override.Numeric(c.DebounceDelay, other.DebounceDelay)
@@ -154,11 +144,22 @@ const (
 	errorsPage = "https://docs.synnaxlabs.com/reference/control/arc/reference/errors"
 )
 
-// translateDiagnostics converts diags to protocol diagnostics. Each one with a code
-// links to the entry of its code on the errors page.
-func translateDiagnostics(diags diagnostics.Diagnostics) []protocol.Diagnostic {
+// translateDiagnostics converts diags of content to protocol diagnostics, with ranges
+// in the UTF-16 units of LSP clients. Each one with a code links to the entry of its
+// code on the errors page.
+func translateDiagnostics(
+	diags diagnostics.Diagnostics,
+	content string,
+) []protocol.Diagnostic {
 	translated := lsp.TranslateDiagnostics(diags, translateSource)
+	lines := strings.Split(content, "\n")
 	for i, d := range diags {
+		translated[i].Range = utf16Range(lines, translated[i].Range)
+		for j, note := range translated[i].RelatedInformation {
+			translated[i].RelatedInformation[j].Location.Range = utf16Range(
+				lines, note.Location.Range,
+			)
+		}
 		if d.Code != "" {
 			translated[i].CodeDescription.Href = uri.URI(
 				errorsPage + "#" + strings.ToLower(string(d.Code)),
@@ -289,34 +290,6 @@ func (s *Server) analyzeChanged(ctx context.Context, docURI uri.URI) {
 	}
 }
 
-func (s *Server) parserConfig() parser.Config {
-	return parser.Config{AllowDashedNames: s.cfg.AllowDashedNames}
-}
-
-// wordChars marks the bytes of line that belong to a word. With dashed names on, a '-'
-// joins a name, as in the lexer, unless it starts "->" or "-=". A run of only digits
-// lexes as a number, so a '-' after it is a minus.
-func (s *Server) wordChars(line string) []bool {
-	marks := lsp.DefaultWordChars(line)
-	if !s.cfg.AllowDashedNames {
-		return marks
-	}
-	inName := false
-	for i := range len(line) {
-		c := line[i]
-		switch {
-		case marks[i]:
-			inName = inName || c < '0' || c > '9'
-		case c == '-' && inName &&
-			(i+1 == len(line) || (line[i+1] != '>' && line[i+1] != '=')):
-			marks[i] = true
-		default:
-			inName = false
-		}
-	}
-	return marks
-}
-
 // SetClient sets the LSP client for sending notifications.
 func (s *Server) SetClient(client protocol.Client) {
 	s.client = client
@@ -344,13 +317,8 @@ func (s *Server) SetClient(client protocol.Client) {
 	}
 }
 
-// getDocument returns an immutable snapshot of the document with the given URI, and
-// true if found, or nil and false if not found. The returned *Document is a copy taken
-// under the read lock, so callers may read its fields (IR, Content, Diagnostics, ...)
-// without further locking: analysis replaces these fields on the live document under
-// the write lock, and a reader holding the snapshot is unaffected. Callers must not
-// mutate the returned document — writes do not reach the live document and would be
-// lost.
+// getDocument returns a copy of the document at docURI, taken under the read lock, so
+// callers may read its fields without a lock. A write to the copy is lost.
 func (s *Server) getDocument(docURI uri.URI) (*document, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -437,8 +405,8 @@ func (s *Server) DidOpen(
 		Version:   params.TextDocument.Version,
 		Content:   params.TextDocument.Text,
 		metadata:  metadata,
-		wordChars: s.wordChars,
-		tokens:    &tokenCache{cfg: s.parserConfig()},
+		wordChars: lsp.DefaultWordChars,
+		tokens:    &tokenCache{},
 	}
 	s.mu.Lock()
 	s.documents[docURI] = doc
@@ -643,7 +611,7 @@ func (s *Server) analyze(
 		pDiagnostics, docIR, docDiag = failedAnalysis(err)
 	})
 	s.cfg.L.Debug("analyzing program")
-	cfg := s.parserConfig()
+	cfg := parser.Config{}
 	if meta.isFunctionBlock {
 		return s.analyzeFunctionBlock(ctx, docURI, content, cfg, tokens)
 	}
@@ -654,7 +622,7 @@ func (s *Server) analyze(
 // diagnostic and no IR.
 func failedAnalysis(err error) ([]protocol.Diagnostic, ir.IR, diagnostics.Diagnostics) {
 	docDiag := failure(err)
-	return translateDiagnostics(docDiag), ir.IR{}, docDiag
+	return translateDiagnostics(docDiag, ""), ir.IR{}, docDiag
 }
 
 // failure returns the one error diagnostic of err.
@@ -687,7 +655,7 @@ func (s *Server) analyzeFunctionBlock(
 	t, parseDiag := parser.ParseBody(content, cfg)
 	if parseDiag != nil {
 		docDiag := *parser.UnwrapDiagnostics(parseDiag, content)
-		return translateDiagnostics(docDiag), ir.IR{}, docDiag
+		return translateDiagnostics(docDiag, content), ir.IR{}, docDiag
 	}
 	root, check, err := s.documentRoot(ctx, docURI)
 	if err != nil {
@@ -703,7 +671,7 @@ func (s *Server) analyzeFunctionBlock(
 			checkAnalysis(ctx, check, tokens, content, docIR, true)...,
 		)
 	}
-	return translateDiagnostics(docDiag), docIR, docDiag
+	return translateDiagnostics(docDiag, content), docIR, docDiag
 }
 
 // analyzeProgram analyzes content as a program, or as a module when module is true.
@@ -717,7 +685,7 @@ func (s *Server) analyzeProgram(
 ) ([]protocol.Diagnostic, ir.IR, diagnostics.Diagnostics) {
 	t, diag := text.Parse(text.Text{Raw: content}, cfg)
 	if diag != nil {
-		return translateDiagnostics(*diag), ir.IR{}, *diag
+		return translateDiagnostics(*diag, content), ir.IR{}, *diag
 	}
 	root, check, err := s.documentRoot(ctx, docURI)
 	if err != nil {
@@ -741,7 +709,7 @@ func (s *Server) analyzeProgram(
 	if len(docDiag) == 0 {
 		return nil, docIR, nil
 	}
-	return translateDiagnostics(docDiag), docIR, docDiag
+	return translateDiagnostics(docDiag, content), docIR, docDiag
 }
 
 // checkAnalysis returns the diagnostics of check. analysis is the analysis of content,

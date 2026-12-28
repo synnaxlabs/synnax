@@ -140,7 +140,7 @@ var _ = Describe("Check: the seal bound of converted segments", func() {
 				}
 			}
 		}
-		db := openDBOnFS(ctx, disk, cesium.WithPointerLog())
+		db := openDBOnFS(ctx, disk)
 		expectBound("at the open that converts")
 		stop := StartRun(db.Run)
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, index, data))

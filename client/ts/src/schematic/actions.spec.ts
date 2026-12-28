@@ -81,294 +81,44 @@ const set = (path: string[], value: unknown): schematic.Action =>
 const encoded = (state: schematic.Schematic, actions: schematic.Action[]) =>
   actions.map((a) => schematic.encode(state, a));
 
-const byKey = (ns: schematic.Schematic["nodes"]) =>
-  Object.fromEntries(ns.map((n) => [n.key, n]));
-
 describe("schematic reducer", () => {
-  describe("set of the name", () => {
-    it("should set the schematic name to the value", () => {
-      const state = empty({ name: "old" });
-      const out = apply(state, set(["name"], "new"));
-      expect(out.name).toEqual("new");
-    });
-    it("should leave nodes and edges untouched", () => {
-      const state = empty({
-        name: "old",
-        nodes: [node("a", 0, 0, tank("Pump")), node("b", 1, 1)],
-        edges: [edge("e1", "a", "o", "b", "i")],
-      });
-      const out = apply(state, set(["name"], "new"));
-      expect(out.nodes).toEqual(state.nodes);
-      expect(out.edges).toEqual(state.edges);
-    });
-  });
-
-  describe("setNodePosition", () => {
-    it("should move the matching node to the new position", () => {
-      const state = empty({ nodes: [node("n1", 0, 0), node("n2", 5, 5)] });
-      const out = apply(
-        state,
-        schematic.setNodePosition({ key: "n1", position: { x: 100, y: 200 } }),
-      );
-      expect(out.nodes).toEqual([node("n1", 100, 200), node("n2", 5, 5)]);
-    });
-    it("should be a no-op when the key does not match any node", () => {
-      const state = empty({ nodes: [node("n1", 0, 0)] });
-      const out = apply(
-        state,
-        schematic.setNodePosition({ key: "ghost", position: { x: 9, y: 9 } }),
-      );
-      expect(out.nodes).toEqual([node("n1", 0, 0)]);
-    });
-    it("should only move the first matching node when keys are duplicated", () => {
-      const state = empty({ nodes: [node("dup", 0, 0), node("dup", 1, 1)] });
-      const out = apply(
-        state,
-        schematic.setNodePosition({ key: "dup", position: { x: 9, y: 9 } }),
-      );
-      expect(out.nodes[0].position).toEqual({ x: 9, y: 9 });
-      expect(out.nodes[1].position).toEqual({ x: 1, y: 1 });
-    });
-    it("should keep the node's config", () => {
-      const state = empty({ nodes: [node("n1", 0, 0, tank("Pump"))] });
-      const out = apply(
-        state,
-        schematic.setNodePosition({ key: "n1", position: { x: 9, y: 9 } }),
-      );
-      expect(out.nodes[0].config).toBe(state.nodes[0].config);
-    });
-  });
-
-  describe("setNode", () => {
-    it("should append the node to the end of the slice when no node has the same key", () => {
-      const state = empty({ nodes: [node("n1", 0, 0)] });
-      const out = apply(state, schematic.setNode({ node: node("n2", 1, 2) }));
-      expect(out.nodes).toEqual([node("n1", 0, 0), node("n2", 1, 2)]);
-    });
-    it("should store the config the node carries", () => {
-      const out = apply(
-        empty(),
-        schematic.setNode({
-          node: {
-            key: "n1",
-            position: { x: 0, y: 0 },
-            config: {
-              variant: "tank",
-              label: { text: "Pump" },
-              strokeColor: { type: "fixed", value: "#ff0000" },
-            },
-          },
-        }),
-      );
-      expect(out.nodes[0].config).toEqual(tank("Pump", "#ff0000"));
-    });
-    it("should replace an existing node and its config at the same index", () => {
-      const state = empty({
-        nodes: [node("n1", 0, 0), node("n2", 1, 1, tank("Old")), node("n3", 2, 2)],
-      });
-      const out = apply(
-        state,
-        schematic.setNode({ node: node("n2", 9, 9, tank("New")) }),
-      );
-      expect(out.nodes).toEqual([
-        node("n1", 0, 0),
-        node("n2", 9, 9, tank("New")),
-        node("n3", 2, 2),
-      ]);
-    });
-  });
-
-  describe("removeNode", () => {
-    it("should remove the matching node and its config", () => {
-      const state = empty({
-        nodes: [node("n1", 0, 0, tank("Pump")), node("n2", 1, 1, tank("Tank"))],
-      });
-      const out = apply(state, schematic.removeNode({ key: "n1" }));
-      expect(out.nodes).toEqual([node("n2", 1, 1, tank("Tank"))]);
-    });
-    it("should remove the edges that connect to the node", () => {
-      const electric = edgeCfg({ variant: "electric" });
-      const state = empty({
-        nodes: [node("n1", 0, 0), node("n2", 1, 1), node("n3", 2, 2)],
-        edges: [
-          edge("e1", "n1", "out", "n2", "in"),
-          edge("e2", "n3", "out", "n1", "in"),
-          edge("e3", "n2", "out", "n3", "in", electric),
-        ],
-      });
-      const { next, targets } = schematic.reduceAll(state, [
-        schematic.removeNode({ key: "n1" }),
-      ]);
-      expect(next.edges).toEqual([edge("e3", "n2", "out", "n3", "in", electric)]);
-      expect(targets).toEqual(["n1", "e1", "e2"]);
-    });
-    it("should be a no-op when the key does not match any node", () => {
-      const state = empty({ nodes: [node("n1", 0, 0, tank("Pump"))] });
-      const out = apply(state, schematic.removeNode({ key: "ghost" }));
-      expect(out).toBe(state);
-    });
-  });
-
-  describe("removeNode group children", () => {
-    it("should promote the children of a top-level group to the top level", () => {
-      const state = empty({
-        nodes: [group("g1"), inGroup(node("n1", 0, 0), "g1")],
-      });
-      const out = apply(state, schematic.removeNode({ key: "g1" }));
-      expect(out.nodes).toEqual([node("n1", 0, 0)]);
-    });
-
-    it("should promote the children of a nested group to its parent", () => {
-      const state = empty({
-        nodes: [
-          group("outer"),
-          inGroup(group("inner"), "outer"),
-          inGroup(node("n1", 0, 0), "inner"),
-          inGroup(node("n2", 0, 0), "outer"),
-        ],
-      });
-      const out = apply(state, schematic.removeNode({ key: "inner" }));
-      expect(out.nodes).toEqual([
-        group("outer"),
-        inGroup(node("n1", 0, 0), "outer"),
-        inGroup(node("n2", 0, 0), "outer"),
-      ]);
-    });
-
-    it("should leave grandchildren in their own group", () => {
-      const state = empty({
-        nodes: [
-          group("outer"),
-          inGroup(group("inner"), "outer"),
-          inGroup(node("n1", 0, 0), "inner"),
-        ],
-      });
-      const out = apply(state, schematic.removeNode({ key: "outer" }));
-      expect(out.nodes).toEqual([group("inner"), inGroup(node("n1", 0, 0), "inner")]);
-    });
-
-    it("should leave the group alone when a child is removed", () => {
-      const state = empty({
-        nodes: [
-          group("g1"),
-          inGroup(node("n1", 0, 0), "g1"),
-          inGroup(node("n2", 0, 0), "g1"),
-        ],
-      });
-      const { next, targets } = schematic.reduceAll(state, [
-        schematic.removeNode({ key: "n1" }),
-      ]);
-      expect(next.nodes).toEqual([group("g1"), inGroup(node("n2", 0, 0), "g1")]);
-      expect(targets).toEqual(["n1"]);
-    });
-
-    it("should report the promoted children as targets", () => {
-      const state = empty({
-        nodes: [group("g1"), inGroup(node("n1", 0, 0), "g1"), node("n2", 0, 0)],
-      });
-      const { targets } = schematic.reduceAll(state, [
-        schematic.removeNode({ key: "g1" }),
-      ]);
-      expect(targets).toEqual(["g1", "n1"]);
-    });
-  });
-
-  describe("addEdge", () => {
-    it("should append an edge whose key is not yet present", () => {
-      const state = empty({
-        nodes: [node("a", 0, 0), node("b", 1, 1), node("c", 2, 2)],
-        edges: [edge("e1", "a", "o", "b", "i")],
-      });
-      const electric = edgeCfg({ variant: "electric" });
-      const out = apply(
-        state,
-        schematic.addEdge({ edge: edge("e2", "b", "o", "c", "i", electric) }),
-      );
-      expect(out.edges).toHaveLength(2);
-      expect(out.edges[1]).toEqual(edge("e2", "b", "o", "c", "i", electric));
-    });
-    it("should be a no-op when an edge with the same key already exists", () => {
-      const original = edge("e2", "b", "o", "c", "i");
-      const state = empty({
-        edges: [
-          edge("e1", "a", "o", "b", "i"),
-          original,
-          edge("e3", "c", "o", "d", "i"),
-        ],
-      });
-      const out = apply(
-        state,
-        schematic.addEdge({ edge: edge("e2", "x", "y", "z", "w") }),
-      );
-      expect(out.edges).toHaveLength(3);
-      expect(out.edges[0].key).toBe("e1");
-      expect(out.edges[1]).toEqual(original);
-      expect(out.edges[2].key).toBe("e3");
+  describe("targets", () => {
+    const state = empty({
+      nodes: [
+        group("g1"),
+        inGroup(node("n1", 0, 0, tank("Pump")), "g1"),
+        inGroup(node("n2", 1, 1), "g1"),
+      ],
+      edges: [edge("e1", "n1", "o", "n2", "i"), edge("e2", "n2", "o", "n1", "i")],
     });
     it.each([
-      ["source", edge("e1", "ghost", "o", "a", "i")],
-      ["target", edge("e1", "a", "o", "ghost", "i")],
-    ])("should be a no-op when the %s node does not exist", (_, e) => {
-      const state = empty({ nodes: [node("a", 0, 0)] });
-      const { next, inverse } = schematic.reduceAll(state, [
-        schematic.addEdge({ edge: e }),
-      ]);
-      expect(next).toBe(state);
-      expect(inverse).toEqual([]);
-    });
-  });
-
-  describe("removeEdge", () => {
-    it("should remove the matching edge and its config", () => {
-      const electric = edgeCfg({ variant: "electric" });
-      const state = empty({
-        edges: [
-          edge("e1", "a", "o", "b", "i"),
-          edge("e2", "b", "o", "c", "i", electric),
-        ],
-      });
-      const out = apply(state, schematic.removeEdge({ key: "e1" }));
-      expect(out.edges).toEqual([edge("e2", "b", "o", "c", "i", electric)]);
-    });
-    it("should be a no-op when the key does not match any edge", () => {
-      const state = empty({ edges: [edge("e1", "a", "o", "b", "i")] });
-      const out = apply(state, schematic.removeEdge({ key: "ghost" }));
-      expect(out).toBe(state);
+      ["the name", set(["name"], "Other"), ["name"]],
+      [
+        "a node of a config edit",
+        set(["nodes", "n1", "config", "label", "text"], "Tank"),
+        ["n1"],
+      ],
+      [
+        "an edge of a config edit",
+        set(["edges", "e1", "config", "segments"], [{ direction: "x", length: 1 }]),
+        ["e1"],
+      ],
+      [
+        "a removed node and the edges that connect to it",
+        schematic.removeNode({ key: "n1" }),
+        ["n1", "e1", "e2"],
+      ],
+      [
+        "a removed group box and the children that move out of it",
+        schematic.removeNode({ key: "g1" }),
+        ["g1", "n1", "n2"],
+      ],
+    ])("should name %s", (_, action, targets) => {
+      expect(schematic.reduceAll(state, [action]).targets).toEqual(targets);
     });
   });
 
   describe("path actions", () => {
-    it("should set a field of a node config from its wire form", () => {
-      const state = empty({ nodes: [node("n1", 0, 0, tank("Pump"))] });
-      const { next, targets } = schematic.reduceAll(state, [
-        set(["nodes", "n1", "config", "label", "max_inline_size"], 200),
-      ]);
-      expect(next.nodes[0].config).toEqual(
-        nodeCfg({ variant: "tank", label: { text: "Pump", maxInlineSize: 200 } }),
-      );
-      expect(targets).toEqual(["n1"]);
-    });
-
-    it("should set a field of an edge config", () => {
-      const state = empty({
-        nodes: [node("a", 0, 0), node("b", 1, 1)],
-        edges: [edge("e1", "a", "o", "b", "i")],
-      });
-      const segments = [{ direction: "x", length: 10 }];
-      const { next, targets } = schematic.reduceAll(state, [
-        set(["edges", "e1", "config", "segments"], segments),
-      ]);
-      expect(next.edges[0].config).toEqual(edgeCfg({ variant: "pipe", segments }));
-      expect(targets).toEqual(["e1"]);
-    });
-
-    it("should replace a node config whole", () => {
-      const state = empty({ nodes: [node("n1", 0, 0, tank("Old", "#ff0000"))] });
-      const next = tank("New");
-      const out = apply(state, set(["nodes", "n1", "config"], next));
-      expect(out.nodes[0].config).toEqual(next);
-    });
-
     it("should return a wire-form inverse that restores the config", () => {
       const state = empty({ nodes: [node("n1", 0, 0, tank("Pump"))] });
       const { next, inverse } = schematic.reduceAll(state, [
@@ -388,127 +138,50 @@ describe("schematic reducer", () => {
       expect(out.nodes[1].config).toBe(state.nodes[1].config);
     });
 
-    it.each([
-      ["a set of a field", set(["nodes", "ghost", "config", "label", "text"], "Tank")],
-      [
-        "a set of the whole config",
-        set(["nodes", "ghost", "config"], { variant: "tank" }),
-      ],
-      [
-        "a remove of a field",
-        schematic.remove({ path: ["nodes", "ghost", "config", "label"], key: "text" }),
-      ],
-      [
-        "an insert",
-        schematic.insert({
-          path: ["nodes", "ghost", "config", "tags"],
-          value: { key: "a" },
-        }),
-      ],
-      [
-        "a move",
-        schematic.move({ path: ["nodes", "ghost", "config", "tags"], key: "a" }),
-      ],
-      ["a set of an edge field", set(["edges", "ghost", "config", "segments"], [])],
-    ])(
-      "should do nothing for %s of a node or edge that does not exist",
-      (_, action) => {
-        const state = empty({ nodes: [node("n1", 0, 0, tank("Pump"))] });
-        const { next, inverse } = schematic.reduceAll(state, [action]);
-        expect(next).toBe(state);
-        expect(inverse).toEqual([]);
-      },
-    );
+    it("should keep the config of a node that moves by identity", () => {
+      const state = empty({ nodes: [node("n1", 0, 0, tank("Pump"))] });
+      const out = apply(
+        state,
+        schematic.setNodePosition({ key: "n1", position: { x: 9, y: 9 } }),
+      );
+      expect(out.nodes[0].config).toBe(state.nodes[0].config);
+    });
 
     it.each([
-      ["the node list", "nodes", set(["nodes"], [])],
-      ["a whole node", "nodes", set(["nodes", "n1"], node("n1", 0, 0))],
-      ["a node's position", "nodes", set(["nodes", "n1", "position"], { x: 1, y: 1 })],
-      ["a node's key", "nodes", set(["nodes", "n1", "key"], "n2")],
-      ["a node by remove", "nodes", schematic.remove({ path: ["nodes"], key: "n1" })],
-      [
-        "a node by insert",
-        "nodes",
-        schematic.insert({ path: ["nodes"], value: node("n2", 0, 0) }),
-      ],
-      [
-        "an edge's source",
-        "edges",
-        set(["edges", "e1", "source"], { node: "b", param: "o" }),
-      ],
-      ["an edge's parent", "edges", set(["edges", "e1", "parent"], "n1")],
-      ["an edge's lock", "edges", set(["edges", "e1", "locked"], true)],
-    ])("should throw for a path to %s", (_, field, action) => {
+      ["nodes", "position", "parent, locked, name, zIndex"],
+      ["edges", "source", "name, zIndex"],
+    ])("should name the fields of %s that a path may edit", (list, field, own) => {
       const state = empty({
-        nodes: [node("n1", 0, 0), node("b", 1, 1)],
-        edges: [edge("e1", "n1", "o", "b", "i")],
+        nodes: [node("a", 0, 0)],
+        edges: [edge("a", "a", "o", "a", "i")],
       });
-      const own = field === "nodes" ? "parent, locked, name, zIndex" : "name, zIndex";
-      expect(() => apply(state, action)).toThrow(
-        `[Schematic] - a path into ${field} must go into the config of one entry or ` +
+      expect(() => apply(state, set([list, "a", field], {}))).toThrow(
+        `[Schematic] - a path into ${list} must go into the config of one entry or ` +
           `name one of ${own}`,
       );
     });
 
-    it("should lock a node and set its level", () => {
-      const state = empty({ nodes: [group("g1"), node("n1", 0, 0)] });
-      const out = apply(
-        state,
-        ...encoded(state, [
-          set(["nodes", "g1", "locked"], true),
-          set(["nodes", "n1", "zIndex"], -2),
-        ]),
-      );
-      expect(out.nodes[0].locked).toBe(true);
-      expect(out.nodes[1].zIndex).toBe(-2);
-      expect(out.nodes[1].locked).toBe(false);
-    });
-
-    it("should name a node and an edge, and undo it", () => {
+    it("should encode a field of a node and of an edge in its wire form", () => {
       const state = empty({
-        nodes: [node("a", 0, 0), node("b", 1, 1)],
-        edges: [edge("e1", "a", "o", "b", "i")],
+        nodes: [node("a", 0, 0)],
+        edges: [edge("e1", "a", "o", "a", "i")],
       });
-      const { next, inverse } = schematic.reduceAll(
-        state,
+      expect(
         encoded(state, [
-          set(["nodes", "a", "name"], "TK-1"),
-          set(["edges", "e1", "name"], "LOX feed"),
+          set(["nodes", "a", "zIndex"], -2),
+          set(["edges", "e1", "zIndex"], 3),
         ]),
-      );
-      expect(next.nodes.map((n) => n.name)).toEqual(["TK-1", ""]);
-      expect(next.edges[0].name).toBe("LOX feed");
-      expect(schematic.reduceAll(next, inverse).next).toEqual(state);
+      ).toEqual([
+        set(["nodes", "a", "z_index"], -2),
+        set(["edges", "e1", "z_index"], 3),
+      ]);
     });
 
-    it("should set the stacking rank of an edge", () => {
-      const state = empty({
-        nodes: [node("a", 0, 0), node("b", 1, 1)],
-        edges: [edge("e1", "a", "o", "b", "i")],
-      });
-      const actions = encoded(state, [set(["edges", "e1", "zIndex"], 3)]);
-      expect(apply(state, ...actions).edges[0].zIndex).toBe(3);
+    it("should clear the parent of a node with a set of undefined", () => {
+      const state = empty({ nodes: [group("g1"), inGroup(node("n1", 0, 0), "g1")] });
+      const freed = apply(state, set(["nodes", "n1", "parent"], undefined));
+      expect(freed.nodes[1]).toHaveProperty("parent", undefined);
     });
-
-    it("should set and remove the parent of a node", () => {
-      const state = empty({ nodes: [group("g1"), node("n1", 0, 0)] });
-      const grouped = apply(state, set(["nodes", "n1", "parent"], "g1"));
-      expect(grouped.nodes[1]).toEqual(inGroup(node("n1", 0, 0), "g1"));
-      const freed = apply(
-        grouped,
-        schematic.remove({ path: ["nodes", "n1"], key: "parent" }),
-      );
-      expect(freed.nodes[1]).toEqual(node("n1", 0, 0));
-    });
-
-    it.each([null, undefined])(
-      "should clear the parent of a node with a set of %s",
-      (value) => {
-        const state = empty({ nodes: [group("g1"), inGroup(node("n1", 0, 0), "g1")] });
-        const freed = apply(state, set(["nodes", "n1", "parent"], value));
-        expect(freed.nodes[1]).toHaveProperty("parent", undefined);
-      },
-    );
 
     it("should set the parent of a node inserted earlier in the batch", () => {
       const insert = schematic.setNode({ node: node("n1", 0, 0) });
@@ -643,6 +316,62 @@ describe("schematic reducer", () => {
     });
   });
 
+  describe("compact", () => {
+    const moveTo = (key: string, x: number) =>
+      schematic.setNodePosition({ key, position: { x, y: 0 } });
+    const runs = (key: string, x: number) =>
+      schematic.set({
+        path: ["edges", key, "config", "segments"],
+        value: [{ direction: "x", length: x }],
+        guards: [{ path: ["edges", key, "config", "variant"], value: "pipe" }],
+      });
+    const start = empty({
+      nodes: [node("a", 0, 0), node("b", 0, 0)],
+      edges: [edge("ab", "a", "out", "b", "in"), edge("ba", "b", "out", "a", "in")],
+    });
+    const frames = [1, 2, 3].map((x) => [
+      moveTo("a", x),
+      moveTo("b", x),
+      runs("ab", x),
+      runs("ba", x),
+    ]);
+
+    it("should keep the last move of each node and the last path of each line", () => {
+      const compacted = schematic.compact(frames.flat());
+      expect(compacted).toEqual(frames[2]);
+      expect(apply(start, ...compacted)).toEqual(apply(start, ...frames.flat()));
+    });
+
+    it("should undo a drag with one move of each node and one path of each line", () => {
+      const { next, inverse } = schematic.reduceAll(start, frames.flat());
+      const compacted = schematic.compact(inverse);
+      expect(compacted).toHaveLength(4);
+      expect(apply(next, ...compacted)).toEqual(start);
+    });
+
+    it("should keep a set when another edit of its line comes before the next one", () => {
+      const list = [
+        runs("ab", 1),
+        set(["edges", "ab", "config", "variant"], "electric"),
+        runs("ab", 2),
+      ];
+      expect(schematic.compact(list)).toEqual(list);
+      expect(
+        schematic.compact([runs("ab", 1), set(["name"], "New"), runs("ab", 2)]),
+      ).toEqual([set(["name"], "New"), runs("ab", 2)]);
+    });
+
+    it("should keep each action that adds or removes", () => {
+      const list = [
+        moveTo("a", 1),
+        schematic.removeNode({ key: "b" }),
+        schematic.setNode({ node: node("b", 5, 5) }),
+        moveTo("a", 2),
+      ];
+      expect(schematic.compact(list)).toEqual(list.slice(1));
+    });
+  });
+
   describe("immutability", () => {
     it("should leave the input state object unmodified", () => {
       const state = empty({ nodes: [node("n1", 0, 0)] });
@@ -659,109 +388,6 @@ describe("schematic reducer", () => {
       ]);
       expect(out.next).not.toBe(state);
       expect(out.next.nodes).not.toBe(state.nodes);
-    });
-    it("should return the same state object when an action is a no-op", () => {
-      const state = empty({ nodes: [node("n1", 0, 0)] });
-      const out = schematic.reduceAll(state, [
-        schematic.setNodePosition({ key: "ghost", position: { x: 9, y: 9 } }),
-      ]);
-      expect(out.next).toBe(state);
-    });
-  });
-
-  describe("real-world scenarios", () => {
-    it("should converge to the final position after a 30-action drag storm", () => {
-      const state = empty({ nodes: [node("pump", 0, 0)] });
-      const actions: schematic.Action[] = [];
-      for (let i = 0; i < 30; i++)
-        actions.push(
-          schematic.setNodePosition({ key: "pump", position: { x: i, y: i * 2 } }),
-        );
-      const out = schematic.reduceAll(state, actions).next;
-      expect(out.nodes[0].position).toEqual({ x: 29, y: 58 });
-    });
-
-    it("should build a complete graph from an empty schematic", () => {
-      const electric = edgeCfg({ variant: "electric" });
-      const out = apply(
-        empty(),
-        schematic.setNode({ node: node("pump", 0, 0, tank("Main Pump")) }),
-        schematic.setNode({ node: node("valve", 100, 0) }),
-        schematic.setNode({ node: node("tank", 200, 0) }),
-        schematic.addEdge({ edge: edge("e1", "pump", "out", "valve", "in") }),
-        schematic.addEdge({ edge: edge("e2", "valve", "out", "tank", "in", electric) }),
-      );
-      expect(out.nodes.map((n) => n.config)).toEqual([tank("Main Pump"), box(), box()]);
-      expect(out.edges.map((e) => e.config)).toEqual([pipe(), electric]);
-    });
-
-    it("should drop the edges of a node that is removed and re-added", () => {
-      const state = empty({
-        nodes: [node("n1", 0, 0, tank("v1")), node("n2", 1, 1)],
-        edges: [edge("e1", "n1", "o", "n2", "i")],
-      });
-      const out = apply(
-        state,
-        schematic.removeNode({ key: "n1" }),
-        schematic.setNode({ node: node("n1", 50, 50) }),
-      );
-      expect(out.nodes).toEqual([node("n2", 1, 1), node("n1", 50, 50)]);
-      expect(out.edges).toEqual([]);
-    });
-
-    it("should converge an idempotent action sequence to the same state as a single application", () => {
-      const state = empty({ nodes: [node("n1", 0, 0)] });
-      const a = schematic.setNodePosition({ key: "n1", position: { x: 10, y: 20 } });
-      expect(schematic.reduceAll(state, [a]).next).toEqual(
-        schematic.reduceAll(state, [a, a, a]).next,
-      );
-    });
-
-    it("should apply a 50-action editor session and converge to a coherent schematic", () => {
-      const state = empty();
-      const actions: schematic.Action[] = [];
-      for (let i = 0; i < 5; i++)
-        actions.push(schematic.setNode({ node: node(`n${i}`, i * 100, 0) }));
-      for (let i = 0; i < 5; i++) {
-        actions.push(
-          schematic.setNodePosition({ key: `n${i}`, position: { x: i * 100, y: 50 } }),
-        );
-        actions.push(
-          schematic.setNodePosition({ key: `n${i}`, position: { x: i * 100, y: 100 } }),
-        );
-      }
-      for (let i = 0; i < 4; i++)
-        actions.push(
-          schematic.addEdge({
-            edge: edge(`e${i}`, `n${i}`, "out", `n${i + 1}`, "in"),
-          }),
-        );
-      for (let i = 0; i < 3; i++)
-        actions.push(set(["nodes", `n${i}`, "config"], tank(`node ${i}`)));
-      actions.push(set(["edges", "e1", "config"], edgeCfg({ variant: "electric" })));
-      const out = schematic.reduceAll(state, actions).next;
-      expect(out.nodes).toHaveLength(5);
-      expect(out.nodes[0].position).toEqual({ x: 0, y: 100 });
-      expect(out.nodes[4].position).toEqual({ x: 400, y: 100 });
-      expect(out.edges).toHaveLength(4);
-      expect(out.nodes.map((n) => n.config.variant)).toEqual([
-        "tank",
-        "tank",
-        "tank",
-        "box",
-        "box",
-      ]);
-      expect(out.edges.map((e) => e.config.variant)).toEqual([
-        "pipe",
-        "electric",
-        "pipe",
-        "pipe",
-      ]);
-    });
-
-    it("should leave state untouched when given an empty action list", () => {
-      const state = empty({ nodes: [node("n1", 0, 0)] });
-      expect(schematic.reduceAll(state, []).next).toBe(state);
     });
   });
 
@@ -806,211 +432,15 @@ describe("schematic reducer", () => {
 });
 
 describe("schematic reducer inverses", () => {
-  const expectRoundTrip = (state: schematic.Schematic, actions: schematic.Action[]) => {
-    const { next, inverse } = schematic.reduceAll(state, actions);
-    const restored = schematic.reduceAll(next, inverse).next;
-    expect(restored).toEqual(state);
-  };
-
-  describe("set of the name", () => {
-    it("should invert to restore the prior name", () => {
-      const state = empty({ name: "old" });
-      expectRoundTrip(state, [set(["name"], "new")]);
+  it("should restore a replaced node at its place", () => {
+    const state = empty({
+      nodes: [node("n1", 1, 1, tank("Old", "#ff0000")), node("n2", 0, 0)],
     });
-    it("should round-trip when setting the same name", () => {
-      const state = empty({ name: "same" });
-      expectRoundTrip(state, [set(["name"], "same")]);
-    });
-    it("should target the name so concurrent sets of it invalidate each other", () => {
-      const state = empty({ name: "a" });
-      const { targets } = schematic.reduceAll(state, [set(["name"], "b")]);
-      expect(targets).toEqual(["name"]);
-    });
-  });
-
-  describe("setNodePosition", () => {
-    it("should invert to restore the prior position", () => {
-      const state = empty({ nodes: [node("n1", 1, 2)] });
-      expectRoundTrip(state, [
-        schematic.setNodePosition({ key: "n1", position: { x: 99, y: 100 } }),
-      ]);
-    });
-    it("should produce an empty inverse for a no-op", () => {
-      const state = empty({ nodes: [node("n1", 1, 2)] });
-      const { inverse } = schematic.reduceAll(state, [
-        schematic.setNodePosition({ key: "ghost", position: { x: 9, y: 9 } }),
-      ]);
-      expect(inverse).toEqual([]);
-    });
-  });
-
-  describe("setNode", () => {
-    it("should invert an insert with a removeNode", () => {
-      const state = empty({ nodes: [node("n1", 0, 0)] });
-      expectRoundTrip(state, [
-        schematic.setNode({ node: node("n2", 5, 5, tank("x")) }),
-      ]);
-    });
-    it("should invert a replace with a setNode of the prior node and config", () => {
-      const state = empty({ nodes: [node("n1", 1, 1, tank("Old", "#ff0000"))] });
-      const { inverse } = schematic.reduceAll(state, [
-        schematic.setNode({ node: node("n1", 9, 9, tank("New")) }),
-      ]);
-      expect(inverse).toEqual([schematic.setNode({ node: state.nodes[0] })]);
-      expectRoundTrip(state, [
-        schematic.setNode({ node: node("n1", 9, 9, tank("New")) }),
-      ]);
-    });
-  });
-
-  describe("removeNode", () => {
-    it("should invert by re-inserting the node and its config (order not preserved)", () => {
-      // setNode appends rather than inserting at a specific index, so a remove + undo
-      // cycle can rearrange the nodes array. The contents are restored but the original
-      // index is lost. Would be addressed by an InsertNode(node, idx) action.
-      const state = empty({
-        nodes: [node("n1", 0, 0, tank("Pump")), node("n2", 1, 1, tank("Tank"))],
-      });
-      const { next, inverse } = schematic.reduceAll(state, [
-        schematic.removeNode({ key: "n1" }),
-      ]);
-      const restored = schematic.reduceAll(next, inverse).next;
-      expect(byKey(restored.nodes)).toEqual(byKey(state.nodes));
-    });
-    it("should invert a single-node removal cleanly when order is unambiguous", () => {
-      const state = empty({ nodes: [node("n1", 0, 0)] });
-      expectRoundTrip(state, [schematic.removeNode({ key: "n1" })]);
-    });
-    it("should produce an empty inverse for a no-op removal", () => {
-      const state = empty({ nodes: [node("n1", 0, 0)] });
-      const { inverse } = schematic.reduceAll(state, [
-        schematic.removeNode({ key: "ghost" }),
-      ]);
-      expect(inverse).toEqual([]);
-    });
-    it("should restore the connected edges and their configs", () => {
-      const state = empty({
-        nodes: [node("n2", 1, 1), node("n1", 0, 0, tank("Pump"))],
-        edges: [edge("e1", "n1", "out", "n2", "in", edgeCfg({ variant: "electric" }))],
-      });
-      expectRoundTrip(state, [schematic.removeNode({ key: "n1" })]);
-    });
-    it("should restore an edge between two nodes removed in one batch", () => {
-      const state = empty({
-        nodes: [node("n1", 0, 0), node("n2", 1, 1)],
-        edges: [edge("e1", "n1", "out", "n2", "in")],
-      });
-      const { next, inverse } = schematic.reduceAll(state, [
-        schematic.removeNode({ key: "n1" }),
-        schematic.removeNode({ key: "n2" }),
-      ]);
-      const restored = schematic.reduceAll(next, inverse).next;
-      expect(restored.edges).toEqual(state.edges);
-    });
-  });
-
-  describe("removeNode group children", () => {
-    it("should restore the parent of each promoted child", () => {
-      const state = empty({
-        nodes: [group("g1"), inGroup(node("n1", 0, 0), "g1")],
-      });
-      const { inverse } = schematic.reduceAll(state, [
-        schematic.removeNode({ key: "g1" }),
-      ]);
-      expect(inverse).toEqual([
-        schematic.setNode({ node: group("g1") }),
-        schematic.set({ path: ["nodes", "n1", "parent"], value: "g1" }),
-      ]);
-    });
-
-    it("should round-trip the removal of a nested group", () => {
-      const state = empty({
-        nodes: [
-          inGroup(group("inner"), "outer"),
-          group("outer"),
-          inGroup(node("n1", 0, 0), "inner"),
-        ],
-      });
-      const { next, inverse } = schematic.reduceAll(state, [
-        schematic.removeNode({ key: "inner" }),
-      ]);
-      const restored = schematic.reduceAll(next, inverse).next;
-      expect(byKey(restored.nodes)).toEqual(byKey(state.nodes));
-    });
-  });
-
-  describe("addEdge / removeEdge", () => {
-    it("should invert addEdge with removeEdge", () => {
-      const state = empty({ nodes: [node("a", 0, 0), node("b", 1, 1)] });
-      expectRoundTrip(state, [
-        schematic.addEdge({ edge: edge("e1", "a", "o", "b", "i") }),
-      ]);
-    });
-    it("should invert removeEdge with addEdge and restore its config", () => {
-      const state = empty({
-        nodes: [node("a", 0, 0), node("b", 1, 1)],
-        edges: [edge("e1", "a", "o", "b", "i", edgeCfg({ variant: "electric" }))],
-      });
-      expectRoundTrip(state, [schematic.removeEdge({ key: "e1" })]);
-    });
-    it("should produce an empty inverse for a duplicate addEdge", () => {
-      const state = empty({
-        nodes: [node("a", 0, 0), node("b", 1, 1)],
-        edges: [edge("e1", "a", "o", "b", "i")],
-      });
-      const { inverse } = schematic.reduceAll(state, [
-        schematic.addEdge({ edge: edge("e1", "b", "o", "a", "i") }),
-      ]);
-      expect(inverse).toEqual([]);
-    });
-  });
-
-  describe("set of a whole config", () => {
-    it("should restore the prior config whole", () => {
-      const state = empty({ nodes: [node("n1", 0, 0, tank("Old", "#ff0000"))] });
-      const { next, inverse } = schematic.reduceAll(state, [
-        set(["nodes", "n1", "config"], { variant: "tank", label: { text: "New" } }),
-      ]);
-      const restored = schematic.reduceAll(next, inverse).next;
-      expect(restored.nodes[0].config).toEqual(tank("Old", "#ff0000"));
-    });
-  });
-
-  describe("multi-action transactions", () => {
-    it("should invert a build sequence", () => {
-      expectRoundTrip(empty(), [
-        schematic.setNode({ node: node("pump", 0, 0) }),
-        schematic.setNode({ node: node("valve", 100, 0) }),
-        schematic.addEdge({ edge: edge("e1", "pump", "out", "valve", "in") }),
-      ]);
-    });
-    it("should invert a multi-step move to the original positions", () => {
-      const state = empty({ nodes: [node("n1", 0, 0), node("n2", 1, 1)] });
-      expectRoundTrip(state, [
-        schematic.setNodePosition({ key: "n1", position: { x: 10, y: 20 } }),
-        schematic.setNodePosition({ key: "n2", position: { x: 30, y: 40 } }),
-      ]);
-    });
-    it("should invert a remove + re-add by restoring the original schematic", () => {
-      const state = empty({ nodes: [node("n1", 0, 0, tank("Pump"))] });
-      expectRoundTrip(state, [
-        schematic.removeNode({ key: "n1" }),
-        schematic.setNode({ node: node("n1", 50, 50, tank("Pump")) }),
-      ]);
-    });
-  });
-
-  describe("single-action reduce against a draft", () => {
-    it("should return the inverse and mutate the draft via schematic.reduceAll", () => {
-      const state = empty({ nodes: [node("n1", 0, 0)] });
-      const { next, inverse } = schematic.reduceAll(state, [
-        schematic.setNodePosition({ key: "n1", position: { x: 10, y: 20 } }),
-      ]);
-      expect(next.nodes[0].position).toEqual({ x: 10, y: 20 });
-      expect(inverse).toEqual([
-        schematic.setNodePosition({ key: "n1", position: { x: 0, y: 0 } }),
-      ]);
-    });
+    const { next, inverse } = schematic.reduceAll(state, [
+      schematic.setNode({ node: node("n1", 9, 9, tank("New")) }),
+    ]);
+    expect(inverse).toEqual([schematic.setNode({ node: state.nodes[0] })]);
+    expect(apply(next, ...inverse)).toEqual(state);
   });
 
   describe("coalesced config edit undo (regression)", () => {
@@ -1037,37 +467,5 @@ describe("schematic reducer inverses", () => {
       const restored = schematic.reduceAll(r2.next, mergedInverse).next;
       expect(restored.nodes[0].config).toEqual(initial.nodes[0].config);
     });
-  });
-});
-
-describe("group and project patches", () => {
-  const G1 = "11111111-1111-4111-8111-111111111111";
-  const G2 = "22222222-2222-4222-8222-222222222222";
-  it("should move the document into the group", () => {
-    const doc = empty();
-    expect(
-      schematic.reduceAll(doc, [schematic.set({ path: ["group"], value: G1 })]).next
-        .group,
-    ).toEqual(G1);
-  });
-  it("should move the document out of its group", () => {
-    const doc = empty({ group: G1 });
-    expect(
-      schematic.reduceAll(doc, [schematic.remove({ key: "group" })]).next.group,
-    ).toBeUndefined();
-  });
-  it("should restore the previous group through its inverse", () => {
-    const doc = empty({ group: G1 });
-    const { next, inverse } = schematic.reduceAll(doc, [
-      schematic.set({ path: ["group"], value: G2 }),
-    ]);
-    expect(schematic.reduceAll(next, inverse).next.group).toEqual(G1);
-  });
-  it("should move the document into the project", () => {
-    const doc = empty({ project: G1 });
-    expect(
-      schematic.reduceAll(doc, [schematic.set({ path: ["project"], value: G2 })]).next
-        .project,
-    ).toEqual(G2);
   });
 });

@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -114,20 +115,16 @@ var _ = Describe("Repair stamp check", func() {
 				ctx,
 				"",
 				cesium.WithFS(fs),
-				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 			),
 		)
 		stop := StartRun(db.Run)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		types := testutil.Types(
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		)
 		// Data values differ from stamps, so only clock reads hold the target.
 		start := 10 * telem.SecondTS
 		stamps, values := make([]telem.TimeStamp, n), make([]int64, n)
@@ -144,6 +141,7 @@ var _ = Describe("Repair stamp check", func() {
 				Channels: keys,
 				Clock:    idx,
 				Start:    at,
+				Types:    types,
 			}))
 			MustSucceed2(w.Write(ctx, frame, nil))
 			MustSucceed2(w.Commit(ctx, nil))

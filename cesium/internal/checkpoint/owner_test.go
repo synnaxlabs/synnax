@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
@@ -455,7 +456,7 @@ var _ = Describe("Owner", func() {
 				)
 				st := MustSucceed(state.Open(state.Config{
 					Versions: set.New[uint16](1),
-					Version:  1,
+					Version:  testutil.Version(1),
 					Append:   func(e *log.Entry) { l.Append(e) },
 					Executor: goExec,
 					OnHead:   func(g uint64, s *state.Snapshot) { cp.Head(g, s) },
@@ -601,6 +602,9 @@ var _ = Describe("Switch timer", func() {
 		stop := start(c)
 		Eventually(clock.Pending).Should(Equal(1))
 		stop()
+		// A state that still runs can hand over a head.
+		c.Head(2, sample(2))
+		Expect(clock.Pending()).To(BeZero())
 		clock.Advance(24 * time.Hour)
 		Consistently(asks.Load).Should(BeZero())
 	})

@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -37,14 +38,17 @@ var _ = Describe("Check: a torn key in a clock segment that the head names", fun
 		keys := []cesium.ChannelKey{idx, data, late}
 		fs := xfs.NewMem()
 		timer := timetestutil.NewClock(time.Unix(1_000_000, 0))
-		db := openDBOnFS(ctx, fs, cesium.WithPointerLog(), cesium.WithClock(timer))
+		db := openDBOnFS(ctx, fs, cesium.WithClock(timer))
 		stop := StartRun(db.Run)
-		createWithIndex(ctx, db, idx, data, telem.Int64T)
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key: late, Index: idx, DataType: telem.Int64T,
-		})).To(Succeed())
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys, Clock: idx, Start: stamp(0),
+			Channels: keys,
+			Clock:    idx,
+			Start:    stamp(0),
+			Types: testutil.Types(
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+				testutil.Channel{Key: late, Index: idx, DataType: telem.Int64T},
+			),
 		}))
 		commit := func(first int) {
 			GinkgoHelper()
@@ -87,7 +91,7 @@ var _ = Describe("Check: a torn key in a clock segment that the head names", fun
 		Expect(f.Truncate(0)).To(Succeed())
 		Expect(f.Close()).To(Succeed())
 
-		re := mustOpenDBOnFS(ctx, cp, cesium.WithPointerLog())
+		re := mustOpenDBOnFS(ctx, cp)
 		for key, n := range map[cesium.ChannelKey]int{late: 0, idx: 100, data: 100} {
 			fr := MustSucceed(re.Read(context.Background(), telem.TimeRangeMax, key))
 			Expect(fr.Get(key).Len()).To(Equal(int64(n)), "key %d", key)

@@ -31,6 +31,7 @@ import {
   deployCounterReadConfigZ,
 } from "@/feature/ni/task/types";
 import { useChannelDevice } from "@/feature/ni/task/usePort";
+import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<CounterReadSchemas>>();
@@ -161,12 +162,14 @@ const onConfigure: Task.OnConfigure<typeof counterReadConfigZ> = async (
   config,
   await configureRead(client, config.channels, {
     kind: "counterInput",
-    prefix: "ctr",
     dataType: "float64",
     keyOf: (c) => c.port.toString(),
     name: COUNTER_INPUT.name,
   }),
 ];
+
+const useRedeployTooltip = () =>
+  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(root.config.channels)));
 
 export const CounterRead = Task.wrapForm({
   Properties,
@@ -175,5 +178,6 @@ export const CounterRead = Task.wrapForm({
   deployConfigZ: deployCounterReadConfigZ,
   type: "ni_counter_read",
   onConfigure,
-  useRedeployTooltip: Task.useDeviceRedeployTooltip,
+  inputs: ({ channels }) => Task.readInputs(channels),
+  useRedeployTooltip,
 });

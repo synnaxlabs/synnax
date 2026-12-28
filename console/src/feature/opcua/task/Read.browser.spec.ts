@@ -27,6 +27,7 @@ import { dropHighlight } from "@synnaxlabs/lyra/styletest";
 import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { createElement, Fragment } from "react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { z } from "zod";
 
@@ -38,6 +39,13 @@ import {
   createVariableNode,
   dragNode,
 } from "@/feature/opcua/testutil";
+import {
+  createScale,
+  expectRawChannel,
+  pickScale,
+  saveRawReading,
+} from "@/platform/scale/testutil";
+import type { Task } from "@/platform/task";
 import {
   answerCommand,
   answerNextCommand,
@@ -58,6 +66,7 @@ import {
   fakePickedFile,
   findDialogTriggerByText,
   findIconButton,
+  getBySelector,
   getLabeledInput,
   interceptFilePicker,
   pickOption,
@@ -118,19 +127,15 @@ const ZERO_DRAFT: task.New<OPCUA.Task.ReadSchemas> = {
 const createDraft = async (
   client: Synnax,
   config: z.infer<OPCUA.Task.ReadSchemas["config"]>,
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, OPCUA.Task.READ_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, OPCUA.Task.READ_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const retrieveConfig = async (key: string) =>
   (await client.tasks.retrieve({ key, schemas: OPCUA.Task.READ_SCHEMAS })).config;
 
 const retrieveChannels = async (key: string) => (await retrieveConfig(key)).channels;
-
-// The name of the index that a deploy of a draft creates for the server.
-const createIndexName = (server: string): string =>
-  `${channel.escapeInvalidName(server)}_time_for_${channel.escapeInvalidName(ZERO_DRAFT.name)}`;
-
-const retrieveCreatedIndex = async (server: string) =>
-  await client.channels.retrieve({ name: [createIndexName(server)] });
 
 // The reads that the server binds, the unresolved ones included.
 const retrieveReads = async (server: string) =>
@@ -251,10 +256,14 @@ describe("Read", () => {
       connection: { endpoint: "opc.tcp://localhost:4840" },
     });
     // A draft with no server leaves the device out, as the create hook does.
-    const draft = await client.tasks.create({
-      ...ZERO_DRAFT,
-      config: OPCUA.Task.READ_SCHEMAS.config.parse({}),
-    });
+    const draft = await client.tasks.create(
+      {
+        ...ZERO_DRAFT,
+        config: OPCUA.Task.READ_SCHEMAS.config.parse({}),
+      },
+      undefined,
+      { renameIfTaken: true },
+    );
     await renderTaskFormTab(OPCUA.Task.FORMS[OPCUA.Task.READ_TYPE], {
       client,
       taskKey: draft.key,
@@ -283,6 +292,67 @@ describe("Read", () => {
     expect(await widthOf(long)).toBe(clock);
   });
 
+  it("should save the scale of a number node, and offer none for a string", async () => {
+    const s = await createScale(client);
+    const dev = await createOPCServer(client);
+    const draft = await createDraft(
+      client,
+      createReadConfig(dev.key, [
+        createReadChannel(),
+        createReadChannel({ dataType: "string" }),
+      ]),
+    );
+    await renderRead({ client, taskKey: draft.key });
+    // Only the input that reads a number offers a scale.
+    const toggle = await screen.findByRole("button", { name: "Scaling: No scale" });
+    fireEvent.click(toggle);
+    await pickScale(s.name);
+    await waitFor(async () => {
+      const { config } = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: OPCUA.Task.READ_SCHEMAS,
+      });
+      expect(config.channels[0].scale).toBe(s.key);
+    });
+    expect(toggle.getAttribute("aria-label")).toBe(`Scaling: ${s.name}`);
+    expect(screen.getAllByRole("region", { name: /^Scaling of/ })).toHaveLength(1);
+    fireEvent.click(toggle);
+    expect(screen.queryByRole("region", { name: /^Scaling of/ })).toBeNull();
+  });
+
+  it("should save the raw readings of a node beside its values", async () => {
+    const dev = await createOPCServer(client);
+    const config = createReadConfig(dev.key, [createReadChannel()]);
+    const draft = await createDraft(client, config);
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    fireEvent.click(await screen.findByRole("button", { name: "Scaling: No scale" }));
+    await saveRawReading();
+    const deployed = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      OPCUA.Task.READ_SCHEMAS,
+    );
+    await expectRawChannel(client, deployed.config.channels[0]);
+  });
+
+  it("should keep the width of the server browser when a scale opens", async () => {
+    // A table of points is the widest curve.
+    const breakpoints = [0, 1].map((v) => ({ preScaled: v, scaled: v }));
+    const s = await createScale(client, { curve: { type: "table", breakpoints } });
+    const dev = await createOPCServer(client);
+    const channels = [createReadChannel({ scale: s.key })];
+    const draft = await createDraft(client, createReadConfig(dev.key, channels));
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    const browser = getBySelector(container, ".console-opc-browser");
+    const { width } = browser.getBoundingClientRect();
+    expect(width).toBeGreaterThan(0);
+    fireEvent.click(await screen.findByRole("button", { name: `Scaling: ${s.name}` }));
+    await screen.findByRole("region", { name: /^Scaling of/ });
+    await screen.findByRole("button", { name: "Remove point 1" });
+    expect(browser.getBoundingClientRect().width).toBe(width);
+  });
+
   it("should tare a float channel from its button while the task runs", async () => {
     const dev = await createOPCServer(client);
     const float = await client.channels.create({
@@ -302,7 +372,7 @@ describe("Read", () => {
     expect(args).toEqual({ keys: [float.key] });
   });
 
-  it("should create channels under an index named for the server and task", async () => {
+  it("should create channels", async () => {
     const dev = await createOPCServer(client);
     const chA = createReadChannel();
     const chB = createReadChannel();
@@ -323,12 +393,8 @@ describe("Read", () => {
     config.channels.forEach(({ channel }) => expect(channel).not.toBe(0));
 
     const { bindings } = await OPCUA.Device.retrieveTarget(client, dev.key);
-    const [index] = await retrieveCreatedIndex(dev.name);
-    expect(index.isIndex).toBe(true);
-
     for (const ch of config.channels) {
       const created = await client.channels.retrieve(ch.channel);
-      expect(created.index).toBe(index.key);
       expect(created.dataType.toString()).toBe("float32");
     }
     expect(
@@ -337,6 +403,30 @@ describe("Read", () => {
     expect(
       OPCUA.Device.readChannel(bindings, { nodeId: chB.nodeId, field: "", channel: 0 }),
     ).toBe(config.channels[1].channel);
+  });
+
+  it("should create a channel that keeps the fraction of a scaled integer", async () => {
+    const s = await createScale(client);
+    const dev = await createOPCServer(client);
+    const channels = [
+      createReadChannel({ dataType: "int16", scale: s.key }),
+      createReadChannel({ dataType: "int16" }),
+    ];
+    const draft = await createDraft(client, createReadConfig(dev.key, channels));
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    await screen.findByText(new RegExp(channels[1].nodeName));
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      OPCUA.Task.READ_SCHEMAS,
+    );
+    const types = await Promise.all(
+      config.channels.map(async ({ channel }) =>
+        (await client.channels.retrieve(channel)).dataType.toString(),
+      ),
+    );
+    expect(types).toEqual(["float64", "int16"]);
   });
 
   it("should map structure field channels by node and field on deploy", async () => {
@@ -423,37 +513,11 @@ describe("Read", () => {
     ).toBeTruthy();
   });
 
-  it("should not give a new task the index of another task on the same server", async () => {
-    const dev = await createOPCServer(client);
-    const deployNew = async (ch: OPCUA.Task.ReadChannel) => {
-      const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
-      const view = await renderRead({ client, taskKey: draft.key });
-      await screen.findByText(new RegExp(ch.nodeName));
-      const deployed = await deployAndAwaitTask(
-        client,
-        view.container,
-        draft.key,
-        OPCUA.Task.READ_SCHEMAS,
-      );
-      await reportTaskStopped(client, deployed.payload);
-      view.unmount();
-      return await client.channels.retrieve(deployed.config.channels[0].channel);
-    };
-    const first = await deployNew(createReadChannel());
-    const second = await deployNew(createReadChannel());
-    expect(second.index).not.toBe(first.index);
-  });
-
   it("should deploy when the server binds a node to a channel the caller cannot retrieve", async () => {
     const dev = await createOPCServer(client);
-    const index = await client.channels.create({
-      name: uniqueName("opcua_time"),
-      dataType: "timestamp",
-      isIndex: true,
-    });
     const [held, hidden] = await client.channels.create([
-      { name: uniqueName("held"), dataType: "float32", index: index.key },
-      { name: uniqueName("hidden"), dataType: "float32", index: index.key },
+      { name: uniqueName("held"), dataType: "float32" },
+      { name: uniqueName("hidden"), dataType: "float32" },
     ]);
     const ch = createReadChannel({ channel: held.key });
     const other = createReadChannel();
@@ -463,7 +527,7 @@ describe("Read", () => {
     OPCUA.Device.bindRead(bound, other, hidden.key);
     await OPCUA.Device.writeBindings(client, dev.key, bindings, bound);
     const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
-    const restricted = await createDeployer([held.key, index.key]);
+    const restricted = await createDeployer([held.key]);
     const { container } = await renderRead({ client: restricted, taskKey: draft.key });
     await screen.findAllByText(held.name);
     const { config } = await deployAndAwaitTask(
@@ -482,16 +546,12 @@ describe("Read", () => {
 
   it("should refuse at the node when the server binds it to a channel the caller cannot retrieve", async () => {
     const dev = await createOPCServer(client);
-    const index = await client.channels.create({
-      name: uniqueName("opcua_time"),
-      dataType: "timestamp",
-      isIndex: true,
-    });
-    const hidden = await client.channels.create({
-      name: uniqueName("hidden"),
-      dataType: "float32",
-      index: index.key,
-    });
+    const [hidden] = await client.channels.create([
+      {
+        name: uniqueName("hidden"),
+        dataType: "float32",
+      },
+    ]);
     const ch = createReadChannel();
     const { bindings } = await OPCUA.Device.retrieveTarget(client, dev.key);
     const bound = deep.copy(bindings);
@@ -547,10 +607,9 @@ describe("Read", () => {
     expect(await retrieveReads(dev.key)).toEqual([
       expect.objectContaining({ node: ch.nodeId, channel: virtual.key }),
     ]);
-    expect(await retrieveCreatedIndex(dev.name)).toEqual([]);
   });
 
-  it("should deploy after a failed deploy that created the index", async () => {
+  it("should deploy after a deploy that failed on a taken name", async () => {
     const dev = await createOPCServer(client);
     const taken = await client.channels.create({
       name: uniqueName("taken"),
@@ -562,7 +621,6 @@ describe("Read", () => {
     const { container } = await renderRead({ client, taskKey: draft.key });
     await screen.findByText(taken.name);
     await clickFailedDeploy(container);
-    expect(await retrieveCreatedIndex(dev.name)).toEqual([]);
     await client.channels.delete(taken.key);
     const { config } = await deployAndAwaitTask(
       client,
@@ -570,9 +628,8 @@ describe("Read", () => {
       draft.key,
       OPCUA.Task.READ_SCHEMAS,
     );
-    const [index] = await retrieveCreatedIndex(dev.name);
     const created = await client.channels.retrieve(config.channels[0].channel);
-    expect(created.index).toBe(index.key);
+    expect(created.name).toBe(taken.name);
   });
 
   it("should deploy after a failed bindings write", async () => {
@@ -585,56 +642,22 @@ describe("Read", () => {
       new Error("dispatch failed"),
     );
     await clickFailedDeploy(container);
-    expect(await retrieveCreatedIndex(dev.name)).toEqual([]);
     const { config } = await deployAndAwaitTask(
       client,
       container,
       draft.key,
       OPCUA.Task.READ_SCHEMAS,
     );
-    const [index] = await retrieveCreatedIndex(dev.name);
+    // The failed deploy deleted its channel, so the name is free again.
     const created = await client.channels.retrieve(config.channels[0].channel);
-    expect(created.index).toBe(index.key);
-  });
-
-  it("should number the index and leave alone the channel that holds its name", async () => {
-    const dev = await createOPCServer(client);
-    const name = createIndexName(dev.name);
-    const taken = await client.channels.create({
-      name,
-      dataType: "timestamp",
-      isIndex: true,
-    });
-    const ch = createReadChannel();
-    const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
-    const { container } = await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(ch.nodeName));
-    const { config } = await deployAndAwaitTask(
-      client,
-      container,
-      draft.key,
-      OPCUA.Task.READ_SCHEMAS,
-    );
-    const [index] = await client.channels.retrieve({ name: [`${name}_2`] });
-    expect(index.isIndex).toBe(true);
-    const created = await client.channels.retrieve(config.channels[0].channel);
-    expect(created.index).toBe(index.key);
-    expect(await client.channels.retrieve({ name: [name] })).toEqual([
-      expect.objectContaining({ key: taken.key }),
-    ]);
+    expect(created.name).toBe(ch.nodeName);
   });
 
   it("should delete the channels it created and keep those it found when the bindings write fails", async () => {
     const dev = await createOPCServer(client);
-    const index = await client.channels.create({
-      name: uniqueName("opcua_time"),
-      dataType: "timestamp",
-      isIndex: true,
-    });
     const found = await client.channels.create({
       name: uniqueName("found"),
       dataType: "float32",
-      index: index.key,
     });
     const mapped = createReadChannel();
     const { bindings } = await OPCUA.Device.retrieveTarget(client, dev.key);
@@ -654,35 +677,16 @@ describe("Read", () => {
     );
     await clickFailedDeploy(container);
     const created = await createdChannels(create);
-    expect(created.map(({ index }) => index)).toEqual([index.key]);
+    expect(created).toHaveLength(1);
     expect(
       await client.channels.retrieve({
         where: { key: { in: created.map((c) => c.key) } },
       }),
     ).toEqual([]);
-    expect(await client.channels.retrieve([index.key, found.key])).toHaveLength(2);
+    expect((await client.channels.retrieve(found.key)).key).toBe(found.key);
     expect(await retrieveReads(dev.key)).toEqual([
       expect.objectContaining({ node: mapped.nodeId, channel: found.key }),
     ]);
-  });
-
-  it("should delete the data channels before the index it created", async () => {
-    const dev = await createOPCServer(client);
-    const ch = createReadChannel();
-    const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
-    const { container } = await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(ch.nodeName));
-    const create = vi.spyOn(client.channels, "create");
-    const del = vi.spyOn(client.channels, "delete");
-    vi.spyOn(client.opcua.servers, "dispatch").mockRejectedValueOnce(
-      new Error("dispatch failed"),
-    );
-    await clickFailedDeploy(container);
-    const [index, data] = await createdChannels(create);
-    expect(index.isIndex).toBe(true);
-    expect(data.index).toBe(index.key);
-    expect(del.mock.calls).toEqual([[[data.key, index.key]]]);
-    expect(await retrieveCreatedIndex(dev.name)).toEqual([]);
   });
 
   it("should show the deploy error when the cleanup fails", async () => {
@@ -702,6 +706,7 @@ describe("Read", () => {
     expect(await screen.findByText(/dispatch failed/)).toBeTruthy();
     expect(screen.queryByText(/delete failed/)).toBeNull();
     expect(logged).toHaveBeenCalledWith(
+      "failed to delete the new channels",
       expect.objectContaining({ message: "delete failed" }),
     );
   });
@@ -753,7 +758,7 @@ describe("Read", () => {
     });
   });
 
-  it("should time the task by the node used as time and keep its index on redeploy", async () => {
+  it("should time the task by the node used as time and keep its channels on redeploy", async () => {
     const dev = await createOPCServer(client);
     const ts = createReadChannel({ dataType: "timestamp" });
     const data = createReadChannel();
@@ -775,9 +780,7 @@ describe("Read", () => {
       draft.key,
       OPCUA.Task.READ_SCHEMAS,
     );
-    const [index] = await retrieveCreatedIndex(dev.name);
     const created = await client.channels.retrieve(deployed.config.channels[0].channel);
-    expect(created.index).toBe(index.key);
     const afterFirst = await retrieveReads(dev.key);
     expect(afterFirst).toEqual([
       expect.objectContaining({ node: data.nodeId, channel: created.key }),
@@ -797,7 +800,6 @@ describe("Read", () => {
     expect(redeployed.config.channels).toEqual(deployed.config.channels);
     const afterSecond = await retrieveReads(dev.key);
     expect(afterSecond).toEqual(afterFirst);
-    expect(await retrieveCreatedIndex(dev.name)).toHaveLength(1);
   });
 
   it("should put the time node back in the list when it is replaced or moved", async () => {
@@ -855,56 +857,6 @@ describe("Read", () => {
     ]);
   });
 
-  describe("a migrated task that keeps an index channel", () => {
-    const createMigrated = async () => {
-      const dev = await createOPCServer(client);
-      const index = await client.channels.create({
-        name: uniqueName("opcua_time"),
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      const ts = createReadChannel({ dataType: "timestamp", channel: index.key });
-      return { dev, index, ts };
-    };
-
-    it("should deploy and keep the index channel with no binding", async () => {
-      const { dev, index, ts } = await createMigrated();
-      const draft = await createDraft(client, createReadConfig(dev.key, [ts]));
-      const { container } = await renderRead({ client, taskKey: draft.key });
-      await screen.findAllByText(index.name);
-      const { config } = await deployAndAwaitTask(
-        client,
-        container,
-        draft.key,
-        OPCUA.Task.READ_SCHEMAS,
-      );
-      expect(config.channels).toEqual([ts]);
-      expect(await retrieveReads(dev.key)).toEqual([]);
-      expect(await retrieveCreatedIndex(dev.name)).toEqual([]);
-    });
-
-    it("should give a data channel added to the task a new index", async () => {
-      const { dev, index, ts } = await createMigrated();
-      const data = createReadChannel();
-      const draft = await createDraft(client, createReadConfig(dev.key, [ts, data]));
-      const { container } = await renderRead({ client, taskKey: draft.key });
-      await screen.findByText(new RegExp(data.nodeName));
-      const { config } = await deployAndAwaitTask(
-        client,
-        container,
-        draft.key,
-        OPCUA.Task.READ_SCHEMAS,
-      );
-      expect(config.channels[0].channel).toBe(index.key);
-      const created = await client.channels.retrieve(config.channels[1].channel);
-      const [newIndex] = await retrieveCreatedIndex(dev.name);
-      expect(created.index).toBe(newIndex.key);
-      expect(await retrieveReads(dev.key)).toEqual([
-        expect.objectContaining({ node: data.nodeId, channel: created.key }),
-      ]);
-    });
-  });
-
   it("should swap the stream rate field for an array size field in array mode", async () => {
     const dev = await createOPCServer(client);
     const ch = createReadChannel();
@@ -952,7 +904,7 @@ describe("Read", () => {
     await screen.findByText(new RegExp(speed.nodeName));
     fireEvent.click(screen.getByRole("button", { name: "Export channels to CSV" }));
     await waitFor(() => expect(downloads.anchors).toHaveLength(1));
-    expect(downloads.anchors[0].download).toBe("OPC UA read task_channels.csv");
+    expect(downloads.anchors[0].download).toBe(`${draft.name}_channels.csv`);
     expect(new TextDecoder().decode(await downloads.blobs[0].arrayBuffer())).toBe(
       [
         "name,node_name,node_id,field,data_type,enabled,time",
@@ -1264,7 +1216,7 @@ describe("Read", () => {
     ).toBeTruthy();
   });
 
-  it("should say why the server did not browse some objects", async () => {
+  it("should say why variables are missing from some objects", async () => {
     const folder = createFolder();
     const held = createReadChannel();
     const { scan } = await renderWithNode(folder, [held]);
@@ -1281,7 +1233,7 @@ describe("Read", () => {
     await screen.findByText(`Add 1 variable from ${folder.name}?`);
     expect(
       screen.getByText(
-        "The server did not browse 2 objects, so their variables are missing. First failure: ns=1;s=A: Access denied.",
+        "Some variables are missing from 2 objects. First reason: ns=1;s=A: Access denied.",
       ),
     ).toBeTruthy();
   });
@@ -1310,6 +1262,52 @@ describe("Read", () => {
       expect.objectContaining({ variant: "loading", name: folder.name }),
     );
     expect(await retrieveChannels(draft.key)).toEqual([held]);
+  });
+
+  it("should take no node from the browser of another server", async () => {
+    const [node, other] = [
+      createVariableNode("float64"),
+      createVariableNode("float64"),
+    ];
+    const scanned = [
+      await createScannedDevice(client),
+      await createScannedDevice(client),
+    ];
+    const roots = [
+      await answerNextCommand(client, scanned[0].scan, {
+        type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+        data: { channels: [node] },
+      }),
+      await answerNextCommand(client, scanned[1].scan, {
+        type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+        data: { channels: [other] },
+      }),
+    ];
+    const held = createReadChannel();
+    const draft = await createDraft(
+      client,
+      createReadConfig(scanned[0].device.key, [held]),
+    );
+    const Read = OPCUA.Task.FORMS[OPCUA.Task.READ_TYPE];
+    const target = await OPCUA.Device.retrieveTarget(client, scanned[1].device.key);
+    const ReadBesideOther = (props: Task.FormTabProps) =>
+      createElement(
+        Fragment,
+        null,
+        createElement(Read, props),
+        createElement(OPCUA.Device.Browser, { target }),
+      );
+    await renderTaskFormTab(ReadBesideOther, { client, taskKey: draft.key });
+    await awaitEditableForm();
+    await Promise.all(roots.map(async ({ answered }) => await answered));
+    await dragNode(other.name, held);
+    await dragNode(node.name, held);
+    await waitFor(async () =>
+      expect((await retrieveChannels(draft.key)).map(({ nodeId }) => nodeId)).toEqual([
+        held.nodeId,
+        node.nodeId,
+      ]),
+    );
   });
 
   it("should add a node dragged from the details", async () => {
@@ -1395,16 +1393,12 @@ describe("Read malformed node IDs", () => {
     const dev = await createOPCServer(client);
     const held = createReadChannel();
     const { bindings } = await OPCUA.Device.retrieveTarget(client, dev.key);
-    const index = await client.channels.create({
-      name: uniqueName("opcua_time"),
-      dataType: "timestamp",
-      isIndex: true,
-    });
-    const bound = await client.channels.create({
-      name: uniqueName("opcua_ch"),
-      dataType: "float32",
-      index: index.key,
-    });
+    const [bound] = await client.channels.create([
+      {
+        name: uniqueName("opcua_ch"),
+        dataType: "float32",
+      },
+    ]);
     const after = deep.copy(bindings);
     after.reads.push({ node: held.nodeId, field: "", channel: bound.key });
     await OPCUA.Device.writeBindings(client, dev.key, bindings, after);

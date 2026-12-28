@@ -113,7 +113,7 @@ func (t *readTopic) convert(payload []byte) ([]read.Sample, error) {
 // batch gathers the samples of many messages into one frame, with one series for each
 // channel. It keeps its buffers from one frame to the next.
 type batch struct {
-	// ended holds the indexes whose domains end after the samples of the batch. The
+	// ended holds the clocks whose domains end after the samples of the batch. The
 	// batch takes no more samples once it holds any.
 	ended channel.Keys
 	// at is the position in staged of each channel that the batch has held.
@@ -191,13 +191,13 @@ type readSource struct {
 	topics map[string]*readTopic
 	// tags holds the Sparkplug B tags of the task.
 	tags map[tagID]readTag
-	// lastStamp is the last timestamp of each index channel, stored or written by any
-	// run.
+	// lastStamp is the last timestamp of each group and tag with a time, stored or
+	// written by any run, by its time key.
 	lastStamp map[channel.Key]telem.TimeStamp
 	framer    *framer.Service
-	// stored holds the index channels that each run reads the stored data of. Empty
-	// when the task saves no data.
-	stored channel.Keys
+	// stored holds the channels that each run reads the last stored time of, by time
+	// key. Empty when the task saves no data.
+	stored map[channel.Key]channel.Keys
 	// subject identifies the task to the writers of its historical values.
 	subject control.Subject
 	ins     alamos.Instrumentation
@@ -236,12 +236,12 @@ func (s *readSource) Open(ctx context.Context) (driver.Reader, error) {
 	return r, nil
 }
 
-// seed raises lastStamp to the last timestamp stored for each index. After a restart,
-// the broker repeats values that Cesium holds, and Cesium rejects a write inside stored
-// data.
+// seed raises lastStamp to the last timestamp stored for each time key. After a
+// restart, the broker repeats values that Cesium holds, and Cesium rejects a write
+// inside stored data.
 func (s *readSource) seed(ctx context.Context) error {
-	for _, key := range s.stored {
-		last, err := driver.LastStored(ctx, s.framer, key)
+	for key, keys := range s.stored {
+		last, err := driver.LastStored(ctx, s.framer, keys...)
 		if err != nil {
 			return err
 		}
@@ -255,6 +255,9 @@ type reader struct {
 	*readSource
 	attachment *attachment
 	history    *history
+	// clocks holds the clock that storage picked for each stored channel with no index
+	// channel.
+	clocks framer.PickedClocks
 	// held is a birth that waits for the next Read, since the domains that it ends
 	// must end before its samples and after the samples of the last batch.
 	held *message
@@ -269,8 +272,9 @@ type reader struct {
 	skips *driver.Skips
 	// batch holds the samples of the next Read.
 	batch batch
-	// sample is scratch space for the sample of a Sparkplug B metric.
-	sample []byte
+	// sample and raw are scratch space for the sample of a Sparkplug B metric, and for
+	// its raw reading.
+	sample, raw []byte
 	// degraded is the other data loss that the task currently warns about.
 	degraded struct {
 		err   error
@@ -283,6 +287,9 @@ type reader struct {
 }
 
 var _ driver.Reader = (*reader)(nil)
+
+// Start implements driver.Reader.
+func (r *reader) Start(clocks framer.PickedClocks) { r.clocks = clocks }
 
 func (r *reader) subscribe(ctx context.Context) error {
 	if err := r.attachment.settle(ctx); err != nil {
@@ -499,7 +506,7 @@ func (r *reader) convert(now time.Time, msg message, b *batch) {
 	if err != nil {
 		reason = err.Error()
 	}
-	// An index takes timestamps in rising order only. A stale stamp marks a repeat of a
+	// Storage takes timestamps in rising order only. A stale stamp marks a repeat of a
 	// message, such as a QoS 1 redelivery, so none of its groups write. A retained
 	// message repeats a value that the task may have, so a stale one is no loss.
 	if r.repeats(t, samples) {
@@ -510,21 +517,21 @@ func (r *reader) convert(now time.Time, msg message, b *batch) {
 	}
 	for _, s := range samples {
 		g := t.groups[s.Group]
-		if g.Index != 0 {
+		if key := g.TimeKey(); key != 0 {
 			stamp := msg.received
 			if g.Stamped {
 				stamp = s.Stamp
 			}
-			if stamp <= r.lastStamp[g.Index] {
+			if stamp <= r.lastStamp[key] {
 				if !msg.retained && reason == "" {
 					reason = staleReason
 				}
 				continue
 			}
-			r.lastStamp[g.Index] = stamp
+			r.lastStamp[key] = stamp
 			var data [8]byte
 			b.append(
-				g.Index,
+				r.clocks[key],
 				telem.TimestampT,
 				telem.ByteOrder.AppendUint64(data[:0], uint64(stamp)),
 			)
@@ -541,12 +548,11 @@ func (r *reader) convert(now time.Time, msg message, b *batch) {
 // staleReason is the skip reason of a timestamp that is not after the last one.
 const staleReason = "its timestamp is not after the last one written"
 
-// repeats reports whether a stamped group of samples is not after the last timestamp
-// of its index.
+// repeats reports whether a stamped group of samples is not after its last timestamp.
 func (r *reader) repeats(t *readTopic, samples []read.Sample) bool {
 	return slices.ContainsFunc(samples, func(s read.Sample) bool {
 		g := t.groups[s.Group]
-		return g.Index != 0 && g.Stamped && s.Stamp <= r.lastStamp[g.Index]
+		return g.Stamped && s.Stamp <= r.lastStamp[g.TimeKey()]
 	})
 }
 
@@ -619,28 +625,43 @@ func (r *reader) appendMetric(
 	if !ok || m.Value == nil {
 		return
 	}
-	data, err := sparkplug.AppendSample(r.sample[:0], t.dataType, m.Value)
+	data, err := t.appendSample(r.sample[:0], m.Value)
 	if err != nil {
 		r.degrade(now, errors.Wrapf(err, "rejected a value of %s", t))
 		return
 	}
 	r.sample = data
+	if t.raw != nil {
+		raw, err := sparkplug.AppendSample(r.raw[:0], t.raw.dataType, m.Value)
+		if err != nil {
+			r.degrade(now, errors.Wrapf(err, "rejected a raw reading of %s", t))
+			return
+		}
+		r.raw = raw
+	}
 	if m.Historical {
-		// The history keeps the sample until it writes it.
-		if err = r.history.add(now, t, m.Timestamp, bytes.Clone(data)); err != nil {
+		// The history keeps the samples until it writes them.
+		v := historicalValue{stamp: m.Timestamp, data: bytes.Clone(data)}
+		if t.raw != nil {
+			v.raw = bytes.Clone(r.raw)
+		}
+		if err = r.history.add(now, t, v); err != nil {
 			r.degrade(now, err)
 		}
 		return
 	}
-	if t.index != 0 && !r.appendIndex(now, received, t, m, birth, b) {
+	if t.timeKey() != 0 && !r.appendTime(now, received, t, m, birth, b) {
 		return
 	}
 	b.append(t.channel, t.dataType, data)
+	if t.raw != nil {
+		b.append(t.raw.channel, t.raw.dataType, r.raw)
+	}
 }
 
-// appendIndex puts the timestamp of m into the index of t in b. It returns false when
-// it rejects a timestamp that is not after the last one written.
-func (r *reader) appendIndex(
+// appendTime puts the timestamp of m into the times of t in b. It returns false when it
+// rejects a timestamp that is not after the last one written.
+func (r *reader) appendTime(
 	now time.Time,
 	received telem.TimeStamp,
 	t readTag,
@@ -648,13 +669,13 @@ func (r *reader) appendIndex(
 	birth bool,
 	b *batch,
 ) bool {
-	stamp := m.Timestamp
+	key, stamp := t.timeKey(), m.Timestamp
 	if stamp == 0 {
 		stamp = received
 	}
-	// An index takes timestamps in rising order only. A birth repeats values that the
+	// Storage takes timestamps in rising order only. A birth repeats values that the
 	// task may have, so a stale one is no loss.
-	if stamp <= r.lastStamp[t.index] {
+	if stamp <= r.lastStamp[key] {
 		if !birth {
 			r.degrade(now, errors.Newf(
 				"rejected a value of %s: its timestamp is not after the last one written",
@@ -663,13 +684,13 @@ func (r *reader) appendIndex(
 		}
 		return false
 	}
-	r.lastStamp[t.index] = stamp
-	if err := r.history.live(now, t.index, stamp); err != nil {
+	r.lastStamp[key] = stamp
+	if err := r.history.live(now, key, stamp); err != nil {
 		r.degrade(now, err)
 	}
 	var data [8]byte
 	b.append(
-		t.index,
+		r.clocks[key],
 		telem.TimestampT,
 		telem.ByteOrder.AppendUint64(data[:0], uint64(stamp)),
 	)
@@ -687,13 +708,14 @@ func (r *reader) reads(scope tagScope) bool {
 	return false
 }
 
-// endDomains opens a gap for each tag in scope and returns the indexes that end a
+// endDomains opens a gap for each tag in scope and returns the clocks that end a
 // domain.
 func (r *reader) endDomains(scope tagScope) channel.Keys {
 	var ended channel.Keys
 	for id, t := range r.tags {
-		if scope.holds(id) && r.history.end(t.index, r.lastStamp[t.index]) {
-			ended = append(ended, t.index)
+		key := t.timeKey()
+		if scope.holds(id) && r.history.end(key, r.lastStamp[key]) {
+			ended = append(ended, r.clocks[key])
 		}
 	}
 	return ended

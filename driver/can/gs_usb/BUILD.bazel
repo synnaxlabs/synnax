@@ -118,6 +118,7 @@ cc_library(
         "//driver/transport",
         "//x/cpp/errors",
         "//x/cpp/telem",
+        "@abseil-cpp//absl/log",
     ],
 )
 
@@ -149,6 +150,7 @@ cc_test(
         "//driver/can:port",
         "//driver/can:session",
         "//driver/can:testutil",
+        "//driver/common:testutil",
         "//driver/transport",
         "//x/cpp/errors",
         "//x/cpp/telem",

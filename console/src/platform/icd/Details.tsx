@@ -7,16 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type icd } from "@synnaxlabs/client";
+import { channel, type icd, type scale } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Channel, ICD as PICD } from "@synnaxlabs/pluto";
+import { Channel, ICD } from "@synnaxlabs/pluto";
 import { deep, type payload } from "@synnaxlabs/x";
 import {
   createContext,
@@ -33,7 +33,7 @@ import {
   type MessagePlan,
   newChannelName,
 } from "@/platform/icd/configure";
-import { converts, defaultDataType } from "@/platform/icd/dataType";
+import { converts, defaultDataType, takesScale } from "@/platform/icd/dataType";
 import { BinaryField, FieldsStatus, JSONField, TextField } from "@/platform/icd/Fields";
 import { type FormatForm, useFormats } from "@/platform/icd/Formats";
 import { FormattedField, orError, parseUnsigned } from "@/platform/icd/FormattedField";
@@ -52,6 +52,7 @@ import {
   withTime,
   writeFields,
 } from "@/platform/icd/read";
+import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
 
 export interface AddFieldProps {
@@ -100,8 +101,6 @@ interface TimestampFieldsProps {
   fields: icd.JSONField[];
   /** The prefix of the names of the channels that deploying creates. */
   prefix: string;
-  /** The index channel that a new time field with no channel reads into. */
-  indexChannel: channel.Key;
   /** Names the time that the source stamps each sample with, such as "Arrival time". */
   sourceLabel: string;
   plan?: MessagePlan;
@@ -116,36 +115,26 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
   encoding = "json",
   fields,
   prefix,
-  indexChannel,
   sourceLabel,
   plan,
 }) => {
-  const { get, set } = PForm.useContext();
+  const { get, set } = Form.useContext();
   const readPath = path.messages[read];
-  const held = PForm.useFieldValue(readPath.time, { optional: true });
-  const bindings = PForm.useFieldValue(readPath.bindings);
-  const sourceDisabled = PForm.useFieldValue(path.disabled);
+  const held = Form.useFieldValue(readPath.time, { optional: true });
+  const bindings = Form.useFieldValue(readPath.bindings);
+  const sourceDisabled = Form.useFieldValue(path.disabled);
   const timeBinding = bindings.find(({ field }) => field === held);
+  // Deploying gives a time field no channel when the read binds another field.
+  const showsChannel =
+    timeBinding != null && (timeBinding.channel !== 0 || bindings.length === 1);
   const timestamps = fields.filter(({ type }) => type === "timestamp");
   const timeable = timestamps.filter(givesTime);
   const time = timestamps.find(({ key }) => key === held);
   // An edit of the ICD can give the time field another type.
   const lost =
     held != null && time == null ? fields.find(({ key }) => key === held) : undefined;
-  // Only an index channel moves to the next time field. The old time field keeps a
-  // data channel. A source that is off has no plan, so the kind of the channel decides.
-  const kind = Channel.useResultIsIndex(
-    plan != null || indexChannel === 0 ? null : { key: indexChannel },
-  );
-  const moves =
-    plan != null
-      ? plan.channels.indexField === held
-      : kind.variant === "success" && kind.data;
-  const into = moves ? indexChannel : 0;
-  // The choice waits for the kind of the channel, or it could move a data channel.
-  const pending = plan == null && kind.variant === "loading";
   const setTime = (next: string | undefined) =>
-    set(readPath, withTime(get(readPath).value, next, into));
+    set(readPath, withTime(get(readPath).value, next));
   const handleMode = (mode: TimingMode) =>
     setTime(mode === "payload" ? timeable.at(0)?.key : undefined);
   const invalid = time != null && !givesTime(time);
@@ -169,7 +158,6 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
         <Select.Buttons<TimingMode>
           value={held == null ? "source" : "payload"}
           onChange={handleMode}
-          disabled={pending}
         >
           <Select.Item<TimingMode> itemKey="source">{sourceLabel}</Select.Item>
           <Select.Item<TimingMode> itemKey="payload" disabled={timeable.length === 0}>
@@ -193,7 +181,6 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
             onChange={setTime}
             resourceName="field"
             allowNone={false}
-            disabled={pending}
           >
             {timestamps.map((field) => (
               <Select.Item<string>
@@ -215,7 +202,7 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
           </Select.Simple>
         </Input.Item>
       )}
-      {timeBinding != null && (
+      {showsChannel && (
         <Task.ChannelNameField
           {...previewOf(
             plan,
@@ -240,6 +227,8 @@ export interface FieldDetailsProps {
   format: FormatForm;
   /** The prefix of the names of the channels that deploying creates. */
   prefix: string;
+  /** The scale of each input of the task that has one. */
+  scales: scale.Key[];
 }
 
 interface FieldSectionProps {
@@ -280,6 +269,8 @@ const STALE_DATA_TYPE_HELP = "This field no longer fits this data type. Pick ano
 interface StaleChannelProps {
   channel: channel.Key;
   field: Field;
+  /** The scale that the task reads the field through, if any. */
+  through?: scale.Key;
 }
 
 /**
@@ -289,15 +280,16 @@ interface StaleChannelProps {
 const StaleChannel = ({
   channel: key,
   field,
+  through,
 }: StaleChannelProps): ReactElement | null => {
   const { data } = Channel.useResultDataType({ key });
-  if (data == null || converts(field, data.toString())) return null;
+  if (data == null || converts(field, data.toString(), through)) return null;
   return <Text.Text status="warning">{STALE_CHANNEL_HELP}</Text.Text>;
 };
 
 /**
  * The format of a field, which each edit saves to the ICD at once, then the channel
- * that the task reads it into.
+ * that the task reads it into, and the scale that it goes through.
  */
 export const FieldDetails: FC<FieldDetailsProps> = ({
   path,
@@ -305,26 +297,29 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   field,
   format,
   prefix,
+  scales,
   children,
 }) => {
   const readPath = path.messages[read];
   const plan = usePlan(path, read);
-  const bindings = PForm.useFieldValue(readPath.bindings);
-  const message = PForm.useFieldValue(readPath.message);
-  const icdKey = PForm.useFieldValue(path.icd);
-  const sourceDisabled = PForm.useFieldValue(path.disabled);
-  const payloadPath = PICD.formPath.messages[message].payload;
-  const messageFormat = PForm.useFieldValue(payloadPath.format, { ctx: format });
-  const formatted = PForm.useFieldValue(fieldsPath(message)[field.key], {
+  const bindings = Form.useFieldValue(readPath.bindings);
+  const message = Form.useFieldValue(readPath.message);
+  const icdKey = Form.useFieldValue(path.icd);
+  const sourceDisabled = Form.useFieldValue(path.disabled);
+  const payloadPath = ICD.formPath.messages[message].payload;
+  const messageFormat = Form.useFieldValue(payloadPath.format, { ctx: format });
+  const formatted = Form.useFieldValue(fieldsPath(message)[field.key], {
     ctx: format,
   });
   const i = bindings.findIndex(({ field: key }) => key === field.key);
   const binding = i < 0 ? undefined : bindings[i];
+  const scalable = takesScale(formatted);
+  const through = scalable ? binding?.scale : undefined;
   const staleDataType =
     binding?.channel === 0 &&
     binding.dataType != null &&
     binding.dataType !== "" &&
-    !converts(formatted, binding.dataType);
+    !converts(formatted, binding.dataType, through);
   const preview =
     binding == null
       ? undefined
@@ -336,8 +331,8 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
         );
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
-      <PForm.Sections>
-        <PForm.Form<typeof PICD.formSchema> {...format}>
+      <Form.Sections>
+        <Form.Form<typeof ICD.formSchema> {...format}>
           {FIELD_SECTIONS[messageFormat]({
             payload: payloadPath,
             field: field.key,
@@ -345,9 +340,9 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
               <OpenInEditor icdKey={icdKey} message={message} field={field.key} />
             ),
           })}
-        </PForm.Form>
+        </Form.Form>
         {children}
-        <PForm.Section title="Channel">
+        <Form.Section title="Channel">
           {preview == null ? (
             <Text.Text status="disabled">
               The task does not read this field. Click its dot to read it.
@@ -358,19 +353,33 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
               <Task.Payload.DataTypeField
                 path={readPath.bindings[i].dataType}
                 channel={preview.channel}
-                defaultDataType={defaultDataType(formatted)}
-                hideDataTypes={hiddenDataTypes(formatted)}
+                defaultDataType={defaultDataType(formatted, through)}
+                hideDataTypes={hiddenDataTypes(formatted, through)}
               />
               {binding != null && binding.channel !== 0 && (
-                <StaleChannel channel={binding.channel} field={formatted} />
+                <StaleChannel
+                  channel={binding.channel}
+                  field={formatted}
+                  through={through}
+                />
               )}
               {staleDataType && (
                 <Text.Text status="error">{STALE_DATA_TYPE_HELP}</Text.Text>
               )}
             </>
           )}
-        </PForm.Section>
-      </PForm.Sections>
+        </Form.Section>
+        {scalable && binding != null && preview != null && (
+          <Scale.Section
+            path={readPath.bindings[i].scale}
+            rawPath={readPath.bindings[i].raw}
+            channel={binding.channel}
+            defaultName={preview.defaultName}
+            unit={formatted.units}
+            scales={scales}
+          />
+        )}
+      </Form.Sections>
     </Flex.Box>
   );
 };
@@ -441,6 +450,10 @@ export const RequireIdentifier = ({
   <IdentifierContext value={type}>{children}</IdentifierContext>
 );
 
+/** @returns the type of identifier that an enclosing RequireIdentifier needs. */
+export const useRequiredIdentifier = (): icd.IdentifierType | undefined =>
+  useContext(IdentifierContext);
+
 interface ProblemArgs extends MessageErrorProps {
   /** The type of identifier that the message needs. */
   identifier?: icd.IdentifierType;
@@ -496,7 +509,7 @@ export const MessageMark = ({
   written = false,
 }: MessageMarkProps): ReactElement | null => {
   const identifier = useContext(IdentifierContext);
-  const held = PForm.useFieldValue(PICD.formPath.messages, {
+  const held = Form.useFieldValue(ICD.formPath.messages, {
     optional: true,
     ctx: useFormats().get(icdKey),
   });
@@ -517,7 +530,7 @@ export const MessageMark = ({
 const MessageStatus = (props: MessageErrorProps): ReactElement | null => {
   const identifier = useContext(IdentifierContext);
   const error = errorOf({ ...props, identifier });
-  return error == null ? null : <PForm.Section title="Message">{error}</PForm.Section>;
+  return error == null ? null : <Form.Section title="Message">{error}</Form.Section>;
 };
 
 interface FrameProps {
@@ -532,20 +545,16 @@ const Frame = ({ path, format }: FrameProps): ReactElement | null => {
     case "text": {
       const text = deep.variant(path, "format", "text");
       return (
-        <PForm.Section title="Frame">
-          <PForm.TextField path={text.prefix} label="Prefix" padHelpText={false} />
-          <PForm.TextField
-            path={text.delimiter}
-            label="Delimiter"
-            padHelpText={false}
-          />
-        </PForm.Section>
+        <Form.Section title="Frame">
+          <Form.TextField path={text.prefix} label="Prefix" padHelpText={false} />
+          <Form.TextField path={text.delimiter} label="Delimiter" padHelpText={false} />
+        </Form.Section>
       );
     }
     case "binary": {
       const binary = deep.variant(path, "format", "binary");
       return (
-        <PForm.Section title="Frame">
+        <Form.Section title="Frame">
           <Identifier path={binary} />
           <IdentifierFields path={binary} />
           <FormattedField<number>
@@ -559,7 +568,7 @@ const Frame = ({ path, format }: FrameProps): ReactElement | null => {
               orError(parseUnsigned(text), "Length must be a whole number of bytes")
             }
           />
-        </PForm.Section>
+        </Form.Section>
       );
     }
   }
@@ -576,20 +585,20 @@ export interface MessageFrameProps {
  * text message, or the identifier and length of a binary message.
  */
 export const MessageFrame = ({ format, message }: MessageFrameProps): ReactElement => (
-  <PForm.Form<typeof PICD.formSchema> {...format}>
+  <Form.Form<typeof ICD.formSchema> {...format}>
     <Frame
-      path={PICD.formPath.messages[message.key].payload}
+      path={ICD.formPath.messages[message.key].payload}
       format={message.payload.format}
     />
-  </PForm.Form>
+  </Form.Form>
 );
 
 /** The problems, frame, timestamp, and fields of a message that a source reads. */
 export const MessageSections: FC<MessageSectionsProps> = ({ format, ...rest }) => {
   const { path, read } = rest;
   const plan = usePlan(path, read);
-  const readMessage = PForm.useFieldValue(path.messages[read]);
-  const message = PForm.useFieldValue(PICD.formPath.messages[readMessage.message], {
+  const readMessage = Form.useFieldValue(path.messages[read]);
+  const message = Form.useFieldValue(ICD.formPath.messages[readMessage.message], {
     optional: true,
     ctx: format,
   });
@@ -598,17 +607,17 @@ export const MessageSections: FC<MessageSectionsProps> = ({ format, ...rest }) =
     <>
       <MessageStatus message={message} />
       {message != null && <MessageFrame format={format} message={message} />}
-      <PForm.Section title="Timestamp">
+      <Form.Section title="Timestamp">
         <TimestampFields
           {...rest}
           encoding={message?.payload.format}
           fields={fields}
           plan={plan}
         />
-      </PForm.Section>
-      <PForm.Form<typeof PICD.formSchema> {...format}>
+      </Form.Section>
+      <Form.Form<typeof ICD.formSchema> {...format}>
         <FieldsStatus path={fieldsPath(readMessage.message)} />
-      </PForm.Form>
+      </Form.Form>
     </>
   );
 };
@@ -631,18 +640,18 @@ export const MessageDetails: FC<MessageDetailsProps> = ({
   ...rest
 }) => {
   const { path, read, format } = rest;
-  const icdKey = PForm.useFieldValue(path.icd);
-  const key = PForm.useFieldValue(path.messages[read].message);
-  const encoding = PForm.useFieldValue(PICD.formPath.messages[key].payload.format, {
+  const icdKey = Form.useFieldValue(path.icd);
+  const key = Form.useFieldValue(path.messages[read].message);
+  const encoding = Form.useFieldValue(ICD.formPath.messages[key].payload.format, {
     optional: true,
     ctx: format,
   });
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
-      <PForm.Sections>
+      <Form.Sections>
         {encoding != null && (
-          <PForm.Form<typeof PICD.formSchema> {...format}>
-            <PForm.Section
+          <Form.Form<typeof ICD.formSchema> {...format}>
+            <Form.Section
               title="Message"
               actions={
                 <>
@@ -651,28 +660,28 @@ export const MessageDetails: FC<MessageDetailsProps> = ({
                 </>
               }
             >
-              <PForm.TextField
-                path={PICD.formPath.messages[key].name}
+              <Form.TextField
+                path={ICD.formPath.messages[key].name}
                 label="Name"
                 padHelpText={false}
               />
-            </PForm.Section>
+            </Form.Section>
             {encoding === "json" && (
-              <PForm.Section title={matchTitle}>
+              <Form.Section title={matchTitle}>
                 <Match
                   path={deep.variant(
-                    PICD.formPath.messages[key].payload,
+                    ICD.formPath.messages[key].payload,
                     "format",
                     "json",
                   )}
                   anyLabel={anyLabel}
                 />
-              </PForm.Section>
+              </Form.Section>
             )}
-          </PForm.Form>
+          </Form.Form>
         )}
         <MessageSections {...rest} />
-      </PForm.Sections>
+      </Form.Sections>
     </Flex.Box>
   );
 };

@@ -117,13 +117,14 @@ describe("Store", () => {
   describe("budget", () => {
     it("should evict the least recently used block past the budget", () => {
       const store = new cacheStore.Store({ budget: Size.bytes(2.5 * BYTES) });
-      store.set("a", createBlock());
+      const [a, c] = [createBlock(), createBlock()];
+      store.set("a", a);
       store.set("b", createBlock());
       store.get("a");
-      store.set("c", createBlock());
-      expect(store.get("a")).toBeDefined();
+      store.set("c", c);
+      expect(store.get("a")).toBe(a);
       expect(store.get("b")).toBeUndefined();
-      expect(store.get("c")).toBeDefined();
+      expect(store.get("c")).toBe(c);
     });
 
     it("should count a buffer that blocks share once", () => {
@@ -431,14 +432,16 @@ describe("Store", () => {
   });
 
   describe("clock", () => {
-    const createData = (key: channel.Key, index: channel.Key): channel.Payload =>
-      new channel.Channel({ key, name: `d${key}`, dataType: "float32", index }).payload;
+    const DATA = new channel.Channel({
+      key: 1,
+      name: "data",
+      dataType: DataType.FLOAT32,
+    }).payload;
 
-    it("should return the clock of the channel's series, not the index it names", () => {
+    it("should return the clock of the channel's series, once it has one", () => {
       const store = new cacheStore.Store();
-      store.setChannel(createData(1, 7));
+      store.setChannel(DATA);
       expect(store.clock(1)).toBeUndefined();
-      expect(store.clock(7)).toBeUndefined();
       const block = store.raw(1, 100);
       block.fill([createPiece(0, [1, 2], 9)], BLOCK.end);
       store.set(cacheBlock.rawKey(1, 100), block);
@@ -447,9 +450,42 @@ describe("Store", () => {
 
     it("should return the clock of the samples the stream writes", () => {
       const store = new cacheStore.Store({ dynamicBufferSize: 100 });
-      store.setChannel(createData(1, 7));
+      store.setChannel(DATA);
       store.append(store.raw(1, 100), createPiece(0, [1], 9));
       expect(store.clock(1)).toBe(9);
+    });
+  });
+
+  describe("the newest streamed series", () => {
+    const createPayload = (props: { virtual?: boolean; calculated?: boolean }) =>
+      new channel.Channel({
+        key: 1,
+        name: "data",
+        dataType: DataType.FLOAT32,
+        ...props,
+      }).payload;
+
+    it.each([
+      ["a channel that only streams", { virtual: true }, 1],
+      ["a stored channel", {}, undefined],
+      ["a calculated channel", { virtual: true, calculated: true }, undefined],
+    ])("should keep it only for a live channel: %s", (_, props, value) => {
+      const known = new cacheStore.Store();
+      known.setChannel(createPayload(props));
+      known.recordStreamed(1, createPiece(0, [1]));
+      expect(known.newestStreamed(1)?.at(0)).toBe(value);
+
+      const found = new cacheStore.Store();
+      found.recordStreamed(1, createPiece(0, [1]));
+      found.setChannel(createPayload(props));
+      expect(found.newestStreamed(1)?.at(0)).toBe(value);
+    });
+
+    it("should keep the newest one when an older one comes last", () => {
+      const store = new cacheStore.Store();
+      store.recordStreamed(1, createPiece(10, [2]));
+      store.recordStreamed(1, createPiece(0, [1]));
+      expect(store.newestStreamed(1)?.at(0)).toBe(2);
     });
   });
 
@@ -744,19 +780,59 @@ describe("Store", () => {
     });
   });
 
+  it("should seal a passed data block as complete when its clock's stamps cover part of its tile", () => {
+    const now = (): TimeStamp => BLOCK.end.add(TimeSpan.minutes(10));
+    const [index, data] = [1, 2];
+    const store = new cacheStore.Store({ now });
+    // The stamps end short of the tile's end.
+    const stamps = new cacheBlock.Raw(index, 100, now);
+    const covered = BLOCK.start.add(TimeSpan.seconds(30));
+    stamps.fill([createStampsOf(index, 10, 10)], covered, [index]);
+    store.set(cacheBlock.rawKey(index, 100), stamps);
+    // The channel streams a sample into tile 100, then moves on to tile 101. That seals
+    // tile 100 as passed.
+    const first = store.raw(data, 100);
+    store.append(first, createPiece(10, [1], index), true);
+    store.append(store.raw(data, 101), createPiece(10, [2], index, 101), true);
+    expect(first.joined).toBe(false);
+    // Each sample keeps its Core alignment, so the seal needs no stamp of the clock.
+    expect(first.covers(first.range)).toBe(true);
+    expect(first.fetchedOf(index).map((s) => s.alignment)).toEqual([
+      alignmentOf(100, 10),
+    ]);
+    // A read fetches the rest of the stamps.
+    expect(stamps.covers(stamps.range)).toBe(false);
+  });
+
+  it("should keep one clock's series when the floor of another clock passes", () => {
+    const now = (): TimeStamp => BLOCK.end.add(TimeSpan.minutes(10));
+    const [old, current, data] = [1, 2, 3];
+    const store = new cacheStore.Store({ liveSamples: 8, now });
+    // The channel's block holds a sample on the clock it had before, and knows the
+    // clock it has now.
+    const block = new cacheBlock.Raw(data, 100, now);
+    const covered = BLOCK.start.add(TimeSpan.seconds(5));
+    block.fill([createPiece(1, [1], old)], covered, [old, current]);
+    store.set(cacheBlock.rawKey(data, 100), block);
+    // The current clock streams one sample per run until its floor moves twice.
+    const stamps = store.raw(current, 100);
+    for (let i = 0; i < 16; i++)
+      store.append(stamps, createStampsOf(current, 10 + i, 1), true);
+    expect(store.floor(current)?.kept).toBeDefined();
+    expect(block.fetchedOf(old).flatMap((s) => Array.from(s))).toEqual([1]);
+  });
+
   describe("calculations", () => {
+    // The index of the calculation's primary input, which clocks the calculation.
     const index = new channel.Channel({
-      key: 1,
-      name: "calc_time",
+      key: channel.MIN_KEY + 1,
+      name: "time",
       dataType: DataType.TIMESTAMP,
-      isIndex: true,
-      virtual: true,
     }).payload;
     const calc = new channel.Channel({
-      key: 2,
+      key: channel.MIN_KEY + 2,
       name: "calc",
       dataType: DataType.FLOAT32,
-      index: 1,
       virtual: true,
       calculated: true,
     }).payload;
@@ -825,18 +901,9 @@ describe("Store", () => {
         store.set(cacheBlock.rawKey(k, 100), block);
       });
 
-    it("should key a calculation by the clock of its series, not its index", () => {
+    it("should key a calculation by the clock of its series", () => {
       const store = new cacheStore.Store({ dynamicBufferSize: 100 });
-      store.setChannel(
-        new channel.Channel({
-          key: calc.key,
-          name: "calc",
-          dataType: DataType.FLOAT32,
-          index: 7,
-          virtual: true,
-          calculated: true,
-        }).payload,
-      );
+      store.setChannel(calc);
       store.setChannel(index);
       stream(store, 100, 0, [1, 2]);
       stream(store, 101, 0, [1]);
@@ -868,6 +935,23 @@ describe("Store", () => {
       }
     });
 
+    it("should keep the block of a stored channel on the clock of a calculation", () => {
+      const store = createStore();
+      const data = new channel.Channel({
+        key: channel.MIN_KEY + 900,
+        name: "data",
+        dataType: DataType.FLOAT32,
+      });
+      store.setChannel(data);
+      const keys = [index.key, calc.key, data.key];
+      stream(store, 100, 0, [1, 2], keys);
+      stream(store, 101, 0, [1], keys);
+      store.yieldToHistory(calc.key, 100);
+      expect(held(store, calc.key)).toBe(0);
+      expect(held(store, data.key)).toBe(2);
+      expect(store.raw(data.key, 100).covers(BLOCK)).toBe(true);
+    });
+
     it("should keep a calculation's left blocks until the commit point passes them", () => {
       const clock = new ManualClock(BLOCK.end.add(TimeSpan.milliseconds(500)));
       const store = createStore({ now: clock.now });
@@ -875,9 +959,39 @@ describe("Store", () => {
       stream(store, 101, 0, [0.25]);
       store.yieldToHistory(calc.key, 100);
       for (const key of [index.key, calc.key]) expect(held(store, key)).toBe(2);
-      clock.advance(cacheReader.COMMIT_MARGIN);
+      clock.advance(cacheReader.CALCULATION_COMMIT_MARGIN);
       store.yieldToHistory(calc.key, 100);
       for (const key of [index.key, calc.key]) expect(held(store, key)).toBe(0);
+    });
+
+    it("should give back a calculation's block whose stamps it does not hold", () => {
+      const store = createStore({ now: () => BLOCK.end });
+      const block = store.raw(calc.key, 100);
+      block.fill(
+        [createAt(calc.key, 100, 0, secondsOf(100, [1, 63]), [1, 63])],
+        BLOCK.end,
+      );
+      store.set(cacheBlock.rawKey(calc.key, 100), block);
+      store.settle(calc.key);
+      expect(store.raw(calc.key, 100).coveredEnd).toEqual(BLOCK.start);
+      expect(held(store, calc.key)).toBe(0);
+    });
+
+    it("should give only a calculated channel the long commit margin", () => {
+      const store = createStore();
+      const data = new channel.Channel({
+        key: channel.MIN_KEY + 900,
+        name: "data",
+        dataType: DataType.FLOAT32,
+      });
+      store.setChannel(data);
+      expect(cacheReader.COMMIT_MARGIN).toEqual(TimeSpan.seconds(1));
+      expect(cacheReader.CALCULATION_COMMIT_MARGIN).toEqual(TimeSpan.seconds(5.5));
+      for (const key of [index.key, data.key])
+        expect(store.commitMargin(key)).toEqual(cacheReader.COMMIT_MARGIN);
+      // The last key is the clock of a calculation.
+      for (const key of [calc.key, calc.key - channel.MIN_KEY])
+        expect(store.commitMargin(key)).toEqual(cacheReader.CALCULATION_COMMIT_MARGIN);
     });
 
     it("should give a calculation's blocks to history after the stream stops", () => {
@@ -914,6 +1028,80 @@ describe("Store", () => {
       }
     });
 
+    describe("beside a calculation with no history", () => {
+      const historyless = new channel.Channel({
+        key: calc.key + 50,
+        name: "historyless",
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        calculated: true,
+      });
+      const keys = [index.key, calc.key, historyless.key];
+
+      const createBeside = (): cacheStore.Store => {
+        const store = createStore();
+        store.setChannel(historyless);
+        store.setHistoryless(historyless.key, true);
+        stream(store, 100, 0, [1, 2], keys);
+        return store;
+      };
+
+      it("should give only the blocks that have a history to it", () => {
+        const store = createBeside();
+        stream(store, 101, 0, [1], keys);
+        store.yieldToHistory(calc.key, 100);
+        for (const key of [index.key, calc.key]) expect(held(store, key)).toBe(0);
+        expect(held(store, historyless.key)).toBe(2);
+        expect(store.raw(historyless.key, 100).coveredEnd).toEqual(BLOCK.end);
+      });
+
+      it("should keep the stamps of the samples that stay", () => {
+        const store = createBeside();
+        stream(store, 101, 0, [1], keys);
+        store.yieldToHistory(calc.key, 100);
+        const [samples] = store.raw(historyless.key, 100).fetched;
+        const stamps = store.raw(index.key, 100).stampsOf(samples);
+        expect(Array.from(stamps!)).toEqual(
+          secondsOf(100, [1, 2]).map((t) => t.valueOf()),
+        );
+      });
+
+      it("should keep each block while the stream still writes one of them", () => {
+        const store = createBeside();
+        stream(store, 101, 0, [1], [index.key, calc.key]);
+        store.yieldToHistory(calc.key, 100);
+        expect(store.raw(historyless.key, 100).joined).toBe(true);
+        for (const key of [index.key, calc.key]) expect(held(store, key)).toBe(2);
+      });
+    });
+
+    it("should keep the stamps of a calculation with no history on its own clock", () => {
+      const store = createStore();
+      const clock = calc.key - channel.MIN_KEY;
+      store.setHistoryless(calc.key, true);
+      const own = (key: channel.Key, tile: number, seconds: number[]): void => {
+        const stamps = secondsOf(tile, seconds);
+        const series = new Series({
+          data:
+            key === clock
+              ? new BigInt64Array(stamps.map((s) => s.valueOf()))
+              : new Float32Array(seconds),
+          dataType: key === clock ? DataType.TIMESTAMP : DataType.FLOAT32,
+          alignment: alignmentOf(tile, 0),
+          timeRange: new TimeRange(
+            stamps[0],
+            stamps.at(-1)!.add(TimeSpan.nanoseconds(1)),
+          ),
+          clock,
+        });
+        store.append(store.raw(key, tile), series);
+      };
+      for (const key of [clock, calc.key]) own(key, 100, [1, 2]);
+      for (const key of [clock, calc.key]) own(key, 101, [1]);
+      store.yieldToHistory(calc.key, 100);
+      for (const key of [clock, calc.key]) expect(held(store, key)).toBe(2);
+    });
+
     it("should keep the history that replaced a calculation's blocks", () => {
       const store = createStore();
       stream(store, 100, 0, [1, 2]);
@@ -933,18 +1121,20 @@ describe("Store", () => {
       key: 1,
       name: "time",
       dataType: DataType.TIMESTAMP,
-      isIndex: true,
     }).payload;
     const data = new channel.Channel({
       key: 2,
       name: "data",
       dataType: DataType.FLOAT32,
-      index: 1,
     }).payload;
 
-    // Streams the count samples into raw block 100 of the index and data channels, in
+    // Streams the count samples into raw block 100 of the channels with the keys, in
     // pieces of four samples one millisecond apart.
-    const stream = (store: cacheStore.Store, count: number): void => {
+    const stream = (
+      store: cacheStore.Store,
+      count: number,
+      keys: channel.Key[] = [index.key, data.key],
+    ): void => {
       for (let offset = 0; offset < count; offset += 4) {
         const start = BLOCK.start.add(TimeSpan.milliseconds(offset));
         const piece = new Series({
@@ -953,8 +1143,7 @@ describe("Store", () => {
           alignment: alignmentOf(100, offset),
           timeRange: start.range(start.add(TimeSpan.milliseconds(4))),
         });
-        store.append(store.raw(index.key, 100), piece);
-        store.append(store.raw(data.key, 100), piece);
+        for (const key of keys) store.append(store.raw(key, 100), piece);
       }
     };
 
@@ -966,14 +1155,16 @@ describe("Store", () => {
           .map((s) => s.length),
       );
 
-    const createStore = (now: TimeStamp): cacheStore.Store => {
+    const createStore = (
+      now: TimeStamp,
+      channels: channel.Payload[] = [index, data],
+    ): cacheStore.Store => {
       const store = new cacheStore.Store({
         liveSamples: 64,
         dynamicBufferSize: 8,
         now: () => now,
       });
-      store.setChannel(index);
-      store.setChannel(data);
+      for (const ch of channels) store.setChannel(ch);
       return store;
     };
 
@@ -1000,24 +1191,8 @@ describe("Store", () => {
     });
 
     it("should apply the floor to a data channel read after the index trims", () => {
-      const store = new cacheStore.Store({
-        liveSamples: 64,
-        dynamicBufferSize: 8,
-        now: () => BLOCK.end,
-      });
-      store.setChannel(index);
-      for (let offset = 0; offset < 10_000; offset += 4) {
-        const start = BLOCK.start.add(TimeSpan.milliseconds(offset));
-        store.append(
-          store.raw(index.key, 100),
-          new Series({
-            clock: index.key,
-            data: new Float32Array(4),
-            alignment: alignmentOf(100, offset),
-            timeRange: start.range(start.add(TimeSpan.milliseconds(4))),
-          }),
-        );
-      }
+      const store = createStore(BLOCK.end, [index]);
+      stream(store, 10_000, [index.key]);
       const floor = store.floor(index.key);
       store.setChannel(data);
       const block = store.raw(data.key, 100);
@@ -1042,24 +1217,8 @@ describe("Store", () => {
     });
 
     it("should apply the floor of a clock to the series of that clock only", () => {
-      const store = new cacheStore.Store({
-        liveSamples: 64,
-        dynamicBufferSize: 8,
-        now: () => BLOCK.end,
-      });
-      store.setChannel(index);
-      for (let offset = 0; offset < 10_000; offset += 4) {
-        const start = BLOCK.start.add(TimeSpan.milliseconds(offset));
-        store.append(
-          store.raw(index.key, 100),
-          new Series({
-            clock: index.key,
-            data: new Float32Array(4),
-            alignment: alignmentOf(100, offset),
-            timeRange: start.range(start.add(TimeSpan.milliseconds(4))),
-          }),
-        );
-      }
+      const store = createStore(BLOCK.end, [index]);
+      stream(store, 10_000, [index.key]);
       const floor = store.floor(index.key);
       store.setChannel(data);
       const block = store.raw(data.key, 100);

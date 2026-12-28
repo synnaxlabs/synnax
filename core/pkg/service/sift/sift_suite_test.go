@@ -24,13 +24,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	"github.com/synnaxlabs/synnax/pkg/service/calculation"
-	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	framertestutil "github.com/synnaxlabs/synnax/pkg/service/framer/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -80,14 +79,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	groupSvc = MustOpen(
-		group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-		),
-	)
-	labelSvc = MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+	svcs := framertestutil.OpenServices(ctx, node)
+	labelSvc = svcs.Label
+	statusSvc = svcs.Status
+	groupSvc = svcs.Group
+	channelSvc = svcs.Channel
 	roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
 	rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
 		DB:         db,
@@ -116,34 +112,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:     db,
 		Status: statusSvc,
 	}))
-	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
-		Framer:  node.Framer,
-		DB:      db,
-		HostKey: node.Identity.HostKey,
-		Status:  statusSvc,
-		Group:   groupSvc,
-	}))
-	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-		DB:      db,
-		Channel: channelSvc,
-		Framer:  node.Framer,
-	}))
-	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
-		DB:          db,
-		Calculation: calcSvc,
-		Channel:     channelSvc,
-		Status:      statusSvc,
-		Group:       groupSvc,
-	}))
-	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
-		DB:           db,
-		Framer:       node.Framer,
-		Channel:      channelSvc,
-		Calculation:  calcSvc,
-		ChannelGraph: channelGraph,
-	}))
+	framerSvc = svcs.OpenFramer(ctx, node)
 	rangerSvc = MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
 		DB:    db,
 		Group: groupSvc,
@@ -203,7 +172,7 @@ func heldRetryConfig(clock *timetestutil.Clock) sift.FactoryConfig {
 // openFactory opens a factory with cfg, and runs it until the spec ends.
 func openFactory(cfg sift.FactoryConfig) *sift.Factory {
 	GinkgoHelper()
-	f := MustOpen(sift.OpenFactory(cfg))
+	f := MustOpen(sift.OpenFactory(GinkgoT().Context(), cfg))
 	StartRun(f.Run)
 	return f
 }
@@ -291,7 +260,7 @@ func newTask(ctx context.Context, typ string, cfg msgpack.EncodedJSON) task.Task
 	GinkgoHelper()
 	t := task.Task{
 		Key:    uuid.New(),
-		Rack:   rackSvc.EmbeddedKey,
+		Rack:   new(rackSvc.EmbeddedKey),
 		Name:   "test-" + typ,
 		Type:   typ,
 		Config: cfg,
@@ -328,27 +297,12 @@ func environmentStatus(
 	return stat
 }
 
-// createIndex creates an index channel with a unique name.
-func createIndex(ctx context.Context) channel.Channel {
-	GinkgoHelper()
-	idx := channel.Channel{
-		Name:     "time_" + uuid.New().String()[:8],
-		DataType: telem.TimestampT,
-		IsIndex:  true,
-	}
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return channelSvc.NewWriter(tx).Create(ctx, &idx)
-	})).To(Succeed())
-	return idx
-}
-
-// createData creates a float64 channel on idx with a unique name.
-func createData(ctx context.Context, idx channel.Channel) channel.Channel {
+// createData creates a float64 channel with a unique name.
+func createData(ctx context.Context) channel.Channel {
 	GinkgoHelper()
 	ch := channel.Channel{
-		Name:       "data_" + uuid.New().String()[:8],
-		DataType:   telem.Float64T,
-		LocalIndex: idx.LocalKey,
+		Name:     "data_" + uuid.New().String()[:8],
+		DataType: telem.Float64T,
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return channelSvc.NewWriter(tx).Create(ctx, &ch)
@@ -356,23 +310,52 @@ func createData(ctx context.Context, idx channel.Channel) channel.Channel {
 	return ch
 }
 
-// write writes the samples of ch at stamps to storage.
+// createIndex stores an index channel, as a v0.62 Core left it, that timed the channels
+// of timed.
+func createIndex(ctx context.Context, timed ...channel.Key) channel.Channel {
+	GinkgoHelper()
+	idx := createData(ctx)
+	idx.Name, idx.DataType = "time_"+uuid.New().String()[:8], telem.TimestampT
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		channeltestutil.StageIndexFacts(ctx, tx, idx.Key(), timed...)
+		return gorp.WrapWriter[channel.Key, *channel.Channel](tx).Set(ctx, &idx)
+	})).To(Succeed())
+	return idx
+}
+
+// write writes the samples of ch at stamps to storage, in the data type of values.
 func write(
 	ctx context.Context,
-	idx, ch channel.Channel,
+	ch channel.Channel,
 	stamps []telem.TimeStamp,
 	values telem.Series,
 ) {
 	GinkgoHelper()
-	keys := channel.Keys{idx.Key(), ch.Key()}
+	writeTogether(ctx, channel.Keys{ch.Key()}, stamps, values)
+}
+
+// writeTogether writes the samples of keys at stamps to storage, on one clock, with one
+// series of values for each key.
+func writeTogether(
+	ctx context.Context,
+	keys channel.Keys,
+	stamps []telem.TimeStamp,
+	values ...telem.Series,
+) {
+	GinkgoHelper()
+	types := make(map[channel.Key]telem.DataType, len(keys))
+	for i, key := range keys {
+		types[key] = values[i].DataType
+	}
 	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 		Keys:           keys,
 		Start:          stamps[0],
 		ControlSubject: testSubject,
+		DataTypes:      types,
 	}))
 	Expect(MustSucceed(w.Write(frame.NewMulti(
-		keys,
-		[]telem.Series{telem.NewSeries(stamps), values},
+		append(channel.Keys{w.Clocks()[keys[0]]}, keys...),
+		append([]telem.Series{telem.NewSeries(stamps)}, values...),
 	)))).To(BeTrue())
 	Expect(w.Close()).To(Succeed())
 }

@@ -10,7 +10,6 @@
 package cesium_test
 
 import (
-	"context"
 	"math/rand/v2"
 	"os"
 	"slices"
@@ -43,20 +42,6 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 		}
 		return names, err
 	}
-	writeIdx := func(ctx context.Context, db *cesium.DB, s telem.TimeStamp) {
-		GinkgoHelper()
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: []cesium.ChannelKey{breakIdx},
-			Clock:    breakIdx,
-			Start:    s * telem.SecondTS,
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(
-			[]cesium.ChannelKey{breakIdx},
-			[]telem.Series{telem.NewSeriesSecondsTSV(s)},
-		), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
-	}
 
 	DescribeTable("Should remove the files of the key while an idle read of it stays "+
 		"open, so that no file goes after Close returns, and leave only the index for "+
@@ -67,13 +52,11 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			cesium.WithExecutor(func(f func()) { work.Go(f) }),
 		))
 		stop := StartRun(db.Run)
-		createWithIndex(ctx, db, breakIdx, breakData, telem.Int64T)
 		breakWrite(ctx, db, 10, 11, 12)
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
@@ -86,8 +69,8 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 		Eventually(func() int { return len(MustSucceed(db.Keys())) }).Should(Equal(1))
 		if covered {
 			// Two commits of the index make the log cover the record of the Delete.
-			writeIdx(ctx, db, 20)
-			writeIdx(ctx, db, 21)
+			breakWriteIdx(ctx, db, 20)
+			breakWriteIdx(ctx, db, 21)
 		}
 		Eventually(files).WithArguments(fs).Should(BeNil(), "the files of an idle read")
 		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeFalse())
@@ -106,7 +89,6 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
@@ -152,18 +134,11 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			cesium.WithExecutor(exec),
 		))
 		stop := StartRun(db.Run)
-		ch := cesium.Channel{Key: breakData, Index: breakIdx, DataType: telem.Int64T}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: breakIdx, IsIndex: true, DataType: telem.TimestampT},
-			ch,
-		)).To(Succeed())
 		breakWrite(ctx, db, 10, 11, 12)
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
@@ -180,7 +155,6 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
@@ -189,7 +163,6 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			stopRe()
 			Expect(re.Close(ctx)).To(Succeed())
 		})
-		Expect(re.CreateChannel(ctx, ch)).To(Succeed())
 		breakWrite(ctx, re, 30, 31, 32)
 		mu.Lock()
 		work := slices.Clone(late)

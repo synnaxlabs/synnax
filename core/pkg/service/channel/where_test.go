@@ -34,8 +34,6 @@ type record struct {
 	Name        string         `json:"name"`
 	Leaseholder node.Key       `json:"leaseholder"`
 	DataType    telem.DataType `json:"data_type"`
-	IsIndex     bool           `json:"is_index"`
-	Index       channel.Key    `json:"index"`
 	Virtual     bool           `json:"virtual"`
 	Builtin     bool           `json:"builtin"`
 	Calculated  bool           `json:"calculated"`
@@ -66,13 +64,10 @@ var _ = Describe("Where", Ordered, func() {
 			}
 			byName[r.Name] = alias
 			chs = append(chs, channel.Channel{
-				Name:        r.Name,
-				Leaseholder: r.Leaseholder,
-				DataType:    r.DataType,
-				IsIndex:     r.IsIndex,
-				LocalKey:    r.Key.LocalKey(),
-				LocalIndex:  r.Index.LocalKey(),
-				Virtual:     r.Virtual,
+				RawKey:   r.Key,
+				Name:     r.Name,
+				DataType: r.DataType,
+				Virtual:  r.Virtual,
 			})
 		}
 		// The writer assigns its own keys, so the records go straight to the table

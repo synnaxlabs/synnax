@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vite
 
 import { text } from "@/text/aether";
 import { draw2d } from "@/vis/draw2d";
+import { canvasTest } from "@/vis/render/testutil";
 
 /** The properties the canvas caches, so a repeat set never reaches the context. */
 const CACHED_PROPS = [
@@ -191,6 +192,15 @@ const create = (
 };
 
 describe("Canvas", () => {
+  describe("image", () => {
+    it("should draw the whole image, stretched to the region", () => {
+      const [canvas, fake] = create();
+      const image = {} as CanvasImageSource;
+      canvas.image(image, box.construct(10, 20, 300, 200));
+      expect(fake.drawImage).toHaveBeenCalledExactlyOnceWith(image, 10, 20, 300, 200);
+    });
+  });
+
   describe("property caching", () => {
     CACHED_PROPS.forEach((prop) => {
       const [first, second] = SAMPLE_VALUES[prop];
@@ -494,24 +504,7 @@ describe("Canvas", () => {
     });
 
     describe("atlas scale", () => {
-      class StubCanvas {
-        constructor(
-          readonly width: number,
-          readonly height: number,
-        ) {}
-        getContext() {
-          return {
-            font: "",
-            textAlign: "left",
-            textBaseline: "alphabetic",
-            fillStyle: "",
-            scale: () => {},
-            clearRect: () => {},
-            fillText: () => {},
-          };
-        }
-      }
-      beforeEach(() => vi.stubGlobal("OffscreenCanvas", StubCanvas));
+      beforeEach(() => canvasTest.stubCanvas2D());
       afterEach(() => vi.unstubAllGlobals());
 
       // The width an atlas copy reads for a glyph, which grows with the atlas scale.

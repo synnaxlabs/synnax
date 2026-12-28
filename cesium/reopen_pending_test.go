@@ -162,14 +162,31 @@ var _ = Describe("Pending pointer log recovery", func() {
 		timers  chan *time.Timer
 		notices chan error
 		keys    = []cesium.ChannelKey{1}
-		cfg     = cesium.WriterConfig{Clock: 1, Channels: keys}
-		tr      = telem.TimeRange{Start: 1, End: 100}
+		cfg     = cesium.WriterConfig{
+			Clock:    1,
+			Channels: keys,
+			Types:    map[cesium.ChannelKey]telem.DataType{1: telem.TimestampT},
+		}
+		tr = telem.TimeRange{Start: 1, End: 100}
 	)
-	BeforeEach(func() {
-		DeferCleanup(
-			func() { root, dir, fault, timers, notices = nil, nil, nil, nil, nil },
-		)
-	})
+	sourced := cesium.WriterConfig{
+		Groups: []cesium.Group{{TimeOf: 2, Keys: []cesium.ChannelKey{3}}},
+		Types: map[cesium.ChannelKey]telem.DataType{
+			2: telem.Int64T,
+			3: telem.Int64T,
+		},
+		Start: telem.SecondTS,
+	}
+	unstored := sourced
+	unstored.Unstored = true
+	opensWriter := func(cfg cesium.WriterConfig) func(
+		context.Context, *cesium.DB, OmegaMatcher,
+	) {
+		return func(ctx context.Context, db *cesium.DB, refused OmegaMatcher) {
+			GinkgoHelper()
+			Expect(db.OpenWriter(ctx, cfg)).Error().To(refused)
+		}
+	}
 	run := func(ctx context.Context, db *cesium.DB) chan error {
 		done := make(chan error, 1)
 		go func() { done <- db.Run(ctx) }()
@@ -187,9 +204,9 @@ var _ = Describe("Pending pointer log recovery", func() {
 		Expect(frame.Get(1).Len()).To(Equal(int64(3)))
 	}
 	BeforeEach(func(ctx SpecContext) {
+		DeferCleanup(func() { root, dir, opts = nil, nil, nil })
 		root = xfs.NewMem()
 		opts = []cesium.Option{
-			cesium.WithPointerLog(),
 			cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 			cesium.WithLogFileSize(telem.Size(log.MinFileSizeAt(log.MinDeleteReserve))),
 		}
@@ -207,9 +224,6 @@ var _ = Describe("Pending pointer log recovery", func() {
 		work, stop := context.WithCancel(ctx)
 		defer stop()
 		done := run(work, first)
-		Expect(first.CreateChannel(ctx, cesium.Channel{
-			Key: 1, IsIndex: true, DataType: telem.TimestampT,
-		})).To(Succeed())
 		writer := MustSucceed(first.OpenWriter(ctx, cfg))
 		frame := telem.UnaryFrame(
 			keys[0],
@@ -226,7 +240,7 @@ var _ = Describe("Pending pointer log recovery", func() {
 		Expect(first.Close(ctx)).To(Succeed())
 		dir = MustSucceed(root.Sub("db"))
 		b := MustSucceed(xfs.ReadFile(dir, log.Name(1)))
-		id := MustBeOk(log.HeaderDB(b))
+		id := MustBeOK(log.HeaderDB(b))
 		at := int64(log.FramesStart)
 		for {
 			off := log.NextMagic(b, 0, at)
@@ -257,7 +271,7 @@ var _ = Describe("Pending pointer log recovery", func() {
 	fillLog := func() (uint64, int64) {
 		GinkgoHelper()
 		b := MustSucceed(xfs.ReadFile(dir, log.Name(1)))
-		id := MustBeOk(log.HeaderDB(b))
+		id := MustBeOK(log.HeaderDB(b))
 		size := int64(len(b))
 		for off := fault.offset; off < size; off += log.BlockSize {
 			clean.PrevCRC = clean.CRC
@@ -319,7 +333,7 @@ var _ = Describe("Pending pointer log recovery", func() {
 			// Leave room for the entire entry so only the frame limit can stop it.
 			const capacity = log.FramesStart + log.MaxFrame + log.BlockSize
 			Expect(size + log.FramesStart).To(BeNumerically("<", capacity))
-			id := MustBeOk(log.HeaderDB(MustSucceed(xfs.ReadFile(dir, log.Name(1)))))
+			id := MustBeOK(log.HeaderDB(MustSucceed(xfs.ReadFile(dir, log.Name(1)))))
 			Expect(log.Prepare(dir, 2, capacity)).To(Succeed())
 			file := MustSucceed(dir.Open(log.Name(2), os.O_RDWR))
 			Expect(log.WriteHeader(file, log.Header{
@@ -427,7 +441,7 @@ var _ = Describe("Pending pointer log recovery", func() {
 			),
 		)
 		read(ctx, next)
-		id := MustBeOk(log.HeaderDB(b))
+		id := MustBeOK(log.HeaderDB(b))
 		header := MustSucceed(log.DecodeHeader(b, id, 2, 0))
 		b = MustSucceed(xfs.ReadFile(dir, log.Name(2)))
 		plain := MustSucceed(
@@ -439,10 +453,11 @@ var _ = Describe("Pending pointer log recovery", func() {
 		Expect(plain.PrevCRC).To(Equal(header.CRC()))
 	})
 
-	It(
-		"refuses a writer of a group with no index before it checks the group or "+
-			"takes a clock key",
-		func(ctx SpecContext) {
+	DescribeTable("refuses a call before it finds a clock or takes a clock key",
+		func(
+			ctx SpecContext,
+			call func(ctx context.Context, db *cesium.DB, refused OmegaMatcher),
+		) {
 			lease := &clockLease{}
 			db := MustSucceed(cesium.Open(
 				ctx,
@@ -450,40 +465,52 @@ var _ = Describe("Pending pointer log recovery", func() {
 				append(opts, cesium.WithClockKeys(lease.take))...,
 			))
 			Eventually(notices).Should(Receive(MatchError(syscall.ENOSPC)))
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: 2, Index: 1, DataType: telem.Int64T,
-			})).To(Succeed())
-			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
-				Groups: []cesium.Group{{Keys: []cesium.ChannelKey{2}}},
-				Start:  telem.SecondTS,
-			})).Error().To(MatchError(syscall.ENOSPC))
+			db.SetRecordedClocks([]cesium.ChannelKey{1})
+			call(ctx, db, MatchError(syscall.ENOSPC))
 			Expect(lease.count()).To(BeZero())
 			Expect(db.Close(ctx)).To(Succeed())
+			call(ctx, db, MatchError(cesium.ErrDBClosed))
 		},
+		Entry("a writer of a group", opensWriter(cesium.WriterConfig{
+			Groups: []cesium.Group{{Keys: []cesium.ChannelKey{2}}},
+			Types:  map[cesium.ChannelKey]telem.DataType{2: telem.Int64T},
+			Start:  telem.SecondTS,
+		}), SpecTimeout(30*time.Second)),
+		Entry("a stored writer of a group with a source", opensWriter(sourced),
+			SpecTimeout(30*time.Second)),
+		Entry("an unstored writer of a group with a source", opensWriter(unstored),
+			SpecTimeout(30*time.Second)),
+		Entry("the clocks of a delete", func(
+			ctx context.Context, db *cesium.DB, refused OmegaMatcher,
+		) {
+			GinkgoHelper()
+			Expect(db.Clocks(ctx, keys, tr)).Error().To(refused)
+		}, SpecTimeout(10*time.Second)),
+		Entry("the unused stamps of a clock, and a copy of them", func(
+			ctx context.Context, db *cesium.DB, refused OmegaMatcher,
+		) {
+			GinkgoHelper()
+			Expect(db.UnusedStamps(ctx, keys)).Error().To(refused)
+			Expect(db.CopyUnusedStamps(ctx, 1, 2)).Error().To(refused)
+		}, SpecTimeout(10*time.Second)),
 	)
 
-	DescribeTable(
-		"refuses a writer of a group with a source before it finds the clock of the "+
-			"source",
-		func(ctx SpecContext, unstored bool) {
-			db := MustSucceed(cesium.Open(ctx, "db", opts...))
-			Eventually(notices).Should(Receive(MatchError(syscall.ENOSPC)))
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: 2, Index: 1, DataType: telem.Int64T,
-			})).To(Succeed())
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: 3, Index: 1, DataType: telem.Int64T,
-			})).To(Succeed())
-			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
-				Groups:   []cesium.Group{{TimeOf: 2, Keys: []cesium.ChannelKey{3}}},
-				Start:    telem.SecondTS,
-				Unstored: unstored,
-			})).Error().To(MatchError(syscall.ENOSPC))
-			Expect(db.Close(ctx)).To(Succeed())
-		},
-		Entry("stored", false, SpecTimeout(30*time.Second)),
-		Entry("unstored", true, SpecTimeout(30*time.Second)),
-	)
+	It("answers a read of the records", func(ctx SpecContext) {
+		db := MustSucceed(cesium.Open(ctx, "db", opts...))
+		Eventually(notices).Should(Receive(MatchError(syscall.ENOSPC)))
+		work, stop := context.WithCancel(ctx)
+		defer stop()
+		done := run(work, db)
+		Expect(db.ClockGroups(ctx, keys, tr)).To(Equal([][]cesium.ChannelKey{keys}))
+		Expect(db.LatestClockGroups(ctx, keys)).
+			To(Equal([][]cesium.ChannelKey{keys}))
+		Expect(db.Types(ctx, 1, tr)).To(Equal([]telem.DataType{telem.TimestampT}))
+		stop()
+		Eventually(done).Should(Receive(BeNil()))
+		Expect(db.Close(ctx)).To(Succeed())
+		Expect(db.ClockGroups(ctx, keys, tr)).Error().
+			To(MatchError(cesium.ErrDBClosed))
+	}, SpecTimeout(10*time.Second))
 
 	It(
 		"refuses stored mutations before Run and closes without a mark",
@@ -524,9 +551,7 @@ var _ = Describe("Pending pointer log recovery", func() {
 				db.OpenIterator(cesium.IteratorConfig{Channels: keys, Bounds: tr}),
 			)
 			Expect(it.SeekFirst(ctx)).To(BeTrue())
-			work, stop := context.WithCancel(ctx)
-			defer stop()
-			done := run(work, db)
+			stop := StartRun(db.Run)
 			tick()
 			Eventually(fault.writes.Load).Should(Equal(int32(2)))
 			Expect(db.Delete(keys)).To(MatchError(syscall.ENOSPC))
@@ -546,7 +571,6 @@ var _ = Describe("Pending pointer log recovery", func() {
 			writer := MustSucceed(db.OpenWriter(ctx, cfg))
 			Expect(writer.Close(ctx)).To(Succeed())
 			stop()
-			Eventually(done).Should(Receive(BeNil()))
 			Expect(fault.writes.Load()).To(Equal(int32(3)))
 		},
 	)
@@ -577,9 +601,7 @@ var _ = Describe("Pending pointer log recovery", func() {
 			}
 			db := MustOpenContext(cesium.Open(ctx, "db", opts...))
 			Eventually(notices).Should(Receive(MatchError(syscall.ENOSPC)))
-			work, stop := context.WithCancel(ctx)
-			defer stop()
-			done := run(work, db)
+			stop := StartRun(db.Run)
 			tick()
 			var pair error
 			Eventually(notices).Should(Receive(&pair))
@@ -595,7 +617,6 @@ var _ = Describe("Pending pointer log recovery", func() {
 			Expect(db.Delete(keys)).NotTo(MatchError(syscall.EIO))
 			Expect(fault.writes.Load()).To(Equal(int32(4)))
 			stop()
-			Eventually(done).Should(Receive(BeNil()))
 			Expect(notices).To(BeEmpty())
 		},
 	)
@@ -609,9 +630,7 @@ var _ = Describe("Pending pointer log recovery", func() {
 		}
 		db := MustOpenContext(cesium.Open(ctx, "db", opts...))
 		Eventually(notices).Should(Receive(MatchError(syscall.ENOSPC)))
-		work, stop := context.WithCancel(ctx)
-		defer stop()
-		done := run(work, db)
+		stop := StartRun(db.Run)
 		tick()
 		Eventually(notices).Should(Receive(MatchError(syscall.EIO)))
 		tick()
@@ -623,7 +642,6 @@ var _ = Describe("Pending pointer log recovery", func() {
 		Expect(db.OpenWriter(ctx, cfg)).Error().To(MatchError(syscall.EIO))
 		read(ctx, db)
 		stop()
-		Eventually(done).Should(Receive(BeNil()))
 		Expect(waiting.Stop()).To(BeFalse())
 	})
 
@@ -668,13 +686,10 @@ var _ = Describe("Pending pointer log recovery", func() {
 		fault.refusals, fault.failedSync = 0, true
 		db := MustOpenContext(cesium.Open(ctx, "db", opts...))
 		Eventually(notices).Should(Receive(MatchError(log.ErrSyncFailed)))
-		work, stop := context.WithCancel(ctx)
-		defer stop()
-		done := run(work, db)
+		stop := StartRun(db.Run)
 		read(ctx, db)
 		Expect(db.Delete(keys)).To(MatchError(log.ErrSyncFailed))
 		stop()
-		Eventually(done).Should(Receive(BeNil()))
 		Expect(timers).To(BeEmpty())
 		Expect(fault.writes.Load()).To(Equal(int32(1)))
 	})
@@ -692,7 +707,7 @@ var _ = Describe("Pending pointer log recovery", func() {
 			Eventually(done).Should(Receive(BeNil()))
 			Expect(fault.writes.Load()).To(Equal(int32(2)))
 			b := MustSucceed(xfs.ReadFile(dir, log.Name(1)))
-			id := MustBeOk(log.HeaderDB(b))
+			id := MustBeOK(log.HeaderDB(b))
 			at := fault.offset + log.BlockSize
 			last := MustSucceed(log.DecodeFrame(b[at:], id, 1, uint64(at)))
 			Expect(last.Clean).To(BeTrue())

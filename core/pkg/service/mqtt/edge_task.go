@@ -11,6 +11,7 @@ package mqtt
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -77,16 +78,32 @@ func newPublishedTag(
 			cfg.Name, ch.Name, ch.DataType, sparkplugType,
 		)
 	}
+	command, err := newCommandTag(node, cfg, sparkplugType, channels)
+	if err != nil {
+		return publishedTag{}, sparkplug.Tag{}, err
+	}
+	t.command = command
+	return t, declared, nil
+}
+
+// newCommandTag returns the tag that writes the command channel of cfg, whose Sparkplug
+// B type is dataType, or nil when cfg has none.
+func newCommandTag(
+	node sparkplug.NodeID,
+	cfg EdgeTag,
+	dataType sparkplug.DataType,
+	channels map[channel.Key]channel.Channel,
+) (*readTag, error) {
 	// The variant set is closed. An unknown variant keeps the zero key, which no
 	// channel has, so the lookup below rejects it.
 	var cmdKey channel.Key
 	switch c := cfg.Command.Variant.(type) {
 	case nil, NoneEdgeCommand:
-		return t, declared, nil
+		return nil, nil
 	case ChannelEdgeCommand:
 		cmdKey = c.Channel
 	case CreateEdgeCommand:
-		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
+		return nil, errors.Wrapf(
 			validate.ErrValidation,
 			"tag %s: command channel %s does not exist. Create it, then set its key",
 			cfg.Name, c.Name,
@@ -94,7 +111,7 @@ func newPublishedTag(
 	}
 	cmd, ok := channels[cmdKey]
 	if !ok {
-		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
+		return nil, errors.Wrapf(
 			validate.ErrValidation,
 			"tag %s: command channel %d does not exist", cfg.Name, cmdKey,
 		)
@@ -102,25 +119,18 @@ func newPublishedTag(
 	command := readTag{
 		node: node, name: cfg.Name,
 		channel:  cmdKey,
-		index:    cmd.Index(),
+		virtual:  cmd.Virtual,
 		dataType: cmd.DataType,
 	}
-	if cmd.IsIndex {
-		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
-			validate.ErrValidation,
-			"tag %s: command channel %s is an index channel", cfg.Name, cmd.Name,
-		)
-	}
-	if !sparkplug.Compatible(command.dataType, sparkplugType) {
-		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
+	if !sparkplug.Compatible(command.dataType, dataType) {
+		return nil, errors.Wrapf(
 			validate.ErrValidation,
 			"tag %s: command channel %s of type %s cannot take values of %s",
 			cfg.Name, cmd.Name, command.dataType,
-			sparkplugType,
+			dataType,
 		)
 	}
-	t.command = &command
-	return t, declared, nil
+	return &command, nil
 }
 
 // validateTagName checks that name is set and that Sparkplug B does not reserve it.
@@ -622,13 +632,15 @@ func (e *edgeSession) onMessage(_ paho.Client, m paho.Message) {
 
 // writeCommand writes the values of cmd to the command channels of their tags, with
 // the arrival time as their timestamp. Each command opens its own writer, because a
-// command names any subset of the tags, and a writer needs every channel of an index
-// in each frame.
+// command names any subset of the tags, and a writer needs every channel of a time
+// group in each frame.
 func (e *edgeSession) writeCommand(ctx context.Context, cmd sparkplug.Command) error {
 	var (
 		fr   framer.Frame
 		keys channel.Keys
-		now  = e.clock.Now()
+		// stored is a stored command channel of cmd, or zero.
+		stored channel.Key
+		now    = e.clock.Now()
 	)
 	for _, m := range cmd.Metrics {
 		t, ok := e.byName[m.Name]
@@ -653,28 +665,30 @@ func (e *edgeSession) writeCommand(ctx context.Context, cmd sparkplug.Command) e
 			DataType: t.command.dataType, Data: data,
 		})
 		keys = append(keys, t.command.channel)
-		if t.command.index != 0 && fr.Get(t.command.index).Len() == 0 {
-			fr = fr.Append(t.command.index, telem.NewSeriesV(now))
-			keys = append(keys, t.command.index)
+		if !t.command.virtual {
+			stored = t.command.channel
 		}
 	}
 	if fr.Empty() {
 		return nil
 	}
-	authorities := make([]control.Authority, len(keys))
-	for i := range authorities {
-		authorities[i] = e.authority
-	}
 	w, err := e.framer.OpenWriter(ctx, framer.WriterConfig{
-		ControlSubject:    control.Subject{Key: e.task.Key.String(), Name: e.task.Name},
+		ControlSubject: control.Subject{
+			Name:   e.task.Name,
+			Source: framer.SubjectReference(e.task.ResourceID()),
+		},
 		Keys:              keys,
-		Authorities:       authorities,
+		Authorities:       slices.Repeat([]control.Authority{e.authority}, len(keys)),
 		Start:             now,
 		ErrOnUnauthorized: new(true),
 		Sync:              new(true),
 	})
 	if err != nil {
 		return err
+	}
+	if stored != 0 {
+		// The stored channels of a writer with no time groups share one clock.
+		fr = fr.Append(w.Clocks()[stored], telem.NewSeriesV(now))
 	}
 	_, err = w.Write(fr)
 	return errors.Combine(err, w.Close())

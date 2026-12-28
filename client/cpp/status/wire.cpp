@@ -15,6 +15,7 @@
 
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/status/proto.gen.h"
+#include "client/cpp/status/text.h"
 #include "client/cpp/status/wire.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
@@ -25,9 +26,10 @@
 namespace synnax::status::wire {
 x::errors::Error set(SetClient &client, Status<x::json::json> &status) {
     grpc::status::SetRequest req;
+    make_displayable(status);
     auto [pb, pb_err] = status.to_proto();
     if (pb_err) return pb_err;
-    *req.add_statuses() = pb;
+    *req.add_statuses() = std::move(pb);
     auto [res, err] = client.send("/status/set", req);
     if (err) return err;
     if (res.statuses_size() == 0) return errors::unexpected_missing_error("status");
@@ -41,10 +43,11 @@ std::pair<std::size_t, x::errors::Error>
 set(SetClient &client, std::vector<Status<x::json::json>> &statuses) {
     grpc::status::SetRequest req;
     req.mutable_statuses()->Reserve(static_cast<int>(statuses.size()));
-    for (const auto &s: statuses) {
+    for (auto &s: statuses) {
+        make_displayable(s);
         auto [pb, pb_err] = s.to_proto();
         if (pb_err) return {0, {pb_err, "status " + s.key + ": " + pb_err.data()}};
-        *req.add_statuses() = pb;
+        *req.add_statuses() = std::move(pb);
     }
     auto [res, err] = client.send("/status/set", req);
     if (err) return {0, err};
@@ -67,7 +70,7 @@ retrieve(RetrieveClient &client, const Where &where, const RetrieveOptions &opti
     auto [pb_req, pb_err] = RetrieveRequest::from(where, options).to_proto();
     if (pb_err) return {{}, pb_err};
     grpc::status::RetrieveRequest grpc_req;
-    *grpc_req.mutable_request() = pb_req;
+    *grpc_req.mutable_request() = std::move(pb_req);
     auto [res, err] = client.send("/status/retrieve", grpc_req);
     if (err) return {{}, err};
     std::vector<Status<x::json::json>> statuses;

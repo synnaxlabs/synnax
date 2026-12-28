@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -23,8 +24,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -43,157 +46,94 @@ type partFailStep struct {
 	stays bool
 }
 
-// partFault fails each call of step in the root of a DB while armed, before the call
-// reaches the disk.
-type partFault struct {
+// partFailRule fails the calls of step on the files in the root of disk, before the
+// call reaches the disk.
+type partFailRule struct {
 	step partFailStep
+	disk xfs.FS
 	mu   sync.Mutex
-	// armed, last, and gate are guarded by mu. last is the file of step whose directory
-	// entry no sync covered yet. gate holds the next open of a new head, or is nil.
-	armed bool
-	last  string
-	gate  *partFailGate
+	// header and created are guarded by mu. header is true when the last write was that
+	// of a header: one switch writes the files with a suffix at a time, so it tells
+	// whether the next sync is that of the header. created is the file of step whose
+	// directory entry no sync covered yet.
+	header  bool
+	created string
 }
 
-// partFailGate closes opened at the open of a new head, which then waits for release.
-type partFailGate struct{ opened, release chan struct{} }
-
-// hold returns a gate for the next open of a new head.
-func (f *partFault) hold() *partFailGate {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.gate = &partFailGate{
-		opened: make(chan struct{}), release: make(chan struct{}),
+func (r *partFailRule) do(c *fstestutil.Call, next func() error) error {
+	var err error
+	if c.Op == fstestutil.OpSyncDir {
+		err = r.syncDir(c.Path)
+	} else if strings.HasSuffix(c.Path, r.step.suffix) && r.name(c) == r.step.call {
+		err = errPartFail
 	}
-	return f.gate
-}
-
-// pass waits at the gate when name is a head.
-func (f *partFault) pass(name string) {
-	f.mu.Lock()
-	gate := f.gate
-	if gate == nil || !strings.HasSuffix(name, ".head") {
-		f.mu.Unlock()
-		return
-	}
-	f.gate = nil
-	f.mu.Unlock()
-	close(gate.opened)
-	<-gate.release
-}
-
-func (f *partFault) arm(armed bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.armed, f.last = armed, ""
-}
-
-func (f *partFault) fails(name, call string) bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.armed && f.step.call == call && strings.HasSuffix(name, f.step.suffix)
-}
-
-func (f *partFault) pending() string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.last
-}
-
-func (f *partFault) setPending(name string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.last = name
-}
-
-// partFailFS is the root of a DB with fault.
-type partFailFS struct {
-	xfs.FS
-	fault *partFault
-}
-
-// Sub returns the root with the fault, and each other directory without it.
-func (f *partFailFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil || (name != "" && name != ".") {
-		return sub, err
-	}
-	return &partFailFS{FS: sub, fault: f.fault}, nil
-}
-
-func (f *partFailFS) Open(name string, flag int) (xfs.File, error) {
-	if flag&os.O_CREATE == 0 {
-		if f.fault.fails(name, "read") {
-			return nil, errPartFail
-		}
-		return f.FS.Open(name, flag)
-	}
-	f.fault.pass(name)
-	if f.fault.fails(name, "open") {
-		return nil, errPartFail
-	}
-	file, err := f.FS.Open(name, flag)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if f.fault.fails(name, "directory sync") {
-		f.fault.setPending(name)
-	}
-	return &partFailFile{File: file, fault: f.fault, name: name}, nil
+	return next()
 }
 
-// Remove fails only for a file that exists, since a removal of no file does no work.
-func (f *partFailFS) Remove(name string) error {
-	if f.fault.step.stays && f.fault.fails(name, f.fault.step.call) {
-		if exists, err := f.Exists(name); err != nil || exists {
-			return errors.Join(errPartFail, err)
+// name returns the name that a step gives c, or "" for a call that no step names.
+func (r *partFailRule) name(c *fstestutil.Call) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	switch c.Op {
+	case fstestutil.OpOpen:
+		if c.Flag&os.O_CREATE == 0 {
+			return "read"
 		}
+		if r.step.call == "directory sync" {
+			r.created = c.Path
+		}
+		return "open"
+	case fstestutil.OpWriteAt:
+		r.header = c.Offset == 0
+		return r.part("write")
+	case fstestutil.OpSync:
+		return r.part("sync")
+	case fstestutil.OpRemove:
+		// A removal of no file does no work.
+		if exists, err := r.disk.Exists(
+			c.Path,
+		); r.step.stays &&
+			(exists || err != nil) {
+			return r.step.call
+		}
+	case fstestutil.OpRead, fstestutil.OpReadAt, fstestutil.OpWrite, fstestutil.OpSub,
+		fstestutil.OpRename, fstestutil.OpTruncate, fstestutil.OpSyncDir:
+	default:
 	}
-	return f.FS.Remove(name)
+	return ""
 }
 
-// SyncDir fails from the open of a file of the step until the sync after its removal.
-func (f *partFailFS) SyncDir(name string) error {
-	last := f.fault.pending()
-	if name != "" || last == "" {
-		return f.FS.SyncDir(name)
+func (r *partFailRule) part(call string) string {
+	if r.header {
+		return "header " + call
 	}
-	exists, err := f.Exists(last)
+	return "body " + call
+}
+
+// syncDir fails from the open of a file of the step until the sync after its removal.
+func (r *partFailRule) syncDir(name string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.created == "" || name != "." {
+		return nil
+	}
+	exists, err := r.disk.Exists(r.created)
 	if !exists {
-		f.fault.setPending("")
+		r.created = ""
 	}
 	return errors.Join(errPartFail, err)
 }
 
-type partFailFile struct {
-	xfs.File
-	fault *partFault
-	name  string
-	// headed is true once the header write reached the disk.
-	headed bool
-}
+// inRoot matches each call on the root of a DB or on a file in it.
+func inRoot(c *fstestutil.Call) bool { return path.Dir(c.Path) == "." }
 
-func (f *partFailFile) WriteAt(p []byte, off int64) (int, error) {
-	call := "body write"
-	if off == 0 {
-		call = "header write"
-	}
-	if f.fault.fails(f.name, call) {
-		return 0, errPartFail
-	}
-	f.headed = off == 0
-	return f.File.WriteAt(p, off)
-}
-
-func (f *partFailFile) Sync() error {
-	call := "body sync"
-	if f.headed {
-		call = "header sync"
-	}
-	if f.fault.fails(f.name, call) {
-		return errPartFail
-	}
-	return f.File.Sync()
+// createsHead matches the open of a new head.
+func createsHead(c *fstestutil.Call) bool {
+	return c.Op == fstestutil.OpOpen && c.Flag&os.O_CREATE != 0 &&
+		strings.HasSuffix(c.Path, ".head")
 }
 
 // partFailState is what the DB holds: the values of partDelData, and the stamps of
@@ -235,13 +175,15 @@ func partFailReadKept(
 	); err != nil {
 		return "", err
 	}
-	_, err = db.RetrieveChannel(ctx, partFailGone)
-	if errors.Is(err, cesium.ErrChannelNotFound) {
-		s.missing = true
-		return s.String(), nil
-	}
+	stored, err := db.Keys()
 	if err != nil {
 		return "", err
+	}
+	s.missing = !slices.ContainsFunc(stored, func(k cesium.StoredKey) bool {
+		return k.Key == partFailGone && !k.Deleted
+	})
+	if s.missing {
+		return s.String(), nil
 	}
 	fr, err := db.Read(ctx, telem.TimeRangeMax, partFailGone)
 	if err != nil {
@@ -328,10 +270,16 @@ type partFailOp struct {
 
 // partFailRun is a DB whose switches fail at one step while its FS is armed.
 type partFailRun struct {
-	disk   *fault.FS
-	fault  *partFault
-	im     *partDelImages
-	clock  *timetestutil.Clock
+	disk *fault.FS
+	// fs is the disk with the images, on which armed fails the calls of step.
+	fs    *fstestutil.Interceptor
+	step  partFailStep
+	armed *fstestutil.Rule
+	im    *partDelImages
+	clock *timetestutil.Clock
+	// watch makes each open of the database log to taken.
+	watch  cesium.Option
+	taken  *heads
 	db     *cesium.DB
 	nudges int
 	mu     struct {
@@ -345,6 +293,13 @@ type partFailRun struct {
 	// blind skips the read after each op. A read caches the records of the parts, so a
 	// later switch reads no file for them.
 	blind bool
+}
+
+// arm fails the calls of the step of r from now on. Any call on the root counts as a
+// hit of the rule, so the caller waits for the failure.
+func (r *partFailRun) arm() {
+	GinkgoHelper()
+	r.armed = r.fs.Add(inRoot, (&partFailRule{step: r.step, disk: r.disk}).do)
 }
 
 func (r *partFailRun) event(e string) {
@@ -387,6 +342,7 @@ func (r *partFailRun) commit(
 		Channels: keys,
 		Clock:    keys[0],
 		Start:    stamps[0],
+		Types:    partFailTypes,
 	}))
 	MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series[:len(keys)]), nil))
 	MustSucceed2(w.Commit(ctx, nil))
@@ -401,7 +357,7 @@ func (r *partFailRun) nudge(ctx context.Context) {
 
 func (r *partFailRun) switchHead(ctx context.Context) {
 	GinkgoHelper()
-	partDelSwitch(r.disk, r.clock, func() { r.nudge(ctx) })
+	partDelSwitch(r.taken, r.clock, func() { r.nudge(ctx) })
 }
 
 // failSwitch asks for a switch and waits until it fails.
@@ -414,7 +370,7 @@ func (r *partFailRun) failSwitch(ctx context.Context) {
 	Eventually(func() []string { return r.events()[n:] }).Should(Equal([]string{
 		"failed",
 	}))
-	if r.fault.step.stays {
+	if r.step.stays {
 		// The failed head is whole on disk, so a crash from here on can open it.
 		before++
 	}
@@ -483,8 +439,10 @@ func openPartFailRun(
 		disk:  disk,
 		im:    &partDelImages{disk: disk},
 		clock: timetestutil.NewClock(time.Unix(1_000_000, 0)),
-		fault: &partFault{step: step},
+		step:  step,
 	}
+	r.fs = fstestutil.Intercept(&partDelFS{FS: r.disk, im: r.im})
+	r.watch, r.taken = watchHeads()
 	r.open(ctx, opts...)
 	return r
 }
@@ -494,10 +452,10 @@ func (r *partFailRun) open(ctx context.Context, opts ...cesium.Option) {
 	GinkgoHelper()
 	r.db = MustSucceed(partDelOpen(
 		ctx,
-		&partFailFS{FS: &partDelFS{FS: r.disk, im: r.im}, fault: r.fault},
+		r.fs,
 		r.clock,
 		telem.Byte,
-		append(opts, cesium.WithErrorHandler(func(err error) {
+		append(opts, r.watch, cesium.WithErrorHandler(func(err error) {
 			if errors.Is(err, cesium.ErrCheckpointFailed) &&
 				errors.Is(err, errPartFail) {
 				r.event("failed")
@@ -511,23 +469,23 @@ func (r *partFailRun) open(ctx context.Context, opts ...cesium.Option) {
 }
 
 var (
-	partFailKeys    = []cesium.ChannelKey{partDelIndex, partDelData}
-	partFailChannel = cesium.Channel{
-		Key: partFailGone, IsIndex: true, DataType: telem.TimestampT,
-	}
+	partFailKeys  = []cesium.ChannelKey{partDelIndex, partDelData}
+	partFailTypes = testutil.Types(
+		testutil.Channel{Key: partDelIndex, IsIndex: true, DataType: telem.TimestampT},
+		testutil.Channel{
+			Key:      partDelData,
+			Index:    partDelIndex,
+			DataType: telem.Float64T,
+		},
+		testutil.Channel{Key: partDelNudge, IsIndex: true, DataType: telem.TimestampT},
+		testutil.Channel{Key: partFailGone, IsIndex: true, DataType: telem.TimestampT},
+	)
 )
 
 // create makes the channels with their first samples, and switches until parts hold
 // them. It returns the event of the first switch.
 func (r *partFailRun) create(ctx context.Context) string {
 	GinkgoHelper()
-	Expect(r.db.CreateChannel(
-		ctx,
-		cesium.Channel{Key: partDelIndex, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: partDelData, Index: partDelIndex, DataType: telem.Float64T},
-		cesium.Channel{Key: partDelNudge, IsIndex: true, DataType: telem.TimestampT},
-		partFailChannel,
-	)).To(Succeed())
 	first := partFailState{gone: []int{50, 51, 52, 53}}
 	for s := 100; s <= 600; s += 100 {
 		r.commit(ctx, s, s+9, partFailKeys...)
@@ -579,12 +537,23 @@ func (r *partFailRun) cut(ctx context.Context, first, last int) {
 	})
 }
 
-// drop deletes the channel partFailGone.
+// drop deletes the channel partFailGone, and waits until Run removes its files. The
+// removal starts once a later entry of the log covers the Drop, and it ends with a sync
+// of the root, which the fault of a switch also fails. A commit after the Delete
+// covers the Drop, so that the removal ends before the next switch. The fault can fail
+// the removal, which goes to the events that each caller checks.
 func (r *partFailRun) drop(ctx context.Context) {
 	GinkgoHelper()
 	r.op(ctx, partFailOp{
 		do: func() {
 			Expect(r.db.Delete([]cesium.ChannelKey{partFailGone})).To(Succeed())
+			r.nudge(ctx)
+			Expect(r.db.WaitRemoved(
+				ctx, []cesium.ChannelKey{partFailGone},
+			)).To(Or(Succeed(), SatisfyAll(
+				beMarked(cesium.ErrRemoveFailed),
+				MatchError(errPartFail),
+			)))
 		},
 		change: func(s *partFailState) { s.gone, s.missing = nil, true },
 	})
@@ -605,7 +574,7 @@ var _ = Describe(
 				cleared := r.create(ctx)
 				r.im.set(true, false)
 				r.cut(ctx, 205, 305)
-				r.fault.arm(true)
+				r.arm()
 				r.failSwitch(ctx)
 				r.write(ctx, 700, 709)
 				r.cut(ctx, 508, 703)
@@ -614,25 +583,30 @@ var _ = Describe(
 				r.op(ctx, partFailOp{
 					do: func() {
 						Eventually(func() error {
-							err := r.db.CreateChannel(ctx, partFailChannel)
-							if err != nil && !strings.Contains(
-								err.Error(), "its delete has not finished",
-							) {
-								return StopTrying("create refused").Wrap(err)
+							w, err := r.db.OpenWriter(ctx, cesium.WriterConfig{
+								Channels: []cesium.ChannelKey{partFailGone},
+								Clock:    partFailGone,
+								Start:    80 * telem.SecondTS,
+								Types:    partFailTypes,
+							})
+							if errors.Is(err, cesium.ErrChannelNotFound) {
+								return err
 							}
-							return err
+							if err != nil {
+								return StopTrying("open refused").Wrap(err)
+							}
+							return w.Close(ctx)
 						}).Should(Succeed())
+						r.commit(ctx, 80, 82, partFailGone)
 					},
-					change: func(s *partFailState) { s.missing = false },
-				})
-				r.op(ctx, partFailOp{
-					do:     func() { r.commit(ctx, 80, 82, partFailGone) },
-					change: func(s *partFailState) { s.gone = []int{80, 81, 82} },
+					change: func(s *partFailState) {
+						s.gone, s.missing = []int{80, 81, 82}, false
+					},
 				})
 				r.write(ctx, 800, 809)
 				Expect(r.events()).To(Equal([]string{cleared, "failed", "failed"}))
 
-				r.fault.arm(false)
+				r.armed.Stop()
 				r.switchHead(ctx)
 				events := []string{cleared, "failed", "failed", fmt.Sprintf(
 					"%v cleared at head %d", cesium.ErrCheckpointFailed, r.newest(),

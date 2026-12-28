@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import threading
+from collections.abc import Iterator
 
 import pytest
 from pydantic import JsonValue
@@ -15,6 +16,7 @@ from pydantic import JsonValue
 import synnax as sy
 from tests.driver import Driver, read_command, set_reply
 from tests.task_targets import TaskTargets
+from x import payload
 from x.strings import random_name
 
 
@@ -51,14 +53,27 @@ def _read_task(
     bus: sy.can.bus.Bus,
     *,
     identifier: sy.icd.CANIdentifier | None = None,
-    poll: sy.bus.Poll | None = None,
+    requested: bool = False,
 ) -> sy.can.ReadTask:
-    """Returns a read task on bus that reads one message into a new channel."""
+    """Returns a read task on bus that reads one message into a new channel, and sends
+    that message as a request when requested is true."""
     ic, message, level = _create_message(
         client, identifier if identifier is not None else sy.icd.CANIdentifier(id=0x123)
     )
+    requests: list[sy.bus.Request] = []
+    if requested:
+        value = sy.icd.UnsignedWriteValue(value=payload.Unsigned(1))
+        requests.append(
+            sy.bus.Request(
+                message=sy.icd.WriteMessage(
+                    message=message.key,
+                    bindings=[sy.icd.ValueWriteBinding(field=level.key, value=value)],
+                ),
+                rate=sy.Rate(5),
+            )
+        )
     task = sy.can.ReadTask(
-        name="Read",
+        name=f"Read {random_name()}",
         entries=[
             sy.bus.ReadEntry(
                 icd=ic.key,
@@ -68,7 +83,7 @@ def _read_task(
                         bindings=[sy.icd.ReadBinding(field=level.key, channel=1234)],
                     )
                 ],
-                poll=poll,
+                requests=requests,
             )
         ],
     )
@@ -87,7 +102,7 @@ def _write_task(
     commands of a new channel."""
     ic, message, level = _create_message(client, identifier)
     task = sy.can.WriteTask(
-        name="Write",
+        name=f"Write {random_name()}",
         targets=[
             sy.bus.WriteTarget(
                 icd=ic.key,
@@ -144,17 +159,26 @@ class TestCANTask:
         assert parsed.config.targets[0].period == 100 * sy.TimeSpan.MILLISECOND
         assert parsed.config.targets == task.config.targets
 
-    def test_reject_poll(self, client: sy.Synnax, task_targets: TaskTargets) -> None:
-        """Should refuse a read entry that polls, since a CAN bus sends frames on its
-        own."""
+    def test_configure_and_retrieve_read_task_with_requests(
+        self, client: sy.Synnax, task_targets: TaskTargets
+    ) -> None:
+        """Should store a read config whose entry sends an ICD message as a request."""
         bus = _create_bus(client, task_targets.rack)
-        task = _read_task(
-            client,
-            task_targets,
-            bus,
-            poll=sy.bus.Poll(query=b"\x01", rate=sy.Rate(5)),
-        )
-        with pytest.raises(sy.ValidationError, match="remove the poll"):
+        task = _read_task(client, task_targets, bus, requested=True)
+        client.tasks.configure(task)
+        parsed = sy.can.ReadTask(client.tasks.retrieve(key=task.key))
+        assert parsed.config.entries[0].requests[0].rate == sy.Rate(5)
+        assert parsed.config.entries == task.config.entries
+
+    def test_reject_requests_on_listen_only_bus(
+        self, client: sy.Synnax, task_targets: TaskTargets
+    ) -> None:
+        """Should refuse a read entry that sends requests on a listen-only bus."""
+        bus = _create_bus(client, task_targets.rack, listen_only=True)
+        task = _read_task(client, task_targets, bus, requested=True)
+        with pytest.raises(
+            sy.ValidationError, match="a read task cannot send requests on it"
+        ):
             client.tasks.configure(task)
 
     def test_save_message_with_no_identifier(
@@ -185,23 +209,27 @@ class TestCANTask:
             client.tasks.configure(task)
 
 
-def _create_scan_task(client: sy.Synnax, rack: sy.Rack) -> sy.Task:
-    """Creates the CAN scan task of rack, as its Driver does."""
-    return client.tasks.create(
-        sy.Task(name="CAN Scanner", type="can_scan", rack=rack.key, internal=True)
+@pytest.fixture
+def scan_task(client: sy.Synnax, silent_rack: sy.Rack) -> Iterator[sy.Task]:
+    """The CAN scan task of a rack, as its Driver creates it."""
+    scan = client.tasks.create(
+        sy.Task(
+            name="CAN Scanner", type="can_scan", rack=silent_rack.key, internal=True
+        )
     )
+    yield scan
+    client.tasks.delete(scan.key)
 
 
 def _scan_driver(
     client: sy.Synnax,
-    rack: sy.Rack,
+    scan: sy.Task,
     variant: sy.status.Variant,
     message: str,
     description: str = "",
     data: dict[str, JsonValue] | None = None,
 ) -> Driver:
-    """Creates the CAN scan task of rack, and answers its next command with a status."""
-    scan = _create_scan_task(client, rack)
+    """Answers the next command of the scan task with a status."""
 
     def answer(ready: threading.Event) -> None:
         cmd = read_command(client, ready)
@@ -216,11 +244,13 @@ def _scan_driver(
 class TestListInterfaces:
     """Tests for the listing of the CAN interfaces that a Driver finds."""
 
-    def test_interfaces(self, client: sy.Synnax, rack: sy.Rack) -> None:
+    def test_interfaces(
+        self, client: sy.Synnax, silent_rack: sy.Rack, scan_task: sy.Task
+    ) -> None:
         """Should list the interfaces that the Driver finds."""
         driver = _scan_driver(
             client,
-            rack,
+            scan_task,
             sy.status.VARIANT_SUCCESS,
             "Listed CAN interfaces",
             data={
@@ -235,7 +265,7 @@ class TestListInterfaces:
                 "failures": [],
             },
         )
-        assert client.can.list_interfaces(rack.key) == sy.can.Listing(
+        assert client.can.list_interfaces(silent_rack.key) == sy.can.Listing(
             interfaces=[
                 sy.can.Interface(
                     adapter=sy.can.bus.SocketcanAdapter(interface="can0"),
@@ -250,13 +280,15 @@ class TestListInterfaces:
         )
         driver.join()
 
-    def test_failures(self, client: sy.Synnax, rack: sy.Rack) -> None:
+    def test_failures(
+        self, client: sy.Synnax, silent_rack: sy.Rack, scan_task: sy.Task
+    ) -> None:
         """Should give why a backend could not list its interfaces, with the interfaces
         of the others."""
         message = "Kvaser CANlib library is not installed."
         driver = _scan_driver(
             client,
-            rack,
+            scan_task,
             sy.status.VARIANT_WARNING,
             "Failed to list all CAN interfaces",
             message,
@@ -273,7 +305,7 @@ class TestListInterfaces:
                 "failures": [{"backend": "kvaser", "message": message}],
             },
         )
-        assert client.can.list_interfaces(rack.key) == sy.can.Listing(
+        assert client.can.list_interfaces(silent_rack.key) == sy.can.Listing(
             interfaces=[
                 sy.can.Interface(
                     adapter=sy.can.bus.GsUSBAdapter(
@@ -285,40 +317,45 @@ class TestListInterfaces:
         )
         driver.join()
 
-    def test_no_interfaces(self, client: sy.Synnax, rack: sy.Rack) -> None:
+    def test_no_interfaces(
+        self, client: sy.Synnax, silent_rack: sy.Rack, scan_task: sy.Task
+    ) -> None:
         """Should list no interfaces when the Driver finds none."""
         driver = _scan_driver(
             client,
-            rack,
+            scan_task,
             sy.status.VARIANT_SUCCESS,
             "Listed CAN interfaces",
             data={"interfaces": [], "failures": []},
         )
-        assert client.can.list_interfaces(rack.key) == sy.can.Listing(
+        assert client.can.list_interfaces(silent_rack.key) == sy.can.Listing(
             interfaces=[], failures=[]
         )
         driver.join()
 
-    def test_refused_command(self, client: sy.Synnax, rack: sy.Rack) -> None:
+    def test_refused_command(
+        self, client: sy.Synnax, silent_rack: sy.Rack, scan_task: sy.Task
+    ) -> None:
         """Should raise the reason when the Driver does not take the command."""
         reason = "The task does not accept the 'list_interfaces' command."
         driver = _scan_driver(
             client,
-            rack,
+            scan_task,
             sy.status.VARIANT_ERROR,
             "Failed to execute command",
             reason,
         )
         with pytest.raises(RuntimeError) as err:
-            client.can.list_interfaces(rack.key)
+            client.can.list_interfaces(silent_rack.key)
         assert str(err.value) == f"Failed to execute command: {reason}"
         driver.join()
 
-    def test_timeout(self, client: sy.Synnax, rack: sy.Rack) -> None:
+    def test_timeout(
+        self, client: sy.Synnax, silent_rack: sy.Rack, scan_task: sy.Task
+    ) -> None:
         """Should raise when no Driver answers within the timeout."""
-        _create_scan_task(client, rack)
         with pytest.raises(TimeoutError, match="acknowledge list_interfaces command"):
-            client.can.list_interfaces(rack.key, timeout=0.1)
+            client.can.list_interfaces(silent_rack.key, timeout=0.1)
 
     def test_no_scan_task(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should raise when the rack has no CAN scan task."""

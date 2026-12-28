@@ -14,8 +14,6 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
-	"path"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -27,6 +25,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -85,83 +84,6 @@ func (m *restartImager) take(step string) {
 	}
 }
 
-// restartImageFS calls its imager after each change to the disk, in each directory. An
-// open that neither creates nor truncates is no change.
-type restartImageFS struct {
-	xfs.FS
-	m   *restartImager
-	dir string
-}
-
-func (f restartImageFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	f.m.take("make of " + path.Join(f.dir, name))
-	if err != nil {
-		return nil, err
-	}
-	return restartImageFS{FS: sub, m: f.m, dir: path.Join(f.dir, name)}, nil
-}
-
-func (f restartImageFS) Open(name string, flag int) (xfs.File, error) {
-	full := path.Join(f.dir, name)
-	file, err := f.FS.Open(name, flag)
-	if flag&(os.O_CREATE|os.O_TRUNC) != 0 {
-		f.m.take("open of " + full)
-	}
-	if err != nil {
-		return nil, err
-	}
-	return restartImageFile{File: file, m: f.m, name: full}, nil
-}
-
-func (f restartImageFS) Remove(name string) error {
-	err := f.FS.Remove(name)
-	f.m.take("remove of " + path.Join(f.dir, name))
-	return err
-}
-
-func (f restartImageFS) Rename(from, to string) error {
-	err := f.FS.Rename(from, to)
-	f.m.take("rename of " + path.Join(f.dir, from))
-	return err
-}
-
-func (f restartImageFS) SyncDir(name string) error {
-	err := f.FS.SyncDir(name)
-	f.m.take("sync of the directory " + path.Join(f.dir, name))
-	return err
-}
-
-type restartImageFile struct {
-	xfs.File
-	m    *restartImager
-	name string
-}
-
-func (f restartImageFile) Write(p []byte) (int, error) {
-	n, err := f.File.Write(p)
-	f.m.take("write of " + f.name)
-	return n, err
-}
-
-func (f restartImageFile) WriteAt(p []byte, off int64) (int, error) {
-	n, err := f.File.WriteAt(p, off)
-	f.m.take("write of " + f.name)
-	return n, err
-}
-
-func (f restartImageFile) Truncate(size int64) error {
-	err := f.File.Truncate(size)
-	f.m.take("truncate of " + f.name)
-	return err
-}
-
-func (f restartImageFile) Sync() error {
-	err := f.File.Sync()
-	f.m.take("sync of " + f.name)
-	return err
-}
-
 var _ = Describe("Check: a crash in an open that logs its Restart in the next log",
 	func() {
 		const (
@@ -173,7 +95,6 @@ var _ = Describe("Check: a crash in an open that logs its Restart in the next lo
 				ctx,
 				"",
 				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithPointerLog(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithLogFileSize(telem.Size(size)),
 			)
@@ -182,10 +103,9 @@ var _ = Describe("Check: a crash in an open that logs its Restart in the next lo
 		// passes its check.
 		shorten := func(fs xfs.FS) {
 			GinkgoHelper()
-			dir := MustSucceed(fs.Sub(strconv.Itoa(int(clock))))
-			names := segFiles(fs, clock)
+			names := segments(fs, clock)
 			Expect(names).To(HaveLen(1))
-			f := MustSucceed(dir.Open(names[0], os.O_RDWR))
+			f := MustSucceed(fs.Open(names[0], os.O_RDWR))
 			Expect(f.Truncate(MustSucceed(f.Stat()).Size() / 2)).To(Succeed())
 			Expect(f.Sync()).To(Succeed())
 			Expect(f.Close()).To(Succeed())
@@ -194,7 +114,7 @@ var _ = Describe("Check: a crash in an open that logs its Restart in the next lo
 		fill := func(fs xfs.FS) {
 			GinkgoHelper()
 			b := MustSucceed(xfs.ReadFile(fs, log.Name(1)))
-			id := MustBeOk(log.HeaderDB(b))
+			id := MustBeOK(log.HeaderDB(b))
 			var last log.Frame
 			at := int64(log.FramesStart)
 			for off := log.NextMagic(b, 0, at); off >= 0; off = log.NextMagic(b, 0, at) {
@@ -218,8 +138,10 @@ var _ = Describe("Check: a crash in an open that logs its Restart in the next lo
 			"Should open twice from each crash image, and read the same samples",
 			func(ctx SpecContext, short, full bool) {
 				disk := MustSucceed(fault.New(fault.Config{}))
-				end := &atomic.Int64{}
-				db := MustSucceed(open(ctx, noNextLogFS{FS: disk, end: end}))
+				noRoom := Intercept(disk)
+				failEach(noRoom, createsLog2, errNoLog2)
+				end := syncedEnd(noRoom)
+				db := MustSucceed(open(ctx, noRoom))
 				// The open fills log 1 with zeros.
 				end.Store(0)
 				stop := GoRun(ctx, db.Run)
@@ -260,7 +182,7 @@ var _ = Describe("Check: a crash in an open that logs its Restart in the next lo
 					},
 				}
 				m.armed.Store(true)
-				db = MustSucceed(open(ctx, restartImageFS{FS: image, m: m}))
+				db = MustSucceed(open(ctx, afterSteps(image, m.take)))
 				stop = GoRun(ctx, db.Run)
 				// Each crash image is checked inline, so the wait takes the spec's
 				// time.

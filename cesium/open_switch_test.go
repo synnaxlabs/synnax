@@ -11,15 +11,14 @@ package cesium_test
 
 import (
 	"strings"
-	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
-	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
@@ -108,14 +107,24 @@ var _ = Describe("Switch at open", func() {
 			i32: telem.NewSeries(ints[:count]).Data,
 		}
 	}
-	// switched waits until fs holds a whole head of generation, and checks that its
-	// sealed segment records are within the part size and that fs holds a part.
-	switched := func(fs xfs.FS, generation uint64) {
+	// expectAsked expects logs to hold one entry that asks for a switch of head 1.
+	expectAsked := func(logs *observer.ObservedLogs, restart bool) {
 		GinkgoHelper()
-		Eventually(func() error {
-			_, _, err := checkpoint.Read(fs, generation)
-			return err
-		}).Should(Succeed())
+		entries := logs.FilterMessage(asked).All()
+		Expect(entries).To(HaveLen(1))
+		Expect(entries[0].ContextMap()).To(SatisfyAll(
+			HaveLen(3),
+			HaveKeyWithValue("head", uint64(1)),
+			HaveKeyWithValue("sealed_size", BeNumerically(">", int64(partSize))),
+			HaveKeyWithValue("restart", restart),
+		))
+	}
+	// switched waits until the state of the DB on fs, which logs to logs, takes the
+	// parts of the head of generation. It checks that the sealed segment records of the
+	// head are within the part size and that fs holds a part.
+	switched := func(fs xfs.FS, logs *observer.ObservedLogs, generation uint64) {
+		GinkgoHelper()
+		(&heads{logs: logs}).await(generation)
 		_, s := MustSucceed2(checkpoint.Read(fs, generation))
 		_, over := checkpoint.Oversized(s, int(partSize))
 		Expect(over).To(BeFalse())
@@ -128,31 +137,18 @@ var _ = Describe("Switch at open", func() {
 	It("Should move the sealed segment records of a converted head over the part "+
 		"size to a part after the first open, and ask for no switch at a reopen",
 		func(ctx SpecContext) {
-			ins, logs := ObservedInstrumentation(zapcore.InfoLevel)
+			ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
 			db, closeDB := openConverted(
 				ctx,
 				disk,
 				cesium.WithPartSize(partSize),
 				cesium.WithInstrumentation(ins),
 			)
-			Expect(logs.FilterMessage(asked).All()).To(HaveExactElements(
-				WithTransform(
-					func(e observer.LoggedEntry) map[string]any { return e.ContextMap() },
-					SatisfyAll(
-						HaveLen(3),
-						HaveKeyWithValue("head", uint64(1)),
-						HaveKeyWithValue(
-							"sealed_size",
-							BeNumerically(">", int64(partSize)),
-						),
-						HaveKeyWithValue("restart", true),
-					),
-				),
-			))
-			switched(disk, 2)
+			expectAsked(logs, true)
+			switched(disk, logs, 2)
 			Expect(bytesOf(ctx, db, keys)).To(Equal(expected(n)))
 			closeDB()
-			ins, logs = ObservedInstrumentation(zapcore.InfoLevel)
+			ins, logs = ObservedInstrumentation(zapcore.DebugLevel)
 			db, closeDB = openConverted(
 				ctx,
 				disk,
@@ -166,11 +162,10 @@ var _ = Describe("Switch at open", func() {
 
 	It("Should ask for the switch again at the open after a crash before the switch "+
 		"of the first open", func(ctx SpecContext) {
-		ins, logs := ObservedInstrumentation(zapcore.InfoLevel)
+		ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
 		db := openDBOnFS(
 			ctx,
 			disk,
-			cesium.WithPointerLog(),
 			cesium.WithPartSize(partSize),
 			cesium.WithInstrumentation(ins),
 		)
@@ -180,7 +175,7 @@ var _ = Describe("Switch at open", func() {
 		Expect(db.Close(ctx)).To(Succeed())
 		Expect(image.Exists(checkpoint.Name(1))).To(BeTrue())
 		Expect(image.Exists(checkpoint.Name(2))).To(BeFalse())
-		ins, logs = ObservedInstrumentation(zapcore.InfoLevel)
+		ins, logs = ObservedInstrumentation(zapcore.DebugLevel)
 		db, closeDB := openConverted(
 			ctx,
 			image,
@@ -188,14 +183,14 @@ var _ = Describe("Switch at open", func() {
 			cesium.WithInstrumentation(ins),
 		)
 		Expect(logs.FilterMessage(asked).Len()).To(Equal(1))
-		switched(image, 2)
+		switched(image, logs, 2)
 		Expect(bytesOf(ctx, db, keys)).To(Equal(expected(n)))
 		closeDB()
 	})
 
 	It("Should ask for no switch at the open of a converted head within the part size",
 		func(ctx SpecContext) {
-			ins, logs := ObservedInstrumentation(zapcore.InfoLevel)
+			ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
 			db, closeDB := openConverted(ctx, disk, cesium.WithInstrumentation(ins))
 			Expect(logs.FilterMessage(asked).Len()).To(BeZero())
 			Expect(bytesOf(ctx, db, keys)).To(Equal(expected(n)))
@@ -206,15 +201,7 @@ var _ = Describe("Switch at open", func() {
 	It("Should log no Restart at an open with an open segment, so that a writer that "+
 		"takes over the segment commits, and switch at its commit",
 		func(ctx SpecContext) {
-			var (
-				mu   sync.Mutex
-				errs []error
-			)
-			onError := cesium.WithErrorHandler(func(err error) {
-				mu.Lock()
-				defer mu.Unlock()
-				errs = append(errs, err)
-			})
+			var errs errorLog
 			more := func(count int) {
 				GinkgoHelper()
 				for range count {
@@ -226,40 +213,25 @@ var _ = Describe("Switch at open", func() {
 				}
 			}
 			// A writer close leaves its segment open for the next writer.
-			db, closeDB := openConverted(ctx, disk, onError)
+			db, closeDB := openConverted(ctx, disk, errs.handler())
 			more(5)
 			writePair(ctx, db, stamps[n:], ints[n:])
 			closeDB()
-			ins, logs := ObservedInstrumentation(zapcore.InfoLevel)
+			ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
 			db, closeDB = openConverted(
 				ctx,
 				disk,
 				cesium.WithPartSize(partSize),
 				cesium.WithInstrumentation(ins),
-				onError,
+				errs.handler(),
 			)
-			Expect(logs.FilterMessage(asked).All()).To(HaveExactElements(
-				WithTransform(
-					func(e observer.LoggedEntry) map[string]any { return e.ContextMap() },
-					SatisfyAll(
-						HaveLen(3),
-						HaveKeyWithValue("head", uint64(1)),
-						HaveKeyWithValue(
-							"sealed_size",
-							BeNumerically(">", int64(partSize)),
-						),
-						HaveKeyWithValue("restart", false),
-					),
-				),
-			))
+			expectAsked(logs, false)
 			more(5)
 			writePair(ctx, db, stamps[n+5:], ints[n+5:])
-			switched(disk, 2)
+			switched(disk, logs, 2)
 			Expect(bytesOf(ctx, db, keys)).To(Equal(expected(n + 10)))
 			closeDB()
-			mu.Lock()
-			defer mu.Unlock()
-			Expect(errors.Join(errs...)).To(Succeed())
+			Expect(errs.sent()).To(BeEmpty())
 		})
 })
 
@@ -277,6 +249,7 @@ func writePair(
 		Channels: keys,
 		Clock:    1,
 		Start:    stamps[0],
+		Types:    testutil.Types(withIndex(1, 2, telem.Int32T)...),
 	}))
 	for c := 0; c < len(stamps); c += 5 {
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{

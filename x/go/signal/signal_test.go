@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/signal"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -199,28 +200,6 @@ var _ = Describe("Signal", func() {
 				Eventually(ctx.Stopped()).Should(BeClosed())
 			})
 		})
-
-		Describe("GoTick", func() {
-			It("Should tick until the context is cancelled", func() {
-				ctx, cancel := signal.Isolated()
-				defer cancel()
-				var c atomic.Int32
-				signal.GoTick(
-					ctx,
-					500*time.Microsecond,
-					func(ctx context.Context, t time.Time) error {
-						c.Add(1)
-						return nil
-					},
-				)
-				Eventually(
-					c.Load,
-				).Should(BeNumerically(">", int32(3)))
-				cancel()
-				Expect(ctx.Wait()).To(MatchError(context.Canceled))
-				Eventually(ctx.Stopped()).Should(BeClosed())
-			})
-		})
 	})
 
 	Describe("GoOptions", func() {
@@ -245,8 +224,7 @@ var _ = Describe("Signal", func() {
 			defer cancel()
 			ctx.Go(func(ctx context.Context) error {
 				defer GinkgoRecover()
-				v, ok := pprof.Label(ctx, "routine")
-				Expect(ok).To(BeTrue())
+				v := MustBeOK(pprof.Label(ctx, "routine"))
 				Expect(v).To(Equal("routine-1"))
 				return nil
 			}, signal.WithKey("routine-1"))
@@ -312,15 +290,6 @@ var _ = Describe("Signal", func() {
 			Expect(ctx.Wait()).To(MatchError(ContainSubstring("routine panicked")))
 		})
 
-		It("Should not error when instructed to not error", func() {
-			ctx, _ := signal.Isolated()
-			ctx.Go(func(ctx context.Context) error {
-				return immediatelyPanic()
-			}, signal.RecoverWithoutErrOnPanic())
-
-			Expect(ctx.Wait()).To(Succeed())
-		})
-
 		It("Should wrap an error panic with routine key", func() {
 			ctx, _ := signal.Isolated()
 			originalErr := errors.New("original panic error")
@@ -355,30 +324,6 @@ var _ = Describe("Signal", func() {
 			Expect(counter).To(Equal(101))
 		})
 
-		It(
-			"Should try to restart when instructed to and follow the panic policy",
-			func() {
-				var (
-					counter = 0
-					inc1    = func(context.Context) error {
-						counter += 1
-						panic("panicking once")
-					}
-				)
-
-				ctx, _ := signal.Isolated()
-				ctx.Go(
-					inc1,
-					signal.WithRetryOnPanic(100),
-					signal.WithBaseRetryInterval(time.Millisecond),
-					signal.RecoverWithoutErrOnPanic(),
-				)
-
-				Expect(ctx.Wait()).To(Succeed())
-				Expect(counter).To(Equal(101))
-			},
-		)
-
 		It("Should indefinitely restart", func() {
 			var (
 				done = make(chan struct{})
@@ -410,6 +355,34 @@ var _ = Describe("Signal", func() {
 			wg.Wait()
 			Eventually(done).Should(BeClosed())
 		})
+
+		It("Should return an error the routine returns after a cancellation", func() {
+			ctx, cancel := signal.Isolated()
+			ctx.Go(func(ctx context.Context) error {
+				<-ctx.Done()
+				return errRoutineFailed
+			}, signal.WithRetryOnPanic())
+			closer := signal.NewHardShutdown(ctx, cancel)
+			Expect(closer.Close()).To(MatchError(errRoutineFailed))
+		})
+
+		DescribeTable("Should keep a failure joined with the context error",
+			func(opts ...signal.RoutineOption) {
+				ctx, cancel := signal.Isolated()
+				ctx.Go(func(ctx context.Context) error {
+					<-ctx.Done()
+					return ctx.Err()
+				})
+				ctx.Go(func(ctx context.Context) error {
+					<-ctx.Done()
+					return errors.Join(ctx.Err(), errRoutineFailed)
+				}, opts...)
+				closer := signal.NewHardShutdown(ctx, cancel)
+				Expect(closer.Close()).To(MatchError(errRoutineFailed))
+			},
+			Entry("without a retry"),
+			Entry("with a retry", signal.WithRetryOnPanic()),
+		)
 
 		It("Should report a restarted routine as running", func() {
 			var (

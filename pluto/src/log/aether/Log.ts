@@ -371,6 +371,7 @@ export class Log
   // A pause taken at the bottom starts there, so it takes a return or a downward
   // scroll. A drag that reaches the bottom counts as a pause taken there.
   private scrollBy(deltaY: number): void {
+    this.placeEmptyView();
     const view = this.scrollState;
     const prev = view.wheelPos;
     view.wheelPos -= deltaY;
@@ -502,10 +503,21 @@ export class Log
         topOf(this.lines).offset,
         locate(this.entries, scroll) + 1,
       );
-    else if (scrolling) moveView(this.lines, view, 0);
+    else if (scrolling) {
+      this.placeEmptyView();
+      moveView(this.lines, view, 0);
+    }
     const next = reanchor(this.entries, this.anchors, this.state);
     if (next != null) this.setState((p) => ({ ...p, ...next }));
     this.setAnchors();
+  }
+
+  // A view that paused with no entries paused at the newest, so it moves to the newest
+  // entries once they arrive. A view that seeks a time waits at the oldest instead.
+  private placeEmptyView(): void {
+    const view = this.scrollState;
+    if (this.seeking != null || view.offset !== 0) return;
+    [view.offset, view.tail] = [this.entries.length, 0];
   }
 
   // Waits at the oldest entry while older pages can still reach the time. When no

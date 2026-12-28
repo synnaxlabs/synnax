@@ -40,6 +40,7 @@
 #include "driver/bypass/bypass.h"
 #include "driver/bypass/pipeline/writer.h"
 #include "driver/control/state.h"
+#include "driver/control/testutil.h"
 #include "driver/pipeline/acquisition.h"
 
 namespace {
@@ -291,7 +292,9 @@ void run(
     const synnax::framer::WriterConfig cfg{
         .channels = keys,
         .start = x::telem::Timestamp::now(),
-        .subject = {.key = prefix, .name = prefix},
+        .subject = driver::control::testutil::writer_subject(
+            {.key = prefix, .name = prefix}
+        ),
     };
     auto [writer, w_err] = direct ? server->open_writer(cfg, nullptr)
                                   : factory.open_writer(cfg, nullptr);
@@ -327,7 +330,7 @@ void run(
         for (size_t i = 1; i < keys.size(); i++)
             fr.emplace(keys[i], x::telem::Series(values));
         const auto before = now_ns();
-        if (auto err = writer->write_and_clear(fr))
+        if (auto err = writer->write_and_swap(fr))
             throw std::runtime_error(err.message());
         write_times.push_back(now_ns() - before);
         sent++;

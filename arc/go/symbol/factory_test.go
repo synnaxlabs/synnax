@@ -510,10 +510,11 @@ var _ = Describe("Sequence parameters", func() {
 		inner := MustSucceed(
 			main.Add(bCtx, symbol.Symbol{Name: "inner", Kind: symbol.KindStage}),
 		)
-		Expect(inner.BodyInput("target")).To(BeIdenticalTo(target))
-		Expect(inner.BodyInput("limit")).To(BeNil())
-		Expect(inner.BodyInput("nope")).To(BeNil())
-		Expect(root.BodyInput("target")).To(BeNil())
+		Expect(inner.BodyInput(parser.Name{Head: "target"})).To(BeIdenticalTo(target))
+		Expect(inner.BodyInput(parser.Name{Head: "limit"})).To(BeNil())
+		Expect(inner.BodyInput(parser.Name{Head: "nope"})).To(BeNil())
+		Expect(inner.BodyInput(parser.Name{Head: "target", Quoted: true})).To(BeNil())
+		Expect(root.BodyInput(parser.Name{Head: "target"})).To(BeNil())
 	})
 
 	It("Should find a stage or sequence input by a second name", func(
@@ -529,7 +530,7 @@ var _ = Describe("Sequence parameters", func() {
 		MustSucceed(main.Add(bCtx, symbol.Symbol{
 			Name: "t", Kind: symbol.KindVariable, Type: types.Stage(), Origin: target,
 		}))
-		Expect(main.BodyInput("t")).To(BeIdenticalTo(target))
+		Expect(main.BodyInput(parser.Name{Head: "t"})).To(BeIdenticalTo(target))
 		Expect(main.Resolve(bCtx, "t")).To(BeIdenticalTo(target))
 		Expect(main.Resolve(bCtx, "t", symbol.AsDeclared)).To(HaveField("Name", "t"))
 	})

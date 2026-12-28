@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 #include <bit>
-#include <charconv>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <random>
 #include <string>
@@ -298,14 +298,12 @@ TEST(FormatFloat, RoundTrip) {
         const auto v32 = std::bit_cast<float>(bits32);
         if (std::isnan(v64) || std::isnan(v32)) continue;
         const std::string t64 = x::strings::format_float(v64);
-        double p64 = 0;
-        std::from_chars(t64.data(), t64.data() + t64.size(), p64);
+        const double p64 = std::strtod(t64.c_str(), nullptr);
         if (!std::isinf(v64)) {
             ASSERT_EQ(std::bit_cast<std::uint64_t>(p64), bits64) << t64;
         }
         const std::string t32 = x::strings::format_float(v32);
-        float p32 = 0;
-        std::from_chars(t32.data(), t32.data() + t32.size(), p32);
+        const float p32 = std::strtof(t32.c_str(), nullptr);
         if (!std::isinf(v32)) {
             ASSERT_EQ(std::bit_cast<std::uint32_t>(p32), bits32) << t32;
         }

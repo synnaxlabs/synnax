@@ -9,7 +9,7 @@
 
 import { arc } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Panel as PlutoPanel } from "@synnaxlabs/pluto";
+import { Panel } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { screen } from "@testing-library/react";
 import { Suspense } from "react";
@@ -26,7 +26,7 @@ const { Content } = Editor.TABS[arc.TYPE_RESOURCE_ID.type];
 await Content.preload();
 
 describe("Arc editor", () => {
-  it("shows that a graph Arc is not supported", async () => {
+  it("shows that a graph Arc cannot be edited", async () => {
     const a = await client.arcs.create({
       name: uniqueName("arc"),
       type: "automation",
@@ -35,19 +35,19 @@ describe("Arc editor", () => {
     const { wrapper } = await createConsoleWrapper({ client });
     const { panelKey, tabKey } = await createResourceTab(client, arc.resourceID(a.key));
     const { container } = await renderSuspended(
-      <PlutoPanel.Scope.Provider value={panelKey}>
-        <PlutoPanel.TabScope.Provider value={tabKey}>
+      <Panel.Scope.Provider value={panelKey}>
+        <Panel.TabScope.Provider value={tabKey}>
           <Suspense fallback={null}>
             <Content />
           </Suspense>
-        </PlutoPanel.TabScope.Provider>
-      </PlutoPanel.Scope.Provider>,
+        </Panel.TabScope.Provider>
+      </Panel.Scope.Provider>,
       { wrapper },
     );
-    expect(await screen.findByText("Graph Arcs are not supported")).toBeDefined();
+    expect(await screen.findByText("This graph Arc cannot be edited")).toBeDefined();
     expect(
       screen.getByText(
-        "A Core update converts graph Arcs to text. After you update the Core, open this Arc again.",
+        "To change it, write it again as text. To see what the graph does, export it with the toolbar at the bottom: the file lists its nodes and connections. If your Core is older than 0.63, update it first: the update converts most graph Arcs.",
       ),
     ).toBeDefined();
     expect(await findIconButton(container, "play")).toBeDefined();

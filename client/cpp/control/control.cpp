@@ -18,9 +18,7 @@ namespace synnax::control {
 std::pair<std::vector<State>, x::errors::Error>
 Client::retrieve(const std::vector<synnax::channel::Key> &keys) const {
     grpc::control::RetrieveRequest req;
-    req.mutable_keys()->Reserve(static_cast<int>(keys.size()));
-    for (const auto key: keys)
-        req.add_keys(key);
+    req.mutable_keys()->Add(keys.begin(), keys.end());
     auto [res, err] = this->retrieve_client->send("/control/retrieve", req);
     if (err) return {{}, err};
     std::vector<State> states;
@@ -30,12 +28,12 @@ Client::retrieve(const std::vector<synnax::channel::Key> &keys) const {
         if (subject_err) return {{}, subject_err};
         states.push_back(
             State{
-                .subject = subject,
+                .subject = std::move(subject),
                 .resource = pb.resource(),
                 .authority = static_cast<x::control::Authority>(pb.authority()),
             }
         );
     }
-    return {states, x::errors::NIL};
+    return {std::move(states), x::errors::NIL};
 }
 }

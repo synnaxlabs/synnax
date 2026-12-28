@@ -22,19 +22,15 @@ import (
 
 var _ = Describe("ErrorProvider", func() {
 	codec := errors.NewCodec(cesium.ErrorProvider(), validate.ErrorProvider())
-	DescribeTable("Should encode a write that overlaps stored data as an overlap, and "+
-		"decode it back", func(ctx SpecContext, opts ...cesium.Option) {
-		db := mustOpenDBOnFS(ctx, xfs.NewMem(), opts...)
+	It("Should encode a write that overlaps stored data as an overlap, and "+
+		"decode it back", func(ctx SpecContext) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem())
 		const index cesium.ChannelKey = 1
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key:      index,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
 		cfg := cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{index},
 			Clock:    index,
 			Start:    10 * telem.SecondTS,
+			Types:    map[cesium.ChannelKey]telem.DataType{index: telem.TimestampT},
 		}
 		w := MustSucceed(db.OpenWriter(ctx, cfg))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(
@@ -50,41 +46,6 @@ var _ = Describe("ErrorProvider", func() {
 		Expect(pld.Data).To(ContainSubstring("overlaps with existing data"))
 		decoded := codec.Decode(pld)
 		Expect(decoded).To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(pld.Data),
-		))
-		Expect(codec.Encode(decoded, false)).To(Equal(pld))
-	},
-		Entry("on the domain layout"),
-		Entry("on the pointer log", cesium.WithPointerLog()),
-	)
-	It("Should encode samples that a writer dropped as unstamped, and decode them "+
-		"back", func(ctx SpecContext) {
-		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
-		const index, data cesium.ChannelKey = 1, 2
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: index, DataType: telem.Float64T},
-		)).To(Succeed())
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Groups: []cesium.Group{{Index: index, Keys: []cesium.ChannelKey{data}}},
-			Start:  10 * telem.SecondTS,
-		}))
-		MustSucceed2(w.Write(
-			ctx,
-			telem.UnaryFrame(data, telem.NewSeriesV[float64](1, 2, 3)),
-			nil,
-		))
-		MustSucceed2(w.Commit(ctx, nil))
-		err := w.Close(ctx)
-		Expect(err).To(MatchError(cesium.ErrSamplesDropped))
-		pld := codec.Encode(err, false)
-		Expect(pld.Type).To(Equal("sy.validation.unstamped"))
-		Expect(pld.Data).To(ContainSubstring("count 3"))
-		decoded := codec.Decode(pld)
-		Expect(decoded).To(SatisfyAll(
-			MatchError(cesium.ErrSamplesDropped),
 			MatchError(validate.ErrValidation),
 			MatchError(pld.Data),
 		))

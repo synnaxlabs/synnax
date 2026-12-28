@@ -9,7 +9,6 @@
 
 import "@/vis/bandStrip/BandStrip.css";
 
-import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { color } from "@synnaxlabs/x";
 import { type ComponentPropsWithRef, type ReactElement, useEffect } from "react";
 import type { z } from "zod";
@@ -26,10 +25,18 @@ const zoneColor = (c: color.Crude): string =>
 
 export interface BandStripProps
   extends
-    Omit<z.input<typeof bandStrip.stateZ>, "clock" | "scale">,
+    Omit<
+      z.input<typeof bandStrip.stateZ>,
+      "clock" | "scale" | "offNominal" | "stale" | "received"
+    >,
     Omit<ComponentPropsWithRef<"div">, "children" | "className" | "style"> {
   aetherKey: string;
   scale: color.Scale;
+  /**
+   * Called when the value enters or leaves the bands that have a color and are not
+   * normal.
+   */
+  onOffNominalChange?: (offNominal: boolean) => void;
 }
 
 /**
@@ -41,32 +48,24 @@ export const BandStrip = ({
   box,
   source,
   scale,
-  stale,
+  stalenessTimeout,
   borderRadius,
+  faded,
+  onOffNominalChange,
   ...rest
 }: BandStripProps): ReactElement => {
   const bands = color.sortBands(scale.bands);
   const clock = bands.some((b) => b.flashing)
     ? telem.flashClock()
     : telem.noopNumericSourceSpec;
-  const memoProps = useMemoDeepEqual({
-    box,
-    source,
-    clock,
-    scale,
-    stale,
-    borderRadius,
-  });
-  const { setState } = Aether.useLifecycle({
+  const { reported: offNominal } = Aether.useControlled({
     aetherKey,
     type: bandStrip.BandStrip.TYPE,
     schema: bandStrip.stateZ,
-    initialState: memoProps,
+    props: { box, source, clock, scale, stalenessTimeout, borderRadius, faded },
+    select: (state) => state.offNominal,
   });
-  useEffect(
-    () => setState((state) => ({ ...state, ...memoProps })),
-    [memoProps, setState],
-  );
+  useEffect(() => onOffNominalChange?.(offNominal), [offNominal, onOffNominalChange]);
   const extent = bandStrip.extent(bands);
   return (
     <div className={CSS.B("band-strip")} {...rest}>

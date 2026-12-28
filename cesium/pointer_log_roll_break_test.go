@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -31,7 +32,6 @@ var _ = Describe("Pointer log roll breaker", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithFileSizeCap(1<<20),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -43,11 +43,15 @@ var _ = Describe("Pointer log roll breaker", func() {
 		}()
 		idx, data := cesium.ChannelKey(1), cesium.ChannelKey(2)
 		keys := []cesium.ChannelKey{idx, data}
-		createWithIndex(ctx, db, idx, data, telem.Uint8T)
+		types := testutil.Types(
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Uint8T},
+		)
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Clock:    idx,
 			Start:    2,
+			Types:    types,
 		}))
 		// Sample i has stamp 2(i + 1) and value i mod 251. The clock's segment reaches
 		// the cap of 2^20 bytes, and seals, after 2^17 samples, while the data segment
@@ -112,48 +116,20 @@ var _ = Describe("Pointer log roll breaker", func() {
 })
 
 var _ = Describe("Pointer log seek breaker", func() {
-	DescribeTable(
-		"Should seek at or before the largest stamp",
-		func(ctx SpecContext, opts ...cesium.Option) {
-			db := MustSucceed(cesium.Open(
-				ctx,
-				"",
-				append([]cesium.Option{
-					cesium.WithFS(xfs.NewMem()),
-					cesium.WithRandom(rand.NewPCG(1, 2)),
-					cesium.WithLogFileSize(minLogFileSize),
-				}, opts...)...,
-			))
-			stop := StartRun(db.Run)
-			defer func() {
-				stop()
-				Expect(db.Close(ctx)).To(Succeed())
-			}()
-			idx, data := cesium.ChannelKey(1), cesium.ChannelKey(2)
-			keys := []cesium.ChannelKey{idx, data}
-			createWithIndex(ctx, db, idx, data, telem.Int64T)
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: keys,
-				Clock:    idx,
-				Start:    10 * telem.SecondTS,
-			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(
-				keys,
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(10, 11),
-					telem.NewSeriesV[int64](10, 11),
-				},
-			), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
-			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
-				Channels: []cesium.ChannelKey{data},
-				Bounds:   telem.TimeRangeMax,
-			}))
-			defer func() { Expect(iter.Close()).To(Succeed()) }()
-			Expect(iter.SeekLE(ctx, telem.TimeStampMax)).To(BeTrue())
-		},
-		Entry("old layout"),
-		Entry("pointer log", cesium.WithPointerLog()),
-	)
+	It("Should seek at or before the largest stamp", func(ctx SpecContext) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem())
+		idx, data := cesium.ChannelKey(1), cesium.ChannelKey(2)
+		Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
+			[]cesium.ChannelKey{idx, data},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11),
+				telem.NewSeriesV[int64](10, 11),
+			},
+		), withIndex(idx, data, telem.Int64T)...)).To(Succeed())
+		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+			Channels: []cesium.ChannelKey{data},
+			Bounds:   telem.TimeRangeMax,
+		}))
+		Expect(iter.SeekLE(ctx, telem.TimeStampMax)).To(BeTrue())
+	})
 })

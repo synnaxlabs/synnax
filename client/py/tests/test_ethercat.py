@@ -171,39 +171,6 @@ class TestEtherCATReadTask:
             }
         ]
 
-    def test_entry_channel_scale_defaults_to_none(self) -> None:
-        """Should leave an entry channel unscaled unless a scale is given."""
-        ch = sy.ethercat.EntryReadChannel(
-            index=0x6000, sub_index=1, data_type=sy.DataType.INT16
-        )
-        assert isinstance(ch.scale, sy.task.NoneScale)
-
-    @pytest.mark.parametrize(
-        ("scale", "cls"),
-        [
-            ({"type": "linear", "slope": 2.5, "offset": -10}, sy.task.LinearScale),
-            (
-                {
-                    "type": "map",
-                    "pre_scaled_min": 4,
-                    "pre_scaled_max": 20,
-                    "scaled_min": 0,
-                    "scaled_max": 100,
-                },
-                sy.task.MapScale,
-            ),
-        ],
-    )
-    def test_entry_channel_scale_round_trip(
-        self, scale: dict[str, object], cls: type
-    ) -> None:
-        """Should parse each scale into the class named by its type and dump it back."""
-        ch = sy.ethercat.EntryReadChannel.model_validate(
-            {"index": 0x6000, "sub_index": 1, "data_type": "int16", "scale": scale}
-        )
-        assert isinstance(ch.scale, cls)
-        assert ch.model_dump()["scale"] == scale
-
     @pytest.mark.parametrize(
         "model", [sy.ethercat.EntryReadChannel, sy.ethercat.EntryWriteChannel]
     )
@@ -296,13 +263,7 @@ class TestEtherCATReadTask:
                 ),
             ],
         )
-        task_targets.attach(task.config)
-        created_task = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-ethercat-read-task",
-            type="ethercat_read",
-            config=task.config.model_dump(),
-        )
+        created_task = task_targets.create(task, "test-ethercat-read-task")
         retrieved = sy.ethercat.ReadTask(client.tasks.retrieve(key=created_task.key))
         assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
             exclude={"key"}
@@ -453,13 +414,7 @@ class TestEtherCATWriteTask:
                 ),
             ],
         )
-        task_targets.attach(task.config)
-        created_task = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-ethercat-write-task",
-            type="ethercat_write",
-            config=task.config.model_dump(),
-        )
+        created_task = task_targets.create(task, "test-ethercat-write-task")
         retrieved = sy.ethercat.WriteTask(client.tasks.retrieve(key=created_task.key))
         assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
             exclude={"key"}
@@ -498,13 +453,7 @@ class TestEtherCATWriteTask:
                 ),
             ],
         )
-        task_targets.attach(original_task.config)
-        created_task = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-round-trip",
-            type="ethercat_write",
-            config=original_task.config,
-        )
+        created_task = task_targets.create(original_task, "test-round-trip")
         retrieved_task = sy.ethercat.WriteTask(created_task)
         assert retrieved_task.config.state_rate == original_task.config.state_rate
         assert (

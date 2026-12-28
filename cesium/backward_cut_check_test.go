@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -42,7 +43,14 @@ var _ = Describe(
 				})
 				idx, data := cesium.ChannelKey(1), cesium.ChannelKey(2)
 				keys := []cesium.ChannelKey{idx, data}
-				createWithIndex(ctx, db, idx, data, telem.Float64T)
+				types := testutil.Types(
+					testutil.Channel{
+						Key:      idx,
+						IsIndex:  true,
+						DataType: telem.TimestampT,
+					},
+					testutil.Channel{Key: data, Index: idx, DataType: telem.Float64T},
+				)
 				// write writes ten samples from start in a writer of its own, so each
 				// call makes a domain of its own.
 				write := func(ctx context.Context, start int, first float64) {
@@ -53,17 +61,12 @@ var _ = Describe(
 						stamps[j] = telem.TimeStamp(start + j)
 						values[j] = first + float64(j)
 					}
-					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-						Channels: keys,
-						Clock:    idx,
-						Start:    telem.TimeStamp(start),
-					}))
-					MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+					fr := telem.MultiFrame(keys, []telem.Series{
 						telem.NewSeries(stamps),
 						telem.NewSeries(values),
-					}), nil))
-					MustSucceed2(w.Commit(ctx, nil))
-					Expect(w.Close(ctx)).To(Succeed())
+					})
+					Expect(commitOn(ctx, db, idx, telem.TimeStamp(start), types, fr)).
+						To(Succeed())
 				}
 				write(ctx, 10, 0)
 				write(ctx, 30, 100)
@@ -111,8 +114,7 @@ var _ = Describe(
 				Expect(iter.Prev(ctx, cesium.AutoSpan)).To(BeFalse())
 				Expect(iter.Error()).To(Succeed())
 			},
-			Entry("in the domain layout"),
-			Entry("in the pointer log", cesium.WithPointerLog()),
+			Entry("in the pointer log"),
 		)
 	},
 )

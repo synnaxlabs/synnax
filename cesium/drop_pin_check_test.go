@@ -19,11 +19,11 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Check: a read across the Delete of its key and its index", func() {
@@ -32,25 +32,21 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 		db        *cesium.DB
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
+		types     map[cesium.ChannelKey]telem.DataType
 	)
 	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
 	BeforeEach(func() { DeferCleanup(func() { fs, db = nil, nil }) })
 	BeforeEach(func(ctx SpecContext) {
 		fs = xfs.NewMem()
-		db = MustOpenContext(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(minLogFileSize),
+		db = mustOpenDBOnFS(
+			ctx, fs,
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			// A chunk of a fixed span holds two samples of one key.
 			cesium.WithChunkSize(2),
-		))
-		StartRun(db.Run)
+		)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
-		createWithIndex(ctx, db, idx, data, telem.Int64T)
+		types = testutil.Types(withIndex(idx, data, telem.Int64T)...)
 	})
 	// write writes the samples of seconds to both keys in one writer, so each key gets
 	// one segment for each call.
@@ -60,17 +56,12 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 		for i, s := range seconds {
 			values[i] = int64(s)
 		}
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    idx,
-			Start:    seconds[0] * telem.SecondTS,
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+		fr := telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(seconds...),
 			telem.NewSeries(values),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
+		})
+		Expect(commitOn(ctx, db, idx, seconds[0]*telem.SecondTS, types, fr)).
+			To(Succeed())
 	}
 
 	DescribeTable(
@@ -153,18 +144,14 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 		write(ctx, 10, 11, 12)
 		idx2, other := GenerateChannelKey(), GenerateChannelKey()
 		others := []cesium.ChannelKey{idx2, other}
-		createWithIndex(ctx, db, idx2, other, telem.Int64T)
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: others,
-			Clock:    idx2,
-			Start:    10 * telem.SecondTS,
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(others, []telem.Series{
-			telem.NewSeriesSecondsTSV(10, 11, 12),
-			telem.NewSeriesV[int64](10, 11, 12),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
+		Expect(commitOn(
+			ctx, db, idx2, 10*telem.SecondTS,
+			testutil.Types(withIndex(idx2, other, telem.Int64T)...),
+			telem.MultiFrame(others, []telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11, 12),
+				telem.NewSeriesV[int64](10, 11, 12),
+			}),
+		)).To(Succeed())
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{data},
@@ -197,14 +184,7 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 var _ = Describe("Check: the directory of a key a read holds at its Delete", func() {
 	open := func(ctx context.Context, fs xfs.FS) (*cesium.DB, func()) {
 		GinkgoHelper()
-		db := MustSucceed(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(minLogFileSize),
-			cesium.WithRandom(rand.NewPCG(1, 2)),
-		))
+		db := openDBOnFS(ctx, fs, cesium.WithRandom(rand.NewPCG(1, 2)))
 		return db, StartRun(db.Run)
 	}
 	stored := func(db *cesium.DB) []cesium.ChannelKey {
@@ -216,7 +196,19 @@ var _ = Describe("Check: the directory of a key a read holds at its Delete", fun
 		}
 		return out
 	}
-	ch := cesium.Channel{Key: breakData, Index: breakIdx, DataType: telem.Int64T}
+	// openData opens a writer on breakData and closes it.
+	openData := func(ctx context.Context, db *cesium.DB) error {
+		w, err := db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{breakIdx, breakData},
+			Clock:    breakIdx,
+			Start:    100 * telem.SecondTS,
+			Types:    testutil.Types(withIndex(breakIdx, breakData, telem.Int64T)...),
+		})
+		if err != nil {
+			return err
+		}
+		return w.Close(ctx)
+	}
 	dir := strconv.Itoa(int(breakData))
 
 	// A call holds the segment file only until it ends, and Run waits for each call,
@@ -229,11 +221,6 @@ var _ = Describe("Check: the directory of a key a read holds at its Delete", fun
 	) {
 		fs := xfs.NewMem()
 		db, stop := open(ctx, fs)
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: breakIdx, IsIndex: true, DataType: telem.TimestampT},
-			ch,
-		)).To(Succeed())
 		breakWrite(ctx, db, 10, 11, 12)
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
@@ -242,17 +229,15 @@ var _ = Describe("Check: the directory of a key a read holds at its Delete", fun
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		Expect(iter.NextChunks(ctx, cesium.AutoSpan, func(cesium.Frame) error {
 			Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
-			Eventually(func() []cesium.ChannelKey { return stored(db) }).
-				Should(Equal([]cesium.ChannelKey{breakIdx}))
+			Expect(db.WaitRemoved(ctx, []cesium.ChannelKey{breakData})).To(Succeed())
+			Expect(db.Keys()).To(ConsistOf(
+				SatisfyAll(HaveField("Key", breakIdx), HaveField("Deleted", false)),
+				cesium.StoredKey{Key: breakData, Deleted: true},
+			))
 			Expect(
 				fs.Exists(dir),
 			).To(BeTrue(), "the directory of a segment a call holds")
-			Expect(db.CreateChannel(ctx, ch)).To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					"cannot create the channel because its delete has not finished",
-				)),
-			))
+			Expect(openData(ctx, db)).To(MatchError(cesium.ErrChannelNotFound))
 			return nil
 		})).To(BeTrue())
 		Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
@@ -277,7 +262,7 @@ var _ = Describe("Check: the directory of a key a read holds at its Delete", fun
 		})
 		Expect(stored(re)).To(Equal([]cesium.ChannelKey{breakIdx}))
 		Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
-		Eventually(re.CreateChannel).WithArguments(ctx, ch).Should(Succeed())
+		Eventually(openData).WithArguments(ctx, re).Should(Succeed())
 		fr := MustSucceed(re.Read(ctx, telem.TimeRangeMax, breakData))
 		Expect(fr.Get(breakData).Len()).To(BeZero())
 	},

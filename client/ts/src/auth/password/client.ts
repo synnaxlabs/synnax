@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
+import { zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import {
@@ -30,7 +31,7 @@ export interface CreateParams {
 
 const createReqZ = setUsernamePayloadZ.extend({
   subject: resource.idZ.optional(),
-  password: z.string(),
+  password: zod.sensitive(z.string()),
 });
 
 export interface SetParams {
@@ -44,11 +45,14 @@ export interface SetParams {
 
 const setReqZ = z.object({
   subject: resource.idZ.optional(),
-  password: z.string(),
-  currentPassword: z.string().optional(),
+  password: zod.sensitive(z.string()),
+  currentPassword: zod.sensitive(z.string()).optional(),
   cookie: z.boolean().optional(),
 });
-const setResZ = z.object({ token: z.string(), session: sessionZ.optional() });
+const setResZ = z.object({
+  token: zod.sensitive(z.string()),
+  session: sessionZ.optional(),
+});
 
 export interface RetrieveParams {
   /** The users whose passwords to list. */
