@@ -52,6 +52,7 @@ inline ReadChannel ReadChannel::parse(x::json::Parser parser) {
         ::synnax::channel::Key(0)
     );
     result.scale = parser.field<std::optional<::synnax::scale::Key>>("scale");
+    result.raw = parser.field<std::optional<::synnax::scale::RawReadings>>("raw");
     return result;
 }
 
@@ -61,6 +62,7 @@ inline x::json::json ReadChannel::to_json() const {
         j.update(parent);
     j["channel"] = this->channel;
     if (this->scale.has_value()) j["scale"] = this->scale->to_json();
+    if (this->raw.has_value()) j["raw"] = this->raw->to_json();
     return j;
 }
 

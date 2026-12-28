@@ -21,6 +21,7 @@ export const holdsScaled = (dataType: string): boolean => {
 interface TypedInput {
   dataType: string;
   scale?: scale.Key;
+  raw?: scale.RawReadings;
 }
 
 /**
@@ -31,8 +32,9 @@ export const newChannelDataType = ({ dataType, scale }: TypedInput): string =>
   scale != null && holdsScaled(dataType) ? DataType.FLOAT64.toString() : dataType;
 
 /**
- * @returns whether the form of an input shows its scaling. A deploy refuses a scale on
- * an input that holds no numbers, so that scale shows until the user removes it.
+ * @returns whether the form of an input shows its scaling. A deploy refuses a scale and
+ * raw readings on an input that holds no numbers, so they show until the user removes
+ * them.
  */
-export const shows = ({ dataType, scale }: TypedInput): boolean =>
-  scale != null || holdsScaled(dataType);
+export const shows = ({ dataType, scale, raw }: TypedInput): boolean =>
+  scale != null || raw != null || holdsScaled(dataType);

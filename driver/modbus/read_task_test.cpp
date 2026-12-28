@@ -589,8 +589,9 @@ TEST_F(ModbusReadTest, testHoldingRegisterRead) {
     ASSERT_EQ(fr.at<uint16_t>(data_channel.key, 0), 12345);
 }
 
-/// @brief it should write the value of each scaled register in the type of its channel.
-/// An integer channel gets the value without its fraction, as the task warns.
+/// @brief it should write the value of each scaled register in the type of its channel,
+/// and save the register itself. An integer channel gets the value without its
+/// fraction, as the task warns.
 TEST_F(ModbusReadTest, testScalesRegisters) {
     testutil::SlaveConfig slave_cfg;
     slave_cfg.holding_registers[0] = 25;
@@ -612,6 +613,11 @@ TEST_F(ModbusReadTest, testScalesRegisters) {
         j["scale"] = scale.key.to_string();
         cfg["channels"].push_back(j);
     }
+    std::vector<synnax::channel::Channel> raw;
+    for (auto &ch: cfg["channels"]) {
+        raw.push_back(create_virtual_channel(*this->client, x::telem::FLOAT64_T));
+        ch["raw"] = {{"channel", raw.back().key}};
+    }
 
     auto read_task = ASSERT_NIL_P(
         this->create_read_task("scales", cfg, this->mock_factory)
@@ -622,6 +628,8 @@ TEST_F(ModbusReadTest, testScalesRegisters) {
     const auto &fr = this->mock_factory->writes->at(0);
     EXPECT_FLOAT_EQ(fr.at<float>(real.key, 0), 102.5F);
     EXPECT_EQ(fr.at<std::int16_t>(whole.key, 0), 102);
+    for (const auto &ch: raw)
+        EXPECT_EQ(fr.at<double>(ch.key, 0), 25);
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
         this->ctx->snapshot().back().message,
         "Scaled values lose their fraction",
