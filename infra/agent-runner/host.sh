@@ -27,17 +27,20 @@ EOF
 # Go deletes only entries unused for 5 days, so the cache fills the disk. This keeps
 # the entries used last under a cap, and under a lower cap when less than a fifth of
 # the disk is free. Go refreshes the time of an entry it uses at most once an hour, and
-# a go command can use an entry until it ends, so entries used in the last 5 hours stay:
-# the longest agent job plus the hour.
+# a go command can use an entry until it ends, so entries used since an hour before the
+# oldest running go command started stay.
 go_cache=/home/runner/.cache/go-build
 if [ -d "$go_cache" ]; then
     cap_gib=80
     if [ "$(df --output=pcent / | tail -n 1 | tr -dc 0-9)" -gt 80 ]; then
         cap_gib=40
     fi
+    keep=$(ps -eo etimes=,comm= | awk '
+        $2 ~ /^(go|gopls|golangci-lint)$/ && $1 > oldest { oldest = $1 }
+        END { print oldest + 3660 }')
     find "$go_cache" -ignore_readdir_race -type f -printf '%T@ %s %p\n' \
         | sort -rn | awk \
-        -v cap=$((cap_gib * 1024 * 1024 * 1024)) -v old=$(($(date +%s) - 5 * 3600)) \
+        -v cap=$((cap_gib * 1024 * 1024 * 1024)) -v old=$(($(date +%s) - keep)) \
         '{ total += $2 } total > cap && $1 < old { print $3 }' \
         | xargs -r rm -f
 fi

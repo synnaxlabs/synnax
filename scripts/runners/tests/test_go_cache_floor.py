@@ -53,6 +53,16 @@ def run(
     )
 
 
+def write_ps(tmp_path: Path, *processes: tuple[int, str]) -> None:
+    """Writes a ps that reports each process by its age in seconds and its command."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    lines = "\n".join(f"{age:>7} {command}" for age, command in processes)
+    ps = bin_dir / "ps"
+    ps.write_text(f"#!/bin/sh\ncat << 'EOF'\n{lines}\nEOF\n")
+    ps.chmod(0o755)
+
+
 class TestGoCacheFloor:
     def test_should_remove_the_oldest_entries_below_the_floor(
         self, tmp_path: Path, cache: Path
@@ -72,6 +82,24 @@ class TestGoCacheFloor:
         self, tmp_path: Path, cache: Path
     ) -> None:
         result = run(tmp_path, 1021, "1", "300")
+        assert result.returncode == 0, result.stderr
+        assert "cannot restore the floor" in result.stdout
+        assert len(list(cache.iterdir())) == 4
+
+    def test_should_keep_an_hour_of_entries_when_no_go_command_runs(
+        self, tmp_path: Path, cache: Path
+    ) -> None:
+        write_ps(tmp_path, (90000, "systemd"), (50000, "gopher"))
+        result = run(tmp_path, 1022, "1", "live")
+        assert result.returncode == 0, result.stderr
+        assert sorted(p.name for p in cache.iterdir()) == ["entry2-a", "entry3-a"]
+
+    @pytest.mark.parametrize("command", ["go", "gopls", "golangci-lint"])
+    def test_should_keep_the_entries_that_the_oldest_go_command_can_have_used(
+        self, tmp_path: Path, cache: Path, command: str
+    ) -> None:
+        write_ps(tmp_path, (20, "go"), (83000, command), (90000, "systemd"))
+        result = run(tmp_path, 1022, "1", "live")
         assert result.returncode == 0, result.stderr
         assert "cannot restore the floor" in result.stdout
         assert len(list(cache.iterdir())) == 4
