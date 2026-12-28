@@ -53,6 +53,31 @@ func newClient(s testutil.HTTPS, d host.Dialer) *http.Client {
 	return c
 }
 
+// newPatientClient returns a client for a host that answers.
+func newPatientClient(s testutil.HTTPS) *http.Client { return newClient(s, patient) }
+
+// quickToPack limits only the silence of a pack request. The test server starts Git to
+// list the branches, which can take longer on a busy machine than a short limit.
+type quickToPack struct{ branches, pack http.RoundTripper }
+
+// RoundTrip implements http.RoundTripper.
+func (q quickToPack) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Method == http.MethodGet {
+		return q.branches.RoundTrip(r)
+	}
+	return q.pack.RoundTrip(r)
+}
+
+// newQuickClient returns a client that soon gives up on a pack that does not come.
+func newQuickClient(s testutil.HTTPS) *http.Client {
+	c := newClient(s, patient)
+	c.Transport = quickToPack{
+		branches: newClient(s, patient).Transport,
+		pack:     newClient(s, host.Dialer{Silence: 200 * time.Millisecond}).Transport,
+	}
+	return c
+}
+
 var _ = Describe("Session", func() {
 	var repository testutil.Repository
 	BeforeEach(func() { repository = testutil.NewRepository() })
@@ -241,19 +266,23 @@ var _ = Describe("Session", func() {
 				})
 			})
 			session := MustOpen(
-				host.OpenHTTPS(
-					ctx,
-					newClient(s, host.Dialer{Silence: 200 * time.Millisecond}),
-					s.Repository(),
-					password,
-				),
+				host.OpenHTTPS(ctx, newQuickClient(s), s.Repository(), password),
 			)
-			r := DeferClose(MustSucceed(session.Pack(ctx, hash, nil)))
-			Expect(io.Copy(io.Discard, r)).Error().To(MatchError(host.ErrSilent))
+			pack, err := session.Pack(ctx, hash, nil)
+			// A slow start of the pack is the same silence.
+			if err == nil {
+				_, err = io.Copy(io.Discard, DeferClose(pack))
+			}
+			Expect(err).To(MatchError(host.ErrSilent))
 		})
 
 		DescribeTable("Should tell why the host sends no pack",
-			func(ctx SpecContext, answer http.HandlerFunc, cause error) {
+			func(
+				ctx SpecContext,
+				connect func(testutil.HTTPS) *http.Client,
+				answer http.HandlerFunc,
+				cause error,
+			) {
 				hash := repository.Commit(map[string]string{"README.md": "Fridge"})
 				s := repository.ServeHTTPS(func(next http.Handler) http.Handler {
 					return http.HandlerFunc(func(
@@ -267,21 +296,20 @@ var _ = Describe("Session", func() {
 						answer(w, r)
 					})
 				})
-				session := MustOpen(host.OpenHTTPS(
-					ctx,
-					newClient(s, host.Dialer{Silence: 200 * time.Millisecond}),
-					s.Repository(),
-					password,
-				))
+				session := MustOpen(
+					host.OpenHTTPS(ctx, connect(s), s.Repository(), password),
+				)
 				Expect(session.Pack(ctx, hash, nil)).Error().To(MatchError(cause))
 			},
 			Entry(
 				"when it stays silent",
+				newQuickClient,
 				func(_ http.ResponseWriter, r *http.Request) { testutil.Stall(r) },
 				host.ErrSilent,
 			),
 			Entry(
 				"when it sends the Core to another host",
+				newPatientClient,
 				func(w http.ResponseWriter, r *http.Request) {
 					http.Redirect(
 						w,
@@ -294,6 +322,7 @@ var _ = Describe("Session", func() {
 			),
 			Entry(
 				"when it sends the download to another address of its own",
+				newPatientClient,
 				func(w http.ResponseWriter, r *http.Request) {
 					http.Redirect(w, r, "/moved.git", http.StatusTemporaryRedirect)
 				},
@@ -301,6 +330,7 @@ var _ = Describe("Session", func() {
 			),
 			Entry(
 				"when it needs more of the protocol, as Azure DevOps does",
+				newPatientClient,
 				func(w http.ResponseWriter, _ *http.Request) {
 					w.WriteHeader(http.StatusBadRequest)
 				},
@@ -308,6 +338,7 @@ var _ = Describe("Session", func() {
 			),
 			Entry(
 				"when it refuses the credential only now",
+				newPatientClient,
 				func(w http.ResponseWriter, _ *http.Request) {
 					w.WriteHeader(http.StatusForbidden)
 				},
