@@ -12,9 +12,7 @@ package cesium_test
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"encoding/json"
-	"hash/crc32"
 	"io"
 	"maps"
 	"os"
@@ -554,18 +552,9 @@ var _ = Describe("Open with a skipped channel that names a deleted index", func(
 // batch that holds a live delete of each of keys.
 func writeOldDeletes(disk fs.FS, keys ...cesium.ChannelKey) {
 	GinkgoHelper()
-	// A batch is the count of its records, a CRC32C of its offset and its records,
-	// then the records. A record is a key and zero flags.
-	var records []byte
-	for _, key := range keys {
-		records = binary.LittleEndian.AppendUint32(records, key)
-		records = binary.LittleEndian.AppendUint32(records, 0)
-	}
-	table := crc32.MakeTable(crc32.Castagnoli)
-	sum := crc32.Update(0, table, binary.LittleEndian.AppendUint64(nil, 0))
-	b := binary.LittleEndian.AppendUint32(nil, uint32(len(keys)))
-	b = binary.LittleEndian.AppendUint32(b, crc32.Update(sum, table, records))
-	Expect(fs.WriteFile(disk, "delete-intents", append(b, records...))).To(Succeed())
+	Expect(
+		fs.WriteFile(disk, "delete-intents", oldIntentBatch(0, keys...)),
+	).To(Succeed())
 }
 
 // badMetaRead serves bytes in place of the first read of the metadata file in the
