@@ -593,8 +593,8 @@ type Background struct {
 	// Segment gets each segment that the orphan pass finds, before Start.
 	Segment func(channel.Key, state.Segment)
 	// Start starts the work once the orphan pass is done, which would remove a file in
-	// progress. The work ends with ctx or at the returned stop, which waits for it.
-	Start func(ctx context.Context) (stop func())
+	// progress. The work ends with ctx, and the returned wait waits for that end.
+	Start func(ctx context.Context) (wait func())
 	// RemoveDeleted removes the files of the deleted keys.
 	RemoveDeleted func(ctx context.Context)
 }
@@ -603,12 +603,12 @@ type Background struct {
 // runs the orphan pass first, then starts work, and removes the files of the deleted
 // keys for each ask of AskDelete.
 //
-// The stop first stops work, and waits for it to end. It then waits for the writer
-// syncs, writer closes, and range deletes in progress, then stops the state, so no Seal
-// reaches the log after it stops, then the log, so that its queued entries and its mark
-// reach the file, then the checkpointer. It then stops cover from removing files, and
-// waits for the unlinks in flight, so no file goes after Run returns. The next Open
-// removes the files that a read still held.
+// The stop first waits for work to end. It then waits for the writer syncs, writer
+// closes, and range deletes in progress, then stops the state, so no Seal reaches the
+// log after it stops, then the log, so that its queued entries and its mark reach the
+// file, then the checkpointer. It then stops cover from removing files, and waits for
+// the unlinks in flight, so no file goes after Run returns. The next Open removes the
+// files that a read still held.
 func (e *Engine) Run(ctx context.Context, work Background) error {
 	count := e.Register()
 	if e.pending.Load() != nil {
@@ -650,9 +650,9 @@ func (e *Engine) Run(ctx context.Context, work Background) error {
 	e.orphanPass(work.Segment)
 	e.Unregister(count)
 	close(e.Ready)
-	stop := work.Start(ctx)
+	wait := work.Start(ctx)
 	e.serve(ctx, work.RemoveDeleted)
-	stop()
+	wait()
 	close(served)
 	if waitErr := g.Wait(); invariants.Enabled && waitErr != nil &&
 		stateErr == nil && logErr == nil {
@@ -663,12 +663,19 @@ func (e *Engine) Run(ctx context.Context, work Background) error {
 	return e.finish(errors.Join(logErr, stateErr))
 }
 
+// ExecWait runs job on the executor, and returns its error once it ends.
+func (e *Engine) ExecWait(job func() error) error {
+	done := make(chan error, 1)
+	e.Exec(func() { done <- job() })
+	return <-done
+}
+
 // orphanPass runs the orphan pass on the executor, and gives segment each segment that
 // it finds. It reports a failed pass to the error handler.
 func (e *Engine) orphanPass(segment func(channel.Key, state.Segment)) {
-	orphaned := make(chan error, 1)
-	e.Exec(func() { orphaned <- e.orphans(e.orphanHead, segment) })
-	if err := <-orphaned; err != nil {
+	if err := e.ExecWait(func() error {
+		return e.orphans(e.orphanHead, segment)
+	}); err != nil {
 		e.ErrorHandler(errors.Mark(errors.Wrap(
 			err,
 			"the orphan pass failed, and the next start runs it again",
