@@ -358,5 +358,6 @@ export const Read = Task.wrapForm({
   schemas: READ_SCHEMAS,
   deployConfigZ: deployReadConfigZ,
   onConfigure,
+  inputs: ({ channels }) => Task.readInputs(channels),
   useRedeployTooltip,
 });

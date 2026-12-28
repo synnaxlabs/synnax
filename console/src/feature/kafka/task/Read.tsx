@@ -1148,5 +1148,6 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: READ_TYPE,
   onConfigure,
+  inputs: ({ topics }) => ICD.readInputs(topics.flatMap(({ records }) => records)),
   useRedeployTooltip,
 });

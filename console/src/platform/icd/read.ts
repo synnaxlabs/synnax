@@ -9,9 +9,10 @@
 
 import type { icd, scale, Synnax } from "@synnaxlabs/client";
 import { ICD as PICD } from "@synnaxlabs/pluto";
-import { array, DataType, type deep, map, unique } from "@synnaxlabs/x";
+import { array, DataType, type deep, map, type record, unique } from "@synnaxlabs/x";
 
 import { converts } from "@/platform/icd/dataType";
+import type { Task } from "@/platform/task";
 
 /** A source of a read task, such as a topic or a record, that reads ICD messages. */
 export interface ReadSource {
@@ -150,6 +151,19 @@ export const givesTime = (field?: Field): boolean =>
 /** @returns the data types that a channel of field, read through a scale, refuses. */
 export const hiddenDataTypes = (field: Field, through?: scale.Key): DataType[] =>
   DataType.ALL.filter((dt) => !converts(field, dt.toString(), through));
+
+/** @returns each binding of the enabled sources, as an input of the task. */
+export const readInputs = (sources: (ReadSource & record.Keyed)[]): Task.ReadInput[] =>
+  sources
+    .filter(({ disabled }) => !disabled)
+    .flatMap(({ key, messages }) =>
+      messages.flatMap(({ message, bindings }) =>
+        bindings.map((binding) => ({
+          key: `${key}/${message}/${binding.field}`,
+          binding,
+        })),
+      ),
+    );
 
 /** @returns the scale of each binding of sources that has one. */
 export const scalesOf = (sources: Pick<ReadSource, "messages">[]): scale.Key[] =>

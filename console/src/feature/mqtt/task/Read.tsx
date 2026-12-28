@@ -1602,5 +1602,9 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "mqtt_read",
   onConfigure,
+  inputs: ({ entries }) => [
+    ...ICD.readInputs(entries.filter(isPlain)),
+    ...Task.readInputs(entries.filter((e) => e.type === "sparkplug")),
+  ],
   useRedeployTooltip,
 });

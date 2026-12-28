@@ -147,7 +147,6 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
 
 const createMapChannel = (type: ReadChannel["type"], address: number): ReadChannel => ({
   ...READ_CHANNEL_SCHEMAS[type].parse({ type, address }),
-  ...Task.READ_CHANNEL_OVERRIDE,
   key: id.create(),
 });
 
@@ -303,5 +302,6 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "modbus_read",
   onConfigure,
+  inputs: ({ channels }) => Task.readInputs(channels),
   useRedeployTooltip,
 });

@@ -14,16 +14,17 @@ import type { Breakpoint, Curve } from "@/curve/types.gen";
  * first or the last value outside of them.
  */
 const interpolate = (points: Breakpoint[], reading: number): number => {
-  const first = points[0];
-  const last = points[points.length - 1];
-  if (reading <= first.preScaled) return first.scaled;
-  if (reading >= last.preScaled) return last.scaled;
-  const i = points.findIndex(({ preScaled }) => preScaled > reading);
-  // Only NaN is on no line.
-  if (i < 0) return reading;
-  const [lo, hi] = [points[i - 1], points[i]];
-  const t = (reading - lo.preScaled) / (hi.preScaled - lo.preScaled);
-  return lo.scaled + t * (hi.scaled - lo.scaled);
+  if (Number.isNaN(reading)) return reading;
+  let lo: Breakpoint | undefined;
+  for (const hi of points) {
+    if (reading <= hi.preScaled) {
+      if (lo == null) return hi.scaled;
+      const t = (reading - lo.preScaled) / (hi.preScaled - lo.preScaled);
+      return lo.scaled + t * (hi.scaled - lo.scaled);
+    }
+    lo = hi;
+  }
+  return lo?.scaled ?? NaN;
 };
 
 /**

@@ -226,9 +226,11 @@ const createChannelOn = (
   const next: ReadChannel = {
     ...(template == null
       ? zero
-      : deep.overrideValidItems(zero, template, READ_CHANNEL_SCHEMAS[type])),
-    ...Task.READ_CHANNEL_OVERRIDE,
+      : Task.unbindRead(
+          deep.overrideValidItems(zero, template, READ_CHANNEL_SCHEMAS[type]),
+        )),
     key: id.create(),
+    name: "",
     port: port.key,
   };
   // A differential copy reads against the pair of its own port.
@@ -400,5 +402,6 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "labjack_read",
   onConfigure,
+  inputs: ({ channels }) => Task.readInputs(channels),
   useRedeployTooltip,
 });

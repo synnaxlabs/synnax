@@ -55,5 +55,6 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "logix_read",
   onConfigure: async (client, config) => await configure(client, config, READS),
+  inputs: ({ channels }) => Task.readInputs(channels),
   useRedeployTooltip,
 });

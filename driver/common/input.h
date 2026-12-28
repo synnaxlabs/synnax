@@ -114,12 +114,6 @@ bind_raw_channels(const synnax::channel::Client &channels, Inputs &&inputs) {
     for (const Input &in: all) {
         written.insert(in.ch.key);
         if (!in.raw.has_value()) continue;
-        if (in.raw->channel == 0)
-            return refuse(
-                "Channel " + in.ch.name +
-                " saves its raw readings, but has no channel for them. Set one, or "
-                "turn raw readings off."
-            );
         if (!in.read_type().is_number())
             return refuse(
                 "Channel " + in.ch.name +
@@ -127,6 +121,12 @@ bind_raw_channels(const synnax::channel::Client &channels, Inputs &&inputs) {
                 "is " +
                 in.ch.data_type.name() +
                 ". Turn raw readings off: only numbers have them."
+            );
+        if (in.raw->channel == 0)
+            return refuse(
+                "Channel " + in.ch.name +
+                " saves its raw readings, but has no channel for them. Set one, or "
+                "turn raw readings off."
             );
         keys.push_back(in.raw->channel);
     }

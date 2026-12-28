@@ -10,6 +10,8 @@
 import { channel, type Synnax as Client } from "@synnaxlabs/client";
 import { DataType, deep, errors, primitive } from "@synnaxlabs/x";
 
+import { firstFree, numberedNames } from "@/platform/task/numberedNames";
+
 const isVariable = (dataType: string): boolean => new DataType(dataType).isVariable;
 
 /** The channels of one read source, as the properties of a device store them. */
@@ -147,9 +149,7 @@ const createPlanner = (loaded: Loaded, misses: Misses): Planner => {
   };
   const free = (name: string): string => {
     read(name);
-    let candidate = name;
-    for (let n = 2; holdersOf(candidate).size > 0; n++) candidate = `${name}_${n}`;
-    return candidate;
+    return firstFree(name, (n) => holdersOf(n).size > 0);
   };
   return {
     retrieve: (key) => {
@@ -179,9 +179,6 @@ const createPlanner = (loaded: Loaded, misses: Misses): Planner => {
   };
 };
 
-const escapeRegex = (text: string): string =>
-  text.replace(/[\\^$.|?*+()[\]{}]/g, "\\$&");
-
 /**
  * @returns the channels at keys that the caller can retrieve. A key that no channel
  * holds, or whose channel the caller cannot retrieve, returns no channel.
@@ -204,8 +201,8 @@ const load = async (client: Client, loaded: Loaded, misses: Misses): Promise<voi
   const keys = [...misses.keys];
   const visible = [...misses.visible].filter((key) => !misses.keys.has(key));
   const names = [...misses.names];
-  // Also matches each numbered form, such as `_2`, that claim and move can give.
-  const regex = `^(?:${names.map(escapeRegex).join("|")})(?:_[0-9]+)?$`;
+  // The numbered forms are the names that claim and move can give.
+  const regex = numberedNames(names);
   const [channels, visibleChannels, holders] = await Promise.all([
     keys.length === 0 ? [] : client.channels.retrieve(keys),
     retrieveVisible(client, visible),
