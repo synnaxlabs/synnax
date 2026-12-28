@@ -120,7 +120,7 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Server *lsp.Server
-	// Stream is the freighter stream that carries the JSON-RPC messages.
+	// Stream is the Freighter stream that carries the JSON-RPC messages.
 	//
 	// [REQUIRED]
 	Stream freighter.ServerStream[JSONRPCMessage, JSONRPCMessage]
