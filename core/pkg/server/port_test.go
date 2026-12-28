@@ -101,7 +101,7 @@ var _ = Describe("Listener", func() {
 			)
 			Expect(inUse.Port).To(Equal(*listener.Address.Port))
 			Expect(inUse.Program).ToNot(BeEmpty())
-			Expect(server.Serve(server.Config{
+			Expect(server.Open(ctx, server.Config{
 				Security:  server.SecurityConfig{Insecure: new(true)},
 				Listeners: []server.Listener{listener},
 			})).Error().To(MatchError(
@@ -196,7 +196,7 @@ var _ = Describe("Listener", func() {
 		Expect(inUse.Port).To(Equal(port))
 		Expect(MustBeOK(errors.AsType[*net.OpError](inUse.Unwrap())).Op).
 			To(Equal("listen"))
-		Expect(server.Serve(server.Config{
+		Expect(server.Open(ctx, server.Config{
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Listeners: []server.Listener{listener},
 		})).Error().To(MatchError(
@@ -237,13 +237,13 @@ var _ = Describe("Listener", func() {
 			if strings.HasPrefix(address, "[") {
 				skipWithoutIPv6()
 			}
-			s := MustOpen(server.Serve(server.Config{
+			s := run(server.Config{
 				Security: server.SecurityConfig{Insecure: new(true)},
 				Listeners: []server.Listener{{Address: xnet.Address{
 					Host: "localhost",
 					Port: new(freePort()),
 				}}},
-			}))
+			})
 			target := net.JoinHostPort(address, port(s.Addresses()[0]))
 			Expect(net.Listen("tcp", target)).Error().
 				To(MatchError(portInUse, "in use"))
@@ -255,24 +255,24 @@ var _ = Describe("Listener", func() {
 
 	DescribeTable(
 		"Should serve again right after a stop",
-		func(host string, loopback bool) {
-			serve := func(port uint16) *server.Server {
+		func(ctx SpecContext, host string, loopback bool) {
+			serve := func(port uint16) (*server.Server, func(context.Context)) {
 				GinkgoHelper()
-				return MustSucceed(server.Serve(server.Config{
+				return start(server.Config{
 					Security: server.SecurityConfig{Insecure: new(true)},
 					Listeners: []server.Listener{{
 						Address:       xnet.Address{Host: host, Port: &port},
 						Loopback:      loopback,
 						PlainLoopback: loopback,
 					}},
-				}))
+				})
 			}
-			first := serve(freePort())
+			first, stop := serve(freePort())
 			address := first.Addresses()[0]
 			// The system keeps a connection that the server closes for some time.
 			DeferClose(MustSucceed(net.Dial("tcp", onLoopback(address))))
-			Expect(first.Close()).To(Succeed())
-			Expect(serve(*address.Port).Close()).To(Succeed())
+			stop(ctx)
+			serve(*address.Port)
 		},
 		Entry("on every IPv4 interface", "0.0.0.0", false),
 		Entry("on every IPv6 interface", "::", false),
@@ -294,7 +294,7 @@ var _ = Describe("Listener", func() {
 			if everyFirst {
 				slices.Reverse(listeners)
 			}
-			MustOpen(server.Serve(server.Config{
+			run(server.Config{
 				Security:  server.SecurityConfig{Insecure: new(true)},
 				Listeners: listeners,
 				// Linux refuses the second bind of the port.
@@ -307,14 +307,14 @@ var _ = Describe("Listener", func() {
 					}
 					return (&net.ListenConfig{}).Listen(ctx, network, address)
 				},
-			}))
+			})
 		},
 		Entry("when the loopback listener is first", false),
 		Entry("when the loopback listener is last", true),
 	)
 
 	It("Should serve on every interface of a computer with no IPv6", func() {
-		s := MustOpen(server.Serve(server.Config{
+		s := run(server.Config{
 			Security: server.SecurityConfig{Insecure: new(true)},
 			Listeners: []server.Listener{{
 				Address: xnet.Address{Host: "localhost", Port: new(freePort())},
@@ -328,14 +328,14 @@ var _ = Describe("Listener", func() {
 				}
 				return (&net.ListenConfig{}).Listen(ctx, network, address)
 			},
-		}))
+		})
 		conn := MustSucceed(net.Dial("tcp", onLoopback(s.Addresses()[0])))
 		Expect(conn.Close()).To(Succeed())
 	})
 
 	It("Should serve IPv4 on a fixed port of a computer with no IPv6", func() {
 		port := freePort()
-		MustOpen(server.Serve(server.Config{
+		run(server.Config{
 			Security: server.SecurityConfig{Insecure: new(true)},
 			Listeners: []server.Listener{{
 				Address:  xnet.Address{Host: "localhost", Port: &port},
@@ -350,7 +350,7 @@ var _ = Describe("Listener", func() {
 				}
 				return (&net.ListenConfig{}).Listen(ctx, network, address)
 			},
-		}))
+		})
 	})
 
 	DescribeTable(
@@ -360,7 +360,7 @@ var _ = Describe("Listener", func() {
 			held := DeferClose(MustSucceed(net.Listen("tcp", "127.0.0.1:0")))
 			addr, ok := held.Addr().(*net.TCPAddr)
 			Expect(ok).To(BeTrue())
-			MustOpen(server.Serve(server.Config{
+			run(server.Config{
 				Security: server.SecurityConfig{Insecure: new(true)},
 				Listeners: []server.Listener{{Address: xnet.Address{
 					Host: host,
@@ -373,7 +373,7 @@ var _ = Describe("Listener", func() {
 				) (net.Listener, error) {
 					return (&net.ListenConfig{}).Listen(ctx, network, "127.0.0.1:0")
 				},
-			}))
+			})
 		},
 		Entry("at the name of this computer", "core.example.com"),
 		// RFC 5737 keeps this address for documents.
@@ -382,12 +382,12 @@ var _ = Describe("Listener", func() {
 })
 
 var _ = Describe("PortInUseError", func() {
-	It("Should name the port and the program that holds it", func() {
+	It("Should name the port and the program that holds it", func(ctx SpecContext) {
 		held := DeferClose(MustSucceed(net.Listen("tcp", "127.0.0.1:0")))
 		addr, ok := held.Addr().(*net.TCPAddr)
 		Expect(ok).To(BeTrue())
 		port := uint16(addr.Port)
-		s, err := server.Serve(server.Config{
+		s, err := server.Open(ctx, server.Config{
 			Security: server.SecurityConfig{Insecure: new(true)},
 			Listeners: []server.Listener{{
 				Address:  xnet.Address{Host: "localhost", Port: &port},
