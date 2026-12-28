@@ -136,6 +136,8 @@ struct InputChan {
     std::optional<synnax::scale::Key> scale;
     /// @brief where the task saves the readings, if it does.
     std::optional<synnax::scale::RawReadings> raw;
+    /// @brief the settings that change the readings.
+    x::json::json settings;
 
     explicit InputChan(const ::synnax::labjack::BaseReadChannel &cfg):
         enabled(!cfg.disabled), port(cfg.port), synnax_key(cfg.channel) {}
@@ -444,6 +446,10 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             ) mutable -> std::pair<std::unique_ptr<InputChan>, bool> {
                 auto ch = parse_input_chan(ch_cfg);
                 if (ch == nullptr) return {nullptr, false};
+                ch->settings = common::reading_settings(
+                    ch_cfg.get_json(),
+                    this->device.has_value() ? this->device->to_string() : ""
+                );
                 if (ch->enabled && !keys.insert(ch->synnax_key).second) {
                     ch_cfg.field_err(
                         "channel",
@@ -498,7 +504,8 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             this->inputs.push_back(
                 {.ch = std::move(sy_channels[i]),
                  .scale = this->channels[i]->scale,
-                 .raw = this->channels[i]->raw}
+                 .raw = this->channels[i]->raw,
+                 .settings = this->channels[i]->settings}
             );
         if (const auto scale_err = common::bind_inputs(
                 client->channels,

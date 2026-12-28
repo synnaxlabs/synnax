@@ -44,6 +44,7 @@ from synnax.task.types_gen import (
     RetrieveRequest,
     RetrieveResponse,
     Status,
+    Tare,
     Where,
     WhereInput,
     resource_id,
@@ -96,6 +97,7 @@ class Task:
     type: str
     config: Mapping[str, object]
     config_hash: str
+    tares: Sequence[Tare]
     status: Status | None
     _cached_frame_client: framer.Client | None
 
@@ -109,6 +111,7 @@ class Task:
         type: str = "",
         config: Mapping[str, object] | None = None,
         config_hash: str = "",
+        tares: Sequence[Tare] = (),
         status: Status | None = None,
         internal: bool = False,
         _frame_client: framer.Client | None = None,
@@ -120,6 +123,7 @@ class Task:
         self.type = type
         self.config = config if config is not None else {}
         self.config_hash = config_hash
+        self.tares = tares
         self.internal = internal
         self.status = status
         self._cached_frame_client = _frame_client
@@ -152,6 +156,7 @@ class Task:
         self.type = task.type
         self.config = task.config
         self.config_hash = task.config_hash
+        self.tares = task.tares
         self._cached_frame_client = task._cached_frame_client
 
     @property
@@ -930,6 +935,7 @@ class Client:
                 type=t.type,
                 config=t.config,
                 config_hash=t.config_hash,
+                tares=t.tares,
                 internal=t.internal,
                 status=t.status,
                 _frame_client=self._frame_client,

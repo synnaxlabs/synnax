@@ -252,6 +252,15 @@ struct TrackingTaskState {
     std::mutex cmd_order_mu;
     std::atomic<bool> stopped{false};
     std::atomic<bool> stop_will_reconfigure{false};
+    /// @brief the number of installed calls.
+    std::atomic<int> installed_count{0};
+    /// @brief whether the last installed call said that a live instance was replaced.
+    std::atomic<bool> replaced{false};
+    /// @brief the number of commands that the instance ran before its last installed
+    /// call.
+    std::atomic<int> execs_at_installed{0};
+    /// @brief the number of instances that were not stopped at the last installed call.
+    std::atomic<size_t> live_at_installed{0};
     /// @brief the number of instances that were not stopped when this one started.
     std::atomic<size_t> live_at_start{0};
     /// @brief the context of the instance.
@@ -1475,7 +1484,7 @@ TEST_F(TaskManagerTest, EndsARunWhoseStreamAndTaskReadFail) {
     const auto held = std::make_shared<synnax::Synnax>(conn);
     auto piped_rack = rack;
     piped_rack.tasks = ASSERT_NIL_P(held->racks.retrieve(rack.key)).tasks;
-    tasks_pipe.hold();
+    tasks_pipe.stall();
     pipe = std::make_unique<CorePipe>(test_client_config().port);
     conn.port = pipe->port;
     const auto piped = std::make_shared<synnax::Synnax>(conn);
@@ -1494,7 +1503,7 @@ TEST_F(TaskManagerTest, EndsARunWhoseStreamAndTaskReadFail) {
     auto run = serve.get_future();
     thread = std::thread(std::move(serve));
     EVENTUALLY(
-        [&] { return tasks_pipe.held() > 0; },
+        [&] { return tasks_pipe.lost() > 0; },
         [] { return "the task read never started"; }
     );
     pipe->cut();
@@ -1789,6 +1798,13 @@ class RunningTaskFactory final : public Factory {
                 "Started task",
                 this->task.config_hash
             );
+        }
+
+        void installed(const bool replaced) override {
+            this->state->replaced = replaced;
+            this->state->live_at_installed = this->live->load();
+            this->state->execs_at_installed = this->state->exec_count.load();
+            ++this->state->installed_count;
         }
 
         void exec(synnax::task::Command &cmd, x::breaker::Breaker &) override {
@@ -2151,7 +2167,7 @@ TEST_F(TaskManagerTest, StoppedTaskChangedDuringAnOutageIsReplacedStopped) {
 
 /// @brief it should build a running task whose config changed before it stops the live
 /// instance, show the task running on its old config during the build, then stop the
-/// live instance before the new one starts and answers the command.
+/// live instance, tell the new one that it replaced it, and start it.
 TEST_F(TaskManagerTest, StartOfAChangedTaskBuildsBeforeItStopsTheLiveInstance) {
     auto *f = start_manager_with<RunningTaskFactory>();
     synnax::task::Task task;
@@ -2191,6 +2207,12 @@ TEST_F(TaskManagerTest, StartOfAChangedTaskBuildsBeforeItStopsTheLiveInstance) {
     ASSERT_EQ(states.size(), 2);
     EXPECT_EQ(states[1]->exec_count.load(), 1);
     EXPECT_EQ(states[1]->live_at_start.load(), 1);
+    EXPECT_EQ(states[0]->installed_count.load(), 1);
+    EXPECT_FALSE(states[0]->replaced.load());
+    EXPECT_EQ(states[1]->installed_count.load(), 1);
+    EXPECT_TRUE(states[1]->replaced.load());
+    EXPECT_EQ(states[1]->live_at_installed.load(), 1);
+    EXPECT_EQ(states[1]->execs_at_installed.load(), 0);
     EXPECT_TRUE(states[0]->stopped.load());
     EXPECT_TRUE(states[0]->stop_will_reconfigure.load());
     const auto replacement = builds(*f).at(1);
@@ -2199,7 +2221,8 @@ TEST_F(TaskManagerTest, StartOfAChangedTaskBuildsBeforeItStopsTheLiveInstance) {
 }
 
 /// @brief it should keep a running task running on its last deployed config when a
-/// start with a changed config fails to build, so a start of that config runs it again.
+/// start with a changed config fails to build, so a start of that config runs it again,
+/// and install nothing.
 TEST_F(TaskManagerTest, StartWhoseBuildFailsKeepsTheLiveInstance) {
     auto *f = start_manager_with<RunningTaskFactory>();
     synnax::task::Task task;
@@ -2233,6 +2256,7 @@ TEST_F(TaskManagerTest, StartWhoseBuildFailsKeepsTheLiveInstance) {
     });
     EXPECT_EQ(state->exec_count.load(), 2);
     EXPECT_FALSE(state->stopped.load());
+    EXPECT_EQ(state->installed_count.load(), 1);
     EXPECT_EQ(built(*f).size(), 1);
     const auto got = builds(*f);
     ASSERT_EQ(got.size(), 2);

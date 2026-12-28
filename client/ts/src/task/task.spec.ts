@@ -2958,6 +2958,7 @@ describe("drifted", () => {
       config: { rate: 50, port: 8080, host: "localhost" },
       configHash: taskHash,
       internal: false,
+      tares: [],
       status: hasStatus
         ? task.statusZ().parse({
             message: "running",
