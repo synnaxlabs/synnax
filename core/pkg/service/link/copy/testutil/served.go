@@ -38,7 +38,18 @@ import (
 // the spec or of the suite.
 func Serve(ctx context.Context, name string) Core {
 	GinkgoHelper()
-	node := testutil.NewNode(ctx)
+	return serve(ctx, testutil.NewNode(ctx), name)
+}
+
+// ServeOnDisk opens a Core as Serve does, on a disk that setFull fills and empties.
+func ServeOnDisk(ctx context.Context, name string) (c Core, setFull func(full bool)) {
+	GinkgoHelper()
+	node, setFull := nodeOnDisk(ctx)
+	return serve(ctx, node, name), setFull
+}
+
+func serve(ctx context.Context, node testutil.Node, name string) Core {
+	GinkgoHelper()
 	c := Core{
 		DB:         node.DB,
 		ClusterKey: node.Identity.Key,

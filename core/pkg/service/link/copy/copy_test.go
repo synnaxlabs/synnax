@@ -444,6 +444,73 @@ var _ = Describe("Copy", func() {
 		})
 	})
 
+	Describe("The status", func() {
+		var (
+			keys channel.Keys
+			t    task.Task
+		)
+		// copyFirst starts a task that copied its first sample to to.
+		copyFirst := func(ctx context.Context, to testutil.Core) {
+			GinkgoHelper()
+			keys = here.channels(ctx, nil, "p_01")
+			here.store(ctx, keys, 1)
+			t = here.newTask(ctx, "Copy", copy.Config{
+				Link: here.LinkTo(
+					ctx,
+					to,
+					"Core C",
+				),
+				Sources: []copy.Source{{Every: 1}},
+			})
+			DeferCleanup(here.start(ctx, t))
+			here.arrive(ctx, to, keys, 1)
+		}
+		warn := func(ctx context.Context, message string) {
+			GinkgoHelper()
+			Eventually(here.statusOf).WithArguments(ctx, t).
+				WithTimeout(20 * time.Second).
+				Should(SatisfyAll(
+					HaveField("Variant", status.VariantWarning),
+					HaveField("Message", message),
+				))
+		}
+		// cleared waits until the samples arrive on to, and the warning goes.
+		cleared := func(ctx context.Context, to testutil.Core, values ...int64) {
+			GinkgoHelper()
+			here.arrive(ctx, to, keys, values...)
+			Eventually(here.statusOf).WithArguments(ctx, t).
+				WithTimeout(time.Minute).
+				Should(HaveField("Variant", status.VariantSuccess))
+		}
+
+		It("Should say while another writer has control there", func(ctx SpecContext) {
+			copyFirst(ctx, other)
+			held := MustSucceed(here.copyOf(ctx, other, keys[0]))
+			operator := MustSucceed(other.Framer.OpenWriter(
+				context.WithoutCancel(ctx),
+				framer.WriterConfig{
+					Keys:           channel.Keys{held.Key()},
+					ControlSubject: control.Subject{Name: "Operator"},
+					Authorities:    []control.Authority{255},
+				},
+			))
+			here.store(ctx, keys, 2)
+			warn(ctx, "Another writer controls copies on Core C")
+			Expect(operator.Close()).To(Succeed())
+			cleared(ctx, other, 1, 2)
+		})
+
+		It("Should say while the disk there is full", func(ctx SpecContext) {
+			target, setFull := testutil.ServeOnDisk(ctx, "Core C")
+			copyFirst(ctx, target)
+			setFull(true)
+			here.store(ctx, keys, 2)
+			warn(ctx, "The disk of Core C is full")
+			setFull(false)
+			cleared(ctx, target, 1, 2)
+		})
+	})
+
 	It("Should keep the channels of two Cores with one name apart, in one plot", func(
 		ctx SpecContext,
 	) {

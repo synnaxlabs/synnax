@@ -45,6 +45,12 @@ func (d *disk) GetDiskUsage(string) (vfs.DiskUsage, error) {
 // OpenOnDisk opens a Core as Open does, on a disk that setFull fills and empties.
 func OpenOnDisk(ctx context.Context) (c Core, setFull func(full bool)) {
 	GinkgoHelper()
+	node, setFull := nodeOnDisk(ctx)
+	return open(ctx, node), setFull
+}
+
+func nodeOnDisk(ctx context.Context) (n testutil.Node, setFull func(full bool)) {
+	GinkgoHelper()
 	clocks := MustSucceed(channel.NewClockLease(channel.ClockLeaseConfig{
 		ErrorHandler: func(err error) { panic(err) },
 	}))
@@ -60,9 +66,9 @@ func OpenOnDisk(ctx context.Context) (c Core, setFull func(full bool)) {
 		},
 	}))
 	StartRun(layer.Run)
-	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: layer})
-	clocks.Bind(node.Channel)
-	return open(ctx, node), func(full bool) {
+	n = testutil.NewNode(ctx, distribution.LayerConfig{Storage: layer})
+	clocks.Bind(n.Channel)
+	return n, func(full bool) {
 		GinkgoHelper()
 		d.full.Store(full)
 		Eventually(layer.DiskFull).WithTimeout(15 * time.Second).Should(Equal(full))
