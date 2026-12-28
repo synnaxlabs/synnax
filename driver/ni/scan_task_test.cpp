@@ -1040,7 +1040,7 @@ struct OldLibraryScanner {
 TEST(ScannerTest, testReportsOldLibraryWithoutDevices) {
     OldLibraryScanner s({});
     const auto err = s.scanner.scan(common::ScannerContext{});
-    ASSERT_OCCURRED_AS(err, x::lib::LOAD_ERROR);
+    ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
     EXPECT_TRUE(err.data().contains("too old"));
     s.old = false;
     ASSERT_NIL(s.scanner.scan(common::ScannerContext{.count = 1}));
@@ -1049,7 +1049,10 @@ TEST(ScannerTest, testReportsOldLibraryWithoutDevices) {
 /// @brief it should save the devices it finds when the NI-DAQmx library is too old.
 TEST(ScannerTest, testStoresDevicesWithOldLibrary) {
     OldLibraryScanner s({{unique_serial(), "NI 9485"}});
-    ASSERT_OCCURRED_AS(s.scanner.scan(common::ScannerContext{}), x::lib::LOAD_ERROR);
+    ASSERT_OCCURRED_AS(
+        s.scanner.scan(common::ScannerContext{}),
+        common::PARTIAL_SCAN_ERROR
+    );
     const auto devices = ASSERT_NIL_P(
         s.client->ni.devices.retrieve(synnax::ni::device::Where{.rack = s.rack.key})
     );

@@ -106,7 +106,7 @@ public:
 
     /// @brief finds the NI hardware and saves it as the chassis and devices of the
     /// rack.
-    /// @returns x::lib::LOAD_ERROR, after it saves the devices, when the NI-DAQmx
+    /// @returns PARTIAL_SCAN_ERROR, after it saves the devices, when the NI-DAQmx
     /// library does not load. Read and write tasks cannot start without it.
     x::errors::Error scan(const common::ScannerContext &ctx) override;
 

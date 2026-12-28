@@ -235,7 +235,8 @@ x::errors::Error Scanner::scan(const common::ScannerContext &ctx) {
         for (auto &dev: found)
             if (!dev.is_chassis) this->read_hardware(*dmx, dev);
     if (const auto sync_err = this->resources->sync(found)) return sync_err;
-    return load_err;
+    if (load_err) return {common::PARTIAL_SCAN_ERROR, load_err.data()};
+    return x::errors::NIL;
 }
 
 void Scanner::read_hardware(daqmx::SugaredAPI &dmx, Device &dev) {
