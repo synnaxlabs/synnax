@@ -154,8 +154,8 @@ class States {
 
     /// @brief the wait of one channel for the Core to decide a tie.
     struct Wait {
-        std::uint64_t id;
-        x::control::Authority authority;
+        std::uint64_t id = 0;
+        x::control::Authority authority = 0;
         std::chrono::steady_clock::time_point since;
     };
 
