@@ -524,7 +524,7 @@ var _ = Describe("Repair", func() {
 		walkLog(logGen, func(r log.Record) {
 			switch r := r.(type) {
 			case *log.Create:
-				if r.Key == uint32(key) {
+				if r.Key == key {
 					made.Add(r.Segment)
 				}
 			case *log.Commit:
