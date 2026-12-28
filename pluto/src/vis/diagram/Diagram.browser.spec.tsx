@@ -800,7 +800,7 @@ describe("Diagram", () => {
       await act(async () => void vi.runAllTimers());
     };
 
-    // The diagram renders again once it opens, some frames after it mounts. Wait for that
+    // The diagram renders again when it opens, some frames after it mounts. Wait for it
     // before waitForFrames, which does not run in act.
     const waitForOpened = async (): Promise<void> =>
       await waitFor(() =>
