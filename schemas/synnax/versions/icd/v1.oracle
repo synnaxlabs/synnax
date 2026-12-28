@@ -616,7 +616,7 @@ ReadBinding struct extends v0.ReadBinding {
             exists.
         """
     }
-    scale     scale.Key? {
+    scale     scale.Key?      {
         @doc value """
             is the key of the scale that turns the reading into the value of the
             channel, if any.

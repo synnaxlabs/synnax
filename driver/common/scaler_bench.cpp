@@ -39,6 +39,7 @@ static void BM_Scale(
     const x::telem::DataType &data_type
 ) {
     std::vector<driver::common::Input> inputs;
+    inputs.reserve(CHANNELS);
     for (std::size_t i = 0; i < CHANNELS; i++)
         inputs.push_back({
             .ch =

@@ -28,7 +28,7 @@ ReadChannel union on type extends v2.ReadChannel {
             @validate finite
             @validate gt     0
         }
-        neg_chan uint16? {
+        neg_chan uint16?    {
             @doc value    """
                 is the AIN port of the negative input for a differential reading on T7
                 devices. When absent, the channel reads against ground.
@@ -43,7 +43,7 @@ ReadChannel union on type extends v2.ReadChannel {
         }
     }
     thermocouple {
-        neg_chan uint16? {
+        neg_chan uint16?    {
             @doc value    """
                 is the AIN port of the thermocouple's negative lead on T7 devices. When
                 absent, the channel reads against ground.
@@ -67,7 +67,7 @@ ReadConfig struct extends v3.ReadConfig {
     device labjack_device.Key? {
         @doc value "is the key of the device the task acquires from."
     }
-    inline scale.InlineList? {
+    inline scale.InlineList?   {
         @doc value  """
             holds the scales of a config from before scales were records. A write makes
             a scale for each, and clears them.
