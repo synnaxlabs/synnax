@@ -63,7 +63,7 @@ TEST(testGRPC, testLongResponse) {
     const testutil::Server server;
     const auto pool = std::make_shared<Pool>();
     auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, server.target);
-    constexpr std::size_t limit = 4 * 1024 * 1024;
+    constexpr std::size_t limit = 4'194'304;
     auto mes = test::Message();
     // The server takes this request, and its prefix puts the response over the limit.
     mes.set_payload(std::string(limit - 10, 'a'));

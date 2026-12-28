@@ -561,7 +561,7 @@ TEST_F(DrainerTest, ReadTimesReadsChannelsOfDifferentLengths) {
 }
 
 /// @brief read_times should read every sample of text channels, also when the texts of
-/// one step, or one text alone, are longer than the 4 MiB default of a gRPC message.
+/// one step are longer than the 4 MiB default of a gRPC message.
 TEST_F(DrainerTest, ReadTimesReadsLongTexts) {
     const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
     StoredTimes stored;
