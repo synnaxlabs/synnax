@@ -25,6 +25,7 @@ apibus
 apicalculation
 apicertificate
 apichannel
+apicleanup
 apicolor
 apicontrol
 apicontroller
@@ -167,6 +168,7 @@ ches
 choco
 cigps
 ckpt
+cleanupruntime
 clks
 closability
 closables
@@ -278,8 +280,6 @@ dwfvabp
 DWMWA
 DWMWCP
 DWMWINDOWATTRIBUTE
-apicleanup
-cleanupruntime
 ecat
 ecrt
 eeprom
