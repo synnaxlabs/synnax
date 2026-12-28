@@ -3527,9 +3527,13 @@ var _ = Describe("Writer", func() {
 			Expect(first.Commit(nil, ca)).Error().To(Succeed())
 			Expect(second.Commit(nil, cb)).To(Equal([]state.Backfill{{Key: 5}}))
 			durable(create(ic, 9, 9), cc, create(ia, 5, 9), create(ib, 5, 9), ca, cb)
-			for _, w := range []*state.Writer{clock, first, second, on9(200, false)} {
+			for _, w := range []*state.Writer{clock, first, second} {
 				Expect(w.Close()).To(Succeed())
 			}
+			later := on9(200, false)
+			_, ok := MustSucceed2(later.Held(5))
+			Expect(ok).To(BeTrue())
+			Expect(later.Close()).To(Succeed())
 			Expect(s.Switch(4)).To(Succeed())
 			Eventually(a.switched).Should(HaveLen(1))
 			Expect(a.seals()).To(ConsistOf(

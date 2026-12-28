@@ -406,35 +406,26 @@ func preloadOf(
 	}
 }
 
-// hookErrs holds the errors that the hooks of the log owner get from the state.
-type hookErrs struct {
-	mu   sync.Mutex
-	errs []error
-}
-
-func (h *hookErrs) add(err error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.errs = append(h.errs, err)
-}
-
-func (h *hookErrs) err() error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return errors.Join(h.errs...)
-}
+// logSize is the size of the log files of a state that runLogged runs.
+const logSize = 8 * log.DeleteReserve
 
 // runLogged runs a state with no data over log 1 of fs, a prepared file that takes the
 // entries of the state. prepare makes each next log file. stop stops both, and expects
-// no error of their hooks. The end of the spec calls it too.
+// that neither they nor the hooks of the log failed. The end of the spec calls it too.
 func runLogged(
 	fs xfs.FS,
 	prepare func(next uint64) error,
 ) (s *state.State, l *log.Log, stop func()) {
 	GinkgoHelper()
 	var (
-		errs hookErrs
-		wg   sync.WaitGroup
+		mu     sync.Mutex
+		failed error
+		add    = func(err error) {
+			mu.Lock()
+			defer mu.Unlock()
+			failed = errors.Join(failed, err)
+		}
+		wg sync.WaitGroup
 		// The state stops after the log, so the entries that the log writes as it stops
 		// reach the state.
 		logDone = make(chan struct{})
@@ -448,27 +439,32 @@ func runLogged(
 		FS:       fs,
 		Executor: cfg.Executor,
 		OnDurable: func(seq uint64, records []log.Record) {
-			errs.add(s.Durable(seq, records))
+			add(s.Durable(seq, records))
 		},
 		OnRefused: func(records []log.Record, err error) {
-			errs.add(s.Refused(records, err))
+			add(s.Refused(records, err))
 		},
-		Prepare:    func(next uint64) { go func() { l.Prepared(next, prepare(next)) }() },
-		OnSwitched: func(g uint64) { errs.add(s.Switch(g)) },
+		Prepare: func(next uint64) {
+			go func() { l.Prepared(next, prepare(next)) }()
+		},
+		OnSwitched: func(g uint64) { add(s.Switch(g)) },
 		DB:         7,
 		Generation: 1,
 		Sequence:   1,
 	}))
 	ctx, cancel := context.WithCancel(context.Background())
-	wg.Go(func() { errs.add(s.Run(ctx)) })
+	wg.Go(func() { add(s.Run(ctx)) })
 	wg.Go(func() {
-		errs.add(l.Run(ctx))
+		add(l.Run(ctx))
 		close(logDone)
 	})
 	stop = sync.OnceFunc(func() {
+		GinkgoHelper()
 		cancel()
 		wg.Wait()
-		Expect(errs.err()).To(Succeed())
+		mu.Lock()
+		defer mu.Unlock()
+		Expect(failed).ToNot(HaveOccurred())
 	})
 	DeferCleanup(stop)
 	return s, l, stop
