@@ -124,6 +124,10 @@ func requestSecurityInfo(r *http.Request) freighter.SecurityInfo {
 	return info
 }
 
+// UsesTLS returns true if the client sent r over TLS. A server behind a cmux listener
+// needs ConnContext for it.
+func UsesTLS(r *http.Request) bool { return requestSecurityInfo(r).TLS.Used }
+
 type tlsConnKey struct{}
 
 // ConnContext is an http.Server ConnContext that keeps the TLS connection under a

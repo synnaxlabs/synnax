@@ -34,6 +34,18 @@ interface Integration {
 }
 
 const INTEGRATIONS = {
+    logix: {
+        name: "Allen-Bradley",
+        href: "/reference/hardware/allen-bradley/connect-controller",
+        connects: "ControlLogix and CompactLogix controllers over EtherNet/IP",
+        platforms: {
+            windows: true,
+            macos: true,
+            linux: true,
+            nilinuxrt: true,
+            docker: true,
+        },
+    },
     can: {
         name: "CAN",
         href: "/reference/hardware/can/connect-bus",

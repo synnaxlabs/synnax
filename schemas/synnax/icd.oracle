@@ -9,7 +9,9 @@
 
 import "schemas/synnax/channel"
 import "schemas/synnax/enumeration"
+import "schemas/synnax/project"
 import "schemas/synnax/resource"
+import "schemas/synnax/scale"
 import "schemas/x/filter"
 import "schemas/x/http"
 import "schemas/x/json"
@@ -709,7 +711,8 @@ ICD struct {
         @key
     }
     name     string         {
-        @doc value    "is a human-readable name for the ICD."
+        @doc value     "is a human-readable name for the ICD."
+        @index sibling project
         @index sorted
         @search
     }
@@ -730,6 +733,14 @@ ICD struct {
         @go marshal    omit
         @include
         @validate skip
+    }
+    project  project.Key?   {
+        @cpp omit
+        @doc value     "is the project that holds the ICD. Absent when global."
+        @pb omit
+        @ref kind      place
+        @ref on_delete cascade
+        @ref owner
     }
 
     action Create {
@@ -772,6 +783,11 @@ ICD struct {
 
 Where filter ICD {
     key
+    projects project.Key[] {
+        @cpp omit
+        @doc value "matches the ICDs in any of the given projects."
+        @pb omit
+    }
 
     @doc value         "is a filter that selects ICDs."
     @go request_output "core/pkg/api/icd"
@@ -794,6 +810,14 @@ ReadBinding struct {
             exists.
         """
         @ts type   "string"
+    }
+    scale     scale.Key?      {
+        @doc value     """
+            is the key of the scale that turns the reading into the value of the
+            channel, if any.
+        """
+        @ref kind      use
+        @ref on_delete restrict
     }
 
     @doc value  "writes the value of one message field to a channel."

@@ -56,7 +56,8 @@ class ModbusRelayLoopback(HardwareCase, ReadTaskCase[sy.modbus.ReadTask]):
                 connection=sy.modbus.server.TCPConnection(
                     address=net.Address(host=HOST, port=PORT), unit_id=UNIT
                 ),
-            )
+            ),
+            rename_if_taken=True,
         )
         self.track_test_modbus_servers([server.key])
         return sy.modbus.ReadTask(

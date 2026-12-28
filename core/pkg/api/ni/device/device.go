@@ -77,6 +77,9 @@ type (
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
 		DispatchKey string `json:"dispatch_key"`
+		// RenameIfTaken gives a device whose name is taken the first free number, such
+		// as "PLC (1)". Without it, a taken name fails the create.
+		RenameIfTaken bool `json:"rename_if_taken"`
 	}
 	// CreateResponse carries the created devices with their keys.
 	CreateResponse struct {
@@ -130,7 +133,9 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Device.NewWriter(tx).WithDispatchKey(req.DispatchKey)
+	w := s.cfg.Device.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		WithRenameIfTaken(req.RenameIfTaken)
 	for i := range req.Devices {
 		req.Devices[i].Status = nil
 		if err := w.Create(ctx, &req.Devices[i]); err != nil {
@@ -184,8 +189,9 @@ func (s *Service) Retrieve(
 // DispatchRequest carries an action sequence to apply to one device.
 type DispatchRequest = actions.DispatchRequest[device.Key, device.Action]
 
-// DispatchResponse is the response to a dispatch. Its actions are always empty, as
-// the Core adds none.
+// DispatchResponse is the response to a dispatch. Its actions are always empty: the
+// Core broadcasts each action that it adds, such as the project of a new chassis, and
+// does not return it.
 type DispatchResponse = actions.DispatchResponse[device.Action]
 
 // Dispatch applies the action sequence to the device atomically. Subscribers to

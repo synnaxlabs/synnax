@@ -19,6 +19,7 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/data_type.h"
 
+#include "driver/common/input.h"
 #include "driver/modbus/device/device.h"
 #include "driver/modbus/util/util.h"
 
@@ -29,15 +30,11 @@ struct Input {
     uint16_t address;
     /// @brief The key of the synnax channel to write data to
     synnax::channel::Key synnax_key;
-    /// @brief The synnax channel object
-    synnax::channel::Channel ch;
+    /// @brief the channel and the curve of the readings, set by the owning task.
+    common::Input input;
 
     explicit Input(const ::synnax::modbus::BaseReadChannel &cfg):
         address(cfg.address), synnax_key(cfg.channel) {}
-
-    void bind_remote_info(const synnax::channel::Channel &remote_ch) {
-        this->ch = remote_ch;
-    }
 };
 
 /// @brief configuration to read from a coil or discrete input.

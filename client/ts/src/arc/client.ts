@@ -12,7 +12,14 @@ import { array, crdt, deep, type destructor, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import { createOf, encode, isUndoable, kindOf, reduceAll } from "@/arc/actions";
+import {
+  compact,
+  createOf,
+  encode,
+  isUndoable,
+  kindOf,
+  reduceAll,
+} from "@/arc/actions";
 import {
   type Action,
   deleteChar,
@@ -176,6 +183,7 @@ export class Client extends query.Retriever<
       encode,
       isUndoable,
       kindOf,
+      compact,
       createOf,
     });
     cache.listen(dispatcher.listener(SET_CHANNEL_NAME, scopedActionZ));

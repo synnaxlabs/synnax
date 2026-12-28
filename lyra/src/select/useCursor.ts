@@ -20,7 +20,7 @@ import { Dialog } from "@/dialog";
 import { useDestructors, useInitializerRef, useSyncedRef } from "@/hooks";
 import { menuKeyDown, menuKeyUp } from "@/menu/keyboard";
 import { Shortcut } from "@/shortcut";
-import { isInputOrContentEditable, moveIndex } from "@/util";
+import { isComposing, isInputOrContentEditable, moveIndex } from "@/util";
 
 /**
  * What the arrow keys of a selection move. A hover is a highlight that the pointer
@@ -309,7 +309,7 @@ export const useCursor = <K extends record.Key>(
   useEffect(() => {
     if (!listening) return;
     const handleKeyDown = (e: globalThis.KeyboardEvent): void => {
-      if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (isComposing(e) || e.altKey || e.ctrlKey || e.metaKey) return;
       const { key } = e;
       if (!isCursorKey(key) || (isX(key) && !movesX)) return;
       if (!areaKeysActive() || !holds(keysActiveRef.current) || inOption(e.target))

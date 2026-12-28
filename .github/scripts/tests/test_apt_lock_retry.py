@@ -11,7 +11,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import stub_env, write_stubs
+from scripts_common import read_lines, stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "apt_lock_retry.sh"
 LISTS_LOCK = (
@@ -72,9 +72,7 @@ class Harness:
         return len(self.calls.read_text().splitlines())
 
     def sleep_count(self) -> int:
-        if not self.sleeps.exists():
-            return 0
-        return len(self.sleeps.read_text().splitlines())
+        return len(read_lines(self.sleeps))
 
 
 @pytest.fixture

@@ -159,7 +159,9 @@ protected:
         );
         conn_pool = std::make_shared<connection::Pool>(store);
 
-        rack = ASSERT_NIL_P(client->racks.create("opc_scan_task_test_rack"));
+        rack = ASSERT_NIL_P(client->racks.create(
+            "opc_scan_task_test_rack_" + x::uuid::create().to_string()
+        ));
         reader = std::make_shared<secret::Reader>(
             std::make_shared<synnax::Synnax>(rack_client_config(*client, rack.key)),
             secret::Config{.rack = rack.key}
@@ -167,7 +169,7 @@ protected:
 
         task = synnax::task::Task{
             .rack = rack.key,
-            .name = "OPC UA Scan Task Test",
+            .name = make_unique_channel_name("OPC UA Scan Task Test"),
             .type = "opc_scan",
         };
 
@@ -710,7 +712,7 @@ TEST_F(TestScanTask, testScanSkipsOtherRacks) {
     const auto other = ASSERT_NIL_P(client->racks.create("opc_scan_task_other_rack"));
     srv::Server server{
         .rack = other.key,
-        .name = "Other Rack Server",
+        .name = make_unique_name("Other Rack Server"),
         .connection = {.endpoint = this->server->endpoint()},
     };
     ASSERT_NIL(client->opcua.servers.create(server));
@@ -1063,7 +1065,7 @@ TEST_F(TestScanTask, testHealthCheckMissingCertificate) {
     Scanner scanner(ctx, task, conn_pool, store, reader);
     synnax::certificate::Certificate missing = synnax::certificate::FileCertificate{};
     auto &file = std::get<synnax::certificate::FileCertificate>(missing);
-    file.name = "Missing";
+    file.name = "Missing " + x::uuid::create().to_string();
     file.path = (dir / "missing.der").string();
     file.rack = rack.key;
     ASSERT_NIL(client->certificates.create(missing));
@@ -1073,9 +1075,9 @@ TEST_F(TestScanTask, testHealthCheckMissingCertificate) {
     );
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(status.message, "Failed to read certificate");
-    EXPECT_TRUE(
-        status.description.starts_with("Failed to read certificate \"Missing\"")
-    ) << status.description;
+    EXPECT_TRUE(status.description.starts_with(
+        "Failed to read certificate \"" + file.name + "\""
+    )) << status.description;
     EXPECT_FALSE(status.details.connected);
 }
 
@@ -1538,7 +1540,7 @@ TEST_F(TestScanTask, testRenewalFailureIsPartialScan) {
 TEST_F(TestScanTask, testRecordsFailureIsPartialScan) {
     synnax::certificate::Certificate stale = synnax::certificate::FileCertificate{};
     auto &file = std::get<synnax::certificate::FileCertificate>(stale);
-    file.name = "Stale";
+    file.name = "Stale " + x::uuid::create().to_string();
     file.path = "/var/lib/synnax/Synnax Driver [00].der";
     file.rack = rack.key;
     ASSERT_NIL(client->certificates.create(stale));
@@ -1575,7 +1577,7 @@ TEST_F(TestScanTask, testHealthCheckResolvesParkedBindings) {
     ));
     srv::Server server{
         .rack = rack.key,
-        .name = "Parked Server",
+        .name = make_unique_name("Parked Server"),
         .connection = {.endpoint = this->server->endpoint()},
     };
     srv::ReadUnresolved read;
@@ -1630,7 +1632,7 @@ TEST_F(TestScanTask, testHealthCheckKeepsRefusedResolveParked) {
     );
     srv::Server server{
         .rack = rack.key,
-        .name = "Duplicate Server",
+        .name = make_unique_name("Duplicate Server"),
         .connection = {.endpoint = this->server->endpoint()},
     };
     srv::Read read;
@@ -1659,6 +1661,45 @@ TEST_F(TestScanTask, testHealthCheckKeepsRefusedResolveParked) {
         std::get<srv::ReadUnresolved>(stored.unresolved[0]).node,
         "ns=1;s=TestDouble"
     );
+}
+
+/// @brief it should keep a binding parked when the URI of its namespace is not valid
+/// UTF-8, and change nothing in the stored server.
+TEST_F(TestScanTask, testHealthCheckParksInvalidNamespaceURI) {
+    auto cfg = testutil::ServerConfig::create_default();
+    cfg.namespaces = {"urn:\xFF"};
+    testutil::Server bad_server(cfg);
+    bad_server.start();
+    ASSERT_TRUE(bad_server.wait_until_ready());
+    Scanner scanner(ctx, task, conn_pool, store, reader);
+    const auto ch = ASSERT_NIL_P(
+        client->channels.create(make_unique_channel_name("read"), x::telem::FLOAT64_T)
+    );
+    srv::Server server{
+        .rack = rack.key,
+        .name = make_unique_name("Invalid Namespace Server"),
+        .connection = {.endpoint = bad_server.endpoint()},
+    };
+    srv::ReadUnresolved read;
+    read.key = std::to_string(ch.key);
+    read.node = "ns=2;s=Tank1";
+    read.channel = ch.key;
+    server.unresolved = {read};
+    ASSERT_NIL(client->opcua.servers.create(server));
+
+    const auto status = scan(scanner, server);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(status.message, "Failed to resolve node IDs");
+    EXPECT_EQ(
+        status.description,
+        "Node ns=2;s=Tank1 stays unresolved: the URI of its namespace is not valid "
+        "UTF-8."
+    );
+    const auto stored = ASSERT_NIL_P(client->opcua.servers.retrieve(server.key));
+    EXPECT_TRUE(stored.reads.empty());
+    ASSERT_EQ(stored.unresolved.size(), 1);
+    EXPECT_EQ(std::get<srv::ReadUnresolved>(stored.unresolved[0]).node, "ns=2;s=Tank1");
+    bad_server.stop();
 }
 
 /// @brief browses the node at path in the server at endpoint, and returns the status.
@@ -1737,6 +1778,78 @@ TEST_F(TestScanTask, testBrowsesStructureMembers) {
     EXPECT_EQ(channels[1]["data_type"], "boolean");
     EXPECT_EQ(channels[2]["field"], "Position");
     motor_server->stop();
+}
+
+/// @brief it should leave out a structure member whose name is not valid UTF-8, and
+/// list the other members with a warning.
+TEST_F(TestScanTask, testBrowseLeavesOutInvalidMemberNames) {
+    auto cfg = testutil::ServerConfig::create_default();
+    cfg.motor = testutil::Motor{.speed = 1.0, .running = true, .position = {}};
+    cfg.motor_running_name = "Run\xFF";
+    testutil::Server motor_server(cfg);
+    ASSERT_TRUE(motor_server.start_and_wait());
+    const auto status = browse_node(
+        ctx,
+        task,
+        conn_pool,
+        store,
+        motor_server.endpoint(),
+        "NS=1;S=TestMotor",
+        ""
+    );
+    ASSERT_EQ(status.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(
+        status.description,
+        "Members left out because their names are not valid UTF-8: 1."
+    );
+    const auto &channels = status.details.data.value().at("channels");
+    ASSERT_EQ(channels.size(), 2);
+    EXPECT_EQ(channels[0]["name"], "Speed");
+    EXPECT_EQ(channels[1]["name"], "Position");
+    motor_server.stop();
+}
+
+/// @brief it should list the other nodes, with a warning or a skipped reason, when the
+/// identifier of a node is not valid UTF-8.
+TEST_F(TestScanTask, testBrowseWarnsAboutInvalidIdentifiers) {
+    UA_Double value = 1.0;
+    UA_Variant variant;
+    UA_Variant_setScalar(&variant, &value, &UA_TYPES[UA_TYPES_DOUBLE]);
+    auto cfg = testutil::ServerConfig::create_default();
+    cfg.test_nodes = {
+        {1, "Bad\xFF", &UA_TYPES[UA_TYPES_DOUBLE], variant, "Bad"},
+        {1, "Good", &UA_TYPES[UA_TYPES_DOUBLE], variant, "Good"},
+    };
+    testutil::Server bad_server(cfg);
+    ASSERT_TRUE(bad_server.start_and_wait());
+    const auto has_good = [](const synnax::task::Status &status) {
+        const x::json::json data = status.details.data.value();
+        return std::ranges::any_of(data.at("channels"), [](const auto &ch) {
+            return ch["name"] == "Good";
+        });
+    };
+    const std::string text = "Nodes left out because their identifiers are not "
+                             "valid UTF-8: 1.";
+    const auto browsed = this->run_command(
+        BROWSE_CMD_TYPE,
+        bad_server.endpoint(),
+        {{"node_id", "i=85"}}
+    );
+    EXPECT_EQ(browsed.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(browsed.message, "Failed to list all nodes");
+    EXPECT_EQ(browsed.description, text);
+    EXPECT_TRUE(has_good(browsed));
+    const auto found = this->run_command(
+        BROWSE_VARIABLES_CMD_TYPE,
+        bad_server.endpoint(),
+        {{"node_id", "i=85"}}
+    );
+    ASSERT_EQ(found.variant, synnax::status::VARIANT_SUCCESS) << found.description;
+    EXPECT_TRUE(has_good(found));
+    const x::json::json data = found.details.data.value();
+    const auto skipped = data.at("skipped").get<std::vector<std::string>>();
+    EXPECT_TRUE(std::ranges::contains(skipped, "NS=0;I=85: " + text));
+    bad_server.stop();
 }
 
 /// @brief it should list the members of a nested structure member.

@@ -17,5 +17,4 @@ describeUseCreate("video useCreate", {
   retrieve: async (client, key) => await client.videos.retrieve(key),
   resourceID: video.resourceID,
   defaultName: "Video",
-  selectsProject: true,
 });

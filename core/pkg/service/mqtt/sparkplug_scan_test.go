@@ -316,7 +316,7 @@ var _ = Describe("Sparkplug B browse", func() {
 			expectFailed(
 				ctx,
 				browseCommand(other, msgpack.EncodedJSON{"duration": 50}),
-				"broker: broker Test Broker is on another rack: validation error",
+				"broker: broker "+other.Name+" is on another rack: validation error",
 			)
 		})
 	})

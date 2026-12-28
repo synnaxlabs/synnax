@@ -11,6 +11,7 @@ import { box, xy } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { text } from "@/text/aether";
+import { canvasTest } from "@/vis/render/testutil";
 
 const FONT = "12px mono";
 
@@ -137,24 +138,7 @@ describe("Service", () => {
   });
 
   describe("atlas", () => {
-    class StubCanvas {
-      constructor(
-        readonly width: number,
-        readonly height: number,
-      ) {}
-      getContext() {
-        return {
-          font: "",
-          textAlign: "left",
-          textBaseline: "alphabetic",
-          fillStyle: "",
-          scale: () => {},
-          clearRect: () => {},
-          fillText: () => {},
-        };
-      }
-    }
-    beforeEach(() => vi.stubGlobal("OffscreenCanvas", StubCanvas));
+    beforeEach(() => canvasTest.stubCanvas2D());
     afterEach(() => vi.unstubAllGlobals());
 
     it("should keep one atlas for a font, color, and scale", () => {

@@ -15,6 +15,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	broker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker/versions/v0"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
@@ -298,6 +299,12 @@ func (re ReadEntry) EncodeOrc(w *orc.Writer) error {
 		w.Uint32(uint32(v.Channel))
 		w.String(v.Name)
 		w.String(string(v.DataType))
+		if v.Scale != nil {
+			w.Bool(true)
+			w.Write((*v.Scale)[:])
+		} else {
+			w.Bool(false)
+		}
 	default:
 		return errors.Newf("ReadEntry: nil or unknown variant %T", re.Variant)
 	}
@@ -384,6 +391,19 @@ func (re *ReadEntry) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			v.DataType = telem.DataType(rawV)
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv scale.Key
+				if _, err := r.Read(hv[:]); err != nil {
+					return err
+				}
+				v.Scale = &hv
+			}
 		}
 		re.Variant = v
 	default:

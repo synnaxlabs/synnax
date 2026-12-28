@@ -14,8 +14,8 @@ import { useState } from "react";
 
 import { Session } from "@/session";
 
-/** The address of a Core, which may name the CNSA 2.0 proxy or ask for it. */
-type Target = auth.TokenlessParams & { cnsa2?: boolean };
+/** The address of a Core, which may name its TLS proxy or say which one it needs. */
+type Target = auth.TokenlessParams & Session.Core.Trust;
 
 /** The state of a read of the login providers of a Core. */
 export interface Providers {
@@ -39,7 +39,7 @@ export const useProviders = (core: Target | undefined, enabled: boolean): Provid
   const host = core?.host;
   const port = core?.port;
   const insecure = core?.insecure;
-  const tlsProxy = core?.tlsProxy ?? Session.Core.tlsProxyOf(core?.cnsa2);
+  const tlsProxy = core?.tlsProxy ?? Session.Core.tlsProxyOf(core);
   const [attempt, setAttempt] = useState(0);
   const key =
     !enabled || host == null || port == null

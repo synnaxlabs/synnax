@@ -12,6 +12,7 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
+from synnax import project as project_
 from synnax.arc import actions_gen as arc_actions
 from synnax.arc.directory import actions_gen
 from synnax.arc.directory.types_gen import (
@@ -31,6 +32,7 @@ class _New(BaseModel):
     key: Key | None = None
     name: str
     parent: Key
+    project: project_.Key | None = None
 
 
 class _CreateRequest(BaseModel):
@@ -63,17 +65,28 @@ class Client:
             raise LookupError("the Core has no Arcs root")
         return res.directories[0].key
 
-    def create(self, name: str, *, parent: Key, key: Key | None = None) -> Directory:
+    def create(
+        self,
+        name: str,
+        *,
+        parent: Key,
+        key: Key | None = None,
+        project: project_.Key | None = None,
+    ) -> Directory:
         """Creates a directory in the directory parent.
 
         :param name: The name of the new directory, one segment of an import path.
         :param parent: The key of the directory to create the new directory in.
         :param key: The key of the new directory. The Core generates one when absent.
+        :param project: The key of the project that holds the new directory. When parent
+            is not the root, the new directory takes the project of parent instead.
         :returns: The created directory with its key populated.
         """
         return self._client.send(
             "/arc/directory/create",
-            _CreateRequest(directories=[_New(key=key, name=name, parent=parent)]),
+            _CreateRequest(
+                directories=[_New(key=key, name=name, parent=parent, project=project)]
+            ),
             _CreateResponse,
         ).directories[0]
 

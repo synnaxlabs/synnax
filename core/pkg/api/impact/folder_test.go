@@ -10,13 +10,14 @@
 package impact_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -27,7 +28,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -47,17 +47,12 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		node := testutil.NewNode(ctx)
-		db = node.DB
-		layer = MustOpenContext(svclayer.Open(ctx, node))
+		layer, db = openLayer(ctx)
 		svc, binder := openRoutes(db, layer)
 		answer = svc.PlanHandler(binder)
 		plan = folderPlanOf(answer)
 		apply = folderPlanOf(svc.ApplyHandler(binder))
-		proj = project.Project{Name: "folders"}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Project.NewWriter(tx).Create(ctx, &proj)
-		})).To(Succeed())
+		proj = createProject(ctx, db, layer, "folders")
 		*r = records{db: db, layer: layer, proj: proj.Key}
 	})
 
@@ -87,7 +82,7 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 			}
 			value.Channel = ch.Key()
 			if err := layer.Schematic.NewWriter(tx).Create(ctx, &schematic.Schematic{
-				Name:    "pid",
+				Name:    uuid.New().String(),
 				Project: &proj.Key,
 				Nodes: []schematic.Node{{
 					Key:    "value",
@@ -204,8 +199,7 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 			Token:  planned.Token,
 		})
 		Expect(applied).To(BeZero())
-		changed, ok := errors.AsType[impact.PlanChangedError](err)
-		Expect(ok).To(BeTrue())
+		changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 		Expect(changed.Plan.Entries).To(ContainElement(impact.Entry{
 			Record: channel.ResourceID(later.Key()),
 			Effect: impact.EffectDelete,

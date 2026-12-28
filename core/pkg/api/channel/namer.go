@@ -84,7 +84,7 @@ func (n *Namer) Name(ctx context.Context, subject resource.ID, err error) error 
 	if err == nil {
 		return nil
 	}
-	if !channel.HasError(err) {
+	if _, ok := channel.ErrorKey(err); !ok {
 		return err
 	}
 	named := err

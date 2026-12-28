@@ -50,6 +50,7 @@ var (
 	logSvc       *log.Service
 	tableSvc     *table.Service
 	panelSvc     *panel.Service
+	rangerSvc    *ranger.Service
 	tx           gorp.Tx
 )
 
@@ -69,6 +70,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Enumeration: enumSvc,
 	}))
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+	rangerSvc = MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
+		DB:    db,
+		Group: groupSvc,
+	}))
 	lineplotSvc = MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
 		DB:      db,
 		ImEx:    imex.NewService(),
@@ -77,10 +82,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			DB:    db,
 			Group: groupSvc,
 		})),
-		Ranger: MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
-			DB:    db,
-			Group: groupSvc,
-		})),
+		Ranger: rangerSvc,
 	}))
 	logSvc = MustOpen(log.OpenService(ctx, log.ServiceConfig{
 		DB:   db,

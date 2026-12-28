@@ -42,13 +42,13 @@ var _ = Describe("One Cesium claim per key", func() {
 			}
 			open("one", 1, b)
 			both := open("both", 2, a, b)
-			Expect(both.Clocks[a]).To(Equal(both.Clocks[b]))
+			Expect(both.Clocks()[a]).To(Equal(both.Clocks()[b]))
 			Expect(
 				both.Write(clockedFrame(both, channel.Keys{a, b}, 10, 11, 12)),
 			).To(BeTrue())
 			var res relay.Response
 			Eventually(r.Outlet()).Should(Receive(&res))
-			first := res.Frame.Get(both.Clocks[a]).Series[0].Alignment
+			first := res.Frame.Get(both.Clocks()[a]).Series[0].Alignment
 			Expect(res.Frame.Get(a).Series[0].Alignment).To(Equal(first))
 			Expect(res.Frame.Get(b).Series[0].Alignment).To(Equal(first))
 			end, authorized := MustSucceed2(both.Commit())

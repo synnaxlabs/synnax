@@ -49,6 +49,7 @@ const documentZ = z.object({
   startupParameters: startupParameterZ.array(),
   readBindings: readBindingZ.array(),
   writeBindings: writeBindingZ.array(),
+  project: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Slave>, action: patch.Action): HandlerResult =>

@@ -69,7 +69,9 @@ var _ = Describe("HTTP/2", func() {
 			FS:      fs,
 			KeySize: testutil.SmallKeySize,
 		}))
-		src := MustSucceed(auto.NewSource(ca, loopbackAddress.Host))
+		src := MustSucceed(
+			auto.NewSource(auto.Config{CA: ca, Host: loopbackAddress.Host}),
+		)
 		l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
 		anchors = certPool(MustSucceed(l.TrustAnchorsPEM()))
 		router := MustSucceed(fhttp.NewRouter(
@@ -87,7 +89,7 @@ var _ = Describe("HTTP/2", func() {
 			secure <- ctx.Sec.TLS.Used
 			return next(ctx)
 		}))
-		srv := MustSucceed(server.Serve(server.Config{
+		srv := run(server.Config{
 			Listeners: []server.Listener{
 				{Address: loopbackAddress, TLS: prov.TLSConfigFor(src), Loopback: true},
 			},
@@ -128,8 +130,7 @@ var _ = Describe("HTTP/2", func() {
 					ReadTimeout: 100 * time.Millisecond,
 				},
 			},
-		}))
-		DeferCleanup(srv.Close)
+		})
 		base = "https://" + xnet.HostPort(srv.Addresses()[0], 0)
 	})
 
@@ -321,15 +322,14 @@ var _ = Describe("HTTP/2", func() {
 
 var _ = Describe("A TLS client on an insecure Core", func() {
 	It("Should get the SETTINGS of gRPC as its first record", func() {
-		srv := MustSucceed(server.Serve(server.Config{
+		srv := run(server.Config{
 			Listeners: []server.Listener{{Address: localhost}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Branches: []server.Branch{
 				&server.GRPCBranch{},
 				&server.SecureHTTPBranch{},
 			},
-		}))
-		DeferCleanup(srv.Close)
+		})
 		conn := tls.Client(
 			MustSucceed(net.Dial("tcp", xnet.HostPort(srv.Addresses()[0], 0))),
 			&tls.Config{InsecureSkipVerify: true},
@@ -342,12 +342,11 @@ var _ = Describe("A TLS client on an insecure Core", func() {
 	})
 
 	It("Should close with a FIN after the answer, not a reset", func() {
-		srv := MustSucceed(server.Serve(server.Config{
+		srv := run(server.Config{
 			Listeners: []server.Listener{{Address: localhost}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Branches:  []server.Branch{&server.GRPCBranch{}},
-		}))
-		DeferCleanup(srv.Close)
+		})
 		conn := MustSucceed(net.Dial("tcp", xnet.HostPort(srv.Addresses()[0], 0)))
 		DeferCleanup(conn.Close)
 		Expect(conn.SetDeadline(time.Now().Add(5 * time.Second))).To(Succeed())
@@ -389,15 +388,14 @@ func serveSecure(branches ...server.Branch) (string, *x509.CertPool) {
 		FS:      fs,
 		KeySize: testutil.SmallKeySize,
 	}))
-	src := MustSucceed(auto.NewSource(ca, loopbackAddress.Host))
-	srv := MustSucceed(server.Serve(server.Config{
+	src := MustSucceed(auto.NewSource(auto.Config{CA: ca, Host: loopbackAddress.Host}))
+	srv := run(server.Config{
 		Listeners: []server.Listener{
 			{Address: loopbackAddress, TLS: prov.TLSConfigFor(src), Loopback: true},
 		},
 		Security: server.SecurityConfig{Insecure: new(false)},
 		Branches: branches,
-	}))
-	DeferCleanup(srv.Close)
+	})
 	l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
 	return xnet.HostPort(
 			srv.Addresses()[0],

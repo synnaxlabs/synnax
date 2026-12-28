@@ -68,14 +68,19 @@ type ChannelView = v4.ChannelView
 // Base carries the fields shared by every view variant.
 type Base = v4.Base
 
-// ChannelLayout is how a channel view shows its channels.
-type ChannelLayout = v4.ChannelLayout
+// ChannelGrouping is how a channel view groups its channels.
+type ChannelGrouping = v4.ChannelGrouping
 
 const (
-	// ChannelLayoutTree shows each channel under the group it sits in.
-	ChannelLayoutTree ChannelLayout = v4.ChannelLayoutTree
-	// ChannelLayoutList shows the channels in one flat list.
-	ChannelLayoutList ChannelLayout = v4.ChannelLayoutList
+	// ChannelGroupingFolder puts each channel under the group it sits in.
+	ChannelGroupingFolder ChannelGrouping = v4.ChannelGroupingFolder
+	// ChannelGroupingDevice puts each channel under the device that feeds it or that it
+	// drives.
+	ChannelGroupingDevice ChannelGrouping = v4.ChannelGroupingDevice
+	// ChannelGroupingTask puts each channel under the task that writes it or reads it.
+	ChannelGroupingTask ChannelGrouping = v4.ChannelGroupingTask
+	// ChannelGroupingNone shows the channels with no groups.
+	ChannelGroupingNone ChannelGrouping = v4.ChannelGroupingNone
 )
 
 // StatusSort is the order of the statuses in a status view.

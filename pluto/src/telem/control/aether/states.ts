@@ -37,7 +37,7 @@ export interface HeldState extends control.State {
 
 export const statesZ = z.object({
   needsControlOf: channel.keyZ.array(),
-  states: heldStateZ.array(),
+  states: heldStateZ.array().default([]),
   colors: z.record(z.string(), color.colorZ).default({}),
 });
 

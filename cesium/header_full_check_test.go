@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -374,6 +375,18 @@ func (i *headerImages) take() {
 	}
 }
 
+// finish takes the last images and returns all of them. i takes no more, and drops its
+// list, because the rules of the disk keep i to the end of the spec.
+func (i *headerImages) finish() []headerImage {
+	GinkgoHelper()
+	i.take()
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	list := i.list
+	i.list, i.armed = nil, func() bool { return false }
+	return list
+}
+
 const headerClock = cesium.ChannelKey(1)
 
 var headerChannel = testutil.Channel{
@@ -679,11 +692,21 @@ func (c headerCase) reopen(
 		next     xfs.FS
 		refusals error
 	)
-	next = triedNextFS{
-		FS: noNextLogFS{
-			FS:  &snapFS{inner: disk, onEvent: im.take},
-			end: &atomic.Int64{},
+	images := fstestutil.Intercept(disk)
+	images.After(fstestutil.Changes, im.take)
+	// A process whose log 1 is not live never creates log 2, so the rule meets each
+	// open.
+	images.Add(
+		fstestutil.On(fstestutil.OpOpen),
+		func(c *fstestutil.Call, next func() error) error {
+			if createsLog2(c) {
+				return errNoLog2
+			}
+			return next()
 		},
+	)
+	next = triedNextFS{
+		FS:    images,
 		armed: armed,
 		tried: sync.OnceFunc(func() { close(tried) }),
 	}
@@ -715,11 +738,7 @@ func (c headerCase) reopen(
 		Expect(err).To(MatchError(syscall.EIO))
 	}
 	// The power fails while the next process still holds the DB.
-	im.take()
-	im.mu.Lock()
-	list := im.list
-	im.armed = func() bool { return false }
-	im.mu.Unlock()
+	list := im.finish()
 	if err == nil {
 		Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 	}
@@ -746,11 +765,10 @@ func (c headerCase) run(ctx context.Context) headerResult {
 		opts, wait = append(opts, cesium.WithExecutor(e.run)), e.wait
 	}
 	im.acked.Store(c.before)
+	images := fstestutil.Intercept(disk)
+	images.After(fstestutil.Changes, im.take)
 	db, err := openHeaderDB(ctx, triedNextFS{
-		FS: headerFaultFS{
-			FS: &snapFS{inner: disk, onEvent: im.take},
-			h:  h,
-		},
+		FS:    headerFaultFS{FS: images, h: h},
 		armed: armed,
 		tried: sync.OnceFunc(func() { close(tried) }),
 	}, opts...)
@@ -834,34 +852,6 @@ func (c headerCase) failures(ctx context.Context, list []headerImage) []string {
 		}
 	}
 	return out
-}
-
-// heldNextFS holds each open of log 2 until release closes, while the step that opens
-// it parks, as a checkpointer that starts late does.
-type heldNextFS struct {
-	xfs.FS
-	park    func()
-	release <-chan struct{}
-}
-
-func (f heldNextFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return heldNextFS{FS: sub, park: f.park, release: f.release}, nil
-}
-
-func (f heldNextFS) Open(name string, flag int) (xfs.File, error) {
-	if name == log.Name(2) {
-		select {
-		case <-f.release:
-		default:
-			f.park()
-			<-f.release
-		}
-	}
-	return f.FS.Open(name, flag)
 }
 
 var _ = Describe("Check: a full disk at the header of the next log", func() {
@@ -1095,10 +1085,9 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 			// fits is the count of Syncs that log 1 takes when log 2 never comes.
 			var fits int64
 			e := newSteadyExecutor()
-			db := MustSucceed(openHeaderDB(ctx, noNextLogFS{
-				FS:  MustSucceed(fault.New(fault.Config{})),
-				end: &atomic.Int64{},
-			}, cesium.WithExecutor(e.run)))
+			noRoom := fstestutil.Intercept(MustSucceed(fault.New(fault.Config{})))
+			failEach(noRoom, createsLog2, errNoLog2)
+			db := MustSucceed(openHeaderDB(ctx, noRoom, cesium.WithExecutor(e.run)))
 			stop := GoRun(ctx, db.Run)
 			Expect(commitHeaderClock(ctx, db, 1, func() bool { return fits > 1_000 },
 				func(n int64) {
@@ -1114,11 +1103,21 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 			release := make(chan struct{})
 			free := sync.OnceFunc(func() { close(release) })
 			DeferCleanup(free)
-			db = MustSucceed(openHeaderDB(ctx, heldNextFS{
-				FS:      headerFaultFS{FS: disk, h: h},
-				park:    e.park,
-				release: release,
-			}, cesium.WithExecutor(e.run)))
+			// Each open of log 2 waits for release, while the step that opens it parks,
+			// as a checkpointer that starts late does.
+			held := fstestutil.Intercept(headerFaultFS{FS: disk, h: h})
+			held.Add(func(c *fstestutil.Call) bool {
+				return c.Op == fstestutil.OpOpen && c.Path == log.Name(2)
+			}, func(_ *fstestutil.Call, next func() error) error {
+				select {
+				case <-release:
+				default:
+					e.park()
+					<-release
+				}
+				return next()
+			})
+			db = MustSucceed(openHeaderDB(ctx, held, cesium.WithExecutor(e.run)))
 			stop = GoRun(ctx, db.Run)
 			var acked int64
 			refused := commitHeaderClock(

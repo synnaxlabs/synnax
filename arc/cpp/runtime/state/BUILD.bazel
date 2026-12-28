@@ -21,8 +21,6 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//arc/cpp/ir",
-        "//arc/cpp/runtime/errors",
-        "//arc/cpp/stl/channels:state",
         "//arc/cpp/stl/series:state",
         "//arc/cpp/stl/stateful:state",
         "//arc/cpp/stl/strings:state",
@@ -40,7 +38,6 @@ cc_test(
     ],
     deps = [
         ":state",
-        "//arc/cpp/stl/channels:state",
         "//arc/cpp/stl/series:state",
         "//arc/cpp/stl/stateful:state",
         "//arc/cpp/stl/strings:state",

@@ -12,13 +12,19 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
 
 import synnax as sy
 from tests.bus import create_read_entry, create_write_target
 from tests.task_targets import TaskTargets
+from x.strings import random_name
+from x.testutil import untyped
 
 type ReadTask = sy.tcp.ReadTask | sy.serial.ReadTask | sy.websocket.ReadTask
 type WriteTask = sy.tcp.WriteTask | sy.serial.WriteTask | sy.websocket.WriteTask
+type ServerTask = (
+    sy.tcp.ReadTask | sy.tcp.WriteTask | sy.websocket.ReadTask | sy.websocket.WriteTask
+)
 
 
 def _transports(kind: str) -> list[object]:
@@ -77,7 +83,7 @@ class TestReadTask:
     ) -> None:
         """Should store a read config that the task class parses again."""
         task = task_type(
-            name="Read",
+            name=f"Read {uuid4()}",
             **_device(transport, task_targets),
             data_saving_disabled=True,
             entries=[create_read_entry(client, framing)],
@@ -119,7 +125,7 @@ class TestWriteTask:
         which the task class parses again."""
         target = create_write_target(client, framing)
         task = task_type(
-            name="Write",
+            name=f"Write {uuid4()}",
             **_device(transport, task_targets),
             targets=[
                 target,
@@ -136,3 +142,81 @@ class TestWriteTask:
         assert parsed.config.device == task.config.device
         assert parsed.config.targets[0].period == 100 * sy.TimeSpan.MILLISECOND
         assert parsed.config.targets == task.config.targets
+
+
+@pytest.mark.parametrize(
+    ("transport", "task_type"),
+    [
+        pytest.param(
+            name, task_type, id=task_type.TYPE, marks=getattr(pytest.mark, name)
+        )
+        for name, module in [("tcp", sy.tcp), ("websocket", sy.websocket)]
+        for task_type in (module.ReadTask, module.WriteTask)
+    ],
+)
+class TestServerTask:
+    """Tests for the server that a read or write task of a TCP or WebSocket transport
+    names."""
+
+    def test_no_server_by_default(
+        self, transport: str, task_type: type[ServerTask]
+    ) -> None:
+        """Should name no server when the task gets none."""
+        assert task_type(name="Pump").config.device is None
+
+    def test_server_in_payload(
+        self, transport: str, task_type: type[ServerTask]
+    ) -> None:
+        """Should put the key of the server in the config of the task payload."""
+        key = uuid4()
+        task = task_type(name="Pump", device=key)
+        assert task.config.device == key
+        assert task.to_payload().config["device"] == str(key)
+
+    def test_reject_device_key(
+        self, transport: str, task_type: type[ServerTask]
+    ) -> None:
+        """Should refuse the key of a legacy device in place of a server key."""
+        with pytest.raises(ValidationError):
+            untyped(task_type)(name="Pump", device="legacy-device")
+
+    def test_configure_on_server(
+        self,
+        transport: str,
+        task_type: type[ServerTask],
+        client: sy.Synnax,
+        task_targets: TaskTargets,
+    ) -> None:
+        """Should configure a task on a server and put it on the rack of the
+        server."""
+        server = _device(transport, task_targets)["device"]
+        task = client.tasks.configure(task_type(name=random_name(), device=server))
+        stored = client.tasks.retrieve(key=task.key)
+        assert stored.rack == task_targets.rack
+        assert task_type(stored).config.device == server
+
+    def test_attach_keeps_server(
+        self,
+        transport: str,
+        task_type: type[ServerTask],
+        client: sy.Synnax,
+        task_targets: TaskTargets,
+    ) -> None:
+        """Should keep the server of a task when task_targets attaches its config."""
+        server = _device(transport, task_targets)["device"]
+        task = task_type(name=random_name(), device=server)
+        task_targets.attach(task.config)
+        assert task.config.device == server
+        client.tasks.configure(task)
+        assert task_type(client.tasks.retrieve(key=task.key)).config.device == server
+
+    def test_reject_missing_server(
+        self, transport: str, task_type: type[ServerTask], client: sy.Synnax
+    ) -> None:
+        """Should refuse to configure a task on a server that the Core does not
+        hold."""
+        with pytest.raises(
+            sy.ValidationError,
+            match=rf"config\.device: {transport}_server \S+ does not exist",
+        ):
+            client.tasks.configure(task_type(name=random_name(), device=uuid4()))

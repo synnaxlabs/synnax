@@ -16,7 +16,7 @@ import type { ReactElement } from "react";
 import { Form } from "@/schematic/node/common/form";
 import { Label } from "@/schematic/node/common/label";
 import type { ColorFallbacks, FormProps } from "@/schematic/node/spec";
-import { Button as BaseButton } from "@/vis/button";
+import { Button } from "@/vis/button";
 import { Command } from "@/vis/command";
 import { Properties } from "@/vis/properties";
 
@@ -37,7 +37,7 @@ const ButtonTelemForm = (): ReactElement => {
       <Base.Section title="Actuation">
         <Base.Field path={path.mode} label="Mode">
           {({ value, onChange }) => (
-            <BaseButton.SelectMode value={value} onChange={onChange} />
+            <Button.SelectMode value={value} onChange={onChange} />
           )}
         </Base.Field>
         {/* The delay gates single-shot actuation (fire, pulse). Momentary's

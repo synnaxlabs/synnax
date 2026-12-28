@@ -93,7 +93,7 @@ var _ = Describe("Disabled fields of the update", func() {
 		names := func(
 			context.Context, gorp.Tx, []uuid.UUID,
 		) (map[uuid.UUID]string, error) {
-			return map[uuid.UUID]string{cfg.Key: "Plant"}, nil
+			return map[uuid.UUID]string{cfg.Key: cfg.Key.String()}, nil
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := gorp.WrapWriter[device.Key, *device.Device](tx).

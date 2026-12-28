@@ -178,7 +178,7 @@ var _ = Describe("Driver", func() {
 		return task.Task{
 			Key:  uuid.New(),
 			Rack: new(rackKey),
-			Name: "Test Task",
+			Name: uuid.New().String(),
 			Type: pagerduty.AlertTaskType,
 		}
 	}
@@ -471,7 +471,7 @@ var _ = Describe("Driver", func() {
 		) {
 			t := task.Task{
 				Rack: new(coreRack),
-				Name: "Gated Task",
+				Name: uuid.New().String(),
 				Type: pagerduty.AlertTaskType,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -2429,12 +2429,12 @@ var _ = Describe("Driver", func() {
 
 			t1 := task.Task{
 				Rack: new(rackKey),
-				Name: "Pre-existing Task 1",
+				Name: uuid.New().String(),
 				Type: pagerduty.AlertTaskType,
 			}
 			t2 := task.Task{
 				Rack: new(rackKey),
-				Name: "Pre-existing Task 2",
+				Name: uuid.New().String(),
 				Type: pagerduty.AlertTaskType,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -4519,7 +4519,7 @@ var _ = Describe("Driver", func() {
 				for range numTasks {
 					t := task.Task{
 						Rack: new(rackKey),
-						Name: "Parallel Task",
+						Name: uuid.New().String(),
 						Type: pagerduty.AlertTaskType,
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

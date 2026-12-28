@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from scripts_common import read_lines
 
 from agent import pr_board, pr_watch
 from agent.fleet import Fleet
@@ -123,9 +124,7 @@ class Reader:
 
 def lines(root: Path, name: str) -> list[dict[str, Any]]:
     path = root / "events" / f"{name}.jsonl"
-    if not path.exists():
-        return []
-    return [json.loads(line) for line in path.read_text().splitlines()]
+    return [json.loads(line) for line in read_lines(path)]
 
 
 class TestWatcher:

@@ -18,9 +18,14 @@ import (
 
 // Live reports whether the process that wrote s still runs. The ID alone does not tell,
 // because the operating system gives the ID of a process that ended to a new one.
-func (s State) Live() (bool, error) {
-	started, running, err := processStart(s.Process)
-	return running && started == s.Started, err
+func (s State) Live() (bool, error) { return isLive(s.Process, s.Started) }
+
+// live reports whether the updater that wrote u still works.
+func (u Update) live() (bool, error) { return isLive(u.Process, u.Started) }
+
+func isLive(process uint32, started telem.TimeStamp) (bool, error) {
+	now, running, err := processStart(process)
+	return running && now == started, err
 }
 
 // thisProcess returns the ID of this process, and when it started.

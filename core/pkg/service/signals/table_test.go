@@ -27,6 +27,7 @@ import (
 	ethercatmasterversions "github.com/synnaxlabs/synnax/pkg/service/ethercat/master/versions"
 	ethercatslaveversions "github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	gitremoteversions "github.com/synnaxlabs/synnax/pkg/service/git/remote/versions"
 	groupversions "github.com/synnaxlabs/synnax/pkg/service/group/versions"
 	httpserverversions "github.com/synnaxlabs/synnax/pkg/service/http/server/versions"
 	icdversions "github.com/synnaxlabs/synnax/pkg/service/icd/versions"
@@ -36,6 +37,7 @@ import (
 	legacydeviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	lineplotversions "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions"
 	logversions "github.com/synnaxlabs/synnax/pkg/service/log/versions"
+	logixcontrollerversions "github.com/synnaxlabs/synnax/pkg/service/logix/controller/versions"
 	modbusserverversions "github.com/synnaxlabs/synnax/pkg/service/modbus/server/versions"
 	mqttbrokerversions "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker/versions"
 	nichassisversions "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions"
@@ -62,6 +64,7 @@ import (
 	viewversions "github.com/synnaxlabs/synnax/pkg/service/view/versions"
 	websocketserverversions "github.com/synnaxlabs/synnax/pkg/service/websocket/server/versions"
 	"github.com/synnaxlabs/x/confluence"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -187,6 +190,12 @@ var _ = Describe("Table", func() {
 				defaultChannelNames[channelversions.Key, channelversions.Channel](),
 				"sy_channel_set",
 				"sy_channel_delete",
+			),
+			Entry(
+				"gitremote.Remote",
+				defaultChannelNames[gitremoteversions.Key, gitremoteversions.Remote](),
+				"sy_git_remote_set",
+				"sy_git_remote_delete",
 			),
 			Entry(
 				"group.Group",
@@ -351,6 +360,12 @@ var _ = Describe("Table", func() {
 				"sy_kafka_cluster_delete",
 			),
 			Entry(
+				"logixcontroller.Controller",
+				defaultChannelNames[logixcontrollerversions.Key, logixcontrollerversions.Controller](),
+				"sy_logix_controller_set",
+				"sy_logix_controller_delete",
+			),
+			Entry(
 				"modbusserver.Server",
 				defaultChannelNames[modbusserverversions.Key, modbusserverversions.Server](),
 				"sy_modbus_server_set",
@@ -489,6 +504,108 @@ var _ = Describe("Table", func() {
 			check, found := record.Check(unpublished)
 			Expect(found).To(BeFalse())
 			Expect(check).To(BeNil())
+		})
+
+		It("Should check a delete by the check that its commit made", func(
+			ctx SpecContext,
+		) {
+			deleteName := nextName()
+			marker := resource.ID{Type: "marker", Key: "delete"}
+			commits := 0
+			Expect(
+				sigs.PublishTable(ctx, signals.TableConfig[uint32, *testNumericEntry]{
+					Changes:     numTable.Changes,
+					Resource:    testResource[uint32],
+					DeleteName:  deleteName,
+					SetDisabled: new(true),
+					DeleteChecks: func(
+						gorp.Commit,
+					) func(uint32) (func(func(resource.ID) bool) bool, bool) {
+						commits++
+						return func(key uint32) (func(func(resource.ID) bool) bool, bool) {
+							return func(allowed func(resource.ID) bool) bool {
+								return allowed(marker) && key == 42
+							}, true
+						}
+					},
+				}),
+			).To(Succeed())
+			StartRun(sigs.Run)
+			del := retrieveChannel(ctx, deleteName)
+			deletes := openStreamer(ctx, del.Key())
+			entries := []*testNumericEntry{{Key: 42}, {Key: 43}}
+			Expect(numTable.NewCreate().Entries(&entries).Exec(ctx, db)).To(Succeed())
+			Expect(numTable.NewDelete().
+				Where(gorp.MatchKeys[uint32, *testNumericEntry](42, 43)).
+				Exec(ctx, db)).To(Succeed())
+			Expect(receiveSamples(deletes)).To(HaveLen(2))
+			record := sigs.Records()[del.Key()]
+			admit := func(id resource.ID) bool { return id == marker }
+			sample := func(key uint32) []byte {
+				return binary.LittleEndian.AppendUint32(nil, key)
+			}
+			Expect(MustBeOK(record.Check(sample(42)))(admit)).To(BeTrue())
+			Expect(MustBeOK(record.Check(sample(43)))(admit)).To(BeFalse())
+			Expect(commits).To(Equal(1))
+			_, found := record.Check(sample(44))
+			Expect(found).To(BeFalse())
+		})
+
+		It("Should check the delete of a string key by the key alone", func(
+			ctx SpecContext,
+		) {
+			deleteName := nextName()
+			Expect(sigs.PublishTable(ctx, signals.TableConfig[string, *testStringEntry]{
+				Changes:     stringTable.Changes,
+				Resource:    testResource[string],
+				DeleteName:  deleteName,
+				SetDisabled: new(true),
+				DeleteChecks: func(
+					gorp.Commit,
+				) func(string) (func(func(resource.ID) bool) bool, bool) {
+					return func(key string) (func(func(resource.ID) bool) bool, bool) {
+						return func(func(resource.ID) bool) bool {
+							return key == "checked-key"
+						}, true
+					}
+				},
+			})).To(Succeed())
+			StartRun(sigs.Run)
+			del := retrieveChannel(ctx, deleteName)
+			deletes := openStreamer(ctx, del.Key())
+			e := testStringEntry{Key: "checked-key", Value: 1}
+			Expect(stringTable.NewCreate().Entry(&e).Exec(ctx, db)).To(Succeed())
+			Expect(stringTable.NewDelete().
+				Where(gorp.MatchKeys[string, *testStringEntry]("checked-key")).
+				Exec(ctx, db)).To(Succeed())
+			sample := receiveSamples(deletes)[0]
+			Expect(MustBeOK(sigs.Records()[del.Key()].Check(sample))(nil)).To(BeTrue())
+		})
+
+		It("Should leave out a set that fails to marshal", func(ctx SpecContext) {
+			setName := nextName()
+			Expect(
+				sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, *testUUIDEntry]{
+					Changes:    uuidTable.Changes,
+					Resource:   testResource[uuid.UUID],
+					SetName:    setName,
+					DeleteName: nextName(),
+					MarshalSet: func(e *testUUIDEntry) ([]byte, error) {
+						if e.Name == "broken" {
+							return nil, errors.New("no sample")
+						}
+						return telem.MarshalVariableSample([]byte(e.Name)), nil
+					},
+				}),
+			).To(Succeed())
+			StartRun(sigs.Run)
+			sets := openStreamer(ctx, retrieveChannel(ctx, setName).Key())
+			entries := []*testUUIDEntry{
+				{Key: uuid.New(), Name: "broken"},
+				{Key: uuid.New(), Name: "whole"},
+			}
+			Expect(uuidTable.NewCreate().Entries(&entries).Exec(ctx, db)).To(Succeed())
+			Expect(receiveSamples(sets)).To(Equal([][]byte{[]byte("whole")}))
 		})
 
 		It("Should write a numeric key as its raw bytes", func(ctx SpecContext) {

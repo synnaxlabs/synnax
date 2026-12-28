@@ -18,7 +18,7 @@ import Root from "@/layouts/Root.astro";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import IndexHero from "@/components/hero/Index.astro";
 import ReleasesArtwork from "@/components/hero/ReleasesArtwork.astro";
-import { Releases as ReleasesComponents } from "@/components/releases";
+import { Releases } from "@/components/releases";
 import { NOTES_PAGE, shippedOn } from "@/util/releaseNotes";
 
 const entries = (await getCollection("releases")).sort((a, b) =>
@@ -68,14 +68,14 @@ const headings: MarkdownHeading[] = notes.map(({ slug, text }) => ({
                         <h6 id={slug} aria-level="2">
                             {text}
                         </h6>
-                        <ReleasesComponents.Release {...data}>
+                        <Releases.Release {...data}>
                             <Content />
-                        </ReleasesComponents.Release>
+                        </Releases.Release>
                     </div>
                 </>
             ))}
         </Flex.Box>
-        <ReleasesComponents.List releases={notes} />
+        <Releases.List releases={notes} />
     </section>
 </Root>
 

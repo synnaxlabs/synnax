@@ -11,6 +11,7 @@
 #include <limits>
 #include <ostream>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -1100,6 +1101,81 @@ TEST(MathDerivativeTest, U8InputNegativeDerivativeOutputsFloat64) {
     EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(0), 0.0);
     EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(1), -20.0);
     EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(2), -15.0);
+}
+
+/// @brief it should give nanoseconds per second for a time input.
+TEST(MathDerivativeTest, TimeInputGivesNanosecondsPerSecond) {
+    TestSetup setup(types::Kind::I64, "derivative", {}, false, types::Kind::F64);
+    const types::Unit ns{.dimensions = {.time = 1}, .scale = 1, .name = "ns"};
+    setup.ir.nodes[0].outputs[0].type.unit = ns;
+    setup.ir.nodes[1].inputs[0].type.unit = ns;
+    setup.state = testutil::open_state(setup.ir);
+    auto node = setup.create_node();
+
+    constexpr int64_t start = 1'700'000'000'000'000'001;
+    auto source = setup.make_source_node();
+    ASSERT_EQ(source.output(0)->data_type(), x::telem::TIMESTAMP_T);
+    const auto stamps = x::mem::make_local_shared<x::telem::Series>(
+        std::vector<int64_t>{start, start + 1000, start + 3000},
+        x::telem::TIMESTAMP_T
+    );
+    source.output(0) = stamps;
+    source.output_time(0) = stamps;
+    source.mark_fresh(0);
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+
+    auto checker = setup.make_target_node();
+    ASSERT_EQ(checker.output(0)->size(), 3);
+    EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(0), 0.0);
+    EXPECT_NEAR(checker.output(0)->at<double>(1), 1e9, 0.01);
+    EXPECT_NEAR(checker.output(0)->at<double>(2), 1e9, 0.01);
+
+    source.output(0) = x::mem::make_local_shared<x::telem::Series>(
+        std::vector<int64_t>{start + 2000},
+        x::telem::TIMESTAMP_T
+    );
+    source.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
+        std::vector<int64_t>{start + 4000},
+        x::telem::TIMESTAMP_T
+    );
+    source.mark_fresh(0);
+    ASSERT_NIL(node->next(ctx));
+    ASSERT_EQ(checker.output(0)->size(), 1);
+    EXPECT_NEAR(checker.output(0)->at<double>(0), -1e9, 0.01);
+}
+
+template<typename T>
+class MathDerivativeWideTest : public testing::Test {};
+
+using WideInts = testing::Types<int64_t, uint64_t>;
+TYPED_TEST_SUITE(MathDerivativeWideTest, WideInts);
+
+/// @brief it should subtract inputs that span the full range of the type.
+TYPED_TEST(MathDerivativeWideTest, SubtractsTheFullRangeOfTheType) {
+    constexpr auto kind = std::is_signed_v<TypeParam> ? types::Kind::I64
+                                                      : types::Kind::U64;
+    TestSetup setup(kind, "derivative", {}, false, types::Kind::F64);
+    auto node = setup.create_node();
+    constexpr auto min = std::numeric_limits<TypeParam>::min();
+    constexpr auto max = std::numeric_limits<TypeParam>::max();
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    source.output(0) = x::mem::make_local_shared<x::telem::Series>(
+        std::vector<TypeParam>{min, max, max - 1, min}
+    );
+    source.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
+        std::vector<int64_t>{sec, 2 * sec, 3 * sec, 4 * sec}
+    );
+    source.mark_fresh(0);
+    auto ctx = make_context();
+    ASSERT_NIL(node->next(ctx));
+
+    auto checker = setup.make_target_node();
+    ASSERT_EQ(checker.output(0)->size(), 4);
+    EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(1), 0x1p64);
+    EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(2), -1.0);
+    EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(3), -0x1p64);
 }
 
 TEST(MathAvgTest, HandlesEmptyInput) {

@@ -10,6 +10,8 @@
 package v1_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	v0 "github.com/synnaxlabs/arc/graph/versions/v0"
@@ -33,12 +35,12 @@ var _ = Describe("MigrateGraph", func() {
 			}},
 		}))
 		Expect(migrated.Functions).To(HaveLen(1))
+		Expect(migrated.Functions[0].Key).To(Equal("f"))
 		Expect(migrated.Edges).To(HaveLen(1))
-		Expect(migrated.Edges[0].Key).ToNot(BeEmpty())
-		Expect(migrated.Nodes).To(HaveLen(1))
-		Expect(migrated.Inputs).To(HaveKey("n1"))
-		Expect(migrated.Inputs["n1"]).To(HaveKeyWithValue("type", "add"))
-		Expect(migrated.Inputs["n1"]).To(HaveKeyWithValue("rate", "10"))
+		Expect(migrated.Nodes).To(Equal(v1.Nodes{{Key: "n1"}}))
+		Expect(migrated.Inputs).To(Equal(map[string]msgpack.EncodedJSON{
+			"n1": {"type": "add", "rate": "10"},
+		}))
 	})
 
 	It("Should carry edge endpoints and assign fresh edge keys", func(ctx SpecContext) {
@@ -49,19 +51,32 @@ var _ = Describe("MigrateGraph", func() {
 				Kind:   irv0.EdgeKindContinuous,
 			}},
 		}))
+		Expect(migrated.Edges).To(HaveLen(1))
 		edge := migrated.Edges[0]
 		Expect(edge.Source).To(Equal(ir.Handle{Node: "a", Param: "out"}))
 		Expect(edge.Target).To(Equal(ir.Handle{Node: "b", Param: "in"}))
 		Expect(edge.Kind).To(Equal(ir.EdgeKindContinuous))
-		Expect(edge.Key).ToNot(BeEmpty())
+		MustSucceed(uuid.Parse(edge.Key))
+	})
+
+	It("Should assign a distinct key to each edge", func(ctx SpecContext) {
+		edge := irv0.Edge{
+			Source: irv0.Handle{Node: "a", Param: "out"},
+			Target: irv0.Handle{Node: "b", Param: "in"},
+		}
+		migrated := MustSucceed(v1.MigrateGraph(ctx, v0.Graph{
+			Edges: irv0.Edges{edge, edge},
+		}))
+		Expect(migrated.Edges).To(HaveLen(2))
+		Expect(migrated.Edges[0].Key).ToNot(Equal(migrated.Edges[1].Key))
 	})
 
 	It("Should carry node keys and positions", func(ctx SpecContext) {
 		migrated := MustSucceed(v1.MigrateGraph(ctx, v0.Graph{
 			Nodes: v0.Nodes{{Key: "n1", Position: spatial.XY{X: 1, Y: 2}}},
 		}))
-		node := migrated.Nodes[0]
-		Expect(node.Key).To(Equal("n1"))
-		Expect(node.Position).To(Equal(spatial.XY{X: 1, Y: 2}))
+		Expect(migrated.Nodes).To(Equal(v1.Nodes{
+			{Key: "n1", Position: spatial.XY{X: 1, Y: 2}},
+		}))
 	})
 })
