@@ -932,8 +932,9 @@ var _ = Describe("License", func() {
 			Expect(svc.Retrieve().Fingerprint).To(Equal(fingerprint))
 			lic := newLicense()
 			lic.Fingerprints = []string{"a1"}
-			Expect(MustSucceed(svc.Activate(ctx, sign(lic))).State).
-				To(Equal(license.StateOk))
+			info := MustSucceed(svc.Activate(ctx, sign(lic)))
+			Expect(info.State).To(Equal(license.StateOk))
+			Expect(info.Fingerprint).To(Equal(fingerprint))
 		})
 		It("should hash each hardware address under both schemes", func() {
 			ifaces := MustSucceed(net.Interfaces())
