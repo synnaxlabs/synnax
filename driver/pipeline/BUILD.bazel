@@ -47,8 +47,11 @@ cc_test(
         "requires-core",
     ],
     deps = [
+        "//client/cpp/control",
         "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:control_grpc",
         "//driver/pipeline",
+        "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",

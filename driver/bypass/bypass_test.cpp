@@ -688,4 +688,17 @@ TEST(SubscriptionTest, QueueStaysAtCapacity) {
         count++;
     ASSERT_EQ(count, 3);
 }
+
+/// @brief it should give a frame that publishes late the time of its write.
+TEST(BusTest, GivesALateFrameTheTimeOfItsWrite) {
+    Bus bus;
+    const auto origin = open_origin(bus, 7, {{1}});
+    auto sub = bus.subscribe({1});
+    const auto written = std::chrono::steady_clock::now() - std::chrono::seconds(1);
+    bus.publish(frame_of(1), *origin, written);
+    x::telem::Frame r;
+    std::chrono::steady_clock::time_point at;
+    ASSERT_TRUE(sub->try_pop(r, at));
+    ASSERT_EQ(at, written);
+}
 }

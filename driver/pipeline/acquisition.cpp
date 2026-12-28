@@ -40,7 +40,7 @@ SynnaxWriter::confirm_authority(const Authorities &authorities) {
                        .set_authority(authorities.keys, authorities.authorities, true))
         return {{}, err};
     auto [holders, err] = this->control.retrieve(authorities.keys, this->canceler);
-    // The stream still works, so the writer goes on.
+    // The stream still works, so the writer goes on, and the holders stay unknown.
     if (err) LOG(WARNING) << "failed to read who holds control: " << err;
     return {std::move(holders), x::errors::NIL};
 }

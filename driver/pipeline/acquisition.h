@@ -139,8 +139,8 @@ public:
 
     /// @brief sets authorities as set_authority does, and returns once the Core applied
     /// them.
-    /// @returns the holder of each channel of authorities after that, or none when the
-    /// Core did not give them. The error is that of set_authority.
+    /// @returns the holder of each channel of authorities after that. A channel is
+    /// absent when its holder is not known. The error is that of set_authority.
     [[nodiscard]] virtual std::
         pair<std::vector<x::control::State<synnax::channel::Key>>, x::errors::Error>
         confirm_authority(const Authorities &authorities) {

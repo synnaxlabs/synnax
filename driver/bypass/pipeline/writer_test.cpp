@@ -1907,7 +1907,8 @@ namespace {
 class DecidingFactory final : public ::driver::pipeline::WriterFactory {
     std::mutex mu;
     std::condition_variable cv;
-    std::optional<x::control::Subject> holder;
+    x::control::Subject holder;
+    bool decided = false;
     bool ended = false;
 
     class Writer final : public ::driver::pipeline::Writer {
@@ -1928,10 +1929,10 @@ class DecidingFactory final : public ::driver::pipeline::WriterFactory {
             this->factory.asked.push_back(authorities);
             std::unique_lock lock(this->factory.mu);
             this->factory.cv.wait(lock, [this] {
-                return this->factory.holder.has_value() || this->factory.ended;
+                return this->factory.decided || this->factory.ended;
             });
             if (this->factory.ended) return {{}, freighter::UNREACHABLE};
-            return {{held(*this->factory.holder, 255)}, x::errors::NIL};
+            return {{held(this->factory.holder, 255)}, x::errors::NIL};
         }
 
         void cancel() override { this->factory.end(); }
@@ -1949,6 +1950,7 @@ public:
         {
             std::lock_guard lock(this->mu);
             this->holder = subject;
+            this->decided = true;
         }
         this->cv.notify_all();
     }

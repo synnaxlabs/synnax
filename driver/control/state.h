@@ -605,12 +605,14 @@ class States {
     /// mu.
     [[nodiscard]] bool
     beside_locked(const State &holder, const x::control::Subject &subject) const {
-        if (!this->decided_by_core(subject.key)) return false;
-        const auto &g = this->gates.at(subject.key);
-        const auto own = g.authorities.find(holder.resource);
-        return own != g.authorities.end() &&
+        if (!this->connected) return false;
+        const auto g = this->gates.find(subject.key);
+        if (g == this->gates.end()) return false;
+        const auto shared = this->on_core.find(g->second.writer);
+        const auto own = g->second.authorities.find(holder.resource);
+        return shared != this->on_core.end() && own != g->second.authorities.end() &&
                writes_beside(
-                   this->on_core.at(g.writer).contains(holder.resource),
+                   shared->second.contains(holder.resource),
                    holder.authority,
                    own->second
                );
@@ -1105,8 +1107,9 @@ public:
     }
 
     /// @brief ends the wait of the tie with id by the decision of the Core: publishes
-    /// the held frames of each channel that subject holds, in order, and drops the
-    /// others. Does nothing for a channel whose wait ended.
+    /// the held frames of each channel that subject holds, in order, and drops those of
+    /// each channel that another writer holds. A channel with no holder goes on
+    /// waiting. Does nothing for a channel whose wait ended.
     /// @param holders the holders that the Core gave after it applied the raise.
     void settle(
         const x::control::Subject &subject,
@@ -1126,12 +1129,12 @@ public:
                     if (wait.id != id) continue;
                     const auto holder = std::ranges::find_if(
                         holders,
-                        [&subject, channel](const State &state) {
-                            return state.resource == channel &&
-                                   filed(state).subject.key == subject.key;
+                        [channel](const State &state) {
+                            return state.resource == channel;
                         }
                     );
-                    if (holder == holders.end()) {
+                    if (holder == holders.end()) continue;
+                    if (filed(*holder).subject.key != subject.key) {
                         lost.insert(channel);
                         continue;
                     }

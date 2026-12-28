@@ -1554,6 +1554,18 @@ TEST(StatesTest, DropsTheHeldFramesOfALostTie) {
     ASSERT_TRUE(r.states.is_authorized(1, OPERATOR));
 }
 
+/// @brief it should keep waiting when the Core does not say who holds the channel, so a
+/// transfer can still decide.
+TEST(StatesTest, AnUnknownHolderLeavesATieOpen) {
+    TieRig r;
+    const auto tied = r.raise();
+    r.write(1);
+    r.states.settle(ARC, tied.id, {});
+    ASSERT_TRUE(r.published.empty());
+    acquire(r.states, ARC, 255);
+    ASSERT_EQ(r.published, std::vector<double>{1});
+}
+
 /// @brief it should publish a channel with no tie at once, also from a frame that
 /// holds a tied one.
 TEST(StatesTest, AnUntiedChannelDoesNotWait) {

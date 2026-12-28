@@ -12118,4 +12118,98 @@ TEST_F(ForwarderSpoolTest, SplitsARefusedFrameByTimeGroup) {
     ASSERT_TRUE(this->spool->segments().empty());
 }
 
+namespace {
+/// @brief a Core that gives channel 1 to a writer named "holder" after each authority
+/// change that it confirms, or fails the change once lost.
+class ConfirmingFactory final : public ::driver::pipeline::WriterFactory {
+    class Writer final : public ::driver::pipeline::Writer {
+        ConfirmingFactory &factory;
+
+    public:
+        explicit Writer(ConfirmingFactory &factory): factory(factory) {}
+
+        x::errors::Error write(const x::telem::Frame &) override {
+            this->factory.ops.push_back("write");
+            return x::errors::NIL;
+        }
+
+        std::
+            pair<std::vector<x::control::State<synnax::channel::Key>>, x::errors::Error>
+            confirm_authority(const ::driver::pipeline::Authorities &) override {
+            this->factory.ops.push_back("confirm");
+            if (this->factory.lost) return {{}, freighter::UNREACHABLE};
+            return {
+                {{.subject = {.name = "holder"}, .resource = 1, .authority = 200}},
+                x::errors::NIL
+            };
+        }
+
+        x::errors::Error close() override { return x::errors::NIL; }
+    };
+
+public:
+    const bool lost;
+    /// @brief the calls to the writer and on_holders, in order.
+    x::sync::List<std::string> ops;
+
+    explicit ConfirmingFactory(const bool lost): lost(lost) {}
+
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        return {std::make_unique<Writer>(*this), x::errors::NIL};
+    }
+
+    /// @returns a copy of ops.
+    [[nodiscard]] std::vector<std::string> calls() const {
+        const auto all = this->ops.snapshot();
+        return {all.begin(), all.end()};
+    }
+
+    /// @brief records the names of the holders in ops.
+    [[nodiscard]] OnHolders record() {
+        return [this](const auto &holders) {
+            for (const auto &state: holders)
+                this->ops.push_back(state.subject.name);
+        };
+    }
+};
+}
+
+/// @brief it should pass the holders on once the Core confirms an authority change, in
+/// order with the frames around it.
+TEST(ForwarderTest, GivesTheHoldersAfterAConfirmedAuthorityChange) {
+    const auto server = std::make_shared<ConfirmingFactory>(false);
+    Forwarder forwarder(server, {.channels = {1}});
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_NIL(forwarder.set_authority(
+        {.keys = {1}, .authorities = {200}},
+        nullptr,
+        server->record()
+    ));
+    ASSERT_NIL(forwarder.write(frame(1)));
+    ASSERT_NIL(forwarder.close());
+    const std::vector<std::string> want{"write", "confirm", "holder", "write"};
+    ASSERT_EQ(server->calls(), want);
+}
+
+/// @brief it should give no holders when the Core is lost before it confirms.
+TEST(ForwarderTest, GivesNoHoldersWhenTheCoreIsLost) {
+    const auto server = std::make_shared<ConfirmingFactory>(true);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.breaker = {.base_interval = x::telem::HOUR}}
+    );
+    ASSERT_NIL(forwarder.set_authority(
+        {.keys = {1}, .authorities = {200}},
+        nullptr,
+        server->record()
+    ));
+    ASSERT_EVENTUALLY_EQ(server->ops.size(), 1);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->calls(), std::vector<std::string>{"confirm"});
+}
 }

@@ -7,7 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <future>
 #include <memory>
+#include <string>
+#include <utility>
 
 #include "gtest/gtest.h"
 
@@ -15,6 +18,7 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/testutil/testutil.h"
 
+#include "core/pkg/transport/grpc/control/control.pb.h"
 #include "driver/pipeline/acquisition.h"
 
 namespace driver::pipeline {
@@ -80,5 +84,51 @@ TEST(SynnaxWriter, ConfirmAuthorityGivesTheHolderOfATie) {
     EXPECT_EQ(holder(*second, 200), "first");
     ASSERT_NIL(second->close());
     ASSERT_NIL(first->close());
+}
+
+namespace {
+/// @brief blocks each read of the control state until its canceler ends it.
+class BlockedControl final : public synnax::control::RetrieveClient {
+public:
+    std::promise<void> reading;
+
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<grpc::control::RetrieveResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::control::RetrieveRequest &,
+        const freighter::SendOptions &opts
+    ) override {
+        std::promise<void> cancelled;
+        const auto hold = opts.canceler->hold([&cancelled] { cancelled.set_value(); });
+        this->reading.set_value();
+        if (hold.has_value()) cancelled.get_future().wait();
+        return {{}, x::errors::CANCELLED};
+    }
+};
+}
+
+/// @brief it should end a read of the holders at a cancel, and return no holder and no
+/// error when the read fails.
+TEST(SynnaxWriter, CancelEndsAReadOfTheHolders) {
+    const auto client = new_test_client();
+    const auto data = create_stored_channel(client);
+    synnax::framer::WriterConfig cfg;
+    cfg.channels = {data.key};
+    cfg.time_groups = {{data.key}};
+    cfg.authorities = {100};
+    cfg.subject = {.name = "writer"};
+    const auto control = std::make_shared<BlockedControl>();
+    SynnaxWriter writer(
+        ASSERT_NIL_P(client.telem.open_writer(cfg)),
+        synnax::control::Client(control)
+    );
+    auto confirmed = std::async(std::launch::async, [&] {
+        return writer.confirm_authority({.keys = {data.key}, .authorities = {200}});
+    });
+    control->reading.get_future().wait();
+    writer.cancel();
+    const auto holders = ASSERT_NIL_P(confirmed.get());
+    ASSERT_TRUE(holders.empty());
 }
 }

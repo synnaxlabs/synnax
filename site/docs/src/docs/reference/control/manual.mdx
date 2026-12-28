@@ -96,17 +96,16 @@ While the schematic has control of any symbol, the tooltip of its control button
 
 ### Take absolute control
 
-Absolute control is authority 255, the highest. A writer that has it keeps control
-against every writer that opened after it. A writer that opened before it can still take
-control if it raises its authority to 255, as an automation can do in an abort stage. On
-a [virtual channel](/reference/channels#virtual-channels), every writer at 255 can write
-at the same time.
+Absolute control is authority 255, the highest. An automation can also write at 255,
+such as in an abort stage. Then the writer that
+[opened first](/reference/control/authority#how-authority-works) controls a data
+channel. On a [virtual channel](/reference/channels#virtual-channels), both can write.
 
 <Note.Note variant="warning">
-  On a stored channel, the first writer at 255 to open wins. If you take absolute
-  control of a valve before the automation starts, you keep the valve, and an abort of
-  the automation cannot move it. On a valve that an abort must move, click the icon to
-  take control instead. That is at most 254.
+  Do not take absolute control of a valve that an abort must move. If the schematic took
+  control before the automation started, and the command channel is a data channel, the
+  abort cannot move the valve. Click the icon to take control instead. That is at most
+  254.
 </Note.Note>
 
 - To take it, right-click the symbol and select **Take absolute control**. The icon
