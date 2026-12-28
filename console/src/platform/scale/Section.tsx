@@ -14,7 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Channel, Scale } from "@synnaxlabs/pluto";
+import { Channel, Scale, Synnax } from "@synnaxlabs/pluto";
 import { type closedBounds, deep, strings } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useState } from "react";
 
@@ -129,6 +129,8 @@ export const Section = ({
   scales,
   onScaled,
 }: SectionProps): ReactElement => {
+  const client = Synnax.use();
+  const taskKey = Task.useKey();
   const { set, remove } = Form.useContext();
   const picked = Form.useFieldValue(path, { optional: true }) ?? undefined;
   const isRunning = Task.useIsRunning();
@@ -142,14 +144,19 @@ export const Section = ({
   const [created, setCreated] = useState<scale.Scale>();
   const [discarded, setDiscarded] = useState<scale.Scale>();
   const current = picked == null ? undefined : result.data;
+  // The Core refuses to delete a scale until it holds the edit that drops it.
+  const discard = async (s: scale.Scale): Promise<void> => {
+    if (client == null || taskKey == null) return;
+    await client.tasks.settled(taskKey);
+    setDiscarded(s);
+  };
   const handleChange = (next?: scale.Key): void => {
-    if (created != null && created.key === picked) setDiscarded(created);
-    if (next == null) {
-      remove(path);
-      return;
+    if (next == null) remove(path);
+    else {
+      set(path, next);
+      if (picked == null) onScaled?.();
     }
-    set(path, next);
-    if (picked == null) onScaled?.();
+    if (created != null && created.key === picked) void discard(created);
   };
   const { update: create } = Scale.useCreate({
     afterSuccess: ({ data }) => {
