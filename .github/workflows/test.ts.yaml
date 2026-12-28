@@ -153,11 +153,6 @@ on:
         required: false
         type: boolean
         default: false
-      webkit_files_per_page:
-        description: About how many WebKit spec files one page runs, or 0 for no limit
-        required: false
-        type: number
-        default: 0
       windows: &windows
         description: Whether to test on Windows
         required: false
@@ -175,9 +170,8 @@ on:
         required: false
       TURBO_TOKEN:
         required: false
-  # A dispatch takes at most 25 inputs, so it leaves out webkit_files_per_page and sets no
-  # limit. It cannot reach the artifacts of another run, so it leaves out
-  # native_artifact.
+  # A dispatch takes at most 25 inputs, and it cannot reach the artifacts of another run,
+  # so it leaves out native_artifact.
   workflow_dispatch:
     inputs:
       bench: *bench
@@ -536,16 +530,13 @@ jobs:
 
       # V8 coverage reads only Chromium, so WebKit and Firefox run here. Vitest rejects
       # more shards than files, so neither project takes more shards than it has spec
-      # files. A WebKit page can crash after many files, whatever its size. Each run
-      # starts new pages, so the step makes enough WebKit runs that a page runs at most
-      # about webkit_files_per_page files. Three pages starve the 4 CPUs they share with
-      # the Core and the dev server, so their waits time out, and the step opens two.
-      # Playwright's Firefox handles the requests of all its pages on one thread. With
-      # fewer than 4 CPUs, two pages stall for seconds, so Firefox opens one there. A
-      # Vitest run closes its pages only when it ends, so Firefox gets a run of its own
-      # after the WebKit runs, with no WebKit heap left. Windows on ARM64 runs the x64
-      # builds of the browsers through emulation, and with a Core its two runs take
-      # about 15 and 20 minutes.
+      # files. Three pages starve the 4 CPUs they share with the Core and the dev
+      # server, so their waits time out, and the step opens two. Playwright's Firefox
+      # handles the requests of all its pages on one thread. With fewer than 4 CPUs, two
+      # pages stall for seconds, so Firefox opens one there. A Vitest run closes its
+      # pages only when it ends, so Firefox gets a run of its own after the WebKit run,
+      # with no WebKit heap left. Windows on ARM64 runs the x64 builds of the browsers
+      # through emulation, and with a Core its two runs take about 15 and 20 minutes.
       - name: Test in WebKit and Firefox
         if: inputs.test && inputs.webkit && !matrix.node
         shell: bash
@@ -553,7 +544,6 @@ jobs:
         env:
           DIRECTORY: ${{ inputs.directory }}
           PACKAGE: ${{ inputs.package }}
-          PAGE_FILES: ${{ inputs.webkit_files_per_page }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
           SYNNAX_TEST_CACHE_KEY:
@@ -620,25 +610,16 @@ jobs:
             exit 1
           fi
           status=0
-          runs=1
-          if ((PAGE_FILES > 0)); then
-            per_run=$((SHARDS * webkit_pages * PAGE_FILES))
-            runs=$(((webkit_files + per_run - 1) / per_run))
-          fi
-          total=$((SHARDS * runs < webkit_files ? SHARDS * runs : webkit_files))
-          for ((run = 1; run <= runs; run++)); do
-            index=$(((SHARD - 1) * runs + run))
-            if ((index > total)); then
-              break
-            fi
+          webkit_shards=$((SHARDS < webkit_files ? SHARDS : webkit_files))
+          if ((SHARD <= webkit_shards)); then
             args=()
-            if ((total > 1)); then
-              args=(--shard="$index/$total")
+            if ((webkit_shards > 1)); then
+              args=(--shard="$SHARD/$webkit_shards")
             fi
             pnpm test:"$PACKAGE" --log-order=stream --log-prefix=none -- --run \
               --project '*webkit' --maxWorkers="$webkit_pages" "${args[@]}" \
               "${specs[@]}" || status=1
-          done
+          fi
           firefox_shards=$((SHARDS < firefox_files ? SHARDS : firefox_files))
           if ((SHARD <= firefox_shards)); then
             args=()
@@ -805,7 +786,8 @@ jobs:
             timeout 60 sudo -n coredumpctl info --no-pager \
               &> "$RUNNER_TEMP/diagnostics/core-dumps.txt" || true
             echo "Core dumps:"
-            head -n 120 "$RUNNER_TEMP/diagnostics/core-dumps.txt"
+            grep -vE '^ +Module ' "$RUNNER_TEMP/diagnostics/core-dumps.txt" \
+              | head -n 120 || true
           fi
           if [ -f "$RUNNER_TEMP/diagnostics/webkit-memory.log" ]; then
             tail -n 40 "$RUNNER_TEMP/diagnostics/webkit-memory.log"

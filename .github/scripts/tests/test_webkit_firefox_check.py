@@ -23,7 +23,7 @@ STEP = "Test in WebKit and Firefox"
 # For a test call, it refuses a shard count above their number, as Vitest does, logs the
 # call, its page count, and the files of its shard, marks its browser as running until
 # the memory loop has taken $<BROWSER>_SAMPLES samples, and exits with
-# $<BROWSER>_STATUS, or with 1 for the shard argument $FAILED_SHARD.
+# $<BROWSER>_STATUS.
 PNPM = r"""#!/usr/bin/env -S python3 -I -S
 import math, os, re, sys, time
 from pathlib import Path
@@ -73,8 +73,6 @@ samples = int(os.environ.get(f"{browser}_SAMPLES", "0"))
 while len((state / f"{browser}.samples").read_text(encoding="utf-8")) < samples:
     time.sleep(0.01)
 mark.unlink()
-if os.environ.get("FAILED_SHARD") in shards:
-    sys.exit(1)
 sys.exit(int(os.environ.get(f"{browser}_STATUS", "0")))
 """
 
@@ -166,7 +164,6 @@ class Harness:
             RUNNER_TEMP=str(path),
             DIRECTORY=str(path),
             PACKAGE="client",
-            PAGE_FILES="0",
             SHARD="1",
             SHARDS="1",
             SPECS="",
@@ -245,45 +242,6 @@ def test_runs_webkit_once_a_shard_in_no_more_shards_than_files(
     assert sorted(harness.ran()) == sorted(listed)
 
 
-def test_splits_webkit_by_the_files_of_a_page(tmp_path: Path) -> None:
-    """Should start enough WebKit runs on each shard that a page runs about as many
-    files as the limit, and run each file once"""
-    harness = Harness(tmp_path)
-    listed = files("webkit", 90)
-    for shard in (1, 2):
-        result = harness.run(listed, SHARDS="2", SHARD=str(shard), PAGE_FILES="20")
-        assert result.returncode == 0, result.stdout + result.stderr
-    assert harness.calls() == [
-        "WEBKIT --shard=1/4",
-        "WEBKIT --shard=2/4",
-        "WEBKIT --shard=3/4",
-        "WEBKIT --shard=4/4",
-    ]
-    assert sorted(harness.ran()) == sorted(listed)
-
-
-def test_splits_webkit_into_no_more_runs_than_files(tmp_path: Path) -> None:
-    """Should make no WebKit run without a file, and fail when one run fails, even when
-    the next run then passes"""
-    harness = Harness(tmp_path)
-    listed = files("webkit", 3)
-    for shard, status in ((1, 1), (2, 0)):
-        result = harness.run(
-            listed,
-            SHARDS="2",
-            SHARD=str(shard),
-            CPUS="2",
-            PAGE_FILES="1",
-            FAILED_SHARD="--shard=1/3",
-        )
-        assert result.returncode == status, result.stdout + result.stderr
-    assert harness.calls() == [
-        "WEBKIT --shard=1/3",
-        "WEBKIT --shard=2/3",
-        "WEBKIT --shard=3/3",
-    ]
-
-
 def test_runs_each_project_name_form(tmp_path: Path) -> None:
     """Should run the files of each WebKit and Firefox project name form that Vitest
     prints"""
@@ -335,13 +293,11 @@ def test_warns_when_webkit_lives_while_firefox_runs(
     assert warned == linger
 
 
-@pytest.mark.parametrize("page_files", ["0", ""])
-def test_runs_webkit_in_one_run_then_firefox(tmp_path: Path, page_files: str) -> None:
-    """Should run 191 WebKit files in one run, then Firefox once, with a limit of 0 or
-    with none, as on a dispatch"""
+def test_runs_webkit_in_one_run_then_firefox(tmp_path: Path) -> None:
+    """Should run 191 WebKit files in one run, then Firefox once"""
     harness = Harness(tmp_path)
     listed = files("webkit (webkit)", 191) + files("firefox (firefox)", 191)
-    result = harness.run(listed, PAGE_FILES=page_files)
+    result = harness.run(listed)
     assert result.returncode == 0, result.stdout + result.stderr
     assert harness.calls() == ["WEBKIT", "FIREFOX"]
     assert sorted(harness.ran()) == sorted(listed)
