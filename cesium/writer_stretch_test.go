@@ -265,9 +265,9 @@ var _ = Describe("Writer stretches", func() {
 		keys []cesium.ChannelKey
 		// width is the least length of a sample of text.
 		width int
-		// live holds the alignment that Write returned for each stamp
-		// that a writer stored.
-		live map[telem.TimeStamp]telem.Alignment
+		// returned holds the alignment that Write returned for each stamp that a writer
+		// stored.
+		returned map[telem.TimeStamp]telem.Alignment
 	)
 	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
 	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
@@ -289,7 +289,7 @@ var _ = Describe("Writer stretches", func() {
 		open(ctx, opts...)
 	}
 	BeforeEach(func(ctx SpecContext) {
-		fs, live = xfs.NewMem(), make(map[telem.TimeStamp]telem.Alignment)
+		fs, returned = xfs.NewMem(), make(map[telem.TimeStamp]telem.Alignment)
 		open(ctx)
 		idx, data, text = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
 		narrow, wide = GenerateChannelKey(), GenerateChannelKey()
@@ -303,16 +303,13 @@ var _ = Describe("Writer stretches", func() {
 		}
 	})
 	second := func(n telem.TimeStamp) telem.TimeStamp { return n * telem.SecondTS }
-	// frameOf holds a sample of each of of at each of stamps.
-	frameOf := func(of []cesium.ChannelKey, stamps ...telem.TimeStamp) cesium.Frame {
-		series := make([]telem.Series, len(of))
-		for i, k := range of {
+	// frame holds a sample of each of keys at each of stamps.
+	frame := func(stamps ...telem.TimeStamp) cesium.Frame {
+		series := make([]telem.Series, len(keys))
+		for i, k := range keys {
 			series[i] = stampedSeries(types[k], width, stamps)
 		}
-		return telem.MultiFrame(of, series)
-	}
-	frame := func(stamps ...telem.TimeStamp) cesium.Frame {
-		return frameOf(keys, stamps...)
+		return telem.MultiFrame(keys, series)
 	}
 	// alignmentsOf returns the alignment of each stamp of the clock in fr, and checks
 	// that each data sample has the alignment of its stamp.
@@ -337,15 +334,28 @@ var _ = Describe("Writer stretches", func() {
 		GinkgoHelper()
 		return alignmentsOf(MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys...)))
 	}
+	// storedStamps returns the stamp that each stored sample of key holds, in order.
+	storedStamps := func(ctx context.Context, key cesium.ChannelKey) []telem.TimeStamp {
+		GinkgoHelper()
+		var stamps []telem.TimeStamp
+		for _, s := range MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).RawSeries() {
+			stamps = append(stamps, sampleStamps(s)...)
+		}
+		return stamps
+	}
 	write := func(ctx context.Context, w *cesium.Writer, stamps ...telem.TimeStamp) {
 		GinkgoHelper()
 		fr, _ := MustSucceed2(w.Write(ctx, frame(stamps...), nil))
-		maps.Copy(live, alignmentsOf(fr))
+		for _, k := range keys {
+			Expect(fr.Get(k).Len()).
+				To(Equal(int64(len(stamps))), "samples of %s", types[k])
+		}
+		maps.Copy(returned, alignmentsOf(fr))
 	}
-	// lose drops the live alignments of stamps, which their writer never stored.
+	// lose drops stamps, which their writer never stored, from returned.
 	lose := func(stamps ...telem.TimeStamp) {
 		for _, stamp := range stamps {
-			delete(live, stamp)
+			delete(returned, stamp)
 		}
 	}
 	commit := func(ctx context.Context, w *cesium.Writer, stamps ...telem.TimeStamp) {
@@ -366,10 +376,8 @@ var _ = Describe("Writer stretches", func() {
 			reopen(ctx)
 		}
 		start := s.start
-		for i := 0; start == 0; i++ {
-			if len(s.writes[i]) > 0 {
-				start = s.writes[i][0]
-			}
+		if start == 0 {
+			start = slices.Concat(s.writes...)[0]
 		}
 		w := writer(ctx, cesium.WriterConfig{
 			Start:    start,
@@ -421,8 +429,12 @@ var _ = Describe("Writer stretches", func() {
 			}
 		}
 		Expect(of).To(Equal(expected))
+		for _, k := range keys {
+			Expect(storedStamps(ctx, k)).
+				To(Equal(slices.Sorted(maps.Keys(expected))), "samples of %s", types[k])
+		}
 		Expect(numbers).To(HaveLen(len(want)), "a number for each stretch")
-		Expect(live).To(Equal(of), "the alignments that Write returned")
+		Expect(returned).To(Equal(of), "the alignments that Write returned")
 	}
 	// expectNew expects the stamp at to start a stretch with a new number after the
 	// stretch of the stamp before.
@@ -491,8 +503,8 @@ var _ = Describe("Writer stretches", func() {
 			stampLists{{100, 110}, {1000, 1010}, {1020, 1030}}),
 	)
 
-	DescribeTable("Should go on with the stretch of the clock by how a session before "+
-		"wrote, started, and ended",
+	DescribeTable("Should go on with the stretch of the clock or take a new number by "+
+		"how each session writes, starts, and ends",
 		func(ctx SpecContext, sessions []clockSession, want stampLists) {
 			for _, s := range sessions {
 				play(ctx, s)
@@ -500,7 +512,8 @@ var _ = Describe("Writer stretches", func() {
 			expectStretches(ctx, want...)
 		},
 		Entry("with the smallest step of an earlier write", []clockSession{
-			{writes: stampLists{{100, 110}, {130, 150}}}, {writes: stampLists{{160}}},
+			{writes: stampLists{{100, 110}, {130, 150}}},
+			{writes: stampLists{{160}}},
 		}, stampLists{{100, 110, 130, 150, 160}}),
 		Entry("not at the step between two writes, when the second has a smaller one",
 			[]clockSession{
@@ -564,7 +577,8 @@ var _ = Describe("Writer stretches", func() {
 		}, stampLists{{100, 110, 120}, {1000}, {1880}}),
 		Entry("not in a session that ends its stretch before its first write",
 			[]clockSession{
-				{writes: stampLists{{100, 110}}}, {writes: stampLists{nil, {120}}},
+				{writes: stampLists{{100, 110}}},
+				{writes: stampLists{nil, {120}}},
 			}, stampLists{{100, 110}, {120}}),
 		Entry("after an unstored writer ends its stretch", []clockSession{
 			{writes: stampLists{{100, 110, 120}}},
@@ -577,10 +591,8 @@ var _ = Describe("Writer stretches", func() {
 		func(ctx SpecContext, commit bool) {
 			var faults syncFaults
 			if !commit {
-				stop()
-				Expect(db.Close(ctx)).To(Succeed())
 				fs = syncFaultFS{FS: fs, faults: &faults}
-				open(ctx)
+				reopen(ctx)
 			}
 			session(ctx, 8, 9)
 			w := bounded(ctx, 10)
@@ -624,11 +636,9 @@ var _ = Describe("Writer stretches", func() {
 				MustSucceed2(next.Commit(ctx, nil))
 			}
 			missed := bounded(ctx, second(12))
-			write(ctx, missed, second(12))
-			MustSucceed2(missed.Commit(ctx, nil))
+			commit(ctx, missed, second(12))
 			Expect(missed.Close(ctx)).To(Succeed())
-			write(ctx, next, second(14))
-			MustSucceed2(next.Commit(ctx, nil))
+			commit(ctx, next, second(14))
 			Expect(next.Close(ctx)).To(Succeed())
 			expectStretches(ctx, seconds(9, 10, 11), seconds(12), seconds(13, 14))
 		},
@@ -655,15 +665,13 @@ var _ = Describe("Writer stretches", func() {
 			openAt(ctx, second(100))
 			for _, stamps := range live {
 				w := writer(ctx, cesium.WriterConfig{SkipsLate: skipsLate})
-				write(ctx, w, stamps...)
-				MustSucceed2(w.Commit(ctx, nil))
+				commit(ctx, w, stamps...)
 				Expect(w.Close(ctx)).To(Succeed())
 			}
 			// A second segment would start a new stretch on its own.
 			Expect(entryNames(fs, strconv.Itoa(int(idx)))).To(HaveLen(1))
 			w := bounded(ctx, late[0])
-			write(ctx, w, late...)
-			MustSucceed2(w.Commit(ctx, nil))
+			commit(ctx, w, late...)
 			Expect(w.Close(ctx)).To(Succeed())
 			of := storedAlignments(ctx)
 			for _, stamp := range late {
@@ -694,14 +702,11 @@ var _ = Describe("Writer stretches", func() {
 		}
 		first := MustSucceed(db.OpenWriter(ctx, cfg))
 		next := MustSucceed(db.OpenWriter(ctx, cfg))
-		write(ctx, first, second(10), second(40))
-		MustSucceed2(first.Commit(ctx, nil))
+		commit(ctx, first, second(10), second(40))
 		Expect(first.Close(ctx)).To(Succeed())
-		write(ctx, next, second(70))
-		MustSucceed2(next.Commit(ctx, nil))
+		commit(ctx, next, second(70))
 		late := bounded(ctx, second(50))
-		write(ctx, late, second(50), second(60))
-		MustSucceed2(late.Commit(ctx, nil))
+		commit(ctx, late, second(50), second(60))
 		Expect(late.Close(ctx)).To(Succeed())
 		Expect(next.Close(ctx)).To(Succeed())
 		of := storedAlignments(ctx)
@@ -721,15 +726,13 @@ var _ = Describe("Writer stretches", func() {
 					write(ctx, next, second(70))
 				}
 				w := bounded(ctx, stamp)
-				write(ctx, w, stamp)
-				MustSucceed2(w.Commit(ctx, nil))
+				commit(ctx, w, stamp)
 				Expect(w.Close(ctx)).To(Succeed())
 			}
 			if before == len(late) {
 				write(ctx, next, second(70))
 			}
-			write(ctx, next, second(80))
-			MustSucceed2(next.Commit(ctx, nil))
+			commit(ctx, next, second(80))
 			Expect(next.Close(ctx)).To(Succeed())
 			of := storedAlignments(ctx)
 			Expect(of).To(HaveLen(7))
@@ -746,15 +749,12 @@ var _ = Describe("Writer stretches", func() {
 			"the claim of another writer",
 		func(ctx SpecContext) {
 			a := bounded(ctx, second(10))
-			write(ctx, a, second(10), second(11), second(12))
-			MustSucceed2(a.Commit(ctx, nil))
+			commit(ctx, a, second(10), second(11), second(12))
 			Expect(a.Close(ctx)).To(Succeed())
 			between := second(12) + telem.SecondTS/2
 			b, c := bounded(ctx, second(13)), bounded(ctx, between)
-			write(ctx, b, second(13))
-			MustSucceed2(b.Commit(ctx, nil))
-			write(ctx, c, between)
-			MustSucceed2(c.Commit(ctx, nil))
+			commit(ctx, b, second(13))
+			commit(ctx, c, between)
 			Expect(b.Close(ctx)).To(Succeed())
 			Expect(c.Close(ctx)).To(Succeed())
 			expectStretches(
@@ -765,16 +765,12 @@ var _ = Describe("Writer stretches", func() {
 
 	It("Should keep the time between two segments of one stretch after a switch "+
 		"and a reopen", func(ctx SpecContext) {
-		stop()
-		Expect(db.Close(ctx)).To(Succeed())
 		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
-		open(ctx, cesium.WithClock(clock), cesium.WithPartSize(1),
+		reopen(ctx, cesium.WithClock(clock), cesium.WithPartSize(1),
 			cesium.WithFileSizeCap(16))
 		w := bounded(ctx, second(10))
-		write(ctx, w, second(10), second(11), second(12))
-		MustSucceed2(w.Commit(ctx, nil))
-		write(ctx, w, second(14), second(15), second(16))
-		MustSucceed2(w.Commit(ctx, nil))
+		commit(ctx, w, second(10), second(11), second(12))
+		commit(ctx, w, second(14), second(15), second(16))
 		Expect(w.Close(ctx)).To(Succeed())
 		// Both commits sealed their segments. One switch writes the part.
 		Eventually(func() (bool, error) {
@@ -823,11 +819,9 @@ var _ = Describe("Writer stretches", func() {
 		session(ctx, second(10), second(11), second(12))
 		between := second(12) + telem.SecondTS/2
 		w := writer(ctx, cesium.WriterConfig{Start: second(13)})
-		write(ctx, w, second(13))
-		MustSucceed2(w.Commit(ctx, nil))
+		commit(ctx, w, second(13))
 		b := bounded(ctx, between)
-		write(ctx, b, between)
-		MustSucceed2(b.Commit(ctx, nil))
+		commit(ctx, b, between)
 		Expect(b.Close(ctx)).To(Succeed())
 		Expect(w.Close(ctx)).To(Succeed())
 		expectStretches(
@@ -868,6 +862,7 @@ var _ = Describe("Writer stretches", func() {
 		Entry("when the later writer closes first, and a third writer stores a stamp "+
 			"between them", false, true),
 	)
+
 	It("Should take a new number when a file size cap sealed the segment of the "+
 		"clock and not the segment of a data channel", func(ctx SpecContext) {
 		// Three stamps fill 24 bytes of the clock's segment, and three samples of
@@ -881,6 +876,7 @@ var _ = Describe("Writer stretches", func() {
 		reopen(ctx, capped)
 		expectStretches(ctx, seconds(10, 11, 12), seconds(13, 14))
 	})
+
 	// Two stamps fill 16 bytes of the clock's segment, and two samples of wide fill 32
 	// bytes of its segment, so the cap seals only the segment of wide.
 	DescribeTable("Should go on with the stretch of a clock in its open segment, and "+
@@ -891,6 +887,7 @@ var _ = Describe("Writer stretches", func() {
 			reopen(ctx, opts...)
 			session(ctx, seconds(10, 20)...)
 			session(ctx, seconds(34, 44)...)
+			// Once before a reopen, and once after it.
 			for range 2 {
 				Expect(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{wide},
@@ -916,6 +913,7 @@ var _ = Describe("Writer stretches", func() {
 			cesium.WithFileSizeCap(32),
 		),
 	)
+
 	DescribeTable("Should store the sample of a data channel alone between two others "+
 		"when the clock has its stamp, and a file size cap sealed the segment of the "+
 		"first one",
@@ -936,16 +934,7 @@ var _ = Describe("Writer stretches", func() {
 				keys = both
 				session(ctx, second(40))
 			}
-			stored := func() []telem.TimeStamp {
-				GinkgoHelper()
-				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, wide))
-				out := make([]telem.TimeStamp, 0, fr.Len())
-				for _, s := range fr.RawSeries() {
-					out = append(out, sampleStamps(s)...)
-				}
-				return out
-			}
-			Expect(stored()).To(Equal(seconds(10, 20, 40)))
+			Expect(storedStamps(ctx, wide)).To(Equal(seconds(10, 20, 40)))
 			of := storedAlignments(ctx)
 			keys = alone
 			w := bounded(ctx, second(30))
@@ -953,15 +942,16 @@ var _ = Describe("Writer stretches", func() {
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Close(ctx)).To(Succeed())
 			keys = both
-			Expect(stored()).To(Equal(seconds(10, 20, 30, 40)))
+			Expect(storedStamps(ctx, wide)).To(Equal(seconds(10, 20, 30, 40)))
 			Expect(storedAlignments(ctx)).To(Equal(of))
 			reopen(ctx, capped)
-			Expect(stored()).To(Equal(seconds(10, 20, 30, 40)))
+			Expect(storedStamps(ctx, wide)).To(Equal(seconds(10, 20, 30, 40)))
 			Expect(storedAlignments(ctx)).To(Equal(of))
 		},
 		Entry("after a delete of it", true),
 		Entry("after a session of the clock alone", false),
 	)
+
 	DescribeTable("Should report the first commit of a session that goes on with the "+
 		"kept stretch from the stamp after the last stamp of the stretch",
 		func(ctx SpecContext, first int) {
@@ -988,6 +978,7 @@ var _ = Describe("Writer stretches", func() {
 		Entry("one step after", 130),
 		Entry("less than 1.5 steps after", 134),
 	)
+
 	DescribeTable("Should take a new number in the session after one that fails a sync",
 		func(ctx SpecContext, clean stampLists, failed []telem.TimeStamp, syncs bool) {
 			failing := &atomic.Bool{}
@@ -998,7 +989,7 @@ var _ = Describe("Writer stretches", func() {
 			}
 			w := writer(ctx, cesium.WriterConfig{Start: failed[0]})
 			commit(ctx, w, failed...)
-			lost := live[failed[0]].DomainIndex()
+			lost := returned[failed[0]].DomainIndex()
 			lose(failed...)
 			failing.Store(true)
 			if syncs {
@@ -1008,7 +999,7 @@ var _ = Describe("Writer stretches", func() {
 			Expect(w.Close(ctx)).To(MatchError(syscall.EIO))
 			failing.Store(false)
 			session(ctx, seconds(11, 12)...)
-			Expect(live[second(11)].DomainIndex()).ToNot(Equal(lost))
+			Expect(returned[second(11)].DomainIndex()).ToNot(Equal(lost))
 			expectStretches(ctx, append(clean, seconds(11, 12))...)
 		},
 		Entry("at its close", nil, seconds(8, 9, 10), false),
@@ -1016,6 +1007,7 @@ var _ = Describe("Writer stretches", func() {
 			stampLists{seconds(8, 9, 10)}, seconds(50, 51, 52), false),
 		Entry("at a Sync before its close", nil, seconds(8, 9, 10), true),
 	)
+
 	It("Should take a stored number in the session after an unstored one", func(
 		ctx SpecContext,
 	) {
@@ -1028,9 +1020,10 @@ var _ = Describe("Writer stretches", func() {
 			To(BeNumerically(">=", telem.LeadingDomain))
 		session(ctx, seconds(11, 12)...)
 		expectStretches(ctx, seconds(11, 12))
-		Expect(live[second(11)].DomainIndex()).
+		Expect(returned[second(11)].DomainIndex()).
 			To(BeNumerically("<", telem.LeadingDomain))
 	})
+
 	It("Should take no number at a segment roll inside a stretch", func(
 		ctx SpecContext,
 	) {
@@ -1042,6 +1035,7 @@ var _ = Describe("Writer stretches", func() {
 		Expect(segments(fs, text)).To(HaveLen(2))
 		expectStretches(ctx, seconds(1, 2, 3, 4, 5, 6, 7, 8))
 	})
+
 	It("Should keep the stretch of each clock while sessions on other clocks run at "+
 		"once", func(ctx SpecContext) {
 		const clocks = 8
@@ -1089,6 +1083,7 @@ var _ = Describe("Writer stretches", func() {
 		}
 		Expect(numbers).To(HaveLen(2 * clocks))
 	})
+
 	It("Should continue the stretch of each clean session of the crash workload",
 		func(ctx SpecContext) {
 			inner := MustSucceed(newTakeoverEngine(ctx, xfs.NewMem(), crash.Durable))
