@@ -71,7 +71,7 @@ func (r *remote) DeleteTimeRange(
 	keys channel.Keys,
 	tr telem.TimeRange,
 ) error {
-	return other.Framer.NewDeleter().DeleteTimeRange(ctx, keys, tr)
+	return other.Framer.DeleteTimeRange(ctx, keys, tr)
 }
 
 func (r *remote) set(fn func()) {
@@ -312,7 +312,7 @@ var _ = Describe("Engine", func() {
 		ctx SpecContext,
 	) {
 		store(ctx, svcframer.WriterModePersistStream, 10, 11, 12)
-		Expect(here.Framer.NewDeleter().DeleteTimeRange(
+		Expect(here.Framer.DeleteTimeRange(
 			ctx, keys, (11 * telem.SecondTS).Range(20*telem.SecondTS),
 		)).To(Succeed())
 		for _, key := range keys {
@@ -442,7 +442,7 @@ var _ = Describe("Engine", func() {
 		write(w, 10, 11, 12)
 		arrive(ctx, 10, 11, 12)
 		Expect(w.Close()).To(Succeed())
-		Expect(here.Framer.NewDeleter().DeleteTimeRange(
+		Expect(here.Framer.DeleteTimeRange(
 			ctx, keys, (11 * telem.SecondTS).Range(20*telem.SecondTS),
 		)).To(Succeed())
 		arrive(ctx, 10)
@@ -457,7 +457,7 @@ var _ = Describe("Engine", func() {
 		arrive(ctx, 10, 11, 12)
 		stop()
 		cfg.Positions = e.State().Positions
-		Expect(here.Framer.NewDeleter().DeleteTimeRange(
+		Expect(here.Framer.DeleteTimeRange(
 			ctx, keys, (11 * telem.SecondTS).Range(20*telem.SecondTS),
 		)).To(Succeed())
 		Expect(deletes.All()).To(HaveExactElements(

@@ -552,7 +552,7 @@ var _ = Describe("Copy", func() {
 	Describe("Deletes here", func() {
 		remove := func(ctx context.Context, keys channel.Keys) {
 			GinkgoHelper()
-			Expect(here.Framer.NewDeleter().DeleteTimeRange(
+			Expect(here.Framer.DeleteTimeRange(
 				ctx, keys, (2 * telem.SecondTS).Range(3*telem.SecondTS),
 			)).To(Succeed())
 		}
