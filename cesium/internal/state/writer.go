@@ -877,7 +877,8 @@ func (r *refusedRequest) run(s *State) {
 }
 
 // retrySeal logs the Seal of seg, which the state holds, when no writer holds seg and
-// no pointer uses it, unless its key has a live delete intent. It does so once for each
+// no pointer uses it, unless its key has a live delete intent. Such a seg is at its
+// durable length, since a pointer covers each sample past it. It does so once for each
 // segment. The entry may use the delete reserve, since the Seal frees a file.
 func (s *State) retrySeal(seg *segEntry) {
 	if !seg.unused() || seg.sealRetried || s.core.intents.Contains(seg.key) {
