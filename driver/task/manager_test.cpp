@@ -1484,7 +1484,7 @@ TEST_F(TaskManagerTest, EndsARunWhoseStreamAndTaskReadFail) {
     const auto held = std::make_shared<synnax::Synnax>(conn);
     auto piped_rack = rack;
     piped_rack.tasks = ASSERT_NIL_P(held->racks.retrieve(rack.key)).tasks;
-    tasks_pipe.hold();
+    tasks_pipe.stall();
     pipe = std::make_unique<CorePipe>(test_client_config().port);
     conn.port = pipe->port;
     const auto piped = std::make_shared<synnax::Synnax>(conn);
@@ -1503,7 +1503,7 @@ TEST_F(TaskManagerTest, EndsARunWhoseStreamAndTaskReadFail) {
     auto run = serve.get_future();
     thread = std::thread(std::move(serve));
     EVENTUALLY(
-        [&] { return tasks_pipe.held() > 0; },
+        [&] { return tasks_pipe.lost() > 0; },
         [] { return "the task read never started"; }
     );
     pipe->cut();
