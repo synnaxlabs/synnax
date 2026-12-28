@@ -225,8 +225,8 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ru
   }
 
   /**
-   * Deletes cleanup rules, so the Core keeps the data that they would delete. A key
-   * with no rule is not an error.
+   * Deletes cleanup rules. The next nearest rule of each channel then applies, or the
+   * Core keeps the data when there is none. A key with no rule is not an error.
    */
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
     await query.optimisticDelete({

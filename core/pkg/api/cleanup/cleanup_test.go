@@ -292,10 +292,22 @@ var _ = Describe("Delete", func() {
 		r := store(ctx, createFolder(ctx))
 		grant(ctx, access.ActionDelete, u.ResourceID(), r.ResourceID())
 		grant(ctx, access.ActionUpdate, u.ResourceID(), *r.Target)
+		grant(ctx, access.ActionDelete, u.ResourceID(), allSamples)
 		MustSucceed(del(AuthedCtx(ctx, u), apicleanup.DeleteRequest{
 			Keys: []cleanup.Key{r.Key, uuid.New()},
 		}))
 		Expect(rulesOf(ctx, *r.Target)).To(BeEmpty())
+	})
+
+	It("Should refuse a user who cannot delete the samples", func(ctx SpecContext) {
+		u := CreateUser(ctx, db, svc)
+		r := store(ctx, createFolder(ctx))
+		grant(ctx, access.ActionDelete, u.ResourceID(), r.ResourceID())
+		grant(ctx, access.ActionUpdate, u.ResourceID(), *r.Target)
+		Expect(del(AuthedCtx(ctx, u), apicleanup.DeleteRequest{
+			Keys: []cleanup.Key{r.Key},
+		})).Error().To(Denied(u, access.ActionDelete, allSamples))
+		Expect(rulesOf(ctx, *r.Target)).To(Equal([]cleanup.Rule{r}))
 	})
 
 	It("Should refuse a user who cannot delete the rule", func(ctx SpecContext) {

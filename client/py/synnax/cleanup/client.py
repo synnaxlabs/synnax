@@ -359,8 +359,9 @@ class Client:
         self._client.send("/cleanup/rule/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
-        """Deletes one or more cleanup rules, so the Core keeps the data that they would
-        delete. Deleting a rule that does not exist is not an error.
+        """Deletes one or more cleanup rules. The next nearest rule of each channel then
+        applies, or the Core keeps the data when there is none. Deleting a rule that
+        does not exist is not an error.
 
         :param keys: A single rule key or a list of keys to delete.
         """
