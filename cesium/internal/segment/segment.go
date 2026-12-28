@@ -341,25 +341,11 @@ func Resume(rd *Reader, h *Handle, s Committed) (*Writer, error) {
 // resumeStarts counts samples from the last full block that holds a start. In a segment
 // of KeyframeVersion, it also finds the last keyframe.
 func resumeStarts(rd *Reader, h *Handle, s *Committed, at *cursor) error {
-	tail := at.length - at.length%BlockSize
-	var (
-		trailer [maxTrailer]byte
-		base    uint32
-		next    int64
-	)
-	for k := tail/BlockSize - 1; k >= 0; k-- {
-		pos, off, err := s.trailerAt(h, trailer[:], k)
-		if err != nil {
-			return err
-		}
-		if k == tail/BlockSize-1 {
-			at.lastKey = s.lastKey(trailer[:])
-		}
-		if off != noStart {
-			base, next = pos, k*BlockSize+int64(off)
-			break
-		}
+	base, next, err := lastStart(h, s, at)
+	if err != nil {
+		return err
 	}
+	tail := at.length - at.length%BlockSize
 	// head is the bytes at the start of a sample that the walk reads: its length, and
 	// the byte that tells a keyframe.
 	head := int64(lengthSize)
@@ -411,6 +397,31 @@ func resumeStarts(rd *Reader, h *Handle, s *Committed, at *cursor) error {
 	}
 	at.blockPos, at.samples = base+before, base+total
 	return nil
+}
+
+// lastStart returns the offset of the first start in the last full block that holds
+// one, and the count of the samples before it. Both are zero when no full block holds a
+// start. It sets the last keyframe of at to that of the last full block.
+func lastStart(
+	h *Handle,
+	s *Committed,
+	at *cursor,
+) (base uint32, next int64, err error) {
+	var trailer [maxTrailer]byte
+	last := at.length/BlockSize - 1
+	for k := last; k >= 0; k-- {
+		pos, off, err := s.trailerAt(h, trailer[:], k)
+		if err != nil {
+			return 0, 0, err
+		}
+		if k == last {
+			at.lastKey = s.lastKey(trailer[:])
+		}
+		if off != noStart {
+			return pos, k*BlockSize + int64(off), nil
+		}
+	}
+	return 0, 0, nil
 }
 
 // Write appends p to the stream, with the trailer of each block that p fills, and no

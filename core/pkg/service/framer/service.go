@@ -14,7 +14,6 @@ package framer
 
 import (
 	"context"
-	"slices"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -22,7 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	calcruntime "github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
+	live "github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
@@ -152,7 +151,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // services behind a single handle.
 type Service struct {
 	closer      io.MultiCloser
-	calculation *calcruntime.Service
+	calculation *live.Service
 	streamer    *streamer.Service
 	iterator    *iterator.Service
 	writer      *writer.Service
@@ -187,7 +186,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, nil) {
 		return nil, err
 	}
-	if s.calculation, err = calcruntime.OpenService(ctx, calcruntime.ServiceConfig{
+	if s.calculation, err = live.OpenService(live.ServiceConfig{
 		Instrumentation: cfg.Child("calculation"),
 		DB:              cfg.DB,
 		Channel:         cfg.Channel,
@@ -293,8 +292,9 @@ func (s *Service) NewStreamer(
 // that a writer records and stored samples that are newer than them. It also fails as
 // channel.Service.CheckOwedTimes does.
 //
-// It deletes the times between keep one by one, from the newest to the oldest, and
-// stops at the first that fails. The same call again deletes the rest.
+// It deletes the times between keep in as few steps as storage can, from the newest to
+// the oldest. A step deletes all of its times or none, and a step that fails ends the
+// call. The same call again deletes the rest.
 func (s *Service) DeleteTimeRange(
 	ctx context.Context,
 	keys channel.Keys,
@@ -304,12 +304,7 @@ func (s *Service) DeleteTimeRange(
 	if err := s.cfg.Channel.CheckOwedTimes(keys...); err != nil {
 		return err
 	}
-	for _, part := range slices.Backward(deleted(tr, keep)) {
-		if err := s.cfg.Framer.DeleteTimeRange(ctx, keys, part); err != nil {
-			return err
-		}
-	}
-	return nil
+	return s.cfg.Framer.DeleteTimeRange(ctx, keys, deleted(tr, keep)...)
 }
 
 // PreviewDelete returns what a DeleteTimeRange of keys over tr that keeps each of keep

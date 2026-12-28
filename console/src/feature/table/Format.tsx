@@ -32,9 +32,10 @@ export interface SelectionProps {
 export const FillField = ({ cellKeys }: SelectionProps): ReactElement => {
   const rows = Table.useFormats();
   const dispatch = Table.useSingleDispatch();
+  const keys = new Set(cellKeys);
   const values = rows
     .flatMap(({ cells }) => cells)
-    .filter(({ key }) => cellKeys.includes(key))
+    .filter(({ key }) => keys.has(key))
     .map(({ fillColor }) => ({ value: fillColor, fallback: xcolor.TRANSPARENT }));
   return (
     <MultiEdit.ColorField
@@ -200,18 +201,21 @@ const LINE = "cell.borders";
 export const colorRefs = (
   rows: Table.RowFormat[],
   cellKeys: string[],
-): MultiEdit.ColorRef[] => [
-  ...rows
+): MultiEdit.ColorRef[] => {
+  const keys = new Set(cellKeys);
+  const fills = rows
     .flatMap(({ cells }) => cells)
     .flatMap(({ key, fillColor }) =>
-      fillColor == null || !cellKeys.includes(key)
+      fillColor == null || !keys.has(key)
         ? []
         : [{ key, path: FILL, value: fillColor }],
-    ),
-  ...Table.Borders.summarize(rows, cellKeys).lines.flatMap(({ edge, line }) =>
-    line.color == null ? [] : [{ key: edge, path: LINE, value: line.color }],
-  ),
-];
+    );
+  const lines = Table.Borders.summarize(rows, cellKeys).lines.flatMap(
+    ({ edge, line }) =>
+      line.color == null ? [] : [{ key: edge, path: LINE, value: line.color }],
+  );
+  return [...fills, ...lines];
+};
 
 /** @returns the actions that change colors from {@link colorRefs}. Skips the others. */
 export const setColors = (

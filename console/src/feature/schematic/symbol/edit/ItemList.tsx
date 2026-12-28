@@ -8,12 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
-import { Icon } from "@synnaxlabs/lyra/icon";
 import type { Input } from "@synnaxlabs/lyra/input";
-import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Schematic } from "@synnaxlabs/pluto";
@@ -21,8 +18,8 @@ import { type deep, strings } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import type { ReactElement, ReactNode } from "react";
 
-import { Group } from "@/feature/schematic/symbol/edit/Group";
-import { Scroll } from "@/feature/schematic/symbol/edit/Scroll";
+import { RemoveButton } from "@/feature/schematic/symbol/edit/RemoveButton";
+import { SelectGroup } from "@/feature/schematic/symbol/edit/SelectGroup";
 import type { Spec } from "@/feature/schematic/symbol/spec";
 import { Modals } from "@/platform/modals";
 
@@ -107,61 +104,42 @@ export const ItemList = <T extends Item>({
     set(path.data, next);
     Text.edit(nameID(key));
   };
-  const keys = items.map((item) => item.key);
   return (
-    <Group title={title} noun={noun} count={items.length} onAdd={handleAdd}>
-      <Select.Frame
-        value={value}
-        onChange={onChange}
-        data={keys}
-        closeDialogOnSelect={false}
-        cursor="selection"
-      >
-        <Scroll y gap={1}>
-          <List.Items<string>>
-            {({ key, itemKey, ...rest }) => {
-              const item = items.find((i) => i.key === itemKey);
-              if (item == null) return null;
-              return (
-                <Select.Item key={key} itemKey={itemKey} {...rest} justify="between">
-                  <Flex.Box y gap={0}>
-                    <Form.Field
-                      path={name(item.key)}
-                      showLabel={false}
-                      padHelpText={false}
-                    >
-                      {({ onChange: onRename, value: itemName }) => (
-                        <Text.MaybeEditable
-                          id={nameID(item.key)}
-                          level="small"
-                          value={itemName}
-                          onChange={onRename}
-                        />
-                      )}
-                    </Form.Field>
-                    <Text.Text level="small" color={9}>
-                      {detail(item)}
-                    </Text.Text>
-                  </Flex.Box>
-                  <Button.Button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void handleRemove(item);
-                    }}
-                    size="small"
-                    variant="text"
-                    tooltip={removeText(item)}
-                    aria-label={removeText(item)}
-                    reveal
-                  >
-                    <Icon.Close />
-                  </Button.Button>
-                </Select.Item>
-              );
-            }}
-          </List.Items>
-        </Scroll>
-      </Select.Frame>
-    </Group>
+    <SelectGroup
+      title={title}
+      noun={noun}
+      data={items.map((item) => item.key)}
+      value={value}
+      onChange={onChange}
+      onAdd={handleAdd}
+    >
+      {({ key, itemKey, ...rest }) => {
+        const item = items.find((i) => i.key === itemKey);
+        if (item == null) return null;
+        return (
+          <Select.Item key={key} itemKey={itemKey} {...rest} justify="between">
+            <Flex.Box y gap={0}>
+              <Form.Field path={name(item.key)} showLabel={false} padHelpText={false}>
+                {({ onChange: onRename, value: itemName }) => (
+                  <Text.MaybeEditable
+                    id={nameID(item.key)}
+                    level="small"
+                    value={itemName}
+                    onChange={onRename}
+                  />
+                )}
+              </Form.Field>
+              <Text.Text level="small" color={9}>
+                {detail(item)}
+              </Text.Text>
+            </Flex.Box>
+            <RemoveButton
+              label={removeText(item)}
+              onClick={() => void handleRemove(item)}
+            />
+          </Select.Item>
+        );
+      }}
+    </SelectGroup>
   );
 };

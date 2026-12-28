@@ -11,7 +11,7 @@ import { label, PathError, query, ValidationError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Form } from "@synnaxlabs/lyra/form";
 import { Status } from "@synnaxlabs/lyra/status";
-import { color, deep, sleep, TimeSpan } from "@synnaxlabs/x";
+import { color, deep, id, sleep, TimeSpan } from "@synnaxlabs/x";
 import { expectAlways } from "@synnaxlabs/x/testutil";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
@@ -1485,15 +1485,12 @@ describe("useForm", () => {
     // Renders a form whose listener sets the name of a label, then renames the label.
     const renderRenamed = async () => {
       const lbl = await client.labels.create({
-        name: "Initial Name",
+        name: `Initial Name ${id.create()}`,
         color: { type: "fixed", value: color.construct("#000000") },
       });
+      const renamed = `Updated Label Name ${id.create()}`;
 
-      const initialValues = {
-        key: lbl.key.toString(),
-        name: "Initial Name",
-        age: 25,
-      };
+      const initialValues = { key: lbl.key.toString(), name: lbl.name, age: 25 };
 
       const retrieve = async () => initialValues;
       const update = vi.fn();
@@ -1527,24 +1524,24 @@ describe("useForm", () => {
       await act(async () => {
         await client.labels.dispatch(
           lbl.key,
-          label.set({ path: ["name"], value: "Updated Label Name" }),
+          label.set({ path: ["name"], value: renamed }),
         );
       });
-      return result;
+      return { result, renamed };
     };
 
     it("should correctly update the form data when the listener receives changes", async () => {
-      const result = await renderRenamed();
+      const { result, renamed } = await renderRenamed();
       await waitFor(() => {
-        expect(result.current.form.value().name).toEqual("Updated Label Name");
+        expect(result.current.form.value().name).toEqual(renamed);
         expect(result.current.variant).toEqual("success");
       });
     });
 
     it("should not mark form fields as touched when setting them view the listener", async () => {
-      const result = await renderRenamed();
+      const { result, renamed } = await renderRenamed();
       await waitFor(() => {
-        expect(result.current.form.value().name).toEqual("Updated Label Name");
+        expect(result.current.form.value().name).toEqual(renamed);
         expect(result.current.variant).toEqual("success");
         expect(result.current.form.get(path.name).touched).toBe(false);
       });

@@ -34,6 +34,7 @@ DELETE_CHANNEL = "sy_ni_device_delete"
 
 class _CreateRequest(BaseModel):
     devices: list[Device]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -49,20 +50,27 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, devices: Device) -> Device: ...
+    def create(self, devices: Device, *, rename_if_taken: bool = ...) -> Device: ...
 
     @overload
-    def create(self, devices: list[Device]) -> list[Device]: ...
+    def create(
+        self, devices: list[Device], *, rename_if_taken: bool = ...
+    ) -> list[Device]: ...
 
-    def create(self, devices: Device | list[Device]) -> Device | list[Device]:
+    def create(
+        self, devices: Device | list[Device], *, rename_if_taken: bool = False
+    ) -> Device | list[Device]:
         """Creates NI devices.
 
         :param devices: The device to create, or a list of devices.
+        :param rename_if_taken: Whether a device whose name is taken gets the first free
+            number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created device, or the list of created devices.
         """
         res = self._client.send(
             "/ni/device/create",
-            _CreateRequest(devices=normalize(devices)),
+            _CreateRequest(devices=normalize(devices), rename_if_taken=rename_if_taken),
             _CreateResponse,
         )
         return res.devices[0] if isinstance(devices, Device) else res.devices

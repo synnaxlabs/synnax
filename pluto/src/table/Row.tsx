@@ -18,7 +18,7 @@ import { table as aetherTable } from "@/table/aether";
 import type { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
 import { Indicator } from "@/table/indicator";
-import { useCell, useDispatch } from "@/table/queries";
+import { useCell, useSingleDispatch } from "@/table/queries";
 import { Selection } from "@/table/selection";
 
 export interface RowProps extends Pick<
@@ -27,7 +27,6 @@ export interface RowProps extends Pick<
 > {
   index: number;
   size: number;
-  resourceKey: table.Key;
   cells: string[];
   columns: table.Column[];
   editable: boolean;
@@ -52,7 +51,6 @@ export const Row = memo(
     index,
     itemKey,
     size,
-    resourceKey,
     cells,
     columns,
     editable,
@@ -102,7 +100,6 @@ export const Row = memo(
         {cells.map((cellKey, i) => (
           <VariantCell
             key={cellKey}
-            resourceKey={resourceKey}
             row={itemKey}
             column={columns[i].key}
             cellKey={cellKey}
@@ -121,7 +118,6 @@ export const Row = memo(
 Row.displayName = "Row";
 
 interface VariantCellProps {
-  resourceKey: table.Key;
   row: string;
   column: string;
   cellKey: string;
@@ -139,7 +135,6 @@ interface VariantCellProps {
 // selected, so a selection renders only the <td> of the cells that it changes.
 const VariantCell = memo(
   ({
-    resourceKey,
     row,
     column,
     cellKey,
@@ -150,9 +145,9 @@ const VariantCell = memo(
     shiftX,
     shiftY,
   }: VariantCellProps): ReactElement | null => {
-    const cell = useCell({ key: resourceKey, row, cellKey });
+    const cell = useCell({ row, cellKey });
     const selected = Selection.useIsMember(cellKey);
-    const { dispatch } = useDispatch();
+    const dispatch = useSingleDispatch();
     const resolve = Color.useResolve();
     const { path } = Aether.useUnidirectional({
       aetherKey: cellKey,
@@ -166,10 +161,7 @@ const VariantCell = memo(
     const { config, fillColor } = cell;
     const fill = resolve(fillColor);
     const handleChange = (next: table.CellConfig) => {
-      dispatch({
-        key: resourceKey,
-        actions: table.setChanged({ row, key: cellKey, base: config, next }),
-      });
+      dispatch(table.setChanged({ row, key: cellKey, base: config, next }));
     };
     const Spec = Cell.resolveSpec(config.variant);
     return (

@@ -1210,8 +1210,9 @@ var _ = Describe("Imported v13 state overrides", func() {
 		var id resource.ID
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			id, err = write(ctx, tx, imex.ImportOptions{
-				Parent:      proj.ResourceID(),
-				Retrievable: retrievable,
+				Parent:        proj.ResourceID(),
+				RenameIfTaken: true,
+				Retrievable:   retrievable,
 			})
 			return err
 		})).To(Succeed())
@@ -1373,7 +1374,7 @@ var _ = Describe("Imported v13 state overrides", func() {
 		"Should import an old file with the look that the upgrade gives it",
 		func(ctx SpecContext, src v4.Spec, overrides []v4.State, want string) {
 			db := openShipped(ctx)
-			sym := v4.Symbol{Key: uuid.New(), Name: "Valve", Data: src}
+			sym := v4.Symbol{Key: uuid.New(), Name: "Vent valve", Data: src}
 			Expect(gorp.NewCreate[v4.Key, *v4.Symbol]().Entry(&sym).Exec(ctx, db)).
 				To(Succeed())
 			old := panel(sym.Key, overrides)
@@ -1382,6 +1383,9 @@ var _ = Describe("Imported v13 state overrides", func() {
 			svc := openService(ctx, db)
 			upgraded := lookOf(ctx, db, old.Key)
 			imported := lookOf(ctx, db, importFile(ctx, db, svc, old, all))
+			// The upgrade took the names that the import gives, so each name that the
+			// import makes ends in this number.
+			const number = " (1)"
 			outcome := func(l look) string {
 				switch {
 				case l.symbol.Key != sym.Key:
@@ -1393,15 +1397,19 @@ var _ = Describe("Imported v13 state overrides", func() {
 			}
 			Expect(outcome(upgraded)).To(Equal(want))
 			Expect(outcome(imported)).To(Equal(want))
+			if want == "symbol" {
+				Expect(imported.entries).To(Equal(upgraded.entries))
+				return
+			}
 			if want == "copy" {
 				Expect(imported.symbol.Key).ToNot(Equal(upgraded.symbol.Key))
-				Expect(imported.symbol.Name).To(Equal(upgraded.symbol.Name))
+				Expect(imported.symbol.Name).To(Equal(upgraded.symbol.Name + number))
 				Expect(imported.symbol.Group).To(Equal(upgraded.symbol.Group))
 				Expect(drawing(imported.symbol.Data, imported.entries.Entries)).
 					To(Equal(drawing(upgraded.symbol.Data, upgraded.entries.Entries)))
 				return
 			}
-			Expect(imported.entries.Name).To(Equal(upgraded.entries.Name))
+			Expect(imported.entries.Name).To(Equal(upgraded.entries.Name + number))
 			Expect(imported.entries.Entries).To(Equal(upgraded.entries.Entries))
 		},
 		Entry("overrides equal to the symbol", plain, plain.States, "symbol"),

@@ -69,16 +69,15 @@ func openServices(ctx context.Context) services {
 		Calculation: MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:      s.db,
 			Channel: s.channel,
-			Framer:  node.Framer,
 		})),
 	}
 	return s
 }
 
 // openGraph opens a graph on s. It closes at the end of the current Ginkgo scope.
-func (s services) openGraph(ctx context.Context) {
+func (s services) openGraph(ctx context.Context) *graph.Graph {
 	GinkgoHelper()
-	MustOpen(graph.Open(ctx, graph.Config{
+	return MustOpen(graph.Open(ctx, graph.Config{
 		DB:          s.db,
 		Channel:     s.channel,
 		Calculation: s.calcs.Calculation,

@@ -9,8 +9,6 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import type { dimensions, xy } from "@synnaxlabs/x";
-import { useReactFlowStoreApi } from "@xyflow/react";
 import type { ReactElement } from "react";
 
 import type { ElementConfig } from "@/schematic/element";
@@ -24,14 +22,13 @@ import {
   useParentOf,
   useSingleDispatch,
 } from "@/schematic/queries";
+import { useMeasured } from "@/schematic/useMeasured";
 
 // convertible returns whether a box or a group box that is not a container draws the
 // config.
 const convertible = (config: ElementConfig | undefined): boolean =>
   config?.variant === "box" ||
-  (config?.variant === Node.GroupBox.VARIANT &&
-    config.wall == null &&
-    !config.assembly);
+  (Node.GroupBox.isConfig(config) && config.wall == null && !config.assembly);
 
 /**
  * Convert to container, for one box or one group that is not a container, in edit
@@ -45,24 +42,12 @@ export const ContainerItems = (): ReactElement | null => {
   const configs = useAllConfigs();
   const parentOf = useParentOf();
   const dispatch = useSingleDispatch();
-  const { nodesStore } = useReactFlowStoreApi();
+  const { sizeOf, centerOf } = useMeasured();
   if (!editable || locked || (target !== "symbol" && target !== "group")) return null;
   const [unit] = Group.unitsOf(keys, parentOf, edges);
   const config = unit == null ? undefined : configs[unit];
   if (unit == null || !convertible(config)) return null;
   const handleClick = () => {
-    const { nodeLookup } = nodesStore.getState();
-    const sizeOf = (key: string): dimensions.Dimensions | null => {
-      const { width, height } = nodeLookup.get(key)?.measured ?? {};
-      return width == null || height == null ? null : { width, height };
-    };
-    const centerOf = (key: string): xy.XY | null => {
-      const node = nodeLookup.get(key);
-      const size = sizeOf(key);
-      if (node == null || size == null) return null;
-      const { x, y } = node.internals.positionAbsolute;
-      return { x: x + size.width / 2, y: y + size.height / 2 };
-    };
     const size = config?.variant === "box" ? config.dimensions : sizeOf(unit);
     if (size == null) return;
     const actions = Group.convertActions({ nodes, key: unit, size, centerOf });

@@ -670,7 +670,7 @@ describe("Schematic.Node.BUILTINS", () => {
     beforeAll(async () => {
       wrapper = await createAsyncSynnaxWrapper({ client });
       const created = await client.enumerations.create({
-        name: "Built-in looks",
+        name: `Built-in looks ${id.create()}`,
         entries: [
           { key: "off", value: 0, name: "Off", color: { type: "fixed", value: RED } },
           { key: "on", value: 1, name: "On", color: { type: "fixed", value: GREEN } },

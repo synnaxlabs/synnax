@@ -104,13 +104,11 @@ var _ = Describe("Pick read failure checks", func() {
 		ins, observed := ObservedInstrumentation(zapcore.WarnLevel)
 		logs = observed
 		svc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-			DB:              node.DB,
-			Channel:         channels,
-			Framer:          node.Framer,
-			ErrorHandler:    errorHandler,
-			Instrumentation: ins,
+			DB:      node.DB,
+			Channel: channels,
 		}))
-		upgrade = openPickUpgrade(ctx, node.DB, channels, statuses, svc)
+		upgrade = openPickUpgrade(ctx, node, channels, statuses, svc)
+		upgrade.Instrumentation, upgrade.errorHandler = ins, errorHandler
 	})
 
 	start := 10 * telem.SecondTS

@@ -15,6 +15,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
@@ -36,9 +37,10 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name   *gorp.SortedIndex[Key, *Secret, string]
-	rack   *gorp.KeyReference[Key, *Secret, rack.Key]
-	search *gorp.SearchIndex[Key, *Secret]
+	name    *gorp.SortedIndex[Key, *Secret, string]
+	rack    *gorp.KeyReference[Key, *Secret, rack.Key]
+	search  *gorp.SearchIndex[Key, *Secret]
+	sibling *gorp.UniqueIndex[Key, *Secret, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -85,6 +87,30 @@ func newIndexes() indexes {
 				return []string{e.Base().Name}
 			},
 		),
+		sibling: group.NewNameIndex(tableName, siblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the Secret records.
+func siblingOf(e *Secret) (group.Sibling, bool) {
+	s := group.Sibling{Name: e.Base().Name}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *Secret],
+) group.NamedTable[Key, *Secret] {
+	return group.NamedTable[Key, *Secret]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName: func(e *Secret, name string) {
+			base := e.Base()
+			base.Name = name
+			e.SetBase(base)
+		},
 	}
 }
 
@@ -94,6 +120,7 @@ func (i indexes) all() []gorp.Index[Key, *Secret] {
 	return []gorp.Index[Key, *Secret]{
 		i.name,
 		i.search,
+		i.sibling,
 	}
 }
 

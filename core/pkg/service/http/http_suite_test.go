@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -98,6 +99,22 @@ func createChannel(ctx context.Context, dt telem.DataType) channel.Channel {
 	return ch
 }
 
+// createICD creates ic, and frees its name when the spec ends, because the specs share
+// one store.
+func createICD(ctx context.Context, ic *icd.ICD) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return icdtestutil.Create(ctx, tx, icdSvc, ic)
+	})).To(Succeed())
+	DeferCleanup(func(ctx SpecContext) {
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return icdSvc.NewWriter(tx).Apply(ctx, ic.Key, icd.NewSetAction(
+				icd.SetPayload{Path: []string{"name"}, Value: ic.Key.String()},
+			))
+		})).To(Succeed())
+	})
+}
+
 func openRacks(ctx context.Context) *rack.Service {
 	GinkgoHelper()
 	roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
@@ -129,7 +146,7 @@ func createServer(ctx context.Context, svc *http.Service, rk rack.Key, key serve
 	srv := server.Server{
 		Key:     key,
 		Rack:    rk,
-		Name:    "Weather API",
+		Name:    "Weather API " + key.String(),
 		Address: net.Address{Host: "10.0.0.5"},
 	}
 	srv.SetDefaults()

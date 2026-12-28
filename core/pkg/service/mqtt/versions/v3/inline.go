@@ -77,18 +77,8 @@ func ResolveReadConfig(
 		if err != nil {
 			return icd.ICD{}, false, err
 		}
-		cfg.Entries = slices.Insert(
-			cfg.Entries,
-			min(int(e.At), len(cfg.Entries)),
-			ReadEntry{Variant: PlainReadEntry{
-				BaseReadEntry:   e.BaseReadEntry,
-				Topic:           e.Topic,
-				Qos:             e.Qos,
-				RetainedIgnored: e.RetainedIgnored,
-				ICD:             old.Key,
-				Messages:        []icd.ReadMessage{lifted},
-			}},
-		)
+		at := min(int(e.At), len(cfg.Entries))
+		cfg.Entries = slices.Insert(cfg.Entries, at, resolvedEntry(e, old.Key, lifted))
 	}
 	ic, err := icd.MigrateICD(ctx, old)
 	if err != nil {
@@ -99,6 +89,19 @@ func ResolveReadConfig(
 	}
 	cfg.Inline = nil
 	return ic, true, nil
+}
+
+// resolvedEntry returns the entry that reads what e reads from msg, a message of the
+// ICD at key.
+func resolvedEntry(e InlineEntry, key icdv0.Key, msg icd.ReadMessage) ReadEntry {
+	return ReadEntry{Variant: PlainReadEntry{
+		BaseReadEntry:   e.BaseReadEntry,
+		Topic:           e.Topic,
+		Qos:             e.Qos,
+		RetainedIgnored: e.RetainedIgnored,
+		ICD:             key,
+		Messages:        []icd.ReadMessage{msg},
+	}}
 }
 
 func toInline(f ReadField, _ int) icdv0.InlineField {

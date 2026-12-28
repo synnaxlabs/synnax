@@ -97,14 +97,13 @@ const DeletedContent = ({ name: corpse }: Flux.Tombstone): ReactElement => {
   const closeTabs = Panel.useCloseResourceTabs();
   const { restore, Icon: TabIcon } = PlatformPanel.useTab();
   const client = Synnax.use();
-  const project = Session.Project.useSelectSelected();
   const handleError = Status.useErrorHandler();
   const name = corpse ?? "This resource";
   const handleRestore = (): void => {
     handleError(
       async () => {
         if (client == null || restore == null) return;
-        await restore({ client, project, resource });
+        await restore({ client, resource });
       },
       { message: "Failed to restore resource", name: corpse ?? "" },
     );

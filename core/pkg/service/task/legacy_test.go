@@ -24,6 +24,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -603,6 +604,13 @@ func (r fixtureReferences) addIndex(record map[string]any) {
 	}
 }
 
+// shared holds the keys of the shared items that a task file can bring.
+type shared struct {
+	icds         []icd.Key
+	enumerations []enumeration.Key
+	secrets      []secret.Key
+}
+
 var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 	var (
 		db      *gorp.DB
@@ -703,7 +711,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				dev := nidevice.Device{
 					Key:          device.TypedKey(d),
 					Rack:         rackSvc.EmbeddedKey,
-					Name:         d,
+					Name:         uuid.New().String(),
 					ResourceName: d,
 					Model:        "PXI-6255",
 				}
@@ -731,7 +739,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				s := slave.Slave{
 					Key:    device.TypedKey(d),
 					Rack:   rackSvc.EmbeddedKey,
-					Name:   d,
+					Name:   uuid.New().String(),
 					Master: m.Key,
 				}
 				if err := w.Create(ctx, &s); err != nil {
@@ -756,7 +764,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				srv := server.Server{
 					Key:        device.TypedKey(d),
 					Rack:       rackSvc.EmbeddedKey,
-					Name:       d,
+					Name:       uuid.New().String(),
 					Connection: conn,
 				}
 				if err := w.Create(ctx, &srv); err != nil {
@@ -775,7 +783,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				srv := modbusserver.Server{
 					Key:  device.TypedKey(d),
 					Rack: rackSvc.EmbeddedKey,
-					Name: d,
+					Name: uuid.New().String(),
 					Connection: modbusserver.Connection{
 						Variant: modbusserver.TCPConnection{
 							Timeout: telem.Second,
@@ -803,7 +811,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				dev := ljdevice.Device{
 					Key:        device.TypedKey(d),
 					Rack:       rackSvc.EmbeddedKey,
-					Name:       d,
+					Name:       uuid.New().String(),
 					Serial:     serial,
 					Connection: ljdevice.ConnectionUSB,
 					Model:      ljdevice.ModelT7,
@@ -838,7 +846,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				c := cluster.Cluster{
 					Key:     device.TypedKey(d),
 					Rack:    r.Key,
-					Name:    d,
+					Name:    uuid.New().String(),
 					Brokers: []net.Address{{Host: "localhost"}},
 				}
 				c.SetDefaults()
@@ -863,7 +871,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				srv := httpserver.Server{
 					Key:     device.TypedKey(d),
 					Rack:    rackSvc.EmbeddedKey,
-					Name:    d,
+					Name:    uuid.New().String(),
 					Address: net.Address{Host: "localhost"},
 				}
 				srv.SetDefaults()
@@ -942,6 +950,31 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		}
 	})
 
+	// sharedKeys returns the keys of the stored ICDs, enumerations, and secrets.
+	sharedKeys := func(ctx context.Context) shared {
+		GinkgoHelper()
+		var (
+			icds         []icd.ICD
+			enumerations []enumeration.Enumeration
+			secrets      []secret.Secret
+		)
+		Expect(icdSvc.NewRetrieve().Entries(&icds).Exec(ctx, db)).To(Succeed())
+		Expect(enumerationSvc.NewRetrieve().Entries(&enumerations).Exec(ctx, db)).
+			To(Succeed())
+		Expect(secretSvc.NewRetrieve().Entries(&secrets).Exec(ctx, db)).To(Succeed())
+		return shared{
+			icds: lo.Map(icds, func(i icd.ICD, _ int) icd.Key { return i.Key }),
+			enumerations: lo.Map(
+				enumerations,
+				func(e enumeration.Enumeration, _ int) enumeration.Key { return e.Key },
+			),
+			secrets: lo.Map(
+				secrets,
+				func(s secret.Secret, _ int) secret.Key { return s.Base().Key },
+			),
+		}
+	}
+
 	// Each fixture in testdata/legacy is a frozen copy of what a released Console
 	// exported for its task type, with every schema field set to a distinctive
 	// non-default value. A type with more than one released shape carries one fixture
@@ -957,6 +990,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		task.Task,
 	) {
 		GinkgoHelper()
+		had := sharedKeys(ctx)
 		var env imex.Envelope
 		Expect(json.Unmarshal(raw, &env)).To(Succeed())
 		var id resource.ID
@@ -966,9 +1000,31 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			})
 			return err
 		})).To(Succeed())
+		key := uuid.MustParse(id.Key)
+		// Files of several releases hold one name, and the import names the shared
+		// items that it makes after the task.
+		DeferCleanup(func(ctx SpecContext) {
+			made := sharedKeys(ctx)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := svc.NewWriter(tx).Delete(ctx, key, false); err != nil {
+					return err
+				}
+				if err := icdSvc.NewWriter(tx).
+					Delete(ctx, lo.Without(made.icds, had.icds...)...); err != nil {
+					return err
+				}
+				if err := enumerationSvc.NewWriter(tx).Delete(
+					ctx, lo.Without(made.enumerations, had.enumerations...)...,
+				); err != nil {
+					return err
+				}
+				return secretSvc.NewWriter(tx).
+					Delete(ctx, lo.Without(made.secrets, had.secrets...)...)
+			})).To(Succeed())
+		})
 		var imported task.Task
 		Expect(svc.NewRetrieve().
-			Where(task.MatchKeys(uuid.MustParse(id.Key))).
+			Where(task.MatchKeys(key)).
 			Entry(&imported).
 			Exec(ctx, db)).To(Succeed())
 		return env, imported

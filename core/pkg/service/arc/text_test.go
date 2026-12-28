@@ -242,12 +242,12 @@ var _ = Describe("Text holder", func() {
 			t := createText(ctx, "x := 1")
 			got, ok := MustSucceed2(svc.ReadText(ctx, db, t))
 			Expect(ok).To(BeTrue())
-			Expect(got).To(Equal("x := 1"))
+			Expect(got.Source).To(Equal("x := 1"))
 		})
 
 		It("Should hold no text for a graph-mode Arc", func(ctx SpecContext) {
 			got, ok := MustSucceed2(svc.ReadText(ctx, db, createGraph(ctx)))
-			Expect(got).To(BeEmpty())
+			Expect(got).To(BeZero())
 			Expect(ok).To(BeFalse())
 		})
 

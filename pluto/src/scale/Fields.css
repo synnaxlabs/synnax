@@ -1,0 +1,38 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.pluto-scale-fields__number {
+    flex-grow: 0;
+    width: 24rem;
+}
+
+.pluto-scale-fields__slope {
+    width: 32rem;
+}
+
+/* The words between two fields share a width, so the units sit over the points. */
+.pluto-scale-fields__joiner {
+    justify-content: center;
+    width: 2rem;
+}
+
+.pluto-scale-fields__serial {
+    width: 30rem;
+}
+
+/* An empty date keeps the width of a full one, so the line does not move. */
+.pluto-scale-fields__date {
+    min-width: 20rem;
+}
+
+.pluto-scale-fields__table {
+    max-width: 72rem;
+}

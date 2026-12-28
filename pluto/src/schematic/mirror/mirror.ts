@@ -176,10 +176,7 @@ export const actions = ({
   const byKey = new Map(doc.nodes.map((n) => [n.key, n]));
   const parentOf = Group.buildParentOf(doc.nodes);
   const pinned = Group.pinnedOf(doc.nodes, doc.edges);
-  const selected = Group.withMembers(
-    keys.filter((k) => byKey.has(k)),
-    parentOf,
-  );
+  const selected = Group.withMembers(keys, parentOf);
   const free = selected.flatMap((k) => {
     const n = byKey.get(k);
     return n == null || pinned.has(k) ? [] : [n];
@@ -190,8 +187,7 @@ export const actions = ({
       : [],
   );
   if (turns.length === 0) return [];
-  const isBox = (n: schematic.Node): boolean =>
-    n.config.variant === Node.GroupBox.VARIANT;
+  const isBox = (n: schematic.Node): boolean => Node.GroupBox.isConfig(n.config);
   const moved = free.filter((n) => !isBox(n));
   if (moved.length === 1) {
     const [only] = moved;

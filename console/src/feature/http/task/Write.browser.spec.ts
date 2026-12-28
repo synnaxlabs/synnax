@@ -67,7 +67,9 @@ const ZERO_DRAFT: task.New<HTTP.Task.WriteSchemas> = {
 };
 
 const createDraft = async (client: Synnax, config: WriteConfig) =>
-  await client.tasks.create({ ...ZERO_DRAFT, config }, HTTP.Task.WRITE_SCHEMAS);
+  await client.tasks.create({ ...ZERO_DRAFT, config }, HTTP.Task.WRITE_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const retrieveEndpoints = async (key: task.Key) =>
   (await client.tasks.retrieve({ key, schemas: HTTP.Task.WRITE_SCHEMAS })).config
