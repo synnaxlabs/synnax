@@ -800,6 +800,13 @@ describe("Diagram", () => {
       await act(async () => void vi.runAllTimers());
     };
 
+    // The diagram renders again once it opens, some frames after it mounts. Wait for that
+    // before waitForFrames, which does not run in act.
+    const waitForOpened = async (): Promise<void> =>
+      await waitFor(() =>
+        expect(flowRoot().classList).toContain(CSS.BM("diagram", "opened")),
+      );
+
     // A pan moves the view on each animation frame.
     const waitForFrames = async (count: number): Promise<void> => {
       for (let i = 0; i < count; i++) await scheduler.nextFrame();
@@ -916,6 +923,7 @@ describe("Diagram", () => {
     it("should keep the view when the selection stays in it", async () => {
       const { onViewportChange } = await renderDiagram();
       await waitForFit(onViewportChange);
+      await waitForOpened();
       fireEvent.click(node("b"));
       onViewportChange.mockClear();
       await resizeAndSettle({ width: "900px" });
@@ -951,6 +959,7 @@ describe("Diagram", () => {
     it("should keep the view when a selection near the edge stays in it", async () => {
       const { onViewportChange } = await renderDiagram(<PanToEdge />);
       await waitForFit(onViewportChange);
+      await waitForOpened();
       fireEvent.click(screen.getByRole("button", { name: "Pan to edge" }));
       fireEvent.click(node("a"));
       await waitFor(() => expect(node("a").classList).toContain("selected"));
@@ -964,6 +973,7 @@ describe("Diagram", () => {
     it("should fit when editing ends after a resize that interrupts a pan", async () => {
       const { onViewportChange, rerender } = await renderDiagram();
       await waitForFit(onViewportChange);
+      await waitForOpened();
       fireEvent.click(node("b"));
       await resizeAndSettle({ width: "500px" });
       await waitForFrames(3);
@@ -981,6 +991,7 @@ describe("Diagram", () => {
     it("should pan from the view that a person set during a pan", async () => {
       const { onViewportChange } = await renderDiagram(<PanToEdge />);
       await waitForFit(onViewportChange);
+      await waitForOpened();
       fireEvent.click(node("b"));
       await resizeAndSettle({ width: "500px" });
       await waitForFrames(3);
