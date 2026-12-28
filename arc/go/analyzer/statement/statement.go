@@ -613,7 +613,7 @@ func checkValueType[T antlr.ParserRuleContext](
 		return true
 	}
 	var fits bool
-	if isLiteralExpression(ctx.Child(expr)) {
+	if isLiteralExpression(ctx.Child(expr)) || isUntypedSeries(ctx, value) {
 		fits = atypes.LiteralAssignmentCompatible(
 			ctx.Constraints,
 			target,
@@ -639,6 +639,24 @@ func assignable(target, value types.Type) bool {
 func isLiteralExpression(ctx context.Context[parser.IExpressionContext]) bool {
 	primary := parser.GetPrimaryExpression(ctx.AST)
 	return primary != nil && primary.Literal() != nil
+}
+
+// isUntypedSeries reports whether t is a series of untyped numbers, such as the type
+// of `[1] + 1`. The open element of an empty series is not one.
+func isUntypedSeries[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	t types.Type,
+) bool {
+	if t.Kind != types.KindSeries {
+		return false
+	}
+	elem := ctx.Constraints.ApplySubstitutions(*t.Elem)
+	if elem.Kind != types.KindVariable || elem.Constraint == nil {
+		return false
+	}
+	kind := elem.Constraint.Kind
+	return kind == types.KindIntegerConstant || kind == types.KindFloatConstant ||
+		kind == types.KindExactIntegerFloatConstant
 }
 
 // constDefaultValue folds a literal or cast-of-literal initializer into its value,
