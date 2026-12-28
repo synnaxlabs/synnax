@@ -270,7 +270,6 @@ func missingImportQuickFixes(
 			snap.Content,
 			snap.Symbols,
 			path,
-			parser.Config{},
 		)
 		if len(edits) == 0 {
 			continue
