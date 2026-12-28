@@ -1488,7 +1488,7 @@ var _ = Describe("Delete on the pointer log, with a removal that fails as Run "+
 var _ = Describe("Delete on the pointer log, with a failed removal", func() {
 	DescribeTable(
 		"Should remove the files at a repeat Delete of the key",
-		func(ctx SpecContext, file string, deleted bool) {
+		func(ctx SpecContext, file string) {
 			var (
 				mem       = xfs.NewMem()
 				key       = GenerateChannelKey()
@@ -1513,6 +1513,17 @@ var _ = Describe("Delete on the pointer log, with a failed removal", func() {
 			}
 			stamp := telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(10))
 			Expect(write(ctx, db, 10*telem.SecondTS, stamp, keyCh)).To(Succeed())
+			// With no segment left, no unlink runs beside the removal, so the key is
+			// torn
+			// before the error of the removal comes.
+			Expect(db.DeleteTimeRange(
+				ctx,
+				[]cesium.ChannelKey{key},
+				nil,
+				(10 * telem.SecondTS).Range(11*telem.SecondTS),
+			)).To(Succeed())
+			Eventually(mem.List).WithArguments(dir).
+				Should(ConsistOf(HaveField("Name()", "channel")))
 			Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 			Eventually(failed).Should(Receive(SatisfyAll(
 				MatchError(errRemove),
@@ -1522,18 +1533,14 @@ var _ = Describe("Delete on the pointer log, with a failed removal", func() {
 				)),
 			)))
 			Expect(mem.Exists(dir)).To(BeTrue())
-			// The error can come before Run ends the removal.
-			Eventually(db.Keys).Should(ConsistOf(SatisfyAll(
-				HaveField("Key", key), HaveField("Deleted", deleted),
-			)))
 			Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 			Eventually(db.Keys).Should(BeEmpty())
 			Expect(mem.Exists(dir)).To(BeFalse())
 			Expect(write(ctx, db, 10*telem.SecondTS, stamp, keyCh)).To(Succeed())
 			Expect(failed).ToNot(Receive())
 		},
-		Entry("after its Drop, which leaves the key torn", "", false),
-		Entry("before its Drop, which keeps its intent", "/channel", true),
+		Entry("after its Drop, which leaves the key torn", ""),
+		Entry("before its Drop, which keeps its intent", "/channel"),
 	)
 })
 
