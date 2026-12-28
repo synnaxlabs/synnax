@@ -36,6 +36,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
 	ethercatmaster "github.com/synnaxlabs/synnax/pkg/api/ethercat/master"
 	ethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
+	"github.com/synnaxlabs/synnax/pkg/api/git/remote"
+	"github.com/synnaxlabs/synnax/pkg/api/git/unit"
 	"github.com/synnaxlabs/synnax/pkg/api/group"
 	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
@@ -953,6 +955,30 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/ethercat/slave/delete",
 		),
+		// GIT REMOTE
+		GitRemoteCreate: unary[
+			remote.CreateRequest,
+			remote.CreateResponse,
+		](router, "/api/v1/git/remote/create"),
+		GitRemoteRetrieve: unary[
+			remote.RetrieveRequest,
+			remote.RetrieveResponse,
+		](router, "/api/v1/git/remote/retrieve"),
+		GitRemoteDispatch: unary[remote.DispatchRequest, struct{}](
+			router,
+			"/api/v1/git/remote/dispatch",
+		),
+		GitRemoteDelete: unary[remote.DeleteRequest, struct{}](
+			router,
+			"/api/v1/git/remote/delete",
+		),
+
+		// GIT UNIT
+		GitUnitRetrieve: unary[unit.RetrieveRequest, unit.RetrieveResponse](
+			router,
+			"/api/v1/git/unit/retrieve",
+		),
+
 		// SIFT ENVIRONMENT
 		SiftEnvironmentCreate: unary[
 			environment.CreateRequest,

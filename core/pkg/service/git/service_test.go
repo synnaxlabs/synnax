@@ -10,8 +10,11 @@
 package git_test
 
 import (
+	"context"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -30,5 +33,24 @@ var _ = Describe("Service", func() {
 		svc = MustOpen(git.OpenService(ctx, git.ServiceConfig{DB: db, Clock: clock}))
 		Expect(tryHead(ctx, "main")).To(Equal(hash))
 		Expect(files(ctx, hash)).To(Equal(stored))
+	})
+
+	Describe("Observe", func() {
+		It("Should tell which branch moved", func(ctx SpecContext) {
+			var moved []git.Ref
+			DeferCleanup(svc.Observe().OnChange(func(
+				_ context.Context,
+				r gorp.TxReader[string, *git.Ref],
+			) {
+				for c := range r {
+					moved = append(moved, *c.Value)
+				}
+			}))
+			change := git.Change{Files: map[string]string{"synnax.json": "{}\n"}}
+			head := commit(ctx, "main", change)
+			Expect(moved).To(Equal([]git.Ref{{Name: "refs/heads/main", Hash: head}}))
+			commit(ctx, "main", change)
+			Expect(moved).To(HaveLen(1))
+		})
 	})
 })

@@ -823,6 +823,29 @@ describe("Series", () => {
       expect(series.min).toBe(offset);
     });
 
+    it("returns the empty min and max when sampleOffset is a bigint", () => {
+      const series = new Series({
+        data: new Float32Array([]),
+        dataType: DataType.FLOAT32,
+        sampleOffset: 10n,
+      });
+      expect(series.min).toBe(Infinity);
+      expect(series.max).toBe(-Infinity);
+      expect(series.bounds).toEqual({ lower: Infinity, upper: -Infinity });
+    });
+
+    it("keeps a non-finite sample when sampleOffset is a bigint", () => {
+      const series = new Series({
+        data: new Float32Array([NaN, Infinity]),
+        dataType: DataType.FLOAT32,
+        sampleOffset: 10n,
+      });
+      expect(series.at(0)).toBeNaN();
+      expect(series.at(1)).toBe(Infinity);
+      expect(series.min).toBe(Infinity);
+      expect(series.max).toBe(-Infinity);
+    });
+
     it("stringifies as an integer in asString when sampleOffset is a bigint", () => {
       const offset = 1778020940471336960n;
       const series = new Series({
