@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package testutil opens the services that the framer service and its calculations
-// read from.
+// Package testutil opens the framer service and the services that it and its
+// calculations read from.
 package testutil
 
 import (
@@ -20,6 +20,7 @@ import (
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -65,4 +66,17 @@ func OpenServices(ctx context.Context, node testutil.Node) Services {
 		Group:       s.Group,
 	}))
 	return s
+}
+
+// OpenFramer opens a framer service on node that computes calculations with s. It
+// closes when the spec or the container that opens it ends.
+func (s Services) OpenFramer(ctx context.Context, node testutil.Node) *framer.Service {
+	ginkgo.GinkgoHelper()
+	return xtestutil.MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
+		DB:           node.DB,
+		Framer:       node.Framer,
+		Channel:      s.Channel,
+		Calculation:  s.Calculation,
+		ChannelGraph: s.ChannelGraph,
+	}))
 }
