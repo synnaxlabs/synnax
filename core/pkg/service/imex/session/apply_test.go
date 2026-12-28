@@ -1595,6 +1595,21 @@ var _ = Describe("Applier", func() {
 			Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
 		})
 
+		It("Should tell apart entries whose names differ after a #", func(
+			ctx SpecContext,
+		) {
+			first := c.createChannel(ctx, "Pump #1", telem.Float32T, feed, &p.Key, nil)
+			c.createChannel(ctx, "Pump #3", telem.Float32T, feed, &p.Key, nil)
+			unit := applied(ctx, p)
+			edit(unit.Files, file, `"Pump #1"`, `"Pump #2"`)
+			res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
+			Expect(linePaths(res)).To(Equal([]string{entry + "Pump #2"}))
+			Expect(res.Lines[0].Change).To(Equal(impact.UnitChangeRename))
+			Expect(res.Lines[0].From).To(HaveValue(Equal(entry + "Pump #1")))
+			Expect(res.Lines[0].Record).To(HaveValue(Equal(first.ResourceID())))
+			Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
+		})
+
 		It("Should name each channel that cannot take its new name", func(
 			ctx SpecContext,
 		) {
