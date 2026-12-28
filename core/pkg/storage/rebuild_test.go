@@ -184,6 +184,17 @@ var _ = Describe("Rebuild", func() {
 		}),
 	)
 
+	It("Should refuse a folder with an empty restore marker", func(
+		ctx SpecContext,
+	) {
+		Expect(os.MkdirAll(dir, 0o700)).To(Succeed())
+		writeFile(filepath.Join(dir, "RESTORING"), "")
+		Expect(rebuild(ctx, backUpOf(ctx, version))).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("it holds RESTORING")),
+		))
+	})
+
 	DescribeTable("a folder that holds something else",
 		func(ctx SpecContext, name string) {
 			file := filepath.Join(dir, filepath.FromSlash(name))
@@ -304,7 +315,9 @@ var _ = Describe("Rebuild", func() {
 		needed := 2 * uint64(len(backup))
 		Expect(rebuildIn(needed - 1)).Error().To(SatisfyAll(
 			markedBy(storage.ErrDiskFull),
-			MatchError(ContainSubstring("MB of free space, and the disk of "+dir)),
+			MatchError(
+				ContainSubstring("MB of free space, and the disk of the Core has"),
+			),
 		))
 		Expect(entries()).To(BeEmpty())
 		Expect(rebuildIn(needed)).To(BeTrue())

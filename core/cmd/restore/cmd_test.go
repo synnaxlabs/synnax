@@ -172,7 +172,7 @@ var _ = Describe("Restore", func() {
 					To(Succeed())
 				return []string{backup, "--yes", "--secrets-key-file", other}
 			},
-			"old.key.other is not the key of the Core that made this backup",
+			"old.key.other does not open the secrets of this backup",
 		),
 		Entry(
 			"with a file that is not a backup",

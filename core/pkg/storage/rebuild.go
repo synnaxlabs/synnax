@@ -14,7 +14,6 @@ import (
 	"io"
 	"os"
 
-	"github.com/cockroachdb/pebble/v2"
 	"github.com/cockroachdb/pebble/v2/vfs"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/config"
@@ -24,7 +23,6 @@ import (
 	"github.com/synnaxlabs/x/kv/pebblekv"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -38,6 +36,10 @@ const (
 	// rebuiltFile is the file in the data directory that a Rebuild leaves for
 	// setRebuilt.
 	rebuiltFile = "REBUILT"
+	// rebuildMark is what restoreMarkerFile holds for a Rebuild. No backup has this
+	// name. An empty file does not mark a Rebuild: a Core before 0.63.0 did not sync
+	// the file, so a power loss during its Restore can leave it empty.
+	rebuildMark = "rebuild"
 )
 
 // rebuiltKey is the key that the first start after a Rebuild sets in the key-value
@@ -222,17 +224,10 @@ func (b *Backups) checkRebuildRoom(size uint64) error {
 	if err != nil {
 		return err
 	}
-	needed := 2 * size
-	if usage.AvailBytes >= needed {
-		return nil
+	if needed := 2 * size; usage.AvailBytes < needed {
+		return backupRoomError{needed: needed, available: usage.AvailBytes}
 	}
-	const megabyte = uint64(telem.Megabyte)
-	return errors.Mark(errors.Newf(
-		"the backup needs %d MB of free space, and the disk of %s has %d MB",
-		(needed+megabyte-1)/megabyte,
-		b.cfg.Dirname,
-		usage.AvailBytes/megabyte,
-	), ErrDiskFull)
+	return nil
 }
 
 // checkEmpty returns an error unless the data directory is empty. The directories of
@@ -241,7 +236,7 @@ func (b *Backups) checkRebuildRoom(size uint64) error {
 // a whole marker, the directory can hold anything.
 func (b *Backups) checkEmpty(keyFilename string) error {
 	marker, err := xfs.ReadFile(b.fs, restoreMarkerFile)
-	if err == nil && len(marker) == 0 {
+	if err == nil && string(marker) == rebuildMark {
 		return nil
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -319,7 +314,7 @@ func (b *Backups) rebuild(
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	if err = xfs.WriteFile(b.fs, restoreMarkerFile, nil); err != nil {
+	if err = xfs.WriteFile(b.fs, restoreMarkerFile, []byte(rebuildMark)); err != nil {
 		return err
 	}
 	if err = xfs.WriteFile(b.fs, rebuiltFile, nil); err != nil {
@@ -357,20 +352,9 @@ func (b *Backups) setRebuilt(ctx context.Context) error {
 		return err
 	}
 	dir := b.cfg.KVFS.PathJoin(b.cfg.Dirname, kvDir)
-	logger := pebblekv.NewLogger(b.cfg.Child("kv"))
-	db, err := pebble.Open(dir, &pebble.Options{
-		FS:               b.cfg.KVFS,
-		Logger:           logger,
-		ErrorIfNotExists: true,
-	})
-	if err != nil {
-		return errors.Wrapf(err, "failed to open the metadata store in %s", dir)
-	}
-	store := pebblekv.Wrap(db, pebblekv.Config{Logger: logger})
-	if err = errors.Combine(
-		store.Set(ctx, rebuiltKey, []byte{}),
-		store.Close(),
-	); err != nil {
+	if err = changeStore(b.cfg.KVFS, dir, b.cfg.Child("kv"), func(store kv.DB) error {
+		return store.Set(ctx, rebuiltKey, []byte{})
+	}); err != nil {
 		return err
 	}
 	if err = b.fs.Remove(rebuiltFile); err != nil {

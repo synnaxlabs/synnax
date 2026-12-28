@@ -35,7 +35,6 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -280,8 +279,9 @@ func detachedStatus(t Task, shared bool) status.Status[any] {
 
 // DisableAutoStarts makes every task wait for a person to start it, and writes one
 // warning status that names the tasks that did not wait before. It is for a Core that
-// was rebuilt from a backup, whose lost Core can still run. Call it before the Driver
-// configures the tasks, so that none of them starts. It does not validate a config.
+// was rebuilt from a backup, whose lost Core can still run. Call it after
+// SyncConfigs and before the Driver configures the tasks, so that none of them starts.
+// A config that a newer rule refuses does not stop it.
 func (s *Service) DisableAutoStarts(ctx context.Context, tx gorp.Tx) error {
 	var tasks []Task
 	if err := s.NewRetrieve().Entries(&tasks).Exec(ctx, tx); err != nil {
@@ -290,37 +290,20 @@ func (s *Service) DisableAutoStarts(ctx context.Context, tx gorp.Tx) error {
 	w := s.NewWriter(tx)
 	var names []string
 	for _, t := range tasks {
-		// No Driver runs a task of a type that no store has.
-		store, ok := s.cfg.Configs.Store(t.Type)
-		if !ok {
-			continue
+		_, store, err := w.withStore(ctx, t.Key)
+		if err != nil {
+			return err
 		}
 		disabled, err := store.DisableAutoStart(ctx, tx, t.Key)
-		if errors.Is(err, query.ErrNotFound) {
-			continue
-		}
 		if err != nil {
 			return err
 		}
 		if !disabled {
 			continue
 		}
-		if _, err = w.storeHash(ctx, store, &t); err != nil {
+		if err = w.syncConfig(ctx, t.Key); err != nil {
 			return err
 		}
-		stored, err := store.Read(ctx, tx, t.Key)
-		if err != nil {
-			return err
-		}
-		w.dispatcher.Attach(
-			tx,
-			t.Key,
-			NewSetAction(SetPayload{Path: []string{"config"}, Value: stored}),
-			NewSetAction(SetPayload{
-				Path:  []string{"config_hash"},
-				Value: t.ConfigHash,
-			}),
-		)
 		names = append(names, t.Name)
 	}
 	if len(names) == 0 {
@@ -336,12 +319,15 @@ func (s *Service) DisableAutoStarts(ctx context.Context, tx gorp.Tx) error {
 	return w.status.Set(ctx, &report)
 }
 
+// autoStartStatusKey is the key of the status of DisableAutoStarts. The status of a
+// later restore replaces the one that its backup holds.
+const autoStartStatusKey = "task_auto_start"
+
 // rebuiltStatus returns the warning status that lists names, the tasks that
 // DisableAutoStarts changed.
 func rebuiltStatus(names []string) status.Status[any] {
 	return status.Status[any]{
-		// The status of a later restore replaces the one that its backup holds.
-		Key:     "core_rebuilt",
+		Key:     autoStartStatusKey,
 		Variant: status.VariantWarning,
 		Message: "Auto start is off after the restore",
 		Description: "This Core was rebuilt from a backup, so these tasks wait for a " +

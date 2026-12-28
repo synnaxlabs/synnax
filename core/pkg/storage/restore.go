@@ -30,7 +30,7 @@ import (
 
 const (
 	// restoreMarkerFile is the file in the data directory that marks a Restore that did
-	// not finish. It holds the name of the backup, or nothing for a Rebuild.
+	// not finish. It holds the name of the backup, or rebuildMark for a Rebuild.
 	restoreMarkerFile = "RESTORING"
 	// oldStagedDir is where a Restore of a Core before 0.63.0 stages the key-value
 	// store of a backup.
@@ -229,7 +229,7 @@ func (b *Backups) NextUndo() (string, error) {
 // did not finish. With ErrUndone, it returns the newest backup.
 func (b *Backups) nextUndo() (Backup, error) {
 	pending, err := xfs.ReadFile(b.fs, restoreMarkerFile)
-	if err == nil && len(pending) == 0 {
+	if err == nil && string(pending) == rebuildMark {
 		return Backup{}, errRebuilding
 	}
 	if err == nil {
@@ -434,7 +434,7 @@ func (b *Backups) checkRestore() error {
 	if err != nil {
 		return err
 	}
-	if len(name) == 0 {
+	if string(name) == rebuildMark {
 		return errRebuilding
 	}
 	return errors.Mark(errors.Newf(

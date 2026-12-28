@@ -906,6 +906,49 @@ var _ = Describe("Task", Ordered, func() {
 		)
 	})
 
+	Describe("DisableAutoStarts", func() {
+		BeforeEach(openTx)
+		It("Should turn off auto start, store the hash, and name the task", func(
+			ctx SpecContext,
+		) {
+			create := func(name string, start bool) *task.Task {
+				GinkgoHelper()
+				t := &task.Task{
+					Type: testType,
+					Rack: new(testRack.Key),
+					Name: name,
+					Config: msgpack.EncodedJSON{
+						"routing_key": routingKey1,
+						"auto_start":  start,
+					},
+				}
+				Expect(w.Create(ctx, t)).To(Succeed())
+				return t
+			}
+			starts := create("starts_alone", true)
+			create("waits_already", false)
+			Expect(svc.DisableAutoStarts(ctx, tx)).To(Succeed())
+			store := MustBeOK(configs.Store(testType))
+			Expect(store.Read(ctx, tx, starts.Key)).
+				To(HaveKeyWithValue("auto_start", false))
+			var stored task.Task
+			Expect(svc.NewRetrieve().Where(task.MatchKeys(starts.Key)).
+				Entry(&stored).Exec(ctx, tx)).To(Succeed())
+			Expect(stored.ConfigHash).To(SatisfyAll(
+				Not(Equal(starts.ConfigHash)),
+				Equal(MustSucceed(store.Hash(ctx, tx, starts.Key))),
+			))
+			var report status.Status[any]
+			Expect(stat.NewRetrieve[any]().
+				Where(status.MatchKeys[any]("task_auto_start")).
+				Entry(&report).Exec(ctx, tx)).To(Succeed())
+			Expect(report.Description).To(SatisfyAll(
+				ContainSubstring("starts_alone"),
+				Not(ContainSubstring("waits_already")),
+			))
+		})
+	})
+
 	Describe("CreateMany", func() {
 		BeforeEach(openTx)
 		It("Should create multiple tasks", func(ctx SpecContext) {

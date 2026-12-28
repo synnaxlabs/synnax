@@ -196,7 +196,7 @@ func (r restore) run(ctx context.Context) error {
 func (r restore) checkKey(ctx context.Context, store kv.DB) error {
 	return errors.Wrapf(
 		secret.CheckEncryptionKey(ctx, gorp.Wrap(store), r.key),
-		"%s is not the key of the Core that made this backup",
+		"%s does not open the secrets of this backup",
 		r.keyFile,
 	)
 }

@@ -131,6 +131,27 @@ func openReadOnly(
 	return pebblekv.Wrap(db, pebblekv.Config{Logger: logger}), nil
 }
 
+// changeStore opens the metadata store in directory dir of fs, runs change on it, and
+// closes it. The caller holds the lock on the data directory, and has no Layer open.
+func changeStore(
+	fs vfs.FS,
+	dir string,
+	ins alamos.Instrumentation,
+	change func(store kv.DB) error,
+) error {
+	logger := pebblekv.NewLogger(ins)
+	db, err := pebble.Open(dir, &pebble.Options{
+		FS:               fs,
+		Logger:           logger,
+		ErrorIfNotExists: true,
+	})
+	if err != nil {
+		return errors.Wrapf(err, "failed to open the metadata store in %s", dir)
+	}
+	store := pebblekv.Wrap(db, pebblekv.Config{Logger: logger})
+	return errors.Join(change(store), store.Close())
+}
+
 // unlockedFS takes no lock file. A Restore copies each file of the store of a backup,
 // so a lock file that an open made there would replace the one of the live store.
 type unlockedFS struct{ vfs.FS }
