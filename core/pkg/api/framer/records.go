@@ -31,10 +31,10 @@ import (
 // its subject cannot read.
 type recordFilter struct {
 	confluence.AbstractLinear[StreamerResponse, StreamerResponse]
-	subject resource.ID
+	subject access.Subject
 	service *Service
-	// held holds each policy that the subject's role held at a check since the stream
-	// opened.
+	// held holds each policy of the subject's role that the subject could retrieve at a
+	// check since the stream opened.
 	held set.Set[resource.ID]
 	// policies are the policies of the subject's role at the last check.
 	policies []policy.Policy
@@ -44,7 +44,7 @@ type recordFilter struct {
 
 func (s *Service) newRecordFilter(
 	ctx context.Context,
-	subject resource.ID,
+	subject access.Subject,
 	missedRequested bool,
 ) (*recordFilter, error) {
 	r := &recordFilter{
@@ -68,13 +68,13 @@ func (s *recordFilter) Flow(ctx signal.Context, opts ...confluence.Option) {
 
 // filter passes res on. It reads the policies of the subject again for each frame that
 // holds record samples, so a policy change applies from the next such frame. The delete
-// of a policy that the subject's role held at any such check is also sent, because the
-// delete removes what let the subject read it. A frame left with no samples is not
-// sent. When the policies grant other access than at the last check, filter then passes
-// a missed marker to a stream that asked for one, since the stream did not carry the
-// changes to records that the subject could not read. filter also drops each sample
-// whose check is gone because the stream lags, and then passes a missed marker in the
-// same way.
+// of a policy of its role that the subject could retrieve at any such check is also
+// sent, because the delete removes what let the subject read it. A frame left with no
+// samples is not sent. When the policies grant other access than at the last check,
+// filter then passes a missed marker to a stream that asked for one, since the stream
+// did not carry the changes to records that the subject could not read. filter also
+// drops each sample whose check is gone because the stream lags, and then passes a
+// missed marker in the same way.
 func (s *recordFilter) filter(ctx context.Context, res StreamerResponse) error {
 	if !s.carriesRecords(res.Frame) {
 		return signal.SendUnderContext(ctx, s.Out.Inlet(), res)
@@ -146,16 +146,20 @@ func (s *recordFilter) allowed(
 	}); err != nil {
 		return nil, false, err
 	}
-	// The policies come in no fixed order, and SameAccess compares them in order.
-	slices.SortFunc(policies, func(a, b policy.Policy) int {
+	// The policies come in no fixed order, and SameAccess compares them in order. A
+	// scope can split a policy into several with one key, which must keep their order.
+	slices.SortStableFunc(policies, func(a, b policy.Policy) int {
 		return a.Key.Compare(b.Key)
 	})
+	allowed := rbac.Allows(s.subject, policies, access.ActionRetrieve)
 	for _, p := range policies {
-		s.held.Add(p.ResourceID())
+		if id := p.ResourceID(); allowed(id) {
+			s.held.Add(id)
+		}
 	}
 	changed := !rbac.SameAccess(s.policies, policies)
 	s.policies = policies
-	return rbac.Allows(s.subject, policies, access.ActionRetrieve), changed, nil
+	return allowed, changed, nil
 }
 
 func (s *recordFilter) carriesRecords(fr Frame) bool {

@@ -97,8 +97,8 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 // LastName let clients from before the user record dropped them parse the response.
 type User struct {
 	user.User
-	// Username is the login name of the user's password, or empty when the user has
-	// no password.
+	// Username is the login name of the user's password. It is empty when the user has
+	// no password, and in a narrowed session, which reads no credential.
 	Username string `json:"username"`
 	// FirstName is the user's name.
 	FirstName string `json:"first_name"`
@@ -110,6 +110,8 @@ type User struct {
 type CreateRequest struct {
 	// Proof is what the subject presents. Its method selects the authenticator.
 	Proof auth.Proof `json:"proof"`
+	// Scope narrows the session, or is nil for a full session.
+	Scope *auth.Scope `json:"scope,omitempty"`
 	// Cookie asks for the token in a cookie that page scripts cannot read, in place of
 	// the response body. A browser client sets it. Only the HTTP transport honors it.
 	Cookie bool `json:"cookie"`
@@ -132,7 +134,7 @@ func (s *Service) Create(
 	ctx context.Context,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	session, tk, err := s.auth.LogIn(ctx, req.Proof)
+	session, tk, err := s.auth.LogIn(ctx, req.Proof, req.Scope)
 	if err != nil {
 		return CreateResponse{}, err
 	}
@@ -152,7 +154,7 @@ func (s *Service) Respond(
 		Session: session,
 	}
 	var err error
-	if res.User, err = s.userOf(ctx, session.Subject); err != nil {
+	if res.User, err = s.userOf(ctx, session); err != nil {
 		return CreateResponse{}, err
 	}
 	return res, nil
@@ -174,18 +176,18 @@ func (s *Service) Renew(
 	_ struct{},
 ) (RenewResponse, error) {
 	session := apiauth.GetSession(ctx)
-	u, err := s.userOf(ctx, session.Subject)
+	u, err := s.userOf(ctx, session)
 	if err != nil {
 		return RenewResponse{}, err
 	}
 	return RenewResponse{Session: session, User: u}, nil
 }
 
-func (s *Service) userOf(ctx context.Context, subject resource.ID) (*User, error) {
-	if subject.Type != resource.TypeUser {
+func (s *Service) userOf(ctx context.Context, session auth.Session) (*User, error) {
+	if session.Subject.Type != resource.TypeUser {
 		return nil, nil
 	}
-	key, err := uuid.Parse(subject.Key)
+	key, err := uuid.Parse(session.Subject.Key)
 	if err != nil {
 		return nil, err
 	}
@@ -197,11 +199,11 @@ func (s *Service) userOf(ctx context.Context, subject resource.ID) (*User, error
 		if err := s.user.NewRetrieve().
 			Where(user.MatchKeys(key)).
 			Entry(&u.User).
-			Exec(ctx, snap); err != nil {
+			Exec(ctx, snap); err != nil || session.Scope != nil {
 			return err
 		}
 		return errors.Skip(s.password.NewRetrieve().
-			Where(password.MatchSubjects(subject)).
+			Where(password.MatchSubjects(session.Subject)).
 			Entry(&p).
 			Exec(ctx, snap), query.ErrNotFound)
 	}); err != nil {
@@ -236,7 +238,7 @@ func (s *Service) Retrieve(
 ) (RetrieveResponse, error) {
 	subjects := req.Subjects
 	if len(subjects) == 0 {
-		subjects = []resource.ID{apiauth.GetSubject(ctx)}
+		subjects = []resource.ID{apiauth.GetSubject(ctx).ID()}
 	}
 	sessions := make([]auth.Session, 0)
 	if err := s.auth.NewRetrieve().

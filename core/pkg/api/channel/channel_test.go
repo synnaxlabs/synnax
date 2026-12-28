@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -759,7 +760,13 @@ var _ = Describe("Service", func() {
 			subject = CreateUser(ctx, db, layer)
 		})
 		enforce := func(ctx SpecContext, keys ...channel.Key) error {
-			return apichannel.EnforceData(ctx, db, rbacSvc, subject.ResourceID(), keys)
+			return apichannel.EnforceData(
+				ctx,
+				db,
+				rbacSvc,
+				rbactestutil.Subject(subject.ResourceID()),
+				keys,
+			)
 		}
 		data := func() resource.ID {
 			return framer.ResourceIDs(channel.Keys{ch.Key()})[0]
@@ -780,7 +787,11 @@ var _ = Describe("Service", func() {
 		) {
 			grantOn(ctx, subject.ResourceID(), retrieve, channel.ResourceID(ch.Key()))
 			Expect(enforce(ctx, ch.Key())).To(MatchError(
-				access.Denied(subject.ResourceID(), access.ActionRetrieve, data()),
+				access.Denied(
+					rbactestutil.Subject(subject.ResourceID()),
+					access.ActionRetrieve,
+					data(),
+				),
 			))
 		})
 

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/access"
 import "schemas/synnax/resource"
 import "schemas/x/telem"
 
@@ -25,6 +26,39 @@ Method enum {
 
 SessionKey = uuid {
     @doc value "is a unique identifier for a session."
+}
+
+Permission struct {
+    types   resource.Type[] {
+        @doc value "are the types of the records."
+    }
+    actions access.Action[] {
+        @doc value "are what the session may do to each of them."
+    }
+
+    @cpp omit
+    @doc value  "lets a session act on every record of some types."
+    @go marshal
+}
+
+Scope struct {
+    name        string       {
+        @doc value "names who uses the session, for control and for logs."
+    }
+    permissions Permission[] {
+        @doc value """
+            are what the session may do, where the role of its subject allows it too.
+            With none, it may do nothing.
+        """
+    }
+
+    @cpp omit
+    @doc value  """
+        narrows a session to less than its subject may do. A narrowed session is not its
+        subject: it owns none of the subject's records, reads and changes no password,
+        API key, or session, and changes no user, role, or policy.
+    """
+    @go marshal
 }
 
 Session struct {
@@ -64,6 +98,15 @@ Session struct {
         @doc value """
             is the last time a request used the session, to the nearest quarter of the
             idle timeout.
+        """
+    }
+    scope              Scope?          {
+        @cpp omit
+        @doc value """
+            narrows the session. Absent, the session may do all that the role of its
+            subject allows. A Core from before scopes ignores the scope of a login and
+            opens a full session, so a caller that asks for one must refuse a session
+            that comes back without it.
         """
     }
 

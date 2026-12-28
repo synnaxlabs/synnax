@@ -421,7 +421,7 @@ class Synnax(framer.Client):
 
     @_Lazy
     def access(self) -> access_.Client:
-        return access_.Client(self._transport.unary, lambda: self.auth.subject)
+        return access_.Client(self._transport.unary, lambda: self.auth.session)
 
     @_Lazy
     def users(self) -> user.Client:

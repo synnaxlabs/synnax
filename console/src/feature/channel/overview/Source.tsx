@@ -15,7 +15,7 @@ import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Access, Arc, Calculation, Resource, Task } from "@synnaxlabs/pluto";
 import type { ReactElement, ReactNode } from "react";
 
-import type { Source as SourceRecord } from "@/feature/channel/overview/sources";
+import type { Source as SourceRecord } from "@/feature/channel/sources";
 import { Channel } from "@/platform/channel";
 import { Code } from "@/platform/code";
 import { CSS } from "@/platform/css";

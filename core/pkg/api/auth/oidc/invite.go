@@ -168,7 +168,7 @@ func (s *Service) RedeemInvite(
 			return err
 		}
 		ses, token, err = s.auth.NewWriter(tx).
-			Open(ctx, user.ResourceID(i.User), link.Key)
+			Open(ctx, user.ResourceID(i.User), link.Key, nil)
 		return err
 	}); err != nil {
 		return session.CreateResponse{}, err
@@ -243,7 +243,7 @@ func (s *Service) RedeemInviteWithPassword(
 			Exec(ctx, tx); err != nil {
 			return err
 		}
-		ses, token, err = s.auth.NewWriter(tx).Open(ctx, subject, p.Key)
+		ses, token, err = s.auth.NewWriter(tx).Open(ctx, subject, p.Key, nil)
 		return err
 	}); err != nil {
 		return session.CreateResponse{}, err

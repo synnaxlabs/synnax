@@ -119,7 +119,11 @@ func (s *Service) Create(
 	if err := s.auth.Accepts(auth.MethodAPIKey); err != nil {
 		return CreateResponse{}, err
 	}
-	subject := lo.Ternary(req.Subject.IsZero(), apiauth.GetSubject(ctx), req.Subject)
+	subject := lo.Ternary(
+		req.Subject.IsZero(),
+		apiauth.GetSubject(ctx).ID(),
+		req.Subject,
+	)
 	k, token, err := s.apiKey.NewWriter(tx).Create(ctx, subject, req.Name, req.Expiry)
 	if err != nil {
 		return CreateResponse{}, err
@@ -250,7 +254,7 @@ func (s *Service) Retrieve(
 ) (RetrieveResponse, error) {
 	subjects := req.Subjects
 	if len(subjects) == 0 {
-		subjects = []resource.ID{apiauth.GetSubject(ctx)}
+		subjects = []resource.ID{apiauth.GetSubject(ctx).ID()}
 	}
 	var keys []apikey.APIKey
 	if err := s.apiKey.NewRetrieve().

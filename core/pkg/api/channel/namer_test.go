@@ -19,6 +19,7 @@ import (
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -64,7 +65,7 @@ var _ = Describe("Namer", func() {
 	It("Should name a channel that the subject can retrieve", func(ctx SpecContext) {
 		u := newUser(ctx)
 		apitestutil.GrantRetrieve(ctx, db, layer, u, channel.ResourceID(ch.Key()))
-		named := namer.Name(ctx, u.ResourceID(), chErr)
+		named := namer.Name(ctx, rbactestutil.Subject(u.ResourceID()), chErr)
 		Expect(named).To(MatchError(fmt.Sprintf(
 			"write failed: channel %q: disk full",
 			ch.Name,
@@ -78,7 +79,9 @@ var _ = Describe("Namer", func() {
 		u := newUser(ctx)
 		apitestutil.GrantRetrieve(ctx, db, layer, u, channel.ResourceID(ch.Key()))
 		err := distchannel.Error{Key: ch.Key(), Err: errors.New("disk full")}
-		Expect(namer.Name(ctx, u.ResourceID(), err)).To(MatchError(
+		Expect(
+			namer.Name(ctx, rbactestutil.Subject(u.ResourceID()), err),
+		).To(MatchError(
 			fmt.Sprintf("channel %q: disk full", ch.Name),
 		))
 	})
@@ -87,11 +90,15 @@ var _ = Describe("Namer", func() {
 		ctx SpecContext,
 	) {
 		u := newUser(ctx)
-		Expect(namer.Name(ctx, u.ResourceID(), chErr)).To(BeIdenticalTo(chErr))
+		Expect(
+			namer.Name(ctx, rbactestutil.Subject(u.ResourceID()), chErr),
+		).To(BeIdenticalTo(chErr))
 	})
 
 	It("Should log a failed access check and keep the key", func(ctx SpecContext) {
-		Expect(namer.Name(ctx, broken, chErr)).To(BeIdenticalTo(chErr))
+		Expect(
+			namer.Name(ctx, rbactestutil.Subject(broken), chErr),
+		).To(BeIdenticalTo(chErr))
 		Expect(logs.FilterMessage(
 			"failed to check access to the channels of an error",
 		).Len()).To(Equal(1))
@@ -101,12 +108,14 @@ var _ = Describe("Namer", func() {
 		ctx SpecContext,
 	) {
 		err := errors.New("no channel here")
-		Expect(namer.Name(ctx, broken, err)).To(BeIdenticalTo(err))
+		Expect(
+			namer.Name(ctx, rbactestutil.Subject(broken), err),
+		).To(BeIdenticalTo(err))
 		Expect(logs.Len()).To(BeZero())
 	})
 
 	It("Should return nil for a nil error", func(ctx SpecContext) {
-		Expect(namer.Name(ctx, broken, nil)).To(Succeed())
+		Expect(namer.Name(ctx, rbactestutil.Subject(broken), nil)).To(Succeed())
 		Expect(logs.Len()).To(BeZero())
 	})
 })

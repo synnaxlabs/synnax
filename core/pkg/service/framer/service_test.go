@@ -587,7 +587,9 @@ var _ = Describe("Service", func() {
 				write(ctx, ch, 5)
 				tr := (10 * telem.SecondTS).Range(12*telem.SecondTS + 1)
 				Expect(changes).To(ConsistOf(
-					framer.HistoryChange{Key: ch.Key(), TimeRange: tr},
+					framer.HistoryChange{
+						Key: ch.Key(), TimeRange: tr, Kind: framer.HistoryAdded,
+					},
 				))
 			})
 	})

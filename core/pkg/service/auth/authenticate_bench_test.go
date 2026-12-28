@@ -119,7 +119,7 @@ func BenchmarkAuthenticate(b *testing.B) {
 	ctx := b.Context()
 	_, token, err := svc.LogIn(ctx, auth.Proof{Variant: auth.PasswordProof{
 		Credentials: auth.Credentials{Username: "bench", Password: "secret"},
-	}})
+	}}, nil)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func BenchmarkLogIn(b *testing.B) {
 			ctx := b.Context()
 			b.ReportAllocs()
 			for b.Loop() {
-				if _, _, err := svc.LogIn(ctx, bb.proof); err != nil {
+				if _, _, err := svc.LogIn(ctx, bb.proof, nil); err != nil {
 					b.Fatal(err)
 				}
 			}

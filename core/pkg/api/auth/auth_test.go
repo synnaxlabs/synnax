@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
@@ -65,7 +66,7 @@ var _ = Describe("HeldTables", func() {
 		h := MustSucceed(passwordSvc.Hash(creds.Password))
 		passwords := passwordSvc.NewWriter(tx)
 		Expect(passwords.Set(ctx, root.ResourceID(), creds.Username, h)).To(Succeed())
-		MustSucceed2(authSvc.NewWriter(tx).Open(ctx, root.ResourceID(), k.Key))
+		MustSucceed2(authSvc.NewWriter(tx).Open(ctx, root.ResourceID(), k.Key, nil))
 		MustSucceed(oidcSvc.NewWriter(tx).Create(
 			ctx,
 			root.Key,
@@ -172,7 +173,7 @@ var _ = Describe("Middleware", func() {
 	BeforeEach(func(ctx SpecContext) {
 		mw = apiauth.Middleware(authSvc)
 		_, token = MustSucceed2(
-			authSvc.LogIn(ctx, passwordProof(creds.Username, creds.Password)),
+			authSvc.LogIn(ctx, passwordProof(creds.Username, creds.Password), nil),
 		)
 	})
 	withToken := func(ctx context.Context, variant freighter.Variant) freighter.Context {
@@ -199,7 +200,8 @@ var _ = Describe("Middleware", func() {
 				},
 			),
 		))
-		Expect(apiauth.GetSubject(seen)).To(Equal(root.ResourceID()))
+		Expect(apiauth.GetSubject(seen)).
+			To(Equal(rbactestutil.Subject(root.ResourceID())))
 	})
 	It("Should put the session on a unary request", func(ctx SpecContext) {
 		var seen freighter.Context

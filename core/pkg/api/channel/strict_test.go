@@ -20,6 +20,7 @@ import (
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -296,7 +297,7 @@ var _ = Describe("Strict retrieve", func() {
 					AuthedCtx(ctx, v),
 					apichannel.RetrieveRequest{Where: beside(top.Key())},
 				)).Error().To(MatchError(access.Denied(
-					v.ResourceID(),
+					rbactestutil.Subject(v.ResourceID()),
 					access.ActionRetrieve,
 					top.ResourceID(),
 				).Error()))

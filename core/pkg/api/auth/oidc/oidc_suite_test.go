@@ -157,7 +157,7 @@ func newService(svc *auth.Service) *apioidc.Service {
 
 func logIn(ctx context.Context, proof auth.Proof) string {
 	GinkgoHelper()
-	_, token := MustSucceed2(authSvc.LogIn(ctx, proof))
+	_, token := MustSucceed2(authSvc.LogIn(ctx, proof, nil))
 	return token
 }
 

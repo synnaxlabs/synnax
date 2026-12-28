@@ -31,6 +31,7 @@ import (
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/ingest"
@@ -651,9 +652,9 @@ var _ = Describe("Engine", func() {
 				kept := createData(ctx, telem.Float32T)
 				writeAs(ctx, mixed, 1, telem.NewSeriesV("open"))
 				keys := channel.Keys{mixed.Key(), kept.Key()}
-				fills := ingest.NewFills()
+				fills := late.NewFills()
 				fills.Track(keys)
-				fills.Start(at(0), ingest.Fill{
+				fills.Start(at(0), late.Fill{
 					Channel:   mixed.Key(),
 					TimeRange: telem.TimeRange{Start: at(1), End: at(2)},
 				})
