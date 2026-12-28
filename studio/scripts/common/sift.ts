@@ -130,6 +130,9 @@ export const chooseChannels = async (
   for (const name of channels) {
     const check = within.getByRole("checkbox", { name: `Select ${name}`, exact: true });
     await session.waitFor(check);
+    // A line below the visible part of the list is in the page, under the footer.
+    await check.scrollIntoViewIfNeeded();
+    await session.settle(200);
     await session.click(check);
     await session.hold(250);
   }
@@ -137,7 +140,8 @@ export const chooseChannels = async (
 
 /**
  * fillUpload picks the asset and the channels in the open Upload to Sift dialog, then
- * clicks Upload. `search` is text that lists every one of the channels.
+ * clicks Upload and waits until the dialog closes. `search` is text that lists every
+ * one of the channels.
  */
 export const fillUpload = async (
   session: capture.CaptureSession,
@@ -162,4 +166,5 @@ export const fillUpload = async (
   await session.hold(900);
   await session.click(modal.getByRole("button", { name: "Upload", exact: true }));
   session.endZoom();
+  await session.waitForHidden(modal);
 };
