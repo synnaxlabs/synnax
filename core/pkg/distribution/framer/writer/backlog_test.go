@@ -136,6 +136,54 @@ var _ = Describe("Backlog writer", func() {
 		Expect(streamed).To(Equal([]int64{20, 21, 22}))
 	})
 
+	DescribeTable("Should let a persist only writer fill the gaps that a live writer "+
+		"leaves while it stays open",
+		func(ctx SpecContext, autoCommit, skipsLate bool) {
+			cfg := config(10*telem.SecondTS, writer.ModePersistStream)
+			cfg.EnableAutoCommit, cfg.SkipsLate = new(autoCommit), new(skipsLate)
+			live := MustSucceed(svc.Open(context.WithoutCancel(ctx), cfg))
+			goOn := func(seconds ...telem.TimeStamp) {
+				GinkgoHelper()
+				Expect(live.Write(samples(live, seconds...))).To(BeTrue())
+				if !autoCommit {
+					commit(live)
+				}
+			}
+			fill := func(seconds ...telem.TimeStamp) {
+				GinkgoHelper()
+				backlog := MustSucceed(svc.Open(
+					context.WithoutCancel(ctx),
+					config(seconds[0]*telem.SecondTS, writer.ModePersistOnly),
+				))
+				Expect(backlog.Write(samples(backlog, seconds...))).To(BeTrue())
+				commit(backlog)
+				Expect(backlog.Close()).To(Succeed())
+			}
+			goOn(10, 11)
+			goOn(12)
+			goOn(16, 17)
+			fill(13, 14, 15)
+			goOn(18)
+			goOn(23)
+			goOn(24)
+			fill(19, 20)
+			fill(21, 22)
+			goOn(25)
+			Expect(live.Close()).To(Succeed())
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, cesium.ChannelKey(data)))
+			var stored []int64
+			for s := range fr.Series() {
+				stored = append(stored, s.Unmarshal[int64]()...)
+			}
+			Expect(stored).To(Equal([]int64{
+				10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+			}))
+		},
+		Entry("and commits on request", false, false),
+		Entry("and commits each write", true, false),
+		Entry("and skips late samples", true, true),
+	)
+
 	It("Should let a persist only writer of a task write its outage between two live "+
 		"writers of the task with no start", func(ctx SpecContext) {
 		// A writer with no start opens at the time of the clock.
