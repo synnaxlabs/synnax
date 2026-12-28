@@ -201,13 +201,12 @@ var _ = Describe("Service", func() {
 			Expect(svc.Retrieve(key).Waiting).To(BeFalse())
 		})
 
-		It("Should return the last check and its time", func() {
+		It("Should return the last check for 30 seconds", func() {
 			svc.Check(key, check)
-			checked := now
-			now = now.Add(telem.Minute)
-			state := svc.Retrieve(key)
-			Expect(state.Check).To(HaveValue(Equal(check)))
-			Expect(state.Checked).To(HaveValue(Equal(checked)))
+			now = now.Add(30 * telem.Second)
+			Expect(svc.Retrieve(key).Check).To(HaveValue(Equal(check)))
+			now = now.Add(telem.Second)
+			Expect(svc.Retrieve(key).Check).To(BeNil())
 		})
 	})
 })

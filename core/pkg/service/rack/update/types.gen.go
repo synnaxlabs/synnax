@@ -11,11 +11,7 @@
 
 package update
 
-import (
-	"uuid"
-
-	"github.com/synnaxlabs/x/telem"
-)
+import "uuid"
 
 // Failure is why an update of a Driver failed.
 type Failure struct {
@@ -85,10 +81,9 @@ type State struct {
 	Version *string `json:"version,omitzero" msgpack:"version,omitempty"`
 	// Waiting is true just after the Core started, while the Driver may still connect.
 	Waiting bool `json:"waiting" msgpack:"waiting"`
-	// Check is the last check of the Driver. Absent when it sent none.
+	// Check is the last check of the Driver. Absent when it sent none in the last 30
+	// seconds.
 	Check *Check `json:"check,omitzero" msgpack:"check,omitempty"`
-	// Checked is when the Core got that check.
-	Checked *telem.TimeStamp `json:"checked,omitzero" msgpack:"checked,omitempty"`
 	// Requested is the request that the Driver must do, if any.
 	Requested *Request `json:"requested,omitzero" msgpack:"requested,omitempty"`
 	// Ended is the last request that ended, if any.

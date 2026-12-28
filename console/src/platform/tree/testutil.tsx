@@ -595,7 +595,7 @@ export interface RenderTreeContextMenuOptions extends Pick<
 > {
   client: Synnax;
   /** The connection status that the Console reports. Defaults to no connection. */
-  status?: connection.Status;
+  connectionStatus?: connection.Status;
   /** Resources backing the tree state. */
   resources: Tree.Resource[];
   /** The selected ids; defaults to every resource. */
@@ -630,7 +630,7 @@ export const renderTreeContextMenu = async (
   TreeContextMenu: Tree.ContextMenu,
   {
     client,
-    status,
+    connectionStatus,
     resources,
     selected,
     rootID,
@@ -660,7 +660,7 @@ export const renderTreeContextMenu = async (
   const { wrapper } = await createConsoleWrapper({
     client,
     store: resolvedStore,
-    connectionStatus: status,
+    connectionStatus,
   });
   await renderSuspended(
     <Tree.Provider items={items}>

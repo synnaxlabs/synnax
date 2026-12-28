@@ -11,7 +11,6 @@ import { channel, resource, task } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Access, Arc, Calculation, Resource, Task } from "@synnaxlabs/pluto";
 import type { ReactElement, ReactNode } from "react";
 
@@ -96,16 +95,6 @@ const Entry = ({
   );
 };
 
-/** Marks a task whose changes are not deployed, as the Tasks toolbar does. */
-const Drifted = (): ReactElement => (
-  <Tooltip.Dialog>
-    <Text.Text level="small">Configuration changed since deploy</Text.Text>
-    <Text.Text level="small" status="warning">
-      <Icon.Refresh />
-    </Text.Text>
-  </Tooltip.Dialog>
-);
-
 const TaskEntry = ({ id, points }: SourceRecord): ReactElement | null => {
   const { getIcon } = PlatformTask.useRegistry();
   const record = useRecord(id);
@@ -116,7 +105,7 @@ const TaskEntry = ({ id, points }: SourceRecord): ReactElement | null => {
     <Entry
       record={record}
       icon={getIcon(tsk?.type ?? "")}
-      mark={tsk != null && task.drifted(tsk.payload) && <Drifted />}
+      mark={tsk != null && task.drifted(tsk.payload) && <PlatformTask.Drifted />}
       points={points}
     >
       {status != null && (

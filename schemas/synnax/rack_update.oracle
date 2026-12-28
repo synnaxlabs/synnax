@@ -7,8 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/x/telem"
-
 @go output "core/pkg/service/rack/update"
 @ts output "client/ts/src/rack/update"
 
@@ -117,27 +115,27 @@ Ended struct {
 }
 
 State struct {
-    version   string?          {
+    version   string?  {
         @doc value """
             is the Driver release that the Core serves. Absent for a Core that was built
             from source, which has none.
         """
     }
-    waiting   bool             {
+    waiting   bool     {
         @doc value """
             is true just after the Core started, while the Driver may still connect.
         """
     }
-    check     Check?           {
-        @doc value "is the last check of the Driver. Absent when it sent none."
+    check     Check?   {
+        @doc value """
+            is the last check of the Driver. Absent when it sent none in the last 30
+            seconds.
+        """
     }
-    checked   telem.TimeStamp? {
-        @doc value "is when the Core got that check."
-    }
-    requested Request?         {
+    requested Request? {
         @doc value "is the request that the Driver must do, if any."
     }
-    ended     Ended?           {
+    ended     Ended?   {
         @doc value "is the last request that ended, if any."
     }
 

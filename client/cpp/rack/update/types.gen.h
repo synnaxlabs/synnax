@@ -18,7 +18,6 @@
 
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace service::rack_update::pb {
@@ -146,10 +145,9 @@ struct State {
     /// @brief waiting is true just after the Core started, while the Driver may still
     /// connect.
     bool waiting = false;
-    /// @brief check is the last check of the Driver. Absent when it sent none.
+    /// @brief check is the last check of the Driver. Absent when it sent none in the
+    /// last 30 seconds.
     std::optional<Check> check;
-    /// @brief checked is when the Core got that check.
-    std::optional<::x::telem::Timestamp> checked;
     /// @brief requested is the request that the Driver must do, if any.
     std::optional<Request> requested;
     /// @brief ended is the last request that ended, if any.

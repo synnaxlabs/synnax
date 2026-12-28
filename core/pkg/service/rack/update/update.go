@@ -130,7 +130,9 @@ func (s *Service) Retrieve(key rack.Key) State {
 		return state
 	}
 	r.expire(now)
-	state.Check, state.Checked = new(r.check), new(r.checked)
+	if r.checked.Span(now) <= maxCheckAge {
+		state.Check = new(r.check)
+	}
 	state.Requested, state.Ended = r.requested, r.ended
 	return state
 }

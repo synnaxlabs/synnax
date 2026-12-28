@@ -13,6 +13,7 @@ import {
   ethercat,
   group,
   logix,
+  mqtt,
   ni,
   NotFoundError,
   opcua,
@@ -27,7 +28,7 @@ import {
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { binary } from "@synnaxlabs/x";
+import { binary, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -49,7 +50,11 @@ import { RTSP } from "@/feature/rtsp";
 import { createCamera, createRack as createRTSPRack } from "@/feature/rtsp/testutil";
 import { Arc } from "@/platform/arc";
 import { Device } from "@/platform/device";
-import { answerNextCommand } from "@/platform/task/testutil";
+import {
+  answerNextCommand,
+  reportTaskRunning,
+  reportTaskStopped,
+} from "@/platform/task/testutil";
 import { Tree } from "@/platform/tree";
 import {
   createResource,
@@ -115,7 +120,7 @@ const renderMenu = async (
   assertDefined(Item.ContextMenu);
   return await renderTreeContextMenu(Item.ContextMenu, {
     client: as,
-    status: connectionStatus,
+    connectionStatus,
     resources: racks.map((r) => rackResource(r.key, r.name)),
     onCaughtError,
   });
@@ -470,6 +475,36 @@ describe("copy properties", () => {
   });
 });
 
+/**
+ * Answers the requests to a path of the Core with answer, for state that only a Driver
+ * can write, through gRPC. Other requests reach the test Core.
+ */
+const answerRoute = (
+  route: string,
+  answer: (body: unknown) => Response | Promise<Response>,
+): void => {
+  const real = globalThis.fetch;
+  const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = input instanceof Request ? input.url : input.toString();
+    const [path] = url.split("?");
+    if (!path.endsWith(route)) return await real(input, init);
+    const body = await new Request(input, init).text();
+    return await answer(binary.JSON_CODEC.decodeString(body));
+  });
+  onTestFinished(() => spy.mockRestore());
+};
+
+/** Opens a dialog from the menu of a rack, on a connected Console. */
+const openFromMenu = async (r: rack.Rack, item: string): Promise<HTMLElement> => {
+  await renderMenu([r], client, undefined, {
+    ...connection.DEFAULT_STATUS,
+    variant: "success",
+    message: "Connected",
+  });
+  fireEvent.click(await screen.findByText(item));
+  return await screen.findByRole("dialog");
+};
+
 describe("rack log", () => {
   // As the Core sends it, with the time as a string.
   const LINE = {
@@ -479,34 +514,14 @@ describe("rack log", () => {
     message: "slow bus",
   };
 
-  /**
-   * Answers the requests for the log of a Driver with LINE, because only a Driver can
-   * write a log, through gRPC. Other requests reach the test Core.
-   */
   const answerLog = () => {
     const answer = vi.fn(() => Response.json({ entries: [LINE] }));
-    const real = globalThis.fetch;
-    const spy = vi
-      .spyOn(globalThis, "fetch")
-      .mockImplementation(async (input, init) => {
-        const url = input instanceof Request ? input.url : input.toString();
-        const [path] = url.split("?");
-        if (path.endsWith("/api/v1/rack/log/retrieve")) return answer();
-        return await real(input, init);
-      });
-    onTestFinished(() => spy.mockRestore());
+    answerRoute("/api/v1/rack/log/retrieve", answer);
     return answer;
   };
 
-  const openLog = async (r: rack.Rack): Promise<HTMLElement> => {
-    await renderMenu([r], client, undefined, {
-      ...connection.DEFAULT_STATUS,
-      variant: "success",
-      message: "Connected",
-    });
-    fireEvent.click(await screen.findByText("Show log"));
-    return await screen.findByRole("dialog");
-  };
+  const openLog = async (r: rack.Rack): Promise<HTMLElement> =>
+    await openFromMenu(r, "Show log");
 
   it("should say that a Driver has sent no lines yet", async () => {
     const r = await createRack();
@@ -599,6 +614,183 @@ describe("rack log", () => {
   });
 });
 
+describe("rack update", () => {
+  const CHECK: rack.update.Check = {
+    version: "0.64.0",
+    platform: "linux",
+    instance: uuid.create(),
+    updatable: true,
+    stopping: false,
+  };
+
+  /**
+   * Answers as a Core whose Driver sends checks. Returns the state that it answers
+   * with, and the requests that it got.
+   */
+  const answerUpdates = (initial: Partial<rack.update.State>) => {
+    const core: { state: rack.update.State; requests: unknown[] } = {
+      state: { version: "0.64.1", waiting: false, check: CHECK, ...initial },
+      requests: [],
+    };
+    const respond = (body: unknown) =>
+      new Response(binary.JSON_CODEC.encodeString(body), {
+        headers: { "Content-Type": "application/json" },
+      });
+    answerRoute("/api/v1/rack/update/retrieve", () => respond({ state: core.state }));
+    answerRoute("/api/v1/rack/update/request", (body) => {
+      core.requests.push(body);
+      return respond({});
+    });
+    return core;
+  };
+
+  const openUpdate = async (r: rack.Rack): Promise<HTMLElement> =>
+    await openFromMenu(r, "Update or restart");
+
+  const createTask = async (r: rack.Rack, autoStart: boolean): Promise<task.Task> =>
+    await r.createTask({
+      name: uniqueName("task"),
+      type: "mqtt_read",
+      config: { ...mqtt.readConfigZ.parse({ entries: [] }), autoStart },
+    });
+
+  const readAgain = async (): Promise<void> =>
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(READ_AGAIN);
+    });
+
+  it("should say which tasks start again, and ask to stop only those that run", async () => {
+    const r = await createRack();
+    const again = await createTask(r, true);
+    const stays = await createTask(r, false);
+    const stopped = await createTask(r, true);
+    await reportTaskRunning(client, again);
+    await reportTaskRunning(client, stays, "older");
+    const core = answerUpdates({});
+    const dialog = await openUpdate(r);
+    expect(await screen.findByText(`Update ${r.name} to v0.64.1`)).toBeTruthy();
+    expect(dialog.textContent).toContain("It has v0.64.0 now.");
+    await waitFor(() => {
+      expect(dialog.textContent).toContain(`${again.name}Starts again`);
+      expect(dialog.textContent).toContain(`${stays.name}Stays stopped`);
+    });
+    expect(dialog.textContent).not.toContain(stopped.name);
+    fireEvent.click(findModalButton("Update and restart"));
+    await waitFor(() => expect(core.requests).toHaveLength(1));
+    const [request] = core.requests as (rack.update.Request & { key: rack.Key })[];
+    expect(request).toMatchObject({ key: r.key, version: "0.64.1" });
+    expect(new Set(request.tasks)).toEqual(new Set([again.key, stays.key]));
+  });
+
+  it("should ask for the same version when a person only restarts the Driver", async () => {
+    const r = await createRack();
+    const core = answerUpdates({});
+    await openUpdate(r);
+    await screen.findByText(`Update ${r.name} to v0.64.1`);
+    fireEvent.click(findModalButton("Restart only"));
+    await waitFor(() =>
+      expect(core.requests).toEqual([{ key: r.key, version: "0.64.0", tasks: [] }]),
+    );
+  });
+
+  it.each([
+    { name: "the same release", version: "0.64.0" },
+    { name: "an older patch", version: "0.64.0-rc.1" },
+    { name: "no release", version: undefined },
+  ])("should offer only a restart when the Core has $name", async ({ version }) => {
+    const r = await createRack();
+    answerUpdates({ version });
+    const dialog = await openUpdate(r);
+    expect(await screen.findByText(`Restart ${r.name}`)).toBeTruthy();
+    expect(dialog.textContent).not.toContain("Update and restart");
+  });
+
+  it.each([
+    { state: { check: undefined, waiting: true }, text: "Waiting for the Driver" },
+    { state: { check: undefined }, text: "Driver not connected" },
+    {
+      state: { check: { ...CHECK, updatable: false } },
+      text: "Driver cannot update or restart itself",
+    },
+  ])("should ask nothing and say: $text", async ({ state, text }) => {
+    const r = await createRack();
+    answerUpdates(state);
+    const dialog = await openUpdate(r);
+    expect(await screen.findByText(text)).toBeTruthy();
+    expect(dialog.textContent).not.toContain("Restart only");
+  });
+
+  it("should follow an update, and name the tasks that do not run after it", async () => {
+    // The client compares the clock with the one of the Core, so the clock stays real.
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const r = await createRack();
+    const again = await createTask(r, true);
+    const stays = await createTask(r, false);
+    await reportTaskRunning(client, again);
+    await reportTaskRunning(client, stays);
+    const requested: rack.update.Request = {
+      key: uuid.create(),
+      version: "0.64.1",
+      tasks: [again.key, stays.key],
+    };
+    const core = answerUpdates({ requested });
+    const dialog = await openUpdate(r);
+    expect(await screen.findByText("Waiting for the Driver to start")).toBeTruthy();
+    const working = { ...CHECK, request: requested.key };
+    core.state = { ...core.state, check: working };
+    await readAgain();
+    expect(await screen.findByText("Getting v0.64.1 ready")).toBeTruthy();
+    core.state = { ...core.state, check: { ...working, stopping: true } };
+    await readAgain();
+    expect(
+      await screen.findByText("Installing v0.64.1 and restarting the Driver"),
+    ).toBeTruthy();
+    core.state = { ...core.state, check: undefined };
+    await readAgain();
+    expect(await screen.findByText("Waiting for the Driver to come back")).toBeTruthy();
+    await reportTaskStopped(client, stays);
+    core.state = {
+      version: "0.64.1",
+      waiting: false,
+      check: { ...CHECK, version: "0.64.1" },
+      ended: { request: requested },
+    };
+    await readAgain();
+    expect(await screen.findByText("Driver runs v0.64.1")).toBeTruthy();
+    await waitFor(() => expect(dialog.textContent).toContain(stays.name));
+    expect(dialog.textContent).not.toContain(again.name);
+  });
+
+  it("should show why the last update failed, and offer it again", async () => {
+    const r = await createRack();
+    answerUpdates({
+      ended: {
+        request: { key: uuid.create(), version: "0.64.1", tasks: [] },
+        failure: { message: "Wrong signature", description: "The file is not ours." },
+      },
+    });
+    await openUpdate(r);
+    expect(await screen.findByText("Wrong signature")).toBeTruthy();
+    expect(await screen.findByText("The file is not ours.")).toBeTruthy();
+    expect(findModalButton("Update and restart")).toBeTruthy();
+  });
+
+  it("should offer no update for the embedded Driver", async () => {
+    const [embedded] = await client.racks.retrieve({
+      where: { embedded: { eq: true } },
+    });
+    await renderMenu([embedded]);
+    expect(await screen.findByText("Copy as JSON")).toBeTruthy();
+    expect(screen.queryByText("Update or restart")).toBeNull();
+  });
+});
+
 describe("permission to write the rack", () => {
   it("should withhold rename, arc creation, and delete from a viewer", async () => {
     const r = await createArcRack();
@@ -607,6 +799,7 @@ describe("permission to write the rack", () => {
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Create Arc automation")).toBeNull();
     expect(screen.queryByText("Show log")).toBeNull();
+    expect(screen.queryByText("Update or restart")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();
   });
 

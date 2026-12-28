@@ -142,22 +142,24 @@ x::args::Parser piped_args(
 }
 
 /// @brief returns arguments that run the Driver of rack with the API key in token.
+/// @param extra more arguments of the Driver.
 x::args::Parser keyed_args(
     const synnax::Synnax &client,
     const synnax::rack::Rack &rack,
-    const std::string &token
+    const std::string &token,
+    const std::vector<std::string> &extra = {}
 ) {
     const auto conn = test_client_config();
-    auto args = fresh_args({
+    std::vector<std::string> values{
         "--host",
         conn.host,
         "--port",
         std::to_string(conn.port),
         "--api-key",
         token,
-        "--renew-lead",
-        "0.95",
-    });
+    };
+    values.insert(values.end(), extra.begin(), extra.end());
+    auto args = fresh_args(values);
     const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
     const auto cluster_key = client.connectivity->check().cluster_key;
     EXPECT_NIL(kv->set(
@@ -959,7 +961,7 @@ TEST_F(RackTest, ShowsAPIKeyWarningOnRackStatus) {
         synnax::rack::resource_id(rack.key),
         x::telem::MINUTE
     ));
-    auto args = keyed_args(client, rack, key.token);
+    auto args = keyed_args(client, rack, key.token, {"--renew-lead", "0.95"});
     Rack r;
     r.start(args, [] {});
     const auto warned = [&] {
