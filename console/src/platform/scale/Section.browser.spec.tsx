@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  type channel,
   opcua,
   scale,
   type Synnax,
@@ -58,7 +59,7 @@ const client = createTestClient();
 type OnConfigure = Task.OnConfigure<(typeof schemas)["config"]>;
 
 interface RenderOptions extends Partial<
-  Pick<Scale.SectionProps, "defaultName" | "unit" | "range">
+  Pick<Scale.SectionProps, "defaultName" | "unit" | "range" | "rawPath">
 > {
   as?: Synnax;
   onConfigure?: OnConfigure;
@@ -333,6 +334,185 @@ describe("Scale.Section", () => {
     } finally {
       await writer.close();
     }
+  });
+
+  describe("raw readings", () => {
+    const rawPath = channels.input0.raw;
+
+    /** Creates the channel of the values and the channel of the readings. */
+    const createPair = async (
+      virtual: boolean,
+    ): Promise<[channel.Channel, channel.Channel]> => {
+      const name = uniqueName("inlet");
+      const [main, raw] = await client.channels.create([
+        { name, dataType: "float64", virtual },
+        { name: `${name}_raw`, dataType: "float64", virtual },
+      ]);
+      return [main, raw];
+    };
+
+    /** Writes the pair until the header shows the text of each label. */
+    const awaitLive = async (
+      [main, raw]: [channel.Channel, channel.Channel],
+      [value, reading]: [number, number],
+      texts: Record<string, string | undefined>,
+    ): Promise<void> => {
+      const writer = await client.openWriter({
+        channels: [main.key, raw.key],
+        arrivalTimed: !main.virtual,
+      });
+      try {
+        // The stream of the form can open after a write, so the pair repeats.
+        await waitFor(async () => {
+          await writer.write({ [main.key]: value, [raw.key]: reading });
+          for (const [label, text] of Object.entries(texts))
+            expect(screen.queryByLabelText(label)?.textContent).toBe(text);
+        });
+      } finally {
+        await writer.close();
+      }
+    };
+
+    it("should save the raw readings only while the box is checked", async () => {
+      const tsk = await createTask({});
+      await renderSection(tsk, { rawPath });
+      await awaitEditableForm();
+      const rawOf = async () => {
+        await client.tasks.settled(tsk.key);
+        const { config } = await createTestClient().tasks.retrieve({
+          key: tsk.key,
+          schemas,
+        });
+        return config.channels[0].raw;
+      };
+      const box = screen.getByRole("checkbox", { name: "Save raw reading" });
+      expect(screen.queryByText("inlet_raw")).toBeNull();
+      fireEvent.click(box);
+      expect(await screen.findByText("inlet_raw")).toBeTruthy();
+      await waitFor(async () => expect(await rawOf()).toEqual({ channel: 0 }));
+      fireEvent.click(box);
+      await waitFor(() => expect(screen.queryByText("inlet_raw")).toBeNull());
+      await waitFor(async () => expect(await rawOf()).toBeUndefined());
+    });
+
+    it("should give the channel back when the box is checked again", async () => {
+      const [main, raw] = await createPair(false);
+      const tsk = await createTask({ channel: main.key, raw: { channel: raw.key } });
+      await renderSection(tsk, { rawPath });
+      await screen.findByText(raw.name);
+      const box = screen.getByRole("checkbox", { name: "Save raw reading" });
+      fireEvent.click(box);
+      await waitFor(() => expect(screen.queryByText(raw.name)).toBeNull());
+      fireEvent.click(box);
+      await screen.findByText(raw.name);
+      await client.tasks.settled(tsk.key);
+      const { config } = await createTestClient().tasks.retrieve({
+        key: tsk.key,
+        schemas,
+      });
+      expect(config.channels[0].raw).toEqual({ channel: raw.key });
+    });
+
+    it("should name the channel of the readings after the channel of the values", async () => {
+      const [main] = await createPair(false);
+      const tsk = await createTask({ channel: main.key, raw: { channel: 0 } });
+      await renderSection(tsk, { rawPath });
+      expect(await screen.findByText(`${main.name}_raw`)).toBeTruthy();
+    });
+
+    it("should offer no raw readings where the task has no place for them", async () => {
+      const tsk = await createTask({});
+      await renderSection(tsk);
+      await awaitEditableForm();
+      expect(screen.queryByText("Save raw reading")).toBeNull();
+    });
+
+    it("should show them read-only to a user who cannot edit the task", async () => {
+      const tsk = await createTask({ raw: { channel: 0 } });
+      const viewer = await createTaskReadOnlyClient(client, [scale.TYPE_RESOURCE_ID]);
+      await renderSection(tsk, { as: viewer, rawPath });
+      expect(await screen.findByText("inlet_raw")).toBeTruthy();
+      expect(screen.queryByRole("checkbox")).toBeNull();
+    });
+
+    it.each([
+      ["stored", false],
+      ["virtual", true],
+    ])(
+      "should show the reading behind the value of a %s channel",
+      async (_, virtual) => {
+        const s = await createScale(client);
+        const pair = await createPair(virtual);
+        const [main, raw] = pair;
+        const tsk = await createTask({
+          scale: s.key,
+          channel: main.key,
+          raw: { channel: raw.key },
+        });
+        await reportTaskRunning(client, tsk);
+        await renderSection(tsk, { rawPath, unit: "V" });
+        await screen.findByLabelText("Unit of the value");
+        await awaitLive(pair, [250, 5], {
+          "Reading now": "5.000 V",
+          "Value now": "250.0 psi",
+          "Value after redeploy": undefined,
+        });
+      },
+    );
+
+    it("should show one number for an input with no scale", async () => {
+      const pair = await createPair(true);
+      const [main, raw] = pair;
+      const tsk = await createTask({ channel: main.key, raw: { channel: raw.key } });
+      await reportTaskRunning(client, tsk);
+      await renderSection(tsk, { rawPath, unit: "V" });
+      await awaitEditableForm();
+      await awaitLive(pair, [5, 5], {
+        "Reading now": undefined,
+        "Value now": "5.000 V",
+      });
+    });
+
+    it("should show what a redeploy makes of the reading", async () => {
+      const s = await createScale(client);
+      const pair = await createPair(true);
+      const [main, raw] = pair;
+      const tsk = await createTask({
+        scale: s.key,
+        channel: main.key,
+        raw: { channel: raw.key },
+      });
+      await reportTaskRunning(client, tsk, "stale");
+      await renderSection(tsk, { rawPath, unit: "V" });
+      await screen.findByLabelText("Unit of the value");
+      await awaitLive(pair, [200, 5], {
+        "Reading now": "5.000",
+        "Value now": "200.0",
+        "Value after redeploy": "250.0 psi after redeploy",
+      });
+      await pickNoScale();
+      await awaitLive(pair, [200, 5], {
+        "Value after redeploy": "5.000 V after redeploy",
+      });
+    });
+
+    it.each<[string, [number, number], Record<string, string | undefined>]>([
+      ["a value", [250, 5], { "Reading now": "5.000", "Value now": "250.0" }],
+      ["NaN", [NaN, NaN], { "Reading now": undefined, "Value now": "NaN" }],
+    ])("should not repeat %s that a redeploy keeps", async (_, samples, texts) => {
+      const s = await createScale(client);
+      const pair = await createPair(true);
+      const [main, raw] = pair;
+      const tsk = await createTask({
+        scale: s.key,
+        channel: main.key,
+        raw: { channel: raw.key },
+      });
+      await reportTaskRunning(client, tsk, "stale");
+      await renderSection(tsk, { rawPath, unit: "V" });
+      await screen.findByLabelText("Unit of the value");
+      await awaitLive(pair, samples, { ...texts, "Value after redeploy": undefined });
+    });
   });
 
   it("should open the Library at the scale", async () => {
