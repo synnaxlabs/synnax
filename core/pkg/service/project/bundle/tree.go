@@ -69,8 +69,8 @@ func (s *Service) importTree(
 }
 
 // copyStatuses returns the statuses that tell what differs in made from its files: each
-// Arc to deploy, each empty link, each task with auto start in its file, and each
-// global item that this Core has with other contents.
+// Arc to deploy, each empty link, each task with auto start in its file, each global
+// item that this Core has with other contents, and each cleanup rule left out.
 func copyStatuses(made session.Copy) []status.Status[any] {
 	var out []status.Status[any]
 	arcs, empty := lo.FilterReject(
@@ -118,6 +118,19 @@ func copyStatuses(made session.Copy) []status.Status[any] {
 					"files. The project uses those of this Core.",
 				made.Kept,
 				keptLine,
+			),
+		})
+	}
+	if len(made.LeftOut) > 0 {
+		out = append(out, status.Status[any]{
+			Name:    made.Project.Name,
+			Variant: status.VariantWarning,
+			Message: "Imported without some cleanup rules",
+			Description: listed(
+				"The import left out the cleanup rules below, so this Core can keep "+
+					"the data of the project for another time than the files say.",
+				made.LeftOut,
+				leftOutLine,
 			),
 		})
 	}
@@ -177,6 +190,14 @@ func offLine(s session.Starting) string {
 
 func keptLine(k session.Kept) string {
 	return fmt.Sprintf("- %s `%s`, in `%s`", resource.Noun(k.Type), k.Name, k.File)
+}
+
+func leftOutLine(l session.LeftOut) string {
+	at := "`" + l.File + "`"
+	if len(l.Path) > 0 {
+		at += " at `" + strings.Join(l.Path, ".") + "`"
+	}
+	return fmt.Sprintf("- %s: %s", at, l.Reason)
 }
 
 func unmatchedLine(u session.Unmatched) string {

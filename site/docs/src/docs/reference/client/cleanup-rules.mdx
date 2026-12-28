@@ -204,3 +204,32 @@ console.log(`Keeps ${preview.keptSize} in ${preview.keptRanges} ranges`);
   <Client.Var py="kept_ranges" ts="keptRanges" /> is how many ranges hold them.
 
 The sizes are estimates, because the Core reads no samples for them.
+
+<Divider.Divider x />
+
+## Keep the rules in Git
+
+An export of your [configuration in Git](/reference/client/git) writes each rule in the
+file of its target: the `project.json` of a project, the `folder.json` of a channel
+folder, or the entry of a channel in `channels.json`. The rule of the whole Core is the
+file `cleanup.json` at the root of the tree.
+
+```json
+{
+  "cleanup_version": 0,
+  "name": "Vibration rig",
+  "cleanup": {
+    "keep": "30d",
+    "keep_longer": [{ "label": "Qualification", "keep": "forever" }, { "keep": "365d" }]
+  }
+}
+```
+
+- A time is `forever`, or an amount of at least one hour, such as `30d` or `1d 12h`.
+- A rule in a file needs both `keep` and `keep_longer`. An empty list keeps no range
+  longer.
+- `label` is the name of the label. An entry without one keeps the data inside any
+  range.
+
+When the files make the Core keep the data of a channel for less time, `sy plan` says
+so, and `sy apply` waits for you to pick the change.

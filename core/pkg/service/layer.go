@@ -1508,6 +1508,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		l.Secret,
 		l.Certificate,
 		l.Panel,
+		l.Cleanup,
 	} {
 		if err = l.ImEx.RegisterImportExporter(ie); !ok(err, nil) {
 			return nil, err
@@ -1925,6 +1926,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	if l.Bundle, err = bundle.NewService(bundle.Config{
+		Cleanup:     l.Cleanup,
 		Resource:    l.Resource,
 		Project:     l.Project,
 		Group:       l.Group,
@@ -2243,19 +2245,21 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	if l.Applier, err = session.NewApplier(session.ApplierConfig{
-		ImEx:        l.ImEx,
-		Channel:     l.Channel,
-		Calculation: l.Calculation,
-		Resource:    l.Resource,
-		Project:     l.Project,
-		Group:       l.Group,
-		Arc:         l.Arc,
-		Task:        l.Task,
-		ChannelTree: l.Tree,
-		Impact:      l.Impact,
-		Commit:      l.Commit,
-		Rack:        l.Rack,
-		Stopper:     l.TaskStopper,
+		ImEx:           l.ImEx,
+		Cleanup:        l.Cleanup,
+		Channel:        l.Channel,
+		Calculation:    l.Calculation,
+		Resource:       l.Resource,
+		Project:        l.Project,
+		Group:          l.Group,
+		Arc:            l.Arc,
+		Task:           l.Task,
+		CleanupRuntime: l.CleanupRuntime,
+		ChannelTree:    l.Tree,
+		Impact:         l.Impact,
+		Commit:         l.Commit,
+		Rack:           l.Rack,
+		Stopper:        l.TaskStopper,
 	}); !ok(err, nil) {
 		return nil, err
 	}

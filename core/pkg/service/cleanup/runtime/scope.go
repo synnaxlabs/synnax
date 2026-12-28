@@ -95,6 +95,38 @@ func (s *Service) appliedTo(
 	return applied, nil
 }
 
+// Loss is a channel whose data a change of the rules keeps for less time.
+type Loss struct {
+	// Channel is the key of the channel.
+	Channel channel.Key
+	// Before is the rule that applied before the change, or the zero Rule for none.
+	Before cleanup.Rule
+	// After is the rule that applies after the change.
+	After cleanup.Rule
+}
+
+// Losses returns the channels whose data a change of the rules keeps for less time, in
+// the order of after. before and after are what Applied returned for the same channels
+// before and after the change. A channel that did not exist before the change is a loss
+// too, though it holds no data yet.
+func Losses(before, after []Applied) []Loss {
+	prev := make(map[channel.Key]cleanup.Rule)
+	for _, a := range before {
+		for _, key := range a.Channels {
+			prev[key] = a.Rule
+		}
+	}
+	var losses []Loss
+	for _, a := range after {
+		for _, key := range a.Channels {
+			if rule := prev[key]; cleanup.Shortens(rule, a.Rule) {
+				losses = append(losses, Loss{Channel: key, Before: rule, After: a.Rule})
+			}
+		}
+	}
+	return losses
+}
+
 // groupByRule returns the channels that each of rules applies to, by the key of the
 // rule.
 func groupByRule(

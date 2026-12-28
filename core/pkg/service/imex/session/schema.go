@@ -69,8 +69,11 @@ func Schema(registry *imex.Service) (jsonschema.Schema, error) {
 			return jsonschema.Schema{}, err
 		}
 	}
-	proj := object(map[string]*jsonschema.Schema{nameField: nonEmpty()}, nameField)
-	if err := errors.Join(
+	proj, err := b.named()
+	if err != nil {
+		return jsonschema.Schema{}, err
+	}
+	if err = errors.Join(
 		b.setHeaders(proj, string(resource.TypeProject), projectversions.Latest),
 		b.add(string(resource.TypeProject), proj),
 		b.addTypeless(),
@@ -178,10 +181,15 @@ func (b *schemaBuilder) record(
 		return slices.Contains(format.Absent, name)
 	})
 	maps.Copy(rec.Properties, format.Added)
-	if _, ok := rec.Properties[nameField]; !ok {
-		rec.Properties[nameField] = nonEmpty()
+	if typ == string(rulePart.Type) {
+		// The place of a rule says what it is for, so it has no name.
+		require(rec, ruleFields...)
+	} else {
+		if _, ok := rec.Properties[nameField]; !ok {
+			rec.Properties[nameField] = nonEmpty()
+		}
+		require(rec, nameField)
 	}
-	require(rec, nameField)
 	if len(format.Builtins) > 0 {
 		builtin := &jsonschema.Schema{
 			Description: "builtin is the name that the built-in record ships with.",
@@ -225,18 +233,29 @@ func (b *schemaBuilder) list(
 		Types: jsonschema.Types{jsonschema.TypeArray},
 		Items: &jsonschema.Schema{Ref: jsonschema.DefRef(name)},
 	}}, format.List)
+	parts := ruleParts(format)
 	if format.Part != nil {
-		if err := b.addPart(list, entry, format.List, *format.Part); err != nil {
+		parts = append(parts, *format.Part)
+	}
+	for _, p := range parts {
+		if err := b.addPart(list, entry, format.List, p); err != nil {
 			return nil, err
 		}
 	}
 	return list, nil
 }
 
-// addPart gives entry, the schema of an entry of the field entries of list, the field
-// of the part p, and list the version of the parts.
+// named returns the schema of the file of a folder or a project, which holds a name and
+// can hold a cleanup rule.
+func (b *schemaBuilder) named() (*jsonschema.Schema, error) {
+	file := object(map[string]*jsonschema.Schema{nameField: nonEmpty()}, nameField)
+	return file, b.addPart(file, file, "", rulePart)
+}
+
+// addPart gives entry the field of the part p, and file the version of its parts. entry
+// is an entry of the list entries of file, or file itself when entries is empty.
 func (b *schemaBuilder) addPart(
-	list, entry *jsonschema.Schema,
+	file, entry *jsonschema.Schema,
 	entries string,
 	p imex.Part,
 ) error {
@@ -253,11 +272,16 @@ func (b *schemaBuilder) addPart(
 		return err
 	}
 	name := format.Definition + ".part"
-	b.root.Defs[name] = dropFields(def, func(field string) bool {
+	part := dropFields(def, func(field string) bool {
 		return slices.Contains(format.Absent, field) || p.Outside(field)
 	})
+	maps.Copy(part.Properties, format.Added)
+	if p.Type == rulePart.Type {
+		require(part, ruleFields...)
+	}
+	b.root.Defs[name] = part
 	entry.Properties[p.Field] = &jsonschema.Schema{Ref: jsonschema.DefRef(name)}
-	list.Properties[p.VersionField()] = &jsonschema.Schema{
+	file.Properties[p.VersionField()] = &jsonschema.Schema{
 		Description: p.VersionField() + " is the version of the form of each " +
 			p.Field + ". A file with a " + p.Field + " must hold it.",
 		Const: version,
@@ -266,13 +290,17 @@ func (b *schemaBuilder) addPart(
 		Types:    jsonschema.Types{jsonschema.TypeObject},
 		Required: []string{p.Field},
 	}
-	list.If = &jsonschema.Schema{
-		Properties: map[string]*jsonschema.Schema{entries: {
-			Types: jsonschema.Types{jsonschema.TypeArray}, Contains: holds,
-		}},
-		Required: []string{entries},
+	if entries != "" {
+		holds = &jsonschema.Schema{
+			Properties: map[string]*jsonschema.Schema{entries: {
+				Types: jsonschema.Types{jsonschema.TypeArray}, Contains: holds,
+			}},
+			Required: []string{entries},
+		}
 	}
-	list.Then = &jsonschema.Schema{Required: []string{p.VersionField()}}
+	file.AllOf = append(file.AllOf, &jsonschema.Schema{
+		If: holds, Then: &jsonschema.Schema{Required: []string{p.VersionField()}},
+	})
 	return nil
 }
 
@@ -350,6 +378,10 @@ func (b *schemaBuilder) addTypeless() error {
 	if err != nil {
 		return err
 	}
+	folder, err := b.named()
+	if err != nil {
+		return err
+	}
 	never := &jsonschema.Schema{Never: true}
 	b.root.AllOf = append(b.root.AllOf, &jsonschema.Schema{
 		If: &jsonschema.Schema{
@@ -361,7 +393,7 @@ func (b *schemaBuilder) addTypeless() error {
 		If: &jsonschema.Schema{Properties: map[string]*jsonschema.Schema{
 			typeField: never, formatField: never,
 		}},
-		Then: object(map[string]*jsonschema.Schema{nameField: nonEmpty()}, nameField),
+		Then: folder,
 	})
 	return nil
 }

@@ -1,5 +1,14 @@
 {
   "version": 4,
   "type": "project",
-  "name": "Stand 3"
+  "cleanup_version": 0,
+  "name": "Stand 3",
+  "cleanup": {
+    "keep": "90d",
+    "keep_longer": [
+      {
+        "keep": "forever"
+      }
+    ]
+  }
 }

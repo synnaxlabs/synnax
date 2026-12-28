@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
+	"github.com/synnaxlabs/synnax/pkg/service/cleanup/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
@@ -34,6 +35,10 @@ import (
 // ApplierConfig is the configuration for creating an Applier.
 type ApplierConfig struct {
 	CopierConfig
+	// CleanupRuntime finds the cleanup rule that applies to each channel.
+	//
+	// [REQUIRED]
+	CleanupRuntime *runtime.Service
 	// ChannelTree renames and moves the channels and their folders, with the text that
 	// names them.
 	//
@@ -62,6 +67,7 @@ var _ config.Config[ApplierConfig] = ApplierConfig{}
 // Override implements config.Config.
 func (c ApplierConfig) Override(other ApplierConfig) ApplierConfig {
 	c.CopierConfig = c.CopierConfig.Override(other.CopierConfig)
+	c.CleanupRuntime = override.Nil(c.CleanupRuntime, other.CleanupRuntime)
 	c.ChannelTree = override.Nil(c.ChannelTree, other.ChannelTree)
 	c.Impact = override.Nil(c.Impact, other.Impact)
 	c.Commit = override.Nil(c.Commit, other.Commit)
@@ -74,6 +80,7 @@ func (c ApplierConfig) Override(other ApplierConfig) ApplierConfig {
 func (c ApplierConfig) Validate() error {
 	v := validate.New()
 	v.Exec(c.CopierConfig.Validate)
+	v.NotNil("cleanup_runtime", c.CleanupRuntime)
 	v.NotNil("channel_tree", c.ChannelTree)
 	v.NotNil("impact", c.Impact)
 	v.NotNil("commit", c.Commit)
@@ -168,23 +175,31 @@ func (a *Applier) apply(
 		return UnitResult{}, err
 	}
 	moves := moveFolders(base, unit.files, core)
-	m, err := newMatcher(w.cfg.ImEx, base, unit.files, core)
+	m, err := newMatcher(w.cfg.ImEx, base.records, unit.files.records, core.records)
 	if err != nil {
 		return UnitResult{}, err
 	}
 	if err = w.pair(m); err != nil {
 		return UnitResult{}, err
 	}
-	if err = w.plan(m); err != nil {
+	rules := matchRules(m, base, unit.files, core)
+	if err = w.plan(m, rules); err != nil {
 		return UnitResult{}, err
 	}
 	if err = w.markRunning(); err != nil {
 		return UnitResult{}, err
 	}
-	if err = w.writeAll(m, moves); err != nil {
+	keeps, err := w.startKeepTest(rules, core, moves)
+	if err != nil {
 		return UnitResult{}, err
 	}
-	if err = w.removeFolders(base, unit.files); err != nil {
+	if err = w.writeAll(m, rules, moves); err != nil {
+		return UnitResult{}, err
+	}
+	if err = w.removeFolders(base.records, unit.files.records); err != nil {
+		return UnitResult{}, err
+	}
+	if err = w.checkKeeps(keeps); err != nil {
 		return UnitResult{}, err
 	}
 	if err = w.show(m); err != nil {
@@ -194,9 +209,13 @@ func (a *Applier) apply(
 }
 
 // writeAll writes each line of w that applies. It moves the folders first, then writes
-// the records type by type, and then deletes. The error names each record of the first
-// type with one that it cannot write.
-func (w *unitApply) writeAll(m *matcher, moves []folderMove) error {
+// the records type by type, then the cleanup rules, and then deletes. The error names
+// each record of the first type with one that it cannot write.
+func (w *unitApply) writeAll(
+	m *matcher,
+	rules []*match,
+	moves []folderMove,
+) error {
 	for _, move := range moves {
 		if err := w.renameFolder(move); err != nil {
 			return errors.Wrap(err, slices.Min(slices.Collect(maps.Keys(move.dirs))))
@@ -209,6 +228,9 @@ func (w *unitApply) writeAll(m *matcher, moves []folderMove) error {
 		if err := w.writeType(m, t, byType[t]); err != nil {
 			return err
 		}
+	}
+	if err := w.writeRules(rules, byType[resource.TypeCleanupRule]); err != nil {
+		return err
 	}
 	if len(deletes) > 0 || len(moves) > 0 || lo.SomeBy(
 		w.lines,
@@ -345,11 +367,13 @@ func checkText(now *Tree, c *match) error {
 	)
 }
 
-// deletes returns the records that the lines of w delete, sorted.
+// deletes returns the records that the lines of w delete, sorted. A cleanup rule holds
+// no other record, so writeRules deletes it.
 func (w *unitApply) deletes() []resource.ID {
 	var out []resource.ID
 	for _, l := range w.lines {
-		if l.match != nil && l.target == nil && l.applies() {
+		if l.match != nil && l.target == nil && l.applies() &&
+			l.Type != resource.TypeCleanupRule {
 			out = append(out, *l.Record)
 		}
 	}

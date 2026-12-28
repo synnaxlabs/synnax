@@ -82,6 +82,7 @@ func copierOf(c core) *session.Copier {
 	GinkgoHelper()
 	return MustSucceed(session.NewCopier(session.CopierConfig{
 		ImEx:        c.ImEx,
+		Cleanup:     c.Cleanup,
 		Channel:     c.Channel,
 		Calculation: c.Calculation,
 		Resource:    c.Resource,

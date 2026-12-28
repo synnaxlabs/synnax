@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -60,6 +61,7 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 var (
 	db             *gorp.DB
 	channelSvc     *channel.Service
+	cleanupSvc     *cleanup.Service
 	calculationSvc *calculation.Service
 	resourceSvc    *resource.Service
 	svc            *bundle.Service
@@ -161,6 +163,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		ImEx:        imexSvc,
 	}))
 	StartRun(arcSvc.Run)
+	cleanupSvc = MustOpen(
+		cleanup.OpenService(ctx, cleanup.ServiceConfig{DB: db}),
+	)
+	Expect(imexSvc.RegisterImportExporter(cleanupSvc)).To(Succeed())
 	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{
 		DB: db,
 	}))
@@ -178,6 +184,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			resource.TypeArcDirectory: arcSvc.DirectoryResources(),
 			resource.TypeCalculation:  calculationSvc.Resources(),
 			resource.TypeChannel:      channelSvc.Resources(),
+			resource.TypeCleanupRule:  cleanupSvc.Resources(),
 			resource.TypeColor:        colorSvc.Resources(),
 			resource.TypeGroup:        groupSvc.Resources(),
 			resource.TypeICD:          icdSvc.Resources(),
@@ -192,6 +199,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		},
 	}))
 	svc = MustSucceed(bundle.NewService(bundle.Config{
+		Cleanup:     cleanupSvc,
 		Resource:    resourceSvc,
 		Project:     projectSvc,
 		Group:       groupSvc,

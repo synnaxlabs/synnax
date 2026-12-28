@@ -130,10 +130,16 @@ const unitLineZSchema = z.object({
   racks: rack.keyZ.array().default(() => []),
   /**
    * choice is what the apply does: the pick, or else the default. Absent when a person
-   * must pick, and then the apply fails: one of racks, or the delete of a channel with
-   * recorded data.
+   * must pick, and then the apply fails: one of racks, the delete of a channel with
+   * recorded data, or a line with shortened above zero.
    */
   choice: unitChoiceZ.optional(),
+  /**
+   * shortened is how many channels with recorded data the Core keeps for less time
+   * because of the line, such as a shorter cleanup rule. Above zero, a person must
+   * pick.
+   */
+  shortened: z.uint32(),
   /**
    * running reports whether the record is a task that runs now, or an Arc whose task
    * does. The apply does not deploy a changed task, so it goes on with its old config.

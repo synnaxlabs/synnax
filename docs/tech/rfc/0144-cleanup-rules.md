@@ -233,7 +233,6 @@ the rules and deletes nothing.
 - A pass sees only what is there when it starts. A range, a label, or a move of a
   channel that comes and goes between two passes gets no 24 hours.
 - A rule that a person shortens deletes nothing for 24 hours, also what was due before.
-- An export of a project leaves its rules out.
 - The Console has no screen for the rules yet. That is a later plan.
 
 ## 6 Checks

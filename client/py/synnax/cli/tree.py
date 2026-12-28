@@ -403,7 +403,9 @@ def _notes(client: Synnax, line: tree.Line) -> str:
             for rack in racks
         ]
         notes.append(f"needs a rack: --rack PATH RACK, with {' or '.join(names)}")
-    if line.choice is None and line.change == "delete":
+    if line.shortened > 0:
+        notes.append(_shortened(line))
+    elif line.choice is None and line.change == "delete":
         notes.append(
             "it holds recorded data, which a delete drops. To delete it: --take PATH. "
             "To leave it: --keep PATH"
@@ -413,6 +415,17 @@ def _notes(client: Synnax, line: tree.Line) -> str:
     elif line.running:
         notes.append("changed, not deployed: the task runs with its old config")
     return "; ".join(notes)
+
+
+def _shortened(line: tree.Line) -> str:
+    """Returns the note of a line that shortens how long the Core keeps data."""
+    channels = "1 channel" if line.shortened == 1 else f"{line.shortened} channels"
+    note = f"the Core would keep the recorded data of {channels} for less time"
+    if line.choice is not None:
+        return note
+    note += ". To do it: --take PATH"
+    # The Core cannot leave out the move of a folder.
+    return note if line.type == "group" else f"{note}. To leave it: --keep PATH"
 
 
 def _diff(line: tree.Line) -> list[str]:

@@ -64,6 +64,7 @@ record. The channels of a folder share one file, and so do its colors:
 ```text
 rig/
   synnax.json                 the format of the tree
+  cleanup.json                the cleanup rule of the whole Core
   colors/alarms/colors.json   the global colors in the folder Alarms
   labels/critical.json        a global label
   projects/stand 3/
@@ -81,6 +82,9 @@ rig/
 - **A link is a path.** A line plot names a channel as `Plant.pt_01`, and a color as
   `Alarms.High`. So the files work on every Core that has those records.
 - **A calculation is in the entry of its channel**, in the field `calculation`.
+- **A [cleanup rule](/reference/client/cleanup-rules) is in the file of its target**, in
+  the field `cleanup`: `project.json`, the `folder.json` of a folder of channels, or the
+  entry of a channel. The rule of the whole Core has a file of its own.
 - **A date is a day**, such as `2026-11-03` in the `due` field of a scale.
 - **The Core keeps some data.** The files do not hold recorded data, ranges, statuses,
   users, devices, or racks. The file of a secret holds its name and not its value.
@@ -142,6 +146,10 @@ The end of a line says what you can choose:
   with the name or the key of the rack.
 - **A channel with recorded data**: a delete drops the data. To delete the channel, give
   `--take PATH`. To leave it, give `--keep PATH`.
+- **Recorded data that the Core would keep for less time**: a new or changed cleanup
+  rule, or a channel that moves under another rule, can delete data later. The line says
+  for how many channels. To do it, give `--take PATH`. To leave it, give `--keep PATH`.
+  A folder has no `--keep`, so change its place in the files.
 
 Below the lines, the plan lists the records that use a deleted one, and what happens to
 each. To pick another effect, give `--holder ID EFFECT`.

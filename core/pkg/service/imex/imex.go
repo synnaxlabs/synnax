@@ -306,8 +306,9 @@ type BodyExporter interface {
 
 // Encode reduces data to its top-level fields and stamps them onto e as the body, after
 // the Version, Type, and Name headers. data wins for `type` and `name`; both must end
-// up non-empty. A top-level `key` is always dropped, since importers mint a fresh one.
-// On any error e is left untouched.
+// up non-empty, unless omit holds "name", for a record with no name. A top-level `key`
+// is always dropped, since importers mint a fresh one. On any error e is left
+// untouched.
 //
 // data may be a map[string]any, whose fields sort by name; any other value must be a
 // struct. A BodyExporter is reduced through ExportBody instead of directly.
@@ -326,8 +327,8 @@ func (e *Envelope) Encode[T any](data T, omit ...string) error {
 		return errors.Wrap(err, "encode envelope")
 	}
 	typ, name := e.Type, e.Name
-	// The headers come first, and an importer mints a fresh key.
-	members := make([]member, 3, len(fields)+3)
+	_, nameless := below(omit, "name")
+	members := make([]member, 0, len(fields)+3)
 	var left []member
 	for _, f := range fields {
 		switch f.name {
@@ -354,12 +355,17 @@ func (e *Envelope) Encode[T any](data T, omit ...string) error {
 	if typ == "" {
 		return newFieldError("type", "type must be a non-empty string")
 	}
-	if name == "" {
+	if name == "" && !nameless {
 		return newFieldError("name", "name must be a non-empty string")
 	}
-	members[0] = member{name: "version", value: e.Version}
-	members[1] = member{name: "type", value: typ}
-	members[2] = member{name: "name", value: name}
+	// The headers come first, and an importer mints a fresh key.
+	headers := []member{
+		{name: "version", value: e.Version}, {name: "type", value: typ},
+	}
+	if !nameless {
+		headers = append(headers, member{name: "name", value: name})
+	}
+	members = slices.Insert(members, 0, headers...)
 	e.Type, e.Name, e.members, e.omitted = typ, name, members, left
 	return nil
 }

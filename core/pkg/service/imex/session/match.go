@@ -34,12 +34,17 @@ import (
 // unit applied last, the files to apply, or the records of the Core.
 type unitRecord struct {
 	fileRecord
+	// rule is the cleanup rule of the record, or nil. Its folders are nil, since it
+	// goes where its record goes.
+	rule *unitRecord
 	// id is the stored record, for a record of the Core, and partID the stored part of
 	// one that has a part.
 	id, partID resource.ID
 	// filePath is the path of the file of the record from the folder of its unit.
 	filePath string
-	// path is filePath, and for a record in a list also "#" and the name of the record.
+	// path is filePath, for a cleanup rule in the file of its target also ":" and the
+	// field of the rule, and for a record in a list also "#" and the name of the
+	// record.
 	path string
 	// content is the canonical form of the record without its name and folder.
 	content string
@@ -49,7 +54,7 @@ type unitRecord struct {
 }
 
 // newUnitRecord returns rec, a record of unit. The text of a record with a part holds
-// the part too.
+// the part too, but not the cleanup rule of the record.
 func newUnitRecord(unit unitFiles, rec fileRecord) (*unitRecord, error) {
 	r := &unitRecord{fileRecord: rec, origin: rec.path()}
 	if rec.part != nil {
@@ -66,6 +71,14 @@ func newUnitRecord(unit unitFiles, rec fileRecord) (*unitRecord, error) {
 	var err error
 	if r.content, err = contentOf(r.text, r.beside); err != nil {
 		return nil, rec.at(err)
+	}
+	if rec.rule != nil {
+		rule := *rec.rule
+		rule.folders = nil
+		if r.rule, err = newUnitRecord(unit, rule); err != nil {
+			return nil, err
+		}
+		r.rule.path = r.rulePath()
 	}
 	return r, nil
 }
@@ -144,13 +157,13 @@ func sameItem(a, b jsontext.Value) bool {
 }
 
 // folderScope returns the type that tells apart the folders of records of type t, or
-// the zero type when no folder holds one. All views share their folders, and a
-// calculation is in the folder of its channel.
+// the zero type when no folder holds one. All views share their folders, a calculation
+// is in the folder of its channel, and only a folder of channels has a cleanup rule.
 func folderScope(t resource.Type) resource.Type {
 	if t == resource.TypeArc {
 		return t
 	}
-	if t == resource.TypeCalculation {
+	if t == resource.TypeCalculation || t == resource.TypeCleanupRule {
 		t = resource.TypeChannel
 	}
 	return group.ScopeOf(t)
@@ -236,14 +249,15 @@ func (m folderMove) follow(recs []*unitRecord) {
 }
 
 // moveFolders returns the folders of core that target holds under another name, from
-// the top down, and puts the records of base and core below each one in its new place.
-// A folder moved when one folder of base is gone and one new folder has the same path
-// on disk, or holds the same records. A folder did not move when core holds both.
-func moveFolders(base, target, core []*unitRecord) []folderMove {
+// the top down, and puts the records of base and core below each one, and the cleanup
+// rules of its folders, in its new place. A folder moved when one folder of base is
+// gone and one new folder has the same path on disk, or holds the same records. A
+// folder did not move when core holds both.
+func moveFolders(base, target, core unitRecords) []folderMove {
 	var moves []folderMove
-	is := foldersOf(target)
+	is := foldersOf(target.records)
 	for depth := 1; ; depth++ {
-		was := foldersOf(base)
+		was := foldersOf(base.records)
 		if !lo.SomeBy(lo.Values(was), func(f *unitFolder) bool {
 			return len(f.names) >= depth
 		}) {
@@ -258,16 +272,18 @@ func moveFolders(base, target, core []*unitRecord) []folderMove {
 			if to == nil {
 				continue
 			}
-			stored := foldersOf(core)
+			stored := foldersOf(core.records)
 			_, old := stored[folderKey(f.scope, f.names)]
 			_, moved := stored[folderKey(f.scope, to.names)]
 			if old && moved {
 				continue
 			}
 			m := newFolderMove(f, to)
-			m.follow(base)
+			m.follow(base.records)
+			m.follow(base.rules)
 			if old {
-				m.follow(core)
+				m.follow(core.records)
+				m.follow(core.rules)
 				moves = append(moves, m)
 			}
 		}
@@ -318,6 +334,9 @@ type match struct {
 	// fits are the records that target is most likely a rename of: a record of base
 	// with no file now, or a record of the Core with no file.
 	fits []*unitRecord
+	// of is the match of the channel or the project whose cleanup rule the match is, or
+	// nil.
+	of *match
 }
 
 // matcher pairs the records of three trees of one unit.

@@ -1,0 +1,1025 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package session_test
+
+import (
+	"encoding/json/v2"
+	"maps"
+	"strings"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	xcolor "github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+var _ = Describe("Cleanup rules", func() {
+	const (
+		siteFolder  = standFolder + "/channels/site"
+		siteFile    = siteFolder + "/folder.json"
+		channelFile = siteFolder + "/channels.json"
+
+		projectRule = "project.json:cleanup"
+		siteRule    = "channels/site/folder.json:cleanup"
+		busRule     = "channels/site/channels.json:cleanup#bus_voltage"
+		busEntry    = "channels/site/channels.json#bus_voltage"
+	)
+	var (
+		c            core
+		applier      *session.Applier
+		p            project.Project
+		site         group.Group
+		bus, current channel.Channel
+		acceptance   label.Label
+	)
+	createFolder := func(ctx SpecContext, name string, in resource.ID) group.Group {
+		GinkgoHelper()
+		return c.createGroup(ctx, group.Group{
+			Name: name, Scope: resource.TypeChannel, Parent: &in,
+		})
+	}
+	BeforeEach(func(ctx SpecContext) {
+		c = openCore(ctx)
+		applier = c.applier()
+		p = c.createProject(ctx, "Stand 3")
+		site = createFolder(ctx, "site", p.ResourceID())
+		bus = c.createChannel(ctx, "bus_voltage", telem.Float32T, site, &p.Key, nil)
+		current = c.createChannel(
+			ctx, "bus_current", telem.Float32T, site, &p.Key, nil,
+		)
+		acceptance = label.Label{Name: "Acceptance", Color: color.Ref{
+			Variant: color.FixedRef{Value: xcolor.Color{R: 255, A: 255}},
+		}}
+		c.write(ctx, func(tx gorp.Tx) error {
+			return c.Label.NewWriter(tx).Create(ctx, &acceptance)
+		})
+	})
+
+	// createRule makes a rule for target, or for the whole Core when target is nil.
+	createRule := func(
+		ctx SpecContext,
+		target *resource.ID,
+		keep *telem.TimeSpan,
+		longer ...cleanup.Protection,
+	) cleanup.Rule {
+		GinkgoHelper()
+		r := cleanup.Rule{Target: target, Keep: keep, KeepLonger: longer}
+		c.write(ctx, func(tx gorp.Tx) error {
+			return c.Cleanup.NewWriter(tx).Create(ctx, &r)
+		})
+		return r
+	}
+	days := func(n int) *telem.TimeSpan { return new(telem.TimeSpan(n) * telem.Day) }
+	// kept returns how long each rule of on keeps data, by its target.
+	kept := func(ctx SpecContext, on core) map[resource.ID]string {
+		GinkgoHelper()
+		var rules []cleanup.Rule
+		Expect(on.Cleanup.NewRetrieve().Entries(&rules).Exec(ctx, on.db)).To(Succeed())
+		out := make(map[resource.ID]string, len(rules))
+		for _, r := range rules {
+			keep := "forever"
+			if r.Keep != nil {
+				keep = r.Keep.String()
+			}
+			out[lo.FromPtr(r.Target)] = keep
+		}
+		return out
+	}
+	record := func(ctx SpecContext, ch channel.Channel) {
+		GinkgoHelper()
+		w := MustSucceed(c.Framer.OpenWriter(ctx, framer.WriterConfig{
+			Keys:           channel.Keys{ch.Key()},
+			Start:          telem.Now(),
+			ArrivalTimed:   new(true),
+			ControlSubject: control.Subject{Name: "stand"},
+		}))
+		Expect(w.Write(frame.NewUnary(
+			ch.Key(), telem.NewSeriesV[float32](1, 2),
+		))).To(BeTrue())
+		MustSucceed2(w.Commit())
+		Expect(w.Close()).To(Succeed())
+	}
+	all := func(access.Action, resource.ID) bool { return true }
+
+	// filesOf returns the files of the unit of p, or of the global records for nil, as
+	// an export of on writes them.
+	filesOf := func(ctx SpecContext, on core, p *project.Key) map[string]string {
+		GinkgoHelper()
+		units := session.Units{Global: p == nil}
+		if p != nil {
+			units.Projects = []project.Key{*p}
+		}
+		files, _ := MustSucceed2(on.applier().Export(ctx, on.db, units, nil))
+		out := contents(files)
+		if p != nil {
+			delete(out, "synnax.json")
+		}
+		return out
+	}
+	plan := func(
+		ctx SpecContext,
+		unit session.Unit,
+		picks ...impact.UnitPick,
+	) (session.UnitResult, error) {
+		read, err := applier.Read(ctx, unit)
+		if err != nil {
+			return session.UnitResult{}, err
+		}
+		tx := c.db.OpenTx()
+		defer func() { Expect(tx.Close()).To(Succeed()) }()
+		return applier.Plan(ctx, tx, read, session.UnitOptions{Picks: picks})
+	}
+	applyWith := func(
+		ctx SpecContext,
+		on core,
+		unit session.Unit,
+		opts session.UnitOptions,
+	) (session.UnitResult, error) {
+		applier := on.applier()
+		read, err := applier.Read(ctx, unit)
+		if err != nil {
+			return session.UnitResult{}, err
+		}
+		var res session.UnitResult
+		err = on.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+			res, err = applier.Apply(ctx, tx, read, opts)
+			return err
+		})
+		return res, err
+	}
+	apply := func(
+		ctx SpecContext,
+		unit session.Unit,
+		picks ...impact.UnitPick,
+	) (session.UnitResult, error) {
+		return applyWith(
+			ctx, c, unit, session.UnitOptions{Picks: picks, Allows: all},
+		)
+	}
+	// applied applies the files that the Core holds of the project, or of the global
+	// records for nil, so they are the base of the unit that it returns.
+	applied := func(ctx SpecContext, p *project.Key) session.Unit {
+		GinkgoHelper()
+		unit := session.Unit{
+			Project: p, Files: filesOf(ctx, c, p), Commit: firstCommit,
+		}
+		if p != nil {
+			unit.Path = standFolder
+		}
+		Expect(MustSucceed(apply(ctx, unit)).Lines).To(BeEmpty())
+		unit.BaseFiles, unit.Files = unit.Files, maps.Clone(unit.Files)
+		unit.Base, unit.Commit = new(firstCommit), secondCommit
+		return unit
+	}
+	// change gives the JSON object at the path at of files to f.
+	change := func(files map[string]string, at string, f func(map[string]any)) {
+		GinkgoHelper()
+		file := map[string]any{}
+		if text, ok := files[at]; ok {
+			Expect(json.Unmarshal([]byte(text), &file)).To(Succeed())
+		}
+		f(file)
+		files[at] = string(MustSucceed(json.Marshal(file)))
+	}
+	rule := func(keep string, longer ...any) map[string]any {
+		return map[string]any{
+			"keep": keep, "keep_longer": append([]any{}, longer...),
+		}
+	}
+	// setRule gives the file of a folder or a project at the path at the rule r, or
+	// none for nil.
+	setRule := func(files map[string]string, at string, r map[string]any) {
+		GinkgoHelper()
+		change(files, at, func(file map[string]any) {
+			delete(file, "cleanup")
+			delete(file, "cleanup_version")
+			if r != nil {
+				file["cleanup"], file["cleanup_version"] = r, 0
+			}
+		})
+	}
+	// setSite gives the folder of the channels the rule r, or none for nil.
+	setSite := func(files map[string]string, r map[string]any) {
+		GinkgoHelper()
+		setRule(files, siteFile, r)
+		change(files, siteFile, func(file map[string]any) { file["name"] = "site" })
+	}
+	// setBusRule does for the bus voltage what setRule does for a folder.
+	setBusRule := func(files map[string]string, r map[string]any) {
+		GinkgoHelper()
+		change(files, channelFile, func(file map[string]any) {
+			delete(file, "cleanup_version")
+			for _, e := range file["channels"].([]any) {
+				entry := e.(map[string]any)
+				if entry["name"] != "bus_voltage" {
+					continue
+				}
+				delete(entry, "cleanup")
+				if r != nil {
+					entry["cleanup"], file["cleanup_version"] = r, 0
+				}
+			}
+		})
+	}
+	// moveBus moves the bus voltage to the list of channels at the path to.
+	moveBus := func(files map[string]string, to string) {
+		GinkgoHelper()
+		var moved any
+		change(files, channelFile, func(file map[string]any) {
+			var stay []any
+			for _, e := range file["channels"].([]any) {
+				if e.(map[string]any)["name"] == "bus_voltage" {
+					moved = e
+					continue
+				}
+				stay = append(stay, e)
+			}
+			file["channels"] = stay
+		})
+		change(files, to, func(file map[string]any) {
+			file["channels"] = append(file["channels"].([]any), moved)
+		})
+	}
+	line := func(res session.UnitResult, at string) impact.UnitLine {
+		GinkgoHelper()
+		return MustBeOK(lo.Find(res.Lines, func(l impact.UnitLine) bool {
+			return l.Path == at
+		}))
+	}
+	linePaths := func(res session.UnitResult) []string {
+		return lo.Map(
+			res.Lines,
+			func(l impact.UnitLine, _ int) string { return l.Path },
+		)
+	}
+	pick := func(at string, choice impact.UnitChoice) impact.UnitPick {
+		return impact.UnitPick{Path: at, Choice: &choice}
+	}
+	needsPick := func(at string) OmegaMatcher {
+		return SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(
+				at+": the Core would keep recorded data for less time",
+			)),
+		)
+	}
+
+	Describe("Export", func() {
+		It("Should write each rule in the file of its target", func(ctx SpecContext) {
+			createRule(ctx, nil, days(365))
+			createRule(
+				ctx,
+				new(p.ResourceID()),
+				days(90),
+				cleanup.Protection{Label: &acceptance.Key},
+				cleanup.Protection{Keep: days(180)},
+			)
+			createRule(ctx, new(site.ResourceID()), new(36*telem.Hour))
+			createRule(ctx, new(bus.ResourceID()), nil)
+			Expect(filesOf(ctx, c, nil)["cleanup.json"]).To(MatchJSON(
+				`{"version": 0, "type": "cleanup_rule", "keep": "365d",
+				"keep_longer": []}`,
+			))
+			files := filesOf(ctx, c, &p.Key)
+			Expect(files[standFolder+"/project.json"]).To(MatchJSON(
+				`{"version": 4, "type": "project", "cleanup_version": 0,
+				"name": "Stand 3", "cleanup": {"keep": "90d", "keep_longer": [
+				{"label": "Acceptance", "keep": "forever"}, {"keep": "180d"}]}}`,
+			))
+			Expect(files[siteFile]).To(MatchJSON(
+				`{"cleanup_version": 0, "name": "site",
+				"cleanup": {"keep": "1d 12h", "keep_longer": []}}`,
+			))
+			var list struct {
+				CleanupVersion *int             `json:"cleanup_version"`
+				Channels       []map[string]any `json:"channels"`
+			}
+			Expect(json.Unmarshal([]byte(files[channelFile]), &list)).To(Succeed())
+			Expect(list.CleanupVersion).To(HaveValue(BeZero()))
+			byName := lo.KeyBy(list.Channels, func(e map[string]any) any {
+				return e["name"]
+			})
+			Expect(byName["bus_voltage"]).To(HaveKeyWithValue(
+				"cleanup", map[string]any{"keep": "forever", "keep_longer": []any{}},
+			))
+			Expect(byName["bus_current"]).ToNot(HaveKey("cleanup"))
+		})
+
+		It("Should write no field of a rule in a tree with no rule", func(
+			ctx SpecContext,
+		) {
+			files := filesOf(ctx, c, nil)
+			Expect(files).ToNot(HaveKey("cleanup.json"))
+			maps.Copy(files, filesOf(ctx, c, &p.Key))
+			for at, text := range files {
+				Expect(text).ToNot(ContainSubstring("cleanup"), at)
+			}
+		})
+
+		It("Should give another Core the same rules", func(ctx SpecContext) {
+			createRule(ctx, nil, days(365), cleanup.Protection{Label: &acceptance.Key})
+			createRule(ctx, new(p.ResourceID()), nil)
+			createRule(ctx, new(site.ResourceID()), days(30))
+			createRule(ctx, new(bus.ResourceID()), days(7))
+			global, stand := filesOf(ctx, c, nil), filesOf(ctx, c, &p.Key)
+			next := openCore(ctx)
+			opts := session.UnitOptions{Allows: all}
+			MustSucceed(applyWith(
+				ctx, next, session.Unit{Files: global, Commit: firstCommit}, opts,
+			))
+			res := MustSucceed(applyWith(ctx, next, session.Unit{
+				Path: standFolder, Files: stand, Commit: firstCommit,
+			}, opts))
+			Expect(linePaths(res)).To(ContainElements(projectRule, siteRule, busRule))
+			Expect(filesOf(ctx, next, nil)).To(Equal(global))
+			Expect(filesOf(ctx, next, res.Project)).To(Equal(stand))
+		})
+	})
+
+	Describe("Files with a wrong rule", func() {
+		DescribeTable("Should name the file and the field",
+			func(ctx SpecContext, set func(files map[string]string), message string) {
+				unit := applied(ctx, &p.Key)
+				set(unit.Files)
+				Expect(plan(ctx, unit)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message)),
+				))
+			},
+			Entry("no keep", func(files map[string]string) {
+				setRule(files, siteFile, map[string]any{"keep_longer": []any{}})
+			}, "channels/site/folder.json: cleanup.keep: required"),
+			Entry("no keep_longer", func(files map[string]string) {
+				setRule(files, siteFile, map[string]any{"keep": "30d"})
+			}, "channels/site/folder.json: cleanup.keep_longer: required"),
+			Entry("a time that is no span", func(files map[string]string) {
+				setRule(files, standFolder+"/project.json", rule("30 days"))
+			}, `project.json: cleanup.keep: must be "forever" or at least one hour`),
+			Entry("a time under one hour", func(files map[string]string) {
+				setBusRule(files, rule("30m"))
+			}, `cleanup.keep: must be "forever" or at least one hour`),
+			Entry("no time in an entry", func(files map[string]string) {
+				setRule(files, siteFile, rule("30d", map[string]any{}))
+			}, "folder.json: cleanup.keep_longer.0.keep: required"),
+			Entry("a label that is not there", func(files map[string]string) {
+				setRule(files, siteFile, rule(
+					"30d", map[string]any{"label": "Hot fire", "keep": "forever"},
+				))
+			}, "folder.json: cleanup.keep_longer.0.label"),
+			Entry("two entries with one label", func(files map[string]string) {
+				entry := map[string]any{"label": "Acceptance", "keep": "forever"}
+				setRule(files, siteFile, rule("30d", entry, entry))
+			}, "folder.json"),
+			Entry("a name in a rule", func(files map[string]string) {
+				r := rule("30d")
+				r["name"] = "Site"
+				setRule(files, siteFile, r)
+			}, "cleanup.name"),
+			Entry("a field that no file holds", func(files map[string]string) {
+				change(files, siteFile, func(file map[string]any) {
+					file["name"], file["cleanups"] = "site", rule("30d")
+				})
+			}, "folder.json: cleanups"),
+			Entry("no version", func(files map[string]string) {
+				setRule(files, siteFile, rule("30d"))
+				change(files, siteFile, func(file map[string]any) {
+					delete(file, "cleanup_version")
+				})
+			}, "cleanup_version"),
+			Entry("a newer version", func(files map[string]string) {
+				setRule(files, siteFile, rule("30d"))
+				change(files, siteFile, func(file map[string]any) {
+					file["cleanup_version"] = 99
+				})
+			}, "newer"),
+			Entry("a rule of a folder of another type", func(files map[string]string) {
+				at := standFolder + "/logs/site/folder.json"
+				files[at] = `{"name": "site"}`
+				setRule(files, at, rule("30d"))
+			}, "only a folder of channels can have a cleanup rule"),
+			Entry("a rule of a folder with no channel", func(files map[string]string) {
+				at := standFolder + "/channels/spare/folder.json"
+				files[at] = `{"name": "spare"}`
+				setRule(files, at, rule("30d"))
+			}, "the folder holds no channel"),
+			Entry("the rule of the whole Core in a project", func(
+				files map[string]string,
+			) {
+				files["cleanup.json"] = `{"version": 0, "type": "cleanup_rule",
+					"keep": "30d", "keep_longer": []}`
+			}, "cleanup.json: is outside the folder projects/stand 3 of the unit"),
+		)
+
+		It("Should refuse another type in the file of the whole Core", func(
+			ctx SpecContext,
+		) {
+			unit := applied(ctx, nil)
+			unit.Files["cleanup.json"] = `{"version": 0, "type": "label", "name": "A"}`
+			Expect(plan(ctx, unit)).Error().To(MatchError(ContainSubstring(
+				`cleanup.json: type: must be "cleanup_rule"`,
+			)))
+		})
+	})
+
+	Describe("Plan and apply", func() {
+		It("Should have no line for rules that the Core holds", func(ctx SpecContext) {
+			createRule(ctx, new(p.ResourceID()), days(90))
+			createRule(ctx, new(site.ResourceID()), days(30))
+			createRule(ctx, new(bus.ResourceID()), nil)
+			unit := applied(ctx, &p.Key)
+			Expect(MustSucceed(plan(ctx, unit)).Lines).To(BeEmpty())
+		})
+
+		It("Should create, change, and delete rules", func(ctx SpecContext) {
+			createRule(ctx, new(p.ResourceID()), days(90))
+			stored := createRule(ctx, new(bus.ResourceID()), days(7))
+			unit := applied(ctx, &p.Key)
+			setRule(unit.Files, standFolder+"/project.json", nil)
+			setSite(unit.Files, rule("30d"))
+			setBusRule(unit.Files, rule("forever", map[string]any{"keep": "8d"}))
+			res := MustSucceed(apply(ctx, unit))
+			Expect(linePaths(res)).To(ConsistOf(projectRule, siteRule, busRule))
+			for _, l := range res.Lines {
+				Expect(l.Type).To(Equal(resource.TypeCleanupRule))
+				Expect(l.Side).To(Equal(impact.UnitSideFiles))
+				Expect(l.Shortened).To(BeZero())
+			}
+			Expect(line(res, projectRule).Change).To(Equal(impact.UnitChangeDelete))
+			Expect(line(res, projectRule).Before).
+				To(HaveValue(ContainSubstring(`"90d"`)))
+			Expect(line(res, siteRule).Change).To(Equal(impact.UnitChangeCreate))
+			Expect(line(res, siteRule).After).To(HaveValue(ContainSubstring(`"30d"`)))
+			Expect(line(res, busRule).Change).To(Equal(impact.UnitChangeUpdate))
+			Expect(line(res, busRule).Record).
+				To(HaveValue(Equal(cleanup.ResourceID(stored.Key))))
+			Expect(kept(ctx, c)).To(Equal(map[resource.ID]string{
+				site.ResourceID(): "30d", bus.ResourceID(): "forever",
+			}))
+			var now cleanup.Rule
+			Expect(c.Cleanup.NewRetrieve().
+				Where(cleanup.MatchKeys(stored.Key)).
+				Entry(&now).
+				Exec(ctx, c.db)).To(Succeed())
+			Expect(now.KeepLonger).To(ConsistOf(cleanup.Protection{Keep: days(8)}))
+			Expect(
+				filesOf(ctx, c, &p.Key)[siteFile],
+			).To(MatchJSON(unit.Files[siteFile]))
+		})
+
+		It("Should apply the rule of the whole Core only with the global records", func(
+			ctx SpecContext,
+		) {
+			createRule(ctx, nil, days(30))
+			record(ctx, bus)
+			unit := applied(ctx, nil)
+			change(unit.Files, "cleanup.json", func(file map[string]any) {
+				file["keep"] = "7d"
+			})
+			res := MustSucceed(plan(ctx, unit))
+			Expect(linePaths(res)).To(Equal([]string{"cleanup.json"}))
+			Expect(res.Lines[0].Choice).To(BeNil())
+			Expect(res.Lines[0].Shortened).To(BeEquivalentTo(1))
+			Expect(apply(ctx, unit)).Error().To(needsPick("cleanup.json"))
+			MustSucceed(apply(ctx, unit, pick("cleanup.json", impact.UnitChoiceApply)))
+			Expect(kept(ctx, c)).To(Equal(map[resource.ID]string{{}: "7d"}))
+			delete(unit.Files, "cleanup.json")
+			unit.Base, unit.Commit = &unit.Commit, firstCommit
+			unit.BaseFiles["cleanup.json"] = strings.Replace(
+				unit.BaseFiles["cleanup.json"], "30d", "7d", 1,
+			)
+			MustSucceed(apply(ctx, unit))
+			Expect(kept(ctx, c)).To(BeEmpty())
+		})
+
+		It("Should make a new project with its rules without a pick", func(
+			ctx SpecContext,
+		) {
+			createRule(ctx, new(p.ResourceID()), days(90))
+			createRule(ctx, new(site.ResourceID()), days(30))
+			createRule(ctx, new(bus.ResourceID()), days(7))
+			next := strings.NewReplacer(
+				standFolder, "projects/stand 4", "Stand 3", "Stand 4",
+			)
+			files := make(map[string]string)
+			for at, content := range filesOf(ctx, c, &p.Key) {
+				files[next.Replace(at)] = next.Replace(content)
+			}
+			res := MustSucceed(apply(ctx, session.Unit{
+				Path: "projects/stand 4", Files: files, Commit: firstCommit,
+			}))
+			Expect(filesOf(ctx, c, res.Project)).To(Equal(files))
+		})
+
+		It("Should keep the rules of targets with another name", func(ctx SpecContext) {
+			createRule(ctx, new(p.ResourceID()), days(90))
+			createRule(ctx, new(site.ResourceID()), days(30))
+			createRule(ctx, new(bus.ResourceID()), days(7))
+			record(ctx, bus)
+			unit := applied(ctx, &p.Key)
+			next := strings.NewReplacer("channels/site/", "channels/plant/")
+			files := make(map[string]string)
+			for at, text := range unit.Files {
+				files[next.Replace(at)] = text
+			}
+			unit.Files = files
+			change(files, standFolder+"/project.json", func(file map[string]any) {
+				file["name"] = "Stand 5"
+			})
+			change(files, standFolder+"/channels/plant/folder.json", func(
+				file map[string]any,
+			) {
+				file["name"] = "plant"
+			})
+			change(files, standFolder+"/channels/plant/channels.json", func(
+				file map[string]any,
+			) {
+				for _, e := range file["channels"].([]any) {
+					entry := e.(map[string]any)
+					if entry["name"] == "bus_voltage" {
+						entry["name"] = "bus_volts"
+					}
+				}
+			})
+			before := kept(ctx, c)
+			from := busEntry
+			res := MustSucceed(apply(ctx, unit, impact.UnitPick{
+				Path: "channels/plant/channels.json#bus_volts", From: &from,
+			}))
+			Expect(linePaths(res)).To(ConsistOf(
+				"project.json",
+				"channels/plant",
+				"channels/plant/channels.json#bus_volts",
+			))
+			Expect(kept(ctx, c)).To(Equal(before))
+		})
+
+		It("Should take the other changes of a channel whose rule stays", func(
+			ctx SpecContext,
+		) {
+			createRule(ctx, new(bus.ResourceID()), days(7))
+			unit := applied(ctx, &p.Key)
+			setBusRule(unit.Files, rule("30d"))
+			unit.Files[channelFile] = strings.Replace(
+				unit.Files[channelFile], "Channel bus_voltage", "Main bus", 1,
+			)
+			res := MustSucceed(apply(ctx, unit, pick(busRule, impact.UnitChoiceKeep)))
+			Expect(linePaths(res)).To(ConsistOf(busEntry, busRule))
+			Expect(line(res, busRule).After).To(Equal(line(res, busRule).Before))
+			Expect(kept(ctx, c)).To(HaveKeyWithValue(bus.ResourceID(), "7d"))
+			Expect(filesOf(ctx, c, &p.Key)[channelFile]).
+				To(ContainSubstring("Main bus"))
+		})
+
+		It("Should delete a label with its last use in a rule", func(ctx SpecContext) {
+			createRule(ctx, nil, days(30), cleanup.Protection{Label: &acceptance.Key})
+			unit := applied(ctx, nil)
+			delete(unit.Files, "labels/acceptance.json")
+			change(unit.Files, "cleanup.json", func(file map[string]any) {
+				file["keep_longer"] = []any{}
+			})
+			res := MustSucceed(apply(ctx, unit))
+			Expect(linePaths(res)).
+				To(ConsistOf("cleanup.json", "labels/acceptance.json"))
+			Expect(res.Holders.Entries).To(BeEmpty())
+		})
+
+		It("Should not make a rule wait again for another order of its entries", func(
+			ctx SpecContext,
+		) {
+			stored := createRule(
+				ctx,
+				new(site.ResourceID()),
+				days(30),
+				cleanup.Protection{Label: &acceptance.Key},
+				cleanup.Protection{Keep: days(60)},
+			)
+			record(ctx, bus)
+			// The rule started long ago.
+			started := telem.Now().Add(-10 * telem.Day)
+			c.write(ctx, func(tx gorp.Tx) error {
+				_, err := c.Cleanup.NewWriter(tx).SetCoverage(ctx, cleanup.Coverage{
+					Rule: stored.Key, Starts: started,
+				})
+				return err
+			})
+			before := MustSucceed(c.Cleanup.Coverage(ctx, c.db, stored.Key))
+			unit := applied(ctx, &p.Key)
+			setSite(unit.Files, rule(
+				"30d",
+				map[string]any{"keep": "60d"},
+				map[string]any{"label": "Acceptance", "keep": "forever"},
+			))
+			res := MustSucceed(apply(ctx, unit))
+			Expect(line(res, siteRule).Shortened).To(BeZero())
+			Expect(c.Cleanup.Coverage(ctx, c.db, stored.Key)).To(Equal(before))
+		})
+
+		It("Should tell a rule from a channel with the name of its field", func(
+			ctx SpecContext,
+		) {
+			c.createChannel(ctx, "cleanup", telem.Float32T, site, &p.Key, nil)
+			unit := applied(ctx, &p.Key)
+			setBusRule(unit.Files, rule("30d"))
+			unit.Files[channelFile] = strings.Replace(
+				unit.Files[channelFile], "Channel cleanup", "A pump", 1,
+			)
+			Expect(linePaths(MustSucceed(apply(ctx, unit)))).To(ConsistOf(
+				busRule, "channels/site/channels.json#cleanup",
+			))
+		})
+
+		It("Should name a rule whose label the files delete", func(ctx SpecContext) {
+			createRule(ctx, nil, days(30), cleanup.Protection{Label: &acceptance.Key})
+			unit := applied(ctx, nil)
+			delete(unit.Files, "labels/acceptance.json")
+			Expect(plan(ctx, unit)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("cleanup.json: keep_longer.0.label")),
+			))
+		})
+
+		It("Should fail when a rule changed after the plan", func(ctx SpecContext) {
+			stored := createRule(ctx, new(site.ResourceID()), days(30))
+			unit := applied(ctx, &p.Key)
+			setSite(unit.Files, rule("60d"))
+			seen := MustSucceed(plan(ctx, unit))
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Cleanup.NewWriter(tx).Apply(ctx, stored.Key,
+					cleanup.NewSetAction(cleanup.SetPayload{
+						Path: []string{"keep"}, Value: *days(40),
+					}),
+				)
+			})
+			Expect(applyWith(ctx, c, unit, session.UnitOptions{
+				Token: seen.Token, Allows: all,
+			})).Error().To(MatchError(impact.PlanChangedError{Plan: seen.Holders}))
+			Expect(kept(ctx, c)).To(HaveKeyWithValue(site.ResourceID(), "40d"))
+		})
+	})
+
+	Describe("The right to delete samples", func() {
+		var unit session.Unit
+		BeforeEach(func(ctx SpecContext) {
+			createRule(ctx, new(site.ResourceID()), days(30))
+			unit = applied(ctx, &p.Key)
+		})
+		// refusing allows all but the delete of the samples of the folder.
+		refusing := session.UnitOptions{
+			Allows: func(action access.Action, id resource.ID) bool {
+				return action != access.ActionDelete || id != site.ResourceID()
+			},
+		}
+		DescribeTable("Should refuse a subject without it",
+			func(ctx SpecContext, to map[string]any) {
+				setSite(unit.Files, to)
+				Expect(applyWith(ctx, c, unit, refusing)).Error().
+					To(MatchError(access.ErrDenied))
+				Expect(kept(ctx, c)).To(HaveKeyWithValue(site.ResourceID(), "30d"))
+				MustSucceed(plan(ctx, unit))
+			},
+			Entry("to change a rule", rule("60d")),
+			Entry("to delete a rule", nil),
+		)
+
+		It("Should refuse a subject that cannot read a rule", func(ctx SpecContext) {
+			var rules []cleanup.Rule
+			Expect(c.Cleanup.NewRetrieve().Entries(&rules).Exec(ctx, c.db)).
+				To(Succeed())
+			Expect(rules).To(HaveLen(1))
+			id := cleanup.ResourceID(rules[0].Key)
+			opts := session.UnitOptions{
+				Allows:      all,
+				Retrievable: func(of resource.ID) bool { return of != id },
+			}
+			Expect(applyWith(ctx, c, unit, opts)).Error().
+				To(MatchError(resource.DeniedError{ID: id, Refused: id}))
+			// The caller of an export checks each record that it returns.
+			_, shown := MustSucceed2(c.applier().Export(
+				ctx, c.db, session.Units{Projects: []project.Key{p.Key}}, nil,
+			))
+			Expect(shown).To(ContainElement(id))
+		})
+
+		It("Should not need it for a rule that stays", func(ctx SpecContext) {
+			unit.Files[channelFile] = strings.Replace(
+				unit.Files[channelFile], "Channel bus_voltage", "Main bus", 1,
+			)
+			MustSucceed(applyWith(ctx, c, unit, refusing))
+			unit.Base, unit.Commit = &unit.Commit, firstCommit
+			unit.BaseFiles = maps.Clone(unit.Files)
+			setSite(unit.Files, rule("60d"))
+			opts := refusing
+			opts.Picks = []impact.UnitPick{pick(siteRule, impact.UnitChoiceKeep)}
+			MustSucceed(applyWith(ctx, c, unit, opts))
+			Expect(kept(ctx, c)).To(HaveKeyWithValue(site.ResourceID(), "30d"))
+		})
+	})
+
+	Describe("A shorter time for recorded data", func() {
+		It("Should apply a longer time without a pick", func(ctx SpecContext) {
+			createRule(ctx, new(site.ResourceID()), days(30))
+			record(ctx, bus)
+			unit := applied(ctx, &p.Key)
+			setSite(unit.Files, rule("60d"))
+			res := MustSucceed(apply(ctx, unit))
+			Expect(line(res, siteRule).Shortened).To(BeZero())
+			Expect(kept(ctx, c)).To(HaveKeyWithValue(site.ResourceID(), "60d"))
+		})
+
+		It("Should ask for a pick for a new rule and for a shorter one", func(
+			ctx SpecContext,
+		) {
+			record(ctx, bus)
+			record(ctx, current)
+			unit := applied(ctx, &p.Key)
+			setSite(unit.Files, rule("30d"))
+			res := MustSucceed(plan(ctx, unit))
+			Expect(line(res, siteRule).Shortened).To(BeEquivalentTo(2))
+			Expect(line(res, siteRule).Choice).To(BeNil())
+			Expect(apply(ctx, unit)).Error().To(needsPick(siteRule))
+			Expect(kept(ctx, c)).To(BeEmpty())
+			chosen := pick(siteRule, impact.UnitChoiceApply)
+			res = MustSucceed(plan(ctx, unit, chosen))
+			Expect(line(res, siteRule).Choice).
+				To(HaveValue(Equal(impact.UnitChoiceApply)))
+			MustSucceed(applyWith(ctx, c, unit, session.UnitOptions{
+				Picks:  []impact.UnitPick{chosen},
+				Token:  res.Token,
+				Allows: all,
+			}))
+			unit.Base, unit.Commit = &unit.Commit, firstCommit
+			unit.BaseFiles = maps.Clone(unit.Files)
+			setSite(unit.Files, rule("7d"))
+			Expect(apply(ctx, unit)).Error().To(needsPick(siteRule))
+		})
+
+		It("Should not count a channel with no data or with a rule of its own", func(
+			ctx SpecContext,
+		) {
+			createRule(ctx, new(bus.ResourceID()), days(7))
+			record(ctx, bus)
+			unit := applied(ctx, &p.Key)
+			setSite(unit.Files, rule("30d"))
+			Expect(line(MustSucceed(apply(ctx, unit)), siteRule).Shortened).
+				To(BeZero())
+		})
+
+		It("Should test what the picked lines do together", func(ctx SpecContext) {
+			createRule(ctx, new(bus.ResourceID()), days(90))
+			createRule(ctx, new(site.ResourceID()), days(30))
+			record(ctx, bus)
+			unit := applied(ctx, &p.Key)
+			setBusRule(unit.Files, nil)
+			setSite(unit.Files, rule("180d"))
+			res := MustSucceed(plan(ctx, unit))
+			for _, at := range []string{busRule, siteRule} {
+				Expect(line(res, at).Shortened).To(BeZero())
+				Expect(line(res, at).Choice).
+					To(HaveValue(Equal(impact.UnitChoiceApply)))
+			}
+			stays := pick(siteRule, impact.UnitChoiceKeep)
+			res = MustSucceed(plan(ctx, unit, stays))
+			Expect(line(res, busRule).Shortened).To(BeEquivalentTo(1))
+			Expect(line(res, busRule).Choice).To(BeNil())
+			Expect(apply(ctx, unit, stays)).Error().To(needsPick(busRule))
+			Expect(kept(ctx, c)).To(Equal(map[resource.ID]string{
+				bus.ResourceID(): "90d", site.ResourceID(): "30d",
+			}))
+			MustSucceed(apply(
+				ctx, unit, stays, pick(busRule, impact.UnitChoiceApply),
+			))
+			Expect(kept(ctx, c)).To(Equal(map[resource.ID]string{
+				site.ResourceID(): "30d",
+			}))
+		})
+
+		It("Should ask for the line of a channel that moves under a rule", func(
+			ctx SpecContext,
+		) {
+			lab := createFolder(ctx, "lab", p.ResourceID())
+			c.createChannel(ctx, "spare", telem.Float32T, lab, &p.Key, nil)
+			createRule(ctx, new(lab.ResourceID()), days(7))
+			record(ctx, bus)
+			unit := applied(ctx, &p.Key)
+			moveBus(unit.Files, standFolder+"/channels/lab/channels.json")
+			from, at := busEntry, "channels/lab/channels.json#bus_voltage"
+			res := MustSucceed(plan(ctx, unit, impact.UnitPick{Path: at, From: &from}))
+			Expect(line(res, at).Change).To(Equal(impact.UnitChangeRename))
+			Expect(line(res, at).Shortened).To(BeEquivalentTo(1))
+			Expect(line(res, at).Choice).To(BeNil())
+			Expect(apply(ctx, unit, impact.UnitPick{Path: at, From: &from})).Error().
+				To(needsPick(at))
+			MustSucceed(apply(ctx, unit, impact.UnitPick{
+				Path: at, From: &from, Choice: new(impact.UnitChoiceApply),
+			}))
+		})
+
+		It("Should ask for the line of a folder that moves under a rule", func(
+			ctx SpecContext,
+		) {
+			lab := createFolder(ctx, "lab", p.ResourceID())
+			c.createChannel(ctx, "spare", telem.Float32T, lab, &p.Key, nil)
+			createRule(ctx, new(lab.ResourceID()), days(7))
+			record(ctx, bus)
+			unit := applied(ctx, &p.Key)
+			files := make(map[string]string)
+			for at, text := range unit.Files {
+				files[strings.Replace(at, "channels/site/", "channels/lab/site/", 1)] = text
+			}
+			unit.Files = files
+			const at = "channels/lab/site"
+			res := MustSucceed(plan(ctx, unit))
+			Expect(linePaths(res)).To(Equal([]string{at}))
+			Expect(res.Lines[0].Shortened).To(BeEquivalentTo(1))
+			Expect(res.Lines[0].Choice).To(BeNil())
+			Expect(apply(ctx, unit)).Error().To(needsPick(at))
+			MustSucceed(apply(ctx, unit, pick(at, impact.UnitChoiceApply)))
+		})
+	})
+
+	Describe("The line that shortens the time", func() {
+		// shortened returns the paths of the lines of the plan that shorten a time.
+		shortened := func(
+			ctx SpecContext, unit session.Unit, picks ...impact.UnitPick,
+		) []string {
+			GinkgoHelper()
+			res := MustSucceed(plan(ctx, unit, picks...))
+			return lo.FilterMap(
+				res.Lines,
+				func(l impact.UnitLine, _ int) (string, bool) {
+					return l.Path, l.Shortened > 0
+				},
+			)
+		}
+		BeforeEach(func(ctx SpecContext) { record(ctx, bus) })
+
+		It("Should be the delete of a rule that kept data longer", func(
+			ctx SpecContext,
+		) {
+			createRule(ctx, new(bus.ResourceID()), days(365))
+			createRule(ctx, new(site.ResourceID()), days(30))
+			unit := applied(ctx, &p.Key)
+			setBusRule(unit.Files, nil)
+			setSite(unit.Files, rule("180d"))
+			Expect(shortened(ctx, unit)).To(Equal([]string{busRule}))
+		})
+
+		It("Should not be a folder that only gets another name", func(
+			ctx SpecContext,
+		) {
+			createRule(ctx, new(site.ResourceID()), days(30))
+			unit := applied(ctx, &p.Key)
+			files := make(map[string]string)
+			for at, text := range unit.Files {
+				files[strings.Replace(at, "/site/", "/plant/", 1)] = text
+			}
+			unit.Files = files
+			at := standFolder + "/channels/plant/folder.json"
+			setRule(files, at, rule("7d"))
+			change(files, at, func(file map[string]any) { file["name"] = "plant" })
+			Expect(shortened(ctx, unit)).
+				To(Equal([]string{"channels/plant/folder.json:cleanup"}))
+		})
+
+		It("Should not be the rule that a channel moves away from", func(
+			ctx SpecContext,
+		) {
+			lab := createFolder(ctx, "lab", p.ResourceID())
+			c.createChannel(ctx, "spare", telem.Float32T, lab, &p.Key, nil)
+			createRule(ctx, new(site.ResourceID()), days(30))
+			createRule(ctx, new(lab.ResourceID()), days(20))
+			unit := applied(ctx, &p.Key)
+			moveBus(unit.Files, standFolder+"/channels/lab/channels.json")
+			setSite(unit.Files, rule("7d"))
+			from, at := busEntry, "channels/lab/channels.json#bus_voltage"
+			Expect(shortened(ctx, unit, impact.UnitPick{Path: at, From: &from})).
+				To(Equal([]string{at}))
+		})
+
+		It("Should count no channel that the apply deletes", func(ctx SpecContext) {
+			unit := applied(ctx, &p.Key)
+			setSite(unit.Files, rule("7d"))
+			change(unit.Files, channelFile, func(file map[string]any) {
+				file["channels"] = lo.Reject(file["channels"].([]any), func(
+					e any, _ int,
+				) bool {
+					return e.(map[string]any)["name"] == "bus_voltage"
+				})
+			})
+			Expect(shortened(ctx, unit, pick(busEntry, impact.UnitChoiceApply))).
+				To(BeEmpty())
+			Expect(shortened(ctx, unit, pick(busEntry, impact.UnitChoiceKeep))).
+				To(Equal([]string{siteRule}))
+		})
+	})
+
+	Describe("Copy", func() {
+		copyTo := func(
+			ctx SpecContext,
+			on core,
+			files map[string]string,
+			allows func(access.Action, resource.ID) bool,
+		) session.Copy {
+			GinkgoHelper()
+			copier := copierOf(on)
+			read := MustSucceed(copier.ReadProject(ctx, files))
+			var out session.Copy
+			Expect(on.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				out, err = copier.CreateProject(ctx, tx, read, session.CopyOptions{
+					RenameIfTaken: true, Allows: allows,
+				})
+				return err
+			})).To(Succeed())
+			return out
+		}
+		var files map[string]string
+		BeforeEach(func(ctx SpecContext) {
+			createRule(ctx, nil, days(365))
+			createRule(ctx, new(p.ResourceID()), days(90))
+			createRule(ctx, new(site.ResourceID()), days(30), cleanup.Protection{
+				Label: &acceptance.Key,
+			})
+			createRule(ctx, new(bus.ResourceID()), days(7))
+			exported, _ := MustSucceed2(copierOf(c).Export(ctx, c.db, p.Key, nil))
+			files = contents(exported)
+		})
+
+		It("Should make the rules of the project, its folders, and its channels", func(
+			ctx SpecContext,
+		) {
+			Expect(files).ToNot(HaveKey("cleanup.json"))
+			made := copyTo(ctx, c, files, all)
+			Expect(made.LeftOut).To(BeEmpty())
+			rules := kept(ctx, c)
+			Expect(rules).To(HaveLen(7))
+			Expect(rules).To(HaveKeyWithValue(made.Project.ResourceID(), "90d"))
+		})
+
+		It("Should leave out a rule whose label is not there", func(ctx SpecContext) {
+			next := openCore(ctx)
+			made := copyTo(ctx, next, files, all)
+			Expect(made.LeftOut).To(ConsistOf(session.LeftOut{
+				File:   siteFile,
+				Path:   []string{"cleanup"},
+				Reason: "It names a label that this Core does not have.",
+			}))
+			Expect(kept(ctx, next)).To(HaveLen(2))
+		})
+
+		It("Should leave out the rules that the subject has no right to make", func(
+			ctx SpecContext,
+		) {
+			made := copyTo(ctx, c, files, func(access.Action, resource.ID) bool {
+				return false
+			})
+			Expect(made.LeftOut).To(HaveLen(3))
+			Expect(made.LeftOut).To(ContainElement(session.LeftOut{
+				File:   standFolder + "/project.json",
+				Path:   []string{"cleanup"},
+				Reason: "You cannot delete the samples of its channels.",
+			}))
+			Expect(made.LeftOut).To(ContainElement(SatisfyAll(
+				HaveField("File", channelFile),
+				HaveField(
+					"Path",
+					HaveExactElements("channels", Not(BeEmpty()), "cleanup"),
+				),
+			)))
+			Expect(kept(ctx, c)).To(HaveLen(4))
+		})
+
+		It("Should leave out the rule of the whole Core", func(ctx SpecContext) {
+			files["cleanup.json"] = filesOf(ctx, c, nil)["cleanup.json"]
+			next := openCore(ctx)
+			made := copyTo(ctx, next, files, all)
+			Expect(made.LeftOut).To(ContainElement(session.LeftOut{
+				File: "cleanup.json", Reason: "It is the rule of the whole Core.",
+			}))
+			Expect(kept(ctx, next)).ToNot(HaveKey(resource.ID{}))
+		})
+	})
+})

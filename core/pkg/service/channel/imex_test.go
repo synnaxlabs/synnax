@@ -124,7 +124,7 @@ var _ = Describe("ImEx", func() {
 			HaveField("Part", &imex.Part{
 				Field:  "calculation",
 				Type:   resource.TypeCalculation,
-				Shared: []string{"data_type"},
+				Shared: []string{"name", "data_type"},
 			}),
 		))
 	})

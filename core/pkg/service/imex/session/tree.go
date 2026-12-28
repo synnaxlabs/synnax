@@ -42,6 +42,9 @@ func readTree(
 	if err != nil {
 		return imex.Envelope{}, nil, err
 	}
+	if env.Name == "" {
+		return imex.Envelope{}, nil, validate.PathedError(validate.ErrRequired, "name")
+	}
 	lifted, err := newLifter(ctx, registry).lift(env, f.Text, f.Beside)
 	if err != nil {
 		return imex.Envelope{}, nil, err

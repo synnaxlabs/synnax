@@ -2,6 +2,7 @@
   "version": 3,
   "type": "channel",
   "calculation_version": 0,
+  "cleanup_version": 0,
   "channels": [
     {
       "name": "clock",
@@ -13,7 +14,11 @@
       "name": "flow",
       "data_type": "float64",
       "virtual": false,
-      "description": "Channel flow"
+      "description": "Channel flow",
+      "cleanup": {
+        "keep": "1d 12h",
+        "keep_longer": []
+      }
     },
     {
       "name": "flow_peak",

@@ -68,8 +68,8 @@ type TreeFile struct {
 	// Text is the content of a file that is not JSON, such as the source of an Arc
 	// program, or nil. The JSON file with the same name holds the rest of the record.
 	Text *string
-	// Records are the records that the file holds, in its order. The file of the name
-	// of a folder holds none.
+	// Records are the records that the file holds, in its order. The file of a folder
+	// holds the cleanup rule of the folder, or none.
 	Records []resource.ID
 	// Unnamed are the links that the file leaves out.
 	Unnamed []Unnamed
@@ -180,7 +180,7 @@ func sortFiles(files []TreeFile) {
 func (t *Tree) withTexts(files []TreeFile) ([]TreeFile, error) {
 	out := make([]TreeFile, 0, len(files))
 	for _, f := range files {
-		if len(f.Records) == 0 {
+		if path.Base(f.Path) == imex.FolderFilename {
 			out = append(out, f)
 			continue
 		}
@@ -231,11 +231,11 @@ func (t *Tree) Header() (TreeFile, error) {
 	if err != nil {
 		return TreeFile{}, err
 	}
-	return TreeFile{
-		Path:     path.Join(root, projectFilename),
-		Envelope: env,
-		Records:  []resource.ID{p.ID},
-	}, nil
+	f := TreeFile{
+		Path: path.Join(root, projectFilename), Records: []resource.ID{p.ID},
+	}
+	f.Envelope, err = t.joinRule(&f, p.ID, env)
+	return f, err
 }
 
 // projectFile returns the file of the project with name.
@@ -317,14 +317,12 @@ func (t *Tree) write(at string, f *folder) ([]TreeFile, error) {
 			return nil, err
 		}
 		below := path.Join(at, name)
-		if name != in.Name {
-			env, err := imex.Folder(in.Name)
-			if err != nil {
-				return nil, err
-			}
-			files = append(files, TreeFile{
-				Path: path.Join(below, imex.FolderFilename), Envelope: env,
-			})
+		own, err := t.folderFile(below, in)
+		if err != nil {
+			return nil, err
+		}
+		if name != in.Name || len(own.Records) > 0 {
+			files = append(files, own)
 		}
 		written, err := t.write(below, f.below[in.ID])
 		if err != nil {
@@ -333,6 +331,18 @@ func (t *Tree) write(at string, f *folder) ([]TreeFile, error) {
 		files = append(files, written...)
 	}
 	return files, nil
+}
+
+// folderFile returns the file of the folder in, at the path at. A tree needs it only
+// for a folder with a cleanup rule, or with another name than its path.
+func (t *Tree) folderFile(at string, in resource.Resource) (TreeFile, error) {
+	f := TreeFile{Path: path.Join(at, imex.FolderFilename)}
+	env, err := imex.Folder(in.Name)
+	if err != nil {
+		return TreeFile{}, err
+	}
+	f.Envelope, err = t.joinRule(&f, in.ID, env)
+	return f, err
 }
 
 // writeRecords returns the files of recs, the records of the folder at the path at, and
@@ -363,6 +373,9 @@ func (t *Tree) writeRecords(
 				if env, err = t.joinPart(&packed, r.ID, env, *format.Part); err != nil {
 					return nil, nil, err
 				}
+			}
+			if env, err = t.joinRule(&packed, r.ID, env); err != nil {
+				return nil, nil, err
 			}
 			envs = append(envs, env)
 			continue

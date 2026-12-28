@@ -1,3 +1,16 @@
 {
-  "name": "Plant"
+  "cleanup_version": 0,
+  "name": "Plant",
+  "cleanup": {
+    "keep": "30d",
+    "keep_longer": [
+      {
+        "label": "Critical",
+        "keep": "forever"
+      },
+      {
+        "keep": "180d"
+      }
+    ]
+  }
 }

@@ -38,6 +38,7 @@ def line(path: object = "logs/events.json", **fields: object) -> dict[str, objec
         "side": "files",
         "choice": "apply",
         "running": False,
+        "shortened": 0,
         **fields,
     }
 
@@ -173,6 +174,40 @@ class TestTreeOutput:
                 {"type": "channel", "change": "delete", "choice": None},
                 "  pick    logs/events.json  it holds recorded data, which a delete "
                 "drops. To delete it: --take PATH. To leave it: --keep PATH\n",
+            ),
+            (
+                {"type": "cleanup_rule", "shortened": 1, "choice": None},
+                "  pick    logs/events.json  the Core would keep the recorded data of "
+                "1 channel for less time. To do it: --take PATH. To leave it: --keep "
+                "PATH\n",
+            ),
+            (
+                {
+                    "type": "cleanup_rule",
+                    "change": "delete",
+                    "shortened": 2,
+                    "choice": None,
+                },
+                "  pick    logs/events.json  the Core would keep the recorded data of "
+                "2 channels for less time. To do it: --take PATH. To leave it: --keep "
+                "PATH\n",
+            ),
+            (
+                {
+                    "type": "group",
+                    "change": "rename",
+                    "from": "channels/site",
+                    "shortened": 2,
+                    "choice": None,
+                },
+                "  pick    logs/events.json  from channels/site; the Core would keep "
+                "the recorded data of 2 channels for less time. To do it: --take "
+                "PATH\n",
+            ),
+            (
+                {"type": "cleanup_rule", "shortened": 2},
+                "  update  logs/events.json  the Core would keep the recorded data of "
+                "2 channels for less time\n",
             ),
             (
                 {"change": "create", "fits": ["logs/a.json", "logs/b.json"]},

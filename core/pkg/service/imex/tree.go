@@ -131,11 +131,12 @@ func addHeaders(headers, fields []child) ([]child, error) {
 }
 
 // Unpack returns the text of the file of each record in the list that format names, in
-// order. The file of the part of a record follows the file of the record. It undoes
-// Pack. It returns a path-scoped validation error when the file has no such list, an
-// entry is not an object or holds its own version or type, a part is not one that
-// Part.Join writes, or two entries have one name. e must have been unmarshaled.
-func (e *Envelope) Unpack(format Format) ([]string, error) {
+// order. The file of each part that an entry holds, format.Part and then those of
+// parts, follows the file of its record. Unpack undoes Pack. It returns a path-scoped
+// validation error when the file has no such list, an entry is not an object or holds
+// its own version or type, a part is not one that Part.Join writes, or two entries have
+// one name. e must have been unmarshaled.
+func (e *Envelope) Unpack(format Format, parts ...Part) ([]string, error) {
 	fields, err := childrenOf(e.raw)
 	if err != nil {
 		return nil, err
@@ -148,13 +149,16 @@ func (e *Envelope) Unpack(format Format) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	if format.Part != nil {
+		parts = append([]Part{*format.Part}, parts...)
+	}
 	headers := slices.DeleteFunc(fields, func(c child) bool {
-		return !format.isListHeader(c.name)
+		return !isListHeader(c.name, parts)
 	})
 	texts := make([]string, 0, len(entries))
 	names := make(set.Set[string], len(entries))
 	for i, entry := range entries {
-		files, name, err := format.unpackEntry(headers, entry)
+		files, name, err := unpackEntry(headers, entry, parts)
 		if err == nil && name != "" && names.Contains(name) {
 			err = newFieldError("name", "another entry has the name %q", name)
 		}
@@ -167,15 +171,23 @@ func (e *Envelope) Unpack(format Format) ([]string, error) {
 	return texts, nil
 }
 
-// isListHeader reports whether the field name stands once, beside the list of f.
-func (f Format) isListHeader(name string) bool {
+// isListHeader reports whether the field name stands once, beside a list whose entries
+// can hold parts.
+func isListHeader(name string, parts []Part) bool {
 	return name == "version" || name == "type" ||
-		f.Part != nil && name == f.Part.VersionField()
+		slices.ContainsFunc(
+			parts,
+			func(p Part) bool { return name == p.VersionField() },
+		)
 }
 
 // unpackEntry returns the files of the records that entry holds, and the name of the
 // first one, or "" when it has none.
-func (f Format) unpackEntry(headers []child, entry child) ([]string, string, error) {
+func unpackEntry(
+	headers []child,
+	entry child,
+	parts []Part,
+) (files []string, name string, err error) {
 	if entry.value.Kind() != '{' {
 		return nil, "", errors.Wrap(validate.ErrValidation, "must be an object")
 	}
@@ -183,10 +195,9 @@ func (f Format) unpackEntry(headers []child, entry child) ([]string, string, err
 	if err != nil {
 		return nil, "", err
 	}
-	var name string
 	for _, c := range fields {
 		switch {
-		case f.isListHeader(c.name):
+		case isListHeader(c.name, parts):
 			return nil, "", newFieldError(
 				c.name, "the %s stands once, at the top of the file", c.name,
 			)
@@ -196,17 +207,24 @@ func (f Format) unpackEntry(headers []child, entry child) ([]string, string, err
 			}
 		}
 	}
-	fields = slices.Concat(headers, fields)
-	if f.Part != nil {
-		files, err := f.Part.split(fields)
+	records := [][]child{slices.Concat(headers, fields)}
+	for _, p := range parts {
+		record, part, err := p.split(records[0])
 		if err != nil {
 			return nil, "", err
 		}
-		return files, name, nil
+		records[0] = record
+		if part != nil {
+			records = append(records, part)
+		}
 	}
-	text, err := joined('{', fields)
-	if err != nil {
-		return nil, "", err
+	files = make([]string, len(records))
+	for i, fields := range records {
+		text, err := joined('{', fields)
+		if err != nil {
+			return nil, "", err
+		}
+		files[i] = string(text)
 	}
-	return []string{string(text)}, name, nil
+	return files, name, nil
 }

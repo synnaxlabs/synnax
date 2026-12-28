@@ -47,7 +47,11 @@ type records struct {
 	// siblings holds each record of types by its place in a folder.
 	siblings map[sibling]resource.ID
 	folders  map[resource.ID]resource.Placed
-	// listed are the types of folder that folders holds.
+	// rules holds the cleanup rule of each target, and that of the whole Core by the
+	// zero ID.
+	rules map[resource.ID]resource.ID
+	// listed are the types of folder that folders holds, and the type of a cleanup rule
+	// once rules holds them.
 	listed set.Set[resource.Type]
 	// gone are the records that no name may resolve to, since a delete follows.
 	gone set.Set[resource.ID]
@@ -75,6 +79,7 @@ func newRecords(
 		matched:   make(map[place][]record),
 		siblings:  make(map[sibling]resource.ID),
 		folders:   make(map[resource.ID]resource.Placed),
+		rules:     make(map[resource.ID]resource.ID),
 		listed:    make(set.Set[resource.Type]),
 	}
 }
@@ -268,8 +273,8 @@ func (r *records) resolve(l imex.Link, name imex.Name) (id resource.ID, err erro
 	return id, err
 }
 
-// outside are the types whose records are not in a tree. Another Core has no such
-// record with the same name, so no file names one.
+// outside are the types whose records no file names. Another Core has no such record
+// with the same name, and a cleanup rule has no name.
 var outside = set.New(
 	resource.TypeRack,
 	resource.TypeRange,
@@ -395,8 +400,8 @@ func (r *records) of(t resource.Type) ([]record, error) {
 	return all, nil
 }
 
-// forget makes r list the records of type t and the folders again, after a write of
-// one.
+// forget makes r list the records of type t, the folders, and the cleanup rules again,
+// after a write of one.
 func (r *records) forget(t resource.Type) {
 	for _, rec := range r.types[t] {
 		delete(r.byID, rec.ID)
@@ -469,6 +474,28 @@ func (r *records) folder(id resource.ID) (resource.Placed, error) {
 		r.listed.Add(id.Type)
 	}
 	return r.folders[id], nil
+}
+
+// ruleOf returns the cleanup rule of target, or that of the whole Core for the zero ID.
+// ok is false when it has none.
+func (r *records) ruleOf(target resource.ID) (rule resource.ID, ok bool, err error) {
+	if !r.listed.Contains(resource.TypeCleanupRule) {
+		all, err := r.resources.Placed(r.ctx, r.snap, resource.TypeCleanupRule)
+		if err != nil {
+			return resource.ID{}, false, err
+		}
+		clear(r.rules)
+		for _, p := range all {
+			var of resource.ID
+			if len(p.Places) > 0 {
+				of = p.Places[0]
+			}
+			r.rules[of] = p.ID
+		}
+		r.listed.Add(resource.TypeCleanupRule)
+	}
+	rule, ok = r.rules[target]
+	return rule, ok, nil
 }
 
 func isFolder(t resource.Type) bool {
