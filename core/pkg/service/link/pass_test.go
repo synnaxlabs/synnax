@@ -174,6 +174,16 @@ func (g *guestSessions) bind(c *runningCore, mux *http.ServeMux) {
 	))
 }
 
+// copyAnswer copies the body of the answer to req to dst.
+func copyAnswer(t http.RoundTripper, req *http.Request, dst io.Writer) error {
+	res, err := t.RoundTrip(req)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(dst, res.Body)
+	return errors.Combine(err, res.Body.Close())
+}
+
 var _ = Describe("Pass", func() {
 	const login = "sys_of-alice"
 	var (

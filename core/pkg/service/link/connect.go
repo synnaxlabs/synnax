@@ -443,30 +443,6 @@ func (s *Service) answering(u user.Key) (*peer, bool) {
 // must serve them, and close the Listener.
 func (s *Service) Listener() net.Listener { return s.listener }
 
-// Transport returns what sends requests to the other Core of the link with key. A
-// request fails with ErrDown or ErrRelease when it never left this Core, and with an
-// error that wraps freighter.ErrInterrupted when the other Core may have acted on it.
-func (s *Service) Transport(key Key) nethttp.RoundTripper {
-	return transport{svc: s, key: key}
-}
-
-type transport struct {
-	svc *Service
-	key Key
-}
-
-// RoundTrip implements http.RoundTripper.
-func (t transport) RoundTrip(r *nethttp.Request) (*nethttp.Response, error) {
-	p, ok := t.svc.peer(t.key)
-	if !ok {
-		if r.Body != nil {
-			return nil, errors.Combine(ErrDown, r.Body.Close())
-		}
-		return nil, ErrDown
-	}
-	return p.RoundTrip(r)
-}
-
 func (s *Service) peer(key Key) (*peer, bool) {
 	s.peers.Lock()
 	defer s.peers.Unlock()

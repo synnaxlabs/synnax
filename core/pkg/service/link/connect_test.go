@@ -214,18 +214,18 @@ func (c *runningCore) routes(name string) http.Handler {
 	mux.HandleFunc("POST /api/v1/auth/session/create", c.logIn)
 	mux.HandleFunc("GET /api/v1/link/connect", c.connect)
 	c.guests.bind(c, mux)
-	mux.HandleFunc("GET /name", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("POST /name", func(w http.ResponseWriter, _ *http.Request) {
 		defer GinkgoRecover()
 		MustSucceed(io.WriteString(w, name))
 	})
-	mux.HandleFunc("GET /hold", func(_ http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /hold", func(_ http.ResponseWriter, r *http.Request) {
 		c.held <- struct{}{}
 		select {
 		case <-c.hold:
 		case <-r.Context().Done():
 		}
 	})
-	mux.HandleFunc("GET /half", c.sendHalf)
+	mux.HandleFunc("POST /half", c.sendHalf)
 	return mux
 }
 
@@ -463,23 +463,17 @@ func (c *runningCore) copyFrom(
 	path string,
 	dst io.Writer,
 ) error {
-	req, err := http.NewRequestWithContext(
-		ctx, http.MethodGet, "http://core"+path, http.NoBody,
-	)
+	session, err := c.link.Session(ctx, key)
 	if err != nil {
 		return err
 	}
-	return copyAnswer(c.link.Transport(key), req, dst)
-}
-
-// copyAnswer copies the body of the answer to req to dst.
-func copyAnswer(t http.RoundTripper, req *http.Request, dst io.Writer) error {
-	res, err := t.RoundTrip(req)
+	defer session.Close()
+	body, err := session.Download(ctx, path, "text/plain", struct{}{})
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(dst, res.Body)
-	return errors.Combine(err, res.Body.Close())
+	_, err = io.Copy(dst, body)
+	return errors.Combine(err, body.Close())
 }
 
 // writerFunc is an io.Writer that calls itself.
@@ -967,7 +961,7 @@ var _ = Describe("Connections", func() {
 		})
 	})
 
-	Describe("Transport", func() {
+	Describe("Calls", func() {
 		It("Should fail with ErrDown for a link that does not exist",
 			func(ctx SpecContext) {
 				Expect(b.get(ctx, uuid.New(), "/name")).

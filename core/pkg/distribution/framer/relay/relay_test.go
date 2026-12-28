@@ -1221,6 +1221,53 @@ var _ = Describe("Relay", func() {
 			Entry("and unstored frames to a streamer that asks for them",
 				false, true, writer.ModeStreamOnly, true),
 		)
+
+		It("Should leave out a virtual channel, which stores nothing", func(
+			ctx SpecContext,
+		) {
+			node := testutil.NewNode(ctx)
+			keys := testutil.ChannelKeys(
+				MustSucceed(node.CreateChannels(ctx, []channel.Channel{
+					{Name: "virtual", DataType: telem.Int64T, Virtual: true},
+					{Name: "stored", DataType: telem.Int64T},
+				})),
+			)
+			virtual, stored := keys[0], keys[1]
+			reader := MustSucceed(node.Framer.NewStreamer(relay.StreamerConfig{
+				Keys: keys, CommittedOnly: new(true), SendOpenAck: new(true),
+			}))
+			sCtx, cancel := signal.Isolated()
+			defer cancel()
+			requests, responses := confluencetestutil.Attach(reader, 10)
+			reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			Eventually(responses.Outlet()).Should(Receive())
+			w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
+				Keys:           channel.Keys{virtual},
+				Start:          10 * telem.SecondTS,
+				ControlSubject: testSubject,
+			}))
+			Expect(w.Write(
+				frame.NewUnary(virtual, telem.NewSeriesV[int64](1)),
+			)).To(BeTrue())
+			w = MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
+				Keys:           channel.Keys{stored},
+				Start:          10 * telem.SecondTS,
+				ControlSubject: testSubject,
+			}))
+			Expect(w.Write(frame.NewMulti(
+				channel.Keys{w.Clocks()[stored], stored},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(10), telem.NewSeriesV[int64](2),
+				},
+			))).To(BeTrue())
+			// The first frame is that of the stored channel, which was written last.
+			var res relay.Response
+			Eventually(responses.Outlet()).Should(Receive(&res))
+			Expect(res.Frame.KeysSlice()).
+				To(ConsistOf(w.Clocks()[stored], stored))
+			requests.Close()
+			confluence.Drain(responses)
+		})
 	})
 	// These tests cover the SendOpenAck happens-before guarantee: once a caller sees
 	// the open ack, a subsequent write must be observable on the streamer. The relay
