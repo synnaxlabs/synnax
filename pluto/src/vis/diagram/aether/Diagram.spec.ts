@@ -131,7 +131,7 @@ describe("Diagram", () => {
       type: value.Value.TYPE,
       state: {
         box: box.construct({ x: 0, y }, { width: 60, height: 30 }),
-        telem: telemTest.stringSourceSpec(telemTest.source<string>("1")),
+        telem: telemTest.numberSourceSpec(telemTest.source<number>(1)),
       },
     });
 

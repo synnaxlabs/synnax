@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/payload"
@@ -50,6 +51,19 @@ type Read struct {
 	Framed bool
 }
 
+// Tag is a tag, at a path of a task config, whose values one channel takes with no ICD.
+type Tag struct {
+	// Path is the path of the tag in its config.
+	Path []string
+	// Channel is the key of the channel, or zero for a tag with no channel yet.
+	Channel channel.Key
+	// Scale is the key of the scale of the values, or nil for none.
+	Scale *scale.Key
+	// Raw says where the task saves the values before the scale, or is nil when it does
+	// not.
+	Raw *scale.RawReadings
+}
+
 // Resolver checks and hashes reads against the ICDs and the channels that they name.
 type Resolver struct {
 	icds     *icd.Service
@@ -62,54 +76,34 @@ func NewResolver(icds *icd.Service, channels icdv0.Channels) Resolver {
 	return Resolver{icds: icds, channels: channels}
 }
 
-// NewChecker returns the Checker of reads and of tags, the channels that Tag takes
-// beyond the bindings of reads. It holds each ICD from icds or else retrieved through
-// snap, the enumerations that their fields link from enumerations or else retrieved
-// through snap, and the channels of the bindings and the tags. icds and enumerations
-// hold what a write has yet to create. Read and Tag skip an ICD or a channel that does
-// not exist, which the reference check of the write reports.
+// NewChecker returns the Checker of reads and of tags. It holds each ICD from icds or
+// else retrieved through snap, the enumerations that their fields link from
+// enumerations or else retrieved through snap, and the channels and the scales of the
+// bindings and the tags. icds and enumerations hold what a write has yet to create.
+// Read and Tag skip an ICD, a channel, or a scale that does not exist, which the
+// reference check of the write reports.
 func (r Resolver) NewChecker(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	reads []Read,
-	tags []channel.Key,
+	tags []Tag,
 	icds map[icd.Key]icd.ICD,
 	enumerations []enumeration.Enumeration,
 ) (Checker, error) {
-	c := Checker{
-		icds:    make(map[icd.Key]icd.ICD, len(icds)),
-		written: make(map[channel.Key]string),
+	n := namedBy(reads, tags)
+	c := Checker{scaler: new(scale.Scaler), written: make(map[channel.Key]string)}
+	var err error
+	if c.icds, err = r.holdICDs(ctx, snap, n.icds, icds); err != nil {
+		return Checker{}, err
 	}
-	maps.Copy(c.icds, icds)
-	var (
-		icdKeys     []icd.Key
-		channelKeys = slices.Clone(tags)
-	)
-	for _, rd := range reads {
-		if _, ok := c.icds[rd.ICD]; !ok {
-			icdKeys = append(icdKeys, rd.ICD)
-		}
-		for _, m := range rd.Messages {
-			for _, b := range m.Bindings {
-				if b.Channel != 0 {
-					channelKeys = append(channelKeys, b.Channel)
-				}
-			}
-		}
-	}
-	if len(icdKeys) > 0 {
-		found, err := r.icds.NewRetrieve().
-			Where(icd.MatchKeys(lo.Uniq(icdKeys)...)).
-			SkipMissingKeys().
-			ByKey(ctx, snap)
-		if err != nil {
+	if len(n.channels) > 0 {
+		if c.channels, err = r.channels(ctx, snap, lo.Uniq(n.channels)); err != nil {
 			return Checker{}, err
 		}
-		maps.Copy(c.icds, found)
 	}
-	var err error
-	if len(channelKeys) > 0 {
-		if c.channels, err = r.channels(ctx, snap, lo.Uniq(channelKeys)); err != nil {
+	if len(n.scales) > 0 {
+		c.scaler, err = r.icds.Scales().NewScaler(ctx, snap, n.scales)
+		if err != nil {
 			return Checker{}, err
 		}
 	}
@@ -127,10 +121,74 @@ func (r Resolver) NewChecker(
 	return c, nil
 }
 
-// Hash writes to h the payload of each ICD message that reads read, retrieved through
-// snap, so an edit to the format of one changes the hash. A read of a message that its
-// ICD lacks writes only that the message is absent. Hash returns query.ErrNotFound when
-// an ICD of reads does not exist.
+// named holds the keys that reads and tags name, in order and with repeats.
+type named struct {
+	icds     []icd.Key
+	channels []channel.Key
+	scales   []scale.Key
+}
+
+// namedBy returns the keys that reads and tags name. It leaves out each channel that a
+// client has yet to create.
+func namedBy(reads []Read, tags []Tag) named {
+	var n named
+	add := func(ch channel.Key, raw *scale.RawReadings, s *scale.Key) {
+		if ch != 0 {
+			n.channels = append(n.channels, ch)
+		}
+		if raw != nil && raw.Channel != 0 {
+			n.channels = append(n.channels, raw.Channel)
+		}
+		if s != nil {
+			n.scales = append(n.scales, *s)
+		}
+	}
+	for _, t := range tags {
+		add(t.Channel, t.Raw, t.Scale)
+	}
+	for _, rd := range reads {
+		n.icds = append(n.icds, rd.ICD)
+		for _, rm := range rd.Messages {
+			for _, b := range rm.Bindings {
+				add(b.Channel, b.Raw, b.Scale)
+			}
+		}
+	}
+	return n
+}
+
+// holdICDs returns the ICDs of held, and each ICD of keys that held lacks, retrieved
+// through snap. It leaves out an ICD that does not exist.
+func (r Resolver) holdICDs(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys []icd.Key,
+	held map[icd.Key]icd.ICD,
+) (map[icd.Key]icd.ICD, error) {
+	icds := make(map[icd.Key]icd.ICD, len(held))
+	maps.Copy(icds, held)
+	missing := lo.Filter(lo.Uniq(keys), func(key icd.Key, _ int) bool {
+		_, ok := held[key]
+		return !ok
+	})
+	if len(missing) == 0 {
+		return icds, nil
+	}
+	found, err := r.icds.NewRetrieve().
+		Where(icd.MatchKeys(missing...)).
+		SkipMissingKeys().
+		ByKey(ctx, snap)
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(icds, found)
+	return icds, nil
+}
+
+// Hash writes to h the payload of each ICD message that reads read, and what each scale
+// of their bindings does to a reading, retrieved through snap, so an edit to either
+// changes the hash. A read of a message that its ICD lacks writes only that the message
+// is absent. Hash returns query.ErrNotFound when an ICD of reads does not exist.
 func (r Resolver) Hash(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -151,6 +209,7 @@ func (r Resolver) Hash(
 	if err != nil {
 		return err
 	}
+	var scales []scale.Key
 	for _, rd := range reads {
 		if rd.Framed {
 			if err := icd.HashFraming(h, icds[rd.ICD]); err != nil {
@@ -162,31 +221,26 @@ func (r Resolver) Hash(
 			if err != nil {
 				return err
 			}
+			for _, b := range rm.Bindings {
+				if b.Scale != nil {
+					scales = append(scales, *b.Scale)
+				}
+			}
 		}
 	}
-	return nil
+	return r.icds.Scales().Hash(ctx, snap, h, scales...)
 }
 
-// HashChannels writes to h the data type of the channel of each binding of reads, read
+// HashChannels writes to h the data type of each channel of each binding of reads, read
 // through snap, so a change to the data type of a bound channel changes the hash. A
-// binding of a channel that a client has yet to create writes nothing.
+// channel that a client has yet to create writes nothing.
 func (r Resolver) HashChannels(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	h *content.Hash,
 	reads []Read,
 ) error {
-	var keys []channel.Key
-	for _, rd := range reads {
-		for _, rm := range rd.Messages {
-			for _, b := range rm.Bindings {
-				if b.Channel != 0 {
-					keys = append(keys, b.Channel)
-				}
-			}
-		}
-	}
-	return icd.HashChannelTypes(ctx, snap, h, r.channels, keys)
+	return icd.HashChannelTypes(ctx, snap, h, r.channels, namedBy(reads, nil).channels)
 }
 
 // Check checks each of reads, in order, against its ICD, from icds or else retrieved
@@ -316,6 +370,7 @@ type Checker struct {
 	channels map[channel.Key]icdv0.Channel
 	// enumerations holds the enumerations that the fields of icds link.
 	enumerations map[enumeration.Key]enumeration.Enumeration
+	scaler       *scale.Scaler
 	// written holds the path of the binding or tag that writes to each channel.
 	written map[channel.Key]string
 }
@@ -365,28 +420,95 @@ func (c Checker) claim(key channel.Key, path []string) error {
 	return nil
 }
 
-// Tag checks key, the channel of the tag at path, and claims it. takes reports whether
-// a channel of a data type can take the values of the tag. Tag returns a validation
-// error when key cannot take the values of the tag, or when another binding or tag
-// already writes to key.
-func (c Checker) Tag(
-	key channel.Key,
-	path []string,
-	takes func(telem.DataType) bool,
-) error {
-	if ch, ok := c.channels[key]; ok && !takes(ch.DataType) {
-		return validate.PathedError(validate.Errorf(
-			"channel %s of data type %s cannot take the values of a tag",
-			ch.Name, ch.DataType,
-		), path...)
+// Tag checks the channels of t and claims them. takes reports whether a channel of a
+// data type can take the values of the tag. Tag returns a validation error when a
+// channel cannot take the values of the tag, or when another binding or tag already
+// writes to it.
+func (c Checker) Tag(t Tag, takes func(telem.DataType) bool) error {
+	path := slices.Concat(t.Path, []string{"channel"})
+	rawPath := slices.Concat(t.Path, []string{"raw", "channel"})
+	if ch, ok := c.channels[t.Channel]; ok {
+		if !takes(ch.DataType) {
+			return validate.PathedError(validate.Errorf(
+				"%s cannot take the values of a tag", describe(ch),
+			), path...)
+		}
+		if t.Scale != nil && !holdsNumbers(ch.DataType) {
+			return validate.PathedError(validate.Errorf(
+				"%s cannot take scaled values", describe(ch),
+			), path...)
+		}
+		if t.Raw != nil && !holdsNumbers(ch.DataType) {
+			return validate.PathedError(validate.Errorf(
+				"%s has no raw readings, because it does not hold numbers",
+				describe(ch),
+			), rawPath...)
+		}
 	}
-	return c.claim(key, path)
+	if err := c.claim(t.Channel, path); err != nil {
+		return err
+	}
+	if t.Raw == nil {
+		return nil
+	}
+	raw, ok := c.channels[t.Raw.Channel]
+	if !ok {
+		return nil
+	}
+	if !holdsNumbers(raw.DataType) {
+		return validate.PathedError(rawMisfit(describe(raw)), rawPath...)
+	}
+	if err := c.checkRawTime(t.Channel, raw); err != nil {
+		return validate.PathedError(err, rawPath...)
+	}
+	return c.claim(t.Raw.Channel, rawPath)
 }
+
+// checkRawTime returns a validation error when raw stores the raw readings of the
+// channel with key, and that channel is virtual, so the readings have no time.
+func (c Checker) checkRawTime(key channel.Key, raw icdv0.Channel) error {
+	ch, ok := c.channels[key]
+	if !ok || !ch.Virtual || raw.Virtual {
+		return nil
+	}
+	return validate.Errorf(
+		"channel %s stores its samples, but channel %s is virtual, so its raw "+
+			"readings have no time",
+		raw.Name, ch.Name,
+	)
+}
+
+// describe names ch and its data type in an error.
+func describe(ch icdv0.Channel) string {
+	return "channel " + ch.Name + " of data type " + string(ch.DataType)
+}
+
+// rawMisfit returns the validation error of target, a channel that does not hold
+// numbers, as the channel of raw readings.
+func rawMisfit(target string) error {
+	return validate.Errorf("%s cannot take raw readings", target)
+}
+
+// BoundTag is a tag with what it writes to.
+type BoundTag struct {
+	// Channel is the channel of the values.
+	Channel icdv0.Channel
+	// Raw is the channel of the values before the scale, or nil when the task does not
+	// save them.
+	Raw *icdv0.Channel
+	// Converter converts the values with the scale of the tag, or is nil for a tag with
+	// no scale.
+	Converter *scale.Converter
+}
+
+// Scaler returns the Scaler of the sources of Bind and the converters of BindTag.
+func (c Checker) Scaler() *scale.Scaler { return c.scaler }
 
 // Bind returns the Source of rd, a read that passes Read and is not framed. It returns
 // a validation error at the path of the problem when the ICD of rd or the channel of a
-// binding does not exist, a binding has no channel, rd reads no messages, it reads no
-// fields of a message, or the decoder cannot tell two messages apart.
+// binding does not exist, the scale of a binding does not exist, a binding has no
+// channel, rd reads no messages, it reads no fields of a message, or the decoder cannot
+// tell two messages apart.
 func (c Checker) Bind(rd Read) (*Source, error) {
 	ic, ok := c.icds[rd.ICD]
 	if !ok {
@@ -402,17 +524,56 @@ func (c Checker) Bind(rd Read) (*Source, error) {
 		}
 		return nil, validate.PathedError(err, rd.Path...)
 	}
-	return newSource(rd, ic, c.channels, c.enumerations)
+	return newSource(rd, ic, c.channels, c.enumerations, c.scaler)
 }
 
-// BindTag returns the channel of the tag at path, or a validation error at path when
-// the channel does not exist.
-func (c Checker) BindTag(key channel.Key, path []string) (icdv0.Channel, error) {
-	ch, ok := c.channels[key]
+// BindTag returns the channels of t and the converter of its scale. It returns a
+// validation error when one of them does not exist, or when t saves its raw readings
+// but has no channel for them.
+func (c Checker) BindTag(t Tag) (BoundTag, error) {
+	at := func(err error, segments ...string) (BoundTag, error) {
+		return BoundTag{}, validate.PathedError(
+			err, slices.Concat(t.Path, segments)...,
+		)
+	}
+	ch, ok := c.channels[t.Channel]
 	if !ok {
-		return icdv0.Channel{}, validate.PathedError(
-			validate.Errorf("channel %d does not exist", key),
-			path...,
+		return at(validate.Errorf("channel %d does not exist", t.Channel), "channel")
+	}
+	bound := BoundTag{Channel: ch}
+	if t.Raw != nil {
+		raw, err := rawChannel(*t.Raw, "the tag", c.channels)
+		if err != nil {
+			return at(err, "raw", "channel")
+		}
+		bound.Raw = &raw
+	}
+	if t.Scale != nil {
+		var err error
+		bound.Converter, err = c.scaler.Converter(*t.Scale, ch.Name, ch.DataType)
+		if err != nil {
+			return at(err, "scale")
+		}
+	}
+	return bound, nil
+}
+
+// rawChannel returns the channel of raw, the raw readings of the input that name names,
+// or a validation error when raw has no channel or its channel does not exist.
+func rawChannel(
+	raw scale.RawReadings,
+	name string,
+	channels map[channel.Key]icdv0.Channel,
+) (icdv0.Channel, error) {
+	if raw.Channel == 0 {
+		return icdv0.Channel{}, validate.Errorf(
+			"%s saves its raw readings, but has no channel for them", name,
+		)
+	}
+	ch, ok := channels[raw.Channel]
+	if !ok {
+		return icdv0.Channel{}, validate.Errorf(
+			"channel %d does not exist", raw.Channel,
 		)
 	}
 	return ch, nil
@@ -443,7 +604,7 @@ func (c Checker) message(
 		}
 		for j, b := range rm.Bindings {
 			bindingPath := slices.Concat(path, []string{"bindings", strconv.Itoa(j)})
-			if err := c.claimKnown(b, bindingPath, keep); err != nil {
+			if err := c.claimBinding(b, bindingPath, keep); err != nil {
 				return icd.Message{}, false, err
 			}
 		}
@@ -466,7 +627,7 @@ func (c Checker) message(
 			), "bindings", strconv.Itoa(j), "field"); err != nil {
 				return icd.Message{}, false, err
 			}
-			if err := c.claimKnown(b, bindingPath, keep); err != nil {
+			if err := c.claimBinding(b, bindingPath, keep); err != nil {
 				return icd.Message{}, false, err
 			}
 			continue
@@ -478,26 +639,29 @@ func (c Checker) message(
 	return msg, true, nil
 }
 
-// claimKnown claims the channel of b, at path, when the channel exists.
-func (c Checker) claimKnown(
-	b icd.ReadBinding,
-	path []string,
-	keep func(error) bool,
-) error {
-	if _, ok := c.channels[b.Channel]; !ok {
-		return nil
-	}
-	return c.claimBinding(b, path, keep)
-}
-
-// claimBinding claims the channel of b, the binding at path, and returns the claim
-// error, unless keep, when not nil, goes on past it.
+// claimBinding claims each channel of b, the binding at path, that exists, and returns
+// the first claim error that keep, when not nil, does not go on past.
 func (c Checker) claimBinding(
 	b icd.ReadBinding,
 	path []string,
 	keep func(error) bool,
 ) error {
-	return pass(keep, c.claim(b.Channel, slices.Concat(path, []string{"channel"})))
+	if _, ok := c.channels[b.Channel]; ok {
+		err := c.claim(b.Channel, slices.Concat(path, []string{"channel"}))
+		if err = pass(keep, err); err != nil {
+			return err
+		}
+	}
+	if b.Raw == nil {
+		return nil
+	}
+	if _, ok := c.channels[b.Raw.Channel]; !ok {
+		return nil
+	}
+	return pass(
+		keep,
+		c.claim(b.Raw.Channel, slices.Concat(path, []string{"raw", "channel"})),
+	)
 }
 
 // selection is the multiplexor of a binary field and the sorted values of it that
@@ -570,8 +734,8 @@ func checkTime(key icd.FieldKey, fields map[icd.FieldKey]field, message string) 
 	return nil
 }
 
-// checkBinding checks b, at path, against f, the field it binds, and its channel, and
-// claims the channel. It returns the first validation error that keep, when not nil,
+// checkBinding checks b, at path, against f, the field it binds, and its channels, and
+// claims the channels. It returns the first validation error that keep, when not nil,
 // does not go on past.
 func (c Checker) checkBinding(
 	b icd.ReadBinding,
@@ -579,11 +743,8 @@ func (c Checker) checkBinding(
 	path []string,
 	keep func(error) bool,
 ) error {
-	at := func(err error, segment string) error {
-		return pass(
-			keep,
-			validate.PathedError(err, slices.Concat(path, []string{segment})...),
-		)
+	at := func(err error, segments ...string) error {
+		return pass(keep, validate.PathedError(err, slices.Concat(path, segments)...))
 	}
 	name := f.name
 	if err := icd.CheckScale(f.scale); err != nil {
@@ -597,36 +758,52 @@ func (c Checker) checkBinding(
 			return err
 		}
 	}
+	check := f.check
+	if b.Scale != nil {
+		check = f.checkScaled
+	}
 	if b.DataType != nil {
-		if err := f.check(*b.DataType, "data type "+string(*b.DataType)); err != nil {
+		if err := check(*b.DataType, "data type "+string(*b.DataType)); err != nil {
 			if err = at(err, "data_type"); err != nil {
 				return err
 			}
 		}
 	}
-	ch, ok := c.channels[b.Channel]
-	if !ok {
-		return nil
+	if ch, ok := c.channels[b.Channel]; ok {
+		if err := check(ch.DataType, describe(ch)); err != nil {
+			if err = at(err, "channel"); err != nil {
+				return err
+			}
+		}
 	}
-	if err := checkChannel(f, ch); err != nil {
-		if err = at(err, "channel"); err != nil {
+	if err := c.checkRaw(b, f); err != nil {
+		if err = at(err, "raw", "channel"); err != nil {
 			return err
 		}
 	}
 	return c.claimBinding(b, path, keep)
 }
 
-// checkChannel returns a validation error when f cannot read into ch.
-func checkChannel(f field, ch icdv0.Channel) error {
-	return f.check(
-		ch.DataType,
-		"channel "+ch.Name+" of data type "+string(ch.DataType),
-	)
+// checkRaw checks the channel that takes the raw readings of b, a binding of f.
+func (c Checker) checkRaw(b icd.ReadBinding, f field) error {
+	if b.Raw == nil {
+		return nil
+	}
+	raw, ok := c.channels[b.Raw.Channel]
+	if !ok {
+		return nil
+	}
+	if err := f.checkRaw(raw.DataType, describe(raw)); err != nil {
+		return err
+	}
+	return c.checkRawTime(b.Channel, raw)
 }
 
 // field is the part of a message field that a read checks.
 type field struct {
 	name string
+	// unit is the unit of the decoded value, or empty.
+	unit string
 	kind payload.Kind
 	// defaulted is true for a timestamp field with a constant default, which cannot
 	// give a time. A now default is the time of a send, so a read ignores it.
@@ -672,6 +849,47 @@ func (f field) check(dt telem.DataType, target string) error {
 	return nil
 }
 
+// checkScaled returns a validation error when f, read through the scale of a binding,
+// cannot give samples to target, a channel of data type dt. Such a field decodes into a
+// float, and the scaled value converts to any number.
+func (f field) checkScaled(dt telem.DataType, target string) error {
+	if !codec.Converts(f.kind, telem.Float64T, f.scaled) {
+		return validate.Errorf(
+			"field %s of kind %s cannot take a scale", f.name, f.kind,
+		)
+	}
+	if !holdsNumbers(dt) {
+		return validate.Errorf(
+			"field %s with a scale cannot read into %s",
+			f.name,
+			target,
+		)
+	}
+	return nil
+}
+
+// checkRaw returns a validation error when f, before the scale of a binding, cannot
+// decode into target, a channel of data type dt for raw readings.
+func (f field) checkRaw(dt telem.DataType, target string) error {
+	if !holdsNumbers(dt) {
+		return rawMisfit(target)
+	}
+	return f.check(dt, target)
+}
+
+// holdsNumbers reports whether a channel of data type dt can hold a scaled value.
+func holdsNumbers(dt telem.DataType) bool {
+	switch k, _ := payload.KindOf(dt); k {
+	case payload.KindFloat, payload.KindInteger, payload.KindUnsigned:
+		return true
+	case payload.KindString, payload.KindBoolean, payload.KindTimestamp,
+		payload.KindJSON, payload.KindUUID, payload.KindBytes:
+		fallthrough
+	default:
+		return false
+	}
+}
+
 // fieldsOf returns the fields of p by key. A text field decodes as a float.
 func fieldsOf(p icd.Payload) map[icd.FieldKey]field {
 	fields := make(map[icd.FieldKey]field)
@@ -685,6 +903,7 @@ func fieldsOf(p icd.Payload) map[icd.FieldKey]field {
 			}
 			fields[b.Key] = field{
 				name:      b.Name,
+				unit:      b.Units,
 				kind:      f.Type(),
 				defaulted: defaulted,
 				unplaced:  f.Type() == payload.KindBytes && b.Pointer == "",
@@ -697,6 +916,7 @@ func fieldsOf(p icd.Payload) map[icd.FieldKey]field {
 			b := f.Base()
 			fields[b.Key] = field{
 				name:      b.Name,
+				unit:      b.Units,
 				kind:      payload.Kind(f.Kind()),
 				scale:     b.Scale,
 				scaled:    b.Scale != 1 || b.Offset != 0,
@@ -706,7 +926,9 @@ func fieldsOf(p icd.Payload) map[icd.FieldKey]field {
 	case icd.TextPayload:
 		for _, f := range v.Fields {
 			b := f.Base()
-			fields[b.Key] = field{name: b.Name, kind: payload.KindFloat, scale: b.Scale}
+			fields[b.Key] = field{
+				name: b.Name, unit: b.Units, kind: payload.KindFloat, scale: b.Scale,
+			}
 		}
 	default:
 		panic(errors.Newf("read: unknown payload variant %T", v))

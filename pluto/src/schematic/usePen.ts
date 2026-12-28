@@ -26,8 +26,9 @@ import { port } from "@/schematic/port";
 import { useSingleDispatch } from "@/schematic/queries";
 import { tee } from "@/schematic/tee";
 import { useHits } from "@/schematic/useHits";
+import { useMeasured } from "@/schematic/useMeasured";
 import { wall } from "@/schematic/wall";
-import { Diagram as Base } from "@/vis/diagram";
+import { Diagram } from "@/vis/diagram";
 
 /** PULL is how far, in screen pixels, the cursor snaps onto a target or a direction. */
 const PULL = 8;
@@ -48,7 +49,7 @@ const DRAWING = CSS.BM("lines", "drawing");
 /** CONNECTING marks the diagram while a person drags a line out of a handle. A class,
  * unlike a :has() rule, restyles only the elements that depend on it. Each free handle
  * shows then, so the whole diagram follows a zoom. */
-const CONNECTING = [CSS.BM("lines", "connecting"), Base.LIVE_ZOOM_CLASS];
+const CONNECTING = [CSS.BM("lines", "connecting"), Diagram.LIVE_ZOOM_CLASS];
 
 const EDITABLE = CSS.editable(true) || "";
 
@@ -200,12 +201,13 @@ export const usePen = (
   lines: Edge.Lines.Store,
   edges: RefObject<schematic.Edge[]>,
   configs: RefObject<Map<string, ElementConfig>>,
-  snapRef: RefObject<Base.snap.State | undefined>,
+  snapRef: RefObject<Diagram.snap.State>,
 ): void => {
   const flow = useReactFlow();
   const store = useReactFlowStoreApi();
   const dispatch = useSingleDispatch();
   const hits = useHits();
+  const { portsOf } = useMeasured();
 
   useEffect(() => {
     const width = Edge.Lines.tubeWidth(Edge.REGISTRY.pipe.defaultConfig().strokeWidth);
@@ -215,10 +217,6 @@ export const usePen = (
     // An ⌥-press on a pipe body branches from it. A press on a pipe end moves that end.
     let press: { client: xy.XY; pipe: string; end: End | null } | null = null;
     const nodes = () => store.nodesStore.getState().nodeLookup;
-    const portsOf = (node: string): Base.Port[] => {
-      const internals = nodes().get(node)?.internals;
-      return internals == null ? [] : Base.portsOf(internals);
-    };
     const dom = () => store.optionsStore.getState().domNode;
     const scale = (px: number): number => px / flow.getZoom();
     const pipeOf = (key: string): schematic.Edge | undefined =>
@@ -249,7 +247,7 @@ export const usePen = (
     const elbowSource = ({ source, param }: Session): Edge.Lines.End => {
       const node = nodes().get(source.node);
       if (node == null || param == null) return source;
-      const handle = Base.resolveEndpoint(node.internals, param);
+      const handle = Diagram.resolveEndpoint(node.internals, param);
       return handle == null ? source : { node: source.node, handle };
     };
 
@@ -321,9 +319,9 @@ export const usePen = (
       let invalid = false;
       for (const node of nodes().values()) {
         const routing = routingOf(node.id);
-        if (node.id === s.source.node || (routing !== "around" && routing !== "under"))
+        if (routing == null || !Edge.Lines.solid(routing) || node.id === s.source.node)
           continue;
-        const b = Base.internalNodeBox(node);
+        const b = Diagram.internalNodeBox(node);
         for (let i = 1; i < parts.length; i++)
           if (Edge.Pen.through(parts[i - 1], parts[i], b)) invalid = true;
       }
@@ -356,7 +354,7 @@ export const usePen = (
       let reach = scale(REACH);
       const moving = s.edit?.pipe.key;
       for (const node of nodes().values()) {
-        const ports = Base.portsOf(node.internals);
+        const ports = Diagram.portsOf(node.internals);
         for (const { param, ...handle } of ports) {
           const d = xy.distance(handle.position, s.cursor);
           if (d >= reach) continue;
@@ -422,7 +420,7 @@ export const usePen = (
         const internals =
           tankOf(free.node) == null ? undefined : nodes().get(free.node)?.internals;
         const handle =
-          internals == null ? null : Base.resolveEndpoint(internals, free.param);
+          internals == null ? null : Diagram.resolveEndpoint(internals, free.param);
         const target: Target = handle == null ? free : { ...free, handle, wall: true };
         return { target, tap: null, node: free.node, d: from(target.handle.position) };
       }
@@ -553,12 +551,7 @@ export const usePen = (
           return ends.filter((h) => h.node === tank).map((h) => h.param);
         }),
       );
-      const nozzles = Node.Tank.add(config.nozzles, held, key, nozzle);
-      return schematic.setChanged({
-        key: tank,
-        base: config,
-        next: { ...config, nozzles },
-      });
+      return Node.Tank.add({ tank, config, held, key, nozzle });
     };
 
     const finish = (s: Session): void => {
@@ -761,7 +754,14 @@ export const usePen = (
         if (node == null || param == null) return;
         const held = port.endsAt(edges.current, { node, param }, portsOf(node));
         if (held.length !== 1) return;
-        stop(e);
+        // Holding back the mouse events keeps React Flow from drawing a new pipe, and
+        // the focus from the symbol, so it takes the focus here. With ⌥ held, React
+        // Flow would also start a box selection from the press.
+        if (e.altKey) stop(e);
+        else e.preventDefault();
+        handle
+          .closest<HTMLElement>(".react-flow__node")
+          ?.focus({ preventScroll: true });
         const [{ pipe, end }] = held;
         press = { client, pipe: pipe.key, end };
         return;
@@ -770,7 +770,7 @@ export const usePen = (
       // The box around a selection covers its pipes, so a press in it finds the pipe by
       // position. Holding back the mouse events keeps the box from dragging the
       // selection, and a press that stays still still clicks the pipe.
-      if (e.target.closest(Base.BOX_SELECTOR) != null) {
+      if (e.target.closest(Diagram.BOX_SELECTOR) != null) {
         const pipe = hits.itemAt(client);
         if (pipe == null || pipeOf(pipe) == null) return;
         e.preventDefault();
@@ -858,7 +858,7 @@ export const usePen = (
       const fixed = end === "source" ? pipe.target : pipe.source;
       const node = nodes().get(fixed.node);
       const handle =
-        node == null ? null : Base.resolveEndpoint(node.internals, fixed.param);
+        node == null ? null : Diagram.resolveEndpoint(node.internals, fixed.param);
       if (handle == null) return;
       stop(e);
       const c = {
@@ -939,5 +939,5 @@ export const usePen = (
       detach();
       clear();
     };
-  }, [lines, edges, configs, flow, store, dispatch, hits, snapRef]);
+  }, [lines, edges, configs, flow, store, dispatch, hits, portsOf, snapRef]);
 };

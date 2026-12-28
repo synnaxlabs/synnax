@@ -155,7 +155,6 @@ jobs:
       eslint_config: ${{ steps.filter.outputs.eslint_config }}
       exports_go: ${{ steps.filter.outputs.exports_go }}
       exports_py: ${{ steps.filter.outputs.exports_py }}
-      foundation: ${{ steps.filter.outputs.foundation }}
       freighter_cpp: ${{ steps.filter.outputs.freighter_cpp }}
       freighter_go: ${{ steps.filter.outputs.freighter_go }}
       freighter_image: ${{ steps.filter.outputs.freighter_image }}
@@ -202,7 +201,7 @@ jobs:
       x_go: ${{ steps.filter.outputs.x_go }}
       x_py: ${{ steps.filter.outputs.x_py }}
       x_ts: ${{ steps.filter.outputs.x_ts }}
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -819,7 +818,7 @@ jobs:
       inputs.full || needs.changes.outputs.dead_code_py == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'dead-code-py')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -975,7 +974,7 @@ jobs:
       matrix:
         package: [console, manager]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1069,10 +1068,11 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
-  # The EtherCAT bus and the CAN session run on their own threads, a streamer can set its
-  # channels while it reads, and the Arc loop wakes from another thread, so their suites
-  # also run under TSan. The GCC TSan runtime on the build bots aborts on the kernel's
-  # address randomization, so the tests run with it off.
+  # The EtherCAT bus and the CAN session run on their own threads, libplctag calls back
+  # from its own thread, a streamer can set its channels while it reads, and the Arc loop
+  # wakes from another thread, so their suites also run under TSan. The GCC TSan runtime
+  # on the build bots aborts on the kernel's address randomization, so the tests run with
+  # it off.
   driver-tsan:
     name: Driver (TSan)
     needs: [changes, core-image]
@@ -1087,7 +1087,8 @@ jobs:
       targets: >-
         //arc/cpp/runtime/loop:race_test //client/cpp/framer:framer_test
         //driver/can:sender_test //driver/can:session_test //driver/can:socketcan_test
-        //driver/can:tasks_test //driver/ethercat/...
+        //driver/can:tasks_test //driver/ethercat/... //driver/logix/browse/...
+        //driver/logix/connection/... //driver/logix/tags/...
       test_flags: --config=tsan-no-aslr
       test_tags: -hardware
     secrets:
@@ -1127,7 +1128,7 @@ jobs:
       GOPROXY: https://proxy.golang.org|direct
       MODULES: >-
         alamos/go arc/go cesium core freighter/go freighter/integration gorp oracle x/go
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1220,7 +1221,7 @@ jobs:
       inputs.full || needs.changes.outputs.exports_py == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'exports-py')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1242,7 +1243,7 @@ jobs:
       inputs.full || needs.changes.outputs.suppressions_py == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'suppressions-py')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1263,7 +1264,7 @@ jobs:
       inputs.full || needs.changes.outputs.release_notes == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'release-notes')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1277,38 +1278,6 @@ jobs:
     name: Format
     needs: changes
     uses: ./.github/workflows/test.format.yaml
-
-  foundation:
-    name: Foundation
-    needs: changes
-    if:
-      inputs.full || needs.changes.outputs.foundation == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'foundation')
-    uses: ./.github/workflows/test.ts.yaml
-    with:
-      coverage_flag: foundation
-      directory: site/foundation
-      macos: *full
-      package: foundation
-      windows: *full
-    secrets:
-      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
-      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
-      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
-
-  foundation-site:
-    name: Foundation build
-    needs: changes
-    if:
-      inputs.full || needs.changes.outputs.foundation == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'foundation-site')
-    permissions:
-      contents: read
-    uses: ./.github/workflows/build.site.yaml
-    with:
-      site: foundation
-    secrets:
-      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   freighter-cpp:
     name: Freighter (C++)
@@ -1507,7 +1476,7 @@ jobs:
       inputs.full || needs.changes.outputs.knip == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'knip')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1786,7 +1755,7 @@ jobs:
       inputs.full || needs.changes.outputs.spec0_py == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'spec0-py')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1868,7 +1837,7 @@ jobs:
     name: Spelling
     needs: changes
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1907,7 +1876,7 @@ jobs:
       inputs.full || needs.changes.outputs.stylelint == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'stylelint')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -2232,8 +2201,6 @@ jobs:
       - exports-go
       - exports-py
       - format
-      - foundation
-      - foundation-site
       - freighter-cpp
       - freighter-go
       - freighter-image

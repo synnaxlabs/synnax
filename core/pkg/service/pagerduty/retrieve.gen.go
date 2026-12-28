@@ -17,12 +17,75 @@ import (
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // taskConfigReferences returns the references of TaskConfig.
-func taskConfigReferences() []gorp.Reference[uuid.UUID, *TaskConfig] {
+//
+// ownRack stands in for the rack field, which TaskConfig does not
+// have.
+func taskConfigReferences(ownRack rack.Key) []gorp.Reference[uuid.UUID, *TaskConfig] {
 	return []gorp.Reference[uuid.UUID, *TaskConfig]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *TaskConfig, secret.Key]{
+			Name:     "routing_key",
+			Table:    "secret",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *TaskConfig) []secret.Key {
+				var targets []secret.Key
+				if e.RoutingKey != nil {
+					targets = append(targets, *e.RoutingKey)
+				}
+				return targets
+			},
+			Detach: func(e *TaskConfig, t secret.Key) {
+				if e.RoutingKey != nil && *e.RoutingKey == t {
+					e.RoutingKey = nil
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *TaskConfig,
+				to map[secret.Key]secret.Key,
+			) error {
+				if e.RoutingKey != nil {
+					if t, ok := to[*e.RoutingKey]; ok {
+						*e.RoutingKey = t
+					}
+				}
+				return nil
+			},
+			Check: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *TaskConfig,
+				t secret.Key,
+			) error {
+				var target secret.Secret
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[secret.Key, *secret.Secret]().
+						Where(gorp.MatchKeys[secret.Key, *secret.Secret](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				if v, ok := target.Variant.(secret.FileSecret); ok && v.Rack != ownRack {
+					return errors.Wrapf(
+						validate.ErrValidation,
+						"secret %q is a file of rack %v, not of rack %v",
+						v.Name,
+						v.Rack,
+						ownRack,
+					)
+				}
+				return nil
+			},
+		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *TaskConfig, status.Key]{
 			Name:     "alerts.status",
 			Table:    "status",

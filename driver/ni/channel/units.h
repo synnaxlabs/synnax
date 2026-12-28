@@ -35,7 +35,6 @@ inline const std::map<std::string, int32_t> UNITS_MAP = {
     {"Hz", DAQmx_Val_Hz},
     {"Ticks", DAQmx_Val_Ticks},
     {"Seconds", DAQmx_Val_Seconds},
-    {"FromCustomScale", DAQmx_Val_FromCustomScale},
     {"Meters", DAQmx_Val_Meters},
     {"Inches", DAQmx_Val_Inches},
     {"Degrees", DAQmx_Val_Degrees},
@@ -58,15 +57,9 @@ inline const std::map<std::string, int32_t> UNITS_MAP = {
     {"Newtons", DAQmx_Val_Newtons},
     {"Pounds", DAQmx_Val_Pounds},
     {"KilogramForce", DAQmx_Val_KilogramForce},
-    {"PoundsPerSquareInch", DAQmx_Val_PoundsPerSquareInch},
-    {"Bar", DAQmx_Val_Bar},
     {"Pascals", DAQmx_Val_Pascals},
     {"VoltsPerVolt", DAQmx_Val_VoltsPerVolt},
     {"mVoltsPerVolt", DAQmx_Val_mVoltsPerVolt},
-    {"NewtonMeters", DAQmx_Val_NewtonMeters},
-    {"InchOunces", DAQmx_Val_InchOunces},
-    {"InchPounds", DAQmx_Val_InchPounds},
-    {"FootPounds", DAQmx_Val_FootPounds},
     {"Strain", DAQmx_Val_Strain},
     {"FromTEDS", DAQmx_Val_FromTEDS},
     {"VoltsPerG", DAQmx_Val_VoltsPerG},
@@ -90,12 +83,5 @@ inline std::pair<int32_t, x::errors::Error> parse_units(const std::string &s) {
             x::errors::Error(x::errors::VALIDATION, "invalid units: " + s)
         };
     return {units->second, x::errors::NIL};
-}
-
-/// @brief maps an engineering-unit string to its NI-DAQmx constant, falling back
-/// to volts when the string is unknown.
-inline int32_t units_or_volts(const std::string &s) {
-    const auto it = UNITS_MAP.find(s);
-    return it == UNITS_MAP.end() ? DAQmx_Val_Volts : it->second;
 }
 }

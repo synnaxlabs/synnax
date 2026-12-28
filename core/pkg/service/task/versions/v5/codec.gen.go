@@ -14,6 +14,7 @@ package v5
 import (
 	"encoding/json/v2"
 
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	"github.com/synnaxlabs/x/encoding/orc"
 )
@@ -38,6 +39,12 @@ func (t Task) EncodeOrc(w *orc.Writer) error {
 	}
 	w.String(t.ConfigHash)
 	w.Bool(t.Internal)
+	if t.Project != nil {
+		w.Bool(true)
+		w.Write((*t.Project)[:])
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -84,6 +91,19 @@ func (t *Task) DecodeOrc(r *orc.Reader) error {
 	}
 	if t.Internal, err = r.Bool(); err != nil {
 		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv project.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			t.Project = &hv
+		}
 	}
 	return nil
 }

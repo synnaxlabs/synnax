@@ -18,13 +18,14 @@ import { Table } from "@/feature/table";
 const client = createTestClient();
 
 describe("Table.TABS restore", () => {
-  it("should restore a deleted table into the given project", async () => {
+  it("should restore a deleted table into its own project", async () => {
     const { restore } = Table.TABS[table.TYPE_RESOURCE_ID.type];
     assert(restore != null);
-    const from = await client.projects.create({ name: uniqueName("from") });
-    const to = await client.projects.create({ name: uniqueName("to") });
+    const { key: project } = await client.projects.create({
+      name: uniqueName("project"),
+    });
     const created = await client.tables.create({
-      project: from.key,
+      project,
       name: uniqueName("table"),
     });
     await client.tables.retrieve(created.key);
@@ -34,8 +35,24 @@ describe("Table.TABS restore", () => {
         true,
       ),
     );
-    await restore({ client, project: to.key, resource: table.resourceID(created.key) });
+    await restore({ client, resource: table.resourceID(created.key) });
     const restored = await createTestClient().tables.retrieve(created.key);
-    expect(restored.project).toEqual(to.key);
+    expect(restored.project).toEqual(project);
+  });
+
+  it("should number a restored table whose name another one took", async () => {
+    const { restore } = Table.TABS[table.TYPE_RESOURCE_ID.type];
+    assert(restore != null);
+    const { key: project } = await client.projects.create({ name: uniqueName("to") });
+    const { key } = await client.tables.create({ project, name: "taken" });
+    await client.tables.retrieve(key);
+    await client.tables.delete(key);
+    await waitFor(() =>
+      expect(query.Deleted.matches(client.tables.watch(key).getCached())).toBe(true),
+    );
+    await client.tables.create({ project, name: "taken" });
+    await restore({ client, resource: table.resourceID(key) });
+    const restored = await createTestClient().tables.retrieve(key);
+    expect(restored.name).toEqual("taken (1)");
   });
 });

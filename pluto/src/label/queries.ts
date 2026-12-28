@@ -14,7 +14,7 @@ import {
   ranger,
   type resource,
   status,
-  type Synnax as Client,
+  type Synnax,
   ValidationError,
 } from "@synnaxlabs/client";
 import { theme } from "@synnaxlabs/lyra/theme";
@@ -40,7 +40,7 @@ export interface EditForParams {
  * @throws {ValidationError} if the resource is not a range or a status.
  */
 export const editFor = async (
-  client: Client,
+  client: Synnax,
   { id, added, removed }: EditForParams,
 ): Promise<void> => {
   if (id.type === ranger.TYPE_RESOURCE_ID.type)

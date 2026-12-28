@@ -425,6 +425,22 @@ var _ = Describe("@ref", func() {
 			)
 	})
 
+	It("Should mark the reference to the owner of the record", func() {
+		resp := MustGenerate(device(`
+			rack rack.Key? {
+				@ref {
+					on_delete cascade
+					kind      place
+					owner
+				}
+			}
+		`), "device", loader, p)
+		ExpectContent(resp, "retrieve.gen.go").ToContain(
+			"Kind:     gorp.Place,",
+			"Owner:    true,",
+		)
+	})
+
 	Describe("union record", func() {
 		union := func(dep, variant string) string {
 			return `
@@ -852,6 +868,46 @@ var _ = Describe("@ref", func() {
 				}
 			}`,
 			"@ref field rack can be acyclic only when it references its own type"),
+		Entry("to an owner with kind use", `rack rack.Key? {
+				@ref {
+					on_delete cascade
+					kind      use
+					owner
+				}
+			}`,
+			"@ref field rack needs kind place to name the owner"),
+		Entry("to several owners", `racks rack.Key[] {
+				@ref {
+					on_delete detach
+					kind      place
+					owner
+				}
+			}`,
+			"@ref field racks needs to hold one key, directly on the record, to name "+
+				"the owner"),
+		Entry("to an owner of its own type", `parent Key? {
+				@ref {
+					on_delete cascade
+					kind      place
+					owner
+				}
+			}`,
+			"@ref field parent cannot name an owner of its own type"),
+		Entry("to a second owner", `rack rack.Key? {
+				@ref {
+					on_delete cascade
+					kind      place
+					owner
+				}
+			}
+			spare rack.Key? {
+				@ref {
+					on_delete cascade
+					kind      place
+					owner
+				}
+			}`,
+			"@ref fields rack and spare both name the owner, and a record has one"),
 		Entry("with an index", `rack rack.Key {
 				@ref on_delete restrict
 				@ref kind use

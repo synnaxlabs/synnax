@@ -79,7 +79,7 @@ export interface Clipboard {
  * paste time.
  */
 export const useClipboard = (): Clipboard => {
-  const getCurrent = Table.useGetCurrent({ key: Table.useKey() });
+  const getCurrent = Table.useRead();
   const dispatch = Table.useSingleDispatch();
   const setChanged = Table.useSetChanged();
   const sessionDispatch = Session.useDispatch();
@@ -88,7 +88,7 @@ export const useClipboard = (): Clipboard => {
     copy: (cellKeys) => {
       const current = getCurrent();
       if (current == null) return;
-      const block = Table.blockOf(Table.layoutOf(current.rows), cellKeys);
+      const block = Table.blockOf(Table.layoutOf(current), cellKeys);
       if (block == null) return;
       const { start, end } = block;
       const borders = Table.Borders.shown(current.rows);
@@ -106,7 +106,7 @@ export const useClipboard = (): Clipboard => {
       const current = getCurrent();
       if (copied == null || current == null) return;
       const { rows } = current;
-      const sources = assign(copied, Table.layoutOf(rows), cellKeys);
+      const sources = assign(copied, Table.layoutOf(current), cellKeys);
       const actions = setChanged(
         rows.flatMap(({ cells }) =>
           cells.flatMap(({ key, config: base }) => {
@@ -122,7 +122,7 @@ export const useClipboard = (): Clipboard => {
           row.cells.forEach((cell) => {
             const source = sources.get(cell.key);
             if (source != null)
-              actions.push(...Table.setCellFill(row.key, cell, source.fillColor));
+              actions.push(...Table.setCellFillColor(row.key, cell, source.fillColor));
           }),
         );
         const borders = new Map([...sources].map(([k, c]) => [k, c.borders]));

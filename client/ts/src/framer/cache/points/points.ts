@@ -24,12 +24,12 @@ import {
 import type { channel } from "@/channel";
 import { NotFoundError, UnsupportedError, ValidationError } from "@/errors";
 import type { ChannelRetriever } from "@/framer/adapter";
-import type { Reader } from "@/framer/cache/points/reader";
+import type { reader } from "@/framer/cache/reader";
 import { spans as cacheSpans } from "@/framer/cache/spans";
 import { LOADING, NO_HISTORY, READ_FAILED, SUCCESS } from "@/framer/cache/status";
 import type { store as cacheStore } from "@/framer/cache/store";
 import type { streamer as cacheStreamer } from "@/framer/cache/streamer";
-import type { Frame } from "@/framer/frame";
+import { type Frame, heldTime } from "@/framer/frame";
 import { createBreaker, isDefinitive } from "@/framer/retry";
 import type { PointsLimit, Snapshot } from "@/framer/subscription";
 import { status } from "@/status";
@@ -39,7 +39,7 @@ export interface Props {
   store: cacheStore.Store;
   streamer: cacheStreamer.Multiplexed;
   /** Reads reduced ranges. */
-  ranges: Reader;
+  reduced: reader.Reduced;
   /** Reads the newest count stored samples of each channel in the time range. */
   readLatest: (keys: channel.Key[], count: number, tr: TimeRange) => Promise<Frame>;
   retrieveChannels: ChannelRetriever;
@@ -343,12 +343,12 @@ export class Points {
   private async fetch(tr: TimeRange, signal: AbortSignal): Promise<void> {
     if (!tr.end.after(tr.start)) return;
     const { spans, limit, key } = this;
-    const { ranges, store, now } = this.props;
+    const { reduced, store, now } = this.props;
     const committed = store.commitPoint(key);
     const until = TimeStamp.min(tr.end, now());
     const range = spans.align(tr);
-    const reads = await ranges.read({
-      key,
+    const frame = await reduced.read({
+      keys: [key],
       range,
       pointLimit: spans.countIn(range) * GROUPS_PER_SPAN * spans.pointsPerSpan,
       aggregation: limit.aggregation,
@@ -356,7 +356,7 @@ export class Points {
     if (signal.aborted) return;
     spans.replace(
       range,
-      reads.map(({ series, time }) => timed(series, time, now)),
+      frame.get(key).series.map((s) => timed(s, heldTime(frame, s), now)),
       committed,
     );
     this.readFrom = TimeStamp.min(this.readFrom, range.start);

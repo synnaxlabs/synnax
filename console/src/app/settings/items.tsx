@@ -11,7 +11,7 @@ import { certificate, installation, license, secret, user } from "@synnaxlabs/cl
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access, Installation } from "@synnaxlabs/pluto";
 
-import { KEYBOARD_SECTION, LICENSE_SECTION } from "@/app/settings/tab";
+import { KEYBOARD_SECTION, LICENSE_SECTION, SERVICE_SECTION } from "@/app/settings/tab";
 import type { Page } from "@/platform/page";
 
 /** A section without its content, so a menu can name it before Settings loads. */
@@ -40,7 +40,7 @@ const useServiceVisible = (): boolean => {
 };
 
 export const SERVICE: Item = {
-  key: "service",
+  key: SERVICE_SECTION,
   name: "Core",
   icon: <Icon.Core />,
   useVisible: useServiceVisible,

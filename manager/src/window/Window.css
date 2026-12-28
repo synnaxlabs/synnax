@@ -11,16 +11,13 @@
 
 .manager-window {
     height: 100vh;
+    color: var(--pluto-gray-l10);
     background: var(--pluto-gray-l0);
 }
 
 .manager-window__bar {
     flex-shrink: 0;
     height: 42px;
-}
-
-.manager-window__bar--windows {
-    padding-left: 4rem;
 }
 
 .manager-window__question {

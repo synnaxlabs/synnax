@@ -13,7 +13,7 @@ import "@xyflow/react/dist/base.css";
 import { type project, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import { deep, scheduler, uuid, xy } from "@synnaxlabs/x";
+import { deep, scheduler, uuid } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { commands } from "vitest/browser";
 
@@ -253,6 +253,7 @@ describe("Schematic places", () => {
   const draw = async (key: schematic.Key): Promise<Places> => {
     const Wrapper = await createAsyncSynnaxWrapper({
       client,
+      controlled: true,
       additionalRegistry: {
         ...diagram.REGISTRY,
         ...backdrop.REGISTRY,
@@ -277,13 +278,13 @@ describe("Schematic places", () => {
               <Schematic.Schematic
                 editable
                 visible
-                viewport={{ position: xy.ZERO, zoom: 1 }}
-                onViewportChange={() => {}}
                 onEditableChange={() => {}}
                 viewportMode="zoom"
                 onViewportModeChange={() => {}}
                 selected={[]}
                 onSelectionChange={() => {}}
+                snap={{ disabled: true, mode: "partner" }}
+                onSnapChange={() => {}}
               />
             </Schematic.Suspended>
           </Errors.SuspenseBoundary>

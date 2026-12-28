@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -43,6 +44,12 @@ func tagEntry(group, edgeNode, dev, tag string, ch channel.Channel) map[string]a
 		"tag":       tag,
 		"channel":   ch.Key(),
 	}
+}
+
+// saving returns entry with its raw readings saved to ch.
+func saving(entry map[string]any, ch channel.Channel) map[string]any {
+	entry["raw"] = map[string]any{"channel": ch.Key()}
+	return entry
 }
 
 const (
@@ -311,6 +318,48 @@ var _ = Describe("Sparkplug B read entries", func() {
 				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
 			},
 		)
+
+		It("Should scale the live and the stored values of a tag", func(
+			ctx SpecContext,
+		) {
+			data := createChannels(ctx, telem.Float64T)
+			// The scale has a slope of 125.
+			key := MustSucceed(scaletestutil.Create(ctx, db, icdSvc.Scales(), ""))
+			entry := tagEntry("plant", "line1", "", "temperature", data[0])
+			entry["scale"] = key
+			node.setTags("", live(1))
+			t := start(ctx, readConfig(ctx, dev, entry))
+			expectStored(ctx, data[0], 125)
+			node.death()
+			node.setTags("", live(4))
+			node.birth()
+			node.data("", past(2), past(3))
+			expectStored(ctx, data[0], 125, 250, 375, 500)
+			Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
+		})
+
+		It("Should save the raw readings of the live and the stored values", func(
+			ctx SpecContext,
+		) {
+			chs := createChannels(ctx, telem.Float64T, telem.Float64T)
+			data, raw := chs[0], chs[1]
+			entry := saving(tagEntry("plant", "line1", "", "temperature", data), raw)
+			// The scale has a slope of 125.
+			entry["scale"] = MustSucceed(
+				scaletestutil.Create(ctx, db, icdSvc.Scales(), ""),
+			)
+			node.setTags("", live(1))
+			t := start(ctx, readConfig(ctx, dev, entry))
+			expectStored(ctx, raw, 1)
+			node.death()
+			node.setTags("", live(4))
+			node.birth()
+			node.data("", past(2), past(3))
+			expectStored(ctx, data, 125, 250, 375, 500)
+			expectStored(ctx, raw, 1, 2, 3, 4)
+			Expect(storedTimes(ctx, raw)).To(Equal(storedTimes(ctx, data)))
+			Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
+		})
 
 		It("Should fill an outage of several tags",
 			func(ctx SpecContext) {
@@ -953,6 +1002,54 @@ var _ = Describe("Sparkplug B read entries", func() {
 				math.Inf(-1), telem.NewSeriesV(float32(math.Inf(-1))),
 			),
 		)
+
+		It("Should warn about scaled values that do not fit their channel", func(
+			ctx SpecContext,
+		) {
+			data := createChannels(ctx, telem.Int8T)
+			key := MustSucceed(scaletestutil.Create(ctx, db, icdSvc.Scales(), ""))
+			entry := tagEntry("plant", "line1", "", "temperature", data[0])
+			entry["scale"] = key
+			node.setTags("", tagValue{name: "temperature", alias: 1, value: 2.0})
+			t := start(ctx, readConfig(ctx, dev, entry))
+			Eventually(func() telem.Series { return stored(ctx, data[0]) }).
+				Should(MatchSeriesData(telem.NewSeriesV[int8](127)))
+			Eventually(func() task.Status { return taskStatus(ctx, t) }).Should(And(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", Equal("Scaled values do not fit")),
+			))
+		})
+
+		It("Should stream raw readings to a virtual channel", func(ctx SpecContext) {
+			data := createChannels(ctx, telem.Float64T)
+			raw := createVirtual(ctx, telem.Float64T)
+			frames := stream(ctx, channel.Keys{raw.Key()})
+			node.setTags("", tagValue{name: "temperature", alias: 1, value: 1.0})
+			start(ctx, readConfig(ctx, dev, saving(
+				tagEntry("plant", "line1", "", "temperature", data[0]), raw,
+			)))
+			got := frames.receive().Get(raw.Key()).Series
+			Expect(got).To(HaveLen(1))
+			Expect(got[0]).To(MatchSeriesData(telem.NewSeriesV(1.0)))
+		})
+
+		It("Should reject a value whose raw reading does not fit its channel", func(
+			ctx SpecContext,
+		) {
+			chs := createChannels(ctx, telem.Float64T, telem.Int8T)
+			node.setTags("", tagValue{name: "temperature", alias: 1, value: 300.0})
+			t := start(ctx, readConfig(ctx, dev, saving(
+				tagEntry("plant", "line1", "", "temperature", chs[0]), chs[1],
+			)))
+			Eventually(func() task.Status { return taskStatus(ctx, t) }).Should(And(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", Equal("Failed to read some data")),
+				HaveField("Description", ContainSubstring(
+					"rejected a raw reading of tag plant/line1/temperature",
+				)),
+			))
+			Expect(stored(ctx, chs[0]).Len()).To(BeZero())
+		})
 
 		It("Should warn about a value that does not fit its channel",
 			func(ctx SpecContext) {

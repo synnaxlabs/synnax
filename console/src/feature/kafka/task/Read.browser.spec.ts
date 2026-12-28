@@ -54,6 +54,7 @@ import {
   retype,
   searchMessageFormats,
 } from "@/platform/icd/testutil";
+import { expectRawChannel, saveRawReading } from "@/platform/scale/testutil";
 import {
   answerCommand,
   answerCommandsUntil,
@@ -205,7 +206,7 @@ const renderRead = async ({
     topics: empty ? [] : [{ name: TOPIC, records: [...first, ...records] }, ...topics],
   });
   const draft = await client.tasks.create(
-    { name: "Kafka read task", type: Kafka.Task.READ_TYPE, config },
+    { name: uniqueName("Kafka read task"), type: Kafka.Task.READ_TYPE, config },
     Kafka.Task.READ_SCHEMAS,
   );
   await beforeRender?.(dev);
@@ -1656,6 +1657,27 @@ describe("Kafka read form", () => {
           { name: "TRIP", value: 1, words: ["TRIP"] },
         ],
       });
+    });
+
+    it("should number a new ICD and a new enumeration whose names are taken", async () => {
+      const { draft, dev } = await renderRead();
+      const enumeration = `${dev.name}: state`;
+      await client.icds.create({ name: dev.name, messages: [] });
+      await client.enumerations.create({ name: enumeration });
+      const dialog = await openAddData(dev, {
+        data: sampleOf(withState(createKind("/fault"), ["OK", "TRIP"])),
+      });
+      fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
+      fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+      const [rec] = await waitFor(async () => {
+        const records = await retrieveRecords(draft.key);
+        expect(records).toHaveLength(1);
+        return records;
+      });
+      const { name } = await client.icds.retrieve(rec.icd);
+      expect(name).toBe(`${dev.name} (1)`);
+      const states = await retrieveStoredStates(rec.icd, "/state");
+      expect(states.name).toBe(`${enumeration} (1)`);
     });
 
     /** Creates a record of recordKey that reads the kind of /rpm. */
@@ -3146,7 +3168,11 @@ describe("Kafka read form", () => {
       );
     });
 
-    it("should add a field once when a new key and a held record of another topic pick it", async () => {
+    /**
+     * Renders a held record of oven-1 and a record of pump-1 on the plant topic that
+     * shares its ICD.
+     */
+    const renderHeldAndPump = async () => {
       const time = createTimeField();
       const held = await createRecord({
         fields: [time, createField("temperature", "float")],
@@ -3167,6 +3193,11 @@ describe("Kafka read form", () => {
           2,
         ),
       );
+      return { held, draft, dev };
+    };
+
+    it("should add a field once when a new key and a held record of another topic pick it", async () => {
+      const { held, draft, dev } = await renderHeldAndPump();
       const shapeOf = (key: string) => ({ ...PRESSURE_SHAPE, sources: [key] });
       const scan = await createScanTask(client, dev);
       const first = await answerCommandsUntil(client, [scan], "sample", {
@@ -3207,26 +3238,7 @@ describe("Kafka read form", () => {
     });
 
     it("should add a new message when a held record of a later topic adds a field that a new key cannot read", async () => {
-      const time = createTimeField();
-      const held = await createRecord({
-        fields: [time, createField("temperature", "float")],
-        recordKey: "oven-1",
-        time: time.key,
-      });
-      const pump = kafka.readRecordZ.parse({
-        ...held,
-        key: uuid.create(),
-        recordKey: "pump-1",
-      });
-      const { draft, dev } = await renderRead({
-        records: [held],
-        topics: [kafka.readTopicZ.parse({ name: "plant", records: [pump] })],
-      });
-      await waitFor(() =>
-        expect(screen.getAllByRole("treeitem", { name: /^temperature/ })).toHaveLength(
-          2,
-        ),
-      );
+      const { held, draft, dev } = await renderHeldAndPump();
       const shapeOf = (key: string, pressure: object) => ({
         ...OVEN_SHAPE,
         sources: [key],
@@ -5849,6 +5861,16 @@ describe("Kafka read form", () => {
       const dataCh = await client.channels.retrieve(binding.channel);
       expect(dataCh.name).toBe(`${dev.name}_oven_temperature`);
       expect(dataCh.dataType.equals(DataType.FLOAT64)).toBe(true);
+    });
+
+    it("should save the raw readings of a field beside its values", async () => {
+      const temperature = createField("temperature", "float");
+      const { container, draft } = await renderRead({ fields: [temperature] });
+      fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
+      await saveRawReading();
+      const { config } = await deploy(container, draft.key);
+      const [binding] = config.topics[0].records[0].messages[0].bindings;
+      await expectRawChannel(client, binding);
     });
 
     it("should name and store the channels of each topic apart", async () => {

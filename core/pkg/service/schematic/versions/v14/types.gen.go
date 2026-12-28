@@ -18,8 +18,8 @@ import (
 	"strconv"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
-	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
-	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
+	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
+	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
@@ -1033,6 +1033,7 @@ func (s ScaleIndicatorConfig) Validate() error {
 	v.Ternaryf("level", !s.Level.IsValid(), "invalid level: %v", s.Level)
 	v.Exec(s.NumericTelemConfig.Validate)
 	v.Exec(s.StalenessConfig.Validate)
+	v.Exec(func() error { return validate.PathedError(s.Bounds.Validate(), "bounds") })
 	if s.LevelColor != nil {
 		v.Exec(func() error { return validate.PathedError(s.LevelColor.Validate(), "level_color") })
 	}
@@ -1424,6 +1425,7 @@ func (g GaugeSymbolConfig) Validate() error {
 	if g.StrokeColor != nil {
 		v.Exec(func() error { return validate.PathedError(g.StrokeColor.Validate(), "stroke_color") })
 	}
+	v.Exec(func() error { return validate.PathedError(g.Bounds.Validate(), "bounds") })
 	return v.Error()
 }
 
@@ -2035,6 +2037,7 @@ func (t TankNodeConfig) Validate() error {
 		v.LessThanEq("jacket_coverage", *t.JacketCoverage, 100)
 	}
 	v.Exec(t.LabeledConfig.Validate)
+	v.Exec(func() error { return validate.PathedError(t.Bounds.Validate(), "bounds") })
 	if t.LevelColor != nil {
 		v.Exec(func() error { return validate.PathedError(t.LevelColor.Validate(), "level_color") })
 	}

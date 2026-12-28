@@ -81,7 +81,8 @@ What changes with the unit is on the device, and what the rig chooses is in the 
 - **`Camera`** (`schemas/synnax/rtsp_camera.oracle`): `rack`, `name`, `address`,
   `transport` (`tls.Transport`), `auth` (a union of `none` and a user name with an
   optional `secret.Key`), `status`, `group`, and `reads`, which binds each stream path
-  to its channel. The auth, the links, and their delete rules are those of a broker.
+  to its channel. The auth is that of a broker, and so are the links and their delete
+  rules, except that the Core refuses to delete a channel that a stream writes to.
 - **`ReadConfig`** (`schemas/synnax/rtsp.oracle`): `device` and the `path` of one
   stream, with its query. It extends `task.PersistConfig`, as the other read tasks do
   (§4.0).
@@ -292,6 +293,10 @@ goes on past its end. The key is a weak link: after a delete the view keeps it a
 - **Cache**: Raw blocks of the client cache span 65.5 s, about 80 MB at 10 Mbit/s,
   against a 128 MB budget. So recorded video keeps a cache of its own, with blocks of
   1.024 s and 64 MB.
+- **Change**: A delete, or a write before the newest samples, changes stored video under
+  an open view. `feed.onHistoryChange(channel, handler)` in the TypeScript client
+  reports it for any stored channel, so the view reads again and opens no stream for the
+  changes.
 
 ## 5 Targets
 
@@ -306,9 +311,8 @@ goes on past its end. The key is a weak link: after a delete the view keeps it a
 
 - **Retention and compression**: They apply to every channel and get an RFC of their
   own. Until it lands, a camera that saves all day fills the disk to its reserve, and a
-  person deletes old video by hand. A delete inside a recording is refused while it runs
-  (RFC 0121 §5.6), so the person stops the task first. That design has to delete the
-  oldest data of a channel that still records, and skip sample compression for `video`.
+  person deletes old video by hand, also while the camera records. That design has to
+  delete the oldest data without a person, and skip sample compression for `video`.
 - **Other sources and outputs**: WHIP (OBS), RTMP, SRT, MP4 import and export, raw USB
   and machine-vision cameras, transcoding, and audio.
 - **A first picture at once**: The Core could keep the current GOP of each channel for

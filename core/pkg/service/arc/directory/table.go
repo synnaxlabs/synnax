@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	v1 "github.com/synnaxlabs/synnax/pkg/service/arc/directory/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
@@ -65,7 +66,7 @@ type Table struct {
 	indexes indexes
 }
 
-// OpenTable opens the directory table.
+// OpenTable opens the directory table and migrates the stored directories.
 func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 	cfg, err := config.New(TableConfig{}, cfgs...)
 	if err != nil {
@@ -77,6 +78,7 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 		Name:            tableName,
 		Indexes:         t.indexes.all(),
 		References:      t.indexes.references(),
+		Migrations:      []gorp.Migration{v1.Migration},
 		Instrumentation: cfg.Instrumentation,
 	}); err != nil {
 		return nil, err

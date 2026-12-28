@@ -25,10 +25,11 @@ import { dropHighlight, renderThemed } from "@synnaxlabs/lyra/styletest";
 import { box, id, TimeRange, TimeStamp, uuid } from "@synnaxlabs/x";
 import { expectAlways } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { type FC, type PropsWithChildren, type ReactElement, Suspense } from "react";
+import { type FC, type PropsWithChildren, Suspense } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { Channel } from "@/channel";
+import { DRAG_HANDLE, DragSource } from "@/channel/testutil";
 import { aetherTest, createAsyncSynnaxWrapper } from "@/testutil";
 import { Video } from "@/video";
 import { playVideo, streamVideo, video as aetherVideo } from "@/video/aether";
@@ -36,22 +37,7 @@ import { canvasTest } from "@/vis/render/testutil";
 
 const client = createTestClient();
 
-const DRAG_HANDLE = "Drag channel";
 const DRAG = { dataTransfer: new DataTransfer() };
-
-const DragSource = ({ channelKey }: { channelKey: channel.Key }): ReactElement => {
-  const { startDrag, onDragEnd } = Haul.useDrag({ type: "test-source" });
-  return (
-    <button
-      onDragStart={(event) =>
-        startDrag({ event, items: [Channel.createHaulItem(channelKey)], preview: null })
-      }
-      onDragEnd={onDragEnd}
-    >
-      {DRAG_HANDLE}
-    </button>
-  );
-};
 
 const createStoredChannel = async (): Promise<channel.Channel> =>
   await client.channels.create({ name: id.create(), dataType: DataType.VIDEO });
@@ -122,7 +108,7 @@ describe("Video", () => {
     await waitFor(() =>
       expect(recorder.last()).toMatchObject({
         telem: streamVideo({ channel }),
-        recording: playVideo({ channel }),
+        player: playVideo({ channel }),
       }),
     );
     const { width } = area.getBoundingClientRect();
@@ -181,7 +167,7 @@ describe("Video", () => {
       const { key } = await createVideo(channel, range.key);
       await renderVideo(key);
       await waitFor(() => expect(recorder.last()?.range).toEqual(timeRange));
-      expect(recorder.last()?.recording).toEqual(
+      expect(recorder.last()?.player).toEqual(
         playVideo({ channel, start: timeRange.start }),
       );
       // A view that streamed first would show live video before the range.
@@ -198,7 +184,7 @@ describe("Video", () => {
       await act(async () => await client.ranges.setTimeRange(range.key, edited));
       await expectAlways(() => {
         expect(recorder.last()?.range).toEqual(timeRange);
-        expect(recorder.last()?.recording).toEqual(
+        expect(recorder.last()?.player).toEqual(
           playVideo({ channel, start: timeRange.start }),
         );
       });

@@ -10,14 +10,21 @@
 package installation_test
 
 import (
+	"encoding/json/v2"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 )
 
 var _ = Describe("StateDir", func() {
-	It("Should be in the folder of the service", func() {
-		Expect(installation.StateDir()).
-			To(Equal("/Library/Application Support/synnax-core/state"))
+	It("Should be the folder that the management tool reads", func() {
+		var contract struct {
+			MacOS struct {
+				StateFolder string `json:"state_folder"`
+			} `json:"macos"`
+		}
+		Expect(json.Unmarshal(readSample("requests.json"), &contract)).To(Succeed())
+		Expect(installation.StateDir()).To(Equal(contract.MacOS.StateFolder))
 	})
 })

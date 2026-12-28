@@ -63,7 +63,7 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 			ControlSubject: control.Subject{Name: "clock_check"},
 		}))
 		Expect(w.Write(frame.NewMulti(
-			channel.Keys{w.Clocks[data.Key()], data.Key()},
+			channel.Keys{w.Clocks()[data.Key()], data.Key()},
 			[]telem.Series{
 				telem.NewSeriesV(stamps...),
 				telem.MakeSeries(telem.Float32T, len(stamps)),

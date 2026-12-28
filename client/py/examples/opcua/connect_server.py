@@ -143,14 +143,16 @@ if response in ("", "y", "yes"):
                 certificate.NewStored(
                     name=f"{DEVICE_NAME} server certificate",
                     pem=read_pem("server-certificate.der"),
-                )
+                ),
+                rename_if_taken=True,
             ).key
             client_certificate = client.certificates.create(
                 certificate.NewStored(
                     name=f"{DEVICE_NAME} client certificate",
                     pem=read_pem("client-certificate.der"),
                     private_key_pem=(CERT_DIR / "client-private-key.pem").read_text(),
-                )
+                ),
+                rename_if_taken=True,
             ).key
             connection.security = sy.opcua.server.SignAndEncryptSecurity(
                 policy=sy.opcua.server.SECURITY_POLICY_BASIC256_SHA256,
@@ -163,7 +165,9 @@ if response in ("", "y", "yes"):
             connection.auth = sy.opcua.server.UsernameAuth(
                 username=TLS_AUTH_USERNAME,
                 password=client.secrets.create(
-                    name=f"{DEVICE_NAME} password", value=TLS_AUTH_PASSWORD
+                    name=f"{DEVICE_NAME} password",
+                    value=TLS_AUTH_PASSWORD,
+                    rename_if_taken=True,
                 ).key,
             )
         created = client.opcua.servers.create(

@@ -24,7 +24,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Tree } from "@synnaxlabs/lyra/tree";
-import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { ICD as PICD, Synnax } from "@synnaxlabs/pluto";
 import { deep, type http as xhttp, payload, uuid } from "@synnaxlabs/x";
 import {
   type Dispatch,
@@ -305,9 +305,8 @@ const MessageDetails = ({
   );
 };
 
-interface FieldDetailsProps extends MessagePanelProps {
-  field: ICD.TreeField;
-}
+interface FieldDetailsProps
+  extends MessagePanelProps, Pick<ICD.FieldDetailsProps, "field" | "scales"> {}
 
 const FieldDetails = ({ device, ...rest }: FieldDetailsProps) => {
   const prefix = usePrefix(device.name, rest.path);
@@ -441,7 +440,7 @@ const Endpoints: FC<EndpointsProps> = ({
   onExpand,
   made,
 }) => {
-  const client = PSynnax.use();
+  const client = Synnax.use();
   const ctx = PForm.useContext();
   const handleError = Status.useErrorHandler();
   const formats = ICD.useFormats();
@@ -525,7 +524,11 @@ const Endpoints: FC<EndpointsProps> = ({
     let icdKey: icd.Key;
     if (format == null) {
       const name = icdName(ctx.get(root.name).value);
-      icdKey = (await client.icds.create({ name, messages: [request, reply] })).key;
+      const created = await client.icds.create(
+        { name, messages: [request, reply] },
+        { renameIfTaken: true },
+      );
+      icdKey = created.key;
     } else {
       icdKey = format.key;
       format.form.batch(() => {
@@ -674,7 +677,8 @@ const Endpoints: FC<EndpointsProps> = ({
       const { name } = ICD.formatOf(formats, icdKey).value();
       return ICD.nameEnumerations(name, appended, unnamed);
     });
-    if (named.length > 0) await client.enumerations.create(named);
+    if (named.length > 0)
+      await client.enumerations.create(named, { renameIfTaken: true });
     // The form can change while the enumerations save, so each pick reads it again.
     ctx.batch(() => {
       for (const { key, read, icd: icdKey, message, fields, index } of picks) {
@@ -741,6 +745,7 @@ const Endpoints: FC<EndpointsProps> = ({
         field={current.field}
         format={format}
         device={device}
+        scales={ICD.scalesOf(endpoints)}
       />
     );
   } else if (ep != null && format != null && current?.kind === "message") {
@@ -976,7 +981,7 @@ const useRedeployTooltip = () => {
   const endpoints = PForm.useFieldValue(root.config.endpoints);
   return ICD.useRedeployTooltip(
     endpoints.filter(readsICD).map(({ icd }) => icd),
-    { deploysDevice: true },
+    { deploysDevice: true, scales: ICD.scalesOf(endpoints) },
   );
 };
 
@@ -987,5 +992,6 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "http_read",
   onConfigure,
+  inputs: ({ endpoints }) => ICD.readInputs(endpoints.filter(readsICD)),
   useRedeployTooltip,
 });

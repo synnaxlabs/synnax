@@ -17,6 +17,7 @@ import {
   type Payload,
   payloadZ,
 } from "@/channel/types.gen";
+import { project } from "@/project";
 
 /**
  * Zod schema for {@link New}. It refuses a field that the Core sets, and any other
@@ -31,6 +32,7 @@ export const newZ = z.strictObject(
     concurrency: true,
     group: true,
     description: true,
+    project: true,
   }).shape,
 );
 
@@ -52,6 +54,19 @@ export const paramsZ = zod.toArray(
 );
 /** Anything that names one or many channels. */
 export type Params = Lookup | Payload | (Lookup | Payload)[];
+
+/** Zod schema for {@link ProjectOptions}. */
+export const projectOptionsZ = z.object({
+  /**
+   * The project to read each path in, by key or by name: from the top of the project
+   * and of the Global tier. Without it, a path that several projects hold fails with
+   * a MultipleFoundError. A channel key needs no project.
+   */
+  project: project.lookupZ.optional(),
+});
+
+/** Options for a call that takes the paths of channels. */
+export interface ProjectOptions extends z.input<typeof projectOptionsZ> {}
 
 const CHAR_REGEX = /[a-zA-Z0-9_]/;
 

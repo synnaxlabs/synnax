@@ -12,7 +12,7 @@ import { Flux } from "@synnaxlabs/pluto";
 import { deep, primitive, type record, uuid, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
-import { Device as PlatformDevice } from "@/platform/device";
+import { Device } from "@/platform/device";
 
 const RESOURCE_NAME = "Modbus server";
 
@@ -49,7 +49,7 @@ export const { useUpdate: useRename } = Flux.createUpdate<
 });
 
 /** The server that the task form's config names, or undefined until it resolves. */
-export const useFromConfig = PlatformDevice.createUseFromConfig(useRetrieve);
+export const useFromConfig = Device.createUseFromConfig(useRetrieve);
 
 export type DeleteParams = modbus.server.Key | modbus.server.Key[];
 
@@ -112,7 +112,7 @@ export const INITIAL_CONNECTIONS: Record<
 export const INITIAL_VALUES: FormValues = {
   key: "",
   rack: 0,
-  name: "Modbus server",
+  name: "",
   connection: INITIAL_CONNECTIONS.tcp,
   requestPolicy: modbus.server.requestPolicyZ.parse({}),
 };

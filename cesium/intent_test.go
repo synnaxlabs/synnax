@@ -21,6 +21,7 @@ import (
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -107,11 +108,11 @@ var _ = Describe("Delete intents of a converted old root", func() {
 		Expect(errs).ToNot(Receive())
 	})
 
-	DescribeTable("Should report a batch whose count is damaged before an intact one, "+
-		"and keep the intents after it", func(ctx SpecContext, count []byte) {
+	DescribeTable("Should report a damaged batch before an intact one, and keep its "+
+		"channel and the intents after it", func(ctx SpecContext, off int, bad []byte) {
 		damaged, intact := GenerateChannelKey(), GenerateChannelKey()
 		first := oldIntentBatch(0, damaged)
-		copy(first, count)
+		copy(first[off:], bad)
 		root(append(first, oldIntentBatch(len(first), intact)...), damaged, intact)
 		db := open(ctx, disk)
 		Eventually(errs).Should(Receive(SatisfyAll(
@@ -121,13 +122,17 @@ var _ = Describe("Delete intents of a converted old root", func() {
 			)),
 		)))
 		Expect(db.Keys()).To(ContainElement(stored(damaged)))
+		frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, damaged))
+		Expect(frame.Get(damaged).Series[0].Data).
+			To(Equal(telem.NewSeriesSecondsTSV(1).Data))
 		Expect(db.Keys()).ToNot(ContainElement(stored(intact)))
 		Eventually(disk.Exists).
 			WithArguments(channelKeyToPath(intact)).
 			Should(BeFalse())
 	},
-		Entry("a count past the bytes", []byte{0xFF, 0xFF, 0xFF, 0x7F}),
-		Entry("a zero count", []byte{0, 0, 0, 0}),
+		Entry("a count past the bytes", 0, []byte{0xFF, 0xFF, 0xFF, 0x7F}),
+		Entry("a zero count", 0, []byte{0, 0, 0, 0}),
+		Entry("a zero checksum", 4, []byte{0, 0, 0, 0}),
 	)
 
 	It("Should read the intents again after a bad read, so the read loses none",
@@ -135,10 +140,9 @@ var _ = Describe("Delete intents of a converted old root", func() {
 			first, second := GenerateChannelKey(), GenerateChannelKey()
 			b := oldIntentBatch(0, first)
 			root(append(b, oldIntentBatch(len(b), second)...), first, second)
-			flip := &flipFS{FS: disk}
-			flip.arm("delete-intents", 1)
-			db := open(ctx, flip)
-			Expect(flip.reads).To(HaveKeyWithValue("delete-intents@0", 1))
+			on := fstestutil.Intercept(disk)
+			flipReads(on, readsOf("delete-intents"), 1)
+			db := open(ctx, on)
 			for _, key := range []cesium.ChannelKey{first, second} {
 				Expect(db.Keys()).ToNot(ContainElement(stored(key)))
 			}

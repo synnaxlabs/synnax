@@ -19,8 +19,8 @@ const WIDTH = 600;
 const REGION = box.construct({ x: 50, y: 400 }, { width: WIDTH, height: 30 });
 const THEME = theme.themeZ.parse(theme.SYNNAX_DARK);
 const { MINUTE, SECOND } = TimeSpan;
-// Noon, so that no spec crosses midnight.
-const NOW = new TimeStamp([2026, 3, 4], "UTC").add(TimeSpan.hours(12));
+// Noon in the local zone, so that no spec crosses midnight.
+const NOW = new TimeStamp(new Date(2026, 2, 4, 12));
 
 describe("video/aether/strip", () => {
   let s: strip.Strip;
@@ -299,8 +299,8 @@ describe("video/aether/strip", () => {
   describe("clockOf", () => {
     const now = new TimeStamp([2026, 3, 4], "UTC").add(TimeSpan.hours(20));
 
-    it("should give the date of a time on another day", () => {
-      const other = now.sub(TimeSpan.days(2));
+    it.each([2, 365])("should give the date of a time %s days ago", (days) => {
+      const other = now.sub(TimeSpan.days(days));
       expect(strip.clockOf(now, now, false)).toBe(now.toString("time", "local"));
       expect(strip.clockOf(now, now, true)).toBe(now.toString("preciseTime", "local"));
       expect(strip.clockOf(other, now, false)).toBe(
