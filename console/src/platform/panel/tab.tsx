@@ -138,7 +138,7 @@ export const lazyComponent = <
     return await loaded;
   };
   return Object.assign(
-    lazy(async () => ({ default: (await loadComponent()) as FC<P> })),
+    lazy<FC<P>>(async () => ({ default: await loadComponent() })),
     {
       load: loadComponent,
       preload: async () => {

@@ -29,7 +29,7 @@ const deploy = async (
     name: uniqueName("deploy"),
     type,
     config: {
-      ...(schemas.config.parse({}) as Record<string, unknown>),
+      ...schemas.config.parse({}),
       channels: ports.map((port) => ({
         ...channel,
         key: id.create(),

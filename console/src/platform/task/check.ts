@@ -56,3 +56,18 @@ export const assertPasses = (schema: z.ZodType, config: unknown): void => {
   if (issue != null)
     throw new ConfigFieldError(issue.path.join(deep.SEPARATOR), issue.message);
 };
+
+/**
+ * Parses a stored config with the schema of its task type.
+ * @returns the typed config, with the default of each field that it leaves out.
+ * @throws {ConfigFieldError} with the first issue.
+ */
+export const parseConfig = <Z extends z.ZodType>(
+  schema: Z,
+  config: unknown,
+): z.infer<Z> => {
+  const res = schema.safeParse(config);
+  if (res.success) return res.data;
+  const issue = firstError(res.error.issues) ?? res.error.issues[0];
+  throw new ConfigFieldError(issue.path.join(deep.SEPARATOR), issue.message);
+};
