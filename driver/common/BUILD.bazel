@@ -88,6 +88,17 @@ cc_library(
 )
 
 cc_binary(
+    name = "scaler_bench",
+    srcs = ["scaler_bench.cpp"],
+    deps = [
+        "//driver/common",
+        "//x/cpp/curve",
+        "//x/cpp/telem",
+        "@google_benchmark//:benchmark_main",
+    ],
+)
+
+cc_binary(
     name = "write_task_bench",
     srcs = ["write_task_bench.cpp"],
     deps = [
