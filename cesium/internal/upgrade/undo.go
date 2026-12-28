@@ -63,8 +63,8 @@ func MetaFiles(fs xfs.FS) ([]string, error) {
 // HoldsPointerLog reports whether fs holds a database of the pointer log, as
 // cesium.HoldsPointerLog does.
 func HoldsPointerLog(fs xfs.FS) (bool, error) {
-	r := &recovery.Recovery{FS: fs}
-	if _, err := r.List(); err != nil {
+	r, _, err := recovery.Open(&recovery.RootConfig{FS: fs})
+	if err != nil {
 		return false, err
 	}
 	if len(r.Heads) > 0 {
@@ -129,7 +129,7 @@ func RestoreMeta(
 	}
 	for _, key := range unknown {
 		dir := names.Dir(key)
-		if err = fs.Rename(dir, path.Join(orphans, dir)); err != nil {
+		if err = xfs.Replace(fs, dir, path.Join(orphans, dir)); err != nil {
 			return err
 		}
 	}
@@ -155,7 +155,7 @@ func UndoPointerLog(fs xfs.FS, progress func(done, total int)) (string, error) {
 	}
 	suffix := undoneSuffixOf(u.id)
 	if err = u.each(fs, func(name string) error {
-		return fs.Rename(name, name+suffix)
+		return xfs.Replace(fs, name, name+suffix)
 	}, progress); err != nil {
 		return "", err
 	}
@@ -175,7 +175,9 @@ func RemoveConversion(fs xfs.FS, id uint64, opts ...UndoOption) (bool, error) {
 			return false, err
 		}
 	}
-	err = u.each(fs, fs.Remove, undoProgress(opts))
+	err = u.each(fs, func(name string) error {
+		return xfs.Remove(fs, name)
+	}, undoProgress(opts))
 	return err == nil, err
 }
 
@@ -252,13 +254,12 @@ func (u undo) unwritten(fs xfs.FS) (bool, error) {
 			return false, nil
 		}
 	}
-	r := &recovery.Recovery{FS: fs}
 	for _, name := range slices.Concat(u.root, u.source) {
 		g, ok := names.ParseNumber(name, ".log")
 		if !ok || g != 1 {
 			return false, nil
 		}
-		if empty, err := r.LogEmpty(g); err != nil || !empty {
+		if empty, err := recovery.LogEmpty(fs, g); err != nil || !empty {
 			return false, err
 		}
 	}
@@ -298,8 +299,8 @@ func (u undo) each(
 
 // undoOf returns what an UndoPointerLog of fs renames.
 func undoOf(fs xfs.FS) (undo, error) {
-	r := &recovery.Recovery{FS: fs}
-	if _, err := r.List(); err != nil {
+	r, _, err := recovery.Open(&recovery.RootConfig{FS: fs})
+	if err != nil {
 		return undo{}, err
 	}
 	db, source, err := r.Identity()
@@ -516,17 +517,17 @@ func removeChannelDir(fs xfs.FS, name string) error {
 		if e.Name() == meta.File {
 			continue
 		}
-		if err = fs.Remove(path.Join(name, e.Name())); err != nil {
+		if err = xfs.Remove(fs, path.Join(name, e.Name())); err != nil {
 			return err
 		}
 	}
-	if err = fs.Remove(path.Join(name, meta.File)); err != nil {
+	if err = xfs.Remove(fs, path.Join(name, meta.File)); err != nil {
 		return err
 	}
 	if undone {
 		return fs.SyncDir(name)
 	}
-	return fs.Remove(name)
+	return xfs.Remove(fs, name)
 }
 
 // finishIntents removes the directory of each key in keys that fs holds, then syncs the

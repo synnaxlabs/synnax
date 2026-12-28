@@ -97,10 +97,12 @@ class ReadChannel(BaseChannel):
         channel: Is the Synnax channel that samples are written to.
         scale: Is the key of the scale that turns the reading into the value of the
             channel, if any.
+        raw: Says where the task saves the readings, if it does.
     """
 
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     scale: scale_.Key | None = None
+    raw: scale_.RawReadings | None = None
 
     @_override
     def __hash__(self) -> int:

@@ -7,12 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  access,
-  channel,
-  type resource,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
+import { access, channel, type resource, type Synnax } from "@synnaxlabs/client";
 import {
   type BuiltinRole,
   createTestClient,
@@ -30,7 +25,7 @@ const client = createTestClient();
 const roles = new RoleClients(client);
 
 const renderMenus = async (
-  as: Client,
+  as: Synnax,
   roots: resource.ID[] = [channel.TYPE_RESOURCE_ID],
 ): Promise<void> => {
   const { wrapper } = await createConsoleWrapper({ client: as });

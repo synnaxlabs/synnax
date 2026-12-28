@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { rack, type serial, type Synnax as Client } from "@synnaxlabs/client";
+import { rack, type serial, type Synnax } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import type { Input } from "@synnaxlabs/lyra/input";
 import { deep } from "@synnaxlabs/x";
@@ -20,7 +20,7 @@ const formPath = deep.path<{ rack: rack.Key }>();
 
 const FIND_PARAMS = {
   name: "serial ports",
-  list: async (client: Client, key: rack.Key) => await client.serial.listPorts(key),
+  list: async (client: Synnax, key: rack.Key) => await client.serial.listPorts(key),
   isEmpty: (ports: serial.ListedPort[]) => ports.length === 0,
   describeEmpty: (name: string) =>
     `Check that the serial adapter is plugged in to ${name} and its driver is installed.`,

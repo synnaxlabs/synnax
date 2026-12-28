@@ -829,6 +829,8 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1"+api.PathTaskDispatch,
 		),
+		// The Driver alone stores tares, through gRPC.
+		TaskTare: noop.UnaryServer[task.TareRequest, struct{}]{},
 
 		// NI DEVICE
 		NIDeviceCreate: unary[nidevice.CreateRequest, nidevice.CreateResponse](
@@ -1066,6 +1068,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		GitUnitRetrieve: unary[unit.RetrieveRequest, unit.RetrieveResponse](
 			router,
 			"/api/v1/git/unit/retrieve",
+		),
+		GitPush: unary[unit.PushRequest, unit.PushResponse](
+			router,
+			"/api/v1/git/push",
 		),
 
 		// SIFT ENVIRONMENT

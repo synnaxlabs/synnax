@@ -333,6 +333,16 @@ func (hrrc *HoldingRegisterReadChannel) Patch(c patch.Cursor) error {
 		return patch.OptionalValue(&hrrc.RegisterValue.WordsSwapped, c.Next())
 	case "scale":
 		return patch.OptionalValue(&hrrc.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || hrrc.Raw == nil {
+			return patch.OptionalValue(&hrrc.Raw, c)
+		}
+		next := *hrrc.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		hrrc.Raw = &next
+		return nil
 	default:
 		return c.UnknownField()
 	}
@@ -363,6 +373,12 @@ func (hrrc *HoldingRegisterReadChannel) HashContent(h *content.Hash) {
 		h.Bool(true)
 		h.Bytes((*hrrc.Scale)[:])
 	}
+	if hrrc.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		hrrc.Raw.HashContent(h)
+	}
 }
 
 // Patch applies the path action at c, which is not done, to the value.
@@ -388,6 +404,16 @@ func (irrc *InputRegisterReadChannel) Patch(c patch.Cursor) error {
 		return patch.OptionalValue(&irrc.RegisterValue.WordsSwapped, c.Next())
 	case "scale":
 		return patch.OptionalValue(&irrc.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || irrc.Raw == nil {
+			return patch.OptionalValue(&irrc.Raw, c)
+		}
+		next := *irrc.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		irrc.Raw = &next
+		return nil
 	default:
 		return c.UnknownField()
 	}
@@ -417,6 +443,12 @@ func (irrc *InputRegisterReadChannel) HashContent(h *content.Hash) {
 	} else {
 		h.Bool(true)
 		h.Bytes((*irrc.Scale)[:])
+	}
+	if irrc.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		irrc.Raw.HashContent(h)
 	}
 }
 

@@ -512,6 +512,17 @@ func (v *LogView) misses(ch *state.Channel) bool {
 	return err == nil && before
 }
 
+// Skips reports whether the read takes no sample from key i in its load, because the
+// key has none in the bounds or a read of its parts failed.
+func (v *LogView) Skips(i int) bool {
+	k := v.Chs[i]
+	if k.outside || k.fault != nil || k.ch == nil {
+		return true
+	}
+	// The load has already looked up a key that parts hold.
+	return k.ch.Oldest == 0 && v.misses(k.ch)
+}
+
 // given returns key i as the load in next gives it: with its last Channel when it is
 // frozen, and the one in next otherwise.
 func (v *LogView) given(i int) ViewKey {

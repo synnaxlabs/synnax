@@ -21,7 +21,7 @@ import {
   type resource,
   rtsp,
   status,
-  type Synnax as Client,
+  type Synnax,
   task,
   udp,
 } from "@synnaxlabs/client";
@@ -122,7 +122,7 @@ const TaskProvider = ({ children }: PropsWithChildren) =>
 
 const renderMenu = async (
   racks: { key: number; name: string }[],
-  as: Client = client,
+  as: Synnax = client,
   onCaughtError?: RenderOptions["onCaughtError"],
   connectionStatus?: connection.Status,
 ) => {

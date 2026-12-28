@@ -17,6 +17,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -86,13 +87,14 @@ func resolveStatus(t *Task, provided *Status) *Status {
 // task holds the name in its project or in Global, or when those devices sit on more
 // than one rack. Internal tasks and the tasks of Arcs can share a name. A provided
 // status is persisted as given. Without one, the task gets a "not deployed"
-// placeholder. A config that cannot start replaces either with an error status. After
-// the transaction commits, Create broadcasts a create action that carries the stored
-// task.
+// placeholder. A config that cannot start replaces either with an error status. Create
+// clears the tares of t, because only Tare stores them. After the transaction commits,
+// Create broadcasts a create action that carries the stored task.
 func (w Writer) Create(ctx context.Context, t *Task) error {
 	if t.Key == uuid.Nil() {
 		t.Key = uuid.New()
 	}
+	t.Tares = nil
 	if err := t.Validate(); err != nil {
 		return err
 	}
@@ -344,6 +346,55 @@ func configError(err error) error {
 		return validate.PathedError(err, "config")
 	}
 	return err
+}
+
+// Tare stores each of tares on the task with the given key, in place of the tare that
+// its channel had, and removes the tares of the channels in cleared. When that changes
+// the tares of the task, the commit broadcasts a set of them. Tare returns an error
+// wrapping validate.ErrValidation when an offset is not finite or no channel has the
+// key of a tare, and an error wrapping query.ErrNotFound when no task has the key.
+func (w Writer) Tare(
+	ctx context.Context,
+	key Key,
+	tares []Tare,
+	cleared channel.Keys,
+) error {
+	var t Task
+	if err := gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Task](key)), &t).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	next := slices.DeleteFunc(slices.Clone(t.Tares), func(tare Tare) bool {
+		return slices.Contains(cleared, tare.Channel)
+	})
+	for _, tare := range tares {
+		i := slices.IndexFunc(
+			next,
+			func(o Tare) bool { return o.Channel == tare.Channel },
+		)
+		if i < 0 {
+			next = append(next, tare)
+		} else {
+			next[i] = tare
+		}
+	}
+	if slices.Equal(next, t.Tares) {
+		return nil
+	}
+	t.Tares = next
+	if err := t.Validate(); err != nil {
+		return err
+	}
+	if err := w.writeRow(ctx, t); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(
+		w.tx,
+		key,
+		NewSetAction(SetPayload{Path: []string{"tares"}, Value: t.Tares}),
+	)
+	return nil
 }
 
 // syncConfig stores the hash of the config stored for the task with the given key, and

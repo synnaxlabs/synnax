@@ -40,6 +40,14 @@ func (rc ReadChannel) EncodeOrc(w *orc.Writer) error {
 		} else {
 			w.Bool(false)
 		}
+		if v.Raw != nil {
+			w.Bool(true)
+			if err := v.Raw.EncodeOrc(w); err != nil {
+				return err
+			}
+		} else {
+			w.Bool(false)
+		}
 	case DigitalReadChannel:
 		w.String("digital")
 		if err := v.BaseReadChannel.EncodeOrc(w); err != nil {
@@ -64,6 +72,14 @@ func (rc ReadChannel) EncodeOrc(w *orc.Writer) error {
 		if v.Scale != nil {
 			w.Bool(true)
 			w.Write((*v.Scale)[:])
+		} else {
+			w.Bool(false)
+		}
+		if v.Raw != nil {
+			w.Bool(true)
+			if err := v.Raw.EncodeOrc(w); err != nil {
+				return err
+			}
 		} else {
 			w.Bool(false)
 		}
@@ -112,6 +128,19 @@ func (rc *ReadChannel) DecodeOrc(r *orc.Reader) error {
 					return err
 				}
 				v.Scale = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv scale.RawReadings
+				if err = hv.DecodeOrc(r); err != nil {
+					return err
+				}
+				v.Raw = &hv
 			}
 		}
 		rc.Variant = v
@@ -173,6 +202,19 @@ func (rc *ReadChannel) DecodeOrc(r *orc.Reader) error {
 					return err
 				}
 				v.Scale = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv scale.RawReadings
+				if err = hv.DecodeOrc(r); err != nil {
+					return err
+				}
+				v.Raw = &hv
 			}
 		}
 		rc.Variant = v

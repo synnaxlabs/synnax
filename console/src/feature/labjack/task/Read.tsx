@@ -126,12 +126,14 @@ const Scaling = ({ path, identifier }: ScalingProps) => {
     channel: ch.channel,
     defaultName: channelName(ch, identifier),
     scales,
+    tareable: true,
   };
   switch (ch.type) {
     case "analog":
       return (
         <Scale.Section
           path={deep.variant(path, "type", ch.type).scale}
+          rawPath={deep.variant(path, "type", ch.type).raw}
           unit="V"
           range={{ lower: -ch.range, upper: ch.range }}
           {...shared}
@@ -141,6 +143,7 @@ const Scaling = ({ path, identifier }: ScalingProps) => {
       return (
         <Scale.Section
           path={deep.variant(path, "type", ch.type).scale}
+          rawPath={deep.variant(path, "type", ch.type).raw}
           unit={TEMPERATURE_UNITS[ch.units]}
           {...shared}
         />
@@ -226,9 +229,11 @@ const createChannelOn = (
   const next: ReadChannel = {
     ...(template == null
       ? zero
-      : deep.overrideValidItems(zero, template, READ_CHANNEL_SCHEMAS[type])),
-    ...Task.READ_CHANNEL_OVERRIDE,
+      : Task.unbindRead(
+          deep.overrideValidItems(zero, template, READ_CHANNEL_SCHEMAS[type]),
+        )),
     key: id.create(),
+    name: "",
     port: port.key,
   };
   // A differential copy reads against the pair of its own port.
@@ -400,5 +405,6 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "labjack_read",
   onConfigure,
+  inputs: ({ channels }) => Task.readInputs(channels),
   useRedeployTooltip,
 });
