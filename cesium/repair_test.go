@@ -5819,6 +5819,25 @@ var _ = Describe("Repair", func() {
 			expectRead(ctx, seconds(10, 11, 12), []int64{10, 11, 12})
 		}
 
+		It(
+			"Should start at the oldest log when the first read of its header is bad",
+			func(
+				ctx SpecContext,
+			) {
+				writeSealed(ctx)
+				heads := breakHeads()
+				disk := Intercept(fs)
+				fs = disk
+				for _, at := range []int64{0, log.HeaderCopy} {
+					disk.Add(badRead(log.Name(1), at, flipByte))
+				}
+				rep := MustSucceed(repair(ctx, yes))
+				Expect(rep.BadFiles).To(HaveExactElements(lostHeads(heads...)...))
+				Expect(rep.Skipped).To(BeEmpty())
+				expectAll(ctx)
+			},
+		)
+
 		DescribeTable("Should rebuild the state from the logs, and list each lost head",
 			func(ctx SpecContext, lose func() (heads []string, bad []any)) {
 				session(ctx, func(db *cesium.DB) {

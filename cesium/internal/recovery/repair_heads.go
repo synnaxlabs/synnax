@@ -103,13 +103,12 @@ func (r *Recovery) lostHeads() ([]BadFile, bool, error) {
 // each older log.
 func (r *Recovery) oldestLog(db uint64) (uint64, uint64, []BadFile, error) {
 	var bad []BadFile
-	b := make([]byte, log.FramesStart)
 	for _, g := range r.logs {
-		clear(b)
-		if err := r.reread(g, b, 0); err != nil {
+		h, ok, err := r.readHeader(db, g)
+		if err != nil {
 			return 0, 0, nil, err
 		}
-		if h, _, ok := r.header(b, db, g); ok {
+		if ok {
 			return g, h.Sequence, bad, nil
 		}
 		bad = append(bad, BadFile{File: log.Name(g), Reason: headerReason})
