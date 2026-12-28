@@ -29,12 +29,11 @@ var _ = Describe("A file that another program does not share", func() {
 
 	It("Should be in use until its release", func() {
 		release := HoldAlone(path)
-		inUse := func(err error) bool { return xfs.IsInUse(err) }
 		Expect(os.ReadFile(filepath.Clean(path))).Error().
-			To(MatchError(inUse, "xfs.IsInUse"))
+			To(MatchError(xfs.IsInUse, "xfs.IsInUse"))
 		Expect(os.OpenInRoot(filepath.Dir(path), "file")).Error().To(
 			MatchError(func(err error) bool {
-				return inUse(errors.Wrap(err, "failed to open the file"))
+				return xfs.IsInUse(errors.Wrap(err, "failed to open the file"))
 			}, "xfs.IsInUse"),
 		)
 		release()

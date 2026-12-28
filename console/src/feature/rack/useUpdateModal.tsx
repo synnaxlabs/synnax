@@ -149,6 +149,11 @@ const Update = ({
   const [seen, setSeen] = useState<string | null>(null);
   const requested = data?.requested;
   if (requested != null && requested.key !== seen) setSeen(requested.key);
+  Modals.usePending(
+    data == null
+      ? error == null
+      : requested == null && tasks == null && tasksStatus.variant !== "error",
+  );
 
   const frame = (view: View, children?: ReactElement | false) => (
     <Modal.Frame className={CSS.B("rack-update")}>

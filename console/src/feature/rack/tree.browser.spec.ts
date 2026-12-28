@@ -51,6 +51,7 @@ import { RTSP } from "@/feature/rtsp";
 import { createCamera, createRack as createRTSPRack } from "@/feature/rtsp/testutil";
 import { Arc } from "@/platform/arc";
 import { Device } from "@/platform/device";
+import { isModalDrawn } from "@/platform/modals/testutil";
 import { Task } from "@/platform/task";
 import {
   answerNextCommand,
@@ -508,13 +509,17 @@ const answerRoute = (
 };
 
 /** Opens a dialog from the menu of a rack, on a connected Console. */
-const openFromMenu = async (r: rack.Rack, item: string): Promise<HTMLElement> => {
+const findDriverItem = async (r: rack.Rack, item: string): Promise<HTMLElement> => {
   await renderMenu([r], client, undefined, {
     ...connection.DEFAULT_STATUS,
     variant: "success",
     message: "Connected",
   });
-  fireEvent.click(await screen.findByText(item));
+  return await screen.findByText(item);
+};
+
+const openFromMenu = async (r: rack.Rack, item: string): Promise<HTMLElement> => {
+  fireEvent.click(await findDriverItem(r, item));
   return await screen.findByRole("dialog");
 };
 
@@ -675,6 +680,23 @@ describe("rack update", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(READ_AGAIN);
     });
+
+  it("should stay unseen until it can ask", async () => {
+    const r = await createRack();
+    answerUpdates({});
+    const item = await findDriverItem(r, "Update or restart");
+    // The time that a modal may stay unseen must not pass, however slow the runner is.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.click(item);
+      expect(screen.getByText("Checking the Driver")).toBeTruthy();
+      expect(isModalDrawn()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await screen.findByText(`Update ${r.name} to v0.64.1`)).toBeTruthy();
+    await waitFor(() => expect(isModalDrawn()).toBe(true));
+  });
 
   it("should say which tasks start again, and ask to stop only those that run", async () => {
     const r = await createRack();

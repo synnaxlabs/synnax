@@ -93,7 +93,10 @@ func (s *Service) Request(key rack.Key, req Request) error {
 	now := s.now()
 	r, ok := s.mu.racks[key]
 	if !ok || r.checked.Span(now) > maxCheckAge {
-		return errors.Wrap(validate.ErrValidation, "the Driver is not connected")
+		return errors.Wrap(
+			validate.ErrValidation,
+			"the Driver does not check for updates",
+		)
 	}
 	r.expire(now)
 	if r.requested != nil {
