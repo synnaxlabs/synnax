@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from collections.abc import Sequence
 from types import EllipsisType
 from typing import Any, Literal, TypeAlias, overload
 
@@ -202,7 +203,9 @@ class Client:
 
     def applied(
         self,
-        channels: channel.Key | channel.Channel | list[channel.Key | channel.Channel],
+        channels: channel.Key
+        | channel.Channel
+        | Sequence[channel.Key | channel.Channel],
     ) -> dict[channel.Key, Rule]:
         """Returns the cleanup rule that applies to each channel: its own, or else that
         of its folder, of a folder above, of its project, or of the whole Core. The
@@ -214,9 +217,8 @@ class Client:
         :raises NotFoundError: If a channel does not exist.
         :raises AccessDeniedError: If the caller may not read a channel.
         """
-        keys = [
-            c.key if isinstance(c, channel.Channel) else c for c in normalize(channels)
-        ]
+        crude = channels if isinstance(channels, Sequence) else [channels]
+        keys = [c.key if isinstance(c, channel.Channel) else c for c in crude]
         res = self._client.send(
             "/cleanup/rule/applied", _AppliedRequest(keys=keys), _AppliedResponse
         )
