@@ -15,11 +15,13 @@ import {
   useEnumerationsVisible,
   useICDsVisible,
   useLabelsVisible,
+  useScalesVisible,
 } from "@/app/library/visible";
 import { Color } from "@/feature/color";
 import { Enumeration } from "@/feature/enumeration";
 import { ICD } from "@/feature/icd";
 import { Label } from "@/feature/label";
+import { Scale } from "@/feature/scale";
 import type { Page } from "@/platform/page";
 
 export const GROUPS: Page.Group[] = [
@@ -47,6 +49,13 @@ export const GROUPS: Page.Group[] = [
         icon: <Icon.Enumeration />,
         Content: Enumeration.Settings,
         useVisible: useEnumerationsVisible,
+      },
+      {
+        key: "scales",
+        name: "Scales",
+        icon: <Icon.Scale />,
+        Content: Scale.Settings,
+        useVisible: useScalesVisible,
       },
       {
         key: "icds",

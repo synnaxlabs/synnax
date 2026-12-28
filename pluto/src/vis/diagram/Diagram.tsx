@@ -89,6 +89,7 @@ const EDITABLE_PROPS: ReactFlowProps = {
   nodesFocusable: true,
   zoomOnDoubleClick: false,
   nodeDragThreshold: 5,
+  connectionDragThreshold: 5,
   connectionRadius: 30,
 };
 
@@ -665,6 +666,7 @@ export const Diagram = ({
               maxZoom={diagram.MAX_ZOOM}
               isValidConnection={isValidConnection}
               connectionMode={ConnectionMode.Loose}
+              connectOnClick={false}
               selectionMode={SelectionMode.Partial}
               multiSelectionKeyCode={MULTI_SELECT_KEYS}
               proOptions={PRO_OPTIONS}

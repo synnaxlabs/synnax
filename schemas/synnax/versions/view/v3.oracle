@@ -34,15 +34,21 @@ Type enum {
     @doc value "names the resource that a view lists."
 }
 
-ChannelLayout enum {
-    tree = "tree" {
-        @doc value "shows each channel under the group it sits in."
+ChannelGrouping enum {
+    folder = "folder" {
+        @doc value "puts each channel under the group it sits in."
     }
-    list = "list" {
-        @doc value "shows the channels in one flat list."
+    device = "device" {
+        @doc value "puts each channel under the device that feeds it or that it drives."
+    }
+    task   = "task" {
+        @doc value "puts each channel under the task that writes it or reads it."
+    }
+    none   = "none" {
+        @doc value "shows the channels with no groups."
     }
 
-    @doc value "is how a channel view shows its channels."
+    @doc value "is how a channel view groups its channels."
 }
 
 RangeSort enum {
@@ -97,13 +103,13 @@ View union on type Type extends Base {
         @doc value "is a saved view of statuses."
     }
     channel {
-        where  channel.Where? {
+        where    channel.Where?  {
             @doc value """
                 selects the channels the view shows. An absent where shows all.
             """
         }
-        layout ChannelLayout = tree {
-            @doc value "is how the view lays out the channels."
+        grouping ChannelGrouping = folder {
+            @doc value "is how the view groups the channels."
         }
 
         @doc value "is a saved view of channels."

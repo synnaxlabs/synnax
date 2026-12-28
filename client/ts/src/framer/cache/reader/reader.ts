@@ -341,9 +341,8 @@ export class Reader {
       parts.forEach((_, i) => {
         if (i > last) targets.push({ block: store.raw(key, i), end: tr.end, catchUp });
       });
-      const trusted = catchUp
-        ? newestEnd([...parts.values()], start)
-        : startedAt.sub(store.commitMargin(key));
+      const committed = startedAt.sub(store.commitMargin(key));
+      const trusted = catchUp ? newestEnd([...parts.values()], start) : committed;
       // The Core stamps a series with the span of its domain inside the read, so the
       // channel's samples reach seen.
       const seen = series.reduce(
@@ -379,6 +378,9 @@ export class Reader {
           store.repin(new Set(), new Set([block]));
         });
         store.set(cacheBlock.rawKey(key, block.tile), block);
+        // The stream opens only the newest block of a catch-up, and not even that one
+        // when it left the block before the catch-up landed.
+        if (r.catchUp && end.after(committed)) store.setProvisional(block);
       });
       if (!rewrote)
         series.forEach((s, i) => {

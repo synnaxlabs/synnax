@@ -65,6 +65,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/file"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/history"
+	"github.com/synnaxlabs/synnax/pkg/service/git"
+	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
+	"github.com/synnaxlabs/synnax/pkg/service/git/unit"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -96,6 +99,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
@@ -339,6 +343,12 @@ type Layer struct {
 	Project *project.Service
 	// Commit is for working with the commit that each unit last applied.
 	Commit *commit.Service
+	// Git is for working with the Git repository of the Core.
+	Git *git.Service
+	// GitRemote keeps which Git repository the Core follows, and fetches it.
+	GitRemote *remote.Service
+	// GitUnit says how far each project, and the Global tier, is behind Git.
+	GitUnit *unit.Service
 	// Bundle exports and imports projects as bundles.
 	Bundle *bundle.Service
 	// Schematic is for working with schematic visualizations.
@@ -362,9 +372,11 @@ type Layer struct {
 	Color *color.Service
 	// Enumeration stores enumerations.
 	Enumeration *enumeration.Service
-	Rack        *rack.Service
-	Task        *task.Service
-	Device      *device.Service
+	// Scale stores the scales of sensors.
+	Scale  *scale.Service
+	Rack   *rack.Service
+	Task   *task.Service
+	Device *device.Service
 	// NI owns the NI chassis, devices, and stored configuration records of the NI task
 	// types.
 	NI *ni.Service
@@ -493,6 +505,12 @@ func (l *Layer) Start(ctx context.Context, s *lifetime.Stack) context.Context {
 	return serviceLife
 }
 
+// AwaitReady waits until the services that Start runs on s can take clients. It returns
+// false when ctx ends or a lifetime of s fails first.
+func (l *Layer) AwaitReady(ctx context.Context, s *lifetime.Stack) bool {
+	return s.Await(ctx, l.Driver.Ready(), l.Signals.Ready())
+}
+
 // Run runs the goroutines of the services in the Layer until ctx ends or one of them
 // fails, then waits for all of them to stop and returns the first error. A second Run,
 // or a Run after Close, returns an error.
@@ -517,6 +535,8 @@ func (l *Layer) Run(ctx context.Context) error {
 	g.Go(func() error { return l.Framer.Run(ctx) })
 	g.Go(func() error { return l.Arc.Run(ctx) })
 	g.Go(func() error { return l.siftFactory.Run(ctx) })
+	g.Go(func() error { return l.GitRemote.Run(ctx) })
+	g.Go(func() error { return l.GitUnit.Run(ctx) })
 	return g.Wait()
 }
 
@@ -686,6 +706,12 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Instrumentation: cfg.Child("enumeration"),
 		DB:              cfg.Distribution.DB,
 	}); !ok(err, l.Enumeration) {
+		return nil, err
+	}
+	if l.Scale, err = scale.OpenService(ctx, scale.ServiceConfig{
+		Instrumentation: cfg.Child("scale"),
+		DB:              cfg.Distribution.DB,
+	}); !ok(err, l.Scale) {
 		return nil, err
 	}
 	if l.Status, err = status.OpenService(
@@ -937,6 +963,27 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			Name:     "sy_enumeration_action_set",
 			Actions:  l.Enumeration.Actions(),
 			Resource: enumeration.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishTable(
+		ctx,
+		signals.TableConfig[scale.Key, *scale.Scale]{
+			SetName:    "sy_scale_set",
+			DeleteName: "sy_scale_delete",
+			Changes:    l.Scale.Changes,
+			Resource:   scale.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishActions(
+		ctx,
+		signals.ActionConfig[scale.Key, scale.Action]{
+			Name:     "sy_scale_action_set",
+			Actions:  l.Scale.Actions(),
+			Resource: scale.ResourceID,
 		},
 	); !ok(err, nil) {
 		return nil, err
@@ -1258,6 +1305,12 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Commit) {
 		return nil, err
 	}
+	if l.Git, err = git.OpenService(ctx, git.ServiceConfig{
+		Instrumentation: cfg.Child("git"),
+		DB:              cfg.Distribution.DB,
+	}); !ok(err, l.Git) {
+		return nil, err
+	}
 	imports := indexImport{
 		ins:          cfg.Child("import"),
 		framer:       cfg.Distribution.Framer,
@@ -1397,6 +1450,36 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		CA:              cfg.CA,
 		Listeners:       cfg.Listeners,
 	}); !ok(err, l.Certificate) {
+		return nil, err
+	}
+	if l.GitRemote, err = remote.OpenService(ctx, remote.ServiceConfig{
+		Instrumentation: cfg.Child("git.remote"),
+		DB:              cfg.Distribution.DB,
+		Git:             l.Git,
+		Status:          l.Status,
+		Secret:          l.Secret,
+		Certificate:     l.Certificate,
+		Rack:            coreRack.Key,
+		Signals:         l.Signals,
+	}); !ok(err, l.GitRemote) {
+		return nil, err
+	}
+	if l.GitUnit, err = unit.OpenService(unit.ServiceConfig{
+		Instrumentation: cfg.Child("git.unit"),
+		DB:              cfg.Distribution.DB,
+		Git:             l.Git,
+		Remote:          l.GitRemote,
+		Commit:          l.Commit,
+	}); !ok(err, l.GitUnit) {
+		return nil, err
+	}
+	if closer, err := l.Signals.PublishJSON(
+		ctx,
+		signals.JSONPublisherConfig[string]{
+			Observable: l.GitUnit.Observe(),
+			SetName:    unit.SetChannelName,
+		},
+	); !ok(err, closer) {
 		return nil, err
 	}
 	if l.Device, err = device.OpenService(ctx, device.ServiceConfig{
@@ -1715,6 +1798,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeEnumeration:     l.Enumeration.Resources(),
 			resource.TypeEtherCATMaster:  l.EtherCAT.Masters.Resources(),
 			resource.TypeEtherCATSlave:   l.EtherCAT.Slaves.Resources(),
+			resource.TypeGitRemote:       l.GitRemote.Resources(),
 			resource.TypeGroup:           l.Group.Resources(),
 			resource.TypeHTTPServer:      l.HTTP.Servers.Resources(),
 			resource.TypeICD:             l.ICD.Resources(),
@@ -1737,6 +1821,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeRack:            l.Rack.Resources(),
 			resource.TypeRange:           l.Ranger.Resources(),
 			resource.TypeRole:            l.RBAC.Role.Resources(),
+			resource.TypeScale:           l.Scale.Resources(),
 			resource.TypeSchematic:       l.Schematic.Resources(),
 			resource.TypeSchematicSymbol: l.Schematic.Symbol.Resources(),
 			resource.TypeSecret:          l.Secret.Resources(),
@@ -1884,6 +1969,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	if err = deleteRetiredChannels(
 		ctx,
+		cfg.Instrumentation,
 		cfg.Distribution.DB,
 		l.Channel,
 	); !ok(err, nil) {

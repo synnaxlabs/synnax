@@ -1,0 +1,293 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import {
+  access,
+  channel,
+  DataType,
+  group,
+  type resource,
+  user,
+} from "@synnaxlabs/client";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+} from "@synnaxlabs/client/testutil";
+import type { Channel as PChannel } from "@synnaxlabs/pluto";
+import { TimeStamp } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { type ReactElement, useState } from "react";
+import { describe, expect, it } from "vitest";
+
+import { Channel } from "@/platform/channel";
+import { createConsoleWrapper, renderSuspended } from "@/testutil";
+
+const client = createTestClient();
+
+interface Folder {
+  key: group.Key;
+  name: string;
+  channels: channel.Channel[];
+}
+
+const createFolder = async (
+  name: string,
+  count: number,
+  parent?: resource.ID,
+): Promise<Folder> => {
+  const { key, name: folderName } = await client.groups.create({
+    name: uniqueName(name),
+    scope: "channel",
+    parent,
+  });
+  if (count === 0) return { key, name: folderName, channels: [] };
+  const channels = await client.channels.create(
+    Array.from({ length: count }, (_, i) => ({
+      name: uniqueName(`${name}_${i}`),
+      dataType: DataType.FLOAT64,
+      group: key,
+    })),
+  );
+  return { key, name: folderName, channels };
+};
+
+interface Stand {
+  pressure: Folder;
+  valve: Folder;
+  all: channel.Channel[];
+}
+
+const createStand = async (): Promise<Stand> => {
+  const [pressure, valve] = await Promise.all([
+    createFolder("pressure", 2),
+    createFolder("valve", 3),
+  ]);
+  return { pressure, valve, all: [...pressure.channels, ...valve.channels] };
+};
+
+interface HarnessProps {
+  of: channel.Channel[];
+  initial?: channel.Channel[];
+  sized?: boolean;
+}
+
+const keysOf = (channels: channel.Channel[]): channel.Key[] =>
+  channels.map(({ key }) => key);
+
+/** Shows the chooser with the keys of its choice, in order, below it. */
+const Harness = ({ of, initial = [], sized = false }: HarnessProps): ReactElement => {
+  const [query] = useState<PChannel.ListQuery>(() => ({
+    where: { key: { in: keysOf(of) } },
+  }));
+  const [value, setValue] = useState(() => keysOf(initial));
+  const choices = Channel.useChoices(query);
+  const sizes = Channel.useSizes();
+  return (
+    <div style={{ width: 500, height: 600 }}>
+      <Channel.Chooser
+        choices={choices}
+        value={value}
+        onChange={setValue}
+        sizes={sized ? sizes : undefined}
+      />
+      <output>{value.toSorted((a, b) => a - b).join(" ")}</output>
+    </div>
+  );
+};
+
+const renderChooser = async (props: HarnessProps, viewer = client): Promise<void> => {
+  const { wrapper } = await createConsoleWrapper({ client: viewer });
+  await renderSuspended(<Harness {...props} />, { wrapper });
+  await screen.findByRole("checkbox", { name: "Select All channels" });
+};
+
+const expectChosen = async (channels: channel.Channel[]): Promise<void> =>
+  await waitFor(() =>
+    expect(screen.getByRole("status").textContent).toEqual(
+      keysOf(channels)
+        .toSorted((a, b) => a - b)
+        .join(" "),
+    ),
+  );
+
+const findCheck = async (name: string | RegExp): Promise<HTMLInputElement> =>
+  await screen.findByRole("checkbox", { name });
+
+const check = async (name: string | RegExp, init?: MouseEventInit): Promise<void> => {
+  fireEvent.click(await findCheck(name), init);
+};
+
+const search = (term: string): HTMLElement => {
+  const input = screen.getByPlaceholderText("Search channels...");
+  fireEvent.change(input, { target: { value: term } });
+  return input;
+};
+
+/** The names of the lines, from the top. */
+const namesOfLines = (): string[] =>
+  screen
+    .getAllByRole("checkbox")
+    .map((el) => el.getAttribute("aria-label") ?? "")
+    .map((label) => label.replace("Select ", ""));
+
+describe("Channel.Chooser", () => {
+  it("should take and leave every channel of a folder with one check", async () => {
+    const { all, valve } = await createStand();
+    await renderChooser({ of: all });
+    await check(`Select ${valve.name}`);
+    await expectChosen(valve.channels);
+    await check(`Select ${valve.name}`);
+    await expectChosen([]);
+  });
+
+  it("should show a folder with some channels chosen as partly checked, and then take the rest", async () => {
+    const { all, pressure, valve } = await createStand();
+    const [first] = valve.channels;
+    await renderChooser({ of: all, initial: [first] });
+    const folder = await findCheck(`Select ${valve.name}`);
+    expect(folder.indeterminate).toBe(true);
+    expect(screen.getByText("1 of 3")).toBeTruthy();
+    // The folder of a chosen channel starts open, and the others start closed.
+    expect(await findCheck(`Select ${first.name}`)).toBeTruthy();
+    expect(screen.queryByText(pressure.channels[0].name)).toBeNull();
+    fireEvent.click(folder);
+    await expectChosen(valve.channels);
+  });
+
+  it("should leave out a folder with no channel to choose", async () => {
+    const [{ all, pressure, valve }] = await Promise.all([
+      createStand(),
+      createFolder("empty", 0),
+    ]);
+    await renderChooser({ of: all });
+    await findCheck(`Select ${valve.name}`);
+    expect(namesOfLines()).toEqual(["All channels", pressure.name, valve.name]);
+  });
+
+  it("should draw a folder that holds only a folder as one line with it", async () => {
+    const outer = await createFolder("outer", 0);
+    const inner = await createFolder("inner", 2, group.resourceID(outer.key));
+    await renderChooser({ of: inner.channels });
+    await check(`Select ${outer.name}.${inner.name}`);
+    await expectChosen(inner.channels);
+  });
+
+  it("should let * stand for any text in a search", async () => {
+    const { all, valve } = await createStand();
+    await renderChooser({ of: all });
+    search(`${valve.name}*_1`);
+    await check("Select 1 match");
+    await expectChosen([valve.channels[1]]);
+  });
+
+  it("should add every match of a search to the choice on Enter", async () => {
+    const { all, pressure, valve } = await createStand();
+    await renderChooser({ of: all, initial: [pressure.channels[0]] });
+    const input = search("valve");
+    await findCheck("Select 3 matches");
+    fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
+    await expectChosen([pressure.channels[0], ...valve.channels]);
+    // A second press has nothing to add, and takes nothing out.
+    fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
+    await expectChosen([pressure.channels[0], ...valve.channels]);
+  });
+
+  it("should find the names of a copied list, and name the ones that no channel has", async () => {
+    const { all, pressure, valve } = await createStand();
+    await renderChooser({ of: all });
+    const copied = [pressure.channels[1], valve.channels[2]];
+    const clipboardData = new DataTransfer();
+    clipboardData.setData(
+      "text/plain",
+      [copied[0].name, "no_such_channel", copied[1].name].join("\n"),
+    );
+    fireEvent(
+      screen.getByPlaceholderText("Search channels..."),
+      new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+    );
+    await check("Select 2 matches");
+    await expectChosen(copied);
+    expect(screen.getByText("Not found: no_such_channel")).toBeTruthy();
+  });
+
+  it("should take every channel between two checks with Shift", async () => {
+    const { all, valve } = await createStand();
+    await renderChooser({ of: all });
+    search("valve_");
+    await findCheck("Select 3 matches");
+    const names = valve.channels.map(({ name }) => name);
+    const lines = namesOfLines().filter((name) => names.includes(name));
+    expect(lines).toHaveLength(3);
+    await check(`Select ${lines[0]}`);
+    await check(`Select ${lines[2]}`, { shiftKey: true });
+    await expectChosen(valve.channels);
+  });
+
+  it("should list only the choice, and keep a line in place when its check goes", async () => {
+    const { all, pressure, valve } = await createStand();
+    const [first, second] = pressure.channels;
+    await renderChooser({ of: all, initial: [first, valve.channels[1]] });
+    fireEvent.click(screen.getByText("Show selected"));
+    await findCheck("Select Selected");
+    expect(namesOfLines().some((name) => name.includes(second.name))).toBe(false);
+    const line = new RegExp(first.name);
+    await check(line);
+    await expectChosen([valve.channels[1]]);
+    expect((await findCheck(line)).checked).toBe(false);
+    fireEvent.click(screen.getByText("Show all"));
+    expect(await findCheck("Select All channels")).toBeTruthy();
+  });
+
+  it("should clear the search on Escape", async () => {
+    const { all } = await createStand();
+    await renderChooser({ of: all });
+    const input = search("valve");
+    await findCheck("Select 3 matches");
+    fireEvent.keyDown(input, { key: "Escape", code: "Escape" });
+    expect(await findCheck("Select All channels")).toBeTruthy();
+  });
+
+  it("should not say that a channel has no data when the user cannot read it", async () => {
+    const { all, valve } = await createStand();
+    const viewer = await createTestClientWithPolicy(client, [
+      {
+        name: uniqueName("channels"),
+        objects: [
+          user.TYPE_RESOURCE_ID,
+          access.role.TYPE_RESOURCE_ID,
+          access.policy.TYPE_RESOURCE_ID,
+          channel.TYPE_RESOURCE_ID,
+          group.TYPE_RESOURCE_ID,
+        ],
+        actions: ["retrieve"],
+      },
+    ]);
+    await renderChooser({ of: all, sized: true }, viewer);
+    await findCheck(`Select ${valve.name}`);
+    const sort = screen.getByText("Name").closest("button");
+    await waitFor(() => expect(sort?.getAttribute("aria-disabled")).toBeNull());
+    expect(screen.queryByText("No data")).toBeNull();
+  });
+
+  it("should put the folder with the most saved data first on request", async () => {
+    const { all, pressure, valve } = await createStand();
+    await client.write(TimeStamp.seconds(1), {
+      time: [TimeStamp.seconds(1), TimeStamp.seconds(2)],
+      [valve.channels[0].key]: [1, 2],
+    });
+    await renderChooser({ of: all, sized: true });
+    expect(await screen.findByText("No data")).toBeTruthy();
+    expect(namesOfLines()).toEqual(["All channels", pressure.name, valve.name]);
+    fireEvent.click(screen.getByText("Name"));
+    await waitFor(() =>
+      expect(namesOfLines()).toEqual(["All channels", valve.name, pressure.name]),
+    );
+  });
+});
