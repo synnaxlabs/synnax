@@ -129,7 +129,8 @@ one snapshot. Then, for each rule, also one that has not started:
 3. **It holds a delete that is too large.** When all rules together would take more than
    half of all stored data, each of them sets `held`, raises a warning, and waits for 24
    hours. A rule that has not started counts, so both waits pass together. `held` goes
-   after the delete, or when the total falls to half.
+   after the delete, or when the total falls to half. A pass that fails to size a rule
+   does not know the total, so it ends no wait early.
 4. **It asks who still needs the time.** A Sift stream that fell behind reads what it
    has not sent from storage. The pass leaves out that time of the channels that the
    stream sends, and names the task in the status. The hold ends when the stream has

@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -663,6 +664,32 @@ var _ = Describe("Run", func() {
 			}
 		})
 
+		It("Should not end the wait early when storage fails for one rule",
+			func(ctx SpecContext) {
+				var (
+					broken = f.createChannel(ctx, nil, 60)
+					ch     = f.createChannel(ctx, nil, 60)
+					other  = f.createChannel(ctx, nil, 60)
+				)
+				f.createRules(ctx, lo.Map(
+					[]channel.Channel{broken, ch, other},
+					func(c channel.Channel, _ int) cleanup.Rule {
+						return cleanup.Rule{
+							Target: new(c.ResourceID()), Keep: new(59 * day),
+						}
+					},
+				)...)
+				f.node.Framer.SetChannelResolver(f)
+				start()
+				advance(day)
+				advance(40 * day)
+				f.broken = broken.Key()
+				advance(23 * telem.Hour)
+				Expect(stored(ctx, ch)).To(Equal(from(58, 1)))
+				advance(telem.Hour)
+				Expect(stored(ctx, ch)).To(Equal(from(17, 1)))
+			})
+
 		It("Should wait together with a new rule", func(ctx SpecContext) {
 			ch := f.createChannel(ctx, nil, 40)
 			key := f.createRules(ctx, cleanup.Rule{Keep: new(5 * day)})[0]
@@ -784,6 +811,7 @@ var _ = Describe("Run", func() {
 				failing bool
 			)
 			f.createChannel(ctx, nil, 100)
+			f.node.Framer.SetChannelResolver(f)
 			// A pass asks for the needs after it measures what each rule deletes.
 			f.cfg.Needs = func(context.Context) ([]runtime.Need, error) {
 				if failing {

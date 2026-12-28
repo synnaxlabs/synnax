@@ -46,6 +46,7 @@ const day = 24 * telem.Hour
 // fixture holds the services that cleanup rules read, on one Core in memory whose
 // clock the spec sets.
 type fixture struct {
+	node     testutil.Node
 	services framertestutil.Services
 	projects *project.Service
 	clock    *timetestutil.Clock
@@ -55,12 +56,14 @@ type fixture struct {
 	needs []runtime.Need
 	// diskFull is what cfg.DiskFull returns.
 	diskFull bool
-	// broken is the channel that storage fails to read, or zero for none.
+	// broken is the channel that storage fails to read, or zero for none. It has an
+	// effect once the framer resolves channels with the fixture.
 	broken channel.Key
 	cfg    runtime.ServiceConfig
 }
 
-// Resolve implements the resolver of the framer, which fails for broken.
+// Resolve implements channel.Resolver as the channel service does, but fails for
+// broken.
 func (f *fixture) Resolve(
 	ctx context.Context, keys distchannel.Keys,
 ) (map[channel.Key]distchannel.Channel, error) {
@@ -88,6 +91,7 @@ func openFixture(ctx context.Context) *fixture {
 		node  = testutil.NewNode(ctx)
 		start = time.Date(2026, time.June, 1, 0, 0, 0, 0, time.UTC)
 		f     = &fixture{
+			node:     node,
 			services: framertestutil.OpenServices(ctx, node),
 			clock:    timetestutil.NewClock(start),
 			now:      telem.NewTimeStamp(start),
@@ -117,7 +121,6 @@ func openFixture(ctx context.Context) *fixture {
 			ChannelGraph: f.services.ChannelGraph,
 		})),
 	}
-	node.Framer.SetChannelResolver(f)
 	return f
 }
 

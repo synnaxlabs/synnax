@@ -102,6 +102,8 @@ func (s *Service) pass(ctx context.Context) error {
 		return err
 	}
 	var (
+		// The size of a rule that failed is not known.
+		allSized = lo.EveryBy(plans, func(p plan) bool { return p.err == nil })
 		needs    []Need
 		needsErr error
 	)
@@ -111,7 +113,7 @@ func (s *Service) pass(ctx context.Context) error {
 	for _, p := range plans {
 		res := result{plan: p}
 		if res.err == nil {
-			if err = s.hold(ctx, &res.plan, tooLarge, now); err != nil {
+			if err = s.hold(ctx, &res.plan, tooLarge, allSized, now); err != nil {
 				return err
 			}
 			if res.started(now) && res.heldUntil == 0 && len(res.deletes) > 0 {
@@ -269,17 +271,18 @@ func (s *Service) tooLarge(ctx context.Context, plans []plan) (bool, error) {
 }
 
 // hold sets how long p waits because the rules together delete too much, and stores it.
+// Only a pass that sized every rule can tell that they no longer do.
 func (s *Service) hold(
 	ctx context.Context,
 	p *plan,
-	tooLarge bool,
+	tooLarge, allSized bool,
 	now telem.TimeStamp,
 ) error {
 	held := p.coverage.Held
 	switch {
-	case !tooLarge || len(p.deletes) == 0:
+	case len(p.deletes) == 0, !tooLarge && allSized:
 		p.coverage.Held = nil
-	case held == nil:
+	case tooLarge && held == nil:
 		p.coverage.Held = &now
 	}
 	if lo.FromPtr(held) != lo.FromPtr(p.coverage.Held) {
