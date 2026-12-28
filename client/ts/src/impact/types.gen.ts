@@ -136,7 +136,7 @@ const unitLineZSchema = z.object({
   choice: unitChoiceZ.optional(),
   /**
    * shortened is how many channels with recorded data the Core keeps for less time
-   * because of the line, such as a shorter cleanup rule. Above zero, a person must
+   * because of the line, such as a shorter retention rule. Above zero, a person must
    * pick.
    */
   shortened: z.uint32(),

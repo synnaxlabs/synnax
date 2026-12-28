@@ -239,7 +239,7 @@ type UnitLine struct {
 	// with recorded data, or a line with shortened above zero.
 	Choice *UnitChoice `json:"choice,omitzero" msgpack:"choice,omitempty"`
 	// Shortened is how many channels with recorded data the Core keeps for less time
-	// because of the line, such as a shorter cleanup rule. Above zero, a person must
+	// because of the line, such as a shorter retention rule. Above zero, a person must
 	// pick.
 	Shortened uint32 `json:"shortened" msgpack:"shortened"`
 	// Running reports whether the record is a task that runs now, or an Arc whose task

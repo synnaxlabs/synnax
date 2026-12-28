@@ -143,7 +143,7 @@ class UnitLine(BaseModel):
             person must pick, and then the apply fails: one of racks, the delete of a
             channel with recorded data, or a line with shortened above zero.
         shortened: Is how many channels with recorded data the Core keeps for less time
-            because of the line, such as a shorter cleanup rule. Above zero, a person
+            because of the line, such as a shorter retention rule. Above zero, a person
             must pick.
         running: Reports whether the record is a task that runs now, or an Arc whose
             task does. The apply does not deploy a changed task, so it goes on with its
