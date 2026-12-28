@@ -37,6 +37,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { createElement, type PropsWithChildren } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Group } from "@/feature/group";
@@ -50,8 +51,10 @@ import { RTSP } from "@/feature/rtsp";
 import { createCamera, createRack as createRTSPRack } from "@/feature/rtsp/testutil";
 import { Arc } from "@/platform/arc";
 import { Device } from "@/platform/device";
+import { Task } from "@/platform/task";
 import {
   answerNextCommand,
+  createRegistry,
   reportTaskRunning,
   reportTaskStopped,
 } from "@/platform/task/testutil";
@@ -111,6 +114,11 @@ const createOPCUARackWithScanner = async () => {
 const rackResource = (key: number, name: string) =>
   createResource(rack.resourceID(key), name);
 
+const TASK_REGISTRY = createRegistry();
+
+const TaskProvider = ({ children }: PropsWithChildren) =>
+  createElement(Task.RegistryProvider, { registry: TASK_REGISTRY }, children);
+
 const renderMenu = async (
   racks: { key: number; name: string }[],
   as: Client = client,
@@ -123,6 +131,7 @@ const renderMenu = async (
     connectionStatus,
     resources: racks.map((r) => rackResource(r.key, r.name)),
     onCaughtError,
+    provider: TaskProvider,
   });
 };
 

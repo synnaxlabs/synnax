@@ -1924,9 +1924,7 @@ TEST_F(TaskManagerTest, RunningTaskKeepsItsInstanceAcrossALostConnection) {
 /// @brief it should name a task from the start command until its stop, and no internal
 /// task.
 TEST_F(TaskManagerTest, RunningTasksNamesStartingAndRunningTasks) {
-    auto *f = start_manager_with<SlowStartTaskFactory>();
-    synnax::task::Task task;
-    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
+    // The Driver has its internal tasks when it starts.
     synnax::task::Task internal{
         .rack = rack.key,
         .name = "internal",
@@ -1934,6 +1932,9 @@ TEST_F(TaskManagerTest, RunningTasksNamesStartingAndRunningTasks) {
         .internal = true,
     };
     ASSERT_NIL(rack.tasks.create(internal));
+    auto *f = start_manager_with<SlowStartTaskFactory>();
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     EXPECT_TRUE(manager->running_tasks().empty());
     send_start(client, internal);
     send_start(client, task);
