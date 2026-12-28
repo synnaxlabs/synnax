@@ -123,6 +123,8 @@ const TaskMenu = ({
     return plotChannels == null ? [] : [{ key, name, config, plotChannels }];
   });
   const canStart = tasks.some(({ status }) => status?.details.running === false);
+  // Redeploy starts the running tasks, so Start leaves them as they are.
+  const stopped = tasks.filter(({ status }) => status?.details.running !== true);
   const canStop = tasks.some(({ status }) => status?.details.running === true);
   const redeploy = tasks.filter(
     (t) => t.status?.details.running === true && task.drifted(t.payload),
@@ -145,7 +147,7 @@ const TaskMenu = ({
       {canControl && (
         <>
           {canStart && (
-            <Menu.Item itemKey="start" onClick={() => sendCommand(tasks, "start")}>
+            <Menu.Item itemKey="start" onClick={() => sendCommand(stopped, "start")}>
               <Icon.Play />
               Start
             </Menu.Item>

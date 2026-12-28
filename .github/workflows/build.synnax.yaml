@@ -226,7 +226,7 @@ jobs:
       console_tauri_matrix: ${{ steps.set-console-tauri-matrix.outputs.matrix }}
       tauri_macos_matrix: ${{ steps.set-console-tauri-matrix.outputs.macos }}
       tauri_windows_matrix: ${{ steps.set-console-tauri-matrix.outputs.windows }}
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -604,10 +604,10 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-      - name: Set up trusted-signing-cli
+      - name: Set up artifact-signing-cli
         id: signer
         if: inputs.sign_binaries && matrix.os == 'windows-build-bot'
-        uses: ./.github/actions/setup-trusted-signing-cli
+        uses: ./.github/actions/setup-artifact-signing-cli
 
       - name: Remove read-only attribute from Driver for signing
         if: inputs.sign_binaries && inputs.driver && matrix.os == 'windows-build-bot'
@@ -1176,7 +1176,7 @@ jobs:
       ${{ !cancelled() && !failure() && inputs.sign_binaries && inputs.release_tag != ''
       && (inputs.core || inputs.driver) }}
     environment: release-signing
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions: &sign_permissions
       contents: write
     runs-on: ubuntu-latest
@@ -1256,7 +1256,7 @@ jobs:
     needs: *sign_needs
     if: *sign_if
     environment: release-signing
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions: *sign_permissions
     runs-on: ubuntu-latest
     env:

@@ -117,7 +117,7 @@ var _ = Describe("LiftInline", func() {
 		Expect(in.scale).To(HaveValue(Equal(scales[0].Key)))
 		Expect(in.disabled).To(BeFalse())
 		Expect(scales[0]).To(Equal(scale.Scale{
-			Key: scales[0].Key, Name: name, InputUnit: "V", Curve: line,
+			Key: scales[0].Key, Name: name, RawUnit: "V", Curve: line,
 		}))
 	})
 
@@ -125,10 +125,10 @@ var _ = Describe("LiftInline", func() {
 		ctx SpecContext,
 	) {
 		lift(ctx, channels, []scale.Inline{
-			{Channel: "a", Curve: &line, InputUnit: "A", OutputUnit: "psi"},
+			{Channel: "a", Curve: &line, RawUnit: "A", ScaledUnit: "psi"},
 		}, &input{key: "a", unit: "V"})
 		Expect(stored(ctx)).To(HaveExactElements(SatisfyAll(
-			HaveField("InputUnit", "A"), HaveField("OutputUnit", "psi"),
+			HaveField("RawUnit", "A"), HaveField("ScaledUnit", "psi"),
 		)))
 	})
 

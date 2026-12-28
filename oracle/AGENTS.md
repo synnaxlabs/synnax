@@ -435,6 +435,13 @@ when most types need it, declare it file-level and omit the exceptions.
   holds, such as a range. It has an effect only in a type with a bare or `body`
   `@go imex`, and in the types that such a type holds. All three are version-owned.
 
+## Secrets
+
+`@sensitive` on a field keeps its value out of errors and logs. TypeScript wraps the
+schema of the field in `zod.sensitive`. Python leaves the field out of the repr and
+gives `SensitiveModel` as the base to each model that contains the field at any depth.
+Go and C++ do not read the mark. A child field drops it with `-@sensitive`.
+
 ## Protobuf field numbers
 
 A message numbers its fields by position. To change a field's wire type, give it a new
@@ -498,6 +505,11 @@ or a recursive type fails generation.
 sub-field: `@index sorted start end` on `time_range` gives `OrderByTimeRangeStart` and
 `OrderByTimeRangeEnd`. Hand-written matchers filter each index by a range of values with
 `SortedIndex.FilterRange`.
+
+`@index sorted` on a string enum field lists every member in order, because the
+declaration order of an enum is not a sort order. `@index then name` is then required:
+it names the `@index sorted` text field that orders records with the same member. A
+status `variant` gives `OrderByVariant`, and its cursor holds the variant and the name.
 
 `@index sibling` on a record's `name` makes the name unique at the record's place. The
 values name the fields that hold the place: `@index sibling group project` is the group,

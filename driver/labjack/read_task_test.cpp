@@ -27,6 +27,7 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/common/testutil.h"
 #include "driver/labjack/device/mock.h"
 #include "driver/labjack/read_task.h"
 #include "driver/labjack/testutil.h"
@@ -61,7 +62,7 @@ TEST(TestReadChannelParse, testAIChan) {
     ASSERT_EQ(ai_chan->enabled, true);
     ASSERT_EQ(ai_chan->synnax_key, 1);
     ASSERT_EQ(ai_chan->range, 5);
-    ASSERT_EQ(ai_chan->scale.value().to_string(), SCALE_KEY);
+    ASSERT_EQ(ai_chan->input.scale.value().to_string(), SCALE_KEY);
 }
 
 /// @brief it should parse digital input channel configuration.
@@ -114,7 +115,7 @@ TEST(TestReadChannelParse, testTCChan) {
     ASSERT_EQ(tc_chan->cjc_source, DEVICE_CJC_SOURCE);
     ASSERT_EQ(tc_chan->cjc_slope, 1);
     ASSERT_EQ(tc_chan->cjc_offset, 0);
-    ASSERT_EQ(tc_chan->scale.value().to_string(), SCALE_KEY);
+    ASSERT_EQ(tc_chan->input.scale.value().to_string(), SCALE_KEY);
 }
 
 /// @brief parses a K-type thermocouple channel on the port.
@@ -543,6 +544,42 @@ TEST(TestReadTaskConfigParse, testBasicReadTaskConfigParse) {
     ASSERT_EQ(ai_chan->enabled, true);
     ASSERT_EQ(ai_chan->synnax_key, ai_ch.key);
     ASSERT_EQ(ai_chan->range, 10);
+}
+
+/// @brief it should end the tare of a channel when a setting that changes its readings
+/// changes, and keep it for a new name.
+TEST(TestReadTaskConfigParse, testTareEndsWithTheSettings) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
+    const auto dev = create_task_device(*client, rack.key);
+    const auto other = create_task_device(*client, rack.key);
+    const auto ch = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("tared"),
+        x::telem::FLOAT64_T,
+        true
+    ));
+    auto config = basic_read_task_config(dev.key.to_string());
+    config["channels"].erase(1);
+    config["channels"].erase(1);
+    config["channels"][0]["channel"] = ch.key;
+    common::expect_tare_ends(
+        config,
+        [&](const x::json::json &j) {
+            x::json::Parser parser(j);
+            const ReadTaskConfig cfg(client, parser);
+            EXPECT_NIL(parser.error());
+            return cfg.inputs.at(0);
+        },
+        {
+            {"/channels/0/port", "AIN2"},
+            {"/channels/0/units", "C"},
+            {"/channels/0/cjc_offset", 1},
+            {"/device", other.key.to_string()},
+        },
+        {{"/channels/0/key", "other"},
+         {"/channels/0/name", "PT-1"},
+         {"/sample_rate", 20}}
+    );
 }
 
 /// @brief it should reject invalid channel type in read task configuration.

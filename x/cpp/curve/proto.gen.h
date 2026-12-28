@@ -63,7 +63,7 @@ inline std::pair<std::string, x::errors::Error> type_from_pb(::x::curve::pb::Typ
 inline std::pair<::x::curve::pb::Breakpoint, x::errors::Error>
 Breakpoint::to_proto() const {
     ::x::curve::pb::Breakpoint pb;
-    pb.set_pre_scaled(this->pre_scaled);
+    pb.set_raw(this->raw);
     pb.set_scaled(this->scaled);
     return {pb, x::errors::NIL};
 }
@@ -71,7 +71,7 @@ Breakpoint::to_proto() const {
 inline std::pair<Breakpoint, x::errors::Error>
 Breakpoint::from_proto(const ::x::curve::pb::Breakpoint &pb) {
     Breakpoint cpp;
-    cpp.pre_scaled = pb.pre_scaled();
+    cpp.raw = pb.raw();
     cpp.scaled = pb.scaled();
     return {cpp, x::errors::NIL};
 }
@@ -96,9 +96,9 @@ inline std::pair<::x::curve::pb::CurveMapPayload, x::errors::Error>
 MapCurve::to_proto() const {
     ::x::curve::pb::CurveMapPayload pb;
     {
-        auto [v, err] = this->pre_scaled.to_proto();
+        auto [v, err] = this->raw.to_proto();
         if (err) return {{}, err};
-        *pb.mutable_pre_scaled() = v;
+        *pb.mutable_raw() = v;
     }
     {
         auto [v, err] = this->scaled.to_proto();
@@ -112,9 +112,9 @@ inline std::pair<MapCurve, x::errors::Error>
 MapCurve::from_proto(const ::x::curve::pb::CurveMapPayload &pb) {
     MapCurve cpp;
     {
-        auto [v, err] = ::x::spatial::ClosedBounds::from_proto(pb.pre_scaled());
+        auto [v, err] = ::x::spatial::ClosedBounds::from_proto(pb.raw());
         if (err) return {{}, err};
-        cpp.pre_scaled = v;
+        cpp.raw = v;
     }
     {
         auto [v, err] = ::x::spatial::Endpoints::from_proto(pb.scaled());

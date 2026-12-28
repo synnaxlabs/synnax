@@ -35,8 +35,8 @@ var _ = Describe("Curve", func() {
 		Entry("absent map bounds take their defaults",
 			`{"type":"map"}`,
 			v0.MapCurve{
-				PreScaled: spatial.ClosedBounds{Upper: 1},
-				Scaled:    spatial.Endpoints{Upper: 1},
+				Raw:    spatial.ClosedBounds{Upper: 1},
+				Scaled: spatial.Endpoints{Upper: 1},
 			}),
 	)
 
@@ -55,17 +55,17 @@ var _ = Describe("Curve", func() {
 		Entry("a non-finite breakpoint",
 			v0.Curve{Variant: v0.TableCurve{
 				Breakpoints: []v0.Breakpoint{
-					{PreScaled: 0},
-					{PreScaled: 1, Scaled: math.Inf(1)},
+					{Raw: 0},
+					{Raw: 1, Scaled: math.Inf(1)},
 				},
 			}}, false),
 		Entry("a table with one breakpoint",
 			v0.Curve{Variant: v0.TableCurve{
-				Breakpoints: []v0.Breakpoint{{PreScaled: 0}},
+				Breakpoints: []v0.Breakpoint{{Raw: 0}},
 			}}, false),
 		Entry("a table whose readings do not increase",
 			v0.Curve{Variant: v0.TableCurve{
-				Breakpoints: []v0.Breakpoint{{PreScaled: 1}, {PreScaled: 1}},
+				Breakpoints: []v0.Breakpoint{{Raw: 1}, {Raw: 1}},
 			}}, false),
 		Entry("a polynomial with no coefficients",
 			v0.Curve{Variant: v0.PolynomialCurve{}}, false),
@@ -77,30 +77,30 @@ var _ = Describe("Curve", func() {
 			}}, false),
 		Entry("a non-finite reading",
 			v0.Curve{Variant: v0.MapCurve{
-				PreScaled: spatial.ClosedBounds{Upper: math.Inf(1)},
-				Scaled:    spatial.Endpoints{Upper: 1},
+				Raw:    spatial.ClosedBounds{Upper: math.Inf(1)},
+				Scaled: spatial.Endpoints{Upper: 1},
 			}}, false),
 		Entry("a non-finite value",
 			v0.Curve{Variant: v0.MapCurve{
-				PreScaled: spatial.ClosedBounds{Upper: 1},
-				Scaled:    spatial.Endpoints{Upper: math.Inf(1)},
+				Raw:    spatial.ClosedBounds{Upper: 1},
+				Scaled: spatial.Endpoints{Upper: math.Inf(1)},
 			}}, false),
 		Entry("two equal readings",
 			v0.Curve{Variant: v0.MapCurve{
-				PreScaled: spatial.ClosedBounds{Lower: 1, Upper: 1},
-				Scaled:    spatial.Endpoints{Upper: 1},
+				Raw:    spatial.ClosedBounds{Lower: 1, Upper: 1},
+				Scaled: spatial.Endpoints{Upper: 1},
 			}}, false),
 		Entry("a value that falls as the reading rises",
 			v0.Curve{Variant: v0.MapCurve{
-				PreScaled: spatial.ClosedBounds{Upper: 1},
-				Scaled:    spatial.Endpoints{Lower: 1},
+				Raw:    spatial.ClosedBounds{Upper: 1},
+				Scaled: spatial.Endpoints{Lower: 1},
 			}}, true),
 	)
 
 	It("Should round-trip a table through JSON", func() {
 		s := v0.Curve{Variant: v0.TableCurve{Breakpoints: []v0.Breakpoint{
-			{PreScaled: 0, Scaled: 1},
-			{PreScaled: 1, Scaled: 3},
+			{Raw: 0, Scaled: 1},
+			{Raw: 1, Scaled: 3},
 		}}}
 		var out v0.Curve
 		Expect(json.Unmarshal(MustSucceed(json.Marshal(s)), &out)).To(Succeed())

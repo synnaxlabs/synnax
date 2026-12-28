@@ -145,3 +145,131 @@ describe("live list in time order", () => {
     expect(compare.codePoints(first, second)).toBeGreaterThan(0);
   });
 });
+
+describe("live list in variant order", () => {
+  const writer = createTestClient();
+
+  /**
+   * Creates a status for each name and variant, and opens a live list of them by
+   * variant with a page of two.
+   */
+  const open = async (
+    initial: Array<[name: string, variant: status.Variant]>,
+    descending = false,
+  ) => {
+    const { key: label } = await writer.labels.create({
+      name: id.create(),
+      color: { type: "fixed", value: "#E774D0" },
+    });
+    const created = await writer.statuses.set(
+      initial.map(([name, variant], i) => ({
+        name,
+        variant,
+        message: "m",
+        time: TimeStamp.seconds(i + 1),
+        labels: [label],
+      })),
+    );
+    const viewer = createTestClient();
+    await viewer.connect();
+    await waitForStreamLive(viewer.connection);
+    const list = viewer.statuses.watch({
+      where: { labels: [label] },
+      order: { field: "variant", descending },
+      limit: 2,
+    });
+    onTestFinished(list.onChange(() => {}));
+    await list.retrieve();
+    return {
+      viewer,
+      list,
+      created,
+      records: () => list.getCached()?.records ?? [],
+      names: () => list.getCached()?.records.map(({ name }) => name),
+      set: async (name: string, variant: status.Variant, time = TimeStamp.now()) => {
+        const { key } = created[initial.findIndex(([n]) => n === name)];
+        await writer.statuses.set({ key, name, variant, message: "m", time });
+      },
+    };
+  };
+
+  const EVERY: Array<[string, status.Variant]> = [
+    ["a", "disabled"],
+    ["b", "success"],
+    ["c", "info"],
+    ["d", "loading"],
+    ["e", "warning"],
+    ["f", "error"],
+  ];
+
+  it.each([
+    { descending: false, expected: ["f", "e", "d", "c", "b", "a"] },
+    { descending: true, expected: ["a", "b", "c", "d", "e", "f"] },
+  ])(
+    "should page through every variant with descending $descending",
+    async ({ descending, expected }) => {
+      const { list, names } = await open(EVERY, descending);
+      expect(names()).toEqual(expected.slice(0, 2));
+      await list.more(2);
+      expect(names()).toEqual(expected.slice(0, 4));
+      await list.more(2);
+      expect(names()).toEqual(expected);
+    },
+  );
+
+  it("should order one variant by name, and names that tie across case by key", async () => {
+    const { list, records, created } = await open([
+      ["pump", "success"],
+      ["Valve", "success"],
+      ["Pump", "success"],
+      ["motor", "success"],
+    ]);
+    await list.more(1);
+    await list.more(1);
+    const tied = [created[0].key, created[2].key].sort(compare.codePoints);
+    expect(records().map(({ key }) => key)).toEqual([
+      created[3].key,
+      ...tied,
+      created[1].key,
+    ]);
+  });
+
+  it("should move a status that takes a new variant", async () => {
+    const { list, names, set } = await open(EVERY);
+    // The list has not loaded status a yet.
+    await set("a", "error");
+    await expect.poll(names).toEqual(["a", "f", "e"]);
+    await set("f", "success");
+    await expect.poll(names).toEqual(["a", "e"]);
+    await list.more(10);
+    expect(names()).toEqual(["a", "e", "d", "c", "b", "f"]);
+  });
+
+  it("should hold a status once when its variant changes while its page loads", async () => {
+    const { viewer, list, names, set } = await open(EVERY);
+    const { responded, release } = holdResponses(viewer, "/status/retrieve");
+    const loading = list.more(2);
+    await responded;
+    await set("d", "error");
+    await expect.poll(names).toEqual(["d", "f", "e"]);
+    release();
+    await loading;
+    expect(names()).toEqual(["d", "f", "e", "c"]);
+  });
+
+  it("should keep the place of a status that takes only a new time", async () => {
+    const { list, records, names, set } = await open([
+      ["Driver 1", "success"],
+      ["Driver 2", "success"],
+    ]);
+    const orders: Array<string[] | undefined> = [];
+    onTestFinished(list.onChange(() => orders.push(names())));
+    const time = TimeStamp.seconds(100);
+    await set("Driver 2", "success", time);
+    await expect.poll(() => records()[1].time.valueOf()).toBe(time.valueOf());
+    await set("Driver 1", "success", time);
+    await expect.poll(() => records()[0].time.valueOf()).toBe(time.valueOf());
+    expect(orders.length).toBeGreaterThan(0);
+    for (const order of orders) expect(order).toEqual(["Driver 1", "Driver 2"]);
+  });
+});
