@@ -39,6 +39,11 @@ type RouterConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 10 seconds.
 	StreamWriteDeadline time.Duration
+	// ResponseWriteDeadline bounds each write of a raw response and of a unary response
+	// that streams, such as a download. A write that takes longer ends the call.
+	//
+	// [OPTIONAL] - Defaults to one minute.
+	ResponseWriteDeadline time.Duration
 	// StreamMessageSizeLimit is the largest message in bytes that a stream server reads
 	// from a peer. A larger message fails the stream.
 	//
@@ -76,6 +81,9 @@ func (r RouterConfig) Override(other RouterConfig) RouterConfig {
 	r.StreamWriteDeadline = override.Numeric(
 		r.StreamWriteDeadline, other.StreamWriteDeadline,
 	)
+	r.ResponseWriteDeadline = override.Numeric(
+		r.ResponseWriteDeadline, other.ResponseWriteDeadline,
+	)
 	r.StreamMessageSizeLimit = override.Numeric(
 		r.StreamMessageSizeLimit, other.StreamMessageSizeLimit,
 	)
@@ -90,6 +98,7 @@ func NewRouter(configs ...RouterConfig) (*Router, error) {
 	cfg, err := config.New(
 		RouterConfig{
 			StreamWriteDeadline:    10 * time.Second,
+			ResponseWriteDeadline:  time.Minute,
 			StreamMessageSizeLimit: 256 << 20,
 			StreamPartSize:         1 << 20,
 			RequestSizeLimit:       4 << 20,
@@ -107,8 +116,9 @@ func NewRouter(configs ...RouterConfig) (*Router, error) {
 	}, nil
 }
 
-// Router collects unary and stream servers and serves them as one http.Handler. Run
-// owns the WebSocket streams, which net/http does not track.
+// Router collects unary, stream, and raw servers and serves them as one http.Handler.
+// Run owns the WebSocket streams and the raw calls, which net/http does not track after
+// a handler hijacks their connection.
 type Router struct {
 	cfg   RouterConfig
 	guard lifetime.Guard
@@ -117,7 +127,7 @@ type Router struct {
 	// ended closes when Run returns, so that a stream that opens after it fails.
 	ended chan struct{}
 	// transports holds every server registered with the router, and patterns the
-	// method and path of each.
+	// pattern of each.
 	transports []freighter.Transport
 	patterns   []string
 	mux        *http.ServeMux
@@ -155,11 +165,10 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	r.mux.ServeHTTP(w, req)
 }
 
-// Run runs each stream that the stream servers of the router open, in its own goroutine
-// on a child of ctx, until ctx ends. A stream that opens before Run starts waits for
-// it. When ctx ends, Run ends every stream, waits for its handler to return, and
-// returns nil. A stream that opens after that fails. Run returns an error when it runs
-// a second time.
+// Run runs each stream and each raw call of the router in its own goroutine on a child
+// of ctx, until ctx ends. A stream that opens before Run starts waits for it. When ctx
+// ends, Run ends every stream, waits for its handler to return, and returns nil. A
+// stream that opens after that fails. Run returns an error when it runs a second time.
 func (r *Router) Run(ctx context.Context) error {
 	if err := r.guard.Begin(); err != nil {
 		return err
@@ -212,8 +221,8 @@ func (r *Router) serveStream(
 	return nil
 }
 
-// Report implements freighter.Transport. Its "routes" entry lists the method and path
-// of each route, in registration order.
+// Report implements freighter.Transport. Its "routes" entry lists the pattern of each
+// route in registration order. The pattern of a raw server can have no method.
 func (r *Router) Report() alamos.Report {
 	return alamos.Report{"routes": slices.Clone(r.patterns)}
 }
@@ -230,15 +239,17 @@ func (r *Router) Use(middleware ...freighter.Middleware) {
 	}
 }
 
-func (r *Router) register(method, path string, transport interface {
+func (r *Router) register(pattern string, transport interface {
 	freighter.Transport
 	http.Handler
 },
 ) {
-	pattern := method + " " + path
 	r.mux.Handle(pattern, transport)
-	// The Python client ends every path with a slash.
-	r.mux.Handle(method+" "+strings.TrimSuffix(path, "/")+"/{$}", transport)
+	// The Python client ends every path with a slash. A pattern with a wildcard for the
+	// rest of the path matches that already.
+	if !strings.HasSuffix(pattern, "...}") {
+		r.mux.Handle(strings.TrimSuffix(pattern, "/")+"/{$}", transport)
+	}
 	r.transports = append(r.transports, transport)
 	r.patterns = append(r.patterns, pattern)
 }
@@ -261,7 +272,7 @@ func (r *Router) NewStreamServer[RQ, RS freighter.Payload](
 		messageSizeLimit:    r.cfg.StreamMessageSizeLimit,
 		partSize:            r.cfg.StreamPartSize,
 	}
-	r.register(http.MethodGet, path, s)
+	r.register(http.MethodGet+" "+path, s)
 	return s
 }
 
@@ -279,6 +290,7 @@ func (r *Router) NewUnaryServer[RQ, RS freighter.Payload](
 		errs:               r.cfg.Errors,
 		Instrumentation:    r.cfg.Instrumentation,
 		bodyLimit:          r.cfg.RequestSizeLimit,
+		writeDeadline:      r.cfg.ResponseWriteDeadline,
 		responseTypes: lo.Map(
 			options.responseEncoders,
 			func(e Encoder, _ int) string { return e.ContentType() },
@@ -288,6 +300,6 @@ func (r *Router) NewUnaryServer[RQ, RS freighter.Payload](
 			func(e Encoder, _ int) []string { return []string{e.ContentType()} },
 		),
 	}
-	r.register(http.MethodPost, path, us)
+	r.register(http.MethodPost+" "+path, us)
 	return us
 }
