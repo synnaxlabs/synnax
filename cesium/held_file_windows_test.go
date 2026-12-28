@@ -48,10 +48,11 @@ var _ = Describe("A file that another program holds for a moment", func() {
 		disk = fstestutil.Intercept(root)
 	})
 	// holdFirst holds each file that match accepts during the first rename or removal
-	// of it, which Windows then refuses.
+	// of it, which Windows then refuses. The spec fails when that holds no file.
 	holdFirst := func(match func(name string) bool) {
 		GinkgoHelper()
 		met := make(set.Set[string])
+		DeferCleanup(func() { Expect(met).ToNot(BeEmpty()) })
 		disk.Add(func(c *fstestutil.Call) bool {
 			return (c.Op == fstestutil.OpRename || c.Op == fstestutil.OpRemove) &&
 				match(c.Path)
@@ -62,9 +63,9 @@ var _ = Describe("A file that another program holds for a moment", func() {
 				return next()
 			}
 			met.Add(c.Path)
-			f := MustSucceed(os.Open(filepath.Clean(name)))
+			release := fstestutil.Hold(name)
 			err := next()
-			Expect(f.Close()).To(Succeed())
+			release()
 			Expect(err).To(Or(
 				MatchError(windows.ERROR_SHARING_VIOLATION),
 				MatchError(windows.ERROR_ACCESS_DENIED),
@@ -80,11 +81,14 @@ var _ = Describe("A file that another program holds for a moment", func() {
 	It("Should not stop an open that removes an incomplete head", func(
 		ctx SpecContext,
 	) {
-		db := openDBOnFS(ctx, root)
-		StartRun(db.Run)()
-		Expect(db.Close(ctx)).To(Succeed())
+		db, closeDB := breakOpen(ctx, root)
+		switchLog(ctx, db, root, GenerateChannelKey(), minLogFileSize)
+		closeDB()
+		// A crash during the write of a head leaves its first sector zero.
 		head := checkpoint.Name(2)
-		Expect(xfs.WriteFile(root, head, make([]byte, 4096))).To(Succeed())
+		f := MustSucceed(root.Open(head, os.O_RDWR))
+		MustSucceed(f.WriteAt(make([]byte, 512), 0))
+		Expect(f.Close()).To(Succeed())
 		holdFirst(named(head))
 		mustOpenDBOnFS(ctx, disk)
 	})
@@ -154,12 +158,28 @@ var _ = Describe("A file that another program holds for a moment", func() {
 		backUpMeta(root, backup)
 		writePointerLog(ctx, root, rand.NewPCG(1, 2), 10)
 		writeOldChannels(root, metaAddedCh)
+		// The delete of this one has not finished, so a restore removes it.
+		deleted := testutil.Channel{
+			Key:      4,
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+		}
+		writeOldChannels(root, deleted)
+		writeOldDeletes(root, deleted.Key)
 		holdFirst(each)
 		Expect(cesium.RestoreMeta(disk, backup, "orphans")).To(Succeed())
 		undoneIn(root)
 		Expect(root.Exists(path.Join("orphans", channelKeyToPath(metaAddedCh.Key)))).
 			To(BeTrue())
+		Expect(root.Exists(channelKeyToPath(deleted.Key))).To(BeFalse())
 		expectOldSamples(ctx, root)
+	})
+
+	It("Should not stop the removal of a conversion", func(ctx SpecContext) {
+		writeOldSamples(root)
+		id := writePointerLog(ctx, root, rand.NewPCG(1, 2), 10)
+		holdFirst(each)
+		Expect(cesium.RemoveConversion(disk, id)).To(BeTrue())
 	})
 
 	It("Should not stop a repair that sets a segment file aside", func(

@@ -248,8 +248,8 @@ var _ = Describe("A full log", func() {
 			Expect(fr.Get(key).Len()).To(BeEquivalentTo(i))
 			held.Store(false)
 			until(slow, func() bool {
-				_, header := log.HeaderDB(MustSucceed(xfs.ReadFile(mem, next)))
-				return header
+				id, _ := log.HeaderDB(MustSucceed(xfs.ReadFile(mem, next)))
+				return id != 0
 			})
 		},
 	)
