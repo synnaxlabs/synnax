@@ -112,9 +112,10 @@ func (s *liveSender) skipStored() {
 // scan reads the end of what this Core stores for each channel.
 func (s *liveSender) scan(ctx context.Context) error {
 	stored := make(map[channel.Key]telem.TimeStamp, len(s.keys))
-	for key, from := range s.State().Positions {
+	positions := s.State().Positions
+	for _, key := range s.keys {
 		ranges, err := s.cfg.Channel.TimesWithData(
-			ctx, key, telem.TimeRange{Start: from, End: telem.TimeStampMax},
+			ctx, key, telem.TimeRange{Start: positions[key], End: telem.TimeStampMax},
 		)
 		if err != nil {
 			return err
@@ -177,17 +178,28 @@ func (s *liveSender) makeDeletes(ctx context.Context) error {
 	s.parts.Lock()
 	defer s.parts.Unlock()
 	s.deleting.Store(false)
-	for _, d := range s.cfg.Deletes.All() {
-		if copied, ok := s.cfg.Copies[d.Channel]; ok {
+	for {
+		d, ok := s.cfg.Deletes.first()
+		if !ok {
+			return nil
+		}
+		var there channel.Keys
+		for _, key := range d.Channels {
+			if copied, ok := s.copies[key]; ok {
+				there = append(there, copied.Key)
+			}
+		}
+		if len(there) > 0 {
 			if err := s.cfg.Remote.DeleteTimeRange(
-				ctx, channel.Keys{copied.Key}, d.TimeRange,
+				ctx,
+				there,
+				d.TimeRange,
 			); err != nil {
 				return err
 			}
 		}
-		s.cfg.Deletes.drop(1)
+		s.cfg.Deletes.made(d)
 	}
-	return nil
 }
 
 // onSkip keeps the spans that the writer left out.

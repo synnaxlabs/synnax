@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
@@ -123,6 +124,7 @@ var _ = Describe("Engine", func() {
 		line = &remote{}
 		fills, deletes = late.NewFills(), engine.NewDeletes()
 		fills.Track(keys)
+		deletes.Track(keys)
 		fills.Start(0)
 		cfg = engine.Config{
 			Remote:  line,
@@ -131,9 +133,22 @@ var _ = Describe("Engine", func() {
 			Errors:  other.Errors,
 			Fills:   fills,
 			Deletes: deletes,
-			Copies: map[channel.Key]writer.Copy{
-				keys[0]: {Key: copies[0], DataType: telem.Int64T, Every: 1},
-				keys[1]: {Key: copies[1], DataType: telem.Int64T, Every: 1},
+			Copies: func(ctx context.Context) (map[channel.Key]writer.Copy, error) {
+				held := make(map[channel.Key]writer.Copy, len(keys))
+				for i, key := range keys {
+					ok, err := other.Channel.NewRetrieve().
+						Where(channel.MatchKeys(copies[i])).
+						Exists(ctx, other.DB)
+					if err != nil {
+						return nil, err
+					}
+					if ok {
+						held[key] = writer.Copy{
+							Key: copies[i], DataType: telem.Int64T, Every: 1,
+						}
+					}
+				}
+				return held, nil
 			},
 			Positions:      map[channel.Key]telem.TimeStamp{keys[0]: 0, keys[1]: 0},
 			Name:           "Copy of Core A",
@@ -148,7 +163,7 @@ var _ = Describe("Engine", func() {
 				case svcframer.HistoryAdded:
 					fills.Add(late.Fill{Channel: c.Key, TimeRange: c.TimeRange})
 				case svcframer.HistoryDeleted:
-					deletes.Add(engine.Delete{Channel: c.Key, TimeRange: c.TimeRange})
+					deletes.Add(c.Key, c.TimeRange)
 				default:
 				}
 			},
@@ -212,6 +227,20 @@ var _ = Describe("Engine", func() {
 			}
 			g.Expect(fills.All()).To(BeEmpty())
 		}).WithTimeout(20 * time.Second).Should(Succeed())
+	}
+
+	// deleteThere deletes the channels of other with keys.
+	deleteThere := func(ctx context.Context, keys ...channel.Key) {
+		GinkgoHelper()
+		Expect(other.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			for _, key := range keys {
+				if err := other.Channel.NewWriter(tx).
+					Delete(ctx, key, false); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
 	}
 
 	It("Should send what is stored before the start, then the live samples", func(
@@ -431,7 +460,9 @@ var _ = Describe("Engine", func() {
 		Expect(here.Framer.NewDeleter().DeleteTimeRange(
 			ctx, keys, (11 * telem.SecondTS).Range(20*telem.SecondTS),
 		)).To(Succeed())
-		Expect(deletes.All()).To(HaveLen(len(keys)))
+		Expect(deletes.All()).To(HaveExactElements(
+			HaveField("Channels", ConsistOf(keys[0], keys[1])),
+		))
 		start(ctx)
 		arrive(ctx, 10)
 	})
@@ -471,10 +502,33 @@ var _ = Describe("Engine", func() {
 		)
 	})
 
-	It("Should refuse a copy that keeps no sample", func() {
-		copied := cfg.Copies[keys[0]]
-		copied.Every = 0
-		cfg.Copies[keys[0]] = copied
-		Expect(engine.New(cfg)).Error().To(MatchError(ContainSubstring("copies")))
+	It("Should leave out a channel that was deleted there, and copy the others", func(
+		ctx SpecContext,
+	) {
+		_, stop := start(ctx)
+		store(ctx, svcframer.WriterModePersistStream, 10, 11)
+		arrive(ctx, 10, 11)
+		stop()
+		deleteThere(ctx, copies[1])
+		store(ctx, svcframer.WriterModePersistStream, 20, 21)
+		start(ctx)
+		w := open(ctx, svcframer.WriterModePersistStream)
+		write(w, 30)
+		Eventually(func() []int64 { return other.Stored(ctx, copies[0]) }).
+			WithTimeout(20 * time.Second).
+			Should(Equal([]int64{10, 11, 20, 21, 30}))
+		Eventually(fills.All).Should(BeEmpty())
+		Expect(w.Close()).To(Succeed())
+	})
+
+	It("Should copy nothing while the other Core holds no copy", func(
+		ctx SpecContext,
+	) {
+		deleteThere(ctx, copies...)
+		e, stop := start(ctx)
+		store(ctx, svcframer.WriterModePersistStream, 10)
+		Consistently(func() error { return e.State().Err }).Should(Succeed())
+		Expect(e.State().Positions).To(Equal(cfg.Positions))
+		stop()
 	})
 })

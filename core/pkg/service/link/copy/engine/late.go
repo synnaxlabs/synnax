@@ -87,9 +87,13 @@ func (s *lateSender) run(ctx context.Context) error {
 	}
 }
 
-// take takes the new late spans. One that holds an older one replaces it.
+// take takes the new late spans of the copies. One that holds an older one replaces it.
 func (s *lateSender) take() {
 	_, taken := s.cfg.Fills.Take(nil)
+	taken = slices.DeleteFunc(taken, func(t late.Taken) bool {
+		_, copied := s.copies[t.Channel]
+		return !copied
+	})
 	if len(taken) == 0 {
 		return
 	}
@@ -332,7 +336,7 @@ func (s *lateSender) ask(ctx context.Context, part telem.TimeRange) error {
 			continue
 		}
 		held, err := s.cfg.Remote.TimesWithData(
-			ctx, s.cfg.Copies[sp.Channel].Key, sp.TimeRange,
+			ctx, s.copies[sp.Channel].Key, sp.TimeRange,
 		)
 		if err != nil {
 			return err

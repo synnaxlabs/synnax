@@ -75,7 +75,8 @@ type Config struct {
 	// [REQUIRED]
 	Errors *errors.Codec
 	// Fills holds the late spans that the other Core does not have yet. It must be
-	// started and track the keys of Copies.
+	// started and track the channels of Copies. The Engine keeps the spans of every
+	// other channel.
 	//
 	// [REQUIRED]
 	Fills *late.Fills
@@ -83,12 +84,13 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Deletes *Deletes
-	// Copies holds the copy of each channel here.
+	// Copies returns the copy of each channel here that the other Core holds now. The
+	// Engine calls it for each attempt, and copies nothing while it returns none.
 	//
 	// [REQUIRED]
-	Copies map[channel.Key]writer.Copy
+	Copies func(context.Context) (map[channel.Key]writer.Copy, error)
 	// Positions holds, for each channel here, the time before which the other Core has
-	// each sample that Fills does not hold.
+	// each sample that Fills does not hold. It must hold each channel of Copies.
 	//
 	// [REQUIRED]
 	Positions map[channel.Key]telem.TimeStamp
@@ -160,11 +162,8 @@ func (c Config) Validate() error {
 	v.NotNil("errors", c.Errors)
 	v.NotNil("fills", c.Fills)
 	v.NotNil("deletes", c.Deletes)
-	v.Positive("copies", len(c.Copies))
+	v.NotNil("copies", c.Copies)
 	v.NotEmptyString("name", c.Name)
-	for key, copied := range c.Copies {
-		v.Ternaryf("copies", copied.Every == 0, "channel %s keeps no sample", key)
-	}
 	v.Ternary(
 		"scan_interval", c.ScanInterval <= c.MaxLag, "must be above the longest lag",
 	)
@@ -187,9 +186,11 @@ type State struct {
 
 // Engine copies samples to another Core.
 type Engine struct {
-	cfg  Config
-	keys channel.Keys
-	mu   sync.Mutex
+	cfg Config
+	// copies holds the copies of the attempt that works, and keys their channels here.
+	copies map[channel.Key]writer.Copy
+	keys   channel.Keys
+	mu     sync.Mutex
 	// state is what State returns. mu guards it.
 	state State
 	// parts keeps a delete out of the time in which a part of a late span goes out,
@@ -207,7 +208,6 @@ func New(cfgs ...Config) (*Engine, error) {
 	}
 	return &Engine{
 		cfg:   cfg,
-		keys:  slices.Sorted(maps.Keys(cfg.Copies)),
 		state: State{Positions: maps.Clone(cfg.Positions)},
 	}, nil
 }
@@ -257,7 +257,15 @@ func (e *Engine) Run(ctx context.Context) error {
 }
 
 // attempt copies samples until ctx ends or a call fails.
-func (e *Engine) attempt(ctx context.Context) error {
+func (e *Engine) attempt(ctx context.Context) (err error) {
+	if e.copies, err = e.cfg.Copies(ctx); err != nil {
+		return err
+	}
+	e.keys = slices.Sorted(maps.Keys(e.copies))
+	if len(e.keys) == 0 {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	e.cfg.Fills.Restart()
 	sCtx, cancel := signal.WithCancel(
 		ctx, signal.WithInstrumentation(e.cfg.Instrumentation),
@@ -287,7 +295,7 @@ func (e *Engine) writerConfig(
 ) writer.Config {
 	return writer.Config{
 		Stream:   e.cfg.Remote.Stream,
-		Copies:   e.cfg.Copies,
+		Copies:   e.copies,
 		Groups:   groups,
 		Name:     e.cfg.Name,
 		Mode:     mode,
