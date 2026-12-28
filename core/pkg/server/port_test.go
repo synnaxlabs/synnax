@@ -11,6 +11,8 @@ package server_test
 
 import (
 	"context"
+	"fmt"
+	"math/rand/v2"
 	"net"
 	"os"
 	"path/filepath"
@@ -411,26 +413,19 @@ var _ = Describe("PortInUseError", func() {
 	})
 })
 
-// holdSilently binds a port on ip until the spec ends and does not listen on it. For a
-// loopback ip, it binds the port on the other loopback interface too, so that no other
-// spec or program can answer the Core there.
+// holdSilently binds a port on ip until the spec ends and does not listen on it. The
+// port is below the ephemeral ports of Linux, macOS, and Windows, so no other spec or
+// program that binds port 0 can listen on it at another address.
 func holdSilently(ip net.IP) uint16 {
 	GinkgoHelper()
-	if !ip.IsLoopback() {
-		return MustSucceed(bindSilently(ip, 0))
-	}
-	other := net.IPv6loopback
-	if ip.To4() == nil {
-		other = net.IPv4(127, 0, 0, 1)
-	}
+	var err error
 	for range 100 {
-		port := MustSucceed(bindSilently(ip, 0))
-		// A computer with no IPv6 has no other loopback interface to bind.
-		if _, err := bindSilently(other, port); err == nil || !portInUse(err) {
+		port := 20000 + rand.N[uint16](10000)
+		if _, err = bindSilently(ip, port); err == nil {
 			return port
 		}
 	}
-	Fail("no port is free on both loopback interfaces")
+	Fail(fmt.Sprintf("no port below the ephemeral ports is free on %s: %v", ip, err))
 	return 0
 }
 
