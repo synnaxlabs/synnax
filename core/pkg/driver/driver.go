@@ -12,6 +12,7 @@
 package driver
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/rand"
@@ -879,8 +880,7 @@ func (d *Driver) resolveKey(ctx context.Context) error {
 	if d.cfg.KeyDirname == "" {
 		return nil
 	}
-	err = os.Remove(filepath.Join(d.cfg.KeyDirname, legacyKeyFilename))
-	return errors.Skip(err, fs.ErrNotExist)
+	return xfs.RemoveFile(filepath.Join(d.cfg.KeyDirname, legacyKeyFilename))
 }
 
 // replaceKey creates an API key for the Driver's rack and deletes the rack's other
@@ -975,17 +975,7 @@ func (d *Driver) writeState(state, conn map[string]any) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(d.statePath(), b)
-}
-
-// writeFileAtomic replaces the file at path with data, so an interrupted write leaves
-// the old file in place.
-func writeFileAtomic(path string, data []byte) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, xfs.UserRW); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return xfs.ReplaceFile(d.statePath(), bytes.NewReader(b), xfs.UserRW)
 }
 
 func (d *Driver) workDir() string { return filepath.Join(d.cfg.ParentDirname, "driver") }
@@ -1147,7 +1137,7 @@ func writeBinary(binFS xfs.FS, name string, data []byte) error {
 	}
 	_, err = f.Write(data)
 	if err = errors.Combine(err, f.Close()); err == nil {
-		if err = binFS.Rename(tmp, name); err == nil {
+		if err = xfs.Replace(binFS, tmp, name); err == nil {
 			return nil
 		}
 		// On Windows, a rename onto a binary that another Core runs fails.
@@ -1155,7 +1145,7 @@ func writeBinary(binFS xfs.FS, name string, data []byte) error {
 			err = nil
 		}
 	}
-	return errors.Combine(err, binFS.Remove(tmp))
+	return errors.Combine(err, xfs.Remove(binFS, tmp))
 }
 
 // removeOldBinaries removes the Driver binaries in binFS other than keep. It leaves
