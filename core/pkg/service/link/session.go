@@ -24,8 +24,9 @@ import (
 //
 // A call fails with ErrDown or ErrRelease when it never left this Core, and with an
 // error that wraps freighter.ErrInterrupted when the other Core may have acted on it.
-// It fails with auth.ErrInvalidToken or auth.ErrExpiredToken once the session has
-// ended, which a new route or secret of the link does too. Open a new Session then.
+// The error also wraps auth.ErrInvalidToken or auth.ErrExpiredToken once the session
+// has ended, which a new route or secret of the link and its delete do too. Look for
+// these two first, and open a new Session then.
 type Session struct {
 	svc    *Service
 	peer   *peer
@@ -34,7 +35,8 @@ type Session struct {
 }
 
 // Session logs in to the other Core of the link with key. The caller must close the
-// Session. It returns an error that wraps ErrDown or ErrRelease when it cannot log in.
+// Session. It returns an error that wraps ErrDown or ErrRelease when it cannot log in,
+// and the error of ctx when ctx ends first.
 func (s *Service) Session(ctx context.Context, key Key) (*Session, error) {
 	p, ok := s.peer(key)
 	if !ok {
@@ -46,7 +48,7 @@ func (s *Service) Session(ctx context.Context, key Key) (*Session, error) {
 	}
 	opened, err := s.openSessionOn(ctx, p, nil)
 	if err != nil {
-		return nil, err
+		return nil, errors.Combine(ctx.Err(), err)
 	}
 	return &Session{svc: s, peer: p, client: client, opened: opened}, nil
 }
@@ -80,11 +82,15 @@ func (s *Session) Download[RQ any](
 // timeout.
 func (s *Session) Close() { s.svc.logOut(s.peer, s.opened) }
 
-// explain adds auth.ErrSessionEnded to the error of a call when the link has another
-// route or secret, or is gone.
+// explain adds to the error of a call what Session promises. An answer that was cut
+// short is an interruption. A link that has another route or secret, or is gone, ended
+// the session. That joins err, because err says whether the call left this Core.
 func (s *Session) explain(err error) error {
+	if errors.Is(err, io.ErrUnexpectedEOF) {
+		err = errors.Combine(interruptedError{name: s.peer.link.Load().Name}, err)
+	}
 	if err != nil && s.peer.ctx.Err() != nil {
-		return errors.Combine(auth.ErrSessionEnded, err)
+		return errors.Join(auth.ErrSessionEnded, err)
 	}
 	return err
 }
