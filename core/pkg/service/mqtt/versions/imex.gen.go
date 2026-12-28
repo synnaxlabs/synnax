@@ -30,8 +30,9 @@ const Latest = v3.Version
 // ReadConfigLadder decodes ReadConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var ReadConfigLadder = imex.Ladder[ReadConfig]{
-	First:  v1.Version,
-	Latest: Latest,
+	First:      v1.Version,
+	Latest:     Latest,
+	Definition: "mqtt.ReadConfig",
 	Links: []imex.Link{
 		{Path: "device", Type: "mqtt_broker"},
 		{
@@ -91,8 +92,9 @@ func decodeReadConfig(
 // WriteConfigLadder decodes WriteConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var WriteConfigLadder = imex.Ladder[WriteConfig]{
-	First:  v1.Version,
-	Latest: Latest,
+	First:      v1.Version,
+	Latest:     Latest,
+	Definition: "mqtt.WriteConfig",
 	Links: []imex.Link{
 		{Path: "device", Type: "mqtt_broker"},
 		{
@@ -153,9 +155,10 @@ func decodeWriteConfig(
 // ScanConfigLadder decodes ScanConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var ScanConfigLadder = imex.Ladder[ScanConfig]{
-	First:  v1.Version,
-	Latest: Latest,
-	Decode: decodeScanConfig,
+	First:      v1.Version,
+	Latest:     Latest,
+	Definition: "mqtt.ScanConfig",
+	Decode:     decodeScanConfig,
 }
 
 func decodeScanConfig(
@@ -186,8 +189,9 @@ func decodeScanConfig(
 // EdgeConfigLadder decodes EdgeConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var EdgeConfigLadder = imex.Ladder[EdgeConfig]{
-	First:  v1.Version,
-	Latest: Latest,
+	First:      v1.Version,
+	Latest:     Latest,
+	Definition: "mqtt.EdgeConfig",
 	Links: []imex.Link{
 		{Path: "device", Type: "mqtt_broker"},
 		{Path: "tags.*.channel", Type: "channel"},

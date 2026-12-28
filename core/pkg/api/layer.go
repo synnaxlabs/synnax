@@ -175,6 +175,8 @@ type Transport struct {
 		apiimpact.TreeExportRequest,
 		apiimpact.TreeExportResponse,
 	]
+	// ImpactTreeSchema returns the JSON Schema of the files of a tree.
+	ImpactTreeSchema freighter.UnaryServer[struct{}, apiimpact.TreeSchemaResponse]
 	// ImpactUnitFind returns the project that the files of a unit belong to.
 	ImpactUnitFind freighter.UnaryServer[
 		apiimpact.UnitFindRequest,
@@ -787,6 +789,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.ImpactImportPlan,
 		t.ImpactImportApply,
 		t.ImpactTreeExport,
+		t.ImpactTreeSchema,
 		t.ImpactUnitFind,
 		t.ImpactUnitPlan,
 		t.ImpactUnitApply,
@@ -1215,6 +1218,7 @@ func (l *Layer) BindTo(t Transport) {
 	)
 	t.ImpactImportApply.BindHandler(l.Impact.ImportApplyHandler(l.binder))
 	bind.Retrieve(l.binder, t.ImpactTreeExport, l.Impact.ExportTree)
+	t.ImpactTreeSchema.BindHandler(l.Impact.TreeSchema)
 	bind.Retrieve(l.binder, t.ImpactUnitFind, l.Impact.FindUnit)
 	bind.RetrieveHandler(
 		l.binder,

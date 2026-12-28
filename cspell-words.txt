@@ -432,6 +432,7 @@ iepe
 imager
 imds
 imex
+imexdomain
 impls
 importmap
 indexeddb
@@ -753,6 +754,7 @@ safed
 safing
 samber
 samps
+santhosh
 sarif
 satteri
 sayf
@@ -881,6 +883,7 @@ tdms
 teardowns
 tedsai
 tedsairtd
+tekuri
 telempb
 telemtestutil
 temurin
@@ -1034,6 +1037,7 @@ xerror
 xerrors
 xhttp
 xjson
+xjsonschema
 xlsp
 xmath
 xmsgpack

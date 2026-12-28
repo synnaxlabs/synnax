@@ -30,6 +30,16 @@ const PathVersion = v5.Version
 // FileType returns the type header of a file that holds an Arc of type t.
 func FileType(t Type) string { return v4.FileType(t) }
 
+// DefinitionOf returns the name of the generated schema of the Arc in a file whose type
+// header is fileType. It is "" for a header that no export writes.
+func DefinitionOf(fileType string) string {
+	t, ok := v4.TypeFromFileType(fileType)
+	if !ok {
+		return ""
+	}
+	return Definition + "." + string(t)
+}
+
 // DecodeImExEnvelope materializes env's body as a current-version Arc, keyless and
 // named after the envelope. An unknown version is a path-scoped validation error.
 func DecodeImExEnvelope(

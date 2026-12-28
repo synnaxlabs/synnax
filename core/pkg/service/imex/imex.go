@@ -95,6 +95,8 @@ type Ladder[T any] struct {
 	First Version
 	// Latest is the version stamped on exports and the newest version Decode accepts.
 	Latest Version
+	// Definition is the name of the generated schema of the type (Format.Definition).
+	Definition string
 	// Omit holds the path of each field that stays in the Core, in the form that Encode
 	// takes.
 	Omit []string

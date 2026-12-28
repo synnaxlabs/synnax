@@ -30,8 +30,9 @@ const Latest = v4.Version
 // AnalogReadConfigLadder decodes AnalogReadConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var AnalogReadConfigLadder = imex.Ladder[AnalogReadConfig]{
-	First:  v2.Version,
-	Latest: Latest,
+	First:      v2.Version,
+	Latest:     Latest,
+	Definition: "ni.AnalogReadConfig",
 	Links: []imex.Link{
 		{Path: "channels.*.channel", Type: "channel"},
 		{Path: "channels.*.device", Type: "ni_device"},
@@ -79,8 +80,9 @@ func decodeAnalogReadConfig(
 // CounterReadConfigLadder decodes CounterReadConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var CounterReadConfigLadder = imex.Ladder[CounterReadConfig]{
-	First:  v2.Version,
-	Latest: Latest,
+	First:      v2.Version,
+	Latest:     Latest,
+	Definition: "ni.CounterReadConfig",
 	Links: []imex.Link{
 		{Path: "channels.*.channel", Type: "channel"},
 		{Path: "channels.*.device", Type: "ni_device"},
@@ -128,8 +130,9 @@ func decodeCounterReadConfig(
 // AnalogWriteConfigLadder decodes AnalogWriteConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var AnalogWriteConfigLadder = imex.Ladder[AnalogWriteConfig]{
-	First:  v2.Version,
-	Latest: Latest,
+	First:      v2.Version,
+	Latest:     Latest,
+	Definition: "ni.AnalogWriteConfig",
 	Links: []imex.Link{
 		{Path: "channels.*.device", Type: "ni_device"},
 		{
@@ -188,8 +191,9 @@ func decodeAnalogWriteConfig(
 // DigitalReadConfigLadder decodes DigitalReadConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var DigitalReadConfigLadder = imex.Ladder[DigitalReadConfig]{
-	First:  v2.Version,
-	Latest: Latest,
+	First:      v2.Version,
+	Latest:     Latest,
+	Definition: "ni.DigitalReadConfig",
 	Links: []imex.Link{
 		{Path: "channels.*.channel", Type: "channel"},
 		{Path: "channels.*.device", Type: "ni_device"},
@@ -237,8 +241,9 @@ func decodeDigitalReadConfig(
 // DigitalWriteConfigLadder decodes DigitalWriteConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var DigitalWriteConfigLadder = imex.Ladder[DigitalWriteConfig]{
-	First:  v2.Version,
-	Latest: Latest,
+	First:      v2.Version,
+	Latest:     Latest,
+	Definition: "ni.DigitalWriteConfig",
 	Links: []imex.Link{
 		{Path: "channels.*.cmd_channel", Type: "channel"},
 		{Path: "channels.*.state_channel", Type: "channel"},
@@ -287,9 +292,10 @@ func decodeDigitalWriteConfig(
 // ScanConfigLadder decodes ScanConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var ScanConfigLadder = imex.Ladder[ScanConfig]{
-	First:  v2.Version,
-	Latest: Latest,
-	Decode: decodeScanConfig,
+	First:      v2.Version,
+	Latest:     Latest,
+	Definition: "ni.ScanConfig",
+	Decode:     decodeScanConfig,
 }
 
 func decodeScanConfig(

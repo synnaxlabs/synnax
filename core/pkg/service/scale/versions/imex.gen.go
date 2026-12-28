@@ -28,8 +28,9 @@ const Latest = v0.Version
 // ScaleLadder decodes Scale bodies stamped at any exported version and
 // migrates them to the current shape.
 var ScaleLadder = imex.Ladder[Scale]{
-	First:  v0.Version,
-	Latest: Latest,
+	First:      v0.Version,
+	Latest:     Latest,
+	Definition: "scale.Scale",
 	Links: []imex.Link{
 		{Path: "project", Type: "project"},
 	},

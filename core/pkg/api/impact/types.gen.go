@@ -764,6 +764,12 @@ type TreeExportRequest struct {
 	Global bool `json:"global" msgpack:"global"`
 }
 
+// TreeSchemaResponse holds one JSON Schema for every JSON file of a tree.
+type TreeSchemaResponse struct {
+	// Text is the text of the JSON Schema.
+	Text string `json:"text" msgpack:"text"`
+}
+
 // UnitFindRequest asks which project the files of a unit belong to.
 type UnitFindRequest struct {
 	// Path is the folder of the unit in the tree, or empty for the Global tier.

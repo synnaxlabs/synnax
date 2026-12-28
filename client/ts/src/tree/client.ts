@@ -9,7 +9,7 @@
 
 import type { FileTransport, UnaryClient } from "@synnaxlabs/freighter";
 import { binary, zip } from "@synnaxlabs/x";
-import type { z } from "zod";
+import * as z from "zod";
 
 import { sizeChecked, ValidationError } from "@/errors";
 import { impact } from "@/impact";
@@ -113,6 +113,21 @@ export class Client {
       impact.treeExportRequestZ,
       { encoding: "ZIP" },
     );
+  }
+
+  /**
+   * Returns the text of one JSON Schema for every JSON file of a tree, in the form
+   * that {@link export} writes with this version of the Core. An editor can use it to
+   * check a file as a person types.
+   */
+  async schema(): Promise<string> {
+    const { text } = await this.cfg.unary.send(
+      "/impact/tree/schema",
+      undefined,
+      z.void(),
+      impact.treeSchemaResponseZ,
+    );
+    return text;
   }
 
   /**

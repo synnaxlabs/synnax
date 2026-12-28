@@ -22,6 +22,9 @@ import (
 // highest version import accepts. It equals the resource's current schema version.
 const Latest = v2.Version
 
+// Definition names the generated JSON Schema of Label.
+const Definition = "label.Label"
+
 // Links are the fields of an exported Label that name other records.
 var Links = []imex.Link{
 	{

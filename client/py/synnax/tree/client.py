@@ -14,11 +14,12 @@ import zipfile
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 
-from freighter import FileTransport, RequestTooLarge, UnaryClient
+from freighter import Empty, FileTransport, RequestTooLarge, UnaryClient
 from synnax import impact, project
 from synnax.exceptions import TooLargeError, ValidationError, _too_large
 from synnax.impact import (
     TreeExportRequest,
+    TreeSchemaResponse,
     UnitApplyParams,
     UnitFindRequest,
     UnitFindResponse,
@@ -145,6 +146,15 @@ class Client:
             for path in gone:
                 _delete(root, path)
         return gone
+
+    def schema(self) -> str:
+        """Returns the text of one JSON Schema for every JSON file of a tree, in the
+        form that :meth:`export` writes with this version of the Core. An editor can use
+        it to check a file as a person types.
+        """
+        return self._client.send(
+            "/impact/tree/schema", Empty(), TreeSchemaResponse
+        ).text
 
     def plan(
         self,

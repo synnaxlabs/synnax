@@ -695,6 +695,15 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Formats", func() {
+		It("Should return the format of each importer by its type", func() {
+			Expect(svc.Formats()).To(HaveKeyWithValue(
+				string(resource.TypeChannel),
+				imex.Format{Type: resource.TypeChannel, Version: 3},
+			))
+		})
+	})
+
 	Describe("RequiresLinks", func() {
 		var s *imex.Service
 		BeforeEach(func() {

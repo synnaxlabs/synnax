@@ -24,6 +24,9 @@ import (
 // policy is older than the removal.
 const Latest imex.Version = 2
 
+// Definition names the generated JSON Schema of Policy.
+const Definition = "policy.Policy"
+
 // DecodeImExEnvelope materializes env's body as a current-version Policy, keyless and
 // named after the envelope. An unknown version is a path-scoped validation error, and
 // so is a file with no objects or no actions, which would take access away.

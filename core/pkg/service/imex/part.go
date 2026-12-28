@@ -32,8 +32,8 @@ type Part struct {
 	Shared []string
 }
 
-// versionField returns the name of the field that holds the version of the part.
-func (p Part) versionField() string { return p.Field + "_version" }
+// VersionField returns the name of the field that holds the version of the part.
+func (p Part) VersionField() string { return p.Field + "_version" }
 
 // Join returns the file of record with the file of part in it: its version before the
 // name of record, and its own fields in p.Field. Freeze must have returned both files.
@@ -67,7 +67,7 @@ func (p Part) joiner(part jsontext.Value) (func(fields []child) []child, error) 
 	if err != nil {
 		return nil, err
 	}
-	version := child{name: p.versionField()}
+	version := child{name: p.VersionField()}
 	own := slices.DeleteFunc(all, func(c child) bool {
 		if c.name == "version" {
 			version.value = c.value
@@ -102,7 +102,7 @@ func (p Part) split(fields []child) ([]string, error) {
 	)
 	for _, c := range fields {
 		switch {
-		case c.name == p.versionField():
+		case c.name == p.VersionField():
 			version = &c
 			continue
 		case c.name == p.Field:
@@ -123,7 +123,7 @@ func (p Part) split(fields []child) ([]string, error) {
 	if version == nil {
 		return nil, validate.PathedError(errors.Wrapf(
 			validate.ErrRequired, "a file with a %s holds it at the top", p.Field,
-		), p.versionField())
+		), p.VersionField())
 	}
 	own, err := p.ownFields(*held)
 	if err != nil {

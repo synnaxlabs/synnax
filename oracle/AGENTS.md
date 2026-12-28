@@ -177,11 +177,17 @@ or generator logic and schemas disagree.
   another resource exports, such as a task config inside a task file: no `Export` or
   `Lift`, several types may share a package, and each gets an exported `<Type>Ladder`
   (`imex.Ladder`) over body blobs. A version that redeclares a marked type must declare
-  its exported `Migrate<Type>` step. The versions root also gets `Links`, or the `Links`
-  of the ladder: the path and the resource type of each `@ref` field that the file
-  keeps, so a tree import reads a path there. A field that only some variants of a union
-  link also gets those variants. The `Links` of a resource leave out its top-level
+  its exported `Migrate<Type>` step. `@go imex schema` emits no Go: the service writes
+  all the code of the file by hand, `Latest` and `Definition` included. Use it for a
+  type that reaches an enum with `@removed`. The versions root also gets `Links`, or the
+  `Links` of the ladder: the path and the resource type of each `@ref` field that the
+  file keeps, so a tree import reads a path there. A field that only some variants of a
+  union link also gets those variants. The `Links` of a resource leave out its top-level
   places, such as its group, because its file does. A ladder keeps its places.
+- Each `@go imex` mark also puts the type, and each type that it holds, in the one JSON
+  Schema document of the files (`oracle/plugin/jsonschema`), which editors use. A rule
+  or a doc of a field shows there. When Go writes the JSON of a type by hand, add its
+  form to `handForms` in that plugin.
 - `@go entry` on a struct or union in a version file emits `entry.gen.go` in every
   `versions/vN` package that declares the type: `GorpKey` from its `@key` field, own or
   inherited (a union reads its shared base), and `ResourceID` when it has

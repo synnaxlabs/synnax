@@ -41,9 +41,10 @@ func (*Service) RequiresLinks() bool { return false }
 // Format implements imex.Importer.
 func (*Service) Format(string) imex.Format {
 	return imex.Format{
-		Type:    resource.TypeLineplot,
-		Version: versions.Latest,
-		Links:   slices.Concat(versions.Links, channelLinks),
+		Type:       resource.TypeLineplot,
+		Version:    versions.Latest,
+		Definition: versions.Definition,
+		Links:      slices.Concat(versions.Links, channelLinks),
 	}
 }
 

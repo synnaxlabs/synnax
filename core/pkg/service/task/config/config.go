@@ -954,9 +954,10 @@ func (s *Service[T, E]) moveTargets(
 // Format implements Store.
 func (s *Service[T, E]) Format() imex.Format {
 	return imex.Format{
-		Type:    resource.TypeTask,
-		Version: s.cfg.Ladder.Latest,
-		Links:   s.cfg.Ladder.Links,
+		Type:       resource.TypeTask,
+		Version:    s.cfg.Ladder.Latest,
+		Definition: s.cfg.Ladder.Definition,
+		Links:      s.cfg.Ladder.Links,
 	}
 }
 

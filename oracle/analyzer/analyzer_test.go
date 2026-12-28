@@ -741,6 +741,18 @@ Node union on variant {
 			Expect(diag).To(HaveNoDiagnostics())
 		})
 
+		It("Should accept @go imex schema", func() {
+			source := `
+				@go output "out"
+				Entry struct {
+					value int32
+					@go imex schema
+				}
+			`
+			_, diag := Analyze(source, "test", loader)
+			Expect(diag).To(HaveNoDiagnostics())
+		})
+
 		It("Should error when @go imex carries an unknown argument", func() {
 			source := `
 				@go output "out"
@@ -752,7 +764,7 @@ Node union on variant {
 			_, diag := Analyze(source, "test", loader)
 			Expect(diag.Ok()).To(BeFalse())
 			Expect(diag.String()).To(ContainSubstring(
-				"malformed @go imex; the marker takes no argument, body, or hand",
+				"malformed @go imex; the marker takes no argument, body, hand, or schema",
 			))
 		})
 
@@ -8471,7 +8483,7 @@ Op union on mode Mode {
 	})
 
 	DescribeTable("Should check whether an imex type reaches an enum with @removed",
-		func(field string, ok bool) {
+		func(field, marker string, ok bool) {
 			diag := analyze(`Mode enum {
     read = "read"
 
@@ -8486,7 +8498,7 @@ Doc struct {
     key  uuid
     ` + field + `
 
-    @go imex
+    @go imex ` + marker + `
 }`)
 			if ok {
 				Expect(diag).To(HaveNoDiagnostics())
@@ -8496,10 +8508,12 @@ Doc struct {
 				"Doc has @go imex and reaches enum test.Mode, which has @removed",
 			))
 		},
-		Entry("a direct field", "mode Mode", false),
-		Entry("a nested struct", "access Access", false),
-		Entry("an array", "modes Mode[]", false),
-		Entry("an omit field", "mode Mode { @go marshal omit }", true),
+		Entry("a direct field", "mode Mode", "", false),
+		Entry("a nested struct", "access Access", "", false),
+		Entry("an array", "modes Mode[]", "", false),
+		Entry("a hand-written export", "mode Mode", "hand", false),
+		Entry("an omit field", "mode Mode { @go marshal omit }", "", true),
+		Entry("only a generated schema", "mode Mode", "schema", true),
 	)
 
 	It("Should refuse @removed on a type that is not an enum", func() {
