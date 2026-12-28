@@ -135,12 +135,12 @@ const useSelectedFirst = <K extends record.Key, E extends record.Keyed<K> | unde
   const [opened, setOpened] = useState(false);
   const [front, setFront] = useState<K[]>(EMPTY);
   const [pending, setPending] = useState<K[]>(EMPTY);
+  // Only a readable entry goes first. A fixed item keeps its own place, and a deleted
+  // entry stays out of the list.
+  const readable = (key: K): boolean =>
+    getItem == null ? data.includes(key) : getItem(key) != null;
   if (opened !== visible) {
     setOpened(visible);
-    // Only a readable entry goes first. A fixed item keeps its own place, and a deleted
-    // entry stays out of the list.
-    const readable = (key: K): boolean =>
-      getItem == null ? data.includes(key) : getItem(key) != null;
     const selected = visible && value != null ? value : EMPTY;
     setFront(selected.filter(readable));
     const loading = (key: K): boolean => !registry.hasItem(key) && !readable(key);
@@ -175,8 +175,10 @@ const useSelectedFirst = <K extends record.Key, E extends record.Keyed<K> | unde
     isSearching,
   );
   if (searching || front.length === 0) return data;
-  const selected = new Set(front);
-  return [...front, ...data.filter((k) => !selected.has(k))];
+  const first = front.filter(readable);
+  if (first.length === 0) return data;
+  const selected = new Set(first);
+  return [...first, ...data.filter((k) => !selected.has(k))];
 };
 
 /**

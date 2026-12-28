@@ -103,19 +103,21 @@ interface OrderedProps extends Pick<
   selectedFirst?: boolean;
   visible?: boolean;
   value?: string[];
+  data?: string[];
 }
 
 const Ordered = ({
   selectedFirst,
   visible = true,
   value = ["b", "none"],
+  data = ["a", "b"],
   getItem,
   subscribe,
 }: OrderedProps): ReactElement => (
   <Dialog.Frame visible={visible} onVisibleChange={vi.fn()}>
     <Select.Frame
       multiple
-      data={["a", "b"]}
+      data={data}
       value={value}
       onChange={vi.fn()}
       getItem={getItem}
@@ -182,7 +184,10 @@ const createLoader = (...loaded: string[]) => {
     ready.add(key);
     act(() => listeners.get(key)?.());
   };
-  return { getItem, subscribe, load, listeners, subscribed };
+  const remove = (key: string): void => {
+    ready.delete(key);
+  };
+  return { getItem, subscribe, load, remove, listeners, subscribed };
 };
 
 describe("Select.Frame selectedFirst", () => {
@@ -272,6 +277,24 @@ describe("Select.Frame selectedFirst", () => {
     expect(listeners.size).toBe(0);
     load("b");
     expect(options(c)).toEqual(["None", "a", "b"]);
+  });
+
+  it("should drop a first entry that leaves its data while the dialog is open", () => {
+    const c = render(<Ordered selectedFirst />);
+    expect(options(c)).toEqual(["None", "b", "a"]);
+    c.rerender(<Ordered selectedFirst data={["a"]} />);
+    expect(options(c)).toEqual(["None", "a"]);
+  });
+
+  it("should drop a first entry that is deleted while the dialog is open", () => {
+    const { getItem, subscribe, remove } = createLoader("a", "b");
+    const c = render(<Ordered selectedFirst getItem={getItem} subscribe={subscribe} />);
+    expect(options(c)).toEqual(["None", "b", "a"]);
+    remove("b");
+    c.rerender(
+      <Ordered selectedFirst data={["a"]} getItem={getItem} subscribe={subscribe} />,
+    );
+    expect(options(c)).toEqual(["None", "a"]);
   });
 
   it("should keep a selected fixed item of a single selection in its place", () => {
