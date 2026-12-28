@@ -7,11 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type Span as OtelSpan,
-  trace,
-  type Tracer as OtelTracer,
-} from "@opentelemetry/api";
+import { type Span, trace, type Tracer as OtelTracer } from "@opentelemetry/api";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { instrumentation } from "@/dev";
@@ -20,7 +16,7 @@ import { type Instrumentation, Tracer } from "@/index";
 // Records the name of each span that ends and each duration a span sets.
 const createTracer = (ended: string[], durations: number[] = []): OtelTracer => {
   const base = trace.getTracer("test");
-  const startSpan = (name: string): OtelSpan => {
+  const startSpan = (name: string): Span => {
     const span = base.startSpan(name);
     span.end = () => ended.push(name);
     span.setAttribute = (key, value) => {
@@ -31,7 +27,7 @@ const createTracer = (ended: string[], durations: number[] = []): OtelTracer => 
   };
   return {
     startSpan,
-    startActiveSpan: <F extends (span: OtelSpan) => unknown>(
+    startActiveSpan: <F extends (span: Span) => unknown>(
       name: string,
       ...args: unknown[]
     ) => (args.at(-1) as F)(startSpan(name)) as ReturnType<F>,

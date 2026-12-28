@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
@@ -122,21 +123,25 @@ type sourceRead struct {
 	// groups holds the position in Source.groups of the group of each codec binding, or
 	// -1 for the binding of a time field that writes no channel.
 	groups []int
+	// converters holds the converter of each codec binding, or nil for a binding with
+	// no scale.
+	converters []*scale.Converter
 	// first and end bound the positions in Source.groups of the groups of the read.
 	first, end int
 }
 
 // newSource returns the Source of rd, a read of ic that passes Checker.Read. channels
-// holds the channels of the bindings, and enumerations the enumerations that the fields
-// of ic link. The fields of a message on stored channels make one group for each
-// selection of multiplexor values, since a payload holds only the fields that its
-// values select. The time field of a read times each of these groups. Each field on a
-// virtual channel is a group of its own, with no time.
+// holds the channels of the bindings, enumerations the enumerations that the fields of
+// ic link, and scaler the scales of the bindings. The fields of a message on stored
+// channels make one group for each selection of multiplexor values, since a payload
+// holds only the fields that its values select. The time field of a read times each of
+// these groups. Each field on a virtual channel is a group of its own, with no time.
 func newSource(
 	rd Read,
 	ic icd.ICD,
 	channels map[channel.Key]icdv0.Channel,
 	enumerations map[enumeration.Key]enumeration.Enumeration,
+	scaler *scale.Scaler,
 ) (*Source, error) {
 	s := &Source{
 		reads:   make([]sourceRead, len(rd.Messages)),
@@ -154,7 +159,7 @@ func newSource(
 		if len(rm.Bindings) == 0 {
 			return nil, validate.PathedError(unbound(msg), path...)
 		}
-		bindings, err := s.add(r, rm, msg, channels)
+		bindings, err := s.add(r, rm, msg, channels, scaler)
 		if err != nil {
 			return nil, validate.PathedError(err, path...)
 		}
@@ -235,15 +240,20 @@ func (m *codecMessages) decoder(format payload.Format) (decoder, error) {
 
 // add groups the bindings of rm, read r of msg, and returns the codec binding of each,
 // and one more for a time field that times a group but writes no channel. It returns a
-// validation error at the path of a binding that has no channel, or whose channel does
-// not exist.
+// validation error at the path of a binding that has no channel, or whose channel or
+// scale does not exist.
 func (s *Source) add(
 	r int,
 	rm icd.ReadMessage,
 	msg icd.Message,
 	channels map[channel.Key]icdv0.Channel,
+	scaler *scale.Scaler,
 ) ([]codec.Binding, error) {
-	rd := sourceRead{groups: make([]int, len(rm.Bindings)), first: len(s.groups)}
+	rd := sourceRead{
+		groups:     make([]int, len(rm.Bindings)),
+		converters: make([]*scale.Converter, len(rm.Bindings)),
+		first:      len(s.groups),
+	}
 	bindings := make([]codec.Binding, 0, len(rm.Bindings)+1)
 	// timeAt is the position of the first binding of the time field, or -1.
 	timeAt := -1
@@ -254,10 +264,19 @@ func (s *Source) add(
 				err, "bindings", strconv.Itoa(i), "channel",
 			)
 		}
-		bindings = append(
-			bindings,
-			codec.Binding{Field: b.Field, DataType: ch.DataType},
-		)
+		binding := codec.Binding{Field: b.Field, DataType: ch.DataType}
+		if b.Scale != nil {
+			// A scaled field decodes as a float, whatever its channel holds.
+			binding.DataType = telem.Float64T
+			if rd.converters[i], err = scaler.Converter(
+				*b.Scale, ch.Name, ch.DataType,
+			); err != nil {
+				return nil, validate.PathedError(
+					err, "bindings", strconv.Itoa(i), "scale",
+				)
+			}
+		}
+		bindings = append(bindings, binding)
 		if timeAt < 0 && rm.Time != nil && *rm.Time == b.Field {
 			timeAt = i
 		}
@@ -377,8 +396,16 @@ func (s *Source) Decode(data []byte) (samples []Sample, ok bool, err error) {
 		// select, and a group writes only when it has each of its samples.
 		unselected := false
 		for j, b := range grp.bindings {
-			grp.data[j] = s.samples[r][b]
-			unselected = unselected || len(grp.data[j]) == 0
+			data := s.samples[r][b]
+			if len(data) == 0 {
+				unselected = true
+				break
+			}
+			if converter := rd.converters[b]; converter != nil {
+				data = converter.Convert(data)
+				s.samples[r][b] = data
+			}
+			grp.data[j] = data
 		}
 		if unselected {
 			continue

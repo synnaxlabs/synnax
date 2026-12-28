@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  NotFoundError,
   panel,
   type project,
   query,
@@ -500,7 +501,7 @@ describe("Panel queries", () => {
       });
       await waitFor(() => expect(result.current.variant).toEqual("success"));
 
-      await expect(client.panels.retrieve(target.key)).rejects.toThrow();
+      await expect(client.panels.retrieve(target.key)).rejects.toThrow(NotFoundError);
     });
 
     it("should delete multiple panels at once", async () => {
@@ -513,8 +514,8 @@ describe("Panel queries", () => {
       });
       await waitFor(() => expect(result.current.variant).toEqual("success"));
 
-      await expect(client.panels.retrieve(a.key)).rejects.toThrow();
-      await expect(client.panels.retrieve(b.key)).rejects.toThrow();
+      await expect(client.panels.retrieve(a.key)).rejects.toThrow(NotFoundError);
+      await expect(client.panels.retrieve(b.key)).rejects.toThrow(NotFoundError);
     });
   });
 

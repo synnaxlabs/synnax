@@ -83,6 +83,7 @@ const browserProject = (
       enabled: true,
       headless: true,
       provider: playwright(),
+      commands: { collectGarbage: async ({ page }) => await page.requestGC() },
       instances: [{ browser }],
     },
   },
