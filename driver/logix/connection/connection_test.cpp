@@ -164,8 +164,10 @@ TEST_F(ClientTest, Refusals) {
 /// on the same connection.
 TEST_F(ClientTest, RefusedPacket) {
     this->controller.refuse(testutil::Service::MULTIPLE);
+    constexpr std::size_t COUNT = 5;
     std::vector<std::unique_ptr<Handle>> handles;
-    for (std::size_t i = 0; i < 5; i++)
+    handles.reserve(COUNT);
+    for (std::size_t i = 0; i < COUNT; i++)
         handles.push_back(this->client->open("Count"));
     ASSERT_NIL(this->client->wait());
     for (const auto &handle: handles) {
@@ -176,7 +178,7 @@ TEST_F(ClientTest, RefusedPacket) {
         );
     }
     EXPECT_EQ(this->controller.accepted(), 1);
-    EXPECT_LE(this->controller.requests(testutil::Service::MULTIPLE), handles.size());
+    EXPECT_LE(this->controller.requests(testutil::Service::MULTIPLE), COUNT);
 }
 
 /// @brief it should refuse a reply that holds more data than its type can.
