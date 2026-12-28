@@ -68,10 +68,9 @@ func (a *Applier) Compare(
 		extension: format.Text.Extension,
 		folder:    folder,
 		texts:     make(map[string]string, len(files)),
-		// An apply also reads the line breaks of Windows as those of the Core.
-		tree:  withoutCarriageReturns(tree),
-		taken: make(set.Set[string]),
-		given: make(set.Set[string]),
+		tree:      tree,
+		taken:     make(set.Set[string]),
+		given:     make(set.Set[string]),
 	}
 	records := make([]TreeFile, 0, len(files))
 	for _, f := range files {
