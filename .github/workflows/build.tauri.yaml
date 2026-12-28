@@ -94,7 +94,7 @@ jobs:
       PRODUCT: ${{ inputs.desktop && 'desktop' || 'console' }}
       OS_NAME: ${{ startsWith(matrix.os, 'macos') && 'macos' || 'windows' }}
       EXECUTABLE: ${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
-      POSTHOG_CLI_VERSION: 0.18.9
+      POSTHOG_CLI_VERSION: 0.20.2
       BINARY_DIR: console/src-tauri/target/release
       BUNDLE_DIR: console/src-tauri/target/release/bundle
       # The bundle stage has the compiled app, so it only bundles. tauri bundle takes no
@@ -250,7 +250,7 @@ jobs:
           startsWith(matrix.os, 'macos')
         env:
           ASSET: posthog-cli-aarch64-apple-darwin
-          SHA256: 831d3a8f16f95fc7cdbff7c9e83a32f012e8bd5af983646582f52e3ca4221d01
+          SHA256: 6c5c6dda4d74f3b1fcaa923415ad4bd398b3ecf781a90117e01f0ab367a0e056
         run: |
           base=https://github.com/PostHog/posthog/releases/download
           curl -fsSLo "$RUNNER_TEMP/$ASSET.tar.gz" \
@@ -266,7 +266,7 @@ jobs:
         shell: powershell
         env:
           ASSET: posthog-cli-x86_64-pc-windows-msvc
-          SHA256: fec1624f8a8d232ae314a9391e266884e8cacb238719262e652696a1f96708b2
+          SHA256: 8d3b6be6ac57a9e5d50367392bc1caeec078af0aa9df3d4a7ed77d1d1af04109
         run: |
           $base = "https://github.com/PostHog/posthog/releases/download"
           $zip = "$env:RUNNER_TEMP\$env:ASSET.zip"
