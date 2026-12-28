@@ -66,8 +66,8 @@ var _ = Describe("Authorization", func() {
 			StartHeld: func() error { return call("start-held") },
 			Stop:      func(name string) error { return call("stop for " + name) },
 			Restart:   func() error { return call("restart") },
-			Set: func(setting, value string) error {
-				return call("set " + setting + " to " + value)
+			Set: func(settings []string) error {
+				return call("set " + strings.Join(settings, " "))
 			},
 		}
 	})
@@ -106,8 +106,8 @@ var _ = Describe("Authorization", func() {
 			Expect(calls).To(Equal([]string{call}))
 		},
 		Entry("start under a hold", "start-held", "start-held"),
-		Entry("change the port", "set port 9091", "set port to 9091"),
-		Entry("encrypt", "set encryption on", "set encryption to on"),
+		Entry("change the port", "set port 9091", "set port 9091"),
+		Entry("encrypt", "set encryption on", "set encryption on"),
 	)
 
 	It("Should do each request of the management tool", func() {
@@ -126,13 +126,22 @@ var _ = Describe("Authorization", func() {
 			"start-held",
 			HavePrefix("stop for "),
 			"restart",
-			"set port to 9091",
-			"set encryption to on",
-			"set encryption to off",
-			"set other-computers to on",
-			"set other-computers to off",
-			"set console-updates to on",
-			"set console-updates to off",
+			"set port 9091",
+			"set encryption on",
+			"set encryption off",
+			"set networks none",
+			"set networks all",
+			"set networks 192.168.1.0/24",
+			"set networks fd00:1234::/64",
+			"set disk-reserve 2000",
+			"set disk-reserve default",
+			"set driver on",
+			"set driver off",
+			"set verbose on",
+			"set verbose off",
+			"set console-updates on",
+			"set console-updates off",
+			HavePrefix("set port 65535 encryption off networks 2001:db8:"),
 		))
 	})
 

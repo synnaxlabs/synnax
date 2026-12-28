@@ -311,8 +311,8 @@ func customize(_, installCmd *cobra.Command, changes ...*cobra.Command) {
 	}
 }
 
-// otherComputersNote says what the setting other-computers does on Windows only.
-const otherComputersNote = " With on, Windows Firewall lets them in."
+// networksNote says what the setting networks does on Windows only.
+const networksNote = " Windows Firewall then lets them in."
 
 // firewallRules returns the rules that let other computers reach the program binary.
 // The uninstaller removes them by their names when Windows cannot start the program.

@@ -430,7 +430,7 @@ var _ = Describe("Update", func() {
 			return updater.New(h.cfg).File(ctx, h.file(), false)
 		}
 		Expect(from(ctx, false)).To(MatchError(
-			HavePrefix("another update or undo is in progress: "),
+			HavePrefix("another change of the Core is in progress: "),
 		))
 		expectOld()
 	})
@@ -819,7 +819,7 @@ var _ = Describe("Update", func() {
 				before := MustSucceed(os.ReadFile(filepath.Clean(path)))
 				for _, to := range []string{"0.59.0", "0.61.0", "0.62.0"} {
 					Expect(release(ctx, to, false)).To(MatchError(
-						HavePrefix("another update or undo is in progress: "),
+						HavePrefix("another change of the Core is in progress: "),
 					))
 				}
 				Expect(os.ReadFile(filepath.Clean(path))).To(Equal(before))

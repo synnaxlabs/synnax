@@ -26,7 +26,6 @@ import (
 
 	"github.com/synnaxlabs/synnax/cmd/service/internal/answer"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
-	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
 	"golang.org/x/sys/unix"
@@ -147,8 +146,9 @@ const (
 	verbCoreWhenIdle = "core-update-when-idle"
 	verbCoreResume   = "core-update-resume"
 
-	// maxRequest is the size of the longest request, with the end of its line.
-	maxRequest     = len(verbCoreWhenIdle+" ") + installation.MaxVersion + 1
+	// maxRequest is the most bytes that a line can have, with its end. The longest one
+	// sets every setting.
+	maxRequest     = 256
 	requestTimeout = 5 * time.Second
 	answerTimeout  = 30 * time.Second
 )
@@ -161,9 +161,10 @@ type Actions struct {
 	StartHeld func() error
 	// Stop stops the Core and holds it for the administrator with the given name.
 	Stop func(administrator string) error
-	// Set changes a setting of the Core. It checks both values, which come from the
-	// request.
-	Set func(setting, value string) error
+	// Set changes settings of the Core. It checks the words, which come from the
+	// request
+	// and hold the name of each setting before its value.
+	Set func(settings []string) error
 }
 
 // handedOver holds the arguments of the `synnax` command for each verb that another
@@ -204,7 +205,7 @@ func change(f func() error) func() ([]byte, error) {
 // and fail under a hold. Four lines work only for root, which is the Core:
 // "update-resume-when-idle", "core-update" or "core-update-when-idle" with a version,
 // and "core-update-resume". Each other line needs an administrator: "start-held",
-// "stop", "set" with a setting and a value, "update" or "update-when-idle" with a
+// "stop", "set" with settings and their values, "update" or "update-when-idle" with a
 // version, "update-file", "update-file-when-idle", "update-resume", "update-cancel",
 // "update-retry", "undo", "setup", and "uninstall". After such a line comes the
 // external form of a macOS authorization, which must give the right controlRight. After
@@ -264,11 +265,9 @@ func readLine(r io.Reader) (string, error) {
 func (h Host) parse(conn net.Conn, line string, actions Actions) (request, bool) {
 	words := strings.Split(line, " ")
 	verb, args := words[0], words[1:]
-	if verb == verbSet && len(args) == 2 {
+	if verb == verbSet && len(args) > 0 && len(args)%2 == 0 {
 		return request{
-			do: change(func() error {
-				return actions.Set(args[0], args[1])
-			}),
+			do:            change(func() error { return actions.Set(args) }),
 			administrator: true,
 		}, true
 	}

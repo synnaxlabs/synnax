@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service/internal/goback"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/macos"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/setting"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/manager"
 	"github.com/synnaxlabs/x/errors"
@@ -35,8 +36,8 @@ const (
 	system = "macOS"
 )
 
-// otherComputersNote says what the setting other-computers does on Windows only.
-const otherComputersNote = ""
+// networksNote says what the setting networks does on Windows only.
+const networksNote = ""
 
 // firewallSetter returns nil. The firewall of macOS is off by default, and it lets in
 // signed programs by default.
@@ -109,8 +110,12 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 				StartHeld: func() error { return startAndWait(c.Context(), io.Discard) },
 				Stop:      hold,
 				Restart:   func() error { return restart(c.Context(), io.Discard) },
-				Set: func(setting, value string) error {
-					return changeSetting(c.Context(), io.Discard, setting, value)
+				Set: func(settings []string) error {
+					changes, err := setting.Parse(settings)
+					if err != nil {
+						return err
+					}
+					return changeSettings(c.Context(), io.Discard, changes)
 				},
 			}), conn.Close())
 		},

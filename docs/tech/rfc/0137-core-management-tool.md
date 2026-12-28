@@ -245,13 +245,14 @@ Windows, the button that opens the UAC question has the shield, as Windows asks.
   longer life or a wider protocol was rejected: that class has the longest list of
   public failures.
 - **Bytes, never paths**: An elevated command never opens a path that the tool names,
-  because that path could lead to a file of the system. A password, an update file, and
-  new settings cross the socket, or a named pipe on Windows, as bytes. The tool reads
-  and saves files as its own user, and makes the copy of the log and the support file
-  with a `synnax` command that has no more rights than that user. The new folder of a
-  move is the one path that an elevated command takes, with the checks of §5.7. Only
-  that user, SYSTEM, and administrators can open the pipe, and the command connects so
-  that the tool cannot act as an administrator.
+  because that path could lead to a file of the system. A password and an update file
+  cross the socket, or a named pipe on Windows, as bytes. New settings are words of the
+  request itself, because none is a path or a secret. The tool reads and saves files as
+  its own user, and makes the copy of the log and the support file with a `synnax`
+  command that has no more rights than that user. The new folder of a move is the one
+  path that an elevated command takes, with the checks of §5.7. Only that user, SYSTEM,
+  and administrators can open the pipe, and the command connects so that the tool cannot
+  act as an administrator.
 - **Hold**: `synnax service stop --hold` stops the Core, writes `hold.json`, and turns
   the service off in the operating system (start type Disabled, or `launchctl disable`),
   also after a reboot. On Windows a user's start then fails natively; on macOS the

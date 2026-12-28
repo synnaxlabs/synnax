@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/setting"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/setup"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
 	"golang.org/x/term"
@@ -91,7 +92,7 @@ func newInstallCmd() *cobra.Command {
 		flagEncrypt,
 		false,
 		"Encrypt connections with a certificate that the Core makes, and let only "+
-			"programs on this computer connect. `synnax service set other-computers on` "+
+			"programs on this computer connect. `synnax service set networks all` "+
 			"lets other computers connect",
 	)
 	cmd.MarkFlagsMutuallyExclusive(flagEncrypt, cmdstart.FlagInsecure)
@@ -188,30 +189,39 @@ func newRestartCmd() *cobra.Command {
 
 func newSetCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "set <setting> <value>",
-		Short: "Change a setting of the Core service",
-		Long: "Changes a setting in " + ConfigPath() + ". The settings are:\n\n" +
+		Use:   "set <setting> <value> [<setting> <value>...]",
+		Short: "Change settings of the Core service",
+		Long: "Changes settings in " + ConfigPath() + ". The settings are:\n\n" +
 			"  port             The port of the Core.\n" +
 			"  encryption       on or off. With on, clients on other computers must " +
 			"use TLS.\n" +
-			"  other-computers  on or off. With off, only programs on this computer " +
-			"can connect." + otherComputersNote + "\n" +
+			"  networks         Which other computers can connect: none, all, or the " +
+			"ones on one network, such as 192.168.1.0/24." + networksNote + "\n" +
+			"  disk-reserve     The free space in megabytes below which the Core " +
+			"saves no data, or default.\n" +
+			"  driver           on or off. With off, the Core starts no built-in " +
+			"Driver.\n" +
+			"  verbose          on or off. With on, the log has more detail.\n" +
 			"  console-updates  on or off. With on, an administrator can update the " +
 			"Core from the Console, over an encrypted connection.\n\n" +
-			"A change of console-updates applies at once. Each other change restarts " +
-			"the Core. The command refuses a value that the Core cannot use. When the " +
-			"Core does not start with the new value, the command puts the old one " +
-			"back. While a stop with --hold is on, it changes only console-updates.",
+			"A change of console-updates applies at once. The other changes restart " +
+			"the Core, one time for all of them. The command changes nothing when the " +
+			"Core cannot use one of the values. When the Core does not start with the " +
+			"new values, the command puts the old ones back. While a stop with --hold " +
+			"is on, it changes only console-updates.",
 		Example: "synnax service set port 9091\n" +
-			"synnax service set other-computers on",
-		Args: cobra.ExactArgs(2),
+			"synnax service set encryption on networks 192.168.1.0/24",
+		Args: cobra.MinimumNArgs(2),
 		RunE: func(c *cobra.Command, args []string) error {
 			c.SilenceUsage = true
-			err := changeSetting(c.Context(), c.OutOrStdout(), args[0], args[1])
+			changes, err := setting.Parse(args)
 			if err != nil {
 				return err
 			}
-			c.Printf("%s has %s %s.\n", name, args[0], args[1])
+			if err = changeSettings(c.Context(), c.OutOrStdout(), changes); err != nil {
+				return err
+			}
+			c.Printf("%s has %s.\n", name, changes)
 			return nil
 		},
 	}

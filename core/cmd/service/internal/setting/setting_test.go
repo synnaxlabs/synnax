@@ -11,6 +11,7 @@ package setting_test
 
 import (
 	"context"
+	"encoding/json/v2"
 	"fmt"
 	"net"
 	"net/netip"
@@ -107,6 +108,38 @@ var _ = Describe("Parse", func() {
 		})).String()).To(Equal(
 			"port 9091, networks 192.168.1.0/24, disk-reserve 2000",
 		))
+	})
+})
+
+var _ = Describe("The contract with the management tool", func() {
+	It("Should hold only changes that the Core can parse", func() {
+		var contract struct {
+			MacOS struct {
+				Requests []string `json:"requests"`
+			} `json:"macos"`
+			Windows struct {
+				Commands []string `json:"commands"`
+			} `json:"windows"`
+		}
+		Expect(json.Unmarshal(
+			MustSucceed(os.ReadFile("../../../../testdata/manager/requests.json")),
+			&contract,
+		)).To(Succeed())
+		changes := func(lines []string, prefix string) (found []string) {
+			for _, line := range lines {
+				if words, ok := strings.CutPrefix(line, prefix); ok {
+					found = append(found, words)
+				}
+			}
+			return found
+		}
+		lines := changes(contract.MacOS.Requests, "set ")
+		Expect(lines).ToNot(BeEmpty())
+		Expect(changes(contract.Windows.Commands, "service set ")).To(Equal(lines))
+		for _, line := range lines {
+			parsed := MustSucceed(setting.Parse(strings.Fields(line)))
+			Expect(strings.ReplaceAll(parsed.String(), ",", "")).To(Equal(line))
+		}
 	})
 })
 
