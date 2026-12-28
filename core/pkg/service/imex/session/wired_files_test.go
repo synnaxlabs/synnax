@@ -771,28 +771,21 @@ var _ = Describe("Wired task files", func() {
 			ctx SpecContext,
 		) {
 			wire(ctx, b.speed, b.speed)
-			file := string(MustSucceed(json.Marshal(MustSucceed(b.ImEx.Export(
-				ctx, b.db, task.ResourceID(b.task(ctx).Key),
-			)))))
+			id := task.ResourceID(b.task(ctx).Key)
+			file := string(MustSucceed(json.Marshal(MustSucceed(
+				b.ImEx.Export(ctx, b.db, id),
+			))))
 			held := fmt.Sprintf(`"channel":%d,`, b.speed)
 			Expect(file).To(ContainSubstring(held))
 			var env imex.Envelope
 			Expect(json.Unmarshal(
 				[]byte(strings.Replace(file, held, "", 1)), &env,
 			)).To(Succeed())
-			var id resource.ID
-			b.write(ctx, func(tx gorp.Tx) (err error) {
-				id, err = b.ImEx.Import(ctx, tx, env, imex.ImportOptions{
-					Parent: project.ResourceID(b.proj), RenameIfTaken: true,
-				})
+			b.write(ctx, func(tx gorp.Tx) error {
+				_, err := b.ImEx.Import(ctx, tx, env, imex.ImportOptions{Record: &id})
 				return err
 			})
-			var t task.Task
-			Expect(b.Task.NewRetrieve().
-				Where(task.MatchKeys(MustSucceed(resource.ParseUUIDKey(id)))).
-				Entry(&t).
-				Exec(ctx, b.db)).To(Succeed())
-			Expect(t.Config["channels"]).To(HaveExactElements(
+			Expect(b.task(ctx).Config["channels"]).To(HaveExactElements(
 				HaveKeyWithValue("channel", BeNumerically("==", 0)),
 			))
 		})
