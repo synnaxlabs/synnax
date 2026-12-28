@@ -4138,8 +4138,8 @@ var _ = Describe("Text", func() {
 		})
 
 		Context("Input Values", func() {
-			DescribeTable("Should reject a number for a series input",
-				func(ctx SpecContext, source string) {
+			DescribeTable("Should reject a number for a series or string input",
+				func(ctx SpecContext, source, target string) {
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
 					_, diagnostics := text.Analyze(
 						ctx, parsedText, symbol.NewRoot(nil, stl.NewSymbols()),
@@ -4148,21 +4148,36 @@ var _ = Describe("Text", func() {
 					Expect(diagnostics.String()).To(SatisfyAll(
 						ContainSubstring("type mismatch"),
 						ContainSubstring("integer"),
-						ContainSubstring("series i64"),
+						ContainSubstring(target),
 					))
 				},
 				Entry("an argument", `
 				func count(s series i64) i64 { return len(s) }
 				func print() {}
-				count(s=5) -> print()`),
+				count(s=5) -> print()`, "series i64"),
 				Entry("a negated argument", `
 				func count(s series i64) i64 { return len(s) }
 				func print() {}
-				count(s=-5) -> print()`),
+				count(s=-5) -> print()`, "series i64"),
 				Entry("a default", `
 				func count(s series i64 = 5) i64 { return len(s) }
 				func print() {}
-				count() -> print()`),
+				count() -> print()`, "series i64"),
+				Entry("an argument of a stage", `
+				stage count(s series i64) {}
+				interval(1s) => count(5)`, "series i64"),
+				Entry("an argument of a sequence", `
+				sequence count(s series i64) {
+					stage first {}
+				}
+				interval(1s) => count(5)`, "series i64"),
+				Entry("a string argument", `
+				func count(s str) i64 { return len(s) }
+				func print() {}
+				count(s=5) -> print()`, "str"),
+				Entry("a string argument of a stage", `
+				stage count(s str) {}
+				interval(1s) => count(5)`, "str"),
 			)
 
 			It("Should extract named input values", func(ctx SpecContext) {
