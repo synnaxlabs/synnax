@@ -248,7 +248,7 @@ To see how full the disk of the Core is, read `disk`. The Core stops saving tele
 when `free` is down to `reserve`. A Core that keeps its data in memory has no `disk`.
 
 ```python
-disk = client.disk_usage([]).disk
+disk = client.disk_usage().disk
 if disk is not None:
     print(disk.free, disk.size)
 ```
@@ -276,7 +276,7 @@ To see how full the disk of the Core is, read `disk`. The Core stops saving tele
 when `free` is down to `reserve`. A Core that keeps its data in memory has no `disk`.
 
 ```typescript
-const { disk } = await client.diskUsage([]);
+const { disk } = await client.diskUsage();
 if (disk != null) console.log(disk.free.toString(), disk.size.toString());
 ```
 
@@ -294,6 +294,8 @@ In code, the answer has these fields:
   their times in each time range that you give.
 - `unread` lists the channels whose size can be too low, because the Core could not read
   all the records of their files.
+- `disk` holds the `size` of the disk, its `free` space, and the `reserve`: the free
+  space at which the Core stops saving.
 
 <Divider.Divider x />
 

@@ -837,7 +837,7 @@ class Client:
         """
         Returns the disk space that the data of channels uses.
         :param channels: channels to measure. By default, every channel that the user
-            can read.
+            can read. An empty list asks the Core nothing, so the answer holds no disk.
         :param time_ranges: time ranges to measure. By default, all time.
         :param project: The project to read each channel name in, as in delete.
         :returns: the usage of each channel, and the size in each time range.
