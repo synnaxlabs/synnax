@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"maps"
 	"path"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -981,6 +982,86 @@ var _ = Describe("Pause moves", func() {
 			Expect(cut).To(BeFalse())
 			Expect(w.Close(ctx)).To(Succeed())
 			Expect(all(ctx, d1)).To(HaveLen(1 + 64 + 1))
+		})
+
+		It(
+			"Should ask skip once for each key in a Write, and again in the next Commit "+
+				"and the next Write",
+			func(ctx SpecContext) {
+				w := open(ctx, cesium.WriterConfig{}, d1, d2)
+				declared := w.Clocks()[0]
+				step(ctx, w, d1, d2)
+				pause(ctx, w, 64, keys(d1), d2)
+				mustCommit(ctx, w)
+				var asked, held []cesium.ChannelKey
+				skip := func(k cesium.ChannelKey) bool {
+					asked = append(asked, k)
+					return slices.Contains(held, k)
+				}
+				fr, cut := writeSkip(ctx, w, skip, d1, d2)
+				Expect(cut).To(BeFalse())
+				Expect(clockOf(fr, d1)).To(Equal(firstLeased + 1))
+				Expect(asked).To(ConsistOf(declared, d1, d2))
+				asked, held = nil, keys(d1)
+				_, cut = MustSucceed2(w.Commit(ctx, skip))
+				Expect(cut).To(BeTrue())
+				Expect(asked).To(ContainElements(declared, d1, d2))
+				Expect(all(ctx, d1)).To(HaveLen(1 + 64))
+				Expect(all(ctx, d2)).To(HaveLen(1 + 64*2 + 1))
+				asked, held = nil, keys(d2)
+				fr, cut = writeSkip(ctx, w, skip, d1, d2)
+				Expect(cut).To(BeTrue())
+				Expect(fr.Get(d2).Series).To(BeEmpty())
+				Expect(asked).To(ConsistOf(declared, d1, d2))
+				held = nil
+				fr, cut = writeSkip(ctx, w, skip, d1, d2)
+				Expect(cut).To(BeFalse())
+				Expect(fr.Get(d2).Series).To(HaveLen(1))
+				mustCommit(ctx, w)
+				Expect(w.Close(ctx)).To(Succeed())
+				Expect(all(ctx, d1)).To(HaveLen(1 + 64 + 3))
+				Expect(all(ctx, d2)).To(HaveLen(1 + 64*2 + 2))
+			},
+		)
+
+		It("Should ask skip again at the commit of a Write that commits", func(
+			ctx SpecContext,
+		) {
+			w := open(ctx, cesium.WriterConfig{EnableAutoCommit: new(true)}, d1, d2)
+			declared := w.Clocks()[0]
+			var asked []cesium.ChannelKey
+			_, cut := writeSkip(ctx, w, func(k cesium.ChannelKey) bool {
+				asked = append(asked, k)
+				return false
+			}, d1, d2)
+			Expect(cut).To(BeFalse())
+			Expect(asked).To(ConsistOf(declared, d1, d2, declared, d1, d2))
+			Expect(w.Close(ctx)).To(Succeed())
+		})
+
+		It("Should not give each record of a commit room for every key", func(
+			ctx SpecContext,
+		) {
+			many := make([]cesium.ChannelKey, 1000)
+			for i := range many {
+				many[i] = GenerateChannelKey()
+				chTypes[many[i]] = telem.Int64T
+			}
+			w := open(ctx, cesium.WriterConfig{}, many...)
+			for _, key := range many {
+				step(ctx, w, key)
+			}
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			mustCommit(ctx, w)
+			runtime.ReadMemStats(&after)
+			// A slot takes 16 bytes, and each key is alone in its record.
+			room := uint64(len(many) * len(many) * 16)
+			Expect(after.TotalAlloc - before.TotalAlloc).
+				To(BeNumerically("<", room/2))
+			Expect(all(ctx, many[0])).To(Equal([]int64{10}))
+			Expect(all(ctx, many[len(many)-1])).To(HaveLen(1))
+			Expect(w.Close(ctx)).To(Succeed())
 		})
 
 		It("Should end the domain of the declared clock and of the clock of a move at "+
