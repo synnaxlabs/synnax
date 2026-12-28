@@ -2984,13 +2984,7 @@ func analyzeUnit(
 		return unit{ir: i}, aCtx.Diagnostics
 	}
 
-	// Only an automation has each scope, so only it can label them and bind a module's.
-	link(&i, units)
-	shell.bindUnits(&i.Root, units)
-	if !module {
-		checkActivationsBound(aCtx, shell.activations)
-		labelScopes(slices.Concat(i.Root.Strata...), shell)
-	}
+	linkUnits(aCtx, &i, units, module, shell)
 	if d := resolveAndStratify(aCtx, &i, deps, module); d != nil {
 		return unit{ir: i}, d
 	}
@@ -3012,6 +3006,24 @@ func analyzeUnit(
 		i.TimeGroups = timegroup.Analyze(ctx, i, shell.indirect)
 	}
 	return shell.unit(i), aCtx.Diagnostics
+}
+
+// linkUnits links units into i and binds their activations. Only an automation has each
+// scope, so only it can label them and bind a module's.
+func linkUnits(
+	ctx acontext.Context[parser.IProgramContext],
+	i *ir.IR,
+	units []*unit,
+	module bool,
+	shell *shellBuilder,
+) {
+	link(i, units)
+	shell.bindUnits(&i.Root, units)
+	if module {
+		return
+	}
+	checkActivationsBound(ctx, shell.activations)
+	labelScopes(slices.Concat(i.Root.Strata...), shell)
 }
 
 // lowerRoot lowers the top-level items of the program of ctx into the root scope of i,
