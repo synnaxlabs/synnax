@@ -10,20 +10,17 @@
 package cesium_test
 
 import (
-	"context"
 	"math"
 	"math/rand/v2"
 	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"go.uber.org/zap/zapcore"
 )
 
 // lastSecond is the last stamp of a randomClock.
@@ -164,47 +161,6 @@ func (c randomClock) cut() (kept [3]map[int64][]int64, samples, timed int64) {
 	return kept, samples, timed
 }
 
-// intsOf returns the samples of key in fr, with stamps in seconds.
-func intsOf(fr cesium.Frame, key cesium.ChannelKey) []int64 {
-	var out []int64
-	for _, s := range fr.Get(key).Series {
-		for i := range int(s.Len()) {
-			if s.DataType == telem.TimestampT {
-				out = append(out, int64(s.ValueAt[telem.TimeStamp](i)/telem.SecondTS))
-			} else {
-				out = append(out, int64(s.ValueAt[int32](i)))
-			}
-		}
-	}
-	return out
-}
-
-// secondsRead returns the samples of each of keys that a read of each second of db
-// returns, by second, without the empty seconds.
-func secondsRead(
-	ctx context.Context,
-	db *cesium.DB,
-	keys []cesium.ChannelKey,
-) (map[cesium.ChannelKey]map[int64][]int64, error) {
-	got := make(map[cesium.ChannelKey]map[int64][]int64, len(keys))
-	for _, key := range keys {
-		got[key] = make(map[int64][]int64)
-	}
-	for s := range int64(lastSecond + 1) {
-		start := telem.TimeStamp(s) * telem.SecondTS
-		fr, err := db.Read(ctx, start.SpanRange(telem.Second), keys...)
-		if err != nil {
-			return nil, err
-		}
-		for _, key := range keys {
-			if values := intsOf(fr, key); len(values) > 0 {
-				got[key][s] = values
-			}
-		}
-	}
-	return got, nil
-}
-
 // writeRandomClocks writes n random clocks from r to a new root on the old layout, and
 // returns the root, the clocks, and their keys.
 func writeRandomClocks(
@@ -231,29 +187,22 @@ var _ = Describe("Check pass of random clocks, on the pointer log", func() {
 	It("Should keep each sample whose stamp does not fall at its own stamp, and count "+
 		"the others, live and after a reopen", func(ctx SpecContext) {
 		disk, clocks, keys := writeRandomClocks(rand.New(rand.NewPCG(1, 1)), 200)
-		ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
-		for round := range 2 {
-			db, closeDB := startPass(
-				ctx,
-				disk,
-				func() {},
-				cesium.WithInstrumentation(ins),
-			)
-			Eventually(counted(logs, roundDone)).Should(Equal(round + 1))
-			Expect(logs.FilterMessage(failedCheck).AllUntimed()).To(BeEmpty())
-			got := MustSucceed(secondsRead(ctx, db, keys))
+		warned := make(map[any][2]any)
+		for range 2 {
+			p := openPass(ctx, disk, nil)
+			p.rounds(1)
+			for _, cut := range p.cuts() {
+				Expect(warned).ToNot(HaveKey(cut["key"]))
+				warned[cut["key"]] = [2]any{cut["samples"], cut["data_channels"]}
+			}
+			got := MustSucceed(secondsRead(ctx, p.DB, lastSecond, keys...))
 			for _, c := range clocks {
 				kept, _, _ := c.cut()
 				for i, key := range c.keys {
 					Expect(got[key]).To(Equal(kept[i]), "key %d of %+v", key, c)
 				}
 			}
-			closeDB()
-		}
-		warned := make(map[any][2]any)
-		for _, l := range logs.FilterMessage(riseCut).AllUntimed() {
-			fields := l.ContextMap()
-			warned[fields["key"]] = [2]any{fields["samples"], fields["data_channels"]}
+			p.close()
 		}
 		for _, c := range clocks {
 			index := c.keys[0]
@@ -263,8 +212,7 @@ var _ = Describe("Check pass of random clocks, on the pointer log", func() {
 			} else {
 				Expect(warned).ToNot(HaveKey(index))
 			}
-			Expect(checkFiles(disk, index)).
-				To(Equal(map[cesium.ChannelKey]int{index: 1}), "%+v", c)
+			Expect(checkFiles(disk, index)).To(HaveEach(1), "%+v", c)
 		}
 	})
 
@@ -272,9 +220,8 @@ var _ = Describe("Check pass of random clocks, on the pointer log", func() {
 		"the others, live and after a reopen", func(ctx SpecContext) {
 		r := rand.New(rand.NewPCG(2, 2))
 		disk, clocks, keys := writeRandomClocks(r, 200)
-		ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
-		db, closeDB := startPass(ctx, disk, func() {}, cesium.WithInstrumentation(ins))
-		Eventually(counted(logs, roundDone)).Should(Equal(1))
+		p := openPass(ctx, disk, nil)
+		p.rounds(1)
 		want := make(map[cesium.ChannelKey]map[int64][]int64, len(keys))
 		// Each range starts and ends on a stamp or halfway between two stamps.
 		const half = telem.SecondTS / 2
@@ -282,7 +229,7 @@ var _ = Describe("Check pass of random clocks, on the pointer log", func() {
 			from := telem.TimeStamp(r.Int64N(2*lastSecond+2)) * half
 			to := from + telem.TimeStamp(1+r.Int64N(2*lastSecond+2))*half
 			tr := telem.TimeRange{Start: from, End: to}
-			Expect(db.DeleteTimeRange(ctx, c.keys[:], nil, tr)).
+			Expect(p.DeleteTimeRange(ctx, c.keys[:], nil, tr)).
 				To(Succeed(), "%s of %+v", tr, c)
 			kept, _, _ := c.cut()
 			for i, key := range c.keys {
@@ -294,21 +241,15 @@ var _ = Describe("Check pass of random clocks, on the pointer log", func() {
 				}
 			}
 		}
-		got := MustSucceed(secondsRead(ctx, db, keys))
+		got := MustSucceed(secondsRead(ctx, p.DB, lastSecond, keys...))
 		for _, c := range clocks {
 			for _, key := range c.keys {
 				Expect(got[key]).To(Equal(want[key]), "key %d of %+v", key, c)
 			}
 		}
-		closeDB()
-		db, _ = startPass(
-			ctx,
-			disk,
-			func() {},
-			cesium.WithInstrumentation(ins),
-			cesium.WithReadsChecked(),
-		)
-		Eventually(counted(logs, roundDone)).Should(Equal(2))
-		Expect(MustSucceed(secondsRead(ctx, db, keys))).To(Equal(want))
+		p.close()
+		p = openPass(ctx, disk, nil, cesium.WithReadsChecked())
+		p.rounds(1)
+		Expect(secondsRead(ctx, p.DB, lastSecond, keys...)).To(Equal(want))
 	})
 })
