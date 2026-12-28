@@ -31,6 +31,16 @@
 - Settings opened on the project splash puts its "Projects" back button at the top of
   its section list, above the collapse button, never in the islands.
 
+## Tab widths
+
+- Panel tabs and component tabs share one rule, the `fixed` sizing of `Tabs.Selector`.
+  Each tab is 150 px wide, whatever its name, and a few tabs leave the strip partly
+  empty.
+- The tabs of a full strip shrink together. The selected tab stops at 120 px and the
+  others at 66 px, then the strip scrolls.
+- Rejected: component tabs that fit their names. A long name in the selected tab pushed
+  the other tabs out of view.
+
 ## Window controls
 
 - On Windows, the Console draws its own minimize, maximize, and close buttons with the

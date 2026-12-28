@@ -42,7 +42,6 @@
     --pluto-tabs-tab-width: 25rem;
     --pluto-tabs-tab-min-width: 11rem;
     --pluto-tabs-selected-min-width: var(--pluto-tabs-tab-min-width);
-    --pluto-tabs-name-max-width: none;
 
     &::-webkit-scrollbar {
         display: none;
@@ -155,6 +154,11 @@
     max-width: fit-content;
     overflow: hidden;
     min-width: var(--pluto-tabs-tab-min-width);
+}
+
+/* Fixed tabs rest at one width, so a wider selected floor never pads a short label. */
+.lyra-tabs__selector--sizing-fixed {
+    --pluto-tabs-selected-min-width: 20rem;
 }
 
 .lyra-tabs__selector--sizing-fixed .lyra-tabs__tab {
@@ -284,7 +288,6 @@
         .lyra-text {
             margin: 0 2rem;
             padding: 0 0.25rem;
-            max-width: var(--pluto-tabs-name-max-width);
         }
 
         /* The parts of a name sit close. Only the last one keeps the margin. */
@@ -406,11 +409,6 @@
             box-shadow: inset 0 0 0 var(--pluto-border-width) var(--pluto-gray-l6);
         }
     }
-}
-
-/* Pills rest at a fixed width, so a wider selected floor never pads a short label. */
-.lyra-tabs__selector--pill {
-    --pluto-tabs-selected-min-width: 20rem;
 }
 
 :is(.lyra-tabs__selector--pill, .lyra-tabs__selector--chip) .lyra-tabs__tab {

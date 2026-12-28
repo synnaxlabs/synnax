@@ -127,16 +127,6 @@
     --pluto-tabs-tab-height: round(4.3333rem, 1px);
     --pluto-tabs-tab-align: flex-end;
     --pluto-tabs-selected-text-color: var(--pluto-gray-l10);
-
-    /* Unselected tabs shrink-wrap their content and compress to a sliver before
-       the strip scrolls; the selected tab holds its full content and never pads
-       past it. */
-    --pluto-tabs-selected-min-width: min-content;
-    --pluto-tabs-tab-min-width: 11rem;
-
-    /* The selected tab never shrinks, so an uncapped name pushes its neighbors out of
-       the strip. */
-    --pluto-tabs-name-max-width: 40rem;
 }
 
 .pluto-panel-mosaic__overlaid-leaf > .lyra-tabs__selector--default.lyra--direction-x {
