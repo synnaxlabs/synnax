@@ -354,6 +354,12 @@ func after(order []ref, t telem.TimeStamp) int {
 	return i
 }
 
+// MayHold reports whether part, the identity of a part, can hold a live record of the
+// key of c. It is false for a nil c.
+func (c *Channel) MayHold(part uint64) bool {
+	return c != nil && c.Oldest != 0 && c.Oldest <= part && part <= c.Newest
+}
+
 // pointer returns the segment and the pointer at position i of the order of c.
 func (c *Channel) pointer(i int) (*Segment, Pointer) {
 	r := c.order[i]

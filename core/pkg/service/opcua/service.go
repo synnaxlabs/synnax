@@ -15,6 +15,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
@@ -25,11 +26,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/versions/legacy"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v3"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	xconfig "github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
@@ -70,6 +73,13 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
+	// Scale stores the scales that read channels use.
+	//
+	// [REQUIRED]
+	Scale *scale.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -84,6 +94,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.Legacy = override.Nil(c.Legacy, other.Legacy)
 	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.Scale = override.Nil(c.Scale, other.Scale)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -96,6 +107,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("secret", c.Secret)
 	v.NotNil("certificate", c.Certificate)
 	v.NotNil("channel", c.Channel)
+	v.NotNil("scale", c.Scale)
 	return v.Error()
 }
 
@@ -134,7 +146,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if s.Servers, err = server.OpenService(ctx, server.ServiceConfig{
 		DB:              cfg.DB,
 		Status:          cfg.Status,
-		Secret:          cfg.Secret,
 		Certificate:     cfg.Certificate,
 		Signals:         cfg.Signals,
 		Instrumentation: cfg.Instrumentation,
@@ -220,7 +231,16 @@ func readServiceConfig(
 		SetEntryKey:   (*ReadConfig).SetKey,
 		PatchEntry:    (*ReadConfig).Patch,
 		HashEntry:     (*ReadConfig).HashContent,
-		UpgradeEntry:  fitRead,
+		HashReferences: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			c *ReadConfig,
+			h *content.Hash,
+		) error {
+			return cfg.Scale.Hash(ctx, snap, h, scalesOf(c)...)
+		},
+		HashedTables: scale.HashedTables(),
+		UpgradeEntry: fitRead,
 		MigrateEntry: func(
 			ctx context.Context,
 			tx gorp.Tx,
@@ -271,6 +291,16 @@ func validateReadConfig(c *ReadConfig) error {
 		v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
 	}
 	return v.Error()
+}
+
+// scalesOf returns the scale of each enabled channel of c that uses one.
+func scalesOf(c *ReadConfig) []scale.Key {
+	return lo.FilterMap(c.Channels, func(ch ReadChannel, _ int) (scale.Key, bool) {
+		if ch.Disabled || ch.Scale == nil {
+			return scale.Key{}, false
+		}
+		return *ch.Scale, true
+	})
 }
 
 func readRates(c *ReadConfig) []*telem.Rate {

@@ -30,24 +30,22 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	"github.com/synnaxlabs/synnax/pkg/service/calculation"
-	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
+	framertestutil "github.com/synnaxlabs/synnax/pkg/service/framer/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	kcluster "github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -142,16 +140,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: layer})
 	clocks.Bind(node.Channel)
 	db = node.DB
-	MustOpen(label.OpenService(ctx, label.ServiceConfig{
-		DB: db,
-	}))
-	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        db,
-		NameRules: channeltestutil.NameRules(),
-	}))
-	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
-		DB: db,
-	}))
+	svcs := framertestutil.OpenServices(ctx, node)
+	groupSvc = svcs.Group
+	statusSvc = svcs.Status
+	channelSvc = svcs.Channel
 	roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{
 		DB: db,
 	}))
@@ -167,33 +159,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:     db,
 		Status: statusSvc,
 	}))
-	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
-		Framer:  node.Framer,
-		DB:      db,
-		HostKey: node.Identity.HostKey,
-		Status:  statusSvc,
-		Group:   groupSvc,
-	}))
-	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-		DB:      db,
-		Channel: channelSvc,
-	}))
-	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
-		DB:          db,
-		Calculation: calcSvc,
-		Channel:     channelSvc,
-		Status:      statusSvc,
-		Group:       groupSvc,
-	}))
-	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
-		DB:           db,
-		Framer:       node.Framer,
-		Channel:      channelSvc,
-		Calculation:  calcSvc,
-		ChannelGraph: channelGraph,
-	}))
+	framerSvc = svcs.OpenFramer(ctx, node)
 	enumerationSvc = MustOpen(enumeration.OpenService(
 		ctx,
 		enumeration.ServiceConfig{DB: db},
@@ -202,6 +168,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:          db,
 		ImEx:        imex.NewService(),
 		Enumeration: enumerationSvc,
+		Scale:       MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 	}))
 	secretSvc = secrettestutil.OpenService(
 		ctx,
@@ -554,12 +521,22 @@ func consume(ctx context.Context, topic string, n int) []*kgo.Record {
 	return recs
 }
 
-// openStreamer streams keys until the spec ends. It returns the responses, and a
-// function that closes the requests.
+// openStreamer streams keys until the spec ends.
 func openStreamer(
 	ctx context.Context,
 	keys ...channel.Key,
-) (<-chan framer.StreamerResponse, func()) {
+) <-chan framer.StreamerResponse {
+	GinkgoHelper()
+	requests, responses := attachStreamer(ctx, keys...)
+	DeferCleanup(requests.Close)
+	return responses
+}
+
+// attachStreamer streams keys until the caller closes the requests.
+func attachStreamer(
+	ctx context.Context,
+	keys ...channel.Key,
+) (confluence.Inlet[framer.StreamerRequest], <-chan framer.StreamerResponse) {
 	GinkgoHelper()
 	streamer := MustSucceed(framerSvc.NewStreamer(ctx, framer.StreamerConfig{
 		Keys:        keys,
@@ -570,12 +547,11 @@ func openStreamer(
 	streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 	// A streamer left open blocks the relay's close at suite teardown.
 	DeferCleanup(func() {
-		requests.Close()
 		cancel()
 		Expect(sCtx.Wait()).To(Or(Succeed(), MatchError(context.Canceled)))
 	})
 	Eventually(responses.Outlet()).Should(Receive())
-	return responses.Outlet(), requests.Close
+	return requests, responses.Outlet()
 }
 
 // stored returns every sample persisted in key.

@@ -686,6 +686,26 @@ describe("Channel.Overview", () => {
   });
 
   describe("folder", () => {
+    it("should name the project of a channel in no folder", async () => {
+      const { project, setTabResource } = await renderOverview(
+        (await createChannel()).key,
+      );
+      const ch = await client.channels.create({
+        name: uniqueName("held"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        project,
+      });
+      await setTabResource(channel.resourceID(ch.key));
+      const { name } = await client.projects.retrieve(project);
+      expect(await screen.findByText(name)).toBeVisible();
+    });
+
+    it("should say that a channel in no folder and no project is global", async () => {
+      await renderOverview((await createChannel()).key);
+      expect(await screen.findByText("Global")).toBeVisible();
+    });
+
     it("should move the channel to the folder that the user picks", async () => {
       const folder = await client.groups.create({
         name: `folder_${uniqueToken()}`,
@@ -780,7 +800,7 @@ describe("Channel.Overview", () => {
     const ch = await createChannel();
     await renderOverview(ch.key);
     fireEvent.click(await screen.findByRole("button", { name: "More" }));
-    await screen.findByText("Copy as JSON");
+    await screen.findByText("Copy");
     expect(screen.queryByText("Open")).toBeNull();
   });
 

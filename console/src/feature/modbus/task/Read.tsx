@@ -15,7 +15,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { List } from "@synnaxlabs/lyra/list";
 import { DataType, deep, id, primitive } from "@synnaxlabs/x";
-import type { FC } from "react";
+import { type FC, useState } from "react";
 
 import { Server } from "@/feature/modbus/server";
 import { AddressField } from "@/feature/modbus/task/AddressField";
@@ -46,6 +46,7 @@ import {
   type ReadSchemas,
   UNSUPPORTED_DATA_TYPES,
 } from "@/feature/modbus/task/types";
+import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<ReadSchemas>>();
@@ -69,6 +70,7 @@ const COLUMNS: List.Column[] = [
     width: "var(--console-modbus-byte-order-width, 27rem)",
     field: true,
   },
+  { name: "Scale", width: "22rem", field: true },
 ];
 
 const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
@@ -77,18 +79,22 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
   const dev = Server.useFromConfig();
   const overlapping = useOverlaps(path.config.channels, itemKey);
   const planned = Task.usePlannedName(ch.key);
-  return (
+  const [scaling, setScaling] = useState(false);
+  const scalable = isVariableDensityReadChannel(ch)
+    ? deep.variant(entry, "type", ch.type)
+    : undefined;
+  const defaultName =
+    planned ??
+    (dev == null
+      ? undefined
+      : readChannelName(channel.escapeInvalidName(dev.name), ch));
+  const item = (
     <Task.Views.ListChannelItem
       {...rest}
       itemKey={itemKey}
       path={entry}
       channel={ch.channel}
-      defaultName={
-        planned ??
-        (dev == null
-          ? undefined
-          : readChannelName(channel.escapeInvalidName(dev.name), ch))
-      }
+      defaultName={defaultName}
     >
       <List.Cell>
         <RegisterField path={entry} schemas={READ_CHANNEL_SCHEMAS} />
@@ -117,13 +123,37 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
           />
         )}
       </List.Cell>
+      <List.Cell>
+        {scalable != null && (
+          <Scale.Toggle
+            path={scalable.scale}
+            open={scaling}
+            onOpenChange={setScaling}
+          />
+        )}
+      </List.Cell>
     </Task.Views.ListChannelItem>
+  );
+  return (
+    <>
+      {item}
+      {scaling && scalable != null && (
+        <Scale.Drawer
+          path={scalable.scale}
+          rawPath={scalable.raw}
+          channel={ch.channel}
+          defaultName={
+            planned ?? (primitive.isNonZero(ch.name) ? ch.name : (defaultName ?? ""))
+          }
+          channels={path.config.channels}
+        />
+      )}
+    </>
   );
 };
 
 const createMapChannel = (type: ReadChannel["type"], address: number): ReadChannel => ({
   ...READ_CHANNEL_SCHEMAS[type].parse({ type, address }),
-  ...Task.READ_CHANNEL_OVERRIDE,
   key: id.create(),
 });
 
@@ -145,11 +175,18 @@ interface ReadPlan {
   creates: Map<string, string>;
 }
 
+/** @returns the data type and the scale of the value that a channel reads. */
+const inputOf = (c: ReadChannel) => ({
+  dataType: readDataType(c) ?? DataType.UINT8.toString(),
+  scale: isVariableDensityReadChannel(c) ? c.scale : undefined,
+});
+
 // The Driver skips a disabled channel, so it keeps its channel and binds no read. Its
 // binding would replace the one of an enabled channel that reads the same value. A read
 // keeps its own channel when the server binds it to the value, else it takes the first
 // stored channel bound to the value. When a disabled channel holds that one, the read
-// takes back its own channel, if it stores the data type of the read.
+// takes back its own channel, if it stores the data type of the read, or any number for
+// a scaled read.
 const planReads = (
   planner: Task.Planner,
   server: modbus.server.Server,
@@ -176,9 +213,11 @@ const planReads = (
   const keeps = (c: ReadChannel): channel.Channel | null => {
     if (!held(c, keys.get(c.key) ?? 0)) return bound.get(c.key) ?? null;
     const mine = own.get(c.key) ?? null;
-    const dataType = readDataType(c) ?? DataType.UINT8.toString();
-    if (mine == null || held(c, mine.key)) return null;
-    return !mine.virtual && mine.dataType.toString() === dataType ? mine : null;
+    if (mine == null || mine.virtual || held(c, mine.key)) return null;
+    const { dataType, scale } = inputOf(c);
+    const type = mine.dataType.toString();
+    const fits = scale == null ? type === dataType : Scale.holdsScaled(type);
+    return fits ? mine : null;
   };
   for (const c of enabled) {
     const ch = keeps(c);
@@ -246,7 +285,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     const channels = await create(
       toCreate.map((c) => ({
         name: plan.creates.get(c.key) ?? "",
-        dataType: readDataType(c) ?? DataType.UINT8.toString(),
+        dataType: Scale.newChannelDataType(inputOf(c)),
       })),
     );
     channels.forEach((ch, i) => bound.set(toCreate[i].key, ch.key));
@@ -260,6 +299,9 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   return [config, server.rack];
 };
 
+const useRedeployTooltip = () =>
+  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(path.config.channels)));
+
 export const Read = Task.wrapForm({
   Properties,
   Form,
@@ -267,5 +309,6 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "modbus_read",
   onConfigure,
-  useRedeployTooltip: Task.useDeviceRedeployTooltip,
+  inputs: ({ channels }) => Task.readInputs(channels),
+  useRedeployTooltip,
 });

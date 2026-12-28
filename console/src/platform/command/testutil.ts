@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { resource, Synnax as Client } from "@synnaxlabs/client";
+import type { resource, Synnax } from "@synnaxlabs/client";
 import { Access } from "@synnaxlabs/pluto";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { waitFor } from "@testing-library/react";
@@ -40,7 +40,7 @@ const findGate = (commands: Command.Command[], name: string): (() => boolean) =>
 export const expectOffered = async (
   commands: Command.Command[],
   name: string,
-  client: Client,
+  client: Synnax,
 ): Promise<void> => {
   const { result } = await renderHookWithConsole(findGate(commands, name), { client });
   await waitFor(() => expect(result.current).toBe(true));
@@ -53,7 +53,7 @@ export const expectOffered = async (
 export const expectWithheld = async (
   commands: Command.Command[],
   name: string,
-  client: Client,
+  client: Synnax,
   resource: resource.ID,
 ): Promise<void> => {
   const useVisible = findGate(commands, name);

@@ -1049,10 +1049,20 @@
   snap is off. A control stays shown while its menu is open.
 - The canvas menu of the empty canvas has Zoom to fit, and Zoom to 100% in edit mode.
 - A drag on a line slides the part under the pointer and selects the line on release. A
-  click only selects. ⌥-drag on a line draws a branch, as ⌥-drag on a symbol pulls a
-  copy.
+  click selects the line and moves nothing. ⌥-drag on a line draws a branch, as ⌥-drag
+  on a symbol pulls a copy.
+- A click on a part or a corner of a line picks it, and its handle fills. The arrow keys
+  then move it in the steps that move a symbol: a part sideways, a corner in each
+  direction. A dragged part stays picked. A part that lines up with the part beside it
+  joins it, and the opposite key takes them apart. A part stops a stub from a connection
+  point. With no part picked, or with more than one item selected, the keys do not move
+  a line.
 - The press zone of a line is 18 screen px wide, the size of the tee grip, so near a
   junction the grip takes the press.
+- A click on a connection point selects its symbol. A drag on it draws a line, or moves
+  the end of the line it holds. Its press zone keeps its size on screen outside the
+  symbol and reaches 3 px of the drawing into it, so a small symbol stays easy to click
+  and move.
 - A loose tee shows open pipe arms. Drag it by its body. The first two pipes replace the
   arms they join. The third pipe hides any unused arm on a block tee.
 - A loose cross shows four open arms. Once a pipe joins it, the cross shows only

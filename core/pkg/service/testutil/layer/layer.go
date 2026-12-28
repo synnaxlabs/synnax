@@ -50,6 +50,8 @@ func Open(
 		License: license.ServiceConfig{
 			Key:     signer.Sign(svctestutil.NewLicense()),
 			Anchors: signer.Anchors,
+			// The hashes of the real addresses are slow to make on purpose.
+			Fingerprint: license.Fingerprint{"a1", "2:b2"},
 		},
 		// A fixed key lets a test reopen a layer on the same node.
 		SecretsKey:         secret.EncryptionKey{1},

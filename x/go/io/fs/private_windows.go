@@ -200,7 +200,7 @@ func RestrictDir(path string) (Restriction, error) {
 		return Restriction{}, err
 	}
 	if created || unfinished {
-		if err = os.Remove(marker); err != nil {
+		if err = RemoveFile(marker); err != nil {
 			return Restriction{}, err
 		}
 	}

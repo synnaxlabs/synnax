@@ -43,11 +43,6 @@ func writeBinary(path string, r io.Reader) error {
 	return os.Chmod(path, binaryMode)
 }
 
-// removeBinary removes the binary at path, if there is one.
-func removeBinary(path string) error {
-	return errors.Skip(os.Remove(path), os.ErrNotExist)
-}
-
 const (
 	renameAttempts = 50
 	renameInterval = 100 * time.Millisecond

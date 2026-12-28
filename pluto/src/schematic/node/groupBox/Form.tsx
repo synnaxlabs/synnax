@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { Form as Base } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -19,16 +19,16 @@ const path = deep.path<schematic.GroupBoxNodeConfig>();
 
 /** GroupBoxForm edits the name of a group, and the wall of a container. */
 export const GroupBoxForm = (): ReactElement => {
-  const { set } = Base.useContext();
-  const wall = Base.useFieldValue(path.wall, { optional: true });
+  const { set } = Form.useContext();
+  const wall = Form.useFieldValue(path.wall, { optional: true });
   return (
-    <Base.Sections x>
-      <Base.Section title={wall == null ? "Group" : "Container"}>
+    <Form.Sections x>
+      <Form.Section title={wall == null ? "Group" : "Container"}>
         <Label.NameField />
         {wall != null && (
           <WallFields value={wall} onChange={(next) => set(path.wall, next)} />
         )}
-      </Base.Section>
-    </Base.Sections>
+      </Form.Section>
+    </Form.Sections>
   );
 };

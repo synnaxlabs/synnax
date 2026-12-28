@@ -517,6 +517,11 @@ class Task final : public task::Task {
             return x::errors::NIL;
         }
 
+        x::telem::Frame reuse(x::telem::Frame used) override {
+            if (used.series != nullptr) this->task.runtime->reuse(std::move(used));
+            return {};
+        }
+
         void writer_opened() override {
             {
                 std::lock_guard lock(this->task.state_mu);

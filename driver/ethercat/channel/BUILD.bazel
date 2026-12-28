@@ -18,7 +18,7 @@ cc_library(
     deps = [
         "//client/cpp/channel",
         "//client/cpp/ethercat",
-        "//client/cpp/task",
+        "//client/cpp/scale",
         "//driver/ethercat/pdo",
         "//driver/ethercat/slave",
         "//driver/ethercat/telem",

@@ -76,15 +76,18 @@ func newBlocked(source control.Reference, deps runtime.Dependencies) *blocked {
 }
 
 // openBlocked returns the tracker of the channels that deps writes, for a writer that
-// opens on keys at authorities. It adds the closer of its control subscription to
-// closers. Call it before the writer opens, so the transfers of the open reach the
-// tracker.
+// opens on keys at authorities, or nil when keys is empty. It adds the closer of its
+// control subscription to closers. Call it before the writer opens, so the transfers of
+// the open reach the tracker.
 func (t *impl) openBlocked(
 	deps runtime.Dependencies,
 	keys channel.Keys,
 	authorities []control.Authority,
 	closers *xio.MultiCloser,
 ) *blocked {
+	if len(keys) == 0 {
+		return nil
+	}
 	b := newBlocked(*framer.SubjectReference(t.task.ResourceID()), deps)
 	b.setAuthorities(keys, authorities)
 	*closers = append(

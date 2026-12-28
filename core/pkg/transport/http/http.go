@@ -30,12 +30,15 @@ import (
 	canbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/api/certificate"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
+	"github.com/synnaxlabs/synnax/pkg/api/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
 	"github.com/synnaxlabs/synnax/pkg/api/connectivity"
 	"github.com/synnaxlabs/synnax/pkg/api/control"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
 	ethercatmaster "github.com/synnaxlabs/synnax/pkg/api/ethercat/master"
 	ethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
+	"github.com/synnaxlabs/synnax/pkg/api/git/remote"
+	"github.com/synnaxlabs/synnax/pkg/api/git/unit"
 	"github.com/synnaxlabs/synnax/pkg/api/group"
 	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
@@ -61,6 +64,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/ranger/kv"
 	apiresource "github.com/synnaxlabs/synnax/pkg/api/resource"
 	rtspcamera "github.com/synnaxlabs/synnax/pkg/api/rtsp/camera"
+	"github.com/synnaxlabs/synnax/pkg/api/scale"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/api/secret"
@@ -75,6 +79,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
+	svccleanup "github.com/synnaxlabs/synnax/pkg/service/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
 	"github.com/synnaxlabs/x/encoding/zip"
 )
@@ -408,6 +413,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1"+api.PathRangeDispatch,
 		),
+		RangeAttachConfiguration: unary[
+			ranger.AttachConfigurationRequest,
+			ranger.AttachConfigurationResponse,
+		](router, "/api/v1/range/attach-configuration"),
 
 		// KV
 		KVCreate: unary[kv.CreateRequest, kv.CreateResponse](
@@ -660,6 +669,32 @@ func Bind(layer *api.Layer, router *http.Router) {
 			"/api/v1/color/retrieve-builtins",
 		),
 
+		// CLEANUP RULE
+		CleanupRuleCreate: unary[cleanup.CreateRequest, cleanup.CreateResponse](
+			router,
+			"/api/v1/cleanup/rule/create",
+		),
+		CleanupRuleRetrieve: unary[cleanup.RetrieveRequest, cleanup.RetrieveResponse](
+			router,
+			"/api/v1/cleanup/rule/retrieve",
+		),
+		CleanupRuleDelete: unary[cleanup.DeleteRequest, struct{}](
+			router,
+			"/api/v1/cleanup/rule/delete",
+		),
+		CleanupRuleDispatch: unary[cleanup.DispatchRequest, struct{}](
+			router,
+			"/api/v1"+api.PathCleanupRuleDispatch,
+		),
+		CleanupRulePreview: unary[cleanup.PreviewRequest, svccleanup.Preview](
+			router,
+			"/api/v1/cleanup/rule/preview",
+		),
+		CleanupRuleApplied: unary[cleanup.AppliedRequest, cleanup.AppliedResponse](
+			router,
+			"/api/v1/cleanup/rule/applied",
+		),
+
 		// CALCULATION
 		CalculationCreate: unary[
 			calculation.CreateRequest,
@@ -703,6 +738,24 @@ func Bind(layer *api.Layer, router *http.Router) {
 			struct{},
 			enumeration.RetrieveBuiltinsResponse,
 		](router, "/api/v1/enumeration/retrieve-builtins"),
+
+		// SCALE
+		ScaleCreate: unary[scale.CreateRequest, scale.CreateResponse](
+			router,
+			"/api/v1"+api.PathScaleCreate,
+		),
+		ScaleRetrieve: unary[scale.RetrieveRequest, scale.RetrieveResponse](
+			router,
+			"/api/v1/scale/retrieve",
+		),
+		ScaleDelete: unary[scale.DeleteRequest, struct{}](
+			router,
+			"/api/v1"+api.PathScaleDelete,
+		),
+		ScaleDispatch: unary[scale.DispatchRequest, scale.DispatchResponse](
+			router,
+			"/api/v1"+api.PathScaleDispatch,
+		),
 
 		// RACK
 		RackCreate: unary[rack.CreateRequest, rack.CreateResponse](
@@ -934,6 +987,34 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/ethercat/slave/delete",
 		),
+		// GIT REMOTE
+		GitRemoteCreate: unary[
+			remote.CreateRequest,
+			remote.CreateResponse,
+		](router, "/api/v1/git/remote/create"),
+		GitRemoteRetrieve: unary[
+			remote.RetrieveRequest,
+			remote.RetrieveResponse,
+		](router, "/api/v1/git/remote/retrieve"),
+		GitRemoteDispatch: unary[remote.DispatchRequest, struct{}](
+			router,
+			"/api/v1/git/remote/dispatch",
+		),
+		GitRemoteDelete: unary[remote.DeleteRequest, struct{}](
+			router,
+			"/api/v1/git/remote/delete",
+		),
+
+		// GIT UNIT
+		GitUnitRetrieve: unary[unit.RetrieveRequest, unit.RetrieveResponse](
+			router,
+			"/api/v1/git/unit/retrieve",
+		),
+		GitPush: unary[unit.PushRequest, unit.PushResponse](
+			router,
+			"/api/v1/git/push",
+		),
+
 		// SIFT ENVIRONMENT
 		SiftEnvironmentCreate: unary[
 			environment.CreateRequest,

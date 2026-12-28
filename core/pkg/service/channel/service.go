@@ -149,7 +149,6 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // channels.
 type Service struct {
 	cfg    ServiceConfig
-	db     *gorp.DB
 	closer io.MultiCloser
 	drops  *drops
 	// guard orders Run against Close.
@@ -165,9 +164,7 @@ type Service struct {
 	// before its commit and takes it out again when the commit fails. Each change
 	// replaces the set under mu, so a read takes no lock.
 	builtins atomic.Pointer[builtinSet]
-	// builtinFilters holds the filters of MatchBuiltin.
-	builtinFilters builtinFilters
-	filters        queryFilters
+	filters  queryFilters
 	// tombstones holds the paths of deleted channels that a display still holds.
 	tombstones *tombstones
 	// healing is true once Heal runs, so each create heals at once.
@@ -251,7 +248,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	cfg.Framer.SetChannelResolver(distributionResolver{svc: s})
-	cfg.Framer.SetClocks(clocks{db: s.db})
+	cfg.Framer.SetClocks(clocks{db: cfg.DB})
 	return s, nil
 }
 
@@ -259,12 +256,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 func newService(cfg ServiceConfig) *Service {
 	s := &Service{
 		cfg:     cfg,
-		db:      cfg.DB,
 		indexes: newIndexes(),
 		state:   actions.NewState[Key, Action](cfg.DB),
 	}
 	s.builtins.Store(&builtinSet{})
-	s.builtinFilters = newBuiltinFilters(&s.builtins)
+	s.filters.builtin = newBuiltinFilters(&s.builtins)
 	s.filters.calculated = newCalculatedFilters(cfg.Outputs)
 	return s
 }
@@ -320,7 +316,6 @@ func (s *Service) NewRetrieve() Retrieve {
 		gorp:    s.table.NewRetrieve(),
 		indexes: s.indexes,
 		paths:   &pathAccess{},
-		builtin: &s.builtinFilters,
 		filters: &s.filters,
 		groups:  s.cfg.Group,
 		host:    s.cfg.HostKey,
@@ -381,7 +376,7 @@ func (r distributionResolver) Resolve(
 		Where(MatchKeys(keys...)).
 		SkipMissingKeys().
 		Entries(&channels).
-		Exec(ctx, r.svc.db); err != nil {
+		Exec(ctx, r.svc.cfg.DB); err != nil {
 		return nil, err
 	}
 	records := make(map[Key]channel.Channel, len(channels))

@@ -14,6 +14,7 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { etherCATSlave } from "@/ethercat/slave";
+import { scale } from "@/scale";
 import { task } from "@/task";
 const baseReadChannelZSchema = z.object({
   /** key uniquely identifies the channel within the task. */
@@ -96,10 +97,12 @@ const entryReadChannelZSchema = baseReadChannelZ.extend({
    */
   calibrated: z.boolean().default(false),
   /**
-   * scale is the scale applied to raw samples after acquisition. A scaled channel
-   * writes to a float Synnax channel.
+   * scale is the key of the scale that turns the reading into the value of the channel,
+   * if any.
    */
-  scale: task.scaleZ.prefault({ type: "none" }),
+  scale: zod.nullToUndefined(scale.keyZ),
+  /** raw says where the task saves the readings, if it does. */
+  raw: zod.nullToUndefined(scale.rawReadingsZ),
 });
 type EntryReadChannelZSchema = typeof entryReadChannelZSchema;
 export interface EntryReadChannelZ extends EntryReadChannelZSchema {}

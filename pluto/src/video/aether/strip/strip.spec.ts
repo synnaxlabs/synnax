@@ -19,8 +19,8 @@ const WIDTH = 600;
 const REGION = box.construct({ x: 50, y: 400 }, { width: WIDTH, height: 30 });
 const THEME = theme.themeZ.parse(theme.SYNNAX_DARK);
 const { MINUTE, SECOND } = TimeSpan;
-// Noon, so that no spec crosses midnight.
-const NOW = new TimeStamp([2026, 3, 4], "UTC").add(TimeSpan.hours(12));
+// Noon in the local zone, so that no spec crosses midnight.
+const NOW = new TimeStamp(new Date(2026, 2, 4, 12));
 
 describe("video/aether/strip", () => {
   let s: strip.Strip;
