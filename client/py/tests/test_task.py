@@ -23,6 +23,7 @@ from tests.channel import create_stored
 from tests.conftest import HOST, PORT
 from tests.driver import Driver, read_command, read_commands, set_reply
 from tests.rack import create_silent_racks
+from tests.test_labjack_device import new_device
 from tests.user import create_user
 from x import filter, net
 from x.strings import random_name
@@ -284,6 +285,24 @@ class TestTaskClient:
         create_using(create_icd())
         res = client.tasks.retrieve(icds=[used.key])
         assert {t.key for t in res} == {first.key, second.key}
+
+    def test_retrieve_by_devices(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should keep only the tasks whose config uses one of the given devices."""
+
+        def create_reading() -> tuple[sy.labjack.device.Device, sy.Task]:
+            device = client.labjack.devices.create(new_device(rack))
+            task = client.tasks.create(
+                name=f"Read {uuid4()}",
+                type="labjack_read",
+                rack=rack.key,
+                config={"device": str(device.key)},
+            )
+            return device, task
+
+        left, on_left = create_reading()
+        create_reading()
+        res = client.tasks.retrieve(devices=[sy.labjack.device.resource_id(left.key)])
+        assert [t.key for t in res] == [on_left.key]
 
     def test_retrieve_without_status(self, client: sy.Synnax) -> None:
         """Should leave the status unset when it is not asked for."""
