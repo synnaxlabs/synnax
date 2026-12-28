@@ -10,6 +10,7 @@
 package unit_test
 
 import (
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -130,7 +131,7 @@ var _ = Describe("Retrieve", func() {
 			_, err := retrieve(AuthedCtx(ctx, u), apiunit.RetrieveRequest{})
 			answered <- err
 		}()
-		Consistently(answered, "50ms").ShouldNot(Receive())
+		Consistently(answered, 50*time.Millisecond).ShouldNot(Receive())
 		go func() {
 			wrote <- db.WithTx(ctx, func(gorp.Tx) error { return nil })
 		}()
