@@ -146,7 +146,7 @@ var _ = Describe("Run", func() {
 	It("Should report what it deletes as expired", func(ctx SpecContext) {
 		ch := f.createChannel(ctx, nil, 40)
 		f.createChannel(ctx, nil, 100)
-		f.createRules(ctx, cleanup.Rule{
+		f.createRules(ctx, retention.Rule{
 			Target: new(ch.ResourceID()), Keep: new(30 * day),
 		})
 		changes := make(chan framer.HistoryChange, 100)
