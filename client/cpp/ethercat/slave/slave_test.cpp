@@ -78,9 +78,7 @@ TEST(Slave, RoundTrips) {
     );
     s.op_mode = OpModeChoice{.index = 0, .assign_activate = 0x300};
     s.switched_at = x::telem::Timestamp(5);
-    x::json::Parser parser(s.to_json());
-    const auto parsed = Slave::parse(parser);
-    ASSERT_NIL(parser.error());
+    const auto parsed = x::testutil::expect_json_round_trip(s);
     ASSERT_EQ(parsed.pdos.inputs.size(), 1);
     ASSERT_EQ(parsed.pdos.inputs[0].data_type, x::telem::INT16_T);
     ASSERT_EQ(parsed.pdos.inputs[0].pdo_index, 0x1A00);
@@ -155,10 +153,7 @@ TEST(Slave, RequiresWriteBindingCommand) {
 TEST(Where, RoundTrips) {
     const auto m = x::uuid::create();
     Where where{.serial = 1001, .master = m};
-    x::json::Parser parser(where.to_json());
-    const auto parsed = Where::parse(parser);
-    ASSERT_NIL(parser.error());
-    ASSERT_EQ(parsed.to_json(), where.to_json());
+    const auto parsed = x::testutil::expect_json_round_trip(where);
 }
 
 /// @brief it should round trip a retrieve request through JSON.
@@ -167,10 +162,7 @@ TEST(RetrieveRequest, RoundTrips) {
         Where{.name = "EL3102"},
         RetrieveOptions{.search_term = "EL", .limit = 5, .include_status = true}
     );
-    x::json::Parser parser(req.to_json());
-    const auto parsed = RetrieveRequest::parse(parser);
-    ASSERT_NIL(parser.error());
-    ASSERT_EQ(parsed.to_json(), req.to_json());
+    const auto parsed = x::testutil::expect_json_round_trip(req);
     ASSERT_EQ(parsed.limit, 5U);
     ASSERT_TRUE(parsed.include_status);
 }

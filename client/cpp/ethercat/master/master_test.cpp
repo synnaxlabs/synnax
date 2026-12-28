@@ -56,9 +56,7 @@ TEST(Master, RoundTrips) {
     m.interface = "eth1";
     m.network_name = "Ethernet 2";
     m.slaves = {x::uuid::create(), x::uuid::create()};
-    x::json::Parser parser(m.to_json());
-    const auto parsed = Master::parse(parser);
-    ASSERT_NIL(parser.error());
+    const auto parsed = x::testutil::expect_json_round_trip(m);
     ASSERT_EQ(parsed.key, m.key);
     ASSERT_EQ(parsed.slaves, m.slaves);
     ASSERT_EQ(parsed.network_name, "Ethernet 2");
@@ -68,10 +66,7 @@ TEST(Master, RoundTrips) {
 TEST(Where, RoundTrips) {
     const auto key = x::uuid::create();
     Where where{.key = key, .interface = "eth0"};
-    x::json::Parser parser(where.to_json());
-    const auto parsed = Where::parse(parser);
-    ASSERT_NIL(parser.error());
-    ASSERT_EQ(parsed.to_json(), where.to_json());
+    const auto parsed = x::testutil::expect_json_round_trip(where);
 }
 
 /// @brief it should round trip a retrieve request through JSON.
@@ -80,10 +75,7 @@ TEST(RetrieveRequest, RoundTrips) {
         Where{.name = "Bus"},
         RetrieveOptions{.search_term = "bus", .limit = 5, .include_status = true}
     );
-    x::json::Parser parser(req.to_json());
-    const auto parsed = RetrieveRequest::parse(parser);
-    ASSERT_NIL(parser.error());
-    ASSERT_EQ(parsed.to_json(), req.to_json());
+    const auto parsed = x::testutil::expect_json_round_trip(req);
     ASSERT_EQ(parsed.limit, 5U);
     ASSERT_TRUE(parsed.include_status);
 }
