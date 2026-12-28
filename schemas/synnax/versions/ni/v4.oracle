@@ -122,18 +122,24 @@ TwoPointLin = v2.TwoPointLin
 
 CustomScale = v2.CustomScale
 
-BaseAIChannel struct extends v3.BaseAIChannel {
+Scaled struct {
+    scale scale.Key? {
+        @doc value """
+            is the key of the scale that turns the reading into the value of the
+            channel, if any.
+        """
+    }
+
+    @doc value  "holds the scale of an input."
+    @go marshal
+}
+
+BaseAIChannel struct extends v3.BaseAIChannel, Scaled {
     port   uint16 = 0 {
         @doc value "is the physical port the channel reads from."
     }
     device ni_device.Key? {
         @doc value "is the key of the device the channel belongs to, if any."
-    }
-    scale  scale.Key?     {
-        @doc value """
-            is the key of the scale that turns the reading into the value of the
-            channel, if any.
-        """
     }
 }
 
@@ -481,18 +487,12 @@ ZIndexPhase = v2.ZIndexPhase
 
 ZIndex = v2.ZIndex
 
-BaseCIChannel struct extends v3.BaseCIChannel {
+BaseCIChannel struct extends v3.BaseCIChannel, Scaled {
     port   uint16 = 0 {
         @doc value "is the physical counter the channel uses."
     }
     device ni_device.Key? {
         @doc value "is the key of the device the counter belongs to, if any."
-    }
-    scale  scale.Key?     {
-        @doc value """
-            is the key of the scale that turns the reading into the value of the
-            channel, if any.
-        """
     }
 }
 

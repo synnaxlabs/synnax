@@ -776,3 +776,6 @@ const (
 // CommandedAOChannel carries the command and state channels of a commanded analog
 // output.
 type CommandedAOChannel = v4.CommandedAOChannel
+
+// Scaled holds the scale of an input.
+type Scaled = v4.Scaled

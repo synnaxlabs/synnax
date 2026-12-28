@@ -643,7 +643,7 @@ CustomScale struct {
     @go marshal
 }
 
-BaseAIChannel struct {
+BaseAIChannel struct extends Scaled {
     key      string = create {
         @doc value "uniquely identifies the channel within the task."
         @key
@@ -665,14 +665,6 @@ BaseAIChannel struct {
     }
     device   ni_device.Key? {
         @doc value     "is the key of the device the channel belongs to, if any."
-        @ref kind      use
-        @ref on_delete restrict
-    }
-    scale    scale.Key?     {
-        @doc value     """
-            is the key of the scale that turns the reading into the value of the
-            channel, if any.
-        """
         @ref kind      use
         @ref on_delete restrict
     }
@@ -1174,7 +1166,7 @@ ZIndex struct {
     @go marshal
 }
 
-BaseCIChannel struct {
+BaseCIChannel struct extends Scaled {
     key      string = create {
         @doc value "uniquely identifies the channel within the task."
         @key
@@ -1196,14 +1188,6 @@ BaseCIChannel struct {
     }
     device   ni_device.Key? {
         @doc value     "is the key of the device the counter belongs to, if any."
-        @ref kind      use
-        @ref on_delete restrict
-    }
-    scale    scale.Key?     {
-        @doc value     """
-            is the key of the scale that turns the reading into the value of the
-            channel, if any.
-        """
         @ref kind      use
         @ref on_delete restrict
     }
@@ -1743,4 +1727,20 @@ CommandedAOChannel struct {
 
     @doc value  "carries the command and state channels of a commanded analog output."
     @go marshal
+}
+
+Scaled struct {
+    scale scale.Key? {
+        @doc value     """
+            is the key of the scale that turns the reading into the value of the
+            channel, if any.
+        """
+        @ref kind      use
+        @ref on_delete restrict
+    }
+
+    @doc value  "holds the scale of an input."
+    @go marshal
+    @py hand
+    @py include "client/py/synnax/ni/scaled"
 }
