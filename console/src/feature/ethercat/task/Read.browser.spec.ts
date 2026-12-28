@@ -44,7 +44,12 @@ import {
   STRAIN_ENTRY,
   STRAIN_SAMPLE_ENTRY,
 } from "@/feature/ethercat/testutil";
-import { createScale, pickScale } from "@/platform/scale/testutil";
+import {
+  createScale,
+  expectRawChannel,
+  pickScale,
+  saveRawReading,
+} from "@/platform/scale/testutil";
 import {
   awaitEditableForm,
   awaitTare,
@@ -334,6 +339,29 @@ describe("Read", () => {
     });
   });
 
+  it("should save the raw readings of an entry beside its scaled values", async () => {
+    const slave = await createRackSlave(testRack.key, {
+      identifier: createIdentifier(),
+      pdos: createPDOs(),
+    });
+    const entry = EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY);
+    const { container, draft } = await renderRead({
+      ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
+      channels: [{ ...entry, scale: SCALE.key }],
+    });
+    fireEvent.click(await screen.findByRole("option", { name: /0x6000:01/ }));
+    await saveRawReading();
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      EtherCAT.Task.READ_SCHEMAS,
+    );
+    const [input] = config.channels;
+    if (input.type !== "entry") throw new Error("expected an entry");
+    await expectRawChannel(client, input);
+  });
+
   it("should calibrate a picked entry that the Driver calibrates", async () => {
     const slave = await createCalibratedSlave();
     const { draft } = await renderRead({
@@ -491,7 +519,9 @@ describe("Read", () => {
     expect(
       screen.getByText("Switch it to Synnax before you use it in a task."),
     ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Switch to Synnax" })).toBeTruthy();
+    expect(
+      await screen.findByRole("button", { name: "Switch to Synnax" }),
+    ).toBeTruthy();
   });
 
   it("should ask to connect a slave that DewesoftX sets up before the switch", async () => {
@@ -829,7 +859,9 @@ describe("Read", () => {
       expect(
         await screen.findByText("Only DewesoftX can use this device"),
       ).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Switch to Synnax" })).toBeTruthy();
+      expect(
+        await screen.findByRole("button", { name: "Switch to Synnax" }),
+      ).toBeTruthy();
     });
 
     it("should say who sets up the slave in an empty picker", async () => {
@@ -1801,7 +1833,10 @@ describe("Read", () => {
     ]);
   });
 
-  it("should give a calibrated scaled channel its own channel and name", async () => {
+  it.each([
+    ["a calibrated scaled channel", true, "calibrated"],
+    ["an uncalibrated scaled channel", false, "uncalibrated"],
+  ])("should give %s its own channel and name", async (_, second, suffix) => {
     const identifier = createIdentifier();
     const slave = await createRackSlave(testRack.key, {
       identifier,
@@ -1826,21 +1861,20 @@ describe("Read", () => {
       unmount();
       return deployed.config.channels[0].channel;
     };
-    const rawKey = await deploy(scaled(false));
-    const calibratedKey = await deploy(scaled(true));
-    expect(calibratedKey).not.toBe(rawKey);
-    const [raw, calibrated] = await client.channels.retrieve([rawKey, calibratedKey]);
-    expect(raw.name).toBe(`${identifier}_Status_scaled`);
-    expect(calibrated.name).toBe(`${identifier}_Status_scaled_calibrated`);
+    const firstKey = await deploy(scaled(!second));
+    const secondKey = await deploy(scaled(second));
+    expect(secondKey).not.toBe(firstKey);
+    const channels = await client.channels.retrieve([firstKey, secondKey]);
+    expect(channels.map(({ name }) => name)).toEqual([
+      `${identifier}_Status_scaled`,
+      `${identifier}_Status_scaled_${suffix}`,
+    ]);
     const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
+    const samplesOf = (calibrated: boolean): ethercat.slave.Samples =>
+      calibrated ? "calibrated_scaled" : "scaled";
     expect(updated.readBindings).toEqual([
-      { index: 0x6000, subIndex: 1, samples: "scaled", channel: rawKey },
-      {
-        index: 0x6000,
-        subIndex: 1,
-        samples: "calibrated_scaled",
-        channel: calibratedKey,
-      },
+      { index: 0x6000, subIndex: 1, samples: samplesOf(!second), channel: firstKey },
+      { index: 0x6000, subIndex: 1, samples: samplesOf(second), channel: secondKey },
     ]);
   });
 

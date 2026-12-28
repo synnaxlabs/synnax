@@ -142,6 +142,27 @@ describe("where", () => {
       },
     );
 
+    const tied = filter.createOrderer(
+      (record: Thing): Cursor => ({ key: record.key }),
+      compare.codePoints,
+      {
+        span_start_name: filter.orderBy(
+          (record: Thing): Cursor => ({
+            key: record.key,
+            spanStart: record.span.start,
+            name: record.name,
+          }),
+          (cursor: Cursor) => cursor.spanStart,
+          compare.numbers,
+          {
+            field: "name",
+            value: (cursor: Cursor) => cursor.name,
+            compare: compare.text,
+          },
+        ),
+      },
+    );
+
     it("should find a position in storage order without an order", () => {
       expect(orderer.cursor(thing)).toEqual({ key: "b" });
     });
@@ -169,6 +190,28 @@ describe("where", () => {
       expect(
         orderer.compareCursors({ key: "a", name: "x" }, { key: "b", name: "x" }, order),
       ).toBeLessThan(0);
+    });
+
+    it("should break a tie by a second value, then by key", () => {
+      const order = { field: "span_start_name" } as const;
+      const at = (key: string, spanStart: number, name: string): Cursor => ({
+        key,
+        spanStart,
+        name,
+      });
+      const positions = [at("a", 2, "a"), at("c", 1, "b"), at("b", 1, "B")];
+      const sorted = [at("b", 1, "B"), at("c", 1, "b"), at("a", 2, "a")];
+      expect([...positions].sort((a, b) => tied.compareCursors(a, b, order))).toEqual(
+        sorted,
+      );
+      expect(
+        [...positions].sort((a, b) =>
+          tied.compareCursors(a, b, { ...order, descending: true }),
+        ),
+      ).toEqual(sorted.reverse());
+      expect(() =>
+        tied.compareCursors({ key: "a", spanStart: 1 }, at("b", 1, "b"), order),
+      ).toThrow("a cursor has no name");
     });
 
     it("should reverse a descending order", () => {

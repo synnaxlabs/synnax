@@ -33,7 +33,8 @@ Auth union on type {
         }
 
         @doc value """
-            reads a repository on GitHub or GitHub Enterprise Server as a GitHub App.
+            reaches a repository on GitHub or GitHub Enterprise Server as a GitHub App.
+            The Core asks for a token that can write only for a push.
         """
     }
     gitlab_token extends tls.TLS {
@@ -45,8 +46,8 @@ Auth union on type {
         }
 
         @doc value """
-            reads a repository on GitLab with an access token. The Core warns before the
-            token expires.
+            reaches a repository on GitLab with an access token. The Core warns before
+            the token expires.
         """
     }
     token extends tls.TLS {
@@ -60,7 +61,7 @@ Auth union on type {
             @ref same      rack
         }
 
-        @doc value "reads a repository over HTTPS with a user name and a token."
+        @doc value "reaches a repository over HTTPS with a user name and a token."
     }
     ssh {
         private_key secret.Key {
@@ -76,10 +77,13 @@ Auth union on type {
             """
         }
 
-        @doc value "reads a repository over SSH with a key."
+        @doc value "reaches a repository over SSH with a key."
     }
 
-    @doc value  "is how the Core proves to the host that it may read the repository."
+    @doc value  """
+        is how the Core proves to the host that it may read the repository, and write it
+        for a push.
+    """
     @go marshal
 }
 
@@ -107,7 +111,7 @@ Remote struct {
         @patch
     }
     auth   Auth   {
-        @doc value "is how the Core proves that it may read the repository."
+        @doc value "is how the Core proves that it may reach the repository."
         @patch
     }
 
@@ -142,4 +146,59 @@ Where filter Remote {
 
     @doc value         "is a filter that selects Git remotes."
     @go request_output "core/pkg/api/git/remote"
+}
+
+PushBranch struct {
+    branch           string  {
+        @doc value "is the name of the new branch, such as synnax/0a1b2c3d4e."
+    }
+    pull_request_url string? {
+        @doc value """
+            is the page that opens a pull request from the new branch. Absent when the
+            Core does not know the page of this host.
+        """
+    }
+
+    @doc value "is a new branch on the host that holds the commits of the Core."
+}
+
+Push union on type {
+    up_to_date {
+        @doc value "means that the branch on the host holds every commit of the Core."
+    }
+    pushed {
+        commit string {
+            @doc value "is the hash of the commit that the branch holds now."
+        }
+
+        @doc value """
+            means that the branch on the host took the commits. The Core merged the
+            commits of others first when both sides changed different files.
+        """
+    }
+    conflict extends PushBranch {
+        files string[] {
+            @doc value """
+                are the paths of the files that both sides changed, from the root of the
+                repository. Empty when the two sides share no commit.
+            """
+        }
+
+        @doc value """
+            means that somebody else changed the same files on the host, so the commits
+            went to a new branch.
+        """
+    }
+    refused extends PushBranch {
+        message string {
+            @doc value "is why the host refused the branch, in the words of the host."
+        }
+
+        @doc value """
+            means that the host does not let the Core move the branch, as when a rule
+            protects it, so the commits went to a new branch.
+        """
+    }
+
+    @doc value "is what a push did with the commits that the remote lacked."
 }

@@ -325,7 +325,7 @@ func (r *LinkReader) resolve(path string) (Key, error) {
 	}
 	var found []Channel
 	if err := r.svc.NewRetrieve().
-		AllowFolders(r.readable).
+		Allow(r.readable).
 		InUnit(r.project).
 		Where(matchPaths(r.folders, path)).
 		Entries(&found).

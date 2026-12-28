@@ -130,10 +130,10 @@ jobs:
         run:
           pnpm exec tauri build --config src-tauri/release.tauri.conf.json --no-bundle
 
-      - name: Set up trusted-signing-cli
+      - name: Set up artifact-signing-cli
         id: signer
         if: inputs.os == 'windows' && inputs.sign_binaries
-        uses: ./.github/actions/setup-trusted-signing-cli
+        uses: ./.github/actions/setup-artifact-signing-cli
 
       - name: Sign the tool (Windows)
         if: inputs.os == 'windows' && inputs.sign_binaries

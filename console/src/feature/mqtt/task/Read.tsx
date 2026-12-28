@@ -997,12 +997,8 @@ const TagDetails: FC<TagDetailsProps> = ({ path, device }) => {
   const entries = PForm.useFieldValue(root.config.entries);
   const plan = useContext(TagPlansContext).get(entry.key);
   const planned = plan == null ? undefined : Task.newChannelName(plan, entry.key);
-  const { set } = PForm.useContext();
-  // A new channel keeps the fraction of its scaled values. The user can pick another
-  // data type after.
-  const handleScaled = () => {
-    if (entry.channel === 0) set(path.dataType, "float64");
-  };
+  const defaultName = planned ?? sparkplugChannelName(device.name, entry);
+  const name = planned ?? (primitive.isNonZero(entry.name) ? entry.name : defaultName);
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
       <PForm.Sections>
@@ -1013,7 +1009,7 @@ const TagDetails: FC<TagDetailsProps> = ({ path, device }) => {
           <Task.ChannelNameField
             channel={entry.channel}
             namePath={path.name}
-            defaultName={planned ?? sparkplugChannelName(device.name, entry)}
+            defaultName={defaultName}
             plannedName={planned}
             skipped={entry.disabled}
           />
@@ -1026,10 +1022,11 @@ const TagDetails: FC<TagDetailsProps> = ({ path, device }) => {
         {Scale.shows(entry) && (
           <Scale.Section
             path={path.scale}
+            rawPath={path.raw}
             channel={entry.channel}
-            defaultName={sparkplugChannelName(device.name, entry)}
+            defaultName={name}
             scales={scalesOf(entries)}
-            onScaled={handleScaled}
+            dataTypePath={entry.channel === 0 ? path.dataType : undefined}
           />
         )}
       </PForm.Sections>
@@ -1602,5 +1599,9 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "mqtt_read",
   onConfigure,
+  inputs: ({ entries }) => [
+    ...ICD.readInputs(entries.filter(isPlain)),
+    ...Task.readInputs(entries.filter((e) => e.type === "sparkplug")),
+  ],
   useRedeployTooltip,
 });

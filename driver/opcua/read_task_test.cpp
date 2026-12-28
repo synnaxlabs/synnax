@@ -33,6 +33,7 @@
 #include "x/cpp/x509/testutil/testutil.h"
 
 #include "driver/common/last_stored.h"
+#include "driver/common/testutil.h"
 #include "driver/errors/errors.h"
 #include "driver/opcua/opcua.h"
 #include "driver/opcua/read_task.h"
@@ -1156,7 +1157,8 @@ TEST_F(TestReadTask, testMissingNodeFillsNaN) {
     ASSERT_NIL(source->stop());
 }
 
-/// @brief it should read a scaled node as float64 and give its curve to the task, and
+/// @brief it should read a scaled node as float64 and give its curve and the channel
+/// of its raw readings to the task, and
 /// write NaN for a bad value only when the channel itself holds floats.
 TEST_F(TestReadTask, testReadsScaledNodes) {
     const auto scale = synnax::scale::testutil::line(0.5);
@@ -1167,9 +1169,12 @@ TEST_F(TestReadTask, testReadsScaledNodes) {
     );
     for (auto &ch: cfg["channels"])
         ch["scale"] = scale.key.to_string();
+    const auto raw = create_stored_channel(*this->ctx->client, x::telem::FLOAT64_T);
+    cfg["channels"][0]["raw"] = {{"channel", raw.key}};
     const auto source = this->create_source(cfg);
     for (const auto &input: source->inputs())
         EXPECT_TRUE(input.curve.has_value());
+    EXPECT_EQ(source->inputs().at(0).raw_ch.value().key, raw.key);
     ASSERT_NIL(source->start("start_cmd", this->cancel));
     x::breaker::Breaker breaker;
     x::telem::Frame fr;
@@ -1179,6 +1184,37 @@ TEST_F(TestReadTask, testReadsScaledNodes) {
     EXPECT_NEAR(fr.at<double>(this->double_channel.key, 0), 2.71828, 0.0001);
     EXPECT_NEAR(fr.at<double>(this->int16_channel.key, 0), 2.71828, 0.0001);
     ASSERT_NIL(source->stop());
+}
+
+/// @brief it should end the tare of a channel when a setting that changes its readings
+/// changes, and keep it for a new name.
+TEST_F(TestReadTask, testTareEndsWithTheSettings) {
+    const auto other = ASSERT_NIL_P(
+        testutil::create_server(
+            *this->ctx->client,
+            this->task.rack.value(),
+            {.endpoint = this->server->endpoint()}
+        )
+    );
+    common::expect_tare_ends(
+        this->create_cfg(x::json::json::array({this->float_channel_cfg()})),
+        [&](const x::json::json &j) {
+            x::json::Parser parser(j);
+            const ReadTaskConfig cfg(this->ctx->client, parser);
+            EXPECT_NIL(parser.error());
+            return cfg.inputs.at(0);
+        },
+        {
+            {"/channels/0/node_id", "NS=1;S=TestDouble"},
+            {"/device", other.key.to_string()},
+        },
+        {
+            {"/channels/0/key", "other"},
+            {"/channels/0/name", "PT-1"},
+            {"/channels/0/node_name", "Pressure"},
+            {"/sample_rate", 100},
+        }
+    );
 }
 
 /// @brief it should read the samples of a scaled array node as float64.
