@@ -74,7 +74,7 @@ const boundNames = (scopes: Scope.Scope[]): Set<string> => {
 };
 
 // Renames each reference to the alias. A shorthand property and a bare export keep the
-// name that other code sees.
+// name that other code sees. A property keyed by the imported name becomes shorthand.
 const fix =
   (
     sourceCode: Rule.RuleContext["sourceCode"],
@@ -91,6 +91,14 @@ const fix =
       const parent = id.parent;
       if (parent?.type === "Property" && parent.shorthand)
         fixes.push(fixer.replaceText(parent, `${local}: ${name}`));
+      else if (
+        parent?.type === "Property" &&
+        parent.value === id &&
+        !parent.computed &&
+        parent.key.type === "Identifier" &&
+        parent.key.name === name
+      )
+        fixes.push(fixer.replaceText(parent, name));
       else if (
         parent?.type === "ExportSpecifier" &&
         parent.local === id &&

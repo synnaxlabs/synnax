@@ -91,6 +91,11 @@ tester.run("renamed-imports", renamedImports, {
       errors: [{ messageId: "alias" }],
     },
     {
+      code: 'import { Device as PDevice } from "a";\nexport const o = { Device: PDevice };',
+      output: 'import { Device } from "a";\nexport const o = { Device };',
+      errors: [{ messageId: "alias" }],
+    },
+    {
       code: 'import { a as b, c as d } from "a";\nexport const x = [b, d];',
       // ESLint applies the second fix in its next pass.
       output: 'import { a, c as d } from "a";\nexport const x = [a, d];',
