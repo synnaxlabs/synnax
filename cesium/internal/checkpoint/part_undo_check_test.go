@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -62,64 +63,34 @@ func loadIDs(fs xfs.FS, generation uint64) []uint64 {
 	return ids
 }
 
-// headFailFS fails the second sync of each head file that fails names, which follows
-// the write of its header sector, and each remove of it. refused counts the removes
-// that it failed.
-type headFailFS struct {
-	xfs.FS
-	fails   func(name string) bool
-	refused *atomic.Int32
-}
-
-func (f headFailFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || !f.fails(name) {
-		return file, err
-	}
-	return &headFailFile{File: file}, nil
-}
-
-func (f headFailFS) Remove(name string) error {
-	if f.fails(name) {
-		if ok, err := f.Exists(name); err != nil || ok {
-			f.refused.Add(1)
-			return errors.Join(err, errRemove)
-		}
-	}
-	return f.FS.Remove(name)
-}
-
-type headFailFile struct {
-	xfs.File
-	syncs int
-}
-
-func (f *headFailFile) Sync() error {
-	if f.syncs++; f.syncs == 2 {
-		return errSync
-	}
-	return f.File.Sync()
+// failHeads returns a file system in memory that fails the second sync of each head
+// file whose name match accepts, which follows the write of its header sector, and each
+// remove of it. refused counts the removes that it failed.
+func failHeads(match func(name string) bool) (fs *Interceptor, refused *atomic.Int32) {
+	GinkgoHelper()
+	disk := xfs.NewMem()
+	fs, refused = Intercept(disk), &atomic.Int32{}
+	failSync(fs, match, 2)
+	fs.Add(
+		func(c *Call) bool { return c.Op == OpRemove && match(c.Path) },
+		func(c *Call, next func() error) error {
+			if ok, err := disk.Exists(c.Path); err != nil || ok {
+				refused.Add(1)
+				return errors.Join(err, errRemove)
+			}
+			return next()
+		},
+	)
+	return fs, refused
 }
 
 var _ = Describe("Part undo check", func() {
 	It("Should keep the parts of a failed head that the switch could not remove",
 		func() {
-			fs := headFailFS{
-				FS:      xfs.NewMem(),
-				fails:   func(name string) bool { return strings.HasSuffix(name, ".head") },
-				refused: &atomic.Int32{},
-			}
-			failed := &calls{}
-			c := MustSucceed(checkpoint.New(checkpoint.Config{
-				FS:         fs,
-				DB:         db,
-				LogSize:    logSize,
-				OnPrepared: func(uint64, error) {},
-				OnFailed:   failed.on,
-				Executor:   goExec,
-				PartSize:   1,
-			}))
-			stop := running(c, failed)
+			fs, _ := failHeads(func(name string) bool {
+				return strings.HasSuffix(name, ".head")
+			})
+			c, failed, stop := partOwner(fs)
 			c.Head(2, withSealed(sealed(1, 10)))
 			Expect(stop()).To(MatchError(errRemove))
 			generation, err := lastFailure(failed)
@@ -130,25 +101,11 @@ var _ = Describe("Part undo check", func() {
 
 	It("Should write the next switch after a failed head that the switch could not "+
 		"remove", func() {
-		fs := headFailFS{
-			FS:      xfs.NewMem(),
-			fails:   func(name string) bool { return name == checkpoint.Name(2) },
-			refused: &atomic.Int32{},
-		}
-		failed := &calls{}
-		c := MustSucceed(checkpoint.New(checkpoint.Config{
-			FS:         fs,
-			DB:         db,
-			LogSize:    logSize,
-			OnPrepared: func(uint64, error) {},
-			OnFailed:   failed.on,
-			Executor:   goExec,
-			PartSize:   1,
-		}))
-		stop := running(c, failed)
+		fs, refused := failHeads(named(checkpoint.Name(2)))
+		c, failed, stop := partOwner(fs)
 		c.Head(2, withSealed(sealed(1, 10)))
 		// Head 2 fails once its remove does.
-		Eventually(fs.refused.Load).Should(BeNumerically(">", 0))
+		Eventually(refused.Load).Should(BeNumerically(">", 0))
 		c.Head(3, withSealed(sealed(1, 10), sealed(2, 20)))
 		Eventually(func() error { return readErr(fs, 3) }).
 			WithTimeout(5 * time.Second).
