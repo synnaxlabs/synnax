@@ -7,8 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  access,
+  channel,
+  DataType,
+  group,
+  type resource,
+  user,
+} from "@synnaxlabs/client";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+} from "@synnaxlabs/client/testutil";
 import type { Channel as PChannel } from "@synnaxlabs/pluto";
 import { TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -22,24 +32,30 @@ import { createConsoleWrapper, renderSuspended } from "@/testutil";
 const client = createTestClient();
 
 interface Folder {
+  key: group.Key;
   name: string;
   channels: channel.Channel[];
 }
 
-const createFolder = async (name: string, count: number): Promise<Folder> => {
-  const folder = await client.groups.create({
+const createFolder = async (
+  name: string,
+  count: number,
+  parent?: resource.ID,
+): Promise<Folder> => {
+  const { key, name: folderName } = await client.groups.create({
     name: uniqueName(name),
     scope: "channel",
+    parent,
   });
-  if (count === 0) return { name: folder.name, channels: [] };
+  if (count === 0) return { key, name: folderName, channels: [] };
   const channels = await client.channels.create(
     Array.from({ length: count }, (_, i) => ({
       name: uniqueName(`${name}_${i}`),
       dataType: DataType.FLOAT64,
-      group: folder.key,
+      group: key,
     })),
   );
-  return { name: folder.name, channels };
+  return { key, name: folderName, channels };
 };
 
 interface Stand {
@@ -86,8 +102,8 @@ const Harness = ({ of, initial = [], sized = false }: HarnessProps): ReactElemen
   );
 };
 
-const renderChooser = async (props: HarnessProps): Promise<void> => {
-  const { wrapper } = await createConsoleWrapper({ client });
+const renderChooser = async (props: HarnessProps, viewer = client): Promise<void> => {
+  const { wrapper } = await createConsoleWrapper({ client: viewer });
   await renderSuspended(<Harness {...props} />, { wrapper });
   await screen.findByRole("checkbox", { name: "Select All channels" });
 };
@@ -155,6 +171,22 @@ describe("Channel.Chooser", () => {
     expect(namesOfLines()).toEqual(["All channels", pressure.name, valve.name]);
   });
 
+  it("should draw a folder that holds only a folder as one line with it", async () => {
+    const outer = await createFolder("outer", 0);
+    const inner = await createFolder("inner", 2, group.resourceID(outer.key));
+    await renderChooser({ of: inner.channels });
+    await check(`Select ${outer.name}.${inner.name}`);
+    await expectChosen(inner.channels);
+  });
+
+  it("should let * stand for any text in a search", async () => {
+    const { all, valve } = await createStand();
+    await renderChooser({ of: all });
+    search(`${valve.name}*_1`);
+    await check("Select 1 match");
+    await expectChosen([valve.channels[1]]);
+  });
+
   it("should add every match of a search to the choice on Enter", async () => {
     const { all, pressure, valve } = await createStand();
     await renderChooser({ of: all, initial: [pressure.channels[0]] });
@@ -217,6 +249,28 @@ describe("Channel.Chooser", () => {
     await findCheck("Select 3 matches");
     fireEvent.keyDown(input, { key: "Escape", code: "Escape" });
     expect(await findCheck("Select All channels")).toBeTruthy();
+  });
+
+  it("should not say that a channel has no data when the user cannot read it", async () => {
+    const { all, valve } = await createStand();
+    const viewer = await createTestClientWithPolicy(client, [
+      {
+        name: uniqueName("channels"),
+        objects: [
+          user.TYPE_RESOURCE_ID,
+          access.role.TYPE_RESOURCE_ID,
+          access.policy.TYPE_RESOURCE_ID,
+          channel.TYPE_RESOURCE_ID,
+          group.TYPE_RESOURCE_ID,
+        ],
+        actions: ["retrieve"],
+      },
+    ]);
+    await renderChooser({ of: all, sized: true }, viewer);
+    await findCheck(`Select ${valve.name}`);
+    const sort = screen.getByText("Name").closest("button");
+    await waitFor(() => expect(sort?.getAttribute("aria-disabled")).toBeNull());
+    expect(screen.queryByText("No data")).toBeNull();
   });
 
   it("should put the folder with the most saved data first on request", async () => {

@@ -9,8 +9,9 @@
 
 export {
   type Branch,
-  channelsIn,
-  channelsOf,
+  keysIn,
+  keysOf,
+  leavesOf,
   nameChoices,
 } from "@/platform/channel/choices";
 export { Chooser, useChoices, useSizes } from "@/platform/channel/Chooser";

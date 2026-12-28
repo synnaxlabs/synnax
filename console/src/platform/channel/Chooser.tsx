@@ -103,8 +103,6 @@ export const useSizes = (): Sizes | null => {
 interface LineContextValue {
   pick: (key: string) => void;
   highlight?: string;
-  /** Whether the size of each line is known. */
-  sized: boolean;
 }
 
 const [LineContext, useLineContext] = context.create<LineContextValue>({
@@ -133,7 +131,7 @@ const Count = ({ line: { picked, chosen, total } }: CountProps): ReactElement =>
 const LineItem = (props: Tree.ItemRenderProps<string>): ReactElement | null => {
   const { itemKey } = props;
   const line = List.useItem<string, Line>(itemKey);
-  const { pick, highlight, sized } = useLineContext("Chooser.LineItem");
+  const { pick, highlight } = useLineContext("Chooser.LineItem");
   if (line == null) return null;
   const { name, project, channel: ch, picked, size } = line;
   const root = itemKey === ROOT;
@@ -167,7 +165,7 @@ const LineItem = (props: Tree.ItemRenderProps<string>): ReactElement | null => {
         </Text.Text>
       )}
       {folder && <Count line={line} />}
-      {sized && (
+      {size != null && (
         <Text.Text
           level="small"
           color={size.isZero ? 7 : 9}
@@ -321,10 +319,12 @@ const Loaded = ({ root, value, onChange, sizes }: LoadedProps): ReactElement => 
     const [a, b] = [keys.indexOf(from), keys.indexOf(to)];
     if (a < 0 || b < 0) return undefined;
     return keys.slice(Math.min(a, b), Math.max(a, b) + 1).flatMap((key) => {
-      const node = find(branch, key);
+      const ch = lines.get(key)?.channel;
+      if (ch != null) return [ch.key];
       // An open folder counts by its lines in the stretch, not whole.
-      if (node == null || key === ROOT || expanded.includes(key)) return [];
-      return keysOf(node);
+      if (key === ROOT || expanded.includes(key)) return [];
+      const folder = find(branch, key);
+      return folder == null ? [] : keysOf(folder);
     });
   };
 
@@ -355,6 +355,7 @@ const Loaded = ({ root, value, onChange, sizes }: LoadedProps): ReactElement => 
   const handleKeyDown = (e: KeyboardEvent): void => {
     if (!searching) return;
     if (e.key === "Escape") {
+      e.preventDefault();
       e.stopPropagation();
       clearTerm();
     } else if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) {
@@ -406,6 +407,7 @@ const Loaded = ({ root, value, onChange, sizes }: LoadedProps): ReactElement => 
             variant="text"
             size="small"
             textColor={9}
+            disabled={sizes == null}
             tooltip={order === "name" ? "Show the largest first" : "Sort by name"}
             onClick={() => setOrder(order === "name" ? "size" : "name")}
           >
@@ -428,7 +430,6 @@ const Loaded = ({ root, value, onChange, sizes }: LoadedProps): ReactElement => 
         <LineContext
           value={{
             pick,
-            sized: sizes != null,
             highlight: searching && isPlain(term) ? term : undefined,
           }}
         >

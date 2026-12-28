@@ -9,7 +9,7 @@
 
 import { type channel, type group, project, resource } from "@synnaxlabs/client";
 import type { Tree } from "@synnaxlabs/lyra/tree";
-import { compare, search, Size } from "@synnaxlabs/x";
+import { compare, search, type Size } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 
 interface Named {
@@ -33,14 +33,6 @@ export interface Branch extends Named {
 
 export const ROOT = "all";
 
-const EMPTY: Branch = {
-  key: ROOT,
-  name: "All channels",
-  path: "",
-  branches: [],
-  leaves: [],
-};
-
 const leafKey = (key: channel.Key): string => `channel/${key}`;
 const branchKey = (key: group.Key): string => `folder/${key}`;
 
@@ -60,33 +52,43 @@ export const projectIDs = (
   return project.resourceID([...keys]);
 };
 
-/** Drops the folders that hold no channel. */
-const prune = (branch: Branch): void => {
-  branch.branches.forEach(prune);
-  branch.branches = branch.branches.filter(
-    ({ branches, leaves }) => branches.length > 0 || leaves.length > 0,
-  );
-};
+/** Keeps the leaves that match, and the folders that hold one. */
+export const narrow = (branch: Branch, match: (leaf: Leaf) => boolean): Branch => ({
+  ...branch,
+  branches: branch.branches
+    .map((b) => narrow(b, match))
+    .filter((b) => b.branches.length > 0 || b.leaves.length > 0),
+  leaves: branch.leaves.filter(match),
+});
 
-/** Puts the channels in the tree of the folders that hold them, in order of name. */
+/**
+ * Puts the channels in the tree of the folders that hold them, in order of name. Leaves
+ * out a folder that holds no channel.
+ */
 export const build = (
   channels: readonly channel.Channel[],
   folders: readonly group.Group[],
   projects: Projects,
 ): Branch => {
-  const root: Branch = { ...EMPTY, branches: [], leaves: [] };
+  const top: Branch = {
+    key: ROOT,
+    name: "All channels",
+    path: "",
+    branches: [],
+    leaves: [],
+  };
   const all = new Map<group.Key, Branch>(
     folders.map(({ key, name }) => [
       key,
       { key: branchKey(key), name, path: name, branches: [], leaves: [] },
     ]),
   );
-  const owners = new Map<Named, resource.ID>();
+  const owners = new Map<string, resource.ID>();
   folders.forEach(({ key, parent }) => {
     const branch = all.get(key)!;
     const holder = parent?.type === "group" ? all.get(parent.key) : undefined;
-    (holder ?? root).branches.push(branch);
-    if (parent?.type === "project") owners.set(branch, parent);
+    (holder ?? top).branches.push(branch);
+    if (parent?.type === "project") owners.set(branch.key, parent);
   });
   channels.forEach((ch) => {
     const leaf: Leaf = {
@@ -96,16 +98,16 @@ export const build = (
       path: ch.name,
     };
     const holder = ch.group == null ? undefined : all.get(ch.group);
-    (holder ?? root).leaves.push(leaf);
-    if (ch.project != null) owners.set(leaf, project.resourceID(ch.project));
+    (holder ?? top).leaves.push(leaf);
+    if (ch.project != null) owners.set(leaf.key, project.resourceID(ch.project));
   });
-  prune(root);
+  const root = narrow(top, () => true);
   // Two projects can each hold a folder or a channel with the same name.
-  const top: Named[] = [...root.branches, ...root.leaves];
+  const items: Named[] = [...root.branches, ...root.leaves];
   const counts = new Map<string, number>();
-  top.forEach(({ name }) => counts.set(name, (counts.get(name) ?? 0) + 1));
-  top.forEach((item) => {
-    const id = owners.get(item);
+  items.forEach(({ name }) => counts.set(name, (counts.get(name) ?? 0) + 1));
+  items.forEach((item) => {
+    const id = owners.get(item.key);
     if (id != null && counts.get(item.name)! > 1)
       item.project = projects.get(resource.idToString(id));
   });
@@ -122,12 +124,13 @@ export const build = (
   return root;
 };
 
-const leavesOf = ({ branches, leaves }: Branch): Leaf[] => [
+/** @returns the channels of the folder, at any depth. */
+export const leavesOf = ({ branches, leaves }: Branch): Leaf[] => [
   ...branches.flatMap(leavesOf),
   ...leaves,
 ];
 
-/** @returns the channels that the node holds, at any depth. */
+/** @returns the keys of the channels that the node holds, at any depth. */
 export const keysOf = (node: Branch | Leaf): channel.Key[] =>
   ("channel" in node ? [node] : leavesOf(node)).map(({ channel: { key } }) => key);
 
@@ -144,15 +147,6 @@ export const find = (branch: Branch, key: string): Branch | Leaf | undefined => 
   }
   return undefined;
 };
-
-/** Keeps the leaves that match, and the folders that hold one. */
-export const narrow = (branch: Branch, match: (leaf: Leaf) => boolean): Branch => ({
-  ...branch,
-  branches: branch.branches
-    .map((b) => narrow(b, match))
-    .filter((b) => b.branches.length > 0 || b.leaves.length > 0),
-  leaves: branch.leaves.filter(match),
-});
 
 /**
  * Draws a folder that holds only one folder as one line with it, such as "a.b". With
@@ -242,7 +236,8 @@ export interface Line extends Pick<Named, "key" | "name" | "project"> {
   picked: "none" | "some" | "all";
   chosen: number;
   total: number;
-  size: Size;
+  /** Absent when it is not known, as for a channel whose data the user cannot read. */
+  size?: Size;
 }
 
 /** @returns the line of the branch and of each branch and leaf in it, by key. */
@@ -253,20 +248,12 @@ export const toLines = (
 ): Map<string, Line> => {
   const lines = new Map<string, Line>();
   const visit = ({ key, name, project, branches, leaves }: Branch): Line => {
-    const line: Line = {
-      key,
-      name,
-      project,
-      picked: "none",
-      chosen: 0,
-      total: 0,
-      size: Size.ZERO,
-    };
+    const line: Line = { key, name, project, picked: "none", chosen: 0, total: 0 };
     lines.set(key, line);
     const add = ({ chosen, total, size }: Line): void => {
       line.chosen += chosen;
       line.total += total;
-      line.size = line.size.add(size);
+      if (size != null) line.size = line.size?.add(size) ?? size;
     };
     branches.forEach((b) => add(visit(b)));
     leaves.forEach(({ channel, ...rest }) => {
@@ -279,7 +266,7 @@ export const toLines = (
         picked: on ? "all" : "none",
         chosen: on ? 1 : 0,
         total: 1,
-        size: sizes?.get(channel.key) ?? Size.ZERO,
+        size: sizes?.get(channel.key),
       };
       lines.set(leaf.key, leaf);
       add(leaf);
@@ -303,23 +290,16 @@ export const toNodes = (
     ...branches.map((b) => ({ key: b.key, children: toNodes(b, order, lines) })),
     ...leaves.map(({ key }) => ({ key })),
   ];
-  const sizeOf = ({ key }: Tree.Node): number => lines.get(key)!.size.valueOf();
+  const sizeOf = ({ key }: Tree.Node): number => lines.get(key)!.size?.valueOf() ?? -1;
   if (order === "size") nodes.sort((a, b) => sizeOf(b) - sizeOf(a));
   return nodes;
 };
 
-/** @returns the channels of every line under the root. */
-export const channelsOf = (root: Branch): channel.Channel[] =>
-  leavesOf(root).map(({ channel }) => channel);
-
-/** @returns the channels in the folders, at any depth. */
-export const channelsIn = (
-  root: Branch,
-  folders: readonly group.Key[],
-): channel.Channel[] => {
+/** @returns the keys of the channels in the folders, at any depth. */
+export const keysIn = (root: Branch, folders: readonly group.Key[]): channel.Key[] => {
   const keys = new Set(folders.map(branchKey));
-  const visit = (branch: Branch): channel.Channel[] =>
-    keys.has(branch.key) ? channelsOf(branch) : branch.branches.flatMap(visit);
+  const visit = (branch: Branch): channel.Key[] =>
+    keys.has(branch.key) ? keysOf(branch) : branch.branches.flatMap(visit);
   return visit(root);
 };
 

@@ -13,6 +13,7 @@ import type { CSSProperties, ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 import {
+  BESIDE_GAP,
   type DrawnBar,
   isThin,
   laneHeight,
@@ -24,7 +25,6 @@ import {
 const B = "delete-timeline";
 
 const TIMED = 130;
-const BESIDE_GAP = 5;
 const NAME_PADDING = 8;
 
 // The shades of a range bar over a plot.

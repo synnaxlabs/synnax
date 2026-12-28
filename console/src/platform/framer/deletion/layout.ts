@@ -140,7 +140,8 @@ export interface DrawnBar {
 
 const MIN_RANGE = 4;
 const INSIDE = 44;
-const BESIDE_GAP = 5;
+/** The space between a narrow bar and the name beside it. */
+export const BESIDE_GAP = 5;
 
 /** Estimates the width of a name in the small text of the strip. */
 export const widthOf = (name: string): number => name.length * 5.8;
@@ -194,6 +195,8 @@ export const rangeAt = (bars: DrawnBar[], { x, y }: Point): PlacedRange | undefi
 };
 
 export type Edge = "start" | "end";
+
+export const EDGES: Edge[] = ["start", "end"];
 
 /** The label of a handle, under the axis. */
 export interface Chip {

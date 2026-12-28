@@ -17,6 +17,7 @@ import {
 } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
+import { useClock } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
@@ -31,7 +32,7 @@ import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 import { loadLoss, loadSource, useLoaded } from "@/platform/framer/deletion/data";
 import type { DrawnRange, Edge } from "@/platform/framer/deletion/layout";
-import { Outcome } from "@/platform/framer/deletion/Outcome";
+import { Failure, Outcome } from "@/platform/framer/deletion/Outcome";
 import {
   type Time,
   TimeFields,
@@ -56,9 +57,6 @@ const STORED: PChannel.ListQuery = { where: { virtual: false } };
 
 const NO_KEYS: channel.Key[] = [];
 
-const keysOf = (channels: channel.Channel[]): channel.Key[] =>
-  channels.map(({ key }) => key);
-
 /** @returns the channels that the dialog starts with, once the choices load. */
 const startingKeys = (
   { channels, folders, range }: DeleteDataModalParams,
@@ -66,9 +64,9 @@ const startingKeys = (
 ): channel.Key[] => {
   if (channels != null) return channels;
   if (root == null) return NO_KEYS;
-  if (folders != null) return keysOf(Channel.channelsIn(root, folders));
+  if (folders != null) return Channel.keysIn(root, folders);
   // A range holds no list of channels, so its data is that of every channel.
-  return range == null ? NO_KEYS : keysOf(Channel.channelsOf(root));
+  return range == null ? NO_KEYS : Channel.keysOf(root);
 };
 
 const useDrawnRanges = (keys: ranger.Key[]): DrawnRange[] => {
@@ -86,6 +84,7 @@ const DeleteData = ({
   ...params
 }: Modals.ContentProps<DeleteDataModalParams, void>): ReactElement => {
   const client = Synnax.use();
+  const clock = useClock();
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
   const choices = Channel.useChoices(STORED);
@@ -102,7 +101,10 @@ const DeleteData = ({
 
   const channels = picked ?? startingKeys(params, root);
   const selection = client == null || channels.length === 0 ? null : channels.join();
-  const source = useLoaded(selection, async () => await loadSource(client!, channels));
+  const source = useLoaded(
+    selection,
+    async () => await loadSource(client!, channels, clock()),
+  );
 
   const inRange = time.kind === "range";
   // A delete in a range is of the range's own data, so there is nothing to keep.
@@ -146,8 +148,9 @@ const DeleteData = ({
   const selected = new Set(channels);
   const video =
     root != null &&
-    Channel.channelsOf(root).some(
-      ({ key, dataType }) => selected.has(key) && dataType.equals(DataType.VIDEO),
+    Channel.leavesOf(root).some(
+      ({ channel: { key, dataType } }) =>
+        selected.has(key) && dataType.equals(DataType.VIDEO),
     );
   return (
     <Modal.Frame className={CSS.B(B)}>
@@ -169,8 +172,13 @@ const DeleteData = ({
             onLight={setLit}
           />
           <div className={CSS.BE(B, "timeline")}>
-            {selection == null && (
+            {root != null && channels.length === 0 && (
               <Blank>Select channels to see their saved data</Blank>
+            )}
+            {source.error != null && (
+              <Flex.Box center full>
+                <Failure error={source.error} retry={source.retry} />
+              </Flex.Box>
             )}
             {empty && <Blank>These channels have no saved data</Blank>}
             {saved?.stored != null && (
@@ -193,7 +201,7 @@ const DeleteData = ({
           </div>
         </Flex.Box>
         <Outcome
-          source={source}
+          source={saved}
           loss={loss}
           timeRange={timeRange}
           range={inRange ? time.range : undefined}

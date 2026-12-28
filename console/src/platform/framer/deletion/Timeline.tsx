@@ -12,7 +12,7 @@ import "@/platform/framer/deletion/Timeline.css";
 import type { channel, ranger } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { useNow, useResize } from "@synnaxlabs/lyra/hooks";
+import { useNow, useResize, useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -37,6 +37,7 @@ import {
   type DrawnRange,
   drawRanges,
   type Edge,
+  EDGES,
   type Layout,
   perPixel,
   place,
@@ -72,7 +73,6 @@ const ZOOM_MS = 150;
 const ZOOM_IN = 0.4;
 const ZOOM_OUT = 2.5;
 const WHEEL_ZOOM = 0.003;
-const EDGES: Edge[] = ["start", "end"];
 const NO_BARS: Bar[] = [];
 
 const ticksOf = ({ view, left, right }: Layout): axis.Tick[] =>
@@ -165,8 +165,7 @@ export const Timeline = ({
     client == null || width === 0
       ? null
       : `${channels.join()} ${view.start} ${view.end} ${width} ${strip.ranges.length}`,
-    async (signal) =>
-      await loadBars(client!, channels, view, width, strip.ranges, signal),
+    async () => await loadBars(client!, channels, view, width, strip.ranges),
   );
 
   const zoomTo = (to: View): void => {
@@ -191,24 +190,25 @@ export const Timeline = ({
     zoomTo(home);
   });
 
+  const wheelRef = useSyncedRef((e: WheelEvent) => {
+    e.preventDefault();
+    cancelAnimationFrame(motion.current);
+    const { x } = pointIn(frame, e);
+    setView((prev) => {
+      const at = { ...layout, view: prev };
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY))
+        return pan(prev, all, e.deltaX * perPixel(at));
+      return zoom(prev, all, Math.exp(e.deltaY * WHEEL_ZOOM), timeAt(at, x));
+    });
+  });
   // React adds its wheel handlers as passive, and those cannot stop the scroll.
   useEffect(() => {
     const el = frame.current;
     if (el == null) return;
-    const handleWheel = (e: WheelEvent): void => {
-      e.preventDefault();
-      cancelAnimationFrame(motion.current);
-      const { x } = pointIn(frame, e);
-      setView((prev) => {
-        const at = { ...layout, view: prev };
-        if (Math.abs(e.deltaX) > Math.abs(e.deltaY))
-          return pan(prev, all, e.deltaX * perPixel(at));
-        return zoom(prev, all, Math.exp(e.deltaY * WHEEL_ZOOM), timeAt(at, x));
-      });
-    };
+    const handleWheel = (e: WheelEvent) => wheelRef.current(e);
     el.addEventListener("wheel", handleWheel, { passive: false });
     return () => el.removeEventListener("wheel", handleWheel);
-  });
+  }, [wheelRef]);
 
   const zoomed = view.start > all.start || view.end < all.end;
   const middle = (view.start + view.end) / 2;
@@ -316,6 +316,8 @@ export const Timeline = ({
       <div ref={resizeRef} className={CSS.BE(B, "frame")}>
         <div
           ref={frame}
+          role="group"
+          aria-label="Saved data over time"
           className={CSS.cls(
             CSS.BE(B, "surface"),
             resizes && CSS.BEM(B, "surface", "resize"),

@@ -42,8 +42,6 @@ export interface Source {
   stored?: TimeRange;
   /** The ranges that hold data of the selection. */
   ranges: framer.RangeLoss[];
-  /** How many of the channels can have more data than size says. */
-  unread: number;
 }
 
 const LIVE = TimeSpan.seconds(15);
@@ -51,12 +49,12 @@ const LIVE = TimeSpan.seconds(15);
 export const loadSource = async (
   client: Client,
   channels: channel.Key[],
+  now: TimeStamp,
 ): Promise<Source> => {
   const [usage, all] = await Promise.all([
     client.diskUsage(channels),
     client.previewDelete(channels, TimeRange.MAX),
   ]);
-  const liveSince = TimeStamp.now().sub(LIVE);
   const source: Source = {
     channels,
     withData: 0,
@@ -64,13 +62,12 @@ export const loadSource = async (
     size: all.size,
     timestamps: all.size,
     ranges: all.ranges,
-    unread: usage.unread.length,
   };
   usage.channels.forEach(({ size, stored }) => {
     source.timestamps = source.timestamps.sub(size);
     if (!size.isZero) source.withData++;
     if (stored == null) return;
-    if (stored.end.after(liveSince)) source.live++;
+    if (stored.end.span(now).lessThan(LIVE)) source.live++;
     source.stored =
       source.stored == null
         ? stored
@@ -112,9 +109,6 @@ export interface Bars {
   bars: Bar[];
 }
 
-// A zoom or a pan asks for bars many times a second.
-const SETTLE = TimeSpan.milliseconds(60);
-
 /** Loads the bars of a view that is width pixels wide. */
 export const loadBars = async (
   client: Client,
@@ -122,10 +116,7 @@ export const loadBars = async (
   view: View,
   width: number,
   ranges: View[],
-  signal: AbortSignal,
 ): Promise<Bars> => {
-  await sleep.sleep(SETTLE);
-  signal.throwIfAborted();
   const step = stepOf(view, width);
   const bins = binsOf(view, step);
   const bars: Bar[] = bins.map((bin) => ({ ...bin, size: 0, inRanges: 0 }));
@@ -147,8 +138,11 @@ export const loadBars = async (
   return { step, bars };
 };
 
+// A zoom, a pan, or a drag changes the key many times a second.
+const SETTLE = TimeSpan.milliseconds(60);
+
 export interface Loaded<T> {
-  /** The newest answer, which can be that of an earlier key. */
+  /** The newest answer. While a load is under way, that of an earlier key. */
   value?: T;
   /** Whether value is the answer for the key now. */
   current: boolean;
@@ -163,33 +157,28 @@ interface Answer<T> {
   error?: Error;
 }
 
-const answer = async <T>(
-  key: string,
-  load: () => Promise<T>,
-  last?: T,
-): Promise<Answer<T>> => {
+const answer = async <T>(key: string, load: () => Promise<T>): Promise<Answer<T>> => {
   try {
     return { key, value: await load() };
   } catch (e) {
-    return { key, value: last, error: errors.fromUnknown(e) };
+    return { key, error: errors.fromUnknown(e) };
   }
 };
 
 /**
- * Loads a value for each key, and keeps the last one while the next one loads. Nothing
- * outlives the component, because the size of saved data changes with every write. A
- * null key loads nothing.
+ * Loads a value for each key that settles, and keeps the last one while the next one
+ * loads. Nothing outlives the component, because the size of saved data changes with
+ * every write. A null key loads nothing.
  */
-export const useLoaded = <T>(
-  key: string | null,
-  load: (signal: AbortSignal) => Promise<T>,
-): Loaded<T> => {
+export const useLoaded = <T>(key: string | null, load: () => Promise<T>): Loaded<T> => {
   const [state, setState] = useState<Answer<T>>();
   const [attempt, setAttempt] = useState(0);
   useAsyncEffect(
     async (signal) => {
       if (key == null) return;
-      const next = await answer(key, async () => await load(signal), state?.value);
+      await sleep.sleep(SETTLE);
+      if (signal.aborted) return;
+      const next = await answer(key, load);
       if (!signal.aborted) setState(next);
     },
     [key, attempt],

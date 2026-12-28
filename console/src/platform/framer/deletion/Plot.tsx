@@ -17,6 +17,7 @@ import {
   type Chip,
   type DrawnBar,
   type Edge,
+  EDGES,
   type Extent,
   extentOf,
   isCovered,
@@ -110,8 +111,6 @@ export interface PlotProps {
   chips: Chip[];
   ticks: axis.Tick[];
 }
-
-const EDGES: Edge[] = ["start", "end"];
 
 /** Draws the bars with their axes, the ranges behind them, and what a delete takes. */
 export const Plot = ({

@@ -56,11 +56,14 @@ const describeTimestamps = ({ size, timestamps }: Source): string => {
   return same ? "" : ` ${shared} of it is timestamps.`;
 };
 
-const describeSpace = ({ size, freed }: framer.DeletePreview): string =>
-  // A file that also holds data that stays gives its space back later, or never.
-  freed.valueOf() < size.valueOf() * MOST
-    ? `${freed.toString("semantic")} of disk space comes back in the next few minutes. The rest shares files with data that stays.`
-    : "The disk space comes back in the next few minutes.";
+// A file that also holds data that stays gives its space back later, or never.
+const describeSpace = ({ size, freed }: framer.DeletePreview): string => {
+  if (freed.isZero)
+    return "No disk space comes back yet. The files also hold data that stays.";
+  if (freed.valueOf() >= size.valueOf() * MOST)
+    return "The disk space comes back in the next few minutes.";
+  return `${freed.toString("semantic")} of disk space comes back in the next few minutes. The rest shares files with data that stays.`;
+};
 
 const describeRanges = (
   count: number,
@@ -70,15 +73,36 @@ const describeRanges = (
 ): string => {
   const one = count === 1;
   if (others)
-    return `${pluralize("other range", count, true)} ${one ? "loses" : "lose"} this data too`;
+    return `${pluralize("other range", count, true)} also ${one ? "loses" : "lose"} data`;
   const ranges = pluralize("range", count, true);
   const amount = size.toString("semantic");
   if (keep) return `${ranges} ${one ? "keeps its" : "keep their"} ${amount}`;
   return `${ranges} ${one ? "loses" : "lose"} ${amount}`;
 };
 
+interface FailureProps {
+  error: Error;
+  retry: () => void;
+}
+
+/** Says why a read of the saved data failed, and offers to read again. */
+export const Failure = ({ error, retry }: FailureProps): ReactElement => (
+  <Flex.Box x align="center" gap="huge">
+    <Status.Summary
+      variant="error"
+      message="Failed to read the saved data"
+      description={error.message}
+      center={false}
+    />
+    <Button.Button variant="outlined" size="small" onClick={retry}>
+      Try again
+    </Button.Button>
+  </Flex.Box>
+);
+
 export interface OutcomeProps {
-  source: Loaded<Source>;
+  /** Absent until it is read, and when the user can delete the data but not read it. */
+  source?: Source;
   loss: Loaded<Loss>;
   /** The time to delete, or null until it is set. */
   timeRange: TimeRange | null;
@@ -109,35 +133,26 @@ export const Outcome = ({
         />
       </Note>
     );
-  const failed = [loss, source].find(({ error }) => error != null);
-  if (failed != null)
-    return (
-      <Note>
-        <Status.Summary
-          variant="error"
-          message="Failed to read the saved data"
-          description={failed.error?.message}
-        />
-        <Button.Button variant="outlined" size="small" onClick={failed.retry}>
-          Try again
-        </Button.Button>
-      </Note>
-    );
-  const { value: saved } = source;
   if (timeRange == null) {
-    if (saved?.stored == null) return <Note />;
+    if (source?.stored == null) return <Note />;
     return (
       <Note>
         <Flex.Box y gap="small">
           <Text.Text>
-            {describeSource(saved, saved.stored)}
-            {describeTimestamps(saved)}
+            {describeSource(source, source.stored)}
+            {describeTimestamps(source)}
           </Text.Text>
           <Text.Text color={9}>Choose a time to see what will be deleted.</Text.Text>
         </Flex.Box>
       </Note>
     );
   }
+  if (loss.error != null)
+    return (
+      <Note>
+        <Failure error={loss.error} retry={loss.retry} />
+      </Note>
+    );
   if (loss.value == null) return <Note />;
   if (loss.value.all.size.isZero)
     return (
@@ -147,7 +162,7 @@ export const Outcome = ({
     );
   return (
     <Losses
-      source={saved}
+      source={source}
       loss={loss.value}
       loading={!loss.current}
       timeRange={timeRange}
@@ -157,13 +172,12 @@ export const Outcome = ({
 };
 
 const Note = ({ children }: PropsWithChildren): ReactElement => (
-  <Flex.Box x align="start" justify="between" className={CSS.BE(B, "outcome")}>
+  <Flex.Box x align="start" className={CSS.BE(B, "outcome")}>
     {children}
   </Flex.Box>
 );
 
-interface LossesProps extends Omit<OutcomeProps, "source" | "loss" | "timeRange"> {
-  source?: Source;
+interface LossesProps extends Omit<OutcomeProps, "loss" | "timeRange"> {
   loss: Loss;
   loading: boolean;
   timeRange: TimeRange;
@@ -216,12 +230,6 @@ const Losses = ({
         {!nothing && video && !toEnd && (
           <Text.Text level="small" color={9}>
             Video channels keep the frames that the video after this time needs to play.
-          </Text.Text>
-        )}
-        {source != null && source.unread > 0 && (
-          <Text.Text level="small" status="warning">
-            The size can be too low. The Core could not read all files of{" "}
-            {pluralize("channel", source.unread, true)}.
           </Text.Text>
         )}
       </Flex.Box>
