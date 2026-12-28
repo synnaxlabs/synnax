@@ -25,6 +25,11 @@
     {
       "sequence_name": "Core_Kill",
       "tests": [{ "case": "client/core_kill" }]
+    },
+    {
+      "sequence_name": "Linked_Cores",
+      "sequence_order": "sequential",
+      "tests": [{ "case": "client/linked_cores" }]
     }
   ]
 }

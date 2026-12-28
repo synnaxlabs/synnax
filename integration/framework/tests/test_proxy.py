@@ -212,6 +212,23 @@ class TestSeverableProxy:
             # One after another, the ten chunks would take 2 s in each direction.
             assert time.monotonic() - start < 1.5
 
+    def test_should_send_no_faster_than_the_limit(self, proxy: SeverableProxy) -> None:
+        with _connect(proxy) as conn:
+            assert _round_trip(conn, b"ping") == b"ping"
+            proxy.limit(100_000)
+            assert _round_trip(conn, b"pong") == b"pong"
+            start = time.monotonic()
+            conn.sendall(bytes(20_000))
+            first = None
+            got = 0
+            while got < 20_000:
+                got += len(conn.recv(65536))
+                first = first or time.monotonic() - start
+            assert time.monotonic() - start >= 0.2
+            assert first is not None
+            # The packets come one after another, not all at the end.
+            assert first < 0.15
+
     def test_should_keep_the_order_when_a_delay_ends(
         self, proxy: SeverableProxy
     ) -> None:
