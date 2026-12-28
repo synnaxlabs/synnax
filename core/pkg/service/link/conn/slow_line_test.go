@@ -11,11 +11,13 @@ package conn_test
 
 import (
 	"bufio"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -36,9 +38,12 @@ func (w carrierWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	), nil
 }
 
-// accept returns a Conn and the end of its carrier that the other host has.
-func accept(g *WithT, uptime func() time.Duration) (c *conn.Conn, far net.Conn) {
-	near, far := net.Pipe()
+// accept returns a Conn over near. The other host has far, the other end of near.
+func accept(
+	g *WithT,
+	uptime func() time.Duration,
+	near, far net.Conn,
+) *conn.Conn {
 	var answer sync.WaitGroup
 	answer.Go(func() {
 		b := make([]byte, 1024)
@@ -51,66 +56,168 @@ func accept(g *WithT, uptime func() time.Duration) (c *conn.Conn, far net.Conn) 
 	c, err := conn.Accept(carrierWriter{carrier: near}, r, uptime)
 	g.Expect(err).ToNot(HaveOccurred())
 	answer.Wait()
-	return c, far
+	return c
+}
+
+// traffic is what one side of a connection sends: size bytes, and again after every.
+type traffic struct {
+	size  int
+	every time.Duration
+}
+
+func (s traffic) send(w io.Writer) {
+	for message := make([]byte, s.size); ; time.Sleep(s.every) {
+		if _, err := w.Write(message); err != nil {
+			return
+		}
+	}
+}
+
+// slowLine is a line of megabits per second and 50 ms in each direction, which count
+// connections share.
+type slowLine struct {
+	megabits    float64
+	count       int
+	there, back traffic
+}
+
+// isCut returns true when the line ends a connection. It stands still for pause again
+// and again, so a pause that no connection notices is the room that they have left.
+func (s slowLine) isCut(t *testing.T, pause time.Duration) (isCut bool) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		g := NewWithT(t)
+		started := time.Now()
+		uptime := func() time.Duration { return time.Since(started) }
+		l := &line{}
+		l.rate.Store(int64(s.megabits * 1e6 / 8))
+		l.delay.Store(int64(50 * time.Millisecond))
+		conns := make([]*conn.Conn, 0, 2*s.count)
+		var users sync.WaitGroup
+		ended := make(chan error, 2*s.count)
+		use := func(from, to *conn.Conn, sent traffic) {
+			if sent.size > 0 {
+				users.Go(func() { sent.send(from) })
+			}
+			users.Go(func() {
+				_, err := io.Copy(io.Discard, to)
+				ended <- err
+			})
+		}
+		for range s.count {
+			nearA, farA := net.Pipe()
+			nearB, farB := net.Pipe()
+			a, b := accept(g, uptime, nearA, farA), accept(g, uptime, nearB, farB)
+			l.pumps.Go(func() { l.pump(farB, farA, &l.there) })
+			l.pumps.Go(func() { l.pump(farA, farB, &l.back) })
+			use(a, b, s.there)
+			use(b, a, s.back)
+			conns = append(conns, a, b)
+		}
+		for range 12 {
+			time.Sleep(700 * time.Millisecond)
+			l.isHeld.Store(true)
+			time.Sleep(pause)
+			l.isHeld.Store(false)
+		}
+		synctest.Wait()
+		isCut = len(ended) > 0
+		for _, c := range conns {
+			g.Expect(c.Close()).To(Succeed())
+		}
+		users.Wait()
+		l.pumps.Wait()
+	})
+	return isCut
 }
 
 // TestSlowLine uses the clock of synctest, which moves only while every goroutine
-// waits. So a pause of the computer cannot end the connection, only the line can.
+// waits. So a pause of the computer cannot end a connection, only the line can.
 func TestSlowLine(t *testing.T) {
-	const (
-		size     = 4096
-		duration = 6 * time.Second
-		// margin is what a pause of the host may still take on the slowest line.
-		margin = 300 * time.Millisecond
-	)
+	full := traffic{size: 4096}
+	bursts := traffic{size: 256 << 10, every: 1500 * time.Millisecond}
 	for _, tc := range []struct {
-		name           string
-		megabits       int64
-		isFullBothWays bool
+		name  string
+		line  slowLine
+		pause time.Duration
 	}{
-		{"2 Mbit/s, full one way", 2, false},
-		{"2 Mbit/s, full both ways", 2, true},
-		{"10 Mbit/s, full both ways", 10, true},
+		{
+			"full one way",
+			slowLine{megabits: 2, count: 1, there: full},
+			400 * time.Millisecond,
+		},
+		{
+			"full both ways",
+			slowLine{megabits: 2, count: 1, there: full, back: full},
+			400 * time.Millisecond,
+		},
+		{
+			"full one way, with bursts back",
+			slowLine{megabits: 2, count: 1, there: full, back: bursts},
+			400 * time.Millisecond,
+		},
+		{
+			"full both ways, with two connections",
+			slowLine{megabits: 3, count: 2, there: full, back: full},
+			300 * time.Millisecond,
+		},
+		{
+			"full one way, with two connections and bursts back",
+			slowLine{megabits: 3, count: 2, there: full, back: bursts},
+			300 * time.Millisecond,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				g := NewWithT(t)
-				started := time.Now()
-				uptime := func() time.Duration { return time.Since(started) }
-				a, farA := accept(g, uptime)
-				b, farB := accept(g, uptime)
-				l := &line{}
-				l.rate.Store(tc.megabits * 1e6 / 8)
-				l.delay.Store(int64(50 * time.Millisecond))
-				l.pumps.Go(func() { l.pump(farB, farA) })
-				l.pumps.Go(func() { l.pump(farA, farB) })
-
-				var carriers sync.WaitGroup
-				ended := make(chan error, 2)
-				ages := make([][]time.Duration, 2)
-				carry := func(i int, from, to *conn.Conn) {
-					carriers.Go(func() { sendTimes(from, size, 0, uptime) })
-					carriers.Go(func() {
-						var err error
-						ages[i], err = receiveAges(to, size, uptime)
-						ended <- err
-					})
-				}
-				carry(0, a, b)
-				if tc.isFullBothWays {
-					carry(1, b, a)
-				}
-				time.Sleep(duration)
-				synctest.Wait()
-				g.Expect(ended).ToNot(Receive())
-				g.Expect(a.Close()).To(Succeed())
-				g.Expect(b.Close()).To(Succeed())
-				carriers.Wait()
-				l.pumps.Wait()
-				g.Expect(ages[0]).ToNot(BeEmpty())
-				g.Expect(slices.Max(slices.Concat(ages...))).
-					To(BeNumerically("<", maxAge-margin))
-			})
+			NewWithT(t).Expect(tc.line.isCut(t, tc.pause)).To(BeFalse())
 		})
 	}
+}
+
+// deaf is a connection that takes no more data once isDeaf is set. What came in before
+// can still be read.
+type deaf struct {
+	net.Conn
+	isDeaf atomic.Bool
+}
+
+func (d *deaf) Write(p []byte) (int, error) {
+	if d.isDeaf.Load() {
+		return 0, syscall.EPIPE
+	}
+	return d.Conn.Write(p)
+}
+
+// TestFailedWrite proves that a write that fails loses no data that still comes in.
+func TestFailedWrite(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := NewWithT(t)
+		started := time.Now()
+		uptime := func() time.Duration { return time.Since(started) }
+		nearA, farA := net.Pipe()
+		nearB, farB := net.Pipe()
+		carrier := &deaf{Conn: nearA}
+		a, b := accept(g, uptime, carrier, farA), accept(g, uptime, nearB, farB)
+		l := &line{}
+		l.pumps.Go(func() { l.pump(farB, farA, &l.there) })
+		l.pumps.Go(func() { l.pump(farA, farB, &l.back) })
+		time.Sleep(200 * time.Millisecond)
+
+		carrier.isDeaf.Store(true)
+		deafened := time.Now()
+		// The next beat of a fails before "done" comes in.
+		time.Sleep(200 * time.Millisecond)
+		_, err := b.Write([]byte("done"))
+		g.Expect(err).ToNot(HaveOccurred())
+		got := make([]byte, 4)
+		_, err = io.ReadFull(a, got)
+		g.Expect(err).ToNot(HaveOccurred())
+		g.Expect(string(got)).To(Equal("done"))
+		// Both ends find at the same time that the beats of a have stopped.
+		_, err = a.Read(got)
+		g.Expect(err).To(Or(MatchError(conn.ErrStale), beHungUp()))
+		g.Expect(time.Since(deafened)).To(BeNumerically("<=", maxAge))
+		g.Expect(a.Close()).To(Succeed())
+		g.Expect(b.Close()).To(Succeed())
+		l.pumps.Wait()
+	})
 }
