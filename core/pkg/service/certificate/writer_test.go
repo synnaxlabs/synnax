@@ -526,6 +526,23 @@ var _ = Describe("Writer", func() {
 				Where(secret.MatchKeys(*storedOf(c).PrivateKey)).
 				Exec(ctx, e.db)).To(MatchError(query.ErrNotFound))
 		})
+		It("Should delete the key that two certificates share with both", func(
+			ctx SpecContext,
+		) {
+			key := newKey()
+			c := e.create(
+				ctx,
+				stored("Plant", newCertificate(key, "a", time.Hour)),
+				encodeKey(key),
+			)
+			other := e.share(ctx, c, "Plant (1)")
+			Expect(e.write(ctx, func(w certificate.Writer) error {
+				return w.Delete(ctx, c.Base().Key, other.Base().Key)
+			})).To(Succeed())
+			Expect(e.secrets.NewRetrieve().
+				Where(secret.MatchKeys(*storedOf(c).PrivateKey)).
+				Exec(ctx, e.db)).To(MatchError(query.ErrNotFound))
+		})
 		It("Should delete the file certificates of a rack that is deleted", func(
 			ctx SpecContext,
 		) {
