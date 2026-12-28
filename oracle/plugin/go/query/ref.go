@@ -337,9 +337,9 @@ func checkOneOwner(typ resolution.Type, refs []refInfo) error {
 	return nil
 }
 
-// refElem returns the type that holds each reference of field, which is the element
-// type
-// when field is an array, and whether field is an array.
+// refElem returns the type of each reference in field, the element type of an array,
+// and
+// whether field is an array.
 func refElem(field resolution.Field) (elem resolution.TypeRef, isSlice bool) {
 	if field.Type.Name == "Array" && len(field.Type.TypeArgs) == 1 {
 		return field.Type.TypeArgs[0], true
