@@ -223,6 +223,16 @@ func (erc *EntryReadChannel) Patch(c patch.Cursor) error {
 		return patch.Value(&erc.Calibrated, c.Next())
 	case "scale":
 		return patch.OptionalValue(&erc.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || erc.Raw == nil {
+			return patch.OptionalValue(&erc.Raw, c)
+		}
+		next := *erc.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		erc.Raw = &next
+		return nil
 	default:
 		return c.UnknownField()
 	}
@@ -253,6 +263,12 @@ func (erc *EntryReadChannel) HashContent(h *content.Hash) {
 	} else {
 		h.Bool(true)
 		h.Bytes((*erc.Scale)[:])
+	}
+	if erc.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		erc.Raw.HashContent(h)
 	}
 }
 

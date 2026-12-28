@@ -160,7 +160,8 @@ const planMessage = (
       field: f.key,
       channel: 0,
     };
-    // An edit of the ICD can leave a scale on a field that no longer holds numbers.
+    // An edit of the ICD can leave a scale, or the switch of the raw readings, on a
+    // field that no longer holds numbers.
     const through = takesScale(f) ? binding.scale : undefined;
     const stored = planner.retrieve(held[storedKey(f)] ?? 0);
     const free = stored != null && !own.has(stored.key) && !written.has(stored.key);
@@ -193,8 +194,12 @@ const planMessage = (
     converts(f, ch.dataType.toString(), through) &&
     !(stores && ch.virtual);
   const planned = current.map(({ f, binding, through, ch, stored }): MessageField => {
-    const { dataType: named, scale: _, ...rest } = binding;
-    const unTyped = through == null ? rest : { ...rest, scale: through };
+    const { dataType: named, scale: _, raw, ...rest } = binding;
+    const unTyped = {
+      ...rest,
+      ...(through != null && { scale: through }),
+      ...(raw != null && takesScale(f) && { raw }),
+    };
     const dataType =
       named != null && named !== "" && converts(f, named, through) ? named : undefined;
     const keeps = suits(f, ch, through);

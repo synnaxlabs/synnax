@@ -118,9 +118,11 @@ const Scaling = ({ path }: Pick<Task.Views.DetailsProps<ReadChannel>, "path">) =
   const { data: slave } = useRetrieve(ch.device == null ? null : { key: ch.device });
   if (!hasEntry(ch)) return null;
   const named = slave != null && entryAt(slave.pdos.inputs, ch) != null;
+  const entry = deep.variant(path, "type", "entry");
   return (
     <Scale.Section
-      path={deep.variant(path, "type", "entry").scale}
+      path={entry.scale}
+      rawPath={entry.raw}
       channel={ch.channel}
       defaultName={
         named

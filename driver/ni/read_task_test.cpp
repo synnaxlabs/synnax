@@ -253,6 +253,8 @@ struct MockReadSpec {
     x::json::json channel;
     /// @brief the scale of the channel, or nullopt when it has none.
     std::optional<synnax::scale::Scale> scale = std::nullopt;
+    /// @brief whether the task saves the readings of the channel to raw_channel.
+    bool raw = false;
 };
 
 /// @brief a read task of one data channel on an NI device, which reads samples of type
@@ -270,11 +272,17 @@ protected:
     std::shared_ptr<hardware::mock::Reader<T>> mock_hw;
     std::size_t make_hw_calls = 0;
     synnax::channel::Channel data_channel;
+    /// @brief takes the readings of data_channel when the spec of the task says so.
+    synnax::channel::Channel raw_channel;
 
     MockReadTest(const std::string &data_name, const x::telem::DataType &data_type):
         data_channel{
             .name = make_unique_channel_name(data_name),
             .data_type = data_type,
+        },
+        raw_channel{
+            .name = make_unique_channel_name(data_name + "_raw"),
+            .data_type = x::telem::FLOAT64_T,
         } {}
 
     void parse_config(const MockReadSpec &spec) {
@@ -300,6 +308,10 @@ protected:
         if (spec.scale.has_value()) {
             client->scales = synnax::scale::testutil::client({*spec.scale});
             channel["scale"] = spec.scale->key.to_string();
+        }
+        if (spec.raw) {
+            ASSERT_NIL(client->channels.create(raw_channel));
+            channel["raw"] = {{"channel", raw_channel.key}};
         }
         x::json::json j{
             {"data_saving_disabled", spec.data_saving_disabled},
@@ -352,7 +364,10 @@ class AnalogReadTest : public MockReadTest<double> {
 protected:
     AnalogReadTest(): MockReadTest("data_channel", x::telem::FLOAT64_T) {}
 
-    void parse_config(std::optional<synnax::scale::Scale> scale = std::nullopt) {
+    void parse_config(
+        std::optional<synnax::scale::Scale> scale = std::nullopt,
+        const bool raw = false
+    ) {
         MockReadTest::parse_config({
             .rack_name = "cat",
             .device_name = "my_device",
@@ -363,6 +378,7 @@ protected:
             .data_saving_disabled = true,
             .channel = base_analog_config()["channels"][0],
             .scale = std::move(scale),
+            .raw = raw,
         });
     }
 };
@@ -559,16 +575,18 @@ TEST_F(AnalogReadTest, testDataTypeCoercion) {
     EXPECT_NE(static_cast<double>(value), 1.23456789);
 }
 
-/// @brief it should write the scaled value of each reading in the type of the channel.
+/// @brief it should write the scaled value of each reading in the type of the channel,
+/// and save the reading itself.
 TEST_F(AnalogReadTest, testScalesReadings) {
     data_channel.data_type = x::telem::FLOAT32_T;
-    parse_config(synnax::scale::testutil::line(100, 1));
+    parse_config(synnax::scale::testutil::line(100, 1), true);
     const auto rt = create_task(std::make_unique<hardware::mock::Reader<double>>());
     rt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
     rt->stop("stop_cmd", true);
     EXPECT_FLOAT_EQ(mock_factory->writes->at(0).at<float>(data_channel.key, 0), 51);
+    EXPECT_EQ(mock_factory->writes->at(0).at<double>(raw_channel.key, 0), 0.5);
 }
 
 /// @brief it should restart the task if start is called twice.

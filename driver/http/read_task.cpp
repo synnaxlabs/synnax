@@ -101,7 +101,11 @@ std::pair<Endpoints, x::errors::Error> build_endpoints(
     if (retrieve_err) return {Endpoints{}, retrieve_err};
     auto [out, err] = build_endpoints(resources, endpoints);
     if (err) return {Endpoints{}, err};
-    err = common::bind_curves(client.scales, out.inputs | std::views::values);
+    err = common::bind_inputs(
+        client.channels,
+        client.scales,
+        out.inputs | std::views::values
+    );
     if (err) return {Endpoints{}, err};
     return {std::move(out), x::errors::NIL};
 }

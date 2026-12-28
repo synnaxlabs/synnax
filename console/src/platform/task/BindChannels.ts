@@ -117,6 +117,14 @@ const bind = <T extends object>(
   return out;
 };
 
+// The raw channel of an input belongs to its channel, so an input that binds another
+// channel lets go of it.
+const releaseRaw = <C extends object>(before: C, after: C): C => {
+  if (!("raw" in after && "channel" in after && "channel" in before)) return after;
+  if (after.raw == null || after.channel === before.channel) return after;
+  return { ...after, raw: { channel: 0 } };
+};
+
 /**
  * Binds each entry of a task form's channel list to the channel its device already
  * maps, so the entry shows that channel and a rename reaches the Core. A channel the
@@ -160,7 +168,7 @@ export const BindChannels = <C extends record.Keyed<string>>({
       }
       const patch = dropMissing(entry, resolved, live);
       next.set(entry.key, patch);
-      return bind(entry, patch, before, bindingsOptional);
+      return releaseRaw(entry, bind(entry, patch, before, bindingsOptional));
     });
     held.current = next;
     if (bound.some((entry, i) => entry !== entries[i])) set(path, bound);
