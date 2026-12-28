@@ -23,30 +23,35 @@ env:
   GOPROXY: https://proxy.golang.org|direct
 
 jobs:
+  shards:
+    name: Plan the shards
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Cut the targets into shards
+        id: matrix
+        run: |
+          matrix=$(.github/scripts/fuzz_shards.py)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
   fuzz:
     name: Fuzz (${{ matrix.module }} ${{ matrix.shard }}/${{ matrix.shards }})
+    needs: [shards]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      # A shard fuzzes a contiguous block of the sorted targets, so a package can span
+      # two shards.
       matrix:
-        # A shard fuzzes a contiguous block of the sorted targets, so a package can
-        # span two shards. Each shard holds about 25 minutes of targets. Core has about
-        # ten times the targets of the other modules, so it takes less time per target.
-        include:
-          - { module: x/go, artifact: x-go, shard: 1, shards: 2, fuzztime: 60s }
-          - { module: x/go, artifact: x-go, shard: 2, shards: 2, fuzztime: 60s }
-          - { module: arc/go, artifact: arc-go, shard: 1, shards: 1, fuzztime: 60s }
-          - { module: core, artifact: core, shard: 1, shards: 10, fuzztime: 20s }
-          - { module: core, artifact: core, shard: 2, shards: 10, fuzztime: 20s }
-          - { module: core, artifact: core, shard: 3, shards: 10, fuzztime: 20s }
-          - { module: core, artifact: core, shard: 4, shards: 10, fuzztime: 20s }
-          - { module: core, artifact: core, shard: 5, shards: 10, fuzztime: 20s }
-          - { module: core, artifact: core, shard: 6, shards: 10, fuzztime: 20s }
-          - { module: core, artifact: core, shard: 7, shards: 10, fuzztime: 20s }
-          - { module: core, artifact: core, shard: 8, shards: 10, fuzztime: 20s }
-          - { module: core, artifact: core, shard: 9, shards: 10, fuzztime: 20s }
-          - { module: core, artifact: core, shard: 10, shards: 10, fuzztime: 20s }
+        include: ${{ fromJSON(needs.shards.outputs.matrix) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -116,7 +121,7 @@ jobs:
 
   relay-failure:
     name: Relay the failure
-    needs: [fuzz]
+    needs: [shards, fuzz]
     if:
       always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure')
     permissions:
