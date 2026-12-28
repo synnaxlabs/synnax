@@ -43,7 +43,7 @@ var _ = Describe("Codec", func() {
 				Route: v0.Route{Variant: v0.DialRoute{
 					Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
 					Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
-					Serve:     false,
+					TwoWay:    false,
 				}},
 				Secret: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
 			}),
@@ -53,7 +53,7 @@ var _ = Describe("Codec", func() {
 				Route: v0.Route{Variant: v0.DialRoute{
 					Address:   net.Address{Host: "", Port: nil},
 					Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
-					Serve:     false,
+					TwoWay:    false,
 				}},
 				Secret: uuid.Nil(),
 			}),
@@ -77,7 +77,7 @@ var _ = Describe("Codec", func() {
 			Entry("dial variant", v0.Route{Variant: v0.DialRoute{
 				Address:   net.Address{Host: "test_2", Port: new(uint16(4))},
 				Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
-				Serve:     true,
+				TwoWay:    true,
 			}}),
 			Entry("answer variant", v0.Route{Variant: v0.AnswerRoute{User: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801")}}),
 		)
@@ -91,7 +91,7 @@ func BenchmarkEncodeDecodeLink(b *testing.B) {
 		Route: v0.Route{Variant: v0.DialRoute{
 			Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
 			Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
-			Serve:     false,
+			TwoWay:    false,
 		}},
 		Secret: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
 	}
@@ -114,7 +114,7 @@ func BenchmarkEncodeDecodeRoute(b *testing.B) {
 	seed := v0.Route{Variant: v0.DialRoute{
 		Address:   net.Address{Host: "test_2", Port: new(uint16(4))},
 		Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
-		Serve:     true,
+		TwoWay:    true,
 	}}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -139,7 +139,7 @@ func FuzzDecodeLink(f *testing.F) {
 			Route: v0.Route{Variant: v0.DialRoute{
 				Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
 				Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
-				Serve:     false,
+				TwoWay:    false,
 			}},
 			Secret: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
 		}
@@ -156,7 +156,7 @@ func FuzzDecodeLink(f *testing.F) {
 			Route: v0.Route{Variant: v0.DialRoute{
 				Address:   net.Address{Host: "", Port: nil},
 				Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
-				Serve:     false,
+				TwoWay:    false,
 			}},
 			Secret: uuid.Nil(),
 		}
@@ -193,7 +193,7 @@ func FuzzDecodeRoute(f *testing.F) {
 		seed := v0.Route{Variant: v0.DialRoute{
 			Address:   net.Address{Host: "test_2", Port: new(uint16(4))},
 			Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
-			Serve:     true,
+			TwoWay:    true,
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

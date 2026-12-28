@@ -47,10 +47,10 @@ const dialRouteZSchema = z.object({
    */
   transport: tls.transportZ.prefault({ type: "tls" }),
   /**
-   * serve is true when the other Core may also call this one. Each call logs in here,
+   * twoWay is true when the other Core may also call this one. Each call logs in here,
    * so it can do what its user can do.
    */
-  serve: z.boolean().default(false),
+  twoWay: z.boolean().default(false),
 });
 type DialRouteZSchema = typeof dialRouteZSchema;
 export interface DialRouteZ extends DialRouteZSchema {}
