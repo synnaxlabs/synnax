@@ -47,11 +47,8 @@ func OpenServices(ctx context.Context, node testutil.Node) Services {
 		Status: xtestutil.MustOpen(status.OpenService(ctx, status.ServiceConfig{
 			DB: node.DB,
 		})),
+		Group: channeltestutil.OpenGroups(ctx, node.DB),
 	}
-	s.Group = xtestutil.MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        node.DB,
-		NameRules: channeltestutil.NameRules(),
-	}))
 	s.Channel = channeltestutil.OpenService(ctx, node, s.Status, s.Group)
 	s.Calculation = xtestutil.MustOpen(calculation.OpenService(
 		ctx,
