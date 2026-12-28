@@ -115,6 +115,15 @@ type Store interface {
 		data msgpack.EncodedJSON,
 		opts ...json.Options,
 	) (Decoded, error)
+	placeReader
+	// Format returns the form of the files that Export writes.
+	Format() imex.Format
+	// SetHooks sets the hooks of the store. Call it before the store serves writes.
+	SetHooks(hooks Hooks)
+}
+
+// placeReader reads the places where the records of one task type use their channels.
+type placeReader interface {
 	// Points returns where the record stored under key reads and writes each of its
 	// channels, or an error wrapping query.ErrNotFound when no record exists. It
 	// returns none for a type that sets no ServiceConfig.Points.
@@ -128,10 +137,6 @@ type Store interface {
 		snap gorp.Snapshot,
 		key uuid.UUID,
 	) ([]wiring.Slot, error)
-	// Format returns the form of the files that Export writes.
-	Format() imex.Format
-	// SetHooks sets the hooks of the store. Call it before the store serves writes.
-	SetHooks(hooks Hooks)
 }
 
 // Hooks holds the functions that a Store runs in the transactions that affect its

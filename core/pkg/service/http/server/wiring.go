@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"strings"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/common/wiring"
@@ -21,14 +22,15 @@ import (
 )
 
 func requestText(method http.Method, path string, query []http.QueryParam) string {
-	text := string(method) + " " + normalizePath(path)
+	var text strings.Builder
+	text.WriteString(string(method) + " " + normalizePath(path))
 	separator := "?"
 	for _, q := range normalizeQuery(query) {
 		parameter, value := url.QueryEscape(q.Parameter), url.QueryEscape(q.Value)
-		text += separator + parameter + "=" + value
+		text.WriteString(separator + parameter + "=" + value)
 		separator = "&"
 	}
-	return text
+	return text.String()
 }
 
 // ReadPlace names the value at pointer in the response to a request, as Service.Places
