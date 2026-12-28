@@ -361,7 +361,7 @@ func runBench(ctx SpecContext, sc benchScenario) benchResult {
 	for _, g := range groups {
 		streamed.Add(g.data[0].Key())
 	}
-	outlet, closeRequests := openStreamer(ctx, streamed.Slice()...)
+	requests, outlet := attachStreamer(ctx, streamed.Slice()...)
 
 	var (
 		ll       latencyLog
@@ -393,7 +393,7 @@ func runBench(ctx SpecContext, sc benchScenario) benchResult {
 	}
 	drain := waitReceived(&received, int64(ticks*len(groups)))
 	elapsed, cpu, alloc := m.end()
-	closeRequests()
+	requests.Close()
 	Eventually(done).Should(BeClosed())
 
 	res := newBenchResult(sc, ticks, produceSecs, drain, elapsed, cpu, alloc)
