@@ -15,14 +15,25 @@ import (
 	"context"
 	"regexp"
 	"strconv"
-	"uuid"
 
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// Latest is the version stamped on the file of a rule and the only version that an
+// import accepts. Oracle cannot write it, since a target reaches an enum with a removed
+// member. No file holds a target.
+const Latest imex.Version = 0
+
+// Definition names the generated JSON Schema of Rule.
+const Definition = "cleanup.Rule"
+
+// Links are the fields of a File that name other records.
+var Links = []imex.Link{{Path: "keep_longer.*.label", Type: resource.TypeLabel}}
 
 const (
 	keepField       = "keep"
@@ -95,31 +106,25 @@ func parseKeep(text string) (*telem.TimeSpan, error) {
 	return &span, nil
 }
 
-// DecodeImExEnvelope returns the rule that env, a File of any version, holds, with no
-// key and no target. An unknown version, a field that is not there, and a time that
-// does not match KeepPattern are path-scoped validation errors.
-func DecodeImExEnvelope(ctx context.Context, env imex.Envelope) (Rule, error) {
-	// A Rule cannot decode a time in the form of the file.
-	rest, err := env.WithoutFields(keepField, keepLongerField)
-	if err != nil {
-		return Rule{}, err
-	}
-	r, err := autoDecodeEnvelope(ctx, rest)
-	if err != nil {
-		return Rule{}, err
+// DecodeImExEnvelope returns the rule that env, a File, holds, with no key and no
+// target. An unknown version, a field that is not there, and a time that does not match
+// KeepPattern are path-scoped validation errors.
+func DecodeImExEnvelope(_ context.Context, env imex.Envelope) (Rule, error) {
+	if env.Version != Latest {
+		return Rule{}, imex.NewErrUnsupportedVersion(env.Type, env.Version, Latest)
 	}
 	f, err := env.Decode[File]()
 	if err != nil {
 		return Rule{}, err
 	}
-	r.Key, r.Target = uuid.Nil(), nil
-	if r.Keep, err = parseKeep(f.Keep); err != nil {
+	keep, err := parseKeep(f.Keep)
+	if err != nil {
 		return Rule{}, validate.PathedError(err, keepField)
 	}
 	if f.KeepLonger == nil {
 		return Rule{}, validate.PathedError(validate.ErrRequired, keepLongerField)
 	}
-	r.KeepLonger = make([]Protection, len(f.KeepLonger))
+	r := Rule{Keep: keep, KeepLonger: make([]Protection, len(f.KeepLonger))}
 	for i, e := range f.KeepLonger {
 		keep, err := parseKeep(e.Keep)
 		if err != nil {

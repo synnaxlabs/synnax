@@ -34,8 +34,8 @@ import (
 )
 
 // BenchmarkUnitRules measures the plan of a project with 10,000 stored channels that
-// all hold data: with a new name for each channel, first with no cleanup rule and then
-// with one that stays, and with a new rule for all of them.
+// all hold data: with a move of each channel into a folder, first with no cleanup rule
+// and then with one that stays, and with a new rule for all of them.
 func BenchmarkUnitRules(b *testing.B) {
 	gomega.RegisterTestingT(b)
 	const n = 10_000
@@ -54,12 +54,12 @@ func BenchmarkUnitRules(b *testing.B) {
 		}
 	}()
 	proj, unit := createRecordedUnit(b, node.DB, l, n)
-	renamed := unit
-	renamed.Files = maps.Clone(unit.Files)
-	for at, text := range renamed.Files {
-		renamed.Files[at] = strings.ReplaceAll(text, "bench_", "renamed_")
+	moved := unit
+	moved.Files = make(map[string]string, len(unit.Files))
+	for at, text := range unit.Files {
+		moved.Files[strings.Replace(at, "/channels/", "/channels/site/", 1)] = text
 	}
-	benchPlan(b, node.DB, l, "renamed", renamed, n)
+	benchPlan(b, node.DB, l, "moved", moved, n)
 	ruled := unit
 	ruled.Files = maps.Clone(unit.Files)
 	const (
@@ -77,8 +77,8 @@ func BenchmarkUnitRules(b *testing.B) {
 	}); err != nil {
 		b.Fatalf("failed to create the rule: %v", err)
 	}
-	renamed.Files[header], renamed.BaseFiles = ruled.Files[header], ruled.Files
-	benchPlan(b, node.DB, l, "renamed with a rule", renamed, n)
+	moved.Files[header], moved.BaseFiles = ruled.Files[header], ruled.Files
+	benchPlan(b, node.DB, l, "moved with a rule", moved, n)
 }
 
 // benchPlan measures the plan of unit, which has the given number of lines.

@@ -64,7 +64,7 @@ Rule struct {
 
     @doc value     "tells the Core how long to keep the telemetry of its target."
     @go entry      "cleanup_rule"
-    @go imex       hand
+    @go imex       schema
     @go marshal
     @go migrate
     @resource type "cleanup_rule"
