@@ -762,9 +762,8 @@ var _ = Describe("Data at the stamps of a source", func() {
 })
 
 // commitWaits reports whether a commit of a session waits for the close of the writer
-// of its source. The commit then returns the error of that close. Before this wait, a
-// close
-// that fails leaves the commit only the loss of the stamps.
+// of its source, whose error it then returns. A close that fails before this wait
+// leaves the commit only the loss of the stamps.
 func commitWaits() bool {
 	return countStacks(func(stack string) bool {
 		return strings.Contains(stack, ".(*session).commit(") &&
