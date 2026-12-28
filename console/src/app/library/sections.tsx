@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Icon } from "@synnaxlabs/lyra/icon";
+import type { ReactElement } from "react";
 
 import { LABELS_SECTION } from "@/app/library/tab";
 import {
@@ -23,6 +24,23 @@ import { ICD } from "@/feature/icd";
 import { Label } from "@/feature/label";
 import { Scale } from "@/feature/scale";
 import type { Page } from "@/platform/page";
+import { Session } from "@/session";
+
+const SCALES_SECTION = "scales";
+
+const Scales = (): ReactElement => {
+  const dispatch = Session.useDispatch();
+  return (
+    <Scale.Settings
+      selected={Session.Nav.useSelectItem("library")}
+      onShowSelected={() =>
+        dispatch(
+          Session.Nav.selectSection({ page: "library", section: SCALES_SECTION }),
+        )
+      }
+    />
+  );
+};
 
 export const GROUPS: Page.Group[] = [
   {
@@ -51,10 +69,10 @@ export const GROUPS: Page.Group[] = [
         useVisible: useEnumerationsVisible,
       },
       {
-        key: "scales",
+        key: SCALES_SECTION,
         name: "Scales",
         icon: <Icon.Scale />,
-        Content: Scale.Settings,
+        Content: Scales,
         useVisible: useScalesVisible,
       },
       {

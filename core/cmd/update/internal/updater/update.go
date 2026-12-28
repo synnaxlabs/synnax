@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -173,7 +174,7 @@ func (c *change) do(ctx context.Context, r request, waits bool) (err error) {
 		c.step(installation.UpdateStepDownload)
 	}
 	defer func() {
-		err = errors.Combine(err, removeBinary(inst.New()))
+		err = errors.Combine(err, xfs.RemoveFile(inst.New()))
 		if waits {
 			err = c.errors(err)
 		} else {
@@ -181,7 +182,7 @@ func (c *change) do(ctx context.Context, r request, waits bool) (err error) {
 		}
 	}()
 	if !waits {
-		if err = removeBinary(inst.Waiting()); err != nil {
+		if err = xfs.RemoveFile(inst.Waiting()); err != nil {
 			return err
 		}
 	}
@@ -196,7 +197,7 @@ func (c *change) do(ctx context.Context, r request, waits bool) (err error) {
 		waits = false
 		return c.wait(to)
 	}
-	if err = removeBinary(inst.Waiting()); err != nil {
+	if err = xfs.RemoveFile(inst.Waiting()); err != nil {
 		return err
 	}
 	waits = false

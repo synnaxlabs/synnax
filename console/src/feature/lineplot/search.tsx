@@ -13,7 +13,7 @@ import { Color, LinePlot } from "@synnaxlabs/pluto";
 import type { color } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { ContextMenu as LinePlotContextMenu } from "@/feature/lineplot/ContextMenu";
+import { ContextMenu } from "@/feature/lineplot/ContextMenu";
 import { Search } from "@/platform/search";
 
 const ICON = <Icon.LinePlot />;
@@ -60,7 +60,7 @@ const ListItem = Search.createPanelListItem({
   typeName: "Line plot",
   useRename: LinePlot.useRename,
   Fields,
-  ContextMenu: LinePlotContextMenu,
+  ContextMenu,
 });
 
 export const SEARCH_LIST_ITEMS: Search.ListItems = { lineplot: ListItem };

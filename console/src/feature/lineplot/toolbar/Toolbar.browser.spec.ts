@@ -7,12 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type channel,
-  DataType,
-  lineplot,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
+import { type channel, DataType, lineplot, type Synnax } from "@synnaxlabs/client";
 import { newCalculatedChannel, RoleClients } from "@synnaxlabs/client/testutil";
 import {
   dynamicWindow,
@@ -42,7 +37,7 @@ import { captureBrowserDownloads, getIconButton, getIconButtons } from "@/testut
 
 const roles = new RoleClients(client);
 
-const renderToolbar = async (linePlot: Partial<lineplot.New> = {}, as?: Client) => {
+const renderToolbar = async (linePlot: Partial<lineplot.New> = {}, as?: Synnax) => {
   const name = linePlot.name ?? uniqueName("plot");
   return {
     name,
