@@ -574,7 +574,10 @@ export const Table = ({
     const column = columns[at.x].name ?? "this column";
     return {
       variant: "error",
-      message: `"${rejection.text}" is not a valid value for ${column}`,
+      message:
+        rejection.text.trim() === ""
+          ? `A blank cell is not a valid value for ${column}`
+          : `"${rejection.text}" is not a valid value for ${column}`,
     };
   };
 

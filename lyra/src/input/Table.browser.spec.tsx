@@ -1281,6 +1281,14 @@ describe("Input.Table", () => {
       );
     });
 
+    it("should name a refused blank cell as blank in its tooltip", () => {
+      render(<Stateful initial={[[1, 10]]}>{COLUMNS}</Stateful>);
+      paste(cell("Raw", "1"), "5\t\n6\t60");
+      expect(hoverTip(cell("Scaled", "1"))).toBe(
+        "A blank cell is not a valid value for Scaled",
+      );
+    });
+
     it("should call an unnamed column 'this column' in a refused cell's tooltip", () => {
       render(
         <Stateful initial={[[1]]}>{[<Input.TableColumn key="value" />]}</Stateful>,
