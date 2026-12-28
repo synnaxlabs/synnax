@@ -404,6 +404,123 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, *ReadConfig] {
 				return nil
 			},
 		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, channel.Key]{
+			Name:     "channels.raw.channel",
+			Table:    "channel",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *ReadConfig) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Channels {
+					switch v2 := v1.Variant.(type) {
+					case HoldingRegisterReadChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					case InputRegisterReadChannel:
+						if v2.Raw != nil {
+							if v2.Raw.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Channels))
+								}
+								targets = append(targets, v2.Raw.Channel)
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *ReadConfig, t channel.Key) []string {
+				for i7, v8 := range e.Channels {
+					switch v9 := v8.Variant.(type) {
+					case HoldingRegisterReadChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					case InputRegisterReadChannel:
+						if v9.Raw != nil {
+							if v9.Raw.Channel == t {
+								return []string{"channels", strconv.Itoa(i7), "raw", "channel"}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *ReadConfig, t channel.Key) {
+				for i3 := range e.Channels {
+					switch v4 := e.Channels[i3].Variant.(type) {
+					case HoldingRegisterReadChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					case InputRegisterReadChannel:
+						if v4.Raw != nil {
+							if v4.Raw.Channel == t {
+								v4.Raw.Channel = 0
+							}
+						}
+						e.Channels[i3].Variant = v4
+					}
+				}
+			},
+			Drop: func(e *ReadConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 ReadChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case HoldingRegisterReadChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					case InputRegisterReadChannel:
+						if v11.Raw != nil {
+							if v11.Raw.Channel == t {
+								return true
+							}
+						}
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i5 := range e.Channels {
+					switch v6 := e.Channels[i5].Variant.(type) {
+					case HoldingRegisterReadChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case InputRegisterReadChannel:
+						if v6.Raw != nil {
+							if t, ok := to[v6.Raw.Channel]; ok {
+								v6.Raw.Channel = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					}
+				}
+				return nil
+			},
+		}),
 	}
 }
 

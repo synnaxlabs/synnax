@@ -79,8 +79,8 @@ synnax::channel::Channel create_channel(const synnax::Synnax &client) {
 }
 }
 
-/// @brief it should give the channel and the scale of each binding, in binding order,
-/// and skip a binding to a channel that it does not hold.
+/// @brief it should give the channel, the scale, and the raw readings of each binding,
+/// in binding order, and skip a binding to a channel that it does not hold.
 TEST(Resources, InputsOfBindings) {
     const Resources resources{
         .channels = {{1, {.key = 1, .name = "a"}}, {2, {.key = 2, .name = "b"}}}
@@ -88,14 +88,16 @@ TEST(Resources, InputsOfBindings) {
     const auto scale = x::uuid::create();
     const std::vector<synnax::bus::ReadEntry> entries{
         {.messages = {{.bindings = {{.channel = 2, .scale = scale}, {.channel = 3}}}}},
-        {.messages = {{.bindings = {{.channel = 1}}}}},
+        {.messages = {{.bindings = {{.channel = 1, .raw = {{4}}}}}}},
     };
     const auto inputs = resources.inputs_of(entries);
     ASSERT_EQ(inputs.size(), 2);
     EXPECT_EQ(inputs[0].ch.name, "b");
     EXPECT_EQ(inputs[0].scale, scale);
+    EXPECT_FALSE(inputs[0].raw.has_value());
     EXPECT_EQ(inputs[1].ch.name, "a");
     EXPECT_FALSE(inputs[1].scale.has_value());
+    EXPECT_EQ(inputs[1].raw.value().channel, 4);
 }
 
 /// @brief it should retrieve the ICDs and channels with the given keys.

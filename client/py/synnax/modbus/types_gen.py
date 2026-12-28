@@ -155,6 +155,7 @@ class HoldingRegisterReadChannel(BaseReadChannel, RegisterValue):
 
     type: Literal["holding_register"] = "holding_register"
     scale: scale_.Key | None = None
+    raw: scale_.RawReadings | None = None
 
 
 class InputRegisterReadChannel(BaseReadChannel, RegisterValue):
@@ -162,6 +163,7 @@ class InputRegisterReadChannel(BaseReadChannel, RegisterValue):
 
     type: Literal["input_register"] = "input_register"
     scale: scale_.Key | None = None
+    raw: scale_.RawReadings | None = None
 
 
 class HoldingRegisterStringReadChannel(BaseReadChannel, RegisterString):

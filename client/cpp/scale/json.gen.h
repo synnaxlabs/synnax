@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "client/cpp/channel/json.gen.h"
 #include "client/cpp/resource/id.h"
 #include "client/cpp/scale/types.gen.h"
 #include "x/cpp/curve/json.gen.h"
@@ -74,6 +75,21 @@ inline x::json::json Where::to_json() const {
     if (this->not_.has_value()) j["not"] = this->not_->to_json();
     if (this->key.has_value()) j["key"] = this->key->to_json();
     if (this->name.has_value()) j["name"] = this->name->to_json();
+    return j;
+}
+
+inline RawReadings RawReadings::parse(x::json::Parser parser) {
+    return RawReadings{
+        .channel = parser.field<::synnax::channel::Key>(
+            "channel",
+            ::synnax::channel::Key(0)
+        ),
+    };
+}
+
+inline x::json::json RawReadings::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["channel"] = this->channel;
     return j;
 }
 

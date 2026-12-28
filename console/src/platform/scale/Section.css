@@ -14,6 +14,11 @@
     contain: inline-size;
 }
 
+/* The name of the channel shows and hides with no change of height. */
+.console-scale-section__raw {
+    min-height: var(--pluto-height-medium);
+}
+
 /* The inset of help text, which can follow the facts. */
 .console-scale-section__facts {
     margin-left: 1rem;

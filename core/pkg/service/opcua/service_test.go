@@ -447,5 +447,24 @@ var _ = Describe("Service", func() {
 			Entry("read", func() config.Store { return svc.Read }, "channel"),
 			Entry("write", func() config.Store { return svc.Write }, "cmd_channel"),
 		)
+
+		It("Should return the node of the raw readings of a channel", func(
+			ctx SpecContext,
+		) {
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"device": srv.Key,
+				"channels": []any{map[string]any{
+					"key":     "a",
+					"node_id": "NS=2;I=8",
+					"channel": channels[0],
+					"raw":     map[string]any{"channel": channels[1]},
+				}},
+			}))
+			id := server.ResourceID(srv.Key)
+			Expect(svc.Read.Points(ctx, db, key)).To(Equal([]config.Point{
+				{Channel: channels[0], Device: id, Address: "NS=2;I=8"},
+				{Channel: channels[1], Device: id, Address: "NS=2;I=8"},
+			}))
+		})
 	})
 })

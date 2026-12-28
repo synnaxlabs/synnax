@@ -992,5 +992,6 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "http_read",
   onConfigure,
+  inputs: ({ endpoints }) => ICD.readInputs(endpoints.filter(readsICD)),
   useRedeployTooltip,
 });
