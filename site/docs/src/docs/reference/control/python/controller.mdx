@@ -29,7 +29,7 @@ writes raises a `ValidationError` when `write` is empty. A method that reads rai
 
 ```python
 client.control.acquire(
-    name, *, read, write, write_authorities=255
+    name, *, read, write, write_authorities=255, project=None
 ) -> Controller
 ```
 
@@ -58,6 +58,15 @@ One channel or a list of channels to command, or `None`.
 
 The authority on the `write` channels: one value for all of them, or a list with one
 value for each channel, in the same order.
+
+</Field.Item>
+
+<Field.Item name="project" type="str, Project, or None" default="None" id="acquire-project">
+
+The project to find each channel name in, here and in the calls of the controller: its
+key, its name, or the `Project`. Without it, a name that several projects hold fails
+with a `MultipleFoundError`. See
+[channels in a project](/reference/channels#channels-in-a-project).
 
 </Field.Item>
 

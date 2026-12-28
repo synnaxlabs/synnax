@@ -102,6 +102,10 @@ a `min_max` read, it numbers them instead. In Python, a frame that you read by k
 finds a channel by its name. To work with the result, see
 [Series and frames](/reference/client/series-and-frames).
 
+When several projects have a channel with the name that you read, give `project` the key
+or the name of the project. See
+[channels in a project](/reference/channels#channels-in-a-project).
+
 <Divider.Divider x />
 
 ## Read the latest samples
@@ -518,6 +522,13 @@ Another task can close the iterator while a loop reads it. The loop then raises
   With no reduction, the iterator keeps all samples.
 </Field.Item>
 
+<Field.Item name="project" id="python-project" type="str | Project">
+  The project to find each channel name in: its key, its name, or the `Project`. A name
+  starts at the top of the project or of Global. Without it, a name that several
+  projects hold fails with a `MultipleFoundError`. A channel key needs no project. See
+  [channels in a project](/reference/channels#channels-in-a-project).
+</Field.Item>
+
 </Field.List>
 
   </Fragment>
@@ -534,6 +545,13 @@ Another task can close the iterator while a loop reads it. The loop then raises
 <Field.Item name="reduction" id="typescript-reduction" type="Reduction">
   Makes the Core send fewer samples, as [Read fewer samples](#read-fewer-samples) shows.
   With no reduction, the iterator keeps all samples.
+</Field.Item>
+
+<Field.Item name="project" id="typescript-project" type="string | Project">
+  The project to find each channel name in: its key, its name, or the `Project`. A name
+  starts at the top of the project or of Global. Without it, a name that several
+  projects hold fails with a `MultipleFoundError`. A channel key needs no project. See
+  [channels in a project](/reference/channels#channels-in-a-project).
 </Field.Item>
 
 </Field.List>
