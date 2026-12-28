@@ -401,6 +401,79 @@ synnax::task::Task http_scanner(const synnax::rack::Rack &rack) {
     return tasks.empty() ? synnax::task::Task{} : tasks[0];
 }
 
+/// @brief it should replace the running status that the last process left with a
+/// starting status once, and not report a start again when it reconnects.
+TEST_F(RackTest, ReportsItsStartOnlyOnce) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("starting rack"));
+    const auto owner = synnax::rack::resource_id(rack.key);
+    synnax::rack::Status left{
+        .name = rack.name,
+        .variant = synnax::status::VARIANT_SUCCESS,
+        .message = "Driver is running",
+        .time = x::telem::Timestamp::now(),
+        .details = synnax::rack::StatusDetails{.running = true},
+        .owner = owner,
+    };
+    ASSERT_NIL(client.statuses.set(left));
+    const auto ch = ASSERT_NIL_P(
+        client.channels.retrieve(synnax::status::STATUS_SET_CHANNEL_NAME)
+    );
+    auto streamer = ASSERT_NIL_P(client.telem.open_streamer({.channels = {ch.key}}));
+    std::mutex mu;
+    std::vector<synnax::rack::Status> seen;
+    std::thread reader([&] {
+        while (true) {
+            auto [frame, err] = streamer.read();
+            if (err) return;
+            for (const auto &series: *frame.series)
+                for (const auto &str: series.strings()) {
+                    x::json::Parser parser(str);
+                    auto stat = synnax::rack::Status::parse(parser);
+                    if (!parser.ok() || stat.owner != owner) continue;
+                    std::lock_guard lock{mu};
+                    seen.push_back(std::move(stat));
+                }
+        }
+    });
+    const auto beats = [&] {
+        std::lock_guard lock{mu};
+        return std::ranges::count_if(seen, [](const auto &s) {
+            return s.details.running;
+        });
+    };
+    CorePipe pipe(test_client_config().port);
+    auto args = piped_args(client, rack, pipe);
+    Rack r(FAST_RETRY);
+    r.start(args, [] {});
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(beats(), 1, TIMEOUT, INTERVAL);
+    const auto scanner_running = [&] {
+        const auto t = http_scanner(rack);
+        return t.status.has_value() && t.status->details.running;
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(scanner_running(), TIMEOUT, INTERVAL);
+    pipe.pause();
+    const auto before = beats();
+    pipe.resume();
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(beats(), before + 2, TIMEOUT, INTERVAL);
+    EXPECT_TRUE(scanner_running());
+    ASSERT_NIL(r.stop());
+    streamer.close_send();
+    reader.join();
+    ASSERT_FALSE(seen.empty());
+    EXPECT_EQ(seen[0].variant, synnax::status::VARIANT_LOADING);
+    EXPECT_EQ(seen[0].message, STARTING_MSG);
+    EXPECT_FALSE(seen[0].details.running);
+    EXPECT_EQ(
+        std::ranges::count(
+            seen,
+            synnax::status::VARIANT_LOADING,
+            &synnax::rack::Status::variant
+        ),
+        1
+    );
+}
+
 /// @brief returns the message of the status of rack, or an empty string when it has
 /// none.
 std::string rack_message(const synnax::Synnax &client, const synnax::rack::Rack &rack) {

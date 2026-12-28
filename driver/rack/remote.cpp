@@ -195,6 +195,18 @@ x::errors::Error Config::load_remote() {
     for (const auto &i: this->integrations)
         if (std::ranges::find(built, i) != built.end())
             this->rack.integrations.push_back(i);
+    // Written before the integrations, so no client that sees them takes the running
+    // status of the last Driver process for this one.
+    synnax::rack::Status starting{
+        .name = this->rack.name,
+        .variant = synnax::status::VARIANT_LOADING,
+        .message = STARTING_MSG,
+        .description = "The Driver does not take commands yet.",
+        .time = x::telem::Timestamp::now(),
+        .details = synnax::rack::StatusDetails{.running = false},
+        .owner = synnax::rack::resource_id(this->rack.key),
+    };
+    if (const auto status_err = client.statuses.set(starting)) return status_err;
     return client.racks.dispatch(
         this->rack.key,
         {

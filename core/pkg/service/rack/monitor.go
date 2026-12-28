@@ -373,7 +373,9 @@ func (m *monitor) handleRackStatus(owner resource.ID, stat status.Status[any]) {
 		m.L.Error("failed to decode status owner", zap.Error(err))
 		return
 	}
-	alive := storedDetails(stat.Details).Running
+	// A Driver that starts reports so before it runs. Silence after that is an outage.
+	alive := storedDetails(stat.Details).Running ||
+		stat.Variant == status.VariantLoading
 	state, known := m.mu.racks[key]
 	if !known || (alive && stat.Time != state.statusTime) {
 		state = rackState{lastUpdated: m.svc.Now()}

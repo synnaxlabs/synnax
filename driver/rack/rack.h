@@ -81,6 +81,10 @@ inline const x::errors::Error NEEDS_UPDATE = x::errors::SY.sub("driver").sub(
     "needs_update"
 );
 
+/// @brief the message of the rack status from the login of a Driver process until its
+/// first heartbeat. Only this status of a rack has the loading variant.
+const std::string STARTING_MSG = "Driver is starting";
+
 /// @brief the message of the rack status while the Core runs another minor.
 const std::string NEEDS_UPDATE_MSG = "Driver needs an update";
 
@@ -734,8 +738,10 @@ struct Config {
     log_in(x::args::Parser &args, const synnax::Config &conn);
 
     /// @brief logs in with the API key and loads the rack it logs in as. Without a key,
-    /// it logs in with the password and loads the saved rack. Writes the rack with this
-    /// Driver's version and integrations, and records an incompatible Core version.
+    /// it logs in with the password and loads the saved rack. Sets the rack status to
+    /// STARTING_MSG, then writes the rack with this Driver's version and integrations.
+    /// Records an incompatible Core version. Only for the start of a process: the tasks
+    /// of a Driver that reconnects still run.
     [[nodiscard]] x::errors::Error load_remote();
 
     /// @brief checks the Core again with client, after the Driver lost it.
