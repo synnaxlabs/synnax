@@ -858,32 +858,39 @@ func (r *refusedRequest) run(s *State) {
 	s.endCheck(r.records, r.err)
 	s.endReplace(r.records, r.err)
 	reserve := false
-	var e log.Entry
 	for _, rec := range r.records {
 		switch rec := rec.(type) {
 		case *log.Reserve:
 			reserve = true
 		case *log.Seal:
-			seg := s.core.segments[rec.Segment]
-			switch {
-			case seg == nil:
-			case seg.unused() && !seg.sealRetried && !s.core.intents.Contains(seg.key):
-				seg.sealRetried = true
-				seal := seg.logSeal()
-				e.AddDeleteSeal(&seal)
-			default:
+			if seg := s.core.segments[rec.Segment]; seg != nil {
 				seg.seal = sealHeld
+				s.retrySeal(seg)
 			}
 		}
-	}
-	if e.Len() > 0 {
-		s.cfg.Append(&e)
 	}
 	if reserve {
 		s.core.reserved = s.core.limits
 		s.blocks = s.refusedBlocks
 		s.failParked(r.err)
 	}
+}
+
+// retrySeal logs the Seal of seg, which the state holds, once no writer holds seg and
+// no
+// pointer uses it. It does so once for each seg. The entry may use the delete reserve,
+// since the Seal frees a file.
+func (s *State) retrySeal(seg *segEntry) {
+	if !seg.unused() || seg.sealRetried || s.core.intents.Contains(seg.key) {
+		return
+	}
+	seg.sealRetried = true
+	var (
+		e    log.Entry
+		seal = seg.logSeal()
+	)
+	e.AddDeleteSeal(&seal)
+	s.cfg.Append(&e)
 }
 
 // Refused queues the refusal of an entry of records by the log, with the error err that
@@ -1506,7 +1513,12 @@ func (s *State) takeBackSealed(
 	} else {
 		ch.toDurable(seg)
 		resealDurable(w, ch, seg)
-		if !unknown && seg.seal == sealOfWriter {
+		switch {
+		case unknown:
+		case seg.seal == sealHeld:
+			// The take back can leave seg with no pointer, after a delete.
+			s.retrySeal(seg)
+		case seg.seal == sealOfWriter:
 			seals = append(seals, log.Seal{
 				Segment: seg.vis.ID,
 				Length:  seg.vis.Length,
