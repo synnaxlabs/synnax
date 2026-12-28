@@ -14,12 +14,14 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"uuid"
 
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v3"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -96,33 +98,10 @@ func fillFromPorts(
 	for _, ch := range found {
 		f.types[ch.Key()] = ch.DataType
 	}
-	if err := rewriteConfigs(ctx, tx, f.fillRead); err != nil {
+	if err := config.RewriteStored(ctx, tx, f.fillRead); err != nil {
 		return err
 	}
-	return rewriteConfigs(ctx, tx, f.fillWrite)
-}
-
-// rewriteConfigs calls fill with each stored config of type C, and stores the ones for
-// which it returns true.
-func rewriteConfigs[C any, E interface {
-	*C
-	gorp.Entry[uuid.UUID]
-}](ctx context.Context, tx gorp.Tx, fill func(E) bool) error {
-	var stored []C
-	if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, E](), &stored).
-		Exec(ctx, tx); err != nil {
-		return err
-	}
-	for i := range stored {
-		if !fill(&stored[i]) {
-			continue
-		}
-		if err := gorp.NewCreate[uuid.UUID, E]().Entry(&stored[i]).
-			Exec(ctx, tx); err != nil {
-			return err
-		}
-	}
-	return nil
+	return config.RewriteStored(ctx, tx, f.fillWrite)
 }
 
 // take sets held to key when held is zero, key exists with one of the data types of
@@ -144,6 +123,32 @@ func (f portFiller) take(
 		used.Add(key)
 	}
 	return true
+}
+
+// disableReplaced calls taskversions.DisableReplaced for the stored write tasks.
+func disableReplaced(
+	ctx context.Context,
+	tx gorp.Tx,
+	ins alamos.Instrumentation,
+) error {
+	return taskversions.DisableReplaced(
+		ctx, tx, ins,
+		func(c *v3.WriteConfig) []taskversions.Output {
+			outputs := make([]taskversions.Output, len(c.Channels))
+			for i, ch := range c.Channels {
+				b := ch.Base()
+				outputs[i] = taskversions.Output{
+					Name: b.Port, Command: b.CmdChannel, Disabled: b.Disabled,
+				}
+			}
+			return outputs
+		},
+		func(c *v3.WriteConfig, i int) {
+			b := c.Channels[i].Base()
+			b.Disabled = true
+			c.Channels[i].SetBase(b)
+		},
+	)
 }
 
 func (f portFiller) fillRead(c *v3.ReadConfig) bool {
