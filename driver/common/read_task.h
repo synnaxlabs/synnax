@@ -23,6 +23,7 @@
 #include "driver/common/common.h"
 #include "driver/common/data_types.h"
 #include "driver/common/input.h"
+#include "driver/common/raw.h"
 #include "driver/common/sample_clock.h"
 #include "driver/common/scaler.h"
 #include "driver/common/status.h"
@@ -125,8 +126,8 @@ struct Source {
     [[nodiscard]] virtual synnax::framer::WriterConfig writer_config() const = 0;
 
     /// @brief the inputs that the source reads, each once. The source fills the series
-    /// of an input in its Input::read_type. The task scales the readings and converts
-    /// them to the data type of the channel.
+    /// of an input in its Input::read_type. The task saves the readings, scales them,
+    /// and converts them to the data type of the channel.
     [[nodiscard]] virtual std::vector<Input> inputs() const = 0;
 
     /// @brief an optional function called to start the source.
@@ -159,6 +160,8 @@ struct Source {
 
 /// @brief a read task that can pull from both analog and digital channels.
 class ReadTask final : public driver::task::Task {
+    /// @brief saves the readings of the inputs that have a channel for them.
+    RawCopier raw;
     /// @brief scales the readings of the inputs that have a curve.
     Scaler scaler;
     /// @brief tares the scaled values.
@@ -216,7 +219,8 @@ class ReadTask final : public driver::task::Task {
         }
 
         /// @brief turns the readings in fr into the values that the channels store.
-        void process(const x::telem::Frame &fr) {
+        void process(x::telem::Frame &fr) {
+            this->p.raw.copy(fr);
             this->p.scaler.scale(fr);
             this->p.tare.transform(fr);
             if (this->p.scaler.convert(fr)) this->show_scaling();
@@ -295,7 +299,9 @@ class ReadTask final : public driver::task::Task {
 
         [[nodiscard]] synnax::framer::WriterConfig writer_config() const {
             auto cfg = this->internal->writer_config();
-            name_data_types(cfg, channels_of(this->internal->inputs()));
+            const auto inputs = this->internal->inputs();
+            name_data_types(cfg, channels_of(inputs));
+            add_raw_channels(cfg, inputs);
             cfg.subject.source = control::task_source(this->p.state.task.key);
             if (cfg.subject.name.empty()) cfg.subject.name = this->p.name();
             return cfg;
@@ -331,6 +337,7 @@ public:
         std::unique_ptr<Source> source,
         const std::shared_ptr<driver::pipeline::WriterFactory> &factory
     ):
+        raw(source->inputs()),
         scaler(source->inputs()),
         tare(channels_of(source->inputs())),
         state(ctx, task),

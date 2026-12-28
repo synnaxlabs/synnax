@@ -89,7 +89,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 cp.field_err("channel", "another channel in the task reads into it");
             bindings.emplace_back(cp, channel.channel);
             this->channels.push_back({channel.tag, std::move(address)});
-            this->inputs.push_back({.scale = channel.scale});
+            this->inputs.push_back({.scale = channel.scale, .raw = channel.raw});
         });
         if (this->channels.empty())
             parser.field_err("channels", "task must have at least one enabled channel");
@@ -115,7 +115,11 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 );
             this->inputs[i].ch = std::move(retrieved[i]);
         }
-        if (const auto scale_err = common::bind_curves(client->scales, this->inputs))
+        if (const auto scale_err = common::bind_inputs(
+                client->channels,
+                client->scales,
+                this->inputs
+            ))
             parser.field_err("channels", scale_err.data());
     }
 
