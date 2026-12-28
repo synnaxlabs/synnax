@@ -1522,8 +1522,7 @@ var _ = Describe("Delete on the pointer log, with a failed removal", func() {
 				)),
 			)))
 			Expect(mem.Exists(dir)).To(BeTrue())
-			// The error can come before Run ends the removal, which leaves the key
-			// torn.
+			// The error can come before Run ends the removal.
 			Eventually(db.Keys).Should(ConsistOf(SatisfyAll(
 				HaveField("Key", key), HaveField("Deleted", deleted),
 			)))
