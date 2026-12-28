@@ -1344,8 +1344,7 @@ var _ = Describe("Repair", func() {
 	// unknown creates a segment of a format version that no Core knows.
 	unknown := &log.Create{Segment: 1 << 40, Key: data, Clock: idx, Version: 1 << 15}
 	// expectNothing expects a repair to fail with an error that each of is matches,
-	// with
-	// no question and no change of a file.
+	// with no question and no change of a file.
 	expectNothing := func(ctx context.Context, is ...types.GomegaMatcher) {
 		GinkgoHelper()
 		before := snapshotFS(fs)
