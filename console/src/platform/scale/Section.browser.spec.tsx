@@ -15,7 +15,7 @@ import {
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, spyOnSend } from "@synnaxlabs/client/testutil";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { deep } from "@synnaxlabs/x";
@@ -31,6 +31,7 @@ import {
   clickNewScale,
   createScale,
   openScalePicker,
+  pickNoScale,
   pickScale,
 } from "@/platform/scale/testutil";
 import { Task } from "@/platform/task";
@@ -137,7 +138,7 @@ describe("Scale.Section", () => {
     await awaitEditableForm();
     await pickScale(s.name);
     expect((await awaitScaleOf(client, tsk.key)).key).toBe(s.key);
-    await pickScale("No scale");
+    await pickNoScale();
     await waitFor(async () => {
       const { config } = await client.tasks.retrieve({ key: tsk.key });
       expect(opcua.readConfigZ.parse(config).channels[0].scale).toBeUndefined();
@@ -177,6 +178,27 @@ describe("Scale.Section", () => {
     await pickScale(other.name);
     await waitFor(async () => expect(await exists(created.key)).toBe(false));
     expect(await exists(other.key)).toBe(true);
+  });
+
+  it("should delete a new scale only after the Core holds that the input left it", async () => {
+    const as = createTestClient();
+    const send = spyOnSend(as);
+    const sent = () => send.mock.calls.map(([target]) => target);
+    const tsk = await createTask({});
+    const name = uniqueName("inlet");
+    await renderSection(tsk, { as, defaultName: name });
+    await awaitEditableForm();
+    await clickNewScale();
+    await pickNoScale();
+    await waitFor(() => expect(sent()).toContain("/scale/delete"));
+    // The Core refuses to delete a scale that a task uses.
+    expect(sent().lastIndexOf("/task/dispatch")).toBeLessThan(
+      sent().indexOf("/scale/delete"),
+    );
+    const where = { name: { in: [name] } };
+    await waitFor(async () =>
+      expect(await createTestClient().scales.retrieve({ where })).toEqual([]),
+    );
   });
 
   it("should keep a new scale that the user edited", async () => {

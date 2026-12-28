@@ -35,7 +35,7 @@ import {
   createStructure,
   expectTagError,
 } from "@/feature/logix/testutil";
-import { createScale, pickScale } from "@/platform/scale/testutil";
+import { createScale, pickNoScale, pickScale } from "@/platform/scale/testutil";
 import type { Task } from "@/platform/task";
 import {
   awaitEditableForm,
@@ -440,7 +440,7 @@ describe("Logix read task form", () => {
     ]);
     await renderRead(draft.key);
     fireEvent.click(await screen.findByRole("button", { name: `Scaling: ${s.name}` }));
-    await pickScale("No scale");
+    await pickNoScale();
     await waitFor(async () => {
       const { config } = await client.tasks.retrieve({
         key: draft.key,
