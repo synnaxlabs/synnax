@@ -422,7 +422,7 @@ describe("log/aether/Log", () => {
       updateState({ scrolling: true, empty: false, wheelPos: 300 });
       expect(source.resumeCalls).toBe(0);
       updateState({ scrolling: true, empty: false, wheelPos: 0 });
-      expect(source.resumeCalls).toBeGreaterThan(0);
+      expect(source.resumeCalls).toBe(1);
     });
 
     it("should clear the loading state of a read that resuming cancels", () => {
@@ -447,7 +447,7 @@ describe("log/aether/Log", () => {
       expect(source.resumeCalls).toBe(0);
       leaf.hold(false);
       expect(leaf.state.scrolling).toBe(false);
-      expect(source.resumeCalls).toBeGreaterThan(0);
+      expect(source.resumeCalls).toBe(1);
     });
   });
 
