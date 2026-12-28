@@ -11,7 +11,7 @@ import { channel, DataType, resource } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Channel as PChannel } from "@synnaxlabs/pluto";
+import { Channel } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
@@ -29,7 +29,7 @@ import {
 const client = createTestClient();
 
 const useRename = Tree.createUseRename({
-  useUpdate: PChannel.useRename,
+  useUpdate: Channel.useRename,
   resourceID: channel.resourceID,
   convertKey: Number,
 });

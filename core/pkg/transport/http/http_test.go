@@ -543,6 +543,11 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/git/unit/retrieve",
 			),
 			Entry(
+				"unary Git push",
+				http.MethodPost,
+				"/api/v1/git/push",
+			),
+			Entry(
 				"unary Sift environment create",
 				http.MethodPost,
 				"/api/v1/sift/environment/create",

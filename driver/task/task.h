@@ -89,6 +89,12 @@ public:
     /// call.
     virtual void exec(synnax::task::Command &cmd, x::breaker::Breaker &cancel) {}
 
+    /// @brief called once this instance is in place, before the first command. A build
+    /// that fails never gets here, so a change to the stored task goes here.
+    /// @param replaced whether a live instance was in its place until now. That one can
+    /// have changed the stored task since the build began.
+    virtual void installed(const bool replaced) {}
+
     /// @brief returns true if the task refuses every start. A disabled task answers a
     /// start before exec returns, so no loading status announces its auto-start.
     [[nodiscard]] virtual bool disabled() const { return false; }

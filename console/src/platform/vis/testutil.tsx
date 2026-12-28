@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError, type project, type Synnax as Client } from "@synnaxlabs/client";
+import { NotFoundError, type project, type Synnax } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { Canvas } from "@synnaxlabs/pluto";
 import { aether, canvas } from "@synnaxlabs/pluto/ether";
@@ -106,8 +106,8 @@ export interface DescribeContextMenuParams<R extends Visualization> {
   noun: string;
   ContextMenu: FC<ContextMenuProps<string, R>>;
   /** Creates a visualization in the project. */
-  create: (client: Client, project: string) => Promise<R>;
-  retrieve: (client: Client, key: string) => Promise<R>;
+  create: (client: Synnax, project: string) => Promise<R>;
+  retrieve: (client: Synnax, key: string) => Promise<R>;
 }
 
 /** Tests the menu that `Vis.createContextMenu` creates for a visualization type. */

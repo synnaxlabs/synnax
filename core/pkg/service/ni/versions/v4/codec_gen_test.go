@@ -31,12 +31,13 @@ import (
 var (
 	fullyPopulatedBaseAIChannel = v4.BaseAIChannel{
 		Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
-		Key:      "test_2",
-		Name:     "test_3",
+		Raw:      new(scale.RawReadings{Channel: channel.Key(4)}),
+		Key:      "test_4",
+		Name:     "test_5",
 		Disabled: false,
-		Channel:  channel.Key(6),
-		Port:     7,
-		Device:   new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+		Channel:  channel.Key(8),
+		Port:     9,
+		Device:   new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 	}
 	fullyPopulatedMinMaxVal         = v4.MinMaxVal{Range: spatial.ClosedBounds{Lower: 2.5, Upper: 3.5}}
 	fullyPopulatedTerminal          = v4.Terminal{TerminalConfig: device.TerminalConfig("Cfg_Default")}
@@ -69,12 +70,13 @@ var (
 	}
 	fullyPopulatedBaseCIChannel = v4.BaseCIChannel{
 		Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
-		Key:      "test_2",
-		Name:     "test_3",
+		Raw:      new(scale.RawReadings{Channel: channel.Key(4)}),
+		Key:      "test_4",
+		Name:     "test_5",
 		Disabled: false,
-		Channel:  channel.Key(6),
-		Port:     7,
-		Device:   new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+		Channel:  channel.Key(8),
+		Port:     9,
+		Device:   new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 	}
 	fullyPopulatedZIndex = v4.ZIndex{
 		ZIndexEnabled: true,
@@ -168,11 +170,12 @@ var _ = Describe("Codec", func() {
 			}}),
 			Entry("ai_temp_builtin variant", v4.AIChannel{Variant: v4.AITempBuiltinChannel{
 				Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
-				Key:      "test_2",
-				Name:     "test_3",
+				Raw:      new(scale.RawReadings{Channel: channel.Key(4)}),
+				Key:      "test_4",
+				Name:     "test_5",
 				Disabled: false,
-				Channel:  channel.Key(6),
-				Device:   new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+				Channel:  channel.Key(8),
+				Device:   new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 				Units:    v4.TemperatureUnits("DegC"),
 			}}),
 			Entry("ai_thermocouple variant", v4.AIChannel{Variant: v4.AIThermocoupleChannel{
@@ -402,6 +405,7 @@ var _ = Describe("Codec", func() {
 			Entry("fully populated", fullyPopulatedBaseAIChannel),
 			Entry("zero values", v4.BaseAIChannel{
 				Scale:    nil,
+				Raw:      nil,
 				Key:      "",
 				Name:     "",
 				Disabled: false,
@@ -445,6 +449,7 @@ var _ = Describe("Codec", func() {
 			Entry("fully populated", fullyPopulatedBaseCIChannel),
 			Entry("zero values", v4.BaseCIChannel{
 				Scale:    nil,
+				Raw:      nil,
 				Key:      "",
 				Name:     "",
 				Disabled: false,
@@ -849,6 +854,24 @@ var _ = Describe("Codec", func() {
 				Scale: new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
 			}),
 			Entry("zero values", v4.Scaled{Scale: nil}),
+		)
+	})
+	Describe("ScaledInput", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v4.ScaledInput) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v4.ScaledInput
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v4.ScaledInput{
+				Scale: new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+				Raw:   new(scale.RawReadings{Channel: channel.Key(4)}),
+			}),
+			Entry("zero values", v4.ScaledInput{Scale: nil, Raw: nil}),
 		)
 	})
 	Describe("Terminal", func() {
@@ -1301,6 +1324,26 @@ func BenchmarkEncodeDecodeScaled(b *testing.B) {
 	}
 }
 
+func BenchmarkEncodeDecodeScaledInput(b *testing.B) {
+	seed := v4.ScaledInput{
+		Scale: new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+		Raw:   new(scale.RawReadings{Channel: channel.Key(4)}),
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v4.ScaledInput
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeTerminal(b *testing.B) {
 	seed := fullyPopulatedTerminal
 	w := orc.NewWriter(0)
@@ -1478,11 +1521,12 @@ func FuzzDecodeAIChannel(f *testing.F) {
 	{
 		seed := v4.AIChannel{Variant: v4.AITempBuiltinChannel{
 			Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
-			Key:      "test_2",
-			Name:     "test_3",
+			Raw:      new(scale.RawReadings{Channel: channel.Key(4)}),
+			Key:      "test_4",
+			Name:     "test_5",
 			Disabled: false,
-			Channel:  channel.Key(6),
-			Device:   new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+			Channel:  channel.Key(8),
+			Device:   new(device.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 			Units:    v4.TemperatureUnits("DegC"),
 		}}
 		w := orc.NewWriter(0)
@@ -1898,6 +1942,7 @@ func FuzzDecodeBaseAIChannel(f *testing.F) {
 	{
 		seed := v4.BaseAIChannel{
 			Scale:    nil,
+			Raw:      nil,
 			Key:      "",
 			Name:     "",
 			Disabled: false,
@@ -1989,6 +2034,7 @@ func FuzzDecodeBaseCIChannel(f *testing.F) {
 	{
 		seed := v4.BaseCIChannel{
 			Scale:    nil,
+			Raw:      nil,
 			Key:      "",
 			Name:     "",
 			Disabled: false,
@@ -2730,6 +2776,48 @@ func FuzzDecodeScaled(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v4.Scaled
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeScaledInput(f *testing.F) {
+	{
+		seed := v4.ScaledInput{
+			Scale: new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
+			Raw:   new(scale.RawReadings{Channel: channel.Key(4)}),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v4.ScaledInput{Scale: nil, Raw: nil}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v4.ScaledInput
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v4.ScaledInput
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

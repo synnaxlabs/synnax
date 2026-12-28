@@ -81,6 +81,9 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	ICD *icd.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// QueueSize is the count of messages that the queue of one read task holds
 	// before it drops the oldest.
@@ -605,11 +608,11 @@ func (s *readSource) addEntry(
 		if entry.Disabled {
 			return nil
 		}
-		ch, converter, err := c.BindTag(tagOf(i, entry))
+		bound, err := c.BindTag(tagOf(i, entry))
 		if err != nil {
 			return err
 		}
-		tag, err := newReadTag(entry, ch, converter)
+		tag, err := newReadTag(entry, bound)
 		if err != nil {
 			return err
 		}
@@ -620,7 +623,10 @@ func (s *readSource) addEntry(
 			)
 		}
 		s.tags[tag.tagID] = tag
-		w.add(channel.Keys{tag.channel}, tag.timeKey())
+		w.add(tag.timed(), tag.timeKey())
+		if tag.raw != nil && tag.raw.virtual {
+			w.add(channel.Keys{tag.raw.channel}, 0)
+		}
 		return nil
 	case nil:
 		return validate.PathedError(

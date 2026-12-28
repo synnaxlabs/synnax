@@ -323,5 +323,6 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "ethercat_read",
   onConfigure,
+  inputs: ({ channels }) => Task.readInputs(channels),
   useRedeployTooltip,
 });

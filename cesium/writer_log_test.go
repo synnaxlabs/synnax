@@ -13,6 +13,7 @@ import (
 	"context"
 	"maps"
 	"math/rand/v2"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -52,7 +53,6 @@ var _ = Describe("Writer on the pointer log", func() {
 	BeforeEach(func() {
 		DeferCleanup(func() { fs, db, stop = nil, nil, nil })
 	})
-	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = MustOpenContext(cesium.Open(ctx, "", append([]cesium.Option{
@@ -704,8 +704,14 @@ var _ = Describe("Writer on the pointer log", func() {
 
 	DescribeTable(
 		"Should name a data channel in an error of the time of a write",
-		func(ctx SpecContext, at []cesium.ChannelKey, series []telem.Series, msg string) {
-			w := openWriter(ctx, 10*telem.SecondTS)
+		func(
+			ctx SpecContext,
+			at []cesium.ChannelKey,
+			series []telem.Series,
+			msg string,
+			start telem.TimeStamp,
+		) {
+			w := openWriter(ctx, start)
 			order := make([]cesium.ChannelKey, len(at))
 			for i, k := range at {
 				order[i] = keys[k]
@@ -718,22 +724,29 @@ var _ = Describe("Writer on the pointer log", func() {
 		},
 		Entry("out of order", []cesium.ChannelKey{0, 1}, []telem.Series{
 			telem.NewSeriesSecondsTSV(11, 11), telem.NewSeriesV[int64](1, 2),
-		}, "time out of order: timestamp 1970-01-01T00:00:11Z at sample 1"),
+		}, "time out of order: timestamp 1970-01-01T00:00:11Z at sample 1",
+			10*telem.SecondTS),
 		Entry("the largest stamp", []cesium.ChannelKey{0, 1}, []telem.Series{
 			telem.NewSeriesV(telem.TimeStampMax), telem.NewSeriesV[int64](1),
-		}, "stamp end of time must be before end of time"),
+		}, "stamp end of time must be before end of time", 10*telem.SecondTS),
+		Entry("the largest stamp in a writer that starts at it",
+			[]cesium.ChannelKey{0, 1}, []telem.Series{
+				telem.NewSeriesV(telem.TimeStampMax), telem.NewSeriesV[int64](1),
+			}, "stamp end of time must be before end of time", telem.TimeStampMax),
 		Entry("another data type", []cesium.ChannelKey{0, 1}, []telem.Series{
 			telem.NewSeriesV[float32](11), telem.NewSeriesV[int64](1),
-		}, "time: invalid data type, expected timestamp, got float32"),
+		}, "time: invalid data type, expected timestamp, got float32",
+			10*telem.SecondTS),
 		Entry("another length", []cesium.ChannelKey{1, 0}, []telem.Series{
 			telem.NewSeriesV[int64](1, 2), telem.NewSeriesSecondsTSV(11),
 		}, "frame must have the same length for all series. The rest of the series in "+
-			"the frame have length 2, while the series for the time has length 1"),
+			"the frame have length 2, while the series for the time has length 1",
+			10*telem.SecondTS),
 		Entry("two series of time", []cesium.ChannelKey{0, 0, 1}, []telem.Series{
 			telem.NewSeriesSecondsTSV(11), telem.NewSeriesSecondsTSV(12),
 			telem.NewSeriesV[int64](1),
 		}, "frame must have exactly one series per channel, found more than one for "+
-			"the time"),
+			"the time", 10*telem.SecondTS),
 	)
 
 	It("Should refuse a series of another data type", func(ctx SpecContext) {
@@ -885,32 +898,39 @@ var _ = Describe("Segment seals on the pointer log", func() {
 	})
 })
 
-var _ = Describe("A stretch over two files of its clock on the pointer log", func() {
+var _ = Describe("Two writers of one clock on the pointer log", func() {
+	const (
+		// fullClock is the size of three stamps, so three samples fill a file of the
+		// clock and none of the data.
+		fullClock = 24 * telem.Byte
+		// fullAll fills a file of each channel at each commit.
+		fullAll = telem.Byte
+		// room leaves all samples of a spec in one file of each channel.
+		room = telem.Gigabyte
+	)
 	var (
 		fs        xfs.FS
 		db        *cesium.DB
 		stop      func()
+		sizeCap   telem.Size
 		idx, data cesium.ChannelKey
 		chs       []testutil.Channel
 	)
 	BeforeEach(func() {
 		DeferCleanup(func() { fs, db, stop = nil, nil, nil })
 	})
-	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
-	// open opens fs with files that are full at 24 bytes, so three stamps fill a file
-	// of the clock, and the few samples of a spec fill none of the data.
 	open := func(ctx context.Context) {
 		GinkgoHelper()
 		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithFileSizeCap(24*telem.Byte),
+			cesium.WithFileSizeCap(sizeCap),
 		))
 		stop = StartRun(db.Run)
 	}
 	BeforeEach(func(ctx SpecContext) {
-		fs = xfs.NewMem()
+		fs, sizeCap = xfs.NewMem(), fullClock
 		open(ctx)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		chs = withIndex(idx, data, telem.Uint8T)
@@ -962,18 +982,29 @@ var _ = Describe("A stretch over two files of its clock on the pointer log", fun
 		write(ctx, w, withData, seconds...)
 		return commit(ctx, w)
 	}
-	// stored returns the samples of data after a reopen.
-	stored := func(ctx context.Context) []uint8 {
+	read := func(ctx context.Context) []uint8 {
+		GinkgoHelper()
+		return DataOf(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data))
+	}
+	reopen := func(ctx context.Context, size telem.Size) {
 		GinkgoHelper()
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
+		sizeCap = size
 		open(ctx)
-		return DataOf(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data))
+	}
+	// stored returns the samples of data after a reopen.
+	stored := func(ctx context.Context) []uint8 {
+		GinkgoHelper()
+		reopen(ctx, sizeCap)
+		return read(ctx)
 	}
 
-	DescribeTable("Should refuse a commit that goes on past the time of another "+
-		"writer of the clock, and read the samples before it",
-		func(ctx SpecContext, written, committed bool, refusal string) {
+	DescribeTable(
+		"Should refuse a commit that goes on past the time of another "+
+			"writer of the clock, and store the samples of the next writer there",
+		func(ctx SpecContext, size telem.Size, written, committed bool, reason string) {
+			reopen(ctx, size)
 			w := MustSucceed(openWriter(ctx, true, 30, idx, data))
 			Expect(store(ctx, w, true, 30, 31, 32)).To(Succeed())
 			if written {
@@ -989,40 +1020,105 @@ var _ = Describe("A stretch over two files of its clock on the pointer log", fun
 			}
 			Expect(commit(ctx, w)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(refusal)),
+				MatchError(ContainSubstring(reason)),
 			))
-			Expect(w.Close(ctx)).To(MatchError(ContainSubstring(refusal)))
+			Expect(w.Close(ctx)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(reason)),
+			))
 			if !committed {
 				Expect(store(ctx, other, false, 70, 71)).To(Succeed())
 				Expect(other.Close(ctx)).To(Succeed())
 			}
-			Expect(stored(ctx)).To(Equal([]uint8{30, 31, 32}))
+			Expect(read(ctx)).To(Equal([]uint8{30, 31, 32}))
+			next := MustSucceed(openWriter(ctx, true, 80, idx, data))
+			Expect(store(ctx, next, true, 80, 81)).To(Succeed())
+			Expect(next.Close(ctx)).To(Succeed())
+			Expect(read(ctx)).To(Equal([]uint8{30, 31, 32, 80, 81}))
+			Expect(stored(ctx)).To(Equal([]uint8{30, 31, 32, 80, 81}))
 		},
-		Entry("that stored samples before the write", false, true,
+		Entry("that stored samples before the write", fullClock, false, true,
 			"overlaps its stored data"),
-		Entry("that opened before the write", false, false,
+		Entry("that stored samples before the write, in one file", room, false, true,
+			"overlaps its stored data"),
+		Entry("that opened before the write", fullClock, false, false,
 			"reaches the claim of another writer"),
-		Entry("that stored samples after the write", true, true,
+		Entry("that opened before the write, in one file", room, false, false,
+			"reaches the claim of another writer"),
+		Entry("that stored samples after the write", fullClock, true, true,
 			"overlaps its stored data"),
-		Entry("that opened after the write", true, false,
+		Entry("that opened after the write", fullClock, true, false,
 			"reaches the claim of another writer"),
 	)
 
+	DescribeTable("Should keep each commit before one that goes on past the samples "+
+		"of another writer",
+		func(ctx SpecContext, size telem.Size, bounded, deleted bool) {
+			reopen(ctx, size)
+			other := MustSucceed(openWriter(ctx, false, 92, idx, data))
+			Expect(store(ctx, other, true, 92, 93, 94)).To(Succeed())
+			Expect(other.Close(ctx)).To(Succeed())
+			want := []uint8{79, 80, 81, 85, 86, 87, 88}
+			if deleted {
+				// The stamps of the other writer stay in the clock.
+				Expect(db.DeleteTimeRange(
+					ctx,
+					[]cesium.ChannelKey{data},
+					nil,
+					telem.NewRangeSeconds(92, 95),
+				)).To(Succeed())
+			} else {
+				want = append(want, 92, 93, 94)
+			}
+			w := MustSucceed(openWriter(ctx, bounded, 79, idx, data))
+			Expect(store(ctx, w, true, 79)).To(Succeed())
+			Expect(store(ctx, w, true, 80, 81)).To(Succeed())
+			Expect(store(ctx, w, true, 85, 86, 87, 88)).To(Succeed())
+			refused := SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("overlaps its stored data")),
+			)
+			Expect(store(ctx, w, true, 99, 100)).To(refused)
+			Expect(w.Close(ctx)).To(refused)
+			Expect(read(ctx)).To(Equal(want))
+			Expect(stored(ctx)).To(Equal(want))
+		},
+		Entry("whose data a delete took, from a live writer", fullAll, false, true),
+		Entry("whose data a delete took", fullAll, true, true),
+		Entry("whose data a delete took, in one file", room, true, true),
+		Entry("that are all stored", fullAll, true, false),
+	)
+
 	DescribeTable("Should refuse a writer that starts between two samples of a closed "+
-		"writer, and read all samples of that writer",
-		func(ctx SpecContext, bounded bool) {
+		"writer, and read all samples of that writer after a delete between them",
+		func(ctx SpecContext, size telem.Size, bounded bool) {
+			reopen(ctx, size)
 			w := MustSucceed(openWriter(ctx, bounded, 30, idx, data))
 			Expect(store(ctx, w, true, 30, 31, 32)).To(Succeed())
 			Expect(store(ctx, w, true, 80, 81)).To(Succeed())
 			Expect(w.Close(ctx)).To(Succeed())
-			Expect(openWriter(ctx, true, 50, idx)).Error().To(SatisfyAll(
+			refused := SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("inside its stored data")),
-			))
+			)
+			Expect(openWriter(ctx, true, 50, idx)).Error().To(refused)
+			Expect(openWriter(ctx, false, 50, idx, data)).Error().To(refused)
+			Expect(read(ctx)).To(Equal([]uint8{30, 31, 32, 80, 81}))
+			Expect(db.DeleteTimeRange(
+				ctx,
+				[]cesium.ChannelKey{data},
+				nil,
+				telem.NewRangeSeconds(40, 60),
+			)).To(Succeed())
+			Expect(read(ctx)).To(Equal([]uint8{30, 31, 32, 80, 81}))
 			Expect(stored(ctx)).To(Equal([]uint8{30, 31, 32, 80, 81}))
 		},
-		Entry("that only persisted", true),
-		Entry("that was live", false),
+		Entry("that only persisted", fullClock, true),
+		Entry("that only persisted, in one file", room, true),
+		Entry("that only persisted, in a file for each commit", fullAll, true),
+		Entry("that was live", fullClock, false),
+		Entry("that was live, in one file", room, false),
+		Entry("that was live, in a file for each commit", fullAll, false),
 	)
 
 	DescribeTable("Should store the samples of another writer",
@@ -1080,20 +1176,78 @@ var _ = Describe("A stretch over two files of its clock on the pointer log", fun
 		),
 	)
 
-	It("Should store a sample that a short break between two sessions missed", func(
-		ctx SpecContext,
-	) {
-		w := MustSucceed(openWriter(ctx, false, 30, idx, data))
-		Expect(store(ctx, w, true, 30, 31, 32)).To(Succeed())
-		Expect(w.Close(ctx)).To(Succeed())
-		next := MustSucceed(openWriter(ctx, false, 34, idx, data))
-		Expect(store(ctx, next, true, 34)).To(Succeed())
-		Expect(next.Close(ctx)).To(Succeed())
-		other := MustSucceed(openWriter(ctx, true, 33, idx, data))
-		Expect(store(ctx, other, true, 33)).To(Succeed())
-		Expect(other.Close(ctx)).To(Succeed())
-		Expect(stored(ctx)).To(Equal([]uint8{30, 31, 32, 33, 34}))
-	})
+	// outage is a break between two live sessions: the samples of the first, the
+	// samples that it missed, and the first sample of the next.
+	type outage struct {
+		before, missed []telem.TimeStamp
+		next           telem.TimeStamp
+	}
+	steady := outage{
+		before: []telem.TimeStamp{10, 11, 12},
+		missed: []telem.TimeStamp{13, 14},
+		next:   15,
+	}
+	uneven := outage{
+		before: []telem.TimeStamp{10, 11, 14},
+		missed: []telem.TimeStamp{15},
+		next:   16,
+	}
+	DescribeTable("Should store the samples that a break between two live sessions "+
+		"missed",
+		// at is the number of steps of the next session before the missed samples come.
+		func(ctx SpecContext, size telem.Size, o outage, at int) {
+			reopen(ctx, size)
+			first := MustSucceed(openWriter(ctx, false, o.before[0], idx, data))
+			Expect(store(ctx, first, true, o.before...)).To(Succeed())
+			Expect(first.Close(ctx)).To(Succeed())
+			next := MustSucceed(openWriter(ctx, false, o.next, idx, data))
+			storeMissed := func(step int) {
+				GinkgoHelper()
+				if step != at {
+					return
+				}
+				late := MustSucceed(openWriter(ctx, true, o.missed[0], idx, data))
+				Expect(store(ctx, late, true, o.missed...)).To(Succeed())
+				Expect(late.Close(ctx)).To(Succeed())
+			}
+			storeMissed(0)
+			write(ctx, next, true, o.next)
+			storeMissed(1)
+			Expect(commit(ctx, next)).To(Succeed())
+			storeMissed(2)
+			Expect(store(ctx, next, true, o.next+1)).To(Succeed())
+			Expect(next.Close(ctx)).To(Succeed())
+			storeMissed(3)
+			stamps := slices.Concat(
+				o.before,
+				o.missed,
+				[]telem.TimeStamp{o.next, o.next + 1},
+			)
+			values := make([]uint8, len(stamps))
+			for i, s := range stamps {
+				values[i] = uint8(s)
+			}
+			expectAll := func() {
+				GinkgoHelper()
+				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx, data))
+				Expect(DataOf(fr.Get(idx))).
+					To(Equal(telem.NewSeriesSecondsTSV(stamps...).Data))
+				Expect(DataOf(fr.Get(data))).To(Equal(values))
+			}
+			expectAll()
+			reopen(ctx, size)
+			expectAll()
+		},
+		Entry("before the next session writes", fullClock, steady, 0),
+		Entry("before the next session writes, in one file", room, steady, 0),
+		Entry("before the next session commits", fullClock, steady, 1),
+		Entry("before the next session commits, in one file", room, steady, 1),
+		Entry("after the next session commits", fullClock, steady, 2),
+		Entry("after the next session commits, in one file", room, steady, 2),
+		Entry("after the next session closes", fullClock, steady, 3),
+		Entry("after a last step longer than the others", fullClock, uneven, 2),
+		Entry("after a last step longer than the others, in one file", room, uneven, 2),
+	)
 
 	It("Should take a commit of the next session after a delete took the end of the "+
 		"stretch and another writer stored in its place", func(ctx SpecContext) {

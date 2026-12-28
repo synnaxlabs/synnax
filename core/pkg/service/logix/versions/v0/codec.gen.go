@@ -68,6 +68,14 @@ func (rc ReadChannel) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	if rc.Raw != nil {
+		w.Bool(true)
+		if err := rc.Raw.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -111,6 +119,19 @@ func (rc *ReadChannel) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			rc.Scale = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv scale.RawReadings
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			rc.Raw = &hv
 		}
 	}
 	return nil

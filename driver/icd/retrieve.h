@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <map>
 #include <set>
 #include <utility>
@@ -17,6 +18,7 @@
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
 
 #include "driver/codec/json.h"
 #include "driver/common/input.h"
@@ -26,6 +28,11 @@ class Synnax;
 }
 
 namespace driver::icd {
+/// @returns the settings of a request that sends wm, a message of ic: the layout of the
+/// message and the value of each open field. Null when ic does not have the message.
+[[nodiscard]] x::json::json
+settings_of(const synnax::icd::ICD &ic, const synnax::icd::WriteMessage &wm);
+
 /// @brief Resources holds the ICDs, channels, and enumerations that the messages of a
 /// task use.
 struct Resources {
@@ -53,22 +60,42 @@ struct Resources {
         return out;
     }
 
-    /// @returns the channel and the scale of each binding of entries, in binding order.
-    /// Skips a binding whose channel channels does not hold.
-    /// @tparam Entry holds the messages that it reads in messages.
+    /// @returns the input of each binding of entries, in binding order. Its settings
+    /// hold no device and no request. Skips a binding whose channel channels does not
+    /// hold.
+    /// @tparam Entry holds the key of its ICD in icd, and the messages that it reads in
+    /// messages.
     template<typename Entry>
     [[nodiscard]] std::vector<common::Input>
     inputs_of(const std::vector<Entry> &entries) const {
         std::vector<common::Input> out;
         out.reserve(this->channels.size());
-        for (const auto &entry: entries)
+        for (const auto &entry: entries) {
+            const auto ic = std::ranges::find_if(this->icds, [&](const auto &i) {
+                return entry.icd == i.key;
+            });
             for (const auto &rm: entry.messages)
-                for (const auto &b: rm.bindings)
-                    if (const auto it = this->channels.find(b.channel);
-                        it != this->channels.end())
-                        out.push_back({.ch = it->second, .scale = b.scale});
+                for (const auto &b: rm.bindings) {
+                    const auto it = this->channels.find(b.channel);
+                    if (it == this->channels.end()) continue;
+                    auto &input = out.emplace_back(
+                        common::Input{.ch = it->second, .scale = b.scale, .raw = b.raw}
+                    );
+                    if (ic != this->icds.end())
+                        input.settings = field_settings(*ic, rm.message, b.field);
+                }
+        }
         return out;
     }
+
+private:
+    /// @returns the settings of an input that reads a field of a message of ic, or null
+    /// when ic does not have the message.
+    static x::json::json field_settings(
+        const synnax::icd::ICD &ic,
+        const synnax::icd::MessageKey &message,
+        const synnax::icd::FieldKey &field
+    );
 };
 
 /// @brief retrieves the ICDs and channels with the given keys, and the enumerations
