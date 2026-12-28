@@ -112,7 +112,11 @@ const [LineContext, useLineContext] = context.create<LineContextValue>({
   providerName: "Chooser",
 });
 
-const Count = ({ picked, chosen, total }: Line): ReactElement => {
+interface CountProps {
+  line: Line;
+}
+
+const Count = ({ line: { picked, chosen, total } }: CountProps): ReactElement => {
   const some = picked === "some";
   return (
     <Text.Text
@@ -162,7 +166,7 @@ const LineItem = (props: Tree.ItemRenderProps<string>): ReactElement | null => {
           {project}
         </Text.Text>
       )}
-      {folder && <Count {...line} />}
+      {folder && <Count line={line} />}
       {sized && (
         <Text.Text
           level="small"
