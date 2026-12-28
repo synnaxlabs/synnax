@@ -329,9 +329,10 @@ class TestChecker:
     def test_name_from_check(self) -> None:
         """Should hold the name of the Core, and none when the Core sends none."""
         checker = _checker(_make_response(), _make_response(name="Core A"))
-        assert checker.state.core_name is None
+        names = [checker.state.core_name]
         checker.check()
-        assert checker.state.core_name == "Core A"
+        names.append(checker.state.core_name)
+        assert names == [None, "Core A"]
         checker.stop()
 
     def test_on_change_fires_on_a_new_name(self) -> None:
