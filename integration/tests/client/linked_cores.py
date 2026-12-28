@@ -424,7 +424,9 @@ class LinkedCoresUpload(_LinkedCores):
                 sent = upload.result()
             self.log(f"The upload sent {sent / 1e6:.1f} MB")
             self._check_whole("upload", operator, valve)
-            if sent < self.LINE_SPEED * self.LENGTH.seconds / 2:
+            self.metrics["upload_mb"] = sent / 1e6
+            # Frames of 32 KiB filled 58 % of the line.
+            if sent < 0.7 * self.LINE_SPEED * self.LENGTH.seconds:
                 self.fail(f"The upload sent only {sent / 1e6:.1f} MB")
 
     def _check_whole(self, what: str, operator: _Operator, valve: _Valve) -> None:
