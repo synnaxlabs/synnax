@@ -157,13 +157,18 @@ var _ = Describe("Handle", func() {
 					h := MustSucceed(newBudget(1).Create(fs, "1.seg"))
 					write(h, "1.seg")
 					fs.FailSync("1.seg", errInjected)
-					Expect(syncOf(h)).To(MatchError(errInjected))
+					failed := syncOf(h)
+					Expect(failed).To(SatisfyAll(
+						MatchError(errInjected),
+						MatchError(ContainSubstring("segment file 1.seg failed, and "+
+							"it is never synced or written again")),
+					))
 					fs.FailSync("1.seg", nil)
-					Expect(syncOf(h)).To(MatchError(errInjected))
-					Expect(
-						h.WriteAt([]byte("x"), 0),
-					).Error().
-						To(MatchError(errInjected))
+					for range 3 {
+						Expect(syncOf(h)).To(BeIdenticalTo(failed))
+					}
+					Expect(h.WriteAt([]byte("x"), 0)).Error().
+						To(BeIdenticalTo(failed))
 					Expect(fs.Ops()).To(Equal([]string{"open 1.seg"}))
 					Expect(h.Close()).To(Succeed())
 				},
@@ -251,8 +256,11 @@ var _ = Describe("Handle", func() {
 				Expect(fs.Ops()).To(Equal([]string{
 					"open 1.seg", "sync 1.seg", "close 1.seg", "open 2.seg", "syncdir ",
 				}))
-				Expect(second.Close()).To(Succeed())
 				Expect(read(h, 5)).To(Equal("1.seg"))
+				write(h, "2.seg")
+				Expect(b.Sync([]*segment.Handle{h, second})).To(Succeed())
+				Expect(second.Close()).To(Succeed())
+				Expect(read(h, 5)).To(Equal("2.seg"))
 				Expect(h.Close()).To(Succeed())
 			})
 
@@ -275,18 +283,13 @@ var _ = Describe("Handle", func() {
 					fs.FailSync("1.seg", nil)
 					fs.Unhold()
 					close(release)
-					Eventually(
-						first,
-					).WithTimeout(syncTimeout).
-						Should(Receive(MatchError(errInjected)))
-					Eventually(
-						second,
-					).WithTimeout(syncTimeout).
-						Should(Receive(MatchError(errInjected)))
-					Expect(
-						h.WriteAt([]byte("x"), 0),
-					).Error().
-						To(MatchError(errInjected))
+					var failed error
+					Eventually(first).WithTimeout(syncTimeout).Should(Receive(&failed))
+					Expect(failed).To(MatchError(errInjected))
+					Eventually(second).WithTimeout(syncTimeout).
+						Should(Receive(BeIdenticalTo(failed)))
+					Expect(h.WriteAt([]byte("x"), 0)).Error().
+						To(BeIdenticalTo(failed))
 					Expect(fs.Ops()).ToNot(ContainElement("sync 1.seg"))
 					Expect(h.Close()).To(Succeed())
 				},
