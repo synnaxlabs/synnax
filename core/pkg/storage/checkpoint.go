@@ -45,6 +45,85 @@ func (s *Layer) WriteBackup(ctx context.Context, w io.Writer) error {
 	return s.checkpoints.write(ctx, w)
 }
 
+// ErrInvalidBackup is returned by CheckBackup for a file that is not a whole backup.
+var ErrInvalidBackup = errors.New("not a whole backup")
+
+// maxVersionSize is more than any version file holds.
+const maxVersionSize = 256
+
+// CheckBackup reads to its end an archive that Layer.WriteBackup wrote, and returns the
+// version of the data in it, or UnknownVersion when no Core recorded one. It returns
+// ErrInvalidBackup for an archive that is cut off, that holds no key-value store or no
+// valid version, or that holds an entry that would unpack outside of its directory. An
+// error of r, such as a download that stops, is not an ErrInvalidBackup. CheckBackup
+// does not open the key-value store.
+func CheckBackup(r io.Reader) (string, error) {
+	var (
+		src      = &backupReader{r: r}
+		tr       = tar.NewReader(src)
+		recorded string
+		holdsKV  bool
+	)
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return "", src.mark(err)
+		}
+		entry, err := entryPath(hdr)
+		if err != nil {
+			return "", errors.Mark(err, ErrInvalidBackup)
+		}
+		// The version is the last entry, so an archive with another last entry is cut
+		// off.
+		recorded = ""
+		if entry == versionFile {
+			data, err := io.ReadAll(io.LimitReader(tr, maxVersionSize))
+			if err != nil {
+				return "", src.mark(err)
+			}
+			if recorded, err = parseVersion(data); err != nil {
+				return "", errors.Mark(err, ErrInvalidBackup)
+			}
+		}
+		holdsKV = holdsKV || path.Dir(entry) == kvDir
+	}
+	if recorded == "" {
+		return "", errors.Wrapf(ErrInvalidBackup, "no %s at the end", versionFile)
+	}
+	if !holdsKV {
+		return "", errors.Wrapf(ErrInvalidBackup, "no files in %s", kvDir)
+	}
+	return recorded, nil
+}
+
+// backupReader reads an archive from r and keeps the error of r, because a tar.Reader
+// returns io.ErrUnexpectedEOF both for an archive that is cut off and for a download
+// that stops. It is no io.Seeker, so a tar.Reader reads what it skips.
+type backupReader struct {
+	r   io.Reader
+	err error
+}
+
+// Read implements io.Reader.
+func (b *backupReader) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		b.err = err
+	}
+	return n, err
+}
+
+// mark marks err, an error of the tar.Reader, as ErrInvalidBackup unless r caused it.
+func (b *backupReader) mark(err error) error {
+	if b.err != nil {
+		return err
+	}
+	return errors.Mark(err, ErrInvalidBackup)
+}
+
 // checkpoints makes the backups of a data directory in use.
 type checkpoints struct {
 	cfg  LayerConfig
@@ -127,11 +206,12 @@ func (c checkpoints) writeKVFile(tw *tar.Writer, dir, name string) (err error) {
 	return writeFile(tw, path.Join(kvDir, name), info.Size(), f)
 }
 
-// writeVersion writes the version file, when a Core recorded a version.
+// writeVersion writes the version file. CheckBackup refuses an archive with none, so it
+// holds UnknownVersion when no Core recorded a version.
 func (c checkpoints) writeVersion(tw *tar.Writer) error {
 	version, err := xfs.ReadFile(c.fs, path.Join(c.cfg.Dirname, versionFile))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		version, err = []byte(UnknownVersion), nil
 	}
 	if err != nil {
 		return err

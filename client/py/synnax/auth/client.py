@@ -27,8 +27,9 @@ from freighter import (
     UnaryClient,
 )
 from synnax import resource
+from synnax.access.session import Session
 from synnax.auth import apikey, oidc, password, session
-from synnax.auth.types_gen import APIKeyProof, PasswordProof, Proof, Session
+from synnax.auth.types_gen import APIKeyProof, PasswordProof, Proof
 from synnax.exceptions import (
     AuthError,
     Busy,
