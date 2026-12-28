@@ -92,6 +92,7 @@ autosequence
 aveva
 azerty
 backplane
+backslashreplace
 backticked
 badc
 basex
@@ -489,6 +490,7 @@ lifecycles
 lineplot
 lineplots
 lineplotversions
+lineterm
 linkobj
 linkopt
 linkopts
@@ -504,6 +506,7 @@ logix
 logixcontroller
 logixcontrollerversions
 logtext
+logversions
 lookback
 lreal
 lsan
@@ -826,6 +829,7 @@ subpackages
 subtabs
 suiteconfig
 superproject
+surrogateescape
 suspendable
 svcarc
 svcauth
@@ -939,6 +943,7 @@ undurable
 unedged
 unfavoriting
 unfetched
+unfiled
 unflushed
 ungated
 ungroup

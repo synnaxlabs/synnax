@@ -1238,9 +1238,9 @@ var _ = Describe("Applier", func() {
 			))
 		},
 			Entry("a pick for a path with no file", []impact.UnitPick{{
-				Path:   "lineplots/presure.json",
+				Path:   "lineplots/no such plot.json",
 				Choice: new(impact.UnitChoiceKeep),
-			}}, `no file is at "lineplots/presure.json"`),
+			}}, `no file is at "lineplots/no such plot.json"`),
 			Entry("two picks for one path", []impact.UnitPick{
 				{
 					Path:   "lineplots/feed/pressure.json",
