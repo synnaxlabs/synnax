@@ -5585,6 +5585,43 @@ time.wait(duration=500ms) -> output`
 				},
 			)
 
+			It(
+				"Should reject a write to a channel-read variable before a target param",
+				func(ctx SpecContext) {
+					resolver := []symbol.Symbol{
+						{
+							Name: "signal",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F64()),
+							ID:   10109,
+						},
+						{
+							Name: "sensor",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F64()),
+							ID:   10110,
+						},
+					}
+					source := `
+				rv := sensor * 2.0
+
+				func demux() {value f64} (high f64, low f64) {
+				    high = value
+				    low = value
+				}
+
+				func mix() {a f64} {}
+
+				signal -> demux() -> {
+				    high: rv: a
+				} -> mix()`
+					diagnostics := mustFailAnalyze(ctx, source, resolver...)
+					Expect(diagnostics.String()).To(
+						ContainSubstring("cannot write to channel-read variable 'rv'"),
+					)
+				},
+			)
+
 			It("Should handle routing with chained processing", func(ctx SpecContext) {
 				resolver := []symbol.Symbol{
 					{

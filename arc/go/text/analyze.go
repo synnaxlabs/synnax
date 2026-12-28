@@ -1684,7 +1684,7 @@ func analyzeValue(
 		return flowNodeResult{}, false
 	}
 	if rn := shell.varNodes[sym].readNode(sym); rn != nil {
-		return flowNodeResult{node: useVarNode(sym, rn, kg, isFirst, isSink)}, true
+		return analyzeVarNode(ctx, sym, rn, kg, isFirst, isSink)
 	}
 	if !isSink && isConstVar(sym) {
 		return flowNodeResult{node: buildVarConstNode(sym, kg)}, true
@@ -1714,22 +1714,30 @@ func analyzeValue(
 	return flowNodeResult{node: r}, ok
 }
 
-// useVarNode returns the use of the variable sym, whose value rn holds, as a node of a
-// flow: a write when isSink, and a read otherwise. The analyzer refuses a write to a
-// variable that holds the value of a channel read.
-func useVarNode(
+// analyzeVarNode lowers a write to the variable sym when isSink, and a read of it
+// otherwise. rn is the node that holds its value.
+func analyzeVarNode(
+	ctx acontext.Context[parser.IIdentifierContext],
 	sym *symbol.Symbol,
 	rn *ir.Node,
 	kg *keyGenerator,
 	isFirst, isSink bool,
-) nodeResult {
+) (flowNodeResult, bool) {
+	if isSink && isExprReadVar(sym) {
+		ctx.Diagnostics.Add(codes.ReadOnlyWrite.Atf(
+			ctx.AST,
+			"cannot write to channel-read variable '%s'",
+			parser.IdentifierName(ctx.AST),
+		))
+		return flowNodeResult{}, false
+	}
 	if isSink {
-		return varFeederRef(rn)
+		return flowNodeResult{node: varFeederRef(rn)}, true
 	}
 	if isFirst {
-		return varReadRef(rn)
+		return flowNodeResult{node: varReadRef(rn)}, true
 	}
-	return buildVarReadNode(sym, rn, kg)
+	return flowNodeResult{node: buildVarReadNode(sym, rn, kg)}, true
 }
 
 // bindReadToAlias feeds a read node's channel param from the alias's register
