@@ -61,6 +61,7 @@ var _ = Describe("Cutover", func() {
 			Certificate: e.certs,
 			Legacy:      e.devices,
 			Channel:     e.channels,
+			Scale:       e.scales,
 		}
 	}
 

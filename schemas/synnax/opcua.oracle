@@ -9,6 +9,7 @@
 
 import "schemas/synnax/channel"
 import "schemas/synnax/opcua_server"
+import "schemas/synnax/scale"
 import "schemas/synnax/task"
 import "schemas/x/telem"
 
@@ -55,6 +56,14 @@ ReadChannel struct extends BaseChannel {
             is the path to a member of the node's structure value. Names join with '.',
             and '&' escapes the next character. Empty reads the whole value.
         """
+    }
+    scale   scale.Key?  {
+        @doc value     """
+            is the key of the scale that turns the reading into the value of the
+            channel, if any.
+        """
+        @ref kind      use
+        @ref on_delete restrict
     }
 
     @doc value  "is a single OPC UA node the task reads from."

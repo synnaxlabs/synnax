@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Flex } from "@synnaxlabs/lyra/flex";
+import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { deep } from "@synnaxlabs/x";
 
 import { Controller } from "@/feature/logix/controller";
@@ -20,7 +21,10 @@ import {
   READ_SCHEMAS,
   type ReadSchemas,
 } from "@/feature/logix/task/types";
+import { Scale } from "@/platform/scale";
 import { Task } from "@/platform/task";
+
+const CHANNELS = deep.path<Task.Values<ReadSchemas>>().config.channels;
 
 const Properties = () => (
   <>
@@ -34,11 +38,15 @@ const Properties = () => (
 );
 
 const Form = createForm({
-  path: deep.path<Task.Values<ReadSchemas>>().config.channels,
+  path: CHANNELS,
   side: READS,
   createChannel: createReadChannel,
   tareable: true,
+  getScalePath: (channel) => channel.scale,
 });
+
+const useRedeployTooltip = () =>
+  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(CHANNELS)));
 
 export const Read = Task.wrapForm({
   Properties,
@@ -47,5 +55,5 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "logix_read",
   onConfigure: async (client, config) => await configure(client, config, READS),
-  useRedeployTooltip: Task.useDeviceRedeployTooltip,
+  useRedeployTooltip,
 });

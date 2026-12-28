@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// cspell:ignore deesc perchan sauthority
+
 package task_test
 
 import (
@@ -928,6 +930,35 @@ var _ = Describe("Task", func() {
 				Expect(stat.Details.Running).To(BeFalse())
 			},
 		)
+
+		It("Should fail a start when the WASM of the program does not load", func(
+			ctx SpecContext,
+		) {
+			factory := newFactoryWith(func(
+				_ context.Context,
+				key uuid.UUID,
+				_ rack.Key,
+			) (svcarc.AutomationArc, error) {
+				return svcarc.AutomationArc{
+					Key:     key,
+					Name:    "test-arc",
+					Program: &arc.Program{WASM: []byte("not a module")},
+				}, nil
+			})
+			svcTask := task.Task{
+				Key:  uuid.New(),
+				Name: "test-broken-wasm",
+				Type: arctask.Type,
+				Rack: new(testRack),
+				Config: configToMap(arctask.Config{
+					AutoStart: true,
+					ArcKey:    uuid.New(),
+				}),
+			}
+			createTask(ctx, svcTask)
+			Expect(factory.ConfigureTask(ctx, svcTask, driver.NoCommand)).Error().
+				To(MatchError(ContainSubstring("invalid magic number")))
+		})
 
 		It(
 			"Should leave the start to the start command of a deploy",

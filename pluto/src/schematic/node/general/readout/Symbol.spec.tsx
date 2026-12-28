@@ -13,7 +13,7 @@ import {
   DataType,
   framer,
   schematic,
-  type Synnax as Client,
+  type Synnax,
   user,
 } from "@synnaxlabs/client";
 import {
@@ -78,7 +78,7 @@ const Node = ({ config }: { config: Config }): ReactElement => (
 
 const renderNode = async (
   config: Config,
-  as: Client = client,
+  as: Synnax = client,
 ): Promise<ReturnType<typeof render>> => {
   const Wrapper = await createAsyncSynnaxWrapper({
     client: as,

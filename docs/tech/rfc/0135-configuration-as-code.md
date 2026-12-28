@@ -500,9 +500,16 @@ off. The import lists the tasks of both kinds.
 
 ### 4.6 Ranges and old versions
 
-A person attaches the commit of every unit to a range. At attach, the Core warns when a
-deployed task or Arc program differs from its commit. It also warns for each unit that
-has no stored commit, or whose records differ from it, as they do before a push.
+A person attaches the commit of every unit to a range. The range stores the time of the
+attach and, for each unit, its project, its commit, and its folder from the root of the
+repository, since the tree can move later. On a Core that follows no repository, the
+folder starts at the root of the tree. A second attach replaces the first, and an attach
+fails when no unit has a commit. The range keeps the commit of a project that is deleted
+later. A reader sees only the commits of projects that they can retrieve.
+
+At attach, the Core warns when a deployed task or Arc program differs from its commit.
+It also warns for each unit that has no stored commit, or whose records differ from it,
+as they do before a push.
 
 The Console opens an old version read-only from the Core's repository, with the shared
 records as they were. A channel renamed since then is found by following each rename

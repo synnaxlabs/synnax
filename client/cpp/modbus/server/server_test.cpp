@@ -29,10 +29,7 @@ x::json::json valid_server() {
 TEST(Where, RoundTrips) {
     const auto where = (Where{.name = "PLC"} && Where{.rack = 1}) ||
                        !Where{.name = "spare"};
-    x::json::Parser parser(where.to_json());
-    const auto parsed = Where::parse(parser);
-    ASSERT_NIL(parser.error());
-    ASSERT_EQ(parsed.to_json(), where.to_json());
+    const auto parsed = x::testutil::expect_json_round_trip(where);
     const auto &ors = parsed.or_.value();
     ASSERT_EQ(ors.size(), 2U);
     ASSERT_EQ(ors.at(0).and_.value().size(), 2U);
@@ -45,10 +42,7 @@ TEST(RetrieveRequest, RoundTrips) {
         Where{.name = "PLC"},
         RetrieveOptions{.search_term = "PL", .limit = 5, .include_status = true}
     );
-    x::json::Parser parser(req.to_json());
-    const auto parsed = RetrieveRequest::parse(parser);
-    ASSERT_NIL(parser.error());
-    ASSERT_EQ(parsed.to_json(), req.to_json());
+    const auto parsed = x::testutil::expect_json_round_trip(req);
     ASSERT_EQ(parsed.limit, 5U);
     ASSERT_TRUE(parsed.include_status);
 }

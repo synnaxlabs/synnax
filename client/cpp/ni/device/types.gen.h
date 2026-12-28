@@ -89,38 +89,22 @@ constexpr const char *AI_CHANNEL_TYPE_AI_VOLTAGE = "ai_voltage";
 constexpr const char *AI_CHANNEL_TYPE_AI_ACCEL = "ai_accel";
 constexpr const char *AI_CHANNEL_TYPE_AI_BRIDGE = "ai_bridge";
 constexpr const char *AI_CHANNEL_TYPE_AI_CURRENT = "ai_current";
-constexpr const char *AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TABLE = "ai_force_bridge_table";
-constexpr const char
-    *AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_TWO_POINT_LIN = "ai_force_bridge_two_point_lin";
 constexpr const char *AI_CHANNEL_TYPE_AI_FORCE_IEPE = "ai_force_iepe";
 constexpr const char *AI_CHANNEL_TYPE_AI_MICROPHONE = "ai_microphone";
-constexpr const char
-    *AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TABLE = "ai_pressure_bridge_table";
-constexpr const char *AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_TWO_POINT_LIN =
-    "ai_pressure_bridge_two_point_lin";
 constexpr const char *AI_CHANNEL_TYPE_AI_RESISTANCE = "ai_resistance";
 constexpr const char *AI_CHANNEL_TYPE_AI_RTD = "ai_rtd";
 constexpr const char *AI_CHANNEL_TYPE_AI_STRAIN_GAUGE = "ai_strain_gauge";
 constexpr const char *AI_CHANNEL_TYPE_AI_TEMP_BUILTIN = "ai_temp_builtin";
 constexpr const char *AI_CHANNEL_TYPE_AI_THERMOCOUPLE = "ai_thermocouple";
-constexpr const char *AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TABLE = "ai_torque_bridge_table";
-constexpr const char
-    *AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_TWO_POINT_LIN = "ai_torque_bridge_two_point_lin";
 constexpr const char *AI_CHANNEL_TYPE_AI_VELOCITY_IEPE = "ai_velocity_iepe";
 constexpr const char
     *AI_CHANNEL_TYPE_AI_ACCEL_4_WIRE_DC_VOLTAGE = "ai_accel_4_wire_dc_voltage";
 constexpr const char *AI_CHANNEL_TYPE_AI_ACCEL_CHARGE = "ai_accel_charge";
 constexpr const char *AI_CHANNEL_TYPE_AI_CHARGE = "ai_charge";
 constexpr const char *AI_CHANNEL_TYPE_AI_CURRENT_RMS = "ai_current_rms";
-constexpr const char
-    *AI_CHANNEL_TYPE_AI_FORCE_BRIDGE_POLYNOMIAL = "ai_force_bridge_polynomial";
 constexpr const char *AI_CHANNEL_TYPE_AI_FREQ_VOLTAGE = "ai_freq_voltage";
-constexpr const char
-    *AI_CHANNEL_TYPE_AI_PRESSURE_BRIDGE_POLYNOMIAL = "ai_pressure_bridge_polynomial";
 constexpr const char *AI_CHANNEL_TYPE_AI_THERMISTOR_IEX = "ai_thermistor_iex";
 constexpr const char *AI_CHANNEL_TYPE_AI_THERMISTOR_VEX = "ai_thermistor_vex";
-constexpr const char
-    *AI_CHANNEL_TYPE_AI_TORQUE_BRIDGE_POLYNOMIAL = "ai_torque_bridge_polynomial";
 constexpr const char *AI_CHANNEL_TYPE_AI_VOLTAGE_RMS = "ai_voltage_rms";
 constexpr const char *AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT = "ai_voltage_with_excit";
 

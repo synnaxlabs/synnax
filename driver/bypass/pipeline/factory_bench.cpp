@@ -94,7 +94,7 @@ struct Writers {
 /// @brief writes frames as the acquisition pipeline does: each a new frame that the
 /// writer may take.
 x::errors::Error write(driver::pipeline::Writer &writer, x::telem::Frame &frame) {
-    return writer.write_and_clear(frame);
+    return writer.write_and_swap(frame);
 }
 
 /// @brief new frames for the writes of a benchmark, made outside its timing.
