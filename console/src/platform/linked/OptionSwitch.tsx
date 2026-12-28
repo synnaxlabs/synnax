@@ -21,6 +21,7 @@ const OPTIONS: { key: Session.Linked.Option; name: string }[] = [
   { key: "today", name: "Today" },
   { key: "panels", name: "1. Panels of each Core" },
   { key: "window", name: "2. Window switches Core" },
+  { key: "projects", name: "3. Project list" },
 ];
 
 /** Picks how the prototype shows several Cores. It is not a part of either option. */

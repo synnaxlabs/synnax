@@ -16,6 +16,12 @@
     padding: 0;
 }
 
+.console-core-badge__status--named {
+    gap: 0.75rem;
+    width: auto;
+    padding: 0 1.5rem 0 1rem;
+}
+
 /* The avatar sits inside its half as the status icon does, with no ring of its own. */
 .console-core-badge__avatar {
     --pluto-avatar-size: 3rem;

@@ -37,8 +37,10 @@ const ListItem = (props: List.ItemProps<project.Key>): ReactElement | null => {
   const { itemKey } = props;
   const proj = List.useItem<project.Key, project.Project>(itemKey);
   const { update: rename } = Project.useRename();
-  const canRename = Access.useUpdateGranted(project.resourceID(itemKey));
-  const handleRename = (name: string) => rename({ key: itemKey, name });
+  // In a list of several Cores, the key of an item also names its Core.
+  const key = proj?.key ?? itemKey;
+  const canRename = Access.useUpdateGranted(project.resourceID(key));
+  const handleRename = (name: string) => rename({ key, name });
   if (proj == null) return null;
   return (
     <Select.Item
@@ -49,7 +51,7 @@ const ListItem = (props: List.ItemProps<project.Key>): ReactElement | null => {
     >
       <Avatar.Avatar name={proj.name} size="small" />
       <Text.MaybeEditable
-        id={PCSS.B(`project-${itemKey}`)}
+        id={PCSS.B(`project-${key}`)}
         value={proj.name}
         onChange={canRename ? handleRename : undefined}
         allowDoubleClick={false}
@@ -74,7 +76,11 @@ export const listContextMenu = Component.renderProp(ListContextMenu);
 
 // getItem is a snapshot read, so the trigger would keep a stale name after a rename.
 // useItem subscribes to the list instead.
-const TriggerAvatar = ({ itemKey }: { itemKey: project.Key }): ReactElement | null => {
+export const TriggerAvatar = ({
+  itemKey,
+}: {
+  itemKey: project.Key;
+}): ReactElement | null => {
   const proj = List.useItem<project.Key, project.Project>(itemKey);
   if (proj == null) return null;
   return <Avatar.Avatar name={proj.name} />;

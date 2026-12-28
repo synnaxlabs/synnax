@@ -164,6 +164,9 @@ const Content = ({ items }: ItemsProps): ReactElement => {
 
 const CoreButton = ({ items }: ItemsProps): ReactElement => {
   const status = Synnax.useConnectionStatus();
+  // A project of any Core can be open, so the window says whose it is.
+  const named = Session.Linked.useOption() === "projects";
+  const name = Session.Linked.nameOf(Session.Linked.useKey());
   return (
     <Dialog.Frame maxHeight={480}>
       <Tooltip.Dialog location={location.BOTTOM_LEFT}>
@@ -172,13 +175,21 @@ const CoreButton = ({ items }: ItemsProps): ReactElement => {
             stay clickable while disconnected. */}
         <Dialog.Trigger
           aria-label="Core menu"
-          className={CSS.BE("core-badge", "status")}
+          className={CSS.cls(
+            CSS.BE("core-badge", "status"),
+            named && CSS.BEM("core-badge", "status", "named"),
+          )}
           hideCaret
           variant="outlined"
           size="medium"
           status={clientStatus.removeVariants(status.variant, ["loading", "disabled"])}
         >
           <Connection.Indicator />
+          {named && (
+            <Text.Text level="small" color={10}>
+              {name}
+            </Text.Text>
+          )}
         </Dialog.Trigger>
       </Tooltip.Dialog>
       <Menu.Dialog className={CSS.BE("core-badge", "menu")}>

@@ -46,9 +46,9 @@ export const nameOf = (key: string): string =>
 
 /**
  * How the window shows several Cores: as today, with panels that each belong to a Core,
- * or with a window that switches its Core.
+ * with a window that switches its Core, or with one list of the projects of every Core.
  */
-export type Option = "today" | "panels" | "window";
+export type Option = "today" | "panels" | "window" | "projects";
 
 interface State {
   option: Option;
@@ -71,7 +71,7 @@ export interface Link {
 const NO_LINK: Link = { variant: "loading", reached: false };
 
 const OPTION_KEY = "linked-cores-option";
-const OPTIONS: Option[] = ["today", "panels", "window"];
+const OPTIONS: Option[] = ["today", "panels", "window", "projects"];
 
 const storedOption = (): Option => {
   const stored = localStorage.getItem(OPTION_KEY);
@@ -110,7 +110,7 @@ export const activate = (key: string): void => {
   if (state.option !== "today" && state.active !== key) set({ active: key });
 };
 
-/** The key of a status of a Core. The Core that the person logs in to keeps its keys. */
+/** The key of a status of a Core. The Core that a person logs in to keeps its keys. */
 export const statusKey = (core: string, key: string): string =>
   isHome(core) ? key : `${key}:${core}`;
 
@@ -147,6 +147,14 @@ export const isLinked = ({ variant }: Link): boolean => LINKED.includes(variant)
 
 export const useLink = (key: string): Link =>
   useSyncExternalStore(subscribe, () => state.links[key] ?? NO_LINK);
+
+/** Which Cores answer now, by key. */
+export const useLinked = (): Record<string, boolean> => {
+  const { links } = useSyncExternalStore(subscribe, () => state);
+  return Object.fromEntries(
+    CORES.map(({ key }) => [key, isLinked(links[key] ?? NO_LINK)]),
+  );
+};
 
 export const setLink = (
   key: string,
@@ -194,12 +202,14 @@ export const useGroup = (): Group | null => useContext(GroupContext);
 
 interface MinimalState {
   core: { selected?: string };
+  project: { selected?: string };
 }
 
 const OPENS = ["panels/select", "panels/selectTab"];
 
-// A person who selects a panel or a tab of a Core brings that Core to the front. A
-// synchronizer names its window, and a person's select does not.
+// A person who selects a panel or a tab of a Core brings that Core to the front, and so
+// does one who changes its project. A synchronizer names its window, and a person's
+// select does not. The first project of a Core is not a change: the window picks it.
 export const MIDDLEWARE: Middleware[] = ENABLED
   ? [
       (api) => (next) => (action) => {
@@ -207,7 +217,11 @@ export const MIDDLEWARE: Middleware[] = ENABLED
           type: string;
           payload?: { windowKey?: string };
         };
-        const byPerson = OPENS.includes(type) && payload?.windowKey == null;
+        const changes =
+          type === "project/select" &&
+          (api.getState() as MinimalState).project.selected != null;
+        const byPerson =
+          changes || (OPENS.includes(type) && payload?.windowKey == null);
         const result = next(action);
         const { selected } = (api.getState() as MinimalState).core;
         if (byPerson && selected != null) activate(selected);

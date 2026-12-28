@@ -19,6 +19,7 @@ import { Command } from "@/app/command";
 import { CoreLabel } from "@/app/linked/CoreLabel";
 import { Group } from "@/app/linked/Groups";
 import { ForeignDrag, LostLink } from "@/app/linked/Notice";
+import { ProjectSelector } from "@/app/linked/ProjectSelector";
 import { Ready, Scope } from "@/app/linked/Scope";
 import { Switcher } from "@/app/linked/Switcher";
 import { Waiting, WaitingGroup } from "@/app/linked/Waiting";
@@ -231,12 +232,13 @@ const PanelsWindow = ({ menu }: WorkspaceProps): ReactElement => {
   );
 };
 
-// Option 2: the window switches Core.
+// Option 2: the window switches Core. Option 3: its project does.
 
 const CoreWindow = ({ core, menu }: CoreProps): ReactElement => {
   const active = Session.Linked.useActive() === core.key;
   const left = useLeftToolbar();
   const others = Session.Linked.CORES.filter(({ key }) => key !== core.key);
+  const switches = Session.Linked.useOption() === "window";
   const waiting = <WaitingGroup name={core.name} />;
   return (
     <Handlers core={core} menu={menu}>
@@ -246,7 +248,7 @@ const CoreWindow = ({ core, menu }: CoreProps): ReactElement => {
             <Nav.Bar.Top
               strip={
                 <>
-                  <Switcher />
+                  {switches && <Switcher />}
                   <Ready fallback={null}>
                     <Panel.Selector />
                   </Ready>
@@ -257,9 +259,13 @@ const CoreWindow = ({ core, menu }: CoreProps): ReactElement => {
           rail={
             <Nav.Bar.Left
               selector={
-                <Ready fallback={null}>
-                  <Project.Selector />
-                </Ready>
+                switches ? (
+                  <Ready fallback={null}>
+                    <Project.Selector />
+                  </Ready>
+                ) : (
+                  <ProjectSelector />
+                )
               }
             />
           }
@@ -268,7 +274,8 @@ const CoreWindow = ({ core, menu }: CoreProps): ReactElement => {
               <div className={CSS.BE("core-groups", "content")}>
                 <Ready fallback={waiting}>{left?.content}</Ready>
               </div>
-              {active &&
+              {switches &&
+                active &&
                 left?.key === Project.TOOLBAR.key &&
                 others.map(({ key }) => <Out key={key} part="branch" core={key} />)}
             </div>
@@ -277,7 +284,7 @@ const CoreWindow = ({ core, menu }: CoreProps): ReactElement => {
           bottom={<Ready fallback={null}>{Toolbars.BOTTOM.content}</Ready>}
         />
       </Portal.In>
-      {!active && (
+      {switches && !active && (
         <Portal.In itemKey={partKey("branch", core.key)}>
           <Group>
             <Ready fallback={waiting}>{Project.TOOLBAR.content}</Ready>
