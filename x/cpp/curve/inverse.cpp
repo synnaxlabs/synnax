@@ -73,7 +73,7 @@ turns_of(const std::vector<double> &coeffs, const double lower, const double upp
 TableCurve trim(const Curve &table, const double lower, const double upper) {
     TableCurve part{.breakpoints = {{lower, value_at(table, lower)}}};
     for (const auto &p: std::get<TableCurve>(table).breakpoints)
-        if (p.pre_scaled > lower && p.pre_scaled < upper) part.breakpoints.push_back(p);
+        if (p.raw > lower && p.raw < upper) part.breakpoints.push_back(p);
     part.breakpoints.push_back({upper, value_at(table, upper)});
     return part;
 }
@@ -83,9 +83,9 @@ double reading_at(const LinearCurve &c, const double value) {
 }
 
 double reading_at(const MapCurve &c, const double value) {
-    const double width = c.pre_scaled.upper - c.pre_scaled.lower;
+    const double width = c.raw.upper - c.raw.lower;
     const double rise = c.scaled.upper - c.scaled.lower;
-    return (value - c.scaled.lower) / rise * width + c.pre_scaled.lower;
+    return (value - c.scaled.lower) / rise * width + c.raw.lower;
 }
 }
 
@@ -103,8 +103,8 @@ Inverse::make(Curve curve, spatial::ClosedBounds readings) {
         parts = turns_of(polynomial->coeffs, readings.lower, readings.upper);
     else if (const auto *table = std::get_if<TableCurve>(&curve)) {
         const auto &points = table->breakpoints;
-        readings.lower = std::max(readings.lower, points.front().pre_scaled);
-        readings.upper = std::min(readings.upper, points.back().pre_scaled);
+        readings.lower = std::max(readings.lower, points.front().raw);
+        readings.upper = std::min(readings.upper, points.back().raw);
         if (readings.lower >= readings.upper)
             return {
                 Inverse(std::move(curve), readings),
@@ -116,7 +116,7 @@ Inverse::make(Curve curve, spatial::ClosedBounds readings) {
         auto part = trim(curve, readings.lower, readings.upper);
         parts.clear();
         for (const auto &p: part.breakpoints)
-            parts.push_back(p.pre_scaled);
+            parts.push_back(p.raw);
         curve = std::move(part);
     }
     curve::evaluate(curve, parts);
@@ -166,7 +166,7 @@ std::optional<double> Inverse::evaluate(const double value) const {
         );
         const auto lo = hi - 1;
         const double t = (value - lo->scaled) / (hi->scaled - lo->scaled);
-        reading = lo->pre_scaled + t * (hi->pre_scaled - lo->pre_scaled);
+        reading = lo->raw + t * (hi->raw - lo->raw);
     } else
         reading = bisect(
             this->curve,

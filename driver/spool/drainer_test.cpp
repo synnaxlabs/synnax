@@ -120,6 +120,10 @@ protected:
         ASSERT_TRUE(file.good());
     }
 
+    /// @brief the length of a text that is over 32 MiB, so the Core receives no message
+    /// with it.
+    static constexpr std::size_t TOO_LONG_TEXT = 34'000'000;
+
     /// @brief a channel key that the Core does not have, as after a delete.
     static constexpr std::uint32_t DELETED = 0x7FFFFFF0;
 
@@ -557,6 +561,58 @@ TEST_F(DrainerTest, ReadTimesReadsChannelsOfDifferentLengths) {
         types.emplace(ch.key, ch.data_type);
     }
     // A failed ASSERT_EQ would print every time.
+    ASSERT_TRUE(ASSERT_NIL_P(read_times(this->client->telem, all, types)) == stored);
+}
+
+/// @brief read_times should read every sample of text channels, also when the texts of
+/// one step are longer than the 4 MiB default of a gRPC message.
+TEST_F(DrainerTest, ReadTimesReadsLongTexts) {
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    StoredTimes stored;
+    ChannelBounds all;
+    std::unordered_map<std::uint32_t, x::telem::DataType> types;
+    const auto store = [&](const std::vector<std::size_t> &lengths) {
+        const auto ch = create_stored_channel(*this->client, x::telem::STRING_T);
+        auto &times = stored[ch.key];
+        auto writer = ASSERT_NIL_P(
+            this->client->telem.open_writer(timed_writer_config({ch.key}, start))
+        );
+        std::vector<std::string> texts;
+        std::vector<x::telem::Timestamp> stamps;
+        std::size_t size = 0;
+        const auto flush = [&] {
+            x::telem::Frame fr;
+            fr.emplace(ch.key, x::telem::Series(texts));
+            fr.emplace_time(0, x::telem::Series(stamps));
+            ASSERT_NIL(writer.write(fr));
+            texts.clear();
+            stamps.clear();
+            size = 0;
+        };
+        for (const auto length: lengths) {
+            if (size > 0 && size + length > 1'000'000) flush();
+            times.push_back(start + x::telem::MILLISECOND * times.size());
+            stamps.push_back(times.back());
+            texts.emplace_back(length, 'a');
+            size += length;
+        }
+        flush();
+        ASSERT_NIL_P(writer.commit());
+        ASSERT_NIL(writer.close());
+        all.emplace(
+            ch.key,
+            x::telem::TimeRange{start, times.back() + x::telem::TimeSpan(1)}
+        );
+        types.emplace(ch.key, ch.data_type);
+    };
+    store(std::vector<std::size_t>(2'500, 10));
+    std::vector<std::size_t> lengths(700, 10);
+    lengths.insert(lengths.end(), 60, 200'000);
+    lengths.push_back(3'500'000);
+    lengths.insert(lengths.end(), 20, 10);
+    store(lengths);
+    store({3'500'000, 10});
+    store({3'500'000, 10});
     ASSERT_TRUE(ASSERT_NIL_P(read_times(this->client->telem, all, types)) == stored);
 }
 
@@ -1262,6 +1318,35 @@ TEST_F(DrainerTest, KeepsTheFramesBetweenRefusedFrames) {
     ASSERT_EQ(
         this->stored(this->data, {times.front(), times.back() + x::telem::SECOND}),
         kept_values(times.size(), bad)
+    );
+}
+
+/// @brief it should drop and count only a frame whose text is too long for the Core to
+/// receive, and send the frames around it.
+TEST_F(DrainerTest, DropsAFrameThatIsTooLongForTheCore) {
+    const auto text = create_stored_channel(*this->client, x::telem::STRING_T);
+    auto header = this->header(this->cluster);
+    header.channels = {text.key};
+    header.data_types = {x::telem::STRING_T};
+    header.time_groups = {{text.key}};
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+    // clang-tidy refuses a constructor with this length.
+    std::string too_long;
+    too_long.resize(TOO_LONG_TEXT, 'a');
+    for (int i = 0; i < 5; i++) {
+        x::telem::Frame fr;
+        fr.emplace(text.key, x::telem::Series(i == 2 ? too_long : std::to_string(i)));
+        fr.emplace_time(0, x::telem::Series(start + i * x::telem::MILLISECOND));
+        ASSERT_NIL(writer->write(fr));
+    }
+    ASSERT_NIL(writer->close());
+    const auto drainer = this->drainer();
+    ASSERT_TRUE(this->drained(drainer.get()));
+    ASSERT_EQ(drainer->lost(), (Losses{.frames = 1}));
+    ASSERT_EQ(
+        this->stored<std::string>(text, {start, start + x::telem::SECOND}),
+        (std::vector<std::string>{"0", "1", "3", "4"})
     );
 }
 

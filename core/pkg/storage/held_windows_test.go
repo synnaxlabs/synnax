@@ -12,6 +12,7 @@
 package storage_test
 
 import (
+	"os"
 	"path/filepath"
 	"regexp"
 
@@ -85,5 +86,29 @@ var _ = Describe("A data file that another program has open", func() {
 		},
 		Entry("when it is an old file", fstestutil.OpRemove, "/kv/[^/]+$"),
 		Entry("when it is a new file", fstestutil.OpRename, "/"+stagedDir+"/[^/]+$"),
+	)
+
+	DescribeTable("Should delay the restore after one that stopped only until the "+
+		"program closes the folder",
+		func(ctx SpecContext, pattern string) {
+			openAt(ctx, dir, "0.60.0")
+			name := onlyBackup(dir)
+			writeFile(filepath.Join(dir, restoreMarkerFile), name)
+			Expect(os.MkdirAll(filepath.Join(dir, "cesium", "orphaned", "9"), 0o700)).
+				To(Succeed())
+			// Core 0.62.0 stopped after it moved the live store aside.
+			Expect(os.Rename(filepath.Join(dir, "kv"), filepath.Join(dir, "kv.old"))).
+				To(Succeed())
+			Expect(os.Mkdir(filepath.Join(dir, "kv.restore"), 0o700)).To(Succeed())
+			b := MustSucceed(storage.NewBackups(storage.BackupsConfig{
+				Dirname: dir,
+				FS:      holdFirst(fstestutil.OpRename, pattern),
+			}))
+			res := MustSucceed(b.Restore(name))
+			Expect(entries(res.OrphanedDir)).To(ConsistOf("9"))
+			openAt(ctx, dir, "0.59.0")
+		},
+		Entry("when it holds the channels set aside", "/cesium/orphaned$"),
+		Entry("when it is the old store", "/kv[.]old$"),
 	)
 })

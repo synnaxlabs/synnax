@@ -129,6 +129,7 @@ cc_library(
     deps = [
         ":device",
         ":holders",
+        ":inputs",
         ":receiver",
         ":sender",
         "//client/cpp/bus",
@@ -163,6 +164,37 @@ cc_test(
     deps = [
         ":poller",
         "//x/cpp/telem",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "inputs",
+    srcs = ["inputs.cpp"],
+    hdrs = ["inputs.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//client/cpp/bus",
+        "//client/cpp/channel",
+        "//client/cpp/icd",
+        "//driver/common:input",
+        "//driver/icd:retrieve",
+        "//x/cpp/json",
+    ],
+)
+
+cc_test(
+    name = "inputs_test",
+    size = "small",
+    srcs = ["inputs_test.cpp"],
+    deps = [
+        ":inputs",
+        "//client/cpp/bus",
+        "//client/cpp/icd",
+        "//driver/icd:retrieve",
+        "//x/cpp/json",
+        "//x/cpp/telem",
+        "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],
 )
