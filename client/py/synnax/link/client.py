@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from collections.abc import Callable
 from typing import Any, Literal, overload
 
 from pydantic import BaseModel, Field
@@ -22,7 +23,14 @@ from synnax.link.types_gen import (
     RetrieveResponse,
     Where,
 )
-from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
+from synnax.util import (
+    DeleteRequest,
+    DispatchRequest,
+    parse_key,
+    request_where,
+    returns_one,
+    sole,
+)
 from x.lists import normalize
 
 SET_CHANNEL = "sy_core_link_set"
@@ -37,13 +45,37 @@ class _CreateResponse(BaseModel):
     links: list[Link] = Field(default_factory=list)
 
 
-class Client:
-    """Creates, retrieves, edits, and deletes links from a Core to other Cores."""
+class Client[C]:
+    """Creates, retrieves, edits, and deletes links from a Core to other Cores. C is the
+    client of a whole Core that open returns."""
 
     _client: UnaryClient
 
-    def __init__(self, *, client: UnaryClient) -> None:
+    def __init__(
+        self,
+        *,
+        client: UnaryClient,
+        connect: Callable[[Key], C],
+    ) -> None:
         self._client = client
+        self._connect = connect
+
+    def open(self, link: Key | str) -> C:
+        """Opens a client of the Core that a link leads to. This Core passes its calls
+        on, and they can do what both the caller here and the user of the link can. Its
+        own links lead one Core further.
+
+        Close the client when you are done with it, or open it in a with statement. It
+        uses the login of this client, so close it before this one, which does not
+        close it.
+
+        :param link: The key or the name of the link. A string in the format of a key
+            is a key, and any other string is a name.
+        :raises NotFoundError: If no link has the key or the name.
+        """
+        if isinstance(link, str):
+            link = parse_key(link) or self.retrieve(name=link).key
+        return self._connect(link)
 
     @overload
     def create(self, links: Link) -> Link: ...

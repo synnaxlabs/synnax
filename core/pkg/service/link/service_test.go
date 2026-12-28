@@ -47,7 +47,7 @@ var _ = Describe("Service", func() {
 	BeforeEach(func(ctx SpecContext) {
 		env := racktestutil.OpenServices(ctx)
 		db, stat, rackSvc = env.DB, env.Status, env.Rack
-		services = openServices(ctx, db, stat, rackSvc, nil, nil)
+		services = openServices(ctx, db, stat, rackSvc, nil)
 		svc = services.link
 		tx = DeferClose(db.OpenTx())
 	})
@@ -150,6 +150,8 @@ var _ = Describe("Service", func() {
 			Entry("certificate", "certificate", func(c *link.ServiceConfig) {
 				c.Certificate = nil
 			}),
+			Entry("access", "access", func(c *link.ServiceConfig) { c.Access = nil }),
+			Entry("user", "user", func(c *link.ServiceConfig) { c.User = nil }),
 		)
 
 		It("Should reject a config without the rack of the Core", func(
@@ -317,7 +319,7 @@ var _ = Describe("Service", func() {
 		) {
 			env := racktestutil.OpenServices(ctx)
 			insecure := openServices(
-				ctx, env.DB, env.Status, env.Rack, nil, nil,
+				ctx, env.DB, env.Status, env.Rack, nil,
 				link.ServiceConfig{PlaintextServed: new(true)},
 			)
 			insecureTx := DeferClose(env.DB.OpenTx())

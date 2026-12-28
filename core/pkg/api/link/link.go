@@ -13,17 +13,22 @@ package link
 import (
 	"context"
 	"net/http"
+	"strings"
+	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -34,6 +39,14 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Link *link.Service
+	// DB is the database the policies are read from.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
+	// Access decides who may use a link.
+	//
+	// [REQUIRED]
+	Access *rbac.Service
 	// Status retrieves link statuses.
 	//
 	// [REQUIRED]
@@ -45,6 +58,8 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Link = override.Nil(c.Link, other.Link)
+	c.DB = override.Nil(c.DB, other.DB)
+	c.Access = override.Nil(c.Access, other.Access)
 	c.Status = override.Nil(c.Status, other.Status)
 	return c
 }
@@ -53,6 +68,8 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 func (c ServiceConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("link", c.Link)
+	v.NotNil("db", c.DB)
+	v.NotNil("access", c.Access)
 	v.NotNil("status", c.Status)
 	return v.Error()
 }
@@ -231,4 +248,35 @@ func (s *Service) Connect(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return s.cfg.Link.Accept(w, r, key)
+}
+
+// Pass sends r to the other Core of a link and writes its answer to w. The pattern of
+// the route must end in {key}/{path...}: the key of the link, and the path below the
+// root of the API of the other Core. The caller needs retrieve on the link, and the
+// other Core lets the call do no more than the caller may do here.
+func (s *Service) Pass(w http.ResponseWriter, r *http.Request) error {
+	key, err := uuid.Parse(r.PathValue("key"))
+	if err != nil {
+		return validate.PathedError(
+			errors.Wrap(validate.ErrValidation, "must be the key of a link"), "key",
+		)
+	}
+	ctx := r.Context()
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.cfg.Access.NewEnforcer(snap).Enforce(ctx, access.Request{
+			Subject: auth.GetSubject(ctx),
+			Action:  access.ActionRetrieve,
+			Objects: []resource.ID{link.ResourceID(key)},
+		})
+	}); err != nil {
+		return err
+	}
+	// PathValue holds the path decoded, which hides an escaped slash.
+	route, _, _ := strings.Cut(r.Pattern, "{path...}")
+	depth := strings.Count(route, "/")
+	return s.cfg.Link.Pass(w, r, link.PassedCall{
+		Link:    key,
+		Path:    strings.SplitN(r.URL.EscapedPath(), "/", depth+1)[depth],
+		Session: auth.GetSession(ctx),
+	})
 }

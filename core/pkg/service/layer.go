@@ -1763,6 +1763,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Status:          l.Status,
 		Secret:          l.Secret,
 		Certificate:     l.Certificate,
+		Access:          l.RBAC,
+		User:            l.User,
 		Rack:            coreRack.Key,
 		Signals:         l.Signals,
 		PlaintextServed: new(cfg.CA == nil),

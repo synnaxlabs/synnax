@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Context, UnaryClient } from "@synnaxlabs/freighter";
+import { type Context, type UnaryClient, Unreachable } from "@synnaxlabs/freighter";
 import { errors, id, TimeSpan, url, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished, test, vi } from "vitest";
 
@@ -128,6 +128,63 @@ describe("auth", () => {
       { method: "password", ...TEST_CREDENTIALS },
       { method: "password", ...TEST_CREDENTIALS },
     ]);
+  });
+
+  describe("a stream that does not open", () => {
+    const STREAM_CTX: Context = { ...DUMMY_CTX, protocol: "websocket" };
+    const session = {
+      key: uuid.create(),
+      subject: { type: "user", key: uuid.create() },
+      credential: uuid.create(),
+      lastActive: 0,
+    };
+    /** Creates a client whose calls after the login get answer. */
+    const createLinked = (
+      authority: auth.Authority,
+      answer: () => unknown = () => ({ token: "sys_token", session }),
+    ) => {
+      let calls = 0;
+      const unary: UnaryClient = {
+        use: () => {},
+        send: async (_, __, ___, resSchema) =>
+          resSchema.parse(calls++ === 0 ? { token: "sys_token", session } : answer()),
+      };
+      return { mw: new auth.Client(unary, authority).middleware(), calls: () => calls };
+    };
+    const LINKED: auth.Authority = { loadToken: async () => "sys_token" };
+
+    it("should make a call and try again on a linked Core", async () => {
+      const { mw, calls } = createLinked(LINKED);
+      const next = vi
+        .fn(async () => STREAM_CTX)
+        .mockRejectedValueOnce(new Unreachable());
+      await expect(mw(STREAM_CTX, next)).resolves.toEqual(STREAM_CTX);
+      expect(next).toHaveBeenCalledTimes(2);
+      expect(calls()).toEqual(2);
+    });
+
+    it("should throw the error of the call", async () => {
+      const { mw } = createLinked(LINKED, () => {
+        throw new Error("Core A: the link is down");
+      });
+      const next = vi.fn().mockRejectedValue(new Unreachable());
+      await expect(mw(STREAM_CTX, next)).rejects.toThrow("Core A: the link is down");
+      expect(next).toHaveBeenCalledTimes(1);
+    });
+
+    it("should try only once more", async () => {
+      const { mw } = createLinked(LINKED);
+      const next = vi.fn().mockRejectedValue(new Unreachable());
+      await expect(mw(STREAM_CTX, next)).rejects.toThrow(Unreachable);
+      expect(next).toHaveBeenCalledTimes(2);
+    });
+
+    it("should not try again on the Core that the client logged in to", async () => {
+      const { mw } = createLinked({ credentials: TEST_CREDENTIALS });
+      const next = vi.fn().mockRejectedValue(new Unreachable());
+      await expect(mw(STREAM_CTX, next)).rejects.toThrow(Unreachable);
+      expect(next).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe("token retry", () => {

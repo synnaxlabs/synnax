@@ -33,10 +33,13 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
-	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
@@ -46,6 +49,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
 	xnet "github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
@@ -119,6 +123,7 @@ type runningCore struct {
 	db     *gorp.DB
 	disk   *unreadableKV
 	status *status.Service
+	access *rbac.Service
 	server *httptest.Server
 	line   *cuttable
 	clock  *gatedClock
@@ -140,6 +145,9 @@ type runningCore struct {
 	hold chan struct{}
 	// held gets a value for each request that waits on /hold.
 	held chan struct{}
+	// api answers the calls of a guest. Set it before the first call.
+	api    http.HandlerFunc
+	guests guestSessions
 	// half is the part of an answer that the route /half sends.
 	half atomic.Pointer[string]
 }
@@ -150,18 +158,25 @@ func openCore(ctx SpecContext, name string) *runningCore {
 	disk := &unreadableKV{DB: memkv.New()}
 	db := DeferClose(gorp.Wrap(disk))
 	StartRun(db.Run)
-	env := racktestutil.OpenServicesOn(ctx, db, 1)
+	channeltestutil.OpenGroups(ctx, db)
+	MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
+	stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+	users := MustOpen(user.OpenService(ctx, user.ServiceConfig{DB: db}))
+	acc := MustOpen(rbactestutil.Open(ctx, rbactestutil.Config{
+		DB: db, Status: stat, User: users,
+	}))
 	clock := &gatedClock{Clock: timetestutil.NewClock(time.Now())}
 	c := &runningCore{
-		services: openServices(
-			ctx, db, env.Status, env.Rack, nil, clock,
-			link.ServiceConfig{PlaintextServed: new(true)},
-		),
+		services: openServicesFor(ctx, users, acc.Rack, link.ServiceConfig{
+			DB: db, Status: stat, Access: acc.RBAC, Clock: clock,
+			PlaintextServed: new(true),
+		}),
 		clock:  clock,
 		db:     db,
 		disk:   disk,
 		apiKey: "key",
-		status: env.Status,
+		status: stat,
+		access: acc.RBAC,
 		user:   uuid.New(),
 		scoped: true,
 		hold:   make(chan struct{}),
@@ -173,22 +188,7 @@ func openCore(ctx SpecContext, name string) *runningCore {
 		createUser(ctx, tx, c.user)
 		return c.core.NewWriter(tx).Rename(ctx, name)
 	})).To(Succeed())
-	mux := http.NewServeMux()
-	mux.HandleFunc("POST /api/v1/connectivity/check", c.check)
-	mux.HandleFunc("POST /api/v1/auth/session/create", c.logIn)
-	mux.HandleFunc("GET /api/v1/link/connect", c.connect)
-	mux.HandleFunc("GET /name", func(w http.ResponseWriter, _ *http.Request) {
-		defer GinkgoRecover()
-		MustSucceed(io.WriteString(w, name))
-	})
-	mux.HandleFunc("GET /hold", func(_ http.ResponseWriter, r *http.Request) {
-		c.held <- struct{}{}
-		select {
-		case <-c.hold:
-		case <-r.Context().Done():
-		}
-	})
-	mux.HandleFunc("GET /half", c.sendHalf)
+	mux := c.routes(name)
 	c.server = httptest.NewUnstartedServer(mux)
 	c.line = &cuttable{Listener: c.server.Listener}
 	c.server.Listener = c.line
@@ -204,6 +204,29 @@ func openCore(ctx SpecContext, name string) *runningCore {
 		)))
 	})
 	return c
+}
+
+// routes returns the routes of c, the Core with the given name.
+func (c *runningCore) routes(name string) http.Handler {
+	GinkgoHelper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/v1/connectivity/check", c.check)
+	mux.HandleFunc("POST /api/v1/auth/session/create", c.logIn)
+	mux.HandleFunc("GET /api/v1/link/connect", c.connect)
+	c.guests.bind(c, mux)
+	mux.HandleFunc("GET /name", func(w http.ResponseWriter, _ *http.Request) {
+		defer GinkgoRecover()
+		MustSucceed(io.WriteString(w, name))
+	})
+	mux.HandleFunc("GET /hold", func(_ http.ResponseWriter, r *http.Request) {
+		c.held <- struct{}{}
+		select {
+		case <-c.hold:
+		case <-r.Context().Done():
+		}
+	})
+	mux.HandleFunc("GET /half", c.sendHalf)
+	return mux
 }
 
 // sendHalf sends c.half. Only the end of the link ends the answer.
@@ -225,7 +248,13 @@ func (*runningCore) respond(w http.ResponseWriter, code int, body any) {
 }
 
 func (c *runningCore) refuse(w http.ResponseWriter, err error) {
-	codec := errors.NewCodec(validate.ErrorProvider(), auth.ErrorProvider())
+	codec := errors.NewCodec(
+		link.ErrorProvider(),
+		validate.ErrorProvider(),
+		auth.ErrorProvider(),
+		query.ErrorProvider(),
+		freighter.ErrorProvider(),
+	)
 	c.respond(w, http.StatusBadRequest, codec.Encode(err, false))
 }
 
@@ -241,18 +270,23 @@ func (c *runningCore) logIn(w http.ResponseWriter, r *http.Request) {
 		Scope *auth.Scope `json:"scope"`
 	}
 	Expect(json.Codec.DecodeStream(r.Body, &req)).To(Succeed())
-	if p, ok := req.Proof.Variant.(auth.APIKeyProof); !ok || p.Key != c.apiKey {
+	if p, ok := req.Proof.Variant.(auth.APIKeyProof); !ok || p.Key != c.apiKey ||
+		c.guests.refused() {
 		c.refuse(w, auth.ErrInvalidCredentials)
 		return
 	}
-	c.scope.Store(req.Scope)
-	token := fmt.Sprintf("token-%d", c.logins.Add(1))
-	c.token.Store(&token)
-	session := map[string]any{}
+	session, opened := map[string]any{}, ""
+	if strings.Contains(req.Scope.Name, ", through ") {
+		session["key"], opened = c.guests.open(*req.Scope)
+	} else {
+		c.scope.Store(req.Scope)
+		opened = fmt.Sprintf("token-%d", c.logins.Add(1))
+		c.token.Store(&opened)
+	}
 	if c.scoped {
 		session["scope"] = req.Scope
 	}
-	c.respond(w, http.StatusOK, map[string]any{"token": token, "session": session})
+	c.respond(w, http.StatusOK, map[string]any{"token": opened, "session": session})
 }
 
 func (c *runningCore) connect(w http.ResponseWriter, r *http.Request) {
@@ -419,7 +453,12 @@ func (c *runningCore) copyFrom(
 	if err != nil {
 		return err
 	}
-	res, err := c.link.Transport(key).RoundTrip(req)
+	return copyAnswer(c.link.Transport(key), req, dst)
+}
+
+// copyAnswer copies the body of the answer to req to dst.
+func copyAnswer(t http.RoundTripper, req *http.Request, dst io.Writer) error {
+	res, err := t.RoundTrip(req)
 	if err != nil {
 		return err
 	}
@@ -556,6 +595,17 @@ var _ = Describe("Connections", func() {
 			}
 			Expect(a.logins.Load()).To(BeEquivalentTo(1))
 		})
+
+		It("Should end the login that shows which Core opened the link",
+			func(ctx SpecContext) {
+				toB := a.answer(ctx)
+				a.keep()
+				b.dial(ctx, a, "Core A", true)
+				b.keep()
+				Eventually(a.statusOf).WithArguments(ctx, toB).Should(beConnected())
+				Expect(b.logins.Load()).To(BeEquivalentTo(1))
+				Expect(b.token.Load()).To(HaveValue(Equal("none")))
+			})
 
 		It("Should log in again when the other Core ended its session",
 			func(ctx SpecContext) {

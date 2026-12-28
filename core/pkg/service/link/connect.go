@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/link/conn"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctls "github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -72,6 +73,8 @@ type peer struct {
 	reported Status
 	// done closes when the peer dials no more. It is nil when the other Core dials.
 	done chan struct{}
+	// guests are the sessions of the people here on the other Core.
+	guests guests
 }
 
 // canHold reports whether p can stay connected for l.
@@ -145,6 +148,7 @@ func (s *Service) keep(ctx context.Context, dialing *sync.WaitGroup, links []Lin
 		p := &peer{caller: conn.NewCaller(s.cfg.Instrumentation)}
 		p.link.Store(&l)
 		p.ctx, p.cancel = context.WithCancel(ctx)
+		p.guests.bySession = make(map[auth.SessionKey]*guest)
 		route, isDialing := l.Route.Variant.(DialRoute)
 		// The stored status can still say that the link is connected. Nothing else can
 		// report on p before it is in the map.
@@ -188,6 +192,7 @@ func (s *Service) endPeers(links []Link) (map[Key]Link, map[Key]<-chan struct{})
 			continue
 		}
 		p.cancel()
+		p.guests.end()
 		if p.done != nil {
 			ending[key] = p.done
 		}
@@ -282,7 +287,8 @@ func (s *Service) introduce(
 	if err != nil || p.token != "" {
 		return err
 	}
-	p.token, err = s.logIn(ctx, p, client)
+	session, err := s.logIn(ctx, p, client)
+	p.token = session.token
 	return err
 }
 
@@ -309,19 +315,32 @@ func (s *Service) logIn(
 	ctx context.Context,
 	p *peer,
 	client *http.Client,
-) (string, error) {
+) (openedSession, error) {
 	name, ok, err := s.cfg.Core.Name(ctx, s.cfg.DB)
 	if err != nil {
-		return "", err
+		return openedSession{}, err
 	}
 	if !ok {
-		return "", errNameless
+		return openedSession{}, errNameless
 	}
-	keys, err := s.cfg.Secret.Reveal(ctx, s.cfg.DB, p.link.Load().Secret)
+	return s.openSession(
+		ctx, client, p.link.Load().Secret, auth.Scope{Name: name},
+	)
+}
+
+// openSession logs in to the Core that client calls with the API key that the secret
+// with key holds.
+func (s *Service) openSession(
+	ctx context.Context,
+	client *http.Client,
+	key secret.Key,
+	scope auth.Scope,
+) (openedSession, error) {
+	keys, err := s.cfg.Secret.Reveal(ctx, s.cfg.DB, key)
 	if err != nil {
-		return "", err
+		return openedSession{}, err
 	}
-	return logIn(ctx, client, keys[p.link.Load().Secret], auth.Scope{Name: name})
+	return logIn(ctx, client, keys[key], scope)
 }
 
 // Accept takes the connection that another Core opens with r, and holds it until it
@@ -372,9 +391,12 @@ func (s *Service) Accept(
 		if err != nil {
 			return err
 		}
-		if _, err := s.logIn(ctx, p, client); err != nil {
+		session, err := s.logIn(ctx, p, client)
+		if err != nil {
 			return err
 		}
+		// The login only shows which Core this is.
+		s.logOut(p, session)
 		s.report(p, nil)
 		return nil
 	})
@@ -435,15 +457,25 @@ type transport struct {
 
 // RoundTrip implements http.RoundTripper.
 func (t transport) RoundTrip(r *nethttp.Request) (*nethttp.Response, error) {
-	t.svc.peers.Lock()
-	p, ok := t.svc.peers.byKey[t.key]
-	t.svc.peers.Unlock()
+	p, ok := t.svc.peer(t.key)
 	if !ok {
 		if r.Body != nil {
 			return nil, errors.Combine(ErrDown, r.Body.Close())
 		}
 		return nil, ErrDown
 	}
+	return p.RoundTrip(r)
+}
+
+func (s *Service) peer(key Key) (*peer, bool) {
+	s.peers.Lock()
+	defer s.peers.Unlock()
+	p, ok := s.peers.byKey[key]
+	return p, ok
+}
+
+// RoundTrip implements http.RoundTripper.
+func (p *peer) RoundTrip(r *nethttp.Request) (*nethttp.Response, error) {
 	res, err := p.caller.RoundTrip(r)
 	if err == nil {
 		return res, nil
