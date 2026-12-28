@@ -794,6 +794,25 @@ var _ = Describe("Connections", func() {
 			))
 		}, SpecTimeout(20*time.Second))
 
+		It("Should keep a new name when a report began before the rename",
+			func(ctx SpecContext) {
+				key := b.dial(ctx, a, "Core A", false)
+				b.keep()
+				Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+				gate := make(chan struct{})
+				b.clock.gate.Store(&gate)
+				a.line.cut()
+				Eventually(b.clock.gate.Load).Should(BeNil())
+				b.apply(ctx, key, link.NewSetAction(link.SetPayload{
+					Path: []string{"name"}, Value: "Core C",
+				}))
+				close(gate)
+				Eventually(b.statusOf).WithArguments(ctx, key).Should(SatisfyAll(
+					HaveField("Message", "Not connected"),
+					HaveField("Name", "Core C"),
+				))
+			}, SpecTimeout(20*time.Second))
+
 		It("Should connect again with a new secret", func(ctx SpecContext) {
 			key := b.dial(ctx, a, "Core A", false)
 			b.keep()

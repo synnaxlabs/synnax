@@ -63,7 +63,9 @@ inline std::string bool_to_str(const bool b) {
     return b ? "true" : "false";
 }
 
+/// @brief returns what a log shows in place of a secret. It is empty for an empty s,
+/// and has one length for every other s, so a log does not give the length of a secret.
 inline std::string sensitive_string(const std::string &s) {
-    return std::string(s.length(), '*');
+    return s.empty() ? "" : "********";
 }
 }

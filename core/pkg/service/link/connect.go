@@ -521,6 +521,15 @@ func (s *Service) report(p *peer, cause error) {
 		)
 	}
 	if err := s.cfg.DB.WithTx(p.ctx, func(tx gorp.Tx) error {
+		// A rename can commit before p holds the new name.
+		var stored Link
+		if err := s.NewRetrieve().
+			Where(MatchKeys(st.Details.Link)).
+			Entry(&stored).
+			Exec(p.ctx, tx); err != nil {
+			return err
+		}
+		st.Name = stored.Name
 		return s.cfg.Status.NewWriter(tx).Set(p.ctx, &st)
 	}); err != nil {
 		if p.ctx.Err() == nil {

@@ -124,6 +124,7 @@ type Service struct {
 	table           *gorp.Table[Key, *Rack]
 	state           *actions.State[Key, Action]
 	indexes         indexes
+	logs            *logs
 	// guard orders Run against Close.
 	guard lifetime.Guard
 	ServiceConfig
@@ -144,6 +145,7 @@ func OpenService(
 		ServiceConfig: cfg,
 		indexes:       newIndexes(),
 		state:         actions.NewState[Key, Action](cfg.DB),
+		logs:          newLogs(),
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
@@ -180,6 +182,10 @@ func OpenService(
 		return nil, err
 	}
 	if err = s.loadEmbeddedRack(ctx); !ok(err, nil) {
+		return nil, err
+	}
+	disconnect := s.table.Observe().OnChange(s.logs.dropDeleted)
+	if !ok(nil, xio.NoFailCloserFunc(disconnect)) {
 		return nil, err
 	}
 	if s.monitor, err = openMonitor(ctx, s.Child("monitor"), s); !ok(err, s.monitor) {

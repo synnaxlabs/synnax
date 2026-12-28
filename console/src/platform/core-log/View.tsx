@@ -72,9 +72,9 @@ export interface ViewProps {
 }
 
 /**
- * Shows the log of a Core. It follows new lines while the view sits at the end of the
- * log. A scroll up or a text selection holds the lines still until the person comes
- * back to the end.
+ * Shows the log of a Core or a Driver. It follows new lines while the view sits at the
+ * end of the log. A scroll up or a text selection holds the lines still until the
+ * person comes back to the end.
  */
 export const View = ({
   entries,

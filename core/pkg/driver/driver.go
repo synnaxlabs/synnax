@@ -8,7 +8,8 @@
 // included in the file licenses/APL.txt.
 
 // Package driver runs the embedded C++ Driver as a subprocess of the Core. It starts
-// the Driver, pipes its logs into the Core, and stops it when the Core shuts down.
+// the Driver, pipes its logs into the Core, and stops it when the Core shuts down. It
+// also serves Driver releases to the standalone Drivers of the Core.
 package driver
 
 import (

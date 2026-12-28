@@ -77,6 +77,7 @@ var publicKeys = keys{
 	"log-file-path":        nil,
 	"mem":                  nil,
 	"no-driver":            nil,
+	"no-driver-download":   nil,
 	"no-update-backup":     nil,
 	"node-cert":            nil,
 	"node-key":             nil,

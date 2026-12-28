@@ -452,7 +452,8 @@ describe("Link", () => {
     const name = uniqueName("Core C");
     await client.links.dispatch(key, link.set({ path: ["name"], value: name }));
     expect(expectLive(client.links.watch(key).getCached()).name).toEqual(name);
-    expect((await other.links.retrieve({ key })).name).toEqual(name);
+    // A new client has nothing in its cache, so it shows what the Core stored.
+    expect((await createTestClient().links.retrieve({ key })).name).toEqual(name);
   });
 
   it("should delete a link", async () => {

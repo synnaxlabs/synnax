@@ -17,11 +17,14 @@ import (
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/synnax/pkg/api/rack"
 	"github.com/synnaxlabs/synnax/pkg/api/rack/pb"
+	"github.com/synnaxlabs/synnax/pkg/installation"
+	installationpb "github.com/synnaxlabs/synnax/pkg/installation/pb"
 	svcrack "github.com/synnaxlabs/synnax/pkg/service/rack"
 	rackpb "github.com/synnaxlabs/synnax/pkg/service/rack/pb"
 	grpcrack "github.com/synnaxlabs/synnax/pkg/transport/grpc/rack"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/patch"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
@@ -188,5 +191,40 @@ var _ = Describe("Dispatch", func() {
 		}
 		Expect(translator.Backward(ctx, MustSucceed(translator.Forward(ctx, req)))).
 			To(Equal(req))
+	})
+})
+
+var _ = Describe("WriteLog", func() {
+	It("Should decode each entry", func(ctx SpecContext) {
+		entries := []installation.LogEntry{
+			{
+				Time:    telem.TimeStamp(1_790_014_509_000_000_000),
+				Level:   installation.LogLevelInfo,
+				Logger:  "ethercat",
+				Message: "bus started",
+			},
+			{
+				Time:    telem.TimeStamp(1_790_014_510_000_000_000),
+				Level:   installation.LogLevelError,
+				Message: "bus lost",
+				Error:   new("no link"),
+				Fields:  new("port=1"),
+			},
+		}
+		var received rack.WriteLogRequest
+		transport.RackWriteLog.BindHandler(func(
+			_ context.Context,
+			req rack.WriteLogRequest,
+		) (struct{}, error) {
+			received = req
+			return struct{}{}, nil
+		})
+		MustSucceed(grpcrack.NewRackWriteLogServiceClient(conn).Exec(
+			ctx,
+			&grpcrack.WriteLogRequest{
+				Entries: MustSucceed(installationpb.LogEntriesToPB(entries)),
+			},
+		))
+		Expect(received.Entries).To(Equal(entries))
 	})
 })

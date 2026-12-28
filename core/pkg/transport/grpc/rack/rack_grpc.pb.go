@@ -428,3 +428,103 @@ var RackDispatchService_ServiceDesc = grpc.ServiceDesc{
 	Streams:  []grpc.StreamDesc{},
 	Metadata: "core/pkg/transport/grpc/rack/rack.proto",
 }
+
+const (
+	RackWriteLogService_Exec_FullMethodName = "/grpc.rack.RackWriteLogService/Exec"
+)
+
+// RackWriteLogServiceClient is the client API for RackWriteLogService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+type RackWriteLogServiceClient interface {
+	Exec(ctx context.Context, in *WriteLogRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+}
+
+type rackWriteLogServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewRackWriteLogServiceClient(cc grpc.ClientConnInterface) RackWriteLogServiceClient {
+	return &rackWriteLogServiceClient{cc}
+}
+
+func (c *rackWriteLogServiceClient) Exec(ctx context.Context, in *WriteLogRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, RackWriteLogService_Exec_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// RackWriteLogServiceServer is the server API for RackWriteLogService service.
+// All implementations should embed UnimplementedRackWriteLogServiceServer
+// for forward compatibility.
+type RackWriteLogServiceServer interface {
+	Exec(context.Context, *WriteLogRequest) (*emptypb.Empty, error)
+}
+
+// UnimplementedRackWriteLogServiceServer should be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedRackWriteLogServiceServer struct{}
+
+func (UnimplementedRackWriteLogServiceServer) Exec(context.Context, *WriteLogRequest) (*emptypb.Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method Exec not implemented")
+}
+func (UnimplementedRackWriteLogServiceServer) testEmbeddedByValue() {}
+
+// UnsafeRackWriteLogServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to RackWriteLogServiceServer will
+// result in compilation errors.
+type UnsafeRackWriteLogServiceServer interface {
+	mustEmbedUnimplementedRackWriteLogServiceServer()
+}
+
+func RegisterRackWriteLogServiceServer(s grpc.ServiceRegistrar, srv RackWriteLogServiceServer) {
+	// If the following call panics, it indicates UnimplementedRackWriteLogServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&RackWriteLogService_ServiceDesc, srv)
+}
+
+func _RackWriteLogService_Exec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(WriteLogRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RackWriteLogServiceServer).Exec(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RackWriteLogService_Exec_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RackWriteLogServiceServer).Exec(ctx, req.(*WriteLogRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// RackWriteLogService_ServiceDesc is the grpc.ServiceDesc for RackWriteLogService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var RackWriteLogService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "grpc.rack.RackWriteLogService",
+	HandlerType: (*RackWriteLogServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "Exec",
+			Handler:    _RackWriteLogService_Exec_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "core/pkg/transport/grpc/rack/rack.proto",
+}

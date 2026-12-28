@@ -21,8 +21,8 @@ import { Synnax } from "@synnaxlabs/pluto";
 import { errors, strings } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useState } from "react";
 
-import { useConnected } from "@/feature/core/poll";
 import { useConfirmUpdate } from "@/feature/core/useConfirmUpdate";
+import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Settings } from "@/platform/settings";
 import { Version } from "@/platform/version";
@@ -103,7 +103,7 @@ const describeGoingOn = ({
 };
 
 const GoingOn = ({ update }: GoingOnProps): ReactElement => {
-  const connected = useConnected();
+  const connected = Core.useConnected();
   const { value, label } = installation.measureUpdate(update);
   return (
     <Settings.Entry
@@ -275,7 +275,7 @@ export const Update = ({ info, refresh }: UpdateProps): ReactElement | null => {
   const { state, updateBlocks } = info;
   const update = info.update == null ? undefined : withFormat(info.update);
   const client = Synnax.use();
-  const connected = useConnected();
+  const connected = Core.useConnected();
   const confirm = useConfirmUpdate();
   const handleError = Status.useErrorHandler();
   const newer = Version.useNewerCore(state.version);

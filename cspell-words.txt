@@ -40,6 +40,7 @@ apiinstallation
 apikey
 apikv
 apilabel
+apilink
 apilicense
 apilineplot
 apilog
@@ -195,6 +196,7 @@ crdt
 crio
 cryopump
 cryptenroll
+cryptotls
 cryptsetup
 crypttab
 cschkpt
@@ -439,6 +441,7 @@ infof
 ingesters
 ingestionconfigsv
 ingestv
+installationpb
 instdir
 interleavings
 interner
@@ -706,6 +709,7 @@ refdomain
 refetched
 refetches
 rehasher
+releasetest
 relinks
 relock
 relocks
@@ -840,6 +844,7 @@ svclayer
 svcs
 svcserver
 svctestutil
+svctls
 swaggo
 swiftshader
 symboltest

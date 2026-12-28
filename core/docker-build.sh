@@ -11,7 +11,8 @@
 
 # Builds the Core binary of the Docker image into the directory $1. Run it in core/.
 # DRIVER_ENABLED and CONSOLE_ENABLED require the Driver and the Console to embed, and
-# VERSION, GIT_COMMIT, and BUILD_DATE go into the version package.
+# VERSION, DRIVER_RELEASE (such as driver/v0.63.0), GIT_COMMIT, and BUILD_DATE go into
+# the version package.
 
 set -eu
 
@@ -20,6 +21,8 @@ FIPS140=$(cat "$(dirname "$0")/fips140.version")
 PKG=github.com/synnaxlabs/synnax/pkg/version
 LDFLAGS="-w -s -X $PKG.version=${VERSION:-} -X $PKG.gitCommit=${GIT_COMMIT:-unknown}"
 LDFLAGS="$LDFLAGS -X $PKG.buildDate=${BUILD_DATE:-unknown}"
+DRIVER_RELEASE="${DRIVER_RELEASE:-}"
+LDFLAGS="$LDFLAGS -X $PKG.driverVersion=${DRIVER_RELEASE#driver/v}"
 # Some Core packages take 2 GB each to compile. Eight at once ran a 16 GB build bot out
 # of memory.
 CGO_ENABLED=0 "$(dirname "$0")/go.sh" build -p 4 -trimpath -buildvcs=false \
