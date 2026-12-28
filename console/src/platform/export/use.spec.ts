@@ -90,6 +90,7 @@ describe("Export.use", () => {
             }),
           ),
         saved: () => count("success"),
+        failed: () => count("error"),
         warnings: () =>
           count("warning").map(({ name, message, description }) => ({
             name,
@@ -108,7 +109,8 @@ describe("Export.use", () => {
             name: "Export",
             message: "Left out 2 links",
             description: [
-              "The file cannot name these records, so an import leaves the links empty.",
+              "The file cannot name these records, so an import leaves out these links, " +
+                "and each panel tab that shows one.",
               "`projects/stand/panels/operations.json`, `root.tabs.0.resource`: Fill 1",
               "`projects/stand/panels/operations.json`, `root.tabs.1.resource`: " +
                 "a record you cannot read",
@@ -136,6 +138,26 @@ describe("Export.use", () => {
       const { export: run, warnings } = await renderExport();
       run(LINK);
       await waitFor(() => expect(pick).toHaveBeenCalledTimes(1));
+      run(LINK, LINK);
+      await waitFor(() => expect(warnings()).toHaveLength(1));
+      expect(warnings()[0].message).toEqual("Left out 2 links");
+    });
+
+    it("should not warn when the save fails", async () => {
+      const full = new WritableStream<Uint8Array>({
+        write: () => {
+          throw new Error("disk full");
+        },
+      });
+      installSaveFilePicker(
+        vi
+          .fn()
+          .mockResolvedValueOnce(fakeSaveFileHandle("stand.zip", full))
+          .mockResolvedValue(fakeSaveFileHandle("stand.zip")),
+      );
+      const { export: run, failed, warnings } = await renderExport();
+      run(LINK);
+      await waitFor(() => expect(failed()).toHaveLength(1));
       run(LINK, LINK);
       await waitFor(() => expect(warnings()).toHaveLength(1));
       expect(warnings()[0].message).toEqual("Left out 2 links");

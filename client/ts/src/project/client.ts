@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { FileTransport, UnaryClient, UploadBody } from "@synnaxlabs/freighter";
-import { array, type destructor, zip, zod } from "@synnaxlabs/x";
+import { array, binary, type destructor, zip, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
@@ -248,22 +248,26 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
 
   /**
    * Exports the project as a zip archive with one JSON file per record, in a folder per
-   * type. It also holds each global item that the project uses.
+   * type. It also holds each global item that the project uses. Two exports of a project
+   * that did not change give the same bytes.
    * @param options - the export options, including the serialization the files are
    * written in.
    */
   async export(key: Key, options: imex.Options): Promise<Export> {
-    const { files, unnamed } = await this.cfg.unary.send(
+    const body = await this.cfg.file.download(
       "/project/export",
       { key, encoding: options.encoding },
       exportReqZ,
+      { encoding: "JSON" },
+    );
+    const { files, unnamed } = binary.JSON_CODEC.decode(
+      await new Response(body).arrayBuffer(),
       imex.exportedFilesZ,
     );
     const encoder = new TextEncoder();
-    const sources = Object.entries(files).map(([path, text]) => ({
-      path,
-      read: async () => encoder.encode(text),
-    }));
+    const sources = Object.keys(files)
+      .toSorted()
+      .map((path) => ({ path, read: async () => encoder.encode(files[path]) }));
     return { stream: zip.create(sources, { compressed: true }), unnamed };
   }
 

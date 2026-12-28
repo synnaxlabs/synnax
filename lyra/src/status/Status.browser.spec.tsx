@@ -121,6 +121,15 @@ describe("Status", () => {
       );
     });
 
+    it("should start a new line at each line break of a description", async () => {
+      const card = await renderNotification("Left out:\n`logs/a.json`\nlogs/b.json");
+      const description = card.querySelector(
+        `.${CSS.BE("notification", "description")}`,
+      )!;
+      const lineHeight = Number.parseFloat(computed(description, "line-height"));
+      expect(description.getBoundingClientRect().height).toBeCloseTo(3 * lineHeight, 0);
+    });
+
     it("should swap its time for its controls on hover", async () => {
       const card = await renderNotification();
       const stamp = card.querySelector(`.${CSS.BE("notification", "stamp")}`)!;

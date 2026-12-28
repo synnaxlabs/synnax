@@ -167,16 +167,13 @@ const (
 )
 
 // Export returns the files of a copy of the project with key as snap holds it. The
-// files
-// are a tree of that project with each global record that it uses, and Decode reads
-// them. Export returns a resource.DeniedError when readable refuses a record or a
-// folder
-// that the files show, or another record that the read of one needs, such as a channel
-// of a calculation. A channel link to a channel that readable refuses keeps its key in
-// a
-// file. A file leaves out and lists each other link that no path can name, such as the
-// tab of a panel with a record of another project. Export returns query.ErrNotFound if
-// no project has key.
+// files are a tree of that project with each global record that it uses, and Decode
+// reads them. Export returns a resource.DeniedError when readable refuses a record or a
+// folder that the files show, or another record that the read of one needs, such as a
+// channel of a calculation. A channel link to a channel that readable refuses keeps its
+// key in a file. A file leaves out and lists each other link that no path can name,
+// such as the tab of a panel with a record of another project. Export returns
+// query.ErrNotFound if no project has key.
 func (s *Service) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,

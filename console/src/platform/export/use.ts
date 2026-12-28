@@ -42,7 +42,8 @@ const describeUnnamed = ({ path, field, name }: imex.UnnamedLink): string => {
 
 /**
  * Returns a callback that exports something to a file, streaming the Core-serialized
- * data to a file the user picks. A warning lists each link that a saved file leaves out.
+ * data to a file the user picks. A warning lists each link that a saved file leaves
+ * out.
  */
 export const use = (): ((params: Params) => void) => {
   const client = Synnax.use();
@@ -65,7 +66,8 @@ export const use = (): ((params: Params) => void) => {
           name: "Export",
           message: `Left out ${pluralize("link", unnamed.length, true)}`,
           description: [
-            "The file cannot name these records, so an import leaves the links empty.",
+            "The file cannot name these records, so an import leaves out these links, " +
+              "and each panel tab that shows one.",
             ...unnamed.map(describeUnnamed),
           ].join("\n"),
         });

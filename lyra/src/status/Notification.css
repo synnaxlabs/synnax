@@ -96,6 +96,7 @@
 
     .lyra-notification__description {
         margin-top: 1rem;
+        white-space: pre-line;
     }
 
     .lyra-notification__actions {

@@ -165,7 +165,8 @@ class Client:
         """Exports a project to dest as a zip archive.
 
         The archive has one file per record, in a folder per type. It also holds each
-        global item that the project uses.
+        global item that the project uses. Two exports of a project that did not change
+        give the same bytes.
 
         :param key: The key of the project to export.
         :param dest: The path to write the archive to. ``import_`` takes it only with a
@@ -182,9 +183,13 @@ class Client:
             imex.ExportedFiles,
         )
         body = io.BytesIO()
-        with zipfile.ZipFile(body, "w", zipfile.ZIP_DEFLATED) as archive:
-            for path, text in res.files.items():
-                archive.writestr(path, text)
+        with zipfile.ZipFile(body, "w") as archive:
+            for path, text in sorted(res.files.items()):
+                # An entry made from a path alone holds the time of the call, and only
+                # its owner can read the file that it unpacks to.
+                entry = zipfile.ZipInfo(path)
+                entry.external_attr = 0o644 << 16
+                archive.writestr(entry, text, zipfile.ZIP_DEFLATED)
         stream_to_file([body.getvalue()], dest)
         return res.unnamed
 

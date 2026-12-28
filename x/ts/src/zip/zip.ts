@@ -25,6 +25,9 @@ export interface CreateOptions {
   compressed?: boolean;
 }
 
+// The first time that a zip can hold. It is a local time, since fflate writes one.
+const MODIFIED = new Date(1980, 0, 1);
+
 const toBytes = async (
   data: Uint8Array<ArrayBuffer> | Blob,
 ): Promise<Uint8Array<ArrayBuffer>> =>
@@ -33,7 +36,8 @@ const toBytes = async (
 /**
  * Zips the source files into a byte stream. Files are read one at a time into a
  * streaming zip, so peak memory holds one file's bytes beside the chunks the consumer
- * has not drained. A source whose read fails errors the stream.
+ * has not drained. A source whose read fails errors the stream. No entry holds the time
+ * of the call, so equal files in the same order give equal bytes.
  */
 export const create = (
   files: Source[],
@@ -51,6 +55,7 @@ export const create = (
           const entry = compressed
             ? new ZipDeflate(file.path)
             : new ZipPassThrough(file.path);
+          entry.mtime = MODIFIED;
           zip.add(entry);
           entry.push(await toBytes(await file.read()), true);
         }

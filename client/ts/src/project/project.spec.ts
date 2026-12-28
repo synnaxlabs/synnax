@@ -7,14 +7,29 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { REQUEST_SIZE_LIMIT, RequestTooLarge } from "@synnaxlabs/freighter";
-import { id, runtime, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import {
+  defaultConnector,
+  HTTPClient,
+  REQUEST_SIZE_LIMIT,
+  RequestTooLarge,
+} from "@synnaxlabs/freighter";
+import {
+  binary,
+  id,
+  runtime,
+  sleep,
+  TimeSpan,
+  TimeStamp,
+  url,
+  uuid,
+} from "@synnaxlabs/x";
 import { describe, expect, test } from "vitest";
 
 import { NotFoundError, TooLargeError } from "@/index";
 import { log } from "@/log";
 import { panel } from "@/panel";
 import { project } from "@/project";
+import { query } from "@/query";
 import { ranger } from "@/ranger";
 import { createTestClient, waitForStreamLive } from "@/testutil";
 
@@ -163,6 +178,45 @@ describe("Project", () => {
       const archive = await download(proj.key);
       expect(archive).toContain("/logs/pressure.json");
       expect(archive).toContain("/logs/pressure (1).json");
+    });
+
+    describe("with a Core that is not real", () => {
+      /** Exports a project from a Core that sends files after a wait. */
+      const exportFiles = async (
+        files: Record<string, string>,
+        wait: TimeSpan = TimeSpan.ZERO,
+      ): Promise<string> => {
+        const http = new HTTPClient({
+          endpoint: new url.URL({ host: "localhost", port: 1 }),
+          codec: binary.JSON_CODEC,
+          timeout: TimeSpan.milliseconds(1),
+          connector: {
+            ...defaultConnector(),
+            fetch: async (_, { signal }) => {
+              await sleep.sleep(wait);
+              signal?.throwIfAborted();
+              return new Response(JSON.stringify({ files, unnamed: [] }));
+            },
+          },
+        });
+        const cache = new query.Cache({ openStreamer: null });
+        const projects = new project.Client({ unary: http, file: http, cache });
+        const { stream } = await projects.export(uuid.create(), { encoding: "JSON" });
+        return await new Response(stream).text();
+      };
+
+      test("should give equal bytes for equal files", async () => {
+        const first = await exportFiles({ "a.json": "{}", "b.json": "[]" });
+        expect(await exportFiles({ "b.json": "[]", "a.json": "{}" })).toBe(first);
+      });
+
+      test("should wait for a slow export with no time limit", async () => {
+        const archive = await exportFiles(
+          { "a.json": "{}" },
+          TimeSpan.milliseconds(50),
+        );
+        expect(archive).toContain("a.json");
+      });
     });
 
     test("should list a link that the files leave out", async () => {

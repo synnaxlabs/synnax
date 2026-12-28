@@ -18,7 +18,7 @@ import pytest
 import freighter
 import synnax as sy
 from freighter import http as freighter_http
-from synnax import project, ranger
+from synnax import project
 from synnax.exceptions import NotFoundError
 from x import filter
 from x.testutil import assert_eventually, untyped
@@ -215,6 +215,21 @@ class TestProjectExportImport:
         client.projects.export(imported.key, reexported)
         assert _log_names(reexported) == log_names
 
+    def test_export_same_bytes(self, client: sy.Synnax, tmp_path: Path) -> None:
+        """Should give the same bytes for a project that did not change, with no time in
+        them, and files that each person can read."""
+        proj = client.projects.create(name=f"Same Bytes {uuid4()}")
+        for i in range(8):
+            _create_log(client, tmp_path, proj, f"Log {i}")
+        first, second = tmp_path / "first.zip", tmp_path / "second.zip"
+        client.projects.export(proj.key, first)
+        client.projects.export(proj.key, second)
+        assert first.read_bytes() == second.read_bytes()
+        with zipfile.ZipFile(first) as archive:
+            entries = archive.infolist()
+        assert {entry.date_time for entry in entries} == {(1980, 1, 1, 0, 0, 0)}
+        assert {entry.external_attr >> 16 for entry in entries} == {0o644}
+
     def test_export_unnamed(self, client: sy.Synnax, tmp_path: Path) -> None:
         """Should return each link that the files leave out."""
         name = f"Unnamed {uuid4()}"
@@ -245,7 +260,7 @@ class TestProjectExportImport:
                 path=f"projects/{name.lower()}/panels/controls.json",
                 record=view,
                 field="root.tabs.0.resource",
-                target=ranger.resource_id(fill.key),
+                target=sy.resource.ID(type="range", key=str(fill.key)),
                 name=fill.name,
             )
         ]
