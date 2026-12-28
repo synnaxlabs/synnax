@@ -42,9 +42,9 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 
 // Create creates the rule, gives it a key when it has none, and sets it to start 24
 // hours from now. It returns an error wrapping validate.ErrValidation when a rule with
-// the key or the target exists, when the target does not exist or is a folder that
-// holds no channels, or when two entries of KeepLonger have the same label. The commit
-// carries a create action that holds the rule.
+// the key or the target exists, when the target does not exist or is a folder of
+// another type than channels, or when two entries of KeepLonger have the same label.
+// The commit carries a create action that holds the rule.
 func (w Writer) Create(ctx context.Context, r *Rule) error {
 	if r.Key == uuid.Nil() {
 		r.Key = uuid.New()
@@ -154,7 +154,7 @@ func checkLabels(entries []Protection) error {
 	return nil
 }
 
-// checkFolder returns a validation error when target is a folder that holds no
+// checkFolder returns a validation error when target is a folder of another type than
 // channels. The store refuses a folder that does not exist.
 func checkFolder(
 	ctx context.Context,

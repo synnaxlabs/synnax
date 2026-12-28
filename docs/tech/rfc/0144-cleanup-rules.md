@@ -57,7 +57,7 @@ Protection struct {
 
 - `target` has the shape of the `owner` of a status (`schemas/synnax/status.oracle`).
   `@ref unique` compares only targets that exist, so the writer refuses a second rule
-  with no target. It also refuses a folder that does not hold channels.
+  with no target. It also refuses a folder of another type than channels.
 - A rule goes with its target. The Core refuses to delete a folder that still holds a
   record, so the `DeleteMembers` hook of channel folders deletes the rule first, as it
   does tombstones. The plan of a folder delete or an ungroup lists the rule.
@@ -187,8 +187,9 @@ nothing from before.
   and when, what waits, for whom, and until when, and each channel that refused. Before
   `starts`, it says what the rule will take. The Core never reads it back, so the first
   pass after a restart no longer tells of a delete before it. The log does.
-- **Log**: One line for each delete, with the rule, the count of channels, the times,
-  and the size. A delete by a person has no rule in its line.
+- **Log**: One line for each delete by a rule, with the rule, the count of channels, the
+  times, and the size. One line for each delete by a person, with the user, the count of
+  channels, and the times.
 
 ```python
 client.cleanup_rules.create(
@@ -228,7 +229,9 @@ the rules and deletes nothing.
 - The 24 hours are hours of the clock. A Core that is off, or a clock that jumps ahead,
   uses them up. Only the check for half of all data covers a jump.
 - Old data that arrives in a channel already under a rule goes within a step. An import
-  warns about it. A range that exists for less than an hour can go unseen.
+  warns about it.
+- A pass sees only what is there when it starts. A range, a label, or a move of a
+  channel that comes and goes between two passes gets no 24 hours.
 - A rule that a person shortens deletes nothing for 24 hours, also what was due before.
 - An export of a project leaves its rules out.
 - The Console has no screen for the rules yet. That is a later plan.

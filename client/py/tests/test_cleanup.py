@@ -149,6 +149,8 @@ class TestCleanupRules:
         """Should refuse a preview with no target and one of a missing target."""
         with pytest.raises(sy.ValidationError, match="needs a target"):
             untyped(client.cleanup_rules.preview)(keep=DAY)
+        with pytest.raises(sy.ValidationError, match="needs a target"):
+            client.cleanup_rules.preview(cleanup.Rule(keep=DAY))
         with pytest.raises(sy.NotFoundError):
             client.cleanup_rules.preview(target=group.resource_id(uuid4()), keep=DAY)
 

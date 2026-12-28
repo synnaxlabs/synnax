@@ -107,7 +107,9 @@ func (s *Service) pass(ctx context.Context) error {
 		needs    []Need
 		needsErr error
 	)
-	if !s.cfg.DiskFull() {
+	if !s.cfg.DiskFull() && lo.SomeBy(plans, func(p plan) bool {
+		return p.err == nil && p.started(now) && len(p.deletes) > 0
+	}) {
 		needs, needsErr = s.cfg.Needs(ctx)
 	}
 	for _, p := range plans {

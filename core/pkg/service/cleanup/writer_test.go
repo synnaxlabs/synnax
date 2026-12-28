@@ -143,7 +143,7 @@ var _ = Describe("Writer", func() {
 		)
 
 		DescribeTable(
-			"Should refuse a target that holds no channels",
+			"Should refuse a folder of another type than channels",
 			func(ctx SpecContext, target func(SpecContext) resource.ID, message string) {
 				Expect(writer.Create(ctx, &cleanup.Rule{Target: new(target(ctx))})).To(
 					SatisfyAll(

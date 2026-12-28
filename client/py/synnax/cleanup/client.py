@@ -195,14 +195,16 @@ class Client:
             ``rule`` is omitted. An empty list keeps no range longer.
         :returns: The space that the rule deletes and gives back when it starts, or now
             when it has started, and what its ``keep_longer`` keeps.
-        :raises ValidationError: If ``rule`` and ``target`` are both omitted, or if a
-            time is under one hour.
+        :raises ValidationError: If ``rule`` and ``target`` are both omitted, if
+            ``rule`` does not set its target, or if a time is under one hour.
         :raises NotFoundError: If the target does not exist.
         :raises AccessDeniedError: If the caller may not delete the samples that the
             rule deletes.
         """
         if rule is None:
             rule = _create_rule(target, keep, keep_longer)
+        elif "target" not in rule.model_fields_set:
+            raise ValidationError(_NO_TARGET)
         req = _PreviewRequest(rule=_with_ranges_kept(rule))
         return self._client.send("/cleanup/rule/preview", req, Preview)
 

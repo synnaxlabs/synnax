@@ -799,6 +799,27 @@ var _ = Describe("Run", func() {
 		})
 	})
 
+	It("Should ask what still needs data only when a rule deletes", func(
+		ctx SpecContext,
+	) {
+		asked := 0
+		f.cfg.Needs = func(context.Context) ([]runtime.Need, error) {
+			asked++
+			return nil, nil
+		}
+		ch := f.createChannel(ctx, nil, 40)
+		f.createChannel(ctx, nil, 100)
+		start()
+		f.createRules(ctx, cleanup.Rule{
+			Target: new(ch.ResourceID()), Keep: new(30 * day),
+		})
+		advance(telem.Hour)
+		Expect(asked).To(BeZero())
+		advance(day)
+		Expect(asked).To(Equal(1))
+		Expect(stored(ctx, ch)).ToNot(ContainElement(40))
+	})
+
 	It("Should delete nothing in a pass that cannot tell what still needs data",
 		func(ctx SpecContext) {
 			ch := f.createChannel(ctx, nil, 40)
