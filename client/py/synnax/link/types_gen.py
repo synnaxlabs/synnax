@@ -49,7 +49,7 @@ class DialRoute(BaseModel):
     transport: tls.Transport = Field(
         default_factory=lambda: tls.TLSTransport(type="tls")
     )
-    serve: bool = False
+    two_way: bool = False
 
 
 class AnswerRoute(BaseModel):

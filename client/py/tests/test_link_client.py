@@ -45,7 +45,7 @@ class TestLinkClient:
         got = client.links.retrieve(created.key, include_status=True)
         assert isinstance(got.route, link.DialRoute)
         assert got.route.transport.type == "tls"
-        assert not got.route.serve
+        assert not got.route.two_way
         assert got.status is not None
         assert got.status.message == "Not connected"
         assert got.status.details == link.StatusDetails(link=created.key)

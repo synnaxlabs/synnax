@@ -11,8 +11,15 @@ package link_test
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	cryptotls "crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
 	"fmt"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -27,6 +34,7 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -271,16 +279,78 @@ func (c *runningCore) dial(
 	ctx context.Context,
 	to *runningCore,
 	name string,
-	serve bool,
+	twoWay bool,
 ) link.Key {
 	GinkgoHelper()
 	return c.create(ctx, name, link.Route{Variant: link.DialRoute{
-		Address: MustSucceed(xnet.Parse(
-			strings.TrimPrefix(to.server.URL, "http://"),
-		)),
+		Address:   addressOf(to.server),
 		Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
-		Serve:     serve,
+		TwoWay:    twoWay,
 	}})
+}
+
+func addressOf(s *httptest.Server) xnet.Address {
+	GinkgoHelper()
+	_, address, ok := strings.Cut(s.URL, "://")
+	Expect(ok).To(BeTrue())
+	return MustSucceed(xnet.Parse(address))
+}
+
+// overTLS returns a route to s over TLS that trusts only the certificate ca.
+func (c *runningCore) overTLS(
+	ctx context.Context,
+	s *httptest.Server,
+	ca *x509.Certificate,
+) link.Route {
+	GinkgoHelper()
+	stored := certificate.Certificate{Variant: certificate.StoredCertificate{
+		Base: certificate.Base{Name: "CA of Core A"},
+		Pem: string(pem.EncodeToMemory(
+			&pem.Block{Type: "CERTIFICATE", Bytes: ca.Raw},
+		)),
+	}}
+	Expect(c.db.WithTx(ctx, func(tx gorp.Tx) error {
+		return c.certs.NewWriter(tx).Create(ctx, &stored, nil)
+	})).To(Succeed())
+	return link.Route{Variant: link.DialRoute{
+		Address: addressOf(s),
+		Transport: tls.Transport{Variant: tls.TLSTransport{TLS: tls.TLS{
+			ServerTrust: tls.ServerTrust{Variant: tls.CertificateAuthorityServerTrust{
+				Certificate: stored.Base().Key,
+			}},
+		}}},
+	}}
+}
+
+// serveTLS serves the routes of c over TLS until the spec ends. A nil cfg takes the
+// certificate of httptest, which is for 127.0.0.1.
+func (c *runningCore) serveTLS(cfg *cryptotls.Config) *httptest.Server {
+	GinkgoHelper()
+	s := httptest.NewUnstartedServer(c.server.Config.Handler)
+	s.TLS = cfg
+	s.StartTLS()
+	DeferCleanup(s.Close)
+	return s
+}
+
+// selfSigned returns a certificate for the host with the given address that is valid
+// until end.
+func selfSigned(host string, end time.Time) cryptotls.Certificate {
+	GinkgoHelper()
+	key := MustSucceed(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
+	unsigned := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		IPAddresses:  []net.IP{net.ParseIP(host)},
+		NotAfter:     end,
+	}
+	der := MustSucceed(
+		x509.CreateCertificate(rand.Reader, unsigned, unsigned, &key.PublicKey, key),
+	)
+	return cryptotls.Certificate{
+		Certificate: [][]byte{der},
+		PrivateKey:  key,
+		Leaf:        MustSucceed(x509.ParseCertificate(der)),
+	}
 }
 
 // answer stores a link of c to Core B, which opens it.
@@ -528,18 +598,104 @@ var _ = Describe("Connections", func() {
 					fail()
 				}
 				Eventually(b.statusOf).WithArguments(ctx, key).
-					Should(beDown(description))
+					Should(HaveField("Description", description))
 			},
 			Entry("when the other Core refuses the key",
 				func() { a.apiKey = "another key" }, nil,
 				"Core A refused the API key of this link. Give the link a new secret."),
 			Entry("when the other Core is off",
 				func() { a.server.Close() }, nil,
-				"Core A does not answer. Check that it is on and can be reached."),
+				"Core A does not answer. Check its address, and that it is on."),
 			Entry("when the connection ends",
 				func() {}, func() { a.line.cut() },
 				"The connection to Core A ended. It opens again on its own."),
 		)
+
+		DescribeTable("Should say what to do about a link over TLS that is down",
+			func(
+				ctx SpecContext,
+				route func(context.Context) link.Route,
+				description OmegaMatcher,
+			) {
+				key := b.create(ctx, "Core A", route(ctx))
+				b.keep()
+				Eventually(b.statusOf).WithArguments(ctx, key).
+					Should(HaveField("Description", description))
+			},
+			Entry("when this Core does not trust the certificate",
+				func(ctx context.Context) link.Route {
+					other := selfSigned("127.0.0.1", time.Now().Add(time.Hour))
+					return b.overTLS(ctx, a.serveTLS(nil), other.Leaf)
+				},
+				Equal("This Core does not trust the certificate of Core A. Add the CA "+
+					"certificate of Core A to this link.")),
+			Entry("when the certificate is for another address",
+				func(ctx context.Context) link.Route {
+					c := selfSigned("10.0.0.2", time.Now().Add(time.Hour))
+					return b.overTLS(ctx, a.serveTLS(&cryptotls.Config{
+						Certificates: []cryptotls.Certificate{c},
+					}), c.Leaf)
+				},
+				Equal("The certificate of Core A is for another address. Give this "+
+					"link an address in the certificate, or Core A a certificate for "+
+					"this address.")),
+			Entry(
+				"when the certificate has expired",
+				func(ctx context.Context) link.Route {
+					c := selfSigned("127.0.0.1", time.Now().Add(-time.Hour))
+					return b.overTLS(ctx, a.serveTLS(&cryptotls.Config{
+						Certificates: []cryptotls.Certificate{c},
+					}), c.Leaf)
+				},
+				Equal(
+					"The certificate of Core A is not valid now. Renew it, and check "+
+						"the clocks of both Cores.",
+				),
+			),
+			Entry(
+				"when the port has no TLS",
+				func(ctx context.Context) link.Route {
+					c := selfSigned("127.0.0.1", time.Now().Add(time.Hour))
+					return b.overTLS(ctx, a.server, c.Leaf)
+				},
+				Equal(
+					"The port of Core A does not use TLS. Check the port, or set this "+
+						"link to plain TCP.",
+				),
+			),
+			Entry("when the other Core refuses the version of TLS",
+				func(ctx context.Context) link.Route {
+					s := a.serveTLS(&cryptotls.Config{
+						MinVersion: cryptotls.VersionTLS10,
+						MaxVersion: cryptotls.VersionTLS11,
+					})
+					return b.overTLS(ctx, s, s.Certificate())
+				},
+				ContainSubstring("remote error: tls: protocol version not supported")),
+		)
+
+		It("Should connect over TLS", func(ctx SpecContext) {
+			s := a.serveTLS(nil)
+			key := b.create(ctx, "Core A", b.overTLS(ctx, s, s.Certificate()))
+			b.keep()
+			Eventually(b.statusOf).WithArguments(ctx, key).Should(beConnected())
+			Expect(b.get(ctx, key, "/name")).To(Equal("Core A"))
+		})
+
+		It("Should write one status for tries that fail for one cause",
+			func(ctx SpecContext) {
+				a.server.Close()
+				key := b.dial(ctx, a, "Core A", false)
+				b.keep()
+				Expect(waitOf()).To(Equal(time.Second))
+				first := MustSucceed(b.statusOf(ctx, key))
+				Expect(first).To(beDown("does not answer"))
+				for range 3 {
+					b.clock.Advance(waitOf())
+				}
+				Expect(waitOf()).To(Equal(8 * time.Second))
+				Expect(b.statusOf(ctx, key)).To(Equal(first))
+			})
 
 		DescribeTable("Should connect again after the connection ends",
 			func(ctx SpecContext, lived, wait time.Duration) {

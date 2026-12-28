@@ -79,8 +79,8 @@ func (dr *DialRoute) Patch(c patch.Cursor) error {
 			})
 		}
 		return dr.Transport.Patch(c)
-	case "serve":
-		return patch.Value(&dr.Serve, c.Next())
+	case "two_way":
+		return patch.Value(&dr.TwoWay, c.Next())
 	default:
 		return c.UnknownField()
 	}

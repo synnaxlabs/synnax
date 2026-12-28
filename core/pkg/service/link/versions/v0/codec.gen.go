@@ -56,7 +56,7 @@ func (rv Route) EncodeOrc(w *orc.Writer) error {
 		if err := v.Transport.EncodeOrc(w); err != nil {
 			return err
 		}
-		w.Bool(v.Serve)
+		w.Bool(v.TwoWay)
 	case AnswerRoute:
 		w.String("answer")
 		w.Write(v.User[:])
@@ -81,7 +81,7 @@ func (rv *Route) DecodeOrc(r *orc.Reader) error {
 		if err = v.Transport.DecodeOrc(r); err != nil {
 			return err
 		}
-		if v.Serve, err = r.Bool(); err != nil {
+		if v.TwoWay, err = r.Bool(); err != nil {
 			return err
 		}
 		rv.Variant = v

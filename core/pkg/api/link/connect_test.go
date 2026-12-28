@@ -84,7 +84,10 @@ var _ = Describe("Connect", func() {
 		GinkgoHelper()
 		c := DeferClose(MustSucceed(dial(ctx, token)))
 		ended := make(chan error, 1)
-		go func() { ended <- c.Wait() }()
+		go func() {
+			_, err := c.Read(make([]byte, 1))
+			ended <- err
+		}()
 		Consistently(ended).ShouldNot(Receive())
 		return c, ended
 	}

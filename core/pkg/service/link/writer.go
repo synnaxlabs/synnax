@@ -139,8 +139,8 @@ func (w Writer) check(ctx context.Context, l Link) error {
 	t, ok := d.Transport.Variant.(tls.TLSTransport)
 	if !ok {
 		v.Ternary(
-			"route.serve",
-			d.Serve && !*w.svc.cfg.PlaintextServed,
+			"route.two_way",
+			d.TwoWay && !*w.svc.cfg.PlaintextServed,
 			"must be false over plain TCP, because this Core serves only TLS",
 		)
 		return v.Error()

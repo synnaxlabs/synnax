@@ -11,6 +11,8 @@ package link
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"io"
 	"net"
 	"strings"
@@ -56,21 +58,39 @@ func newReleaseError(name, theirs, ours string) error {
 }
 
 // describe returns why a link to the Core with the given name is not connected, and
-// what to do now.
+// what to do now. The text of one cause is the same at each try.
 func describe(cause error, name string) string {
-	failed, isNet := errors.AsType[*net.OpError](cause)
-	var why string
+	var (
+		failed, isNet         = errors.AsType[*net.OpError](cause)
+		invalid, isInvalid    = errors.AsType[x509.CertificateInvalidError](cause)
+		_, isUntrusted        = errors.AsType[x509.UnknownAuthorityError](cause)
+		_, isForAnotherServer = errors.AsType[x509.HostnameError](cause)
+		_, isPlaintext        = errors.AsType[tls.RecordHeaderError](cause)
+	)
 	switch {
 	case errors.Is(cause, auth.ErrInvalidCredentials):
-		why = name + " refused the API key of this link. Give the link a new secret."
+		return name + " refused the API key of this link. Give the link a new secret."
+	case isUntrusted:
+		return "This Core does not trust the certificate of " + name +
+			". Add the CA certificate of " + name + " to this link."
+	case isForAnotherServer:
+		return "The certificate of " + name + " is for another address. Give this " +
+			"link an address in the certificate, or " + name +
+			" a certificate for this address."
+	case isInvalid && invalid.Reason == x509.Expired:
+		return "The certificate of " + name + " is not valid now. Renew it, and " +
+			"check the clocks of both Cores."
+	case isPlaintext:
+		return "The port of " + name + " does not use TLS. Check the port, or set " +
+			"this link to plain TCP."
 	case errors.Is(cause, context.DeadlineExceeded), isNet && failed.Op == "dial":
-		why = name + " does not answer. Check that it is on and can be reached."
-	case isNet, errors.IsAny(cause, io.EOF, net.ErrClosed, conn.ErrStale):
-		why = "The connection to " + name + " ended. It opens again on its own."
+		return name + " does not answer. Check its address, and that it is on."
+	case isNet && failed.Op != "remote error",
+		errors.IsAny(cause, io.EOF, net.ErrClosed, conn.ErrStale):
+		return "The connection to " + name + " ended. It opens again on its own."
 	default:
 		return cause.Error()
 	}
-	return why + " (" + cause.Error() + ")"
 }
 
 // interruptedError is a freighter.ErrInterrupted that names the Core that may have
