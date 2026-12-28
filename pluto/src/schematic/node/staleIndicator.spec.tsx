@@ -35,61 +35,65 @@ const Wrapper = createSynnaxWrapper({
 
 const NODE = {
   nodeKey: "n1",
-  name: "",
   selected: false,
   onNameChange: () => {},
   onConfigChange: () => {},
 };
 
-const READOUTS: Array<[string, () => ReactElement]> = [
+const READOUTS: Array<[string, (name: string) => ReactElement]> = [
   [
     "readout",
-    () => (
+    (name) => (
       <Readout.spec.Node
         {...NODE}
+        name={name}
         config={schematic.readoutNodeConfigZ.parse({ variant: "readout", channel: 1 })}
       />
     ),
   ],
   [
     "gauge",
-    () => (
+    (name) => (
       <Gauge.spec.Node
         {...NODE}
+        name={name}
         config={schematic.gaugeNodeConfigZ.parse({ variant: "gauge", channel: 1 })}
       />
     ),
   ],
   [
     "scale",
-    () => (
+    (name) => (
       <Scale.spec.Node
         {...NODE}
+        name={name}
         config={schematic.scaleNodeConfigZ.parse({ variant: "scale", channel: 1 })}
       />
     ),
   ],
   [
     "tank",
-    () => (
+    (name) => (
       <Tank.spec.Node
         {...NODE}
+        name={name}
         config={schematic.tankNodeConfigZ.parse({ variant: "tank", channel: 1 })}
       />
     ),
   ],
 ];
 
-describe.each(READOUTS)("Indicator.Corner on a %s", (_, node) => {
-  it("should show the indicator on the corner of the body", async () => {
+describe.each(READOUTS)("Stale indicator on a %s", (_, node) => {
+  it.each([
+    ["its name", "PT-1", ".pluto-symbol__label-item"],
+    ["its body without a name", "", ".pluto-drag-handle"],
+  ])("should show beside %s", async (_, name, holder) => {
     const { findByRole } = render(
       <Wrapper>
-        <ReactFlowProvider>{node()}</ReactFlowProvider>
+        <ReactFlowProvider>{node(name)}</ReactFlowProvider>
       </Wrapper>,
     );
     const indicator = await findByRole("img", { name: "Stale" });
-    expect(
-      indicator.closest(".pluto-drag-handle > .pluto-badge-corner"),
-    ).not.toBeNull();
+    expect(indicator.closest(`${holder} > .pluto-node-indicator`)).not.toBeNull();
   });
 });

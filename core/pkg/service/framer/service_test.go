@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
@@ -572,6 +573,54 @@ var _ = Describe("Service", func() {
 				HaveField("Alignment", read.Get(fast.Key()).Series[0].Alignment),
 			))
 		})
+	})
+
+	Describe("Control", func() {
+		It("Should return each state, and report each transfer until it disconnects",
+			func(ctx SpecContext) {
+				key := createStored(ctx).Key()
+				held := func() []framer.ControlState {
+					return lo.Filter(
+						framerSvc.ControlStates(),
+						func(s framer.ControlState, _ int) bool {
+							return s.Resource == key
+						},
+					)
+				}
+				open := func() *framer.Writer {
+					GinkgoHelper()
+					return MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+						ControlSubject: testSubject,
+						Keys:           channel.Keys{key},
+						Start:          telem.SecondTS,
+						Authorities:    []control.Authority{10},
+					}))
+				}
+				var updates []framer.ControlUpdate
+				disconnect := framerSvc.OnControlUpdate(
+					func(_ context.Context, u framer.ControlUpdate) {
+						updates = append(updates, u)
+					},
+				)
+				w := open()
+				Expect(held()).To(HaveExactElements(SatisfyAll(
+					HaveField("Subject.Name", testSubject.Name),
+					HaveField("Authority", control.Authority(10)),
+				)))
+				state := held()[0]
+				Expect(w.Close()).To(Succeed())
+				Expect(held()).To(BeEmpty())
+				disconnect()
+				Expect(open().Close()).To(Succeed())
+				Expect(updates).To(HaveExactElements(
+					HaveField("Transfers", HaveExactElements(
+						control.Transfer[channel.Key]{To: &state},
+					)),
+					HaveField("Transfers", HaveExactElements(
+						control.Transfer[channel.Key]{From: &state},
+					)),
+				))
+			})
 	})
 
 	Describe("OnHistoryChange", func() {

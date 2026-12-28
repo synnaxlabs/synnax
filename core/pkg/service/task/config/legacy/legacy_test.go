@@ -215,6 +215,25 @@ var _ = Describe("Rewrite", func() {
 		legacy.Rewrite{}.Apply(in)
 		Expect(in).To(HaveKeyWithValue("data_saving", true))
 	})
+
+	It("Should not mutate the nested values of the input config in Pre", func() {
+		in := msgpack.EncodedJSON{
+			"endpoints": []any{map[string]any{"headers": map[string]any{"A": "1"}}},
+		}
+		out := legacy.Rewrite{Pre: func(config msgpack.EncodedJSON) {
+			legacy.EachChild(config, "endpoints", func(ep msgpack.EncodedJSON) {
+				legacy.RecordToList(ep, "headers", "name", "value")
+			})
+		}}.Apply(in)
+		Expect(in).To(Equal(msgpack.EncodedJSON{
+			"endpoints": []any{map[string]any{"headers": map[string]any{"A": "1"}}},
+		}))
+		Expect(out).To(Equal(msgpack.EncodedJSON{
+			"endpoints": []any{map[string]any{
+				"headers": []any{map[string]any{"name": "A", "value": "1"}},
+			}},
+		}))
+	})
 })
 
 var _ = Describe("Helpers", func() {

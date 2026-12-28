@@ -33,6 +33,7 @@
 set -euo pipefail
 
 PR=${1:?usage: auto_merge.sh <pr_number>}
+TRY=${2:-1} # Only enable passes this, when it starts the script again.
 REPO=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}
 BOT=${BOT:-synnax-claude-code[bot]}
 API="$(dirname "$0")/gh_api.sh"
@@ -127,11 +128,21 @@ dequeue() {
 # the pull request changes a workflow, and this App has none. A pull request that joins
 # a stack after the stack read is left unchanged, as a stacked one is. So is one whose
 # base changed after the read to a branch that is not main or a release branch, and a
-# Dependabot one that changes a workflow, which a person queues.
+# Dependabot one that changes a workflow, which a person queues. GitHub can time out
+# while it looks for workflow changes. The script then starts again, up to 3 tries in
+# all, since the try can have landed and the labels, head, or base can have changed.
 enable() {
     local out now
+    if ((TRY > 3)); then
+        echo "GitHub timed out on all 3 tries to turn on auto-merge" >&2
+        exit 1
+    fi
     out=$(gh pr merge "$PR" --repo "$REPO" --auto --squash 2>&1) && return 0
     echo "$out" >&2
+    if grep -q 'Unable to determine if workflow .* due to timeout' <<< "$out"; then
+        sleep "${ENABLE_DELAY:-5}"
+        exec "$BASH" "$0" "$PR" $((TRY + 1))
+    fi
     if grep -q 'not supported for stacked pull requests' <<< "$out"; then
         echo "::notice::unchanged: the pull request is in a stack"
         exit 0

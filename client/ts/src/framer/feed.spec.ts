@@ -26,7 +26,6 @@ import type { channel } from "@/channel";
 import type { framer } from "@/framer";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
-import { reader as cacheReader } from "@/framer/cache/reader";
 import { AccessDeniedError, UnexpectedError, UnsupportedError } from "@/index";
 import {
   createTestClient,
@@ -520,6 +519,9 @@ describe("Feed", () => {
       await expect
         .poll(() => valuesOf(sub, calc.key), POLL)
         .toEqual([101, 102, 103, 104, 105, 106, 107, 108, 109, 110]);
+      // The pause lets the catch-up read go first. A read after the write would bring
+      // history's values itself, and hide a block that does not yield.
+      await sleep.sleep(TimeSpan.milliseconds(300));
       // b's sample at -1500 ms arrives after a passed its stamp, so the live values of
       // the stamps from it on hold b's sample at -2000 ms.
       await write(b, [-1500, -1000, -500, 0, 500], [200, 200, 200, 200, 200]);
@@ -529,7 +531,8 @@ describe("Feed", () => {
       expect(history).toEqual([101, 102, 103, 104, 105, 206, 207, 208, 209, 210]);
       expect(valuesOf(sub, calc.key).slice(0, 5)).toEqual(history.slice(0, 5));
       await write(a, [100, 200], [11, 12]);
-      clock.advance(cacheReader.CALCULATION_COMMIT_MARGIN);
+      // Longer than a feed waits for a late output of a calculation.
+      clock.advance(TimeSpan.seconds(10));
       await expect
         .poll(() => valuesOf(sub, calc.key).slice(0, 10), POLL)
         .toEqual(history);

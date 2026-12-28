@@ -215,7 +215,7 @@ export const createTreeItems = (
           <Framer.DeleteDataMenuItem folders={ids.map(({ key }) => key)} />
         )}
         <Menu.Divider />
-        {hasDeletePermission && parentID != null && (
+        {hasDeletePermission && (parentID != null || rootID.type === "channel") && (
           <Menu.Item itemKey="ungroup" onClick={handleUngroup}>
             {ungroupIcon}
             {isDelete ? "Delete" : "Ungroup"}

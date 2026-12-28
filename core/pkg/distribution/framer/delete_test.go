@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package deleter_test
+package framer_test
 
 import (
 	"context"
@@ -30,7 +30,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Deleter", Ordered, func() {
+var _ = Describe("DeleteTimeRange", Ordered, func() {
 	scenarios := []func(context.Context) scenario{
 		storageScenario,
 	}

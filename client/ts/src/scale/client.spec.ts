@@ -29,7 +29,7 @@ const remote = createTestClient();
 
 const PRESSURE: scale.New["curve"] = {
   type: "map",
-  preScaled: { lower: 0.5, upper: 4.5 },
+  raw: { lower: 0.5, upper: 4.5 },
   scaled: { lower: 0, upper: 500 },
 };
 
@@ -43,16 +43,16 @@ describe("scale.Client", () => {
       const due = calibrated.add(TimeSpan.days(365));
       const created = await client.scales.create({
         name: `PT-104 ${id.create()}`,
-        inputUnit: "V",
-        outputUnit: "psi",
+        rawUnit: "V",
+        scaledUnit: "psi",
         curve: PRESSURE,
         serialNumber: "88213",
         calibrated,
         due,
       });
       expect(created).toMatchObject({
-        inputUnit: "V",
-        outputUnit: "psi",
+        rawUnit: "V",
+        scaledUnit: "psi",
         curve: PRESSURE,
         serialNumber: "88213",
         calibrated,
@@ -78,12 +78,12 @@ describe("scale.Client", () => {
           curve: {
             type: "table",
             breakpoints: [
-              { preScaled: 1, scaled: 0 },
-              { preScaled: 1, scaled: 1 },
+              { raw: 1, scaled: 0 },
+              { raw: 1, scaled: 1 },
             ],
           },
         }),
-      ).rejects.toThrow("preScaled");
+      ).rejects.toThrow("must be greater than the item before it");
     });
 
     it("should create many scales", async () => {

@@ -45,6 +45,28 @@ using nlohmann::json;
     });
 }
 
+/// @brief describes why text is not valid JSON, without the text itself, which can hold
+/// a secret.
+/// @param e the exception that json::parse threw.
+/// @returns the reason, with the line and column of a syntax error and what the parser
+/// expected there.
+[[nodiscard]] inline std::string describe_parse_error(const json::exception &e) {
+    const std::string_view what = e.what();
+    // nlohmann gives the text it read only inside the message, after one of these.
+    const auto start = std::min(what.find("; last read: '"), what.find(" parsing '"));
+    if (start == std::string_view::npos) return std::string(what);
+    std::string reason(what.substr(0, start));
+    // The text can hold anything, so add only words from this list, never a slice.
+    for (const std::string_view expected:
+         {"'; expected string literal",
+          "'; expected ':'",
+          "'; expected '}'",
+          "'; expected ']'",
+          "'; expected end of input"})
+        if (what.ends_with(expected)) return reason.append(expected.substr(1));
+    return reason;
+}
+
 /// @brief writes JSON as text that keeps every string exact.
 /// @param j the JSON to write.
 /// @returns the text, or VALIDATION when a string in j is not valid UTF-8.
@@ -298,8 +320,8 @@ class Parser {
     void parse_with_err_handling(const std::function<json()> &parser) {
         try {
             config = parser();
-        } catch (const nlohmann::json::parse_error &e) {
-            field_err("", e.what());
+        } catch (const nlohmann::json::exception &e) {
+            field_err("", describe_parse_error(e));
             noop = true;
         }
     }

@@ -695,8 +695,8 @@ var _ = Describe("Cutover", func() {
 			Entry("a map whose readings fall",
 				taskv2.MapScale{PreScaledMin: 20, PreScaledMax: 4, ScaledMax: 500},
 				curve.MapCurve{
-					PreScaled: spatial.ClosedBounds{Lower: 4, Upper: 20},
-					Scaled:    spatial.Endpoints{Lower: 500, Upper: 0},
+					Raw:    spatial.ClosedBounds{Lower: 4, Upper: 20},
+					Scaled: spatial.Endpoints{Lower: 500, Upper: 0},
 				},
 			),
 			Entry("a table out of order",
@@ -704,7 +704,7 @@ var _ = Describe("Cutover", func() {
 					PreScaledVals: []float64{1, 0}, ScaledVals: []float64{10, 0},
 				},
 				curve.TableCurve{Breakpoints: []curve.Breakpoint{
-					{PreScaled: 0, Scaled: 0}, {PreScaled: 1, Scaled: 10},
+					{Raw: 0, Scaled: 0}, {Raw: 1, Scaled: 10},
 				}},
 			),
 			Entry("a polynomial",

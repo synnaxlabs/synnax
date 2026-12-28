@@ -152,10 +152,15 @@
 - A device select shows the selected device's status as a badge at the end of the
   trigger, before the caret (`Status.ConnectionBadge`). The badge says "Connected" or
   "Disconnected" from the status `connected` flag, in the color of the status variant.
-  Its tooltip shows the message and the description. A word from the variant was
-  rejected, because one variant covers both states. The Core gives a device that no
-  Driver has reached the info status "Waiting for the Driver", so its badge is
-  "Disconnected" in the info color. Only a device with no status shows a gray "Unknown"
-  badge, with no tooltip. The disabled variant alone never means unknown: a Driver also
-  writes it. A select of a connectionless integration, such as UDP, shows no badge and
-  no status dot, because nothing checks whether the Driver reaches its devices.
+  Its tooltip shows the message and the description. A success status with no
+  description has no tooltip, because "Device connected" only repeats the badge. A word
+  from the variant was rejected, because one variant covers both states. The Core gives
+  a device that no Driver has reached the info status "Waiting for the Driver", so its
+  badge is "Disconnected" in the info color. A gray "Unknown" badge has two cases. A
+  device with no status shows it with no tooltip. While the Console cannot reach the
+  Core, every device shows it, with a tooltip that gives the last status, such as
+  `The Console cannot reach the Core. The last status was "Device connected".` The
+  disabled variant alone never means unknown: a Driver also writes it, so it too turns
+  to "Unknown" in an outage. A select of a connectionless integration, such as UDP,
+  shows no badge and no status dot, because nothing checks whether the Driver reaches
+  its devices.

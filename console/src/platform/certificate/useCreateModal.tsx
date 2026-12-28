@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type certificate, type rack, type secret, status } from "@synnaxlabs/client";
+import { type certificate, rack, type secret, status } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -19,7 +19,7 @@ import { Nav } from "@synnaxlabs/lyra/nav";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Certificate, Synnax } from "@synnaxlabs/pluto";
+import { Access, Certificate, Synnax } from "@synnaxlabs/pluto";
 import { deep, primitive, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 import * as z from "zod";
@@ -127,12 +127,13 @@ interface FileFieldsProps {
 }
 
 const FileFields = ({
-  rack,
+  rack: rackKey,
   picked,
   onPick,
   privateKeyRequired,
 }: FileFieldsProps): ReactElement => {
   const browse = FileBrowser.useModal();
+  const canBrowse = Access.useUpdateGranted(rack.resourceID(rackKey));
   const now = useNow(nextMinute);
   return (
     <>
@@ -147,7 +148,7 @@ const FileFields = ({
           const validity =
             details == null ? null : Validity.describeDetails(details, now);
           const handleBrowse = async () => {
-            const entry = await browse({ rack, path: value });
+            const entry = await browse({ rack: rackKey, path: value });
             if (entry == null) return;
             onPick(entry);
             onChange(entry.path);
@@ -162,13 +163,15 @@ const FileFields = ({
                   autoComplete="off"
                   grow
                 />
-                <Button.Button
-                  variant="outlined"
-                  tooltip="Browse"
-                  onClick={() => void handleBrowse()}
-                >
-                  <Icon.Folder />
-                </Button.Button>
+                {canBrowse && (
+                  <Button.Button
+                    variant="outlined"
+                    tooltip="Browse"
+                    onClick={() => void handleBrowse()}
+                  >
+                    <Icon.Folder />
+                  </Button.Button>
+                )}
               </Flex.Box>
               {details != null && validity != null && (
                 <Text.Text level="small" color={9} status={validity.status}>
@@ -182,7 +185,7 @@ const FileFields = ({
       <Form.Field<string> path={path.privateKeyFile} label="Private key file" emptiable>
         {({ value, onChange }) => (
           <FileBrowser.SelectSecretFile
-            rack={rack}
+            rack={rackKey}
             value={value}
             onChange={onChange}
             allowNone={!privateKeyRequired}

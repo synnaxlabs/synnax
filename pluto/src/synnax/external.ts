@@ -9,3 +9,4 @@
 
 export * from "@/synnax/Provider";
 export * from "@/synnax/useCheckConnection";
+export * from "@/synnax/useUnknownStatus";
