@@ -91,10 +91,10 @@ var _ = Describe("Sync of a writer with many groups", func() {
 		Eventually(hold.Held).Should(BeClosed())
 		Eventually(func(g Gomega) {
 			crashed := openDBOnFS(ctx, MustSucceed(disk.Crash(fault.CrashConfig{})))
+			defer func() { g.Expect(crashed.Close(ctx)).To(Succeed()) }()
 			for _, key := range data[1:] {
 				g.Expect(stored(ctx, crashed, key)).To(Equal([]int64{1}))
 			}
-			g.Expect(crashed.Close(ctx)).To(Succeed())
 		}).Should(Succeed())
 		Consistently(synced).ShouldNot(Receive())
 		hold.Release()

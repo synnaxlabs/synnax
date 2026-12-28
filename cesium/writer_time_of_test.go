@@ -367,7 +367,7 @@ var _ = Describe("Writers timed by a source", func() {
 	})
 
 	It("Should refuse a frame that moves to another clock when the Sync of the group "+
-		"that it waits for fails, while the Sync goes on to the next group",
+		"that it waits for fails, while the Sync of the next group still runs",
 		func(ctx SpecContext) {
 			fs := fstestutil.Intercept(xfs.NewMem())
 			openDB(ctx, fs)

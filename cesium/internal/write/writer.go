@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/files"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -126,9 +127,9 @@ func (w *Writer) failUnlessLate(err error) error {
 	return w.fail(err)
 }
 
-// syncWidth is the most groups of a writer that one Sync syncs at once. Their entries
-// share the syncs of the log.
-const syncWidth = 16
+// syncWidth is the most groups of a writer that one Sync syncs at once. Most groups
+// sync the files of a clock and of a data channel.
+const syncWidth = files.SyncWidth / 2
 
 // Sync makes the commits of the writer durable. It first waits until the stamps of its
 // commits against the stored stamps of its clock are durable, and ends with an error
