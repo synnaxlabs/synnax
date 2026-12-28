@@ -356,12 +356,7 @@ func runBench(ctx SpecContext, sc benchScenario) benchResult {
 	if !sc.backlog {
 		startTask()
 	}
-	// The first channel of each group stands for the group.
-	streamed := make(set.Set[channel.Key], len(groups))
-	for _, g := range groups {
-		streamed.Add(g.data[0].Key())
-	}
-	requests, outlet := attachStreamer(ctx, streamed.Slice()...)
+	streamed, outlet, closeRequests := streamGroups(ctx, groups)
 
 	var (
 		ll       latencyLog
@@ -393,7 +388,7 @@ func runBench(ctx SpecContext, sc benchScenario) benchResult {
 	}
 	drain := waitReceived(&received, int64(ticks*len(groups)))
 	elapsed, cpu, alloc := m.end()
-	requests.Close()
+	closeRequests()
 	Eventually(done).Should(BeClosed())
 
 	res := newBenchResult(sc, ticks, produceSecs, drain, elapsed, cpu, alloc)
@@ -403,6 +398,21 @@ func runBench(ctx SpecContext, sc benchScenario) benchResult {
 	intervals := checkStored(ctx, sc, groups, bp.produced, ticks, &res)
 	res.IntervalJitterMs = stddevFrom(intervals, float64(period)/1e6)
 	return res
+}
+
+// streamGroups streams the first channel of each of groups, which stands for its group.
+// It returns those channels, their responses, and the function that ends the stream.
+func streamGroups(
+	ctx context.Context,
+	groups []benchGroup,
+) (set.Set[channel.Key], <-chan framer.StreamerResponse, func()) {
+	GinkgoHelper()
+	streamed := make(set.Set[channel.Key], len(groups))
+	for _, g := range groups {
+		streamed.Add(g.data[0].Key())
+	}
+	requests, outlet := attachStreamer(ctx, streamed.Slice()...)
+	return streamed, outlet, requests.Close
 }
 
 func statusText(stat task.Status) string {
