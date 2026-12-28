@@ -1829,21 +1829,20 @@ var _ = Describe("Applier", func() {
 		DescribeTable("Should refuse a calculation that reads a channel whose entry "+
 			"is gone", func(
 			ctx SpecContext,
-			expression string,
+			expression, message string,
 		) {
 			unit := applied(ctx, p)
 			remove(unit.Files, file, "pt_1")
 			edit(unit.Files, file, "feed.pt_1 * 2", expression)
 			Expect(plan(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					file+": channels.0.calculation.expression: reads the channel of "+
-						`"channels/feed/channels.json#pt_1"`,
-				)),
+				MatchError(ContainSubstring(file+": channels.0.calculation"+message)),
 			))
 		},
-			Entry("in a file with the same calculation", "feed.pt_1 * 2"),
-			Entry("in a file with a new expression", "feed.pt_1 * 3"),
+			Entry("in a file with the same calculation", "feed.pt_1 * 2",
+				`.expression: reads the channel of "channels/feed/channels.json#pt_1"`),
+			Entry("in a file with a new expression", "feed.pt_1 * 3",
+				`: no channel is at "feed.pt_1"`),
 		)
 
 		It("Should refuse the token of a plan that counts other holders", func(
