@@ -78,8 +78,8 @@ func (rp *repairer) repairGaps(ctx context.Context) error {
 	if err := rp.adopt(math.MaxUint64); err != nil {
 		return err
 	}
-	if len(rp.r.gaps) == 0 && len(rp.rep.BadParts) > 0 {
-		// No gap listed the files that only a bad part names.
+	if len(rp.r.gaps) == 0 && (len(rp.rep.BadParts) > 0 || rp.rep.Refused) {
+		// No gap listed the files that only a bad part or a skipped Create names.
 		if _, err := rp.orphans(rp.heldSegments()); err != nil {
 			return err
 		}

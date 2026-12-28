@@ -401,13 +401,16 @@ var _ = Describe("A start on damaged time-series files", func() {
 		}
 
 		DescribeTable("Should refuse the start, name the command, and change no file",
-			func(ctx SpecContext, breakHead bool) {
+			func(ctx SpecContext, readFault bool) {
 				refuse()
-				if breakHead {
-					head := filepath.Join(dir, "cesium", firstHead)
-					b := MustSucceed(xfs.ReadFile(xfs.Default, head))
-					b[24] ^= 0xFF
-					writeFile(head, string(b))
+				if readFault {
+					cfg.TSFS = flipFS{
+						FS:   xfs.Default,
+						name: firstHead,
+						on: func() bool {
+							return logs.Len() == 0
+						},
+					}
 				}
 				before := files()
 				Expect(start(ctx, false)).Error().To(And(
@@ -417,8 +420,8 @@ var _ = Describe("A start on damaged time-series files", func() {
 				Expect(files()).To(Equal(before))
 				Expect(h.all()).To(BeEmpty())
 			},
-			Entry("with a whole head", false),
-			Entry("with a damaged head, which a start repairs", true),
+			Entry("at once", false),
+			Entry("after a read fault of the head that passed", true),
 		)
 
 		It("Should fail an update without the command, and open after a repair", func(

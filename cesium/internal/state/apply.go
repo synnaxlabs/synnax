@@ -251,14 +251,15 @@ func (c *core) reserve(r *log.Reserve) error {
 
 func (c *core) create(r *log.Create) error {
 	switch s := c.segments[r.Segment]; {
+	// A repair skips a refused create, and must never skip one of a newer Core.
+	case !c.versions.Contains(r.Version):
+		return errors.Wrapf(log.ErrUnknown, "segment %d has format version %d",
+			r.Segment, r.Version)
 	case r.Segment == 0 || r.Segment >= c.limits.Segments:
 		return refuse("create of segment %d, not from 1 to below the limit %d",
 			r.Segment, c.limits.Segments)
 	case s != nil && s.dur.created:
 		return refuse("create of segment %d, which exists", r.Segment)
-	case !c.versions.Contains(r.Version):
-		return errors.Wrapf(log.ErrUnknown, "segment %d has format version %d",
-			r.Segment, r.Version)
 	case r.Version == 0:
 		return refuse("create of segment %d of version 0, which only a conversion "+
 			"makes", r.Segment)

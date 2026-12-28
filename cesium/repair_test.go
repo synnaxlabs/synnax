@@ -1347,7 +1347,7 @@ var _ = Describe("Repair", func() {
 				[]telem.TimeStamp{13})
 			testutil.AppendRefusedSeal(fs)
 			before := snapshotFS(fs)
-			Expect(open(ctx)).Error().To(MatchError(cesium.ErrRecordRefused))
+			Expect(open(ctx)).Error().To(beMarked(cesium.ErrRecordRefused))
 			rep := MustSucceed(repair(ctx, func(cesium.Report) bool { return false }))
 			Expect(rep.Refused).To(BeTrue())
 			Expect(rep.Repaired).To(BeFalse())
@@ -1362,6 +1362,52 @@ var _ = Describe("Repair", func() {
 			expectRead(ctx, seconds(10, 11, 12, 13, 14), []int64{10, 11, 12, 13, 14})
 			Expect(MustSucceed(repair(ctx, yes))).To(BeZero())
 		},
+	)
+
+	It("Should set aside the file of a segment whose Create the state refuses", func(
+		ctx SpecContext,
+	) {
+		write(ctx, []telem.TimeStamp{10, 11})
+		const lost = 1 << 40
+		testutil.AppendRecord(fs, &log.Create{
+			Segment: lost, Key: data, Clock: idx, Version: 1,
+		})
+		name, b := segmentPath(data, lost), []byte("samples")
+		Expect(xfs.WriteFile(fs, name, b)).To(Succeed())
+		rep := MustSucceed(repair(ctx, yes))
+		Expect(rep.Skipped).To(HaveExactElements(HaveField("Kind", "Create")))
+		Expect(
+			rep.Unrecovered,
+		).To(HaveExactElements(HaveField("Name", name+".unrecovered")))
+		expectRead(ctx, seconds(10, 11), []int64{10, 11})
+		Expect(xfs.ReadFile(fs, name+".unrecovered")).To(Equal(b))
+	})
+
+	DescribeTable(
+		"Should offer nothing for a segment of a format version that it does "+
+			"not know, and change no file",
+		func(ctx SpecContext, refused bool, opens error) {
+			write(ctx, []telem.TimeStamp{10, 11})
+			if refused {
+				testutil.AppendRefusedSeal(fs)
+			}
+			testutil.AppendRecord(fs, &log.Create{
+				Segment: 1 << 40, Key: data, Clock: idx, Version: 1 << 15,
+			})
+			before := snapshotFS(fs)
+			Expect(repair(ctx, func(cesium.Report) bool {
+				defer GinkgoRecover()
+				Fail("the repair asked")
+				return true
+			})).Error().To(And(
+				beMarked(log.ErrUnknown),
+				Not(beMarked(cesium.ErrRecordRefused)),
+			))
+			Expect(open(ctx)).Error().To(beMarked(opens))
+			Expect(snapshotFS(fs)).To(Equal(before))
+		},
+		Entry("alone", false, log.ErrUnknown),
+		Entry("after a record that the state refuses", true, cesium.ErrRecordRefused),
 	)
 
 	It("Should set aside the segments that a lost Create made when no later record "+

@@ -13,7 +13,9 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -28,7 +30,9 @@ var _ = Describe("AppendRefusedSeal", func() {
 		Expect(db.Close(ctx)).To(Succeed())
 		testutil.AppendRefusedSeal(fs)
 		Expect(cesium.Open(ctx, "", cesium.WithFS(fs), id)).Error().
-			To(MatchError(cesium.ErrRecordRefused))
+			To(Satisfy(func(err error) bool {
+				return errors.Is(err, cesium.ErrRecordRefused)
+			}))
 		rep := MustSucceed(cesium.Repair(
 			ctx,
 			"",
@@ -38,5 +42,23 @@ var _ = Describe("AppendRefusedSeal", func() {
 		))
 		Expect(rep.BadFrames).To(BeEmpty())
 		Expect(rep.Skipped).To(HaveExactElements(HaveField("Kind", "Seal")))
+	})
+})
+
+var _ = Describe("AppendRecord", func() {
+	It("Should append each record after the last entry", func(ctx SpecContext) {
+		fs := xfs.NewMem()
+		db := MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fs)))
+		id := cesium.WithIdentity(db.Identity().DB)
+		Expect(db.Close(ctx)).To(Succeed())
+		testutil.AppendRecord(fs, &log.Restart{})
+		db = MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fs), id))
+		Expect(db.Close(ctx)).To(Succeed())
+		testutil.AppendRecord(
+			fs,
+			&log.Create{Segment: 1, Key: 1, Clock: 1, Version: 99},
+		)
+		Expect(cesium.Open(ctx, "", cesium.WithFS(fs), id)).Error().
+			To(MatchError(log.ErrUnknown))
 	})
 })

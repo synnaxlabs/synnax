@@ -24,6 +24,14 @@ import (
 // state refuses it.
 func AppendRefusedSeal(fs xfs.FS) {
 	GinkgoHelper()
+	AppendRecord(fs, &log.Seal{Segment: 1 << 40})
+}
+
+// AppendRecord appends an entry of r alone to the first pointer log of fs, the root of
+// a
+// closed DB.
+func AppendRecord(fs xfs.FS, r log.Record) {
+	GinkgoHelper()
 	f := MustSucceed(fs.Open(log.Name(1), os.O_RDWR))
 	defer func() { Expect(f.Close()).To(Succeed()) }()
 	b := make([]byte, MustSucceed(f.Stat()).Size())
@@ -39,7 +47,7 @@ func AppendRefusedSeal(fs xfs.FS) {
 		next.Sequence, next.PrevCRC = fr.Sequence+uint64(fr.Count), fr.CRC
 	}
 	var e log.Entry
-	e.Add(&log.Seal{Segment: 1 << 40})
+	e.Add(r)
 	next.Entries = e.Bytes()
 	MustSucceed(f.WriteAt(next.Append(nil, db, 1, uint64(end)), end))
 	Expect(f.Sync()).To(Succeed())
