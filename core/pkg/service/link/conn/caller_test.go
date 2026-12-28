@@ -362,11 +362,12 @@ var _ = Describe("Caller and Listener", func() {
 				Expect(c.upload(uploadCtx, "/hold")).To(MatchError(context.Canceled))
 			})
 		}
-		DeferCleanup(func() {
+		// The end of the spec cancels ctx, so the clients must end before it.
+		defer func() {
 			stop()
 			close(released)
 			clients.Wait()
-		})
+		}()
 		// Long enough for the readers that stopped to fill all that they can.
 		time.Sleep(maxAge)
 		for range 20 {
