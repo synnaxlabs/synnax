@@ -766,6 +766,6 @@ var _ = Describe("Data at the stamps of a source", func() {
 func commitWaits() bool {
 	return countStacks(func(stack string) bool {
 		return strings.Contains(stack, ".(*session).commit(") &&
-			strings.Contains(stack, ".(*logWriter).waitStamps(")
+			strings.Contains(stack, ".(*groupWriter).waitStamps(")
 	}) > 0
 }
