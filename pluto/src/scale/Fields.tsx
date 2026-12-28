@@ -303,7 +303,9 @@ export interface InlineFieldsProps extends FieldsProps {
 }
 
 /** The kind of curve and the unit it gives, on one line: "Two points to psi". */
-const KindAndUnit = ({ autoFocus }: Pick<InlineFieldsProps, "autoFocus">): ReactElement => {
+const KindAndUnit = ({
+  autoFocus,
+}: Pick<InlineFieldsProps, "autoFocus">): ReactElement => {
   const { kind, preview, onChange } = useKind();
   return (
     <Input.Item label="Scale by" padHelpText={false}>

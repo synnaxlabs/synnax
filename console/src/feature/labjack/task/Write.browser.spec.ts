@@ -194,7 +194,7 @@ describe("Write", () => {
         createConfig(dev.key, [createAnalogWriteChannel("DAC0")]),
       );
       await renderWrite({ client, taskKey: draft.key });
-      fireEvent.click(await screen.findByRole("button", { name: /^Scale/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Scaling: No scale" }));
       await clickNewScale();
       const s = await awaitScaleOf(client, draft.key);
       expect(s.inputUnit).toBe("V");

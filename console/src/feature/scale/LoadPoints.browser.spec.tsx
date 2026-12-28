@@ -13,6 +13,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Scale } from "@/feature/scale";
+import { UncappedFeed } from "@/platform/notifications/testutil";
 import { createScale } from "@/platform/scale/testutil";
 import {
   createConsoleWrapper,
@@ -36,7 +37,13 @@ const openTable = async (): Promise<scale.Scale> => {
   });
   onTestFinished(async () => await client.scales.delete(s.key));
   const { wrapper } = await createConsoleWrapper({ client });
-  render(<Scale.Settings />, { wrapper });
+  render(
+    <>
+      <Scale.Settings />
+      <UncappedFeed />
+    </>,
+    { wrapper },
+  );
   await searchList(client, "Search scales", s.name, 1);
   fireEvent.click(screen.getByRole("option", { name: s.name }));
   await screen.findByRole("button", { name: "Load CSV" });

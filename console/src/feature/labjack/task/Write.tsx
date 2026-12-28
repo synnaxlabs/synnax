@@ -180,11 +180,16 @@ const selectWriteChannelType = Component.renderProp(SelectWriteChannelType);
  * @returns the channel as one of the type on the port. It keeps each field that the type
  * has, so a digital output drops its scale.
  */
-const moveTo = (c: WriteChannel, type: WriteChannelType, port: string): WriteChannel => ({
-  ...deep.overrideValidItems(createWriteChannel(type), c, WRITE_CHANNEL_SCHEMAS[type]),
-  type,
-  port,
-} as WriteChannel);
+const moveTo = (c: WriteChannel, type: WriteChannelType, port: string): WriteChannel =>
+  ({
+    ...deep.overrideValidItems(
+      createWriteChannel(type),
+      c,
+      WRITE_CHANNEL_SCHEMAS[type],
+    ),
+    type,
+    port,
+  }) as WriteChannel;
 
 /** Creates a channel on the port, of the type the port takes. */
 const createChannelOn = (port: Device.AOPort | Device.DOPort): WriteChannel => ({

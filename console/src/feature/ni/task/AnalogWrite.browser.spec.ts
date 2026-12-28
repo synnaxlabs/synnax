@@ -167,12 +167,12 @@ describe("AnalogWrite", () => {
   it("should swap the channel to the newly selected type", async () => {
     await renderAnalogWrite(createConfig([createChannel("ao_voltage", 2)]));
     fireEvent.click(await findChannelListItem("cmd_ao_voltage_2"));
-    await screen.findByText("Custom scaling");
+    await screen.findByText("Scaling");
     await selectFromDropdown("Voltage", "Function generator");
     await waitFor(() => expect(screen.getByText("Frequency")).toBeTruthy());
-    expect(screen.queryByText("Custom scaling")).toBeNull();
+    expect(screen.queryByText("Scaling")).toBeNull();
     await selectFromDropdown("Function generator", "Voltage");
-    await screen.findByText("Custom scaling");
+    await screen.findByText("Scaling");
   });
 
   it("should create command and state channels and update the device", async () => {

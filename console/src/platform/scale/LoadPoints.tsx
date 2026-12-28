@@ -73,13 +73,14 @@ interface SelectColumnProps extends Input.Control<string> {
   columns: Column[];
 }
 
-const SelectColumn = ({
-  label,
-  columns,
-  ...rest
-}: SelectColumnProps): ReactElement => (
+const SelectColumn = ({ label, columns, ...rest }: SelectColumnProps): ReactElement => (
   <Input.Item label={label} padHelpText={false}>
-    <Select.Simple<string> resourceName="column" allowNone={false} {...rest}>
+    <Select.Simple<string>
+      resourceName="column"
+      allowNone={false}
+      triggerProps={{ "aria-label": label }}
+      {...rest}
+    >
       {columns.map(({ key, name }) => (
         <Select.Item key={key} itemKey={key}>
           {name}
