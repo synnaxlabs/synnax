@@ -2212,7 +2212,9 @@ describe("actions.Controller", () => {
       const tx = controller.transaction("k");
       tx.add({ type: "set", key: "a", value: 1 });
       await tx.commit();
-      expect(() => tx.add({ type: "set", key: "a", value: 2 })).toThrow();
+      expect(() => tx.add({ type: "set", key: "a", value: 2 })).toThrow(
+        "transaction finalized",
+      );
     });
 
     it("leaves an add that the doc cannot hold out of the commit", async () => {
