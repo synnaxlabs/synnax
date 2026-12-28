@@ -8,5 +8,4 @@ topic: Scales
   An upgrade turns the scale of each stored channel into a Library item, named after the
   channel. In a script, make the scale with `client.scales.create`, then give its key to
   the channel. Python no longer has `LinearScale`, `MapScale`, `NoneScale`,
-  `PolynomialScale`, and `TableScale` in `synnax.labjack` and `synnax.task`. The NI
-  tasks keep their own scales.
+  `PolynomialScale`, and `TableScale` in `synnax.labjack` and `synnax.task`.

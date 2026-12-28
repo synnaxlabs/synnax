@@ -4,7 +4,7 @@ section: minor
 
 - Keep the scale of each sensor in one place, and use it in any read task. A scale turns
   a raw reading, such as volts, into a value in the unit you use, from two points, a
-  slope and an offset, a table, or a polynomial. LabJack, EtherCAT, Modbus, OPC UA,
+  slope and an offset, a table, or a polynomial. NI, LabJack, EtherCAT, Modbus, OPC UA,
   Allen-Bradley, MQTT, Kafka, CAN, HTTP, serial, TCP, UDP, and WebSocket read tasks have
   a **Scaling** section, where you pick a scale or make one with no dialog. When you
   recalibrate a sensor, edit its scale once, and each task that uses it shows
