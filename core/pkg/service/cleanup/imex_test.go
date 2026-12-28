@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/service/cleanup/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -50,8 +49,7 @@ var _ = Describe("ImEx", func() {
 	})
 
 	It("Should write a rule with no name, key, or target", func(ctx SpecContext) {
-		l := label.Label{Name: "Acceptance"}
-		Expect(labels.NewWriter(tx).Create(ctx, &l)).To(Succeed())
+		l := createLabel(ctx, tx, "Acceptance")
 		r := cleanup.Rule{
 			Keep: new(90 * telem.Day),
 			KeepLonger: []cleanup.Protection{
