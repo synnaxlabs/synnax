@@ -35,15 +35,17 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 }
 
 // Create creates the given range, assigning a new key when it has none, and stores the
-// labels r carries. It sets HasChildren to false, since a new range has no children.
-// The parent and labels must exist. It returns an error wrapping validate.ErrValidation
-// when a range with the key exists. After the transaction commits, Create broadcasts a
-// create action that carries the stored range.
+// labels r carries. It sets HasChildren to false, since a new range has no children,
+// and clears Configuration, which only AttachConfiguration stores. The parent and
+// labels must exist. It returns an error wrapping validate.ErrValidation when a range
+// with the key exists. After the transaction commits, Create broadcasts a create action
+// that carries the stored range.
 func (w Writer) Create(ctx context.Context, r *Range) error {
 	if r.Key == uuid.Nil() {
 		r.Key = uuid.New()
 	}
 	r.HasChildren = false
+	r.Configuration = nil
 	if err := r.Validate(); err != nil {
 		return err
 	}
@@ -117,6 +119,37 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) error {
 			return &next, nil
 		}).
 		Exec(ctx, w.tx)
+}
+
+// AttachConfiguration stores c as the configuration of the range with the given key, in
+// place of the one that it had. After the transaction commits, it broadcasts that the
+// range has a new configuration, without c. It returns an error wrapping
+// query.ErrNotFound when no range has the key, and one wrapping validate.ErrValidation
+// when a hash of c is not a full commit hash.
+func (w Writer) AttachConfiguration(
+	ctx context.Context,
+	key Key,
+	c Configuration,
+) error {
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	if err := w.table.
+		NewUpdate().
+		Where(gorp.MatchKeys[Key, *Range](key)).
+		Change(func(_ gorp.Context, r *Range) *Range {
+			r.Configuration = &c
+			return r
+		}).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(
+		w.tx,
+		key,
+		NewConfigurationAttachedAction(ConfigurationAttachedPayload{}),
+	)
+	return nil
 }
 
 // Delete deletes the ranges with the given keys, along with each range nested in them

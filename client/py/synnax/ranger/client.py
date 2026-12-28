@@ -32,6 +32,8 @@ from synnax.ranger import actions_gen
 from synnax.ranger.metadata import Client as MetadataClient
 from synnax.ranger.retrieve import Retriever
 from synnax.ranger.types_gen import (
+    AttachWarning,
+    Configuration,
     Cursor,
     Key,
     Order,
@@ -284,6 +286,7 @@ class Range(Payload, _Clients):
         labels: Sequence[label.Key] = (),
         parent: Key | Payload | None = None,
         has_children: bool = False,
+        configuration: Configuration | None = None,
         _frame_client: framer.Client | None = None,
         _channel_retriever: channel.Retriever | None = None,
         _metadata: MetadataClient | None = None,
@@ -306,6 +309,8 @@ class Range(Payload, _Clients):
         :param parent: The parent range, or its key. None means the range has no parent.
         :param has_children: Whether other ranges are nested in the range. The Core
             sets it on each retrieve, and it is never stored.
+        :param configuration: The configuration that a person attached to the range. The
+            Core sets it, and a create ignores it.
         :param _frame_client: The backing client for reading and writing data to
             and from the cluster. This is provided by Synnax during calls to
             .ranges.create() and .ranges.retrieve(), and should not be set by the user.
@@ -321,6 +326,7 @@ class Range(Payload, _Clients):
             labels=list(labels),
             parent=parent.key if isinstance(parent, Payload) else parent,
             has_children=has_children,
+            configuration=configuration,
         )
         self._cached_frame_client = _frame_client
         self._channels = _channel_retriever
@@ -424,6 +430,7 @@ class Range(Payload, _Clients):
             labels=self.labels,
             parent=self.parent,
             has_children=self.has_children,
+            configuration=self.configuration,
         )
 
     @overload
@@ -520,6 +527,18 @@ class Range(Payload, _Clients):
         :param labels: The keys of the labels to remove.
         """
         self._client.dispatch(self.key, [_remove(str(k), ["labels"]) for k in labels])
+
+    def attach_configuration(self) -> list[AttachWarning]:
+        """Attaches the configuration of the Core to the range: the commit that each
+        unit last applied. A unit is one project, or the Global tier. It replaces the
+        configuration that the range had. Read it later from ``configuration`` on a
+        range that you retrieve again.
+
+        :returns: A warning for each unit that has applied no commit and that you can
+            retrieve.
+        :raises ValidationError: If no unit has applied a commit.
+        """
+        return self._client.attach_configuration(self.key)
 
 
 class Client:
@@ -933,6 +952,19 @@ class Client:
         :raises ValueError: If key is a string that is not a UUID.
         """
         return MetadataClient(rng=UUID(str(key)), client=self._unary_client)
+
+    def attach_configuration(self, key: Key) -> list[AttachWarning]:
+        """Attaches the configuration of the Core to a range: the commit that each unit
+        last applied. A unit is one project, or the Global tier. It replaces the
+        configuration that the range had.
+
+        :param key: The key of the range.
+        :returns: A warning for each unit that has applied no commit and that you can
+            retrieve.
+        :raises NotFoundError: If no range has the given key.
+        :raises ValidationError: If no unit has applied a commit.
+        """
+        return self._writer.attach_configuration(key)
 
     def search(
         self,

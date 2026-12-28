@@ -12,7 +12,9 @@ import "@/feature/scale/Settings.css";
 import { scale } from "@synnaxlabs/client";
 import { Caret } from "@synnaxlabs/lyra/caret";
 import { Component } from "@synnaxlabs/lyra/component";
+import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
@@ -23,19 +25,22 @@ import { Access, Flux, Scale } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
 import { type KeyboardEvent, type ReactElement, useState } from "react";
 
+import { useDeleteModal } from "@/feature/scale/Delete";
 import { Collection } from "@/platform/collection";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
-import { Modals } from "@/platform/modals";
+import { UsedBy } from "@/platform/used-by";
 
 const COLUMNS: List.Column[] = [
   { name: "Name", width: "minmax(24rem, 1fr)" },
   { name: "Units", width: "15rem" },
   { name: "Serial number", width: "16rem" },
   { name: "Calibration due", width: "22rem" },
+  { name: "Used by", width: "14rem" },
 ];
 
-const QUERY: Scale.ListQuery = {};
+/** Every scale with its uses, read in one request. */
+const QUERY: Scale.ListQuery = { includeUses: true };
 
 interface ItemProps extends List.ItemProps<scale.Key> {
   scale: scale.Scale;
@@ -49,6 +54,7 @@ const Item = ({ scale: s, open, onOpenChange, ...props }: ItemProps): ReactEleme
   const { update: rename } = Scale.useRename();
   const due = Scale.useDue(s);
   const itemClass = Collection.useItemClass(s.key);
+  const [element, setElement] = useState<HTMLElement | null>(null);
   const handleKeyDown = (ev: KeyboardEvent<HTMLElement>): void => {
     if (ev.target !== ev.currentTarget) return;
     if (ev.key === "ArrowRight") onOpenChange(true);
@@ -60,6 +66,7 @@ const Item = ({ scale: s, open, onOpenChange, ...props }: ItemProps): ReactEleme
     <>
       <Select.Item<scale.Key>
         {...props}
+        ref={setElement}
         checkable
         align="center"
         aria-label={s.name}
@@ -100,6 +107,14 @@ const Item = ({ scale: s, open, onOpenChange, ...props }: ItemProps): ReactEleme
                 {due.overdue ? `Overdue, ${due.date}` : due.date}
               </Text.Text>
             )}
+          </List.Cell>
+          <List.Cell>
+            <UsedBy.Popover
+              itemKey={s.key}
+              kind="scale"
+              uses={s.uses?.map((id) => ({ id }))}
+              anchor={element}
+            />
           </List.Cell>
         </List.Cells>
       </Select.Item>
@@ -171,12 +186,19 @@ const SettingsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
   const canUpdate = Access.useUpdateGranted(ids);
   const canDelete = Access.useDeleteGranted(ids);
   const single = scales.length === 1 ? scales[0] : undefined;
-  const confirm = Modals.useConfirmDelete({ type: "Scale" });
-  const { update: remove } = Scale.useDelete({
-    beforeUpdate: async () => await confirm(scales),
-  });
+  const openDelete = useDeleteModal();
   return (
     <ContextMenu.Menu>
+      {single != null && (
+        <Menu.Item
+          itemKey="usedBy"
+          onClick={() => Dialog.open(UsedBy.dialogID(single.key))}
+        >
+          <Icon.Link />
+          Used by
+        </Menu.Item>
+      )}
+      <Menu.Divider />
       {single != null && canUpdate && (
         <ContextMenu.RenameItem
           onClick={() => Text.edit(List.itemNameID(single.key))}
@@ -184,7 +206,7 @@ const SettingsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
       )}
       <Menu.Divider />
       {scales.length > 0 && canDelete && (
-        <ContextMenu.DeleteItem onClick={() => remove(scales.map((s) => s.key))} />
+        <ContextMenu.DeleteItem onClick={() => openDelete({ scales })} />
       )}
       <Menu.Divider />
       <ContextMenu.ReloadConsoleItem />
@@ -194,11 +216,18 @@ const SettingsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
 
 const menu = Component.renderProp(SettingsMenu);
 
+export interface SettingsProps {
+  /** A scale to select, scroll to, and open. */
+  selected?: scale.Key;
+  /** Called once the page shows the scale in `selected`. */
+  onShowSelected?: () => void;
+}
+
 /**
- * Every scale, by name, with its units and its sensor. A click shows its fields under
- * it to edit in place.
+ * Every scale, by name, with its units, its sensor, and its uses. A click shows its
+ * fields under it to edit in place.
  */
-export const Settings = (): ReactElement => {
+export const Settings = ({ selected, onShowSelected }: SettingsProps): ReactElement => {
   const list = Flux.useList((client) => client.scales, {
     name: "scales",
     query: QUERY,
@@ -206,7 +235,10 @@ export const Settings = (): ReactElement => {
   });
   const records = Scale.useResultList(QUERY);
   const canCreate = Access.useCreateGranted(scale.TYPE_RESOURCE_ID);
-  const [opened, setOpened] = useState<ReadonlySet<scale.Key>>(() => new Set());
+  const [opened, setOpened] = useState<ReadonlySet<scale.Key>>(
+    () => new Set(selected == null ? [] : [selected]),
+  );
+  const [prevSelected, setPrevSelected] = useState(selected);
   const byKey = new Map(
     (records.variant === "success" ? records.data : []).map((s) => [s.key, s]),
   );
@@ -223,6 +255,10 @@ export const Settings = (): ReactElement => {
       else next.delete(key);
       return next;
     });
+  if (selected !== prevSelected) {
+    setPrevSelected(selected);
+    if (selected != null) setOpen(selected, true);
+  }
   return (
     <Collection.Table<scale.Key, scale.Scale>
       list={{
@@ -235,6 +271,8 @@ export const Settings = (): ReactElement => {
       menu={menu}
       createLabel={canCreate ? "Create scale" : undefined}
       create={<CreateForm onCreated={(key) => setOpen(key, true)} />}
+      selected={selected}
+      onShowSelected={onShowSelected}
     >
       {({ key, ...p }) => {
         const s = byKey.get(p.itemKey);

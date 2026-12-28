@@ -307,8 +307,8 @@ const LastPayload = ({ name, recordKey, claimed, ...rest }: LastPayloadProps) =>
   />
 );
 
-interface FieldDetailsProps extends MessagePanelProps {
-  field: ICD.TreeField;
+interface FieldDetailsProps
+  extends MessagePanelProps, Pick<ICD.FieldDetailsProps, "field" | "scales"> {
   /** The listen of the record, when it listens. */
   lastPayload?: ICD.LastPayloadState;
 }
@@ -891,6 +891,7 @@ const Records: FC<RecordsProps> = ({
         format={format}
         device={device}
         lastPayload={lastPayload}
+        scales={ICD.scalesOf(records)}
       />
     );
   } else if (rec != null && format != null && current?.kind === "message") {
@@ -1133,7 +1134,11 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
 
 const useRedeployTooltip = () => {
   const topics = PForm.useFieldValue(root.config.topics);
-  return ICD.useRedeployTooltip(topics.flatMap((t) => t.records).map(({ icd }) => icd));
+  const records = topics.flatMap((t) => t.records);
+  return ICD.useRedeployTooltip(
+    records.map(({ icd }) => icd),
+    { scales: ICD.scalesOf(records) },
+  );
 };
 
 export const Read = Task.wrapForm({

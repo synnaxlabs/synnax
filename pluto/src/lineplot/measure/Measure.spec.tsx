@@ -13,22 +13,11 @@ import { fireEvent, waitFor } from "@testing-library/react";
 import { type ReactElement, useState } from "react";
 import { assert, describe, expect, it } from "vitest";
 
-import { aether } from "@/aether/aether";
 import { LinePlot } from "@/lineplot";
 import { lineplot } from "@/lineplot/aether";
 import { Measure } from "@/lineplot/measure";
 import { measure } from "@/lineplot/measure/aether";
-import { render } from "@/testutil";
-
-const findMeasure = (node: aether.Component): measure.Measure | null => {
-  if (node instanceof measure.Measure) return node;
-  if (!(node instanceof aether.Composite)) return null;
-  for (const child of node.children) {
-    const found = findMeasure(child);
-    if (found != null) return found;
-  }
-  return null;
-};
+import { aetherTest, render } from "@/testutil";
 
 const Harness = (): ReactElement => {
   const [mode, setMode] = useState<measure.Mode>("one");
@@ -56,7 +45,7 @@ describe("Measure", () => {
     viewport.getBoundingClientRect = mockBoundingClientRect(0, 0, 200, 100);
     let worker: measure.Measure | null = null;
     await waitFor(() => {
-      worker = findMeasure(root);
+      worker = aetherTest.find(root, measure.Measure);
       expect(worker).not.toBeNull();
     });
     click(viewport, { x: 50, y: 40 });

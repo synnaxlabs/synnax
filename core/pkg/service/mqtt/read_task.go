@@ -624,7 +624,7 @@ func (r *reader) appendMetric(
 	if !ok || m.Value == nil {
 		return
 	}
-	data, err := sparkplug.AppendSample(r.sample[:0], t.dataType, m.Value)
+	data, err := t.appendSample(r.sample[:0], m.Value)
 	if err != nil {
 		r.degrade(now, errors.Wrapf(err, "rejected a value of %s", t))
 		return

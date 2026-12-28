@@ -22,7 +22,7 @@ import (
 func autoMigrateReadConfig(ctx context.Context, old v3.ReadConfig) (ReadConfig, error) {
 	device := migrateReadConfigDevice(ctx, old.Device)
 	channels, err := lo.MapErr(old.Channels, func(v v3.ReadChannel, _ int) (ReadChannel, error) {
-		return autoMigrateReadChannel(ctx, v)
+		return MigrateReadChannel(ctx, v)
 	})
 	if err != nil {
 		return ReadConfig{}, err
@@ -52,7 +52,6 @@ func autoMigrateReadChannel(_ context.Context, old v3.ReadChannel) (ReadChannel,
 			BaseReadChannel: variant.BaseReadChannel,
 			Range:           variant.Range,
 			NegChan:         variant.NegChan,
-			Scale:           variant.Scale,
 		}}, nil
 	case v3.DigitalReadChannel:
 		return ReadChannel{Variant: DigitalReadChannel{
@@ -67,7 +66,6 @@ func autoMigrateReadChannel(_ context.Context, old v3.ReadChannel) (ReadChannel,
 			CJCSlope:         variant.CJCSlope,
 			CJCOffset:        variant.CJCOffset,
 			Units:            variant.Units,
-			Scale:            variant.Scale,
 		}}, nil
 	default:
 		return ReadChannel{}, errors.Newf("unknown ReadChannel variant %T", variant)

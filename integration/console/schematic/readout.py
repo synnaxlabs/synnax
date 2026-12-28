@@ -103,12 +103,7 @@ class Readout(Symbol):
         """Get the current properties of the symbol"""
         self.open_form_tab("telemetry")
 
-        props: Properties = {
-            "channel": "",
-            "precision": -1,
-            "averaging_window": -1,
-            "stale_timeout": -1,
-        }
+        props: Properties = {"channel": ""}
 
         channel_display = (
             self.page.locator('text="Channel"').locator("..").locator("button")
