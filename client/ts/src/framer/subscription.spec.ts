@@ -657,6 +657,58 @@ describe("Feed.subscribe", () => {
   });
 
   describe("backfill", () => {
+    // Streams a sample 5 hours old of a second writer, which fills an old gap in a
+    // domain of its own.
+    const streamOld = (core: SyntheticCore): void => {
+      const at = START.add(TimeSpan.hours(1)).add(TimeSpan.seconds(5));
+      const props = {
+        timeRange: new TimeRange(at, at.add(TimeSpan.NANOSECOND)),
+        alignment: 9n << 32n,
+        clock: core.index.key,
+      };
+      const frame = new framer.Frame();
+      frame.push(
+        core.index.key,
+        new Series({ ...props, data: [at.valueOf()], dataType: DataType.TIMESTAMP }),
+      );
+      const data = new Float32Array([1]);
+      frame.push(core.data[0].key, new Series({ ...props, data }));
+      core.stream(frame);
+    };
+
+    it("should not go back to an old sample that streams while a join waits", async () => {
+      const core = createCore({ now: START.add(TimeSpan.hours(6)) });
+      const { key } = core.data[0];
+      let failing = true;
+      let failed = 0;
+      const reads: number[] = [];
+      await using feed = core.openFeed({
+        ...OPTIONS,
+        readRemote: async (tr, keys, reduction) => {
+          const catchUp = tr.end.equals(TimeStamp.MAX);
+          if (catchUp && failing) {
+            failed++;
+            throw new Error("read failed");
+          }
+          const frame = await core.readTimed(tr, keys, reduction);
+          if (catchUp) reads.push(frame.get(key).length);
+          return frame;
+        },
+      });
+      const span = TimeSpan.minutes(1);
+      const sub = feed.subscribe(raw([key], span));
+      await expect.poll(() => failed, POLL).toBeGreaterThan(0);
+      streamOld(core);
+      core.advance(TimeSpan.milliseconds(100));
+      const newest = newestOf(core) + 1n;
+      await expect.poll(() => sub.value(key).end?.valueOf(), POLL).toBe(newest);
+      failing = false;
+      await settledData(core, sub, key, span);
+      // The read holds at most the block of the commit point and the samples after it.
+      expect(reads).toHaveLength(1);
+      expect(reads[0]).toBeLessThan(10_000);
+    });
+
     it("should read nothing for a streamed sample far before the window", async () => {
       const core = createCore({ now: START.add(TimeSpan.hours(6)) });
       const { key } = core.data[0];
@@ -675,20 +727,7 @@ describe("Feed.subscribe", () => {
       core.advance(TimeSpan.milliseconds(100));
       await settledData(core, sub, key, span);
       reads.length = 0;
-      // A second writer fills an old gap, in a domain of its own.
-      const at = START.add(TimeSpan.hours(1)).add(TimeSpan.seconds(5));
-      const props = {
-        timeRange: new TimeRange(at, at.add(TimeSpan.NANOSECOND)),
-        alignment: 9n << 32n,
-        clock: core.index.key,
-      };
-      const frame = new framer.Frame();
-      frame.push(
-        core.index.key,
-        new Series({ ...props, data: [at.valueOf()], dataType: DataType.TIMESTAMP }),
-      );
-      frame.push(key, new Series({ ...props, data: new Float32Array([1]) }));
-      core.stream(frame);
+      streamOld(core);
       core.advance(TimeSpan.milliseconds(100));
       const newest = newestOf(core) + 1n;
       await expect.poll(() => sub.value(key).end?.valueOf(), POLL).toBe(newest);

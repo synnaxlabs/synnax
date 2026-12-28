@@ -209,20 +209,23 @@ export class Joins {
 
   /**
    * @returns the first raw block a catch-up read of the channel must fetch: the block
-   * of its first held sample, or the block that has its commit point at now, whichever
-   * is first. A stream drop never moves it back, since windows read the raw blocks they
-   * need before it.
+   * that has its commit point at now, or an earlier one of a held sample that a window
+   * or a read holds and no read covers. The landing skips the other earlier samples. A
+   * first held series with no stamps counts by its time range. A stream drop never
+   * moves the block back, since windows read the raw blocks they need before it.
    */
   catchUpFrom(ch: channel.Key, now: TimeStamp): number {
     const from = cacheBlock.rawTile(now.sub(this.store.commitMargin(ch)));
     const m = this.members.get(ch);
     if (m == null) return from;
+    const { start } = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile: from });
+    let tile = from;
+    for (const t of m.held)
+      tile = Math.min(tile, this.awaitedTile(m, t, start.valueOf()) ?? from);
     const first = m.held.find(({ series }) => series.length > 0);
-    if (first == null) return from;
-    if (first.time != null && first.time.length > 0)
-      return Math.min(from, cacheBlock.rawTile(new TimeStamp(first.time.data[0])));
-    if (first.series.timeRange.isZero) return from;
-    return Math.min(from, cacheBlock.rawTile(first.series.timeRange.start));
+    if (first == null || !isUnstamped(first) || first.series.timeRange.isZero)
+      return tile;
+    return Math.min(tile, cacheBlock.rawTile(first.series.timeRange.start));
   }
 
   /**
@@ -257,7 +260,7 @@ export class Joins {
       // block's coverage stops before it and the next catch-up read fetches it.
       const missed = (t: Timed): boolean =>
         isUnstamped(t) && !this.store.holds(key, t.series);
-      const gap = held.findIndex((t) => missed(t) || this.awaitsRead(m, t));
+      const gap = held.findIndex((t) => missed(t) || this.awaitedTile(m, t) != null);
       const placed = gap === -1 ? held : held.slice(0, gap);
       placed.forEach((t) => {
         if (!isUnstamped(t)) this.place(m, t);
@@ -301,7 +304,7 @@ export class Joins {
         const t: Timed = { series: s, time: s.clock === ch ? s : timeOf(s) };
         // The member's open block claims none of the span of a series with no stamps.
         if (m.joined && isUnstamped(t)) this.waitMember(m);
-        else if (m.joined && this.awaitsRead(m, t)) {
+        else if (m.joined && this.awaitedTile(m, t) != null) {
           this.waitMember(m);
           m.fresh = false;
           m.hold(t);
@@ -401,29 +404,31 @@ export class Joins {
     this.waits.add(m.join.clock);
   }
 
-  // Returns true when the tile is before the member's catch-up read, and no read
-  // covers it up to its streamed sample at first. An open block claims its whole span,
-  // so the sample would hide the ones before it.
-  private isUnread(m: Member, tile: number, first: bigint): boolean {
-    if (first >= m.from) return false;
+  // Returns true when no read covers the member's block at the tile up to its streamed
+  // sample at first, which is before the time from. An open block claims its whole
+  // span, so the sample would hide the ones before it.
+  private isUnread(m: Member, tile: number, first: bigint, from = m.from): boolean {
+    if (first >= from) return false;
     const block = this.store.findRaw(m.key, tile);
     if (block == null) return true;
     return !block.joined && block.coveredEnd.valueOf() < first;
   }
 
-  // Returns true when the series has a sample of an unread block that a window or a
-  // read holds, as from a writer that lags the commit point. The read in flight can
-  // miss the sample.
-  private awaitsRead(m: Member, t: Timed): boolean {
-    if (t.time == null || t.time.length === 0 || BigInt(t.time.data[0]) >= m.from)
-      return false;
+  // Returns the first unread block before the time from that a sample of the series is
+  // in and that a window or a read holds, as from a writer that lags the commit point.
+  // The read in flight can miss the sample.
+  private awaitedTile(m: Member, t: Timed, from = m.from): number | undefined {
+    if (t.time == null || t.time.length === 0 || BigInt(t.time.data[0]) >= from)
+      return undefined;
     const { series, time } = unrepeated(m, t);
-    if (time == null || time.length === 0) return false;
-    return [...cacheBlock.split([series], [time])].some(
-      ([tile, { timestamps }]) =>
-        this.isUnread(m, tile, BigInt(timestamps[0].data[0])) &&
-        this.store.findRaw(m.key, tile)?.held === true,
-    );
+    if (time == null || time.length === 0) return undefined;
+    const tiles = [...cacheBlock.split([series], [time])]
+      .filter(([tile, { timestamps }]) =>
+        this.isUnread(m, tile, BigInt(timestamps[0].data[0]), from),
+      )
+      .map(([tile]) => tile)
+      .filter((tile) => this.store.findRaw(m.key, tile)?.held === true);
+    return tiles.length === 0 ? undefined : Math.min(...tiles);
   }
 
   // Writes the samples of a streamed series into the raw blocks of their stamps, and
