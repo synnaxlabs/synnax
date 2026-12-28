@@ -63,7 +63,7 @@ var _ = Describe("Schema", Ordered, func() {
 
 	It("Should accept each file that an export writes", func(ctx SpecContext) {
 		stand := c.applyTree(ctx, "testdata/format_1")[1].Project
-		// A global schematic can open a page of a project.
+		// A schematic that moves out of a project keeps the pages that it opens.
 		c.write(ctx, func(tx gorp.Tx) error {
 			list := defaults.Fill(log.Log{Name: "Pressures", Project: stand})
 			if err := c.Log.NewWriter(tx).Create(ctx, &list); err != nil {
@@ -73,12 +73,21 @@ var _ = Describe("Schema", Ordered, func() {
 			ref.Page = schematic.Page{
 				Type: schematic.PageTypeLog, Key: list.Key.String(),
 			}
-			return c.Schematic.NewWriter(tx).Create(ctx, &schematic.Schematic{
-				Name: "Map of the site",
+			site := schematic.Schematic{
+				Name:    "Map of the site",
+				Project: stand,
 				Nodes: []schematic.Node{{
 					Key: "a", Config: schematic.NodeConfig{Variant: ref},
 				}},
-			})
+			}
+			w := c.Schematic.NewWriter(tx)
+			if err := w.Create(ctx, &site); err != nil {
+				return err
+			}
+			_, err := w.Apply(ctx, site.Key, schematic.NewRemoveAction(
+				schematic.RemovePayload{Key: "project"},
+			))
+			return err
 		})
 		files, _ := MustSucceed2(c.applier().Export(
 			ctx, c.db, session.Units{}, func(resource.ID) bool { return true },
