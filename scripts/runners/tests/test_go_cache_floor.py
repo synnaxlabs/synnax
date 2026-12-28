@@ -109,10 +109,12 @@ class TestGoCacheFloor:
         self, tmp_path: Path, cache: Path
     ) -> None:
         write_ps(tmp_path)
-        # The script sorts the entries after it lists them and before it removes them.
+        # sort ends only after find has listed each entry, and before the script removes
+        # one.
         sort = tmp_path / "bin/sort"
         sort.write_text(
-            f"#!/bin/sh\ntouch '{cache}/entry0-a'\nexec {shutil.which('sort')} \"$@\"\n"
+            f'#!/bin/sh\n{shutil.which("sort")} "$@" || exit\n'
+            f"touch '{cache}/entry0-a'\n"
         )
         sort.chmod(0o755)
         result = run(tmp_path, 1022, "1", "live")
