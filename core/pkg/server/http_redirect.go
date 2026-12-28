@@ -39,7 +39,7 @@ func redirectToListener(ctx BranchContext) (http.Handler, error) {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, port := ctx.ServerName, listenerPort
 		reqHost, reqPort := splitRequestHost(r)
-		if !reachable(ctx.ServerName) || certCovers(ctx.TLS, reqHost) {
+		if !Reachable(ctx.ServerName) || certCovers(ctx.TLS, reqHost) {
 			host = reqHost
 			if reqPort != "" {
 				port = reqPort
@@ -53,9 +53,9 @@ func redirectToListener(ctx BranchContext) (http.Handler, error) {
 	}), nil
 }
 
-// reachable returns true when host names one machine that remote clients can reach. A
+// Reachable returns true when host names one machine that remote clients can reach. A
 // loopback or unspecified host does not name the machine to a remote client.
-func reachable(host string) bool {
+func Reachable(host string) bool {
 	if host == "" || host == "localhost" {
 		return false
 	}

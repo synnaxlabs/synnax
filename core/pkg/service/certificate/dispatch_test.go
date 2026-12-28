@@ -81,7 +81,7 @@ var _ = Describe("Dispatch", func() {
 			key = newKey()
 			c = e.create(
 				ctx,
-				stored("Before", newCertificate(key, "a", time.Hour)),
+				stored("Replaced", newCertificate(key, "a", time.Hour)),
 				encodeKey(key),
 			)
 		})

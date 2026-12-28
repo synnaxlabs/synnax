@@ -468,10 +468,7 @@ export const use = <
       ctx.set(path.messages, [{ message: message.key, bindings: [] }]);
       for (const field of readable) read(sourceKey, 0, treeFieldOf(field), true, field);
       if (time != null)
-        ctx.set(
-          path.messages[0],
-          withTime(ctx.get(path.messages[0]).value, time.key, false),
-        );
+        ctx.set(path.messages[0], withTime(ctx.get(path.messages[0]).value, time.key));
     });
   };
 

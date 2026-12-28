@@ -23,6 +23,7 @@ run the "Connect device" command. Then select the integration and follow its set
 | Integration                                                                                                                                                                                                          | Next step                                                                                                |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | [OPC UA](/reference/hardware/opc-ua/connect-server), [Modbus](/reference/hardware/modbus/connect-server), [HTTP](/reference/hardware/http/connect-server), [WebSocket](/reference/hardware/websocket/connect-server) | Enter the address or serial port of the server. Select a Driver in **Connect from**.                     |
+| [Allen-Bradley](/reference/hardware/allen-bradley/connect-controller)                                                                                                                                                | Enter the address of the controller and its slot. Select a Driver in **Connect from**.                   |
 | [Serial](/reference/hardware/serial/connect-port), [TCP](/reference/hardware/tcp/connect-server), [UDP](/reference/hardware/udp/connect-socket)                                                                      | Enter the serial port or the address of the device. Select a Driver in **Connect from**.                 |
 | [CAN](/reference/hardware/can/connect-bus)                                                                                                                                                                           | Enter the network interface, such as `can0`, and the bitrate. Select a Driver in **Connect from**.       |
 | [NI](/reference/hardware/ni/configure-device), [LabJack](/reference/hardware/labjack/configure-device), [EtherCAT](/reference/hardware/ethercat/configure-device)                                                    | The Driver finds the hardware. Click **Configure**, then enter a name and an [identifier](#identifiers). |
@@ -97,6 +98,8 @@ Hover over a status dot to see its message.
 | Device present                                 | NI and LabJack devices                                   | The Driver found the device.                                                                                                                  |
 | Device connected                               | TCP, serial, and WebSocket devices                       | The Driver reached the server or the device.                                                                                                  |
 | Server connected                               | Modbus, OPC UA, and HTTP devices                         | The Driver reached the server.                                                                                                                |
+| Controller connected                           | Allen-Bradley controllers                                | The controller answers.                                                                                                                       |
+| Failed to reach controller                     | Allen-Bradley controllers                                | The Driver cannot connect to the controller, or its path is wrong.                                                                            |
 | Camera connected                               | RTSP cameras                                             | The camera answers.                                                                                                                           |
 | Failed to reach camera                         | RTSP cameras                                             | The Core cannot connect to the camera.                                                                                                        |
 | Failed to reach device, Failed to reach server | Modbus, OPC UA, HTTP, TCP, serial, and WebSocket devices | The Driver cannot connect to the server or the device.                                                                                        |
@@ -120,19 +123,19 @@ To fix a warning or an error, see
 
 Right-click a device in the devices toolbar to open its menu.
 
-| Item                                | What it does                                                                                                                              |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Rename                              | Changes the device name.                                                                                                                  |
-| Group selection                     | Puts the selected devices in a new group. Not for an NI module in a chassis or an EtherCAT module.                                        |
-| Configure                           | Names a new NI or LabJack device and sets its identifier. Changes the name, identifier, and settings of an EtherCAT module at any time.   |
-| Change identifier                   | Changes the identifier of a configured NI or LabJack device.                                                                              |
-| Edit connection                     | Changes the address and settings of a Modbus, OPC UA, HTTP, MQTT, Kafka, CAN, serial, TCP, UDP, WebSocket, RTSP, or Sift device.          |
-| Disable, Enable                     | Turns an [EtherCAT module](/reference/hardware/ethercat/configure-device) off or on for tasks.                                            |
-| Create read task, Create write task | Creates a task for the device. NI devices have one item for each NI task type.                                                            |
-| Copy                                | Copies the names of the selected devices.                                                                                                 |
-| Copy link                           | Copies a link to the device. Only for Modbus, HTTP, CAN, serial, TCP, UDP, WebSocket, and RTSP devices, and not in Synnax Desktop.        |
-| Copy as JSON                        | Copies the device properties to the clipboard as JSON. Only for Modbus, OPC UA, HTTP, CAN, serial, TCP, UDP, WebSocket, and RTSP devices. |
-| Delete                              | Removes the device. The Driver adds found hardware back as a new device at its next scan.                                                 |
+| Item                                | What it does                                                                                                                                             |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rename                              | Changes the device name.                                                                                                                                 |
+| Group selection                     | Puts the selected devices in a new group. Not for an NI module in a chassis or an EtherCAT module.                                                       |
+| Configure                           | Names a new NI or LabJack device and sets its identifier. Changes the name, identifier, and settings of an EtherCAT module at any time.                  |
+| Change identifier                   | Changes the identifier of a configured NI or LabJack device.                                                                                             |
+| Edit connection                     | Changes the address and settings of an Allen-Bradley, Modbus, OPC UA, HTTP, MQTT, Kafka, CAN, serial, TCP, UDP, WebSocket, RTSP, or Sift device.         |
+| Disable, Enable                     | Turns an [EtherCAT module](/reference/hardware/ethercat/configure-device) off or on for tasks.                                                           |
+| Create read task, Create write task | Creates a task for the device. NI devices have one item for each NI task type.                                                                           |
+| Copy                                | Copies the names of the selected devices.                                                                                                                |
+| Copy link                           | Copies a link to the device. Only for Allen-Bradley, Modbus, HTTP, CAN, serial, TCP, UDP, WebSocket, and RTSP devices, and not in Synnax Desktop.        |
+| Copy as JSON                        | Copies the device properties to the clipboard as JSON. Only for Allen-Bradley, Modbus, OPC UA, HTTP, CAN, serial, TCP, UDP, WebSocket, and RTSP devices. |
+| Delete                              | Removes the device. The Driver adds found hardware back as a new device at its next scan.                                                                |
 
 Creating a task for a device that is not configured opens **Configure** first.
 

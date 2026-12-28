@@ -12,7 +12,6 @@ package cesium_test
 import (
 	"context"
 	"os"
-	"strconv"
 	"syscall"
 	"time"
 
@@ -43,18 +42,12 @@ var _ = Describe("Repair of a short data segment", func() {
 		tr      = telem.TimeRange{Start: 1, End: 10000}
 		notices chan error
 	)
-	BeforeEach(func() {
-		DeferCleanup(func() { root, dir, notices = nil, nil, nil })
-	})
 	run := func(ctx context.Context, db *cesium.DB) func() {
 		GinkgoHelper()
-		work, stop := context.WithCancel(ctx)
-		done := make(chan error, 1)
-		go func() { done <- db.Run(work) }()
+		stop := StartRun(db.Run)
 		return func() {
 			GinkgoHelper()
 			stop()
-			Eventually(done).Should(Receive(BeNil()))
 			Expect(db.Close(ctx)).To(Succeed())
 		}
 	}
@@ -72,9 +65,9 @@ var _ = Describe("Repair of a short data segment", func() {
 	// segmentOf returns the path of the one segment file of key.
 	segmentOf := func(key cesium.ChannelKey) string {
 		GinkgoHelper()
-		names := segFiles(dir, key)
+		names := segments(dir, key)
 		Expect(names).To(HaveLen(1))
-		return strconv.Itoa(int(key)) + "/" + names[0]
+		return names[0]
 	}
 	shorten := func(size int64) {
 		GinkgoHelper()
@@ -90,6 +83,7 @@ var _ = Describe("Repair of a short data segment", func() {
 		Expect(frame.Get(2).Len()).To(Equal(n))
 	}
 	BeforeEach(func(ctx SpecContext) {
+		DeferCleanup(func() { root, dir, opts = nil, nil, nil })
 		root = xfs.NewMem()
 		notices = make(chan error, 12)
 		opts = []cesium.Option{
@@ -126,7 +120,7 @@ var _ = Describe("Repair of a short data segment", func() {
 		Expect(file.Sync()).To(Succeed())
 		Expect(file.Close()).To(Succeed())
 		shorten(size)
-		id := MustBeOk(log.HeaderDB(unclean))
+		id := MustBeOK(log.HeaderDB(unclean))
 		at := int64(log.FramesStart)
 		for {
 			off := log.NextMagic(unclean, 0, at)
@@ -198,7 +192,7 @@ var _ = Describe("Repair of a short data segment", func() {
 		func(ctx SpecContext, size int64) {
 			fault := &reopenFault{}
 			db, last, timers := openPending(ctx, size, fault)
-			id := MustBeOk(log.HeaderDB(unclean))
+			id := MustBeOK(log.HeaderDB(unclean))
 			start := fault.offset
 			closeDB := run(ctx, db)
 			var timer *time.Timer
@@ -249,7 +243,7 @@ var _ = Describe("Repair of a short data segment", func() {
 	It(
 		"reports the first durable range when takeover refuses the second",
 		func(ctx SpecContext) {
-			id := MustBeOk(log.HeaderDB(unclean))
+			id := MustBeOK(log.HeaderDB(unclean))
 			fault := &reopenFault{offset: -1}
 			fault.beforeWrite = func(b []byte, off int64) error {
 				if off < log.FramesStart {

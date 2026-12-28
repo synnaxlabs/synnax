@@ -643,9 +643,9 @@ lost, or the sender stops, the read task shows a warning and skips the message.
 A device can send a J1939 message or a fast packet that is shorter than the length in
 the ICD. For example, active faults (DM1) has 8 bytes with one fault, and 10 bytes with
 two. When a message ends before a field, the field takes its [default](#binary-default).
-With no default, the read task shows a warning and skips each channel that shares an
-index with the field. So give a default to each field that a short message does not
-hold.
+With no default, the read task shows a warning and stores no sample of the message.
+Fields that different multiplexor values select drop separately. So give a default to
+each field that a short message does not hold.
 
 ### Binary field properties
 

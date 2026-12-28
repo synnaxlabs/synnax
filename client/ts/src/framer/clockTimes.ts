@@ -115,9 +115,7 @@ export class ClockTimes {
 
   /**
    * @returns the stamps at the alignments of series, or null when the time series in
-   * its scope do not hold every one. They can come from several time series: a read
-   * that asks for an index gives its samples in the steps of the index, not in those of
-   * the channels on it.
+   * its scope do not hold every one. They can come from several time series.
    * @throws {ValidationError} if two time series hold different stamps for a sample.
    */
   at(series: Series): Series | null {

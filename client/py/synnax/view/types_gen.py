@@ -52,12 +52,25 @@ RANGE_LAYOUT_TIMELINE: Literal["timeline"] = "timeline"
 
 RangeLayout = Literal["tree", "list", "timeline"]
 
-CHANNEL_LAYOUT_TREE: Literal["tree"] = "tree"
+CHANNEL_GROUPING_FOLDER: Literal["folder"] = "folder"
 
-CHANNEL_LAYOUT_LIST: Literal["list"] = "list"
+CHANNEL_GROUPING_DEVICE: Literal["device"] = "device"
+
+CHANNEL_GROUPING_TASK: Literal["task"] = "task"
+
+CHANNEL_GROUPING_NONE: Literal["none"] = "none"
 
 
-ChannelLayout = Literal["tree", "list"]
+ChannelGrouping = Literal["folder", "device", "task", "none"]
+
+STATUS_SORT_NEWEST: Literal["newest"] = "newest"
+
+STATUS_SORT_OLDEST: Literal["oldest"] = "oldest"
+
+STATUS_SORT_NAME: Literal["name"] = "name"
+
+
+StatusSort = Literal["newest", "oldest", "name"]
 
 Key: TypeAlias = UUID
 
@@ -159,6 +172,7 @@ class StatusView(Base):
 
     type: Literal["status"] = "status"
     where: status.Where | None = None
+    sort: StatusSort = "newest"
 
 
 class ChannelView(Base):
@@ -166,7 +180,7 @@ class ChannelView(Base):
 
     type: Literal["channel"] = "channel"
     where: channel.Where | None = None
-    layout: ChannelLayout = "tree"
+    grouping: ChannelGrouping = "folder"
 
 
 # Is a saved, named filter over a list of resources. The type selects the resource

@@ -31,6 +31,9 @@ AT = "2026-11-22T10:00:00Z"
 # "sim", and ps lists the simulator containers in the file "sims".
 FAKE_DOCKER = """#!/usr/bin/env bash
 echo "docker $* | license=${SYNNAX_LICENSE_KEY:-}" >> "$FAKE_DIR/calls"
+if [[ $* == *"--env SYNNAX_PASSWORD "* ]]; then
+    echo "${SYNNAX_PASSWORD:-}" >> "$FAKE_DIR/passwords"
+fi
 case "$1 $2" in
     "exec synnax-"*) [[ -f "$FAKE_DIR/ready" ]] || exit 7 ;;
     "pull "*) [[ ! -f "$FAKE_DIR/pull_fails" ]] || exit 1 ;;
@@ -39,7 +42,7 @@ case "$1 $2" in
         if [[ $* == *preview-sim* ]]; then
             cat "$FAKE_DIR/sim" 2> /dev/null || exit 1
         else
-            cat "$FAKE_DIR/caddy_mounts" 2> /dev/null || exit 1
+            cat "$FAKE_DIR/caddy_container" 2> /dev/null || exit 1
         fi
         ;;
     "run --rm")
@@ -191,6 +194,13 @@ class Host:
         path = self.mark(pr)
         return path.exists() and path.read_text().split()[1] == "human"
 
+    def password(self, pr: int) -> Path:
+        return self.sites / f"pr-{pr}.password"
+
+    def passwords(self) -> list[str]:
+        """Returns the password that each container with one got."""
+        return (self.path / "passwords").read_text().splitlines()
+
     def site(self, pr: int) -> Path:
         return self.sites / f"pr-{pr}.caddy"
 
@@ -218,7 +228,7 @@ class TestUp:
         assert "--env SYNNAX_LICENSE_KEY" in run
         assert "--memory 1g --memory-swap 1g --cpus 0.25" in run
         assert "--env GOMEMLIMIT=800MiB" in run
-        assert "--env SYNNAX_PASSWORD=synnax-test-password" in run
+        assert "--env SYNNAX_PASSWORD " in run
         assert run.endswith(
             "registry/synnax-preview:pr-12 --listen 0.0.0.0:9090 --insecure --mem "
             "--no-driver"
@@ -227,7 +237,7 @@ class TestUp:
         assert docker[-3:] == [
             "docker exec caddy caddy reload --config /etc/caddy/Caddyfile",
             "docker run --rm --network preview --memory 1g --cpus 0.25 "
-            "--env SYNNAX_PASSWORD=synnax-test-password "
+            "--env SYNNAX_PASSWORD "
             "registry/sample:pr-12 http://synnax-pr-12:9090",
             "docker update --cpu-shares 2 synnax-pr-12",
         ]
@@ -246,11 +256,39 @@ class TestUp:
             "?rd={scheme}://{host}{uri}\n"
             "        }\n"
             "    }\n"
+            "    handle /preview-login {\n"
+            "        header Cache-Control no-store\n"
+            '        respond "Username: synnax\n'
+            f"Password: {{file.{host.password(12)}}}\n"
+            "\n"
+            'The test users have the same password."\n'
+            "    }\n"
             "    reverse_proxy synnax-pr-12:9090 {\n"
             "        stream_close_delay 1h\n"
             "    }\n"
             "}\n"
         )
+
+    def test_should_make_a_new_password_for_each_deploy(self, host: Host) -> None:
+        host.ready()
+        assert host.run("up", "12", "image", "sample").returncode == 0
+        first = host.password(12).read_text()
+        assert re.fullmatch(r"[0-9a-f]{32}", first)
+        assert host.password(12).stat().st_mode & 0o777 == 0o600
+        assert host.run("up", "12", "image", "sample").returncode == 0
+        second = host.password(12).read_text()
+        assert second != first
+        # The Core and the sample of each deploy.
+        assert host.passwords() == [first, first, second, second]
+
+    def test_should_never_print_the_password(self, host: Host) -> None:
+        for ready in (False, True):
+            if ready:
+                host.ready()
+            result = host.run("up", "12", "image", "sample")
+            password = host.password(12).read_text()
+            assert password not in result.stdout + result.stderr
+            assert not [c for c in host.calls() if password in c]
 
     def test_should_pass_the_license_to_the_core(self, host: Host) -> None:
         host.ready()
@@ -481,12 +519,13 @@ class TestDevices:
 
     def test_should_seed_the_core_after_the_sample(self, host: Host) -> None:
         assert self.up(host).returncode == 0
+        assert host.passwords() == [host.password(12).read_text()] * 3
         assert host.docker()[-3:-1] == [
             "docker run --rm --network preview --memory 1g --cpus 0.25 "
-            "--env SYNNAX_PASSWORD=synnax-test-password sample "
+            "--env SYNNAX_PASSWORD sample "
             "http://synnax-pr-12:9090",
             "docker run --rm --init --network preview --memory 512m --cpus 0.25 "
-            "--env SYNNAX_PASSWORD=synnax-test-password devices devices/seed.py "
+            "--env SYNNAX_PASSWORD devices devices/seed.py "
             f"http://synnax-pr-12:9090 {SIM}",
         ]
 
@@ -523,7 +562,8 @@ class TestWorkflowSwitch:
         return job
 
     def step(self, job: dict[str, Any], match: str) -> dict[str, Any]:
-        return next(s for s in job["steps"] if match in yaml.safe_dump(s))
+        steps: list[dict[str, Any]] = job["steps"]
+        return next(s for s in steps if match in yaml.safe_dump(s))
 
     def test_should_read_the_switch_from_the_variable_or_the_label(
         self, build: dict[str, Any], deploy: dict[str, Any]
@@ -772,6 +812,14 @@ class TestSeed:
             "sy.ni.DigitalReadTask",
         ]
 
+    def test_should_link_the_password_and_not_show_it(self) -> None:
+        steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["deploy"]["steps"]
+        step = next(s for s in steps if s.get("name") == "Comment the preview URL")
+        message = step["env"]["MESSAGE"]
+        assert "${{ env.URL }}/preview-login" in message
+        assert "synnax-test-password" not in message
+        assert "seldon" not in message
+
     def test_should_tell_reviewers_to_start_the_tasks(self) -> None:
         jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"].values()
         step = next(s for j in jobs for s in j["steps"] if s.get("id") == "hardware")
@@ -923,8 +971,13 @@ class TestMark:
 
 
 LEGO = (
-    "goacme/lego:v5.7.0"
-    "@sha256:9fe6151508c0e1ddc51a6d3e474353520f4b008782bf0c6d31676da72e6d4766"
+    "goacme/lego:v5.10.3"
+    "@sha256:0fa29493509862be957ae838f71b1694dc62f57bd39deedad339b9d62d43bbf3"
+)
+
+CADDY = (
+    "caddy:2.11.9"
+    "@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7"
 )
 
 
@@ -998,6 +1051,16 @@ class TestUpgrade:
             assert "forward_auth login:4180" in host.site(pr).read_text()
             assert f"reverse_proxy synnax-pr-{pr}:9090" in host.site(pr).read_text()
 
+    def test_should_show_a_password_only_for_previews_that_have_one(
+        self, host: Host
+    ) -> None:
+        host.containers((12, 100), (13, 200))
+        host.password(12).write_text("password")
+        assert host.run("upgrade").returncode == 0
+        assert "handle /preview-login" in host.site(12).read_text()
+        assert "/preview-login" not in host.site(13).read_text()
+        assert host.password(12).read_text() == "password"
+
     def test_should_keep_caddy_when_a_login_secret_fails(self, host: Host) -> None:
         (host.path / "aws_fails").touch()
         assert host.run("upgrade").returncode != 0
@@ -1020,7 +1083,9 @@ class TestUpgrade:
         assert self.caddy_runs(host) == []
 
     def test_should_reload_a_running_caddy(self, host: Host) -> None:
-        (host.path / "caddy_mounts").write_text(f"/etc/caddy {host.logs} /data\n")
+        (host.path / "caddy_container").write_text(
+            f"{CADDY} /etc/caddy {host.logs} /data\n"
+        )
         assert host.run("upgrade").returncode == 0
         assert FORCED_RELOAD in host.docker()
 
@@ -1034,19 +1099,33 @@ class TestUpgrade:
         assert "80:80" not in runs[0]
 
     def test_should_recreate_caddy_without_the_mount(self, host: Host) -> None:
-        (host.path / "caddy_mounts").write_text("/etc/caddy /data\n")
+        (host.path / "caddy_container").write_text(f"{CADDY} /etc/caddy /data\n")
         assert host.run("upgrade").returncode == 0
         assert "docker rm --force caddy" in host.docker()
         assert len(self.caddy_runs(host)) == 1
 
+    def test_should_recreate_caddy_from_another_image(self, host: Host) -> None:
+        (host.path / "caddy_container").write_text(
+            f"caddy:2.10 /etc/caddy {host.logs} /data\n"
+        )
+        assert host.run("upgrade").returncode == 0
+        docker = host.docker()
+        runs = self.caddy_runs(host)
+        assert len(runs) == 1
+        assert runs[0].endswith(CADDY)
+        pull = docker.index(f"docker pull --quiet {CADDY}")
+        assert pull < docker.index("docker rm --force caddy") < docker.index(runs[0])
+
     def test_should_keep_caddy_with_the_mount(self, host: Host) -> None:
-        (host.path / "caddy_mounts").write_text(f"/etc/caddy {host.logs} /data\n")
+        (host.path / "caddy_container").write_text(
+            f"{CADDY} /etc/caddy {host.logs} /data\n"
+        )
         assert host.run("upgrade").returncode == 0
         assert self.caddy_runs(host) == []
         assert "docker rm --force caddy" not in host.docker()
 
     def test_should_apply_the_cpu_limit_to_running_previews(self, host: Host) -> None:
-        (host.path / "caddy_mounts").write_text(f"{host.logs}\n")
+        (host.path / "caddy_container").write_text(f"{CADDY} {host.logs}\n")
         host.containers((12, 100), (13, 200))
         assert host.run("upgrade").returncode == 0
         updates = [c for c in host.docker() if c.startswith("docker update")]
@@ -1085,6 +1164,7 @@ class TestDown:
     def test_should_remove_the_core_route_and_mark(self, host: Host) -> None:
         host.site(12).write_text("route")
         host.mark(12).write_text("100 human\n")
+        host.password(12).write_text("password")
         result = host.run("down", "12")
         assert result.returncode == 0, result.stderr
         assert host.docker() == [
@@ -1096,6 +1176,7 @@ class TestDown:
         ]
         assert not host.site(12).exists()
         assert not host.mark(12).exists()
+        assert not host.password(12).exists()
 
     def test_should_keep_a_preview_deployed_after_the_close(self, host: Host) -> None:
         host.ready()
@@ -1333,7 +1414,8 @@ class TestConsole:
         assert consoles(console_host) == []
         assert not [c for c in console_host.docker() if c.startswith("docker cp")]
         site = console_host.site(12).read_text()
-        assert "handle" not in site.replace("handle_response", "")
+        assert "    handle {" not in site
+        assert "handle @core" not in site
         assert (
             "    reverse_proxy synnax-pr-12:9090 {\n"
             "        stream_close_delay 1h\n"
@@ -1372,7 +1454,7 @@ class TestConsole:
     def test_should_keep_the_console_of_a_running_preview_on_upgrade(
         self, host: Host
     ) -> None:
-        (host.path / "caddy_mounts").write_text(f"{host.logs}\n")
+        (host.path / "caddy_container").write_text(f"{CADDY} {host.logs}\n")
         host.containers((12, 100))
         serves(host, 12, "pr-12-old")
         assert host.run("upgrade").returncode == 0

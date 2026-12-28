@@ -59,8 +59,8 @@ const ZERO_VARIANTS: {
   [K in view.Type]: Omit<Extract<view.View, { type: K }>, keyof view.Base>;
 } = {
   range: { type: "range", sort: "newest", layout: "tree" },
-  status: { type: "status" },
-  channel: { type: "channel", layout: "tree" },
+  status: { type: "status", sort: "newest" },
+  channel: { type: "channel", grouping: "folder" },
 };
 
 /**

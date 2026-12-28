@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/update"
 	"github.com/synnaxlabs/synnax/pkg/release"
 	releasetest "github.com/synnaxlabs/synnax/pkg/release/testutil"
+	storagetest "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -134,6 +135,7 @@ var _ = Describe("Update with a Core service", func() {
 				"stop synnax",
 				"start synnax",
 				"stop synnax",
+				"stop synnax",
 				"start synnax",
 			}))
 			Expect(coreAt(binary)).To(ContainSubstring("0.60.0"))
@@ -228,6 +230,7 @@ var _ = Describe("Update with a Core service", func() {
 				Expect(systemctl.Calls()).To(Equal([]string{
 					"stop synnax",
 					"start synnax",
+					"stop synnax",
 					"stop synnax",
 					"start synnax",
 				}))
@@ -425,6 +428,8 @@ var _ = Describe("Update with a Core service", func() {
 	)
 
 	Describe("Undo", func() {
+		// startsAgain ends the output of an undo that put the old Core back.
+		const startsAgain = "Starting the Core service.\nWent back to Core 0.60.0.\n"
 		BeforeEach(func() {
 			writeCore(binary+".old", "0.60.0")
 			writeCore(binary, "0.61.0")
@@ -436,22 +441,45 @@ var _ = Describe("Update with a Core service", func() {
 		})
 
 		It("Should put back the binary that the update replaced", func() {
-			createBackup(data, "0000000001-0.60.0")
+			storagetest.WriteBackup(data, "0000000001-0.60.0")
 			Expect(run(
 				"undo",
 				"--log-file-path", filepath.Join(data, "logs", "synnax.log"),
 			)).To(Succeed())
 			Expect(out.String()).To(HaveSuffix(
-				"Put back Core 0.60.0 at " + binary + ". Start the Core.\n",
+				"Put back Core 0.60.0 at " + binary + ".\n" + startsAgain,
 			))
+			Expect(systemctl.Calls()).To(Equal([]string{
+				"stop synnax",
+				"stop synnax",
+				"start synnax",
+			}))
 			Expect(coreAt(binary)).To(ContainSubstring("0.60.0"))
 			Expect(coreAt(binary + ".old")).To(ContainSubstring("0.61.0"))
+		})
+
+		It("Should undo on other data when the user cannot read the config", func() {
+			if os.Geteuid() == 0 {
+				Skip("root can read each file")
+			}
+			dir := filepath.Dir(data)
+			config := filepath.Join(dir, "config.yaml")
+			Expect(os.WriteFile(config, nil, 0)).To(Succeed())
+			systemctl.Install(dir, binary, "start", "--config="+config)
+			storagetest.WriteBackup(data, "0000000001-0.60.0")
+			Expect(run(
+				"undo",
+				"--data", data,
+				"--log-file-path", filepath.Join(data, "logs", "synnax.log"),
+			)).To(Succeed())
+			Expect(out.String()).To(HaveSuffix("Run Core 0.60.0 on the data.\n"))
+			Expect(coreAt(binary)).To(ContainSubstring("0.61.0"))
 		})
 
 		It(
 			"Should put back the binary when the output fails after the restore",
 			func() {
-				createBackup(data, "0000000001-0.60.0")
+				storagetest.WriteBackup(data, "0000000001-0.60.0")
 				Expect(runFailingOutput(
 					0,
 					"undo",
@@ -469,7 +497,7 @@ var _ = Describe("Update with a Core service", func() {
 					Skip("only root runs an undo as the owner of the data directory")
 				}
 				const nobody = 65534
-				createBackup(data, "0000000001-0.60.0", "kv/CURRENT")
+				storagetest.WriteBackup(data, "0000000001-0.60.0", "kv/CURRENT")
 				// The service directory keeps the binaries of root and the data of
 				// nobody.
 				Expect(os.Chmod(filepath.Dir(data), 0o755)).To(Succeed())
@@ -495,7 +523,7 @@ var _ = Describe("Update with a Core service", func() {
 					"--log-file-path", filepath.Join(data, "logs", "synnax.log"),
 				)).To(Succeed())
 				Expect(out.String()).To(HaveSuffix(
-					"Put back Core 0.60.0 at " + binary + ". Start the Core.\n",
+					"Put back Core 0.60.0 at " + binary + ".\n" + startsAgain,
 				))
 				Expect(filepath.Join(data, "kv", "CURRENT")).To(BeAnExistingFile())
 				Expect(
@@ -512,20 +540,20 @@ var _ = Describe("Update with a Core service", func() {
 		)
 
 		It("Should put back an older binary for a backup with no version", func() {
-			createBackup(data, "0000000001-unknown")
+			storagetest.WriteBackup(data, "0000000001-unknown")
 			Expect(run(
 				"undo",
 				"--log-file-path", filepath.Join(data, "logs", "synnax.log"),
 			)).To(Succeed())
 			Expect(out.String()).To(HaveSuffix(
-				"Put back Core 0.60.0 at " + binary + ". Start the Core.\n",
+				"Put back Core 0.60.0 at " + binary + ".\n" + startsAgain,
 			))
 			Expect(coreAt(binary)).To(ContainSubstring("0.60.0"))
 		})
 
 		Describe("After the Core undid the update", func() {
 			It("Should put back the binary", func() {
-				createBackup(data, "0000000001-0.60.0")
+				storagetest.WriteBackup(data, "0000000001-0.60.0")
 				Expect(os.WriteFile(
 					filepath.Join(data, "VERSION"),
 					[]byte("0.60.0"),
@@ -536,14 +564,15 @@ var _ = Describe("Update with a Core service", func() {
 					"--log-file-path", filepath.Join(data, "logs", "synnax.log"),
 				)).To(Succeed())
 				Expect(out.String()).To(Equal(
-					"The Core already undid the update.\n" +
-						"Put back Core 0.60.0 at " + binary + ". Start the Core.\n",
+					"Stopping the Core service.\n" +
+						"The Core already undid the update.\n" +
+						"Put back Core 0.60.0 at " + binary + ".\n" + startsAgain,
 				))
 				Expect(coreAt(binary)).To(ContainSubstring("0.60.0"))
 			})
 
 			It("Should keep a replaced binary of another version", func() {
-				createBackup(data, "0000000001-0.60.0")
+				storagetest.WriteBackup(data, "0000000001-0.60.0")
 				Expect(os.WriteFile(
 					filepath.Join(data, "VERSION"),
 					[]byte("0.60.0"),
@@ -559,7 +588,7 @@ var _ = Describe("Update with a Core service", func() {
 
 			Describe("With a backup that has no version", func() {
 				BeforeEach(func() {
-					createBackup(data, "0000000001-unknown")
+					storagetest.WriteBackup(data, "0000000001-unknown")
 					Expect(os.Remove(filepath.Join(data, "VERSION"))).To(Succeed())
 				})
 
@@ -569,7 +598,7 @@ var _ = Describe("Update with a Core service", func() {
 						"--log-file-path", filepath.Join(data, "logs", "synnax.log"),
 					)).To(Succeed())
 					Expect(out.String()).To(HaveSuffix(
-						"Put back Core 0.60.0 at " + binary + ". Start the Core.\n",
+						"Put back Core 0.60.0 at " + binary + ".\n" + startsAgain,
 					))
 					Expect(coreAt(binary)).To(ContainSubstring("0.60.0"))
 				})
@@ -589,7 +618,7 @@ var _ = Describe("Update with a Core service", func() {
 		})
 
 		It("Should keep a replaced binary of another version", func() {
-			createBackup(data, "0000000001-0.59.0")
+			storagetest.WriteBackup(data, "0000000001-0.59.0")
 			Expect(run(
 				"undo",
 				"--data", data,
@@ -601,7 +630,7 @@ var _ = Describe("Update with a Core service", func() {
 		})
 
 		It("Should not restore the backup when the service lookup fails", func() {
-			createBackup(data, "0000000001-0.60.0")
+			storagetest.WriteBackup(data, "0000000001-0.60.0")
 			systemctl.Install(
 				filepath.Dir(binary),
 				binary,
@@ -619,7 +648,7 @@ var _ = Describe("Update with a Core service", func() {
 		})
 
 		It("Should name the Core to run when the put back fails", func() {
-			createBackup(data, "0000000001-0.60.0")
+			storagetest.WriteBackup(data, "0000000001-0.60.0")
 			Expect(os.WriteFile(binary+".old", []byte("not a binary"), 0o755)).
 				To(Succeed())
 			Expect(run(
@@ -634,7 +663,7 @@ var _ = Describe("Update with a Core service", func() {
 
 		It("Should keep the service binary when it undoes other data", func() {
 			other := GinkgoT().TempDir()
-			createBackup(other, "0000000001-0.60.0")
+			storagetest.WriteBackup(other, "0000000001-0.60.0")
 			Expect(run(
 				"undo",
 				"--data", other,

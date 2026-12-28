@@ -94,8 +94,7 @@ var _ = Describe("Access", func() {
 		) {
 			c := calculate(ctx, virtual(ctx, "denied_calc"))
 			id := calculation.ResourceID(c.Key)
-			denied, ok := svc.Denied(c, except(id))
-			Expect(ok).To(BeTrue())
+			denied := MustBeOK(svc.Denied(c, except(id)))
 			Expect(denied).To(Equal(id))
 		})
 
@@ -105,8 +104,7 @@ var _ = Describe("Access", func() {
 			input := virtual(ctx, "denied_input")
 			c := calculate(ctx, input)
 			id := channel.ResourceID(input.Key())
-			denied, ok := svc.Denied(c, except(id))
-			Expect(ok).To(BeTrue())
+			denied := MustBeOK(svc.Denied(c, except(id)))
 			Expect(denied).To(Equal(id))
 		})
 
@@ -187,8 +185,8 @@ var _ = Describe("Access", func() {
 			Expect(batches).To(HaveLen(2))
 			lookup := svc.BatchChecks(commit)
 			reader := except(channel.ResourceID(secret.Key()))
-			first := MustBeOk(lookup(c.Key, batches[0].ID))
-			last := MustBeOk(lookup(c.Key, batches[1].ID))
+			first := MustBeOK(lookup(c.Key, batches[0].ID))
+			last := MustBeOK(lookup(c.Key, batches[1].ID))
 			Expect(first(reader)).To(BeFalse())
 			Expect(last(reader)).To(BeTrue())
 		})
@@ -217,7 +215,7 @@ var _ = Describe("Access", func() {
 						Expression: "return net_open * 3",
 					}),
 				}))
-				check := MustBeOk(svc.BatchChecks(commit)(c.Key, batches[0].ID))
+				check := MustBeOK(svc.BatchChecks(commit)(c.Key, batches[0].ID))
 				Expect(check(except(channel.ResourceID(secret.Key())))).To(BeTrue())
 			})
 
@@ -426,11 +424,10 @@ var _ = Describe("Access", func() {
 			lookup := svc.ChannelBatchChecks(commit)
 			var announce, rename func(func(resource.ID) bool) bool
 			for _, b := range channels.Actions().Of(commit) {
-				check := MustBeOk(lookup(b.Key, b.ID))
-				switch b.Key {
-				case output.Key():
+				check := MustBeOK(lookup(b.Key, b.ID))
+				if b.Key == output.Key() {
 					announce = check
-				case renamed.Key():
+				} else if b.Key == renamed.Key() {
 					rename = check
 				}
 			}
@@ -450,7 +447,7 @@ var _ = Describe("Access", func() {
 			})
 			batches := channels.Actions().Of(commit)
 			Expect(batches).To(HaveLen(1))
-			check := MustBeOk(svc.ChannelBatchChecks(commit)(ch.Key(), batches[0].ID))
+			check := MustBeOK(svc.ChannelBatchChecks(commit)(ch.Key(), batches[0].ID))
 			Expect(check).To(BeNil())
 		})
 	})
@@ -464,7 +461,7 @@ var _ = Describe("Access", func() {
 			commit := commitOf(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Delete(ctx, c.Key)
 			})
-			check := MustBeOk(svc.DeleteChecks(commit)(c.Key))
+			check := MustBeOK(svc.DeleteChecks(commit)(c.Key))
 			Expect(check(except())).To(BeTrue())
 			Expect(check(except(channel.ResourceID(input.Key())))).To(BeFalse())
 			Expect(check(except(calculation.ResourceID(c.Key)))).To(BeFalse())

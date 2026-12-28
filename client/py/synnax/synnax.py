@@ -39,6 +39,7 @@ from synnax import (
     ethercat as ethercat_,
     exceptions,
     framer,
+    git as git_,
     group,
     http as http_,
     icd,
@@ -50,6 +51,7 @@ from synnax import (
     license as license_,
     lineplot,
     log,
+    logix as logix_,
     modbus as modbus_,
     mqtt as mqtt_,
     ni as ni_,
@@ -60,6 +62,7 @@ from synnax import (
     ranger,
     resource,
     rtsp as rtsp_,
+    scale,
     schematic,
     secret,
     serial as serial_,
@@ -470,6 +473,11 @@ class Synnax(framer.Client):
         return ethercat_.Client(client=self._transport.unary)
 
     @_Lazy
+    def git(self) -> git_.Client:
+        """The clients of the Git resources in the Core."""
+        return git_.Client(client=self._transport.unary)
+
+    @_Lazy
     def http(self) -> http_.Client:
         """The clients of the HTTP resources in the Core."""
         return http_.Client(client=self._transport.unary)
@@ -539,6 +547,10 @@ class Synnax(framer.Client):
         return enumeration.Client(self._transport.unary)
 
     @_Lazy
+    def scales(self) -> scale.Client:
+        return scale.Client(self._transport.unary)
+
+    @_Lazy
     def calculations(self) -> calculation.Client:
         return calculation.Client(self._transport.unary)
 
@@ -559,6 +571,11 @@ class Synnax(framer.Client):
         return labjack_.Client(client=self._transport.unary)
 
     @_Lazy
+    def logix(self) -> logix_.Client:
+        """The clients of the Allen-Bradley Logix resources in the Core."""
+        return logix_.Client(client=self._transport.unary)
+
+    @_Lazy
     def modbus(self) -> modbus_.Client:
         """The clients of the Modbus resources in the Core."""
         return modbus_.Client(client=self._transport.unary)
@@ -576,7 +593,7 @@ class Synnax(framer.Client):
     @_Lazy
     def serial(self) -> serial_.Client:
         """The clients of the serial resources in the Core."""
-        return serial_.Client(client=self._transport.unary)
+        return serial_.Client(client=self._transport.unary, tasks=self.tasks)
 
     @_Lazy
     def sift(self) -> sift_.Client:

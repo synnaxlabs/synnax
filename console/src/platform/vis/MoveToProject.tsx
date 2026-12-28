@@ -73,8 +73,8 @@ const Projects = ({ current, onMove }: MoveToProjectProps): ReactElement => {
 };
 
 /**
- * Moves the records to another project, out of any group. The project that holds them
- * shows checked. Absent while the Core has one project.
+ * A submenu that picks another project for the records and passes it to `onMove`. The
+ * project that holds them shows checked. Absent while the Core has one project.
  */
 export const MoveToProject = (props: MoveToProjectProps): ReactElement | null => {
   // Two projects are enough to tell that there is somewhere to move to.

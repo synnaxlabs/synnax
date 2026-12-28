@@ -9,7 +9,6 @@
 
 export * from "@/vis/value/LocationField";
 export * from "@/vis/value/Preview";
-export * from "@/vis/value/redline";
 export * from "@/vis/value/RedlineForm";
 export * from "@/vis/value/telem";
 export * from "@/vis/value/TelemForm";

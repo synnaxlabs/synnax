@@ -18,7 +18,6 @@ from synnax.sift.types import (
     upload,
 )
 from synnax.sift.types_gen import (
-    ChannelPosition,
     Fill,
     Position,
     Properties,
@@ -33,7 +32,6 @@ __all__ = [
     "MAKE",
     "SCAN_TYPE",
     "UPLOAD_COMMAND_TYPE",
-    "ChannelPosition",
     "Client",
     "Fill",
     "Position",

@@ -21,6 +21,7 @@
 #include "client/cpp/enumeration/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/scale/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.gen.h"
 #include "x/cpp/json/json.h"
@@ -206,7 +207,8 @@ inline ICD ICD::parse(x::json::Parser parser) {
             "messages",
             std::vector<Message>{}
         ),
-        .framing = parser.has("framing")
+        .framing = parser.has("framing") &&
+                           !parser.field<x::json::json>("framing").is_null()
                      ? std::optional<Framing>(parse_framing(parser.child("framing")))
                      : std::nullopt,
         .uses = parser.field<std::optional<std::vector<::synnax::resource::ID>>>(
@@ -255,6 +257,7 @@ inline ReadBinding ReadBinding::parse(x::json::Parser parser) {
             ::synnax::channel::Key(0)
         ),
         .data_type = parser.field<std::optional<::x::telem::DataType>>("data_type"),
+        .scale = parser.field<std::optional<::synnax::scale::Key>>("scale"),
     };
 }
 
@@ -263,6 +266,7 @@ inline x::json::json ReadBinding::to_json() const {
     j["field"] = this->field.to_json();
     j["channel"] = this->channel;
     if (this->data_type.has_value()) j["data_type"] = *this->data_type;
+    if (this->scale.has_value()) j["scale"] = this->scale->to_json();
     return j;
 }
 
@@ -783,7 +787,8 @@ inline TimestampJSONField TimestampJSONField::parse(x::json::Parser parser) {
     TimestampJSONField result;
     static_cast<JSONBaseField &>(result) = JSONBaseField::parse(parser);
     result.time_format = parser.field<std::string>("time_format");
-    result.default_ = parser.has("default")
+    result.default_ = parser.has("default") &&
+                              !parser.field<x::json::json>("default").is_null()
                         ? std::optional<TimestampDefault>(
                               parse_timestamp_default(parser.child("default"))
                           )
@@ -823,7 +828,8 @@ inline x::json::json JSONJSONField::to_json() const {
 inline UUIDJSONField UUIDJSONField::parse(x::json::Parser parser) {
     UUIDJSONField result;
     static_cast<JSONBaseField &>(result) = JSONBaseField::parse(parser);
-    result.default_ = parser.has("default")
+    result.default_ = parser.has("default") &&
+                              !parser.field<x::json::json>("default").is_null()
                         ? std::optional<UUIDDefault>(
                               parse_uuid_default(parser.child("default"))
                           )
@@ -962,7 +968,8 @@ inline x::json::json PresentJSONMatch::to_json() const {
 inline BinaryPayload BinaryPayload::parse(x::json::Parser parser) {
     BinaryPayload result;
     result.length = parser.field<std::optional<std::uint16_t>>("length");
-    result.identifier = parser.has("identifier")
+    result.identifier = parser.has("identifier") &&
+                                !parser.field<x::json::json>("identifier").is_null()
                           ? std::optional<Identifier>(
                                 parse_identifier(parser.child("identifier"))
                             )
@@ -1028,7 +1035,8 @@ inline x::json::json TextPayload::to_json() const {
 
 inline JSONPayload JSONPayload::parse(x::json::Parser parser) {
     JSONPayload result;
-    result.match = parser.has("match")
+    result.match = parser.has("match") &&
+                           !parser.field<x::json::json>("match").is_null()
                      ? std::optional<JSONMatch>(parse_json_match(parser.child("match")))
                      : std::nullopt;
     result.fields = [&] {

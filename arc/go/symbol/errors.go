@@ -238,10 +238,8 @@ func (s *Symbol) IsAmbientModule(name string) bool {
 		if cur.Kind != KindAmbient {
 			continue
 		}
-		if child := cur.FindChild(
-			name,
-		); child != nil && child.Kind == KindModule &&
-			!child.Internal {
+		child := cur.FindChild(name)
+		if child != nil && child.Kind == KindModule && !child.Internal {
 			return true
 		}
 	}

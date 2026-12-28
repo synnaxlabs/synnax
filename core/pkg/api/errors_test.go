@@ -25,9 +25,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/fault"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/grpc"
@@ -95,8 +97,14 @@ var _ = Describe("NewErrorCodec", func() {
 		Entry("invalid license", license.ErrInvalid, "sy.license.invalid"),
 		Entry("license edition", license.ErrEdition, "sy.license.edition"),
 		Entry("license fingerprint", license.ErrFingerprint, "sy.license.fingerprint"),
+		Entry("disk full", storage.ErrDiskFull, "sy.storage.full"),
 		Entry("too many channels", license.ErrTooMany, "sy.license.too_many"),
 	)
+	It("Should encode a disk with no space left as a full disk", func() {
+		pld := codec.Encode(errors.Wrap(ErrDiskFull, "writing the log"), false)
+		Expect(pld.Type).To(Equal("sy.storage.full"))
+		Expect(codec.Decode(pld)).To(MatchError(storage.ErrDiskFull))
+	})
 	DescribeTable(
 		"Should keep the wire type of a link refusal",
 		func(pld errors.Payload) {

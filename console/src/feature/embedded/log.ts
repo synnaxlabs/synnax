@@ -10,6 +10,8 @@
 import { TimeStamp } from "@synnaxlabs/x";
 import * as z from "zod";
 
+import type { CoreLog } from "@/platform/core-log";
+
 const entryZ = z.looseObject({
   level: z.string(),
   /** Seconds since the Unix epoch. */
@@ -31,16 +33,6 @@ const ANSI_PATTERN = /\u001b\[[0-9;]*m/g;
 const PLAIN_VALUE = /^[\w./:@+-]+$/;
 const JSON_LITERAL = /^(-?\d+(\.\d+)?([eE][+-]?\d+)?|true|false|null)$/;
 
-/** One line of the Core log. A line that is not a structured entry keeps only text. */
-export interface Entry {
-  /** The level as the Core wrote it, such as "info" or "error". */
-  level: string | null;
-  time: TimeStamp | null;
-  logger: string;
-  /** The message, then the other fields of the entry as key=value pairs. */
-  text: string;
-}
-
 // A string goes bare only when a reader cannot take it for another type.
 const formatValue = (value: unknown): string => {
   if (typeof value !== "string") return JSON.stringify(value);
@@ -50,7 +42,7 @@ const formatValue = (value: unknown): string => {
     : JSON.stringify(text);
 };
 
-const parseLine = (line: string): Entry => {
+const parseLine = (line: string): CoreLog.Entry => {
   let parsed: z.infer<typeof entryZ>;
   try {
     parsed = entryZ.parse(JSON.parse(line));
@@ -67,18 +59,8 @@ const parseLine = (line: string): Entry => {
 };
 
 /** Splits the structured log of the embedded Core into entries a person can read. */
-export const parse = (log: string): Entry[] =>
+export const parse = (log: string): CoreLog.Entry[] =>
   log
     .split("\n")
     .filter((line) => line.trim().length > 0)
     .map(parseLine);
-
-/** @returns the entries as plain text, with full UTC times for a reader elsewhere. */
-export const toText = (entries: Entry[]): string =>
-  entries
-    .map(({ level, time, logger, text }) =>
-      [time?.toString("ISO", "UTC"), level?.toUpperCase(), logger, text]
-        .filter((part) => part != null && part !== "")
-        .join(" "),
-    )
-    .join("\n");

@@ -8,12 +8,18 @@
 # included in the file licenses/APL.txt.
 
 version: "2"
+run:
+  modules-download-mode: readonly # Lint must not change go.mod.
 # Reports only issues on lines changed since the merge base with main, so a function
 # that grows without a change to its func line is not caught. Pass
 # --new-from-merge-base= to lint the whole module. The setting stays until the existing
 # complexity findings reach zero (SY-6110).
 issues:
   new-from-merge-base: origin/main
+  # Show every finding. The defaults hide some, so a cleanup needs several runs.
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
 linters:
   default: all
   enable:
@@ -27,6 +33,7 @@ linters:
     - errvar
     - receive
     - fprint
+    - ginkgohelper
   disable:
     # Deprecated: replaced by exhaustruct_v5, gomodguard_v2, and wsl_v5.
     - exhaustruct
@@ -69,7 +76,6 @@ linters:
     - contextcheck # SY-6109
     - fatcontext # SY-6109
     - noctx # SY-6109
-    - ginkgohelper # Each module's helpers get GinkgoHelper() in a separate PR.
   settings:
     asasalint:
       use-builtin-exclusions: false
@@ -131,6 +137,7 @@ linters:
         - G402 # Broker trust is a user setting: MQTT can skip certificate checks.
         - G404 # Seeded specs need a reproducible math/rand; no secret comes from it.
         - G407 # gosec reads the nil nonce that NewGCMWithRandomNonce requires as fixed.
+        - G504 # net/http/cgi drops the Proxy header since Go 1.6.3.
         - G505 # SHA-1 makes v5 UUIDs and certificate fingerprints, not security checks.
         - G710 # Redirects keep the request path; gosec flags any path from a request.
       config:
@@ -215,8 +222,8 @@ linters:
       must:
         type: "module"
         description: >
-          Detects errors that a test captures in a variable before it asserts on them,
-          which MustSucceed or Expect(f()).Error() replace.
+          Detects errors and ok values that a test captures in a variable before it
+          asserts on them, which MustSucceed, MustBeOK, or Expect(f()).Error() replace.
       set:
         type: "module"
         description: >

@@ -60,6 +60,7 @@ describe("LinePlot context menu", () => {
     openPlotMenu();
     fireEvent.click(await screen.findByText("Download region"));
     expect(await screen.findByText(`Download data for ${name}`)).toBeDefined();
+    fireEvent.click(await screen.findByText("Show selected"));
     expect(await screen.findByText(data.name)).toBeDefined();
   });
 
@@ -79,6 +80,7 @@ describe("LinePlot context menu", () => {
     openRangeStripMenu();
     fireEvent.click(await screen.findByText("Download data"));
     expect(await screen.findByText(`Download data for ${range.name}`)).toBeDefined();
+    fireEvent.click(await screen.findByText("Show selected"));
     expect(await screen.findByText(data.name)).toBeDefined();
   });
 

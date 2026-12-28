@@ -31,6 +31,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/gleak"
 	"github.com/synnaxlabs/gorp"
+	distcontrol "github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -48,6 +49,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -72,6 +74,7 @@ var (
 	icdSvc         *icd.Service
 	enumerationSvc *enumeration.Service
 	mqttSvc        *mqtt.Service
+	controlSvc     *distcontrol.Service
 	secretSvc      *secret.Service
 	certSvc        *certificate.Service
 	// host is the key of the Core that the services run on.
@@ -113,6 +116,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	core := testutil.NewNode(ctx)
 	host = core.Identity.HostKey
 	db = core.DB
+	controlSvc = core.Control
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: db,
 	}))
@@ -147,7 +151,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	calcSvc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      db,
 		Channel: channelSvc,
-		Framer:  core.Framer,
 	}))
 	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:          db,
@@ -172,6 +175,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:          db,
 		ImEx:        imex.NewService(),
 		Enumeration: enumerationSvc,
+		Scale:       MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 	}))
 	secretSvc = secrettestutil.OpenService(
 		ctx,

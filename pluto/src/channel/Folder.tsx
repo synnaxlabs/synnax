@@ -25,10 +25,27 @@ const folderOf = ({ name, path }: channel.Channel): string | undefined =>
     ? undefined
     : path.slice(0, path.length - name.length - 1);
 
+// A channel at the top has no path to read.
+const hasPath = ({ group, path }: channel.Channel): boolean =>
+  group == null || path !== undefined;
+
+/**
+ * @returns the names of the folders on the path of the channel, joined as the path
+ * joins them. Undefined for a channel at the top, and until a path that the channel
+ * came without is read.
+ */
+export const useFolder = (ch: channel.Channel): string | undefined => {
+  const { data } = useResult(hasPath(ch) ? null : { key: ch.key, includePath: true });
+  return folderOf(data ?? ch);
+};
+
 const CLASS = CSS.BE("channel", "folder");
 
-const PathFolder = ({ channel: ch }: FolderProps): ReactElement | null => {
-  const folder = folderOf(ch);
+interface NameProps {
+  folder?: string;
+}
+
+const Name = ({ folder }: NameProps): ReactElement | null => {
   if (folder == null) return null;
   return (
     <Text.Text level="small" color={9} overflow="fade" className={CLASS}>
@@ -37,10 +54,9 @@ const PathFolder = ({ channel: ch }: FolderProps): ReactElement | null => {
   );
 };
 
-const ReadFolder = ({ channel: ch }: FolderProps): ReactElement => {
-  const { data } = useResult({ key: ch.key, includePath: true });
-  return <PathFolder channel={data ?? ch} />;
-};
+const ReadFolder = ({ channel: ch }: FolderProps): ReactElement => (
+  <Name folder={useFolder(ch)} />
+);
 
 export interface FolderProps {
   channel: channel.Channel;
@@ -52,8 +68,4 @@ export interface FolderProps {
  * path, such as a cached one, shows at once and reads its path on its own.
  */
 export const Folder = ({ channel: ch }: FolderProps): ReactElement =>
-  ch.group != null && ch.path === undefined ? (
-    <ReadFolder channel={ch} />
-  ) : (
-    <PathFolder channel={ch} />
-  );
+  hasPath(ch) ? <Name folder={folderOf(ch)} /> : <ReadFolder channel={ch} />;

@@ -71,18 +71,29 @@ const UNSERVED_CAP = 100_000;
 // Bounds on the samples of a buffer that streamed series grow into.
 const MIN_BUFFER = 1_024;
 const MAX_BUFFER = 65_536;
-// How long a series waits to read its clock again after a read that did not stamp it.
-const CLOCK_RETRY = TimeSpan.seconds(5);
-// The most reads of the clock that one series gets.
-const CLOCK_TRIES = 3;
+// How long a series waits to read its time again after a read that did not stamp it.
+const TIME_RETRY = TimeSpan.seconds(5);
+// The most reads of its time that one series gets.
+const TIME_TRIES = 3;
 
-// The reads of the clock for the held series over span. A read that does not stamp the
+// The reads of the time of the held series over span. A read that does not stamp the
 // series counts a try and waits until retryAt, which is unset while a read runs.
-interface ClockRead {
+interface TimeRead {
   span: bounds.Bounds<bigint>;
   tries: number;
   retryAt?: TimeStamp;
 }
+
+// What the Core stores of the channel, which decides how fresh finds repeated samples.
+// It finds those of a stored channel by Core alignment, and those of a calculated one
+// by time, since the alignments of a calculation depend on how its inputs split into
+// series. A live channel only streams, so it repeats no sample.
+type Kind = "stored" | "calculated" | "live";
+
+const kindOf = ({ virtual, calculated }: channel.Payload): Kind => {
+  if (!virtual) return "stored";
+  return calculated ? "calculated" : "live";
+};
 
 // A running read of the newest stored samples.
 interface Load {
@@ -100,6 +111,10 @@ interface Load {
   // dropped is true when frames may have dropped before the load lands, so a read of
   // the samples after its read follows.
   dropped?: boolean;
+  // shown is true when a value served samples streamed since the load began, under an
+  // error or warning. Consumers may have taken them, so the read must not land before
+  // them.
+  shown?: boolean;
 }
 
 /**
@@ -125,22 +140,21 @@ export class Latest {
   // demand is the channel's stream, null while the window does not stream.
   private demand: cacheStreamer.Demand | null = null;
   private readonly stopInvalidations: () => void;
-  // found is true once the channel is found.
-  private found = false;
+  // kind is null until the channel is found.
+  private kind: Kind | null = null;
   // clockStamps holds the stamps of each series held on a clock: those that came with
-  // it from the stream or a read, those its clock's stream carried in the same frame,
-  // and those a read of its clock returned. Each add replaces the stamps held over its
-  // alignments, so a stamp that two paths deliver counts once.
+  // it from the stream or a read, those that a later frame brought, and those that a
+  // read of its time returned. Each add replaces the stamps held over its alignments,
+  // so a stamp that two paths deliver counts once.
   private clockStamps = new cacheStamps.Index();
-  // clock is the clock whose stream the latest demands, from the first time read of a
-  // series on it.
-  private clock: channel.Key | null = null;
-  private clockDemand: cacheStreamer.Demand | null = null;
-  // clockReads holds the clock reads in flight and the ones that wait to run again.
-  private clockReads: ClockRead[] = [];
-  // clockRefused is true once the Core refuses a read of the clock, which it then
-  // refuses every time.
-  private clockRefused = false;
+  // unstamped holds the clocks of the series that came with no stamps, until a frame
+  // brings the last of them.
+  private unstamped = new Set<number>();
+  // timeReads holds the time reads in flight and the ones that wait to run again.
+  private timeReads: TimeRead[] = [];
+  // timeRefused is true once the Core refuses a read of the time, which it then refuses
+  // every time.
+  private timeRefused = false;
   // stamps records each write until the channel turns out to be stored, since streamed
   // series can arrive before it is found. A live channel keeps them for its series with
   // no clock.
@@ -149,14 +163,6 @@ export class Latest {
   // A Core that restarts gives the alignments of unstored samples again, so a later
   // write can have the alignments of this series.
   private carried: { series: Series; stamps: cacheStamps.Stamps } | null = null;
-  // seedable is true for a channel the Core stores nothing of, null until known.
-  private seedable: boolean | null = null;
-  // The newest series streamed before the channel was known.
-  private pending: Series | null = null;
-  // dedupe is how fresh finds repeated samples: by Core alignment for a stored channel,
-  // and by time for one a calculation writes, whose alignments depend on how its inputs
-  // split into series. A channel that only streams repeats no sample.
-  private dedupe: "alignment" | "time" | null = null;
   private failure: status.Status | null = null;
   private readonly notifier = new sync.Notifier();
   private readonly statuses = {
@@ -166,10 +172,6 @@ export class Latest {
   // snapshot is the value last served, or null after a change. It also goes out of date
   // when a series leaves the window. A growing leading buffer leaves it in date.
   private snapshot: Snapshot | null = null;
-  // shown is true when a value served samples streamed since the running load began,
-  // under an error or warning. Consumers may have taken them, so the read must not land
-  // before them.
-  private shown = false;
 
   constructor(
     private readonly props: Props,
@@ -216,7 +218,7 @@ export class Latest {
       snapshot.status.variant !== "loading" &&
       (this.buffer.leadingBuffer != null || this.series.length > running.mark)
     )
-      [this.shown, this.taken] = [true, true];
+      running.shown = this.taken = true;
     return snapshot;
   }
 
@@ -227,7 +229,7 @@ export class Latest {
    * and when no sample it answers for has the alignment.
    */
   timeAt(alignment: bigint): TimeStamp | null {
-    if (!this.found) return null;
+    if (this.kind == null) return null;
     const s = this.seriesAt(alignment);
     if (s == null) return null;
     if (s.clock === this.key) {
@@ -235,9 +237,8 @@ export class Latest {
       return value == null ? null : new TimeStamp(value as bigint);
     }
     if (s.clock === 0) return this.stampsOf(s)?.at(alignment) ?? null;
-    this.streamClock(s.clock);
     const stamp = this.clockStamps.at(alignment);
-    if (stamp == null) void this.readClock(s.clock, alignment);
+    if (stamp == null) void this.readTime(s.clock, alignment);
     return stamp;
   }
 
@@ -263,12 +264,9 @@ export class Latest {
 
   /** Releases the channel's stream. */
   close(): void {
-    this.clockDemand?.close();
-    this.clockDemand = null;
-    this.clock = null;
     this.clockStamps = new cacheStamps.Index();
-    this.clockReads = [];
-    this.found = false;
+    this.timeReads = [];
+    this.kind = null;
     this.restart(null);
     this.stopInvalidations();
     this.demand?.close();
@@ -284,35 +282,32 @@ export class Latest {
     return resolveWindow(this.window, now()).end.after(store.commitPoint(this.key));
   }
 
-  // Demands the stream of the channel, and of its clock once time is read, while the
-  // window streams. It ends both when the window stops streaming.
+  // Demands the stream of the channel while the window streams.
   private stream(): void {
     if (!this.streaming) {
       this.demand?.close();
       this.demand = null;
-      this.clockDemand?.close();
-      this.clockDemand = null;
       return;
     }
-    if (this.clock != null && this.clockDemand == null)
-      this.clockDemand = this.demandClock(this.clock);
     if (this.demand != null) return;
     const { key, props } = this;
-    this.demand = props.streamer.demand([key], (frame, timeOf) => {
+    this.demand = props.streamer.demand([key], (frame, timeOf, timesOn) => {
+      const late = this.addLate(timesOn);
       const series = frame.get(key);
-      if (series == null) return;
+      if (series == null) {
+        if (late) this.notify();
+        return;
+      }
       const taken = this.addStamps(series, timeOf, this.end());
       const last = series.at(-1);
-      if (last != null && last.length > 0)
-        if (this.seedable === true) props.store.recordStreamed(key, last);
-        else if (this.seedable == null) this.pending = last;
+      if (last != null && last.length > 0) props.store.recordStreamed(key, last);
       this.push(taken, true);
       this.notify();
     });
     this.demand.onStatusChange((_, s) => {
       // A reconnect resets the tries of the series still missing stamps.
       if (s.variant === "success")
-        this.clockReads = this.clockReads.filter((r) => r.retryAt == null);
+        this.timeReads = this.timeReads.filter((r) => r.retryAt == null);
       this.notify();
     });
     this.demand.onDrop(() => this.reload());
@@ -361,16 +356,15 @@ export class Latest {
   // Returns the stamps of each held series, or undefined until the stamps of each are
   // known.
   private timeOf(held: Series[]): MultiSeries | undefined {
-    if (!this.found) return undefined;
+    if (this.kind == null) return undefined;
     const times: Series[] = [];
     for (const s of held) {
       let time: Series | undefined;
       if (s.clock === this.key) time = s;
       else if (s.clock === 0) time = this.stampsOf(s)?.timeOf(s.alignmentBounds);
       else {
-        this.streamClock(s.clock);
         time = this.clockStamps.timeOf(s.alignmentBounds);
-        if (time == null) void this.readClock(s.clock, s.alignment);
+        if (time == null) void this.readTime(s.clock, s.alignment);
       }
       if (time == null) return undefined;
       times.push(time);
@@ -400,9 +394,28 @@ export class Latest {
         [s, time] = [s.sub(repeated), time.sub(repeated)];
       }
       if (time != null) this.clockStamps.add([time], [s.alignmentBounds]);
+      else if (s.clock !== 0 && s.clock !== this.key) this.unstamped.add(s.clock);
       taken.push(s);
     }
     return taken;
+  }
+
+  // Keeps the stamps of held series that came with none. They can come in parts, and in
+  // frames with no samples of the channel. Returns true when it kept some.
+  private addLate(timesOn: cacheStreamer.TimesOn): boolean {
+    let added = false;
+    for (const clock of this.unstamped) {
+      const times = timesOn(clock);
+      if (times.length === 0) continue;
+      const spans = this.held()
+        .filter((s) => s.clock === clock)
+        .map((s) => s.alignmentBounds);
+      this.clockStamps.add(times, spans);
+      if (spans.every((s) => this.clockStamps.timeOf(s) != null))
+        this.unstamped.delete(clock);
+      added = true;
+    }
+    return added;
   }
 
   private rebuild(): Snapshot {
@@ -411,7 +424,7 @@ export class Latest {
     const series = this.held();
     const spans = series.map((s) => s.alignmentBounds);
     this.clockStamps.retain(spans);
-    this.clockReads = this.clockReads.filter((r) =>
+    this.timeReads = this.timeReads.filter((r) =>
       spans.some((s) => bounds.overlapsWith(s, r.span)),
     );
     this.snapshot = this.create(
@@ -488,17 +501,10 @@ export class Latest {
     this.lastFound = 0;
     this.closedTotal = 0;
     this.unserved = 0;
-    this.shown = false;
     this.snapshot = null;
     this.carried = null;
+    this.unstamped.clear();
     if (this.stamps != null) this.stamps = new cacheStamps.Stamps();
-  }
-
-  // Keeps the stamps of writes only for a live channel, whose series can have no clock.
-  private setFound(p: channel.Payload): void {
-    if (this.found) return;
-    this.found = true;
-    if (!p.virtual) this.stamps = null;
   }
 
   // Returns the closed series and the leading buffer, oldest first.
@@ -507,44 +513,19 @@ export class Latest {
     return leading == null ? [...this.series] : [...this.series, leading];
   }
 
-  // Streams the clock while the window streams. A series on another clock moves the
-  // stream to its clock. A calculation's own clock is no channel, so its stamps come
-  // only with its samples.
-  private streamClock(clock: channel.Key): void {
-    if (this.clock === clock || channel.isCalculationClock(clock)) return;
-    this.clockDemand?.close();
-    this.clockDemand = null;
-    this.clock = clock;
-    if (this.demand != null) this.clockDemand = this.demandClock(clock);
-  }
-
-  // Streams the clock, keeping the clock series written with this channel's samples.
-  private demandClock(clock: channel.Key): cacheStreamer.Demand {
-    return this.props.streamer.demand([clock], (frame) => {
-      const data = frame.get(this.key);
-      const written = frame.get(clock);
-      if (data == null || written == null) return;
-      this.clockStamps.add(
-        written,
-        data.filter((s) => s.clock === clock).map((s) => s.alignmentBounds),
-      );
-      this.notify();
-    });
-  }
-
-  // Reads the clock over the held series with the sample at alignment. The read pairs
-  // by position, since a streamed series' alignments differ from its read's.
-  private async readClock(clock: channel.Key, alignment: bigint): Promise<void> {
+  // Reads the time of the held series with the sample at alignment, as the time of the
+  // channel. The read pairs by position, since a read gives a streamed series other
+  // alignments. The own clock of a calculation sends its stamps only with its samples.
+  private async readTime(clock: number, alignment: bigint): Promise<void> {
     const series = this.held().find((s) =>
       bounds.contains(s.alignmentBounds, alignment),
     );
     const stamps = this.clockStamps;
-    if (series == null || this.clockRefused || channel.isCalculationClock(clock))
-      return;
-    const prev = this.clockReads.find((r) => bounds.contains(r.span, alignment));
+    if (series == null || this.timeRefused || channel.isCalculationClock(clock)) return;
+    const prev = this.timeReads.find((r) => bounds.contains(r.span, alignment));
     const running = prev != null && prev.retryAt == null;
     const waiting = prev?.retryAt?.after(this.props.now()) ?? false;
-    if (running || waiting || (prev?.tries ?? 0) >= CLOCK_TRIES) return;
+    if (running || waiting || (prev?.tries ?? 0) >= TIME_TRIES) return;
     const tr =
       series === this.buffer.leadingBuffer
         ? this.buffer.dataTimeRange
@@ -552,22 +533,25 @@ export class Latest {
     if (tr == null || tr.isZero) return;
     // The leading buffer can grow while the read waits.
     const { length } = series;
-    const read: ClockRead = { span: series.alignmentBounds, tries: prev?.tries ?? 0 };
-    this.clockReads = [...this.clockReads.filter((r) => r !== prev), read];
+    const read: TimeRead = { span: series.alignmentBounds, tries: prev?.tries ?? 0 };
+    this.timeReads = [...this.timeReads.filter((r) => r !== prev), read];
     try {
-      const times = (await this.props.readLatest([clock], length, tr)).get(clock);
+      const frame = await this.props.readLatest([this.key], length, tr);
       if (this.clockStamps !== stamps) return;
+      const times = new MultiSeries(
+        frame.get(this.key).series.flatMap((s) => heldTime(frame, s) ?? []),
+      );
       if (times.length === length) {
         stamps.add([realign(times, read.span.lower, tr)], [read.span]);
-        this.clockReads = array.remove(this.clockReads, read);
+        this.timeReads = array.remove(this.timeReads, read);
         return this.notify();
       }
       read.tries++;
     } catch (e) {
-      this.clockRefused = isDefinitive(e) || UnsupportedError.matches(e);
+      this.timeRefused = isDefinitive(e) || UnsupportedError.matches(e);
       read.tries++;
     }
-    read.retryAt = this.props.now().add(CLOCK_RETRY);
+    read.retryAt = this.props.now().add(TIME_RETRY);
   }
 
   private createBuffer(): dynamic.Dynamic {
@@ -597,17 +581,14 @@ export class Latest {
         const [payload] = await retrieveChannels([this.key]);
         if (payload == null) throw new NotFoundError(`channel ${this.key} not found`);
         this.props.store.setChannel(payload);
-        if (this.running === run) this.setFound(payload);
+        // A load that replaced this one takes the kind too. A closed latest has none.
+        if (this.running == null) return;
+        this.kind = kindOf(payload);
+        if (this.kind === "stored") this.stamps = null;
         let read: Series[] = [];
         let seed: Series | null = null;
         let frame: Frame | null = null;
-        if (!payload.virtual) this.dedupe = "alignment";
-        else this.dedupe = payload.calculated ? "time" : null;
-        this.seedable = this.dedupe == null;
-        if (this.seedable && this.pending != null)
-          this.props.store.recordStreamed(this.key, this.pending);
-        this.pending = null;
-        if (this.dedupe != null) {
+        if (this.kind !== "live") {
           if (this.demand != null) await streamer.waitAcked([this.key], signal);
           if (this.running !== run) return;
           let tr =
@@ -623,7 +604,7 @@ export class Latest {
           read = frame.get(this.key).series;
           // The samples that a value served stay, with exact numbers. A number of this
           // frame can equal one of them and name another sample, so read exact numbers.
-          if (this.running === run && this.shown && read.some((s) => s.scope != null)) {
+          if (run.shown === true && read.some((s) => s.scope != null)) {
             contiguous = false;
             continue;
           }
@@ -632,7 +613,7 @@ export class Latest {
           if (seed != null) read = [seed];
         }
         if (this.running !== run) return;
-        this.land(read, frame);
+        this.land(run, read, frame);
         if (seed != null && this.stamps != null) {
           this.carried = { series: seed, stamps: new cacheStamps.Stamps() };
           this.carried.stamps.record(seed);
@@ -645,37 +626,35 @@ export class Latest {
         // The Core stores no samples for a calculation over virtual channels.
         if (UnsupportedError.matches(e)) {
           this.failure = status.create(NO_HISTORY);
-          this.land([]);
+          this.land(run, []);
           return this.notify();
         }
         this.failure = status.fromException(e, READ_FAILED);
         this.notify();
-        if (isDefinitive(e)) return this.land([]);
+        if (isDefinitive(e)) return this.land(run, []);
         if (!(await brk.wait())) {
-          if (this.running === run) this.land([]);
+          if (this.running === run) this.land(run, []);
           return this.notify();
         }
       }
   }
 
-  // Puts the read before the series streamed while it ran, keeping each sample once.
-  // The streamed samples count again as they land after the read.
-  private land(read: Series[], frame: Frame | null = null): void {
+  // Puts the read of run before the series streamed while it ran, keeping each sample
+  // once. The streamed samples count again as they land after the read.
+  private land(run: Load, read: Series[], frame: Frame | null = null): void {
     const addStamps = (): void => {
       if (frame != null) this.addStamps(read, (s) => heldTime(frame, s));
     };
     this.taken = true;
-    const dropped = this.running?.dropped ?? false;
-    if (this.shown) {
-      [this.running, this.shown] = [null, false];
+    if (run.shown === true) {
+      this.running = null;
       addStamps();
       this.push(read, false);
-      if (dropped) this.reload();
+      if (run.dropped === true) this.reload();
       return;
     }
-    const repeated = this.running?.repeated ?? false;
     this.closeLeading();
-    const spliced = this.series.splice(this.running?.mark ?? 0);
+    const spliced = this.series.splice(run.mark);
     spliced.forEach((s) => {
       this.closedTotal -= s.length;
       this.appended -= s.length;
@@ -684,10 +663,10 @@ export class Latest {
     this.running = null;
     const { appended } = this;
     this.push(read, false);
-    if (repeated) this.appended = appended;
+    if (run.repeated === true) this.appended = appended;
     // Frames may have dropped between the read and the streamed series, so the next
     // read starts after the newest sample of this read, not after a streamed one.
-    if (dropped) {
+    if (run.dropped === true) {
       this.closeLeading();
       this.restart(this.series.length, { after: this.end() });
     }
@@ -743,7 +722,7 @@ export class Latest {
   }
 
   // Returns the samples of s newer than the newest sample held, or null if it has none.
-  // Under alignment dedupe, alignments decide in the newest sample's domain. Otherwise,
+  // For a stored channel, alignments decide in the newest sample's domain. Otherwise,
   // the ends of the time ranges decide, and a series with no time range stays. A series
   // that starts at or after the end of a static window never enters.
   private fresh(s: Series): Series | null {
@@ -756,9 +735,9 @@ export class Latest {
     )
       return null;
     const newest = this.newest();
-    if (newest == null || this.dedupe == null) return s;
+    if (newest == null || this.kind == null || this.kind === "live") return s;
     if (
-      this.dedupe === "alignment" &&
+      this.kind === "stored" &&
       block.domainOf(s.alignment) === block.domainOf(newest.alignment)
     ) {
       const overlap = newest.alignment + BigInt(newest.length) - s.alignment;

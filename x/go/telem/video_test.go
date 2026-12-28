@@ -37,6 +37,25 @@ type videoVectors struct {
 	} `json:"invalid"`
 }
 
+var _ = Describe("IsKeyframe", func() {
+	DescribeTable("Should tell a sample that depends on no other",
+		func(dt telem.DataType, sample []byte, keyframe bool) {
+			Expect(telem.IsKeyframe(dt, sample)).To(Equal(keyframe))
+		},
+		Entry("a keyframe of video", telem.VideoT, telem.EncodeVideoSample(
+			telem.VideoSample{Codec: telem.VideoCodecH264, Keyframe: true},
+		), true),
+		Entry("the first byte of a keyframe", telem.VideoT, []byte{1}, true),
+		Entry("another frame of video", telem.VideoT, telem.EncodeVideoSample(
+			telem.VideoSample{Codec: telem.VideoCodecH265, Data: []byte{1}},
+		), false),
+		Entry("an empty sample of video", telem.VideoT, nil, false),
+		Entry("a sample of text", telem.StringT, []byte{0}, true),
+		Entry("an empty sample of text", telem.StringT, nil, true),
+		Entry("a number", telem.Uint8T, []byte{0}, true),
+	)
+})
+
 var _ = Describe("VideoSample", func() {
 	var vectors videoVectors
 	file := MustSucceed(os.ReadFile("../../testdata/telem/video_sample.json"))

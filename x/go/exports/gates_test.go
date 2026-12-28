@@ -26,11 +26,17 @@ func writeFile(path, content string) {
 }
 
 var _ = Describe("ReadGates", func() {
-	It("Should read the gated modules and usages", func() {
+	It("Should read the gated modules and usages and the kept entries", func() {
 		path := filepath.Join(GinkgoT().TempDir(), "gates.json")
-		writeFile(path, `{"gated": [{"module": "core", "usage": "unused"}]}`)
-		Expect(MustSucceed(exports.ReadGates(path))).To(Equal([]exports.Gate{
-			{Module: "core", Usage: "unused"},
+		writeFile(path, `{
+			"gated": [{"module": "core", "usage": "unused"}],
+			"kept": [{"module": "x/go", "package": "p", "name": "A", "caller": "lint"}]
+		}`)
+		Expect(MustSucceed(exports.ReadGates(path))).To(Equal(exports.Gates{
+			Gated: []exports.Gate{{Module: "core", Usage: "unused"}},
+			Kept: []exports.Pending{
+				{Module: "x/go", Package: "p", Name: "A", Caller: "lint"},
+			},
 		}))
 	})
 

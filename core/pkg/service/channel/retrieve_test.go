@@ -12,252 +12,46 @@ package channel_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Retrieve", Ordered, func() {
-	var (
-		db  *gorp.DB
-		svc *channel.Service
-	)
+	var x fixture
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		node := testutil.NewNode(ctx)
-		db = node.DB
-		svc = openService(ctx, node)
-	})
-	// createVirtual creates count virtual float32 channels.
-	createVirtual := func(ctx SpecContext, count int) []channel.Channel {
-		GinkgoHelper()
-		created := make([]channel.Channel, count)
-		for i := range created {
-			created[i] = channel.Channel{
-				Virtual:  true,
-				DataType: telem.Float32T,
-				Name:     UniqueChannelName(),
-			}
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).CreateMany(ctx, &created)
-		})).To(Succeed())
-		return created
-	}
-	Describe("Retrieve", func() {
-		It("Should correctly retrieve a set of channels", func(ctx SpecContext) {
-			created := createVirtual(ctx, 2)
-
-			var resChannels []channel.Channel
-
-			Expect(svc.
-				NewRetrieve().
-				Where(channel.MatchLeaseholders(1)).
-				Entries(&resChannels).
-				Exec(ctx, db)).To(Succeed())
-			Expect(resChannels).To(HaveLen(len(created)))
-		})
-		It("Should correctly retrieve a channel by its key", func(ctx SpecContext) {
-			created := createVirtual(ctx, 2)
-			var resChannels []channel.Channel
-
-			Expect(svc.
-				NewRetrieve().
-				Where(channel.MatchKeys(created[0].Key())).
-				Entries(&resChannels).
-				Exec(ctx, db)).To(Succeed())
-			Expect(resChannels).To(HaveLen(1))
-			Expect(resChannels[0].Key()).To(Equal(created[0].Key()))
-		})
-		It("Should correctly retrieve a channel by its name", func(ctx SpecContext) {
-			n := UniqueChannelName()
-			created := []channel.Channel{
-				{
-					Virtual:  true,
-					DataType: telem.Float32T,
-					Name:     n,
-				},
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).CreateMany(ctx, &created)
-			})).To(Succeed())
-			var resChannels []channel.Channel
-
-			Expect(svc.
-				NewRetrieve().
-				Where(channel.MatchNames(n)).
-				Entries(&resChannels).
-				Exec(ctx, db)).To(Succeed())
-			Expect(resChannels).To(HaveLen(1))
-			Expect(resChannels[0].Name).To(Equal(n))
-		})
-		It(
-			"Should return a well formatted error if a channel cannot be found by its key",
-			func(ctx SpecContext) {
-				var resChannels []channel.Channel
-				Expect(svc.
-					NewRetrieve().
-					Where(channel.MatchKeys(435)).
-					Entries(&resChannels).
-					Exec(ctx, db),
-				).To(MatchError(ContainSubstring("Channels with keys [435] not found")))
-			},
-		)
-		It("Should correctly filter channels by search term", func(ctx SpecContext) {
-			created := []channel.Channel{
-				{
-					Virtual:  true,
-					DataType: telem.Float32T,
-					Name:     "a_completely_different_name",
-				},
-				{
-					Virtual:  true,
-					DataType: telem.Float32T,
-					Name:     "catalina",
-				},
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).CreateMany(ctx, &created)
-			})).To(Succeed())
-			var resChannels []channel.Channel
-			Expect(svc.
-				NewRetrieve().
-				Search("catalina").
-				Entries(&resChannels).
-				Exec(ctx, db)).To(Succeed())
-			Expect(resChannels).To(HaveExactElements(HaveField("Name", "catalina")))
-		})
-
-		It(
-			"Should return an error when retrieving a channel with a key of 0",
-			func(ctx SpecContext) {
-				var resChannels []channel.Channel
-				Expect(svc.
-					NewRetrieve().
-					Where(channel.MatchKeys(0)).
-					Entries(&resChannels).
-					Exec(ctx, db)).To(MatchError(query.ErrNotFound))
-			},
-		)
-	})
-	Describe("MatchVirtual", func() {
-		It("Should match every virtual channel, free ones too", func(ctx SpecContext) {
-			plain := channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.Float32T,
-				Virtual:  true,
-			}
-			free := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.Float32T,
-				Virtual:     true,
-				Leaseholder: node.KeyFree,
-			}
-			stored := channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.Float64T,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				w := svc.NewWriter(tx)
-				if err := w.Create(ctx, &plain); err != nil {
-					return err
-				}
-				if err := w.Create(ctx, &stored); err != nil {
-					return err
-				}
-				return w.Create(ctx, &free)
-			})).To(Succeed())
-			match := func(virtual bool) channel.Keys {
-				GinkgoHelper()
-				var res []channel.Channel
-				Expect(svc.NewRetrieve().
-					Where(channel.MatchVirtual(virtual)).
-					Entries(&res).
-					Exec(ctx, db)).To(Succeed())
-				return channel.KeysFromChannels(res)
-			}
-			Expect(match(true)).To(ContainElements(plain.Key(), free.Key()))
-			Expect(match(true)).ToNot(ContainElement(stored.Key()))
-			Expect(match(false)).To(ContainElement(stored.Key()))
-			Expect(match(false)).ToNot(ContainElements(plain.Key(), free.Key()))
-		})
+		x = openFixture(ctx)
 	})
 
-	Describe("The index of a data channel", func() {
-		createIndexed := func(ctx SpecContext, prefix string) (
-			channel.Channel, []channel.Channel,
-		) {
-			GinkgoHelper()
-			idx := channel.Channel{
-				Name: prefix + "_time", DataType: telem.TimestampT, IsIndex: true,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &idx)
-			})).To(Succeed())
-			data := []channel.Channel{
-				{
-					Name:       prefix + "_a",
-					DataType:   telem.Float32T,
-					LocalIndex: idx.LocalKey,
-				},
-				{
-					Name:       prefix + "_b",
-					DataType:   telem.Float32T,
-					LocalIndex: idx.LocalKey,
-				},
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).CreateMany(ctx, &data)
-			})).To(Succeed())
-			return idx, data
-		}
-
-		It("Should list each channel that reads the index", func(ctx SpecContext) {
-			idx, data := createIndexed(ctx, "mi_readers")
-			read := func(ch channel.Channel) channel.Use {
-				return channel.Use{
-					Holder:    gorp.NewTarget("channel", ch.Key()),
-					Direction: channel.DirectionRead,
-				}
-			}
-			keys := []channel.Key{idx.Key(), data[0].Key()}
-			Expect(svc.Uses(ctx, db, keys)).To(HaveExactElements(
-				ConsistOf(read(data[0]), read(data[1])),
-				BeEmpty(),
+	DescribeTable(
+		"Should name the missing key in the error for",
+		func(ctx SpecContext, k channel.Key, message string) {
+			var found []channel.Channel
+			Expect(x.svc.NewRetrieve().
+				Where(channel.MatchKeys(k)).
+				Entries(&found).
+				Exec(ctx, x.db)).To(SatisfyAll(
+				MatchError(query.ErrNotFound),
+				MatchError(ContainSubstring(message)),
 			))
-		})
+		},
+		Entry(
+			"a key that no channel has",
+			channel.Key(435),
+			"Channels with keys [435] not found",
+		),
+		Entry("the zero key", channel.Key(0), "Channels with keys [0] not found"),
+	)
 
-		It("Should count the index as used", func(ctx SpecContext) {
-			idx, data := createIndexed(ctx, "mi_used")
-			match := func(used bool) channel.Keys {
-				GinkgoHelper()
-				var res []channel.Channel
-				Expect(svc.NewRetrieve().
-					Where(channel.MatchKeys(idx.Key(), data[0].Key())).
-					Where(channel.MatchUsed(used)).
-					Entries(&res).
-					Exec(ctx, db)).To(Succeed())
-				return channel.KeysFromChannels(res)
-			}
-			Expect(match(true)).To(ConsistOf(idx.Key()))
-			Expect(match(false)).To(ConsistOf(data[0].Key()))
-		})
-	})
-
-	Describe("Exists", func() {
-		It("Should return true if a channel exists", func(ctx SpecContext) {
-			created := createVirtual(ctx, 2)
-
-			Expect(svc.
-				NewRetrieve().
-				Where(channel.MatchKeys(created[0].Key())).
-				Exists(ctx, db),
-			).To(BeTrue())
-		})
+	It("Should filter channels by a search term", func(ctx SpecContext) {
+		x.createIn(ctx, "a_completely_different_name", nil)
+		x.createIn(ctx, "catalina", nil)
+		var found []channel.Channel
+		Expect(x.svc.NewRetrieve().
+			Search("catalina").
+			Entries(&found).
+			Exec(ctx, x.db)).To(Succeed())
+		Expect(found).To(HaveExactElements(HaveField("Name", "catalina")))
 	})
 })

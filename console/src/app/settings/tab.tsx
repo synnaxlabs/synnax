@@ -27,6 +27,9 @@ export const TABS = { [TAB_TYPE]: TAB } satisfies Panel.Tabs;
 /** The key of the License section. */
 export const LICENSE_SECTION = "license";
 
+/** The key of the Core section. */
+export const SERVICE_SECTION = "service";
+
 /** The key of the Keyboard shortcuts section. */
 export const KEYBOARD_SECTION = "keyboard";
 

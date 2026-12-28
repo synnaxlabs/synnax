@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -144,6 +145,9 @@ var _ = Describe("Fixture", func() {
 				DB:          fresh,
 				ImEx:        imex.NewService(),
 				Enumeration: enumerations,
+				Scale: MustOpen(
+					scale.OpenService(ctx, scale.ServiceConfig{DB: fresh}),
+				),
 			}))
 			secrets := secrettestutil.OpenService(ctx, fresh)
 			certs := MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
@@ -158,14 +162,11 @@ var _ = Describe("Fixture", func() {
 			written := make(map[string]fixtureChannel, len(f.channels))
 			for i, c := range f.channels {
 				ch := channel.Channel{
-					Name:        channeltestutil.UniqueChannelName(),
-					DataType:    telem.TimestampT,
-					Leaseholder: node.Identity.HostKey,
-					IsIndex:     c.index == "",
+					Name:     channeltestutil.UniqueChannelName(),
+					DataType: telem.TimestampT,
 				}
 				if c.index != "" {
 					ch.DataType = telem.Float64T
-					ch.LocalIndex = created[c.index].LocalKey
 					written[c.name] = fixtureChannel{
 						Key:      len(written) + 1,
 						Name:     c.name,
@@ -174,6 +175,15 @@ var _ = Describe("Fixture", func() {
 				}
 				channeltestutil.Create(ctx, fresh, channels, &ch)
 				chs[i], created[c.name] = ch, ch
+				if c.index == "" {
+					continue
+				}
+				Expect(fresh.WithTx(ctx, func(tx gorp.Tx) error {
+					channeltestutil.StageIndexFacts(
+						ctx, tx, created[c.index].Key(), ch.Key(),
+					)
+					return nil
+				})).To(Succeed())
 			}
 			old := v4.ReadConfig{
 				Key:       uuid.MustParse("6b2f1c4e-8a3d-4f5b-9c7e-1d2a3b4c5e6f"),

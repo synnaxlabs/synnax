@@ -102,9 +102,8 @@ func (cs *controls) openCommands(
 
 // piece is what one Cesium call of the running write stored for c on clock: the clock
 // of c, or one that storage moved a channel of c to. A sample and its stamp have the
-// same alignment. A writer with Config.TimeOf can write a sample before its stamp, so a
-// piece can hold one without the other. Two pieces of a clock can hold other channels,
-// since each call reads control.
+// same alignment. Two pieces of a clock can hold other channels, since each call reads
+// control.
 type piece struct {
 	c     *clockWriter
 	clock cesium.ChannelKey

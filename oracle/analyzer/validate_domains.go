@@ -1568,7 +1568,9 @@ var integerMax = map[string]uint64{
 	"int32":  math.MaxInt32,
 	"int64":  math.MaxInt64,
 	"uint8":  math.MaxUint8,
+	"uint12": 1<<12 - 1,
 	"uint16": math.MaxUint16,
+	"uint20": 1<<20 - 1,
 	"uint32": math.MaxUint32,
 	"uint64": math.MaxUint64,
 }

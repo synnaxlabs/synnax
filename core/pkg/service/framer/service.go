@@ -21,7 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	calcruntime "github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
+	live "github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
@@ -56,6 +56,7 @@ type (
 	StreamerResponse        = streamer.Response
 	Streamer                = streamer.Streamer
 	HistoryChange           = framer.HistoryChange
+	Usage                   = framer.Usage
 )
 
 const StreamerResponseBufferSize = streamer.ResponseBufferSize
@@ -150,7 +151,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // services behind a single handle.
 type Service struct {
 	closer      io.MultiCloser
-	calculation *calcruntime.Service
+	calculation *live.Service
 	streamer    *streamer.Service
 	iterator    *iterator.Service
 	writer      *writer.Service
@@ -185,7 +186,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, nil) {
 		return nil, err
 	}
-	if s.calculation, err = calcruntime.OpenService(ctx, calcruntime.ServiceConfig{
+	if s.calculation, err = live.OpenService(live.ServiceConfig{
 		Instrumentation: cfg.Child("calculation"),
 		DB:              cfg.DB,
 		Channel:         cfg.Channel,
@@ -228,10 +229,10 @@ func (s *Service) NewStreamWriter(
 }
 
 // NewTimedStreamWriter opens a StreamWriter as NewStreamWriter does, and also returns
-// the clock that storage picked for each stored channel in cfg.Keys.
+// what the open settled.
 func (s *Service) NewTimedStreamWriter(
 	ctx context.Context, cfg WriterConfig,
-) (StreamWriter, PickedClocks, error) {
+) (StreamWriter, writer.Opened, error) {
 	return s.writer.NewTimedStream(ctx, cfg)
 }
 
@@ -254,6 +255,26 @@ func (s *Service) NewStreamIterator(
 	return s.iterator.NewStream(ctx, cfg)
 }
 
+// ClockGroups returns keys in groups whose samples in tr are on the same clocks, or in
+// all of the history when tr is zero. The keys with no samples there form one group.
+func (s *Service) ClockGroups(
+	ctx context.Context,
+	keys channel.Keys,
+	tr telem.TimeRange,
+) ([]channel.Keys, error) {
+	return s.cfg.Framer.ClockGroups(ctx, keys, tr)
+}
+
+// LatestClockGroups returns keys in groups by the clock of the newest sample of each
+// key. The keys with no sample, and those whose newest sample storage cannot read, form
+// the last group.
+func (s *Service) LatestClockGroups(
+	ctx context.Context,
+	keys channel.Keys,
+) ([]channel.Keys, error) {
+	return s.cfg.Framer.LatestClockGroups(ctx, keys)
+}
+
 // NewStreamer opens a Streamer that delivers live writes to the channels in cfg as they
 // occur, driven through confluence inlet requests and outlet responses. It returns an
 // error if cfg is invalid or any channel in cfg.Keys cannot be resolved.
@@ -264,14 +285,60 @@ func (s *Service) NewStreamer(
 	return s.streamer.New(ctx, cfg)
 }
 
-// DeleteTimeRange deletes all samples stored for the given channels within tr. It
-// returns an error if a channel is currently under the control of a writer over tr.
+// DeleteTimeRange deletes all samples stored for the given channels within tr and
+// outside each of keep, except the newest saved sample of a channel that a writer
+// records. It returns an error if a persist only writer holds part of the time to
+// delete, and one that wraps validate.ErrValidation if that time holds both samples
+// that a writer records and stored samples that are newer than them. It also fails as
+// channel.Service.CheckOwedTimes does.
+//
+// It deletes the times between keep in as few steps as storage can, from the newest to
+// the oldest. A step deletes all of its times or none, and a step that fails ends the
+// call. The same call again deletes the rest.
 func (s *Service) DeleteTimeRange(
 	ctx context.Context,
 	keys channel.Keys,
 	tr telem.TimeRange,
+	keep ...telem.TimeRange,
 ) error {
-	return s.cfg.Framer.DeleteTimeRange(ctx, keys, tr)
+	if err := s.cfg.Channel.CheckOwedTimes(keys...); err != nil {
+		return err
+	}
+	return s.cfg.Framer.DeleteTimeRange(ctx, keys, deleted(tr, keep)...)
+}
+
+// PreviewDelete returns what a DeleteTimeRange of keys over tr that keeps each of keep
+// takes and frees, and how much of it lies in each of inside. It reads no sample, so
+// the sizes are estimates. It deletes nothing and never makes a write wait.
+func (s *Service) PreviewDelete(
+	ctx context.Context,
+	keys channel.Keys,
+	tr telem.TimeRange,
+	keep, inside []telem.TimeRange,
+) (framer.DeletePreview, error) {
+	return s.cfg.Framer.PreviewDelete(ctx, keys, deleted(tr, keep), inside)
+}
+
+// deleted returns the times that a delete of tr takes when it keeps each of keep, in
+// order.
+func deleted(tr telem.TimeRange, keep []telem.TimeRange) []telem.TimeRange {
+	// Storage refuses a tr that is not valid, so it must get it.
+	if len(keep) == 0 || !tr.Valid() {
+		return []telem.TimeRange{tr}
+	}
+	return telem.SubtractTimeRanges([]telem.TimeRange{tr}, keep)
+}
+
+// DiskUsage returns the disk space of the samples of keys in timeRanges, or at any time
+// when there is none. It reads no sample, so it estimates the size of a time range that
+// starts or ends inside a stretch of samples. A channel with no stored data uses
+// nothing.
+func (s *Service) DiskUsage(
+	ctx context.Context,
+	keys channel.Keys,
+	timeRanges ...telem.TimeRange,
+) (framer.DiskUsage, error) {
+	return s.cfg.Framer.DiskUsage(ctx, keys, timeRanges...)
 }
 
 // OnHistoryChange registers handler to receive every HistoryChange to channels stored

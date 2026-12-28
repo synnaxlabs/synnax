@@ -456,8 +456,9 @@ TEST(ScanTask, testConnectionWaitsRequestDelay) {
     };
 
     uint8_t bit = 0;
-    ASSERT_NIL(task_dev->read_bits(device::Coil, 0, 1, &bit));
+    // The delay counts from the end of the previous request, so the clock starts first.
     const auto start = std::chrono::steady_clock::now();
+    ASSERT_NIL(task_dev->read_bits(device::Coil, 0, 1, &bit));
     ASSERT_TRUE(scanner.exec(cmd, t, ctx));
     EXPECT_GE(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(250));
     ASSERT_EQ(ctx->statuses.size(), 1);

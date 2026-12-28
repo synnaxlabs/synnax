@@ -38,9 +38,8 @@ var _ = Describe("Pick rate checks", func() {
 		svc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:      node.DB,
 			Channel: channels,
-			Framer:  node.Framer,
 		}))
-		upgrade = openPickUpgrade(ctx, node.DB, channels, statuses, svc)
+		upgrade = openPickUpgrade(ctx, node, channels, statuses, svc)
 	})
 
 	start := 10 * telem.SecondTS
@@ -62,13 +61,15 @@ var _ = Describe("Pick rate checks", func() {
 		index := createChannel(ctx, channel.Channel{
 			Name:     name + "_time",
 			DataType: telem.TimestampT,
-			IsIndex:  true,
 		})
 		data := createChannel(ctx, channel.Channel{
-			Name:       name,
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
+			Name:     name,
+			DataType: telem.Float32T,
 		})
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			channeltestutil.StageIndexFacts(ctx, tx, index.Key(), data.Key())
+			return nil
+		})).To(Succeed())
 		if len(intervals) > 0 {
 			stamps := make([]telem.TimeStamp, len(intervals)+1)
 			stamps[0] = start
@@ -101,8 +102,10 @@ var _ = Describe("Pick rate checks", func() {
 		winner string,
 	) {
 		clocks := map[string]channel.Key{
-			"rated":  stored(ctx, "rated", intervals...).Index(),
-			"steady": stored(ctx, "steady", repeat(16, steadySpan)...).Index(),
+			"rated": upgrade.index(ctx, stored(ctx, "rated", intervals...)),
+			"steady": upgrade.index(
+				ctx, stored(ctx, "steady", repeat(16, steadySpan)...),
+			),
 		}
 		Expect(clockOf(ctx, "return rated + steady")).To(Equal(clocks[winner]))
 	},
@@ -152,7 +155,8 @@ var _ = Describe("Pick rate checks", func() {
 			a := stored(ctx, "a")
 			b := stored(ctx, "b")
 			Expect(b.Key()).To(BeNumerically(">", a.Key()))
-			Expect(clockOf(ctx, "return b + a")).To(Equal(b.Index()))
+			clock := upgrade.index(ctx, b)
+			Expect(clockOf(ctx, "return b + a")).To(Equal(clock))
 		},
 	)
 })

@@ -10,6 +10,7 @@
 package port_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -29,10 +30,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var (
-	portType   = resource.ID{Type: resource.TypeSerialPort}
-	statusType = resource.ID{Type: resource.TypeStatus}
-)
+var portType = resource.ID{Type: resource.TypeSerialPort}
 
 var _ = Describe("Service", func() {
 	var u user.User
@@ -59,26 +57,11 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any serial port, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, testutil.Writes(), portType, statusType)
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionUpdate},
-			r.ResourceID(),
-		)
+		testutil.GrantWrites(ctx, db, svc, u, portType, r.ResourceID())
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionRetrieve},
-			portType,
-		)
+		testutil.GrantRetrieve(ctx, db, svc, u, portType)
 	}
 	deletePort := func(ctx SpecContext, key port.Key) {
 		GinkgoHelper()
@@ -131,6 +114,24 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItRenamesIfTaken(func(
+			ctx context.Context, name string, renameIfTaken bool,
+		) (string, error) {
+			testutil.GrantWrites(
+				ctx, db, svc, u, portType, svc.Rack.EmbeddedKey.ResourceID(),
+			)
+			record := newPort()
+			record.Key, record.Name = uuid.Nil(), name
+			res, err := create(testutil.AuthedCtx(ctx, u), apiport.CreateRequest{
+				Ports:         []port.Port{record},
+				RenameIfTaken: renameIfTaken,
+			})
+			if err != nil {
+				return "", err
+			}
+			return res.Ports[0].Name, nil
+		})
+
 		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(

@@ -130,7 +130,7 @@ var _ = Describe("Write task", func() {
 		}))
 		defer func() { Expect(w.Close()).To(Succeed()) }()
 		e := Eventually(func(g Gomega) {
-			g.Expect(w.Write(fr.ShallowCopy())).To(BeTrue())
+			g.Expect(w.Write(frame.Alloc(fr.Count()).Extend(fr))).To(BeTrue())
 			check(g)
 		})
 		if len(intervals) > 0 {
@@ -921,7 +921,7 @@ var _ = Describe("Write task", func() {
 					ch := createVirtual(ctx, telem.Float64T)
 					return writeConfig(dev, messageTarget(
 						"plant/x", ic, m, channelBinding(m, 0, ch),
-					)), "target plant/x: the ICD Plant does not have the message"
+					)), "target plant/x: the ICD " + ic.Name + " does not have the message"
 				},
 			),
 			Entry("a message that binds no channels",

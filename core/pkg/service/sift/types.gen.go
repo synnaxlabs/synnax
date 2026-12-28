@@ -37,19 +37,9 @@ type Properties struct {
 
 // Position is how far a transfer to Sift has reached on one channel.
 type Position struct {
-	// Index is the data channel the position belongs to. A position that a v0.62 Core
-	// saved can belong to an index instead.
-	Index channel.Key `json:"index" msgpack:"index"`
-	// Time is the time before which Sift confirmed every sample of the channel, or of
-	// each channel on the index.
-	Time telem.TimeStamp `json:"time" msgpack:"time"`
-}
-
-// ChannelPosition is how far Sift has confirmed the values of one data channel.
-type ChannelPosition struct {
-	// Channel is the data channel the position belongs to.
+	// Channel is the channel the position belongs to.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
-	// Time is the time before which Sift confirmed every value of the channel.
+	// Time is the time before which Sift confirmed every sample of the channel.
 	Time telem.TimeStamp `json:"time" msgpack:"time"`
 }
 
@@ -66,7 +56,8 @@ type UploadDetails struct {
 	Channels []channel.Key `json:"channels" msgpack:"channels"`
 	// Asset is the name of the Sift asset that receives the data.
 	Asset string `json:"asset" msgpack:"asset"`
-	// Positions holds, for each data channel, how far Sift has confirmed the upload.
+	// Positions holds, for each channel that the upload sends, how far Sift has
+	// confirmed it.
 	Positions []Position `json:"positions" msgpack:"positions"`
 	// Samples is the number of values Sift has confirmed.
 	Samples uint64 `json:"samples" msgpack:"samples"`
@@ -75,8 +66,7 @@ type UploadDetails struct {
 // Fill is a span of data that was stored behind the position of a stream, and that Sift
 // has not confirmed.
 type Fill struct {
-	// Channel is the channel whose data arrived late. An index stands for every channel
-	// of the task on it.
+	// Channel is the channel whose data arrived late.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// TimeRange is the span of the late data.
 	TimeRange telem.TimeRange `json:"time_range" msgpack:"time_range"`
@@ -87,14 +77,11 @@ type StreamDetails struct {
 	// Start is the time the task started to send from, so a range that ends at or
 	// before it gets no run.
 	Start telem.TimeStamp `json:"start" msgpack:"start"`
-	// Positions holds, for each data channel, how far Sift has confirmed the stream.
+	// Positions holds, for each channel that the task sends, how far Sift has confirmed
+	// it.
 	Positions []Position `json:"positions" msgpack:"positions"`
 	// RunsThrough is the time before which every labeled range that ended has a run.
 	RunsThrough telem.TimeStamp `json:"runs_through" msgpack:"runs_through"`
-	// Behind holds each data channel that was written without its index and whose
-	// values Sift has not confirmed. It is empty while every channel arrives with its
-	// index.
-	Behind []ChannelPosition `json:"behind" msgpack:"behind"`
 	// Fills holds the late data that Sift has not confirmed. It is empty while no data
 	// arrives behind the positions.
 	Fills []Fill `json:"fills" msgpack:"fills"`

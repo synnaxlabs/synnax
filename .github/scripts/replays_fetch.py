@@ -527,7 +527,7 @@ def ready(events: list[Event], t0: int, t1: int) -> bool:
     first: dict[str, int] = {}
     full: dict[str, int] = {}
     for window, e in events:
-        ts = e["timestamp"]
+        ts: int = e["timestamp"]
         if t0 <= ts <= t1:
             first[window] = min(ts, first.get(window, ts))
         if e.get("type") == FULL:

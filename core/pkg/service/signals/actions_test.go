@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -29,7 +30,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -141,11 +141,11 @@ var _ = Describe("Actions", func() {
 			Eventually(received.Outlet(), 5*time.Second).Should(Receive(&res))
 			sample := slices.Collect(SeriesAt(res.Frame, 0).Samples())[0]
 			record := sigs.Records()[ch.Key()]
-			check := MustBeOk(record.Check(sample))
+			check := MustBeOK(record.Check(sample))
 			Expect(
 				check(func(id resource.ID) bool { return id == marker }),
 			).To(BeTrue())
-			Expect(MustBeOk(record.Check(sample))(
+			Expect(MustBeOK(record.Check(sample))(
 				func(resource.ID) bool { return false },
 			)).To(BeFalse())
 			Expect(checks).To(Equal(1))
@@ -167,16 +167,13 @@ var _ = Describe("Actions", func() {
 			logs      *observer.ObservedLogs
 		)
 		BeforeEach(func(ctx SpecContext) {
-			var core zapcore.Core
-			core, logs = observer.New(zapcore.DPanicLevel)
-			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-				ZapLogger: zap.New(core),
-			}))
+			var ins alamos.Instrumentation
+			ins, logs = ObservedInstrumentation(zapcore.DPanicLevel)
 			sigs := MustSucceed(signals.New(signals.Config{
 				DB:              db,
 				Channel:         channelSvc,
 				Framer:          nodeFramer,
-				Instrumentation: alamos.New("signals", alamos.WithLogger(logger)),
+				Instrumentation: ins,
 			}))
 			state = actions.NewState[uuid.UUID, action](db)
 			name := nextName()

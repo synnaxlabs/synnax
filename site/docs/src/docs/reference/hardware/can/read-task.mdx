@@ -35,8 +35,8 @@ Each entry of a task reads the messages of one ICD.
   [bus status](/reference/hardware/can/connect-bus#bus-status) says which clock the
   times come from.
 - **Bad values** -> when a field fails to decode, the task writes no sample for that
-  frame to the field's index or to any channel on that index. A virtual channel loses
-  only its own sample.
+  frame to any data channel. A virtual channel loses only its own sample. Fields that
+  different multiplexor values select drop separately.
 - **Long messages** -> a J1939 message or an NMEA 2000 fast packet can span several
   frames. Set the **Transport** of its CAN identifier, and the task joins the frames
   into one message with the time of the last frame. See
@@ -443,7 +443,7 @@ Entry settings:
 | Field           | Default | Notes                                                                                           |
 | --------------- | ------- | ----------------------------------------------------------------------------------------------- |
 | `icd`           |         | The ICD that holds the messages.                                                                |
-| `messages`      |         | The messages to read, and the channel of each field.                                            |
+| `messages`      |         | The messages to read, and the channel and [scale](/reference/hardware/scales) of each field.    |
 | `start_request` |         | The [message](#send-requests) that the task sends each time it starts. Absent when none.        |
 | `requests`      | `[]`    | The messages that the task sends, each with the values of its open fields and its `rate` in Hz. |
 | `disabled`      | `false` | The task skips a disabled entry.                                                                |

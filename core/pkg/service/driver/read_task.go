@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/breaker"
@@ -103,6 +104,11 @@ type ReadTaskConfig struct {
 	//
 	// [REQUIRED]
 	Task task.Task
+	// Scaler holds the scales that Source applies. The task shows its warning, and
+	// resets it at each start.
+	//
+	// [OPTIONAL]
+	Scaler *scale.Scaler
 	// Breaker sets the backoff between reads that fail with ErrTemporary.
 	//
 	// [OPTIONAL] - Defaults to retrying forever, from 1s up to 30s between reads.
@@ -140,6 +146,7 @@ func (c ReadTaskConfig) Override(other ReadTaskConfig) ReadTaskConfig {
 	if other.Task.Key != uuid.Nil() {
 		c.Task = other.Task
 	}
+	c.Scaler = override.Nil(c.Scaler, other.Scaler)
 	c.Breaker = c.Breaker.Override(other.Breaker)
 	c.Mode = override.Numeric(c.Mode, other.Mode)
 	return c
@@ -195,6 +202,9 @@ func (t *ReadTask) open(ctx context.Context) (func(context.Context) error, error
 	if err != nil {
 		return nil, err
 	}
+	if t.cfg.Scaler != nil {
+		t.cfg.Scaler.Reset()
+	}
 	return func(ctx context.Context) error { return t.run(ctx, r) }, nil
 }
 
@@ -230,6 +240,7 @@ func (t *ReadTask) run(ctx context.Context, r Reader) (err error) {
 		return err
 	}
 	r.Start(w.clocks)
+	t.showScaling(ctx)
 	for {
 		b, err := r.Read(readCtx)
 		if b.Empty() && readCtx.Err() != nil {
@@ -250,9 +261,16 @@ func (t *ReadTask) run(ctx context.Context, r Reader) (err error) {
 		}
 		brk.Reset()
 		t.Report(ctx, "Failed to read some data", err)
+		t.showScaling(ctx)
 		if !w.write(b) {
 			return stopped()
 		}
+	}
+}
+
+func (t *ReadTask) showScaling(ctx context.Context) {
+	if t.cfg.Scaler != nil {
+		t.ShowScaling(ctx, t.cfg.Scaler)
 	}
 }
 
@@ -272,10 +290,10 @@ func (t *ReadTask) openWriter(
 ) (*frameWriter, error) {
 	// A stop cancels ctx, but the writer must still write its last frames and commit.
 	ctx = context.WithoutCancel(ctx)
-	sw, clocks, err := t.cfg.Framer.NewTimedStreamWriter(ctx, framer.WriterConfig{
+	sw, opened, err := t.cfg.Framer.NewTimedStreamWriter(ctx, framer.WriterConfig{
 		ControlSubject: control.Subject{
-			Key:  t.cfg.Task.Key.String(),
-			Name: t.cfg.Task.Name,
+			Name:   t.cfg.Task.Name,
+			Source: framer.SubjectReference(t.cfg.Task.ResourceID()),
 		},
 		Keys:              t.cfg.Channels,
 		TimeGroups:        t.cfg.TimeGroups,
@@ -306,7 +324,7 @@ func (t *ReadTask) openWriter(
 		return nil
 	}, signal.RecoverWithErrOnPanic())
 	return &frameWriter{
-		clocks:   clocks,
+		clocks:   opened.Clocks,
 		requests: requests,
 		sCtx:     sCtx,
 		cancel:   cancel,

@@ -102,7 +102,7 @@ var _ = Describe("Import of an old line plot", func() {
 			`{"filename":"Pressures.json","parent":"project:%s"}`,
 			proj.Key,
 		))
-		id := MustSucceed(bind.WriteRetrievable(binder, svc.Import)(fctx, env))
+		id := MustSucceed(bind.WriteRights(binder, svc.Import)(fctx, env))
 
 		var plot lineplot.LinePlot
 		Expect(layer.LinePlot.NewRetrieve().

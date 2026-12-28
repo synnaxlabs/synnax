@@ -207,7 +207,8 @@ TEST_F(EtherCATWriteTest, ParseConfigRejectsTwoChannelsOnOneEntry) {
     EXPECT_EQ(errors[0]["path"], "channels.1.index");
     EXPECT_EQ(
         errors[0]["message"],
-        "another channel already uses entry 0x7000:01 on module Test Module"
+        "another channel already uses entry 0x7000:01 on module " +
+            this->saved_slave.name
     );
 }
 
@@ -231,7 +232,8 @@ TEST_F(EtherCATWriteTest, ParseConfigReportsEachChannelWithNoEntry) {
     EXPECT_EQ(errors[1]["path"], "channels.1.pdo");
     EXPECT_EQ(
         errors[1]["message"],
-        "'Missing' matches no output entry on module Test Module. Pick an entry."
+        "'Missing' matches no output entry on module " + this->saved_slave.name +
+            ". Pick an entry."
     );
 }
 
@@ -653,7 +655,10 @@ TEST_F(EtherCATWriteTest, SinkStartFailsOnTopologyMismatch) {
     auto sink = WriteTaskSink(create_mismatched_engine(), std::move(task_cfg));
     const auto err = sink.start("start_cmd", this->cancel);
     ASSERT_OCCURRED_AS(err, errors::TOPOLOGY_MISMATCH);
-    EXPECT_EQ(err.data(), "Test Module (serial 12345) is not on the bus.");
+    EXPECT_EQ(
+        err.data(),
+        this->saved_slave.name + " (serial 12345) is not on the bus."
+    );
 }
 
 /// @brief it should write the command of a channel that two entries share to each
@@ -748,6 +753,40 @@ TEST_F(EtherCATWriteTest, StatusNamesTheCommandThatALostSlaveMissed) {
     );
 }
 
+/// @brief it should count the 5 s of a command from its arrival when the command waited
+/// in the pipeline before the engine took it.
+TEST_F(EtherCATWriteTest, CommandThatWaitedInThePipelineDropsFiveSecondsAfterArrival) {
+    const auto jumped = this->use_jumping_clock();
+    const auto cmd_ch = this->create_cmd_channel("cmd", x::telem::INT16_T);
+    auto parser = x::json::Parser(this->create_control_word_config(cmd_ch.key));
+    WriteTaskConfig task_cfg(this->client, parser);
+    ASSERT_NIL(parser.error());
+    const auto backlog = std::make_shared<pipeline::testutil::Backlog>();
+    common::WriteTask wt(
+        synnax::task::Task{
+            .rack = this->rack.key,
+            .name = "waited_cmd",
+            .type = "ethercat_write"
+        },
+        this->ctx,
+        x::breaker::default_config("waited_cmd"),
+        std::make_unique<WriteTaskSink>(this->engine, std::move(task_cfg)),
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        std::make_shared<pipeline::testutil::BacklogStreamerFactory>(backlog)
+    );
+    this->mock_master->set_slave_lost(1, true);
+    backlog->push({{cmd_ch.key, 9}}, 3 * x::telem::SECOND);
+    ASSERT_TRUE(wt.start("start_cmd", this->cancel));
+    x::defer::defer stop([&] { wt.stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_EQ(
+        this->mock_master->get_output<int16_t>(0),
+        static_cast<int16_t>(9)
+    );
+    // The command is now over 5 s old, but the engine took it under 3 s ago.
+    jumped->fetch_add((x::telem::SECOND * 2).nanoseconds());
+    ASSERT_EVENTUALLY_EQ(this->mock_master->get_output<int16_t>(0), 0);
+}
+
 /// @brief it should set the state of an output back to the value that its slave took
 /// when the engine drops a later command, and then take the next command.
 TEST_F(EtherCATWriteTest, StateGoesBackWhenALostSlaveMissesACommand) {
@@ -762,6 +801,7 @@ TEST_F(EtherCATWriteTest, StateGoesBackWhenALostSlaveMissesACommand) {
     ASSERT_NIL(sink.start("start_cmd", this->cancel));
     const auto command = [&](const int16_t value) {
         x::telem::Frame frame(cmd_ch.key, x::telem::Series(value));
+        sink.arrived({.at = std::chrono::steady_clock::now()});
         ASSERT_NIL(sink.write(frame));
     };
     const auto state = [&] {

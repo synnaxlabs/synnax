@@ -7,14 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { can } from "@synnaxlabs/client";
+import { can, serial } from "@synnaxlabs/client";
 
+import { Settings } from "@/app/settings";
 import { Arc } from "@/feature/arc";
 import { Channel } from "@/feature/channel";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
 import { LabJack } from "@/feature/labjack";
+import { Logix } from "@/feature/logix";
 import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
@@ -33,6 +35,7 @@ const NOTIFICATIONS: Notifications.Notification[] = [
   ...EtherCAT.Slave.NOTIFICATIONS,
   ...NI.Device.NOTIFICATIONS,
   ...LabJack.Device.NOTIFICATIONS,
+  ...Settings.NOTIFICATIONS,
   ...Version.NOTIFICATIONS,
 ];
 
@@ -56,6 +59,7 @@ const RULES: Notifications.Rules = {
   http_server: HARDWARE_RULE,
   kafka_cluster: HARDWARE_RULE,
   labjack_device: LabJack.Device.NOTIFICATION_RULE,
+  logix_controller: HARDWARE_RULE,
   modbus_server: HARDWARE_RULE,
   mqtt_broker: HARDWARE_RULE,
   ni_chassis: HARDWARE_RULE,
@@ -77,6 +81,7 @@ const RULES: Notifications.Rules = {
       HTTP.Device.SCANNER,
       Kafka.Cluster.SCANNER,
       LabJack.Device.SCANNER,
+      Logix.Controller.SCANNER,
       Modbus.Device.SCANNER,
       MQTT.Broker.SCANNER,
       NI.Device.SCANNER,
@@ -90,6 +95,7 @@ const RULES: Notifications.Rules = {
       HTTP.Device.SCAN_TYPE,
       Kafka.Cluster.SCAN_TYPE,
       MQTT.Broker.SCAN_TYPE,
+      serial.SCAN_TYPE,
     ],
   ),
 };

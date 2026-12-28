@@ -10,11 +10,15 @@
 
 from synnax.serial import port
 from synnax.serial.client import Client
+from synnax.serial.scan import LIST_PORTS_COMMAND_TYPE, SCAN_TYPE, ListedPort
 from synnax.serial.types import ReadTask, WriteTask
 from synnax.serial.types_gen import ReadConfig, WriteConfig
 
 __all__ = [
+    "LIST_PORTS_COMMAND_TYPE",
+    "SCAN_TYPE",
     "Client",
+    "ListedPort",
     "ReadConfig",
     "ReadTask",
     "WriteConfig",

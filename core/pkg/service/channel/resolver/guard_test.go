@@ -63,6 +63,15 @@ var _ = Describe("BareGuard", Ordered, func() {
 		})).To(Succeed())
 		return ch.Key()
 	}
+	// namesakes creates a channel at the top and one of the same name in a folder.
+	namesakes := func(
+		ctx context.Context,
+		place string,
+	) (name string, top, inFolder channel.Key) {
+		GinkgoHelper()
+		name = UniqueChannelName()
+		return name, create(ctx, name, nil), create(ctx, name, folder(ctx, place))
+	}
 	// guarded returns a root whose channel resolver is a BareGuard for the kept
 	// channels with keys, and that guard. allowed is the reader of the guard, and
 	// hidden hides channel names from the diagnostics of the root.
@@ -79,7 +88,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 			svc,
 			db,
 			lookups,
-			resolver.NewChecked(svc, db, lookups),
+			resolver.NewChecked(svc, db, nil, lookups),
 			keys,
 			allowed,
 		))
@@ -109,21 +118,11 @@ var _ = Describe("BareGuard", Ordered, func() {
 		}
 		return guard.Check(ctx, locate)
 	}
-	// compileAs is compileLocated with no locate.
-	compileAs := func(
-		ctx context.Context,
-		allowed func(resource.ID) bool,
-		hidden bool,
-		raw string,
-		keys ...channel.Key,
-	) error {
-		GinkgoHelper()
-		return compileLocated(ctx, allowed, hidden, raw, nil, keys...)
-	}
-	// compile compiles raw as compileAs does for any reader, with channel names shown.
+	// compile is compileLocated with no locate, for any reader, with channel names
+	// shown.
 	compile := func(ctx context.Context, raw string, keys ...channel.Key) error {
 		GinkgoHelper()
-		return compileAs(ctx, nil, false, raw, keys...)
+		return compileLocated(ctx, nil, false, raw, nil, keys...)
 	}
 
 	// subjectGuarded returns a root whose channel resolver is a BareGuard for the kept
@@ -145,7 +144,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 			svc,
 			db,
 			&resolver.Lookups{},
-			resolver.NewSubject(svc, db, subject),
+			resolver.NewSubject(svc, db, nil, subject),
 			keys,
 			nil,
 		))
@@ -157,9 +156,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 	Describe("Resolve", func() {
 		DescribeTable("Should read a bare name as the top-level channel, never as a "+
 			"kept channel of the name in a folder", func(ctx SpecContext, place string) {
-			name := UniqueChannelName()
-			top := create(ctx, name, nil)
-			kept := create(ctx, name, folder(ctx, place))
+			name, top, kept := namesakes(ctx, place)
 			root, _ := guarded(ctx, nil, false, kept)
 			Expect(root.Resolve(ctx, name)).To(HaveField("ID", int(top)))
 		},
@@ -191,9 +188,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 
 		It("Should refuse channels that read the channel of a bare name in place of a "+
 			"kept channel of the name", func(ctx SpecContext) {
-			name := UniqueChannelName()
-			create(ctx, name, nil)
-			kept := create(ctx, name, folder(ctx, "plant"))
+			name, _, kept := namesakes(ctx, "plant")
 			Expect(check(ctx, "func f() f64 { return "+name+" }", kept)).
 				To(MatchError(ContainSubstring(
 					`"` + name + `" now reads a channel that is not in a folder`,
@@ -203,9 +198,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 		It("Should pass channels that read a kept channel by its path", func(
 			ctx SpecContext,
 		) {
-			name := UniqueChannelName()
-			create(ctx, name, nil)
-			kept := create(ctx, name, folder(ctx, "plant"))
+			name, _, kept := namesakes(ctx, "plant")
 			Expect(check(ctx, "func f() f64 { return plant."+name+" }", kept)).
 				To(Succeed())
 		})
@@ -221,9 +214,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 				raw func(name string) string,
 				text func(name string) string,
 			) {
-				name := UniqueChannelName()
-				create(ctx, name, nil)
-				kept := create(ctx, name, folder(ctx, place))
+				name, _, kept := namesakes(ctx, place)
 				Expect(compile(ctx, raw(name), kept)).To(MatchError(SatisfyAll(
 					ContainSubstring(`"`+name+`" now reads a channel that is not in `+
 						`a folder, but it read channel "`+place+"."+name+`" before`),
@@ -261,7 +252,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 				g := folder(ctx, "plant")
 				kept := create(ctx, name, g)
 				raw := "func f() f64 { return " + name + " }"
-				Expect(compileAs(ctx, refuse(g), hidden, raw, kept)).To(
+				Expect(compileLocated(ctx, refuse(g), hidden, raw, nil, kept)).To(
 					MatchError(SatisfyAll(
 						ContainSubstring(`"`+name+`" now reads a channel that is not `+
 							`in a folder, but it read a channel in a folder before`+
@@ -288,14 +279,13 @@ var _ = Describe("BareGuard", Ordered, func() {
 		It("Should name the path of a kept channel that the reader may see", func(
 			ctx SpecContext,
 		) {
-			name := UniqueChannelName()
-			create(ctx, name, nil)
-			kept := create(ctx, name, folder(ctx, "Stand A"))
-			Expect(compileAs(
+			name, _, kept := namesakes(ctx, "Stand A")
+			Expect(compileLocated(
 				ctx,
 				func(resource.ID) bool { return true },
 				false,
 				"func f() f64 { return "+name+" }",
+				nil,
 				kept,
 			)).To(MatchError(ContainSubstring(
 				`it read channel "Stand A.` + name + `" before`,
@@ -304,9 +294,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 
 		It("Should pass a text that reads the channel of a bare name that is kept "+
 			"beside a kept channel of the name in a folder", func(ctx SpecContext) {
-			name := UniqueChannelName()
-			top := create(ctx, name, nil)
-			kept := create(ctx, name, folder(ctx, "plant"))
+			name, top, kept := namesakes(ctx, "plant")
 			Expect(compile(ctx, "func f() f64 { return "+name+" }", kept, top)).
 				To(Succeed())
 		})
@@ -327,57 +315,44 @@ var _ = Describe("BareGuard", Ordered, func() {
 			Expect(guard.Check(ctx, nil)).To(Succeed())
 		})
 
-		It("Should pass a text that reads the kept channel by its path and the "+
-			"channel of its bare name", func(ctx SpecContext) {
-			name := UniqueChannelName()
-			create(ctx, name, nil)
-			kept := create(ctx, name, folder(ctx, "plant"))
-			Expect(compile(
-				ctx,
-				"func f() f64 { return plant."+name+" + "+name+" }",
-				kept,
-			)).To(Succeed())
-		})
-
-		It("Should pass a text that reads the kept channel by its path", func(
-			ctx SpecContext,
-		) {
-			name := UniqueChannelName()
-			kept := create(ctx, name, folder(ctx, "plant"))
-			Expect(compile(ctx, "func f() f64 { return plant."+name+" }", kept)).
-				To(Succeed())
-		})
-
-		It("Should pass a text that reads the kept channel by its path where a "+
-			"variable that it declares holds the name of the folder", func(
-			ctx SpecContext,
-		) {
-			name := UniqueChannelName()
-			kept := create(ctx, name, folder(ctx, "plant"))
-			Expect(compile(
-				ctx,
-				"func f() f64 {\n\tplant := 2.0\n\treturn plant."+name+" + plant\n}",
-				kept,
-			)).To(Succeed())
-		})
-
-		It("Should pass a text where a variable that it declares takes the bare name",
-			func(ctx SpecContext) {
+		DescribeTable(
+			"Should pass a text that reads the kept channel by its path, or not at all",
+			func(ctx SpecContext, place string, beside bool, raw func(string) string) {
 				name := UniqueChannelName()
-				kept := create(ctx, name, folder(ctx, "Stand A"))
-				Expect(compile(
-					ctx,
-					"func f() f64 {\n\t"+name+" := 2.0\n\treturn "+name+"\n}",
-					kept,
-				)).To(Succeed())
-			})
+				if beside {
+					create(ctx, name, nil)
+				}
+				kept := create(ctx, name, folder(ctx, place))
+				Expect(compile(ctx, raw(name), kept)).To(Succeed())
+			},
+			Entry("by its path", "plant", false, func(name string) string {
+				return "func f() f64 { return plant." + name + " }"
+			}),
+			Entry("beside the channel of its bare name", "plant", true,
+				func(name string) string {
+					return "func f() f64 { return plant." + name + " + " + name + " }"
+				}),
+			Entry("where a variable holds the name of the folder", "plant", false,
+				func(name string) string {
+					return "func f() f64 {\n\tplant := 2.0\n\treturn plant." + name +
+						" + plant\n}"
+				}),
+			Entry("where a variable takes the bare name", "Stand A", false,
+				func(name string) string {
+					return "func f() f64 {\n\t" + name + " := 2.0\n\treturn " + name +
+						"\n}"
+				}),
+			Entry("where a variable takes the bare name of both", "Stand A", true,
+				func(name string) string {
+					return "func f() f64 {\n\t" + name + " := 2.0\n\treturn " + name +
+						"\n}"
+				}),
+		)
 
 		It(
 			"Should place a diagnostic on each range that locate gives the bare name",
 			func(ctx SpecContext) {
-				name := UniqueChannelName()
-				create(ctx, name, nil)
-				kept := create(ctx, name, folder(ctx, "plant"))
+				name, _, kept := namesakes(ctx, "plant")
 				ranges := []protocol.Range{
 					{
 						Start: protocol.Position{Line: 0, Character: 22},
@@ -400,7 +375,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 					},
 					kept,
 				)
-				diag := MustBeOk(errors.AsType[*diagnostics.Diagnostics](err))
+				diag := MustBeOK(errors.AsType[*diagnostics.Diagnostics](err))
 				Expect(*diag).To(HaveLen(2))
 				for i, d := range *diag {
 					Expect(d.Range).To(Equal(ranges[i]))
@@ -413,9 +388,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 		DescribeTable(
 			"Should give a diagnostic no position",
 			func(ctx SpecContext, locate func(string) []protocol.Range) {
-				name := UniqueChannelName()
-				create(ctx, name, nil)
-				kept := create(ctx, name, folder(ctx, "plant"))
+				name, _, kept := namesakes(ctx, "plant")
 				err := compileLocated(
 					ctx,
 					nil,
@@ -424,7 +397,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 					locate,
 					kept,
 				)
-				diag := MustBeOk(errors.AsType[*diagnostics.Diagnostics](err))
+				diag := MustBeOK(errors.AsType[*diagnostics.Diagnostics](err))
 				Expect(*diag).To(HaveLen(1))
 				Expect((*diag)[0].Range).To(BeZero())
 			},
@@ -470,7 +443,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 				svc,
 				db,
 				lookups,
-				resolver.NewChecked(svc, db, lookups),
+				resolver.NewChecked(svc, db, nil, lookups),
 				[]channel.Key{kept},
 				nil,
 			))

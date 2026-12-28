@@ -83,7 +83,7 @@ The Console creates the channels and names them after the identifier of the modu
 the name of the entry, such as `ai1_Value` for a module with the identifier `ai1`. If
 the module has more than one entry with that name, the Console adds the PDO name, or the
 address when the module gives no PDO name, such as `ai1_Value_3101_02`. The name of a
-[scaled](#scales) channel ends in `_scaled`.
+[scaled](#scaled-entries) channel ends in `_scaled`.
 
 When you start the task, the Console uses channels that already exist where it can. It
 uses a channel with the default name that a deleted device left, when no other module
@@ -198,7 +198,7 @@ pass the name of the PDO that holds the entry as the third argument.
 ## Tare channels
 
 Tare sets the current value of a `float32` or `float64` channel to zero, such as a
-[scaled](#scales) channel. The task must be running.
+[scaled](#scaled-entries) channel. The task must be running.
 
 1. In the channel list, click **Tare** on a float channel. To tare several channels,
    select them, right-click, and select **Tare**.
@@ -233,12 +233,12 @@ Synnax channel that records the value.
 
 Reads one input entry at its CoE address.
 
-| Field                | Default            | Notes                                                                                           |
-| -------------------- | ------------------ | ----------------------------------------------------------------------------------------------- |
-| `index`, `sub_index` |                    | **Entry** in the Console. The CoE address, such as `0x3101:02`.                                 |
-| `data_type`          |                    | A number type of the same size as the entry.                                                    |
-| `calibrated`         | `false`            | Records physical values. See [Dewesoft](/reference/hardware/ethercat/dewesoft#physical-values). |
-| `scale`              | `{"type": "none"}` | Converts raw values into engineering units. See [scales](#scales).                              |
+| Field                | Default | Notes                                                                                           |
+| -------------------- | ------- | ----------------------------------------------------------------------------------------------- |
+| `index`, `sub_index` |         | **Entry** in the Console. The CoE address, such as `0x3101:02`.                                 |
+| `data_type`          |         | A number type of the same size as the entry.                                                    |
+| `calibrated`         | `false` | Records physical values. See [Dewesoft](/reference/hardware/ethercat/dewesoft#physical-values). |
+| `scale`              |         | The key of a [scale](/reference/hardware/scales). Absent writes the value of the entry.         |
 
 </Channel.Type>
 
@@ -248,72 +248,15 @@ A task from an earlier release can also hold an `unresolved` channel
 (`UnresolvedReadChannel`). It has the name of an entry, but no address. See
 [troubleshooting](#a-channel-from-an-earlier-release-has-no-entry).
 
-### Scales
+### Scaled entries
 
-A scale converts the raw value of an entry into engineering units:
-
-| Scale type     | Parameters                                                     | Result                                                |
-| -------------- | -------------------------------------------------------------- | ----------------------------------------------------- |
-| `"none"`       | -                                                              | The raw value                                         |
-| `"linear"`     | `slope`, `offset`                                              | `raw × slope + offset`                                |
-| `"map"`        | `pre_scaled_min`, `pre_scaled_max`, `scaled_min`, `scaled_max` | The raw range mapped linearly onto the scaled range   |
-| `"polynomial"` | `coeffs`, from c0 up                                           | `c0 + c1 × raw + c2 × raw² + ...`                     |
-| `"table"`      | `pre_scaled_vals`, `scaled_vals`                               | Straight lines between the pairs, clipped at each end |
-
-A scaled channel writes float values, so its Synnax channel must be `float32` or
-`float64`. The Console creates a `float64` channel for it, apart from the raw channel,
-and its name ends in `_scaled`.
+An entry channel can use a [scale](/reference/hardware/scales) to turn its raw value
+into engineering units. The Console creates a `float64` channel for it, apart from the
+raw channel, and its name ends in `_scaled`.
 
 Some Dewesoft modules send raw counts. The Driver turns them into
 [physical values](/reference/hardware/ethercat/dewesoft#physical-values) before the
 scale.
-
-<Client.Tabs>
-  <Fragment slot="console">
-
-1. Select the channel, then select a type in **Scale**: **Linear**, **Map**,
-   **Polynomial**, or **Table**.
-2. Enter the values of the scale:
-   - **Linear** -> **Slope** and **Offset**.
-   - **Map** -> **Pre-scaled min**, **Pre-scaled max**, **Scaled min**, and **Scaled
-     max**.
-   - **Polynomial** -> the **Coefficients**, from c0 up.
-   - **Table** -> the pairs of raw and scaled values.
-3. Click <Icon.Play /> (**Deploy and start**).
-
-  </Fragment>
-  <Fragment slot="python">
-
-```python
-ethercat.EntryReadChannel(
-    device=module.key,
-    index=0x3101,
-    sub_index=0x02,
-    data_type=sy.DataType.INT16,
-    channel=volts.key,  # a float64 channel
-    # Counts to volts for a ±10 V input
-    scale=sy.task.LinearScale(slope=10 / 32767, offset=0),
-)
-```
-
-  </Fragment>
-  <Fragment slot="typescript">
-
-```typescript
-const channel = {
-  type: "entry",
-  device: module.key,
-  index: 0x3101,
-  subIndex: 0x02,
-  dataType: "int16",
-  channel: volts.key, // a float64 channel
-  // Counts to volts for a ±10 V input
-  scale: { type: "linear", slope: 10 / 32767, offset: 0 },
-};
-```
-
-  </Fragment>
-</Client.Tabs>
 
 <Divider.Divider x />
 
@@ -449,11 +392,10 @@ Select a number type of the same size, such as `int16` for a 16-bit entry.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"channel ... is ..., but a ... channel must be float32 or float64"}>
+<Problem.Item message={"channel ... is ..., but a calibrated channel must be float32 or float64"}>
 <Problem.Cause>
 
-A scaled or calibrated channel writes float values, but its Synnax channel holds
-integers.
+A calibrated channel writes float values, but its Synnax channel holds integers.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -502,20 +444,6 @@ module.
 
 Right-click one of the modules, select **Configure**, and change its
 [identifier](/reference/hardware/devices#identifiers).
-
-</Problem.Fix>
-</Problem.Item>
-
-<Problem.Item message={"Module ... uses the time channel of the old channels of module ..."}>
-<Problem.Cause>
-
-Another module records into a channel on the index channel of the old channels of this
-module.
-
-</Problem.Cause>
-<Problem.Fix>
-
-Change the [identifier](/reference/hardware/devices#identifiers) of the module.
 
 </Problem.Fix>
 </Problem.Item>
