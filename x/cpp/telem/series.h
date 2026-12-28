@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -1779,7 +1780,9 @@ public:
             );
         out.alignment = Alignment(
             this->alignment.domain_index(),
-            this->alignment.sample_index() + static_cast<std::uint32_t>(offset)
+            this->alignment.sample_index() +
+                static_cast<std::uint32_t>(offset) *
+                    std::max<std::uint32_t>(this->alignment_multiple, 1)
         );
         out.time_range = this->time_range;
         out.alignment_multiple = this->alignment_multiple;
