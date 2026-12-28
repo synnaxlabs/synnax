@@ -434,425 +434,227 @@ var _ = Describe("Writer Behavior", func() {
 					})
 
 					Describe("Index-less Data Write Alignment", func() {
-						var db *cesium.DB
-						BeforeEach(func(ctx SpecContext) { db = newDB(ctx) })
-						// alignments returns the alignment and length of each series.
-						alignments := func(series []telem.Series) [][2]uint64 {
-							out := make([][2]uint64, len(series))
-							for i, s := range series {
-								out[i] = [2]uint64{uint64(s.Alignment), uint64(s.Len())}
+						var (
+							db          *cesium.DB
+							idx, d1, d2 cesium.ChannelKey
+							chs         []testutil.Channel
+						)
+						BeforeEach(func(ctx SpecContext) {
+							db = newDB(ctx)
+							idx, d1 = GenerateChannelKey(), GenerateChannelKey()
+							d2 = GenerateChannelKey()
+							chs = append(
+								withIndex(idx, d1, telem.Int64T),
+								testutil.Channel{
+									Key:      d2,
+									Index:    idx,
+									DataType: telem.Float32T,
+								},
+							)
+						})
+						// frame is a frame of v for d1 and d2, and of stamps for idx
+						// when it has any.
+						frame := func(stamps []telem.TimeStamp, v ...int64) cesium.Frame {
+							floats := make([]float32, len(v))
+							for i, x := range v {
+								floats[i] = float32(x)
 							}
-							return out
+							fr := telem.MultiFrame(
+								[]cesium.ChannelKey{d1, d2},
+								[]telem.Series{
+									telem.NewSeriesV(v...),
+									telem.NewSeriesV(floats...),
+								},
+							)
+							if len(stamps) > 0 {
+								fr = fr.Append(idx, telem.NewSeriesV(stamps...))
+							}
+							return fr
 						}
+						// stamp writes a session of idx alone, and returns the
+						// alignment of its start.
+						stamp := func(ctx context.Context, seconds ...telem.TimeStamp) telem.Alignment {
+							GinkgoHelper()
+							w := openFrom(ctx, db, idx, int(seconds[0]), chs, idx)
+							fr := mustWrite(
+								ctx,
+								w,
+								telem.UnaryFrame(
+									idx,
+									telem.NewSeriesSecondsTSV(seconds...),
+								),
+							)
+							mustCommit(ctx, w)
+							Expect(w.Close(ctx)).To(Succeed())
+							return fr.Get(idx).Series[0].Alignment
+						}
+
 						DescribeTable(
-							"Should stream each series of a data-only write with the "+
-								"alignment that a read returns",
-							func(ctx SpecContext, crossing bool) {
-								idx, data := GenerateChannelKey(), GenerateChannelKey()
-								chs := []testutil.Channel{
-									{
-										Key:      idx,
-										IsIndex:  true,
-										DataType: telem.TimestampT,
-									},
-									{
-										Key:      data,
-										Index:    idx,
-										DataType: telem.Int64T,
-									},
+							"Should stream each series of a data-only write with the alignment "+
+								"that a read returns",
+							func(ctx SpecContext, stretches ...[]telem.TimeStamp) {
+								for _, seconds := range stretches {
+									stamp(ctx, seconds...)
 								}
-								stamps := func(seconds ...telem.TimeStamp) {
-									GinkgoHelper()
-									w := MustSucceed(
-										db.OpenWriter(ctx, cesium.WriterConfig{
-											Types:    testutil.Types(chs...),
-											Channels: []cesium.ChannelKey{idx},
-											Clock:    idx,
-											Start:    seconds[0] * telem.SecondTS,
-										}),
-									)
-									mustWrite(ctx, w, telem.UnaryFrame(
-										idx,
-										telem.NewSeriesSecondsTSV(seconds...),
-									))
-									mustCommit(ctx, w)
-									Expect(w.Close(ctx)).To(Succeed())
-								}
-								// A gap of 1.5 steps or more breaks the stretch,
-								// so the second session starts a new one.
-								if crossing {
-									stamps(10, 11)
-									stamps(20, 21)
-								} else {
-									stamps(10, 11, 12, 13)
-								}
-								w := openFrom(ctx, db, idx, 10, chs, data)
-								streamed := mustWrite(ctx, w, telem.UnaryFrame(
-									data,
-									telem.NewSeriesV[int64](1, 2, 3, 4),
-								)).Get(data).Series
+								w := openFrom(ctx, db, idx, 10, chs, d1)
+								streamed := mustWrite(
+									ctx,
+									w,
+									telem.UnaryFrame(
+										d1,
+										telem.NewSeriesV[int64](1, 2, 3, 4),
+									),
+								).Get(d1).Series
 								mustCommit(ctx, w)
 								Expect(w.Close(ctx)).To(Succeed())
-								read := MustSucceed(
-									db.Read(ctx, telem.TimeRangeMax, data),
-								).Get(data).Series
-								Expect(
-									alignments(streamed),
-								).To(Equal(alignments(read)))
-								if crossing {
-									Expect(
-										streamed,
-									).To(HaveLen(2), "one series per run")
+								stored := MustSucceed(
+									db.Read(ctx, telem.TimeRangeMax, d1),
+								).Get(d1).
+									Series
+								Expect(streamed).To(HaveLen(len(stretches)))
+								Expect(stored).To(HaveLen(len(stretches)))
+								for i, s := range stored {
+									Expect(streamed[i].Alignment).To(Equal(s.Alignment))
+									Expect(streamed[i].Len()).To(Equal(s.Len()))
 								}
 							},
-							Entry("within one run", false),
-							Entry("across the end of a run", true),
+							Entry(
+								"within one stretch",
+								[]telem.TimeStamp{10, 11, 12, 13},
+							),
+							// A gap of 1.5 steps or more ends the stretch.
+							Entry(
+								"across two stretches",
+								[]telem.TimeStamp{10, 11}, []telem.TimeStamp{20, 21},
+							),
 						)
 
-						It(
-							"Should stream a data channel written without its index at the "+
-								"alignment of the stamp at its start",
-							func(ctx SpecContext) {
-								var (
-									idx  = GenerateChannelKey()
-									data = GenerateChannelKey()
+						DescribeTable(
+							"Should stream every channel of a session of data alone at the "+
+								"alignment of its stamps, above the sessions before it and below the next one "+
+								"with the index",
+							func(ctx SpecContext, start telem.TimeStamp) {
+								// write returns the alignment that every channel of fr
+								// streams at.
+								write := func(w *cesium.Writer, fr cesium.Frame) telem.Alignment {
+									GinkgoHelper()
+									written := mustWrite(ctx, w, fr)
+									at := written.Get(d1).Series[0].Alignment
+									for _, key := range fr.RawKeys() {
+										Expect(
+											written.Get(key).Series[0].Alignment,
+										).To(Equal(at))
+									}
+									return at
+								}
+								w := openFrom(ctx, db, idx, 10, chs, idx, d1, d2)
+								last := write(
+									w,
+									frame(
+										[]telem.TimeStamp{
+											10 * telem.SecondTS,
+											11 * telem.SecondTS,
+										},
+										1,
+										2,
+									),
 								)
-								chs := withIndex(idx, data, telem.Int64T)
-
-								By(
-									"Writing the index and data together to seed the index's alignment authority",
+								mustCommit(ctx, w)
+								Expect(w.Close(ctx)).To(Succeed())
+								extended := stamp(
+									ctx,
+									start,
+									start+1,
+									start+2,
+									start+3,
+									start+4,
 								)
-								wA := openFrom(ctx, db, idx, 10, chs, idx, data)
-								fA := mustWrite(ctx, wA, telem.MultiFrame(
-									[]cesium.ChannelKey{idx, data},
-									[]telem.Series{
-										telem.NewSeriesSecondsTSV(10, 11),
-										telem.NewSeriesV[int64](1, 2),
-									},
-								))
-								mustCommit(ctx, wA)
-								Expect(wA.Close(ctx)).To(Succeed())
-								Expect(fA.Count()).To(Equal(2))
-
-								By(
-									"Writing index-only samples to push the index domain further ahead",
-								)
-								wB := openFrom(ctx, db, idx, 20, chs, idx)
-								fB := mustWrite(ctx, wB, telem.MultiFrame(
-									[]cesium.ChannelKey{idx},
-									[]telem.Series{
-										telem.NewSeriesSecondsTSV(20, 21, 22, 23),
-									},
-								))
-								mustCommit(ctx, wB)
-								Expect(wB.Close(ctx)).To(Succeed())
-								idxDomain := fB.Get(idx).Series[0].Alignment
-
-								By("Writing the data channel alone, without its index")
-								wC := openFrom(ctx, db, idx, 20, chs, data)
-								fC := mustWrite(ctx, wC, telem.MultiFrame(
-									[]cesium.ChannelKey{data},
-									[]telem.Series{telem.NewSeriesV[int64](5, 6)},
-								))
-								dataDomain := fC.Get(data).Series[0].Alignment
-
-								Expect(dataDomain).To(Equal(idxDomain),
-									"data written without its index takes the "+
-										"alignment of the stamp at its start")
-								Expect(wC.Close(ctx)).To(Succeed())
-							},
-						)
-
-						It(
-							"Should keep a resumed co-write above alignments from prior index-less sessions",
-							func(ctx SpecContext) {
-								var (
-									idx  = GenerateChannelKey()
-									data = GenerateChannelKey()
-								)
-								chs := withIndex(idx, data, telem.Int64T)
-
-								By("Seeding the index and data channels together")
-								wSeed := openFrom(ctx, db, idx, 10, chs, idx, data)
-								fSeed := mustWrite(ctx, wSeed, telem.MultiFrame(
-									[]cesium.ChannelKey{idx, data},
-									[]telem.Series{
-										telem.NewSeriesSecondsTSV(10, 11),
-										telem.NewSeriesV[int64](1, 2),
-									},
-								))
-								mustCommit(ctx, wSeed)
-								Expect(wSeed.Close(ctx)).To(Succeed())
-								Expect(
-									fSeed.Get(data).Series[0],
-								).To(MatchSeriesDataV[int64](1, 2))
-
-								By("Extending the index to cover the index-less writes")
-								wIdx := openFrom(ctx, db, idx, 12, chs, idx)
-								mustWrite(ctx, wIdx, telem.MultiFrame(
-									[]cesium.ChannelKey{idx},
-									[]telem.Series{
-										telem.NewSeriesSecondsTSV(
-											12,
-											13,
-											14,
-											15,
-											16,
-											17,
-											18,
-											19,
-										),
-									},
-								))
-								mustCommit(ctx, wIdx)
-								Expect(wIdx.Close(ctx)).To(Succeed())
-
-								By(
-									"Running repeated index-less sessions on the data channel",
-								)
-								var lastRogue telem.Alignment
 								for i := range 4 {
-									wR := openFrom(ctx, db, idx, 13+i, chs, data)
-									f := mustWrite(ctx, wR, telem.MultiFrame(
-										[]cesium.ChannelKey{data},
-										[]telem.Series{telem.NewSeriesV(int64(i))},
-									))
-									a := f.Get(data).Series[0].Alignment
-									Expect(a).To(BeNumerically(">", lastRogue),
-										"each index-less session must stream above the previous one")
-									lastRogue = a
-									Expect(wR.Close(ctx)).To(Succeed())
+									w = openFrom(
+										ctx,
+										db,
+										idx,
+										int(start)+1+i,
+										chs,
+										d1,
+										d2,
+									)
+									at := write(w, frame(nil, int64(i)))
+									Expect(
+										at,
+									).To(Equal(extended.AddSamples(uint32(1 + i))))
+									Expect(at).To(BeNumerically(">", last))
+									last = at
+									Expect(w.Close(ctx)).To(Succeed())
 								}
-
-								By("Resuming index and data co-writes")
-								wF := openFrom(ctx, db, idx, 30, chs, idx, data)
-								fF := mustWrite(ctx, wF, telem.MultiFrame(
-									[]cesium.ChannelKey{idx, data},
-									[]telem.Series{
-										telem.NewSeriesSecondsTSV(30, 31),
-										telem.NewSeriesV[int64](9, 10),
-									},
-								))
-								Expect(
-									fF.Get(data).Series[0].Alignment,
-								).To(BeNumerically(">", lastRogue),
-									"a co-write resumed after index-less sessions must stay above their alignments")
-								Expect(wF.Close(ctx)).To(Succeed())
+								w = openFrom(ctx, db, idx, 30, chs, idx, d1, d2)
+								Expect(write(
+									w,
+									frame(
+										[]telem.TimeStamp{
+											30 * telem.SecondTS,
+											31 * telem.SecondTS,
+										},
+										9,
+										10,
+									),
+								)).To(BeNumerically(">", last))
+								Expect(w.Close(ctx)).To(Succeed())
 							},
-						)
-
-						It(
-							"Should keep the data channel's own streamed alignment monotonic across an index-less session",
-							func(ctx SpecContext) {
-								var (
-									idx  = GenerateChannelKey()
-									data = GenerateChannelKey()
-								)
-								chs := withIndex(idx, data, telem.Int64T)
-
-								By("Co-writing the index and data channels")
-								wA := openFrom(ctx, db, idx, 10, chs, idx, data)
-								fA := mustWrite(ctx, wA, telem.MultiFrame(
-									[]cesium.ChannelKey{idx, data},
-									[]telem.Series{
-										telem.NewSeriesSecondsTSV(10, 11, 12),
-										telem.NewSeriesV[int64](1, 2, 3),
-									},
-								))
-								seed := fA.Get(data).Series[0].Alignment
-								mustCommit(ctx, wA)
-								Expect(wA.Close(ctx)).To(Succeed())
-
-								By("Extending the index")
-								wIdx := openFrom(ctx, db, idx, 13, chs, idx)
-								mustWrite(ctx, wIdx, telem.MultiFrame(
-									[]cesium.ChannelKey{idx},
-									[]telem.Series{
-										telem.NewSeriesSecondsTSV(13, 14, 15),
-									},
-								))
-								mustCommit(ctx, wIdx)
-								Expect(wIdx.Close(ctx)).To(Succeed())
-
-								By("Writing the data channel without its index")
-								wR := openFrom(ctx, db, idx, 13, chs, data)
-								fR := mustWrite(ctx, wR, telem.MultiFrame(
-									[]cesium.ChannelKey{data},
-									[]telem.Series{telem.NewSeriesV[int64](4)},
-								))
-								Expect(
-									fR.Get(data).Series[0].Alignment,
-								).To(BeNumerically(">", seed),
-									"an index-less session must stream above the channel's previous alignment")
-								Expect(wR.Close(ctx)).To(Succeed())
-							},
-						)
-
-						It(
-							"Should share one alignment authority across sibling data channels written without their index",
-							func(ctx SpecContext) {
-								var (
-									idx = GenerateChannelKey()
-									d1  = GenerateChannelKey()
-									d2  = GenerateChannelKey()
-								)
-								chs := []testutil.Channel{
-									{
-										Key:      idx,
-										IsIndex:  true,
-										DataType: telem.TimestampT,
-									},
-									{
-										Key:      d1,
-										Index:    idx,
-										DataType: telem.Int64T,
-									},
-									{
-										Key:      d2,
-										Index:    idx,
-										DataType: telem.Int64T,
-									},
-								}
-
-								By("Co-writing the index and both data channels")
-								wSeed := openFrom(ctx, db, idx, 10, chs, idx, d1, d2)
-								fS := mustWrite(ctx, wSeed, telem.MultiFrame(
-									[]cesium.ChannelKey{idx, d1, d2},
-									[]telem.Series{
-										telem.NewSeriesSecondsTSV(10, 11),
-										telem.NewSeriesV[int64](1, 2),
-										telem.NewSeriesV[int64](1, 2),
-									},
-								))
-								seed1 := fS.Get(d1).Series[0].Alignment
-								seed2 := fS.Get(d2).Series[0].Alignment
-								mustCommit(ctx, wSeed)
-								Expect(wSeed.Close(ctx)).To(Succeed())
-
-								By("Extending the index")
-								wIdx := openFrom(ctx, db, idx, 12, chs, idx)
-								mustWrite(ctx, wIdx, telem.MultiFrame(
-									[]cesium.ChannelKey{idx},
-									[]telem.Series{
-										telem.NewSeriesSecondsTSV(
-											12,
-											13,
-											14,
-											15,
-											16,
-											17,
-											18,
-											19,
-										),
-									},
-								))
-								mustCommit(ctx, wIdx)
-								Expect(wIdx.Close(ctx)).To(Succeed())
-
-								By("Writing both data channels without the index")
-								w1 := openFrom(ctx, db, idx, 13, chs, d1, d2)
-								f1 := mustWrite(ctx, w1, telem.MultiFrame(
-									[]cesium.ChannelKey{d1, d2},
-									[]telem.Series{
-										telem.NewSeriesV[int64](3),
-										telem.NewSeriesV[int64](3),
-									},
-								))
-								a1 := f1.Get(d1).Series[0].Alignment
-								b1 := f1.Get(d2).Series[0].Alignment
-								Expect(a1).To(Equal(b1),
-									"sibling data channels in one index-less writer must share a domain")
-								Expect(a1).To(BeNumerically(">", seed1))
-								Expect(b1).To(BeNumerically(">", seed2))
-								Expect(w1.Close(ctx)).To(Succeed())
-
-								By("Writing them again in a second index-less session")
-								w2 := openFrom(ctx, db, idx, 15, chs, d1, d2)
-								f2 := mustWrite(ctx, w2, telem.MultiFrame(
-									[]cesium.ChannelKey{d1, d2},
-									[]telem.Series{
-										telem.NewSeriesV[int64](4),
-										telem.NewSeriesV[int64](4),
-									},
-								))
-								a2 := f2.Get(d1).Series[0].Alignment
-								b2 := f2.Get(d2).Series[0].Alignment
-								Expect(a2).To(Equal(b2))
-								Expect(a2).To(BeNumerically(">", a1),
-									"a later index-less session must stream above the previous one")
-								Expect(w2.Close(ctx)).To(Succeed())
-							},
+							Entry(
+								"when the index goes on with its stretch",
+								telem.TimeStamp(12),
+							),
+							Entry(
+								"when the index starts another stretch",
+								telem.TimeStamp(20),
+							),
 						)
 
 						It(
 							"Should hold alignment across randomized co-written sessions",
-							func(ctx SpecContext) {
-								var (
-									idx = GenerateChannelKey()
-									d0  = GenerateChannelKey()
-									d1  = GenerateChannelKey()
-								)
-								chs := []testutil.Channel{
-									{
-										Key:      idx,
-										IsIndex:  true,
-										DataType: telem.TimestampT,
-									},
-									{
-										Key:      d0,
-										Index:    idx,
-										DataType: telem.Int64T,
-									},
-									{
-										Key:      d1,
-										Index:    idx,
-										DataType: telem.Float32T,
-									},
-								}
-
+							func(
+								ctx SpecContext,
+							) {
 								o := newAlignmentObserver()
 								rng := rand.New(rand.NewPCG(alignmentSeed, 0))
-								ts := 10 * telem.SecondTS
+								second := 10
 								for range 8 {
-									w := MustSucceed(
-										db.OpenWriter(ctx, cesium.WriterConfig{
-											Types: testutil.Types(chs...),
-											Channels: []cesium.ChannelKey{
-												idx,
-												d0,
-												d1,
-											},
-											Start: ts,
-											Clock: idx,
-										}),
+									w := openFrom(
+										ctx,
+										db,
+										idx,
+										second,
+										chs,
+										idx,
+										d1,
+										d2,
 									)
 									for range rng.IntN(4) + 1 {
 										n := rng.IntN(5) + 1
-										stamps := make([]telem.TimeStamp, n)
-										ints := make([]int64, n)
-										floats := make([]float32, n)
+										stamps, v := make(
+											[]telem.TimeStamp,
+											n,
+										), make(
+											[]int64,
+											n,
+										)
 										for j := range n {
-											stamps[j] = ts
-											ints[j] = int64(j)
-											floats[j] = float32(j)
-											ts += telem.SecondTS
+											stamps[j] = telem.TimeStamp(
+												second,
+											) * telem.SecondTS
+											v[j] = int64(j)
+											second++
 										}
 										o.observe(
-											mustWrite(ctx, w, telem.MultiFrame(
-												[]cesium.ChannelKey{idx, d0, d1},
-												[]telem.Series{
-													telem.NewSeriesV(stamps...),
-													telem.NewSeriesV(ints...),
-													telem.NewSeriesV(floats...),
-												},
-											)),
+											mustWrite(ctx, w, frame(stamps, v...)),
 										)
 									}
 									mustCommit(ctx, w)
 									Expect(w.Close(ctx)).To(Succeed())
 									// Leave a gap so the next session opens a fresh
 									// region.
-									ts += telem.SecondTS
+									second++
 								}
 								Expect(o.paired).To(BeNumerically(">", 0),
 									"the observer never saw a multi-channel frame, so it asserted nothing")
@@ -860,61 +662,42 @@ var _ = Describe("Writer Behavior", func() {
 						)
 
 						It(
-							"Should hold alignment while an index-less writer runs concurrently with the index",
+							"Should hold alignment while an index-less writer runs concurrently with the "+
+								"index",
 							func(ctx SpecContext) {
-								var (
-									idx = GenerateChannelKey()
-									d0  = GenerateChannelKey()
-									d1  = GenerateChannelKey()
-								)
-								chs := []testutil.Channel{
-									{
-										Key:      idx,
-										IsIndex:  true,
-										DataType: telem.TimestampT,
-									},
-									{
-										Key:      d0,
-										Index:    idx,
-										DataType: telem.Int64T,
-									},
-									{
-										Key:      d1,
-										Index:    idx,
-										DataType: telem.Int64T,
-									},
-								}
-
 								const writes = 24
 								var (
 									o          = newAlignmentObserver()
 									idxFrames  = make([]cesium.Frame, writes)
 									dataFrames = make([]cesium.Frame, writes)
+									wIdx       = openFrom(
+										ctx,
+										db,
+										idx,
+										10,
+										chs,
+										idx,
+										d1,
+									)
+									wData = openFrom(ctx, db, idx, 10, chs, d2)
+									// stamped receives once for each commit of the
+									// index.
+									stamped = make(chan struct{}, writes)
+									wg      sync.WaitGroup
 								)
-
-								wIdx := openFrom(ctx, db, idx, 10, chs, idx, d0)
-								wData := openFrom(ctx, db, idx, 10, chs, d1)
-
-								By("Writing from both writers at the same time")
-								// stamped receives once for each commit of the index.
-								stamped := make(chan struct{}, writes)
-								var wg sync.WaitGroup
-								wg.Add(2)
-								go func() {
+								wg.Go(func() {
 									defer GinkgoRecover()
-									defer wg.Done()
 									defer close(stamped)
 									for i := range writes {
-										ts := 10*telem.SecondTS + telem.TimeStamp(
-											i,
-										)*telem.SecondTS
 										idxFrames[i] = mustWrite(
 											ctx,
 											wIdx,
 											telem.MultiFrame(
-												[]cesium.ChannelKey{idx, d0},
+												[]cesium.ChannelKey{idx, d1},
 												[]telem.Series{
-													telem.NewSeriesV(ts),
+													telem.NewSeriesSecondsTSV(
+														telem.TimeStamp(10 + i),
+													),
 													telem.NewSeriesV(int64(i)),
 												},
 											),
@@ -922,28 +705,23 @@ var _ = Describe("Writer Behavior", func() {
 										mustCommit(ctx, wIdx)
 										stamped <- struct{}{}
 									}
-								}()
-								go func() {
+								})
+								wg.Go(func() {
 									defer GinkgoRecover()
-									defer wg.Done()
 									i := 0
 									for range stamped {
 										dataFrames[i] = mustWrite(
 											ctx,
 											wData,
-											telem.MultiFrame(
-												[]cesium.ChannelKey{d1},
-												[]telem.Series{
-													telem.NewSeriesV(int64(i)),
-												},
+											telem.UnaryFrame(
+												d2,
+												telem.NewSeriesV(float32(i)),
 											),
 										)
 										i++
 									}
-								}()
+								})
 								wg.Wait()
-
-								By("Checking every written frame held its alignment")
 								for _, fr := range slices.Concat(idxFrames, dataFrames) {
 									o.observe(fr)
 								}
@@ -955,95 +733,45 @@ var _ = Describe("Writer Behavior", func() {
 							},
 						)
 
-						It(
-							"Should store none of the samples that join an advanced region "+
-								"where the index does not stamp them, and report it once",
-							func(ctx SpecContext) {
-								var (
-									idx     = GenerateChannelKey()
-									data    = GenerateChannelKey()
-									reports = make(chan error, 4)
-								)
-								opts := []cesium.Option{
-									cesium.WithErrorHandler(
-										func(err error) { reports <- err },
-									),
-								}
-								dir := "advanced-pointer-log"
-								adb := mustOpenDBOnFS(
-									ctx,
-									MustSucceed(fs.Sub(dir)),
-									opts...,
-								)
-								chs := withIndex(idx, data, telem.Int64T)
+						// The framer, not Cesium, joins a second writer of a data
+						// channel to the first.
+						refused := func(ctx context.Context, cause types.GomegaMatcher, text string) {
+							GinkgoHelper()
+							Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+								Types:    testutil.Types(chs...),
+								Channels: []cesium.ChannelKey{d1},
+								Clock:    idx,
+								Start:    13 * telem.SecondTS,
+							})).Error().To(SatisfyAll(cause, MatchError(ContainSubstring(text))))
+						}
 
-								By(
-									"Filling the index and the data channel from a co-writer",
-								)
-								wBoth := openFrom(ctx, adb, idx, 10, chs, idx, data)
-								mustWrite(ctx, wBoth, telem.MultiFrame(
-									[]cesium.ChannelKey{idx, data},
+						It(
+							"Should refuse a second writer of a data channel that starts inside the stored "+
+								"data of an open one",
+							func(ctx SpecContext) {
+								w := openFrom(ctx, db, idx, 10, chs, idx, d1)
+								mustWrite(ctx, w, telem.MultiFrame(
+									[]cesium.ChannelKey{idx, d1},
 									[]telem.Series{
 										telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14),
 										telem.NewSeriesV[int64](1, 2, 3, 4, 5),
 									},
 								))
-								mustCommit(ctx, wBoth)
-
-								By(
-									"Joining the data channel's advanced region from a later start",
+								mustCommit(ctx, w)
+								refused(
+									ctx,
+									MatchError(validate.ErrValidation),
+									"inside its stored data",
 								)
-								join := cesium.WriterConfig{
-									Types:    testutil.Types(chs...),
-									Channels: []cesium.ChannelKey{data},
-									Clock:    idx,
-									Start:    13 * telem.SecondTS,
-								}
-								Expect(
-									adb.OpenWriter(ctx, join),
-								).Error().
-									To(SatisfyAll(
-										MatchError(validate.ErrValidation),
-										MatchError(
-											ContainSubstring(
-												"inside its stored data",
-											),
-										),
-									), "the framer, not Cesium, joins a second writer "+
-										"to the region")
-								Expect(wBoth.Close(ctx)).To(Succeed())
+								Expect(w.Close(ctx)).To(Succeed())
 							},
 						)
+
 						It(
-							"Should resolve a commit end from its own samples when joining a "+
-								"region at the stamps of its start",
+							"Should refuse a second writer of a data channel that reaches the claim of an "+
+								"open one",
 							func(ctx SpecContext) {
-								var (
-									idx  = GenerateChannelKey()
-									data = GenerateChannelKey()
-								)
-								chs := withIndex(idx, data, telem.Int64T)
-								open := func(
-									key cesium.ChannelKey,
-									start telem.TimeStamp,
-								) *cesium.Writer {
-									GinkgoHelper()
-									return MustSucceed(
-										db.OpenWriter(ctx, cesium.WriterConfig{
-											Types:    testutil.Types(chs...),
-											Channels: []cesium.ChannelKey{key},
-											Clock:    idx,
-											Start:    start * telem.SecondTS,
-										}),
-									)
-								}
-								dataFrame := func(values ...int64) cesium.Frame {
-									return telem.UnaryFrame(
-										data,
-										telem.NewSeriesV(values...),
-									)
-								}
-								wIdx := open(idx, 10)
+								wIdx := openFrom(ctx, db, idx, 10, chs, idx)
 								mustWrite(ctx, wIdx, telem.UnaryFrame(
 									idx,
 									telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
@@ -1051,28 +779,25 @@ var _ = Describe("Writer Behavior", func() {
 								Expect(
 									mustCommit(ctx, wIdx),
 								).To(Equal(15*telem.SecondTS + 1))
-								wFirst := open(data, 10)
-								mustWrite(ctx, wFirst, dataFrame(1, 2, 3))
+								w := openFrom(ctx, db, idx, 10, chs, d1)
+								mustWrite(
+									ctx,
+									w,
+									telem.UnaryFrame(
+										d1,
+										telem.NewSeriesV[int64](1, 2, 3),
+									),
+								)
 								Expect(
-									mustCommit(ctx, wFirst),
+									mustCommit(ctx, w),
 								).To(Equal(12*telem.SecondTS + 1))
-								Expect(
-									db.OpenWriter(ctx, cesium.WriterConfig{
-										Types:    testutil.Types(chs...),
-										Channels: []cesium.ChannelKey{data},
-										Clock:    idx,
-										Start:    13 * telem.SecondTS,
-									}),
-								).Error().
-									To(SatisfyAll(
-										MatchError(claim.ErrHeld),
-										MatchError(ContainSubstring(
-											"reaches the claim of another writer",
-										)),
-									), "the framer, not Cesium, joins a second writer "+
-										"to the region")
+								refused(
+									ctx,
+									MatchError(claim.ErrHeld),
+									"reaches the claim of another writer",
+								)
 								Expect(wIdx.Close(ctx)).To(Succeed())
-								Expect(wFirst.Close(ctx)).To(Succeed())
+								Expect(w.Close(ctx)).To(Succeed())
 							},
 						)
 					})
