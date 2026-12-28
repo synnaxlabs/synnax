@@ -34,6 +34,7 @@ var ReadConfigLadder = imex.Ladder[ReadConfig]{
 		{Path: "device", Type: "websocket_server"},
 		{Path: "entries.*.icd", Type: "icd"},
 		{Path: "entries.*.messages.*.bindings.*.channel", Type: "channel"},
+		{Path: "entries.*.messages.*.bindings.*.scale", Type: "scale"},
 		{
 			Path:     "entries.*.start_request.bindings.*.channel",
 			Type:     "channel",
