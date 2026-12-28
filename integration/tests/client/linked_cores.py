@@ -455,13 +455,13 @@ class LinkedCoresUpload(_LinkedCores):
                         hold(self.LENGTH, reason="measures the commands in an upload")
                 finally:
                     stopped.set()
-                sent = upload.result()
-            self.log(f"The upload sent {sent / 1e6:.1f} MB")
+                used = upload.result() / self.LINE_SPEED
+            self.log(f"The upload used {used:.0%} of the line")
             self._check_whole("upload", operator, valve)
-            self.metrics["upload_mb"] = sent / 1e6
-            # Frames of 32 KiB filled 58 % of the line.
-            if sent < 0.7 * self.LINE_SPEED * self.LENGTH.seconds:
-                self.fail(f"The upload sent only {sent / 1e6:.1f} MB")
+            self.metrics["upload_line_use"] = used
+            # With frames of 32 KiB, the line stands still about half of the time.
+            if used < 0.7:
+                self.fail(f"The upload used only {used:.0%} of the line")
 
     def _check_whole(self, what: str, operator: _Operator, valve: _Valve) -> None:
         """Fails if a command was late or if the link ended."""
@@ -469,11 +469,13 @@ class LinkedCoresUpload(_LinkedCores):
         if errors := operator.errors():
             self.fail(f"{what}: the link ended: {errors}")
 
-    def _upload(self, client: sy.Synnax, stopped: Event) -> int:
-        """Writes samples as fast as the links take them, and returns their size."""
+    def _upload(self, client: sy.Synnax, stopped: Event) -> float:
+        """Writes samples as fast as the links take them, and returns how many bytes
+        they took each second."""
         size = 50_000
         start, sent = sy.Timestamp.now(), 0
         with client.open_writer(start, ["upload"]) as writer:
+            began = time.monotonic()
             while not stopped.is_set():
                 samples = np.arange(sent, sent + size)
                 writer.write(
@@ -484,4 +486,4 @@ class LinkedCoresUpload(_LinkedCores):
                 )
                 writer.commit()
                 sent += size
-        return sent * 16
+            return sent * 16 / (time.monotonic() - began)
