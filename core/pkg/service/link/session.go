@@ -68,18 +68,37 @@ func (s *Session) Send[RQ, RS any](
 
 // Download calls the unary route at path with req and returns the bytes of its response
 // in contentType. The caller must close them. Bytes that were cut short end with an
-// error that is not io.EOF.
+// error of a call, not with io.EOF.
 func (s *Session) Download[RQ any](
 	ctx context.Context,
 	path, contentType string,
 	req RQ,
 ) (io.ReadCloser, error) {
 	body, err := s.client.Download(ctx, path, s.opened.token, contentType, req)
-	return body, s.explain(err)
+	if err != nil {
+		return nil, s.explain(err)
+	}
+	return download{ReadCloser: body, session: s}, nil
+}
+
+// download is the bytes of a response to a call of session.
+type download struct {
+	io.ReadCloser
+	session *Session
+}
+
+// Read implements io.Reader.
+func (d download) Read(p []byte) (int, error) {
+	n, err := d.ReadCloser.Read(p)
+	if errors.Is(err, io.EOF) {
+		return n, err
+	}
+	return n, d.session.explain(err)
 }
 
 // Close logs out. A Core that it cannot reach ends the session after its own idle
-// timeout.
+// timeout. So does the Core of a link that got another route or secret, because the new
+// route can lead to a Core that must not see the token.
 func (s *Session) Close() { s.svc.logOut(s.peer, s.opened) }
 
 // explain adds to the error of a call what Session promises. An answer that was cut
