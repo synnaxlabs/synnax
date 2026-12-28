@@ -179,6 +179,7 @@ cmdinst
 cmdstart
 cmux
 cnsa
+coalescer
 codesign
 codesys
 codingame
@@ -652,6 +653,7 @@ oidx
 okalias
 okdot
 oldlayout
+oldnew
 olet
 omittable
 omitzero
@@ -847,6 +849,7 @@ shownormal
 siftenvironment
 siftenvironmentversions
 siftstack
+siftv
 siifind
 siigetbyte
 siistring

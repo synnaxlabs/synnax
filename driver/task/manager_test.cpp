@@ -10,9 +10,11 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <functional>
 #include <future>
+#include <latch>
 #include <mutex>
 #include <new>
 #include <optional>
@@ -1370,6 +1372,70 @@ TEST_F(TaskManagerTest, BootAfterFailedRunsSaysTheDriverRestarted) {
     );
 }
 
+/// @brief a factory whose boot waits until every factory of its group boots.
+class MeetingFactory final : public Factory {
+    std::latch &boots;
+    std::string task_name;
+
+public:
+    std::atomic<bool> met{false};
+
+    MeetingFactory(std::latch &boots, std::string task_name):
+        boots(boots), task_name(std::move(task_name)) {}
+
+    std::vector<std::pair<synnax::task::Task, std::unique_ptr<Task>>>
+    configure_initial_tasks(
+        const std::shared_ptr<Context> &,
+        const synnax::rack::Rack &,
+        x::breaker::Breaker &
+    ) override {
+        this->boots.count_down();
+        const auto deadline = std::chrono::steady_clock::now() +
+                              std::chrono::seconds(10);
+        while (!this->boots.try_wait() && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        this->met = this->boots.try_wait();
+        std::vector<std::pair<synnax::task::Task, std::unique_ptr<Task>>> tasks;
+        tasks.emplace_back(synnax::task::Task{.name = this->task_name}, nullptr);
+        return tasks;
+    }
+
+    std::pair<std::unique_ptr<Task>, bool> configure_task(
+        const std::shared_ptr<Context> &,
+        const synnax::task::Task &,
+        const std::string &,
+        x::breaker::Breaker &
+    ) override {
+        return {nullptr, false};
+    }
+};
+
+/// @brief it should configure the initial tasks of every factory at the same time, and
+/// return them in the order of the factories.
+TEST(MultiFactoryTest, ConfiguresInitialTasksAtTheSameTime) {
+    std::latch boots(3);
+    std::vector<std::unique_ptr<Factory>> factories;
+    std::vector<MeetingFactory *> members;
+    for (const auto *name: {"a", "b", "c"}) {
+        auto factory = std::make_unique<MeetingFactory>(boots, name);
+        members.push_back(factory.get());
+        factories.push_back(std::move(factory));
+    }
+    MultiFactory multi(std::move(factories));
+    x::breaker::Breaker cancel;
+    const auto tasks = multi.configure_initial_tasks(
+        nullptr,
+        synnax::rack::Rack(),
+        cancel
+    );
+    for (const auto *member: members)
+        EXPECT_TRUE(member->met);
+    ASSERT_EQ(tasks.size(), 3);
+    EXPECT_EQ(tasks[0].first.name, "a");
+    EXPECT_EQ(tasks[1].first.name, "b");
+    EXPECT_EQ(tasks[2].first.name, "c");
+}
+
 /// @brief cuts the Core connection in the first run, during the boot of the factories,
 /// after the stream opens and the task retrieve. A configure waits for the cut.
 class CutAtBootFactory final : public Factory {
@@ -1484,7 +1550,7 @@ TEST_F(TaskManagerTest, EndsARunWhoseStreamAndTaskReadFail) {
     const auto held = std::make_shared<synnax::Synnax>(conn);
     auto piped_rack = rack;
     piped_rack.tasks = ASSERT_NIL_P(held->racks.retrieve(rack.key)).tasks;
-    tasks_pipe.hold();
+    tasks_pipe.stall();
     pipe = std::make_unique<CorePipe>(test_client_config().port);
     conn.port = pipe->port;
     const auto piped = std::make_shared<synnax::Synnax>(conn);
@@ -1503,7 +1569,7 @@ TEST_F(TaskManagerTest, EndsARunWhoseStreamAndTaskReadFail) {
     auto run = serve.get_future();
     thread = std::thread(std::move(serve));
     EVENTUALLY(
-        [&] { return tasks_pipe.held() > 0; },
+        [&] { return tasks_pipe.lost() > 0; },
         [] { return "the task read never started"; }
     );
     pipe->cut();
