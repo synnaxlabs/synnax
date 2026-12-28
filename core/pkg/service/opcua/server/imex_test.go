@@ -35,6 +35,16 @@ var _ = Describe("Imports", func() {
 		Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 		return s
 	}
+	ItImportsDevices(func(ctx SpecContext) Devices {
+		GinkgoHelper()
+		return Devices{
+			Tx:      tx,
+			Service: e.svc,
+			Stored:  create(ctx, "Fridge", server.Server{}).ResourceID(),
+			Rack:    e.racks.EmbeddedKey.ResourceID(),
+		}
+	})
+
 	// importOver imports the file of a server that holds unresolved over a server that
 	// holds stored, and returns the result. As an apply does, it keeps the fields that
 	// the file leaves out, such as the rack.
