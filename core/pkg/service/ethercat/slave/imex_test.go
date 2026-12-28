@@ -32,10 +32,10 @@ var _ = Describe("Imports", func() {
 		svc := MustOpen(slave.OpenService(ctx, hardware.Config{
 			DB: env.DB, Status: env.Status,
 		}))
-		tx := DeferClose(env.DB.OpenTx())
 		masters := MustOpen(master.OpenService(ctx, hardware.Config{
 			DB: env.DB, Status: env.Status,
 		}))
+		tx := DeferClose(env.DB.OpenTx())
 		m := master.Master{
 			Rack: env.Rack.EmbeddedKey, Name: "EtherCAT eth0", Interface: "eth0",
 		}
