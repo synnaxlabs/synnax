@@ -117,13 +117,14 @@ describe("Store", () => {
   describe("budget", () => {
     it("should evict the least recently used block past the budget", () => {
       const store = new cacheStore.Store({ budget: Size.bytes(2.5 * BYTES) });
-      store.set("a", createBlock());
+      const [a, c] = [createBlock(), createBlock()];
+      store.set("a", a);
       store.set("b", createBlock());
       store.get("a");
-      store.set("c", createBlock());
-      expect(store.get("a")).toBeDefined();
+      store.set("c", c);
+      expect(store.get("a")).toBe(a);
       expect(store.get("b")).toBeUndefined();
-      expect(store.get("c")).toBeDefined();
+      expect(store.get("c")).toBe(c);
     });
 
     it("should count a buffer that blocks share once", () => {

@@ -211,7 +211,7 @@ describe("Segmented", () => {
     const pointer = { pointerId: 1, button: 0, isPrimary: true };
     fireEvent.pointerDown(corner as Element, { ...pointer, clientX: 0, clientY: 0 });
     fireEvent.pointerMove(window, { ...pointer, clientX: 0, clientY: -37 });
-    await scheduler.nextFrame();
+    await act(async () => await scheduler.nextFrame());
     fireEvent.pointerUp(window, { ...pointer, clientX: 0, clientY: -37 });
     expect(onChange).toHaveBeenCalledWith({
       bends: [at(100, 20), at(220, 140)],

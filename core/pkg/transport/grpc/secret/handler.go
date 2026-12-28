@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/secret/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	taskpb "github.com/synnaxlabs/synnax/pkg/service/task/pb"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/errors"
 )
 
@@ -67,16 +68,16 @@ func (resolveRequestTranslator) Backward(
 		err error
 	)
 	if r.Grant, err = parseKey(req.Grant); err != nil {
-		return secret.ResolveRequest{}, err
+		return secret.ResolveRequest{}, common.Invalid(err, "grant")
 	}
 	if r.Task, err = parseKey(req.Task); err != nil {
-		return secret.ResolveRequest{}, err
+		return secret.ResolveRequest{}, common.Invalid(err, "task")
 	}
 	if r.Secrets, err = lo.MapErr(
 		req.Secrets,
 		func(k string, _ int) (secret.Key, error) { return uuid.Parse(k) },
 	); err != nil {
-		return secret.ResolveRequest{}, err
+		return secret.ResolveRequest{}, common.Invalid(err, "secrets")
 	}
 	return r, nil
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 )
 
 // readConfigReferences returns the references of ReadConfig.
@@ -171,6 +172,106 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, *ReadConfig] {
 					case ThermocoupleReadChannel:
 						if t, ok := to[v6.Channel]; ok {
 							v6.Channel = t
+						}
+						e.Channels[i5].Variant = v6
+					}
+				}
+				return nil
+			},
+		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *ReadConfig, scale.Key]{
+			Name:     "channels.scale",
+			Table:    "scale",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *ReadConfig) []scale.Key {
+				var targets []scale.Key
+				for _, v1 := range e.Channels {
+					switch v2 := v1.Variant.(type) {
+					case AnalogReadChannel:
+						if v2.Scale != nil {
+							if targets == nil {
+								targets = make([]scale.Key, 0, len(e.Channels))
+							}
+							targets = append(targets, *v2.Scale)
+						}
+					case ThermocoupleReadChannel:
+						if v2.Scale != nil {
+							if targets == nil {
+								targets = make([]scale.Key, 0, len(e.Channels))
+							}
+							targets = append(targets, *v2.Scale)
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *ReadConfig, t scale.Key) []string {
+				for i7, v8 := range e.Channels {
+					switch v9 := v8.Variant.(type) {
+					case AnalogReadChannel:
+						if v9.Scale != nil && *v9.Scale == t {
+							return []string{"channels", strconv.Itoa(i7), "scale"}
+						}
+					case ThermocoupleReadChannel:
+						if v9.Scale != nil && *v9.Scale == t {
+							return []string{"channels", strconv.Itoa(i7), "scale"}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *ReadConfig, t scale.Key) {
+				for i3 := range e.Channels {
+					switch v4 := e.Channels[i3].Variant.(type) {
+					case AnalogReadChannel:
+						if v4.Scale != nil && *v4.Scale == t {
+							v4.Scale = nil
+						}
+						e.Channels[i3].Variant = v4
+					case ThermocoupleReadChannel:
+						if v4.Scale != nil && *v4.Scale == t {
+							v4.Scale = nil
+						}
+						e.Channels[i3].Variant = v4
+					}
+				}
+			},
+			Drop: func(e *ReadConfig, t scale.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 ReadChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case AnalogReadChannel:
+						if v11.Scale != nil && *v11.Scale == t {
+							return true
+						}
+					case ThermocoupleReadChannel:
+						if v11.Scale != nil && *v11.Scale == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[scale.Key]scale.Key,
+			) error {
+				for i5 := range e.Channels {
+					switch v6 := e.Channels[i5].Variant.(type) {
+					case AnalogReadChannel:
+						if v6.Scale != nil {
+							if t, ok := to[*v6.Scale]; ok {
+								*v6.Scale = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case ThermocoupleReadChannel:
+						if v6.Scale != nil {
+							if t, ok := to[*v6.Scale]; ok {
+								*v6.Scale = t
+							}
 						}
 						e.Channels[i5].Variant = v6
 					}
@@ -402,6 +503,79 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, *WriteConfig] {
 					case DigitalWriteChannel:
 						if t, ok := to[v6.StateChannel]; ok {
 							v6.StateChannel = t
+						}
+						e.Channels[i5].Variant = v6
+					}
+				}
+				return nil
+			},
+		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, *WriteConfig, scale.Key]{
+			Name:     "channels.scale",
+			Table:    "scale",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *WriteConfig) []scale.Key {
+				var targets []scale.Key
+				for _, v1 := range e.Channels {
+					switch v2 := v1.Variant.(type) {
+					case AnalogWriteChannel:
+						if v2.Scale != nil {
+							if targets == nil {
+								targets = make([]scale.Key, 0, len(e.Channels))
+							}
+							targets = append(targets, *v2.Scale)
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *WriteConfig, t scale.Key) []string {
+				for i7, v8 := range e.Channels {
+					switch v9 := v8.Variant.(type) {
+					case AnalogWriteChannel:
+						if v9.Scale != nil && *v9.Scale == t {
+							return []string{"channels", strconv.Itoa(i7), "scale"}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *WriteConfig, t scale.Key) {
+				for i3 := range e.Channels {
+					switch v4 := e.Channels[i3].Variant.(type) {
+					case AnalogWriteChannel:
+						if v4.Scale != nil && *v4.Scale == t {
+							v4.Scale = nil
+						}
+						e.Channels[i3].Variant = v4
+					}
+				}
+			},
+			Drop: func(e *WriteConfig, t scale.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 WriteChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case AnalogWriteChannel:
+						if v11.Scale != nil && *v11.Scale == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *WriteConfig,
+				to map[scale.Key]scale.Key,
+			) error {
+				for i5 := range e.Channels {
+					switch v6 := e.Channels[i5].Variant.(type) {
+					case AnalogWriteChannel:
+						if v6.Scale != nil {
+							if t, ok := to[*v6.Scale]; ok {
+								*v6.Scale = t
+							}
 						}
 						e.Channels[i5].Variant = v6
 					}
