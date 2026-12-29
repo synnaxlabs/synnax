@@ -150,12 +150,13 @@ describe("OPC UA server browse", () => {
       },
     });
     const result = await client.opcua.servers.browseVariables(server, {
-      nodeId: "ns=2;s=L",
+      nodeID: "ns=2;s=L",
     });
     const cmd = await answered;
     expect(cmd.type).toBe("browse_variables");
     expect(cmd.args).toEqual({ device: server.key, nodeId: "ns=2;s=L" });
     expect(result.variables).toHaveLength(1);
+    expect(result.variables[0].nodeID).toBe("ns=2;s=Tank");
     expect(result.variables[0].dataType).toEqual(DataType.FLOAT32);
     expect(result.variables[0].path).toEqual(["Line1", "Tank"]);
     expect(result.truncated).toBe(true);

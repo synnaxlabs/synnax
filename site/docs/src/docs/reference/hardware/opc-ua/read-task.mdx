@@ -232,10 +232,10 @@ seconds, and sets `truncated`.
 ```typescript
 const server = await client.opcua.servers.retrieve({ name: "Line 1 PLC" });
 const found = await client.opcua.servers.browseVariables(server, {
-  nodeId: "ns=2;s=Line1",
+  nodeID: "ns=2;s=Line1",
 });
 for (const variable of found.variables)
-  console.log(["Line1", ...variable.path].join("_"), variable.nodeId);
+  console.log(["Line1", ...variable.path].join("_"), variable.nodeID);
 if (found.truncated) console.log("The Driver stopped before it found every variable.");
 for (const reason of found.skipped) console.log("Some variables are missing:", reason);
 ```

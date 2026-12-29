@@ -279,7 +279,7 @@ const findVariables = async (
   for (const folder of folders) {
     const { variables, truncated, skipped } =
       await client.opcua.servers.browseVariables(target, {
-        nodeId: folder.nodeId,
+        nodeID: folder.nodeId,
         timeout: SEARCH_TIMEOUT,
       });
     variables.forEach(({ path, ...node }) =>

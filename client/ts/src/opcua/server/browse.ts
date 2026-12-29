@@ -116,7 +116,7 @@ export interface BrowseVariablesResult {
 
 export interface BrowseVariablesParams {
   /** The ID of the node to search under. Defaults to the Objects folder. */
-  nodeId?: string;
+  nodeID?: string;
   /** How long to wait for the Driver to answer. Defaults to 30 seconds. */
   timeout?: CrudeTimeSpan;
 }
