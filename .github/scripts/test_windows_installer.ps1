@@ -841,6 +841,8 @@ Test-Check "An uninstall that cannot remove the service exits with an error" {
     Assert ($code -eq 0) "the installer exited with $code, not 0"
     $null = Wait-Core $newVersion
     Wait-Tool $newVersion
+    $on = Invoke-Core "service", "set", "networks", "all"
+    Assert ($on.Code -eq 0) "the setting exited with $($on.Code)"
     $null = Invoke-Core "service", "stop"
     # A Core that starts reports the failure itself, before the uninstaller tries.
     Edit-Core { Set-Content $synnax "no program" }
@@ -859,6 +861,9 @@ Test-Check "An uninstall that cannot remove the service exits with an error" {
     foreach ($path in $synnax, "$program\uninstall.exe", $listed) {
         Assert (Test-Path $path) "the uninstaller that failed removed $path"
     }
+    $rules = @(Get-NetFirewallRule -DisplayName "Synnax Core*")
+    Assert ($rules.Count -eq 2) "the firewall has $($rules.Count) rules, not 2"
+    Wait-Tool $newVersion
     Uninstall-Core
     Assert (-not (Test-Path $listed)) "Windows still lists the Core as installed"
     Assert-NoTool
@@ -937,6 +942,23 @@ Test-Check "An uninstall that cannot remove the Core exits with an error" {
     Assert (Test-Path $listed) "Windows does not list the Core that is left"
     Uninstall-Core
     Assert (-not (Test-Path $listed)) "Windows still lists the Core as installed"
+}
+
+Test-Check "An install with /NOSERVICE keeps the service of a Core in another folder" {
+    $rule = "Synnax Core (private and domain networks)"
+    $null = New-Service $name "$env:SystemDrive\Other Synnax\synnax-server.exe"
+    $null = New-NetFirewallRule -DisplayName $rule
+    try {
+        $code = Install-Core $New "/S /NOSERVICE"
+        Assert ($code -eq 0) "the installer exited with $code, not 0"
+        Assert ($null -ne (Get-Core)) "the installer removed the other service"
+        $kept = Get-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue
+        Assert ($null -ne $kept) "the installer removed the firewall rule"
+    } finally {
+        $null = sc.exe delete $name
+        Remove-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue
+    }
+    Uninstall-Core
 }
 
 Test-Check "The uninstaller waits until it can remove the Core" {

@@ -120,6 +120,16 @@ FunctionEnd
 ; Stops and removes the Synnax service, if there is one, and deletes the Core. A macro,
 ; because the uninstaller cannot call a function of the installer.
 !macro RemoveCore
+    ; The folder of the program of the service, or "" when there is no service. The
+    ; service manager quotes a path with spaces.
+    ReadRegStr $2 HKLM "SYSTEM\CurrentControlSet\Services\SynnaxCore" "ImagePath"
+    StrCpy $3 $2 1
+    ${If} $3 == '"'
+        StrCpy $2 $2 "" 1
+        StrCpy $2 $2 -1
+    ${EndIf}
+    ${GetParent} $2 $2
+
     DetailPrint "Stopping the Synnax service..."
     ; A Core that did not stop keeps its file in use, so the delete below fails.
     nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service stop'
@@ -127,6 +137,7 @@ FunctionEnd
     Pop $1
     ; $0 is "error" when Windows cannot start the Core program.
     ${If} $0 == "error"
+    ${AndIf} $2 == $INSTDIR
         nsExec::ExecToStack '"$SYSDIR\sc.exe" stop SynnaxCore'
         Pop $0
         Pop $1
@@ -134,51 +145,57 @@ FunctionEnd
 
     DetailPrint "Removing the Synnax service..."
     nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service uninstall'
-    Pop $0
+    Pop $3
     Pop $1
-    ${If} $0 == "error"
-        ; A power cut during a move of the data leaves its service.
-        nsExec::ExecToStack '"$SYSDIR\sc.exe" delete SynnaxCoreMove'
-        Pop $0
-        Pop $1
-        ; The rules that `synnax service set networks all` adds.
-        nsExec::ExecToStack '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="Synnax Core (private and domain networks)" dir=in'
-        Pop $0
-        Pop $1
-        nsExec::ExecToStack '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="Synnax Core (public networks, same subnet)" dir=in'
-        Pop $0
-        Pop $1
-        ; The tool takes itself off the Start menu and the list of programs that start at
-        ; a login.
-        nsExec::ExecToStack /TIMEOUT=30000 '"${TOOL}" unregister "${TOOL}"'
-        Pop $0
-        Pop $1
+    ${If} $3 != "error"
         DetailPrint "$1"
-    ${ElseIf} $0 == 0
-        DetailPrint "$1"
-    ${Else}
-        DetailPrint "$1"
-        ; The Core and its uninstaller stay, so a person can uninstall again.
-        ${If} ${FileExists} "${TOOL}"
-        ${OrIf} ${FileExists} "$INSTDIR\Manager.new\*.*"
-            MessageBox MB_ICONSTOP "Synnax is still on this computer.$\r$\n$\r$\n$1" /SD IDOK
-            SetErrorLevel 2
-            Abort
+        ${If} $3 != 0
+            ; The Core and its uninstaller stay, so a person can uninstall again.
+            ${If} ${FileExists} "${TOOL}"
+            ${OrIf} ${FileExists} "$INSTDIR\Manager.new\*.*"
+                MessageBox MB_ICONSTOP "Synnax is still on this computer.$\r$\n$\r$\n$1" /SD IDOK
+                SetErrorLevel 2
+                Abort
+            ${EndIf}
         ${EndIf}
     ${EndIf}
 
     ; The Core cannot remove the service when Windows cannot start the Core, because
-    ; another program holds the file for a moment or the file is damaged.
-    nsExec::ExecToStack '"$SYSDIR\sc.exe" delete SynnaxCore'
-    Pop $0
-    Pop $1
-    ; 1060: there is no service. 1072: Windows already removes it.
-    ${If} $0 != 0
-    ${AndIf} $0 != 1060
-    ${AndIf} $0 != 1072
-        DetailPrint "$1"
-        MessageBox MB_ICONSTOP "Windows did not remove the Synnax service. The details list the cause." /SD IDOK
-        Abort
+    ; another program holds the file for a moment or the file is damaged. A service of a
+    ; Core in another folder stays.
+    ${If} $2 == ""
+    ${OrIf} $2 == $INSTDIR
+        nsExec::ExecToStack '"$SYSDIR\sc.exe" delete SynnaxCore'
+        Pop $0
+        Pop $1
+        ; 1060: there is no service. 1072: Windows already removes it.
+        ${If} $0 != 0
+        ${AndIf} $0 != 1060
+        ${AndIf} $0 != 1072
+            DetailPrint "$1"
+            MessageBox MB_ICONSTOP "Windows did not remove the Synnax service. The details list the cause." /SD IDOK
+            Abort
+        ${EndIf}
+
+        ${If} $3 == "error"
+            ; A power cut during a move of the data leaves its service.
+            nsExec::ExecToStack '"$SYSDIR\sc.exe" delete SynnaxCoreMove'
+            Pop $0
+            Pop $1
+            ; The rules that `synnax service set networks all` adds.
+            nsExec::ExecToStack '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="Synnax Core (private and domain networks)" dir=in'
+            Pop $0
+            Pop $1
+            nsExec::ExecToStack '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="Synnax Core (public networks, same subnet)" dir=in'
+            Pop $0
+            Pop $1
+            ; The tool takes itself off the Start menu and the list of programs that
+            ; start at a login.
+            nsExec::ExecToStack /TIMEOUT=30000 '"${TOOL}" unregister "${TOOL}"'
+            Pop $0
+            Pop $1
+            DetailPrint "$1"
+        ${EndIf}
     ${EndIf}
 
     ; Windows can hold the file for a moment after its last process exits.
