@@ -300,6 +300,23 @@ var _ = Describe("Caller and Listener", func() {
 		Expect(c.post(ctx, "/ping")).Error().To(MatchError(conn.ErrDown))
 	})
 
+	It("Should say why the connection ended when that made up fail", func(
+		ctx SpecContext,
+	) {
+		c := startCore(http.HandlerFunc(echo))
+		dialed, accepted, l := open(ctx, conn.DialConfig{})
+		go func() { c.served <- c.lis.Serve(accepted) }()
+		unanswered := errors.New("no answer")
+		Expect(c.caller.Use(dialed, func() error {
+			l.isHeld.Store(true)
+			if _, err := c.post(ctx, "/ping"); err != nil {
+				return unanswered
+			}
+			return nil
+		})).To(MatchError(conn.ErrStale))
+		Eventually(c.served).Should(Receive())
+	})
+
 	DescribeTable("Should say that it shuts down, whoever dialed",
 		func(ctx SpecContext, isDialerCalling bool) {
 			c := startCore(http.HandlerFunc(echo))

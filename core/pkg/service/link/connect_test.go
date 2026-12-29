@@ -142,6 +142,8 @@ type runningCore struct {
 	token  atomic.Pointer[string]
 	// refusals counts the connections with a token that the Core does not know.
 	refusals atomic.Int32
+	// denials counts the logins with a key that the Core does not accept.
+	denials atomic.Int32
 	// ended is the error for a token that the Core does not know.
 	ended error
 	// connecting answers in place of connect. Set it before a Core dials.
@@ -309,6 +311,7 @@ func (c *runningCore) logIn(w http.ResponseWriter, r *http.Request) {
 	Expect(json.Codec.DecodeStream(r.Body, &req)).To(Succeed())
 	if p, ok := req.Proof.Variant.(auth.APIKeyProof); !ok || p.Key != c.apiKey ||
 		c.guests.refused() {
+		c.denials.Add(1)
 		c.refuse(w, auth.ErrInvalidCredentials)
 		return
 	}
@@ -805,6 +808,22 @@ var _ = Describe("Connections", func() {
 			// It waits for the clock, so it tries the key once and not in a loop.
 			waitOf()
 			Expect(a.refusals.Load()).To(BeEquivalentTo(1))
+			Expect(a.denials.Load()).To(BeEquivalentTo(1))
+		})
+
+		It("Should log in once per try when the other Core takes no session", func(
+			ctx SpecContext,
+		) {
+			a.connecting = func(w http.ResponseWriter, _ *http.Request) {
+				a.refuse(w, auth.ErrInvalidToken)
+			}
+			b.dial(ctx, a, "Core A", false)
+			b.keep()
+			for try := range 3 {
+				wait := waitOf()
+				Expect(a.logins.Load()).To(BeEquivalentTo(try + 1))
+				b.clock.Advance(wait)
+			}
 		})
 
 		It("Should log in with a new secret at once", func(ctx SpecContext) {
