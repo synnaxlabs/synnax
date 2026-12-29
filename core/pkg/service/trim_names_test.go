@@ -17,9 +17,11 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/can/bus"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -28,10 +30,11 @@ var _ = Describe("Names with spaces at an end of an older release", func() {
 	It("Should number a label whose trimmed name is taken", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		Expect(MustSucceed(layer.Open(ctx, n)).Close(ctx)).To(Succeed())
+		c := color.Ref{Variant: color.FixedRef{Value: xcolor.Color{A: 255}}}
 		Expect(gorp.WrapWriter[label.Key, *label.Label](n.DB).Set(
 			ctx,
-			&label.Label{Key: uuid.New(), Name: "Tank"},
-			&label.Label{Key: uuid.New(), Name: "Tank "},
+			&label.Label{Key: uuid.New(), Name: "Tank", Color: c},
+			&label.Label{Key: uuid.New(), Name: "Tank ", Color: c},
 		)).To(Succeed())
 		forgetApplied(ctx, n.DB, "Label", "v63_trim_names")
 		forgetApplied(ctx, n.DB, "Composition", "v63_number_duplicate_names")

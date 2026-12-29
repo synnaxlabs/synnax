@@ -41,8 +41,8 @@ var _ = Describe("NewNameMigration", func() {
 			)},
 		})).To(Succeed())
 		var got []named
-		Expect(gorp.NewRetrieve[string, *named]().Entries(&got).Exec(ctx, db)).
-			To(Succeed())
+		Expect(gorp.BindValues(gorp.NewRetrieve[string, *named](), &got).
+			Exec(ctx, db)).To(Succeed())
 		return got
 	}
 
