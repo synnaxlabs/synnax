@@ -267,6 +267,7 @@ func validateType[T, N antlr.ParserRuleContext](
 			return
 		}
 	}
+	checkSeriesLengths(ctx)
 }
 
 // checkOperand checks next, the operand item of the opName operation, against first,

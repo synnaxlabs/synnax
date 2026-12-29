@@ -70,10 +70,20 @@ describe("Range.useCreateModal", () => {
     expect(screen.getByDisplayValue("Prefilled Range")).toBeTruthy();
   });
 
-  it("should keep the modal open when the name is empty", async () => {
-    await openModal({ timeRange: { start: "1000", end: "2000" } }, { client });
+  it("should show an error at the name field on a Create with a blank name", async () => {
+    const { result } = await openModal(
+      { name: "   ", timeRange: { start: "1000", end: "2000" } },
+      { client },
+    );
     await clickWhenEnabled("Create");
-    expect(isOpen()).toBe(true);
+    expect(await screen.findByText("Name is required")).toBeTruthy();
+    const name = createTestRangeName(client, "named");
+    fireEvent.change(screen.getByPlaceholderText("Range name"), {
+      target: { value: name },
+    });
+    await clickWhenEnabled("Create");
+    const key = await result();
+    expect((await client.ranges.retrieve(name)).key).toEqual(key);
   });
 
   it("should create the range on the Core without adding it to the favorites", async () => {
