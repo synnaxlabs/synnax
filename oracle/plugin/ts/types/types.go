@@ -1517,8 +1517,8 @@ func outputOf(typ resolution.Type, table *resolution.Table) string {
 // snake/camel round-trip does: a final id or ids word becomes ID or IDs ("node_id" ->
 // "nodeID"). It also preserves a trailing acronym run of two or more uppercase letters
 // in the source ("ClientXY" -> "clientXY", "EntityID" -> "entityID"). Use this for wire
-// field keys, discriminators, and key-field names,
-// never for type or schema-const identifiers.
+// field keys, discriminators, and key-field names, never for type or schema-const
+// identifiers.
 func FieldName(s string) string {
 	if s == "" {
 		return s
