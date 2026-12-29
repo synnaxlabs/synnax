@@ -361,7 +361,7 @@ space of deleted telemetry. It writes no more than it reads. This work normally 
 under 17 MB a second, and speeds up to the limit only while much telemetry waits for
 compression. Set a lower number, such as `10`, when the data is on a hard disk that
 spins. Set a higher one when the Core always stores more than 64 MB a second. The number
-is 1 or more.
+is 1 or more. The limit also covers the check of data from before 0.63 after an upgrade.
 
 </Field.Item>
 

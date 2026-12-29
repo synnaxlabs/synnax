@@ -158,8 +158,9 @@ type LayerConfig struct {
 	// [OPTIONAL] - Defaults to false.
 	CompressionDisabled *bool
 	// BackgroundDiskRate is the most bytes a second that the background work of the
-	// time-series engine reads: the compression, and the copies that free the space of
-	// deleted telemetry. It writes no more than it reads. The rate must be positive.
+	// time-series engine reads: the compression, the copies that free the space of
+	// deleted telemetry, and the check of data from before 0.63. It writes no more than
+	// it reads. The rate must be positive.
 	//
 	// [OPTIONAL] - Defaults to DefaultBackgroundDiskRate.
 	BackgroundDiskRate *telem.Size
