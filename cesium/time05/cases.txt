@@ -313,5 +313,70 @@
   "keep": [
    "Should read after Run refuses a Close of the DB"
   ]
+ },
+ {
+  "id": "text-start",
+  "file": "internal/unary/iterator.go",
+  "old": "\t\tstart,\n\t)\n\tif err != nil {\n\t\treturn segmentRead{}, err\n\t}\n\tendOffset",
+  "new": "\t\tstart+textSkip(i),\n\t)\n\tif err != nil {\n\t\treturn segmentRead{}, err\n\t}\n\tendOffset",
+  "drop": [],
+  "keep": [
+   "Should read the texts of a span beside the numbers forward, all",
+   "Should read the texts of a span beside the numbers backward, all",
+   "Should read the texts of a span beside the numbers in bounds inside a stretch",
+   "Should read the texts of a span beside the numbers from a seek"
+  ]
+ },
+ {
+  "id": "prev-place",
+  "file": "internal/unary/iterator.go",
+  "old": "\tif !i.internal.Valid() {\n\t\ti.place(ctx, i.view.Start-1)\n",
+  "new": "\tif !broken(\"prev-place\") && !i.internal.Valid() {\n\t\ti.place(ctx, i.view.Start-1)\n",
+  "drop": [],
+  "keep": [
+   "Should turn on a channel that ends before another one"
+  ]
+ },
+ {
+  "id": "range",
+  "file": "internal/unary/iterator.go",
+  "old": "\t\tTimeRange: tr.BoundBy(seg.TimeRange),\n\t\tAlignment: seg.Alignment,\n\t\tClock:     i.clock(),\n",
+  "new": "\t\tTimeRange: rangeOf(tr, seg.TimeRange),\n\t\tAlignment: seg.Alignment,\n\t\tClock:     i.clock(),\n",
+  "drop": [],
+  "keep": [
+   "Should give each channel its own series and time ranges forward with no bounds",
+   "Should give each channel its own series and time ranges forward and back in bounds",
+   "Should give each channel its own series and time ranges back from the last sample"
+  ]
+ },
+ {
+  "id": "clock",
+  "file": "internal/unary/iterator.go",
+  "old": "func (i *Iterator) clock() uint32 {\n",
+  "new": "func rangeOf(tr, seg telem.TimeRange) telem.TimeRange {\n\tif broken(\"range\") {\n\t\treturn seg\n\t}\n\treturn tr.BoundBy(seg)\n}\n\nfunc (i *Iterator) clock() uint32 {\n\tif broken(\"clock\") {\n\t\treturn 7\n\t}\n",
+  "drop": [],
+  "keep": [
+   "Should give each channel its own series and time ranges forward with no bounds"
+  ]
+ },
+ {
+  "id": "last",
+  "file": "internal/unary/iterator.go",
+  "old": "\ti.seekView(i.bounds.End)\n",
+  "new": "\tif broken(\"last\") {\n\t\ti.seekView(i.bounds.Start)\n\t} else {\n\t\ti.seekView(i.bounds.End)\n\t}\n",
+  "drop": [],
+  "keep": [
+   "Should give each channel its own series and time ranges back from the last sample"
+  ]
+ },
+ {
+  "id": "auto",
+  "file": "internal/unary/iterator.go",
+  "old": "\t\tnRemaining = i.autoSize()\n\t\tend        = i.view.Start\n\t\tclosed     bool\n\t\tmore       bool\n\t)\n",
+  "new": "\t\tnRemaining = i.autoSize()\n\t\tend        = i.view.Start\n\t\tclosed     bool\n\t\tmore       bool\n\t)\n\tif broken(\"auto\") {\n\t\tnRemaining++\n\t}\n",
+  "drop": [],
+  "keep": [
+   "Should give each channel its own series and time ranges forward in automatic spans"
+  ]
  }
 ]

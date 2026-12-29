@@ -12,22 +12,1211 @@ package cesium_test
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/channel"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
+	xerrors "github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
+
+var _ = Describe("Iterator Behavior", func() {
+	for fsName, openFS := range FileSystems {
+		Context("FS: "+fsName, Ordered, func() {
+			var (
+				db *cesium.DB
+				fs fs.FS
+			)
+			BeforeAll(func(ctx SpecContext) {
+				ShouldNotLeakGoroutines()
+				fs = openFS()
+				db = mustOpenDBOnFS(ctx, fs)
+			})
+
+			Describe("Alignment", func() {
+				var idxKey, dataKey cesium.ChannelKey
+				// A writer opens its domain at the requested start, which is normally
+				// earlier than the first sample it goes on to write.
+				BeforeAll(func(ctx SpecContext) {
+					ShouldNotLeakGoroutines()
+					idxKey, dataKey = GenerateChannelKey(), GenerateChannelKey()
+					types := map[cesium.ChannelKey]telem.DataType{
+						idxKey:  telem.TimestampT,
+						dataKey: telem.Int64T,
+					}
+					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Types:    types,
+						Channels: []cesium.ChannelKey{idxKey, dataKey},
+						Clock:    idxKey,
+						Start:    1 * telem.SecondTS,
+					}))
+					mustWrite(ctx, w, telem.MultiFrame(
+						[]cesium.ChannelKey{idxKey, dataKey},
+						[]telem.Series{
+							telem.NewSeriesSecondsTSV(4, 6, 8, 10, 12),
+							telem.NewSeriesV[int64](0, 1, 2, 3, 4),
+						},
+					))
+					mustCommit(ctx, w)
+					Expect(w.Close(ctx)).To(Succeed())
+				})
+
+				DescribeTable(
+					"should align an auto-span read with the samples it returns",
+					func(
+						ctx SpecContext,
+						start telem.TimeStamp,
+						expected []int64,
+						alignment uint32,
+					) {
+						i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+							Bounds:        start.Range(telem.TimeStampMax),
+							Channels:      []cesium.ChannelKey{dataKey},
+							AutoChunkSize: 10,
+						}))
+						Expect(i.SeekFirst(ctx)).To(BeTrue())
+						Expect(i.Next(ctx, cesium.AutoSpan)).To(BeTrue())
+						s := SeriesAt(i.Value(), 0)
+						Expect(s).To(MatchSeriesData(telem.NewSeries(expected)))
+						all := MustSucceed(db.Read(ctx, telem.TimeRangeMax, dataKey))
+						Expect(s.Alignment).
+							To(Equal(SeriesAt(all, 0).Alignment.AddSamples(alignment)))
+						Expect(i.Close()).To(Succeed())
+					},
+					Entry(
+						"start on a sample",
+						8*telem.SecondTS,
+						[]int64{2, 3, 4},
+						uint32(2),
+					),
+					// A start between two samples must skip the earlier one rather than
+					// return it under the later one's alignment.
+					Entry(
+						"start between samples",
+						8*telem.SecondTS+1,
+						[]int64{3, 4},
+						uint32(3),
+					),
+					Entry(
+						"start before every sample",
+						telem.SecondTS,
+						[]int64{0, 1, 2, 3, 4},
+						uint32(0),
+					),
+				)
+
+				// A start between two samples makes every chunk end land between two
+				// samples as well, which is where a chunk can repeat or drop one. An
+				// end that lands on a sample must leave that sample out.
+				DescribeTable(
+					"should return every sample once across auto-span chunks",
+					func(ctx SpecContext,
+						bounds telem.TimeRange,
+						chunk int64,
+						expected []int64,
+					) {
+						i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+							Bounds:        bounds,
+							Channels:      []cesium.ChannelKey{dataKey},
+							AutoChunkSize: chunk,
+						}))
+						Expect(i.SeekFirst(ctx)).To(BeTrue())
+						var got []int64
+						for i.Next(ctx, cesium.AutoSpan) {
+							for _, s := range i.Value().RawSeries() {
+								got = append(
+									got,
+									s.Unmarshal[int64]()...,
+								)
+							}
+						}
+						Expect(i.Close()).To(Succeed())
+						Expect(got).To(Equal(expected))
+					},
+					Entry(
+						"one sample per chunk",
+						(4*telem.SecondTS+1).Range(telem.TimeStampMax),
+						int64(1),
+						[]int64{1, 2, 3, 4},
+					),
+					Entry(
+						"two samples per chunk",
+						(4*telem.SecondTS+1).Range(telem.TimeStampMax),
+						int64(2),
+						[]int64{1, 2, 3, 4},
+					),
+					Entry(
+						"three samples per chunk",
+						(4*telem.SecondTS+1).Range(telem.TimeStampMax),
+						int64(3),
+						[]int64{1, 2, 3, 4},
+					),
+					Entry(
+						"chunk reaching the upper bound",
+						telem.SecondTS.Range(8*telem.SecondTS),
+						int64(3),
+						[]int64{0, 1},
+					),
+				)
+
+				// Each value equals the index of the sample holding it, so a chunk is
+				// aligned correctly when its alignment equals its first value.
+				DescribeTable(
+					"should align a backward auto-span read with the samples it returns",
+					func(ctx SpecContext,
+						bounds telem.TimeRange,
+						chunk int64,
+						expected []int64,
+					) {
+						i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+							Bounds:        bounds,
+							Channels:      []cesium.ChannelKey{dataKey},
+							AutoChunkSize: chunk,
+						}))
+						all := MustSucceed(db.Read(ctx, telem.TimeRangeMax, dataKey))
+						base := SeriesAt(all, 0).Alignment
+						Expect(i.SeekLast(ctx)).To(BeTrue())
+						var got []int64
+						// Chunks arrive newest first, so each one goes in front of the
+						// ones already read.
+						for i.Prev(ctx, cesium.AutoSpan) {
+							var batch []int64
+							for _, s := range i.Value().RawSeries() {
+								vals := s.Unmarshal[int64]()
+								Expect(s.Alignment).
+									To(Equal(base.AddSamples(uint32(vals[0]))))
+								batch = append(batch, vals...)
+							}
+							got = append(batch, got...)
+						}
+						Expect(i.Close()).To(Succeed())
+						Expect(got).To(Equal(expected))
+					},
+					Entry(
+						"chunk smaller than the domain",
+						telem.SecondTS.Range(telem.TimeStampMax),
+						int64(2),
+						[]int64{0, 1, 2, 3, 4},
+					),
+					Entry(
+						"chunk larger than the domain",
+						telem.SecondTS.Range(telem.TimeStampMax),
+						int64(10),
+						[]int64{0, 1, 2, 3, 4},
+					),
+					// A chunk start between two samples is where the same sample can
+					// reach two chunks.
+					Entry(
+						"chunk boundary between samples",
+						telem.SecondTS.Range(10*telem.SecondTS),
+						int64(1),
+						[]int64{0, 1, 2},
+					),
+					Entry(
+						"chunk reaching the lower bound",
+						(4*telem.SecondTS+1).Range(telem.TimeStampMax),
+						int64(2),
+						[]int64{1, 2, 3, 4},
+					),
+				)
+
+				// Both directions close a chunk on a sample: forward on the first
+				// sample it leaves out, backward on the first sample it holds. The
+				// chunks then tile the data without a gap or an overlap.
+				DescribeTable(
+					"should close every chunk on a sample",
+					func(ctx SpecContext, fwd bool, expected []telem.TimeRange) {
+						i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+							Bounds:        telem.SecondTS.Range(telem.TimeStampMax),
+							Channels:      []cesium.ChannelKey{dataKey},
+							AutoChunkSize: 2,
+						}))
+						var got []telem.TimeRange
+						if fwd {
+							Expect(i.SeekFirst(ctx)).To(BeTrue())
+							for i.Next(ctx, cesium.AutoSpan) {
+								got = append(got, SeriesAt(i.Value(), 0).TimeRange)
+							}
+						} else {
+							Expect(i.SeekLast(ctx)).To(BeTrue())
+							for i.Prev(ctx, cesium.AutoSpan) {
+								got = append(
+									[]telem.TimeRange{
+										SeriesAt(i.Value(), 0).TimeRange,
+									},
+									got...,
+								)
+							}
+						}
+						// An exhausted auto-span read is not a failure.
+						Expect(i.Error()).To(Succeed())
+						Expect(i.Close()).To(Succeed())
+						Expect(got).To(Equal(expected))
+					},
+					Entry("forward", true, []telem.TimeRange{
+						(4 * telem.SecondTS).Range(8 * telem.SecondTS),
+						(8 * telem.SecondTS).Range(12 * telem.SecondTS),
+						(12 * telem.SecondTS).Range(12*telem.SecondTS + 1),
+					}),
+					Entry("backward", false, []telem.TimeRange{
+						(4 * telem.SecondTS).Range(6 * telem.SecondTS),
+						(6 * telem.SecondTS).Range(10 * telem.SecondTS),
+						(10 * telem.SecondTS).Range(12*telem.SecondTS + 1),
+					}),
+				)
+			})
+
+			// A chunk that runs out of samples before it is full must stop at the next
+			// domain rather than consume it, or the samples it holds are lost.
+			Describe("Auto-span across a domain gap", func() {
+				var idxKey, dataKey cesium.ChannelKey
+				BeforeAll(func(ctx SpecContext) {
+					ShouldNotLeakGoroutines()
+					idxKey, dataKey = GenerateChannelKey(), GenerateChannelKey()
+					types := map[cesium.ChannelKey]telem.DataType{
+						idxKey:  telem.TimestampT,
+						dataKey: telem.Int64T,
+					}
+					write := func(start telem.TimeStamp, ts, vals telem.Series) {
+						GinkgoHelper()
+						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+							Types:    types,
+							Channels: []cesium.ChannelKey{idxKey, dataKey},
+							Clock:    idxKey,
+							Start:    start,
+						}))
+						mustWrite(ctx, w, telem.MultiFrame(
+							[]cesium.ChannelKey{idxKey, dataKey},
+							[]telem.Series{ts, vals},
+						))
+						mustCommit(ctx, w)
+						Expect(w.Close(ctx)).To(Succeed())
+					}
+					write(
+						telem.SecondTS,
+						telem.NewSeriesSecondsTSV(4, 6, 8, 10, 12),
+						telem.NewSeriesV[int64](0, 1, 2, 3, 4),
+					)
+					write(
+						30*telem.SecondTS,
+						telem.NewSeriesSecondsTSV(30, 32, 34),
+						telem.NewSeriesV[int64](5, 6, 7),
+					)
+					write(
+						50*telem.SecondTS,
+						telem.NewSeriesSecondsTSV(52),
+						telem.NewSeriesV[int64](8),
+					)
+				})
+
+				DescribeTable(
+					"should read every sample after the gap",
+					func(ctx SpecContext,
+						start telem.TimeStamp,
+						chunk int64,
+						expected []int64,
+					) {
+						i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+							Bounds:        start.Range(60 * telem.SecondTS),
+							Channels:      []cesium.ChannelKey{dataKey},
+							AutoChunkSize: chunk,
+						}))
+						Expect(i.SeekFirst(ctx)).To(BeTrue())
+						var got []int64
+						for i.Next(ctx, cesium.AutoSpan) {
+							for _, s := range i.Value().RawSeries() {
+								got = append(got, s.Unmarshal[int64]()...)
+							}
+						}
+						Expect(i.Close()).To(Succeed())
+						Expect(got).To(Equal(expected))
+					},
+					Entry(
+						"chunk smaller than the gap",
+						10*telem.SecondTS+1,
+						int64(2),
+						[]int64{4, 5, 6, 7, 8},
+					),
+					Entry(
+						"chunk spanning the gap",
+						8*telem.SecondTS+1,
+						int64(3),
+						[]int64{3, 4, 5, 6, 7, 8},
+					),
+				)
+
+				// Reading backwards, a chunk that reaches past the start of a domain
+				// must stop there instead of consuming the one before it.
+				DescribeTable(
+					"should read every sample before the gap",
+					func(ctx SpecContext,
+						start telem.TimeStamp,
+						chunk int64,
+						expected []int64,
+					) {
+						i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+							Bounds:        start.Range(60 * telem.SecondTS),
+							Channels:      []cesium.ChannelKey{dataKey},
+							AutoChunkSize: chunk,
+						}))
+						Expect(i.SeekLast(ctx)).To(BeTrue())
+						var got []int64
+						// Chunks arrive newest first, so each one goes in front of the
+						// ones already read.
+						for i.Prev(ctx, cesium.AutoSpan) {
+							frame := i.Value()
+							batch := make([]int64, 0, frame.Len())
+							for _, s := range frame.RawSeries() {
+								batch = append(
+									batch,
+									s.Unmarshal[int64]()...,
+								)
+							}
+							got = append(batch, got...)
+						}
+						Expect(i.Close()).To(Succeed())
+						Expect(got).To(Equal(expected))
+					},
+					Entry(
+						"chunk smaller than the gap",
+						10*telem.SecondTS+1,
+						int64(2),
+						[]int64{4, 5, 6, 7, 8},
+					),
+					Entry(
+						"chunk spanning the gap",
+						8*telem.SecondTS+1,
+						int64(3),
+						[]int64{3, 4, 5, 6, 7, 8},
+					),
+					Entry(
+						"chunk wider than every domain",
+						telem.SecondTS,
+						int64(9),
+						[]int64{0, 1, 2, 3, 4, 5, 6, 7, 8},
+					),
+				)
+			})
+
+			// Chunk ends land between samples here too, but the read must also carry
+			// its count across the gap between the two domains.
+			Describe("Auto-span chunks inside a domain", func() {
+				var dataKey cesium.ChannelKey
+				BeforeAll(func(ctx SpecContext) {
+					ShouldNotLeakGoroutines()
+					idxKey := GenerateChannelKey()
+					dataKey = GenerateChannelKey()
+					types := map[cesium.ChannelKey]telem.DataType{
+						idxKey:  telem.TimestampT,
+						dataKey: telem.Int64T,
+					}
+					write := func(start telem.TimeStamp, ts, vals telem.Series) {
+						GinkgoHelper()
+						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+							Types:    types,
+							Channels: []cesium.ChannelKey{idxKey, dataKey},
+							Clock:    idxKey,
+							Start:    start,
+						}))
+						mustWrite(ctx, w, telem.MultiFrame(
+							[]cesium.ChannelKey{idxKey, dataKey},
+							[]telem.Series{ts, vals},
+						))
+						mustCommit(ctx, w)
+						Expect(w.Close(ctx)).To(Succeed())
+					}
+					write(
+						telem.SecondTS,
+						telem.NewSeriesSecondsTSV(4, 6, 8, 10, 12, 14, 16),
+						telem.NewSeriesV[int64](0, 1, 2, 3, 4, 5, 6),
+					)
+					write(
+						100*telem.SecondTS,
+						telem.NewSeriesSecondsTSV(100, 102),
+						telem.NewSeriesV[int64](7, 8),
+					)
+				})
+
+				DescribeTable(
+					"should return every sample once across two domains",
+					func(ctx SpecContext, chunk int64) {
+						i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+							Bounds: (4*telem.SecondTS + 1).
+								Range(200 * telem.SecondTS),
+							Channels:      []cesium.ChannelKey{dataKey},
+							AutoChunkSize: chunk,
+						}))
+						Expect(i.SeekFirst(ctx)).To(BeTrue())
+						var got []int64
+						for i.Next(ctx, cesium.AutoSpan) {
+							for _, s := range i.Value().RawSeries() {
+								got = append(
+									got,
+									s.Unmarshal[int64]()...,
+								)
+							}
+						}
+						Expect(i.Close()).To(Succeed())
+						Expect(got).To(Equal([]int64{1, 2, 3, 4, 5, 6, 7, 8}))
+					},
+					Entry("one sample per chunk", int64(1)),
+					Entry("three samples per chunk", int64(3)),
+					Entry("a chunk wider than the first domain", int64(8)),
+				)
+			})
+
+			Describe("Chunks", func() {
+				var opened int
+				// openOld opens a DB with opts on a new directory of fs that holds an
+				// old root: an index with stamps, and a data channel on it with
+				// samples.
+				// Only an old root holds equal stamps, as the pointer log refuses them
+				// in a write and keeps them in a conversion.
+				openOld := func(
+					ctx SpecContext,
+					stamps, samples telem.Series,
+					opts ...cesium.Option,
+				) (*cesium.DB, cesium.ChannelKey, cesium.ChannelKey) {
+					GinkgoHelper()
+					opened++
+					sub := MustSucceed(fs.Sub("chunks_" + strconv.Itoa(opened)))
+					idx, data := GenerateChannelKey(), GenerateChannelKey()
+					tr := telem.TimeRange{
+						Start: stamps.ValueAt[telem.TimeStamp](0),
+						End:   stamps.ValueAt[telem.TimeStamp](int(stamps.Len())-1) + 1,
+					}
+					Expect(oldlayout.Write(
+						sub,
+						oldKey(oldlayout.Channel{
+							Key:      idx,
+							Index:    idx,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						}, tr, stamps),
+						oldKey(oldlayout.Channel{
+							Key:      data,
+							Index:    idx,
+							DataType: samples.DataType,
+						}, tr, samples),
+					)).To(Succeed())
+					return mustOpenDBOnFS(ctx, sub, opts...), idx, data
+				}
+				// chunks runs seek, then a Next of 10 seconds, or a Prev when prev is
+				// true, and returns the samples of the data channels in each chunk of
+				// the read.
+				chunks := func(
+					ctx context.Context,
+					pdb *cesium.DB,
+					cfg cesium.IteratorConfig,
+					seek func(*cesium.Iterator, context.Context) bool,
+					prev bool,
+					data ...cesium.ChannelKey,
+				) [][]int64 {
+					GinkgoHelper()
+					it := MustSucceed(pdb.OpenIterator(cfg))
+					Expect(seek(it, ctx)).To(BeTrue())
+					// maxChunks ends a read that never moves on. No spec has as many
+					// samples.
+					const maxChunks = 100
+					var chunks [][]int64
+					emit := func(fr cesium.Frame) error {
+						var chunk []int64
+						for key, series := range fr.Entries() {
+							if slices.Contains(data, key) {
+								chunk = append(chunk, series.Unmarshal[int64]()...)
+							}
+						}
+						if len(chunks) == maxChunks {
+							return xerrors.Newf(
+								"the read sent over %d chunks",
+								maxChunks,
+							)
+						}
+						chunks = append(chunks, chunk)
+						return nil
+					}
+					read := it.NextChunks
+					if prev {
+						read = it.PrevChunks
+					}
+					Expect(read(ctx, 10*telem.Second, emit)).To(BeTrue())
+					Expect(it.Close()).To(Succeed())
+					return chunks
+				}
+
+				DescribeTable(
+					"Should end each chunk after a run of equal timestamps",
+					func(
+						ctx SpecContext,
+						seek func(*cesium.Iterator, context.Context) bool,
+						prev bool,
+					) {
+						pdb, idx, data := openOld(
+							ctx,
+							telem.NewSeriesSecondsTSV(1, 2, 2, 2, 3),
+							telem.NewSeriesV[int64](10, 20, 30, 40, 50),
+							cesium.WithChunkSize(2),
+						)
+						read := chunks(
+							ctx,
+							pdb,
+							cesium.IteratorConfig{
+								Bounds:   telem.TimeRangeMax,
+								Channels: []cesium.ChannelKey{idx, data},
+							},
+							seek,
+							prev,
+							data,
+						)
+						Expect(slices.Concat(read...)).
+							To(Equal([]int64{10, 20, 30, 40, 50}))
+					},
+					Entry(
+						"Next",
+						(*cesium.Iterator).SeekFirst,
+						false,
+					),
+					Entry(
+						"Prev",
+						(*cesium.Iterator).SeekLast,
+						true,
+					),
+				)
+
+				It("Should read every sample at a repeated timestamp", func(
+					ctx SpecContext,
+				) {
+					pdb, _, data := openOld(
+						ctx,
+						telem.NewSeriesSecondsTSV(1, 2, 2, 2, 3),
+						telem.NewSeriesV[int64](10, 20, 30, 40, 50),
+					)
+					f := MustSucceed(pdb.Read(
+						ctx,
+						(2 * telem.SecondTS).Range(3*telem.SecondTS),
+						data,
+					))
+					Expect(SeriesAt(f, 0)).To(MatchSeriesData(
+						telem.NewSeriesV[int64](20, 30, 40),
+					))
+				})
+
+				It("Should end a read before a repeated timestamp", func(
+					ctx SpecContext,
+				) {
+					pdb, _, data := openOld(
+						ctx,
+						telem.NewSeriesSecondsTSV(1, 2, 2, 2, 3),
+						telem.NewSeriesV[int64](10, 20, 30, 40, 50),
+					)
+					f := MustSucceed(pdb.Read(
+						ctx,
+						(1 * telem.SecondTS).Range(2*telem.SecondTS),
+						data,
+					))
+					Expect(SeriesAt(f, 0)).To(MatchSeriesData(
+						telem.NewSeriesV[int64](10),
+					))
+				})
+
+				DescribeTable(
+					"Should read a repeated timestamp once across auto-span chunks",
+					func(ctx SpecContext, chunk int64, backward bool) {
+						pdb, _, data := openOld(
+							ctx,
+							telem.NewSeriesSecondsTSV(1, 2, 2, 2, 3),
+							telem.NewSeriesV[int64](10, 20, 30, 40, 50),
+						)
+						i := MustSucceed(pdb.OpenIterator(cesium.IteratorConfig{
+							Bounds:        telem.TimeRangeMax,
+							Channels:      []cesium.ChannelKey{data},
+							AutoChunkSize: chunk,
+						}))
+						var got []int64
+						if backward {
+							Expect(i.SeekLast(ctx)).To(BeTrue())
+							for i.Prev(ctx, cesium.AutoSpan) {
+								batch := make([]int64, 0, i.Value().Len())
+								for _, s := range i.Value().RawSeries() {
+									batch = append(batch, s.Unmarshal[int64]()...)
+								}
+								got = append(batch, got...)
+								Expect(len(got)).To(BeNumerically("<=", 5))
+							}
+						} else {
+							Expect(i.SeekFirst(ctx)).To(BeTrue())
+							for i.Next(ctx, cesium.AutoSpan) {
+								for _, s := range i.Value().RawSeries() {
+									got = append(got, s.Unmarshal[int64]()...)
+								}
+								Expect(len(got)).To(BeNumerically("<=", 5))
+							}
+						}
+						Expect(i.Close()).To(Succeed())
+						Expect(got).To(Equal([]int64{10, 20, 30, 40, 50}))
+					},
+					Entry("Next, one sample per chunk", int64(1), false),
+					Entry("Next, two samples per chunk", int64(2), false),
+					Entry("Next, three samples per chunk", int64(3), false),
+					Entry("Prev, one sample per chunk", int64(1), true),
+					Entry("Prev, two samples per chunk", int64(2), true),
+					Entry("Prev, three samples per chunk", int64(3), true),
+				)
+
+				DescribeTable(
+					"Should cut a chunk to its bytes, and not in a run of equal timestamps",
+					func(ctx SpecContext, span telem.TimeSpan, backward bool) {
+						// Each sample takes 10 bytes with its length, so 24 bytes hold
+						// two.
+						all := []string{
+							"1aaaaa",
+							"2aaaaa",
+							"3aaaaa",
+							"4aaaaa",
+							"5aaaaa",
+						}
+						pdb, _, data := openOld(
+							ctx,
+							telem.NewSeriesSecondsTSV(1, 2, 2, 2, 3),
+							telem.NewSeriesV(all...),
+							cesium.WithChunkSize(3),
+						)
+						i := MustOpen(pdb.OpenIterator(cesium.IteratorConfig{
+							Bounds:   (1 * telem.SecondTS).Range(4 * telem.SecondTS),
+							Channels: []cesium.ChannelKey{data},
+						}))
+						seek, move := i.SeekFirst, i.NextChunks
+						if backward {
+							seek, move = i.SeekLast, i.PrevChunks
+						}
+						Expect(seek(ctx)).To(BeTrue())
+						var got [][]string
+						emit := func(fr cesium.Frame) error {
+							chunk := make([]string, 0, len(all))
+							for _, s := range fr.RawSeries() {
+								chunk = append(chunk, s.Unmarshal[string]()...)
+							}
+							if len(chunk) > 0 {
+								got = append(got, chunk)
+							}
+							return nil
+						}
+						for MustSucceed(move(ctx, span, emit)) {
+							Expect(len(got)).To(BeNumerically("<=", 5))
+						}
+						if backward && span == cesium.AutoSpan {
+							slices.Reverse(got)
+						}
+						Expect(slices.Concat(got...)).To(Equal(all))
+						Expect(got).To(ContainElement(ContainElements(all[1:4])))
+						Expect(len(got)).To(BeNumerically(">", 1))
+					},
+					Entry("Next, auto span", cesium.AutoSpan, false),
+					Entry("Prev, auto span", cesium.AutoSpan, true),
+					Entry("Next, fixed span", telem.TimeSpanMax, false),
+					Entry("Prev, fixed span", telem.TimeSpanMax, true),
+				)
+
+				DescribeTable(
+					"Should keep a reduced group whole when a run crosses its edge",
+					func(ctx SpecContext, backward bool) {
+						pdb, _, data := openOld(
+							ctx,
+							telem.NewSeriesSecondsTSV(1, 2, 3, 4, 4, 5, 6, 7),
+							telem.NewSeriesV[float64](0, 1, 2, 3, 4, 5, 6, 7),
+						)
+						i := MustSucceed(pdb.OpenIterator(cesium.IteratorConfig{
+							Bounds:        telem.TimeRangeMax,
+							Channels:      []cesium.ChannelKey{data},
+							AutoChunkSize: 1,
+							Reduction: telem.Reduction{Variant: telem.LimitReduction{
+								Aggregation: telem.AggregationAverage,
+								PointLimit:  4,
+							}},
+						}))
+						var got []float64
+						if backward {
+							Expect(i.SeekLast(ctx)).To(BeTrue())
+							for i.Prev(ctx, cesium.AutoSpan) {
+								batch := make([]float64, 0, i.Value().Len())
+								for _, s := range i.Value().RawSeries() {
+									batch = append(batch, s.Unmarshal[float64]()...)
+								}
+								got = append(batch, got...)
+								Expect(len(got)).To(BeNumerically("<=", 4))
+							}
+						} else {
+							Expect(i.SeekFirst(ctx)).To(BeTrue())
+							for i.Next(ctx, cesium.AutoSpan) {
+								for _, s := range i.Value().RawSeries() {
+									got = append(got, s.Unmarshal[float64]()...)
+								}
+								Expect(len(got)).To(BeNumerically("<=", 4))
+							}
+						}
+						Expect(i.Close()).To(Succeed())
+						Expect(got).To(Equal([]float64{0.5, 2.5, 4.5, 6.5}))
+					},
+					Entry("Next", false),
+					Entry("Prev", true),
+				)
+			})
+
+			Describe("Open", func() {
+				It("Should reject a negative auto chunk size", func(ctx SpecContext) {
+					key := GenerateChannelKey()
+					Expect(db.OpenIterator(cesium.IteratorConfig{
+						Bounds:        telem.TimeRangeMax,
+						Channels:      []cesium.ChannelKey{key},
+						AutoChunkSize: -1,
+					})).Error().To(
+						MatchError(
+							ContainSubstring("auto_chunk_size: must be positive"),
+						),
+					)
+				})
+			})
+
+			Describe("Close", func() {
+				It(
+					"Should not allow operations on a closed iterator",
+					func(ctx SpecContext) {
+						key := GenerateChannelKey()
+						i := MustSucceed(
+							db.OpenIterator(
+								cesium.IteratorConfig{
+									Bounds:   telem.TimeRangeMax,
+									Channels: []channel.Key{key},
+								},
+							),
+						)
+						Expect(i.Close()).To(Succeed())
+						Expect(i.Valid()).To(BeFalse())
+						Expect(i.SeekFirst(ctx)).To(BeFalse())
+						Expect(i.Valid()).To(BeFalse())
+						Expect(i.Error()).To(MatchError(cesium.ErrIteratorClosed))
+						Expect(i.Close()).To(Succeed())
+					},
+				)
+
+				DescribeTable(
+					"Should end a chunked read whose caller closes the iterator",
+					func(ctx SpecContext, size int64, moved bool, expected error) {
+						chunked := mustOpenDBOnFS(
+							ctx,
+							openFS(),
+							cesium.WithChunkSize(size),
+						)
+						key := GenerateChannelKey()
+						Expect(writeSeries(
+							ctx, chunked,
+							key,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+							testutil.Channel{
+								Key: key, IsIndex: true, DataType: telem.TimestampT,
+							},
+						)).To(Succeed())
+						i := MustOpen(chunked.OpenIterator(cesium.IteratorConfig{
+							Bounds:   telem.TimeRangeMax,
+							Channels: []cesium.ChannelKey{key},
+						}))
+						Expect(i.SeekFirst(ctx)).To(BeTrue())
+						emitted := 0
+						ok, err := i.NextChunks(
+							ctx, 10*telem.Second,
+							func(cesium.Frame) error {
+								emitted++
+								return i.Close()
+							},
+						)
+						Expect(ok).To(Equal(moved))
+						if expected == nil {
+							Expect(err).ToNot(HaveOccurred())
+						} else {
+							Expect(err).To(MatchError(expected))
+						}
+						Expect(emitted).To(Equal(1))
+						Expect(i.Error()).To(MatchError(cesium.ErrIteratorClosed))
+					},
+					Entry(
+						"before its last chunk",
+						int64(2),
+						false,
+						cesium.ErrIteratorClosed,
+					),
+					Entry("in its last chunk", int64(100), true, nil),
+				)
+
+				It("Should close cleanly after a read of a channel with no data", func(
+					ctx SpecContext,
+				) {
+					indexKey, dataKey := GenerateChannelKey(), GenerateChannelKey()
+					chs := []testutil.Channel{
+						{Key: indexKey, DataType: telem.TimestampT, IsIndex: true},
+						{Key: dataKey, DataType: telem.Int64T, Index: indexKey},
+					}
+					Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
+						[]cesium.ChannelKey{indexKey},
+						[]telem.Series{telem.NewSeriesSecondsTSV(10, 11, 12)},
+					), chs...)).To(Succeed())
+					for _, keys := range [][]cesium.ChannelKey{
+						{dataKey},
+						{indexKey, dataKey},
+					} {
+						i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+							Bounds:   telem.TimeRangeMax,
+							Channels: keys,
+						}))
+						i.SeekFirst(ctx)
+						for i.Next(ctx, cesium.AutoSpan) {
+						}
+						i.SeekLast(ctx)
+						for i.Prev(ctx, cesium.AutoSpan) {
+						}
+						i.SeekFirst(ctx)
+						for i.Next(ctx, telem.Second) {
+						}
+						Expect(i.Close()).To(Succeed())
+					}
+				})
+
+				It(
+					"Should read a data channel after Run refuses a Close",
+					func(ctx SpecContext) {
+						faulty := WrapFaultyFS(MustSucceed(fs.Sub("refused-close")))
+						refusing := openDBOnFS(ctx, faulty)
+						stop := StartRun(refusing.Run)
+						indexKey, dataKey := GenerateChannelKey(), GenerateChannelKey()
+						chs := []testutil.Channel{
+							{
+								Key:      indexKey,
+								DataType: telem.TimestampT,
+								IsIndex:  true,
+							},
+							{
+								Key:      dataKey,
+								DataType: telem.Int64T,
+								Index:    indexKey,
+							},
+						}
+						Expect(write(ctx, refusing, 10*telem.SecondTS, telem.MultiFrame(
+							[]cesium.ChannelKey{indexKey, dataKey},
+							[]telem.Series{
+								telem.NewSeriesSecondsTSV(10, 11, 12),
+								telem.NewSeriesV[int64](1, 2, 3),
+							},
+						), chs...)).To(Succeed())
+						i := MustSucceed(refusing.OpenIterator(cesium.IteratorConfig{
+							Bounds:   telem.TimeRangeMax,
+							Channels: []cesium.ChannelKey{dataKey},
+						}))
+						Expect(refusing.Close(ctx)).To(MatchError(cesium.ErrOpen))
+						Expect(i.SeekFirst(ctx)).To(BeTrue())
+						Expect(i.Next(ctx, cesium.AutoSpan)).To(BeTrue())
+						Expect(
+							i.Value().Get(dataKey).Series[0],
+						).To(MatchSeriesDataV[int64](1, 2, 3))
+						Expect(i.Close()).To(Succeed())
+						stop()
+						Expect(refusing.Close(ctx)).To(Succeed())
+						Expect(faulty.OpenFiles()).To(BeZero())
+					},
+				)
+
+				It(
+					"Should let the index of a data channel close after a failed open",
+					func(ctx SpecContext) {
+						sub := MustSucceed(fs.Sub("failed-open"))
+						closing := openDBOnFS(ctx, sub)
+						var (
+							indexKey = GenerateChannelKey()
+							dataKey  = GenerateChannelKey()
+						)
+						Expect(closing.OpenIterator(cesium.IteratorConfig{
+							Bounds:        telem.TimeRangeMax,
+							Channels:      []cesium.ChannelKey{dataKey, indexKey},
+							AutoChunkSize: -1,
+						})).Error().To(MatchError(validate.ErrValidation))
+						Expect(closing.Close(ctx)).To(Succeed())
+					},
+				)
+
+				// openFaulty writes five samples to an index and a data channel through
+				// a fault-injecting file system and returns the keys of both.
+				openFaulty := func(
+					ctx SpecContext,
+					opts ...cesium.Option,
+				) (*FaultyFS, *cesium.DB, []cesium.ChannelKey) {
+					GinkgoHelper()
+					var (
+						faulty   = WrapFaultyFS(openFS())
+						faultyDB = mustOpenDBOnFS(ctx, faulty, opts...)
+						indexKey = GenerateChannelKey()
+						dataKey  = GenerateChannelKey()
+					)
+					chs := []testutil.Channel{
+						{
+							Key:      indexKey,
+							DataType: telem.TimestampT,
+							IsIndex:  true,
+						},
+						{
+							Key:      dataKey,
+							DataType: telem.Int64T,
+							Index:    indexKey,
+						},
+					}
+					Expect(write(ctx, faultyDB, 10*telem.SecondTS, telem.MultiFrame(
+						[]cesium.ChannelKey{indexKey, dataKey},
+						[]telem.Series{
+							telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14),
+							telem.NewSeriesV[int64](0, 1, 2, 3, 4),
+						},
+					), chs...)).To(Succeed())
+					return faulty, faultyDB, []cesium.ChannelKey{indexKey, dataKey}
+				}
+
+				It("Should return the read error that stopped the iterator", func(
+					ctx SpecContext,
+				) {
+					faulty, faultyDB, keys := openFaulty(ctx)
+					i := MustSucceed(faultyDB.OpenIterator(cesium.IteratorConfig{
+						Bounds:   telem.TimeRangeMax,
+						Channels: keys,
+					}))
+					Expect(i.SeekFirst(ctx)).To(BeTrue())
+					faulty.SetOptions(WithFailReadAt())
+					Expect(i.Next(ctx, cesium.AutoSpan)).To(BeFalse())
+					Expect(i.Error()).To(MatchError(ErrFault))
+					Expect(i.Close()).To(MatchError(ErrFault))
+					Expect(i.Close()).To(Succeed())
+				})
+
+				It("Should return no read error from a chunked read, and return it "+
+					"on Close", func(ctx SpecContext) {
+					faulty, faultyDB, keys := openFaulty(ctx)
+					i := MustSucceed(faultyDB.OpenIterator(cesium.IteratorConfig{
+						Bounds:   telem.TimeRangeMax,
+						Channels: keys,
+					}))
+					Expect(i.SeekFirst(ctx)).To(BeTrue())
+					faulty.SetOptions(WithFailReadAt())
+					emitted := 0
+					Expect(i.NextChunks(ctx, 10*telem.Second, func(cesium.Frame) error {
+						emitted++
+						return nil
+					})).To(BeFalse())
+					Expect(emitted).To(BeZero())
+					Expect(i.Close()).To(MatchError(ErrFault))
+				})
+
+				It("Should return no read error from a chunked Prev, and return it "+
+					"on Close", func(ctx SpecContext) {
+					faulty, faultyDB, keys := openFaulty(ctx)
+					i := MustSucceed(faultyDB.OpenIterator(cesium.IteratorConfig{
+						Bounds:   telem.TimeRangeMax,
+						Channels: keys,
+					}))
+					Expect(i.SeekLast(ctx)).To(BeTrue())
+					faulty.SetOptions(WithFailReadAt())
+					emitted := 0
+					Expect(i.PrevChunks(ctx, 10*telem.Second, func(cesium.Frame) error {
+						emitted++
+						return nil
+					})).To(BeFalse())
+					Expect(emitted).To(BeZero())
+					Expect(i.Close()).To(MatchError(ErrFault))
+				})
+
+				DescribeTable("Should fail a chunked read whose index lookup fails "+
+					"after its first chunk with an error of the channel that looked "+
+					"it up", func(ctx SpecContext, read []int) {
+					faulty, faultyDB, keys := openFaulty(ctx, cesium.WithChunkSize(4))
+					channels := make([]cesium.ChannelKey, len(read))
+					for j, k := range read {
+						channels[j] = keys[k]
+					}
+					i := MustSucceed(faultyDB.OpenIterator(cesium.IteratorConfig{
+						Bounds:   telem.TimeRangeMax,
+						Channels: channels,
+					}))
+					Expect(i.SeekFirst(ctx)).To(BeTrue())
+					emitted := 0
+					ok, err := i.NextChunks(
+						ctx,
+						10*telem.Second,
+						func(cesium.Frame) error {
+							emitted++
+							faulty.SetOptions(WithFailReadAt())
+							return nil
+						},
+					)
+					Expect(ok).To(BeFalse())
+					Expect(err).To(MatchError(ErrFault))
+					Expect(MustBeOK(xerrors.AsType[cesium.ChannelError](err)).Key).
+						To(Equal(channels[0]))
+					Expect(emitted).To(Equal(1))
+					faulty.SetOptions()
+					emit := func(cesium.Frame) error {
+						emitted++
+						return nil
+					}
+					Expect(i.NextChunks(ctx, 10*telem.Second, emit)).Error().
+						To(MatchError(ErrFault))
+					Expect(i.Next(ctx, 10*telem.Second)).To(BeFalse())
+					Expect(emitted).To(Equal(1))
+					Expect(i.Error()).To(MatchError(ErrFault))
+					// The full text shows that Close gives the error once.
+					Expect(i.Close()).To(MatchError(err.Error()))
+					Expect(i.NextChunks(ctx, 10*telem.Second, emit)).Error().
+						To(MatchError(cesium.ErrIteratorClosed))
+				},
+					Entry("an index and its data channel", []int{0, 1}),
+					Entry("a data channel alone", []int{1}),
+				)
+
+				DescribeTable("Should clear the error of a failed chunked read", func(
+					ctx SpecContext, move func(context.Context, *cesium.Iterator),
+				) {
+					faulty, faultyDB, keys := openFaulty(ctx, cesium.WithChunkSize(4))
+					i := MustSucceed(faultyDB.OpenIterator(cesium.IteratorConfig{
+						Bounds:   telem.TimeRangeMax,
+						Channels: keys,
+					}))
+					Expect(i.SeekFirst(ctx)).To(BeTrue())
+					Expect(i.NextChunks(
+						ctx,
+						10*telem.Second,
+						func(cesium.Frame) error {
+							faulty.SetOptions(WithFailReadAt())
+							return nil
+						},
+					)).Error().To(MatchError(ErrFault))
+					faulty.SetOptions()
+					Expect(i.Error()).To(MatchError(ErrFault))
+					move(ctx, i)
+					Expect(i.Error()).To(Succeed())
+					Expect(i.Close()).To(Succeed())
+				},
+					Entry("on a seek", func(ctx context.Context, i *cesium.Iterator) {
+						Expect(i.SeekFirst(ctx)).To(BeTrue())
+					}),
+					Entry("on SetBounds", func(_ context.Context, i *cesium.Iterator) {
+						i.SetBounds(telem.TimeRangeMax)
+					}),
+				)
+
+				It("Should read a channel whose read failed no more until a seek", func(
+					ctx SpecContext,
+				) {
+					var reads atomic.Int64
+					faulty := WrapFaultyFS(openFS())
+					countedDB := mustOpenDBOnFS(
+						ctx,
+						readCountFS{FS: faulty, reads: &reads},
+					)
+					key := GenerateChannelKey()
+					Expect(writeSeries(
+						ctx, countedDB,
+						key,
+						10*telem.SecondTS,
+						telem.NewSeriesSecondsTSV(10, 11, 12),
+						testutil.Channel{
+							Key:      key,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+					)).To(Succeed())
+					i := MustSucceed(countedDB.OpenIterator(cesium.IteratorConfig{
+						Bounds:   telem.TimeRangeMax,
+						Channels: []cesium.ChannelKey{key},
+					}))
+					Expect(i.SeekFirst(ctx)).To(BeTrue())
+					faulty.SetOptions(WithFailReadAt())
+					Expect(i.Next(ctx, telem.Second)).To(BeFalse())
+					failed := reads.Load()
+					Expect(i.Next(ctx, telem.Second)).To(BeFalse())
+					Expect(reads.Load()).To(Equal(failed))
+					faulty.SetOptions()
+					Expect(i.SeekFirst(ctx)).To(BeTrue())
+					Expect(i.Next(ctx, cesium.AutoSpan)).To(BeTrue())
+					Expect(i.Close()).To(Succeed())
+				})
+
+				It("Should close cleanly once a seek clears the read error", func(
+					ctx SpecContext,
+				) {
+					faulty, faultyDB, keys := openFaulty(ctx)
+					i := MustSucceed(faultyDB.OpenIterator(cesium.IteratorConfig{
+						Bounds:   telem.TimeRangeMax,
+						Channels: keys,
+					}))
+					Expect(i.SeekFirst(ctx)).To(BeTrue())
+					faulty.SetOptions(WithFailReadAt())
+					Expect(i.Next(ctx, cesium.AutoSpan)).To(BeFalse())
+					faulty.SetOptions()
+					Expect(i.SeekFirst(ctx)).To(BeTrue())
+					Expect(i.Next(ctx, cesium.AutoSpan)).To(BeTrue())
+					Expect(i.Close()).To(Succeed())
+				})
+
+				It("Should return a read error from Read", func(ctx SpecContext) {
+					faulty, faultyDB, keys := openFaulty(ctx)
+					faulty.SetOptions(WithFailReadAt())
+					Expect(faultyDB.Read(ctx, telem.TimeRangeMax, keys...)).Error().
+						To(MatchError(ErrFault))
+				})
+
+				It(
+					"Should not allow opening an iterator on a closed db",
+					func(ctx SpecContext) {
+						sub := MustSucceed(fs.Sub("closed-fs"))
+						key := cesium.ChannelKey(1)
+						subDB := openDBOnFS(ctx, sub)
+						Expect(subDB.Close(ctx)).To(Succeed())
+						Expect(subDB.OpenIterator(
+							cesium.IteratorConfig{
+								Bounds:   telem.TimeRangeMax,
+								Channels: []cesium.ChannelKey{key},
+							},
+						)).Error().To(MatchError(cesium.ErrDBClosed))
+
+						Expect(fs.Remove("closed-fs")).To(Succeed())
+					},
+				)
+
+				It("Should not allow reading from a closed db", func(ctx SpecContext) {
+					sub := MustSucceed(fs.Sub("closed-fs"))
+					key := cesium.ChannelKey(1)
+					subDB := openDBOnFS(ctx, sub)
+					Expect(subDB.Close(ctx)).To(Succeed())
+					Expect(
+						subDB.Read(ctx, telem.TimeRangeMax, key),
+					).Error().
+						To(MatchError(cesium.ErrDBClosed))
+
+					Expect(fs.Remove("closed-fs")).To(Succeed())
+				})
+			})
+		})
+	}
+})
 
 var _ = Describe("Iterator index lookups", func() {
 	tr := (100 * telem.SecondTS).Range(900 * telem.SecondTS)
@@ -269,6 +1458,38 @@ var _ = Describe("Iterator read failures", func() {
 		},
 	)
 })
+
+// readCountFS counts the reads of the files that it opens.
+type readCountFS struct {
+	fs.FS
+	reads *atomic.Int64
+}
+
+func (f readCountFS) Sub(name string) (fs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	return readCountFS{FS: sub, reads: f.reads}, nil
+}
+
+func (f readCountFS) Open(name string, flag int) (fs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil {
+		return nil, err
+	}
+	return readCountFile{File: file, reads: f.reads}, nil
+}
+
+type readCountFile struct {
+	fs.File
+	reads *atomic.Int64
+}
+
+func (f readCountFile) ReadAt(p []byte, off int64) (int, error) {
+	f.reads.Add(1)
+	return f.File.ReadAt(p, off)
+}
 
 var _ = Describe("Reads from the view", func() {
 	const s = telem.SecondTS
