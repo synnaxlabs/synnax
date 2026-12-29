@@ -52,6 +52,18 @@ const localInstant = (wall: Wall): TimeStamp => {
   );
 };
 
+const formatOf = (zone: string): Intl.DateTimeFormat =>
+  new Intl.DateTimeFormat("en-US", {
+    timeZone: zone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+    second: "numeric",
+  });
+
 /** The offset from UTC at `ms` in the zone of `format`, in milliseconds. */
 const offsetAt = (format: Intl.DateTimeFormat, ms: number): number => {
   const parts = format.formatToParts(ms);
@@ -70,16 +82,7 @@ const offsetAt = (format: Intl.DateTimeFormat, ms: number): number => {
 
 // Treats a repeated time and a skipped time as localInstant does.
 const instantIn = (zone: string, wall: Wall): TimeStamp => {
-  const format = new Intl.DateTimeFormat("en-US", {
-    timeZone: zone,
-    hourCycle: "h23",
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-    hour: "numeric",
-    minute: "numeric",
-    second: "numeric",
-  });
+  const format = formatOf(zone);
   const before = offsetAt(format, wall - DAY_MS);
   const after = offsetAt(format, wall + DAY_MS);
   const isAfterChange =
@@ -96,6 +99,13 @@ export const instantOf = (wall: Wall, zone?: Zone): TimeStamp => {
   if (zone == null) return localInstant(wall);
   if (typeof zone === "number") return new TimeStamp(new Date(wall - zone));
   return instantIn(zone, wall);
+};
+
+/** The clock of `zone`, or the local clock, at an instant. */
+export const wallOf = (ts: TimeStamp, zone?: Zone): Wall => {
+  if (zone == null) return localWall(ts);
+  const ms = ts.date().getTime();
+  return ms + (typeof zone === "number" ? zone : offsetAt(formatOf(zone), ms));
 };
 
 export const yearOf = (wall: Wall): number => new Date(wall).getUTCFullYear();

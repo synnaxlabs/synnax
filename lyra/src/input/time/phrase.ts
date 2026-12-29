@@ -25,6 +25,7 @@ import {
   startOf,
   startOfClockUnit,
   type Wall,
+  wallOf,
   type Zone,
 } from "@/input/time/calendar";
 import {
@@ -136,8 +137,9 @@ const readDateTime: Reader<Side> = (cursor, ctx) => {
 const readElapsed: Reader<FixedSide> = (cursor, { now, nowWall }) => {
   if (cursor.word("now") != null) return fixed(now);
   const offset = readOffset(cursor);
-  if (offset == null || offset.amount.elapsed.isZero) return null;
+  if (offset == null) return null;
   const { amount, sign } = offset;
+  if (amount.elapsed.isZero && !isElapsed(amount)) return null;
   const base = isElapsed(amount) ? now : instantOf(shift(nowWall, amount, sign));
   return fixed(base.add(signed(amount.elapsed, sign)));
 };
@@ -227,11 +229,16 @@ const readSide = (tokens: Token[], ctx: Context): Side | null =>
     SIDE_READERS.map((read) => (cursor: Cursor) => read(cursor, ctx)),
   );
 
+/** Today in `zone`, whose date can differ from the local one. */
+const todayIn = (zone: Zone | undefined, { now }: Context): Wall =>
+  startOf(wallOf(now, zone), "day");
+
 /** Places a time of day on today, or on the last day that has it before now. */
 const placeTime = ({ time, zone }: TimeSide, ctx: Context): DateSide => {
+  const day = todayIn(zone, ctx);
   const place = (days: number): DateSide => ({
     kind: "date",
-    span: spanAt(ctx.today, "day", days),
+    span: spanAt(day, "day", days),
     time,
     zone,
   });
@@ -287,9 +294,10 @@ const joinTimes = (
   zone: Zone | undefined,
   ctx: Context,
 ): Phrase | null => {
-  const phrase = onDay(ctx.today, times, zone, false);
+  const today = todayIn(zone, ctx);
+  const phrase = onDay(today, times, zone, false);
   if (!ctx.pastTimes || phrase == null || phrase.start.beforeEq(ctx.now)) return phrase;
-  return onDay(ctx.today - DAY_MS, times, zone, false);
+  return onDay(today - DAY_MS, times, zone, false);
 };
 
 /** Makes a range of two sides. A side with no day, week, or year takes the other's. */
@@ -426,7 +434,8 @@ const PHRASE_READERS: PhraseReader[] = [
 /**
  * Reads a phrase that names one time or one range of time, such as `yesterday 1pm`,
  * `last week`, or `yesterday from 1pm to 2pm`. Days count from the local date of `now`,
- * and times are local unless the phrase names a zone.
+ * and times are local unless the phrase names a zone. A time in a zone with no day
+ * counts from the date in that zone.
  * @returns the time, or null when any part of the text is not understood.
  */
 export const parsePhrase = (
