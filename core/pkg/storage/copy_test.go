@@ -1,0 +1,280 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package storage_test
+
+import (
+	"context"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+var _ = Describe("Copy", func() {
+	var from, to string
+	BeforeEach(func() {
+		from, to = GinkgoT().TempDir(), GinkgoT().TempDir()
+	})
+	// write writes a file of the data that last changed age ago.
+	write := func(name, content string, age time.Duration) {
+		GinkgoHelper()
+		path := filepath.Join(from, name)
+		Expect(os.MkdirAll(filepath.Dir(path), 0o700)).To(Succeed())
+		Expect(os.WriteFile(path, []byte(content), 0o600)).To(Succeed())
+		changed := time.Now().Add(-age)
+		Expect(os.Chtimes(path, changed, changed)).To(Succeed())
+	}
+	open := func(cfgs ...storage.CopyConfig) *storage.Copy {
+		GinkgoHelper()
+		cfg := storage.CopyConfig{From: from, To: to, DiskReserve: new(telem.Size)}
+		return MustOpen(storage.OpenCopy(append(
+			[]storage.CopyConfig{cfg},
+			cfgs...,
+		)...))
+	}
+	// held returns the content of each file in the copy, and an empty text for each
+	// directory, by their slash paths.
+	held := func() map[string]string {
+		GinkgoHelper()
+		found := make(map[string]string)
+		Expect(fs.WalkDir(os.DirFS(to), ".", func(
+			name string,
+			entry fs.DirEntry,
+			err error,
+		) error {
+			if err != nil || name == "." {
+				return err
+			}
+			found[name] = ""
+			if !entry.IsDir() {
+				found[name] = string(MustSucceed(fs.ReadFile(os.DirFS(to), name)))
+			}
+			return nil
+		})).To(Succeed())
+		return found
+	}
+
+	Describe("OpenCopy", func() {
+		It("Should refuse a disk with too little free space", func() {
+			write("a", "content", time.Hour)
+			Expect(storage.OpenCopy(storage.CopyConfig{
+				From:        from,
+				To:          to,
+				DiskReserve: new(telem.Size(1 << 60)),
+			})).Error().To(MatchError(storage.ErrNoRoom))
+		})
+		It("Should refuse data that holds a link", func() {
+			write("a", "content", time.Hour)
+			if err := os.Symlink(
+				filepath.Join(from, "a"),
+				filepath.Join(from, "b"),
+			); err != nil {
+				Skip("this user cannot make a link: " + err.Error())
+			}
+			Expect(storage.OpenCopy(storage.CopyConfig{From: from, To: to})).Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(filepath.Join(from, "b"))),
+				))
+		})
+		DescribeTable("Should refuse a folder that does not exist", func(
+			cfg func(missing string) storage.CopyConfig,
+		) {
+			missing := filepath.Join(to, "missing")
+			Expect(storage.OpenCopy(cfg(missing))).Error().
+				To(MatchError(fs.ErrNotExist))
+		},
+			Entry("as the data", func(missing string) storage.CopyConfig {
+				return storage.CopyConfig{From: missing, To: to}
+			}),
+			Entry("as the copy", func(missing string) storage.CopyConfig {
+				return storage.CopyConfig{From: from, To: missing}
+			}),
+		)
+		DescribeTable("Should refuse a configuration with a part missing", func(
+			cfg storage.CopyConfig,
+			field string,
+		) {
+			Expect(storage.OpenCopy(cfg)).Error().
+				To(MatchError(ContainSubstring(field)))
+		},
+			Entry("no data", storage.CopyConfig{To: "to"}, "from"),
+			Entry("no copy", storage.CopyConfig{From: "from"}, "to"),
+		)
+	})
+
+	Describe("Update", func() {
+		It("Should copy each file and directory except for the lock files", func(
+			ctx SpecContext,
+		) {
+			write("version", "0.63.0", time.Hour)
+			write("cesium/1/0.domain", "telemetry", time.Hour)
+			write("LOCK", "", time.Hour)
+			write("kv/LOCK", "", time.Hour)
+			write("kv/empty", "", time.Hour)
+			Expect(os.Mkdir(filepath.Join(from, "backups"), 0o700)).To(Succeed())
+			Expect(open().Update(ctx)).To(Equal(telem.Size(15)))
+			Expect(held()).To(Equal(map[string]string{
+				"version":           "0.63.0",
+				"cesium":            "",
+				"cesium/1":          "",
+				"cesium/1/0.domain": "telemetry",
+				"kv":                "",
+				"kv/empty":          "",
+				"backups":           "",
+			}))
+		})
+		It("Should copy only what changed since the last one", func(ctx SpecContext) {
+			write("same", "same", time.Hour)
+			write("longer", "short", time.Hour)
+			write("rewritten", "old", time.Hour)
+			c := open()
+			Expect(c.Update(ctx)).To(Equal(telem.Size(12)))
+			Expect(c.Update(ctx)).To(BeZero())
+			write("longer", "short and more", time.Hour)
+			write("rewritten", "new", time.Minute)
+			write("dir/added", "added", time.Hour)
+			Expect(c.Update(ctx)).To(Equal(telem.Size(22)))
+			Expect(held()).To(Equal(map[string]string{
+				"same":      "same",
+				"longer":    "short and more",
+				"rewritten": "new",
+				"dir":       "",
+				"dir/added": "added",
+			}))
+		})
+		It("Should copy a file again that changed just before the last copy", func(
+			ctx SpecContext,
+		) {
+			write("a", "old", time.Second)
+			changed := MustSucceed(os.Stat(filepath.Join(from, "a"))).ModTime()
+			c := open()
+			Expect(c.Update(ctx)).To(Equal(telem.Size(3)))
+			// On a disk with coarse times, this change keeps the time.
+			write("a", "new", 0)
+			Expect(os.Chtimes(filepath.Join(from, "a"), changed, changed)).
+				To(Succeed())
+			Expect(c.Update(ctx)).To(Equal(telem.Size(3)))
+			Expect(held()).To(Equal(map[string]string{"a": "new"}))
+		})
+		It("Should remove what the Core removed", func(ctx SpecContext) {
+			write("file", "file", time.Hour)
+			write("dir/file", "file", time.Hour)
+			write("dir/sub/file", "file", time.Hour)
+			write("becomes_dir", "file", time.Hour)
+			write("becomes_file/file", "file", time.Hour)
+			c := open()
+			Expect(c.Update(ctx)).To(Equal(telem.Size(20)))
+			for _, name := range []string{"file", "dir", "becomes_dir", "becomes_file"} {
+				Expect(os.RemoveAll(filepath.Join(from, name))).To(Succeed())
+			}
+			write("becomes_dir/file", "file", time.Hour)
+			write("becomes_file", "file", time.Hour)
+			Expect(c.Update(ctx)).To(Equal(telem.Size(8)))
+			Expect(held()).To(Equal(map[string]string{
+				"becomes_dir":      "",
+				"becomes_dir/file": "file",
+				"becomes_file":     "file",
+			}))
+		})
+		It("Should let the Core rename and remove a file that it reads", func(
+			ctx SpecContext,
+		) {
+			write("renamed", string(make([]byte, 3<<20)), time.Hour)
+			write("removed", string(make([]byte, 3<<20)), time.Hour)
+			var once sync.Once
+			c := open(storage.CopyConfig{OnProgress: func(copied, _ telem.Size) {
+				if copied == 0 {
+					return
+				}
+				once.Do(func() {
+					defer GinkgoRecover()
+					Expect(os.Rename(
+						filepath.Join(from, "renamed"),
+						filepath.Join(from, "new_name"),
+					)).To(Succeed())
+					Expect(os.Remove(filepath.Join(from, "removed"))).To(Succeed())
+				})
+			}})
+			Expect(c.Update(ctx)).To(BeNumerically(">", 0))
+			Expect(c.Update(ctx)).To(Equal(telem.Size(3 << 20)))
+			Expect(held()).To(And(HaveLen(1), HaveKey("new_name")))
+		})
+		It("Should report how much it copied", func(ctx SpecContext) {
+			write("a", string(make([]byte, 3<<20)), time.Hour)
+			write("b", "content", time.Hour)
+			var (
+				mu   sync.Mutex
+				last telem.Size
+			)
+			const total = 3<<20 + 7
+			c := open(storage.CopyConfig{OnProgress: func(copied, all telem.Size) {
+				defer GinkgoRecover()
+				mu.Lock()
+				defer mu.Unlock()
+				Expect(all).To(Equal(telem.Size(total)))
+				last = max(last, copied)
+			}})
+			Expect(c.Update(ctx)).To(Equal(telem.Size(total)))
+			Expect(last).To(Equal(telem.Size(total)))
+		})
+		It("Should stop when its context ends, and go on with the next call", func(
+			ctx SpecContext,
+		) {
+			write("a", string(make([]byte, 5<<20)), time.Hour)
+			canceled, cancel := context.WithCancel(ctx)
+			c := open(storage.CopyConfig{OnProgress: func(copied, _ telem.Size) {
+				if copied > 0 {
+					cancel()
+				}
+			}})
+			Expect(c.Update(canceled)).Error().To(MatchError(context.Canceled))
+			Expect(c.Update(ctx)).To(Equal(telem.Size(5 << 20)))
+			Expect(held()).To(HaveKeyWithValue("a", HaveLen(5<<20)))
+		})
+	})
+
+	Describe("Finish", func() {
+		It("Should fail while a Core works on the data", func(ctx SpecContext) {
+			holdData(from)
+			Expect(open().Finish(ctx)).Error().
+				To(MatchError(locked, "storage.ErrLocked"))
+		})
+		It("Should complete the copy and keep each Core off the data", func(
+			ctx SpecContext,
+		) {
+			WriteSynced(ctx, from, []telem.TimeStamp{1})
+			c := open()
+			Expect(c.Update(ctx)).To(BeNumerically(">", 0))
+			WriteSynced(ctx, from, []telem.TimeStamp{2})
+			lock := MustSucceed(c.Finish(ctx))
+			cfg := storage.LayerConfig{
+				Dirname:     from,
+				Version:     "0.60.0",
+				LogFileSize: LogFileSize,
+			}
+			Expect(storage.OpenLayer(ctx, cfg)).Error().
+				To(MatchError(ContainSubstring("Failed to acquire lock")))
+			both := []telem.TimeStamp{telem.SecondTS, 2 * telem.SecondTS}
+			Expect(Stamps(ctx, to)).To(Equal(both))
+			Expect(lock.Close()).To(Succeed())
+			Expect(Stamps(ctx, from)).To(Equal(both))
+		})
+	})
+})

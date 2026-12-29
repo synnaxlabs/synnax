@@ -34,6 +34,7 @@ const TITLES: Record<Condition, string> = {
   starting: "Starting",
   stopping: "Stopping",
   updating: "Updating",
+  moving: "Moving data",
   held: "Stopped",
   stopped: "Stopped",
   crashed: "Stopped by itself",
@@ -46,6 +47,7 @@ const VARIANTS: Record<Condition, Status.Variant> = {
   starting: "loading",
   stopping: "loading",
   updating: "loading",
+  moving: "loading",
   held: "warning",
   stopped: "warning",
   crashed: "error",
@@ -94,6 +96,11 @@ const describeCause = (cause: installation.Cause, retry: string): Reason => {
       return {
         reason: "Another program is using its data",
         detail: `Another program is using its data, often a second Core in a terminal. Close it, then ${retry}.`,
+      };
+    case "data_missing":
+      return {
+        reason: "Its data folder is not there",
+        detail: `The folder with its data is not there. Connect the disk that holds it, then ${retry}.`,
       };
     case "data_refused":
       // The message of this cause already says what to do.
@@ -167,6 +174,9 @@ const describeReason = (snapshot: Snapshot): Reason => {
     case "updating":
       if (update != null) return describeUpdate(update);
       return { reason: "This can take a moment", detail: "This can take a moment" };
+    case "moving":
+      // The panel shows the progress instead of a reason.
+      return { reason: "", detail: "Nothing records during this part of the move." };
     case "held": {
       const who = hold == null ? "An administrator" : `\`${hold.user}\``;
       const when = hold == null ? "" : `, ${formatTime(hold.created)}`;

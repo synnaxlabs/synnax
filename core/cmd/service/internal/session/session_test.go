@@ -103,6 +103,10 @@ var _ = Describe("Run", func() {
 				cfg.Restart = other.Restart
 			}
 			cfg.Restarts = cmp.Or(other.Restarts, cfg.Restarts)
+			if other.Move != nil {
+				cfg.Move = other.Move
+			}
+			cfg.Moves = cmp.Or(other.Moves, cfg.Moves)
 			if other.Updater != nil {
 				cfg.Updater = other.Updater
 			}
@@ -232,6 +236,32 @@ var _ = Describe("Run", func() {
 		Eventually(os.ReadFile).WithContext(ctx).WithArguments(copies.Log).Should(And(
 			ContainSubstring("a user of this computer asks for a restart"),
 			ContainSubstring("an update is in progress"),
+		))
+		Expect(errs).ToNot(Receive())
+		stop()
+		Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
+	}, SpecTimeout(2*time.Minute))
+
+	It("Should start a move of the data, and log a refusal", func(ctx SpecContext) {
+		write(valid)
+		runCtx, stop := context.WithCancel(ctx)
+		defer stop()
+		requests := make(chan struct{})
+		results := make(chan error, 2)
+		results <- errors.New("no move of the data waits")
+		results <- nil
+		errs := run(runCtx, session.Config{
+			Moves: requests,
+			Move:  func() error { return <-results },
+		})
+		Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
+		copies := MustSucceed(installation.FindCopies(state))
+		for range 2 {
+			Eventually(requests).WithContext(ctx).Should(BeSent(struct{}{}))
+		}
+		Eventually(os.ReadFile).WithContext(ctx).WithArguments(copies.Log).Should(And(
+			ContainSubstring("no move of the data waits"),
+			ContainSubstring("an administrator of this computer moves the data"),
 		))
 		Expect(errs).ToNot(Receive())
 		stop()
@@ -533,6 +563,28 @@ var _ = Describe("Run", func() {
 		Expect(read().Phase).To(Equal(installation.PhaseFailed))
 		Expect(read().Cause.Variant).
 			To(BeAssignableToTypeOf(installation.PortInUseCause{}))
+	}, SpecTimeout(time.Minute))
+
+	It("Should make no data folder while the disk of the data is not there", func(
+		ctx SpecContext,
+	) {
+		disk := filepath.Join(GinkgoT().TempDir(), "disk")
+		data := filepath.Join(disk, "data")
+		write(onDisk + "data: '" + data + "'\n")
+		missing := "the data folder " + data + " is not there"
+		Eventually(run(ctx)).WithContext(ctx).Should(Receive(MatchError(missing)))
+		Expect(read().Phase).To(Equal(installation.PhaseFailed))
+		Expect(read().Cause.Variant).To(Equal(installation.DataMissingCause{
+			BaseCause: installation.BaseCause{Message: missing},
+		}))
+		Expect(disk).ToNot(BeAnExistingFile())
+		// Another disk with the same name holds no data of the Core.
+		Expect(os.Mkdir(disk, 0o700)).To(Succeed())
+		Expect(installation.WriteMove(state, installation.Move{
+			From: "/old", To: data, Phase: installation.MovePhaseDone,
+		})).To(Succeed())
+		Eventually(run(ctx)).WithContext(ctx).Should(Receive(MatchError(missing)))
+		Expect(data).ToNot(BeAnExistingFile())
 	}, SpecTimeout(time.Minute))
 
 	It("Should prepare the service also for a Core that never serves", func(

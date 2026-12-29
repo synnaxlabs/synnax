@@ -14,6 +14,7 @@ package service
 import (
 	"cmp"
 	"io/fs"
+	"os"
 	"time"
 
 	"github.com/samber/lo"
@@ -41,7 +42,11 @@ type StatusInfo struct {
 	// Core is the last state that the Core wrote. It is nil when there is none, and
 	// when the service runs another process than the one that wrote it.
 	Core *installation.State
-	// CoreError is the error from reading Core or Update, if any. Another version of
+	// Move is the last move of the data, or nil when there is none.
+	Move *installation.Move
+	// Moving is whether a process does Move now.
+	Moving bool
+	// CoreError is the error from reading Core, Update, or Move, if any. Another version of
 	// the Core can have written them.
 	CoreError error
 	// Hold is the hold of an administrator, or nil when there is none.
@@ -74,10 +79,13 @@ func (i *StatusInfo) readState(dir string) (err error) {
 	if i.Hold, err = launch.Held(dir, core()); err != nil {
 		return err
 	}
-	var updateErr error
+	var updateErr, moveErr, liveErr error
 	i.Core, i.CoreError = installation.ReadState(dir)
 	i.Update, updateErr = installation.ReadUpdate(dir)
-	i.CoreError = errors.Combine(i.CoreError, updateErr)
+	if i.Move, moveErr = installation.ReadMove(dir); i.Move != nil {
+		i.Moving, liveErr = i.Move.Live()
+	}
+	i.CoreError = errors.Join(i.CoreError, updateErr, moveErr, liveErr)
 	if i.Core == nil || i.ProcessID == 0 {
 		return nil
 	}
@@ -107,6 +115,7 @@ func FormatStatus(c *cobra.Command, info StatusInfo) {
 	if info.Installed {
 		formatHold(c, info.Hold)
 		formatUpdate(c, info.Update)
+		formatMove(c, info.Move, info.Moving)
 		if info.CoreError != nil {
 			c.Printf("Details: Not available: %v\n", info.CoreError)
 		} else if info.Core != nil {
@@ -149,6 +158,40 @@ func formatUpdate(c *cobra.Command, update *installation.Update) {
 			"the wait.\n",
 		installation.Printable(*update.To),
 	)
+}
+
+// formatMove prints a move of the data that goes on or that failed, and where the old
+// folder is after one that is done. live is whether the process of the move runs.
+func formatMove(c *cobra.Command, move *installation.Move, live bool) {
+	if move == nil {
+		return
+	}
+	switch {
+	case move.Phase == installation.MovePhaseDone:
+		// A person who deleted the old folder does not need its path.
+		if _, err := os.Lstat(move.From); err == nil {
+			c.Printf(
+				"Move:    The data moved to %s. Delete the old folder %s when you no "+
+					"longer need it.\n",
+				move.To, move.From,
+			)
+		}
+	case move.Phase == installation.MovePhaseFailed:
+		c.Printf(
+			"Move:    The data did not move to %s: %s\n",
+			move.To,
+			installation.Printable(lo.FromPtr(move.Error)),
+		)
+	case !live:
+		c.Printf("Move:    The move of the data to %s did not end.\n", move.To)
+	case move.Phase == installation.MovePhaseSwitching:
+		c.Printf("Move:    The Core changes to the data in %s.\n", move.To)
+	default:
+		c.Printf(
+			"Move:    Copied %s of %s to %s. The Core works on.\n",
+			move.Copied, move.Total, move.To,
+		)
+	}
 }
 
 // formatCore prints what the Core wrote about itself. running is whether it still runs.

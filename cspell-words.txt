@@ -585,6 +585,7 @@ mldsa
 mlkem
 mmcss
 mmin
+mntonname
 mochi
 modbus
 modbusserver
@@ -632,6 +633,7 @@ nlohmann
 nmake
 nmea
 noautostart
+nobrowse
 nodesselection
 nodiscard
 nodrag
@@ -1102,11 +1104,13 @@ videoversions
 viewversions
 vmihailenco
 vmsgpack
+volname
 vsym
 vxcan
 wago
 warningf
 wazero
+wdac
 webglcontextlost
 webglcontextrestored
 websocketserver

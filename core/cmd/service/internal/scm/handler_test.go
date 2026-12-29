@@ -103,17 +103,21 @@ var _ = Describe("Handler", func() {
 			To(Equal(installation.PhaseStopped))
 	})
 
-	It("Should ask the Core for a restart for a control code", func() {
-		restarts := make(chan struct{}, 1)
+	It("Should ask the Core for a restart or a move for a control code", func() {
+		restarts, moves := make(chan struct{}, 1), make(chan struct{}, 1)
 		handler.Session.Restart = func() error { restarts <- struct{}{}; return nil }
+		handler.Session.Move = func() error { moves <- struct{}{}; return nil }
 		results := execute(validConfig)
 		Eventually(changes).WithTimeout(time.Minute).
 			Should(Receive(HaveField("State", svc.Running)))
 		// Another code means nothing.
+		requests <- svc.ChangeRequest{Cmd: 130}
 		requests <- svc.ChangeRequest{Cmd: 129}
-		Consistently(restarts).ShouldNot(Receive())
+		Eventually(moves).Should(Receive())
+		Expect(restarts).ToNot(Receive())
 		requests <- svc.ChangeRequest{Cmd: 128}
 		Eventually(restarts).Should(Receive())
+		Expect(moves).ToNot(Receive())
 		requests <- svc.ChangeRequest{Cmd: svc.Stop}
 		Eventually(results).WithTimeout(time.Minute).Should(Receive(Equal(result{})))
 		Expect(states()).To(Equal([]svc.State{svc.Running, svc.StopPending}))

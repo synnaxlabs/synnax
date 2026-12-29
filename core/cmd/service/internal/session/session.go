@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -80,6 +81,15 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to nil. Restart is required with it.
 	Restarts <-chan struct{}
+	// Move starts the move of the data that waits, in a process of its own.
+	//
+	// [OPTIONAL]
+	Move func() error
+	// Moves gets a value when an administrator of this computer moves the data. Run
+	// then calls Move, and its error is a warning in the log.
+	//
+	// [OPTIONAL] - Defaults to nil. Move is required with it.
+	Moves <-chan struct{}
 	// Updater updates the Core for its clients, as installation.ServiceConfig.Updater
 	// does.
 	//
@@ -143,7 +153,10 @@ func Run(ctx context.Context, cfg Config) error {
 		reporter.GoBack(back)
 	}
 	if err = configErr; err == nil {
-		err = run(ctx, cfg, ins, reporter, reportGoBack)
+		err = checkData(ins, cfg.StateDir, data)
+	}
+	if err == nil {
+		err = xfs.ExplainDenied(run(ctx, cfg, ins, reporter, reportGoBack))
 	}
 	err = errors.Skip(err, context.Canceled)
 	restart := errors.Is(err, start.ErrRestart)
@@ -195,6 +208,20 @@ func readConfig(path string, copies io.Writer) (
 		return ins, closeLog, data, err
 	}
 	return configured, closeFile, data, nil
+}
+
+// checkData returns an error when the start would make an empty data folder in place of
+// one on a disk that is not connected. The service manager starts the Core again, so
+// it runs once the disk is there.
+func checkData(ins alamos.Instrumentation, stateDir, data string) error {
+	if data == "" {
+		return nil
+	}
+	last, err := installation.ReadMove(stateDir)
+	if err != nil {
+		ins.L.Warn("failed to read the last move of the data", zap.Error(err))
+	}
+	return installation.CheckData(data, last)
 }
 
 // crashLogPath returns the path of the crash log, which stands beside the log. It is
@@ -296,8 +323,8 @@ func newCore(
 }
 
 // watch starts an update that waits, reports the setting for updates from the Console,
-// and restarts the Core for a user of this computer, in the background. The caller must
-// call the result to end it.
+// and does what users of this computer ask for, in the background. The caller must call
+// the result to end it.
 func watch(
 	ctx context.Context,
 	cfg Config,
@@ -316,12 +343,13 @@ func watch(
 		})
 	})
 	wg.Go(func() { watchConsoleUpdates(ctx, cfg.Path, reporter) })
-	wg.Go(func() { watchRestarts(ctx, cfg, ins) })
+	wg.Go(func() { watchRequests(ctx, cfg, ins) })
 	return func() { cancel(); wg.Wait() }
 }
 
-// watchRestarts calls cfg.Restart for each value of cfg.Restarts, until ctx is done.
-func watchRestarts(ctx context.Context, cfg Config, ins alamos.Instrumentation) {
+// watchRequests calls cfg.Restart for each value of cfg.Restarts, and cfg.Move for each
+// value of cfg.Moves, until ctx is done.
+func watchRequests(ctx context.Context, cfg Config, ins alamos.Instrumentation) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -331,6 +359,12 @@ func watchRestarts(ctx context.Context, cfg Config, ins alamos.Instrumentation) 
 			if err := cfg.Restart(); err != nil {
 				ins.L.Warn("the Core does not restart", zap.Error(err))
 			}
+		case <-cfg.Moves:
+			if err := cfg.Move(); err != nil {
+				ins.L.Warn("the data does not move", zap.Error(err))
+				continue
+			}
+			ins.L.Info("an administrator of this computer moves the data")
 		}
 	}
 }

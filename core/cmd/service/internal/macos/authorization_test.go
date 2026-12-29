@@ -116,7 +116,7 @@ var _ = Describe("Authorization", func() {
 		for _, request := range readContract().Requests {
 			Expect(ask(request+"\n"+approved)).To(HavePrefix("ok"), request)
 			switch {
-			case request == "setup", request == "uninstall":
+			case request == "move", request == "setup", request == "uninstall":
 				Expect(core.args()).To(Equal("service " + request + " --answer -"))
 			case strings.HasPrefix(request, "update"), request == "undo":
 				Expect(core.args()).To(HavePrefix("update "))
@@ -165,6 +165,7 @@ var _ = Describe("Authorization", func() {
 		Entry("the end of a wait", "update-cancel", "update cancel"),
 		Entry("a version that failed", "update-retry", "update retry"),
 		Entry("an undo", "undo", "update undo --yes"),
+		Entry("a move of the data", "move", "service move"),
 		Entry("the first password", "setup", "service setup"),
 		Entry("an uninstall", "uninstall", "service uninstall"),
 	)
@@ -215,6 +216,7 @@ var _ = Describe("Authorization", func() {
 		Entry("cancel an update", "update-cancel"),
 		Entry("allow a version again", "update-retry"),
 		Entry("undo", "undo"),
+		Entry("move the data", "move"),
 		Entry("set the first password", "setup"),
 		Entry("uninstall", "uninstall"),
 	)

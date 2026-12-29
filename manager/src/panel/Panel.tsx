@@ -15,7 +15,6 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { useCombinedRefs, useResize } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Progress } from "@synnaxlabs/lyra/progress";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -30,28 +29,43 @@ import { CSS } from "@/css";
 import { Native } from "@/native";
 import { Reveal } from "@/reveal";
 
-const Update = (): ReactElement | null => {
-  const { condition, update } = Native.useCore();
-  if (update?.phase === "failed")
+interface ProcessProps {
+  /** How far the process is, while it goes on. */
+  progress?: Core.Progress;
+  /** Says that the process failed, in one line. */
+  failure?: string;
+}
+
+const Process = ({ progress, failure }: ProcessProps): ReactElement | null => {
+  if (failure != null)
     return (
       <Status.Summary
         level="small"
         variant="error"
-        message={installation.describeUpdateFailure(update)}
+        message={failure}
         center={false}
         overflow="fade"
       />
     );
+  if (progress == null) return null;
+  return <Change.Progress className={CSS.BE("panel", "progress")} {...progress} />;
+};
+
+const Update = (): ReactElement | null => {
+  const { condition, update } = Native.useCore();
+  if (update?.phase === "failed")
+    return <Process failure={installation.describeUpdateFailure(update)} />;
   if (condition !== "updating" || update == null) return null;
-  const { value, label } = installation.measureUpdate(update);
-  return (
-    <Flex.Box y gap="medium" className={CSS.BE("panel", "progress")}>
-      <Progress.Progress value={value} aria-label={label} />
-      <Text.Text level="small" color={9}>
-        {label}
-      </Text.Text>
-    </Flex.Box>
-  );
+  return <Process progress={installation.measureUpdate(update)} />;
+};
+
+const Move = (): ReactElement | null => {
+  const core = Native.useCore();
+  const { move } = core;
+  if (move?.phase === "failed")
+    return <Process failure={Core.describeFailure({ type: "move" })} />;
+  if (move == null || !Core.isMoving(core)) return null;
+  return <Process progress={Core.measureMove(move)} />;
 };
 
 const Header = (): ReactElement => {
@@ -108,6 +122,7 @@ const Header = (): ReactElement => {
         </Status.Description>
       )}
       <Update />
+      <Move />
       <Change.Failure hideError center={false} overflow="fade" />
     </Flex.Box>
   );
@@ -144,6 +159,7 @@ const Actions = (): ReactElement | null => {
     case "starting":
     case "stopping":
     case "updating":
+    case "moving":
       return null;
     case "held":
     case "stopped":
@@ -301,7 +317,7 @@ export const Panel = (): ReactElement => {
             <Menu.Divider />
             <Menu.Item
               itemKey="restart"
-              disabled={waiting}
+              disabled={waiting || !Core.canAsk("restart", core)}
               onClick={() => openWindow("restart")}
             >
               <Icon.Refresh />

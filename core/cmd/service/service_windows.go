@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service/internal/firewall"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/goback"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/move"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/scm"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
 	"github.com/synnaxlabs/synnax/pkg/installation"
@@ -42,6 +43,8 @@ const (
 	flagAutoStart    = "auto-start"
 	flagDelayedStart = "delayed-start"
 )
+
+const moveExample = `synnax service move "D:\Synnax Core"`
 
 func core() scm.Service { return scm.Service{Name: name} }
 
@@ -181,6 +184,7 @@ func Run() error {
 		Resume:   resumeUpdate,
 		Describe: describeStatus,
 		Restart:  restartFromCore,
+		Move:     moveFromCore,
 		Updater: updaterForClients(
 			func(to string, whenIdle bool) (uint32, error) {
 				args, err := launch.UpdateArgs(to, whenIdle)
@@ -238,6 +242,30 @@ func restartFromCore() error {
 		return err
 	}
 	_, err = scm.Detach(exe, "service", "restart")
+	return err
+}
+
+// startMove starts the process that does the move that waits. The Core starts it when it
+// runs, because Windows ends the programs of a person who logs out.
+func startMove() error {
+	asked, err := core().RequestMove()
+	if err != nil || asked {
+		return err
+	}
+	_, err = detach(moveArgs...)
+	return err
+}
+
+// moveFromCore starts the process that does the move that waits. Each user who is
+// logged in can ask the Core for it, but only an administrator can make one wait.
+func moveFromCore() error {
+	if err := move.CheckWaiting(installation.StateDir()); err != nil {
+		return err
+	}
+	if err := requireAdministrator(); err != nil {
+		return errors.Wrap(err, "the account of the Core service cannot move the data")
+	}
+	_, err := detach(moveArgs...)
 	return err
 }
 

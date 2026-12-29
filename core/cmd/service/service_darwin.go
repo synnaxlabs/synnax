@@ -45,6 +45,8 @@ func firewallSetter() func(context.Context, bool) (undo func() error, err error)
 	return nil
 }
 
+const moveExample = `synnax service move "/Volumes/Data/Synnax Core"`
+
 func core() macos.Host { return macos.System() }
 
 // ConfigDir returns the directory where the service config file is stored.
@@ -197,6 +199,9 @@ func requestRestart(context.Context, io.Writer) error { return core().RequestRes
 // records. It needs root, and it does not wait for the update, which goes on when this
 // process ends.
 func RequestResume() error { return core().RequestResume() }
+
+// startMove starts the process that does the move that waits.
+func startMove() error { return core().Detach(moveArgs...) }
 
 // Stop stops the Core service and waits until the Core exits. It does nothing when the
 // service is not running. The Core starts again when the computer starts.

@@ -1,0 +1,469 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+//go:build windows || darwin
+
+package move_test
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/move"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/setting"
+	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// core is a Core service whose data is two files in a folder.
+type core struct {
+	move.Config
+	// from holds the data, and to is where it can move.
+	from, to string
+	calls    []string
+	// onStop and onStart run in each stop and start.
+	onStop, onStart func() error
+	startErr        error
+	saveErr         error
+}
+
+const samples = "samples"
+
+func newCore() *core {
+	GinkgoHelper()
+	dir := MustSucceed(filepath.EvalSymlinks(GinkgoT().TempDir()))
+	c := &core{
+		from:    filepath.Join(dir, "data"),
+		to:      filepath.Join(dir, "disk", "Synnax Core"),
+		onStop:  func() error { return nil },
+		onStart: func() error { return nil },
+	}
+	Expect(os.MkdirAll(filepath.Join(c.from, "cesium"), 0o700)).To(Succeed())
+	Expect(os.Mkdir(filepath.Dir(c.to), 0o700)).To(Succeed())
+	c.write("cesium/1.domain", samples)
+	c.write("kv", "names")
+	c.Config = move.Config{
+		StateDir:   filepath.Join(dir, "service", "state"),
+		ConfigPath: filepath.Join(dir, "service", "config.yaml"),
+		Save: func(data []byte) error {
+			if c.saveErr != nil {
+				return c.saveErr
+			}
+			c.calls = append(c.calls, "save")
+			return os.WriteFile(c.ConfigPath, data, 0o600)
+		},
+		Stop: func() error {
+			c.calls = append(c.calls, "stop")
+			return c.onStop()
+		},
+		CheckStart: func() error { return c.startErr },
+		Start: func(context.Context) error {
+			c.calls = append(c.calls, "start")
+			return c.onStart()
+		},
+	}
+	Expect(os.Mkdir(filepath.Dir(c.ConfigPath), 0o700)).To(Succeed())
+	c.configure("disk-reserve: 0")
+	return c
+}
+
+// configure writes the config file with extra lines.
+func (c *core) configure(lines string) {
+	GinkgoHelper()
+	data := MustSucceed(setting.WithData(
+		[]byte("# Set by hand\nlisten: localhost:9090\ninsecure: true\n"+lines+"\n"),
+		c.from,
+	))
+	Expect(os.WriteFile(c.ConfigPath, data, 0o600)).To(Succeed())
+}
+
+func (c *core) write(name, content string) {
+	GinkgoHelper()
+	Expect(os.WriteFile(filepath.Join(c.from, name), []byte(content), 0o600)).
+		To(Succeed())
+}
+
+func (c *core) config() string {
+	GinkgoHelper()
+	return string(MustSucceed(os.ReadFile(c.ConfigPath)))
+}
+
+func (c *core) request() {
+	GinkgoHelper()
+	Expect(move.Request(c.Config, c.from, c.to)).To(Succeed())
+}
+
+func (c *core) last() installation.Move {
+	GinkgoHelper()
+	m := MustSucceed(installation.ReadMove(c.StateDir))
+	Expect(m).ToNot(BeNil())
+	return *m
+}
+
+// abandon makes the last move one whose process is gone.
+func (c *core) abandon(phase installation.MovePhase) {
+	GinkgoHelper()
+	m := c.last()
+	Expect(os.WriteFile(
+		filepath.Join(c.StateDir, "move.json"),
+		MustSucceed(json.Marshal(installation.Move{
+			From: m.From, To: m.To, Phase: phase, Process: m.Process, Started: 1,
+		})),
+		0o600,
+	)).To(Succeed())
+}
+
+func haveContent(content string) types.GomegaMatcher {
+	return WithTransform(func(path string) (string, error) {
+		data, err := os.ReadFile(filepath.Clean(path))
+		return string(data), err
+	}, Equal(content))
+}
+
+// matchInvalid matches an error with the mark of validate.ErrValidation and with text.
+func matchInvalid(text string) types.GomegaMatcher {
+	return And(
+		MatchError(func(err error) bool {
+			return errors.Is(err, validate.ErrValidation)
+		}, "is a validation error"),
+		MatchError(ContainSubstring(text)),
+	)
+}
+
+var _ = Describe("Request", func() {
+	var c *core
+	BeforeEach(func() { c = newCore() })
+
+	It("Should make the folder and record the move", func() {
+		c.request()
+		Expect(c.to).To(BeADirectory())
+		Expect(c.last()).To(And(
+			HaveField("From", c.from),
+			HaveField("To", c.to),
+			HaveField("Phase", installation.MovePhaseWaiting),
+		))
+		Expect(c.calls).To(BeEmpty())
+	})
+
+	It("Should refuse a second move while one waits", func() {
+		c.request()
+		Expect(move.Request(c.Config, c.from, c.to+" 2")).To(MatchError(
+			"a move of the data to " + c.to + " is in progress",
+		))
+		Expect(c.to).To(BeADirectory())
+		Expect(c.to + " 2").ToNot(BeADirectory())
+	})
+
+	DescribeTable("Should refuse a folder that cannot hold the data",
+		func(path func() string, text string) {
+			Expect(move.Request(c.Config, c.from, path())).To(matchInvalid(text))
+			Expect(installation.ReadMove(c.StateDir)).To(BeNil())
+		},
+		Entry("the folder that holds it",
+			func() string { return c.from }, "already"),
+		Entry("a folder in that",
+			func() string { return filepath.Join(c.from, "new") },
+			"is in the folder of the data now"),
+		Entry("a folder deep in that",
+			func() string { return filepath.Join(c.from, "cesium", "new") },
+			"is in the folder of the data now"),
+		Entry("a folder with files",
+			func() string { return filepath.Dir(c.StateDir) }, "is not empty"),
+	)
+
+	It("Should leave no folder on a disk with too little space", func() {
+		c.configure("disk-reserve: 9000000000000")
+		Expect(move.Request(c.Config, c.from, c.to)).
+			To(MatchError(storage.ErrNoRoom))
+		Expect(c.to).ToNot(BeADirectory())
+		Expect(installation.ReadMove(c.StateDir)).To(BeNil())
+	})
+
+	It("Should refuse while another change of the Core goes on", func() {
+		DeferClose(MustSucceed(installation.Lock(c.StateDir)))
+		Expect(move.Request(c.Config, c.from, c.to)).To(MatchError(
+			HavePrefix("another change of the Core is in progress"),
+		))
+	})
+
+	DescribeTable("Should remove the copy of a move that a power cut ended",
+		func(phase installation.MovePhase) {
+			c.request()
+			c.abandon(phase)
+			Expect(move.Request(c.Config, c.from, c.to+" 2")).To(Succeed())
+			Expect(c.to).ToNot(BeADirectory())
+			Expect(c.last().To).To(Equal(c.to + " 2"))
+		},
+		Entry("before it began", installation.MovePhaseWaiting),
+		Entry("while it copied", installation.MovePhaseCopying),
+		Entry("while the Core was stopped", installation.MovePhaseSwitching),
+	)
+
+	It("Should take the folder of a move that a power cut ended", func() {
+		c.request()
+		c.abandon(installation.MovePhaseCopying)
+		c.request()
+		Expect(c.last().Phase).To(Equal(installation.MovePhaseWaiting))
+	})
+
+	It("Should keep a folder that a person filled after the move ended", func() {
+		c.request()
+		c.abandon(installation.MovePhaseCopying)
+		Expect(os.RemoveAll(c.to)).To(Succeed())
+		Expect(os.Mkdir(c.to, 0o700)).To(Succeed())
+		file := filepath.Join(c.to, "notes")
+		Expect(os.WriteFile(file, []byte("mine"), 0o600)).To(Succeed())
+		Expect(move.Request(c.Config, c.from, c.to+" 2")).To(Succeed())
+		Expect(file).To(haveContent("mine"))
+	})
+
+	It("Should keep the folder that the Core uses since a power cut", func() {
+		c.request()
+		c.abandon(installation.MovePhaseSwitching)
+		Expect(move.Request(c.Config, c.to, c.to+" 2")).To(Succeed())
+		Expect(c.to).To(BeADirectory())
+	})
+
+	It("Should keep the folder of a move that is done", func(ctx SpecContext) {
+		c.request()
+		Expect(move.Run(ctx, c.Config)).To(Succeed())
+		Expect(move.Request(c.Config, c.from, c.to+" 2")).To(Succeed())
+		Expect(filepath.Join(c.to, "kv")).To(haveContent("names"))
+	})
+})
+
+var _ = Describe("Await", func() {
+	var c *core
+	BeforeEach(func() {
+		c = newCore()
+		c.request()
+	})
+
+	DescribeTable("Should return once a process does the move",
+		func(ctx SpecContext, phase installation.MovePhase) {
+			waiting := c.last()
+			done := make(chan error, 1)
+			go func() { done <- move.Await(ctx, c.Config) }()
+			Consistently(done, "150ms").ShouldNot(Receive())
+			waiting.Phase = phase
+			Expect(installation.WriteMove(c.StateDir, waiting)).To(Succeed())
+			Eventually(done).Should(Receive(Succeed()))
+			Expect(c.to).To(BeADirectory())
+		},
+		Entry("which copies", installation.MovePhaseCopying),
+		Entry("which is done already", installation.MovePhaseDone),
+	)
+
+	It("Should return the error of a move that failed", func(ctx SpecContext) {
+		failed := c.last()
+		failed.Phase, failed.Error = installation.MovePhaseFailed, new("disk gone")
+		Expect(installation.WriteMove(c.StateDir, failed)).To(Succeed())
+		Expect(move.Await(ctx, c.Config)).To(MatchError("disk gone"))
+	})
+
+	It("Should take the request back when it is canceled", func(ctx SpecContext) {
+		ctx2, cancel := context.WithCancel(ctx)
+		cancel()
+		Expect(move.Await(ctx2, c.Config)).To(MatchError(context.Canceled))
+		Expect(c.to).ToNot(BeADirectory())
+		Expect(installation.ReadMove(c.StateDir)).To(BeNil())
+	})
+
+	It("Should fail when the request is gone", func(ctx SpecContext) {
+		Expect(installation.RemoveMove(c.StateDir)).To(Succeed())
+		Expect(move.Await(ctx, c.Config)).
+			To(MatchError("the move of the data did not start"))
+	})
+})
+
+var _ = Describe("Run", func() {
+	var c *core
+	BeforeEach(func() { c = newCore() })
+	// expectMoved checks that the new folder holds the data and that the Core uses it.
+	expectMoved := func() {
+		GinkgoHelper()
+		Expect(filepath.Join(c.to, "cesium", "1.domain")).To(haveContent(samples))
+		Expect(filepath.Join(c.to, "kv")).To(haveContent("names"))
+		Expect(filepath.Join(c.to, "MOVING")).ToNot(BeAnExistingFile())
+		Expect(c.config()).To(And(
+			HavePrefix("# Set by hand\n"),
+			ContainSubstring("data: "+c.to),
+		))
+		By("Keeping the old folder")
+		Expect(filepath.Join(c.from, "kv")).To(haveContent("names"))
+		Expect(c.last()).To(And(
+			HaveField("Phase", installation.MovePhaseDone),
+			HaveField("Error", BeNil()),
+			HaveField("Copied", telem.Size(len(samples)+len("names"))),
+			HaveField("Total", telem.Size(len(samples)+len("names"))),
+		))
+	}
+	// expectBack checks that the Core uses the old folder after a move that failed.
+	expectBack := func(config, cause string) {
+		GinkgoHelper()
+		Expect(c.config()).To(Equal(config))
+		Expect(c.to).ToNot(BeADirectory())
+		Expect(filepath.Join(c.from, "kv")).To(haveContent("names"))
+		Expect(c.last()).To(And(
+			HaveField("Phase", installation.MovePhaseFailed),
+			HaveField("Error", HaveValue(ContainSubstring(cause))),
+		))
+	}
+
+	It("Should copy the data, then stop the Core and start it with the copy",
+		func(ctx SpecContext) {
+			c.request()
+			Expect(move.Run(ctx, c.Config)).To(Succeed())
+			Expect(c.calls).To(Equal([]string{"stop", "save", "start"}))
+			expectMoved()
+		},
+	)
+
+	It("Should copy what the Core writes until it stops", func(ctx SpecContext) {
+		c.request()
+		c.onStop = func() error {
+			c.write("last", "sample")
+			return os.Remove(filepath.Join(c.from, "kv"))
+		}
+		Expect(move.Run(ctx, c.Config)).To(Succeed())
+		Expect(filepath.Join(c.to, "last")).To(haveContent("sample"))
+		Expect(filepath.Join(c.to, "kv")).ToNot(BeAnExistingFile())
+	})
+
+	It("Should keep other starts away from the old folder until the Core serves",
+		func(ctx SpecContext) {
+			c.request()
+			copyOld := func() error {
+				old := MustOpen(storage.OpenCopy(storage.CopyConfig{
+					From:        c.from,
+					To:          GinkgoT().TempDir(),
+					DiskReserve: new(telem.Size),
+				}))
+				lock, err := old.Finish(ctx)
+				if err != nil {
+					return err
+				}
+				return lock.Close()
+			}
+			var during error
+			c.onStart = func() error {
+				during = copyOld()
+				return nil
+			}
+			Expect(move.Run(ctx, c.Config)).To(Succeed())
+			// This process holds the lock itself, so the error does not match
+			// storage.ErrLocked.
+			Expect(during).
+				To(MatchError(ContainSubstring("lock held by current process")))
+			Expect(copyOld()).To(Succeed())
+		},
+	)
+
+	It("Should not start a Core that an administrator holds", func(ctx SpecContext) {
+		c.request()
+		c.onStop = func() error {
+			c.startErr = errors.New("held")
+			return nil
+		}
+		Expect(move.Run(ctx, c.Config)).To(Succeed())
+		Expect(c.calls).To(Equal([]string{"stop", "save"}))
+		expectMoved()
+	})
+
+	It("Should go back when the Core does not start with the copy",
+		func(ctx SpecContext) {
+			before := c.config()
+			c.request()
+			c.onStart = func() error {
+				if c.config() == before {
+					return nil
+				}
+				return errors.New("no access")
+			}
+			Expect(move.Run(ctx, c.Config)).To(MatchError(And(
+				ContainSubstring("the Core cannot use the data in "+c.to),
+				ContainSubstring("no access"),
+			)))
+			Expect(c.calls).To(Equal([]string{
+				"stop", "save", "start", "stop", "save", "start",
+			}))
+			expectBack(before, "no access")
+		},
+	)
+
+	It("Should start the Core again when the config file cannot change",
+		func(ctx SpecContext) {
+			before := c.config()
+			c.request()
+			c.saveErr = errors.New("disk full")
+			Expect(move.Run(ctx, c.Config)).
+				To(MatchError(ContainSubstring("disk full")))
+			Expect(c.calls).To(Equal([]string{"stop", "stop", "start"}))
+			expectBack(before, "disk full")
+		},
+	)
+
+	It("Should keep the copy when the config file stays on it", func(ctx SpecContext) {
+		c.request()
+		c.onStart = func() error {
+			c.saveErr = errors.New("disk full")
+			return errors.New("no access")
+		}
+		Expect(move.Run(ctx, c.Config)).To(MatchError(And(
+			ContainSubstring("no access"),
+			ContainSubstring("failed to put "+c.from+" back in "+c.ConfigPath),
+		)))
+		Expect(c.config()).To(ContainSubstring("data: " + c.to))
+		Expect(filepath.Join(c.to, "kv")).To(haveContent("names"))
+		Expect(c.last().Phase).To(Equal(installation.MovePhaseFailed))
+	})
+
+	It("Should change nothing when the Core does not stop", func(ctx SpecContext) {
+		before := c.config()
+		c.request()
+		c.onStop = func() error { return errors.New("hangs") }
+		Expect(move.Run(ctx, c.Config)).
+			To(MatchError(ContainSubstring("the Core did not stop: hangs")))
+		Expect(c.calls).To(Equal([]string{"stop"}))
+		expectBack(before, "hangs")
+	})
+
+	It("Should change nothing when it is canceled during the copy",
+		func(ctx SpecContext) {
+			before := c.config()
+			c.request()
+			canceled, cancel := context.WithCancel(ctx)
+			cancel()
+			Expect(move.Run(canceled, c.Config)).To(MatchError(context.Canceled))
+			Expect(c.calls).To(BeEmpty())
+			expectBack(before, "canceled")
+		},
+	)
+
+	It("Should do nothing when no move waits", func(ctx SpecContext) {
+		none := MatchError("no move of the data waits")
+		Expect(move.CheckWaiting(c.StateDir)).To(none)
+		Expect(move.Run(ctx, c.Config)).To(none)
+		c.request()
+		Expect(move.CheckWaiting(c.StateDir)).To(Succeed())
+		Expect(move.Run(ctx, c.Config)).To(Succeed())
+		Expect(move.CheckWaiting(c.StateDir)).To(none)
+		Expect(move.Run(ctx, c.Config)).To(none)
+		Expect(c.last().Phase).To(Equal(installation.MovePhaseDone))
+	})
+})

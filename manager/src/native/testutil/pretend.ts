@@ -120,6 +120,7 @@ const STATES: Record<Core.Condition, Partial<installation.State>> = {
   starting: { phase: "starting", step: "services", addresses: [], activities: [] },
   stopping: { phase: "stopping", activities: [] },
   updating: { phase: "stopped", addresses: [], activities: [] },
+  moving: { phase: "stopped", addresses: [], activities: [] },
   held: { phase: "stopped", addresses: [], activities: [] },
   stopped: { phase: "stopped", addresses: [], activities: [] },
   crashed: { activities: [], updated: ago(TimeSpan.minutes(18)) },
@@ -157,6 +158,23 @@ export const pretendUpdate = (
   ...overrides,
 });
 
+const DATA = "/Library/Application Support/synnax-core/data";
+
+/** @returns a move of the data to another disk, changed by overrides. */
+export const pretendMove = (
+  overrides: Partial<installation.Move> = {},
+): installation.Move => ({
+  from: DATA,
+  to: "/Volumes/Data/Synnax Core",
+  phase: "copying",
+  copied: Size.gigabytes(12),
+  total: Size.gigabytes(48),
+  process: 512,
+  started: ago(TimeSpan.minutes(3)),
+  updated: TimeStamp.now(),
+  ...overrides,
+});
+
 /** The undo of an update to the version of the pretend Core. */
 export const PRETEND_GO_BACK: installation.GoBack = {
   version: "0.62.1",
@@ -178,6 +196,10 @@ export const pretendSnapshot = (
       ? { user: "ana", created: ago(TimeSpan.minutes(47)), startType: "automatic" }
       : undefined,
   update: condition === "updating" ? pretendUpdate() : undefined,
+  move:
+    condition === "moving"
+      ? pretendMove({ phase: "switching", copied: Size.gigabytes(48) })
+      : undefined,
   state: {
     version: "0.63.0",
     phase: "running",
@@ -198,7 +220,7 @@ export const pretendSnapshot = (
     activities: RECORDINGS,
     diskFull: false,
     consoleUpdates: false,
-    data: "/Library/Application Support/synnax-core/data",
+    data: DATA,
     settings: PRETEND_SETTINGS,
     disk: PRETEND_DISK,
     ...STATES[condition],
@@ -222,10 +244,13 @@ export const pretend = (
   check: () => {},
   checkRelease: () => {},
   chooseFile: () => {},
+  chooseFolder: () => {},
   dismissUpdate: () => {},
+  dismissMove: () => {},
   saveCertificate: () => {},
   readNetworks: async () => PRETEND_NETWORKS,
   showData: () => {},
+  showOldData: () => {},
   showSettings: () => {},
   openConsole: () => {},
   openWindow: () => {},
@@ -396,6 +421,46 @@ const SCENES: Record<string, () => Core.Snapshot> = {
         goBack: { ...PRETEND_GO_BACK, losesTelemetry: true, removesTool: true },
       },
     }),
+  data_missing: () =>
+    pretendSnapshot("failed", {
+      state: {
+        step: "data",
+        disk: undefined,
+        cause: { type: "data_missing", message: `the data folder ${DATA} is not there` },
+      },
+    }),
+  move: () =>
+    pretendSnapshot("running", { snapshot: { folder: "/Volumes/Data/Synnax Core" } }),
+  move_idle: () =>
+    pretendSnapshot("running", {
+      state: { activities: [] },
+      snapshot: { folder: "/Volumes/Data/Synnax Core" },
+    }),
+  move_copying: () => pretendSnapshot("running", { snapshot: { move: pretendMove() } }),
+  move_done: () =>
+    pretendSnapshot("running", {
+      state: { data: "/Volumes/Data/Synnax Core" },
+      snapshot: { move: pretendMove({ phase: "done", copied: Size.gigabytes(48) }) },
+    }),
+  move_failed: () =>
+    pretendSnapshot("running", {
+      snapshot: {
+        move: pretendMove({
+          phase: "failed",
+          error: "write /Volumes/Data/Synnax Core/cesium/1048580/0.domain: input/output error",
+        }),
+      },
+    }),
+  move_refused: () =>
+    pretendSnapshot("running", {
+      snapshot: {
+        request: {
+          change: { type: "move" },
+          error:
+            "other accounts can move the folder /Volumes/Data. Choose a folder that only administrators can change",
+        },
+      },
+    }),
   going_back: () =>
     pretendSnapshot("updating", {
       snapshot: { update: pretendUpdate({ to: "0.62.1", undo: true }) },
@@ -403,13 +468,20 @@ const SCENES: Record<string, () => Core.Snapshot> = {
 };
 
 /** @returns the snapshot with the paths and the names of programs that Windows has. */
-const toWindows = ({ state, ...rest }: Core.Snapshot): Core.Snapshot => {
+const toWindows = ({ state, move, ...other }: Core.Snapshot): Core.Snapshot => {
+  const from = "C:\\ProgramData\\Synnax\\data";
+  const to = "D:\\Synnax Core";
+  const rest: Core.Snapshot = {
+    ...other,
+    ...(other.folder != null && { folder: to }),
+    ...(move != null && { move: { ...move, from, to } }),
+  };
   if (state == null) return rest;
   const cause =
     state.cause?.type === "port_in_use"
       ? { ...state.cause, program: "nginx.exe" }
       : state.cause;
-  const data = "C:\\ProgramData\\Synnax\\data";
+  const data = state.data === DATA ? from : to;
   return { ...rest, state: { ...state, data, cause } };
 };
 

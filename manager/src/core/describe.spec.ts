@@ -63,6 +63,7 @@ describe("Core.describe", () => {
     ["starting", "loading", "Starting"],
     ["stopping", "loading", "Stopping"],
     ["updating", "loading", "Updating to 0.64.0"],
+    ["moving", "loading", "Moving data"],
     ["held", "warning", "Stopped"],
     ["stopped", "warning", "Stopped"],
     ["crashed", "error", "Stopped by itself"],
@@ -214,6 +215,7 @@ describe("Core.describe", () => {
     it.each<[Exclude<installation.CauseType, "port_in_use" | "other">, string]>([
       ["disk_full", "The disk is full"],
       ["data_locked", "Another program is using its data"],
+      ["data_missing", "Its data folder is not there"],
       ["data_refused", "This version can't open its data"],
       ["config_invalid", "A setting is wrong"],
       ["certificate_invalid", "Its certificate can't be used"],

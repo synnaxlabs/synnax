@@ -55,12 +55,15 @@ pub type Answer = Result<Vec<u8>, Refusal>;
 pub struct Input {
     /// The file that the person chose last.
     pub file: Option<PathBuf>,
+    /// The new folder for the data that the person chose last.
+    pub folder: Option<String>,
     pub password: Option<String>,
 }
 
 /// What a command reads from this tool. Such a command has more rights than this tool, so
 /// it gets the content of a file and never the path. A password never goes in the
-/// arguments, which every program can read.
+/// arguments, which every program can read. A path stays out of them too, so
+/// nothing must quote it.
 struct Content {
     source: Box<dyn Read>,
     /// The size as the command gets it, before the content.
@@ -73,6 +76,11 @@ impl Content {
             source: Box::new(source),
             size: size.to_be_bytes(),
         }
+    }
+
+    fn text(text: String) -> Self {
+        let size = text.len() as u64;
+        Self::new(Cursor::new(text), size)
     }
 
     /// Sends all that comes after the size.
@@ -91,11 +99,8 @@ fn open_content(change: Change, input: Input) -> Result<Option<Content>, Refusal
             let size = file.metadata()?.len();
             Content::new(file, size)
         }
-        Change::Setup => {
-            let password = input.password.ok_or_else(|| missing("password"))?;
-            let size = password.len() as u64;
-            Content::new(Cursor::new(password), size)
-        }
+        Change::Move => Content::text(input.folder.ok_or_else(|| missing("folder"))?),
+        Change::Setup => Content::text(input.password.ok_or_else(|| missing("password"))?),
         _ => return Ok(None),
     }))
 }
@@ -163,6 +168,7 @@ pub mod testutil {
             changes.push(Change::Set(serde_json::from_value(settings).unwrap()));
         }
         changes.extend([
+            Change::Move,
             Change::Log,
             Change::SupportFile,
             Change::Update {
@@ -232,19 +238,27 @@ mod tests {
     }
 
     #[test]
-    fn sends_the_size_and_the_bytes_of_a_password() {
-        for (password, size) in [("", 0), ("a b", 3), ("café", 5)] {
-            let input = Input {
-                password: Some(password.into()),
+    fn sends_the_size_and_the_bytes_of_a_text() {
+        for (text, size) in [("", 0), ("a b", 3), ("café", 5)] {
+            let password = Input {
+                password: Some(text.into()),
                 ..Input::default()
             };
-            let content = open_content(Change::Setup, input).unwrap().unwrap();
-            assert_eq!(content.size, [0, 0, 0, 0, 0, 0, 0, size]);
-            let mut sent = Vec::new();
-            content.send(&mut sent).unwrap();
-            assert_eq!(sent, password.as_bytes());
+            let folder = Input {
+                folder: Some(text.into()),
+                ..Input::default()
+            };
+            for (change, input) in [(Change::Setup, password), (Change::Move, folder)] {
+                let content = open_content(change, input).unwrap().unwrap();
+                assert_eq!(content.size, [0, 0, 0, 0, 0, 0, 0, size]);
+                let mut sent = Vec::new();
+                content.send(&mut sent).unwrap();
+                assert_eq!(sent, text.as_bytes());
+            }
         }
-        assert!(open_content(Change::Setup, Input::default()).is_err());
+        for change in [Change::Setup, Change::Move] {
+            assert!(open_content(change, Input::default()).is_err());
+        }
     }
 
     #[test]
