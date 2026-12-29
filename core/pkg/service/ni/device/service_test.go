@@ -47,18 +47,11 @@ var _ = Describe("Service", func() {
 		stat       *status.Service
 		rackSvc    *rack.Service
 		chassisSvc *chassis.Service
-		channelSvc *channel.Service
 		svc        *device.Service
 		tx         gorp.Tx
 		rackKey    rack.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
-		groups := MustOpen(
-			group.OpenService(
-				ctx,
-				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-			),
-		)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
@@ -69,7 +62,6 @@ var _ = Describe("Service", func() {
 			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
 		}))
 		rackKey = rackSvc.EmbeddedKey
-		channelSvc = channeltestutil.OpenService(ctx, node, stat, groups)
 		chassisSvc = MustOpen(chassis.OpenService(ctx, hardware.Config{
 			DB:     db,
 			Status: stat,

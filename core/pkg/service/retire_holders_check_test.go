@@ -36,12 +36,11 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	kafkav0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
-	modbus "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
-	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -576,22 +575,27 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 		Expect(got.Channels).To(ContainElement(HaveField("Channel", daqTime.Key())))
 	})
 
-	// storeDevice stores a Modbus server that binds the index, which no task names, and
+	// storeDevice stores an HTTP server that binds the index, which no task names, and
 	// returns a function that returns the reads of the server.
-	storeDevice := func(ctx SpecContext) func(*service.Layer) []modbus.Read {
+	storeDevice := func(ctx SpecContext) func(*service.Layer) []httpserver.Read {
 		GinkgoHelper()
-		dev := modbustestutil.NewServer(rack.NewKey(1, 1))
-		dev.Reads = []modbus.Read{{
-			Location: modbus.Location{Variant: modbus.CoilLocation{Address: 1}},
-			Channel:  daqTime.Key(),
-		}}
-		Expect(gorp.WrapWriter[modbus.Key, *modbus.Server](n.DB).
+		dev := httpserver.Server{
+			Key:  uuid.New(),
+			Rack: rack.NewKey(1, 1),
+			Name: "daq",
+			Reads: []httpserver.Read{{
+				Key:     "time",
+				Request: httpserver.ReadRequest{Path: "/time"},
+				Channel: daqTime.Key(),
+			}},
+		}
+		Expect(gorp.WrapWriter[httpserver.Key, *httpserver.Server](n.DB).
 			Set(ctx, &dev)).To(Succeed())
-		return func(l *service.Layer) []modbus.Read {
+		return func(l *service.Layer) []httpserver.Read {
 			GinkgoHelper()
-			var got modbus.Server
-			Expect(l.Modbus.Servers.NewRetrieve().
-				Where(modbus.MatchKeys(dev.Key)).
+			var got httpserver.Server
+			Expect(l.HTTP.Servers.NewRetrieve().
+				Where(httpserver.MatchKeys(dev.Key)).
 				Entry(&got).
 				Exec(ctx, n.DB)).To(Succeed())
 			return got.Reads

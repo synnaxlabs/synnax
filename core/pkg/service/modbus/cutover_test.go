@@ -399,7 +399,7 @@ var _ = Describe("Cutover", func() {
 					Entry(&old).Exec(ctx, tx)
 			})).To(Succeed())
 			open(ctx)
-			var c modbus.ReadConfig
+			c := &modbus.ReadConfig{}
 			Expect(gorp.NewRetrieve[uuid.UUID, *modbus.ReadConfig]().
 				Where(gorp.MatchKeys[uuid.UUID, *modbus.ReadConfig](old.Key)).
 				Entry(&c).
