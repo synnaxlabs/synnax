@@ -16,6 +16,7 @@ import { Channel } from "@synnaxlabs/pluto";
 import { type deep, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { ChannelNameField } from "@/platform/task/ChannelNameField";
 import {
   useChannelSlot,
   useOtherChannels,

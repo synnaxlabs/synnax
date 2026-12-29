@@ -1,0 +1,133 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { channel, icd } from "@synnaxlabs/client";
+import { Form } from "@synnaxlabs/lyra/form";
+import { Text } from "@synnaxlabs/lyra/text";
+import { Channel } from "@synnaxlabs/pluto";
+import { DataType, type deep } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
+
+import { converts, defaultDataType, takesScale } from "@/platform/icd/dataType";
+import { type Field, hiddenDataTypes, type ReadSource } from "@/platform/icd/read";
+import { Task } from "@/platform/task";
+
+const STALE_CHANNEL_HELP =
+  "This field no longer fits the data type of its channel. Deploy changes the data type.";
+
+const STALE_DATA_TYPE_HELP = "This field no longer fits this data type. Pick another.";
+
+const VIRTUAL_HELP =
+  "This is a virtual channel, so its values are not saved. Pick New channel to save them.";
+
+/** @returns the scale that a task reads the field through, if the field takes one. */
+export const scaleOf = (
+  field: Field,
+  binding?: Pick<icd.ReadBinding, "scale">,
+): icd.ReadBinding["scale"] => (takesScale(field) ? binding?.scale : undefined);
+
+/**
+ * @returns whether the read loses the values of the field: its channel is virtual, and
+ * the read has a time field or saves another field.
+ */
+const useLosesValues = (
+  read: icd.ReadMessage,
+  fields: Field[],
+  field: icd.FieldKey,
+): boolean => {
+  const keys = read.bindings.map((b) => b.channel).filter((key) => key !== 0);
+  const { data } = Channel.useResultMultiple(keys.length === 0 ? null : { keys });
+  const isVirtual = (key: channel.Key): boolean | undefined =>
+    data?.find((ch) => ch.key === key)?.virtual;
+  const own = read.bindings.find((b) => b.field === field);
+  if (own == null || isVirtual(own.channel) !== true) return false;
+  if (read.time != null) return true;
+  return read.bindings.some((b) => {
+    if (b.channel !== 0) return isVirtual(b.channel) === false;
+    const f = fields.find(({ key }) => key === b.field);
+    return f != null && !new DataType(defaultDataType(f, scaleOf(f, b))).isVariable;
+  });
+};
+
+export interface ReadChannelProps {
+  path: deep.Path<ReadSource>;
+  /** The index of the message in the source's reads. */
+  read: number;
+  /** The field, which the read binds. */
+  field: Field;
+  /** The fields of the message format. */
+  fields: Field[];
+  /** The name of a new channel until the Core plans one. */
+  defaultName: string;
+}
+
+/** The channel that a task reads a field of a message into, and its data type. */
+export const ReadChannel = ({
+  path,
+  read,
+  field,
+  fields,
+  defaultName,
+}: ReadChannelProps): ReactElement | null => {
+  const readPath = path.messages[read];
+  const value = Form.useFieldValue(readPath);
+  const skipped = Form.useFieldValue(path.disabled);
+  const losesValues = useLosesValues(value, fields, field.key);
+  const i = value.bindings.findIndex((b) => b.field === field.key);
+  if (i < 0) return null;
+  const binding = value.bindings[i];
+  const through = scaleOf(field, binding);
+  const staleDataType =
+    binding.channel === 0 &&
+    binding.dataType != null &&
+    binding.dataType !== "" &&
+    !converts(field, binding.dataType, through);
+  return (
+    <>
+      <Task.ChannelField
+        path={readPath.bindings[i].channel}
+        rawPath={readPath.bindings[i].raw}
+        defaultName={defaultName}
+        skipped={skipped}
+      />
+      <Task.Payload.DataTypeField
+        path={readPath.bindings[i].dataType}
+        channel={binding.channel}
+        defaultDataType={defaultDataType(field, through)}
+        hideDataTypes={hiddenDataTypes(field, through)}
+      />
+      {losesValues && <Text.Text status="disabled">{VIRTUAL_HELP}</Text.Text>}
+      {binding.channel !== 0 && (
+        <StaleChannel channel={binding.channel} field={field} through={through} />
+      )}
+      {staleDataType && <Text.Text status="error">{STALE_DATA_TYPE_HELP}</Text.Text>}
+    </>
+  );
+};
+
+interface StaleChannelProps {
+  channel: channel.Key;
+  field: Field;
+  /** The scale that the task reads the field through, if any. */
+  through?: icd.ReadBinding["scale"];
+}
+
+/**
+ * Warns when the channel can no longer hold the values of the field. Deploy fixes it,
+ * so it is not an error.
+ */
+const StaleChannel = ({
+  channel: key,
+  field,
+  through,
+}: StaleChannelProps): ReactElement | null => {
+  const { data } = Channel.useResultDataType({ key });
+  if (data == null || converts(field, data.toString(), through)) return null;
+  return <Text.Text status="warning">{STALE_CHANNEL_HELP}</Text.Text>;
+};
