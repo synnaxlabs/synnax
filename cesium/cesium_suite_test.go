@@ -191,6 +191,39 @@ func withIndex(index, data cesium.ChannelKey, dt telem.DataType) []testutil.Chan
 	}
 }
 
+// store writes a sample each second from first to last to keys, on the clock of index,
+// in one write. The value of a sample is its second.
+func store(
+	ctx context.Context,
+	db *cesium.DB,
+	index cesium.ChannelKey,
+	first, last int64,
+	keys ...cesium.ChannelKey,
+) {
+	GinkgoHelper()
+	var (
+		stamps = make([]telem.TimeStamp, 0, last-first+1)
+		values = make([]int64, 0, last-first+1)
+	)
+	for sec := first; sec <= last; sec++ {
+		stamps = append(stamps, telem.TimeStamp(sec)*telem.SecondTS)
+		values = append(values, sec)
+	}
+	var (
+		chs = []testutil.Channel{
+			{Key: index, IsIndex: true, DataType: telem.TimestampT},
+		}
+		fr = telem.UnaryFrame(index, telem.NewSeries(stamps))
+	)
+	for _, key := range keys {
+		chs = append(chs, testutil.Channel{
+			Key: key, Index: index, DataType: telem.Int64T,
+		})
+		fr = fr.Append(key, telem.NewSeries(values))
+	}
+	Expect(write(ctx, db, stamps[0], fr, chs...)).To(Succeed())
+}
+
 // int64s returns the samples of key in fr.
 func int64s(fr cesium.Frame, key cesium.ChannelKey) []int64 {
 	series := fr.Get(key)
