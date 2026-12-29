@@ -9,14 +9,6 @@
 // included in the file licenses/APL.txt.
 
 import "@/components/diagram/Block.css";
-
-// A narrow column gets its own layout, so the text keeps a readable size.
-const LAYOUTS = [
-    { name: "wide", width: 560, start: 40, end: 520 },
-    { name: "narrow", width: 300, start: 24, end: 276 },
-].map((layout) => ({ ...layout, middle: layout.width / 2 }));
-const LABEL =
-    "Time range A runs from 12:00 to 13:00 and time range B from 13:00 to 14:00. Each time range includes its start and excludes its end, so a sample at 13:00 is in time range B only.";
 ---
 
 <figure class="block-diagram">
@@ -27,7 +19,7 @@ const LABEL =
             width={width}
             height="168"
             role="img"
-            aria-label={LABEL}
+            aria-label="Time range A runs from 12:00 to 13:00 and time range B from 13:00 to 14:00. Each time range includes its start and excludes its end, so a sample at 13:00 is in time range B only."
         >
             <line class="axis" x1={start} y1="112" x2={end} y2="112" />
             <line class="boundary" x1={middle} y1="8" x2={middle} y2="112" />
