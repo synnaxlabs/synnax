@@ -45,8 +45,8 @@ type ResolvedRead struct {
 
 // ResolveReadConfig moves the staged requests and fields of cfg into a new ICD named
 // name. Each staged endpoint gets a request message, named after its method and path,
-// as liftRequest makes it, and a JSON reply message named after the request with "
-// response". The request goes before its reply in the ICD. Each endpoint sends its
+// as liftRequest makes it, and a JSON reply message named after the request with
+// " response". The request goes before its reply in the ICD. Each endpoint sends its
 // request and reads its reply. ResolveReadConfig returns the ICD, which the caller must
 // create, and false when cfg holds no inline fields. A field takes the kind of its
 // channel, read through snap with channels. A field binds no channel when it is
