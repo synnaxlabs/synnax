@@ -60,7 +60,7 @@ class DialRoute(BaseModel):
     transport: tls.Transport = Field(
         default_factory=lambda: tls.TLSTransport(type="tls")
     )
-    two_way: bool = False
+    user: Annotated[user_.Key, AfterValidator(validate.non_nil_uuid)] | None = None
 
 
 class AnswerRoute(BaseModel):

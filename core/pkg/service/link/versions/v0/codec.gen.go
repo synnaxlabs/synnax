@@ -12,6 +12,7 @@
 package v0
 
 import (
+	user "github.com/synnaxlabs/synnax/pkg/service/user/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 )
@@ -56,7 +57,12 @@ func (rv Route) EncodeOrc(w *orc.Writer) error {
 		if err := v.Transport.EncodeOrc(w); err != nil {
 			return err
 		}
-		w.Bool(v.TwoWay)
+		if v.User != nil {
+			w.Bool(true)
+			w.Write((*v.User)[:])
+		} else {
+			w.Bool(false)
+		}
 	case AnswerRoute:
 		w.String("answer")
 		w.Write(v.User[:])
@@ -81,8 +87,18 @@ func (rv *Route) DecodeOrc(r *orc.Reader) error {
 		if err = v.Transport.DecodeOrc(r); err != nil {
 			return err
 		}
-		if v.TwoWay, err = r.Bool(); err != nil {
-			return err
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv user.Key
+				if _, err := r.Read(hv[:]); err != nil {
+					return err
+				}
+				v.User = &hv
+			}
 		}
 		rv.Variant = v
 	case "answer":

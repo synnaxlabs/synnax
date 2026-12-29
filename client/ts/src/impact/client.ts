@@ -120,7 +120,8 @@ export class Client {
    * {@link MAX_IMPORT_PICKS} picks, a `TooLargeError` when the request is larger
    * than Freighter's `REQUEST_SIZE_LIMIT`, before it sends it, or the Core or a proxy
    * on the way refuses it as too large, and an `AccessDeniedError` that names no record
-   * when the plan holds a record that the caller cannot retrieve.
+   * when the plan holds a record that the caller cannot retrieve. A delete of one
+   * record that throws it has such a holder, so keep the record.
    */
   async plan(
     change: Change | ImportChange,
