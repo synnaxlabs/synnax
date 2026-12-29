@@ -196,8 +196,8 @@ func (r restore) run(ctx context.Context) error {
 	return err
 }
 
-// skipLostKeys makes the restored Core give no key that the lost Core could give after
-// it made the backup in store.
+// skipLostKeys raises the key counters in store past the keys that the lost Core could
+// give after it made the backup.
 func skipLostKeys(ctx context.Context, store kv.DB) error {
 	// The identity is in each backup of a Core that started, so this only reads it.
 	id, err := cluster.OpenIdentity(ctx, store, "")

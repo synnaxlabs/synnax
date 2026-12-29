@@ -304,14 +304,14 @@ func (b *Backups) rebuild(
 	cfg RebuildConfig,
 	recorded string,
 ) error {
-	store, err := unpackStore(cfg.Backup)
+	mem, err := unpackStore(cfg.Backup)
 	if err != nil {
 		return err
 	}
-	if err = b.checkRebuildStore(ctx, cfg, store); err != nil {
+	if err = b.checkRebuildStore(ctx, cfg, mem); err != nil {
 		return err
 	}
-	if err = b.changeRebuildStore(ctx, cfg, store); err != nil {
+	if err = b.changeRebuildStore(ctx, cfg, mem); err != nil {
 		return err
 	}
 	if err = ctx.Err(); err != nil {
@@ -324,7 +324,7 @@ func (b *Backups) rebuild(
 		return err
 	}
 	if err = b.replaceKV(func(dst xfs.FS) error {
-		return writeStore(store, dst)
+		return writeStore(mem, dst)
 	}); err != nil {
 		return err
 	}
@@ -410,8 +410,7 @@ func (b *Backups) changeRebuildStore(
 }
 
 // TakeRebuilt reports whether a Rebuild made the metadata store of tx, and deletes what
-// says so in tx. After tx commits, it returns false. The store must come from
-// OpenLayer.
+// says so in tx. After tx commits, it returns false.
 func TakeRebuilt(ctx context.Context, tx kv.Tx) (bool, error) {
 	_, closer, err := tx.Get(rebuiltKey)
 	if errors.Is(err, query.ErrNotFound) {

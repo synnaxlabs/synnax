@@ -100,8 +100,7 @@ var _ = Describe("Keys of a restored Core", func() {
 		"Should not be keys that the lost Core gave after its backup",
 		SpecTimeout(time.Minute),
 		func(ctx SpecContext) {
-			tmp := MustSucceed(os.MkdirTemp("", "synnax-restore"))
-			DeferCleanup(func() { Expect(os.RemoveAll(tmp)).To(Succeed()) })
+			tmp := GinkgoT().TempDir()
 			backup := filepath.Join(tmp, "backup.tar")
 			keyFile := filepath.Join(tmp, "old.key")
 			restored := filepath.Join(tmp, "restored")
