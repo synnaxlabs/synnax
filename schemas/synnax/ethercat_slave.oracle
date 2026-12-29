@@ -608,10 +608,12 @@ Slave struct {
     }
     read_bindings      ReadBinding[] = [] {
         @doc value "are the channels of the input entries."
+        @go imex   omit
         @patch
     }
     write_bindings     WriteBinding[] = [] {
         @doc value "are the channels of the output entries."
+        @go imex   omit
         @patch
     }
     status             Status?             {

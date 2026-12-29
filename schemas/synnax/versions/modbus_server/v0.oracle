@@ -386,6 +386,7 @@ Server struct {
     }
     reads          Read[] = [] {
         @doc value       "bind the values that read tasks read to their channels."
+        @go imex         omit
         @validate unique channel
         @validate unique key
     }
@@ -393,6 +394,7 @@ Server struct {
         @doc value       """
             bind the values that write tasks write to their command channels.
         """
+        @go imex         omit
         @validate unique channel
         @validate unique key
     }

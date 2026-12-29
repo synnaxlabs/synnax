@@ -573,9 +573,11 @@ Slave struct {
     }
     read_bindings      ReadBinding[] = [] {
         @doc value "are the channels of the input entries."
+        @go imex   omit
     }
     write_bindings     WriteBinding[] = [] {
         @doc value "are the channels of the output entries."
+        @go imex   omit
     }
     status             Status?             {
         @doc value  "is the current operational status of the slave."

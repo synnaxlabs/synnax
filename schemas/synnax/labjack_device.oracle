@@ -425,6 +425,7 @@ Device struct {
     }
     ports      Ports        {
         @doc value "holds the channel maps and the accessories of the device's model."
+        @go imex   omit
         @patch
     }
     group      group.Key?   {

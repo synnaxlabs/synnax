@@ -42,7 +42,7 @@ func (s *Service) Export(
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: v.Name,
 	}
-	if err = env.Encode(v, "rack", "chassis", "group", "project", "serial", "resource_name", "alias", "model", "hardware"); err != nil {
+	if err = env.Encode(v, "rack", "chassis", "group", "project", "serial", "resource_name", "alias", "model", "hardware", "analog_input", "analog_output", "counter_input", "digital_input", "digital_output"); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil

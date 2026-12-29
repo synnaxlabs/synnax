@@ -23,14 +23,7 @@ import (
 const Latest = v0.Version
 
 // Links are the fields of an exported Device that name other records.
-var Links = []imex.Link{
-	{Path: "ports.analog_input.*", Type: "channel"},
-	{Path: "ports.analog_output.*.command", Type: "channel"},
-	{Path: "ports.analog_output.*.state", Type: "channel"},
-	{Path: "ports.digital_input.*", Type: "channel"},
-	{Path: "ports.digital_output.*.command", Type: "channel"},
-	{Path: "ports.digital_output.*.state", Type: "channel"},
-}
+var Links = []imex.Link{}
 
 // autoDecodeEnvelope decodes a server-exported envelope as its version's Device
 // shape and lifts it through the per-version migration chain to the current shape. A

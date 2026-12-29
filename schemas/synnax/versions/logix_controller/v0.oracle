@@ -21,7 +21,6 @@ Key = uuid {
 Read struct {
     key     string      {
         @doc value "is the channel key as a string, which keys the binding in the list."
-        @go imex   omit
     }
     tag     string      {
         @doc value """
@@ -40,7 +39,6 @@ Read struct {
 Write struct {
     key     string      {
         @doc value "is the channel key as a string, which keys the binding in the list."
-        @go imex   omit
     }
     tag     string      {
         @doc value """
@@ -99,9 +97,11 @@ Controller struct {
     }
     reads   Read[] = [] {
         @doc value "bind the tags that read tasks sample to channels."
+        @go imex   omit
     }
     writes  Write[] = [] {
         @doc value "bind the tags that write tasks command to channels."
+        @go imex   omit
     }
     status  Status?      {
         @doc value  "is the current connection status of the controller."

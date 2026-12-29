@@ -27,7 +27,7 @@ func (*Service) Type() resource.Type { return resource.TypeLabjackDevice }
 // Match reports false: LabJack devices have no Console-era file shape to recognize.
 func (*Service) Match(map[string]any) bool { return false }
 
-// RequiresLinks reports false: the import leaves out a binding with no channel.
+// RequiresLinks reports false: the file holds no channel link.
 func (*Service) RequiresLinks() bool { return false }
 
 // Format implements imex.Importer.
@@ -41,8 +41,8 @@ func (*Service) Format(string) imex.Format {
 
 // Decode decodes env into the settings of a LabJack device that its Write stores over
 // opts.Record. A scan finds each LabJack device, so the Write returns a validation
-// error when opts.Record is nil. A binding with no channel is left out. An unknown
-// envelope version is a path-scoped validation error.
+// error when opts.Record is nil. An unknown envelope version is a path-scoped
+// validation error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	d, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
@@ -62,9 +62,6 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 				resource.TypeLabjackDevice,
 				opts,
 			)
-		}
-		if _, err := s.table.DropDangling(ctx, tx, &d); err != nil {
-			return resource.ID{}, err
 		}
 		d.Group = opts.Group
 		if err := s.NewWriter(tx).replace(ctx, *opts.Record, &d); err != nil {

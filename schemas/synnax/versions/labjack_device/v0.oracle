@@ -383,6 +383,7 @@ Device struct {
     }
     ports      Ports        {
         @doc value "holds the channel maps and the accessories of the device's model."
+        @go imex   omit
     }
     group      group.Key?   {
         @doc value "is the group the device sits in, if any."

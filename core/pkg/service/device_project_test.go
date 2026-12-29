@@ -185,6 +185,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		db     *gorp.DB
 		rk     rack.Key
 		ecat   master.Master
+		temp   channel.Key
 		stand3 project.Key
 		stand4 project.Key
 	)
@@ -202,13 +203,20 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			rack.IntegrationSift,
 		}}
 		ecat = master.Master{Name: "Fridge bus", Interface: "eth0"}
+		ch := channel.Channel{
+			Name: "fridge_temp", DataType: telem.Float32T, Virtual: true,
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Rack.NewWriter(tx).Create(ctx, &r); err != nil {
 				return err
 			}
 			rk, ecat.Rack = r.Key, r.Key
+			if err := layer.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
+				return err
+			}
 			return layer.EtherCAT.Masters.NewWriter(tx).Create(ctx, &ecat)
 		})).To(Succeed())
+		temp = ch.Key()
 	})
 	BeforeEach(func(ctx SpecContext) {
 		create := func() project.Key {
@@ -292,6 +300,17 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					Master:      ecat.Key,
 					SwitchedAt:  new(telem.Now()),
 					Settings:    new(slave.Settings{}),
+					PDOs: slave.PDOs{Inputs: []slave.InputEntry{{
+						Name:      "Temp",
+						Index:     0x6000,
+						SubIndex:  1,
+						BitLength: 32,
+						DataType:  telem.Float32T,
+						PDOIndex:  0x1A00,
+					}}},
+					ReadBindings: []slave.ReadBinding{
+						{Index: 0x6000, SubIndex: 1, Channel: temp},
+					},
 				})
 			},
 			writer: func(tx gorp.Tx) slave.Writer {
@@ -317,6 +336,9 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					Address:   address,
 					Transport: tlsTransport,
 					Auth:      auth.Auth{Variant: auth.NoneAuth{}},
+					Reads: []httpserver.Read{
+						{Key: "temp", Pointer: "/temp", Channel: temp},
+					},
 				})
 			},
 			writer: func(tx gorp.Tx) httpserver.Writer {
@@ -374,7 +396,11 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					Serial:     rand.Uint32(),
 					Connection: labjack.ConnectionUSB,
 					Model:      labjack.ModelT7,
-					Ports:      labjack.Ports{Variant: labjack.T7Ports{}},
+					Ports: labjack.Ports{Variant: labjack.T7Ports{
+						AnalogInput: map[labjack.T7AnalogInputPort]channel.Key{
+							"AIN0": temp,
+						},
+					}},
 				})
 			},
 			writer: func(tx gorp.Tx) labjack.Writer {
@@ -399,6 +425,9 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					Name:    name,
 					Project: p,
 					Address: address,
+					Reads: []logix.Read{
+						{Key: temp.String(), Tag: "Temp", Channel: temp},
+					},
 				})
 			},
 			writer: func(tx gorp.Tx) logix.Writer {
@@ -420,6 +449,11 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			record: func(name string, p *project.Key) modbus.Server {
 				s := modbustestutil.NewServer(rk)
 				s.Name, s.Project = name, p
+				s.Reads = []modbus.Read{{
+					Key:      "temp",
+					Location: modbus.Location{Variant: modbus.CoilLocation{Address: 1}},
+					Channel:  temp,
+				}}
 				return s
 			},
 			writer: func(tx gorp.Tx) modbus.Writer {
@@ -496,6 +530,9 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					ResourceName: uuid.New().String(),
 					Model:        "PXI-6255",
 					Hardware:     new(ni.Hardware{}),
+					AnalogInput: ni.AnalogInputPorts{
+						Channels: map[uint16]channel.Key{0: temp},
+					},
 				})
 			},
 			writer: func(tx gorp.Tx) ni.Writer {
@@ -519,6 +556,9 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					Name:       name,
 					Project:    p,
 					Connection: opcua.Connection{Endpoint: "opc.tcp://fridge:4840"},
+					Reads: []opcua.Read{{
+						Key: temp.String(), Node: "nsu=urn:plc;s=Temp", Channel: temp,
+					}},
 				})
 			},
 			writer: func(tx gorp.Tx) opcua.Writer {
@@ -827,29 +867,21 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			resource.TypeEtherCATMaster: {},
 			resource.TypeEtherCATSlave: {
 				"identifier", "disabled", "startup_parameters",
-				"read_bindings", "write_bindings",
 			},
 			resource.TypeHTTPServer: {
 				"transport", "address", "base_path", "timeout",
-				"max_concurrent_requests", "auth", "health_check", "reads", "writes",
+				"max_concurrent_requests", "auth", "health_check",
 			},
 			resource.TypeKafkaCluster:    {"brokers", "transport", "auth"},
-			resource.TypeLabjackDevice:   {"identifier", "ports"},
-			resource.TypeLogixController: {"address", "path", "reads", "writes"},
-			resource.TypeModbusServer: {
-				"connection", "request_policy", "reads", "writes",
-			},
+			resource.TypeLabjackDevice:   {"identifier"},
+			resource.TypeLogixController: {"address", "path"},
+			resource.TypeModbusServer:    {"connection", "request_policy"},
 			resource.TypeMqttBroker: {
 				"address", "transport", "auth", "keep_alive", "sparkplug",
 			},
-			resource.TypeNIChassis: {},
-			resource.TypeNIDevice: {
-				"analog_input", "analog_output", "counter_input",
-				"digital_input", "digital_output",
-			},
-			resource.TypeOPCUAServer: {
-				"connection", "reads", "writes", "unresolved",
-			},
+			resource.TypeNIChassis:       {},
+			resource.TypeNIDevice:        {},
+			resource.TypeOPCUAServer:     {"connection"},
 			resource.TypeRTSPCamera:      {"address", "transport", "auth", "reads"},
 			resource.TypeSerialPort:      {"path", "line"},
 			resource.TypeSiftEnvironment: {"address", "transport"},

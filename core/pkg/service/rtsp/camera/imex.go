@@ -11,6 +11,7 @@ package camera
 
 import (
 	"context"
+	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -18,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera/versions"
+	"github.com/synnaxlabs/x/set"
 )
 
 var _ imex.ImportExporter = (*Service)(nil)
@@ -79,10 +81,28 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 	}, nil
 }
 
-// keyBindings gives a key to each binding of c, read from a file, that has none. A
-// binding on the channel of a binding of stored takes its key.
+// keyBindings gives a key to each binding of c, read from a file, that has none: the
+// key of the binding of stored on the same channel, or else a new one. It never gives a
+// key that c already holds.
 func keyBindings(stored Camera, c *Camera) {
-	hardware.KeyBindings(stored.Reads, c.Reads, func(b *Read) (*string, channel.Key) {
-		return &b.Key, b.Channel
-	})
+	used := make(set.Set[string], len(c.Reads))
+	for _, r := range c.Reads {
+		used.Add(r.Key)
+	}
+	byChannel := make(map[channel.Key]string, len(stored.Reads))
+	for _, r := range stored.Reads {
+		if !used.Contains(r.Key) {
+			byChannel[r.Channel] = r.Key
+		}
+	}
+	for i := range c.Reads {
+		r := &c.Reads[i]
+		if r.Key != "" {
+			continue
+		}
+		if r.Key = byChannel[r.Channel]; r.Key == "" {
+			r.Key = uuid.New().String()
+		}
+		delete(byChannel, r.Channel)
+	}
 }

@@ -27,7 +27,7 @@ func (*Service) Type() resource.Type { return resource.TypeLogixController }
 // Match reports false: Logix controllers have no Console-era file shape to recognize.
 func (*Service) Match(map[string]any) bool { return false }
 
-// RequiresLinks reports false: the import leaves out a binding with no channel.
+// RequiresLinks reports false: the file holds no channel link.
 func (*Service) RequiresLinks() bool { return false }
 
 // Format implements imex.Importer.
@@ -40,8 +40,8 @@ func (*Service) Format(string) imex.Format {
 }
 
 // Decode decodes env into a Logix controller that its Write stores over opts.Record, or
-// makes with a new key on opts.Rack. A binding with no channel is left out. An unknown
-// envelope version is a path-scoped validation error.
+// makes with a new key on opts.Rack. An unknown envelope version is a path-scoped
+// validation error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	c, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
@@ -55,11 +55,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if err := opts.CheckTree(resource.TypeLogixController); err != nil {
 			return resource.ID{}, err
 		}
-		if _, err := s.table.DropDangling(ctx, tx, &c); err != nil {
-			return resource.ID{}, err
-		}
 		c.Group = opts.Group
-		keyBindings(&c)
 		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)
 		if opts.Record != nil {
 			if err := w.replace(ctx, *opts.Record, &c); err != nil {
@@ -76,14 +72,4 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		}
 		return c.ResourceID(), nil
 	}, nil
-}
-
-// keyBindings gives each binding of c, read from a file, its key: its channel key.
-func keyBindings(c *Controller) {
-	for i := range c.Reads {
-		c.Reads[i].Key = c.Reads[i].Channel.String()
-	}
-	for i := range c.Writes {
-		c.Writes[i].Key = c.Writes[i].Channel.String()
-	}
 }

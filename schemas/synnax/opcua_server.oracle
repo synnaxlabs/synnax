@@ -197,7 +197,6 @@ Connection struct {
 Read struct {
     key     string      {
         @doc value "is the channel key as a string, which keys the binding in the list."
-        @go imex   omit
     }
     node    string      {
         @doc value          """
@@ -228,7 +227,6 @@ Read struct {
 Write struct {
     key     string      {
         @doc value "is the channel key as a string, which keys the binding in the list."
-        @go imex   omit
     }
     node    string      {
         @doc value          """
@@ -313,16 +311,19 @@ Server struct {
     }
     reads      Read[] = [] {
         @doc value       "bind the nodes that read tasks sample to channels."
+        @go imex         omit
         @patch
         @validate unique channel
     }
     writes     Write[] = [] {
         @doc value       "bind the nodes that write tasks command to channels."
+        @go imex         omit
         @patch
         @validate unique channel
     }
     unresolved Unresolved[] = [] {
         @doc value "hold the bindings that wait for the scan task to resolve them."
+        @go imex   omit
         @patch
     }
     status     Status?      {

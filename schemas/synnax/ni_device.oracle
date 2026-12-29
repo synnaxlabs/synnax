@@ -107,22 +107,27 @@ Device struct {
     }
     analog_input   AnalogInputPorts = {} {
         @doc value "are the channels of the analog input ports."
+        @go imex   omit
         @patch
     }
     analog_output  map<uint16, AnalogOutputChannels> = {} {
         @doc value "maps an analog output port number to its channels."
+        @go imex   omit
         @patch
     }
     counter_input  map<uint16, CounterInputChannels> = {} {
         @doc value "maps a counter number to its channels."
+        @go imex   omit
         @patch
     }
     digital_input  map<uint16, DigitalInputChannels> = {} {
         @doc value "maps a digital port number to its input channels."
+        @go imex   omit
         @patch
     }
     digital_output map<uint16, DigitalOutputChannels> = {} {
         @doc value "maps a digital port number to its output channels."
+        @go imex   omit
         @patch
     }
     status         Status?                            {
@@ -369,18 +374,23 @@ Configuration struct {
     }
     analog_input   AnalogInputPorts = {} {
         @doc value "are the channels of the analog input ports."
+        @go imex   omit
     }
     analog_output  map<uint16, AnalogOutputChannels> = {} {
         @doc value "maps an analog output port number to its channels."
+        @go imex   omit
     }
     counter_input  map<uint16, CounterInputChannels> = {} {
         @doc value "maps a counter number to its channels."
+        @go imex   omit
     }
     digital_input  map<uint16, DigitalInputChannels> = {} {
         @doc value "maps a digital port number to its input channels."
+        @go imex   omit
     }
     digital_output map<uint16, DigitalOutputChannels> = {} {
         @doc value "maps a digital port number to its output channels."
+        @go imex   omit
     }
 
     @doc value "holds the device fields that the user owns."

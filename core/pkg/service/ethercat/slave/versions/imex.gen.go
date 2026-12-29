@@ -23,11 +23,7 @@ import (
 const Latest = v0.Version
 
 // Links are the fields of an exported Slave that name other records.
-var Links = []imex.Link{
-	{Path: "read_bindings.*.channel", Type: "channel"},
-	{Path: "write_bindings.*.command", Type: "channel"},
-	{Path: "write_bindings.*.state", Type: "channel"},
-}
+var Links = []imex.Link{}
 
 // autoDecodeEnvelope decodes a server-exported envelope as its version's Slave
 // shape and lifts it through the per-version migration chain to the current shape. A

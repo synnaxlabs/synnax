@@ -337,8 +337,7 @@ func (w Writer) replace(ctx context.Context, id resource.ID, s *Server) error {
 	if err != nil {
 		return err
 	}
-	if err = w.update(ctx, key, func(stored Server) (Server, error) {
-		keyBindings(stored, s)
+	if err = w.update(ctx, key, func(Server) (Server, error) {
 		return *s, nil
 	}); err != nil {
 		return err

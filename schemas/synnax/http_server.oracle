@@ -257,10 +257,12 @@ Server struct {
     }
     reads                   Read[] = [] {
         @doc value "bind the values that read tasks poll to channels."
+        @go imex   omit
         @patch
     }
     writes                  Write[] = [] {
         @doc value "bind the requests that write tasks send to channels."
+        @go imex   omit
         @patch
     }
     status                  Status?        {

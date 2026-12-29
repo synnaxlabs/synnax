@@ -54,8 +54,8 @@ stand must not reach the others.
   0119 §2).
 - **Path space**: The paths that a project's records can name: the project's own records
   and the global records.
-- **Wiring**: The map on a device from each port or address to the channel that it reads
-  or writes.
+- **Wiring**: The link from a port or an address of a device to the channel that a task
+  reads into or writes from there.
 
 ## 3 Principles
 
@@ -70,8 +70,8 @@ stand must not reach the others.
 4. **Links go one way**: A project record points at its own project or at global
    records. A global record points only at global records (architecture principle 1,
    applied to data).
-5. **One home for each fact**: Wiring lives on the device. Hardware facts stay in the
-   Core (stored-data principle 10.1).
+5. **One home for each fact**: Wiring lives in the task. Hardware facts stay in the Core
+   (stored-data principle 10.1).
 6. **One write path**: Apply, copy, and restore go through the import plan of SY-6721,
    so every route checks links the same way (stored-data principle 11.7).
 
@@ -139,10 +139,9 @@ projects/stand_3/panels/operations.json
   (`schemas/synnax/lineplot.oracle:254`) or the status of a PagerDuty alert
   (`schemas/synnax/pagerduty.oracle:23`). Export leaves a marked field out, and apply
   keeps the record's value, so it never shows as a change or a conflict. The plan lists
-  each marked link that a new record starts without. Wiring is marked only on a shared
-  connection, such as a CAN bus, since the files of its tasks hold it (§4.3). The mark
-  is NEW. Its nearest analog is `@go wire omit`, which keeps a secret's value off the
-  wire.
+  each marked link that a new record starts without. The channels that a device keeps
+  are marked too, since the files of its tasks hold them (§4.3). The mark is NEW. Its
+  nearest analog is `@go wire omit`, which keeps a secret's value off the wire.
 - **Built-in records**: Every Core has the built-in colors, each with a fixed key, and a
   person can edit one (stored-data principle 10.14). Its file holds its shipped name in
   `builtin` and matches by it, so a renamed one is not created twice. A built-in color
@@ -320,63 +319,50 @@ of the project that it leaves, so a move keeps them.
 
 A device file holds the fields that people set (§4.0). Devices come in two kinds:
 
-| Kind                | Types                                                                                                  | In the file                                                                                                               | Only in the Core                                                                                                          |
-| ------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Found by the Driver | NI chassis and device, LabJack, EtherCAT master and slave                                              | Name, identifier, wiring, the model of a LabJack device, and settings such as the startup parameters of an EtherCAT slave | Rack, serial, any other model, resource name, alias, chassis, the port list of a scan, and all else that a scan reads     |
-| Set up by a person  | CAN bus, HTTP, Kafka, Logix, Modbus, MQTT, OPC UA, RTSP camera, serial port, Sift, TCP, UDP, WebSocket | Name, the connection, with each secret and certificate by name, and the wiring, except on a shared connection             | Rack, the server trust of an OPC UA server, the binding keys of OPC UA and Logix, and the channels of a shared connection |
+| Kind                | Types                                                                                                  | In the file                                                                        | Only in the Core                                                                                                          |
+| ------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Found by the Driver | NI chassis and device, LabJack, EtherCAT master and slave                                              | Name, identifier, and settings such as the startup parameters of an EtherCAT slave | Rack, serial, model, resource name, alias, chassis, the port list of a scan, all else that a scan reads, and the channels |
+| Set up by a person  | CAN bus, HTTP, Kafka, Logix, Modbus, MQTT, OPC UA, RTSP camera, serial port, Sift, TCP, UDP, WebSocket | Name, and the connection, with each secret and certificate by name                 | Rack, the server trust of an OPC UA server, and the channels, except those of an RTSP camera                              |
 
 The Driver keeps the first kind in step with its scans, and writes only the fields in
 the last column (`driver/common/sync.h:86-91`). The path of a file holds the device's
-folder, not the file. The file of a LabJack device holds the model, since the model
-selects the ports. An apply refuses it for a device of another model and names both. No
-scan finds the second kind, but the Driver writes two fields of an OPC UA server:
-
-- **Server trust**: With `first_use`, the Driver pins the first certificate that the
-  server shows (`schemas/synnax/opcua_server.oracle:82-96`). The pin is this Core's own
-  record of the server, as `known_hosts` is for SSH. So the whole `server_trust` field
-  stays in the Core. A server created from a file starts at `first_use`. An apply that
-  changes the address keeps the pin, so the Driver refuses another server until a person
-  resets the trust.
-- **Unresolved bindings**: A binding that names its namespace by index waits in
-  `unresolved` until the Driver moves it into `reads` or `writes`. A person made it, so
-  the file holds it. When the file has a channel's binding in `unresolved` and the Core
-  has that channel's binding resolved, the two are equal, and the next export writes the
-  resolved one.
+folder, not the file. No scan finds the second kind, but the Driver writes the server
+trust of an OPC UA server. With `first_use`, it pins the first certificate that the
+server shows (`schemas/synnax/opcua_server.oracle:82-96`). The pin is this Core's own
+record of the server, as `known_hosts` is for SSH. So the whole `server_trust` field
+stays in the Core. A server created from a file starts at `first_use`. An apply that
+changes the address keeps the pin, so the Driver refuses another server until a person
+resets the trust.
 
 ```json
 // projects/stand_3/devices/mod1.json
-{ "type": "ni_device", "name": "Mod1", "identifier": "S3M1",
-  "analog_input": { "channels": { "0": "pressure.pt_01", "1": "pressure.pt_02" } } }
+{ "type": "ni_device", "name": "Mod1", "identifier": "S3M1" }
 
 // projects/stand_3/tasks/daq_analog_read.json, one entry
 { "type": "ai_voltage", "key": "ai_0", "device": "Mod1", "port": 0,
-  "range": { "lower": 0, "upper": 10 },
+  "channel": "pressure.pt_01", "range": { "lower": 0, "upper": 10 },
   "custom_scale": { "type": "linear", "slope": 50 } }
 ```
 
-- **Wiring lives on the device**: The device maps each port, or each Modbus location, to
-  a channel path (RFC 0081 port maps). A task entry names the device and the port, and
-  how to sample it. Apply fills the task config's `channel` field from the device. The
-  config keeps that copy until a follow-up to RFC 0120 Phase 54 removes it.
-- **Shared connections**: A CAN bus, serial port, TCP server, UDP socket, WebSocket
-  server, MQTT broker, or Kafka cluster is a connection that many units share. A task
-  entry stands for one unit and holds its channels (`docs/agents/domain-model.md`), so
-  the task file holds their paths. The device keeps the channels of its last deployed
-  tasks, keyed by the keys of their entries, and its file leaves them out.
-- **Binding keys**: The key of a binding of an OPC UA server or a Logix controller is
-  its channel's key, so the file leaves it out. The file of an HTTP server, a Modbus
-  server, or an RTSP camera keeps it, as each part of a record does (§4.0).
-- **Missing channels**: An apply refuses wiring that names a path that no channel file
-  and no record defines, and the error names the path (stored-data principle 11.3). Once
-  RFC 0120 Phase 54 lands, the apply creates the channel at that path instead, so that a
-  person can wire new hardware in one file. That departs from the principle, so the plan
-  lists each new channel, and a typing mistake shows before the apply. The create step
-  that Phase 54 adds at task save gives the data type, and the path takes the place of
-  the name and folder that the step proposes. A task entry for a port with no wiring
-  gets a channel from the same step, in a folder at the root of the device's owner (RFC
-  0120 §4.9 item 3). The next export writes each one into its folder file and into the
-  device's wiring. When the device is global, its new channel and wiring are global
-  changes, so a project apply names them and stops (§4.4).
+- **Wiring lives in the task**: A task entry names the device, the port or the address,
+  how to sample it, and the path of its channel. It is the only link between a port and
+  a channel. A device still keeps a map of the channels of its last deployed tasks. RFC
+  0120 Phase 54 removes that map, and until then the file of the device leaves it out.
+- **RTSP cameras**: The read task of a camera names a stream and no channel
+  (`schemas/synnax/rtsp.oracle:26`), so the file of the camera holds the channel of each
+  stream, with the key of the binding. Phase 54 gives the task a channel, and the
+  channels then leave the file of the camera too.
+- **Missing channels**: An apply refuses a path that no channel file and no record
+  defines, and the error names the path (stored-data principle 11.3). Once RFC 0120
+  Phase 54 lands, the apply creates the channel at that path instead, so that a person
+  can wire new hardware in one file. That departs from the principle, so the plan lists
+  each new channel, and a typing mistake shows before the apply. The create step that
+  Phase 54 adds at task save gives the data type, and the path takes the place of the
+  name and folder that the step proposes. A task entry with no channel gets one from the
+  same step, in a folder at the root of the device's owner (RFC 0120 §4.9 item 3). The
+  next export writes each one into its folder file and into the file of the task. When
+  the device is global, its new channel is a global change, so a project apply names it
+  and stops (§4.4).
 - **A found device with no record**: The Core never creates one from a file. An NI
   device, for example, requires a rack, a model, and a resource name
   (`schemas/synnax/ni_device.oracle:31`), and only a scan knows them. On a rebuilt Core
@@ -486,13 +472,13 @@ scan finds the second kind, but the Driver writes two fields of an OPC UA server
 ### 4.5 Copies
 
 A copy brings a tree, or one project's folder, from another Core as new records. It
-never deletes. Device files travel, with their wiring and without hardware facts: the
-plan lists each copied device, and a person matches it to found hardware on the target
-once (§4.3). A device that a person set up travels with its connection, which still
-points at the source's equipment. So the plan shows each copied connection, and a person
-confirms or changes it before the copy applies. Racks, hardware facts, and secret values
-never travel. The copy binds secrets and certificates by name. The plan lists each link
-with no match on the target, such as a secret or a global channel.
+never deletes. Device files travel without hardware facts, and the task files carry the
+wiring. The plan lists each copied device, and a person matches it to found hardware on
+the target once (§4.3). A device that a person set up travels with its connection, which
+still points at the source's equipment. So the plan shows each copied connection, and a
+person confirms or changes it before the copy applies. Racks, hardware facts, and secret
+values never travel. The copy binds secrets and certificates by name. The plan lists
+each link with no match on the target, such as a secret or a global channel.
 
 A copy carries each custom symbol, named color, and enumeration that its views use. A
 copy of a whole tree keeps the tier of each one. A copy of one project makes each one a
@@ -639,7 +625,7 @@ a tree from the last stable release.
 | 10    | Keep record names unique in their folder or unit          | `schemas/synnax`, `core/pkg/service`                                                                                                                                                           | 2, 4, 5                      |
 | 11    | Match files by folder and name in the import plan         | `core/pkg/service/imex`                                                                                                                                                                        | 1                            |
 | 12    | Export and import channel folder files                    | `core/pkg/service/channel`, `core/pkg/service/calculation`, `core/pkg/service/imex`                                                                                                            | 7, 11                        |
-| 13    | Export and import device files with wiring                | `core/pkg/service`, `core/pkg/service/imex`                                                                                                                                                    | 3, 7, 8, 10, 11              |
+| 13    | Export and import device files                            | `core/pkg/service`, `core/pkg/service/imex`                                                                                                                                                    | 3, 7, 8, 10, 11              |
 | 14    | Write files for labels, shared items, access, credentials | `core/pkg/service`, `core/pkg/service/imex`                                                                                                                                                    | 4, 10, 11                    |
 | 15    | Write files for tasks, Arc, views, panels, and projects   | `core/pkg/service`, `core/pkg/service/imex`, `core/pkg/api/imex`                                                                                                                               | 2, 7, 10, 11, 13, 14         |
 | 16    | Carry shared records in a copy                            | `core/pkg/service/imex`, `console/src`                                                                                                                                                         | 14, 15                       |
@@ -703,10 +689,10 @@ a tree from the last stable release.
     each set-up one. A placeholder record for a device with no match was the other
     option. It makes the rack and the model optional for every reader, only to store an
     unfinished state (stored-data principle 10.13).
-11. **Wiring on the device**: RFC 0081 put port maps on typed devices, and RFC 0120 §4.9
-    makes the device the one owner of the link from port to channel. CODESYS keeps I/O
-    mapping on the device. The cost: a reviewer opens the device file to see what a port
-    writes.
+11. **Wiring in the task**: A task entry already names the device, the port, and the
+    scaling of a channel, so a map on the device would be a second copy of the link. RFC
+    0081 put such port maps on typed devices, and CODESYS keeps I/O mapping on the
+    device. The cost: a reviewer opens the files of the tasks to see what uses a port.
 12. **Device names unique in a project's path space**: Names unique across the whole
     Core would force every stand to rename identical hardware. The cost: a search of the
     whole Core must show the project.
