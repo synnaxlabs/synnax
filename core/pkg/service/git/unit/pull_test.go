@@ -247,6 +247,46 @@ var _ = Describe("ReadPull", func() {
 			)).To(HaveField("Candidates", BeEmpty()))
 		})
 
+		DescribeTable("Should fail when it belongs to another, hidden project",
+			func(ctx SpecContext, name string, applied, picks bool) {
+				hidden, stand := create(ctx, "Rig"), create(ctx, "Stand")
+				e.follow(ctx, "")
+				head := e.push(ctx, "main", "", tree(files{
+					rig + "/project.json": named(name),
+				}))
+				if applied {
+					e.apply(ctx, hidden, head, rig)
+				}
+				p := unit.Pull{Path: rig, Commit: head}
+				if picks {
+					p.Project = stand
+				}
+				Expect(svc.ReadPull(ctx, p, func(k project.Key) bool {
+					return k != *hidden
+				})).Error().To(MatchError(access.ErrDenied))
+			},
+			Entry("that applied from it, when the caller picks one", "Rig", true, true),
+			Entry("with its name, when the caller picks one", "Rig", false, true),
+			Entry("that applied from it, when one has its name", "Stand", true, false),
+		)
+
+		It("Should be the one that also applied from it as a hidden one did", func(
+			ctx SpecContext,
+		) {
+			hidden, stand := create(ctx, "Rig"), create(ctx, "Stand")
+			e.follow(ctx, "")
+			head := e.push(ctx, "main", "", tree(files{
+				rig + "/project.json": named("Rig"),
+			}))
+			e.apply(ctx, hidden, head, rig)
+			e.apply(ctx, stand, head, rig)
+			Expect(svc.ReadPull(
+				ctx, unit.Pull{Path: rig, Commit: head}, func(k project.Key) bool {
+					return k != *hidden
+				},
+			)).To(HaveField("Project", stand))
+		})
+
 		It("Should refuse a path with no project", func(ctx SpecContext) {
 			e.follow(ctx, "")
 			head := e.push(ctx, "main", "", tree(files{channels: "1"}))
