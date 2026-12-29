@@ -17,7 +17,6 @@ import { type PropsWithChildren, type ReactElement, useRef } from "react";
 
 import { CSS } from "@/css";
 import { Commands } from "@/schematic/Commands";
-import { Control } from "@/schematic/control";
 import { Convert } from "@/schematic/Convert";
 import { Copy } from "@/schematic/copy";
 import { DimensionGrips } from "@/schematic/DimensionGrips";
@@ -326,6 +325,7 @@ const Provider = ({
         <HighlightProvider>
           <DragScope>
             <Problem.Provider visible={visible} editable={editable}>
+              <Lens.Focus />
               <LinesProvider snap={snap}>
                 <Tooltip.Provider>{children}</Tooltip.Provider>
               </LinesProvider>
@@ -342,7 +342,6 @@ export const Schematic = (props: SchematicProps): ReactElement => {
   const { editable, visible, lens = "all", snap } = props;
   return (
     <Lens.Provider lens={editable ? "all" : lens}>
-      <Control.Focus />
       <Diagram.Provider>
         <Provider snap={snap} visible={visible} editable={editable}>
           <Canvas {...props} />

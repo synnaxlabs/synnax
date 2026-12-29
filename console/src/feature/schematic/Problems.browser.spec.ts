@@ -177,8 +177,12 @@ describe("Problems", () => {
     const toolbar = controls.getBoundingClientRect();
     expect(count.top).toBeGreaterThan(toolbar.bottom);
     expect(Math.abs(count.right - toolbar.right)).toBeLessThan(1);
+    // The pointer is off the view, so its toolbar has faded out.
+    result.container.classList.add("lyra-tabs__content");
+    await expect.poll(() => getComputedStyle(controls.children[0]).opacity).toBe("0");
     const pinned = (await findCount()).closest(".console-controls--pinned");
-    expect(pinned).not.toBeNull();
+    if (pinned == null) throw new Error("the count is not pinned");
+    expect(getComputedStyle(pinned).opacity).toBe("1");
   });
 
   it("should not open its list by itself when the problems come back", async () => {

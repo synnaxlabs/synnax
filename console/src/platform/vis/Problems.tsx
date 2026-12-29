@@ -14,9 +14,9 @@ import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Problem, Schematic } from "@synnaxlabs/pluto";
+import { Problem } from "@synnaxlabs/pluto";
 import { location, strings, unique } from "@synnaxlabs/x";
-import { type FocusEvent, type ReactElement, useState } from "react";
+import { type FocusEvent, type ReactElement, type Ref, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { Panel } from "@/platform/panel";
@@ -94,7 +94,7 @@ const List = ({ causes, onOpen }: ListProps): ReactElement => {
   const [pointed, setPointed] = useState<string | null>(null);
   const touched = causes.find(({ key }) => key === pointed)?.parts;
   const focus = touched == null ? null : new Set(touched.map(({ key }) => key));
-  Schematic.Lens.useFocus(focus, { fadesLost: true });
+  Problem.useFocus(focus);
   const open = Panel.useOpenResource();
   return (
     <Flex.Box y empty className={CSS.BE("problems", "list")}>
@@ -126,14 +126,30 @@ const Count = (props: Button.ButtonProps): ReactElement => {
   return <Button.Button ref={triggerRef} size="small" status="warning" {...props} />;
 };
 
-interface CausesProps {
+export interface ProblemsProps {
+  /**
+   * Whether the count stays when the toolbar fades out. While its list is open, it
+   * always does.
+   */
+  pinned: boolean;
+  /** Receives the element of the count while it shows. */
+  ref?: Ref<HTMLDivElement>;
+}
+
+interface CausesProps extends ProblemsProps {
   causes: Problem.Cause[];
 }
 
-const Causes = ({ causes }: CausesProps): ReactElement => {
+const Causes = ({ causes, pinned, ref }: CausesProps): ReactElement => {
   const { close, frame, trigger, dialog } = Dialog.useHoverOpen();
   return (
-    <div className={CSS.cls(CSS.B("problems"), CONTROLS_PINNED_CLASS)}>
+    <div
+      ref={ref}
+      className={CSS.cls(
+        CSS.B("problems"),
+        (pinned || frame.visible) && CONTROLS_PINNED_CLASS,
+      )}
+    >
       <Dialog.Frame {...frame} location={LIST_LOCATION}>
         <Count aria-label={strings.count(causes.length, "data problem")} {...trigger}>
           <Icon.Warning />
@@ -152,11 +168,11 @@ const Causes = ({ causes }: CausesProps): ReactElement => {
 };
 
 /**
- * How many causes keep parts of the view from good data, under its toolbar. It stays
- * when the toolbar fades out. Its list names them, and opens what to fix.
+ * How many causes keep parts of the view from good data, under its toolbar. Its list
+ * names them, and opens what to fix. Render it in the {@link Controls} of the view.
  */
-export const Problems = (): ReactElement | null => {
+export const Problems = (props: ProblemsProps): ReactElement | null => {
   const causes = Problem.useCauses();
   // The open list leaves with the last cause, so it never opens by itself later.
-  return causes.length === 0 ? null : <Causes causes={causes} />;
+  return causes.length === 0 ? null : <Causes causes={causes} {...props} />;
 };

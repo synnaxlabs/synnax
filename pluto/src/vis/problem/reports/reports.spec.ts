@@ -100,4 +100,18 @@ describe("Reports", () => {
     await scheduler.nextFrame();
     expect(onChange).toHaveBeenCalledTimes(1);
   });
+
+  it("should tell a new focus at once, and to no reader of the reports", async () => {
+    const store = Reports.createStore();
+    const [onReport, onFocus] = [vi.fn(), vi.fn()];
+    store.subscribe(onReport);
+    store.subscribeFocus(onFocus);
+    const parts = new Set(["a"]);
+    store.setFocus(parts);
+    store.setFocus(parts);
+    expect(store.getFocus()).toBe(parts);
+    expect(onFocus).toHaveBeenCalledTimes(1);
+    await scheduler.nextFrame();
+    expect(onReport).not.toHaveBeenCalled();
+  });
 });

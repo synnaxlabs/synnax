@@ -24,6 +24,7 @@ import { Schematic } from "@/schematic";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { diagram } from "@/vis/diagram/aether";
+import { Problem } from "@/vis/problem";
 import { canvasTest } from "@/vis/render/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
 
@@ -122,7 +123,7 @@ interface FocusProps {
 }
 
 const Focus = ({ parts }: FocusProps): null => {
-  Schematic.Lens.useFocus(parts, { fadesLost: true });
+  Problem.useFocus(parts);
   return null;
 };
 

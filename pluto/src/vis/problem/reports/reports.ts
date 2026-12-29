@@ -49,6 +49,11 @@ export interface Store {
   wait: () => () => void;
   /** isWaiting returns whether the reports are not complete yet. */
   isWaiting: () => boolean;
+  /** subscribeFocus calls onChange when the focus changes, and on no new report. */
+  subscribeFocus: (onChange: () => void) => () => void;
+  /** getFocus returns the keys of the only parts to keep bright, or null for all. */
+  getFocus: () => ReadonlySet<string> | null;
+  setFocus: (parts: ReadonlySet<string> | null) => void;
 }
 
 /** createStore creates an empty store. */
@@ -63,6 +68,8 @@ export const createStore = (): Store => {
   };
   const waits = new Set<symbol>();
   const listeners = new observe.Observer<void>();
+  let focus: ReadonlySet<string> | null = null;
+  const focusListeners = new observe.Observer<void>();
   const notify = scheduler.throttleToFrame(() => listeners.notify());
   const change = (problem: keyof Lost, channels: channel.Key[], by: number) => {
     const count = counts[problem];
@@ -101,5 +108,12 @@ export const createStore = (): Store => {
       };
     },
     isWaiting: () => waits.size > 0,
+    subscribeFocus: (onChange) => focusListeners.onChange(onChange),
+    getFocus: () => focus,
+    setFocus: (parts) => {
+      if (focus === parts) return;
+      focus = parts;
+      focusListeners.notify();
+    },
   };
 };
