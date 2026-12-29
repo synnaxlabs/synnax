@@ -11,6 +11,7 @@ package provision_test
 
 import (
 	"context"
+	"maps"
 	"math/rand/v2"
 	"reflect"
 	"strconv"
@@ -46,9 +47,7 @@ func digital(key, port string, more ...entry) entry {
 
 func merge(e entry, more ...entry) entry {
 	for _, m := range more {
-		for k, v := range m {
-			e[k] = v
-		}
+		maps.Copy(e, m)
 	}
 	return e
 }
@@ -182,16 +181,18 @@ func keyAt(t task.Task, entryKey string, path ...string) channel.Key {
 	list, ok := t.Config["channels"].([]any)
 	Expect(ok).To(BeTrue())
 	for _, e := range list {
-		value := e.(map[string]any)
+		value := MustBeOK(e.(map[string]any))
 		if value["key"] != entryKey {
 			continue
 		}
 		for _, p := range path[:len(path)-1] {
-			value = value[p].(map[string]any)
+			value = MustBeOK(value[p].(map[string]any))
 		}
-		return reflect.ValueOf(value[path[len(path)-1]]).
-			Convert(reflect.TypeFor[channel.Key]()).
-			Interface().(channel.Key)
+		return channel.Key(
+			reflect.ValueOf(value[path[len(path)-1]]).
+				Convert(reflect.TypeFor[uint32]()).
+				Uint(),
+		)
 	}
 	Fail("the config has no entry " + entryKey)
 	return 0

@@ -177,6 +177,8 @@ func (w Writer) makeChannels(
 			); err != nil {
 				return nil, slotError(err, s.slot)
 			}
+		default:
+			return nil, errors.Newf("unknown change %d of a slot", s.change)
 		}
 	}
 	if len(created) == 0 {

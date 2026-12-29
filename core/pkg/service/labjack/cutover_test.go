@@ -533,8 +533,9 @@ var _ = Describe("Cutover", func() {
 			chs ...labjackv3.WriteChannel,
 		) [][2]channel.Key {
 			GinkgoHelper()
-			cfg := labjackv3.WriteConfig{Key: uuid.New(), Channels: chs}
-			cfg.Device = serial
+			cfg := labjackv3.WriteConfig{
+				Key: uuid.New(), Device: serial, Channels: chs,
+			}
 			putWrite(ctx, cfg)
 			openObserved(ctx)
 			var c labjack.WriteConfig
