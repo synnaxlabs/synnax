@@ -7,4 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * as Shown from "@/schematic/node/common/indicator/shown/shown";
+export { Provider, type ProviderProps, useCauses } from "@/schematic/problem/Provider";
+export { ICONS, Reason, type ReasonProps } from "@/schematic/problem/Reason";
+export {
+  type Cause,
+  type Kind,
+  type Records,
+  resolve,
+} from "@/schematic/problem/resolve";

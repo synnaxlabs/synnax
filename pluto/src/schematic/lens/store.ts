@@ -41,6 +41,13 @@ const KEEPS: Record<Key, (facts: Facts) => boolean> = {
 // rate never flickers.
 const REST = TimeSpan.seconds(1);
 
+/** Focus is the parts that stay bright over any lens. */
+export interface Focus {
+  parts: ReadonlySet<string>;
+  /** Whether a part that lost its data fades too when it is not in parts. */
+  fadesLost?: boolean;
+}
+
 /**
  * Store holds which parts of one schematic its lens keeps bright. A part with no facts
  * shows only under the lens that shows everything.
@@ -52,7 +59,7 @@ export class Store {
   // The parts that came to rest and fade when their timer ends.
   private readonly resting = new Map<string, ReturnType<typeof setTimeout>>();
   private hovered: string | null = null;
-  private focus: ReadonlySet<string> | null = null;
+  private focus: Focus | null = null;
   private readonly observer = new observe.Observer<void>();
 
   constructor(lens: Key) {
@@ -64,11 +71,13 @@ export class Store {
 
   /**
    * @returns whether the part draws faded. The part under the pointer never does, nor
-   * does one that lost its data.
+   * does one that lost its data, unless the focus fades it.
    */
   isFaded(key: string): boolean {
-    if (this.hovered === key || this.facts.get(key)?.lost === true) return false;
-    if (this.focus != null) return !this.focus.has(key);
+    if (this.hovered === key) return false;
+    const { focus } = this;
+    if (this.facts.get(key)?.lost === true && focus?.fadesLost !== true) return false;
+    if (focus != null) return !focus.parts.has(key);
     return this.lens !== "all" && !this.kept.has(key);
   }
 
@@ -82,7 +91,7 @@ export class Store {
   readonly getLens = (): Key => this.lens;
 
   /** setFocus keeps only the given parts bright, over any lens, until it gets null. */
-  setFocus(focus: ReadonlySet<string> | null): void {
+  setFocus(focus: Focus | null): void {
     if (this.focus === focus) return;
     this.focus = focus;
     this.observer.notify();

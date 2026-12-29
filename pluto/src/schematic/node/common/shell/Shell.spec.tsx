@@ -13,7 +13,7 @@ import { scheduler } from "@synnaxlabs/x";
 import { act, fireEvent, within } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
 import type { ReactElement } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Channel } from "@/channel";
 import { Grid } from "@/schematic/node/common/grid";
@@ -78,7 +78,7 @@ describe("Shell", () => {
 
   it.each([
     ["Stale", { stale: [1] }],
-    ["Unknown", { unknown: [1] }],
+    ["Unknown", { missing: [1] }],
   ])("should show the %s badge only while it applies", (name, props) => {
     const { queryByRole, rerender } = render(<Shelled />);
     expect(queryByRole("img", { name })).toBeNull();
@@ -103,6 +103,26 @@ describe("Shell", () => {
     expect(onNameChange).toHaveBeenCalledExactlyOnceWith("XV-2");
   });
 
+  it("should give the first sample a second to arrive", () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { queryByRole } = render(
+      <Indicator.Provider visible>
+        <Shelled missing={[1]} />
+      </Indicator.Provider>,
+    );
+    const wait = (ms: number): void =>
+      act(() => {
+        vi.advanceTimersByTime(ms);
+      });
+    wait(900);
+    expect(queryByRole("img", { name: "Unknown" })).toBeNull();
+    wait(200);
+    expect(queryByRole("img", { name: "Unknown" })).not.toBeNull();
+  });
+
   describe("badge of a symbol with no name", () => {
     interface PairProps {
       /** The named symbol, or none. */
@@ -111,7 +131,7 @@ describe("Shell", () => {
     }
 
     const Pair = ({ named, unnamed }: PairProps): ReactElement => (
-      <Indicator.Provider>
+      <Indicator.Provider visible>
         {named != null && <Shelled nodeKey="named" {...named} />}
         <div data-testid="unnamed">
           <Shelled nodeKey="unnamed" name="" {...unnamed} />
@@ -133,16 +153,21 @@ describe("Shell", () => {
 
     it.each<Case>([
       ["the same problem of the channel", { stale: [1] }, { stale: [1] }, []],
-      ["another problem of the channel", { unknown: [1] }, { stale: [1] }, ["Stale"]],
+      ["another problem of the channel", { unmatched: [1] }, { stale: [1] }, ["Stale"]],
       ["the problem of another channel", { stale: [2] }, { stale: [1] }, ["Stale"]],
       ["one of its two channels", { stale: [1] }, { stale: [1, 2] }, ["Stale"]],
       [
         "one of its two problems",
         { stale: [1] },
-        { stale: [1], unknown: [1] },
+        { stale: [1], unmatched: [1] },
         ["Unknown"],
       ],
-      ["a local value like its own", { unknown: [0] }, { unknown: [0] }, ["Unknown"]],
+      [
+        "a local value like its own",
+        { unmatched: [0] },
+        { unmatched: [0] },
+        ["Unknown"],
+      ],
       ["nothing", {}, { stale: [1] }, ["Stale"]],
     ])("should count on a named symbol that shows %s", (_, named, unnamed, shown) => {
       const { getByTestId } = render(<Pair named={named} unnamed={unnamed} />);

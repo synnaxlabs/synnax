@@ -159,7 +159,7 @@ describe("Indicator", () => {
     });
 
     it("should show both badges beside the name", async () => {
-      await renderThemed(<Host stale={[1]} unknown={[2]} />);
+      await renderThemed(<Host stale={[1]} missing={[2]} />);
       expect(document.querySelectorAll(`${INDICATOR} [role="img"]`)).toHaveLength(2);
       expectBeside(NAME, "left");
     });
@@ -169,7 +169,7 @@ describe("Indicator", () => {
       const { rerender } = await renderThemed(<Host {...props} />);
       const parts = [NAME, BODY, OTHER, ".pluto-grid__item"];
       const before = parts.map(rect);
-      await rerender(<Host {...props} stale={[1]} unknown={[2]} />);
+      await rerender(<Host {...props} stale={[1]} missing={[2]} />);
       expect(parts.map(rect)).toEqual(before);
     });
 

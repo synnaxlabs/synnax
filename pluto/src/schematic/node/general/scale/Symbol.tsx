@@ -75,6 +75,7 @@ export const Symbol = (props: NodeProps<schematic.ScaleNodeConfig>): ReactElemen
         onResize: handleResize,
       }}
       stale={stale ? [channel] : []}
+      missing={received || deleted ? [] : [channel]}
       deleted={deleted}
     >
       <div style={outer} className={CSS.B("symbol-primitive")} />

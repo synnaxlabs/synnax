@@ -7,11 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { useOptionsStore } from "@xyflow/react";
 import { type ReactElement, useEffect, useState } from "react";
 
 import { Control } from "@/schematic/control";
 import { Node } from "@/schematic/node";
+import { Problem } from "@/schematic/problem";
 import { useElementConfig } from "@/schematic/queries";
 import { Tooltip } from "@/schematic/tooltip";
 import { Diagram } from "@/vis/diagram";
@@ -28,8 +30,20 @@ const SymbolTooltip = ({
   nodeKey,
 }: SymbolTooltipProps): ReactElement | null => {
   const config = useElementConfig({ elKey: nodeKey });
+  const causes = Problem.useCauses().filter(({ symbols }) =>
+    symbols.some(({ key }) => key === nodeKey),
+  );
   if (config == null || !Node.isConfig(config)) return null;
-  return <Tooltip.Panel anchor={anchor} config={config} />;
+  const reasons = causes.map((cause) => (
+    <Problem.Reason key={cause.key} cause={cause} nodeKey={nodeKey} />
+  ));
+  return (
+    <Tooltip.Panel
+      anchor={anchor}
+      config={config}
+      header={reasons.length > 0 ? <Flex.Box y>{reasons}</Flex.Box> : null}
+    />
+  );
 };
 
 /**

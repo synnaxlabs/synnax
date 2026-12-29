@@ -251,6 +251,25 @@
   the drawing, and under or to the right of the symbol, where it covers the names of the
   symbols nearby.
 
+## Why data is lost
+
+- A badge says that data is lost, and the reason says why and what to do. The hover
+  panel of a symbol starts with it: the task, calculation, or Driver that failed, its
+  message and description, and for a calculated channel, the channel that it is made
+  from.
+- A small warning button with the number of causes sits under the toolbar, in line with
+  its right edge. It stays when the toolbar fades out. It is gone when nothing is wrong
+  and while a person edits.
+- Its list is a popover. It opens while the pointer is on the button, and a click holds
+  it open until Escape or a click elsewhere.
+- A line of the list names one cause and the number of symbols it touches. One failed
+  task is one line, and so is one lost Driver. A click on a line opens what to fix.
+- Pointing at a line fades every symbol that its cause does not touch.
+- A channel that has sent nothing counts as lost one second after the schematic opens,
+  so a first sample on its way shows no badge.
+- Rejected: a fixed box at the top of the schematic, which hides what is under it, the
+  count inside the toolbar, a list that is always open, and the icon with no count.
+
 ## Who has control
 
 - One icon next to each symbol that sends commands shows who has control, and it is the
@@ -419,7 +438,8 @@
 - Everything else fades, tanks included: to 25% over the canvas at a saturation of 0.45,
   over 160 ms. A fade keeps the hue, and never recolors, moves, or hides a part. A faded
   part stays solid, so no line shows through it.
-- Stale, missing, and deleted data never fades.
+- Stale, missing, and deleted data never fades, except while a person points at a line
+  in the list of causes ("Why data is lost").
 - A part brightens at once, and fades only after one second at rest.
 - A part under the pointer shows at full strength.
 - A pointer on a button previews its lens after 120 ms, then at once on the next button.

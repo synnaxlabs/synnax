@@ -8,11 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
+import type { record } from "@synnaxlabs/x";
 import { render } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
+import type { z } from "zod";
 
+import { aether } from "@/aether/aether";
 import { Gauge } from "@/schematic/node/general/gauge";
 import { Readout } from "@/schematic/node/general/readout";
 import { Scale } from "@/schematic/node/general/scale";
@@ -29,6 +32,26 @@ const Wrapper = createSynnaxWrapper({
     ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z),
     ...stalenessTest.createRegistry(gauge.Gauge.TYPE, gauge.Gauge.z),
     ...stalenessTest.createRegistry(scale.Scale.TYPE, scale.Scale.z),
+  },
+  telemFactories: [],
+});
+
+// Stands in for a worker component whose channel has sent nothing.
+const createSilentRegistry = <S extends z.ZodType<record.Unknown>>(
+  type: string,
+  schema: S,
+): aether.ComponentRegistry => ({
+  [type]: class extends aether.Leaf<S> {
+    override schema = schema;
+  },
+});
+
+const SilentWrapper = createSynnaxWrapper({
+  client: null,
+  additionalRegistry: {
+    ...createSilentRegistry(value.Value.TYPE, value.Value.z),
+    ...createSilentRegistry(gauge.Gauge.TYPE, gauge.Gauge.z),
+    ...createSilentRegistry(scale.Scale.TYPE, scale.Scale.z),
   },
   telemFactories: [],
 });
@@ -95,5 +118,16 @@ describe.each(READOUTS)("Stale indicator on a %s", (_, node) => {
     );
     const indicator = await findByRole("img", { name: "Stale" });
     expect(indicator.closest(`${holder} > .pluto-node-indicator`)).not.toBeNull();
+  });
+});
+
+describe.each(READOUTS)("Unknown indicator on a %s", (_, node) => {
+  it("should show for a channel that has sent nothing", async () => {
+    const { findByRole } = render(
+      <SilentWrapper>
+        <ReactFlowProvider>{node("PT-1")}</ReactFlowProvider>
+      </SilentWrapper>,
+    );
+    expect(await findByRole("img", { name: "Unknown" })).toBeTruthy();
   });
 });

@@ -15,4 +15,5 @@ export {
   useClickOutside,
   type UseClickOutsideProps,
 } from "@/dialog/useClickOutside";
+export { useHoverOpen, type UseHoverOpenReturn } from "@/dialog/useHoverOpen";
 export * from "@/dialog/Views";

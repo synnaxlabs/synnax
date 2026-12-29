@@ -27,6 +27,7 @@ export * from "@/schematic/menu";
 export * from "@/schematic/mirror";
 export * from "@/schematic/node";
 export * from "@/schematic/order";
+export { Problem } from "@/schematic/problem";
 export * from "@/schematic/queries";
 export * from "@/schematic/Schematic";
 export { Scope } from "@/schematic/scope";

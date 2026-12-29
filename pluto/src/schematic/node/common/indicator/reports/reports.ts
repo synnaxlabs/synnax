@@ -1,0 +1,97 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { channel } from "@synnaxlabs/client";
+import { observe, scheduler } from "@synnaxlabs/x";
+
+/** Problems holds the channels whose data a symbol lost, by what it lost. */
+export interface Problems {
+  /** The channels that stopped sending. */
+  stale: channel.Key[];
+  /** The channels that have sent nothing yet. */
+  missing: channel.Key[];
+  /**
+   * The channels whose value names no entry. A local value that names no entry has the
+   * channel 0.
+   */
+  unmatched: channel.Key[];
+}
+
+/** Report is what is wrong with one symbol. */
+export interface Report extends Problems {
+  /** The name that the schematic draws for the symbol, or empty when it draws none. */
+  name: string;
+  /** Whether a channel of the symbol no longer exists. */
+  deleted: boolean;
+}
+
+/** Store holds what is wrong with the symbols of one schematic, by their node keys. */
+export interface Store {
+  /** subscribe calls onChange at most once per frame, however many symbols change. */
+  subscribe: (onChange: () => void) => () => void;
+  /** has returns whether a symbol with a name reports the problem of the channel. */
+  has: (problem: keyof Problems, ch: channel.Key) => boolean;
+  /** all returns the live reports. Copy them to keep them. */
+  all: () => ReadonlyMap<string, Report>;
+  /** report holds what is wrong with a symbol until a call of the returned function. */
+  report: (key: string, report: Report) => () => void;
+  /** isSettled returns whether the first samples have had time to arrive. */
+  isSettled: () => boolean;
+  /** setSettled starts the wait for the first samples again, or ends it. */
+  setSettled: (settled: boolean) => void;
+}
+
+/** createStore creates an empty store. */
+export const createStore = (): Store => {
+  const reports = new Map<string, Report>();
+  // How many symbols with a name report each problem of each channel.
+  const counts: Record<keyof Problems, Map<channel.Key, number>> = {
+    stale: new Map(),
+    missing: new Map(),
+    unmatched: new Map(),
+  };
+  let settled = false;
+  const listeners = new observe.Observer<void>();
+  const notify = scheduler.throttleToFrame(() => listeners.notify());
+  const change = (problem: keyof Problems, channels: channel.Key[], by: number) => {
+    const count = counts[problem];
+    for (const ch of channels) {
+      const next = (count.get(ch) ?? 0) + by;
+      if (next === 0) count.delete(ch);
+      else count.set(ch, next);
+    }
+  };
+  const changeAll = (report: Report, by: number): void => {
+    if (report.name !== "") {
+      change("stale", report.stale, by);
+      change("missing", report.missing, by);
+      change("unmatched", report.unmatched, by);
+    }
+    notify();
+  };
+  return {
+    subscribe: (onChange) => listeners.onChange(onChange),
+    has: (problem, ch) => counts[problem].has(ch),
+    all: () => reports,
+    report: (key, report) => {
+      reports.set(key, report);
+      changeAll(report, 1);
+      return () => {
+        if (reports.get(key) === report) reports.delete(key);
+        changeAll(report, -1);
+      };
+    },
+    isSettled: () => settled,
+    setSettled: (next) => {
+      if (settled === next) return;
+      settled = next;
+      notify();
+    },
+  };
+};

@@ -15,6 +15,7 @@ import { location } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { LensPicker, type LensPickerProps } from "@/feature/schematic/LensPicker";
+import { Problems } from "@/feature/schematic/Problems";
 import { CSS } from "@/platform/css";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
@@ -94,6 +95,7 @@ export const Controls = ({
         {canEdit && <Diagram.Controls.ToggleEdit disabled={isAcquired} />}
         <Vis.ControlToggle />
       </Flex.Box>
+      <Problems />
     </Vis.Controls>
   );
 };

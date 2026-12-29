@@ -14,19 +14,20 @@ import { Badge } from "@synnaxlabs/lyra/badge";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
-import { primitive } from "@synnaxlabs/x";
+import { primitive, scheduler, TimeSpan } from "@synnaxlabs/x";
 import {
   createContext,
   type PropsWithChildren,
   type ReactElement,
   use,
+  useEffect,
   useLayoutEffect,
   useState,
   useSyncExternalStore,
 } from "react";
 
 import { CSS } from "@/css";
-import { Shown } from "@/schematic/node/common/indicator/shown";
+import { Reports } from "@/schematic/node/common/indicator/reports";
 import { Staleness } from "@/vis/staleness";
 
 /** Unknown shows that a state has no data, or names no entry. */
@@ -56,20 +57,100 @@ export const Badges = ({ stale, unknown = false }: BadgesProps): ReactElement =>
   </Flex.Box>
 );
 
-export type Problems = Shown.Problems;
+export type Problems = Reports.Problems;
+export type Report = Reports.Report;
 
 /** @returns whether there is a problem to show. */
-export const isShown = ({ stale, unknown }: Problems): boolean =>
-  stale.length > 0 || unknown.length > 0;
+export const isShown = ({ stale, missing, unmatched }: Problems): boolean =>
+  stale.length > 0 || missing.length > 0 || unmatched.length > 0;
 
-const Context = createContext<Shown.Store | null>(null);
+const Context = createContext<Reports.Store | null>(null);
 Context.displayName = "Schematic.Node.IndicatorContext";
 
-/** Provider holds which problems the named symbols inside it show. */
-export const Provider = ({ children }: PropsWithChildren): ReactElement => {
-  const [store] = useState(Shown.createStore);
+// How long the first samples get to arrive after a schematic shows.
+const SETTLE = TimeSpan.seconds(1);
+
+export interface ProviderProps extends PropsWithChildren {
+  /** Whether the schematic shows. Its symbols leave while it does not. */
+  visible: boolean;
+}
+
+/** Provider holds what is wrong with the symbols inside it. */
+export const Provider = ({ visible, children }: ProviderProps): ReactElement => {
+  const [store] = useState(Reports.createStore);
+  // Symbols that show again wait for their samples again.
+  useEffect(() => {
+    if (!visible) return;
+    const timeout = setTimeout(() => store.setSettled(true), SETTLE.milliseconds);
+    return () => {
+      clearTimeout(timeout);
+      store.setSettled(false);
+    };
+  }, [store, visible]);
   return <Context value={store}>{children}</Context>;
 };
+
+const subscribeNone = (): (() => void) => () => {};
+
+const NONE: channel.Key[] = [];
+
+/**
+ * @returns the channels among silent, which have sent nothing, whose first sample is
+ * late. There are none for a second after the schematic shows, so a symbol shows no
+ * problem while its first sample is on its way.
+ */
+export const useMissing = (silent: channel.Key[]): channel.Key[] => {
+  const store = use(Context);
+  const set = silent.filter((ch) => primitive.isNonZero(ch));
+  const late = useSyncExternalStore(
+    store?.subscribe ?? subscribeNone,
+    () => set.length > 0 && (store == null || store.isSettled()),
+  );
+  return late ? set : NONE;
+};
+
+/** Reports what is wrong with a symbol, by the key of its node. Null for nothing. */
+export const useReport = (key: string, report: Report | null): void => {
+  const store = use(Context);
+  // A layout effect, so a symbol with no name never repeats a badge for a frame.
+  useLayoutEffect(
+    () => (report == null ? undefined : store?.report(key, report)),
+    [store, key, report],
+  );
+};
+
+// How often the reader of all reports draws again at most. The channels of one failed
+// task go stale one after another.
+const READ_PERIOD = TimeSpan.milliseconds(250);
+const NO_REPORTS: ReadonlyMap<string, Report> = new Map();
+
+/**
+ * @returns what is wrong with each symbol of the schematic, by the key of its node. It
+ * is empty for a second after the schematic opens, and keeps its last answer for a
+ * second after the schematic shows again.
+ */
+export const useReports = (): ReadonlyMap<string, Report> => {
+  const store = use(Context);
+  const [reports, setReports] = useState(NO_REPORTS);
+  useEffect(() => {
+    if (store == null) return;
+    const read = scheduler.throttle(() => {
+      if (store.isSettled()) setReports(new Map(store.all()));
+    }, READ_PERIOD);
+    read();
+    const unsubscribe = store.subscribe(read);
+    return () => {
+      unsubscribe();
+      read.cancel();
+    };
+  }, [store]);
+  return reports;
+};
+
+const badgesOf = ({ stale, missing, unmatched }: Problems): BadgesProps => ({
+  stale: stale.length > 0,
+  unknown: missing.length > 0 || unmatched.length > 0,
+});
 
 export interface NamedProps extends Problems {
   /** What the badges sit beside. Defaults to the name. */
@@ -82,29 +163,19 @@ export interface NamedProps extends Problems {
  * beside it, so render it beside the body there. It takes no room, so a badge that
  * comes or goes moves nothing.
  */
-export const Named = ({
-  stale,
-  unknown,
-  beside = "name",
-}: NamedProps): ReactElement => {
-  const store = use(Context);
-  useLayoutEffect(() => store?.add({ stale, unknown }), [store, stale, unknown]);
-  return (
-    <div
-      className={CSS.cls(
-        CSS.B("node-indicator"),
-        CSS.BM("node-indicator", `beside-${beside}`),
-      )}
-    >
-      <Badges stale={stale.length > 0} unknown={unknown.length > 0} />
-    </div>
-  );
-};
+export const Named = ({ beside = "name", ...problems }: NamedProps): ReactElement => (
+  <div
+    className={CSS.cls(
+      CSS.B("node-indicator"),
+      CSS.BM("node-indicator", `beside-${beside}`),
+    )}
+  >
+    <Badges {...badgesOf(problems)} />
+  </div>
+);
 
-const subscribeNone = (): (() => void) => () => {};
-
-// useIsRepeated returns whether the named symbols already show the problem of every
-// channel in channels.
+// useIsRepeated returns whether the symbols with a name already show the problem of
+// every channel in channels.
 const useIsRepeated = (problem: keyof Problems, channels: channel.Key[]): boolean => {
   const store = use(Context);
   return useSyncExternalStore(store?.subscribe ?? subscribeNone, () =>
@@ -116,10 +187,15 @@ const useIsRepeated = (problem: keyof Problems, channels: channel.Key[]): boolea
  * Unnamed shows the badges of a symbol that shows no name at the right of its body. It
  * leaves out a problem that a named symbol shows for the same channel.
  */
-export const Unnamed = ({ stale, unknown }: Problems): ReactElement | null => {
+export const Unnamed = ({
+  stale,
+  missing,
+  unmatched,
+}: Problems): ReactElement | null => {
   const showsStale = !useIsRepeated("stale", stale);
-  const showsUnknown = !useIsRepeated("unknown", unknown);
-  if (!showsStale && !showsUnknown) return null;
+  const showsMissing = !useIsRepeated("missing", missing);
+  const showsUnmatched = !useIsRepeated("unmatched", unmatched);
+  if (!showsStale && !showsMissing && !showsUnmatched) return null;
   return (
     <div
       className={CSS.cls(
@@ -127,7 +203,7 @@ export const Unnamed = ({ stale, unknown }: Problems): ReactElement | null => {
         CSS.BM("node-indicator", "beside-body"),
       )}
     >
-      <Badges stale={showsStale} unknown={showsUnknown} />
+      <Badges stale={showsStale} unknown={showsMissing || showsUnmatched} />
     </div>
   );
 };

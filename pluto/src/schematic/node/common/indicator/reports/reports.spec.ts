@@ -1,0 +1,100 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { scheduler } from "@synnaxlabs/x";
+import { describe, expect, it, vi } from "vitest";
+
+import { Reports } from "@/schematic/node/common/indicator/reports";
+
+const report = (props: Partial<Reports.Report> = {}): Reports.Report => ({
+  name: "PT-101",
+  stale: [],
+  missing: [],
+  unmatched: [],
+  deleted: false,
+  ...props,
+});
+
+describe("Reports", () => {
+  it("should hold a problem of a channel until each symbol that shows it leaves", () => {
+    const store = Reports.createStore();
+    const first = store.report("a", report({ stale: [1, 2] }));
+    const second = store.report("b", report({ stale: [1], missing: [3] }));
+    expect(store.has("stale", 1)).toBe(true);
+    expect(store.has("missing", 1)).toBe(false);
+    expect(store.has("missing", 3)).toBe(true);
+    first();
+    expect(store.has("stale", 1)).toBe(true);
+    expect(store.has("stale", 2)).toBe(false);
+    second();
+    expect(store.has("stale", 1)).toBe(false);
+    expect(store.has("missing", 3)).toBe(false);
+  });
+
+  it("should hold the report of a symbol with no name, but not as shown", () => {
+    const store = Reports.createStore();
+    const unnamed = report({ name: "", stale: [1] });
+    const leave = store.report("a", unnamed);
+    expect(store.has("stale", 1)).toBe(false);
+    expect(store.all().get("a")).toBe(unnamed);
+    leave();
+    expect(store.all().size).toBe(0);
+  });
+
+  it("should keep a newer report when an older one of the symbol leaves", () => {
+    const store = Reports.createStore();
+    const leave = store.report("a", report({ stale: [1] }));
+    const newer = report({ stale: [2] });
+    store.report("a", newer);
+    leave();
+    expect(store.all().get("a")).toBe(newer);
+    expect(store.has("stale", 1)).toBe(false);
+    expect(store.has("stale", 2)).toBe(true);
+  });
+
+  it("should wake a reader once for all the reports of a frame", async () => {
+    const store = Reports.createStore();
+    const onChange = vi.fn();
+    store.subscribe(onChange);
+    const symbols = Array.from({ length: 200 }, (_, i) =>
+      store.report(String(i), report({ stale: [i + 1] })),
+    );
+    await scheduler.nextFrame();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    symbols.forEach((leave) => leave());
+    await scheduler.nextFrame();
+    expect(onChange).toHaveBeenCalledTimes(2);
+    await scheduler.nextFrame();
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
+  it("should not wake a reader that left", async () => {
+    const store = Reports.createStore();
+    const onChange = vi.fn();
+    store.subscribe(onChange)();
+    store.report("a", report({ stale: [1] }));
+    await scheduler.nextFrame();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("should wake its readers when the wait for the first samples ends or starts", async () => {
+    const store = Reports.createStore();
+    const onChange = vi.fn();
+    store.subscribe(onChange);
+    expect(store.isSettled()).toBe(false);
+    store.setSettled(true);
+    expect(store.isSettled()).toBe(true);
+    await scheduler.nextFrame();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    store.setSettled(false);
+    expect(store.isSettled()).toBe(false);
+    await scheduler.nextFrame();
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
+});

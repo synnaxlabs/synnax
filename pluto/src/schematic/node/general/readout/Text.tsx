@@ -62,6 +62,7 @@ export const Text = ({ position, ...rest }: KindProps): ReactElement => {
     <Frame
       {...rest}
       stale={stale}
+      missing={!received}
       width={inlineSize ?? Primitive.DEFAULT_WIDTH}
       strokeColor={resolve(strokeColor)}
       fillColor={fill}

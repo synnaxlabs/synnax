@@ -332,9 +332,9 @@ describe("Readout", () => {
       });
     });
 
-    it("should show the dashes and no badge for a channel with no data", async () => {
+    it("should show the dashes under the unknown badge with no data", async () => {
       const s = await setup({ channel: await createChannel() });
-      await expectShown(s, { number: "--" });
+      await expectShown(s, { number: "--", unknown: true });
     });
 
     it("should show the dashes and no badge with no channel", async () => {
@@ -359,7 +359,7 @@ describe("Readout", () => {
     it("should draw the dashes in gray l9 and a number in gray l11", async () => {
       const channel = await createChannel();
       const s = await setup({ channel });
-      await expectShown(s, { number: "--" });
+      await expectShown(s, { number: "--", unknown: true });
       expect(s.numberColor()).toEqual(THEME.colors.gray.l9);
       s.sources.get(channel)?.setValue(4);
       await expectShown(s, { number: "4.00" });
@@ -410,7 +410,7 @@ describe("Readout", () => {
     it("should draw its text in gray l11, and the dashes in gray l9", async () => {
       const channel = await createChannel(DataType.STRING);
       const s = await setup({ channel });
-      await expectShown(s, { text: "--" });
+      await expectShown(s, { text: "--", unknown: true });
       expect(s.textColor()).toEqual(THEME.colors.gray.l9);
       s.textSources.get(channel)?.setValue("armed");
       await expectShown(s, { text: "armed" });
@@ -420,7 +420,7 @@ describe("Readout", () => {
     it("should draw the dashes in the quiet color of its fill", async () => {
       const channel = await createChannel(DataType.STRING);
       const s = await setup({ channel, fillColor: { type: "fixed", value: DARK } });
-      await expectShown(s, { text: "--" });
+      await expectShown(s, { text: "--", unknown: true });
       expect(s.textColor()).toEqual(theme.mutedTextOn(THEME, DARK));
     });
 

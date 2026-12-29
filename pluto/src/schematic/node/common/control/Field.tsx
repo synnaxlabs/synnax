@@ -38,7 +38,7 @@ export interface Readback {
 
 export interface UseFieldReturn extends Pick<
   FieldProps,
-  "channels" | "deleted" | "stale"
+  "channels" | "deleted" | "stale" | "missing"
 > {
   /** guard returns a send function that takes no command while another has control. */
   guard: ReturnType<typeof usePart>["guard"];
@@ -67,7 +67,14 @@ export const useField = (
     offNominal,
     lost: lost || Lens.isLost({ channel: stateChannel, stale, received, deleted }),
   });
-  return { channels, deleted, stale, guard, disabled: disabled || deleted };
+  return {
+    channels,
+    deleted,
+    stale,
+    missing: !received && !deleted,
+    guard,
+    disabled: disabled || deleted,
+  };
 };
 
 export interface FieldProps
@@ -79,6 +86,8 @@ export interface FieldProps
     Pick<Shell.ShellProps, "children">,
     Required<Pick<Shell.ShellProps, "deleted">>,
     Pick<Readback, "stale"> {
+  /** Whether the state channel has sent nothing yet. */
+  missing: boolean;
   /** channels are the channels that the symbol sends commands to. */
   channels: channel.Key[];
 }
@@ -87,7 +96,12 @@ export interface FieldProps
  * Field is the shell of a symbol that sends commands and reads back a value, with its
  * control state. A drag changes the inline size of the symbol.
  */
-export const Field = ({ channels, stale, ...rest }: FieldProps): ReactElement => {
+export const Field = ({
+  channels,
+  stale,
+  missing,
+  ...rest
+}: FieldProps): ReactElement => {
   const {
     nodeKey,
     onConfigChange,
@@ -102,6 +116,7 @@ export const Field = ({ channels, stale, ...rest }: FieldProps): ReactElement =>
       {...rest}
       grid={{ allowRotate: false, ...resize }}
       stale={stale ? [stateChannel] : []}
+      missing={missing ? [stateChannel] : []}
       leading={
         <State
           nodeKey={nodeKey}

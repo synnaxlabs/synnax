@@ -12,7 +12,6 @@ import { type ReactElement, type ReactNode, useRef } from "react";
 
 import { Keepout } from "@/schematic/keepout";
 import { Grid } from "@/schematic/node/common/grid";
-import type { Indicator } from "@/schematic/node/common/indicator";
 import { Shell } from "@/schematic/node/common/shell";
 import { Primitive } from "@/schematic/node/general/readout/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
@@ -34,7 +33,6 @@ export interface FrameProps
       "nodeKey" | "name" | "onNameChange" | "onConfigChange" | "selected" | "config"
     >,
     Pick<Shell.ShellProps, "deleted">,
-    Partial<Indicator.BadgesProps>,
     Pick<
       Primitive.BoxProps,
       | "width"
@@ -46,6 +44,12 @@ export interface FrameProps
       | "strip"
       | "contentRef"
     > {
+  /** Whether the channel stopped sending. */
+  stale: boolean;
+  /** Whether the channel has sent nothing yet. */
+  missing: boolean;
+  /** Whether the value of the channel names no entry. */
+  unmatched?: boolean;
   children?: ReactNode;
 }
 
@@ -60,8 +64,9 @@ export const Frame = ({
   strip,
   contentRef,
   children,
-  stale = false,
-  unknown = false,
+  stale,
+  missing,
+  unmatched = false,
   ...rest
 }: FrameProps): ReactElement => {
   const {
@@ -85,7 +90,8 @@ export const Frame = ({
       grid={{ allowRotate: false, ...resize }}
       stale={stale ? [channel] : []}
       // A deleted channel has its own badge.
-      unknown={unknown && !deleted ? [channel] : []}
+      missing={missing && !deleted ? [channel] : []}
+      unmatched={unmatched && !deleted ? [channel] : []}
     >
       <Primitive.Readout
         level={level}

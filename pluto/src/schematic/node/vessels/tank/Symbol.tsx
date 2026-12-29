@@ -107,6 +107,7 @@ const Body = (props: BodyProps): ReactElement => {
         },
       }}
       stale={staleIndicated ? [config.channel] : []}
+      missing={received || deleted ? [] : [config.channel]}
       deleted={deleted}
     >
       <Drawing

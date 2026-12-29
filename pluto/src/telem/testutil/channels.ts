@@ -14,6 +14,12 @@ import { control } from "@/telem/control/aether";
 const CHANNEL_VALUE_TYPE = telem.streamChannelValue({ channel: 0 }).type;
 const CHANNEL_TEXT_TYPE = telem.streamChannelStringValue({ channel: 0 }).type;
 
+// A reader of a channel hears of the sample that the channel already has soon after it
+// subscribes.
+const arrive = <V>(source: telemTest.TestSource<V>, value: V | undefined): void => {
+  if (value != null) queueMicrotask(() => source.setValue(source.value().data));
+};
+
 /**
  * @returns a telem factory that stands in for the Core and the controller. It
  * replaces the remote factory. Each channel reads its value in values, or no data, from
@@ -41,11 +47,13 @@ export const createChannels = (
         const source =
           textSources.get(channel) ?? telemTest.source(texts[channel] ?? "");
         textSources.set(channel, source);
+        arrive(source, texts[channel]);
         return source;
       }
       if (spec.type !== CHANNEL_VALUE_TYPE) return null;
       const source = sources.get(channel) ?? telemTest.source(values[channel] ?? NaN);
       sources.set(channel, source);
+      arrive(source, values[channel]);
       return source;
     },
   };

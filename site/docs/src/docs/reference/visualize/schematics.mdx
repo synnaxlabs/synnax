@@ -215,6 +215,23 @@ schematic. Click it again to show them.
 
 <Divider.Divider x />
 
+## Find out why data is missing
+
+When a symbol has no good data, an indicator shows beside its name: a clock when the
+data stopped, or a question mark when none has arrived yet.
+
+1. Move the pointer over the symbol. The tooltip starts with the reason, such as a task
+   that lost its device, and what to do.
+2. For every problem on the schematic, move the pointer over <Icon.Warning /> under the
+   controls. The number is how many causes there are. The list names each cause and the
+   number of symbols it affects.
+3. Point at a cause to fade the symbols it does not affect. Click it to open the task,
+   the calculated channel, or the Arc automation to fix.
+
+Click <Icon.Warning /> to keep the list open. The button hides while editing is on.
+
+<Divider.Divider x />
+
 ## Connect a valve to hardware
 
 1. Add a valve, a pump, or a switch.
@@ -756,7 +773,8 @@ No new sample arrived within the **Timeout** on the [Telemetry tab](#telemetry-t
 </Problem.Cause>
 <Problem.Fix>
 
-Check that a task or a script writes to the channel.
+Move the pointer over the symbol to [see the reason](#find-out-why-data-is-missing). If
+the tooltip names no cause, check that a task or a script writes to the channel.
 
 </Problem.Fix>
 </Problem.Body>
