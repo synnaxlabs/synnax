@@ -7,7 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { core, link, secret, type Synnax, type task, user } from "@synnaxlabs/client";
+import {
+  core,
+  link,
+  secret,
+  status,
+  type Synnax,
+  type task,
+  user,
+} from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -22,9 +30,11 @@ import {
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { CoreLink } from "@/feature/core-link";
+import { Task } from "@/feature/task";
 import { createIdleLink, deleteMade } from "@/platform/core-link/testutil";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
+import { Tree } from "@/platform/tree";
 import {
   awaitTextEditing,
   CaptureStatuses,
@@ -66,20 +76,24 @@ const renderCores = async ({
   as = client,
   coreName = "Stand 1",
 }: RenderOptions = {}) => {
-  const status = await as.connect();
-  assert(status.variant !== "error");
-  const connectionStatus = { ...status, details: { ...status.details, coreName } };
+  const connected = await as.connect();
+  assert(connected.variant !== "error");
+  const connectionStatus = {
+    ...connected,
+    details: { ...connected.details, coreName },
+  };
   const { wrapper } = await createConsoleWrapper({ client: as, connectionStatus });
   let statuses: Status.NotificationSpec[] = [];
+  // The delete dialog lists the tasks that use a link as tree items.
   render(
-    <>
+    <Tree.Provider items={Task.TREE_ITEMS}>
       <CoreLink.Cores />
       <Modals.Stack />
       <CaptureStatuses onStatuses={(s) => (statuses = s)} />
-    </>,
+    </Tree.Provider>,
     { wrapper },
   );
-  return { statuses: () => statuses, version: status.details.nodeVersion };
+  return { statuses: () => statuses, version: connected.details.nodeVersion };
 };
 
 const findLine = async (name: string): Promise<HTMLElement> =>
@@ -271,8 +285,10 @@ describe("CoreLink.Cores", () => {
       return { ...rendered, dialog };
     };
 
-    const createCopy = async (l: link.Link): Promise<task.Key> => {
-      const { key } = await client.tasks.create(
+    const createCopy = async (
+      l: link.Link,
+    ): Promise<Pick<task.Task, "key" | "name">> => {
+      const { key, name } = await client.tasks.create(
         {
           name: uniqueName("Copy"),
           type: CoreLink.Task.COPY_TYPE,
@@ -281,7 +297,7 @@ describe("CoreLink.Cores", () => {
         CoreLink.Task.COPY_SCHEMAS,
       );
       tasks.push(key);
-      return key;
+      return { key, name };
     };
 
     it("should delete a link with its user and its secret", async () => {
@@ -358,15 +374,18 @@ describe("CoreLink.Cores", () => {
       const copy = await createCopy(l);
       const { dialog } = await openDelete(l.name);
       within(dialog).getByText("This task uses the link:");
-      expect(findButton("Delete")).toHaveProperty("disabled", true);
+      await within(dialog).findByText(copy.name);
+      expect(findButton("Delete").getAttribute("aria-disabled")).toBe("true");
       fireEvent.click(
         within(dialog).getByRole("checkbox", { name: "Also delete the task" }),
       );
       await waitFor(() =>
-        expect(findButton("Delete")).toHaveProperty("disabled", false),
+        expect(findButton("Delete").getAttribute("aria-disabled")).toBeNull(),
       );
       fireEvent.click(findButton("Delete"));
-      await waitFor(async () => expect(await stored(client.tasks, [copy])).toEqual([]));
+      await waitFor(async () =>
+        expect(await stored(client.tasks, [copy.key])).toEqual([]),
+      );
       expect((await retrieveLeft(l)).link).toBe(false);
     });
 
@@ -390,6 +409,7 @@ describe("CoreLink.Cores", () => {
       const everything = [
         link.TYPE_RESOURCE_ID,
         secret.TYPE_RESOURCE_ID,
+        status.TYPE_RESOURCE_ID,
         user.TYPE_RESOURCE_ID,
       ];
       const as = await createTestClientWithGrants(client, {
