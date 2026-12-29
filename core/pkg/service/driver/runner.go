@@ -518,7 +518,7 @@ func (r *Runner) ReportState(
 	description string,
 	data msgpack.EncodedJSON,
 ) {
-	if err := r.status.SendState(
+	if err := r.status.sendState(
 		ctx, variant, message, description, data,
 	); err != nil {
 		r.cfg.L.Error("failed to write task status", zap.Error(err))

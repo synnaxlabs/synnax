@@ -238,12 +238,12 @@ func (h *StatusHandler) SendRunning(
 	return nil
 }
 
-// SendState writes an unsolicited status of an instance that runs, over any warning or
+// sendState writes an unsolicited status of an instance that runs, over any warning or
 // error before it, so a run can leave an error that it recovered from. It writes
 // nothing when the instance does not run, or when the active status has the same
 // variant, text, and data, so a retry loop can call it on every attempt. A failed write
 // leaves the status as it was.
-func (h *StatusHandler) SendState(
+func (h *StatusHandler) sendState(
 	ctx context.Context,
 	variant status.Variant,
 	message string,

@@ -28,9 +28,9 @@ var _ = Describe("Folder", func() {
 		dir := GinkgoT().TempDir()
 		open := func() *storage.Layer {
 			GinkgoHelper()
-			return MustSucceed(
-				storage.OpenLayer(ctx, storage.LayerConfig{Dirname: dir}),
-			)
+			return MustSucceed(storage.OpenLayer(
+				ctx, storage.LayerConfig{Dirname: dir, Version: "0.63.0"},
+			))
 		}
 		l := open()
 		folder := MustSucceed(l.Folder("linked-backups"))

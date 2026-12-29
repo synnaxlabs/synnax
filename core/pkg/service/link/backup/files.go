@@ -202,8 +202,8 @@ func (s *Service) checkRoom(key link.Key) error {
 
 // store keeps the archive that r reads as a backup of l from the time at. It returns
 // storage.ErrInvalidBackup for an archive that is not whole, an error marked with
-// errHere when this Core cannot write it, and any error of r. After an error, it keeps
-// nothing of the archive.
+// errHere when this Core cannot write it, and any error of r. It keeps no part of an
+// archive that is not whole.
 func (s *Service) store(
 	l link.Link,
 	at telem.TimeStamp,
@@ -302,6 +302,11 @@ type archiveWriter struct {
 func (w *archiveWriter) Write(p []byte) (int, error) {
 	if w.size >= w.checked {
 		if err := w.checkRoom(roomInterval); err != nil {
+			if w.size > 0 {
+				err = errors.Wrapf(
+					err, "after %d MB of the backup", w.size/telem.Megabyte,
+				)
+			}
 			return 0, markHere(err)
 		}
 		w.checked = w.size + roomInterval

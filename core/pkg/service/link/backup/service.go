@@ -27,8 +27,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// TaskType is the type of a task that keeps the backups of a linked Core.
-const TaskType = "link_backup"
+// taskType is the type of a task that keeps the backups of a linked Core.
+const taskType = "link_backup"
 
 // ServiceConfig is the configuration for opening a Service.
 type ServiceConfig struct {
@@ -40,6 +40,9 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Storage *storage.Layer
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -87,7 +90,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ctx, config.ServiceConfig[TaskConfig, *TaskConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
-			Type:            TaskType,
+			Type:            taskType,
 			Ladder:          versions.TaskConfigLadder,
 			References:      taskConfigReferences(),
 			SetEntryKey:     (*TaskConfig).SetKey,

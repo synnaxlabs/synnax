@@ -52,6 +52,9 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to xtime.Real.
 	Clock xtime.Clock
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -109,7 +112,7 @@ func (f *factory) ConfigureTask(
 	t task.Task,
 	cmdKey string,
 ) (driver.Task, error) {
-	if t.Type != TaskType {
+	if t.Type != taskType {
 		return nil, driver.ErrTaskNotHandled
 	}
 	var cfg TaskConfig

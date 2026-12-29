@@ -73,7 +73,7 @@ export class Client {
 
   /**
    * Deletes backups, and ignores those that do not exist. When the newest backup of a
-   * link goes, its task makes a new one at once.
+   * link goes, its task makes a new one at its next look.
    * @throws {AccessDeniedError} if the caller lacks permission to delete backups.
    */
   async delete(backups: Key | Key[]): Promise<void> {

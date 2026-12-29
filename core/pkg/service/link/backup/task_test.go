@@ -10,6 +10,7 @@
 package backup_test
 
 import (
+	"archive/tar"
 	"context"
 	"fmt"
 	"net/http"
@@ -64,7 +65,7 @@ var _ = Describe("Task", func() {
 		if stored.Key == uuid.Nil() {
 			stored = task.Task{
 				Name:   "Backups of Core A",
-				Type:   backup.TaskType,
+				Type:   "link_backup",
 				Config: MustSucceed(msgpack.NewEncodedJSON(cfg)),
 			}
 			Expect(b.db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -244,20 +245,19 @@ var _ = Describe("Task", func() {
 	})
 
 	Describe("A backup that fails", func() {
-		It("Should try again each minute while the link is down",
-			func(ctx SpecContext) {
+		DescribeTable("Should try again each minute while it cannot log in",
+			func(ctx SpecContext, fail func(), connected bool, reason string) {
 				stop := begin(ctx, true)
 				settle()
 				stop()
-				a.cut()
+				fail()
 				last := list()[0].Time
 				clock.Advance(interval)
-				begin(ctx, false)
+				begin(ctx, connected)
 				for range 3 {
 					settle()
 					Expect(statusOf(ctx)).To(haveStatus(
-						status.VariantWarning, "Not backed up",
-						"The link to Core A is down.", &last,
+						status.VariantWarning, "Not backed up", reason, &last,
 					))
 					Expect(clock.Deadlines()).To(HaveExactElements(
 						clock.Now().Add(time.Minute),
@@ -266,6 +266,11 @@ var _ = Describe("Task", func() {
 				}
 				Expect(times()).To(HaveExactElements(start))
 			},
+			Entry("because the link is down", func() { a.cut() }, false,
+				"the link is down"),
+			Entry("because the other Core refuses its key over a link that is up",
+				func() { a.refused.Store(true) }, true,
+				"This Core cannot reach Core A: Core A refused the key of this Core"),
 		)
 
 		DescribeTable("Should keep nothing, wait longer each time, and recover",
@@ -359,6 +364,40 @@ var _ = Describe("Task", func() {
 				"This Core has no room: a backup needs", &list()[0].Time,
 			))
 		})
+
+		It("Should say how much of a backup it had when the room ended",
+			func(ctx SpecContext) {
+				a.set(func(w http.ResponseWriter, _ *http.Request) {
+					defer GinkgoRecover()
+					const size = 100
+					archive := tar.NewWriter(w)
+					Expect(archive.WriteHeader(&tar.Header{
+						Name: "kv/000001.sst", Mode: 0o600,
+						Size: int64(size * telem.Megabyte),
+					})).To(Succeed())
+					for i := range size {
+						if i == size/2 {
+							// By now, the first check of the room is over.
+							b.disk.free.Store(uint64(2 * reserve))
+						}
+						if _, err := archive.Write(
+							make([]byte, telem.Megabyte),
+						); err != nil {
+							return
+						}
+					}
+				})
+				begin(ctx, true)
+				Eventually(clock.Pending).WithTimeout(time.Minute).Should(Equal(1))
+				Expect(statusOf(ctx)).To(haveStatus(
+					status.VariantError, "Failed to back up Core A",
+					"This Core has no room: after 64 MB of the backup: a backup needs "+
+						"2064 MB of free space, and the disk of the Core has 2000 MB.",
+					nil,
+				))
+				Expect(b.files(key)).To(BeEmpty())
+			},
+		)
 
 		It("Should recover when it cannot read the backups that it holds",
 			func(ctx SpecContext) {

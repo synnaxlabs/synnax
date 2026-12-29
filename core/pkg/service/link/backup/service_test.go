@@ -117,7 +117,7 @@ var _ = Describe("Service", func() {
 			return b.db.WithTx(ctx, func(tx gorp.Tx) error {
 				return b.Task.NewWriter(tx).Create(ctx, &task.Task{
 					Name:   uuid.New().String(),
-					Type:   backup.TaskType,
+					Type:   "link_backup",
 					Config: MustSucceed(msgpack.NewEncodedJSON(cfg)),
 				})
 			})

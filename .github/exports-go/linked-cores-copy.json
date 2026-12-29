@@ -2,12 +2,6 @@
   {
     "module": "core",
     "package": "github.com/synnaxlabs/synnax/pkg/service/link",
-    "name": "ErrDown",
-    "caller": "linked-cores-copy"
-  },
-  {
-    "module": "core",
-    "package": "github.com/synnaxlabs/synnax/pkg/service/link",
     "name": "ErrRelease",
     "caller": "linked-cores-copy"
   },

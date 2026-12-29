@@ -172,7 +172,7 @@ var _ = Describe("Link backup", func() {
 		coreB.write(ctx, func(tx gorp.Tx) error {
 			return coreB.Task.NewWriter(tx).Create(ctx, &task.Task{
 				Name: "Backups of Core A",
-				Type: backup.TaskType,
+				Type: "link_backup",
 				Config: MustSucceed(msgpack.NewEncodedJSON(backup.TaskConfig{
 					StartConfig: task.StartConfig{AutoStart: true},
 					Link:        key,

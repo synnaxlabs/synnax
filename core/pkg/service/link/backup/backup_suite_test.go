@@ -154,6 +154,8 @@ type coreA struct {
 	// up ends when cut ends every connection to this Core for good.
 	up  context.Context
 	cut context.CancelFunc
+	// refused makes a refuse each login.
+	refused atomic.Bool
 	// answer answers a request for a backup.
 	answer atomic.Pointer[http.HandlerFunc]
 	// open counts the sessions with no scope that nobody closed.
@@ -204,6 +206,10 @@ func (*coreA) check(w http.ResponseWriter, _ *http.Request) {
 func (a *coreA) logIn(w http.ResponseWriter, r *http.Request) {
 	GinkgoHelper()
 	defer GinkgoRecover()
+	if a.refused.Load() {
+		refuse(w, auth.ErrInvalidCredentials)
+		return
+	}
 	var req struct {
 		Scope *auth.Scope `json:"scope"`
 	}

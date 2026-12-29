@@ -148,8 +148,9 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 				)
 				Expect(cfg.Validate()).To(MatchError(ContainSubstring(
 					field + `: unknown integration "nope", must be one of arc, can, ` +
-						`ethercat, file, http, kafka, labjack, logix, modbus, mqtt, ni, ` +
-						`opc, pagerduty, rtsp, serial, sift, tcp, udp, websocket`,
+						`ethercat, file, http, kafka, labjack, link, logix, modbus, ` +
+						`mqtt, ni, opc, pagerduty, rtsp, serial, sift, tcp, udp, ` +
+						`websocket`,
 				)))
 			},
 			Entry("enabled", start.FlagEnableIntegrations, "enable_integrations"),

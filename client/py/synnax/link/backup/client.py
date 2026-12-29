@@ -65,7 +65,7 @@ class Client:
 
     def delete(self, backups: Key | Sequence[Key]) -> None:
         """Deletes backups, and ignores those that do not exist. When the newest backup
-        of a link goes, its task makes a new one at once.
+        of a link goes, its task makes a new one at its next look.
 
         :param backups: The backup to delete, or a list of them, such as the one that
             retrieve returns.

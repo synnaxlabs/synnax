@@ -53,8 +53,7 @@ func newBackupTask(
 	cfg TaskConfig,
 ) (*backupTask, error) {
 	bt := &backupTask{factoryCfg: factoryCfg, cfg: cfg}
-	var err error
-	bt.Runner, err = driver.NewRunner(driver.RunnerConfig{
+	runner, err := driver.NewRunner(driver.RunnerConfig{
 		DB:              factoryCfg.DB,
 		Status:          factoryCfg.Status,
 		Channel:         factoryCfg.Channel,
@@ -62,7 +61,11 @@ func newBackupTask(
 		Task:            t,
 		Open:            bt.open,
 	})
-	return bt, err
+	if err != nil {
+		return nil, err
+	}
+	bt.Runner = runner
+	return bt, nil
 }
 
 func (t *backupTask) open(context.Context) (func(context.Context) error, error) {
@@ -99,7 +102,7 @@ type backupRun struct {
 func (r *backupRun) run(ctx context.Context) error {
 	r.since = telem.NewTimeStamp(r.factoryCfg.Clock.Now())
 	for {
-		// A link that comes back gets its backup at once, not after an hour.
+		// A link that comes back gets its backup within a minute, not after an hour.
 		if err := r.look(ctx); err == nil || errors.Is(err, link.ErrDown) {
 			r.waits.Reset()
 		}
@@ -233,8 +236,9 @@ func describe(name string, err error) (_ status.Variant, message, description st
 	}
 	switch {
 	case errors.Is(err, link.ErrDown):
-		return status.VariantWarning, "Not backed up", "The link to " + name +
-			" is down. Its own status says why. This Core tries again each minute."
+		return status.VariantWarning, "Not backed up", "This Core cannot reach " +
+			name + ": " + err.Error() + ". The status of the link may say why. " +
+			"This Core tries again each minute."
 	case errors.Is(err, freighter.ErrInterrupted):
 		return status.VariantWarning, "Not backed up", "The download from " + name +
 			" was cut short. This Core tries again soon."
