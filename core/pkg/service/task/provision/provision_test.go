@@ -460,10 +460,11 @@ var _ = Describe("Service", func() {
 				Expect(keyAt(t, "b", "channel")).To(Equal(key))
 			})
 
-			It("Should refuse two enabled entries, with both paths", func(
+			It("Should refuse two enabled entries, with both paths and names", func(
 				ctx SpecContext,
 			) {
-				key := createChannel(ctx, channel.Channel{}).Key()
+				ch := createChannel(ctx, channel.Channel{})
+				key := ch.Key()
 				t := readTask(
 					dev,
 					analog("a", "AIN0", entry{"channel": key}),
@@ -473,6 +474,10 @@ var _ = Describe("Service", func() {
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring("config.channels.0.channel")),
 					MatchError(ContainSubstring("config.channels.1.channel")),
+					MatchError(ContainSubstring(
+						"AIN0 and AIN2 both use channel "+ch.Name+
+							". Select another channel for one of them, or disable one of them",
+					)),
 				))
 			})
 

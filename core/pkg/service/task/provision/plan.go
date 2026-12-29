@@ -80,11 +80,11 @@ func (s *Service) plan(
 	if err != nil {
 		return nil, err
 	}
-	if err = checkShared(slots); err != nil {
-		return nil, err
-	}
 	stored, err := s.channels(ctx, snap, slots)
 	if err != nil {
+		return nil, err
+	}
+	if err = checkShared(slots, stored); err != nil {
 		return nil, err
 	}
 	p := planner{svc: s, task: t, stored: stored, promised: make(set.Set[string])}
@@ -130,11 +130,15 @@ func (s *Service) channels(
 }
 
 // checkShared returns a path error on both slots when two enabled slots that are
-// Exclusive hold one channel.
-func checkShared(slots []config.Slot) error {
+// Exclusive hold one channel of stored.
+func checkShared(
+	slots []config.Slot,
+	stored map[channel.Key]channel.Channel,
+) error {
 	first := make(map[channel.Key]config.Slot, len(slots))
 	for _, s := range slots {
-		if s.Channel == 0 || s.Disabled || !s.Exclusive {
+		ch, ok := stored[s.Channel]
+		if !ok || s.Disabled || !s.Exclusive {
 			continue
 		}
 		other, ok := first[s.Channel]
@@ -142,8 +146,13 @@ func checkShared(slots []config.Slot) error {
 			first[s.Channel] = s
 			continue
 		}
-		err := errors.Wrap(
-			validate.ErrValidation, "two enabled entries use this channel",
+		err := errors.Wrapf(
+			validate.ErrValidation,
+			"%s and %s both use channel %s. Select another channel for one of them, or "+
+				"disable one of them",
+			other.Entry,
+			s.Entry,
+			ch.Name,
 		)
 		return errors.Combine(slotError(err, other), slotError(err, s))
 	}

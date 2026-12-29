@@ -323,12 +323,14 @@ var _ = Describe("Service", func() {
 			Expect(found).To(Equal([]config.Slot{
 				{
 					Name:      "stand_AIN0",
+					Entry:     "AIN0",
 					DataType:  telem.Float32T,
 					Path:      []string{"channels", "a", "channel"},
 					Position:  []string{"channels", "0", "channel"},
 					Exclusive: true,
 				},
 				{
+					Entry:     "the raw reading of AIN0",
 					Path:      []string{"channels", "a", "raw", "channel"},
 					Position:  []string{"channels", "0", "raw", "channel"},
 					Exclusive: true,
@@ -336,6 +338,7 @@ var _ = Describe("Service", func() {
 				},
 				{
 					Name:      "valve",
+					Entry:     "DIO4",
 					DataType:  telem.Uint8T,
 					Accepts:   []telem.DataType{telem.Uint8T},
 					Path:      []string{"channels", "b", "channel"},
@@ -366,6 +369,7 @@ var _ = Describe("Service", func() {
 				To(Equal([]string{"stand_DIO4_cmd", "stand_DIO4_state", "heat", "heat_now"}))
 			Expect(found[0].Path).To(Equal([]string{"channels", "a", "cmd_channel"}))
 			Expect(found[1].Path).To(Equal([]string{"channels", "a", "state_channel"}))
+			Expect(found[1].Entry).To(Equal("DIO4"))
 			Expect(found[0].Exclusive).To(BeFalse())
 			Expect(found[1].Exclusive).To(BeTrue())
 			Expect(found[0].DataType).To(Equal(telem.Uint8T))

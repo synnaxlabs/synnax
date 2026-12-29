@@ -41,6 +41,8 @@ type Slot struct {
 	Virtual bool
 	// Disabled is whether the task skips the slot.
 	Disabled bool
+	// Entry is what an error calls the entry that has the slot, such as its port.
+	Entry string
 	// Exclusive is whether the Driver refuses a task in which another enabled slot
 	// that is Exclusive holds the same channel. The deploy then refuses it too.
 	Exclusive bool

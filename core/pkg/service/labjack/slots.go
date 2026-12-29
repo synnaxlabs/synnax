@@ -102,6 +102,7 @@ func (s *Service) readSlots(
 			Path:      []string{"channels", base.Key, "channel"},
 			Position:  []string{"channels", strconv.Itoa(i), "channel"},
 			Channel:   base.Channel,
+			Entry:     base.Port,
 			Name:      cmp.Or(base.Name, identifier+"_"+base.Port),
 			Disabled:  base.Disabled,
 			Exclusive: true,
@@ -111,6 +112,7 @@ func (s *Service) readSlots(
 				Path:      []string{"channels", base.Key, "raw", "channel"},
 				Position:  []string{"channels", strconv.Itoa(i), "raw", "channel"},
 				Channel:   raw.Channel,
+				Entry:     "the raw reading of " + base.Port,
 				Disabled:  base.Disabled,
 				Exclusive: true,
 				RawOf:     true,
@@ -141,6 +143,7 @@ func (s *Service) writeSlots(
 			return typed(config.Slot{
 				Path:     []string{"channels", base.Key, field},
 				Position: []string{"channels", strconv.Itoa(i), field},
+				Entry:    base.Port,
 				Name:     cmp.Or(name, identifier+"_"+base.Port+suffix),
 				Disabled: base.Disabled,
 			}, digital)
