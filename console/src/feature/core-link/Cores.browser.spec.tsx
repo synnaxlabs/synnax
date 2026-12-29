@@ -195,6 +195,9 @@ describe("CoreLink.Cores", () => {
     await clickAndSettle("Edit connection");
     const host = await screen.findByRole("textbox", { name: /Host/ });
     fireEvent.change(host, { target: { value: "127.0.0.1" } });
+    fireEvent.change(screen.getByRole("textbox", { name: /Port/ }), {
+      target: { value: "1" },
+    });
     fireEvent.click(findButton("Connect"));
     await vi.waitUntil(
       async () => {
@@ -413,6 +416,19 @@ describe("CoreLink.Cores", () => {
           secret: false,
         }),
       );
+    });
+
+    it("should read what the delete touches once while it is open", async () => {
+      const { name } = await createAnswer();
+      const read = vi.spyOn(client.auth.passwords, "retrieve");
+      const { dialog } = await openDelete(name);
+      const box = within(dialog).getByRole("checkbox");
+      fireEvent.click(box);
+      await within(dialog).findByText(/can still log in/);
+      fireEvent.click(box);
+      await within(dialog).findByText(/can no longer log in/);
+      expect(read).toHaveBeenCalledTimes(1);
+      read.mockRestore();
     });
 
     it("should keep the user when the box is cleared", async () => {
