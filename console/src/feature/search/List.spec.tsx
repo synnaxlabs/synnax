@@ -17,7 +17,7 @@ import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactElement, type ReactNode, useState } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { LinePlot } from "@/feature/lineplot";
 import { Panel } from "@/feature/panel";
@@ -311,6 +311,45 @@ describe("Search.List", () => {
         expect(onSelect).toHaveBeenCalledOnce();
       });
       expect(onSelect.mock.calls[0][0].name).toEqual(second.name);
+    });
+
+    it("runs no action on an older result until the search answers", async () => {
+      const [first, second] = await renderActions(2);
+      const openMenu = vi.fn((e: MouseEvent) => e.stopPropagation());
+      document.addEventListener("contextmenu", openMenu, { capture: true });
+      onTestFinished(() =>
+        document.removeEventListener("contextmenu", openMenu, { capture: true }),
+      );
+      const pressAll = (): void => {
+        press("ControlLeft", "Enter");
+        press("AltLeft", "Enter");
+        press("ControlLeft", "KeyE");
+        press("ControlLeft", "KeyK");
+      };
+      const held = holdRequests(client, "/resource/search");
+      const bar = document.querySelector(".console-palette__action-bar");
+      const before = bar?.outerHTML;
+      fireEvent.change(searchInput(), { target: { value: second.name } });
+      pressAll();
+      await waitFor(() => expect(held.sent()).toBeGreaterThan(0));
+      await findListed(first.name);
+      pressAll();
+      [beside, plot, rename, openMenu, onSelect].forEach((action) =>
+        expect(action).not.toHaveBeenCalled(),
+      );
+      // The keys do not fall through to the workspace, and the bar stays as it was.
+      expect(renameTab).not.toHaveBeenCalled();
+      expect(save).not.toHaveBeenCalled();
+      expect(before).toBeDefined();
+      expect(document.querySelector(".console-palette__action-bar")?.outerHTML).toBe(
+        before,
+      );
+      held.release();
+      await screen.findByText(`pane ${second.name}`);
+      await waitFor(() => {
+        press("ControlLeft", "KeyE");
+        expect(rename).toHaveBeenCalled();
+      });
     });
 
     it("renames the result and not the focused tab on Mod+E", async () => {

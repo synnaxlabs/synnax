@@ -22,6 +22,7 @@ import { destructor, type record, strings } from "@synnaxlabs/x";
 import { Fragment, type MouseEvent, type ReactElement, useRef, useState } from "react";
 
 import { CSS } from "@/platform/css";
+import { Stale } from "@/platform/palette/stale";
 
 const [Term, useTermContext] = context.create<string>({
   defaultValue: "",
@@ -180,7 +181,11 @@ export const BaseList = <E extends record.Keyed<string>>({
             >
               <List.Items emptyContent={emptyContent}>{listItem}</List.Items>
             </List.Scroll>
-            {pane != null && <PaneFrame pane={pane} />}
+            {pane != null && (
+              <Stale value={stale}>
+                <PaneFrame pane={pane} />
+              </Stale>
+            )}
           </Flex.Box>
         </Select.Frame>
       </Shortcut.Area>
