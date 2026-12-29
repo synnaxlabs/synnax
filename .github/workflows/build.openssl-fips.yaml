@@ -13,6 +13,31 @@ name: Build - OpenSSL FIPS
 
 on:
   workflow_call:
+    inputs:
+      sign:
+        description: Sign the module with the Apple and Azure certificates
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      APPLE_CERTIFICATE:
+        required: false
+      APPLE_CERTIFICATE_PASSWORD:
+        required: false
+      APPLE_ID:
+        required: false
+      APPLE_ID_PASSWORD:
+        required: false
+      APPLE_TEAM_ID:
+        required: false
+      AZURE_CLIENT_ID:
+        required: false
+      AZURE_CLIENT_SECRET:
+        required: false
+      AZURE_TENANT_ID:
+        required: false
+      KEYCHAIN_PASSWORD:
+        required: false
 
 permissions:
   contents: read
@@ -35,8 +60,8 @@ jobs:
             os-name: windows
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
-    # nmake runs one job at a time.
-    timeout-minutes: 60
+    # nmake runs one job at a time, and Apple can take 40 minutes.
+    timeout-minutes: 100
     defaults:
       run:
         shell: bash
@@ -73,6 +98,42 @@ jobs:
         if: matrix.os-name == 'linux'
         run: python3 .github/scripts/check_glibc_floor.py fips/fips.so
 
+      - name: Import Apple Developer Certificate
+        if: inputs.sign && matrix.os-name == 'macos'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          KEYCHAIN_NAME: build-${{ runner.name }}.keychain
+        run: .github/scripts/import_apple_certificate.sh
+
+      - name: Sign and notarize (macOS)
+        if: inputs.sign && matrix.os-name == 'macos'
+        env:
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: .github/scripts/sign_macos_binary.sh fips/fips.dylib
+
+      - name: Set up trusted-signing-cli
+        id: signer
+        if: inputs.sign && matrix.os-name == 'windows'
+        uses: ./.github/actions/setup-trusted-signing-cli
+
+      - name: Sign (Windows)
+        if: inputs.sign && matrix.os-name == 'windows'
+        shell: powershell
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          SIGNER: ${{ steps.signer.outputs.path }}
+        run: >-
+          & $env:SIGNER -e https://wcus.codesigning.azure.net -a CodeSigningAccountName
+          -c CodeSigningCertificateProfile -d "OpenSSL FIPS Provider" fips/fips.dll
+
+      # A signature changes the file, and the setup records the checksum of the result.
       - name: Check that the tool accepts the module
         env:
           OS_NAME: ${{ matrix.os-name }}

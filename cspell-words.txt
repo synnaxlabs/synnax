@@ -148,6 +148,7 @@ caplog
 capsys
 caretless
 casn
+CBOM
 ccontext
 cdab
 cdaq
@@ -171,6 +172,7 @@ checkpointer
 ches
 choco
 cigps
+CISA
 ckpt
 clks
 closability
@@ -265,6 +267,8 @@ dewesoft
 dframes
 diffable
 differencer
+diskpart
+diskutil
 disps
 distchannel
 distframer
@@ -333,6 +337,8 @@ fhttp
 fhttptestutil
 fieldtest
 findstr
+fipsinstall
+fipsmodule
 flatnonzero
 flippable
 flowmeters
@@ -428,6 +434,7 @@ handleid
 handlepos
 hascomponent
 hasdc
+hashers
 headerimage
 headerless
 healthpb
@@ -566,6 +573,7 @@ marshalers
 massflow
 masterpb
 mbar
+Mbed
 mbedtls
 mbxprot
 megasecond
@@ -586,6 +594,7 @@ mldsa
 mlkem
 mmcss
 mmin
+mntonname
 mochi
 modbus
 modbusserver
@@ -633,6 +642,7 @@ nlohmann
 nmake
 nmea
 noautostart
+nobrowse
 nodesselection
 nodiscard
 nodrag
@@ -879,6 +889,7 @@ soem
 soheilhy
 sparkline
 sparklines
+sparseimage
 spatialv
 spctl
 splitn
@@ -1101,17 +1112,21 @@ uuidt
 valtype
 valuerank
 vcan
+vdisk
 versionless
 versiontest
+vhdx
 videoversions
 viewversions
 vmihailenco
 vmsgpack
+volname
 vsym
 vxcan
 wago
 warningf
 wazero
+wdac
 webglcontextlost
 webglcontextrestored
 websocketserver

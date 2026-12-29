@@ -85,6 +85,9 @@ const (
 	DataLockedCauseType CauseType = "data_locked"
 	// DataRefusedCauseType is data that this version of the Core does not open.
 	DataRefusedCauseType CauseType = "data_refused"
+	// DataMissingCauseType is a data folder on a disk that is not connected, or in a
+	// folder that does not exist.
+	DataMissingCauseType CauseType = "data_missing"
 	// ConfigInvalidCauseType is a flag or a config value that a person must fix.
 	ConfigInvalidCauseType CauseType = "config_invalid"
 	// CertificateInvalidCauseType is a certificate or a key that the Core cannot use.
@@ -132,6 +135,14 @@ type DataRefusedCause struct {
 }
 
 func (DataRefusedCause) isCauseVariant() {}
+
+// DataMissingCause is a data folder on a disk that is not connected, or in a folder
+// that does not exist.
+type DataMissingCause struct {
+	BaseCause
+}
+
+func (DataMissingCause) isCauseVariant() {}
 
 // ConfigInvalidCause is a flag or a config value that a person must fix.
 type ConfigInvalidCause struct {
@@ -191,6 +202,11 @@ func (u Cause) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type CauseType `json:"type"`
 			DataRefusedCause
 		}{Type: DataRefusedCauseType, DataRefusedCause: v})
+	case DataMissingCause:
+		return json.MarshalEncode(enc, struct {
+			Type CauseType `json:"type"`
+			DataMissingCause
+		}{Type: DataMissingCauseType, DataMissingCause: v})
 	case ConfigInvalidCause:
 		return json.MarshalEncode(enc, struct {
 			Type CauseType `json:"type"`
@@ -272,6 +288,15 @@ func (u *Cause) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.DataRefusedCause
+	case DataMissingCauseType:
+		var v struct {
+			Type CauseType `json:"type"`
+			DataMissingCause
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.DataMissingCause
 	case ConfigInvalidCauseType:
 		var v struct {
 			Type CauseType `json:"type"`
@@ -329,6 +354,8 @@ func (u Cause) Type() CauseType {
 		return DataLockedCauseType
 	case DataRefusedCause:
 		return DataRefusedCauseType
+	case DataMissingCause:
+		return DataMissingCauseType
 	case ConfigInvalidCause:
 		return ConfigInvalidCauseType
 	case CertificateInvalidCause:
@@ -360,6 +387,8 @@ func (u Cause) Base() BaseCause {
 		return variant.BaseCause
 	case DataRefusedCause:
 		return variant.BaseCause
+	case DataMissingCause:
+		return variant.BaseCause
 	case ConfigInvalidCause:
 		return variant.BaseCause
 	case CertificateInvalidCause:
@@ -385,6 +414,9 @@ func (u *Cause) SetBase(base BaseCause) {
 		variant.BaseCause = base
 		u.Variant = variant
 	case DataRefusedCause:
+		variant.BaseCause = base
+		u.Variant = variant
+	case DataMissingCause:
 		variant.BaseCause = base
 		u.Variant = variant
 	case ConfigInvalidCause:
@@ -835,6 +867,59 @@ func (u Update) Validate() error {
 	v := validate.New()
 	v.Ternaryf("phase", !u.Phase.IsValid(), "invalid phase: %v", u.Phase)
 	v.Ternaryf("step", !u.Step.IsValid(), "invalid step: %v", u.Step)
+	return v.Error()
+}
+
+// MovePhase is where a move of the data is. The Core works on while the move waits and
+// copies, and stops while the move switches to the new folder.
+type MovePhase string
+
+const (
+	MovePhaseWaiting   MovePhase = "waiting"
+	MovePhaseCopying   MovePhase = "copying"
+	MovePhaseSwitching MovePhase = "switching"
+	MovePhaseDone      MovePhase = "done"
+	MovePhaseFailed    MovePhase = "failed"
+)
+
+// IsValid reports whether m is one of the defined MovePhase
+// values.
+func (m MovePhase) IsValid() bool {
+	switch m {
+	case MovePhaseWaiting, MovePhaseCopying, MovePhaseSwitching, MovePhaseDone, MovePhaseFailed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Move is the last move of the data of an installed Core to another folder.
+type Move struct {
+	// From is the folder that held the data before the move.
+	From string `json:"from" msgpack:"from"`
+	// To is the new folder of the data.
+	To string `json:"to" msgpack:"to"`
+	// Phase is where the move is.
+	Phase MovePhase `json:"phase" msgpack:"phase"`
+	// Copied is how much the move has copied.
+	Copied telem.Size `json:"copied" msgpack:"copied"`
+	// Total is how much the move has to copy, which can change while it copies.
+	Total telem.Size `json:"total" msgpack:"total"`
+	// Process is the ID of the process that moves the data.
+	Process uint32 `json:"process" msgpack:"process"`
+	// Started is when that process started.
+	Started telem.TimeStamp `json:"started" msgpack:"started"`
+	// Updated is when that process last wrote this move.
+	Updated telem.TimeStamp `json:"updated" msgpack:"updated"`
+	// Error is why the move failed. The Core then uses the old folder.
+	Error *string `json:"error,omitzero" msgpack:"error,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (m Move) Validate() error {
+	v := validate.New()
+	v.Ternaryf("phase", !m.Phase.IsValid(), "invalid phase: %v", m.Phase)
 	return v.Error()
 }
 

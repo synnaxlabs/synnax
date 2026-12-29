@@ -64,6 +64,12 @@ Cause union on type extends BaseCause {
     data_refused {
         @doc value "is data that this version of the Core does not open."
     }
+    data_missing {
+        @doc value """
+            is a data folder on a disk that is not connected, or in a folder that does
+            not exist.
+        """
+    }
     config_invalid {
         @doc value "is a flag or a config value that a person must fix."
     }
@@ -431,6 +437,51 @@ Update struct {
     @doc value """
         is the last update or undo of an installed Core, or the update that waits.
     """
+}
+
+MovePhase enum {
+    waiting   = "waiting"
+    copying   = "copying"
+    switching = "switching"
+    done      = "done"
+    failed    = "failed"
+
+    @doc value """
+        is where a move of the data is. The Core works on while the move waits and
+        copies, and stops while the move switches to the new folder.
+    """
+}
+
+Move struct {
+    from    string          {
+        @doc value "is the folder that held the data before the move."
+    }
+    to      string          {
+        @doc value "is the new folder of the data."
+    }
+    phase   MovePhase       {
+        @doc value "is where the move is."
+    }
+    copied  telem.Size      {
+        @doc value "is how much the move has copied."
+    }
+    total   telem.Size      {
+        @doc value "is how much the move has to copy, which can change while it copies."
+    }
+    process uint32          {
+        @doc value "is the ID of the process that moves the data."
+    }
+    started telem.TimeStamp {
+        @doc value "is when that process started."
+    }
+    updated telem.TimeStamp {
+        @doc value "is when that process last wrote this move."
+    }
+    error   string?         {
+        @doc value "is why the move failed. The Core then uses the old folder."
+    }
+
+    @doc value "is the last move of the data of an installed Core to another folder."
 }
 
 LogLevel enum {

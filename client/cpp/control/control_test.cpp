@@ -70,4 +70,12 @@ TEST(ControlTests, testRetrieveAll) {
     ASSERT_TRUE(found);
     ASSERT_NIL(writer.close());
 }
+
+/// @brief it should return CANCELLED from a retrieve whose canceler already cancelled.
+TEST(ControlTests, testRetrieveCancelled) {
+    const auto client = new_test_client();
+    const auto canceler = std::make_shared<freighter::Canceler>();
+    canceler->cancel();
+    ASSERT_OCCURRED_AS_P(client.control.retrieve({1}, canceler), x::errors::CANCELLED);
+}
 }
