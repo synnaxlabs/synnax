@@ -127,7 +127,8 @@ schematic. Each channel adds a symbol that shows it:
 - A numeric, `string`, `json`, or `bytes` channel -> a **Readout**.
 - A `<name>_cmd` and a `<name>_state` channel of the same data type, dragged together ->
   one **Valve** for `uint8`, or one **Setpoint** for another numeric type. The symbol
-  writes to the `_cmd` channel and shows the `_state` channel.
+  writes to the `_cmd` channel and shows the `_state` channel. With no `<name>_state`
+  channel in the drag, a `<name>` channel takes its place.
 
 `timestamp`, `uuid`, and `video` channels add no symbol. Each symbol takes the name of
 its channel, and a pair takes `<name>`. The first symbol goes with its top left corner
@@ -158,7 +159,10 @@ a different symbol to draw a connection line.
 With editing on:
 
 - Drag a line to slide the part under the pointer. The line is selected when you let go.
-  A click only selects it.
+  A click selects it and moves nothing.
+- Click a part or a corner of a line, then press the arrow keys to move it in small
+  steps. Its handle fills in to show what the keys move. A part moves only sideways. The
+  steps are the same as [for a symbol](#snap-to-the-grid).
 - Hold **Alt** (**Option** on macOS) and drag a line to draw a branch out of it.
 - Drop a new line on a handle that holds a line to join that line through a new tee,
   just out from the handle. A handle holds one line. In an older schematic, a handle can
@@ -208,6 +212,24 @@ schematic. Click it again to show them.
   id="console/schematics/tooltip"
   label="The tooltip of a symbol with its channels and last sample"
 />
+
+<Divider.Divider x />
+
+## Find out why data is missing
+
+When a symbol has no good data, an indicator shows beside its name: a clock when the
+data stopped, or a question mark when none has arrived yet. A pipe with tees shows one
+indicator, on the longest straight stretch that lost data.
+
+1. Move the pointer over the symbol, or over the indicator of a pipe. The tooltip starts
+   with the reason, such as a task that lost its device, and what to do.
+2. For every problem on the schematic, move the pointer over <Icon.Warning /> under the
+   controls. The number is how many causes there are. The list names each cause and the
+   number of symbols and pipes it affects.
+3. Point at a cause to fade the symbols it does not affect. Click it to open the task,
+   the calculated channel, or the Arc automation to fix.
+
+Click <Icon.Warning /> to keep the list open. The button hides while editing is on.
 
 <Divider.Divider x />
 
@@ -632,10 +654,10 @@ when the value changes. A select with no enumeration lists no options.
 
 ### Redline tab
 
-A readout of a number can show its limits in a strip under the box. The strip takes the
-color of the band that the value is in. The number and the box keep their own colors. A
-readout that shows text or names has no redline. See
-[redlines](/reference/alarms/redlines).
+A readout of a number can show its limits in a strip under the box. A pointer shows
+where the value is, and the whole strip takes the color of a limit that the value
+passes. The number and the box keep their own colors. A readout that shows text or names
+has no redline. See [redlines](/reference/alarms/redlines).
 
 ### Schematic control settings
 
@@ -752,7 +774,8 @@ No new sample arrived within the **Timeout** on the [Telemetry tab](#telemetry-t
 </Problem.Cause>
 <Problem.Fix>
 
-Check that a task or a script writes to the channel.
+Move the pointer over the symbol to [see the reason](#find-out-why-data-is-missing). If
+the tooltip names no cause, check that a task or a script writes to the channel.
 
 </Problem.Fix>
 </Problem.Body>

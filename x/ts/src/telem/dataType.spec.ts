@@ -128,6 +128,15 @@ describe("DataType", () => {
       });
     });
 
+    test("from a subclass of a typed array", () => {
+      class Samples extends Float32Array {}
+      expect(new DataType(new Samples(2)).equals(DataType.FLOAT32)).toBe(true);
+    });
+
+    test("from a Node Buffer", () => {
+      expect(new DataType(Buffer.from([1, 2])).equals(DataType.UINT8)).toBe(true);
+    });
+
     test("from data type", () => {
       const dt = new DataType(DataType.INT32);
       expect(dt.toString()).toBe(DataType.INT32.toString());

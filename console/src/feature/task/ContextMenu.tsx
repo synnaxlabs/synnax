@@ -107,7 +107,7 @@ const TaskMenu = ({
   const sendCommand = useCommand();
   const handleDelete = useDelete();
   const { update: setDataSaving } = DataSaving.useSet();
-  const openTab = Panel.useOpenTab();
+  const openResource = Panel.useOpenResource();
   const handleLink = Core.useCopyLinkToClipboard();
   const handleExport = Export.useResource();
   // A click on empty space, or tasks that still load, leave nothing to act on.
@@ -123,6 +123,8 @@ const TaskMenu = ({
     return plotChannels == null ? [] : [{ key, name, config, plotChannels }];
   });
   const canStart = tasks.some(({ status }) => status?.details.running === false);
+  // Redeploy starts the running tasks, so Start leaves them as they are.
+  const stopped = tasks.filter(({ status }) => status?.details.running !== true);
   const canStop = tasks.some(({ status }) => status?.details.running === true);
   const redeploy = tasks.filter(
     (t) => t.status?.details.running === true && task.drifted(t.payload),
@@ -145,7 +147,7 @@ const TaskMenu = ({
       {canControl && (
         <>
           {canStart && (
-            <Menu.Item itemKey="start" onClick={() => sendCommand(tasks, "start")}>
+            <Menu.Item itemKey="start" onClick={() => sendCommand(stopped, "start")}>
               <Icon.Play />
               Start
             </Menu.Item>
@@ -172,9 +174,7 @@ const TaskMenu = ({
       {canUpdate && single != null && !replacedItems.includes("edit") && (
         <Menu.Item
           itemKey="edit"
-          onClick={() =>
-            openTab({ variant: "resource", resource: task.resourceID(single.key) })
-          }
+          onClick={() => openResource({ id: task.resourceID(single.key) })}
         >
           <Icon.Edit />
           Edit configuration

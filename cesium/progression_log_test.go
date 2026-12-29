@@ -15,12 +15,12 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strconv"
-	"strings"
 	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -47,7 +47,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 		opts := []cesium.Option{
 			cesium.WithFS(fs),
 			heldIdentity(fs),
-			cesium.WithGCConfig(cesium.GCConfig{Rate: rate}),
+			cesium.WithGCConfig(rewrite.GCConfig{Rate: rate}),
 			errs.handler(),
 		}
 		if checked {
@@ -77,15 +77,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 	})
 	// files returns the sizes of the segment files of key.
 	files := func(key cesium.ChannelKey) func() []int64 {
-		return func() []int64 {
-			var out []int64
-			for _, e := range MustSucceed(mem.List(strconv.FormatUint(uint64(key), 10))) {
-				if strings.HasSuffix(e.Name(), ".seg") {
-					out = append(out, e.Size())
-				}
-			}
-			return out
-		}
+		return func() []int64 { return segmentSizes(mem, key) }
 	}
 	// fill writes stamps to the clock and their positions to data, per stamps a write,
 	// and leaves the segments open.
@@ -121,24 +113,16 @@ var _ = Describe("Progressions on the pointer log", func() {
 		GinkgoHelper()
 		keys := []cesium.ChannelKey{idx, data}
 		last := stamps[len(stamps)-1] + (1<<22)*telem.SecondTS
-		w := MustSucceed(db.OpenWriter(
-			ctx,
-			cesium.WriterConfig{
-				Channels: keys,
-				Clock:    idx,
-				Start:    last,
-				Types:    testutil.Types(withIndex(idx, data, telem.Int64T)...),
-			},
-		))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(
-			keys,
-			[]telem.Series{
-				telem.NewSeries([]telem.TimeStamp{last}),
-				telem.NewSeries([]int64{-1}),
-			},
-		), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
+		Expect(commitOn(
+			ctx, db, idx, last, testutil.Types(withIndex(idx, data, telem.Int64T)...),
+			telem.MultiFrame(
+				keys,
+				[]telem.Series{
+					telem.NewSeries([]telem.TimeStamp{last}),
+					telem.NewSeries([]int64{-1}),
+				},
+			),
+		)).To(Succeed())
 	}
 	// write writes stamps as fill does, and seals their segments.
 	write := func(ctx context.Context, stamps []telem.TimeStamp, per int) {

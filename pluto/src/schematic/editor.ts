@@ -11,14 +11,14 @@ import { query, schematic, type Synnax as Client } from "@synnaxlabs/client";
 import { type direction, xy } from "@synnaxlabs/x";
 import { type InternalNode, useReactFlowStoreApi } from "@xyflow/react";
 
-import { placement as place } from "@/schematic/assembly/actions";
+import { Assembly } from "@/schematic/assembly";
 import { Edge } from "@/schematic/edge";
 import { renameElement } from "@/schematic/element";
 import { Mirror } from "@/schematic/mirror";
 import { Node } from "@/schematic/node";
 import { Order } from "@/schematic/order";
 import { Placement } from "@/schematic/placement";
-import { useSingleDispatch } from "@/schematic/queries";
+import { useEdit, useSingleDispatch } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
 import { Straighten } from "@/schematic/straighten";
 import { Synnax } from "@/synnax";
@@ -72,7 +72,7 @@ export const useAddNode = () => {
     };
     const land = position == null ? placement?.get(key) : undefined;
     if (land != null) return land(node);
-    dispatch(place({ ...node, position: position ?? xy.ZERO }));
+    dispatch(Assembly.placement({ ...node, position: position ?? xy.ZERO }));
   };
 };
 
@@ -99,36 +99,35 @@ const specOf = ({ input, spec }: SymbolChange): schematic.symbol.Spec | undefine
  * @throws {Error} if an input names a symbol node whose spec is not known.
  */
 export const useChangeSymbol = () => {
-  const key = Scope.use();
   const client = Synnax.use();
-  const dispatch = useSingleDispatch();
+  const edit = useEdit();
   return (changes: readonly SymbolChange[]) => {
-    const s = client?.schematics.watch({ key }).getCached();
-    if (client == null || !query.isLive(s)) return;
-    const actions = changes.flatMap((change) => {
-      const node = s.nodes.find((n) => n.key === change.key);
-      if (node == null) throw new Error(`Element ${change.key} is not a symbol`);
-      const { config } = node;
-      const spec = specOf(change);
-      if (change.input.variant === "symbol" && spec == null)
-        throw new Error(`No spec to change ${change.key} to a symbol node`);
-      const next: Node.Config = Node.changeConfig(config, change.input, spec);
-      if (Node.symbolKey(next) === Node.symbolKey(config)) return [];
-      const from = defaultName(client, config);
-      const name = Node.followName(node.name, from, defaultName(client, next));
-      // Text that a person wrote does not move inside a bubble on its own.
-      if (Node.isLabeled(next) && Node.labelSide(next) === "center") {
-        const reads =
-          "label" in config && config.label.text === "" && node.name === from;
-        const wasInside = Node.isLabeled(config) && Node.labelSide(config) === "center";
-        if (!reads && !wasInside) next.places = Node.moveLabel(next, "top");
-      }
-      const changed = schematic.setChanged({ key: change.key, base: config, next });
-      return name === node.name
-        ? changed
-        : [...changed, renameElement("nodes", change.key, name)];
-    });
-    if (actions.length > 0) dispatch(actions);
+    edit(({ nodes }) =>
+      changes.flatMap((change) => {
+        const node = nodes.find((n) => n.key === change.key);
+        if (node == null) throw new Error(`Element ${change.key} is not a symbol`);
+        const { config } = node;
+        const spec = specOf(change);
+        if (change.input.variant === "symbol" && spec == null)
+          throw new Error(`No spec to change ${change.key} to a symbol node`);
+        const next: Node.Config = Node.changeConfig(config, change.input, spec);
+        if (Node.symbolKey(next) === Node.symbolKey(config)) return [];
+        const from = defaultName(client, config);
+        const name = Node.followName(node.name, from, defaultName(client, next));
+        // Text that a person wrote does not move inside a bubble on its own.
+        if (Node.isLabeled(next) && Node.labelSide(next) === "center") {
+          const reads =
+            "label" in config && config.label.text === "" && node.name === from;
+          const wasInside =
+            Node.isLabeled(config) && Node.labelSide(config) === "center";
+          if (!reads && !wasInside) next.places = Node.moveLabel(next, "top");
+        }
+        const changed = schematic.setChanged({ key: change.key, base: config, next });
+        return name === node.name
+          ? changed
+          : [...changed, renameElement("nodes", change.key, name)];
+      }),
+    );
   };
 };
 
@@ -138,21 +137,12 @@ export const useChangeSymbol = () => {
  * it reads the boxes the symbols draw in.
  */
 export const useOrder = (): ((keys: readonly string[], step: Order.Step) => void) => {
-  const key = Scope.use();
-  const client = Synnax.use();
-  const dispatch = useSingleDispatch();
+  const edit = useEdit();
   const { nodesStore } = useReactFlowStoreApi();
   return (keys, step) => {
-    const s = client?.schematics.watch({ key }).getCached();
-    if (!query.isLive(s)) return;
     const { nodeLookup } = nodesStore.getState();
-    const actions = Order.actions({
-      doc: s,
-      keys,
-      step,
-      rectOf: (k) => Diagram.internalNodeBox(nodeLookup.get(k) ?? null),
-    });
-    if (actions.length > 0) dispatch(actions);
+    const rectOf = (k: string) => Diagram.internalNodeBox(nodeLookup.get(k) ?? null);
+    edit((doc) => Order.actions({ doc, keys, step, rectOf }));
   };
 };
 
@@ -176,21 +166,13 @@ export const useFlip = (): ((
   keys: readonly string[],
   dir: direction.Direction,
 ) => void) => {
-  const key = Scope.use();
-  const client = Synnax.use();
-  const dispatch = useSingleDispatch();
+  const edit = useEdit();
   const { nodesStore } = useReactFlowStoreApi();
   return (keys, dir) => {
-    const s = client?.schematics.watch({ key }).getCached();
-    if (!query.isLive(s)) return;
     const { nodeLookup } = nodesStore.getState();
-    const actions = Mirror.actions({
-      doc: s,
-      keys,
-      dir,
-      drawnOf: (k) => drawnOf(nodeLookup.get(k)),
-    });
-    if (actions.length > 0) dispatch(actions);
+    edit((doc) =>
+      Mirror.actions({ doc, keys, dir, drawnOf: (k) => drawnOf(nodeLookup.get(k)) }),
+    );
   };
 };
 
@@ -201,29 +183,24 @@ export const useFlip = (): ((
  * the ports as they draw.
  */
 export const useStraighten = (): ((keys: readonly string[]) => boolean) => {
-  const key = Scope.use();
-  const client = Synnax.use();
-  const dispatch = useSingleDispatch();
+  const edit = useEdit();
   const { nodesStore } = useReactFlowStoreApi();
   const lines = Edge.Lines.useStore("Schematic.useStraighten");
   return (keys) => {
-    const s = client?.schematics.watch({ key }).getCached();
-    if (!query.isLive(s)) return false;
     const { nodeLookup } = nodesStore.getState();
-    const actions = Straighten.actions({
-      doc: s,
-      keys,
-      endpointOf: ({ node, param }) => {
-        const internal = nodeLookup.get(node);
-        return internal == null
-          ? null
-          : Diagram.resolveEndpoint(internal.internals, param);
-      },
-      lines: lines.get(),
-      bodies: lines.bodies(),
-    });
-    if (actions.length === 0) return false;
-    dispatch(actions);
-    return true;
+    return edit((doc) =>
+      Straighten.actions({
+        doc,
+        keys,
+        endpointOf: ({ node, param }) => {
+          const internal = nodeLookup.get(node);
+          return internal == null
+            ? null
+            : Diagram.resolveEndpoint(internal.internals, param);
+        },
+        lines: lines.get(),
+        bodies: lines.bodies(),
+      }),
+    );
   };
 };

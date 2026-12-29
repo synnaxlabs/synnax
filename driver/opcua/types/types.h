@@ -132,7 +132,7 @@ public:
     static std::string to_string(const UA_NodeId &node_id);
     /// @returns the node ID as `nsu=<uri>;<id>`, which stays valid when the server
     /// changes its namespace indexes. A node in namespace 0, or in a namespace that
-    /// namespaces lacks, keeps its index.
+    /// namespaces lacks or names with invalid UTF-8, keeps its index.
     /// @param namespaces the namespace URIs of the server, by index.
     static std::string
     to_string(const UA_NodeId &node_id, const std::vector<std::string> &namespaces);
@@ -157,6 +157,9 @@ struct BrowseResult {
     /// @brief whether the browse stopped at its limit before the server listed every
     /// child, so references holds only the first ones.
     bool truncated = false;
+    /// @brief the number of children that references leaves out because their string
+    /// identifiers are not valid UTF-8, so no node ID text can name them.
+    std::size_t unnamed = 0;
 };
 
 class Variant {

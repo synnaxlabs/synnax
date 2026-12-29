@@ -321,6 +321,9 @@ be running.
    fields, select them, right-click, and select **Tare**.
 2. The values of those channels start from zero.
 
+The tare stays, also after a restart, until you clear it or change how the task reads
+the channel. See [tares](/reference/hardware/scales#tare-an-input).
+
 <Divider.Divider x />
 
 ## Task options
@@ -344,12 +347,12 @@ to the Core at once.
 
 ## Endpoint reference
 
-| Field      | Default | Notes                                                                                |
-| ---------- | ------- | ------------------------------------------------------------------------------------ |
-| `disabled` | `false` | Leaves the endpoint out of the task.                                                 |
-| `icd`      |         | The ICD that holds the request and its replies.                                      |
-| `request`  |         | The request message, and a value binding for each parameter that the endpoint fills. |
-| `messages` |         | The replies that the endpoint reads, and the channel of each field.                  |
+| Field      | Default | Notes                                                                                                       |
+| ---------- | ------- | ----------------------------------------------------------------------------------------------------------- |
+| `disabled` | `false` | Leaves the endpoint out of the task.                                                                        |
+| `icd`      |         | The ICD that holds the request and its replies.                                                             |
+| `request`  |         | The request message, and a value binding for each parameter that the endpoint fills.                        |
+| `messages` |         | The replies that the endpoint reads, and the channel and [scale](/reference/hardware/scales) of each field. |
 
 The method, the path, the parameters, and the body sit in the request message. See
 [HTTP requests](/reference/hardware/icds/reference#http-requests). In code, a reply that

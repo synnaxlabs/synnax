@@ -11,7 +11,9 @@
 import { compare, filter } from "@synnaxlabs/x";
 import * as z from "zod";
 
+import { project } from "@/project";
 import { rack } from "@/rack";
+import { resource } from "@/resource";
 import {
   type Cursor,
   keyZ,
@@ -24,7 +26,11 @@ import {
  * Lines checks the typed lines of a Where against a record. A null entry marks a line
  * that only the Core can check.
  */
-export type Lines = filter.Lines<Payload, Where, "onRack" | "arcs" | "icds">;
+export type Lines = filter.Lines<
+  Payload,
+  Where,
+  "onRack" | "arcs" | "icds" | "devices" | "projects"
+>;
 
 const matcher = /* @__PURE__ */ filter.createMatcher<
   Payload,
@@ -70,6 +76,10 @@ const inputsShape = {
   arcs: filter.listInputZ(z.uuid()).exactOptional(),
   /** icds matches the tasks that use any of the ICDs with the given keys. */
   icds: filter.listInputZ(z.uuid()).exactOptional(),
+  /** devices matches the tasks that use any of the given devices. */
+  devices: filter.listInputZ(resource.idZ).exactOptional(),
+  /** projects matches the tasks in any of the given projects. */
+  projects: filter.listInputZ(project.keyZ).exactOptional(),
 };
 type InputsShape = typeof inputsShape;
 interface Inputs extends InputsShape {}
@@ -114,6 +124,8 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
         "internal",
         "arcs",
         "icds",
+        "devices",
+        "projects",
       ]),
     );
 
@@ -124,6 +136,7 @@ export const LIST_FIELDS: readonly string[] = [
   "name",
   "type",
   "internal",
+  "project",
 ];
 
 const orderer = /* @__PURE__ */ filter.createOrderer(

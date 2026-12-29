@@ -24,6 +24,7 @@ import {
 } from "@/feature/serial/port/queries";
 import { INTEGRATION_KEY, MAKE } from "@/feature/serial/port/types";
 import { Device as PlatformDevice } from "@/platform/device";
+import { Serial } from "@/platform/serial";
 
 const linePath = formPath.line;
 
@@ -109,13 +110,7 @@ const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
     >
       <Form.Section title="Port">
         <Flex.Box x>
-          <Form.TextField
-            path={formPath.path}
-            label="Port"
-            padHelpText={false}
-            required
-            inputProps={PORT_INPUT_PROPS}
-          />
+          <Serial.PortField path={formPath.path} label="Port" />
           <Form.NumericField
             path={linePath.baudRate}
             label="Baud rate"
@@ -148,8 +143,6 @@ export const useConnectModal = PlatformDevice.createConnectModal(
 );
 
 const HEADER = ["Device", "Connect", "Serial device"];
-
-const PORT_INPUT_PROPS = { placeholder: "/dev/ttyUSB0" } as const;
 
 export const NETWORK: PlatformDevice.Network = {
   key: INTEGRATION_KEY,

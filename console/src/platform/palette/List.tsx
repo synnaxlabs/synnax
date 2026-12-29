@@ -14,7 +14,7 @@ import { context } from "@synnaxlabs/lyra/context";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Input } from "@synnaxlabs/lyra/input";
-import { List as Base } from "@synnaxlabs/lyra/list";
+import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
@@ -41,12 +41,12 @@ export interface PaneProps {
 
 export interface BaseListProps<E extends record.Keyed<string>>
   extends
-    Pick<Base.FrameProps<string, E>, "getItem" | "subscribe">,
+    Pick<List.FrameProps<string, E>, "getItem" | "subscribe">,
     Input.Control<string>,
-    Pick<Base.ItemsProps<string>, "emptyContent"> {
+    Pick<List.ItemsProps<string>, "emptyContent"> {
   data: string[];
   prefix?: string;
-  listItem: Component.RenderProp<Base.ItemProps<string>>;
+  listItem: Component.RenderProp<List.ItemProps<string>>;
   search: (term: string) => void;
   more?: () => void;
   inputPlaceholder: ReactElement;
@@ -79,7 +79,8 @@ export const ListItem = ({ onSelect, itemKey, ...rest }: Select.ItemProps<string
 };
 
 const ITEM_HEIGHT = 36;
-const DISPLAY_ITEMS = 10;
+// The results of a list with no pane, which is then as tall as a list with one.
+const DISPLAY_ITEMS = 13;
 
 interface PaneFrameProps {
   pane: Component.RenderProp<PaneProps>;
@@ -161,13 +162,13 @@ export const BaseList = <E extends record.Keyed<string>>({
             )}
             onContextMenu={menu != null ? menuProps.open : undefined}
           >
-            <Base.Scroll
+            <List.Scroll
               className={CSS.BE("palette", "list")}
               displayItems={pane == null ? DISPLAY_ITEMS : undefined}
               animateHeight={pane == null}
             >
-              <Base.Items emptyContent={emptyContent}>{listItem}</Base.Items>
-            </Base.Scroll>
+              <List.Items emptyContent={emptyContent}>{listItem}</List.Items>
+            </List.Scroll>
             {pane != null && <PaneFrame pane={pane} />}
           </Flex.Box>
         </Select.Frame>

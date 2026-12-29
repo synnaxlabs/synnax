@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { arc, query, status, task } from "@synnaxlabs/client";
+import { arc, NotFoundError, query, status, task } from "@synnaxlabs/client";
 import { createTestClient, expectLive } from "@synnaxlabs/client/testutil";
 import { crdt, id } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -154,7 +154,7 @@ describe("Arc queries", () => {
         expect(result.current.variant).toEqual("success");
       });
 
-      await expect(client.arcs.retrieve(testArc.key)).rejects.toThrow();
+      await expect(client.arcs.retrieve(testArc.key)).rejects.toThrow(NotFoundError);
     });
 
     it("should delete multiple arcs", async () => {
@@ -179,8 +179,8 @@ describe("Arc queries", () => {
         expect(result.current.variant).toEqual("success");
       });
 
-      await expect(client.arcs.retrieve(arc1.key)).rejects.toThrow();
-      await expect(client.arcs.retrieve(arc2.key)).rejects.toThrow();
+      await expect(client.arcs.retrieve(arc1.key)).rejects.toThrow(NotFoundError);
+      await expect(client.arcs.retrieve(arc2.key)).rejects.toThrow(NotFoundError);
     });
   });
 
@@ -298,7 +298,7 @@ describe("Arc queries", () => {
         expect(result.current.variant).toEqual("success");
       });
 
-      await expect(client.tasks.retrieve(tsk.key)).rejects.toThrow();
+      await expect(client.tasks.retrieve(tsk.key)).rejects.toThrow(NotFoundError);
       expect((await client.arcs.retrieve(created.key)).key).toEqual(created.key);
     });
     it("sets the performance of a bound arc", async () => {

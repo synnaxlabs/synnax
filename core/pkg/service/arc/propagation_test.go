@@ -149,8 +149,9 @@ var _ = Describe("Change propagation", Ordered, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		for name, dt := range map[string]telem.DataType{
-			"pt_trig": telem.Uint8T,
-			"pt_out":  telem.Int64T,
+			"pt_trig":  telem.Uint8T,
+			"pt_out":   telem.Int64T,
+			"pt_relay": telem.Int64T,
 		} {
 			ch := &channel.Channel{Name: name, Virtual: true, DataType: dt}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -593,7 +594,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 			move(ctx, b, l2.Key)
 			a := createArc(ctx, arc.TypeModule, "pt_a", "import pt_l1.pt_l2.pt_b\n\n"+
 				"export func value() {t u8} i64 { return pt_b.value() + 1 }\n\n"+
-				"export stage relay() { pt_b.doubled + 1 -> pt_out }")
+				"export stage relay() { pt_b.doubled + 1 -> pt_relay }")
 			move(ctx, a, l1.Key)
 			auto := createArc(
 				ctx,

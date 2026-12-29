@@ -794,9 +794,11 @@ export class TimeSpan
   /**
    * @param format - "full" prints every non-zero unit ("2d 3h 45min 12s 500ms"),
    * "semantic" prints the one or two most significant ("2d 3h"). Defaults to "full".
+   * Both print a zero span as "0s".
    */
   override toString(format: TimeSpanStringFormat = "full"): string {
     if (format === "semantic") return this.toSemanticString();
+    if (this.isZero) return "0s";
 
     const totalDays = this.truncate(TimeSpan.DAY);
     const totalHours = this.truncate(TimeSpan.HOUR);

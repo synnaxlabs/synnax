@@ -16,7 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -24,7 +24,6 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -157,11 +156,7 @@ var _ = Describe("Project groups", func() {
 		// migrate runs the migration and returns the name of each folder it logged.
 		migrate := func(ctx context.Context) []any {
 			GinkgoHelper()
-			core, logs := observer.New(zapcore.WarnLevel)
-			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-				ZapLogger: zap.New(core),
-			}))
-			ins := alamos.New("test", alamos.WithLogger(logger))
+			ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.ProjectFolderDeleteMigration().Run(ctx, tx, ins)
 			})).To(Succeed())

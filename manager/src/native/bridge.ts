@@ -37,12 +37,21 @@ export interface Bridge {
   chooseFile: () => void;
   /** Hides the error of the last update, also after the tool starts again. */
   dismissUpdate: () => void;
+  /** Lets the person save a copy of the certificate that other computers must trust. */
+  saveCertificate: () => void;
+  /** @returns the networks that this computer is on now. */
+  readNetworks: () => Promise<Core.Network[]>;
+  /** Shows the folder with the data of the Core in the file manager of the system. */
+  showData: () => void;
+  /**
+   * Shows the settings file of the Core in Finder. On Windows, opens it in Notepad once
+   * an administrator approves, because its folder is closed.
+   */
+  showSettings: () => void;
   /** Opens the Console of this Core in the browser. */
   openConsole: () => void;
   /** Opens the window, or brings it to the front, and asks the question in it. */
   openWindow: (question?: Core.Question) => void;
-  closeWindow: () => void;
-  minimizeWindow: () => void;
   closePanel: () => void;
   /** Gives the panel the height of its page, in CSS pixels. */
   resizePanel: (height: number) => void;

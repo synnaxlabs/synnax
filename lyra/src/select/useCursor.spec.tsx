@@ -117,6 +117,16 @@ describe("Select keyboard hover", () => {
     expect(onSelect).toHaveBeenCalledWith("bravo");
   });
 
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    "should select nothing on an Enter that an input method takes (%o)",
+    (init) => {
+      const onSelect = vi.fn();
+      renderHover(DATA, onSelect, { initialHover: 1 });
+      fireEvent.keyDown(window, { key: "Enter", ...init });
+      expect(onSelect).not.toHaveBeenCalled();
+    },
+  );
+
   it("should move the hover index to 0 when the initial hover is beyond the length of the list", () => {
     const { hover } = renderHover(DATA, vi.fn(), { initialHover: 10 });
     expect(hover()).toBe("alpha");

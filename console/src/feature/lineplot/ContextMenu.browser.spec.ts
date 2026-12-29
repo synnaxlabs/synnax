@@ -17,6 +17,6 @@ describeContextMenu({
   noun: "line plot",
   ContextMenu: LinePlot.ContextMenu,
   create: async (client, project) =>
-    await client.lineplots.create({ project, name: uniqueName("plot") }),
-  retrieve: async (client, key) => await client.lineplots.retrieve(key),
+    await client.linePlots.create({ project, name: uniqueName("plot") }),
+  retrieve: async (client, key) => await client.linePlots.retrieve(key),
 });

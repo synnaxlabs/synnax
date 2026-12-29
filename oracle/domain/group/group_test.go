@@ -185,6 +185,46 @@ var _ = Describe("Extract", func() {
 		))
 	})
 
+	It("Should mark a tiered member", func() {
+		data := MustSucceed(extract(rack(`
+			@group scope device
+			@group tiered
+		`)))
+		Expect(data.Members).To(HaveLen(1))
+		Expect(data.Members[0].Tiered).To(BeTrue())
+	})
+
+	It("Should reject members of one scope that differ on tiered", func() {
+		Expect(extract(`
+			Device struct {
+				key   uint32 {
+					@key
+				}
+				group group.Key? {
+					@group scope device
+					@group tiered
+				}
+
+				@resource type "device"
+			}
+		` + rack(`
+			@group scope device
+		`))).Error().To(MatchError(
+			"@group tiered must mark every member of scope device or none: " +
+				"records.Device and records.Rack differ",
+		))
+	})
+
+	It("Should reject a pinned member that is tiered", func() {
+		Expect(extract(rack(`
+			@group scope device
+			@group pinned
+			@group tiered
+		`))).Error().To(MatchError(
+			"records.Rack: @group tiered cannot go with pinned",
+		))
+	})
+
 	DescribeTable(
 		"Should reject a malformed @group",
 		func(domains, message string) {
@@ -206,6 +246,11 @@ var _ = Describe("Extract", func() {
 			"with a value on pinned",
 			"@group scope device\n@group pinned true",
 			"@group needs no value for pinned",
+		),
+		Entry(
+			"with a value on tiered",
+			"@group scope device\n@group tiered true",
+			"@group needs no value for tiered",
 		),
 		Entry(
 			"with an unknown expression",

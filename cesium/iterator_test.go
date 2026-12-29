@@ -1594,12 +1594,7 @@ var _ = Describe("Iterator Behavior", func() {
 					}))
 					values := func() []int64 {
 						GinkgoHelper()
-						series := i.Value().Get(data)
-						out := make([]int64, 0, series.Len())
-						for _, s := range series.Series {
-							out = append(out, s.Unmarshal[int64]()...)
-						}
-						return out
+						return int64s(i.Value(), data)
 					}
 					Expect(i.SeekLast(ctx)).To(BeTrue())
 					Expect(i.Prev(ctx, 5*telem.Second)).To(BeTrue())

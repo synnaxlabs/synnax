@@ -179,11 +179,10 @@ func (t *textBench) rename(b *testing.B, name string, pass *tree.TextPass) {
 	b.Helper()
 	ctx := b.Context()
 	if err := t.db.WithTx(ctx, func(tx gorp.Tx) error {
-		_, err := t.layer.Tree.ApplyRename(
+		_, err := t.layer.Tree.Apply(
 			ctx,
 			tx,
-			t.ch,
-			name,
+			t.layer.Tree.Rename(t.ch, name),
 			pass,
 			impact.ApplyOptions{},
 		)
@@ -206,10 +205,9 @@ func BenchmarkTextPass(b *testing.B) {
 				b.ReportAllocs()
 				name := channeltestutil.UniqueChannelName()
 				for b.Loop() {
-					if _, err := t.layer.Tree.PrepareRename(
+					if _, err := t.layer.Tree.Prepare(
 						b.Context(),
-						t.ch,
-						name,
+						t.layer.Tree.Rename(t.ch, name),
 					); err != nil {
 						b.Fatalf("failed to prepare: %v", err)
 					}
@@ -220,7 +218,9 @@ func BenchmarkTextPass(b *testing.B) {
 				for b.Loop() {
 					b.StopTimer()
 					name := channeltestutil.UniqueChannelName()
-					pass, err := t.layer.Tree.PrepareRename(b.Context(), t.ch, name)
+					pass, err := t.layer.Tree.Prepare(
+						b.Context(), t.layer.Tree.Rename(t.ch, name),
+					)
 					if err != nil {
 						b.Fatalf("failed to prepare: %v", err)
 					}

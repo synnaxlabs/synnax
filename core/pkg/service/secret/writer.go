@@ -18,6 +18,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -27,6 +28,7 @@ type Writer struct {
 	tx         gorp.Tx
 	aead       cipher.AEAD
 	table      *gorp.Table[Key, *Secret]
+	named      group.NamedTable[Key, *Secret]
 	now        func() telem.TimeStamp
 	dispatcher actions.Dispatcher[Key, Action]
 }
@@ -38,11 +40,19 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates and
+// its renames give a free name, such as "Overview (1)", to a secret whose name is
+// taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
 // Create creates the secret. For a stored secret, value is the plain text, which Create
 // encrypts and must not be empty. For a file secret, value must be empty. Create gives
 // a secret without a key a new one, and sets Updated. It returns an error wrapping
-// validate.ErrValidation when a secret with the key exists. The commit carries a create
-// action that holds the secret without its value.
+// validate.ErrValidation when a secret with the key or the name exists. The commit
+// carries a create action that holds the secret without its value.
 func (w Writer) Create(ctx context.Context, s *Secret, value []byte) error {
 	if err := validateSecret(*s, value); err != nil {
 		return err
@@ -57,7 +67,7 @@ func (w Writer) Create(ctx context.Context, s *Secret, value []byte) error {
 		stored.Value = w.aead.Seal(nil, nil, value, base.Key[:])
 		s.Variant = stored
 	}
-	if err := w.table.NewCreate().Entry(s).Exclusive().Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, s); err != nil {
 		return err
 	}
 	created := *s
@@ -111,7 +121,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			return s, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return nil, err
+		return nil, group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, broadcast...)
 	return added, nil
@@ -135,6 +145,13 @@ func (w Writer) replaceValue(s Secret, p ReplaceValuePayload) (Secret, error) {
 // Rename renames the secret with the given key by applying a set of the name. It keeps
 // the value.
 func (w Writer) Rename(ctx context.Context, key Key, name string) error {
+	if w.named.RenameIfTaken {
+		free, err := w.named.FreeName(ctx, w.tx, group.Sibling{Name: name})
+		if err != nil {
+			return err
+		}
+		name = free
+	}
 	_, err := w.Apply(
 		ctx,
 		key,

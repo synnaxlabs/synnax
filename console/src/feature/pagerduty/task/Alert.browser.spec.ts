@@ -97,6 +97,7 @@ const createKeyedDraft = async (
   const t = await client.tasks.create(
     { ...ZERO_DRAFT, config: await createAlertConfig({ routingKey: s.key }), ...draft },
     PagerDuty.Task.ALERT_SCHEMAS,
+    { renameIfTaken: true },
   );
   tasks.push(t.key);
   return { secret: s, task: t };
@@ -153,10 +154,14 @@ describe("PagerDuty Alert form", () => {
   });
 
   it("should load a config without a routing key", async () => {
-    const draft = await client.tasks.create({
-      ...ZERO_DRAFT,
-      config: await createAlertConfig(),
-    });
+    const draft = await client.tasks.create(
+      {
+        ...ZERO_DRAFT,
+        config: await createAlertConfig(),
+      },
+      undefined,
+      { renameIfTaken: true },
+    );
     await renderAlert({ taskKey: draft.key });
     await findDialogTriggerByText("Select a secret");
     await screen.findByRole("option", { name: /pressure/ });
@@ -184,11 +189,15 @@ describe("PagerDuty Alert form", () => {
       other.key,
       `${prefix} other`,
     );
-    const draft = await client.tasks.create({
-      ...ZERO_DRAFT,
-      rack: own.key,
-      config: await createAlertConfig(),
-    });
+    const draft = await client.tasks.create(
+      {
+        ...ZERO_DRAFT,
+        rack: own.key,
+        config: await createAlertConfig(),
+      },
+      undefined,
+      { renameIfTaken: true },
+    );
     tasks.push(draft.key);
     await renderAlert({ taskKey: draft.key });
     fireEvent.click(await findDialogTriggerByText("Select a secret"));

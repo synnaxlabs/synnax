@@ -11,7 +11,7 @@ import type { APIRoute } from "astro";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { POST as banRoute } from "@/pages/api/users/[id]/ban";
+import { POST } from "@/pages/api/users/[id]/ban";
 import { POST as channelsRoute } from "@/pages/api/users/[id]/channels";
 import { POST as deleteRoute } from "@/pages/api/users/[id]/delete";
 import { POST as unbanRoute } from "@/pages/api/users/[id]/unban";
@@ -262,7 +262,7 @@ describe("user routes", () => {
   describe("POST /api/users/[id]/ban and unban", () => {
     const post = async (route: APIRoute, action: string, id = ADA) =>
       await h.call(route, { params: { id }, path: `/api/users/${id}/${action}` });
-    const ban = async (id = ADA) => await post(banRoute, "ban", id);
+    const ban = async (id = ADA) => await post(POST, "ban", id);
     const unban = async (id = ADA) => await post(unbanRoute, "unban", id);
 
     const bannedAt = async (org: schema.Organization) =>

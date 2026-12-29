@@ -17,6 +17,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding"
@@ -30,6 +31,7 @@ import (
 type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Certificate]
+	named      group.NamedTable[Key, *Certificate]
 	now        func() telem.TimeStamp
 	secrets    secret.Writer
 	statuses   status.Writer
@@ -43,8 +45,16 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to a certificate whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
 // Create creates the certificate and writes its expiry status. It returns a validation
-// error for an invalid certificate or key, or when a certificate with the key exists.
+// error for an invalid certificate or key, or when a certificate with the key or the
+// name exists.
 //
 // For a stored certificate, Create reads the details from the PEM and keeps only its
 // certificate blocks. An optional PEM privateKey must match the leaf, and Create saves
@@ -76,7 +86,7 @@ func (w Writer) Create(ctx context.Context, c *Certificate, privateKey []byte) e
 			return err
 		}
 	}
-	if err := w.table.NewCreate().Entry(c).Exclusive().Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, c); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, base.Key, NewCreateAction(CreatePayload{Certificate: *c}))
@@ -180,7 +190,7 @@ func (w Writer) prepareStored(
 }
 
 // keyName is the name of the secret that holds the private key of the certificate with
-// the given name.
+// the given name. A create numbers the name when another secret holds it.
 func keyName(certificate string) string { return certificate + " private key" }
 
 func (w Writer) renameKey(ctx context.Context, c StoredCertificate, prev string) error {
@@ -233,7 +243,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			return &next, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return nil, err
+		return nil, group.SiblingError(err)
 	}
 	if stored, ok := next.Variant.(StoredCertificate); ok {
 		if err := w.renameKey(ctx, stored, prev.Base().Name); err != nil {

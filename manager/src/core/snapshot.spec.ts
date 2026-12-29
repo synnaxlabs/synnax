@@ -11,7 +11,7 @@ import type { installation } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
 import { Core } from "@/core";
-import { pretendSnapshot } from "@/native/testutil";
+import { pretendSnapshot, pretendUpdate } from "@/native/testutil";
 
 describe("snapshot", () => {
   it("should wait while the system works on a change, and not once it failed", () => {
@@ -23,6 +23,12 @@ describe("snapshot", () => {
       snapshot: { request: { change, error: "raw" } },
     });
     expect(Core.isWaiting(failed)).toBe(false);
+  });
+
+  it("should read the update of an older updater, which writes no refusal", () => {
+    const update = { ...pretendUpdate(), refused: undefined };
+    const snapshot = Core.snapshotZ.parse({ ...pretendSnapshot(), update });
+    expect(snapshot.update).toEqual({ ...update, refused: false });
   });
 
   it.each<[Core.Condition, installation.Setup | undefined, boolean]>([
@@ -40,7 +46,7 @@ describe("snapshot", () => {
     },
   );
 
-  it("should need an administrator for each change except a start without a hold", () => {
+  it("should need an administrator only for a change that lasts", () => {
     const start = { type: "start" } as const;
     expect(Core.needsAdministrator(start, pretendSnapshot("stopped"))).toBe(false);
     expect(Core.needsAdministrator(start, pretendSnapshot("crashed"))).toBe(false);
@@ -48,17 +54,20 @@ describe("snapshot", () => {
     expect(Core.needsAdministrator(start, pretendSnapshot("held"))).toBe(true);
     const changes: Core.Change[] = [
       { type: "stop" },
-      { type: "restart" },
-      { type: "set_port", port: 9091 },
+      { type: "set", port: 9091 },
+      { type: "set", consoleUpdates: true },
       { type: "update", version: "0.64.0", whenIdle: true },
       { type: "update_file", whenIdle: false },
       { type: "resume_update" },
       { type: "cancel_update" },
+      { type: "retry_update" },
       { type: "go_back" },
       { type: "setup" },
       { type: "uninstall" },
     ];
     for (const change of changes)
       expect(Core.needsAdministrator(change, pretendSnapshot())).toBe(true);
+    for (const type of ["restart", "log", "support_file"] as const)
+      expect(Core.needsAdministrator({ type }, pretendSnapshot())).toBe(false);
   });
 });

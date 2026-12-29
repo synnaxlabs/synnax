@@ -234,8 +234,17 @@ where a group with no committed offset starts:
 | Committed only | `none`     | Nowhere. The task does not start until the group has an offset. |
 
 While the disk of the Core is full, the task goes on with live values and commits its
-offsets, but the Core does not save the samples. The task does not read those records
-again.
+offsets, but the Core does not save the samples. Once the disk has room, the task reads
+those records again and saves them. The live values do not wait for this. The commit
+holds which records the task still has to save, such as `synnax1:120-450` in its
+metadata, so they are also saved after a restart.
+
+- Kafka must still have the records. If it deleted some first, the task shows how many.
+- Records that are out of time order can be lost. The task shows how many.
+- The records of a message are saved after its next live record, or when the task starts
+  again.
+- For a message with Kafka timestamps, some records with the same millisecond as a saved
+  one can be lost.
 
 Delivery is at least once, so a restart or a rebalance of the group can read a record
 again. After the task starts, and after the group assigns it partitions, it skips
@@ -283,10 +292,13 @@ Each message of a record has these settings:
 | `bindings` | `[]`    | The fields to read. A field with no binding is not read.                                    |
 
 A binding has a `field`, the key of a field of the message, and a `channel`, the channel
-that records the value. The field itself is part of the ICD. A JSON field has these
-settings, and [text fields](/reference/hardware/icds/reference#text-field-properties)
-and [binary fields](/reference/hardware/icds/reference#binary-field-properties) have
-their own:
+that records the value. A binding of a number field can also have a `scale`, the key of
+a [scale](/reference/hardware/scales), and a `raw`, which
+[saves the raw readings](/reference/hardware/scales#save-raw-readings). The field itself
+is part of the ICD. A JSON field has these settings, and
+[text fields](/reference/hardware/icds/reference#text-field-properties) and
+[binary fields](/reference/hardware/icds/reference#binary-field-properties) have their
+own:
 
 | Field         | Default | Notes                                                                                                                                                                                                                                            |
 | ------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

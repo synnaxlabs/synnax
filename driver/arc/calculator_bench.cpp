@@ -40,12 +40,10 @@ Calculator load_calculator(
     must(calculations_err);
     const ::arc::runtime::Config cfg{
         .retrieve_channels = [client](const std::vector<::arc::types::ChannelKey> &keys)
-            -> std::pair<
-                std::vector<::arc::runtime::state::ChannelDigest>,
-                x::errors::Error> {
+            -> std::pair<std::vector<::arc::stl::channels::Digest>, x::errors::Error> {
             auto [channels, err] = client->channels.retrieve(keys);
             if (err) return {{}, err};
-            std::vector<::arc::runtime::state::ChannelDigest> digests;
+            std::vector<::arc::stl::channels::Digest> digests;
             for (const auto &c: channels)
                 digests.push_back(digest_of(c));
             return {digests, x::errors::NIL};

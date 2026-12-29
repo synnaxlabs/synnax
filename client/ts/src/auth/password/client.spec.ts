@@ -406,7 +406,7 @@ describe("password", () => {
       } = await createTestUser(owner, { role });
       // a self-rename needs update on the user, as any rename does
       await owner.access.policies.create({
-        name: "self rename",
+        name: `self rename ${id.create()}`,
         role,
         objects: [user.resourceID(u.key)],
         actions: ["update"],

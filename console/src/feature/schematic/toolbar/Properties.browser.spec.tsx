@@ -326,6 +326,23 @@ describe("Schematic toolbar Properties", () => {
     });
   });
 
+  it("shows the form of the one element left when another client removes the other", async () => {
+    const { key } = await renderProperties({
+      nodeKeys: ["n1", "n2"],
+      names: { n1: "Vent", n2: "Fill" },
+    });
+    await screen.findByRole("tab", { name: "Style" });
+    expect(screen.queryByText("Vent")).toBeNull();
+    await waitForStreamLive(client.connection);
+    const remote = createTestClient();
+    await remote.schematics.retrieve(key);
+    await act(async () => {
+      await remote.schematics.dispatch(key, schematic.removeNode({ key: "n2" }));
+    });
+    // The breadcrumb names one selected element, never several.
+    expect(await screen.findByText("Vent")).toBeDefined();
+  });
+
   describe("tabs", () => {
     it("opens a symbol on its first tab", async () => {
       const { result } = await renderProperties({

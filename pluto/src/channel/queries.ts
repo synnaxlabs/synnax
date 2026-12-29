@@ -136,8 +136,16 @@ export const ZERO_FORM_VALUES: z.infer<typeof formSchema> = {
   description: "",
 };
 
-export const { use, useResult, useEnsure, createSelector, createResultSelector } =
-  Flux.createRetrieve<RetrieveQuery, channel.Channel>(retrieveDefinition);
+export const {
+  use,
+  useResult,
+  useEnsure,
+  useTombstone,
+  createSelector,
+  createResultSelector,
+} = Flux.createRetrieve<RetrieveQuery, channel.Channel>(retrieveDefinition);
+
+export const useName = createSelector(({ name }) => name);
 
 export const useResultName = createResultSelector(({ name }) => name);
 

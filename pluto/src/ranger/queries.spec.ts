@@ -14,19 +14,18 @@ import {
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
-import { color, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { act, render, renderHook, waitFor } from "@testing-library/react";
-import {
-  createElement,
-  type PropsWithChildren,
-  type ReactElement,
-  Suspense,
-} from "react";
+import { color, id, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Flux } from "@/flux";
 import { Ranger } from "@/ranger";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import {
+  createAsyncSynnaxWrapper,
+  expectCachedRender,
+  renderHookSuspended,
+} from "@/testutil";
 
 const path = Ranger.formPath;
 const created = Ranger.createFormPath;
@@ -90,7 +89,7 @@ describe("queries", () => {
 
     it("should list each range in the stage getStage gives it", async () => {
       const lbl = await client.labels.create({
-        name: "stage",
+        name: `stage ${id.create()}`,
         color: { type: "fixed", value: color.construct("#000000") },
       });
       const now = TimeStamp.now();
@@ -120,7 +119,7 @@ describe("queries", () => {
 
     it("should list an unscheduled range only as to do", async () => {
       const lbl = await client.labels.create({
-        name: "stage",
+        name: `stage ${id.create()}`,
         color: { type: "fixed", value: color.construct("#000000") },
       });
       const now = TimeStamp.now();
@@ -455,11 +454,11 @@ describe("queries", () => {
     it("should create a new range with labels", async () => {
       const timeRange = TimeStamp.now().spanRange(TimeSpan.minutes(3));
       const label1 = await client.labels.create({
-        name: "testLabel1",
+        name: `testLabel1 ${id.create()}`,
         color: { type: "fixed", value: "#00FF00" },
       });
       const label2 = await client.labels.create({
-        name: "testLabel2",
+        name: `testLabel2 ${id.create()}`,
         color: { type: "fixed", value: "#0000FF" },
       });
 
@@ -525,7 +524,7 @@ describe("queries", () => {
       });
 
       const label = await client.labels.create({
-        name: "complexLabel",
+        name: `complexLabel ${id.create()}`,
         color: { type: "fixed", value: "#123456" },
       });
 
@@ -679,35 +678,7 @@ describe("queries", () => {
     it("resolves synchronously from the warm store without suspending", async () => {
       const rng = await createRange("cached_fastpath");
 
-      // Warm the Flux store through the async retrieve path so the cache fast-path can
-      // resolve.
-      const warm = await renderHookSuspended(() => Ranger.use({ key: rng.key }), {
-        wrapper,
-      });
-      await waitFor(() => expect(warm.result.current).toBeDefined());
-
-      const Display = (): ReactElement => {
-        const range = Ranger.use({ key: rng.key });
-        return createElement("span", { "data-testid": "name" }, range.name);
-      };
-
-      let utils!: ReturnType<typeof render>;
-      await act(async () => {
-        utils = render(
-          createElement(
-            wrapper,
-            null,
-            createElement(
-              Suspense,
-              { fallback: createElement("span", { "data-testid": "fallback" }) },
-              createElement(Display),
-            ),
-          ),
-        );
-      });
-
-      expect(utils.queryByTestId("fallback")).toBeNull();
-      expect(utils.queryByTestId("name")?.textContent).toBe("cached_fastpath");
+      await expectCachedRender(Ranger.use, wrapper, rng.key, "cached_fastpath");
     });
   });
 });
@@ -723,8 +694,8 @@ describe("useLabels", () => {
 
   it("should resolve the labels of a range and follow its label edits", async () => {
     const [first, second] = await client.labels.create([
-      { name: "first", color: { type: "fixed", value: "#FF0000" } },
-      { name: "second", color: { type: "fixed", value: "#00FF00" } },
+      { name: `first ${id.create()}`, color: { type: "fixed", value: "#FF0000" } },
+      { name: `second ${id.create()}`, color: { type: "fixed", value: "#00FF00" } },
     ]);
     const rng = await client.ranges.create({
       name: "labeled",
@@ -740,8 +711,9 @@ describe("useLabels", () => {
   });
 
   it("should show the new name of a label the range holds", async () => {
+    const name = `original ${id.create()}`;
     const lbl = await client.labels.create({
-      name: "original",
+      name,
       color: { type: "fixed", value: "#FF0000" },
     });
     const rng = await client.ranges.create({
@@ -750,7 +722,7 @@ describe("useLabels", () => {
       labels: [lbl.key],
     });
     const { result } = renderHook(() => Ranger.useLabels(rng.key), { wrapper });
-    await waitFor(() => expect(result.current?.[0]?.name).toEqual("original"));
+    await waitFor(() => expect(result.current?.[0]?.name).toEqual(name));
     await client.labels.dispatch(
       lbl.key,
       label.set({ path: ["name"], value: "renamed" }),

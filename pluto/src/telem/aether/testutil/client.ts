@@ -23,6 +23,7 @@ export const createClient = (
 ): Client & { feed: framer.Feed } => ({
   feed: core.openFeed(props),
   channels: core.channels,
+  timesWithData: async () => await Promise.resolve([]),
   now: core.now,
 });
 

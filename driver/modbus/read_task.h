@@ -9,14 +9,18 @@
 
 #pragma once
 
-#include <set>
+#include <map>
+#include <memory>
+#include <ranges>
 #include <string>
-#include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include "client/cpp/modbus/json.gen.h"
 #include "client/cpp/synnax.h"
 
+#include "driver/common/block.h"
+#include "driver/common/input.h"
 #include "driver/common/read_task.h"
 #include "driver/common/sample_clock.h"
 #include "driver/modbus/block.h"
@@ -43,9 +47,8 @@ struct Reader {
         size_t &offset
     ) = 0;
 
-    /// @returns the channels of the reader, in the order that read fills the frame.
-    /// They live as long as the reader.
-    [[nodiscard]] virtual std::vector<const channel::Input *> inputs() const = 0;
+    /// @returns the inputs of the reader, in the order that read fills the frame.
+    [[nodiscard]] virtual std::vector<common::Input> inputs() const = 0;
 };
 
 /// @brief base reader class for all reader types.
@@ -58,11 +61,11 @@ struct BaseReader : Reader {
         channel::sort_by_address(this->channels);
     }
 
-    [[nodiscard]] std::vector<const channel::Input *> inputs() const override {
-        std::vector<const channel::Input *> result;
+    [[nodiscard]] std::vector<common::Input> inputs() const override {
+        std::vector<common::Input> result;
         result.reserve(this->channels.size());
         for (const auto &channel: this->channels)
-            result.push_back(&channel);
+            result.push_back(channel.input);
         return result;
     }
 
@@ -72,18 +75,18 @@ protected:
     [[nodiscard]] x::errors::Error wrap(
         const x::errors::Error &err,
         const std::string &table,
-        const block::Block &b
+        const common::Block &b
     ) const {
         if (err.matches(device::UNREACHABLE)) return err;
         std::vector<std::string> names;
         for (std::size_t i = b.first; i < b.last; i++)
-            names.push_back(this->channels[i].ch.name);
+            names.push_back(this->channels[i].input.ch.name);
         return block::wrap(err, table, b, names);
     }
 };
 
 /// @returns the size of the buffer that holds the largest block.
-inline std::size_t max_count(const std::vector<block::Block> &blocks) {
+inline std::size_t max_count(const std::vector<common::Block> &blocks) {
     std::size_t count = 0;
     for (const auto &b: blocks)
         count = std::max(count, b.count);
@@ -95,7 +98,7 @@ class RegisterReader final : public BaseReader<channel::InputRegister> {
     /// @brief the register type to read from. either HoldingRegister or InputRegister.
     device::RegisterType register_type;
     /// @brief the requests that cover the channels.
-    std::vector<block::Block> blocks;
+    std::vector<common::Block> blocks;
     /// @brief the buffer to read each block into.
     std::vector<uint16_t> buffer;
 
@@ -107,7 +110,13 @@ public:
     ):
         BaseReader(chs),
         register_type(register_type),
-        blocks(block::plan(this->channels, requests.max_registers, requests.max_gap)),
+        blocks(
+            common::plan_blocks(
+                this->channels,
+                requests.max_registers,
+                requests.max_gap
+            )
+        ),
         buffer(max_count(this->blocks)) {}
 
     x::errors::Error read(
@@ -118,7 +127,7 @@ public:
         for (const auto &b: this->blocks) {
             if (const auto err = dev->read_registers(
                     this->register_type,
-                    b.start,
+                    static_cast<int>(b.start),
                     b.count,
                     this->buffer.data()
                 ))
@@ -147,7 +156,7 @@ class BitReader final : public BaseReader<channel::InputDiscrete> {
     /// @brief the bit type to read from. either Coil or DiscreteInput.
     device::BitType bit_type;
     /// @brief the requests that cover the channels.
-    std::vector<block::Block> blocks;
+    std::vector<common::Block> blocks;
     /// @brief the buffer to read each block into.
     std::vector<uint8_t> buffer;
 
@@ -159,7 +168,13 @@ public:
     ):
         BaseReader(channels),
         bit_type(bit_type),
-        blocks(block::plan(this->channels, requests.max_read_bits, requests.max_gap)),
+        blocks(
+            common::plan_blocks(
+                this->channels,
+                requests.max_read_bits,
+                requests.max_gap
+            )
+        ),
         buffer(max_count(this->blocks)) {}
 
     x::errors::Error read(
@@ -170,7 +185,7 @@ public:
         for (const auto &b: this->blocks) {
             if (const auto err = dev->read_bits(
                     this->bit_type,
-                    b.start,
+                    static_cast<int>(b.start),
                     b.count,
                     this->buffer.data()
                 ))
@@ -201,8 +216,8 @@ valid_value(x::json::Parser &ch, const ::synnax::modbus::RegisterValue &value) {
 
 /// @brief configuration for a Modbus read task.
 struct ReadTaskConfig : common::BaseReadTaskConfig {
-    /// @brief the total number of data channels in the task.
-    size_t data_channel_count{0};
+    /// @brief the inputs of the task, in the order that a read fills the frame.
+    std::vector<common::Input> inputs;
     /// @brief the key of the device to read from.
     std::string device_key;
     /// @brief the list of readers to use for reading data from the device.
@@ -214,7 +229,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
 
     ReadTaskConfig(ReadTaskConfig &&other) noexcept:
         BaseReadTaskConfig(std::move(other)),
-        data_channel_count(other.data_channel_count),
+        inputs(std::move(other.inputs)),
         device_key(std::move(other.device_key)),
         readers(std::move(other.readers)),
         props(std::move(other.props)),
@@ -243,7 +258,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         }
         this->props = device::from_server(server);
 
-        std::set<synnax::channel::Key> keys;
+        std::map<synnax::channel::Key, common::Input> bound_inputs;
         std::vector<std::pair<x::json::Parser, synnax::channel::Key>> bindings;
         std::vector<std::pair<x::json::Parser, synnax::channel::Key>> strings;
         const auto max_registers = this->props.requests.max_registers;
@@ -266,16 +281,23 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 ch.field_err("channel", "channel must be specified");
                 return;
             }
-            if (!keys.insert(base.channel).second) {
+            const auto [bound_input, inserted] = bound_inputs.try_emplace(base.channel);
+            if (!inserted) {
                 ch.field_err("channel", "another channel in the task reads into it");
                 return;
             }
+            auto &settings = bound_input->second.settings;
+            settings = common::reading_settings(ch.get_json(), this->device_key);
+            settings["swap_bytes"] = this->props.connection.bytes_swapped;
+            settings["swap_words"] = this->props.connection.words_swapped;
             auto *bound = &bindings;
             if (const auto *c = std::get_if<
                     ::synnax::modbus::HoldingRegisterReadChannel>(&parsed)) {
                 if (!valid_value(ch, *c)) return;
                 channel::InputRegister reg(*c, this->props.connection);
                 if (!fits(ch, reg)) return;
+                bound_input->second.scale = c->scale;
+                bound_input->second.raw = c->raw;
                 holding_registers.push_back(std::move(reg));
             } else if (
                 const auto *c = std::get_if<::synnax::modbus::InputRegisterReadChannel>(
@@ -285,6 +307,8 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 if (!valid_value(ch, *c)) return;
                 channel::InputRegister reg(*c, this->props.connection);
                 if (!fits(ch, reg)) return;
+                bound_input->second.scale = c->scale;
+                bound_input->second.raw = c->raw;
                 input_registers.push_back(std::move(reg));
             } else if (
                 const auto *c = std::get_if<
@@ -325,14 +349,14 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                     std::get<::synnax::modbus::DiscreteInputReadChannel>(parsed)
                 );
             bound->emplace_back(ch, base.channel);
-            this->data_channel_count++;
         });
-        if (cfg.ok() && keys.empty()) {
+        if (cfg.ok() && bound_inputs.empty()) {
             cfg.field_err("channels", "task must have at least one enabled channel");
             return;
         }
-        check_read_size(cfg, this->samples_per_chan, keys.size());
+        check_read_size(cfg, this->samples_per_chan, bound_inputs.size());
 
+        const auto keys = bound_inputs | std::views::keys;
         auto [synnax_channels, err] = client->channels.retrieve(
             std::vector(keys.begin(), keys.end())
         );
@@ -340,27 +364,36 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             cfg.field_err("channels", err.data());
             return;
         }
-        std::unordered_map<synnax::channel::Key, synnax::channel::Channel> by_key;
-        for (const auto &ch: synnax_channels)
-            by_key.emplace(ch.key, ch);
+        for (auto &ch: synnax_channels) {
+            auto &input = bound_inputs.at(ch.key);
+            input.ch = std::move(ch);
+        }
         for (auto &[ch, key]: bindings)
-            if (const auto &dt = by_key.at(key).data_type;
+            if (const auto &dt = bound_inputs.at(key).ch.data_type;
                 !channel::is_register_type(dt))
                 ch.field_err(
                     "channel",
                     "must be a numeric channel, not a " + dt.name() + " channel"
                 );
         for (auto &[ch, key]: strings)
-            if (by_key.at(key).data_type != x::telem::STRING_T)
+            if (bound_inputs.at(key).ch.data_type != x::telem::STRING_T)
                 ch.field_err("channel", "a string must read into a string channel");
+        if (const auto scale_err = common::bind_inputs(
+                client->channels,
+                client->scales,
+                bound_inputs | std::views::values
+            )) {
+            cfg.field_err("channels", scale_err.data());
+            return;
+        }
         for (auto &ch: holding_registers)
-            ch.ch = by_key.at(ch.synnax_key);
+            ch.input = bound_inputs.at(ch.synnax_key);
         for (auto &ch: input_registers)
-            ch.ch = by_key.at(ch.synnax_key);
+            ch.input = bound_inputs.at(ch.synnax_key);
         for (auto &ch: coils)
-            ch.ch = by_key.at(ch.synnax_key);
+            ch.input = bound_inputs.at(ch.synnax_key);
         for (auto &ch: discrete_inputs)
-            ch.ch = by_key.at(ch.synnax_key);
+            ch.input = bound_inputs.at(ch.synnax_key);
 
         const auto &requests = this->props.requests;
         if (!holding_registers.empty())
@@ -391,6 +424,9 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                     requests
                 )
             );
+        for (const auto &reader: this->readers)
+            for (auto &input: reader->inputs())
+                this->inputs.push_back(std::move(input));
     }
 
     /// @brief parses the configuration for the task from its JSON representation,
@@ -408,30 +444,11 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         return {std::move(cfg), parser.error()};
     }
 
-    /// @returns the channels of the task, in the order that a read fills the frame.
-    [[nodiscard]] std::vector<const channel::Input *> inputs() const {
-        std::vector<const channel::Input *> result;
-        result.reserve(this->data_channel_count);
-        for (const auto &op: this->readers)
-            for (const auto *in: op->inputs())
-                result.push_back(in);
-        return result;
-    }
-
-    /// @brief all synnax channels that the task will write to.
-    [[nodiscard]] std::vector<synnax::channel::Channel> data_channels() const {
-        std::vector<synnax::channel::Channel> result;
-        result.reserve(this->data_channel_count);
-        for (const auto *in: this->inputs())
-            result.push_back(in->ch);
-        return result;
-    }
-
     /// @brief configuration for opening a synnax writer for the task. One read times
     /// every channel, so the stored channels share one time group.
     [[nodiscard]] synnax::framer::WriterConfig writer_config() const {
         return common::one_group_writer_config(
-            this->data_channels(),
+            common::channels_of(this->inputs),
             common::data_saving_writer_mode(this->data_saving_disabled)
         );
     }
@@ -447,8 +464,6 @@ class ReadTaskSource final : public common::Source {
     std::shared_ptr<device::Device> dev;
     /// @brief the sample clock to regulate the read rate.
     common::SoftwareTimedSampleClock sample_clock;
-    /// @brief the channels of the task, in the order that a read fills the frame.
-    const std::vector<const channel::Input *> inputs;
     /// @brief the number of time groups of the writer: 1, or 0 when every channel is
     /// virtual.
     const size_t groups;
@@ -461,7 +476,6 @@ public:
         config(std::move(cfg)),
         devs(devs),
         sample_clock(this->config.sample_rate),
-        inputs(this->config.inputs()),
         groups(this->config.writer_config().time_groups.size()) {}
 
     x::errors::Error start(const std::string &, x::breaker::Breaker &) override {
@@ -487,7 +501,7 @@ public:
     read(x::breaker::Breaker &breaker, x::telem::Frame &fr) override {
         common::ReadResult res;
         const auto n_samples = this->config.samples_per_chan;
-        common::initialize_frame(fr, this->inputs, this->groups, n_samples);
+        common::initialize_frame(fr, this->config.inputs, this->groups, n_samples);
         for (auto &ser: *fr.series)
             ser.clear();
         if (fr.times != nullptr)
@@ -515,8 +529,8 @@ public:
         return this->config.writer_config();
     }
 
-    [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override {
-        return this->config.data_channels();
+    [[nodiscard]] std::vector<common::Input> inputs() const override {
+        return this->config.inputs;
     }
 };
 }

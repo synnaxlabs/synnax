@@ -8,12 +8,88 @@
 // included in the file licenses/APL.txt.
 
 import type { installation } from "@synnaxlabs/client";
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { Size, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
 import { Core } from "@/core";
 import type { Bridge } from "@/native/bridge";
 
 const ago = (span: TimeSpan): TimeStamp => TimeStamp.now().sub(span);
+
+const AUTHORITY: installation.Authority = {
+  certificate: "-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n",
+  fingerprint: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+  starts: ago(TimeSpan.days(30)),
+  expires: TimeStamp.now().add(TimeSpan.days(20 * 365)),
+};
+
+/** What a Core reports that every network can reach without encryption. */
+export const PRETEND_SETTINGS: installation.Settings = {
+  listener: { port: 9090, networks: "all", encrypted: false },
+  driver: true,
+  verbose: false,
+};
+
+/** The networks of the pretend computer. */
+export const PRETEND_NETWORKS: Core.Network[] = [
+  { name: "Ethernet", address: "192.168.1.20", network: "192.168.1.0/24" },
+  { name: "Wi-Fi", address: "10.0.4.17", network: "10.0.4.0/22" },
+];
+
+const PRETEND_DISK: installation.Disk = {
+  telemetry: Size.gigabytes(48),
+  free: Size.gigabytes(212),
+  total: Size.gigabytes(500),
+  reserve: Size.gigabytes(1),
+};
+
+/** What a new Core reports, which encrypts and serves only its own computer. */
+export const PRETEND_ENCRYPTED: Partial<installation.State> = {
+  settings: {
+    ...PRETEND_SETTINGS,
+    listener: { port: 9090, networks: "none", encrypted: true },
+  },
+  addresses: [
+    {
+      host: "localhost",
+      port: 9090,
+      secure: true,
+      loopback: true,
+      plainLoopback: true,
+    },
+  ],
+  ca: AUTHORITY,
+};
+
+/** What an encrypted Core reports that lets other computers connect. */
+export const PRETEND_SHARED: Partial<installation.State> = {
+  settings: {
+    ...PRETEND_SETTINGS,
+    listener: { port: 9090, networks: "all", encrypted: true },
+  },
+  addresses: [
+    {
+      host: "localhost",
+      networkHost: "test-cell-2",
+      port: 9090,
+      secure: true,
+      loopback: false,
+      plainLoopback: true,
+    },
+  ],
+  ca: AUTHORITY,
+};
+
+/** Like PRETEND_SHARED, with a certificate that ends soon. */
+const PRETEND_EXPIRING: Partial<installation.State> = {
+  ...PRETEND_SHARED,
+  ca: { ...AUTHORITY, expires: TimeStamp.now().add(TimeSpan.days(41)) },
+};
+
+/** Like PRETEND_SHARED, on a computer with a clock that is behind. */
+export const PRETEND_FUTURE: Partial<installation.State> = {
+  ...PRETEND_SHARED,
+  ca: { ...AUTHORITY, starts: TimeStamp.now().add(TimeSpan.days(1)) },
+};
 
 const RECORDINGS: installation.Activity[] = [
   {
@@ -74,6 +150,7 @@ export const pretendUpdate = (
   step: "install",
   whenIdle: false,
   undo: false,
+  refused: false,
   process: 512,
   started: ago(TimeSpan.seconds(40)),
   updated: TimeStamp.now(),
@@ -93,7 +170,6 @@ export const pretendSnapshot = (
   condition: Core.Condition = "running",
   { state, snapshot }: PretendOptions = {},
 ): Core.Snapshot => ({
-  host: "test-cell-2",
   condition,
   iconHidden: false,
   fileVault: false,
@@ -105,13 +181,26 @@ export const pretendSnapshot = (
   state: {
     version: "0.63.0",
     phase: "running",
-    step: "driver",
+    step: "serve",
     process: 412,
     started: ago(TimeSpan.hours(27)),
     updated: TimeStamp.now(),
-    addresses: [{ host: "test-cell-2", port: 9090, secure: false }],
+    addresses: [
+      {
+        host: "localhost",
+        networkHost: "test-cell-2",
+        port: 9090,
+        secure: false,
+        loopback: false,
+        plainLoopback: false,
+      },
+    ],
     activities: RECORDINGS,
+    diskFull: false,
+    consoleUpdates: false,
     data: "/Library/Application Support/synnax-core/data",
+    settings: PRETEND_SETTINGS,
+    disk: PRETEND_DISK,
     ...STATES[condition],
     ...state,
   },
@@ -134,10 +223,12 @@ export const pretend = (
   checkRelease: () => {},
   chooseFile: () => {},
   dismissUpdate: () => {},
+  saveCertificate: () => {},
+  readNetworks: async () => PRETEND_NETWORKS,
+  showData: () => {},
+  showSettings: () => {},
   openConsole: () => {},
   openWindow: () => {},
-  closeWindow: () => {},
-  minimizeWindow: () => {},
   closePanel: () => {},
   resizePanel: () => {},
   showIcon: () => {},
@@ -147,6 +238,9 @@ export const pretend = (
 
 const LONG_ERROR =
   "failed to open the engine: open /Library/Application Support/synnax-core/data/kv/000123.sst: too many open files: raise the limit of open files for the service, then start the Core again";
+
+const CONFIG_ERROR =
+  'failed to read the config: listeners.0.port: "909O" is not a number';
 
 const SCENES: Record<string, () => Core.Snapshot> = {
   idle: () => pretendSnapshot("running", { state: { activities: [] } }),
@@ -159,6 +253,46 @@ const SCENES: Record<string, () => Core.Snapshot> = {
           started: ago(TimeSpan.minutes(i + 1)),
           autoStart: i % 3 !== 0,
         })),
+      },
+    }),
+  encrypted: () =>
+    pretendSnapshot("running", { state: { ...PRETEND_ENCRYPTED, activities: [] } }),
+  console_updates: () =>
+    pretendSnapshot("running", {
+      state: { ...PRETEND_SHARED, activities: [], consoleUpdates: true },
+    }),
+  console_updates_plain: () =>
+    pretendSnapshot("running", { state: { activities: [], consoleUpdates: true } }),
+  shared: () =>
+    pretendSnapshot("running", { state: { ...PRETEND_SHARED, activities: [] } }),
+  shared_busy: () => pretendSnapshot("running", { state: PRETEND_SHARED }),
+  firewall_closed: () =>
+    pretendSnapshot("running", {
+      state: { ...PRETEND_SHARED, activities: [] },
+      snapshot: { firewallOpen: false },
+    }),
+  certificate_ends: () =>
+    pretendSnapshot("running", { state: { ...PRETEND_EXPIRING, activities: [] } }),
+  clock_behind: () =>
+    pretendSnapshot("running", { state: { ...PRETEND_FUTURE, activities: [] } }),
+  config_invalid: () =>
+    pretendSnapshot("failed", {
+      state: {
+        step: "config",
+        settings: undefined,
+        disk: undefined,
+        cause: { type: "config_invalid", message: CONFIG_ERROR },
+      },
+    }),
+  many_networks: () =>
+    pretendSnapshot("running", {
+      state: { settings: { driver: true, verbose: false }, activities: [] },
+    }),
+  disk_full: () =>
+    pretendSnapshot("running", {
+      state: {
+        diskFull: true,
+        disk: { ...PRETEND_DISK, free: Size.megabytes(900) },
       },
     }),
   other: () =>
@@ -182,6 +316,10 @@ const SCENES: Record<string, () => Core.Snapshot> = {
           error: "Choose a password that is not the one that the Core made.",
         },
       },
+    }),
+  setup_disk_full: () =>
+    pretendSnapshot("running", {
+      state: { activities: [], diskFull: true, setup: { username: "synnax" } },
     }),
   no_details: () => ({ ...pretendSnapshot(), state: undefined }),
   waiting: () =>
@@ -233,6 +371,22 @@ const SCENES: Record<string, () => Core.Snapshot> = {
         }),
       },
     }),
+  update_refused: () =>
+    pretendSnapshot("running", {
+      snapshot: {
+        latest: "0.64.0",
+        refused: "0.64.0",
+        update: pretendUpdate({
+          phase: "failed",
+          step: "restore",
+          refused: true,
+          error:
+            "Core 0.63.0 runs again. Cause: the Core did not start: the license does not cover this version",
+        }),
+      },
+    }),
+  update_dismissed: () =>
+    pretendSnapshot("running", { snapshot: { latest: "0.64.0", refused: "0.64.0" } }),
   update_checked: () => pretendSnapshot("running", { snapshot: { check: "done" } }),
   update_unknown: () => pretendSnapshot("running", { snapshot: { check: "failed" } }),
   go_back: () => pretendSnapshot("running", { state: { goBack: PRETEND_GO_BACK } }),

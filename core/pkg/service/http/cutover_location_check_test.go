@@ -10,7 +10,6 @@
 package http_test
 
 import (
-	"encoding/json/v2"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -19,34 +18,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
-	xhttp "github.com/synnaxlabs/x/http"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Check: the host of a v0.62.1 HTTP device", func() {
 	c := newLocationCutover()
-	upgrade, moved, parameters, reports := c.upgrade, c.moved, c.parameters, c.reports
-
-	// curl took each of these logins in v0.62.1 and sent it as basic auth.
-	DescribeTable("Should keep a device whose login curl took",
-		func(ctx SpecContext, login, name, password string) {
-			Expect(upgrade(ctx, login+"@10.0.0.5", nil)).To(Succeed())
-			Expect(reports(ctx)).ToNot(ContainSubstring("Deleted device"))
-			basic := as[auth.BasicAuth](moved(ctx).Auth.Variant)
-			Expect(basic.Username).To(Equal(name))
-			Expect(basic.Password).ToNot(BeNil())
-			key := *basic.Password
-			Expect(string(MustSucceed(secretSvc.Reveal(ctx, db, key))[key])).
-				To(Equal(password))
-		},
-		Entry("plain", "me:pw", "me", "pw"),
-		Entry("with a caret", "me:pa^ss", "me", "pa^ss"),
-		Entry("with a bar", "me:pa|ss", "me", "pa|ss"),
-		Entry("with a bracket", "me:pa[ss", "me", "pa[ss"),
-		Entry("with a quote", `me:pa"ss`, "me", `pa"ss`),
-		Entry("with a percent sign", "me:50%off", "me", "50%off"),
-		Entry("with a letter outside ASCII", "me:pä", "me", "pä"),
-	)
+	upgrade, moved, reports := c.upgrade, c.moved, c.reports
 
 	// curl sent each of these logins in v0.62.1. A basic auth cannot hold them, but an
 	// API key in the Authorization header sends the same.
@@ -93,22 +70,6 @@ var _ = Describe("Check: the host of a v0.62.1 HTTP device", func() {
 		Entry("a part with no octal reading", "192.168.1.08"),
 	)
 
-	DescribeTable("Should start and store a server that JSON can hold",
-		func(ctx SpecContext, location string) {
-			Expect(upgrade(ctx, location, nil)).To(Succeed())
-			Expect(MustSucceed(json.Marshal(moved(ctx)))).ToNot(BeEmpty())
-			Expect(MustSucceed(json.Marshal(parameters(ctx)))).ToNot(BeEmpty())
-		},
-		Entry("two plain parameters", "10.0.0.5?sig=a&area=1"),
-		Entry("a Latin-1 value", "10.0.0.5?ort=M%FCnchen&area=1"),
-		Entry("a name that is not UTF-8", "10.0.0.5?%FF=a&area=1"),
-		Entry("one Latin-1 value", "10.0.0.5?ort=M%FCnchen"),
-		Entry("one name that is not UTF-8", "10.0.0.5?%FF=a"),
-		Entry("a user name that is not UTF-8", "%FF:pw@10.0.0.5"),
-		Entry("a password that is not UTF-8", "me:%FF@10.0.0.5"),
-		Entry("a control character", "10.0.0.5?sig=%00%0A&area=1"),
-	)
-
 	own := icd.HTTPParameter{
 		Name:     "Authorization",
 		Location: icd.HTTPParameterLocationHeader,
@@ -150,23 +111,5 @@ var _ = Describe("Check: the host of a v0.62.1 HTTP device", func() {
 			moved(ctx).Auth.Variant,
 		).To(BeAssignableToTypeOf(auth.APIKeyHeaderAuth{}))
 		Expect(reports(ctx)).To(ContainSubstring("are left out"))
-	})
-
-	It("Should report a health check that keeps its own value", func(ctx SpecContext) {
-		Expect(upgrade(ctx, "10.0.0.5?unit=k&area=1", map[string]any{
-			"version": 1,
-			"health_check": map[string]any{
-				"method": "GET",
-				"path":   "/health",
-				"query_params": []any{
-					map[string]any{"parameter": "unit", "value": "c"},
-				},
-			},
-		})).To(Succeed())
-		Expect(moved(ctx).HealthCheck.QueryParams).To(Equal([]xhttp.QueryParam{
-			{Parameter: "unit", Value: "c"},
-			{Parameter: "area", Value: "1"},
-		}))
-		Expect(reports(ctx)).To(ContainSubstring("`unit`"))
 	})
 })

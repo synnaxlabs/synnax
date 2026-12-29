@@ -57,7 +57,7 @@ public:
     /// a thread of its own that can outlive the calculator, so it must own everything
     /// that it uses.
     using ReadStored = std::function<std::pair<x::telem::Frame, x::errors::Error>(
-        const ::arc::runtime::state::ChannelDigest &ch,
+        const ::arc::stl::channels::Digest &ch,
         x::telem::Timestamp at,
         x::telem::Timestamp before,
         size_t count
@@ -226,7 +226,7 @@ private:
 
     /// @brief a join input that stores its samples.
     struct StoredInput {
-        ::arc::runtime::state::ChannelDigest channel;
+        ::arc::stl::channels::Digest channel;
         bool times = false;
     };
 
@@ -256,7 +256,7 @@ private:
     /// thrown ones included, becomes the error of the result.
     static ::arc::stl::join::Stored read_one(
         const ReadStored &read,
-        const ::arc::runtime::state::ChannelDigest &ch,
+        const ::arc::stl::channels::Digest &ch,
         const x::telem::Timestamp at,
         const x::telem::Timestamp before,
         const size_t count
@@ -351,9 +351,7 @@ private:
             if (in.channel != 0) keys.push_back(in.channel);
         auto [digests, err] = this->cfg.retrieve_channels(keys);
         if (err) return {nullptr, err};
-        std::unordered_map<
-            ::arc::types::ChannelKey,
-            ::arc::runtime::state::ChannelDigest>
+        std::unordered_map<::arc::types::ChannelKey, ::arc::stl::channels::Digest>
             by_key;
         for (auto &d: digests)
             by_key.emplace(d.key, std::move(d));
@@ -779,14 +777,12 @@ public:
         cfg.rt_handle = nullptr;
         auto digests = std::make_shared<std::unordered_map<
             ::arc::types::ChannelKey,
-            ::arc::runtime::state::ChannelDigest>>();
+            ::arc::stl::channels::Digest>>();
         cfg.retrieve_channels = [digests, retrieve = std::move(cfg.retrieve_channels)](
                                     const std::vector<::arc::types::ChannelKey> &keys
                                 )
-            -> std::pair<
-                std::vector<::arc::runtime::state::ChannelDigest>,
-                x::errors::Error> {
-            std::vector<::arc::runtime::state::ChannelDigest> found;
+            -> std::pair<std::vector<::arc::stl::channels::Digest>, x::errors::Error> {
+            std::vector<::arc::stl::channels::Digest> found;
             for (const auto key: keys)
                 if (const auto it = digests->find(key); it != digests->end())
                     found.push_back(it->second);

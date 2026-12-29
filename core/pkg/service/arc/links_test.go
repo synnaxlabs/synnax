@@ -113,6 +113,7 @@ var _ = Describe("Channel links", func() {
 		links := channelSvc.NewLinkReader(
 			ctx,
 			db,
+			uuid.Nil(),
 			func(resource.ID) bool { return true },
 		)
 		write := MustSucceed(svc.Decode(ctx, env.WithDecodeOptions(links.Options())))

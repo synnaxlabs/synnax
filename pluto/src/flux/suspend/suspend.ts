@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { query, type Synnax as Client } from "@synnaxlabs/client";
+import { query, type Synnax } from "@synnaxlabs/client";
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { type destructor, map } from "@synnaxlabs/x";
 import { useLayoutEffect, useRef } from "react";
 
 export interface RetrieveParams<Query extends query.Params> {
-  client: Client;
+  client: Synnax;
   query: Query;
 }
 
@@ -143,8 +143,8 @@ const notifyReaders = <Data>(local: LocalCache<Data>, hash: string): void =>
   local.listeners.get(hash)?.forEach((l) => l());
 
 export const localFor = <Data>(
-  locals: WeakMap<Client, LocalCache<Data>>,
-  client: Client,
+  locals: WeakMap<Synnax, LocalCache<Data>>,
+  client: Synnax,
 ): LocalCache<Data> => {
   const { epoch } = client.connection.status.details;
   const existing = locals.get(client);

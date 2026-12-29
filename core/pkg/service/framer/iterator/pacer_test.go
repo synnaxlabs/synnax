@@ -2334,6 +2334,7 @@ var _ = Describe("Pacer", Ordered, func() {
 			// chain returns the bytes that a full read of a calculation of a
 			// calculation of n stamps allocates.
 			chain := func(prefix string, n int) uint64 {
+				GinkgoHelper()
 				inner := sum(
 					ctx,
 					prefix,

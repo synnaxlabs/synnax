@@ -16,6 +16,7 @@ import {
   TimeStamp,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { id } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -111,7 +112,7 @@ describe("Sample project", () => {
     await client.arcs.delete(created.arcs);
     await client.panels.delete(created.panel);
     await client.schematics.delete(created.schematic);
-    await client.lineplots.delete(created.linePlot);
+    await client.linePlots.delete(created.linePlot);
     await client.projects.delete(created.project);
     created = undefined;
   });
@@ -154,7 +155,7 @@ describe("Sample project", () => {
     });
     expect(configs.tank).toMatchObject({ variant: "tank", channel: pt });
     expect(configs.tank_pt).toMatchObject({ variant: "readout", channel: pt });
-    const plot = await client.lineplots.retrieve({ key: sample.linePlot });
+    const plot = await client.linePlots.retrieve({ key: sample.linePlot });
     expect(plot.channels.x1).toBeUndefined();
     expect(plot.channels.y1).toEqual([pt]);
     expect(sample.arcs).toHaveLength(2);
@@ -216,9 +217,10 @@ describe("Sample project", () => {
   });
 
   it("should reset the sample after the user confirms", async () => {
+    const renamed = `My tank ${id.create()}`;
     const { sample, open, waitForOpened } = await openFromPalette();
     const sequence = await retrieveSequence(sample);
-    await client.projects.rename(sample.project, "My tank");
+    await client.projects.rename(sample.project, renamed);
     await client.schematics.rename(sample.schematic, "My schematic");
     await client.arcs.rename(sequence.key, "My sequence");
     await open();
@@ -235,9 +237,28 @@ describe("Sample project", () => {
     expect((await retrieveSample(sample.project)).arcs).toEqual(sample.arcs);
   });
 
+  it("should reset the sample while another project holds its name", async () => {
+    const renamed = `My tank ${id.create()}`;
+    const { sample, open, waitForOpened } = await openFromPalette();
+    await client.projects.rename(sample.project, renamed);
+    const holder = await client.projects.create({ name: "Sample project" });
+    try {
+      await client.schematics.rename(sample.schematic, "My schematic");
+      await open();
+      fireEvent.click(await screen.findByRole("button", { name: "Reset" }));
+      await waitForOpened(sample);
+      expect((await client.schematics.retrieve(sample.schematic)).name).toBe("Tank");
+      expect((await client.projects.retrieve({ key: sample.project })).name).toBe(
+        renamed,
+      );
+    } finally {
+      await client.projects.delete(holder.key);
+    }
+  });
+
   it("should keep the visualizations that the user added on a reset", async () => {
     const { sample, open, waitForOpened } = await openFromPalette();
-    const own = await client.lineplots.create({
+    const own = await client.linePlots.create({
       project: sample.project,
       name: "My plot",
     });
@@ -246,19 +267,20 @@ describe("Sample project", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Reset" }));
       await waitForOpened(sample);
       await waitFor(async () => {
-        const plots = await client.lineplots.retrieve({ projects: [sample.project] });
+        const plots = await client.linePlots.retrieve({ projects: [sample.project] });
         expect(plots.map(({ key }) => key).sort()).toEqual(
           [own.key, sample.linePlot].sort(),
         );
       });
     } finally {
-      await client.lineplots.delete(own.key);
+      await client.linePlots.delete(own.key);
     }
   });
 
   it("should keep the sample when the user cancels the reset", async () => {
+    const renamed = `My tank ${id.create()}`;
     const { sample, open } = await openFromPalette();
-    await client.projects.rename(sample.project, "My tank");
+    await client.projects.rename(sample.project, renamed);
     await open();
     fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByText(CONFIRM)).toBeNull());
@@ -266,7 +288,7 @@ describe("Sample project", () => {
     await open();
     expect(await screen.findByText(CONFIRM)).toBeTruthy();
     expect((await client.projects.retrieve({ key: sample.project })).name).toBe(
-      "My tank",
+      renamed,
     );
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByText(CONFIRM)).toBeNull());
@@ -325,7 +347,7 @@ describe("Sample project", () => {
       const schematics = await client.schematics.retrieve({
         projects: [sample.project],
       });
-      const plots = await client.lineplots.retrieve({ projects: [sample.project] });
+      const plots = await client.linePlots.retrieve({ projects: [sample.project] });
       expect(schematics.map(({ key }) => key)).toContain(sample.schematic);
       expect(plots.map(({ key }) => key)).toContain(sample.linePlot);
     });

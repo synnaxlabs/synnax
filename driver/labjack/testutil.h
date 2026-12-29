@@ -17,6 +17,7 @@
 
 #include "client/cpp/labjack/device/device.h"
 #include "client/cpp/synnax.h"
+#include "client/cpp/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
 
 namespace driver::labjack {
@@ -34,7 +35,7 @@ inline synnax::labjack::device::Device create_task_device(
     if (model == lj::MODEL_T_8) ports = lj::T8Ports{};
     lj::Device dev{
         .rack = rack,
-        .name = "my_device",
+        .name = make_unique_name("my_device"),
         .serial = rack,
         .connection = lj::CONNECTION_USB,
         .model = model,

@@ -374,7 +374,7 @@ var _ = Describe("Dispatch", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			u = CreateUser(ctx, db, svc)
-			l = label.Label{Name: "Hot", Color: labelColor}
+			l = label.Label{Name: uuid.New().String(), Color: labelColor}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Label.NewWriter(tx).Create(ctx, &l)
 			})).To(Succeed())
@@ -512,6 +512,22 @@ var _ = Describe("Create", func() {
 			first := withChildren(MustSucceed(create(keyed, req())))
 			Expect(first).To(Equal([]string{"parent"}))
 			Expect(withChildren(MustSucceed(create(keyed, req())))).To(Equal(first))
+		})
+
+		It("Should return no configuration for a retry after an attach", func(
+			ctx SpecContext,
+		) {
+			first := MustSucceed(send(ctx, key))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Ranger.NewWriter(tx).AttachConfiguration(
+					ctx,
+					first.Ranges[0].Key,
+					ranger.Configuration{Time: 1},
+				)
+			})).To(Succeed())
+			second := MustSucceed(send(ctx, key))
+			Expect(second.Ranges).To(HaveLen(1))
+			Expect(second.Ranges[0].Configuration).To(BeNil())
 		})
 
 		It("Should send no broadcast for a retry", func(ctx SpecContext) {
@@ -657,7 +673,7 @@ var _ = Describe("Create", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			u = CreateUser(ctx, db, svc)
-			l = label.Label{Name: "Labeled", Color: labelColor}
+			l = label.Label{Name: uuid.New().String(), Color: labelColor}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Label.NewWriter(tx).Create(ctx, &l)
 			})).To(Succeed())

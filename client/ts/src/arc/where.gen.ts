@@ -12,12 +12,13 @@ import { compare, filter } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { type Arc, type Cursor, keyZ, type Order, type Where } from "@/arc/types.gen";
+import { project } from "@/project";
 
 /**
  * Lines checks the typed lines of a Where against a record. A null entry marks a line
  * that only the Core can check.
  */
-export type Lines = filter.Lines<Arc, Where, "directories">;
+export type Lines = filter.Lines<Arc, Where, "directories" | "projects">;
 
 const matcher = /* @__PURE__ */ filter.createMatcher<
   Arc,
@@ -50,6 +51,8 @@ const inputsShape = {
   name: filter.stringInputZ.exactOptional(),
   /** directories matches the Arcs in any of the given directories. */
   directories: filter.listInputZ(z.uuid()).exactOptional(),
+  /** projects matches the Arcs in any of the given projects. */
+  projects: filter.listInputZ(project.keyZ).exactOptional(),
 };
 type InputsShape = typeof inputsShape;
 interface Inputs extends InputsShape {}
@@ -82,11 +85,19 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
       ...options,
     })
     .transform((input) =>
-      filter.split(input, ["and", "or", "not", "key", "name", "directories"]),
+      filter.split(input, [
+        "and",
+        "or",
+        "not",
+        "key",
+        "name",
+        "directories",
+        "projects",
+      ]),
     );
 
 /** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
-export const LIST_FIELDS: readonly string[] = ["key", "name"];
+export const LIST_FIELDS: readonly string[] = ["key", "name", "project"];
 
 const orderer = /* @__PURE__ */ filter.createOrderer(
   (record: Arc): Cursor => ({ key: record.key }),

@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/go/internal/schemadiff"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/versioning"
+	"github.com/synnaxlabs/oracle/plugin/go/keywords"
 	goprimitives "github.com/synnaxlabs/oracle/plugin/go/primitives"
 	"github.com/synnaxlabs/oracle/plugin/gomod"
 	"github.com/synnaxlabs/oracle/plugin/output"
@@ -512,26 +513,35 @@ func (f *goFile) addDecl(t resolution.Type) {
 
 // generateGoFile generates the Go types file that f describes.
 func generateGoFile(f goFile) ([]byte, error) {
-	content, conflicts, err := f.render(nil)
+	return renderResolved(f.outputPath, f.repoRoot, f.render)
+}
+
+// renderResolved returns the content of the file at outputPath from render, which also
+// returns the import alias conflicts of the content. Two versions of one dependency, or
+// two packages with one name, derive the same alias. On a conflict, it renders again
+// with aliases that differ, and it returns an error when a conflict remains.
+func renderResolved(
+	outputPath, repoRoot string,
+	render func(aliasOverrides map[string]string) ([]byte, map[string][]string, error),
+) ([]byte, error) {
+	content, conflicts, err := render(nil)
 	if err != nil || len(conflicts) == 0 {
 		return content, err
 	}
-	// Two versions of one dependency, or two packages with one name, derive the same
-	// alias. Rebind them and render again.
 	var conflicted []string
 	for _, paths := range conflicts {
 		conflicted = append(conflicted, paths...)
 	}
 	overrides := naming.ImportAliases(
-		conflicted, resolveGoImportPath(f.outputPath, f.repoRoot),
+		conflicted, resolveGoImportPath(outputPath, repoRoot),
 	)
-	content, conflicts, err = f.render(overrides)
+	content, conflicts, err = render(overrides)
 	if err != nil {
 		return nil, err
 	}
 	if len(conflicts) > 0 {
 		return nil, errors.Newf(
-			"unresolvable import alias conflicts in %s: %v", f.outputPath, conflicts,
+			"unresolvable import alias conflicts in %s: %v", outputPath, conflicts,
 		)
 	}
 	return content, nil
@@ -1091,14 +1101,15 @@ func holdsTypeParam(ref resolution.TypeRef) bool {
 
 // receiverName derives a method receiver from the type name. It widens to two letters
 // when the first would be "v", which generated Validate bodies use for their validator,
-// or an index name that the methods declare.
+// or an index name that the methods declare. Two letters that form a Go keyword get a
+// "Val" suffix.
 func receiverName(name string, indexes []string) string {
 	r := strings.ToLower(name[:1])
 	if r != "v" && !slices.Contains(indexes, r) {
 		return r
 	}
 	if len(name) > 1 {
-		return strings.ToLower(name[:2])
+		return keywords.Escape(strings.ToLower(name[:2]))
 	}
 	return r + r
 }

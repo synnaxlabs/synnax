@@ -28,6 +28,7 @@ const documentZ = z.object({
   reads: serverZ.shape.reads,
   writes: serverZ.shape.writes,
   group: zod.nullToUndefined(z.string()),
+  project: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Server>, action: patch.Action): HandlerResult =>

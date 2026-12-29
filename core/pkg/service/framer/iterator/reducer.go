@@ -146,8 +146,8 @@ type reducer struct {
 	limit       uint32
 	// sources is that of the group sizer. Its keys are the channels of the read.
 	sources map[channel.Key]channel.Keys
-	// timeKeys holds what the alignments on the clocks of calculations count.
-	timeKeys *calculator.TimeKeys
+	// numbering holds what the alignments on the clocks of calculations count.
+	numbering *calculator.Numbering
 	// groupSizes holds the group sizes. The request path replaces them before it
 	// forwards a request with new bounds, so every response to that request sees the
 	// new sizes.
@@ -290,13 +290,13 @@ func (r *reducer) addLast(out *reducedFrame, key channel.Key, w waitingSeries) {
 func newReducer(
 	sizer *groupSizer,
 	sizes groupSizes,
-	timeKeys *calculator.TimeKeys,
+	numbering *calculator.Numbering,
 ) *reducer {
 	r := &reducer{
 		aggregation: sizer.limit.Aggregation,
 		limit:       sizer.limit.PointLimit,
 		sources:     sizer.sources,
-		timeKeys:    timeKeys,
+		numbering:   numbering,
 		waiting:     make(map[channel.Key]waitingSeries),
 	}
 	r.groupSizes.Store(&sizes)
@@ -307,7 +307,7 @@ func newReducer(
 // calculation.
 func (r *reducer) sizeAt(clock, domain uint32) uint32 {
 	samples := r.groupSizes.Load().samples
-	total := r.timeKeys.Sum(clock, domain, func(clock uint32) uint64 {
+	total := r.numbering.Sum(clock, domain, func(clock uint32) uint64 {
 		return uint64(samples[channel.Key(clock)])
 	})
 	return telem.GroupSize(int64(total), r.limit, r.aggregation)

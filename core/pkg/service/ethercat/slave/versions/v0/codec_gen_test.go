@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/versions/v0"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -939,6 +940,7 @@ var _ = Describe("Codec", func() {
 						State:    new(channel.Key(112)),
 					},
 				},
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567870"))),
 			}),
 			Entry("zero values", v0.Slave{
 				Key:               uuid.Nil(),
@@ -959,6 +961,7 @@ var _ = Describe("Codec", func() {
 				StartupParameters: []v0.StartupParameter{},
 				ReadBindings:      []v0.ReadBinding{},
 				WriteBindings:     []v0.WriteBinding{},
+				Project:           nil,
 			}),
 			Entry("empty collections", v0.Slave{
 				Key:         uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -1005,6 +1008,7 @@ var _ = Describe("Codec", func() {
 				StartupParameters: []v0.StartupParameter{},
 				ReadBindings:      []v0.ReadBinding{},
 				WriteBindings:     []v0.WriteBinding{},
+				Project:           new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456782b"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -1865,6 +1869,7 @@ func BenchmarkEncodeDecodeSlave(b *testing.B) {
 				State:    new(channel.Key(112)),
 			},
 		},
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567870"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -3292,6 +3297,7 @@ func FuzzDecodeSlave(f *testing.F) {
 					State:    new(channel.Key(112)),
 				},
 			},
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567870"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -3319,6 +3325,7 @@ func FuzzDecodeSlave(f *testing.F) {
 			StartupParameters: []v0.StartupParameter{},
 			ReadBindings:      []v0.ReadBinding{},
 			WriteBindings:     []v0.WriteBinding{},
+			Project:           nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -3372,6 +3379,7 @@ func FuzzDecodeSlave(f *testing.F) {
 			StartupParameters: []v0.StartupParameter{},
 			ReadBindings:      []v0.ReadBinding{},
 			WriteBindings:     []v0.WriteBinding{},
+			Project:           new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456782b"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

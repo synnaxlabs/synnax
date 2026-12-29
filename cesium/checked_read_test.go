@@ -76,18 +76,13 @@ var _ = Describe("Checked reads on the pointer log", func() {
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{idx, data}
 			chs := withIndex(idx, data, telem.Int64T)
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: keys,
-				Clock:    idx,
-				Types:    testutil.Types(chs...),
-				Start:    10 * telem.SecondTS,
-			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeriesSecondsTSV(10, 11, 12),
-				telem.NewSeriesV[int64](1, 2, 3),
-			}), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
+			Expect(commitOn(
+				ctx, db, idx, 10*telem.SecondTS, testutil.Types(chs...),
+				telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(10, 11, 12),
+					telem.NewSeriesV[int64](1, 2, 3),
+				}),
+			)).To(Succeed())
 			Expect(
 				MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Series,
 			).
@@ -128,18 +123,13 @@ var _ = Describe("Checked reads on the pointer log", func() {
 			stamps[i] = telem.SecondTS + telem.TimeStamp(i)*telem.MillisecondTS
 			values[i] = strings.Repeat("a", 99)
 		}
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    idx,
-			Types:    testutil.Types(chs...),
-			Start:    stamps[0],
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeries(stamps),
-			telem.NewSeries(values),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
+		Expect(commitOn(
+			ctx, db, idx, stamps[0], testutil.Types(chs...),
+			telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeries(stamps),
+				telem.NewSeries(values),
+			}),
+		)).To(Succeed())
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
 		flip(fs, data, 2*65_536+100)
@@ -181,18 +171,13 @@ var _ = Describe("Checked reads on the pointer log", func() {
 				changed = data
 			}
 			chs := withIndex(idx, data, dt)
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: keys,
-				Clock:    idx,
-				Types:    testutil.Types(chs...),
-				Start:    10 * telem.SecondTS,
-			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeriesSecondsTSV(10, 11, 12, 13),
-				series,
-			}), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
+			Expect(commitOn(
+				ctx, db, idx, 10*telem.SecondTS, testutil.Types(chs...),
+				telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+					series,
+				}),
+			)).To(Succeed())
 			flip(fs, changed, 4)
 			Expect(db.DeleteTimeRange(
 				ctx,
@@ -227,18 +212,13 @@ var _ = Describe("Reads on the pointer log of a segment whose file is missing", 
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{idx, data}
 			chs := withIndex(idx, data, telem.Int64T)
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: keys,
-				Clock:    idx,
-				Types:    testutil.Types(chs...),
-				Start:    10 * telem.SecondTS,
-			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeriesSecondsTSV(10, 11, 12),
-				telem.NewSeriesV[int64](1, 2, 3),
-			}), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
+			Expect(commitOn(
+				ctx, db, idx, 10*telem.SecondTS, testutil.Types(chs...),
+				telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(10, 11, 12),
+					telem.NewSeriesV[int64](1, 2, 3),
+				}),
+			)).To(Succeed())
 			name := segmentFile(fs, data)
 			Expect(fs.Remove(name)).To(Succeed())
 			Expect(db.Read(ctx, telem.TimeRangeMax, data)).Error().To(SatisfyAll(

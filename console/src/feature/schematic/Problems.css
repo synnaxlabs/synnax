@@ -1,0 +1,42 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* Under the toolbar, so the toolbar keeps its place when a problem comes or goes. */
+.console-schematic-problems {
+    position: absolute;
+    top: calc(100% + 1rem);
+    right: 0;
+}
+
+.console-schematic-problems__dialog {
+    max-width: 80rem;
+    padding: 0.75rem;
+}
+
+/* The list scrolls when a schematic has more causes than fit. */
+.console-schematic-problems__list {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+/* The list would clip a focus ring drawn outside a line. */
+.console-schematic-problems__line {
+    --pluto-focus-ring-offset: var(--pluto-focus-ring-inset);
+
+    flex-shrink: 0;
+    height: 4.5rem;
+}
+
+.console-schematic-problems__count {
+    margin-left: auto;
+    padding-left: 1rem;
+}

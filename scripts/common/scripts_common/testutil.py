@@ -38,6 +38,18 @@ def git(cwd: Path, *args: str, env: Mapping[str, str] | None = None) -> str:
     ).stdout.strip()
 
 
+# A sudo stub that appends each command to the file at $SUDO_LOG, then runs it.
+LOGGED_SUDO = """#!/usr/bin/env bash
+echo "$*" >> "$SUDO_LOG"
+exec "$@"
+"""
+
+
+def read_lines(path: Path) -> list[str]:
+    """Returns the lines of the file at path, or none when the file is missing."""
+    return path.read_text().splitlines() if path.exists() else []
+
+
 def init_repo(path: Path) -> None:
     """Makes path a Git repository on main with a commit identity."""
     git(path, "init", "-q", "-b", "main")

@@ -24,6 +24,7 @@ import (
 	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -53,11 +54,15 @@ var _ = Describe("Placement", func() {
 			Status:     stat,
 			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roles)),
 		}))
+		scales := MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db}))
 		lj = MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     db,
 			Status: stat,
+			Scale:  scales,
 		}))
-		niSvc = MustOpen(ni.OpenService(ctx, ni.ServiceConfig{DB: db, Status: stat}))
+		niSvc = MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
+			DB: db, Status: stat, Scale: scales,
+		}))
 		svc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
 			DB:     db,
 			Rack:   racks,
@@ -81,7 +86,7 @@ var _ = Describe("Placement", func() {
 		GinkgoHelper()
 		d := nidevice.Device{
 			Rack:         r,
-			Name:         "PXI-6255",
+			Name:         uuid.New().String(),
 			ResourceName: uuid.New().String(),
 			Model:        "PXI-6255",
 		}
@@ -94,7 +99,7 @@ var _ = Describe("Placement", func() {
 		GinkgoHelper()
 		d := labjackdevice.Device{
 			Rack:       r,
-			Name:       "T7",
+			Name:       uuid.New().String(),
 			Serial:     serial,
 			Connection: labjackdevice.ConnectionUSB,
 			Model:      labjackdevice.ModelT7,

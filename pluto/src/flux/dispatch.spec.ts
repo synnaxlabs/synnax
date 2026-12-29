@@ -13,7 +13,7 @@ import {
   createTestClientWithRole,
 } from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
-import { array, destructor, uuid } from "@synnaxlabs/x";
+import { array, destructor, TimeStamp, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, type Mock, vi } from "vitest";
 
@@ -47,12 +47,15 @@ const createHarness = (send: SendFn): Harness => {
     name: "schematics",
     onError,
   });
+  // The clock stands still, so a slow machine cannot outlast the coalesce window.
+  const now = TimeStamp.now();
   const controller = new actions.Controller<
     schematic.Key,
     schematic.Schematic,
     schematic.Action
   >({
     store: docs,
+    now: () => now,
     onError,
     onEpoch: () => destructor.NOOP,
     onStreamDown: () => destructor.NOOP,

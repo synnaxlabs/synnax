@@ -35,6 +35,9 @@ export interface RenameParams {
   title?: string;
   icon?: Icon.ReactElement;
   alternative?: RenameAlternative;
+  /** Returns why the prompt cannot save a name, or undefined when it can. The prompt
+   * shows the reason and stays open. */
+  validate?: (name: string) => string | undefined;
 }
 
 const Rename = ({
@@ -45,12 +48,17 @@ const Rename = ({
   initialValue = "",
   icon,
   alternative,
+  validate,
   close,
 }: Session.Modals.ContentProps<RenameParams, string>) => {
   const [name, setName] = useState(initialValue);
   const [error, setError] = useState<string | undefined>(undefined);
   const handleClick = () => {
-    if (name.length > 0) return close(name);
+    if (name.length > 0) {
+      const reason = validate?.(name);
+      if (reason == null) return close(name);
+      return setError(reason);
+    }
     if (allowEmpty) return close();
     setError(`${label} is required`);
   };
@@ -71,7 +79,10 @@ const Rename = ({
             level="h2"
             variant="text"
             value={name}
-            onChange={setName}
+            onChange={(next) => {
+              setName(next);
+              setError(undefined);
+            }}
             selectOnFocus
           />
         </Input.Item>

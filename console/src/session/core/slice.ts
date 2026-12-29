@@ -21,6 +21,13 @@ export const coreZ = synnaxParamsZ.pick({ host: true }).extend({
    * ML-KEM-1024 and AES-256-GCM. Records from older releases have none.
    */
   cnsa2: z.boolean().default(false),
+  /**
+   * The SHA-256, in hexadecimal, of the CA certificate that a person accepted for the
+   * Core after they compared its code. The Console then connects through its TLS proxy,
+   * which trusts that CA alone. Absent for a Core that the operating system trusts, and
+   * for a CNSA 2.0 Core. A Console before 0.63 drops it, and the next one asks again.
+   */
+  ca: z.string().optional(),
   // A record holds no credentials until its first login, so the stored shape
   // accepts them empty where the login form does not.
   username: z.string(),
@@ -163,6 +170,13 @@ export interface ReorderPayload {
   index: number;
 }
 
+/** Accepts the CA certificate of a Core, which the Console then reaches over TLS. */
+export interface AcceptCertificatePayload {
+  key: string;
+  /** The SHA-256 of the CA certificate that the person accepted, in hexadecimal. */
+  ca: string;
+}
+
 export interface SetUserPayload {
   key: string;
   /** The display name, or undefined to clear it. */
@@ -251,6 +265,15 @@ const { actions, reducer } = createSlice({
       const core = state.cores[key];
       if (core != null) core.lastTokenSave = at;
     },
+    acceptCertificate: (
+      state,
+      { payload: { key, ca } }: PayloadAction<AcceptCertificatePayload>,
+    ) => {
+      const core = state.cores[key];
+      if (core == null) return;
+      core.ca = ca;
+      core.insecure = false;
+    },
     setUser: (state, { payload: { key, user } }: PayloadAction<SetUserPayload>) => {
       const core = state.cores[key];
       if (core != null) core.user = user;
@@ -266,6 +289,7 @@ const { actions, reducer } = createSlice({
 });
 
 export const {
+  acceptCertificate,
   set,
   select,
   clearSelected,

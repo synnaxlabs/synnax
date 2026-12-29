@@ -65,7 +65,8 @@ before the start, as for any writer. Live writers do not change.
 | A live writer opens over a persist claim                 | Opens, and the persist writer goes on          |
 | A commit reaches another claim                           | The commit fails, and the other writer goes on |
 | A live writer moves back over uncommitted time           | The live writer wins, and the commit fails     |
-| A delete reaches committed time while the writer is open | Fails with `ErrUnauthorized`                   |
+| A delete reaches the time of an open persist only writer | Fails with `ErrUnauthorized`                   |
+| A delete reaches the time of an open live writer         | Keeps the newest saved sample (RFC 0121 §5.6)  |
 | The writer opens on a virtual channel                    | Holds no control, and its samples there drop   |
 
 A failed open replaces two old outcomes: frames dropped with no error, and control taken

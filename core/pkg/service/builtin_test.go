@@ -132,7 +132,7 @@ var _ = Describe("Built-in channel named like a calculation's output", func() {
 	) {
 		var held channelv1.Channel
 		n := openUpgraded(ctx, func(n testutil.Node) {
-			keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
+			keys := MustSucceed(n.CreateChannels(ctx, []distchannel.Channel{
 				{Name: "sy_task_cmd", RawKey: distchannel.FreeKey, Virtual: true},
 			}))
 			// The output holds JSON, as each built-in does, so a Declare that runs

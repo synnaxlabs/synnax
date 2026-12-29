@@ -273,13 +273,31 @@ export const Timeline = ({
   const startName = cellName("Start", range.start);
   const endName = cellName("End", range.end);
 
+  const word = (text: string): ReactElement => (
+    <Text.Text level={level} color={9} className={CSS.BE("range-timeline", "word")}>
+      {text}
+    </Text.Text>
+  );
+
+  const startedCell = (
+    <Flex.Box x align="center" gap="small">
+      {word("started")}
+      <Input.DateTime
+        value={start}
+        onChange={handleStart}
+        anchors={startAnchors}
+        aria-label={startName}
+        bound="start"
+        effect={startEffect}
+        check={startCheck}
+        {...cell}
+      />
+    </Flex.Box>
+  );
+
   const endCell = (
     <Flex.Box x align="center" gap="small">
-      {ended && (
-        <Text.Text level={level} color={9} className={CSS.BE("range-timeline", "word")}>
-          ends
-        </Text.Text>
-      )}
+      {ended && word("ends")}
       <Input.DateTime
         value={end}
         onChange={handleEnd}
@@ -317,15 +335,7 @@ export const Timeline = ({
       {stage === "to_do" && (
         <>
           <Flex.Box x align="center" gap="small">
-            {scheduled && (
-              <Text.Text
-                level={level}
-                color={9}
-                className={CSS.BE("range-timeline", "word")}
-              >
-                starts
-              </Text.Text>
-            )}
+            {scheduled && word("starts")}
             <Input.DateTime
               value={start}
               onChange={handleStart}
@@ -345,25 +355,7 @@ export const Timeline = ({
       )}
       {stage === "in_progress" && (
         <>
-          <Flex.Box x align="center" gap="small">
-            <Text.Text
-              level={level}
-              color={9}
-              className={CSS.BE("range-timeline", "word")}
-            >
-              started
-            </Text.Text>
-            <Input.DateTime
-              value={start}
-              onChange={handleStart}
-              anchors={startAnchors}
-              aria-label={startName}
-              bound="start"
-              effect={startEffect}
-              check={startCheck}
-              {...cell}
-            />
-          </Flex.Box>
+          {startedCell}
           {ended && endCell}
           <Flex.Box x align="center" gap="small">
             <Dot level={level} />
@@ -379,33 +371,9 @@ export const Timeline = ({
       )}
       {stage === "completed" && (
         <>
+          {startedCell}
           <Flex.Box x align="center" gap="small">
-            <Text.Text
-              level={level}
-              color={9}
-              className={CSS.BE("range-timeline", "word")}
-            >
-              started
-            </Text.Text>
-            <Input.DateTime
-              value={start}
-              onChange={handleStart}
-              anchors={startAnchors}
-              aria-label={startName}
-              bound="start"
-              effect={startEffect}
-              check={startCheck}
-              {...cell}
-            />
-          </Flex.Box>
-          <Flex.Box x align="center" gap="small">
-            <Text.Text
-              level={level}
-              color={9}
-              className={CSS.BE("range-timeline", "word")}
-            >
-              ended
-            </Text.Text>
+            {word("ended")}
             <Input.DateTime
               value={end}
               onChange={handleEnd}

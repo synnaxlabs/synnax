@@ -7,12 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// cspell:ignore mertz
+
 package iterator_test
 
 import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -36,8 +39,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -63,7 +68,6 @@ func openServices(
 	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      node.DB,
 		Channel: channelSvc,
-		Framer:  node.Framer,
 	}))
 	iteratorSvc := MustSucceed(iterator.NewService(iterator.ServiceConfig{
 		DB:          node.DB,
@@ -132,7 +136,7 @@ func writeWith(
 	cfg.Start = stamps.ValueAt[telem.TimeStamp](0)
 	cfg.ControlSubject = testSubject
 	w := MustSucceed(node.Framer.OpenWriter(ctx, cfg))
-	clock := w.Clocks[cfg.Keys[0]]
+	clock := w.Clocks()[cfg.Keys[0]]
 	Expect(w.Write(frame.NewMulti(
 		append(channel.Keys{clock}, cfg.Keys...),
 		append([]telem.Series{stamps}, samples...),
@@ -169,7 +173,7 @@ func writeTimedBy(
 		ControlSubject: testSubject,
 	}))
 	Expect(w.Write(frame.NewMulti(
-		channel.Keys{w.Clocks[key], key},
+		channel.Keys{w.Clocks()[key], key},
 		[]telem.Series{stamps, samples},
 	))).To(BeTrue())
 	Expect(w.Close()).To(Succeed())
@@ -589,6 +593,100 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
 					Expect(iter.Close()).To(Succeed())
 				},
+			)
+
+			DescribeTable(
+				"Should read from the start of the bounds after a Prev reaches it",
+				func(ctx SpecContext, back, forward telem.TimeSpan) {
+					calculation := MustSucceed(
+						creator.Create(ctx, calctestutil.Calculation{
+							Name: fmt.Sprintf(
+								"rewound_output_%d_%d", back, forward,
+							),
+							DataType:   telem.Float32T,
+							Expression: "return sensor_1",
+						}),
+					)
+					iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+						Keys:   []channel.Key{dataCh1.Key(), calculation.Key()},
+						Bounds: telem.TimeRange{End: 20 * telem.SecondTS},
+					}))
+					Expect(iter.SeekLast()).To(BeTrue())
+					Expect(iter.Prev(back)).To(BeTrue())
+					Expect(iter.Prev(back)).To(BeFalse())
+					Expect(iter.Next(forward)).To(BeTrue())
+					stored := iter.Value().Get(dataCh1.Key())
+					Expect(stored.Series).ToNot(BeEmpty())
+					calculated := iter.Value().Get(calculation.Key())
+					Expect(merged(calculated.Series)).
+						To(MatchSeriesData(merged(stored.Series)))
+					Expect(iter.Close()).To(Succeed())
+				},
+				Entry("auto span", iterator.AutoSpan, iterator.AutoSpan),
+				Entry("fixed span", 30*telem.Second, 2*telem.Second),
+				Entry("auto Prev and fixed Next", iterator.AutoSpan, 2*telem.Second),
+			)
+
+			DescribeTable(
+				"Should read the first span again after a Next and a Prev from the start",
+				func(
+					ctx SpecContext,
+					start telem.TimeStamp,
+					forward, back, again telem.TimeSpan,
+				) {
+					calculation := MustSucceed(
+						creator.Create(ctx, calctestutil.Calculation{
+							Name: fmt.Sprintf(
+								"reread_output_%d_%d_%d_%d",
+								start, forward, back, again,
+							),
+							DataType:   telem.Float32T,
+							Expression: "return sensor_1",
+						}),
+					)
+					iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+						Keys: []channel.Key{dataCh1.Key(), calculation.Key()},
+						Bounds: telem.TimeRange{
+							Start: start,
+							End:   20 * telem.SecondTS,
+						},
+					}))
+					Expect(iter.SeekFirst()).To(BeTrue())
+					Expect(iter.Next(forward)).To(BeTrue())
+					Expect(iter.Prev(back)).To(BeFalse())
+					Expect(iter.Next(again)).To(BeTrue())
+					stored := iter.Value().Get(dataCh1.Key())
+					Expect(stored.Series).ToNot(BeEmpty())
+					Expect(stored.Series[0].ValueAt[float32](0)).To(Equal(float32(1)))
+					calculated := iter.Value().Get(calculation.Key())
+					Expect(merged(calculated.Series)).
+						To(MatchSeriesData(merged(stored.Series)))
+					Expect(iter.Close()).To(Succeed())
+				},
+				Entry(
+					"auto span",
+					telem.SecondTS, iterator.AutoSpan, iterator.AutoSpan,
+					iterator.AutoSpan,
+				),
+				Entry(
+					"fixed span",
+					telem.SecondTS, 2*telem.Second, 2*telem.Second, 2*telem.Second,
+				),
+				Entry(
+					"auto span with no sample at the start",
+					telem.TimeStamp(0), iterator.AutoSpan, iterator.AutoSpan,
+					iterator.AutoSpan,
+				),
+				Entry(
+					"fixed Next and auto Prev with no sample at the start",
+					telem.TimeStamp(0), 2*telem.Second, iterator.AutoSpan,
+					2*telem.Second,
+				),
+				Entry(
+					"auto Next and fixed Next with no sample at the start",
+					telem.TimeStamp(0), iterator.AutoSpan, iterator.AutoSpan,
+					2*telem.Second,
+				),
 			)
 
 			DescribeTable(
@@ -3332,9 +3430,39 @@ var _ = Describe("Close", func() {
 	})
 })
 
+// errStoreRead is the error of each read that a readFailDB fails.
+var errStoreRead = errors.New("store read failed")
+
+// readFailDB counts the reads of a key-value store, and fails each read after the first
+// limit ones. It fails none while limit is negative.
+type readFailDB struct {
+	kv.DB
+	reads, limit atomic.Int64
+}
+
+func (d *readFailDB) fail() bool {
+	n, limit := d.reads.Add(1), d.limit.Load()
+	return limit >= 0 && n > limit
+}
+
+func (d *readFailDB) Get(key []byte, opts ...any) ([]byte, io.Closer, error) {
+	if d.fail() {
+		return nil, nil, errStoreRead
+	}
+	return d.DB.Get(key, opts...)
+}
+
+func (d *readFailDB) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
+	if d.fail() {
+		return nil, errStoreRead
+	}
+	return d.DB.OpenIterator(opts)
+}
+
 var _ = Describe("Read failure", func() {
 	var (
 		faulty      *FaultyFS
+		db          *readFailDB
 		iteratorSvc *iterator.Service
 		channelSvc  *channel.Service
 		creator     calctestutil.Creator
@@ -3342,10 +3470,11 @@ var _ = Describe("Read failure", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		faulty = WrapFaultyFS(xfs.NewMem())
-		kv := DeferClose(memkv.New())
+		db = &readFailDB{DB: DeferClose(memkv.New())}
+		db.limit.Store(-1)
 		store := &storage.Layer{
-			KV:   kv,
-			Gorp: gorp.Wrap(kv),
+			KV:   db,
+			Gorp: gorp.Wrap(db),
 			TS: DeferCloseContext(
 				MustSucceed(cesium.Open(
 					ctx,
@@ -3467,6 +3596,97 @@ var _ = Describe("Read failure", func() {
 		Expect(iter.Value().Get(calc.Key()).Series[0]).
 			To(MatchSeriesDataV[float32](2, 4, 6))
 		Expect(iter.Close()).To(Succeed())
+	})
+
+	It("Should fail the open of a calculation at each read that the key-value store "+
+		"fails", func(ctx SpecContext) {
+		ch := &channel.Channel{Name: "wilkins_sensor", DataType: telem.Float32T}
+		channeltestutil.Create(ctx, node.DB, channelSvc, ch)
+		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       "wilkins_doubled",
+			DataType:   telem.Float32T,
+			Expression: "return wilkins_sensor * 2",
+		}))
+		n := int64(0)
+		for ; ; n++ {
+			db.reads.Store(0)
+			db.limit.Store(n)
+			iter, err := iteratorSvc.Open(ctx, iterator.Config{
+				Keys:   []channel.Key{calc.Key()},
+				Bounds: telem.TimeRangeMax,
+			})
+			db.limit.Store(-1)
+			if db.reads.Load() <= n {
+				Expect(err).ToNot(HaveOccurred())
+				Expect(iter.Close()).To(Succeed())
+				break
+			}
+			Expect(err).To(MatchError(errStoreRead))
+		}
+		Expect(n).To(BeNumerically(">", 0))
+	})
+
+	It("Should fail the open or the first read of a calculation at each read that "+
+		"storage fails", func(ctx SpecContext) {
+		for i, name := range []string{"storm_fast", "storm_slow"} {
+			ch := &channel.Channel{Name: name, DataType: telem.Float32T}
+			channeltestutil.Create(ctx, node.DB, channelSvc, ch)
+			writeSamples(
+				ctx,
+				node,
+				channel.Keys{ch.Key()},
+				telem.NewSeriesSecondsTSV(
+					telem.TimeStamp(1+i), telem.TimeStamp(3+i), telem.TimeStamp(5+i),
+				),
+				telem.NewSeriesV[float32](1, 2, 3),
+			)
+		}
+		MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       "storm_doubled",
+			DataType:   telem.Float32T,
+			Expression: "return storm_slow * 2",
+		}))
+		sum := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       "storm_sum",
+			DataType:   telem.Float32T,
+			Expression: "return storm_fast + storm_doubled",
+		}))
+		// read opens an iterator and reads from 5 s on with storage that fails after n
+		// reads. It returns the error of the read and whether storage failed.
+		read := func(n int) (err error, failed bool) {
+			reads := 0
+			faulty.SetOptions(WithFailWhere(FaultOpReadAt, func(string) bool {
+				reads++
+				return reads > n
+			}))
+			defer func() { failed = reads > n }()
+			defer faulty.SetOptions()
+			iter, err := iteratorSvc.Open(ctx, iterator.Config{
+				Keys:   []channel.Key{sum.Key()},
+				Bounds: telem.TimeRangeMax,
+				Reduction: telem.Reduction{Variant: telem.LimitReduction{
+					Aggregation: telem.AggregationDecimate,
+					PointLimit:  2,
+				}},
+			})
+			if err != nil {
+				return err, false
+			}
+			if iter.SeekGE(5 * telem.SecondTS) {
+				iter.Next(iterator.AutoSpan)
+			}
+			return iter.Close(), false
+		}
+		n := 0
+		for ; ; n++ {
+			err, failed := read(n)
+			if !failed {
+				Expect(err).ToNot(HaveOccurred())
+				break
+			}
+			Expect(err).To(MatchError(ContainSubstring(ErrFault.Error())))
+		}
+		Expect(n).To(BeNumerically(">", 0))
 	})
 
 	Describe("Latest", func() {

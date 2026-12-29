@@ -11,7 +11,6 @@ package channel_test
 
 import (
 	"fmt"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -19,7 +18,6 @@ import (
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -33,13 +31,7 @@ import (
 var _ = Describe("Calculation records breaker", func() {
 	var u user.User
 	BeforeEach(func(ctx SpecContext) {
-		u = MustSucceed(rbactestutil.CreateUser(
-			ctx,
-			db,
-			rbacSvc,
-			userSvc,
-			user.User{Name: "breaker-" + uuid.New().String()},
-		))
+		u = CreateUser(ctx, db, layer)
 		grantOn(
 			ctx,
 			u.ResourceID(),
@@ -166,13 +158,7 @@ var _ = Describe("Calculation records breaker", func() {
 			first := createCalculated(ctx, input)
 			// The grants that v63_grant_calculations gives a v0.62 policy of create and
 			// retrieve on channels.
-			v := MustSucceed(rbactestutil.CreateUser(
-				ctx,
-				db,
-				rbacSvc,
-				userSvc,
-				user.User{Name: "creator-" + uuid.New().String()},
-			))
+			v := CreateUser(ctx, db, layer)
 			grantOn(
 				ctx,
 				v.ResourceID(),

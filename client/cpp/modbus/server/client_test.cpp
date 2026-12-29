@@ -18,7 +18,7 @@ namespace {
 Server tcp_server(const rack::Key rack) {
     TCPConnection conn;
     conn.address.host = "plc.local";
-    return Server{.rack = rack, .name = "PLC", .connection = conn};
+    return Server{.rack = rack, .name = make_unique_name("PLC"), .connection = conn};
 }
 }
 
@@ -44,7 +44,7 @@ TEST(Client, CreatesServer) {
     );
     ASSERT_EQ(servers.size(), 1);
     ASSERT_EQ(servers[0].key, srv.key);
-    ASSERT_EQ(servers[0].name, "PLC");
+    ASSERT_EQ(servers[0].name, srv.name);
     const auto &conn = std::get<TCPConnection>(servers[0].connection);
     ASSERT_EQ(conn.address.host, "plc.local");
 }

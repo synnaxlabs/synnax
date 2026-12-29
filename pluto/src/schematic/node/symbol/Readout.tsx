@@ -20,6 +20,8 @@ import { Grid } from "@/schematic/node/common/grid";
 import { Handle } from "@/schematic/node/common/handle";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Primitive } from "@/schematic/node/general/readout/primitive";
+import { telem } from "@/telem/aether";
+import { Readout as BaseReadout } from "@/vis/readout";
 import { Value } from "@/vis/value";
 
 // The level that a new readout stores.
@@ -82,11 +84,11 @@ const Number = ({
     // A number with no names has units beside it. Another takes the place of a name.
     group: names == null ? { units, range } : undefined,
     location: location.CENTER,
-    telem: Value.stringSource({ channel, precision, notation }),
+    telem: telem.streamChannelValue({ channel }),
     precision,
     notation,
     minWidth: 0,
-    placeholder: Primitive.PLACEHOLDER,
+    placeholder: BaseReadout.PLACEHOLDER,
   });
   // The canvas measures the default width after the box mounts.
   Keepout.useRefit(nodeKey, groupWidth == null ? null : true);
@@ -111,7 +113,7 @@ const Internal = ({ name, className, ...rest }: InternalProps): ReactElement => 
   return (
     <Primitive.Box {...box} className={cls} level={LEVEL}>
       {name.length === 0 ? (
-        <Primitive.Placeholder level={LEVEL} />
+        <BaseReadout.Placeholder level={LEVEL} />
       ) : (
         <Text.Text level={LEVEL} variant="numeric">
           {name}

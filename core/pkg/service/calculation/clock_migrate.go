@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	"go.uber.org/zap"
 )
 
 // textReferences are the references of the holders that name a channel in text or in a
@@ -75,6 +76,15 @@ type ClockMigrationConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
+	// Framer reads the stored samples by which pick chooses among several inputs.
+	//
+	// [REQUIRED]
+	Framer *framer.Service
+	// ErrorHandler gets each failed read of Framer that pick counts as no data, other
+	// than a read that finds no channel. It must not block.
+	//
+	// [OPTIONAL] - Defaults to a log of the error at the Warn level.
+	ErrorHandler func(error)
 	// Name names the records in those statuses.
 	//
 	// [REQUIRED]
@@ -149,7 +159,7 @@ var resetReference = gorp.ReferenceID{
 func (s *Service) ClockMigration(cfg ClockMigrationConfig) gorp.Migration {
 	return migrate.New(
 		"v63_retire_calculation_indexes",
-		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			facts, err := channel.IndexFacts(ctx, tx)
 			if err != nil {
 				return err
@@ -166,6 +176,15 @@ func (s *Service) ClockMigration(cfg ClockMigrationConfig) gorp.Migration {
 			}
 			if err = s.channels.NewWriter(tx).RecordUsers(ctx, alone); err != nil {
 				return err
+			}
+			if cfg.ErrorHandler == nil {
+				cfg.ErrorHandler = func(err error) {
+					ins.L.Warn(
+						"picked the primary of a calculation as if an input that "+
+							"failed to read had no stored data",
+						zap.Error(err),
+					)
+				}
 			}
 			p := clockPass{
 				ClockMigrationConfig: cfg,
@@ -220,39 +239,16 @@ func (p *clockPass) settle(ctx context.Context, r *retiredIndex) error {
 	if err = channel.ClearIndexFacts(ctx, p.tx, outputs); err != nil {
 		return err
 	}
-	var (
-		all = slices.Concat(
-			effects.Restricts,
-			effects.Weak,
-			effects.Detaches,
-			effects.Cascades,
-		)
-		streams, uses []gorp.DeleteEffect
-		// others starts with each channel that the index still times.
-		others = p.timed(*r)
-		timing = len(others) > 0
-	)
-	for _, e := range all {
-		id := gorp.ReferenceID{Table: e.Holder.Table, Name: e.Reference}
-		switch {
-		// p.timed gives the channels that the index times.
-		case e.Holder.Table == string(resource.TypeChannel):
-		case id == p.Stream:
-			streams = append(streams, e)
-		default:
-			others = append(others, e)
-			if p.Views.Contains(id) || notUses.Contains(id) {
-				continue
-			}
-			uses = append(uses, e)
-		}
-	}
+	streams, others, uses := p.sortEffects(effects)
+	// others starts with each channel that the index still times.
+	timed := p.timed(*r)
+	others = slices.Concat(timed, others)
 	used := len(uses) > 0 || len(p.Uses[key]) > 0
 	refused := slices.ContainsFunc(effects.Restricts, func(e gorp.DeleteEffect) bool {
 		return slices.Contains(uses, e)
 	})
 	switch {
-	case timing || used && len(r.calcs) > 1 && refused:
+	case len(timed) > 0 || used && len(r.calcs) > 1 && refused:
 		r.fate = fateIndex
 		holders, err := p.holders(ctx, r.index, slices.Concat(streams, others))
 		if err != nil {
@@ -272,6 +268,33 @@ func (p *clockPass) settle(ctx context.Context, r *retiredIndex) error {
 		r.effects = effects
 	}
 	return p.unlist(ctx, *r, streams)
+}
+
+// sortEffects sorts the effects of the delete of an index: streams are those of a Core
+// stream, and others are the rest, less those of a channel, which p.timed gives. uses
+// holds the effects in others that use the samples of the index.
+func (p *clockPass) sortEffects(
+	effects gorp.DeleteEffects,
+) (streams, others, uses []gorp.DeleteEffect) {
+	for _, e := range slices.Concat(
+		effects.Restricts,
+		effects.Weak,
+		effects.Detaches,
+		effects.Cascades,
+	) {
+		id := gorp.ReferenceID{Table: e.Holder.Table, Name: e.Reference}
+		switch {
+		case e.Holder.Table == string(resource.TypeChannel):
+		case id == p.Stream:
+			streams = append(streams, e)
+		default:
+			others = append(others, e)
+			if !p.Views.Contains(id) && !notUses.Contains(id) {
+				uses = append(uses, e)
+			}
+		}
+	}
+	return streams, others, uses
 }
 
 // timed returns an effect for each channel that the index of r times and that no
@@ -331,9 +354,9 @@ func (p *clockPass) explain(
 	if err != nil {
 		return err
 	}
-	result, err := analyze(ctx, p.svc.newAnalyzer(
+	result, err := p.svc.analyze(ctx, p.tx, p.svc.newAnalyzer(
 		p.tx,
-		resolver.New(p.svc.channels, p.tx),
+		resolver.ByReader(p.svc.channels, p.tx),
 		nil,
 	), timed)
 	if err != nil {
@@ -475,7 +498,7 @@ func (p *clockPass) move(ctx context.Context, r retiredIndex) error {
 	if r.fate == fateIndex {
 		return nil
 	}
-	clock, err := p.svc.sharedClock(ctx, p.tx, r.calcs)
+	clock, err := p.sharedClock(ctx, r.calcs)
 	if err != nil {
 		return err
 	}
@@ -662,14 +685,13 @@ func (s *Service) retiredIndexes(
 
 // sharedClock returns the index that primaryClock returns for each of calcs, or zero
 // when it differs between two of them.
-func (s *Service) sharedClock(
+func (p *clockPass) sharedClock(
 	ctx context.Context,
-	tx gorp.Tx,
 	calcs []Calculation,
 ) (channel.Key, error) {
 	var clock channel.Key
 	for i, c := range calcs {
-		next, err := s.primaryClock(ctx, tx, c)
+		next, err := p.primaryClock(ctx, c)
 		if err != nil || i > 0 && next != clock {
 			return 0, err
 		}
@@ -681,18 +703,17 @@ func (s *Service) sharedClock(
 // primaryClock returns the index of the stored channel at the end of the chain of c, or
 // zero when the chain ends at no stored channel. Each step of the chain is the one
 // input that times a calculation, or of several the one that pick returns.
-func (s *Service) primaryClock(
+func (p *clockPass) primaryClock(
 	ctx context.Context,
-	tx gorp.Tx,
 	c Calculation,
 ) (channel.Key, error) {
 	passed := set.New(c.Output)
 	for {
-		reads, err := s.timingReads(ctx, tx, c)
+		reads, err := p.svc.timingReads(ctx, p.tx, c)
 		if err != nil {
 			return 0, err
 		}
-		chs, err := s.channelsByKey(ctx, tx, reads)
+		chs, err := p.svc.channelsByKey(ctx, p.tx, reads)
 		if err != nil {
 			return 0, err
 		}
@@ -707,11 +728,11 @@ func (s *Service) primaryClock(
 		}
 		source := inputs[0]
 		if len(inputs) > 1 {
-			clocks, err := s.Clocks(ctx, tx, reads)
+			clocks, err := p.svc.Clocks(ctx, p.tx, reads)
 			if err != nil {
 				return 0, err
 			}
-			if source, err = s.pick(ctx, inputs, clocks); err != nil {
+			if source, err = p.pick(ctx, inputs, clocks); err != nil {
 				return 0, err
 			}
 		}
@@ -719,7 +740,7 @@ func (s *Service) primaryClock(
 			return 0, nil
 		}
 		passed.Add(source.Key())
-		calcs, err := s.Outputs(ctx, tx, source.Key())
+		calcs, err := p.svc.Outputs(ctx, p.tx, source.Key())
 		if err != nil {
 			return 0, err
 		}
@@ -728,7 +749,7 @@ func (s *Service) primaryClock(
 			if source.Virtual {
 				return 0, nil
 			}
-			facts, err := channel.IndexFactsOf(ctx, tx, channel.Keys{source.Key()})
+			facts, err := channel.IndexFactsOf(ctx, p.tx, channel.Keys{source.Key()})
 			return facts[source.Key()].Index, err
 		}
 		c = next
@@ -875,31 +896,28 @@ func (rep *retireReport) status(
 // of their 16 intervals.
 const rateSamples = 17
 
-// lastSamples returns the last n stored samples of each of keys before end, or fewer
-// when fewer exist. Each series comes with its stamps.
-func lastSamples(
+// newestStamps returns the stamps of the newest rateSamples stored samples of the
+// channel with key, or of fewer when fewer exist.
+func (p *clockPass) newestStamps(
 	ctx context.Context,
-	frm *framer.Service,
-	keys channel.Keys,
-	end telem.TimeStamp,
-	n int64,
-) (framer.Frame, error) {
-	it, err := frm.OpenIterator(ctx, framer.IteratorConfig{
-		Keys:      keys,
-		Bounds:    telem.TimeRange{Start: telem.TimeStampMin, End: end},
-		ChunkSize: n,
+	key channel.Key,
+) ([]telem.Series, error) {
+	it, err := p.Framer.OpenIterator(ctx, framer.IteratorConfig{
+		Keys:      channel.Keys{key},
+		Bounds:    telem.TimeRange{Start: telem.TimeStampMin, End: telem.TimeStampMax},
+		ChunkSize: rateSamples,
 	})
 	if err != nil {
-		return framer.Frame{}, err
+		return nil, err
 	}
 	var fr framer.Frame
 	if it.SeekLast() && it.Prev(framer.IteratorAutoSpan) {
 		fr = it.Value()
 	}
 	if err = errors.Combine(it.Error(), it.Close()); err != nil {
-		return framer.Frame{}, err
+		return nil, err
 	}
-	return fr, nil
+	return fr.TimeOf(key).Series, nil
 }
 
 // medianInterval returns the median interval between the stamps of series, the stamps
@@ -963,7 +981,7 @@ func medianInterval(series []telem.Series) (telem.TimeSpan, bool) {
 // channel has no stored data, and so does one whose read fails for another reason,
 // which pick gives to the error handler. It returns the error of ctx when a read fails
 // after ctx ends.
-func (s *Service) pick(
+func (p *clockPass) pick(
 	ctx context.Context,
 	inputs []channel.Channel,
 	clocks map[channel.Key]channel.Key,
@@ -976,19 +994,13 @@ func (s *Service) pick(
 		if in.Virtual {
 			continue
 		}
-		fr, err := lastSamples(
-			ctx,
-			s.framer,
-			channel.Keys{in.Key()},
-			telem.TimeStampMax,
-			rateSamples,
-		)
+		stamps, err := p.newestStamps(ctx, in.Key())
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return channel.Channel{}, ctxErr
 			}
 			if !errors.Is(err, query.ErrNotFound) {
-				s.handleError(errors.Wrapf(
+				p.ErrorHandler(errors.Wrapf(
 					err,
 					"failed to read the timestamps of channel %s to pick the clock that "+
 						"replaces the index of a calculation",
@@ -997,7 +1009,7 @@ func (s *Service) pick(
 			}
 			continue
 		}
-		span, ok := medianInterval(fr.TimeOf(in.Key()).Series)
+		span, ok := medianInterval(stamps)
 		if ok && (best.Key() == 0 || span < bestSpan) {
 			best, bestSpan = in, span
 		}

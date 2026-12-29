@@ -15,7 +15,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import stub_env, write_stubs
+from scripts_common import LOGGED_SUDO, read_lines, stub_env, write_stubs
 
 REPO = Path(__file__).resolve().parents[3]
 SCRIPT = REPO / ".github" / "scripts" / "apt_install.sh"
@@ -27,12 +27,6 @@ DPKG_QUERY = """#!/usr/bin/env bash
 file="$STATUS_DIR/${@: -1}"
 [[ -f $file ]] || exit 1
 cat "$file"
-"""
-
-# Logs the command, then runs it.
-SUDO = """#!/usr/bin/env bash
-echo "$*" >> "$SUDO_LOG"
-exec "$@"
 """
 
 # Hangs for the first $STALLS calls that start with $STALL, or exits with $FAIL when the
@@ -88,7 +82,7 @@ class Harness:
             "apt-get": APT_GET,
             "dpkg-query": DPKG_QUERY,
             "playwright": PLAYWRIGHT,
-            "sudo": SUDO,
+            "sudo": LOGGED_SUDO,
             "timeout": TIMEOUT,
         }
         bin_dir = write_stubs(path / "bin", stubs)
@@ -139,9 +133,7 @@ class Harness:
 
     def sudo_calls(self) -> list[str]:
         """The calls of sudo, without the write of the apt config."""
-        if not self.sudo_log.exists():
-            return []
-        lines = self.sudo_log.read_text().splitlines()
+        lines = read_lines(self.sudo_log)
         return [line for line in lines if not line.startswith("tee ")]
 
 

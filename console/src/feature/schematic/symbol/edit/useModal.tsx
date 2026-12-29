@@ -58,24 +58,15 @@ export interface ModalParams {
   symbolKey?: Schematic.Symbol.FormQuery["key"];
   /** The group a new symbol joins. */
   group?: group.Key;
-  /**
-   * createKey, when set on a create-mode open, forces the new symbol to be
-   * persisted under this key. Used by the missing-symbol re-link flow so
-   * that creating a replacement symbol heals every node that already
-   * references the dangling key, without a manual re-link.
-   */
-  createKey?: string;
 }
 
 const Editor = ({
   symbolKey,
   group,
-  createKey,
   close,
 }: Modals.ContentProps<ModalParams, void>): ReactElement => {
   const isCreate = symbolKey == null;
   const initialValues: z.infer<typeof Schematic.Symbol.formSchema> = {
-    key: createKey,
     name: "",
     group,
     data: {
@@ -324,7 +315,7 @@ const Editor = ({
             >
               {({ onChange }) => (
                 <Preview
-                  value={Spec.stateValues(scopeAt(scope))}
+                  readings={Spec.readingsAt(scopeAt(scope))}
                   unscoped={scope.value == null}
                   selectedHandle={shown.type === "handle" ? shown.key : undefined}
                   selected={selectedShapes}

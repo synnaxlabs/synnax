@@ -185,10 +185,10 @@ var _ = Describe("Host", func() {
 			Expect(host.Install(io.Discard, core)).To(Succeed())
 			want := read(plist)
 			before := MustSucceed(os.Stat(plist))
-			Expect(host.Update()).To(Succeed())
+			Expect(host.Configure()).To(Succeed())
 			Expect(os.SameFile(before, MustSucceed(os.Stat(plist)))).To(BeTrue())
 			Expect(os.WriteFile(plist, []byte("old"), 0o644)).To(Succeed())
-			Expect(host.Update()).To(Succeed())
+			Expect(host.Configure()).To(Succeed())
 			Expect(read(plist)).To(Equal(want))
 		})
 	})
@@ -334,7 +334,7 @@ var _ = Describe("Host", func() {
 			Expect(host.Install(io.Discard, core)).To(Succeed())
 			launchctl.calls()
 			Expect(host.Off()).To(BeFalse())
-			Expect(launch.Hold(host.StateDir(), host)).To(Succeed())
+			Expect(launch.Hold(host.StateDir(), "ana", host)).To(Succeed())
 			Expect(host.Off()).To(BeTrue())
 			Expect(launchctl.calls()).To(ConsistOf("disable " + coreTarget))
 			Expect(MustSucceed(installation.ReadHold(host.StateDir())).StartType).
@@ -357,7 +357,7 @@ var _ = Describe("Host", func() {
 
 		It("Should tell a user who may not end it only who can", func(ctx SpecContext) {
 			Expect(host.Install(io.Discard, core)).To(Succeed())
-			Expect(launch.Hold(host.StateDir(), host)).To(Succeed())
+			Expect(launch.Hold(host.StateDir(), "ana", host)).To(Succeed())
 			launchctl.set("user")
 			Expect(launch.Launch(ctx, GinkgoWriter, launch.Config{
 				Dir:   host.StateDir(),
@@ -374,7 +374,7 @@ var _ = Describe("Host", func() {
 		})
 
 		It("Should change nothing when the service is not installed", func() {
-			Expect(launch.Hold(host.StateDir(), host)).To(MatchError(
+			Expect(launch.Hold(host.StateDir(), "ana", host)).To(MatchError(
 				"the Core service is not installed. Run `sudo synnax service install`",
 			))
 			Expect(host.StateDir()).ToNot(BeADirectory())
@@ -383,7 +383,7 @@ var _ = Describe("Host", func() {
 
 		It("Should fail when it cannot read the hold", func() {
 			Expect(host.Install(io.Discard, core)).To(Succeed())
-			Expect(launch.Hold(host.StateDir(), host)).To(Succeed())
+			Expect(launch.Hold(host.StateDir(), "ana", host)).To(Succeed())
 			path := filepath.Join(host.StateDir(), "hold.json")
 			Expect(os.WriteFile(path, []byte("{"), 0o644)).To(Succeed())
 			Expect(host.Off()).Error().
@@ -398,7 +398,7 @@ var _ = Describe("Host", func() {
 				Expect(host.Install(io.Discard, core)).To(Succeed())
 				Expect(os.WriteFile(host.ConfigPath(), nil, 0o600)).To(Succeed())
 				Expect(host.Start()).To(Succeed())
-				Expect(launch.Hold(host.StateDir(), host)).To(Succeed())
+				Expect(launch.Hold(host.StateDir(), "ana", host)).To(Succeed())
 				Expect(host.Uninstall(ctx, GinkgoWriter, tool)).To(Succeed())
 				Expect(host.Installed()).To(BeFalse())
 				Expect(host.Binary()).ToNot(BeAnExistingFile())
@@ -442,7 +442,7 @@ var _ = Describe("Host", func() {
 				fail func(SpecContext) (repair func(), uninstall context.Context),
 			) {
 				Expect(host.Install(io.Discard, core)).To(Succeed())
-				Expect(launch.Hold(host.StateDir(), host)).To(Succeed())
+				Expect(launch.Hold(host.StateDir(), "ana", host)).To(Succeed())
 				Expect(installation.WriteUpdate(
 					host.StateDir(),
 					installation.Update{

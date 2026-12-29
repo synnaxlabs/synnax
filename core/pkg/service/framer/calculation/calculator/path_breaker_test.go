@@ -70,7 +70,6 @@ var _ = Describe(
 					calculation.ServiceConfig{
 						DB:      pdb,
 						Channel: psvc,
-						Framer:  node.Framer,
 					},
 				)),
 			}

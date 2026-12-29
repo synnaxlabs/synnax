@@ -10,9 +10,12 @@
 import { describe, expect, it } from "vitest";
 
 import { group } from "@/group";
+import { project } from "@/project";
 import { rtsp } from "@/rtsp";
 import { describeCompareCursors } from "@/testutil";
 import { vectors } from "@/testutil/vectors";
+
+const LINES = { ...group.MEMBER_LINES, ...project.MEMBER_LINES };
 
 describe("whereZ", () => {
   const { records, cases } = vectors.read(
@@ -30,19 +33,15 @@ describe("whereZ", () => {
     ({ where, expected }) => {
       const parsed = rtsp.camera.whereZ.parse(where);
       const matched = records
-        .filter(([, record]) => rtsp.camera.matches(group.MEMBER_LINES, record, parsed))
+        .filter(([, record]) => rtsp.camera.matches(LINES, record, parsed))
         .map(([alias]) => alias);
       expect(matched.sort()).toEqual([...expected].sort());
     },
   );
 
   it("should mark a where with a regex as server-computed", () => {
-    expect(
-      rtsp.camera.serverComputed(group.MEMBER_LINES, { name: { regex: "^B" } }),
-    ).toBe(true);
-    expect(rtsp.camera.serverComputed(group.MEMBER_LINES, { name: { eq: "B" } })).toBe(
-      false,
-    );
+    expect(rtsp.camera.serverComputed(LINES, { name: { regex: "^B" } })).toBe(true);
+    expect(rtsp.camera.serverComputed(LINES, { name: { eq: "B" } })).toBe(false);
   });
 
   it("should reject a where on a field the filter does not have", () => {

@@ -22,10 +22,13 @@
 #include "client/cpp/ni/device/device.h"
 #include "client/cpp/ni/json.gen.h"
 #include "client/cpp/ni/types.gen.h"
+#include "client/cpp/scale/scale.h"
+#include "x/cpp/curve/inverse.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/spatial/types.gen.h"
 
-#include "driver/ni/channel/scale.h"
+#include "driver/common/input.h"
 #include "driver/ni/channel/units.h"
 #include "driver/ni/channel/verify.h"
 #include "driver/ni/daqmx/sugared.h"
@@ -166,57 +169,6 @@ struct BridgeConfig {
         nominal_bridge_resistance(b.nominal_bridge_resistance) {}
 };
 
-struct PolynomialConfig {
-    std::vector<double> forward_coeffs;
-    std::vector<double> reverse_coeffs;
-    int32_t electrical_units;
-    int32_t physical_units;
-
-    PolynomialConfig(
-        const ::synnax::ni::BridgePolynomial &b,
-        const std::string &physical_units_str
-    ):
-        forward_coeffs(b.forward_coeffs),
-        reverse_coeffs(b.reverse_coeffs),
-        electrical_units(units_or_volts(b.electrical_units)),
-        physical_units(units_or_volts(physical_units_str)) {}
-};
-
-struct TableConfig {
-    std::vector<double> electrical_vals;
-    std::vector<double> physical_vals;
-    int32_t electrical_units;
-    int32_t physical_units;
-
-    TableConfig(const ::synnax::ni::Table &t, const std::string &physical_units_str):
-        electrical_vals(t.electrical_vals),
-        physical_vals(t.physical_vals),
-        electrical_units(units_or_volts(t.electrical_units)),
-        physical_units(units_or_volts(physical_units_str)) {}
-};
-
-struct TwoPointLinConfig {
-    double first_electrical_val;
-    double second_electrical_val;
-    int32_t electrical_units;
-    double first_physical_val;
-    double second_physical_val;
-    int32_t physical_units;
-
-    TwoPointLinConfig() = default;
-
-    TwoPointLinConfig(
-        const ::synnax::ni::TwoPointLin &t,
-        const std::string &physical_units_str
-    ):
-        first_electrical_val(t.first_electrical_val),
-        second_electrical_val(t.second_electrical_val),
-        electrical_units(units_or_volts(t.electrical_units)),
-        first_physical_val(t.first_physical_val),
-        second_physical_val(t.second_physical_val),
-        physical_units(units_or_volts(physical_units_str)) {}
-};
-
 /// @brief returns the config path that a parser prefix names: "channels.0." becomes
 /// "channels.0".
 inline std::string format_path(const std::string &prefix) {
@@ -284,22 +236,7 @@ struct ApplyContext {
     std::string dev_loc;
     /// @brief the DAQmx channel name.
     std::string daqmx_name;
-    /// @brief the custom scale of the channel, kept across applies so that each
-    /// apply names the scale that the first one created in NI-DAQmx.
-    std::unique_ptr<Scale> &scale;
 };
-
-/// @brief returns the custom scale of the channel in ctx, made from custom_scale on
-/// the first call.
-inline std::pair<Scale *, x::errors::Error>
-channel_scale(const ::synnax::ni::Scale &custom_scale, const ApplyContext &ctx) {
-    if (ctx.scale == nullptr) {
-        auto [scale, err] = make_scale(custom_scale);
-        if (err) return {nullptr, err};
-        ctx.scale = std::move(scale);
-    }
-    return {ctx.scale.get(), x::errors::NIL};
-}
 
 /// @brief sets the terminal attribute of the channel to terminal. An empty terminal
 /// keeps the DAQmx default.
@@ -333,59 +270,6 @@ inline x::errors::Error set_terminals(
     return x::errors::NIL;
 }
 
-/// @brief the units and DAQmx scale key a channel with a custom scale is created
-/// with.
-struct ScaledUnits {
-    /// @brief the DAQmx units constant, or the custom scale marker.
-    int32_t units = 0;
-    /// @brief the name of the registered custom scale, empty when there is none.
-    std::string key;
-
-    /// @brief the scale name to pass to DAQmx, or nullptr when there is none.
-    [[nodiscard]] const char *scale_key() const {
-        return this->key.empty() ? nullptr : this->key.c_str();
-    }
-};
-
-/// @brief registers the custom scale of the channel with DAQmx.
-/// @param ch the channel with the custom scale to resolve.
-/// @param ctx the context that keeps the scale of the channel.
-/// @param dmx the DAQmx API to register the scale with.
-/// @param units the DAQmx units constant to use when the channel has no custom scale.
-/// @returns the units and scale key to create the channel with.
-template<typename Channel>
-std::pair<ScaledUnits, x::errors::Error> resolve_scaled_units(
-    const Channel &ch,
-    const ApplyContext &ctx,
-    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
-    int32_t units
-) {
-    auto [scale, scale_err] = channel_scale(ch.custom_scale, ctx);
-    if (scale_err) return {{}, scale_err};
-    if (!scale->is_none()) units = DAQmx_Val_FromCustomScale;
-    auto [key, key_err] = scale->apply(dmx);
-    if (key_err) return {{}, key_err};
-    return {{units, std::move(key)}, x::errors::NIL};
-}
-
-/// @brief parses the channel units and registers the custom scale with DAQmx.
-/// @param ch the channel with the custom scale and units to resolve.
-/// @param ctx the context that keeps the scale of the channel.
-/// @param dmx the DAQmx API to register the scale with.
-/// @returns the units and scale key to create the channel with.
-template<typename Channel>
-std::pair<ScaledUnits, x::errors::Error> resolve_scaled_units(
-    const Channel &ch,
-    const ApplyContext &ctx,
-    const std::shared_ptr<daqmx::SugaredAPI> &dmx
-) {
-    auto [scale, scale_err] = channel_scale(ch.custom_scale, ctx);
-    if (scale_err) return {{}, scale_err};
-    auto [units, units_err] = parse_units(ch.units);
-    if (units_err) return {{}, units_err};
-    return resolve_scaled_units(ch, ctx, dmx, units);
-}
-
 /// @brief a SugaredAPI method that creates a current excited sensor channel with a
 /// sensitivity, such as an IEPE accelerometer.
 using CreateIEPEChan = decltype(&daqmx::SugaredAPI::CreateAIAccelChan);
@@ -411,8 +295,8 @@ x::errors::Error apply_iepe(
     );
     if (sensitivity_units_err) return sensitivity_units_err;
     const auto terminal_config = parse_terminal_config(ch.terminal_config);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx);
-    if (scaled_err) return scaled_err;
+    const auto [units, units_err] = parse_units(ch.units);
+    if (units_err) return units_err;
     return ((*dmx).*create)(
         task_handle,
         loc.c_str(),
@@ -420,12 +304,12 @@ x::errors::Error apply_iepe(
         terminal_config,
         min_val,
         max_val,
-        scaled.units,
+        units,
         sensitivity,
         sensitivity_units,
         excitation_config.source,
         excitation_config.val,
-        scaled.scale_key()
+        nullptr
     );
 }
 
@@ -457,8 +341,8 @@ inline x::errors::Error apply(
     );
     if (sensitivity_units_err) return sensitivity_units_err;
     const auto terminal_config = parse_terminal_config(ch.terminal_config);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx);
-    if (scaled_err) return scaled_err;
+    const auto [units, units_err] = parse_units(ch.units);
+    if (units_err) return units_err;
     return dmx->CreateAIAccel4WireDCVoltageChan(
         task_handle,
         loc.c_str(),
@@ -466,13 +350,13 @@ inline x::errors::Error apply(
         terminal_config,
         min_val,
         max_val,
-        scaled.units,
+        units,
         sensitivity,
         sensitivity_units,
         excitation_config.source,
         excitation_config.val,
         excitation_config.use_excit_for_scaling,
-        scaled.scale_key()
+        nullptr
     );
 }
 
@@ -491,8 +375,8 @@ inline x::errors::Error apply(
     );
     if (sensitivity_units_err) return sensitivity_units_err;
     const auto terminal_config = parse_terminal_config(ch.terminal_config);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx);
-    if (scaled_err) return scaled_err;
+    const auto [units, units_err] = parse_units(ch.units);
+    if (units_err) return units_err;
     return dmx->CreateAIAccelChargeChan(
         task_handle,
         loc.c_str(),
@@ -500,10 +384,10 @@ inline x::errors::Error apply(
         terminal_config,
         min_val,
         max_val,
-        scaled.units,
+        units,
         sensitivity,
         sensitivity_units,
-        scaled.scale_key()
+        nullptr
     );
 }
 
@@ -517,20 +401,20 @@ inline x::errors::Error apply(
     const BridgeConfig bridge_config(ch, ch);
     const auto max_val = ch.range.upper;
     const auto min_val = ch.range.lower;
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx);
-    if (scaled_err) return scaled_err;
+    const auto [units, units_err] = parse_units(ch.units);
+    if (units_err) return units_err;
     return dmx->CreateAIBridgeChan(
         task_handle,
         loc.c_str(),
         ctx.daqmx_name.c_str(),
         min_val,
         max_val,
-        scaled.units,
+        units,
         bridge_config.ni_bridge_config,
         bridge_config.voltage_excit_source,
         bridge_config.voltage_excit_val,
         bridge_config.nominal_bridge_resistance,
-        scaled.scale_key()
+        nullptr
     );
 }
 
@@ -544,8 +428,8 @@ inline x::errors::Error apply(
     const auto max_val = ch.range.upper;
     const auto min_val = ch.range.lower;
     const auto terminal_config = parse_terminal_config(ch.terminal_config);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx);
-    if (scaled_err) return scaled_err;
+    const auto [units, units_err] = parse_units(ch.units);
+    if (units_err) return units_err;
     return dmx->CreateAIChargeChan(
         task_handle,
         loc.c_str(),
@@ -553,8 +437,8 @@ inline x::errors::Error apply(
         terminal_config,
         min_val,
         max_val,
-        scaled.units,
-        scaled.scale_key()
+        units,
+        nullptr
     );
 }
 
@@ -570,8 +454,6 @@ inline x::errors::Error apply(
     const auto min_val = ch.range.lower;
     const auto shunt_resistor_loc = get_shunt_resistor_loc(ch.shunt_resistor_loc);
     const auto terminal_config = parse_terminal_config(ch.terminal_config);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx, DAQmx_Val_Amps);
-    if (scaled_err) return scaled_err;
     return dmx->CreateAICurrentChan(
         task_handle,
         loc.c_str(),
@@ -579,10 +461,10 @@ inline x::errors::Error apply(
         terminal_config,
         min_val,
         max_val,
-        scaled.units,
+        DAQmx_Val_Amps,
         shunt_resistor_loc,
         ext_shunt_resistor_val,
-        scaled.scale_key()
+        nullptr
     );
 }
 
@@ -598,8 +480,6 @@ inline x::errors::Error apply(
     const auto min_val = ch.range.lower;
     const auto shunt_resistor_loc = get_shunt_resistor_loc(ch.shunt_resistor_loc);
     const auto terminal_config = parse_terminal_config(ch.terminal_config);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx, DAQmx_Val_Amps);
-    if (scaled_err) return scaled_err;
     return dmx->CreateAICurrentRMSChan(
         task_handle,
         loc.c_str(),
@@ -607,174 +487,10 @@ inline x::errors::Error apply(
         terminal_config,
         min_val,
         max_val,
-        scaled.units,
+        DAQmx_Val_Amps,
         shunt_resistor_loc,
         ext_shunt_resistor_val,
-        scaled.scale_key()
-    );
-}
-
-/// @brief applies a bridge channel through create, passing scale_args between the
-/// bridge arguments and the scale key.
-template<typename Channel, typename Create, typename... ScaleArgs>
-x::errors::Error apply_bridge(
-    const Channel &ch,
-    const ApplyContext &ctx,
-    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
-    TaskHandle task_handle,
-    const Create create,
-    const ScaleArgs... scale_args
-) {
-    const auto loc = ctx.dev_loc + "/ai" + std::to_string(ch.port);
-    const BridgeConfig bridge_config(ch, ch);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx);
-    if (scaled_err) return scaled_err;
-    return ((*dmx).*create)(
-        task_handle,
-        loc.c_str(),
-        ctx.daqmx_name.c_str(),
-        ch.range.lower,
-        ch.range.upper,
-        scaled.units,
-        bridge_config.ni_bridge_config,
-        bridge_config.voltage_excit_source,
-        bridge_config.voltage_excit_val,
-        bridge_config.nominal_bridge_resistance,
-        scale_args...,
-        scaled.scale_key()
-    );
-}
-
-/// @brief a SugaredAPI method that creates a bridge channel with polynomial scaling.
-using CreateBridgePolynomialChan = decltype(&daqmx::SugaredAPI::
-                                                CreateAIForceBridgePolynomialChan);
-
-/// @brief applies a bridge channel with polynomial scaling through create.
-template<typename Channel>
-x::errors::Error apply_bridge_polynomial(
-    const Channel &ch,
-    const ApplyContext &ctx,
-    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
-    TaskHandle task_handle,
-    const CreateBridgePolynomialChan create
-) {
-    const PolynomialConfig config(ch, ch.physical_units);
-    return apply_bridge(
-        ch,
-        ctx,
-        dmx,
-        task_handle,
-        create,
-        config.forward_coeffs.data(),
-        config.forward_coeffs.size(),
-        config.reverse_coeffs.data(),
-        config.reverse_coeffs.size(),
-        config.electrical_units,
-        config.physical_units
-    );
-}
-
-/// @brief a SugaredAPI method that creates a bridge channel with table scaling.
-using CreateBridgeTableChan = decltype(&daqmx::SugaredAPI::
-                                           CreateAIForceBridgeTableChan);
-
-/// @brief applies a bridge channel with table scaling through create.
-template<typename Channel>
-x::errors::Error apply_bridge_table(
-    const Channel &ch,
-    const ApplyContext &ctx,
-    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
-    TaskHandle task_handle,
-    const CreateBridgeTableChan create
-) {
-    const TableConfig config(ch, ch.physical_units);
-    return apply_bridge(
-        ch,
-        ctx,
-        dmx,
-        task_handle,
-        create,
-        config.electrical_vals.data(),
-        config.electrical_vals.size(),
-        config.electrical_units,
-        config.physical_vals.data(),
-        config.physical_vals.size(),
-        config.physical_units
-    );
-}
-
-/// @brief a SugaredAPI method that creates a bridge channel with two point linear
-/// scaling.
-using CreateBridgeTwoPointLinChan = decltype(&daqmx::SugaredAPI::
-                                                 CreateAIForceBridgeTwoPointLinChan);
-
-/// @brief applies a bridge channel with two point linear scaling through create.
-template<typename Channel>
-x::errors::Error apply_bridge_two_point_lin(
-    const Channel &ch,
-    const ApplyContext &ctx,
-    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
-    TaskHandle task_handle,
-    const CreateBridgeTwoPointLinChan create
-) {
-    const TwoPointLinConfig config(ch, ch.physical_units);
-    return apply_bridge(
-        ch,
-        ctx,
-        dmx,
-        task_handle,
-        create,
-        config.first_electrical_val,
-        config.second_electrical_val,
-        config.electrical_units,
-        config.first_physical_val,
-        config.second_physical_val,
-        config.physical_units
-    );
-}
-
-inline x::errors::Error apply(
-    const ::synnax::ni::AIForceBridgePolynomialChannel &ch,
-    const ApplyContext &ctx,
-    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
-    TaskHandle task_handle
-) {
-    return apply_bridge_polynomial(
-        ch,
-        ctx,
-        dmx,
-        task_handle,
-        &daqmx::SugaredAPI::CreateAIForceBridgePolynomialChan
-    );
-}
-
-inline x::errors::Error apply(
-    const ::synnax::ni::AIForceBridgeTableChannel &ch,
-    const ApplyContext &ctx,
-    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
-    TaskHandle task_handle
-) {
-    return apply_bridge_table(
-        ch,
-        ctx,
-        dmx,
-        task_handle,
-        &daqmx::SugaredAPI::CreateAIForceBridgeTableChan
-    );
-}
-
-inline x::errors::Error apply(
-    const ::synnax::ni::AIForceBridgeTwoPointLinChannel &ch,
-    const ApplyContext &ctx,
-    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
-    TaskHandle task_handle
-) {
-    return apply_bridge_two_point_lin(
-        ch,
-        ctx,
-        dmx,
-        task_handle,
-        &daqmx::SugaredAPI::CreateAIForceBridgeTwoPointLinChan
+        nullptr
     );
 }
 
@@ -803,8 +519,6 @@ inline x::errors::Error apply(
     const auto max_val = ch.range.upper;
     const auto min_val = ch.range.lower;
     const auto threshold_level = ch.threshold_level;
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx, DAQmx_Val_Hz);
-    if (scaled_err) return scaled_err;
     const auto freq_loc = ctx.dev_loc + "/ai" + std::to_string(ch.port);
     return dmx->CreateAIFreqVoltageChan(
         task_handle,
@@ -812,10 +526,10 @@ inline x::errors::Error apply(
         ctx.daqmx_name.c_str(),
         min_val,
         max_val,
-        scaled.units,
+        DAQmx_Val_Hz,
         threshold_level,
         hysteresis,
-        scaled.scale_key()
+        nullptr
     );
 }
 
@@ -832,64 +546,17 @@ inline x::errors::Error apply(
     const auto max_snd_press_level = ch.max_snd_press_level;
     const auto mic_sensitivity = ch.mic_sensitivity;
     const auto terminal_config = parse_terminal_config(ch.terminal_config);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx, DAQmx_Val_Pascals);
-    if (scaled_err) return scaled_err;
     return dmx->CreateAIMicrophoneChan(
         task_handle,
         loc.c_str(),
         ctx.daqmx_name.c_str(),
         terminal_config,
-        scaled.units,
+        DAQmx_Val_Pascals,
         mic_sensitivity,
         max_snd_press_level,
         excitation_config.source,
         excitation_config.val,
-        scaled.scale_key()
-    );
-}
-
-inline x::errors::Error apply(
-    const ::synnax::ni::AIPressureBridgePolynomialChannel &ch,
-    const ApplyContext &ctx,
-    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
-    TaskHandle task_handle
-) {
-    return apply_bridge_polynomial(
-        ch,
-        ctx,
-        dmx,
-        task_handle,
-        &daqmx::SugaredAPI::CreateAIPressureBridgePolynomialChan
-    );
-}
-
-inline x::errors::Error apply(
-    const ::synnax::ni::AIPressureBridgeTableChannel &ch,
-    const ApplyContext &ctx,
-    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
-    TaskHandle task_handle
-) {
-    return apply_bridge_table(
-        ch,
-        ctx,
-        dmx,
-        task_handle,
-        &daqmx::SugaredAPI::CreateAIPressureBridgeTableChan
-    );
-}
-
-inline x::errors::Error apply(
-    const ::synnax::ni::AIPressureBridgeTwoPointLinChannel &ch,
-    const ApplyContext &ctx,
-    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
-    TaskHandle task_handle
-) {
-    return apply_bridge_two_point_lin(
-        ch,
-        ctx,
-        dmx,
-        task_handle,
-        &daqmx::SugaredAPI::CreateAIPressureBridgeTwoPointLinChan
+        nullptr
     );
 }
 
@@ -938,19 +605,17 @@ inline x::errors::Error apply(
     const auto max_val = ch.range.upper;
     const auto min_val = ch.range.lower;
     const auto resistance_config = parse_resistance_config(ch.resistance_config);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx, DAQmx_Val_Ohms);
-    if (scaled_err) return scaled_err;
     return dmx->CreateAIResistanceChan(
         task_handle,
         loc.c_str(),
         ctx.daqmx_name.c_str(),
         min_val,
         max_val,
-        scaled.units,
+        DAQmx_Val_Ohms,
         resistance_config,
         excitation_config.source,
         excitation_config.val,
-        scaled.scale_key()
+        nullptr
     );
 }
 
@@ -972,15 +637,13 @@ inline x::errors::Error apply(
     const auto nominal_gage_resistance = ch.nominal_gage_resistance;
     const auto poisson_ratio = ch.poisson_ratio;
     const auto strain_config = get_strain_config(ch.strain_config);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx, DAQmx_Val_Strain);
-    if (scaled_err) return scaled_err;
     return dmx->CreateAIStrainGageChan(
         task_handle,
         loc.c_str(),
         ctx.daqmx_name.c_str(),
         min_val,
         max_val,
-        scaled.units,
+        DAQmx_Val_Strain,
         strain_config,
         excitation_config.source,
         excitation_config.val,
@@ -989,7 +652,7 @@ inline x::errors::Error apply(
         nominal_gage_resistance,
         poisson_ratio,
         lead_wire_resistance,
-        scaled.scale_key()
+        nullptr
     );
 }
 
@@ -1081,51 +744,6 @@ inline x::errors::Error apply(
 }
 
 inline x::errors::Error apply(
-    const ::synnax::ni::AITorqueBridgePolynomialChannel &ch,
-    const ApplyContext &ctx,
-    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
-    TaskHandle task_handle
-) {
-    return apply_bridge_polynomial(
-        ch,
-        ctx,
-        dmx,
-        task_handle,
-        &daqmx::SugaredAPI::CreateAITorqueBridgePolynomialChan
-    );
-}
-
-inline x::errors::Error apply(
-    const ::synnax::ni::AITorqueBridgeTableChannel &ch,
-    const ApplyContext &ctx,
-    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
-    TaskHandle task_handle
-) {
-    return apply_bridge_table(
-        ch,
-        ctx,
-        dmx,
-        task_handle,
-        &daqmx::SugaredAPI::CreateAITorqueBridgeTableChan
-    );
-}
-
-inline x::errors::Error apply(
-    const ::synnax::ni::AITorqueBridgeTwoPointLinChannel &ch,
-    const ApplyContext &ctx,
-    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
-    TaskHandle task_handle
-) {
-    return apply_bridge_two_point_lin(
-        ch,
-        ctx,
-        dmx,
-        task_handle,
-        &daqmx::SugaredAPI::CreateAITorqueBridgeTwoPointLinChan
-    );
-}
-
-inline x::errors::Error apply(
     const ::synnax::ni::AIVelocityIEPEChannel &ch,
     const ApplyContext &ctx,
     const std::shared_ptr<daqmx::SugaredAPI> &dmx,
@@ -1150,8 +768,6 @@ inline x::errors::Error apply(
     const auto max_val = ch.range.upper;
     const auto min_val = ch.range.lower;
     const auto terminal_config = parse_terminal_config(ch.terminal_config);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx, DAQmx_Val_Volts);
-    if (scaled_err) return scaled_err;
     return dmx->CreateAIVoltageChan(
         task_handle,
         loc.c_str(),
@@ -1159,8 +775,8 @@ inline x::errors::Error apply(
         terminal_config,
         min_val,
         max_val,
-        scaled.units,
-        scaled.scale_key()
+        DAQmx_Val_Volts,
+        nullptr
     );
 }
 
@@ -1174,8 +790,6 @@ inline x::errors::Error apply(
     const auto max_val = ch.range.upper;
     const auto min_val = ch.range.lower;
     const auto terminal_config = parse_terminal_config(ch.terminal_config);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx, DAQmx_Val_Volts);
-    if (scaled_err) return scaled_err;
     return dmx->CreateAIVoltageRMSChan(
         task_handle,
         loc.c_str(),
@@ -1183,8 +797,8 @@ inline x::errors::Error apply(
         terminal_config,
         min_val,
         max_val,
-        scaled.units,
-        scaled.scale_key()
+        DAQmx_Val_Volts,
+        nullptr
     );
 }
 
@@ -1200,8 +814,6 @@ inline x::errors::Error apply(
     const auto max_val = ch.range.upper;
     const auto min_val = ch.range.lower;
     const auto terminal_config = parse_terminal_config(ch.terminal_config);
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx, DAQmx_Val_Volts);
-    if (scaled_err) return scaled_err;
     return dmx->CreateAIVoltageChanWithExcit(
         task_handle,
         loc.c_str(),
@@ -1209,12 +821,12 @@ inline x::errors::Error apply(
         terminal_config,
         min_val,
         max_val,
-        scaled.units,
+        DAQmx_Val_Volts,
         bridge_config,
         excitation_config.source,
         excitation_config.val,
         excitation_config.use_excit_for_scaling,
-        scaled.scale_key()
+        nullptr
     );
 }
 
@@ -1227,16 +839,14 @@ inline x::errors::Error apply(
     const auto loc = ctx.dev_loc + "/ao" + std::to_string(ch.port);
     const auto max_val = ch.range.upper;
     const auto min_val = ch.range.lower;
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx, DAQmx_Val_Amps);
-    if (scaled_err) return scaled_err;
     return dmx->CreateAOCurrentChan(
         task_handle,
         loc.c_str(),
         ctx.daqmx_name.c_str(),
         min_val,
         max_val,
-        scaled.units,
-        scaled.scale_key()
+        DAQmx_Val_Amps,
+        nullptr
     );
 }
 
@@ -1271,16 +881,14 @@ inline x::errors::Error apply(
     const auto loc = ctx.dev_loc + "/ao" + std::to_string(ch.port);
     const auto max_val = ch.range.upper;
     const auto min_val = ch.range.lower;
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx, DAQmx_Val_Volts);
-    if (scaled_err) return scaled_err;
     return dmx->CreateAOVoltageChan(
         task_handle,
         loc.c_str(),
         ctx.daqmx_name.c_str(),
         min_val,
         max_val,
-        scaled.units,
-        scaled.scale_key()
+        DAQmx_Val_Volts,
+        nullptr
     );
 }
 
@@ -1300,8 +908,8 @@ inline x::errors::Error apply(
     const auto z_index_enable = ch.z_index_enabled;
     const auto z_index_phase = get_ci_z_index_phase(ch.z_index_phase);
     const auto z_index_val = ch.z_index_val;
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx);
-    if (scaled_err) return scaled_err;
+    const auto [units, units_err] = parse_units(ch.units);
+    if (units_err) return units_err;
     auto err = dmx->CreateCIAngEncoderChan(
         task_handle,
         loc.c_str(),
@@ -1310,10 +918,10 @@ inline x::errors::Error apply(
         z_index_enable,
         z_index_val,
         z_index_phase,
-        scaled.units,
+        units,
         pulses_per_rev,
         initial_angle,
-        scaled.scale_key()
+        nullptr
     );
     if (err) return err;
 
@@ -1339,8 +947,8 @@ inline x::errors::Error apply(
     const auto pulses_per_rev = ch.pulses_per_rev;
     const auto terminal_a = ch.terminal_a;
     const auto terminal_b = ch.terminal_b;
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx);
-    if (scaled_err) return scaled_err;
+    const auto [units, units_err] = parse_units(ch.units);
+    if (units_err) return units_err;
     auto err = dmx->CreateCIAngVelocityChan(
         task_handle,
         loc.c_str(),
@@ -1348,9 +956,9 @@ inline x::errors::Error apply(
         min_val,
         max_val,
         decoding_type,
-        scaled.units,
+        units,
         pulses_per_rev,
-        scaled.scale_key()
+        nullptr
     );
     if (err) return err;
 
@@ -1370,15 +978,10 @@ inline x::errors::Error apply(
     TaskHandle task_handle
 ) {
     const auto loc = ctx.dev_loc + "/ctr" + std::to_string(ch.port);
-    auto [scale, scale_err] = channel_scale(ch.custom_scale, ctx);
-    if (scale_err) return scale_err;
     const auto edge = get_ci_edge(ch.active_edge);
     const auto max_val = ch.range.upper;
     const auto min_val = ch.range.lower;
     const auto terminal = ch.terminal;
-    auto [key, key_err] = scale->apply(dmx);
-    if (key_err) return key_err;
-    const char *scale_key = key.empty() ? nullptr : key.c_str();
     auto err = dmx->CreateCIDutyCycleChan(
         task_handle,
         loc.c_str(),
@@ -1386,7 +989,7 @@ inline x::errors::Error apply(
         min_val,
         max_val,
         edge,
-        scale_key
+        nullptr
     );
     if (err) return err;
 
@@ -1431,20 +1034,20 @@ inline x::errors::Error apply(
     const auto meas_time = ch.meas_time.seconds();
     const auto min_val = ch.range.lower;
     const auto terminal = ch.terminal;
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx);
-    if (scaled_err) return scaled_err;
+    const auto [units, units_err] = parse_units(ch.units);
+    if (units_err) return units_err;
     auto err = dmx->CreateCIFreqChan(
         task_handle,
         loc.c_str(),
         ctx.daqmx_name.c_str(),
         min_val,
         max_val,
-        scaled.units,
+        units,
         edge,
         meas_method,
         meas_time,
         divisor,
-        scaled.scale_key()
+        nullptr
     );
     if (err) return err;
 
@@ -1467,8 +1070,8 @@ inline x::errors::Error apply(
     const auto z_index_enable = ch.z_index_enabled;
     const auto z_index_phase = get_ci_z_index_phase(ch.z_index_phase);
     const auto z_index_val = ch.z_index_val;
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx);
-    if (scaled_err) return scaled_err;
+    const auto [units, units_err] = parse_units(ch.units);
+    if (units_err) return units_err;
     auto err = dmx->CreateCILinEncoderChan(
         task_handle,
         loc.c_str(),
@@ -1477,10 +1080,10 @@ inline x::errors::Error apply(
         z_index_enable,
         z_index_val,
         z_index_phase,
-        scaled.units,
+        units,
         dist_per_pulse,
         initial_pos,
-        scaled.scale_key()
+        nullptr
     );
     if (err) return err;
 
@@ -1506,8 +1109,8 @@ inline x::errors::Error apply(
     const auto min_val = ch.range.lower;
     const auto terminal_a = ch.terminal_a;
     const auto terminal_b = ch.terminal_b;
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx);
-    if (scaled_err) return scaled_err;
+    const auto [units, units_err] = parse_units(ch.units);
+    if (units_err) return units_err;
     auto err = dmx->CreateCILinVelocityChan(
         task_handle,
         loc.c_str(),
@@ -1515,9 +1118,9 @@ inline x::errors::Error apply(
         min_val,
         max_val,
         decoding_type,
-        scaled.units,
+        units,
         dist_per_pulse,
-        scaled.scale_key()
+        nullptr
     );
     if (err) return err;
 
@@ -1544,20 +1147,20 @@ inline x::errors::Error apply(
     const auto meas_time = ch.meas_time.seconds();
     const auto min_val = ch.range.lower;
     const auto terminal = ch.terminal;
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx);
-    if (scaled_err) return scaled_err;
+    const auto [units, units_err] = parse_units(ch.units);
+    if (units_err) return units_err;
     auto err = dmx->CreateCIPeriodChan(
         task_handle,
         loc.c_str(),
         ctx.daqmx_name.c_str(),
         min_val,
         max_val,
-        scaled.units,
+        units,
         edge,
         meas_method,
         meas_time,
         divisor,
-        scaled.scale_key()
+        nullptr
     );
     if (err) return err;
 
@@ -1575,17 +1178,17 @@ inline x::errors::Error apply(
     const auto max_val = ch.range.upper;
     const auto min_val = ch.range.lower;
     const auto terminal = ch.terminal;
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx);
-    if (scaled_err) return scaled_err;
+    const auto [units, units_err] = parse_units(ch.units);
+    if (units_err) return units_err;
     auto err = dmx->CreateCIPulseWidthChan(
         task_handle,
         loc.c_str(),
         ctx.daqmx_name.c_str(),
         min_val,
         max_val,
-        scaled.units,
+        units,
         edge,
-        scaled.scale_key()
+        nullptr
     );
     if (err) return err;
 
@@ -1602,16 +1205,16 @@ inline x::errors::Error apply(
     const auto max_val = ch.range.upper;
     const auto min_val = ch.range.lower;
     const auto terminal = ch.terminal;
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx);
-    if (scaled_err) return scaled_err;
+    const auto [units, units_err] = parse_units(ch.units);
+    if (units_err) return units_err;
     auto err = dmx->CreateCISemiPeriodChan(
         task_handle,
         loc.c_str(),
         ctx.daqmx_name.c_str(),
         min_val,
         max_val,
-        scaled.units,
-        scaled.scale_key()
+        units,
+        nullptr
     );
     if (err) return err;
 
@@ -1631,18 +1234,18 @@ inline x::errors::Error apply(
     const auto min_val = ch.range.lower;
     const auto second_edge = get_ci_edge(ch.second_edge);
     const auto second_terminal = ch.second_terminal;
-    auto [scaled, scaled_err] = resolve_scaled_units(ch, ctx, dmx);
-    if (scaled_err) return scaled_err;
+    const auto [units, units_err] = parse_units(ch.units);
+    if (units_err) return units_err;
     auto err = dmx->CreateCITwoEdgeSepChan(
         task_handle,
         loc.c_str(),
         ctx.daqmx_name.c_str(),
         min_val,
         max_val,
-        scaled.units,
+        units,
         first_edge,
         second_edge,
-        scaled.scale_key()
+        nullptr
     );
     if (err) return err;
 
@@ -1746,23 +1349,16 @@ struct Input {
     std::string daqmx_name;
     /// @brief the key of the Synnax channel acquired data is written to.
     synnax::channel::Key synnax_key = 0;
-    /// @brief the resolved Synnax channel, bound by the owning task.
-    synnax::channel::Channel ch;
-    /// @brief the physical device location, bound by the owning task.
+    /// @brief the physical device location, set by the owning task.
     std::string dev_loc;
     /// @brief the parsed wire configuration.
     InputUnion channel;
-    /// @brief the custom scale of the channel, made on the first apply.
-    mutable std::unique_ptr<Scale> scale;
-
-    void bind_remote_info(const synnax::channel::Channel &c, const std::string &loc) {
-        this->ch = c;
-        this->dev_loc = loc;
-    }
+    /// @brief what the owning task does with the readings. The task sets its channel.
+    common::Input input;
 
     [[nodiscard]] x::errors::Error
     apply(const std::shared_ptr<daqmx::SugaredAPI> &dmx, TaskHandle task_handle) const {
-        const ApplyContext ctx{this->dev_loc, this->daqmx_name, this->scale};
+        const ApplyContext ctx{this->dev_loc, this->daqmx_name};
         const auto err = visit_leaf(
             [&](const auto &v) { return channel::apply(v, ctx, dmx, task_handle); },
             this->channel
@@ -1807,8 +1403,12 @@ struct Output {
     std::string dev_loc;
     /// @brief the parsed wire configuration.
     OutputUnion channel;
-    /// @brief the custom scale of the channel, made on the first apply.
-    mutable std::unique_ptr<Scale> scale;
+    /// @brief the key of the scale that turns the signal of the output into the unit of
+    /// its commands, or nullopt when a command is the signal.
+    std::optional<synnax::scale::Key> scale;
+    /// @brief the inverse of scale over the range of the output, bound by the owning
+    /// task.
+    std::optional<x::curve::Inverse> inverse;
 
     void bind_remote_info(const synnax::channel::Channel &c, const std::string &loc) {
         this->state_ch = c;
@@ -1817,7 +1417,7 @@ struct Output {
 
     [[nodiscard]] x::errors::Error
     apply(const std::shared_ptr<daqmx::SugaredAPI> &dmx, TaskHandle task_handle) const {
-        const ApplyContext ctx{this->dev_loc, this->daqmx_name, this->scale};
+        const ApplyContext ctx{this->dev_loc, this->daqmx_name};
         const auto err = visit_leaf(
             [&](const auto &v) { return channel::apply(v, ctx, dmx, task_handle); },
             this->channel
@@ -1833,21 +1433,26 @@ struct Output {
         );
     }
 
-    /// @returns the value inside the range of the output that is nearest to 0. A
-    /// write gives an output this value until the output gets a command.
-    [[nodiscard]] double initial_value() const {
+    /// @returns the range of the signal of the output, such as 0 to 5 volts. An output
+    /// with no range gives 0 to 0.
+    [[nodiscard]] x::spatial::ClosedBounds range() const {
         return visit_leaf(
-            [](const auto &cfg) -> double {
-                if constexpr (requires { cfg.range.lower; })
-                    return std::min(
-                        std::max(0.0, static_cast<double>(cfg.range.lower)),
-                        static_cast<double>(cfg.range.upper)
-                    );
+            [](const auto &cfg) -> x::spatial::ClosedBounds {
+                if constexpr (requires { cfg.range; })
+                    return cfg.range;
                 else
-                    return 0;
+                    return {};
             },
             this->channel
         );
+    }
+
+    /// @returns the command nearest to 0 that the output takes. A write gives an output
+    /// this value until the output gets a command.
+    [[nodiscard]] double initial_value() const {
+        const auto [lower, upper] = this->inverse.has_value() ? this->inverse->values()
+                                                              : this->range();
+        return std::clamp(0.0, lower, upper);
     }
 };
 
@@ -1873,9 +1478,12 @@ parse_input(x::json::Parser &cfg, const std::string &task_type) {
             out->enabled = !v.disabled;
             out->synnax_key = v.channel;
             out->dev_key = v.device;
+            if constexpr (requires { v.scale; }) out->input.scale = v.scale;
+            if constexpr (requires { v.raw; }) out->input.raw = v.raw;
         },
         out->channel
     );
+    out->input.settings = common::reading_settings(cfg.get_json());
     return out;
 }
 
@@ -1898,6 +1506,7 @@ parse_output(x::json::Parser &cfg, const std::string &task_type) {
         [&](const auto &v) {
             out->enabled = !v.disabled;
             out->dev_key = v.device;
+            if constexpr (requires { v.scale; }) out->scale = v.scale;
             if constexpr (requires { v.cmd_channel; }) {
                 out->cmd_ch_key = v.cmd_channel;
                 out->state_ch_key = v.state_channel;
