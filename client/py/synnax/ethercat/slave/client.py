@@ -191,8 +191,8 @@ class Client:
         """Gives a slave the hardware of another slave, then deletes the other one.
 
         Use it when a new unit takes the place of a broken one. The slave keeps its
-        name, tasks, and channels. The Core first stops the
-        tasks that run on the bus, and they stay stopped.
+        name, tasks, and channels. The Core first stops the tasks that run on the bus,
+        and they stay stopped.
 
         :param key: The key of the slave to keep.
         :param replacement: The key of the slave whose hardware moves to the first.

@@ -122,8 +122,7 @@ class Client:
         """Gives a device the hardware of another device, then deletes the other one.
 
         Use it when a new unit takes the place of a broken one. The device keeps its
-        name, tasks, and channels. Start its tasks again to
-        use the new hardware.
+        name, tasks, and channels. Start its tasks again to use the new hardware.
 
         :param key: The key of the device to keep.
         :param replacement: The key of the device whose hardware moves to the first.

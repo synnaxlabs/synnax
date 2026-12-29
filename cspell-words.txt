@@ -32,6 +32,7 @@ apicontrol
 apicontroller
 apidevice
 apienumeration
+apiethercatslave
 apiframer
 apigroup
 apiicd
@@ -41,9 +42,11 @@ apiinstallation
 apikey
 apikv
 apilabel
+apilabjackdevice
 apilicense
 apilineplot
 apilog
+apinidevice
 apioidc
 apipanel
 apipassword
@@ -931,6 +934,7 @@ svcretention
 svcs
 svcscale
 svcserver
+svctask
 svctestutil
 swaggo
 swiftshader

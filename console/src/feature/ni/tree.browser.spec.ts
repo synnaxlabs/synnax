@@ -12,13 +12,14 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { id, uuid } from "@synnaxlabs/x";
 import { assertDefined, expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
 import { NI } from "@/feature/ni";
 import { createTypedNIDevice } from "@/feature/ni/task/testutil";
 import { Device } from "@/platform/device";
+import { setTestDeviceStatus } from "@/platform/device/testutil";
 import { findLastButton } from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
 import {
@@ -66,6 +67,26 @@ describe("NI device tree item", async () => {
     await renderRackTree();
     return name;
   };
+
+  it("should replace the device from the context menu", async () => {
+    const name = await renderDeviceTree("dev1");
+    const next = await client.ni.devices.create({
+      rack: rack.key,
+      name: uniqueName("ni_new"),
+      resourceName: id.create(),
+      model: "PXIe-4300",
+    });
+    await setTestDeviceStatus(client, next);
+    await openTreeRowContextMenu(name);
+    fireEvent.click(await screen.findByText("Replace device"));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText(next.name);
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Replace/ }));
+    await waitFor(async () => {
+      const [dev] = await client.ni.devices.retrieve({ where: { name: { eq: name } } });
+      expect(dev.resourceName).toBe(next.resourceName);
+    });
+  });
 
   it("should list the device on the rack", async () => {
     const name = await renderDeviceTree();

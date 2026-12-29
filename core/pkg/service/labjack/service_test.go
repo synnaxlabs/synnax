@@ -35,7 +35,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	tasksvc "github.com/synnaxlabs/synnax/pkg/service/task"
+	svctask "github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
@@ -277,9 +277,9 @@ var _ = Describe("Service", func() {
 		}
 		hash := func(ctx context.Context, key task.Key) string {
 			GinkgoHelper()
-			var t tasksvc.Task
+			var t svctask.Task
 			Expect(tasks.NewRetrieve().
-				Where(tasksvc.MatchKeys(key)).
+				Where(svctask.MatchKeys(key)).
 				Entry(&t).
 				Exec(ctx, db)).To(Succeed())
 			Expect(t.ConfigHash).ToNot(BeEmpty())
