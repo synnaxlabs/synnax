@@ -314,6 +314,48 @@ describe("the view of a live plot", () => {
       expectShown(p.shown(), [0, 200]);
     });
 
+    it.each([
+      { motion: "stays", viewport: view(0.2, 0.4), times: [20, 40] as const },
+      { motion: "follows", viewport: view(0.8, 1), times: [80, 100] as const },
+    ])(
+      "should fit a view that $motion to bounds set in the pause once it ends",
+      ({ viewport, times }) => {
+        const p = mount({ x1: [rolling(100)] });
+        p.set({ hold: true });
+        p.setXAxis("x1", {
+          bounds: { lower: START - 50 * S, upper: 0 },
+          manualBounds: { lower: true, upper: false },
+        });
+        p.set({});
+        p.set({ viewport });
+        expectShown(p.home(), [0, 100]);
+        expectShown(p.shown(), [...times]);
+        p.set({ hold: false });
+        expectShown(p.home(), [-50, 100]);
+        expectShown(p.shown(), [...times]);
+      },
+    );
+
+    it("should show the gap of a view that stays once the breaks hide", () => {
+      const DAY = 86_400;
+      const p = mount({ x1: [{ lower: 0, upper: 100 }, rolling(DAY)] });
+      p.set({ viewport: view(0.6, 0.8) });
+      const before = p.shown();
+      // The part of the plot between the first and the last sample.
+      const width = (): number => {
+        const { x1 } = p.plot.getXPositions({ lower: START, upper: START + DAY * S });
+        return x1.upper - x1.lower;
+      };
+      expect(width()).toBeCloseTo(1);
+      p.set({ hold: true });
+      p.set({ breaksHidden: true });
+      expect(width()).toBeGreaterThan(100);
+      expectShown(p.shown(), before);
+      p.set({ hold: false });
+      expect(width()).toBeGreaterThan(100);
+      expectShown(p.shown(), before);
+    });
+
     it("should return to the times of a view that stayed", () => {
       const p = mount({ x1: [rolling(100)] });
       p.set({ viewport: view(0.4, 0.5) });

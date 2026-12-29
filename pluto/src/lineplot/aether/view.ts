@@ -91,7 +91,9 @@ const motionOf = (
 export const next = (prev: View | undefined, props: NextProps): View => {
   const { resets, x, pieces, openBreaks, collapsed, hold, create } = props;
   const newest = hold && prev != null ? prev.newest : props.newest;
-  const state = { resets, x, newest, openBreaks, collapsed };
+  // The windows keep their old bounds under a pause, so they stay old until it ends.
+  const stale = hold ? prev?.stale : undefined;
+  const state = { resets, x, newest, openBreaks, collapsed, stale };
   if (prev?.resets !== resets) {
     const coordinates = create(pieces);
     const motion = motionOf(coordinates, x, newest, true);
@@ -112,8 +114,8 @@ export const next = (prev: View | undefined, props: NextProps): View => {
   let { values } = current;
   if (motion === "home")
     return { ...state, motion, lead, values, pieces, coordinates: create(pieces) };
-  const stale = prev.stale === true || prev.collapsed !== collapsed;
-  if (hold || (motion === "stay" && !stale)) {
+  const refit = prev.stale === true || prev.collapsed !== collapsed;
+  if (!refit && (hold || motion === "stay")) {
     const coordinates = create(prev.pieces, prev.coordinates.extent);
     return { ...state, motion, lead, values, pieces: prev.pieces, coordinates };
   }
