@@ -62,7 +62,7 @@ const Line = ({ cause, onPoint, onOpen }: LineProps): ReactElement => {
       onFocus={handleFocus}
       onBlur={() => onPoint(false)}
     >
-      <Text.Text el="span" level="small" status="warning">
+      <Text.Text el="span" level="small" {...Problem.toneOf(kind)}>
         <Glyph />
       </Text.Text>
       <Text.Text el="span" level="small" weight={500} color={11}>
@@ -123,7 +123,7 @@ const List = ({ causes, onOpen }: ListProps): ReactElement => {
 // The frame gives the focus back to the button when Escape closes the list.
 const Count = (props: Button.ButtonProps): ReactElement => {
   const { triggerRef } = Dialog.useContext();
-  return <Button.Button ref={triggerRef} size="small" status="warning" {...props} />;
+  return <Button.Button ref={triggerRef} size="small" {...props} />;
 };
 
 export interface ProblemsProps {
@@ -142,6 +142,8 @@ interface CausesProps extends ProblemsProps {
 
 const Causes = ({ causes, pinned, ref }: CausesProps): ReactElement => {
   const { close, frame, trigger, dialog } = Dialog.useHoverOpen();
+  // Yellow says that data is lost, and a part with no channel lost none.
+  const isLost = causes.some(({ kind }) => kind !== "unset");
   return (
     <div
       ref={ref}
@@ -151,7 +153,11 @@ const Causes = ({ causes, pinned, ref }: CausesProps): ReactElement => {
       )}
     >
       <Dialog.Frame {...frame} location={LIST_LOCATION}>
-        <Count aria-label={strings.count(causes.length, "data problem")} {...trigger}>
+        <Count
+          status={isLost ? "warning" : undefined}
+          aria-label={strings.count(causes.length, "data problem")}
+          {...trigger}
+        >
           <Icon.Warning />
           {causes.length}
         </Count>

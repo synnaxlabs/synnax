@@ -21,6 +21,21 @@
   status replaces the reply in the footer at once.
 - The header stays compact: the rack name hangs under the utility buttons and adds no
   height.
+- An input has one **Channel** select in its details (`Task.ChannelField`). It holds the
+  channel that the input writes, or "New channel", which is pinned under the list and
+  stays there during a search. The list offers only a channel that fits: its data type
+  suits the input, and no calculation, other task, or other entry of the task writes it.
+  With New channel, a **Name** field shows below, with the default name as its
+  placeholder. For a taken name it says "Saves as tank_2". A rename of an existing
+  channel stays in the task's list.
+- An output has two channels, so its line has a caret beside each name, Command and
+  State, that opens the same select. The cell shows the name alone, and the list shows
+  the folder. A pick of one never changes the other.
+- A port or device change keeps the channel of an entry. A pick of another channel gives
+  its raw readings a new channel too.
+- **Folder** (`Task.FolderField`) sits with the task's own settings and holds only the
+  channels that a deploy creates. It moves nothing that exists. A folder of another
+  project names that project and is disabled. A global folder says "Global".
 - A disabled channel dims to half strength. Its enabled dot stays at full strength, as
   the way to enable the channel again.
 - A new task takes the only device of its make. With two or more, the device stays

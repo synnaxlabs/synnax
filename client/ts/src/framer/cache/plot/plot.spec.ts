@@ -687,6 +687,65 @@ describe("Plot", () => {
       await loads(points);
     });
 
+    describe("a writer that trails the commit point", () => {
+      const LAG = TimeSpan.seconds(3);
+      const WINDOW = dynamicWindow(TimeSpan.minutes(5));
+      const edge = grid.tileRange({
+        level: cacheBlock.RAW_LEVEL,
+        tile: cacheBlock.rawTile(START.add(TimeSpan.minutes(10))),
+      }).start;
+
+      // The commit point passes the edge 1 s in, and the writer 3 s in. Each event is
+      // between the two.
+      it.each<[string, (core: SyntheticCore) => void]>([
+        ["", () => {}],
+        [
+          " after the stream missed frames",
+          (core) => core.advance(TimeSpan.milliseconds(100), false),
+        ],
+        [
+          " after the stream dropped",
+          (core) => {
+            core.disconnect();
+            core.reconnect();
+          },
+        ],
+      ])("should draw each late sample at a block edge%s", async (_, event) => {
+        const core = createCore({ now: edge, lag: LAG });
+        await using h = createPlot(core);
+        const points = h.subscribe(core.index.key, WINDOW, RAW);
+        await h.joined(core.index.key);
+        await streamOn(core, 15, DEBOUNCE, () => points.value());
+        event(core);
+        // The plot reads what it asks for before the late samples come.
+        points.value();
+        await sleep.sleep(QUIET);
+        await h.joined(core.index.key);
+        await streamOn(core, 35, DEBOUNCE, () => points.value());
+        await loads(points);
+        const times = points
+          .value()
+          .series.series.flatMap((s) => Array.from(s) as bigint[]);
+        const steps = new Set(times.slice(1).map((t, i) => t - times[i]));
+        expect([...steps]).toEqual([PERIOD]);
+        expect(times.at(-1)).toBeGreaterThan(edge.valueOf());
+      });
+
+      it("should reduce the last block of a writer that stopped", async () => {
+        const core = createCore({ now: edge, end: edge.sub(TimeSpan.seconds(1)) });
+        await using h = createPlot(core);
+        const points = h.subscribe(core.data[0].key, WINDOW, TILED);
+        await h.joined(points.key);
+        await loads(points);
+        const raw = points.value().series.length;
+        core.advance(grid.tileSpan(cacheBlock.RAW_LEVEL).mult(2));
+        await loads(points);
+        const { length } = points.value().series;
+        expect(length).toBeGreaterThan(0);
+        expect(length).toBeLessThan(raw / 2);
+      });
+    });
+
     it("should read each tile once as the edge moves", async () => {
       const core = createSlow();
       await using h = createPlot(core);
