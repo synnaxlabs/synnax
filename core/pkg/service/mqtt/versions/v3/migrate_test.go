@@ -65,7 +65,7 @@ var _ = Describe("MigrateReadConfig", func() {
 				Tag: "flow", Channel: 7, DataType: expected,
 			}))
 		},
-		Entry("a named type", telem.Int32T, new(telem.Int32T)),
+		Entry("a type that a person picked", telem.Int32T, new(telem.Int32T)),
 		Entry("an empty type", telem.DataType(""), nil),
 	)
 

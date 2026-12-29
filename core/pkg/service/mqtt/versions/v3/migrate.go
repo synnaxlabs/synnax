@@ -19,7 +19,8 @@ import (
 )
 
 // MigrateReadEntry lifts a v2 read entry to v3, with no scale. A tag keeps its data
-// type, and has none when the stored one is empty.
+// type, which a person can have picked and the generated step drops. It has none when
+// the stored one is empty.
 func MigrateReadEntry(ctx context.Context, old v2.ReadEntry) (ReadEntry, error) {
 	e, err := autoMigrateReadEntry(ctx, old)
 	if err != nil {
