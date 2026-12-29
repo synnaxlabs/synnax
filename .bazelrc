@@ -167,6 +167,11 @@ build:opt-unix --copt=-O3
 build:opt-unix --copt=-flto
 build:opt-unix --linkopt=-flto
 
+# Bazel picks lld when the machine has it, and lld cannot read the LTO objects of GCC.
+# bfd reads them, but has no --start-lib.
+build:linux --linkopt=-fuse-ld=bfd
+build:linux --features=-supports_start_end_lib
+
 # Windows optimization (MSVC)
 # /O2: Maximum speed optimization
 # /GL: Whole Program Optimization (compile-time cross-module optimization)
