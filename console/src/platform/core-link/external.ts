@@ -11,3 +11,4 @@ export * from "@/platform/core-link/Connect";
 export { DEFAULT_PORT } from "@/platform/core-link/connection";
 export * from "@/platform/core-link/pair";
 export * from "@/platform/core-link/Select";
+export * from "@/platform/core-link/StatusBadge";

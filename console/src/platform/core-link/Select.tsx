@@ -18,7 +18,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select as LSelect } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Flux, Status } from "@synnaxlabs/pluto";
+import { Access, Link, Status } from "@synnaxlabs/pluto";
 import type { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -27,8 +27,6 @@ import { CSS } from "@/platform/css";
 import { Device } from "@/platform/device";
 
 const B = "core-link-select";
-
-const BASE_QUERY = { includeStatus: true } as const;
 
 const describe = ({ route }: link.Link): string =>
   route.type === "dial"
@@ -96,15 +94,7 @@ export interface SelectProps {
 /** Selects one of the Cores that this Core has a link to, or connects a new one. */
 export const Select = ({ path }: SelectProps): ReactElement => {
   const canConnect = Access.useCreateGranted(link.TYPE_RESOURCE_ID);
-  const { data, getItem, subscribe, status, more, search } = Flux.useList<
-    link.RetrieveRequest,
-    link.Link,
-    link.RetrieveSingleParams
-  >((client) => client.links, {
-    name: "Cores",
-    query: BASE_QUERY,
-    itemQuery: (key: link.Key) => ({ ...BASE_QUERY, key }),
-  });
+  const { data, getItem, subscribe, status, more, search } = Link.useList();
   return (
     <Form.Field<link.Key> path={path} label="Core" grow>
       {({ value, onChange, preview }) => (

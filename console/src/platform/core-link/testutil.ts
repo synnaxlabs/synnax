@@ -10,13 +10,16 @@
 import type { link, secret, Synnax, user } from "@synnaxlabs/client";
 
 /** Creates a link that never connects, with a secret that deleteMade finds. */
-export const createIdleLink = async (client: Synnax, name: string): Promise<void> => {
+export const createIdleLink = async (
+  client: Synnax,
+  name: string,
+): Promise<link.Link> => {
   const secret = await client.secrets.create({
     name: `${name} API key`,
     source: "stored",
     value: "key",
   });
-  await client.links.create({
+  return await client.links.create({
     name,
     route: { type: "dial", address: { host: "central.example.com" } },
     secret: secret.key,
