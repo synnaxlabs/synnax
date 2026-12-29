@@ -117,7 +117,7 @@ describe("caseconv", () => {
               readFileSync(new URL(path, root), "utf8").matchAll(
                 /^\s+([a-z][a-z\d_]*)\b/gm,
               ),
-              ([, name]) => name,
+              ([, name = ""]) => name,
             ),
           ),
       );
