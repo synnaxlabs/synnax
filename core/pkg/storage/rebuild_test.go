@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/io/fs/testutil/pebblefs"
 	"github.com/synnaxlabs/x/kv"
+	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -64,13 +65,33 @@ var _ = Describe("Rebuild", func() {
 		return b.Bytes()
 	}
 
+	// changes returns the value under the key "changed" of store, or "" with none.
+	changes := func(store kv.DB) (string, error) {
+		v, closer, err := store.Get([]byte("changed"))
+		if errors.Is(err, query.ErrNotFound) {
+			return "", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		return string(v), closer.Close()
+	}
+
 	// configOn returns the config of a Rebuild of backup on the data directory dir of
-	// fs, which goes on and takes each store.
+	// fs, which goes on, takes each store, and adds a mark to the value under the key
+	// "changed" of the store.
 	configOn := func(fs xfs.FS, dir string, backup []byte) storage.RebuildConfig {
 		return storage.RebuildConfig{
 			Backup:     bytes.NewReader(backup),
 			Confirm:    func() bool { return true },
 			CheckStore: func(context.Context, kv.DB) error { return nil },
+			ChangeStore: func(ctx context.Context, store kv.DB) error {
+				old, err := changes(store)
+				if err != nil {
+					return err
+				}
+				return store.Set(ctx, []byte("changed"), []byte(old+"x"))
+			},
 			WriteKeyFile: func() error {
 				return xfs.WriteFile(fs, path.Join(dir, keyFile), []byte("secret"))
 			},
@@ -121,7 +142,7 @@ var _ = Describe("Rebuild", func() {
 		"Should put the backup into a folder that does not exist",
 		func(ctx SpecContext) {
 			Expect(rebuild(ctx, backUpOf(ctx, version))).To(BeTrue())
-			Expect(entries()).To(ConsistOf("VERSION", "kv", "REBUILT", keyFile))
+			Expect(entries()).To(ConsistOf("VERSION", "kv", keyFile))
 			l := openLayer(ctx, dir, version)
 			Expect(readValue(l)).To(Equal("before"))
 			stop := GoRun(ctx, l.Run)
@@ -173,14 +194,6 @@ var _ = Describe("Rebuild", func() {
 		}),
 		Entry("with a marker that is half written", func() {
 			writeFile(filepath.Join(dir, "RESTORING.tmp"), "")
-		}),
-		Entry("with a backup that is half unpacked", func() {
-			Expect(os.MkdirAll(filepath.Join(dir, "RESTORING.unpacked", "kv"), 0o700)).
-				To(Succeed())
-			writeFile(
-				filepath.Join(dir, "RESTORING.unpacked", "kv", "000009.sst"),
-				"half",
-			)
 		}),
 	)
 
@@ -312,7 +325,7 @@ var _ = Describe("Rebuild", func() {
 				},
 			)
 		}
-		needed := 2 * uint64(len(backup))
+		needed := uint64(len(backup))
 		Expect(rebuildIn(needed - 1)).Error().To(SatisfyAll(
 			markedBy(storage.ErrDiskFull),
 			MatchError(
@@ -340,6 +353,26 @@ var _ = Describe("Rebuild", func() {
 			})).Error().To(MatchError(refused))
 			Expect(entries()).To(BeEmpty())
 			Expect(rebuild(ctx, backup)).To(BeTrue())
+		},
+	)
+
+	It(
+		"Should change nothing when a change of the store fails, and start over",
+		func(ctx SpecContext) {
+			backup := backUpOf(ctx, version)
+			failed := errors.New("failed")
+			Expect(rebuild(ctx, backup, storage.RebuildConfig{
+				ChangeStore: func(_ context.Context, store kv.DB) error {
+					Expect(store.Set(ctx, []byte("changed"), []byte("y"))).
+						To(Succeed())
+					return failed
+				},
+			})).Error().To(MatchError(failed))
+			Expect(entries()).To(BeEmpty())
+			Expect(rebuild(ctx, backup)).To(BeTrue())
+			l := openLayer(ctx, dir, version)
+			Expect(changes(l.KV)).To(Equal("x"))
+			Expect(l.Close(ctx)).To(Succeed())
 		},
 	)
 
@@ -396,6 +429,9 @@ var _ = Describe("Rebuild", func() {
 		Entry("the check", "check_store", func(c *storage.RebuildConfig) {
 			c.CheckStore = nil
 		}),
+		Entry("the change", "change_store", func(c *storage.RebuildConfig) {
+			c.ChangeStore = nil
+		}),
 		Entry(
 			"the writer of the key",
 			"write_key_file",
@@ -423,11 +459,11 @@ var _ = Describe("Rebuild", func() {
 		// backup, the secrets key, and the mark of the Rebuild.
 		expectWhole := func(ctx context.Context, disk xfs.FS) {
 			GinkgoHelper()
-			Expect(diskExists(disk, "RESTORING.unpacked")).To(BeFalse())
 			Expect(diskExists(disk, keyFile)).To(BeTrue())
 			l := MustSucceed(storage.OpenLayer(ctx, diskConfig(disk, version)))
 			Expect(l.Update).To(BeNil())
 			Expect(readValue(l)).To(Equal("before"))
+			Expect(changes(l.KV)).To(Equal("x"))
 			Expect(take(ctx, l, false)).To(BeTrue())
 			Expect(l.Close(ctx)).To(Succeed())
 		}
@@ -520,7 +556,9 @@ var _ = Describe("Rebuild", func() {
 			SpecTimeout(faultTimeout),
 			func(ctx SpecContext) {
 				backup := backUpOf(ctx, version)
-				for room := int64(0); ; room += 16 << 10 {
+				// The smallest file of a store is about 1 KiB, so a step falls inside
+				// each one.
+				for room := int64(0); ; room += 1 << 10 {
 					disk := MustSucceed(fault.New(fault.Config{}))
 					disk.Fill(room)
 					_, err := storage.Rebuild(
@@ -561,7 +599,6 @@ var _ = Describe("Rebuild", func() {
 						Expect(err).To(MatchError(errStopped))
 					}
 					l = MustSucceed(storage.OpenLayer(ctx, diskConfig(disk, version)))
-					Expect(diskExists(disk, "REBUILT")).To(BeFalse())
 					Expect(take(ctx, l, true)).To(BeTrue())
 					Expect(l.Close(ctx)).To(Succeed())
 					image := MustSucceed(disk.Crash(fault.CrashConfig{}))
@@ -646,9 +683,7 @@ var _ = Describe("Rebuild", func() {
 					LogFileSize:    LogFileSize,
 					UpdateDisabled: new(true),
 				}))
-				Expect(take(ctx, l, true)).To(BeFalse())
 				Expect(l.Close(ctx)).To(Succeed())
-				Expect(filepath.Join(dir, "REBUILT")).To(BeAnExistingFile())
 				l = DeferCloseContext(openLayer(ctx, dir, version))
 				Expect(take(ctx, l, true)).To(BeTrue())
 			},

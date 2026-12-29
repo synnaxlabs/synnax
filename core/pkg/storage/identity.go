@@ -144,6 +144,8 @@ func changeStore(
 		FS:               fs,
 		Logger:           logger,
 		ErrorIfNotExists: true,
+		// The next Core compacts the store.
+		DisableAutomaticCompactions: true,
 	})
 	if err != nil {
 		return errors.Wrapf(err, "failed to open the metadata store in %s", dir)

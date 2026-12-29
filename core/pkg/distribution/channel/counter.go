@@ -133,3 +133,13 @@ func (c *counter) raise(ctx context.Context, value int64) error {
 	_, err := c.ctr.Add(ctx, value-c.ctr.Value())
 	return err
 }
+
+// skip raises the counter by n, or by half of what is left when that is less, so no
+// later add returns a value in between. It never uses up the counter.
+func (c *counter) skip(ctx context.Context, n int64) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	from := max(c.ctr.Value(), c.floor)
+	_, err := c.ctr.Add(ctx, from-c.ctr.Value()+min(n, (c.max-from)/2))
+	return err
+}
