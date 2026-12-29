@@ -9,7 +9,7 @@
 
 import "@/platform/framer/DownloadModal.css";
 
-import { channel, DisconnectedError } from "@synnaxlabs/client";
+import { channel, DisconnectedError, type group } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -57,7 +57,9 @@ export interface DownloadModalParams {
    * several with no edit.
    */
   timeRanges: CrudeTimeRange[];
-  channels: channel.Key[];
+  channels?: channel.Key[];
+  /** Starts with every channel in the folders, at any depth. */
+  folders?: group.Key[];
   name: string;
   icon?: Icon.ReactElement;
 }
@@ -124,12 +126,12 @@ const TimeRangeFields = ({ index, preview, labelShown }: TimeRangeFieldsProps) =
 
 const Download = ({
   timeRanges,
-  channels,
+  channels = [],
+  folders,
   name,
   icon,
   close,
 }: Modals.ContentProps<DownloadModalParams, void>) => {
-  const choices = Channel.useChoices(CHANNEL_QUERY);
   // The list reads in the order of the rows in the file.
   const [{ given, shown }] = useState(() => {
     const sorted = timeRanges.map((tr) => new TimeRange(tr)).sort(TimeRange.sort);
@@ -163,14 +165,12 @@ const Download = ({
     <Form.Form<typeof formSchema> {...form}>
       <Modal.Frame className={CSS.B("download")}>
         <Modal.Header icon={icon}>Data.Download</Modal.Header>
-        <Modal.Body gap="huge" className={CSS.BE("download", "body")}>
-          <div className={CSS.BE("download", "channels")}>
-            <Form.Field path={path.channels} showLabel={false} padHelpText={false}>
-              {({ value, onChange }) => (
-                <Channel.Chooser value={value} onChange={onChange} choices={choices} />
-              )}
-            </Form.Field>
-          </div>
+        <Modals.Cards>
+          <Channel.ChooserField
+            path={path.channels}
+            query={CHANNEL_QUERY}
+            folders={folders}
+          />
           <Flex.Box y gap="huge" className={CSS.BE("download", "fields")}>
             <Text.Text level="h3" weight={450}>
               Download data for {name}
@@ -206,7 +206,7 @@ const Download = ({
               </Text.Text>
             )}
           </Flex.Box>
-        </Modal.Body>
+        </Modals.Cards>
         <Modal.Footer>{footer}</Modal.Footer>
       </Modal.Frame>
     </Form.Form>

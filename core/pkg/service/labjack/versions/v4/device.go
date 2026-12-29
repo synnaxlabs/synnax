@@ -30,6 +30,15 @@ func MigrateReadChannel(ctx context.Context, old v3.ReadChannel) (ReadChannel, e
 	return autoMigrateReadChannel(ctx, old)
 }
 
+// MigrateWriteChannel lifts a v3 write channel to v4, where an analog one can take a
+// scale.
+func MigrateWriteChannel(
+	ctx context.Context,
+	old v3.WriteChannel,
+) (WriteChannel, error) {
+	return autoMigrateWriteChannel(ctx, old)
+}
+
 // inlineScales returns the scales of the channels of old, or nil when it has none.
 func inlineScales(old v3.ReadConfig) *scale.InlineList {
 	var l scale.InlineList

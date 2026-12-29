@@ -7,14 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  color,
-  label,
-  panel,
-  project,
-  ranger,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
+import { color, label, panel, project, ranger, type Synnax } from "@synnaxlabs/client";
 import {
   createTestClient,
   holdRequests,
@@ -27,7 +20,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { renderLinePlot } from "@/feature/lineplot/testutil";
-import { Toolbar as LinePlotToolbar } from "@/feature/lineplot/toolbar";
+import { Toolbar } from "@/feature/lineplot/toolbar";
 import { Range } from "@/feature/range";
 import type { Analytics } from "@/platform/analytics";
 import { createTestSink, wrapWithSink } from "@/platform/analytics/testutil";
@@ -53,7 +46,7 @@ const renderToolbar = async ({
   favorites = [],
   as = client,
   analytics,
-}: { favorites?: ranger.Range[]; as?: Client; analytics?: Analytics.Sink } = {}) => {
+}: { favorites?: ranger.Range[]; as?: Synnax; analytics?: Analytics.Sink } = {}) => {
   const { wrapper: base, store } = await createConsoleWrapper({ client: as });
   const wrapper = analytics == null ? base : wrapWithSink(base, analytics);
   await selectTestProject(store, client);
@@ -777,7 +770,7 @@ describe("range/Toolbar", () => {
       const { key } = await renderLinePlot(
         () => (
           <HaulProvider>
-            <LinePlotToolbar />
+            <Toolbar />
             {Range.TOOLBAR.content}
           </HaulProvider>
         ),
@@ -805,7 +798,7 @@ describe("range/Toolbar", () => {
   });
 
   describe("permissions", () => {
-    const createSubject = async (grants: Grants): Promise<Client> =>
+    const createSubject = async (grants: Grants): Promise<Synnax> =>
       await createTestClientWithGrants(client, {
         ...grants,
         retrieve: [

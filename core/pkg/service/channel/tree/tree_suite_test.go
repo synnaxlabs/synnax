@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -64,6 +65,7 @@ type env struct {
 	db       *gorp.DB
 	groups   *group.Service
 	channels *channel.Service
+	rules    *retention.Service
 	svc      *tree.Service
 }
 
@@ -78,21 +80,27 @@ func openEnv(ctx context.Context, cfgs ...channel.ServiceConfig) env {
 	e.groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
 		DB:        e.db,
 		NameRules: NameRules(),
-		// channels opens after groups, so the hook reads it when it runs.
+		// channels and rules open after groups, so the hook reads them when it runs.
 		DeleteMembers: map[resource.Type]group.DeleteMembers{
 			resource.TypeChannel: func(
 				ctx context.Context,
 				tx gorp.Tx,
 				folders []group.Key,
 			) error {
+				if err := e.rules.NewWriter(tx).
+					DeleteGroups(ctx, folders...); err != nil {
+					return err
+				}
 				return e.channels.NewWriter(tx).DeleteTombstones(ctx, folders...)
 			},
 		},
 	}))
 	e.channels = openChannels(ctx, node, e.db, e.groups, cfgs...)
+	e.rules = MustOpen(retention.OpenService(ctx, retention.ServiceConfig{DB: e.db}))
 	e.svc = MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
 		Channel:     e.channels,
 		Group:       e.groups,
+		Retention:   e.rules,
 		RecordOf:    recordOf,
 		DB:          e.db,
 		TextHolders: map[resource.Type]tree.TextHolder{},

@@ -427,6 +427,13 @@ when most types need it, declare it file-level and omit the exceptions.
   `@go wire omit` keeps it out of JSON and msgpack (`json:"-" msgpack:"-"`), so the API
   can return a stored record without a secret. Both are version-owned.
 
+## Secrets
+
+`@sensitive` on a field keeps its value out of errors and logs. TypeScript wraps the
+schema of the field in `zod.sensitive`. Python leaves the field out of the repr and
+gives `SensitiveModel` as the base to each model that contains the field at any depth.
+Go and C++ do not read the mark. A child field drops it with `-@sensitive`.
+
 ## Protobuf field numbers
 
 A message numbers its fields by position. To change a field's wire type, give it a new
@@ -491,18 +498,24 @@ sub-field: `@index sorted start end` on `time_range` gives `OrderByTimeRangeStar
 `OrderByTimeRangeEnd`. Hand-written matchers filter each index by a range of values with
 `SortedIndex.FilterRange`.
 
-`@index sibling` on a record's `name` makes the name unique at the record's place. The
-values name the fields that hold the place: `@index sibling group project` is the group,
-or the project with no group, `@index sibling project` is the project, and a mark with
-no value is the whole Core. The name of a global record is also taken in each project.
-`@index exempt <field>` beside it leaves out each record whose `field` is set, such as
-the drafts of panels, and `@index exempt <field> "<value>"` each record whose string
-`field` has the value. One mark can name several fields. `@index space "<name>"` beside
-it shares the names with every type that has the same space: the device types share
-`"device"`, so an NI device and an OPC UA server in one project cannot have one name. Go
-gets an index and a `named` method that returns a `group.NamedTable`: the writer of the
-service creates records through it, and its service adds `NumberDuplicateNames` to the
-list in `core/pkg/service/layer.go`.
+`@index sorted` on a string enum field lists every member in order, because the
+declaration order of an enum is not a sort order. `@index then name` is then required:
+it names the `@index sorted` text field that orders records with the same member. A
+status `variant` gives `OrderByVariant`, and its cursor holds the variant and the name.
+
+`@index sibling` on a record's `name`, a `string` or an alias of it, makes the name
+unique at the record's place. The values name the fields that hold the place:
+`@index sibling group project` is the group, or the project with no group,
+`@index sibling project` is the project, and a mark with no value is the whole Core. The
+name of a global record is also taken in each project. `@index exempt <field>` beside it
+leaves out each record whose `field` is set, such as the drafts of panels, and
+`@index exempt <field> "<value>"` each record whose string `field` has the value. One
+mark can name several fields. `@index space "<name>"` beside it shares the names with
+every type that has the same space: the device types share `"device"`, so an NI device
+and an OPC UA server in one project cannot have one name. Go gets an index and a `named`
+method that returns a `group.NamedTable`: the writer of the service creates records
+through it, and its service adds `NumberDuplicateNames` to the list in
+`core/pkg/service/layer.go`.
 
 ## Owners of records
 

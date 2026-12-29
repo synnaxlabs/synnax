@@ -138,6 +138,7 @@ const Body = ({
       scrollTo: (type) => find(type)?.scrollIntoView({ block: "nearest" }),
     },
     initialHover: searching ? 0 : -1,
+    searchText: query,
     keysActive: () => document.activeElement === searchRef.current,
   });
   const dimmed = (selectables: Selectable[]): boolean =>

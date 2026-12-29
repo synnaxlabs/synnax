@@ -40,6 +40,14 @@ func (rc ReadChannel) EncodeOrc(w *orc.Writer) error {
 		} else {
 			w.Bool(false)
 		}
+		if v.Raw != nil {
+			w.Bool(true)
+			if err := v.Raw.EncodeOrc(w); err != nil {
+				return err
+			}
+		} else {
+			w.Bool(false)
+		}
 	case DigitalReadChannel:
 		w.String("digital")
 		if err := v.BaseReadChannel.EncodeOrc(w); err != nil {
@@ -64,6 +72,14 @@ func (rc ReadChannel) EncodeOrc(w *orc.Writer) error {
 		if v.Scale != nil {
 			w.Bool(true)
 			w.Write((*v.Scale)[:])
+		} else {
+			w.Bool(false)
+		}
+		if v.Raw != nil {
+			w.Bool(true)
+			if err := v.Raw.EncodeOrc(w); err != nil {
+				return err
+			}
 		} else {
 			w.Bool(false)
 		}
@@ -112,6 +128,19 @@ func (rc *ReadChannel) DecodeOrc(r *orc.Reader) error {
 					return err
 				}
 				v.Scale = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv scale.RawReadings
+				if err = hv.DecodeOrc(r); err != nil {
+					return err
+				}
+				v.Raw = &hv
 			}
 		}
 		rc.Variant = v
@@ -173,6 +202,19 @@ func (rc *ReadChannel) DecodeOrc(r *orc.Reader) error {
 					return err
 				}
 				v.Scale = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv scale.RawReadings
+				if err = hv.DecodeOrc(r); err != nil {
+					return err
+				}
+				v.Raw = &hv
 			}
 		}
 		rc.Variant = v
@@ -301,6 +343,69 @@ func (rc *ReadConfig) DecodeOrc(r *orc.Reader) error {
 			}
 			rc.LjmScanBacklogWarnOnCount = &hv
 		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (wc WriteChannel) EncodeOrc(w *orc.Writer) error {
+	switch v := wc.Variant.(type) {
+	case AnalogWriteChannel:
+		w.String("analog")
+		if err := v.BaseWriteChannel.EncodeOrc(w); err != nil {
+			return err
+		}
+		if v.Scale != nil {
+			w.Bool(true)
+			w.Write((*v.Scale)[:])
+		} else {
+			w.Bool(false)
+		}
+	case DigitalWriteChannel:
+		w.String("digital")
+		if err := v.BaseWriteChannel.EncodeOrc(w); err != nil {
+			return err
+		}
+	default:
+		return errors.Newf("WriteChannel: nil or unknown variant %T", wc.Variant)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (wc *WriteChannel) DecodeOrc(r *orc.Reader) error {
+	tag, err := r.StringBytes()
+	if err != nil {
+		return err
+	}
+	switch string(tag) {
+	case "analog":
+		var v AnalogWriteChannel
+		if err := v.BaseWriteChannel.DecodeOrc(r); err != nil {
+			return err
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv scale.Key
+				if _, err := r.Read(hv[:]); err != nil {
+					return err
+				}
+				v.Scale = &hv
+			}
+		}
+		wc.Variant = v
+	case "digital":
+		var v DigitalWriteChannel
+		if err := v.BaseWriteChannel.DecodeOrc(r); err != nil {
+			return err
+		}
+		wc.Variant = v
+	default:
+		return errors.Newf("WriteChannel: unknown variant %q", tag)
 	}
 	return nil
 }

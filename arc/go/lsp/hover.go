@@ -58,21 +58,14 @@ func (s *Server) pathHover(
 	}
 	name := p.prefixAt(pos)
 	if member := copyMember(ctx, scope, name); member != nil {
-		return &protocol.Hover{
-			Contents: &protocol.MarkupContent{
-				Kind:  protocol.MarkupKindMarkdown,
-				Value: s.symbolHover(member, name.String()),
-			},
-		}, true
+		return markdownHover(s.symbolHover(member, name.String())), true
+	}
+	if member := structMember(ctx, scope, name); member != nil {
+		return markdownHover(s.symbolHover(member, name.String())), true
 	}
 	// Only a call knows the member, so each segment hovers the parameter.
 	if param := scope.BodyInput(p.name); param != nil {
-		return &protocol.Hover{
-			Contents: &protocol.MarkupContent{
-				Kind:  protocol.MarkupKindMarkdown,
-				Value: s.symbolHover(param, ""),
-			},
-		}, true
+		return markdownHover(s.symbolHover(param, "")), true
 	}
 	return nil, p.name.Quoted || !importsModule(ctx, scope, p.name.Head)
 }
@@ -91,8 +84,14 @@ func (s *Server) Hover(
 		return nil, nil
 	}
 
-	displayContent := d.displayContent()
 	at := d.toRunes(params.Position)
+	if decl, field := d.valueField(ctx, at); decl != nil {
+		param, _ := decl.Type.Inputs.Get(field)
+		return markdownHover(doc.New(
+			doc.TitleWithKind(field, "Field"),
+			doc.Detail("Type", param.Type.String(), true),
+		).Render()), nil
+	}
 	if p, ok := d.pathAt(at); ok {
 		scope, err := s.hoverScope(ctx, d, at)
 		if err != nil {
@@ -103,9 +102,9 @@ func (s *Server) Hover(
 		}
 	}
 
-	operator := s.getOperatorAtPosition(displayContent, params.Position)
+	operator := s.getOperatorAtPosition(d.Content, params.Position)
 	if operator != "" {
-		contents := s.getOperatorHoverContents(operator)
+		contents := operatorDocs[operator]
 		if contents != "" {
 			return markdownHover(contents), nil
 		}
@@ -128,7 +127,7 @@ func (s *Server) Hover(
 		return nil, nil
 	}
 
-	contents, err := s.wordHover(ctx, d, params.Position, displayContent, word)
+	contents, err := s.wordHover(ctx, d, params.Position, word)
 	if err != nil || contents == "" {
 		return nil, err
 	}
@@ -145,25 +144,25 @@ func markdownHover(contents string) *protocol.Hover {
 	}
 }
 
-// wordHover returns the hover contents of word, the word at position of d in content,
-// or "" when it names nothing known.
+// wordHover returns the hover contents of word, the word at position of d, or "" when
+// it names nothing known.
 func (s *Server) wordHover(
 	ctx context.Context,
 	d *document,
 	position protocol.Position,
-	content, word string,
+	word string,
 ) (string, error) {
 	qualifiedWord := lsp.GetQualifiedPrefixWordAtPosition(
-		content,
+		d.Content,
 		position,
 		d.wordChars,
 	)
 	var contents string
 	if qualifiedWord != word {
-		contents = s.getHoverContents(qualifiedWord)
+		contents = keywordDocs[qualifiedWord]
 	}
 	if contents == "" {
-		contents = s.getHoverContents(word)
+		contents = keywordDocs[word]
 	}
 	if contents == "" {
 		at := d.toRunes(position)
@@ -473,14 +472,6 @@ func (s *Server) getOperatorAtPosition(content string, pos protocol.Position) st
 	return ""
 }
 
-func (s *Server) getOperatorHoverContents(op string) string {
-	return operatorDocs[op]
-}
-
-func (s *Server) getHoverContents(word string) string {
-	return keywordDocs[word]
-}
-
 // extractDocComment returns the comments directly above the definition of sym, read
 // from the text sym is defined in.
 func (s *Server) extractDocComment(sym *symbol.Symbol) string {
@@ -652,12 +643,7 @@ func (s *Server) channelHover(
 	if err != nil || sym.Kind != symbol.KindChannel {
 		return nil
 	}
-	return &protocol.Hover{
-		Contents: &protocol.MarkupContent{
-			Kind:  protocol.MarkupKindMarkdown,
-			Value: s.symbolHover(sym, n.String()),
-		},
-	}
+	return markdownHover(s.symbolHover(sym, n.String()))
 }
 
 func (s *Server) getUserSymbolHover(
@@ -712,6 +698,22 @@ func (s *Server) symbolHover(sym *symbol.Symbol, name string) string {
 // kindDoc returns the hover of sym for its kind, titled displayName.
 func kindDoc(sym *symbol.Symbol, displayName string) doc.Doc {
 	var d doc.Doc
+	if sym.HoldsStruct() {
+		kind := "Struct Variable"
+		if sym.Kind == symbol.KindInput {
+			kind = "Struct Parameter"
+		}
+		return doc.New(
+			doc.TitleWithKind(displayName, kind),
+			doc.Code("arc", structSource(sym.Struct)),
+		)
+	}
+	if sym.IsField() {
+		return doc.New(
+			doc.TitleWithKind(displayName, "Field"),
+			doc.Detail("Type", variableTypeDetail(sym), true),
+		)
+	}
 	switch sym.Kind {
 	case symbol.KindFunction:
 		d = functionDoc(sym, displayName)
@@ -741,6 +743,11 @@ func kindDoc(sym *symbol.Symbol, displayName string) doc.Doc {
 		d = d.With(doc.Detail("Type", sym.Type.String(), true))
 	case symbol.KindSequence, symbol.KindStage:
 		d = bodyDoc(sym, displayName)
+	case symbol.KindStruct:
+		d = doc.New(
+			doc.TitleWithKind(displayName, "Struct"),
+			doc.Code("arc", structSource(sym)),
+		)
 	case symbol.KindBlock, symbol.KindLoop, symbol.KindLoopVariable, symbol.KindAmbient:
 		d = doc.New(doc.Title(displayName))
 		d = d.With(doc.Detail("Type", sym.Type.String(), true))
@@ -881,6 +888,15 @@ func (s *Server) symbolToLocation(
 ) *protocol.Location {
 	if sym.AST == nil {
 		return nil
+	}
+	if sym.IsField() {
+		field := fieldDeclaration(sym)
+		if field == nil {
+			return nil
+		}
+		return &protocol.Location{
+			URI: docURI, Range: tokenRange(field.IDENTIFIER().GetSymbol()),
+		}
 	}
 	tok := nameToken(sym.AST, sym.Name)
 	if tok == nil {

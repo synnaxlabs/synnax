@@ -18,7 +18,7 @@ import {
 
 import type { channel } from "@/channel";
 import { UnsupportedError } from "@/errors";
-import { block as cacheBlock } from "@/framer/cache/block";
+import { block } from "@/framer/cache/block";
 import { type Frame, heldTime } from "@/framer/frame";
 import { createBreaker, isDefinitive } from "@/framer/retry";
 
@@ -83,10 +83,9 @@ export class Neighbor {
    * Reads the range unless it is held and fresh, it is being read, or reads are held
    * off.
    * @param tr - The range, or null for none.
-   * @param settling - True to read nothing.
    */
-  update(tr: TimeRange | null, settling: boolean): void {
-    if (tr == null || settling || this.failure != null) return;
+  update(tr: TimeRange | null): void {
+    if (tr == null || this.failure != null) return;
     if (this.reading?.tr.equals(tr) === true) return;
     if (this.held?.tr.equals(tr) === true && !this.held.stale) return;
     void this.read(tr);
@@ -168,8 +167,8 @@ export class Neighbor {
     const stamp = new TimeStamp(time.at(i) as bigint);
     const span = new TimeRange(stamp, stamp.add(TimeSpan.nanoseconds(1)));
     return {
-      series: cacheBlock.derive(s.sub(i, i + 1), { timeRange: span }),
-      time: cacheBlock.derive(time.sub(i, i + 1), { timeRange: span }),
+      series: block.derive(s.sub(i, i + 1), { timeRange: span }),
+      time: block.derive(time.sub(i, i + 1), { timeRange: span }),
       stamp,
     };
   }

@@ -38,6 +38,7 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -65,12 +66,15 @@ type ServiceConfig struct {
 	// record of each scale that an old config held for a channel. A record takes the
 	// name of its task when Channel is nil.
 	//
-	// [REQUIRED when Legacy is set]
+	// [REQUIRED] when Legacy is set.
 	Channel *channel.Service
 	// Scale stores the scales that read channels use.
 	//
 	// [REQUIRED]
 	Scale *scale.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 }
 
@@ -134,14 +138,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if cfg.Legacy != nil {
-		if err = gorp.Migrate(ctx, gorp.MigrateConfig{
-			Instrumentation: cfg.Instrumentation,
-			DB:              cfg.DB,
-			Namespace:       "labjack_cutover",
-			Migrations: []gorp.Migration{
-				s.legacyMigration(cfg.Legacy, cfg.Status, cfg.Channel),
-			},
-		}); !ok(err, nil) {
+		if err = s.cutover(ctx, cfg); !ok(err, nil) {
 			return nil, err
 		}
 	}
@@ -149,6 +146,28 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	return s, nil
+}
+
+// cutover moves the legacy devices into the device table. It first brings the stored
+// read configs to v3, the shape that the move reads, which a Core before 0.61 did not
+// store. The table of the read configs then skips that migration.
+func (s *Service) cutover(ctx context.Context, cfg ServiceConfig) error {
+	if err := gorp.Migrate(ctx, gorp.MigrateConfig{
+		Instrumentation: cfg.Instrumentation,
+		DB:              cfg.DB,
+		Namespace:       types.Name[ReadConfig](),
+		Migrations:      []gorp.Migration{v3.ReadMigration},
+	}); err != nil {
+		return err
+	}
+	return gorp.Migrate(ctx, gorp.MigrateConfig{
+		Instrumentation: cfg.Instrumentation,
+		DB:              cfg.DB,
+		Namespace:       "labjack_cutover",
+		Migrations: []gorp.Migration{
+			s.legacyMigration(cfg.Legacy, cfg.Status, cfg.Channel),
+		},
+	})
 }
 
 // openTasks opens the config store of each task type of s. It gives each to ok, the
@@ -163,7 +182,7 @@ func (s *Service) openTasks(
 	) {
 		return err
 	}
-	if s.Write, err = config.OpenService(ctx, writeServiceConfig(cfg)); !ok(
+	if s.Write, err = config.OpenService(ctx, s.writeServiceConfig(cfg)); !ok(
 		err, s.Write,
 	) {
 		return err
@@ -193,6 +212,7 @@ func (s *Service) readServiceConfig(
 		DB:              cfg.DB,
 		References:      readConfigReferences(),
 		Points:          readPoints,
+		Slots:           s.readSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "labjack_read",
 		Rates:           readRates,
@@ -212,8 +232,8 @@ func (s *Service) readServiceConfig(
 		SetEntryKey:     (*ReadConfig).SetKey,
 		PatchEntry:      (*ReadConfig).Patch,
 		HashEntry:       (*ReadConfig).HashContent,
-		HashReferences:  s.hashRead,
-		CheckReferences: s.checkReadStart,
+		HashReferences:  s.scales.HashReferences(scaledInputs),
+		CheckReferences: s.scales.CheckReferences(scaledInputs),
 		HashedTables:    scale.HashedTables(),
 		ResolveEntry: func(
 			ctx context.Context,
@@ -309,13 +329,14 @@ func validateRead(c *ReadConfig) error {
 	return v.Error()
 }
 
-func writeServiceConfig(
+func (s *Service) writeServiceConfig(
 	cfg ServiceConfig,
 ) config.ServiceConfig[WriteConfig, *WriteConfig] {
 	return config.ServiceConfig[WriteConfig, *WriteConfig]{
 		DB:              cfg.DB,
 		References:      writeConfigReferences(),
 		Points:          writePoints,
+		Slots:           s.writeSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "labjack_write",
 		Rates:           writeRates,
@@ -326,10 +347,13 @@ func writeServiceConfig(
 			v4.WriteMigration,
 			gorp.DanglingMigration("v63_labjack_write_dangling_devices"),
 		},
-		SetEntryKey:   (*WriteConfig).SetKey,
-		PatchEntry:    (*WriteConfig).Patch,
-		HashEntry:     (*WriteConfig).HashContent,
-		ValidateEntry: (*WriteConfig).Validate,
+		SetEntryKey:     (*WriteConfig).SetKey,
+		PatchEntry:      (*WriteConfig).Patch,
+		HashEntry:       (*WriteConfig).HashContent,
+		HashReferences:  s.scales.HashReferences(scaledOutputs),
+		CheckReferences: s.scales.CheckReferences(scaledOutputs),
+		HashedTables:    scale.HashedTables(),
+		ValidateEntry:   (*WriteConfig).Validate,
 	}
 }
 

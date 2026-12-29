@@ -39,7 +39,12 @@ import {
   createVariableNode,
   dragNode,
 } from "@/feature/opcua/testutil";
-import { createScale, pickScale } from "@/platform/scale/testutil";
+import {
+  createScale,
+  expectRawChannel,
+  pickScale,
+  saveRawReading,
+} from "@/platform/scale/testutil";
 import type { Task } from "@/platform/task";
 import {
   answerCommand,
@@ -317,9 +322,25 @@ describe("Read", () => {
     expect(screen.queryByRole("region", { name: /^Scaling of/ })).toBeNull();
   });
 
+  it("should save the raw readings of a node beside its values", async () => {
+    const dev = await createOPCServer(client);
+    const config = createReadConfig(dev.key, [createReadChannel()]);
+    const draft = await createDraft(client, config);
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    fireEvent.click(await screen.findByRole("button", { name: "Scaling: No scale" }));
+    await saveRawReading();
+    const deployed = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      OPCUA.Task.READ_SCHEMAS,
+    );
+    await expectRawChannel(client, deployed.config.channels[0]);
+  });
+
   it("should keep the width of the server browser when a scale opens", async () => {
     // A table of points is the widest curve.
-    const breakpoints = [0, 1].map((v) => ({ preScaled: v, scaled: v }));
+    const breakpoints = [0, 1].map((v) => ({ raw: v, scaled: v }));
     const s = await createScale(client, { curve: { type: "table", breakpoints } });
     const dev = await createOPCServer(client);
     const channels = [createReadChannel({ scale: s.key })];

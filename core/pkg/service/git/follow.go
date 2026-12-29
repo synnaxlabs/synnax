@@ -76,7 +76,8 @@ func (r Reader) Missing(ctx context.Context, hashes ...Hash) ([]Hash, error) {
 
 // Store stores each object that the repository does not hold yet. An object with no ref
 // that reaches it does no harm, so a caller can store many objects in several
-// transactions and move the ref in the last one.
+// transactions and move the ref in the last one. Store a commit only with or after
+// everything that it reaches, so that the repository holds no commit in part.
 func (w Writer) Store(ctx context.Context, objects ...plumbing.EncodedObject) error {
 	s := w.store(ctx)
 	for _, o := range objects {
@@ -116,6 +117,21 @@ func (w Writer) Follow(ctx context.Context, branch string, from, to Hash) error 
 		moved = append(moved, &Ref{Name: local, Hash: to})
 	}
 	return w.refs.NewCreate().Entries(&moved).Exec(ctx, w.tx)
+}
+
+// Reset moves branch of the Core from one commit to another. A branch that no longer
+// holds from stays, because a caller read it before somebody committed on it. Reset
+// returns an error wrapping query.ErrNotFound when the repository does not hold to.
+func (w Writer) Reset(ctx context.Context, branch string, from, to Hash) error {
+	if _, err := w.Retrieve(ctx, to); err != nil {
+		return err
+	}
+	name := plumbing.NewBranchReferenceName(branch).String()
+	held, err := w.ref(ctx, name)
+	if err != nil || held == "" || held != from {
+		return err
+	}
+	return w.refs.NewCreate().Entry(&Ref{Name: name, Hash: to}).Exec(ctx, w.tx)
 }
 
 // Forget removes the branches of the remote, for a Core that no longer follows it. It

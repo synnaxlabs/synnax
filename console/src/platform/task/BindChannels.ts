@@ -117,6 +117,14 @@ const bind = <T extends object>(
   return out;
 };
 
+// The raw channel of an input belongs to its channel, so an input that binds another
+// channel lets go of it.
+const releaseRaw = <C extends object>(before: C, after: C): C => {
+  if (!("raw" in after && "channel" in after && "channel" in before)) return after;
+  if (after.raw == null || after.channel === before.channel) return after;
+  return { ...after, raw: { channel: 0 } };
+};
+
 /**
  * Binds each entry of a task form's channel list to the channel its device already
  * maps, so the entry shows that channel and a rename reaches the Core. A channel the
@@ -129,7 +137,7 @@ export const BindChannels = <C extends record.Keyed<string>>({
   resolve,
   bindingsOptional = false,
 }: BindChannelsProps<C>): null => {
-  const { set } = Form.useContext();
+  const { get, set } = Form.useContext();
   const state = Form.useFieldState(path, { optional: true });
   const isPreview = useIsPreview();
   const held = useRef(new Map<string, Partial<C>>());
@@ -146,6 +154,9 @@ export const BindChannels = <C extends record.Keyed<string>>({
   const found = keys.length === 0 ? [] : channels?.map(({ key }) => key);
   useEffect(() => {
     if (entries == null || found == null) return;
+    // set replaces the whole list, so a list that changed since the render waits for
+    // the render that its change starts.
+    if (get(path, { optional: true })?.value !== entries) return;
     const live = new Set(found);
     const next = new Map<string, Partial<C>>();
     const bound = entries.map((entry, i) => {
@@ -157,10 +168,10 @@ export const BindChannels = <C extends record.Keyed<string>>({
       }
       const patch = dropMissing(entry, resolved, live);
       next.set(entry.key, patch);
-      return bind(entry, patch, before, bindingsOptional);
+      return releaseRaw(entry, bind(entry, patch, before, bindingsOptional));
     });
     held.current = next;
     if (bound.some((entry, i) => entry !== entries[i])) set(path, bound);
-  }, [entries, patches, found, path, set, bindingsOptional]);
+  }, [entries, patches, found, path, get, set, bindingsOptional]);
   return null;
 };

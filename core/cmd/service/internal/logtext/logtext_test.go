@@ -57,9 +57,9 @@ var _ = Describe("Read", func() {
 		))
 	})
 
-	It("Should fail when the Core writes no log file", func() {
+	It("Should fail when there is no path", func() {
 		Expect(logtext.Read("")).Error().
-			To(MatchError("the config file of the Core names no log file"))
+			To(MatchError("the log of the Core is empty"))
 	})
 
 	DescribeTable("Should fail when the log holds no entry",

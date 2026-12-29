@@ -75,6 +75,7 @@ import { query } from "@/query";
 import { rack } from "@/rack";
 import { ranger } from "@/ranger";
 import { resource } from "@/resource";
+import { retention } from "@/retention";
 import { rtsp } from "@/rtsp";
 import { scale } from "@/scale";
 import { schematic } from "@/schematic";
@@ -84,6 +85,7 @@ import { sift } from "@/sift";
 import { status } from "@/status";
 import { table } from "@/table";
 import { task } from "@/task";
+import { createMismatchFinder } from "@/task/hold";
 import { tcp } from "@/tcp";
 import { Transport } from "@/transport";
 import { udp } from "@/udp";
@@ -319,6 +321,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     certificate.DELETE_CHANNEL_NAME,
   ),
   channel: changes(channel.ACTION_CHANNEL_NAME, channel.DELETE_CHANNEL_NAME),
+  retention_rule: changes(retention.ACTION_CHANNEL_NAME, retention.DELETE_CHANNEL_NAME),
   color: changes(color.ACTION_CHANNEL_NAME, color.DELETE_CHANNEL_NAME),
   commit: null,
   device: null,
@@ -427,6 +430,7 @@ export default class Synnax extends framer.Client {
   readonly impact: impact.Client;
   readonly projects: project.Client;
   readonly labels: label.Client;
+  readonly retentionRules: retention.Client;
   readonly colors: color.Client;
   readonly enumerations: enumeration.Client;
   readonly scales: scale.Client;
@@ -680,6 +684,7 @@ export default class Synnax extends framer.Client {
       file: this.transport.file,
     });
     this.labels = new label.Client({ unary, cache });
+    this.retentionRules = new retention.Client({ unary, cache });
     this.colors = new color.Client({ unary, cache });
     this.enumerations = new enumeration.Client({ unary, cache });
     this.scales = new scale.Client({ unary, cache });
@@ -772,6 +777,13 @@ export default class Synnax extends framer.Client {
       framer: this,
       cache,
       statuses: this.statuses,
+      closing: this.closing.signal,
+      findMismatch: createMismatchFinder({
+        connection: this.conn,
+        cache,
+        // The arrow reads this.racks only when called, after construction completes.
+        racks: () => this.racks.store,
+      }),
       onConfigChange: (tasks) => this.channels.refreshTaskUses(tasks),
     });
     this.impact = new impact.Client({

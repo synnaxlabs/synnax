@@ -54,10 +54,10 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to nil, which leaves that state out of a support file.
 	Describe func() (string, error)
-	// Updater changes the version of the Core.
+	// Updater changes the version of the Core. When it is nil, clients cannot update
+	// the Core.
 	//
-	// [OPTIONAL] - Defaults to nil, for a Core that is not a service of Windows or
-	// macOS. Clients then cannot update the Core.
+	// [OPTIONAL] - Defaults to nil, for a Core that is not a Windows or macOS service.
 	Updater *Updater
 	// UpdateTimeout is how long an updater can take to begin. A client gives up on a
 	// request after 60 seconds, so it must be shorter than that.
@@ -107,7 +107,7 @@ type Service struct {
 	updating sync.Mutex
 	// unread is whether the last read of each detail failed. Only the first failure
 	// logs.
-	unread struct{ update, backups, refused, space atomic.Bool }
+	unread struct{ update, backups, refused atomic.Bool }
 }
 
 // NewService returns the Service for the given configurations.
@@ -122,10 +122,10 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	return &Service{cfg: cfg}, nil
 }
 
-// Info returns the state of the Core, its newest backup, its free disk space, its
-// update, the version that it refuses, and why a client cannot update it. encrypted is
-// whether the connection of that client is encrypted up to this Core. Info leaves out a
-// detail that it cannot read, and logs why.
+// Info returns the state of the Core, its newest backup, its update, the version that
+// it refuses, and why a client cannot update it. encrypted is whether the connection of
+// that client is encrypted up to this Core. Info leaves out a detail that it cannot
+// read, and logs why.
 func (s *Service) Info(encrypted bool) Info {
 	info := Info{
 		State:        s.cfg.Reporter.state(),
@@ -142,11 +142,6 @@ func (s *Service) Info(encrypted bool) Info {
 	}
 	info.RefusedVersion, err = refusedVersion(info.State.Data)
 	s.warn(&s.unread.refused, "failed to read the version that the Core refuses", err)
-	free, err := freeSpace(info.State.Data)
-	s.warn(&s.unread.space, "failed to read the free space of the disk", err)
-	if err == nil {
-		info.FreeSpace = &free
-	}
 	return info
 }
 

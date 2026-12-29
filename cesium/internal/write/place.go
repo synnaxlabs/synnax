@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/read"
+	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/internal/store"
 	"github.com/synnaxlabs/x/errors"
@@ -168,7 +169,7 @@ func (p *placer) lookup(pieces []piece, times telem.Series) ([]piece, error) {
 	at := 0
 	for i := range pieces {
 		pc := &pieces[i]
-		end := at + int(pc.samples)*store.StampSize
+		end := at + int(pc.samples)*segment.StampSize
 		pc.times = telem.Series{
 			DataType:  telem.TimestampT,
 			Data:      times.Data[at:end],
@@ -394,7 +395,7 @@ type stampPlan struct {
 // not write its clock, and stores nothing. When one of them has none, it returns an
 // error, and w stays as it was. A source that a delete removes has no samples.
 func (w *groupWriter) place() error {
-	if w.stamps == nil || w.in.n == 0 || w.in.held || w.in.taking {
+	if w.stamps == nil || w.in.n == 0 || w.in.held {
 		return nil
 	}
 	w.plan.after = *w.stamps

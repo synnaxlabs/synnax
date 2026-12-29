@@ -9,7 +9,7 @@
 
 import { log } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Log as Base } from "@synnaxlabs/pluto";
+import { Log } from "@synnaxlabs/pluto";
 
 import { ContextMenu } from "@/feature/log/ContextMenu";
 import { Group } from "@/platform/group";
@@ -20,7 +20,7 @@ const tree = Group.createPanelTree({
   typeName: "Log",
   icon: <Icon.Log />,
   resourceID: log.resourceID,
-  useUpdate: Base.useRename,
+  useUpdate: Log.useRename,
   ContextMenu,
   retriever: (client) => client.logs,
 });

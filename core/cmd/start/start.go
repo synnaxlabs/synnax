@@ -92,6 +92,12 @@ type CoreConfig struct {
 	noDriver             *bool
 	updateBackupDisabled *bool
 	readsChecked         *bool
+	// secretsKeyResetAllowed lets the start clear the secrets that a lost key
+	// encrypted.
+	secretsKeyResetAllowed bool
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	dataPath string
 	// serviceConfigPath is the config file of the Core service, or is empty for none.
@@ -254,7 +260,9 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			other.secretsKey != secret.EncryptionKey{},
 		),
 		secretsKeyFile: override.String(c.secretsKeyFile, other.secretsKeyFile),
-		secretsDir:     override.String(c.secretsDir, other.secretsDir),
+		secretsKeyResetAllowed: c.secretsKeyResetAllowed ||
+			other.secretsKeyResetAllowed,
+		secretsDir: override.String(c.secretsDir, other.secretsDir),
 		slowConsumerTimeout: override.Numeric(
 			c.slowConsumerTimeout,
 			other.slowConsumerTimeout,
@@ -650,6 +658,14 @@ func (b *boot) openStorage(ctx context.Context) (err error) {
 		DiskReserve:          b.cfg.diskReserve,
 		ErrorHandler:         b.faults.Handle,
 		ClearHandler:         b.faults.Clear,
+		SpaceHandler: func(telemetry telem.Size, disk storage.DiskSpace) {
+			b.cfg.Reporter.Disk(installation.Disk{
+				Telemetry: telemetry,
+				Free:      disk.Free,
+				Size:      disk.Size,
+				Reserve:   disk.Reserve,
+			})
+		},
 		ClockKeys: func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
 			keys, err := b.clockLease.Take(ctx, n)
 			return keys.Uint32(), err
@@ -702,9 +718,17 @@ func (b *boot) openService(ctx context.Context) (err error) {
 			Loopback: new(b.cfg.listeners.Loopback()),
 		},
 		SecretsKey:             b.secretsKey,
+		SecretsKeyResetAllowed: b.cfg.secretsKeyResetAllowed,
 		SecretsDir:             b.cfg.secretsDir,
 		EmbeddedDriverDisabled: !b.cfg.driverEnabled() || !driver.Bundled(),
 	})
+	if errors.Is(err, secret.ErrKeyMismatch) {
+		err = errors.Wrapf(
+			err,
+			"if the secrets key is lost, start the Core with --%s",
+			FlagResetSecretsKey,
+		)
+	}
 	if err != nil {
 		return err
 	}

@@ -11,7 +11,7 @@ import type { channel } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { location, primitive, type text, xy } from "@synnaxlabs/x";
+import { location, type text, xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
@@ -91,7 +91,7 @@ export const Name = ({
   } = rest;
   const resolve = Color.useResolve();
   const t = Theming.use();
-  const { states, ready, entry, unnamed, stale } = Readout.useEntry({
+  const { states, ready, entry, unnamed, stale, received } = Readout.useEntry({
     aetherKey: nodeKey,
     loading,
     channel,
@@ -100,17 +100,18 @@ export const Name = ({
   });
   const color = resolve(textColor);
   const fill = resolve(fillColor);
-  const unknown = ready && entry == null && primitive.isNonZero(channel);
+  const unmatched = ready && received && entry == null;
   Lens.useReport(nodeKey, {
     reading: true,
     offNominal: entry?.abnormal,
-    lost: stale || unknown || rest.deleted,
+    lost: unmatched || Lens.isLost({ channel, stale, received, deleted: rest.deleted }),
   });
   return (
     <Frame
       {...rest}
       stale={stale}
-      unknown={unknown}
+      missing={!received}
+      unmatched={unmatched}
       minWidth={inlineSize ?? Primitive.DEFAULT_WIDTH}
       names={states.map(Options.optionName)}
       strokeColor={resolve(strokeColor)}

@@ -50,8 +50,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/panel"
 	"github.com/synnaxlabs/synnax/pkg/api/project"
 	apiranger "github.com/synnaxlabs/synnax/pkg/api/ranger"
-	apikv "github.com/synnaxlabs/synnax/pkg/api/ranger/kv"
+	apimetadata "github.com/synnaxlabs/synnax/pkg/api/ranger/metadata"
 	apiresource "github.com/synnaxlabs/synnax/pkg/api/resource"
+	"github.com/synnaxlabs/synnax/pkg/api/retention"
 	apirtspcamera "github.com/synnaxlabs/synnax/pkg/api/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/api/scale"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
@@ -61,12 +62,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/sift/environment"
 	apistatus "github.com/synnaxlabs/synnax/pkg/api/status"
 	"github.com/synnaxlabs/synnax/pkg/api/table"
+	apitask "github.com/synnaxlabs/synnax/pkg/api/task"
 	apitcpserver "github.com/synnaxlabs/synnax/pkg/api/tcp/server"
 	apiudpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	apiwebsocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
+	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/arc"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/auth/session"
@@ -141,6 +144,12 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		grpcenumeration.New(&t, errs),
 		grpcscale.New(&t, errs),
 	}
+
+	// TASK
+	t.TaskProvision = noop.UnaryServer[
+		apitask.ProvisionRequest,
+		apitask.ProvisionResponse,
+	]{}
 
 	// AUTH
 	t.AuthSessionRenew = noop.UnaryServer[struct{}, apisession.RenewResponse]{}
@@ -369,6 +378,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 
 	// GIT UNIT
 	t.GitUnitRetrieve = noop.UnaryServer[unit.RetrieveRequest, unit.RetrieveResponse]{}
+	t.GitPush = noop.UnaryServer[unit.PushRequest, unit.PushResponse]{}
 
 	// SIFT ENVIRONMENT
 	t.SiftEnvironmentCreate = noop.UnaryServer[
@@ -384,10 +394,14 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 
 	// RANGE
 	t.RangeDelete = noop.UnaryServer[apiranger.DeleteRequest, struct{}]{}
-	t.KVCreate = noop.UnaryServer[apikv.CreateRequest, apikv.CreateResponse]{}
-	t.KVRetrieve = noop.UnaryServer[apikv.RetrieveRequest, apikv.RetrieveResponse]{}
-	t.KVDelete = noop.UnaryServer[apikv.DeleteRequest, struct{}]{}
-	t.KVDispatch = noop.UnaryServer[apikv.DispatchRequest, apikv.DispatchResponse]{}
+	t.RangeAttachConfiguration = noop.UnaryServer[
+		apiranger.AttachConfigurationRequest,
+		apiranger.AttachConfigurationResponse,
+	]{}
+	t.RangeMetadataCreate = noop.UnaryServer[apimetadata.CreateRequest, apimetadata.CreateResponse]{}
+	t.RangeMetadataRetrieve = noop.UnaryServer[apimetadata.RetrieveRequest, apimetadata.RetrieveResponse]{}
+	t.RangeMetadataDelete = noop.UnaryServer[apimetadata.DeleteRequest, struct{}]{}
+	t.RangeMetadataDispatch = noop.UnaryServer[apimetadata.DispatchRequest, apimetadata.DispatchResponse]{}
 
 	// SCHEMATIC
 	t.SchematicCreate = noop.UnaryServer[schematic.CreateRequest, schematic.CreateResponse]{}
@@ -464,6 +478,29 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.ColorRetrieveBuiltins = noop.UnaryServer[
 		struct{},
 		color.RetrieveBuiltinsResponse,
+	]{}
+
+	// RETENTION RULE
+	t.RetentionRuleCreate = noop.UnaryServer[
+		retention.CreateRequest,
+		retention.CreateResponse,
+	]{}
+	t.RetentionRuleRetrieve = noop.UnaryServer[
+		retention.RetrieveRequest,
+		retention.RetrieveResponse,
+	]{}
+	t.RetentionRuleDelete = noop.UnaryServer[retention.DeleteRequest, struct{}]{}
+	t.RetentionRuleDispatch = noop.UnaryServer[
+		retention.DispatchRequest,
+		struct{},
+	]{}
+	t.RetentionRulePreview = noop.UnaryServer[
+		retention.PreviewRequest,
+		svcretention.Preview,
+	]{}
+	t.RetentionRuleApplied = noop.UnaryServer[
+		retention.AppliedRequest,
+		retention.AppliedResponse,
 	]{}
 
 	// CALCULATION

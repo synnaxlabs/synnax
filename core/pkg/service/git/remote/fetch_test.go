@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -101,8 +102,9 @@ var _ = Describe("Run", func() {
 			}))
 
 			second := repository.Commit(map[string]string{"channels.json": "[]"})
-			e.tick()
-			Eventually(remoteHead(ctx, "main")).Should(Equal(second))
+			e.tick(ctx)
+			e.tick(ctx)
+			Expect(remoteHead(ctx, "main")()).To(Equal(second))
 			Expect(files(ctx)).
 				To(HaveKeyWithValue("channels.json", "[]"))
 			Expect(MustSucceed(e.git.NewReader(e.db).Retrieve(ctx, second)).Parents).
@@ -127,7 +129,7 @@ var _ = Describe("Run", func() {
 		main := repository.Commit(map[string]string{"channels.json": "{}"})
 		repository.Git(nil, "branch", "stand/3")
 		StartRun(e.svc.Run)
-		e.tick()
+		e.tick(ctx)
 		r := e.create(ctx, e.viaToken(ctx, repository.ServeHTTPS(nil)))
 		e.expectStatus(ctx, r.Key, "Fetched main")
 		Expect(e.apply(ctx, r.Key, set("branch", "stand/3"))).To(Succeed())
@@ -143,8 +145,8 @@ var _ = Describe("Run", func() {
 		StartRun(e.svc.Run)
 		first := e.expectStatus(ctx, r.Key, "Fetched main")
 		e.now.Add(int64(telem.Hour))
-		e.tick()
-		e.tick()
+		e.tick(ctx)
+		e.tick(ctx)
 		Expect(downloads.Load()).To(BeEquivalentTo(1))
 		Expect(e.lastStatus(ctx, r.Key)).To(Equal(first))
 	})
@@ -157,8 +159,9 @@ var _ = Describe("Run", func() {
 		e.expectStatus(ctx, r.Key, "Fetched main")
 		repository.Git(nil, "update-ref", "refs/heads/main", "main~1")
 		other := repository.Commit(map[string]string{"channels.json": "[2]"})
-		e.tick()
-		Eventually(remoteHead(ctx, "main")).Should(Equal(other))
+		e.tick(ctx)
+		e.tick(ctx)
+		Expect(remoteHead(ctx, "main")()).To(Equal(other))
 		Expect(files(ctx)).To(Equal(map[string]string{"channels.json": "[2]"}))
 	})
 
@@ -170,8 +173,9 @@ var _ = Describe("Run", func() {
 		StartRun(e.svc.Run)
 		e.expectStatus(ctx, r.Key, "Fetched main")
 		repository.Git(nil, "update-ref", "refs/heads/main", older)
-		e.tick()
-		Eventually(remoteHead(ctx, "main")).Should(Equal(older))
+		e.tick(ctx)
+		e.tick(ctx)
+		Expect(remoteHead(ctx, "main")()).To(Equal(older))
 		Expect(files(ctx)).To(Equal(map[string]string{"channels.json": "{}"}))
 	})
 
@@ -182,11 +186,14 @@ var _ = Describe("Run", func() {
 		Expect(s.Description).To(Equal("The repository has no commit yet."))
 		Expect(e.git.NewReader(e.db).Heads(ctx)).To(BeEmpty())
 		first := repository.Commit(map[string]string{"channels.json": "{}"})
-		e.tick()
-		Eventually(remoteHead(ctx, "main")).Should(Equal(first))
+		e.tick(ctx)
+		e.tick(ctx)
+		Expect(remoteHead(ctx, "main")()).To(Equal(first))
 	})
 
-	It("Should store a repository with many files in parts", func(ctx SpecContext) {
+	It("Should store a repository with many files in parts, its commit last", func(
+		ctx SpecContext,
+	) {
 		many := make(map[string]string)
 		var commit strings.Builder
 		commit.WriteString("commit refs/heads/main\n" +
@@ -203,10 +210,30 @@ var _ = Describe("Run", func() {
 			)
 		}
 		repository.Git(strings.NewReader(commit.String()), "fast-import", "--quiet")
+		head := repository.Git(nil, "rev-parse", "main")
+		blob := repository.Git(nil, "rev-parse", "main:site/sensor_0/channels.json")
 		r := e.create(ctx, e.viaToken(ctx, repository.ServeHTTPS(nil)))
+		// early counts the transactions after which the Core holds a file but not the
+		// commit, and broken those after which it holds the commit but not its files.
+		var early, broken atomic.Int64
+		DeferCleanup(e.db.Observe().OnChange(func(ctx context.Context, _ gorp.Commit) {
+			reader := e.git.NewReader(e.db)
+			missing, err := reader.Missing(ctx, head, blob)
+			if err == nil && slices.Equal(missing, []git.Hash{head}) {
+				early.Add(1)
+			}
+			if err == nil && !slices.Contains(missing, head) {
+				_, err = reader.Files(ctx, head, "")
+			}
+			if err != nil {
+				broken.Add(1)
+			}
+		}))
 		StartRun(e.svc.Run)
 		e.expectStatus(ctx, r.Key, "Fetched main")
 		Expect(files(ctx)).To(Equal(many))
+		Expect(early.Load()).To(BeNumerically(">", 0))
+		Expect(broken.Load()).To(BeZero())
 	})
 
 	It("Should start again when the remote changes during a download", func(
@@ -229,7 +256,7 @@ var _ = Describe("Run", func() {
 		})
 		r := e.create(ctx, e.viaToken(ctx, s))
 		StartRun(e.svc.Run)
-		Eventually(started).Should(Receive())
+		Eventually(ctx, started).Should(Receive())
 		Expect(e.apply(ctx, r.Key, set("branch", "stand_3"))).To(Succeed())
 		close(release)
 		e.expectStatus(ctx, r.Key, "Fetched stand_3")
@@ -252,13 +279,13 @@ var _ = Describe("Run", func() {
 		})
 		r := e.create(ctx, e.viaToken(ctx, s))
 		StartRun(e.svc.Run)
-		Eventually(started).Should(Receive())
+		Eventually(ctx, started).Should(Receive())
 		Expect(e.write(ctx, func(w remote.Writer) error {
 			return w.Delete(ctx, r.Key)
 		})).To(Succeed())
 		close(release)
-		e.tick()
-		e.tick()
+		e.tick(ctx)
+		e.tick(ctx)
 		Expect(e.lastStatus(ctx, r.Key)).Error().To(MatchError(query.ErrNotFound))
 		Expect(e.git.NewReader(e.db).Heads(ctx)).To(BeEmpty())
 	})
@@ -278,7 +305,7 @@ var _ = Describe("Run", func() {
 		})
 		r := e.create(ctx, e.viaToken(ctx, s))
 		stop := StartRun(e.svc.Run)
-		Eventually(started).Should(Receive())
+		Eventually(ctx, started).Should(Receive())
 		stop()
 		Expect(e.lastStatus(ctx, r.Key)).Error().To(MatchError(query.ErrNotFound))
 	})
@@ -312,7 +339,7 @@ var _ = Describe("Run", func() {
 				"projects/rig/project.json": `{"name": "Rig"}`,
 			})
 			revisions.Store(new(sent(second)))
-			e.tick()
+			e.tick(ctx)
 			Expect(e.expectStatus(ctx, r.Key, "Failed to fetch main").Description).
 				To(ContainSubstring(description))
 			Expect(remoteHead(ctx, "main")()).To(Equal(first))
@@ -320,8 +347,9 @@ var _ = Describe("Run", func() {
 				To(Equal(map[string]string{"channels.json": "{}"}))
 
 			revisions.Store(nil)
-			e.tick()
-			Eventually(remoteHead(ctx, "main")).Should(Equal(second))
+			e.tick(ctx)
+			e.tick(ctx)
+			Expect(remoteHead(ctx, "main")()).To(Equal(second))
 			Expect(files(ctx)).To(HaveLen(2))
 		},
 		Entry("a file", func(head string) []string {
@@ -346,16 +374,17 @@ var _ = Describe("Run", func() {
 			StartRun(e.svc.Run)
 			st := e.expectStatus(ctx, r.Key, "Failed to fetch main")
 			Expect(st.Description).To(ContainSubstring("is too large for the Core"))
-			e.tick()
-			e.tick()
+			e.tick(ctx)
+			e.tick(ctx)
 			Expect(downloads.Load()).To(BeEquivalentTo(1))
 			Expect(e.git.NewReader(e.db).Heads(ctx)).To(BeEmpty())
 
 			// A smaller repository in its place comes in.
 			repository.Git(nil, "update-ref", "-d", "refs/heads/main")
 			next := repository.Commit(map[string]string{"video.bin": "a"})
-			e.tick()
-			Eventually(remoteHead(ctx, "main")).Should(Equal(next))
+			e.tick(ctx)
+			e.tick(ctx)
+			Expect(remoteHead(ctx, "main")()).To(Equal(next))
 		})
 
 		It("Should stop a download at its limit", func(ctx SpecContext) {
@@ -408,6 +437,25 @@ var _ = Describe("Run", func() {
 			r.Branch = "stand_3"
 			return r
 		}, "The repository does not have this branch."),
+		Entry("a branch that moves back during the fetch", func(
+			ctx context.Context,
+		) remote.Remote {
+			first := repository.Git(nil, "rev-parse", "main")
+			repository.Commit(map[string]string{"channels.json": "[]"})
+			return e.viaToken(ctx, repository.ServeHTTPS(
+				func(next http.Handler) http.Handler {
+					return http.HandlerFunc(func(
+						w http.ResponseWriter,
+						r *http.Request,
+					) {
+						if isDownload(r) {
+							repository.Git(nil, "update-ref", "refs/heads/main", first)
+						}
+						next.ServeHTTP(w, r)
+					})
+				},
+			))
+		}, "The Core tries again on its own."),
 		Entry("another host key", func(ctx context.Context) remote.Remote {
 			private, public := testutil.NewKeyPair()
 			_, other := testutil.NewKeyPair()
@@ -467,13 +515,22 @@ var _ = Describe("Run", func() {
 		})
 		r := quick.create(ctx, quick.viaToken(ctx, s))
 		StartRun(quick.svc.Run)
-		first := quick.expectStatus(ctx, r.Key, "Failed to fetch main")
-		Expect(first.Description).To(ContainSubstring("The host does not answer."))
-		// The time of the status says since when.
-		quick.now.Add(int64(telem.Hour))
-		quick.tick()
-		quick.tick()
-		Expect(quick.lastStatus(ctx, r.Key)).To(Equal(first))
+		Expect(quick.expectStatus(ctx, r.Key, "Failed to fetch main").Description).
+			To(ContainSubstring("The host does not answer."))
+	})
+
+	It("Should keep the time at which a failure started", func(ctx SpecContext) {
+		r := e.viaToken(ctx, repository.ServeHTTPS(nil))
+		auth := tokenOf(r)
+		auth.Token = e.secret(ctx, "wrong")
+		r.Auth.Variant = auth
+		r = e.create(ctx, r)
+		StartRun(e.svc.Run)
+		first := e.expectStatus(ctx, r.Key, "Failed to fetch main")
+		e.now.Add(int64(telem.Hour))
+		e.tick(ctx)
+		e.tick(ctx)
+		Expect(e.lastStatus(ctx, r.Key)).To(Equal(first))
 	})
 
 	It("Should end an error status when the fetch works again", func(ctx SpecContext) {
@@ -551,12 +608,12 @@ var _ = Describe("Run", func() {
 			r := e.create(ctx, connect(ctx))
 			StartRun(e.svc.Run)
 			e.expectStatus(ctx, r.Key, "Fetched main")
-			e.tick()
-			e.tick()
+			e.tick(ctx)
+			e.tick(ctx)
 			Expect(tokens.Load()).To(BeEquivalentTo(1))
 			e.now.Add(int64(56 * telem.Minute))
-			e.tick()
-			e.tick()
+			e.tick(ctx)
+			e.tick(ctx)
 			Expect(tokens.Load()).To(BeEquivalentTo(2))
 		})
 
@@ -567,9 +624,9 @@ var _ = Describe("Run", func() {
 			StartRun(e.svc.Run)
 			e.expectStatus(ctx, r.Key, "Fetched main")
 			refused.Store(1)
-			e.tick()
+			e.tick(ctx)
 			e.expectStatus(ctx, r.Key, "Failed to fetch main")
-			e.tick()
+			e.tick(ctx)
 			e.expectStatus(ctx, r.Key, "Fetched main")
 			Expect(tokens.Load()).To(BeEquivalentTo(2))
 		})
@@ -619,7 +676,7 @@ var _ = Describe("Run", func() {
 			head := repository.Commit(map[string]string{"channels.json": "[]"})
 			expires.Store("2028-01-20")
 			e.now.Add(int64(telem.Hour))
-			e.tick()
+			e.tick(ctx)
 			e.expectStatus(ctx, r.Key, "Fetched main")
 			Expect(remoteHead(ctx, "main")()).To(Equal(head))
 			Expect(asked.Load()).To(BeEquivalentTo(2))
@@ -631,8 +688,8 @@ var _ = Describe("Run", func() {
 			StartRun(e.svc.Run)
 			e.expectStatus(ctx, r.Key, "Fetched main")
 			e.now.Add(int64(59 * telem.Minute))
-			e.tick()
-			e.tick()
+			e.tick(ctx)
+			e.tick(ctx)
 			Expect(asked.Load()).To(BeEquivalentTo(1))
 		})
 
@@ -663,8 +720,9 @@ var _ = Describe("Run", func() {
 			return err
 		})).To(Succeed())
 		next := repository.Commit(map[string]string{"channels.json": "[2]"})
-		e.tick()
-		Eventually(remoteHead(ctx, "main")).Should(Equal(next))
+		e.tick(ctx)
+		e.tick(ctx)
+		Expect(remoteHead(ctx, "main")()).To(Equal(next))
 		Expect(e.git.NewReader(e.db).Head(ctx, "main")).To(Equal(own))
 	})
 })

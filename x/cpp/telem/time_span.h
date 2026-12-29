@@ -283,7 +283,7 @@ public:
         if (milliseconds != 0) out += std::to_string(milliseconds) + "ms ";
         if (microseconds != 0) out += std::to_string(microseconds) + "us ";
         if (nanoseconds != 0) out += std::to_string(nanoseconds) + "ns";
-        if (out.empty()) return "0ns";
+        if (out.empty()) return "0s";
         if (out.back() == ' ') out.pop_back();
         return out;
     }

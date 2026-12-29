@@ -49,11 +49,12 @@ type Group struct {
 	// SyncClock makes the stamps that time the group durable, for a group with TimeOf.
 	// The writer calls it when the stamps of its commits are not durable, with no lock
 	// of the database held: in Sync, in a Write that follows the source to another
-	// clock, and in Close on a background context. Close does not wait: when those
-	// stamps are still not durable, it takes back the commits that no sync made
-	// durable, and its error keeps the error of SyncClock. The writer does not call
-	// SyncClock for stamps that the clock took back, so a caller that synced every
-	// writer of the clock may hold the lock that SyncClock takes.
+	// clock, and in Close on a background context. A Sync can call the SyncClock of
+	// several groups at once. Close does not wait: when those stamps are still not
+	// durable, it takes back the commits that no sync made durable, and its error keeps
+	// the error of SyncClock. The writer does not call SyncClock for stamps that the
+	// clock took back, so a caller that synced every writer of the clock may hold the
+	// lock that SyncClock takes.
 	//
 	// [OPTIONAL]
 	SyncClock func(ctx context.Context) error
@@ -102,9 +103,8 @@ type WriterConfig struct {
 	EnableAutoCommit *bool
 	// Channels are the keys that the writer writes: its clock, the channels that the
 	// clock times, or both. The writer takes a key listed twice once. A writer of
-	// channels without their clock writes against the stored stamps of the clock. It
-	// also writes the clock from its first write that holds a series of the clock, and
-	// each later write must hold one.
+	// channels without their clock writes against the stored stamps of the clock, and
+	// refuses a frame that holds a series of the clock.
 	//
 	// [REQUIRED] - Unless Groups is set.
 	Channels []channel.Key

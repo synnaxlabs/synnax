@@ -20,6 +20,13 @@ type Key = v5.Key
 // for labeling and categorizing telemetry data within specific time periods.
 type Range = v5.Range
 
+// Configuration is the configuration of the Core at one time: the commit of each unit.
+// A unit is one project, or the Global tier.
+type Configuration = v5.Configuration
+
+// UnitCommit is the commit that a unit had applied when a range recorded it.
+type UnitCommit = v5.UnitCommit
+
 // Where is a filter that selects ranges.
 type Where = v5.Where
 

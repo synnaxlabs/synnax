@@ -12,7 +12,7 @@ import "@/input/time/Time.css";
 import {
   type StringTimeRange,
   type StringTimeStamp,
-  TimeSpan as XTimeSpan,
+  TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
@@ -21,7 +21,12 @@ import type { Component } from "@/component";
 import { CSS } from "@/css";
 import { useNow } from "@/hooks";
 import { Icon } from "@/icon";
-import { type Action, type BaseProps, Editor } from "@/input/time/Editor";
+import {
+  type Action,
+  type BaseProps,
+  Editor,
+  type EditorProps,
+} from "@/input/time/Editor";
 import {
   type Anchors,
   nudge,
@@ -30,7 +35,6 @@ import {
   zoneName,
 } from "@/input/time/grammar";
 import { type Bound, type Suggestion, suggestTimeStamps } from "@/input/time/suggest";
-import { useLanguage } from "@/input/time/useLanguage";
 import type { Control } from "@/input/types";
 import { Text as TelemText } from "@/telem/text";
 import { Text } from "@/text";
@@ -45,7 +49,10 @@ export interface DateTimeAnchors {
 }
 
 export interface DateTimeProps
-  extends Control<StringTimeStamp | undefined, StringTimeStamp>, BaseProps {
+  extends
+    Control<StringTimeStamp | undefined, StringTimeStamp>,
+    BaseProps,
+    Pick<EditorProps<TimeStamp>, "check"> {
   anchors?: DateTimeAnchors;
   /**
    * An instant whose day is already shown beside this input; the label drops its own
@@ -65,7 +72,7 @@ export interface DateTimeProps
    * more makes the input pick whole days. Each value is then midnight UTC of its day,
    * so it names the same day in every time zone.
    */
-  resolution?: XTimeSpan;
+  resolution?: TimeSpan;
   /**
    * Renders a value equal to this as an empty input and commits it when the field is
    * cleared.
@@ -142,7 +149,7 @@ export const DateTime = ({
 }: DateTimeProps): ReactElement => {
   const isEmpty = value == null || (emptyValue != null && value === emptyValue);
   const wholeDays =
-    resolution != null && resolution.valueOf() >= XTimeSpan.DAY.valueOf();
+    resolution != null && resolution.valueOf() >= TimeSpan.DAY.valueOf();
   // The editor works in local time, so a whole day is local midnight inside it.
   const read = (v: StringTimeStamp): TimeStamp =>
     wholeDays ? TelemText.fromUTCDay(v) : new TimeStamp(v);
@@ -157,7 +164,6 @@ export const DateTime = ({
   const nameDay = (day: TimeStamp, now: TimeStamp): string =>
     wholeDays ? TelemText.formatDate(day) : TelemText.describeDay(day, now);
   const parentStart = parent?.start;
-  const language = useLanguage();
   const today = useNow(TelemText.nextMidnight);
 
   // Editor memoizes the readings on this function. Anchors resolve on each call, so
@@ -165,7 +171,6 @@ export const DateTime = ({
   const suggest = (text: string): Suggestion<TimeStamp>[] => {
     const suggestions = suggestTimeStamps(text, {
       anchors: resolveAnchors(start, end, parentStart),
-      language,
       current: stamp ?? undefined,
       bound,
     });

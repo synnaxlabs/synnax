@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { icd, mqtt, type Synnax as Client, task } from "@synnaxlabs/client";
+import { icd, mqtt, type Synnax, task } from "@synnaxlabs/client";
 import { createTestClient, failRequests } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -35,7 +35,7 @@ export const SPACECRAFT_XTCE = `<SpaceSystem name="Spacecraft">
 /** Creates an ICD on the Core with a unique name and the given messages. */
 export const createICD = async (
   messages: icd.Message[] = [],
-  c: Client = client,
+  c: Synnax = client,
 ): Promise<icd.ICD> => await c.icds.create({ name: uniqueName("icd"), messages });
 
 /** Creates a write task that sends the message of the ICD. */
@@ -77,7 +77,7 @@ export const createUsedICD = async (
  * Fails each lookup by c of the tasks that use an ICD until the test finishes. A frame
  * from another spec makes c fetch the task it names, and that fetch must not fail.
  */
-export const failTaskLookup = (c: Client): { failed: () => number } =>
+export const failTaskLookup = (c: Synnax): { failed: () => number } =>
   failRequests(
     c,
     (target, req) =>

@@ -130,12 +130,24 @@ With the example above, `float32` sensors, and `uint8` states:
 | 20 actuator state channels, 50 Hz | 1,000             | 400             |
 
 The total is about 1.24 MB/s, or 107 GB for each day of recording. A 1 TB disk holds
-about 9 days. Real use can be lower, because the Core stores the times of a steady
-sample rate in less space.
+about 9 days.
 
-To measure instead, record for a day, then use the Python or TypeScript client to
-[find what uses the disk](/reference/client/delete-data#find-what-uses-the-disk). Leave
-free space too: with 1 GB left, the Core
+Real use is often much lower, because the Core compresses telemetry in the background.
+Each sample still reads back exactly as you wrote it:
+
+- **Compresses well** -> times, states that seldom change, and sensors whose values
+  repeat, such as those behind an analog to digital converter.
+- **Keeps its size** -> values that are all different, text, UUIDs, JSON, and video.
+
+The Core compresses the samples of a channel after about a week, or as soon as they fill
+a file of 1 GB. So plan the disk for one week at the full size. With less than about 3
+GB free, compression can wait until there is more space.
+
+To measure instead, record for a day, then
+[find what uses the disk](/reference/client/delete-data#find-what-uses-the-disk). To
+limit how much the Core stores, set a
+[retention rule](/reference/client/retention-rules). Leave free space too: with 1 GB
+left, the Core
 [stops saving telemetry](/reference/enterprise/troubleshooting#the-disk-is-full).
 
 ### CPU
@@ -185,9 +197,10 @@ each listener. A standalone Driver opens no ports. It connects to the Core.
 A Core that you start with flags listens on its port on every network interface of the
 computer, whatever host `--listen` names. To limit a listener to the computer itself,
 set `loopback` on it in the
-[configuration file](/reference/enterprise/cli-reference#configuration-files), or block
-the port with a firewall. A new Core from the Windows or macOS installer accepts only
-its own computer until you
+[configuration file](/reference/enterprise/cli-reference#configuration-files). To limit
+it to some networks, set
+[`networks`](/reference/enterprise/listeners#limit-a-listener-to-some-networks). A new
+Core from the Windows or macOS installer accepts only its own computer until you
 [let other computers connect](/reference/enterprise/service#let-other-computers-connect).
 
 To estimate bandwidth, add the write rate to the read rate of each Console or script

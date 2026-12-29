@@ -9,7 +9,7 @@
 
 import { type CrudeTimeStamp, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
-import { Text as TelemText } from "@/telem/text";
+import { Text } from "@/telem/text";
 
 /** The instants a typed expression may be anchored on. */
 export interface Anchors {
@@ -134,7 +134,11 @@ export const parseTimeStamp = (text: string, anchors: Anchors): ParseResult => {
       if (span == null) return { ok: false, reason: "invalid" };
       offset = sign === "+" ? span.value : span.value.mult(-1);
     }
-    return { ok: true, value: base.add(offset), kind: "anchor", anchor, offset };
+    const value = base.add(offset);
+    // A timestamp is 64 bits, so it holds no time more than 292 years from the epoch.
+    if (new TimeSpan(value.valueOf()).abs().greaterThan(TimeSpan.MAX))
+      return { ok: false, reason: "invalid" };
+    return { ok: true, value, kind: "anchor", anchor, offset };
   }
   const absolute = parseAbsolute(trimmed, anchors.now);
   if (absolute == null) return { ok: false, reason: "invalid" };
@@ -163,8 +167,8 @@ export const formatInstant = (
   resolution?: TimeSpan,
 ): string => {
   const ts = new TimeStamp(value);
-  const day = TelemText.describeDay(ts, new TimeStamp(now));
-  return `${day} ${TelemText.formatTime(ts, resolution)}`;
+  const day = Text.describeDay(ts, new TimeStamp(now));
+  return `${day} ${Text.formatTime(ts, resolution)}`;
 };
 
 /** A unit of the fixed layout, in caret order. */

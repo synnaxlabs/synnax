@@ -23,8 +23,8 @@ const (
 	PathChannelDispatch         = "/channel/dispatch"
 	PathGroupDispatch           = "/group/dispatch"
 	PathRangeDispatch           = "/range/dispatch"
-	PathRangeKVCreate           = "/range/kv/create"
-	PathRangeKVDispatch         = "/range/kv/dispatch"
+	PathRangeMetadataCreate     = "/range/metadata/create"
+	PathRangeMetadataDispatch   = "/range/metadata/dispatch"
 	PathProjectDispatch         = "/project/dispatch"
 	PathSchematicDispatch       = "/schematic/dispatch"
 	PathSchematicSymbolDispatch = "/schematic/symbol/dispatch"
@@ -36,6 +36,7 @@ const (
 	PathLabelDispatch           = "/label/dispatch"
 	PathColorDelete             = "/color/delete"
 	PathColorDispatch           = "/color/dispatch"
+	PathRetentionRuleDispatch   = "/retention/rule/dispatch"
 	PathEnumerationCreate       = "/enumeration/create"
 	PathEnumerationDelete       = "/enumeration/delete"
 	PathEnumerationDispatch     = "/enumeration/dispatch"
@@ -86,8 +87,8 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathChannelDispatch:         batch.Route(l.Channel.Dispatch),
 		PathGroupDispatch:           batch.Route(l.Group.Dispatch),
 		PathRangeDispatch:           batch.Route(l.Range.Dispatch),
-		PathRangeKVCreate:           batch.Route(l.KV.Create),
-		PathRangeKVDispatch:         batch.Route(l.KV.Dispatch),
+		PathRangeMetadataCreate:     batch.Route(l.RangeMetadata.Create),
+		PathRangeMetadataDispatch:   batch.Route(l.RangeMetadata.Dispatch),
 		PathProjectDispatch:         batch.Route(l.Project.Dispatch),
 		PathSchematicDispatch:       batch.Route(l.Schematic.Dispatch),
 		PathSchematicSymbolDispatch: batch.Route(l.Symbol.Dispatch),
@@ -99,6 +100,7 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathLabelDispatch:           batch.Route(l.Label.Dispatch),
 		PathColorDelete:             batch.Route(l.Color.Delete),
 		PathColorDispatch:           batch.Route(l.Color.Dispatch),
+		PathRetentionRuleDispatch:   batch.Route(l.Retention.Dispatch),
 		PathEnumerationCreate:       batch.Route(l.Enumeration.Create),
 		PathEnumerationDelete:       batch.Route(l.Enumeration.Delete),
 		PathEnumerationDispatch:     batch.Route(l.Enumeration.Dispatch),

@@ -10,10 +10,10 @@
 import type { scale } from "@synnaxlabs/client";
 
 /**
- * @returns whether the scale takes a reading in the unit. An empty unit is one that
+ * @returns whether the scale takes a raw reading in the unit. An empty unit is one that
  * nobody stated, so it fits every scale.
  */
 export const fits = (
-  { inputUnit }: Pick<scale.Scale, "inputUnit">,
+  { rawUnit }: Pick<scale.Scale, "rawUnit">,
   unit: string,
-): boolean => unit === "" || inputUnit === "" || inputUnit === unit;
+): boolean => unit === "" || rawUnit === "" || rawUnit === unit;

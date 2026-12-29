@@ -149,6 +149,7 @@ cc_test(
         "//client/cpp/icd",
         "//client/cpp/scale/testutil",
         "//client/cpp/testutil",
+        "//driver/common",
         "//driver/errors",
         "//driver/http/errors",
         "//driver/http/testutil",

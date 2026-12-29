@@ -1,0 +1,39 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* A port stays whole. */
+.console-channel-address {
+    flex-shrink: 0;
+}
+
+/* The end of a node ID or a topic says the most, so a long one fades at its start and
+   gives way to the names beside it. The direction makes it overflow at the start. */
+.console-channel-address--long {
+    flex-shrink: 10000;
+    min-width: 12rem;
+    overflow: hidden;
+    direction: rtl;
+    white-space: nowrap;
+    animation-name: console-channel-address-fade;
+    animation-timing-function: linear;
+    animation-timeline: scroll(self x);
+
+    > * {
+        width: max-content;
+    }
+}
+
+@keyframes console-channel-address-fade {
+    0%,
+    100% {
+        mask-image: linear-gradient(to left, black calc(100% - 2.25rem), transparent);
+    }
+}

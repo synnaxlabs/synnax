@@ -36,6 +36,7 @@ import (
 	securitycert "github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -56,7 +57,7 @@ var _ = Describe("Core", func() {
 		keyFile := filepath.Join(GinkgoT().TempDir(), "synnax.key")
 		Expect(os.WriteFile(keyFile, []byte("short"), xfs.UserRW)).To(Succeed())
 		viper.Set(start.FlagMem, true)
-		viper.Set(start.FlagPassword, "test-password")
+		viper.Set(start.FlagPassword, "synnax-test-password")
 		viper.Set(start.FlagSecretsKeyFile, keyFile)
 		core := newCore()
 		Expect(core.Run(ctx)).To(MatchError(
@@ -75,6 +76,51 @@ var _ = Describe("Core", func() {
 		Expect(newCore().Run(ctx)).To(MatchError(
 			ContainSubstring("invalid secrets key in " + keyFile),
 		))
+	})
+
+	Describe("Lost secrets key", func() {
+		// startStop starts a Core on the data folder with the secrets key file at
+		// keyFile, then stops it.
+		startStop := func(
+			ctx SpecContext,
+			keyFile string,
+			cfgs ...start.CoreConfig,
+		) {
+			GinkgoHelper()
+			viper.Set(start.FlagSecretsKeyFile, keyFile)
+			core := newCore(cfgs...)
+			errs := runCore(ctx, core)
+			select {
+			case <-core.Ready():
+			case err := <-errs:
+				Fail(fmt.Sprintf("the Core stopped before it was ready: %v", err))
+			case <-time.After(startTimeout):
+				Fail("the Core did not become ready")
+			}
+			core.Stop()
+			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+		}
+		It("Should refuse a new key and name the reset flag", func(ctx SpecContext) {
+			viper.Set(start.FlagMem, false)
+			startStop(ctx, filepath.Join(GinkgoT().TempDir(), "old.key"))
+			viper.Set(
+				start.FlagSecretsKeyFile,
+				filepath.Join(GinkgoT().TempDir(), "new.key"),
+			)
+			err := newCore().Run(ctx)
+			Expect(err).To(MatchError(secret.ErrKeyMismatch))
+			Expect(err).To(MatchError(ContainSubstring("--reset-secrets-key")))
+		})
+		It("Should start with a new key and the reset flag", func(ctx SpecContext) {
+			viper.Set(start.FlagMem, false)
+			startStop(ctx, filepath.Join(GinkgoT().TempDir(), "old.key"))
+			newKey := filepath.Join(GinkgoT().TempDir(), "new.key")
+			viper.Set(start.FlagResetSecretsKey, true)
+			// The CLI appends the config of its Options, which leaves the flag unset.
+			startStop(ctx, newKey, start.CoreConfig{})
+			viper.Set(start.FlagResetSecretsKey, false)
+			startStop(ctx, newKey)
+		})
 	})
 
 	It("Should not start when its secrets folder does not exist", func(
@@ -137,7 +183,7 @@ var _ = Describe("Core", func() {
 		)
 		BeforeEach(func() {
 			viper.Set(start.FlagMem, true)
-			viper.Set(start.FlagPassword, "test-password")
+			viper.Set(start.FlagPassword, "synnax-test-password")
 			dir = filepath.Join(GinkgoT().TempDir(), "state")
 			reporter = MustSucceed(
 				installation.OpenReporter(installation.ReporterConfig{
@@ -347,6 +393,10 @@ var _ = Describe("Core", func() {
 				Should(And(
 					HaveField("Phase", installation.PhaseRunning),
 					HaveField("DiskFull", BeTrue()),
+					HaveField("Disk", HaveValue(And(
+						HaveField("Size", BeNumerically(">", 0)),
+						HaveField("Reserve", 100*telem.Terabyte),
+					))),
 				))
 			core.Stop()
 			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
@@ -386,7 +436,7 @@ var _ = Describe("Core", func() {
 			ctx SpecContext,
 		) {
 			viper.Set(start.FlagMem, true)
-			viper.Set(start.FlagPassword, "test-password")
+			viper.Set(start.FlagPassword, "synnax-test-password")
 			core := newCore()
 			errs := runCore(ctx, core)
 			Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())

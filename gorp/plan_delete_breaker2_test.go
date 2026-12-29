@@ -10,6 +10,7 @@
 package gorp_test
 
 import (
+	"context"
 	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -152,6 +153,30 @@ func openB2Statuses(ctx SpecContext, db *gorp.DB) *gorp.Table[string, *b2Status]
 	}))
 }
 
+// planB2Delete plans the delete of the channels with planned in tx, runs between when
+// it is not nil, then deletes the channels with deleted through Delete.Planned.
+func planB2Delete(
+	ctx context.Context,
+	tx gorp.Tx,
+	channels *gorp.Table[uint32, *b2Channel],
+	planned, deleted []uint32,
+	between func(tx gorp.Tx) error,
+) error {
+	effects, err := channels.PlanDelete(ctx, tx, planned)
+	if err != nil {
+		return err
+	}
+	if between != nil {
+		if err = between(tx); err != nil {
+			return err
+		}
+	}
+	return channels.NewDelete().
+		Where(gorp.MatchKeys[uint32, *b2Channel](deleted...)).
+		Planned(effects).
+		Exec(ctx, tx)
+}
+
 var _ = Describe("Planned delete breaker 2", func() {
 	var (
 		db       *gorp.DB
@@ -183,17 +208,8 @@ var _ = Describe("Planned delete breaker 2", func() {
 		between func(tx gorp.Tx) error,
 	) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			effects, err := channels.PlanDelete(ctx, tx, []uint32{1})
-			if err != nil {
-				return err
-			}
-			if err = between(tx); err != nil {
-				return err
-			}
-			return channels.NewDelete().
-				Where(gorp.MatchKeys[uint32, *b2Channel](1)).
-				Planned(effects).
-				Exec(ctx, tx)
+			one := []uint32{1}
+			return planB2Delete(ctx, tx, channels, one, one, between)
 		})
 	}
 	deleteTask := func(ctx SpecContext, k string) func(tx gorp.Tx) error {
