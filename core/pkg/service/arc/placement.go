@@ -65,7 +65,11 @@ func (w Writer) Move(
 	if dups := lo.FindDuplicatesBy(entries, func(e entry) string {
 		return e.name
 	}); len(dups) > 0 {
-		return errNameUsed(dups[0].name)
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"two of the moved entries are named %q",
+			dups[0].name,
+		)
 	}
 	for _, e := range entries {
 		if e.parent == nil || *e.parent != from {
@@ -229,15 +233,21 @@ func (w Writer) validateEntry(
 		return err
 	}
 	check := func(other resource.ID, held string, owner *project.Key) error {
-		switch {
-		case other == id || held != name:
+		if other == id || held != name {
 			return nil
+		}
+		kind, here := "an Arc", "in this directory"
+		if other.Type == resource.TypeArcDirectory {
+			kind, here = "a directory", "here"
+		}
+		const format = "%s with this name already exists %s"
+		switch {
 		case sameProject(owner, at.project):
-			return errNameUsed(name)
+			return errName(format, kind, here)
 		case owner == nil:
-			return errName("%q is already used in Global", name)
+			return errName(format, kind, "in Global")
 		case at.project == nil:
-			return errName("%q is already used in a project", name)
+			return errName(format, kind, "in a project")
 		}
 		return nil
 	}
@@ -255,13 +265,9 @@ func (w Writer) validateEntry(
 	return nil
 }
 
-func errNameUsed(name string) error {
-	return errName("%q is already used in this directory", name)
-}
-
 // errName returns a validation error at the path of a name.
-func errName(format, name string) error {
-	return validate.PathedError(validate.Errorf(format, name), "name")
+func errName(format string, args ...any) error {
+	return validate.PathedError(validate.Errorf(format, args...), "name")
 }
 
 func errRoot(verb string) error {

@@ -227,7 +227,9 @@ var _ = Describe("Directories", func() {
 				}},
 			)).Error().To(And(
 				MatchError(validate.ErrValidation),
-				MatchError(HavePrefix("directories.1.name: %q is already used", name)),
+				MatchError(HavePrefix(
+					"directories.1.name: a directory with this name already exists here",
+				)),
 			))
 		})
 		It("Should reject a directory without a parent", func(ctx SpecContext) {

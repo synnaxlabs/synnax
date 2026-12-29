@@ -249,7 +249,7 @@ var _ = Describe("Writer", func() {
 			Entry("that another Arc has", newAutomation(arc.Base{
 				Name:   "taken",
 				Source: arc.Source{Variant: arc.TextSource{}},
-			}), `"taken" is already used in this directory`),
+			}), "an Arc with this name already exists in this directory"),
 			Entry("that is not an identifier", newModule(arc.Base{
 				Name:   "bad name",
 				Source: arc.Source{Variant: arc.TextSource{}},
