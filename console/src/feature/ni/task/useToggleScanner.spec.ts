@@ -8,14 +8,17 @@
 // included in the file licenses/APL.txt.
 
 import { ni, rack, task } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  createRunningRack,
+  createTestClient,
+  startRackHeartbeat,
+} from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { NI } from "@/feature/ni";
-import { createRunningRack, startRackHeartbeat } from "@/platform/device/testutil";
 import {
   answerCommand,
   answerNextCommand,

@@ -15,6 +15,7 @@ import {
   schematic,
   task,
 } from "@synnaxlabs/client";
+import { createRunningRack } from "@synnaxlabs/client/testutil";
 import { Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, screen, waitFor, within } from "@testing-library/react";
@@ -29,7 +30,6 @@ import {
   renderSchematic,
   STUB_REGISTRY,
 } from "@/feature/schematic/testutil";
-import { createRunningRack } from "@/platform/device/testutil";
 import { Session } from "@/session";
 
 const { Content } = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
@@ -98,7 +98,7 @@ const findLine = async (name: string): Promise<HTMLElement> =>
   await screen.findByRole("button", { name: new RegExp(name) });
 
 const queryDialog = (): HTMLElement | null =>
-  document.querySelector(".console-schematic-problems__dialog");
+  document.querySelector(".console-problems__dialog");
 
 const isFaded = (key: string): boolean =>
   getElement(key).matches(`.${FADED}, :has(.${FADED})`);
@@ -170,8 +170,12 @@ describe("Problems", () => {
     const toolbar = controls.getBoundingClientRect();
     expect(count.top).toBeGreaterThan(toolbar.bottom);
     expect(Math.abs(count.right - toolbar.right)).toBeLessThan(1);
+    // The pointer is off the view, so its toolbar has faded out.
+    result.container.classList.add("lyra-tabs__content");
+    await expect.poll(() => getComputedStyle(controls.children[0]).opacity).toBe("0");
     const pinned = (await findCount()).closest(".console-controls--pinned");
-    expect(pinned).not.toBeNull();
+    if (pinned == null) throw new Error("the count is not pinned");
+    expect(getComputedStyle(pinned).opacity).toBe("1");
   });
 
   it("should not open its list by itself when the problems come back", async () => {

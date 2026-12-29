@@ -12,14 +12,11 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Input } from "@/input";
-import { preloadTimeLanguage } from "@/testutil";
 
 const at = (iso: string): string => String(new TimeStamp(new Date(iso)).valueOf());
 
 // A browser spec cannot set the time zone, so these run in jsdom.
 describe("Input.DateTime near a clock change", () => {
-  preloadTimeLanguage();
-
   beforeEach(() => {
     vi.stubEnv("TZ", "America/New_York");
     vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
@@ -97,6 +94,10 @@ describe("Input.DateTime near a clock change", () => {
     expect(screen.getAllByText(new RegExp(text))).toHaveLength(2);
     fireEvent.keyDown(field, { key: "Enter" });
     expect(onChange).toHaveBeenCalledWith(at(end));
+  });
+
+  it("should commit the last millisecond of a day for its end", () => {
+    expect(commit("end of yesterday")).toBe(at("2026-11-03T04:59:59.999Z"));
   });
 
   it("should offer one reading for a phrase that names an instant", () => {
