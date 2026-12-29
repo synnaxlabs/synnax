@@ -103,7 +103,7 @@ describe("readConfigZ", () => {
   });
 
   it("should keep the start request of an entry", () => {
-    const subscribe = { message: SECRET, bindings: [] };
+    const subscribe = { message: SECRET, bindings: [], disabledBindings: [] };
     const config = websocket.readConfigZ.parse({
       device: SERVER.key,
       entries: [{ icd: SECRET, startRequest: subscribe, messages: [] }],
@@ -114,7 +114,7 @@ describe("readConfigZ", () => {
   it("should keep the requests of an entry", () => {
     const request = {
       key: "status",
-      message: { message: SECRET, bindings: [] },
+      message: { message: SECRET, bindings: [], disabledBindings: [] },
       rate: 5,
     };
     const config = websocket.readConfigZ.parse({
