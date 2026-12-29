@@ -1686,28 +1686,6 @@ describe("Task", async () => {
       expect(await wait).toMatchObject({ message: "Scanned" });
     });
 
-    it("should end the wait when the Driver needs an update", async () => {
-      const outdated = await createRunningRack(client);
-      const { t } = await createAlert(outdated, "outdated");
-      const streamer = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
-      onTestFinished(() => streamer.close());
-      const wait = t.executeCommandSync({ type: "scan", timeout: TimeSpan.seconds(3) });
-      const ended = expect(wait).rejects.toMatchObject({
-        message: "Driver needs an update",
-      });
-      await readCommand(streamer, t.key);
-      // The tasks of this Driver run on, so its status says that it runs.
-      await writer.statuses.set({
-        owner: rack.resourceID(outdated.key),
-        name: "Rack Status",
-        variant: "error",
-        message: "Driver needs an update",
-        time: TimeStamp.now(),
-        details: { running: true },
-      });
-      await ended;
-    });
-
     it("should return no replies for an empty batch", async () => {
       const wait = client.tasks.executeCommandSync({
         commands: [],
@@ -2085,6 +2063,81 @@ describe("Task", async () => {
         return { r, t, openWriter };
       };
 
+      // The test Core has one version, so the client reports another one for it.
+      const setCoreVersion = (nodeVersion: string) => {
+        const { status: held } = sender.connection;
+        if (held.variant === "error") throw held.details.error ?? new Error("offline");
+        const spy = vi.spyOn(sender.connection, "status", "get").mockReturnValue({
+          ...held,
+          details: { ...held.details, nodeVersion, checking: false },
+        });
+        onTestFinished(() => spy.mockRestore());
+      };
+
+      const setDriverVersion = async (key: rack.Key, version: string) =>
+        await sender.racks.dispatch(
+          key,
+          rack.set({ path: ["version"], value: version }),
+        );
+
+      const createVersionedTask = async (version?: string) => {
+        const r = await createRunningRack(sender);
+        if (version != null) await setDriverVersion(r.key, version);
+        const t = await r.createTask({
+          name: `versions-${id.create()}`,
+          config: {},
+          type: "pagerduty_alert",
+        });
+        return { r, t };
+      };
+
+      // A client with no live cache reads that the Driver is starting before it holds
+      // the start, and then opens a streamer.
+      const holdStart = async (send: () => Promise<unknown>) => {
+        const openStreamer = vi.spyOn(sender, "openStreamer");
+        onTestFinished(() => openStreamer.mockRestore());
+        const sent = send();
+        sent.catch(() => {});
+        if (!cache) await expect.poll(() => openStreamer.mock.calls.length).toBe(1);
+        return { sent };
+      };
+
+      const mismatch = { message: "Driver 0.61.2 cannot work with Core 0.62.0" };
+
+      it("should end the wait on a Driver of another minor", async () => {
+        setCoreVersion("0.62.0");
+        const { t } = await createVersionedTask("0.61.2");
+        await expect(
+          t.executeCommandSync({ type: "scan", timeout: TimeSpan.minutes(1) }),
+        ).rejects.toMatchObject(mismatch);
+      });
+
+      it.each([
+        ["of the same minor", "0.62.7"],
+        ["of a development build", "0.0.0"],
+        ["with no version", undefined],
+      ])("should wait on a Driver %s, whatever its status says", async (_, version) => {
+        setCoreVersion("0.62.0");
+        const { r, t } = await createVersionedTask(version);
+        const commands = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
+        onTestFinished(() => commands.close());
+        const send = spyOnSend(sender);
+        onTestFinished(() => send.mockRestore());
+        const wait = t.executeCommandSync({ type: "scan" });
+        const cmd = await readCommand(commands, t.key);
+        await writer.statuses.set({
+          owner: rack.resourceID(r.key),
+          name: "Rack Status",
+          variant: "error",
+          message: "Driver needs an update",
+          time: TimeStamp.now(),
+          details: { running: true },
+        });
+        await setReply(t, cmd, "success", "Scan complete");
+        expect(await wait).toMatchObject({ message: "Scan complete" });
+        if (cache) expect(requestsTo(send, "/rack/retrieve")).toHaveLength(0);
+      });
+
       it("should fail a command that is no start while the Driver starts", async () => {
         const { t, openWriter } = await createStartingTask();
         await expect(
@@ -2132,6 +2185,35 @@ describe("Task", async () => {
           expect(cmd.type).toBe("start");
           if (name.includes("Sync")) await setReply(t, cmd, "success", "Started task");
           await wait;
+          expect(openWriter).toHaveBeenCalledOnce();
+        });
+
+        it("should fail once a Driver of another minor runs", async () => {
+          setCoreVersion("0.62.0");
+          const { r, t, openWriter } = await createStartingTask();
+          await setDriverVersion(r.key, "0.61.2");
+          const { sent } = await holdStart(async () => await send(sender, t));
+          const failed = expect(sent).rejects.toMatchObject(mismatch);
+          await setRack(r.key, false);
+          await failed;
+          expect(openWriter).not.toHaveBeenCalled();
+        });
+
+        it("should be sent to a Driver that restarts on the minor of the Core", async () => {
+          setCoreVersion("0.62.0");
+          const { r, t, openWriter } = await createStartingTask();
+          await setDriverVersion(r.key, "0.61.2");
+          const commands = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
+          onTestFinished(() => commands.close());
+          const { sent } = await holdStart(async () => await send(sender, t));
+          await writer.racks.dispatch(
+            r.key,
+            rack.set({ path: ["version"], value: "0.62.0" }),
+          );
+          await setRack(r.key, false);
+          const cmd = await readCommand(commands, t.key);
+          if (name.includes("Sync")) await setReply(t, cmd, "success", "Started task");
+          await sent;
           expect(openWriter).toHaveBeenCalledOnce();
         });
 

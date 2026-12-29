@@ -47,11 +47,11 @@ import {
 } from "@/task/actions.gen";
 import {
   isStarting,
+  type MismatchFinder,
   type RackOf,
   type StartCall,
   StartHolds,
   type StatusOpener,
-  takesCommands,
 } from "@/task/hold";
 import {
   type Command,
@@ -491,6 +491,8 @@ export interface ClientConfig {
   statuses: status.Client;
   /** Aborts once the client closes, which drops each start that waits for a Driver. */
   closing?: AbortSignal;
+  /** Finds a Driver on another minor than the Core. Without it, none is found. */
+  findMismatch?: MismatchFinder;
   /** Receives the keys of tasks whose config changed on the Core. */
   onConfigChange?: (tasks: ReadonlySet<Key>) => void;
 }
@@ -648,6 +650,7 @@ export class Client extends query.Retriever<
     this.holds = new StartHolds({
       openStatuses: this.openStatuses,
       retrieveOwned: this.retrieveOwned,
+      findMismatch: cfg.findMismatch ?? (async () => undefined),
       show: (task) => this.showHeldStart(task),
       isLive: () => cache.live,
       closing: cfg.closing,
@@ -1575,8 +1578,8 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
   // No reply would ever end the wait, and no timeout would start.
   if (commands.length === 0) return [];
   const rackKeys = racksOf(commands, rackOf);
-  const rackOwners = new Set(
-    rackKeys.map((r) => resource.idToString(rack.resourceID(r))),
+  const rackOwners = new Map(
+    rackKeys.map((r) => [resource.idToString(rack.resourceID(r)), r]),
   );
   const cmds = keyCommands(commands);
   const cmdKeys = cmds.map((c) => c.key);
@@ -1609,18 +1612,28 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
     timeOutAfter(finalTimeout);
   };
   const replies = new Map<string, Status<StatusData>>();
+  const checked = new Set<rack.Key>();
+  // The versions of the Driver and the Core do not change in one wait: a restart of
+  // the Driver sets a status that ends it, and one of the Core drops the connection.
+  const checkVersion = (key: rack.Key): void => {
+    if (checked.has(key)) return;
+    checked.add(key);
+    holds?.cfg.findMismatch(key).then((error) => {
+      if (error != null) reject(error);
+    }, reject);
+  };
   // Statuses for other tasks and racks arrive too. Rack details parse as task details,
   // so the owner tells a rack status apart.
   const onStatus = (decoded: unknown): void => {
     const rackRes = rack.statusZ.safeParse(decoded);
-    if (
-      rackRes.success &&
-      rackRes.data.owner != null &&
-      rackOwners.has(resource.idToString(rackRes.data.owner))
-    ) {
-      // A Driver that takes no commands never replies, so its rack's problem ends the
-      // wait. Most errors of a Driver that runs leave it able to reply.
-      if (!takesCommands(rackRes.data)) reject(status.toError(rackRes.data));
+    const owner = rackRes.data?.owner;
+    const rackKey =
+      owner == null ? undefined : rackOwners.get(resource.idToString(owner));
+    if (rackRes.success && rackKey != null) {
+      // A Driver that is down or on another minor runs no command, so it ends the wait.
+      // Most errors of a Driver that runs leave it able to reply.
+      if (rackRes.data.details.running) checkVersion(rackKey);
+      else reject(status.toError(rackRes.data));
       return;
     }
     const res = statusZ(statusDataZ).safeParse(decoded);
