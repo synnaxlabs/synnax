@@ -188,17 +188,13 @@ var _ = Describe(
 					RegisterValue:   value,
 				},
 				v3.HoldingRegisterBitReadChannel{
-					BaseReadChannel: base(1, 0), RegisterBit: v3.RegisterBit{Bit: 5},
+					BaseReadChannel: base(1, 0), Bit: 5,
 				},
 				v3.InputRegisterBitReadChannel{
-					BaseReadChannel: base(1, 0), RegisterBit: v3.RegisterBit{Bit: 5},
+					BaseReadChannel: base(1, 0), Bit: 5,
 				},
 				v3.HoldingRegisterStringReadChannel{
-					BaseReadChannel: base(
-						1,
-						0,
-					),
-					RegisterString: v3.RegisterString{Length: 4},
+					BaseReadChannel: base(1, 0), Length: 4,
 				},
 			)).To(Equal(append([]svcchannel.Key(numbers), text)))
 		})

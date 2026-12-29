@@ -181,9 +181,9 @@ func (l location) name() string {
 		return name + "_" + strconv.Itoa(int(l.bit))
 	case wholeForm:
 		return name + "_" + shortDataType.Replace(string(l.dataType))
-	default:
-		return name
+	case singleForm:
 	}
+	return name
 }
 
 // newDataType returns the data type of a new channel for l.
@@ -193,9 +193,9 @@ func (l location) newDataType() telem.DataType {
 		return telem.StringT
 	case wholeForm:
 		return telem.DataType(l.dataType)
-	default:
-		return telem.Uint8T
+	case singleForm, bitForm:
 	}
+	return telem.Uint8T
 }
 
 // channelTypes returns the data types that the channel of l may have.
@@ -205,7 +205,7 @@ func (l location) channelTypes() []telem.DataType {
 		return []telem.DataType{telem.StringT}
 	case wholeForm:
 		return config.NumberTypes(telem.DataType(l.dataType))
-	default:
-		return config.DigitalTypes()
+	case singleForm, bitForm:
 	}
+	return config.DigitalTypes()
 }

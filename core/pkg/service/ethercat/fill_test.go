@@ -162,11 +162,12 @@ var _ = Describe("An entry that only its slave binds a channel for", func() {
 	}
 	at := func(dev device.Key, index uint16, held channel.Key) v3.EntryReadChannel {
 		return v3.EntryReadChannel{
-			BaseReadChannel: v3.BaseReadChannel{Device: dev, Channel: held},
-			Index:           index,
-			SubIndex:        1,
-			DataType:        telem.Int16T,
-			Scale:           taskv2.Scale{Variant: taskv2.NoneScale{}},
+			Device:   dev,
+			Channel:  held,
+			Index:    index,
+			SubIndex: 1,
+			DataType: telem.Int16T,
+			Scale:    taskv2.Scale{Variant: taskv2.NoneScale{}},
 		}
 	}
 	bound := func(index int, ch channel.Key, scaled, calibrated bool) map[string]any {

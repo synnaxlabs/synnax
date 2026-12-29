@@ -618,11 +618,9 @@ var _ = Describe("Cutover", func() {
 			openNI(ctx)
 			got := getConfig[ni.AnalogReadConfig](ctx, node.DB, cfg.Key)
 			return lo.Map(got.Channels, func(ch ni.AIChannel, _ int) channel.Key {
-				key, ok := reflect.TypeAssert[channel.Key](
+				return MustBeOK(reflect.TypeAssert[channel.Key](
 					reflect.ValueOf(ch.Variant).FieldByName("Channel"),
-				)
-				Expect(ok).To(BeTrue())
-				return key
+				))
 			})
 		}
 
@@ -720,15 +718,18 @@ var _ = Describe("Cutover", func() {
 					},
 				}}
 			}
-			cfg := v3.AnalogWriteConfig{Key: uuid.New(), Channels: []v3.AOChannel{
-				out(0),
-				out(1),
-				{Variant: v3.AOFuncGenChannel{
-					BaseAOChannel: v3.BaseAOChannel{Key: "wave"},
-					WaveType:      v3.WaveTypeSine, Frequency: 10, Amplitude: 1,
-				}},
-			}}
-			cfg.Device = serial
+			cfg := v3.AnalogWriteConfig{
+				Key:    uuid.New(),
+				Device: serial,
+				Channels: []v3.AOChannel{
+					out(0),
+					out(1),
+					{Variant: v3.AOFuncGenChannel{
+						BaseAOChannel: v3.BaseAOChannel{Key: "wave"},
+						WaveType:      v3.WaveTypeSine, Frequency: 10, Amplitude: 1,
+					}},
+				},
+			}
 			putConfig(ctx, node.DB, &cfg, v3.AnalogWriteMigration)
 			openNI(ctx)
 			got := getConfig[ni.AnalogWriteConfig](ctx, node.DB, cfg.Key)
@@ -745,12 +746,15 @@ var _ = Describe("Cutover", func() {
 		It("Should give a digital output its command, with no state that is gone", func(
 			ctx SpecContext,
 		) {
-			cfg := v3.DigitalWriteConfig{Key: uuid.New(), Channels: []v3.DOChannel{
-				{Key: "a", Port: 1, Line: 2},
-				{Key: "b", Port: 1, Line: 4},
-				{Key: "c", Port: 1, Line: 5},
-			}}
-			cfg.Device = serial
+			cfg := v3.DigitalWriteConfig{
+				Key:    uuid.New(),
+				Device: serial,
+				Channels: []v3.DOChannel{
+					{Key: "a", Port: 1, Line: 2},
+					{Key: "b", Port: 1, Line: 4},
+					{Key: "c", Port: 1, Line: 5},
+				},
+			}
 			putConfig(ctx, node.DB, &cfg, v3.DigitalWriteMigration)
 			openNI(ctx)
 			got := getConfig[ni.DigitalWriteConfig](ctx, node.DB, cfg.Key)

@@ -86,10 +86,10 @@ var _ = Describe("A node that only the map of the device names a channel for", f
 
 	entry := func(node string, ch channel.Key) v2.ReadChannel {
 		return v2.ReadChannel{
-			BaseChannel: v2.BaseChannel{
-				Key: uuid.New().String(), NodeID: node, DataType: telem.Float32T,
-			},
-			Channel: ch,
+			Key:      uuid.New().String(),
+			NodeID:   node,
+			DataType: telem.Float32T,
+			Channel:  ch,
 		}
 	}
 	// putRead stores a read task on dev as a v0.62.1 Core left it, and returns its key.
@@ -227,9 +227,9 @@ var _ = Describe("A node that only the map of the device names a channel for", f
 			map[string]any{"NS=2;S=Valve_open": float[0], "NS=2;S=heat": float[1]},
 		))
 		out := func(node string) v2.WriteChannel {
-			return v2.WriteChannel{BaseChannel: v2.BaseChannel{
+			return v2.WriteChannel{
 				Key: uuid.New().String(), NodeID: node, DataType: telem.Uint8T,
-			}}
+			}
 		}
 		var c v2.WriteConfig
 		c.Key, c.Device = uuid.New(), dev

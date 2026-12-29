@@ -141,8 +141,10 @@ func (f portFiller) fillAnalogRead(c *v3.AnalogReadConfig) bool {
 			*fieldOf[bool](v, "Disabled"),
 			used,
 		) {
-			c.Channels[i].Variant = v.Interface().(v3.AIChannelVariant)
-			filled = true
+			if variant, ok := reflect.TypeAssert[v3.AIChannelVariant](v); ok {
+				c.Channels[i].Variant = variant
+				filled = true
+			}
 		}
 	}
 	return filled
@@ -230,8 +232,10 @@ func (f portFiller) fillAnalogWrite(c *v3.AnalogWriteConfig) bool {
 			&out.CmdChannel, &out.StateChannel, pair.Command, pair.State,
 			config.AnalogTypes(), base.Disabled, used,
 		) {
-			c.Channels[i].Variant = v.Interface().(v3.AOChannelVariant)
-			filled = true
+			if variant, ok := reflect.TypeAssert[v3.AOChannelVariant](v); ok {
+				c.Channels[i].Variant = variant
+				filled = true
+			}
 		}
 	}
 	return filled
