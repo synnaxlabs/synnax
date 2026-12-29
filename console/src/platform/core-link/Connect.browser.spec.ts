@@ -193,6 +193,20 @@ describe("CoreLink.useConnectModal", () => {
     await login.users.retrieve({});
   });
 
+  it("should keep a login that the person typed before the address", async () => {
+    const { host, port } = testCoreAddress();
+    const there = createCore("Central", { host, port, token: "saved" });
+    await openDialog({ preloadedState: createCoreState([there]) });
+    type(/Username/, "operator");
+    type(/Host/, host);
+    type(/Port/, String(port));
+    await screen.findByRole("button", { name: "This login" });
+    const username = screen.getByRole<HTMLInputElement>("textbox", {
+      name: /Username/,
+    });
+    expect(username.value).toEqual("operator");
+  });
+
   it("should name what is missing and stay open", async () => {
     await openDialog();
     pressSubmit();

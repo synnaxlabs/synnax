@@ -26,6 +26,7 @@ import { Modals } from "@/platform/modals";
 import { UsedBy } from "@/platform/used-by";
 
 const RESOURCE_NAME = "link";
+const CANNOT_UNDO = "This action cannot be undone.";
 
 const { useResult: useResultScope, useInvalidate: useInvalidateScope } =
   Flux.createRetrieve<{ key: link.Key }, Scope>({
@@ -64,7 +65,7 @@ const describeHere = (
     );
   if (deleted.length > 0)
     sentences.push(`This also deletes ${deleted.join(", and ")}.`);
-  return sentences.join(" ");
+  return [...sentences, CANNOT_UNDO].join(" ");
 };
 
 /** Says what the other Core keeps, which this one cannot delete. */
@@ -141,7 +142,7 @@ const Delete = ({
       title="Link.Delete"
       icon={<Icon.Core />}
       message={`Are you sure you want to delete the link ${name}?`}
-      description={scope == null ? "" : describeHere(scope, deletesUser)}
+      description={scope == null ? CANNOT_UNDO : describeHere(scope, deletesUser)}
       confirm={{
         label: "Delete",
         variant: isBusy ? "loading" : "error",

@@ -118,7 +118,7 @@ const NO_CORE: net.Address = { host: "127.0.0.1", port: 1 };
 const pair = async (
   overrides: Partial<CoreLink.PairParams> = {},
 ): Promise<{ name: string; hereName: string; made: Promise<link.Link> }> => {
-  const { name = uniqueName("Central"), hereName = uniqueName("Stand") } = overrides;
+  const { name = uniqueName("Central"), hereName = uniqueName("Engine") } = overrides;
   onTestFinished(async () => await deleteMade(here, [name, hereName]));
   return {
     name,
@@ -256,7 +256,7 @@ describe("CoreLink", () => {
     it("should remove all that it made when this Core refuses the link", async () => {
       const { name, made: first } = await pair();
       const { key } = await first;
-      const hereName = uniqueName("Stand");
+      const hereName = uniqueName("Engine");
       const before = await retrieveMade(here, [name, hereName]);
       const { made } = await pair({ name, hereName, viewable: true });
       await expect(made).rejects.toThrow(CoreLink.NameError);
@@ -293,7 +293,7 @@ describe("CoreLink", () => {
       "should make nothing when the other Core has $has with the name of this one",
       async ({ has, viewable, create, fix }) => {
         const name = uniqueName("Central");
-        const hereName = uniqueName("Stand");
+        const hereName = uniqueName("Engine");
         await create(hereName);
         const before = await retrieveMade(here, [name, hereName]);
         const { made } = await pair({ name, hereName, viewable });
@@ -306,7 +306,7 @@ describe("CoreLink", () => {
 
     it("should name what is in the way on both Cores at once", async () => {
       const name = uniqueName("Central");
-      const hereName = uniqueName("Stand");
+      const hereName = uniqueName("Engine");
       const role = await roleKey("Viewer");
       await there.users.create({ name: hereName, role });
       await here.users.create({ name, role });
@@ -326,7 +326,7 @@ describe("CoreLink", () => {
     });
 
     it("should connect beside a link of that name when it needs none there", async () => {
-      const hereName = uniqueName("Stand");
+      const hereName = uniqueName("Engine");
       await createIdleLink(there, hereName);
       const { name, made } = await pair({ hereName });
       await expect(made).resolves.toMatchObject({ name });

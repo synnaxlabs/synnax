@@ -104,16 +104,18 @@ interface LoginSectionProps {
 }
 
 const LoginSection = ({ isSaved }: LoginSectionProps): ReactElement => {
-  const { set } = Form.useContext();
+  const { get, set } = Form.useContext();
   const type = Form.useFieldValue(path.login.type);
   const hereName = Form.useFieldValue(path.hereName);
   const thereName = useThereName();
   const [picked, setPicked] = useState(false);
   useEffect(() => {
     if (isSaved) {
-      if (!picked) set(path.login, ZERO_LOGINS.saved);
+      // A login that the person typed stays.
+      if (!picked && deep.equal(get(path.login).value, ZERO_LOGINS.password))
+        set(path.login, ZERO_LOGINS.saved);
     } else if (type === "saved") set(path.login, ZERO_LOGINS.password);
-  }, [isSaved, picked, type, set]);
+  }, [isSaved, picked, type, get, set]);
   const handleType = (next: LoginType) => {
     setPicked(true);
     if (next !== type) set(path.login, ZERO_LOGINS[next]);

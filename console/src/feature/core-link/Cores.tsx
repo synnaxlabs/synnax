@@ -128,6 +128,7 @@ const LinkItem = (props: List.ItemProps<link.Key>): ReactElement | null => {
   const canRename = Access.useUpdateGranted(link.resourceID(itemKey));
   const { update: rename } = Link.useRename();
   const now = useNow(nextMinute);
+  const unknown = Synnax.useUnknownStatus(item?.status);
   if (item == null) return null;
   const { name, status } = item;
   return (
@@ -151,7 +152,7 @@ const LinkItem = (props: List.ItemProps<link.Key>): ReactElement | null => {
         <List.Cell>
           <Flex.Box x align="center" gap="medium">
             <CoreLink.StatusBadge status={status} />
-            {status != null && isDown(status) && (
+            {status != null && unknown == null && isDown(status) && (
               <Text.Text level="small" color={9} overflow="fade">
                 since {formatSince(status.time, now)}
               </Text.Text>
@@ -235,11 +236,7 @@ const useLines = (): Collection.TableData<link.Key, Line> => {
   };
 };
 
-/**
- * This Core and every Core that it has a link to, with whether each link is up. The
- * menu of a line renames it, edits its connection, or deletes the link.
- */
-export const Cores = (): ReactElement => {
+const CoresTable = (): ReactElement => {
   const list = useLines();
   const canConnect = Access.useCreateGranted(link.TYPE_RESOURCE_ID);
   const openConnect = CoreLink.useConnectModal();
@@ -265,3 +262,11 @@ export const Cores = (): ReactElement => {
     </Flex.Box>
   );
 };
+
+/**
+ * This Core and every Core that it has a link to, with whether each link is up. The
+ * menu of a line renames it, edits its connection, or deletes the link. It shows
+ * nothing to a person who may not see links.
+ */
+export const Cores = (): ReactElement | null =>
+  Access.useRetrieveGranted(link.TYPE_RESOURCE_ID) ? <CoresTable /> : null;

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  connection,
   core,
   link,
   secret,
@@ -70,18 +71,24 @@ const stored = async <K,>(
 interface RenderOptions {
   as?: Synnax;
   coreName?: string;
+  /** Whether the connection to this Core is lost. */
+  isUnreachable?: boolean;
 }
 
 const renderCores = async ({
   as = client,
   coreName = "Engine",
+  isUnreachable = false,
 }: RenderOptions = {}) => {
   const connected = await as.connect();
   assert(connected.variant !== "error");
-  const connectionStatus = {
-    ...connected,
-    details: { ...connected.details, coreName },
-  };
+  const connectionStatus: connection.Status = isUnreachable
+    ? {
+        ...connection.DEFAULT_STATUS,
+        variant: "error",
+        details: { ...connection.DEFAULT_STATUS.details, reason: "unreachable" },
+      }
+    : { ...connected, details: { ...connected.details, coreName } };
   const { wrapper } = await createConsoleWrapper({ client: as, connectionStatus });
   let statuses: Status.NotificationSpec[] = [];
   // The delete dialog lists the tasks that use a link as tree items.
@@ -131,6 +138,15 @@ describe("CoreLink.Cores", () => {
     const line = within(await findLine(name));
     await line.findByText("Not connected");
     line.getByText(/^since \d\d:\d\d/);
+  });
+
+  it("should give no time while this Core is out of reach", async () => {
+    const { name } = await createLink();
+    await renderCores({ isUnreachable: true });
+    const line = within(await findLine(name));
+    // The status, and the version of a Core that never answered.
+    await waitFor(() => expect(line.getAllByText("Unknown")).toHaveLength(2));
+    expect(line.queryByText(/^since/)).toBeNull();
   });
 
   it("should list a Core that is connected while the table shows", async () => {
@@ -256,6 +272,15 @@ describe("CoreLink.Cores", () => {
     expect(screen.queryByText("Replace API key")).toBeNull();
   });
 
+  it("should show nothing to a user who may not see links", async () => {
+    const as = await createTestClientWithGrants(client, {
+      retrieve: [core.RESOURCE_ID],
+    });
+    await renderCores({ as });
+    // The grants arrive after the first draw.
+    await expect(screen.findByText("Cores", {}, { timeout: 1500 })).rejects.toThrow();
+  });
+
   it("should let a user who can only update the Core rename nothing else", async () => {
     const { name } = await createLink();
     const as = await createTestClientWithGrants(client, {
@@ -353,7 +378,8 @@ describe("CoreLink.Cores", () => {
       const { dialog } = await openDelete(name);
       within(dialog).getByText(
         `${name} can no longer log in to this Core. This also deletes the user ` +
-          `${name} with its API keys, and the secret ${name} API key.`,
+          `${name} with its API keys, and the secret ${name} API key. This action ` +
+          "cannot be undone.",
       );
       fireEvent.click(findButton("Delete"));
       await waitFor(async () =>
@@ -390,7 +416,7 @@ describe("CoreLink.Cores", () => {
       fireEvent.click(within(dialog).getByRole("checkbox"));
       await within(dialog).findByText(
         `${name} can still log in to this Core as the user ${name}. This also ` +
-          `deletes the secret ${name} API key.`,
+          `deletes the secret ${name} API key. This action cannot be undone.`,
       );
       fireEvent.click(findButton("Delete"));
       await waitFor(async () =>
