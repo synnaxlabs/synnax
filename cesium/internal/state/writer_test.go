@@ -2315,27 +2315,34 @@ var _ = Describe("Writer", func() {
 				}
 			}
 
-			It("Should keep a commit of a bounded writer waiting until the delete "+
-				"ends, then refuse it when its stamps are gone", func() {
-				data = open(dataWriter(true))
-				id = MustSucceed(data.NewSegment(6))
-				committed := make(chan error, 1)
-				go func() {
-					_, err := data.Commit(
-						nil,
-						commit(2, n, 1, 110, 120, slot(id, 16)),
-					)
-					committed <- err
-				}()
-				Consistently(committed, 50*time.Millisecond).ShouldNot(Receive())
-				tombstone()
-				Eventually(committed).Should(Receive(SatisfyAll(
-					MatchError(index.ErrDiscontinuous),
-					MatchError(ContainSubstring("finds no stored stamps of clock 5")),
-				)))
-				_, visible := s.Channel(6).At(0)
-				Expect(visible).To(BeFalse())
-			})
+			DescribeTable("Should keep a commit of a bounded writer waiting until the "+
+				"delete ends, then refuse it when its stamps are gone",
+				func(sample uint32, first, last int64) {
+					data = open(dataWriter(true))
+					id = MustSucceed(data.NewSegment(6))
+					committed := make(chan error, 1)
+					go func() {
+						_, err := data.Commit(
+							nil,
+							commit(2, n, sample, first, last, slot(id, 16)),
+						)
+						committed <- err
+					}()
+					Consistently(committed, 50*time.Millisecond).ShouldNot(Receive())
+					tombstone()
+					Eventually(committed).Should(Receive(SatisfyAll(
+						MatchError(index.ErrDiscontinuous),
+						MatchError(
+							ContainSubstring("finds no stored stamps of clock 5"),
+						),
+					)))
+					_, visible := s.Channel(6).At(0)
+					Expect(visible).To(BeFalse())
+				},
+				Entry("for both of its stamps", uint32(1), int64(110), int64(120)),
+				Entry("for the last of its stamps alone", uint32(0), int64(100),
+					int64(110)),
+			)
 
 			It("Should wait to open a writer that is not bounded until the delete "+
 				"ends", func(ctx SpecContext) {

@@ -115,3 +115,24 @@
 - A button beside a field, such as a create button or "Set password", goes under the
   field when the field has less than 30rem.
 - The Profile name field is at most 50rem wide. The license stats stack below 96rem.
+
+### Disk space
+
+- The page answers three questions from top to bottom: how full the disk is and when it
+  will be full, what fills it over time, and which folders hold it.
+- Each folder at the top level has one series color, the same in the bar, the chart, and
+  the list. Gray is what no folder names: the smaller folders, other files on the disk,
+  and free space. With more than 16 folders, the smaller ones share the last line, "25
+  smaller folders".
+- A pointer over a folder in the bar, the chart, or the list dims the others everywhere.
+- The list sorts by size. Projects are a level of their own only when there is more than
+  one place at the top. A folder opens to its 12 largest channels, and "more" shows the
+  rest.
+- The folders add up to "All channels". Channels that are written together share their
+  timestamps, so folders that share some split them.
+- "Deletes after" shows the time that applies, inherited or not, and a click opens the
+  retention rule. The menu of a line offers "Retention rule" and "Delete data".
+- Once the Core says that the disk is full or almost full, its words replace the
+  forecast.
+- When the sizes do not load again, the page keeps the last ones, and the caption of the
+  chart says so and offers "Try again". With no chart, that line shows in its place.

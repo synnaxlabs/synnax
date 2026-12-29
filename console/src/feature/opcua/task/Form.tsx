@@ -137,6 +137,7 @@ const ChannelListItem = <C extends Channel>({
           channel={channelKey}
           defaultName={deployName(item)}
           tareable={tareable}
+          skipped={item.disabled}
         />
       )}
     </>

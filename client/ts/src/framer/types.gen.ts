@@ -133,6 +133,22 @@ export interface UsageZ extends UsageZSchema {}
 /** Usage is the disk space of samples. */
 export const usageZ: UsageZ = usageZSchema;
 export interface Usage extends z.infer<typeof usageZ> {}
+const diskSpaceZSchema = z.object({
+  /** size is the size of the disk. */
+  size: telem.sizeZ,
+  /** free is the space that the Core can still use. */
+  free: telem.sizeZ,
+  /**
+   * reserve is the free space at which the Core stops saving samples. With zero it
+   * never stops.
+   */
+  reserve: telem.sizeZ,
+});
+type DiskSpaceZSchema = typeof diskSpaceZSchema;
+export interface DiskSpaceZ extends DiskSpaceZSchema {}
+/** DiskSpace is the space of the disk that holds the samples of a Core. */
+export const diskSpaceZ: DiskSpaceZ = diskSpaceZSchema;
+export interface DiskSpace extends z.infer<typeof diskSpaceZ> {}
 
 const previewDeleteRequestZSchema = deleteRequestZ.extend({
   keepRanges: z.boolean().default(false),
@@ -198,6 +214,11 @@ const diskUsageZSchema = z.object({
    * all the records of their files.
    */
   unread: channel.keyZ.array().default(() => []),
+  /**
+   * disk is the space of the disk that holds the samples. Absent for a Core that keeps
+   * its samples in memory, or that cannot read the size of its disk.
+   */
+  disk: diskSpaceZ.optional(),
 });
 type DiskUsageZSchema = typeof diskUsageZSchema;
 export interface DiskUsageZ extends DiskUsageZSchema {}

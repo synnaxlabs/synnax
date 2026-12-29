@@ -155,8 +155,8 @@ describe("Scale.Section", () => {
     const s = await awaitScaleOf(client, tsk.key);
     // The Core numbers a name that another scale has.
     expect(s.name).toMatch(/^inlet( \(\d+\))?$/);
-    expect(s.inputUnit).toBe("V");
-    expect(s.curve).toMatchObject({ type: "map", preScaled: { lower: -5, upper: 5 } });
+    expect(s.rawUnit).toBe("V");
+    expect(s.curve).toMatchObject({ type: "map", raw: { lower: -5, upper: 5 } });
   });
 
   it("should make a new scale for an input that has no name yet", async () => {
@@ -209,10 +209,10 @@ describe("Scale.Section", () => {
     await awaitEditableForm();
     await clickNewScale();
     const created = await awaitScaleOf(client, tsk.key);
-    commit("Unit of the value", "psi");
+    commit("Scaled unit", "psi");
     await expect
       .poll(
-        async () => (await createTestClient().scales.retrieve(created.key)).outputUnit,
+        async () => (await createTestClient().scales.retrieve(created.key)).scaledUnit,
       )
       .toBe("psi");
     await pickScale(other.name);
@@ -239,7 +239,7 @@ describe("Scale.Section", () => {
     await editor.scales.retrieve(key);
     await editor.scales.dispatch(
       key,
-      scale.set({ path: ["outputUnit"], value: "psi" }),
+      scale.set({ path: ["scaledUnit"], value: "psi" }),
     );
     await client.tasks.delete(user.key);
     await waitFor(async () =>
@@ -255,14 +255,14 @@ describe("Scale.Section", () => {
     const s = await createScale(client);
     const tsk = await createTask({ scale: s.key });
     const onConfigure = vi.fn<OnConfigure>(async (_, config) => {
-      const { outputUnit } = await createTestClient().scales.retrieve(s.key);
-      expect(outputUnit).toBe("bar");
+      const { scaledUnit } = await createTestClient().scales.retrieve(s.key);
+      expect(scaledUnit).toBe("bar");
       return [config, 0];
     });
     const { container } = await renderSection(tsk, { onConfigure });
     await awaitEditableForm();
-    await screen.findByLabelText("Unit of the value");
-    commit("Unit of the value", "bar");
+    await screen.findByLabelText("Scaled unit");
+    commit("Scaled unit", "bar");
     await clickDeploy(container);
     await waitFor(() => expect(onConfigure).toHaveResolved());
   });
@@ -273,10 +273,10 @@ describe("Scale.Section", () => {
     const onConfigure = vi.fn<OnConfigure>(async (_, config) => [config, 0]);
     const { container } = await renderSection(tsk, { onConfigure });
     await awaitEditableForm();
-    await screen.findByLabelText("Reading at point 1");
-    commit("Reading at point 1", "10");
+    await screen.findByLabelText("Raw at point 1");
+    commit("Raw at point 1", "10");
     expect(
-      await screen.findByText("The two points must have different readings"),
+      await screen.findByText("The two points must have different raw readings"),
     ).toBeTruthy();
     await clickDeploy(container);
     await act(async () => {});
@@ -284,7 +284,7 @@ describe("Scale.Section", () => {
   });
 
   it("should warn when the scale takes another unit than the input", async () => {
-    const s = await createScale(client, { inputUnit: "mA" });
+    const s = await createScale(client, { rawUnit: "mA" });
     const tsk = await createTask({ scale: s.key });
     await renderSection(tsk, { unit: "V" });
     expect(
@@ -293,7 +293,7 @@ describe("Scale.Section", () => {
   });
 
   it("should not warn when nobody knows the unit of the input", async () => {
-    const s = await createScale(client, { inputUnit: "mA", serialNumber: "88213" });
+    const s = await createScale(client, { rawUnit: "mA", serialNumber: "88213" });
     const tsk = await createTask({ scale: s.key });
     await renderSection(tsk);
     expect(await screen.findByText("Serial number 88213")).toBeTruthy();
@@ -323,7 +323,7 @@ describe("Scale.Section", () => {
     const tsk = await createTask({ scale: s.key, channel: ch.key });
     await reportTaskRunning(client, tsk);
     await renderSection(tsk);
-    await screen.findByLabelText("Unit of the value");
+    await screen.findByLabelText("Scaled unit");
     const writer = await client.openWriter([ch.key]);
     try {
       // The stream of the form can open after a write, so the value repeats.
@@ -451,9 +451,9 @@ describe("Scale.Section", () => {
         });
         await reportTaskRunning(client, tsk);
         await renderSection(tsk, { rawPath, unit: "V" });
-        await screen.findByLabelText("Unit of the value");
+        await screen.findByLabelText("Scaled unit");
         await awaitLive(pair, [250, 5], {
-          "Reading now": "5.000 V",
+          "Raw reading now": "5.000 V",
           "Value now": "250.0 psi",
           "Value after redeploy": undefined,
         });
@@ -468,7 +468,7 @@ describe("Scale.Section", () => {
       await renderSection(tsk, { rawPath, unit: "V" });
       await awaitEditableForm();
       await awaitLive(pair, [5, 5], {
-        "Reading now": undefined,
+        "Raw reading now": undefined,
         "Value now": "5.000 V",
       });
     });
@@ -484,9 +484,9 @@ describe("Scale.Section", () => {
       });
       await reportTaskRunning(client, tsk, "stale");
       await renderSection(tsk, { rawPath, unit: "V" });
-      await screen.findByLabelText("Unit of the value");
+      await screen.findByLabelText("Scaled unit");
       await awaitLive(pair, [200, 5], {
-        "Reading now": "5.000",
+        "Raw reading now": "5.000",
         "Value now": "200.0",
         "Value after redeploy": "250.0 psi after redeploy",
       });
@@ -497,8 +497,8 @@ describe("Scale.Section", () => {
     });
 
     it.each<[string, [number, number], Record<string, string | undefined>]>([
-      ["a value", [250, 5], { "Reading now": "5.000", "Value now": "250.0" }],
-      ["NaN", [NaN, NaN], { "Reading now": undefined, "Value now": "NaN" }],
+      ["a value", [250, 5], { "Raw reading now": "5.000", "Value now": "250.0" }],
+      ["NaN", [NaN, NaN], { "Raw reading now": undefined, "Value now": "NaN" }],
     ])("should not repeat %s that a redeploy keeps", async (_, samples, texts) => {
       const s = await createScale(client);
       const pair = await createPair(true);
@@ -510,7 +510,7 @@ describe("Scale.Section", () => {
       });
       await reportTaskRunning(client, tsk, "stale");
       await renderSection(tsk, { rawPath, unit: "V" });
-      await screen.findByLabelText("Unit of the value");
+      await screen.findByLabelText("Scaled unit");
       await awaitLive(pair, samples, { ...texts, "Value after redeploy": undefined });
     });
   });
@@ -531,7 +531,7 @@ describe("Scale.Section", () => {
     const viewer = await createTaskReadOnlyClient(client, [scale.TYPE_RESOURCE_ID]);
     await renderSection(tsk, { as: viewer });
     expect(await screen.findByText("Scale by")).toBeTruthy();
-    expect(screen.queryByLabelText("Unit of the value")).toBeNull();
+    expect(screen.queryByLabelText("Scaled unit")).toBeNull();
     await openScalePicker();
     expect(screen.queryByPlaceholderText("Search scales...")).toBeNull();
   });

@@ -9,13 +9,24 @@
 
 import "@/schematic/node/common/indicator/Indicator.css";
 
+import type { channel } from "@synnaxlabs/client";
 import { Badge } from "@synnaxlabs/lyra/badge";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
-import type { ReactElement } from "react";
+import { primitive } from "@synnaxlabs/x";
+import {
+  createContext,
+  type PropsWithChildren,
+  type ReactElement,
+  use,
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { CSS } from "@/css";
+import { Shown } from "@/schematic/node/common/indicator/shown";
 import { Staleness } from "@/vis/staleness";
 
 /** Unknown shows that a state has no data, or names no entry. */
@@ -45,18 +56,78 @@ export const Badges = ({ stale, unknown = false }: BadgesProps): ReactElement =>
   </Flex.Box>
 );
 
+export type Problems = Shown.Problems;
+
+/** @returns whether there is a problem to show. */
+export const isShown = ({ stale, unknown }: Problems): boolean =>
+  stale.length > 0 || unknown.length > 0;
+
+const Context = createContext<Shown.Store | null>(null);
+Context.displayName = "Schematic.Node.IndicatorContext";
+
+/** Provider holds which problems the named symbols inside it show. */
+export const Provider = ({ children }: PropsWithChildren): ReactElement => {
+  const [store] = useState(Shown.createStore);
+  return <Context value={store}>{children}</Context>;
+};
+
+export interface NamedProps extends Problems {
+  /** What the badges sit beside. Defaults to the name. */
+  beside?: "name" | "body";
+}
+
 /**
- * Corner shows the badges of a symbol on the top right corner of its body, or nothing.
- * It takes no room, so a badge that comes or goes moves nothing.
+ * Named shows the badges of a symbol beside its name, on the side away from the symbol.
+ * Render it in the item that holds the name. A name inside the drawing has no room
+ * beside it, so render it beside the body there. It takes no room, so a badge that
+ * comes or goes moves nothing.
  */
-export const Corner = ({
+export const Named = ({
   stale,
-  unknown = false,
-}: BadgesProps): ReactElement | null => {
-  if (!stale && !unknown) return null;
+  unknown,
+  beside = "name",
+}: NamedProps): ReactElement => {
+  const store = use(Context);
+  useLayoutEffect(() => store?.add({ stale, unknown }), [store, stale, unknown]);
   return (
-    <div className={CSS.B("badge-corner")}>
-      <Badges stale={stale} unknown={unknown} />
+    <div
+      className={CSS.cls(
+        CSS.B("node-indicator"),
+        CSS.BM("node-indicator", `beside-${beside}`),
+      )}
+    >
+      <Badges stale={stale.length > 0} unknown={unknown.length > 0} />
+    </div>
+  );
+};
+
+const subscribeNone = (): (() => void) => () => {};
+
+// useIsRepeated returns whether the named symbols already show the problem of every
+// channel in channels.
+const useIsRepeated = (problem: keyof Problems, channels: channel.Key[]): boolean => {
+  const store = use(Context);
+  return useSyncExternalStore(store?.subscribe ?? subscribeNone, () =>
+    channels.every((ch) => primitive.isNonZero(ch) && store?.has(problem, ch) === true),
+  );
+};
+
+/**
+ * Unnamed shows the badges of a symbol that shows no name at the right of its body. It
+ * leaves out a problem that a named symbol shows for the same channel.
+ */
+export const Unnamed = ({ stale, unknown }: Problems): ReactElement | null => {
+  const showsStale = !useIsRepeated("stale", stale);
+  const showsUnknown = !useIsRepeated("unknown", unknown);
+  if (!showsStale && !showsUnknown) return null;
+  return (
+    <div
+      className={CSS.cls(
+        CSS.B("node-indicator"),
+        CSS.BM("node-indicator", "beside-body"),
+      )}
+    >
+      <Badges stale={showsStale} unknown={showsUnknown} />
     </div>
   );
 };

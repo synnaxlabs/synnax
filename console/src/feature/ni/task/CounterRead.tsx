@@ -160,7 +160,8 @@ const onConfigure: Task.OnConfigure<typeof counterReadConfigZ> = async (
   config,
 ) => [
   config,
-  await configureRead(client, config.channels, {
+  await configureRead(client, config, {
+    hardwareZ: counterReadHardwareZ,
     kind: "counterInput",
     dataType: "float64",
     keyOf: (c) => c.port.toString(),
@@ -169,7 +170,9 @@ const onConfigure: Task.OnConfigure<typeof counterReadConfigZ> = async (
 ];
 
 const useRedeployTooltip = () =>
-  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(root.config.channels)));
+  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(root.config.channels)), {
+    deploysDevice: true,
+  });
 
 export const CounterRead = Task.wrapForm({
   Properties,

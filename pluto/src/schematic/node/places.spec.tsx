@@ -81,7 +81,9 @@ describe("Schematic.Node.labelSide", () => {
             </ReactFlowProvider>
           </Wrapper>,
         );
-        const slot = container.querySelector(".pluto-symbol__label")?.parentElement;
+        const slot = container
+          .querySelector(".pluto-symbol__label")
+          ?.closest(".pluto-grid__item");
         const side = Node.labelSide(config);
         expect(slot?.classList, `${orientation} ${mirrored}`).toContain(
           `lyra--location-${side}`,

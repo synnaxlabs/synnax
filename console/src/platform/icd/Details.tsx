@@ -381,6 +381,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
             unit={formatted.units}
             scales={scales}
             tareable={tareable}
+            skipped={sourceDisabled}
           />
         )}
       </Form.Sections>

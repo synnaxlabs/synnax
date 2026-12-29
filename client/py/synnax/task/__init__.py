@@ -26,6 +26,7 @@ from synnax.task.client import (
     NewCommand,
     Protocol,
     StarterStopperMixin,
+    TareMixin,
     Task,
     assign_keys,
 )
@@ -75,6 +76,7 @@ __all__ = [
     "Status",
     "StatusDetails",
     "Tare",
+    "TareMixin",
     "Task",
     "Where",
     "WhereInput",

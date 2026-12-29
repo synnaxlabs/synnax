@@ -49,7 +49,7 @@ BaseReadChannel struct {
         @doc value "is true when the channel is excluded from acquisition."
     }
     channel  channel.Key = 0 {
-        @doc value     "is the Synnax channel that raw samples are written to."
+        @doc value     "is the Synnax channel that samples are written to."
         @ref direction write
         @ref kind      use
         @ref on_delete restrict

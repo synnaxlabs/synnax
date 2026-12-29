@@ -168,6 +168,11 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to none.
 	ClearHandler func(error)
+	// SpaceHandler gets how the disk is used after each measure of the telemetry, as
+	// TSSize describes them. A Layer with InMemory true never calls it.
+	//
+	// [OPTIONAL] - Defaults to none.
+	SpaceHandler func(Space)
 }
 
 var _ config.Config[LayerConfig] = LayerConfig{}
@@ -210,6 +215,7 @@ func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 	cfg.DiskReserve = override.Nil(cfg.DiskReserve, other.DiskReserve)
 	cfg.ErrorHandler = override.Nil(cfg.ErrorHandler, other.ErrorHandler)
 	cfg.ClearHandler = override.Nil(cfg.ClearHandler, other.ClearHandler)
+	cfg.SpaceHandler = override.Nil(cfg.SpaceHandler, other.SpaceHandler)
 	cfg.GorpWaitWarning = override.Numeric(cfg.GorpWaitWarning, other.GorpWaitWarning)
 	if cfg.InMemory != nil && *cfg.InMemory {
 		cfg.Dirname = ""
@@ -359,8 +365,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	// Neither store syncs the path to the storage directory, nor Cesium's entry in it.
 	syncStorageDir(cfg, tsFS)
 	l.Update = update
-	l.disk = openDisk(cfg, kvFS, path.Join(cfg.Dirname, cesiumDir))
-	l.tsSize.ins, l.tsSize.clock = cfg.Instrumentation, cfg.Clock
+	tsDir := path.Join(cfg.Dirname, cesiumDir)
+	l.disk = openDisk(cfg, kvFS, tsDir)
+	l.tsSize.cfg, l.tsSize.fs, l.tsSize.dir = cfg, kvFS, tsDir
 	return l, nil
 }
 
@@ -383,6 +390,17 @@ func (s *Layer) Run(ctx context.Context) error {
 // in OpenLayer, and the later ones while Run runs. It never blocks and is safe for
 // concurrent use.
 func (s *Layer) DiskFull() bool { return s.disk != nil && s.disk.full.Load() }
+
+// DiskSpace returns the newest reading of the disk that holds the telemetry. The first
+// reading comes in OpenLayer, and then one each second while Run runs. DiskSpace
+// returns false for a Layer with InMemory true and when OpenLayer cannot read the disk.
+// It never blocks and is safe for concurrent use.
+func (s *Layer) DiskSpace() (DiskSpace, bool) {
+	if s.disk == nil {
+		return DiskSpace{}, false
+	}
+	return *s.disk.space.Load(), true
+}
 
 // Close closes the Layer, releasing the lock on the storage directory. Close
 // must be called when the Layer is no longer in use, and after Run returns. The caller

@@ -4,7 +4,7 @@ Where each domain keeps its facts. Read this file before you design a stored sha
 place a new fact, or review such a design. The principles behind it are in
 `stored-data.md`.
 
-<!-- R-7587bc ruled Q0601 Q1094 Q1603 Q1492 Q2166 Q2167 Q2168 Q2169 Q2171 -->
+<!-- R-7587bc ruled Q0601 Q1094 Q1603 Q1492 Q2166 Q2167 Q2168 Q2169 Q2171 Q2172 Q2173 -->
 
 **A design SHOULD keep each fact where these decisions put it**
 
@@ -49,9 +49,10 @@ place a new fact, or review such a design. The principles behind it are in
       structure, never fields on the channel. A named item binds to a channel or to a
       symbol. Units, limits, and a link from a channel to an enumeration wait for a
       design of their own.
-    - A scale turns one reading into one value with a line, two points, a table, or a
-      polynomial. Math that needs more than one input is a calculated channel. The scale
-      is also the calibration sheet of its sensor: units, serial number, and dates.
+    - A scale turns one raw reading into one scaled value with a line, two points, a
+      table, or a polynomial. Math that needs more than one input is a calculated
+      channel. The scale is also the calibration sheet of its sensor: units, serial
+      number, and dates.
     - Enumerations and named colors are separate records. An enumeration is the state
       map: each entry has an optional color, named or fixed, and with none the theme
       picks. A palette is a group of named colors, not its own record. A symbol refers

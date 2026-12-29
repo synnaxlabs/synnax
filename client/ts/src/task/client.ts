@@ -29,6 +29,7 @@ import {
 import * as z from "zod";
 
 import { actions } from "@/actions";
+import type { channel } from "@/channel";
 import { DisconnectedError, NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
 import type { project } from "@/project";
@@ -123,6 +124,12 @@ const COMMAND_DEADLINE = TimeSpan.seconds(10);
  */
 const FINAL_STATUS_TIMEOUT = TimeSpan.minutes(2);
 
+/**
+ * How long to wait for the answer to a tare. The Driver gives one within 140 seconds:
+ * two minutes for the channels to get values, then 20 seconds for the Core to store it.
+ */
+export const TARE_TIMEOUT = TimeSpan.seconds(150);
+
 /** A command awaiting the Driver's reply. */
 interface PendingCommand {
   cmd: Command;
@@ -205,6 +212,10 @@ export interface ExecuteCommandSyncParams<StatusData extends z.ZodType> extends 
   ExecuteCommandSyncInternalParams<StatusData>,
   "frameClient" | "openStatuses" | "name" | "racks"
 > {}
+
+const throwIfFailed = (reply: status.Status<z.ZodType>): void => {
+  if (reply.variant === "error") throw status.toError(reply);
+};
 
 /**
  * A unit of work a rack runs against hardware: its config, its running status, and the
@@ -324,6 +335,38 @@ export class Task<S extends Schemas = Schemas> {
 
   async stop(): Promise<void> {
     await this.executeCommand({ type: "stop" });
+  }
+
+  /**
+   * Makes the present values of channels of a running read task read as zero, until a
+   * clear, another tare, or a deploy that changes how the task gets the values.
+   * @param channels - The channels to tare. Defaults to every float channel of the
+   * task, so name an integer channel to tare it.
+   * @throws {Error} if the Driver refuses the tare or does not answer in time.
+   */
+  async tare(channels: channel.Key[] = []): Promise<void> {
+    throwIfFailed(
+      await this.executeCommandSync({
+        type: "tare",
+        args: { keys: channels },
+        timeout: TARE_TIMEOUT,
+      }),
+    );
+  }
+
+  /**
+   * Removes the tares of channels of a read task, which does not have to run.
+   * @param channels - The channels to clear. Defaults to every channel of the task.
+   * @throws {Error} if the Driver refuses the clear or does not answer in time.
+   */
+  async clearTare(channels: channel.Key[] = []): Promise<void> {
+    throwIfFailed(
+      await this.executeCommandSync({
+        type: "clear_tare",
+        args: { keys: channels },
+        timeout: TARE_TIMEOUT,
+      }),
+    );
   }
 
   async run<T>(fn: () => Promise<T>): Promise<T> {
@@ -518,6 +561,10 @@ export class Client extends query.Retriever<
             // the Driver answers.
             const held = statuses.ownedBy(resourceID(changed.task));
             if (held == null) return;
+            if (changed.type === "start" && this.isUnassigned(changed.task)) {
+              this.refuseUnassigned(changed, held.key);
+              return;
+            }
             const optimistic = this.optimisticStatus(changed, held.key);
             this.setLocal(optimistic);
             this.awaitReply(changed, optimistic);
@@ -838,6 +885,37 @@ export class Client extends query.Retriever<
       description: down.description,
       details: { ...details, cmd: cmd.key, running: false },
     });
+  }
+
+  private isUnassigned(key: Key): boolean {
+    const cached = this.store.get(key);
+    return cached != null && primitive.isZero(cached.rack);
+  }
+
+  // Each Driver takes the commands of the tasks on its rack, so none answers a start of
+  // a task that has no rack.
+  private refuseUnassigned(cmd: Command, key: status.Key): void {
+    const pending = this.pendingCommands.get(cmd.task);
+    if (pending != null) this.forget(pending);
+    const latest = this.latestStatusOf(cmd.task);
+    this.setLocal(
+      status.create<StatusDetailsZodObject>({
+        key,
+        name: this.store.get(cmd.task)?.name ?? latest?.name ?? "",
+        owner: resourceID(cmd.task),
+        variant: "error",
+        message: "Failed to start task",
+        description:
+          "The task has no Driver to run it. Select a device or a Driver for the " +
+          "task, then start it again.",
+        details: {
+          cmd: cmd.key,
+          configHash: latest?.details.configHash ?? "",
+          rack: latest?.details.rack,
+          running: false,
+        },
+      }),
+    );
   }
 
   private awaitReply(cmd: Command, optimistic: Status): void {

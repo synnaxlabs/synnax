@@ -72,7 +72,7 @@ var legacyIdentifier = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{1,11}$`)
 
 // legacyTemperatureKey is the analog input channel key of the built-in temperature
 // sensor in the properties of a legacy NI device.
-const legacyTemperatureKey = "boardTempSensor"
+const legacyTemperatureKey = "board_temp_sensor"
 
 type legacyInputs struct {
 	Channels map[string]channel.Key `json:"channels"`
@@ -94,11 +94,11 @@ type legacyProperties struct {
 	IsChassis     bool         `json:"is_chassis"`
 	ResourceName  string       `json:"resource_name"`
 	Identifier    string       `json:"identifier"`
-	AnalogInput   legacyInputs `json:"analogInput"`
-	AnalogOutput  legacyPairs  `json:"analogOutput"`
-	CounterInput  legacyInputs `json:"counterInput"`
-	DigitalInput  legacyInputs `json:"digitalInput"`
-	DigitalOutput legacyPairs  `json:"digitalOutput"`
+	AnalogInput   legacyInputs `json:"analog_input"`
+	AnalogOutput  legacyPairs  `json:"analog_output"`
+	CounterInput  legacyInputs `json:"counter_input"`
+	DigitalInput  legacyInputs `json:"digital_input"`
+	DigitalOutput legacyPairs  `json:"digital_output"`
 	// Hardware is what a 0.62 Driver read from DAQmx about the device.
 	Hardware jsontext.Value `json:"hardware"`
 }

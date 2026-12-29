@@ -283,6 +283,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   const dev = await Device.retrieveTarget(client, config.device);
   const before = deep.copy(dev.properties);
   PlatformDevice.checkConfigured(dev);
+  Task.assertPasses(uniqueTerminalsZ(dev.model), config);
   const identifier = channel.escapeInvalidName(dev.properties.identifier);
   const commandChannelsToCreate: WriteChannel[] = [];
   const stateChannelsToCreate: WriteChannel[] = [];
@@ -356,10 +357,8 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   return [config, dev.rack];
 };
 
-const useRedeployTooltip = (): string =>
-  Task.redeployTooltip(
-    Scale.useRedeployParts(Scale.keysOf(PForm.useFieldValue(path.config.channels))),
-  );
+const useRedeployTooltip = () =>
+  Scale.useRedeployTooltip(Scale.keysOf(PForm.useFieldValue(path.config.channels)));
 
 export const Write = Task.wrapForm({
   Properties,

@@ -6,6 +6,7 @@ addf
 addopts
 advapi
 advfirewall
+adyen
 aexpression
 affordances
 airtd
@@ -119,6 +120,7 @@ bluenviron
 bonilla
 bootout
 bootstrapper
+brandur
 bsdtar
 bubblewrap
 bufbuild
@@ -193,6 +195,7 @@ configmarker
 confluencetestutil
 controllerpb
 copyrightignore
+coredumpctl
 coverprofile
 cpath
 cppjson
@@ -441,7 +444,9 @@ hotfires
 hotspot
 hotspots
 hresult
+hstring
 htmls
+httpapi
 httprequest
 httpserverversions
 httptestutil
@@ -473,6 +478,7 @@ ioav
 iovs
 issubdtype
 itemless
+jdoe
 jitless
 journalctl
 jsonjson
@@ -497,6 +503,7 @@ kfake
 kilosecond
 kiloseconds
 kolkata
+kratos
 kvaser
 kvfs
 labelversions
@@ -670,6 +677,7 @@ opfs
 oracleparser
 orientable
 overlayable
+overrange
 owrite
 packfile
 packp
@@ -722,6 +730,7 @@ prerenders
 pressurant
 projectv
 projectversions
+prosys
 protowire
 prrt
 prüfstand
@@ -829,6 +838,7 @@ sddl
 secrettestutil
 secretversions
 sectestutil
+SECUREBITS
 securitycert
 sedosaur
 seldon
@@ -972,6 +982,7 @@ tetratelabs
 textutil
 thans
 thermowell
+thingpb
 thrmcpl
 thrmstr
 timegroup

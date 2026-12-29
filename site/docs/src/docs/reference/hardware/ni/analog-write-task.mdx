@@ -158,8 +158,7 @@ all its outputs as one NI-DAQmx task.
 Every channel has a `device`, the key of the NI device, a `port`, a `cmd_channel`, and a
 `state_channel`. Voltage and current channels also have a `scale`, the key of a
 [scale](/reference/hardware/scales#scale-an-output) in the Library. With a scale, the
-command is in the unit of the value, such as psi, and the task turns it into volts or
-amps.
+command is in the scaled unit, such as psi, and the task turns it into volts or amps.
 
 NI-DAQmx uses **Range** to select the output range, and rejects a command outside it.
 The range is always in volts or amps, also when the channel has a scale. The Console
