@@ -17,7 +17,7 @@ Label struct extends v1.Label {
         @doc value           "is a human-readable name for the label."
         @validate min_length 1
     }
-    color color.Ref {
+    color color.Ref     {
         @doc value """
             is the display color for visual identification of the label, a named color
             or a fixed color.

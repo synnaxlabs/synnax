@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 Name = string {
-    @doc value """
+    @doc value   """
         is the name that a person gives a record. The Core refuses to store one that is
         empty, that is only whitespace, or that has whitespace at its start or end.
     """
