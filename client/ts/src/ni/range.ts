@@ -15,9 +15,12 @@ import * as z from "zod";
 const replacedZ = (key: string) =>
   z.never({ error: `${key} was replaced by range: set range: { lower, upper }` });
 
-/** MinMaxVal bounds the expected signal range in scaled units. */
+/** MinMaxVal bounds the expected signal range. */
 export const minMaxValZ = z.object({
-  /** range is the expected signal range, in scaled units. */
+  /**
+   * range is the expected range of the signal, in the unit of the port, such as volts.
+   * The scale of the channel does not change it.
+   */
   range: closedBounds.closedBoundsZ().prefault({ lower: 0, upper: 1 }),
   minVal: replacedZ("minVal").optional(),
   maxVal: replacedZ("maxVal").optional(),

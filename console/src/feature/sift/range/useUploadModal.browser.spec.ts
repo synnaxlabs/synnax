@@ -33,11 +33,17 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { Sift } from "@/feature/sift";
 import { createSiftEnvironment } from "@/feature/sift/testutil";
+import { chooseChannel, searchChooser } from "@/platform/channel/testutil";
 import { createRunningRack } from "@/platform/device/testutil";
 import { renderModalOpener } from "@/platform/modals/testutil";
 import { createTestRange } from "@/platform/range/testutil";
 import { answerNextCommand, type CommandAnswer } from "@/platform/task/testutil";
-import { CaptureStatuses, findDialogTriggerByText, pickOption } from "@/testutil";
+import {
+  CaptureStatuses,
+  findDialogTriggerByText,
+  pickOption,
+  resizePage,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -112,8 +118,7 @@ const fillAndUpload = async (
 ) => {
   await pickDevice(scan, dev.name, listAssets(["pad", "stand"]));
   expect(await screen.findByText("stand")).toBeTruthy();
-  fireEvent.click(screen.getByText("Select channels to upload"));
-  await pickOption(ch.name, "Search channels...");
+  await chooseChannel(ch.name);
   const { answered } = await answerNextCommand(client, scan, {
     type: sift.UPLOAD_COMMAND_TYPE,
     ...answer,
@@ -127,6 +132,18 @@ describe("Sift.Range.useUploadModal", () => {
   beforeAll(async () => {
     await createSiftEnvironment(client);
     await createSiftEnvironment(client);
+  });
+
+  it("should stack the environment and the asset at the same size", async () => {
+    await resizePage(1280, 800);
+    const rng = await createRange();
+    await openModal(rng.name, rng.key);
+    const environment = (await screen.findByText("Sift environment")).parentElement!;
+    const asset = screen.getByText("Asset").parentElement!;
+    const [above, below] = [environment, asset].map((el) => el.getBoundingClientRect());
+    expect(above.height).toBe(below.height);
+    expect(above.width).toBe(below.width);
+    expect(above.bottom).toBeLessThan(below.top);
   });
 
   it("should pick the device when it is the only one the user can see", async () => {
@@ -273,14 +290,12 @@ describe("Sift.Range.useUploadModal", () => {
     );
     const rng = await createRange();
     await openModal(rng.name, rng.key);
-    fireEvent.click(await screen.findByText("Select channels to upload"));
-    const search = await screen.findByPlaceholderText("Search channels...");
-    fireEvent.change(search, { target: { value: data.name } });
-    expect(await screen.findByText(data.name)).toBeTruthy();
-    expect(screen.queryByText(video.name)).toBeNull();
-    fireEvent.change(search, { target: { value: calc.name } });
-    await waitFor(() => expect(screen.queryByText(data.name)).toBeNull());
-    expect(screen.queryByText(calc.name)).toBeNull();
+    const check = (name: string) => ({ name: `Select ${name}` });
+    await searchChooser(data.name);
+    expect(await screen.findByRole("checkbox", check(data.name))).toBeTruthy();
+    expect(screen.queryByRole("checkbox", check(video.name))).toBeNull();
+    await searchChooser(calc.name);
+    expect(await screen.findByText("No channels match")).toBeTruthy();
   });
 
   it("should disable Upload while the scan task queues the upload", async () => {

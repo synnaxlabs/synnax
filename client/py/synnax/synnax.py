@@ -32,6 +32,7 @@ from synnax import (
     can as can_,
     certificate,
     channel,
+    cleanup,
     color,
     connection,
     control as control_,
@@ -274,6 +275,7 @@ class Synnax(framer.Client):
         :param open_timeout: The time to wait for a connection. A bare number is
             seconds.
         :param read_timeout: The time to wait for a response. A bare number is seconds.
+            The methods of ``tree`` wait for the files of a tree with no limit.
         :param keep_alive: The time between the keep-alives that the Core sends on each
             stream. Zero asks for none, and a nonzero time must be at least one second.
             A bare number is seconds.
@@ -540,6 +542,10 @@ class Synnax(framer.Client):
         return label.Client(self._transport.unary)
 
     @_Lazy
+    def cleanup_rules(self) -> cleanup.Client:
+        return cleanup.Client(self._transport.unary)
+
+    @_Lazy
     def colors(self) -> color.Client:
         return color.Client(self._transport.unary)
 
@@ -636,7 +642,7 @@ class Synnax(framer.Client):
         """The files of the records of the Core, as a person keeps them in Git."""
         return tree_.Client(
             client=self._transport.unary,
-            file_transport=self._transport.file_transport,
+            files=self._transport.no_read_timeout,
             projects=self.projects,
         )
 

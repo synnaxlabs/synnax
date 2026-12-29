@@ -443,7 +443,7 @@ Entry settings:
 | Field           | Default | Notes                                                                                           |
 | --------------- | ------- | ----------------------------------------------------------------------------------------------- |
 | `icd`           |         | The ICD that holds the messages.                                                                |
-| `messages`      |         | The messages to read, and the channel of each field.                                            |
+| `messages`      |         | The messages to read, and the channel and [scale](/reference/hardware/scales) of each field.    |
 | `start_request` |         | The [message](#send-requests) that the task sends each time it starts. Absent when none.        |
 | `requests`      | `[]`    | The messages that the task sends, each with the values of its open fields and its `rate` in Hz. |
 | `disabled`      | `false` | The task skips a disabled entry.                                                                |

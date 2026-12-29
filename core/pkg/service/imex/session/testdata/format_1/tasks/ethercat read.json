@@ -24,10 +24,7 @@
       "index": 24592,
       "sub_index": 3,
       "data_type": "float32",
-      "calibrated": false,
-      "scale": {
-        "type": "none"
-      }
+      "calibrated": false
     }
   ],
   "startup_parameters": []

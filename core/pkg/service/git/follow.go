@@ -76,7 +76,8 @@ func (r Reader) Missing(ctx context.Context, hashes ...Hash) ([]Hash, error) {
 
 // Store stores each object that the repository does not hold yet. An object with no ref
 // that reaches it does no harm, so a caller can store many objects in several
-// transactions and move the ref in the last one.
+// transactions and move the ref in the last one. Store a commit only with or after
+// everything that it reaches, so that the repository holds no commit in part.
 func (w Writer) Store(ctx context.Context, objects ...plumbing.EncodedObject) error {
 	s := w.store(ctx)
 	for _, o := range objects {

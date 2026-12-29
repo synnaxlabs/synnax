@@ -30,6 +30,7 @@ import (
 	canbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/api/certificate"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
+	"github.com/synnaxlabs/synnax/pkg/api/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
 	"github.com/synnaxlabs/synnax/pkg/api/connectivity"
 	"github.com/synnaxlabs/synnax/pkg/api/control"
@@ -78,6 +79,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
+	svccleanup "github.com/synnaxlabs/synnax/pkg/service/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
 	"github.com/synnaxlabs/x/encoding/zip"
@@ -248,11 +250,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 		ImpactTreeExport: unary[
 			apiimpact.TreeExportRequest,
-			apiimpact.TreeExportResponse,
+			imex.ExportedFiles,
 		](
 			router,
 			"/api/v1/impact/tree/export",
-			http.WithResponseEncoders(http.NewEncoder(zip.Codec)),
 		),
 		ImpactUnitFind: unary[apiimpact.UnitFindRequest, apiimpact.UnitFindResponse](
 			router,
@@ -434,6 +435,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1"+api.PathRangeDispatch,
 		),
+		RangeAttachConfiguration: unary[
+			ranger.AttachConfigurationRequest,
+			ranger.AttachConfigurationResponse,
+		](router, "/api/v1/range/attach-configuration"),
 
 		// KV
 		KVCreate: unary[kv.CreateRequest, kv.CreateResponse](
@@ -684,6 +689,32 @@ func Bind(layer *api.Layer, router *http.Router) {
 		ColorRetrieveBuiltins: unary[struct{}, color.RetrieveBuiltinsResponse](
 			router,
 			"/api/v1/color/retrieve-builtins",
+		),
+
+		// CLEANUP RULE
+		CleanupRuleCreate: unary[cleanup.CreateRequest, cleanup.CreateResponse](
+			router,
+			"/api/v1/cleanup/rule/create",
+		),
+		CleanupRuleRetrieve: unary[cleanup.RetrieveRequest, cleanup.RetrieveResponse](
+			router,
+			"/api/v1/cleanup/rule/retrieve",
+		),
+		CleanupRuleDelete: unary[cleanup.DeleteRequest, struct{}](
+			router,
+			"/api/v1/cleanup/rule/delete",
+		),
+		CleanupRuleDispatch: unary[cleanup.DispatchRequest, struct{}](
+			router,
+			"/api/v1"+api.PathCleanupRuleDispatch,
+		),
+		CleanupRulePreview: unary[cleanup.PreviewRequest, svccleanup.Preview](
+			router,
+			"/api/v1/cleanup/rule/preview",
+		),
+		CleanupRuleApplied: unary[cleanup.AppliedRequest, cleanup.AppliedResponse](
+			router,
+			"/api/v1/cleanup/rule/applied",
 		),
 
 		// CALCULATION

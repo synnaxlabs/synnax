@@ -9,7 +9,7 @@
 
 // @vitest-environment node
 
-import { experimental_AstroContainer as AstroContainer } from "astro/container";
+import { experimental_AstroContainer } from "astro/container";
 import { JSDOM } from "jsdom";
 import { describe, expect, it, vi } from "vitest";
 
@@ -29,7 +29,7 @@ interface Rendered {
 }
 
 const render = async (props: Record<string, unknown> = {}): Promise<Rendered> => {
-  const container = await AstroContainer.create();
+  const container = await experimental_AstroContainer.create();
   const html = await container.renderToString(CdnPicture, {
     props: { src: SRC, alt: "Hero", sizes: "100vw", ...props },
   });

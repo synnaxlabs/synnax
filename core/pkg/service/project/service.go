@@ -13,6 +13,7 @@ package project
 
 import (
 	"context"
+	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -28,7 +29,13 @@ import (
 
 // ServiceConfig is the configuration for creating a Service.
 type ServiceConfig struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
+	// DB is the database that stores the projects.
+	//
+	// [REQUIRED]
 	DB *gorp.DB
 }
 
@@ -72,10 +79,12 @@ func OpenService(
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Project]{
-		DB:              cfg.DB,
-		Name:            tableName,
-		Indexes:         s.indexes.all(),
-		Migrations:      versions.Migrations,
+		DB:         cfg.DB,
+		Name:       tableName,
+		Indexes:    s.indexes.all(),
+		Migrations: versions.Migrations,
+		// Project keys are random, so no later project takes the key of a deleted one.
+		Issued:          func(k Key) bool { return k != uuid.Nil() },
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
 		return nil, err

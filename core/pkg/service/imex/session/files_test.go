@@ -35,6 +35,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -608,6 +609,7 @@ var _ = Describe("Tree", func() {
 			Record: policy.ResourceID(pol.Key),
 			Path:   []string{"objects", "0"},
 			Target: embeddedRack.ResourceID(),
+			Name:   "Node 1 Embedded Driver",
 		}}))
 		Expect(texts(files)["policies/use the rack.json"]).
 			To(ContainSubstring(`"objects":[{"type":"label","key":""}]`))
@@ -622,6 +624,34 @@ var _ = Describe("Tree", func() {
 		Expect(got.Objects).To(ConsistOf(pol.Objects))
 	})
 
+	DescribeTable("Should list a link to no record with no name", func(
+		ctx SpecContext,
+		target resource.ID,
+	) {
+		lead := role.Role{Name: "Shift lead"}
+		c.write(ctx, func(tx gorp.Tx) error {
+			if err := c.RBAC.Role.NewWriter(tx, false).Create(ctx, &lead); err != nil {
+				return err
+			}
+			return c.RBAC.Policy.NewWriter(tx, false).Create(ctx, &policy.Policy{
+				Name:    "Read the plot",
+				Role:    lead.Key,
+				Objects: []resource.ID{target},
+				Actions: []access.Action{access.ActionRetrieve},
+			})
+		})
+		files := c.files(ctx, resource.ID{}, nil, resource.TypePolicy)
+		Expect(files).To(HaveLen(1))
+		Expect(files[0].Unnamed).To(ConsistOf(SatisfyAll(
+			HaveField("Target", target), HaveField("Name", ""),
+		)))
+	},
+		Entry("when the record is gone", lineplot.ResourceID(uuid.New())),
+		Entry("when no record can have the key", resource.ID{
+			Type: resource.TypeRange, Key: "no key",
+		}),
+	)
+
 	It("Should not name a record that the subject cannot read", func(ctx SpecContext) {
 		open := c.createColor(ctx, "Open", nil, nil)
 		c.write(ctx, func(tx gorp.Tx) error {
@@ -635,7 +665,9 @@ var _ = Describe("Tree", func() {
 		}, resource.TypeLabel)
 		Expect(files).To(HaveLen(1))
 		Expect(files[0].Unnamed).To(ConsistOf(
-			HaveField("Target", color.ResourceID(open.Key)),
+			SatisfyAll(
+				HaveField("Target", color.ResourceID(open.Key)), HaveField("Name", ""),
+			),
 		))
 	})
 
@@ -706,6 +738,8 @@ var _ = Describe("Tree", func() {
 			`no project is named "Fridge"`),
 		Entry("of a type that is not in a tree", `{"type":"rack","key":"Rack 1"}`,
 			`no file can name a record of type "rack"`),
+		Entry("of a cleanup rule", `{"type":"cleanup_rule","key":"Fridge"}`,
+			`no file can name a record of type "cleanup_rule"`),
 		Entry("with no key", `{"type":"label"}`, "objects.0.key"),
 	)
 })

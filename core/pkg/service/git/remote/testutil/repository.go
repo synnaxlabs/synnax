@@ -105,6 +105,24 @@ func (r Repository) Commit(files map[string]string) string {
 	return r.Git(nil, "rev-parse", "HEAD")
 }
 
+// CommitLost commits files, then moves the branch back, so that no branch holds the
+// commit. A squash merge leaves the commits of a pull request like this. It returns the
+// hash of the commit. The repository must hold a commit before.
+func (r Repository) CommitLost(files map[string]string) string {
+	ginkgo.GinkgoHelper()
+	before := r.Git(nil, "rev-parse", "HEAD")
+	lost := r.Commit(files)
+	r.Git(nil, "update-ref", "HEAD", before)
+	return lost
+}
+
+// GiveAnyCommit lets the servers give a commit that no branch holds, as GitHub and
+// GitLab do. Without it, they give only commits at the head of a branch.
+func (r Repository) GiveAnyCommit() {
+	ginkgo.GinkgoHelper()
+	r.Git(nil, "config", "uploadPack.allowAnySHA1InWant", "true")
+}
+
 // Pack returns the pack that Git makes of revisions, as git rev-list reads them.
 func (r Repository) Pack(revisions ...string) io.Reader {
 	ginkgo.GinkgoHelper()

@@ -37,6 +37,16 @@ func (rc *ReadConfig) Patch(c patch.Cursor) error {
 		return patch.List(&rc.Channels, c.Next())
 	case "startup_parameters":
 		return patch.List(&rc.StartupParameters, c.Next())
+	case "inline":
+		if c = c.Next(); c.Done() || rc.Inline == nil {
+			return patch.OptionalValue(&rc.Inline, c)
+		}
+		next := *rc.Inline
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		rc.Inline = &next
+		return nil
 	default:
 		return c.UnknownField()
 	}
@@ -55,6 +65,12 @@ func (rc *ReadConfig) HashContent(h *content.Hash) {
 	h.Len(len(rc.StartupParameters))
 	for i0 := range rc.StartupParameters {
 		rc.StartupParameters[i0].HashContent(h)
+	}
+	if rc.Inline == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		rc.Inline.HashContent(h)
 	}
 }
 
@@ -206,12 +222,17 @@ func (erc *EntryReadChannel) Patch(c patch.Cursor) error {
 	case "calibrated":
 		return patch.Value(&erc.Calibrated, c.Next())
 	case "scale":
-		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&erc.Scale, c, func(def *EntryReadChannel) {
-				erc.Scale = def.Scale
-			})
+		return patch.OptionalValue(&erc.Scale, c.Next())
+	case "raw":
+		if c = c.Next(); c.Done() || erc.Raw == nil {
+			return patch.OptionalValue(&erc.Raw, c)
 		}
-		return erc.Scale.Patch(c)
+		next := *erc.Raw
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		erc.Raw = &next
+		return nil
 	default:
 		return c.UnknownField()
 	}
@@ -237,7 +258,18 @@ func (erc *EntryReadChannel) HashContent(h *content.Hash) {
 		h.String(string(*erc.DataType))
 	}
 	h.Bool(erc.Calibrated)
-	erc.Scale.HashContent(h)
+	if erc.Scale == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*erc.Scale)[:])
+	}
+	if erc.Raw == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		erc.Raw.HashContent(h)
+	}
 }
 
 // Patch applies the path action at c, which is not done, to the value.

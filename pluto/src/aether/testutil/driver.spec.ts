@@ -67,12 +67,16 @@ describe("createDriver", () => {
 
     it("throws when no component exists at the path", () => {
       const d = aetherTest.createDriver(REGISTRY);
-      expect(() => d.find([aetherTest.ROOT_KEY, "missing"])).toThrow();
+      expect(() => d.find([aetherTest.ROOT_KEY, "missing"])).toThrow(
+        "component at root.missing not found",
+      );
     });
 
     it("throws when the type is not in the registry", () => {
       const d = aetherTest.createDriver(REGISTRY);
-      expect(() => d.update([aetherTest.ROOT_KEY, "x"], "unregistered", {})).toThrow();
+      expect(() => d.update([aetherTest.ROOT_KEY, "x"], "unregistered", {})).toThrow(
+        "type 'unregistered' not in registry",
+      );
     });
   });
 
@@ -84,7 +88,9 @@ describe("createDriver", () => {
       const leaf = d.find<aetherTest.Leaf>([aetherTest.ROOT_KEY, "c", "leaf"]);
       d.delete([aetherTest.ROOT_KEY, "c"]);
       expect(leaf.deleteCallCount).toBe(1);
-      expect(() => d.find([aetherTest.ROOT_KEY, "c"])).toThrow();
+      expect(() => d.find([aetherTest.ROOT_KEY, "c"])).toThrow(
+        "component at root.c not found",
+      );
     });
   });
 });

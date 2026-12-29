@@ -95,6 +95,30 @@ var (
 	created = []gorp.Link{rackLink(1), labelLink("l1"), labelLink("l2")}
 )
 
+// openDevices opens the rack, label, and device tables on db, in that order. The device
+// table holds every reference of refs.
+func openDevices(ctx SpecContext, db *gorp.DB, refs deviceRefs) (
+	*gorp.Table[uint32, *refRack],
+	*gorp.Table[string, *refLabel],
+	*gorp.Table[string, *refDevice],
+) {
+	GinkgoHelper()
+	racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *refRack]{
+		DB:   db,
+		Name: "rack",
+	}))
+	labels := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *refLabel]{
+		DB:   db,
+		Name: "label",
+	}))
+	devices := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *refDevice]{
+		DB:         db,
+		Name:       "device",
+		References: refs.all(),
+	}))
+	return racks, labels, devices
+}
+
 // openLinkedDevices opens the device, rack, and label tables on kvs. The device table
 // holds links. When loaded is false, the population of the indexes fails once, so they
 // stay unloaded.
@@ -394,19 +418,8 @@ var _ = Describe("Changes", func() {
 
 		BeforeEach(func(ctx SpecContext) {
 			device = &refDevice{Key: "d", Rack: 1, Labels: []string{"l1", "l2"}}
-			racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *refRack]{
-				DB:   db,
-				Name: "rack",
-			}))
-			labels = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *refLabel]{
-				DB:   db,
-				Name: "label",
-			}))
-			devices = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *refDevice]{
-				DB:         db,
-				Name:       "device",
-				References: newDeviceRefs().all(),
-			}))
+			var racks *gorp.Table[uint32, *refRack]
+			racks, labels, devices = openDevices(ctx, db, newDeviceRefs())
 			Expect(racks.NewCreate().
 				Entries(&[]*refRack{{Key: 1}, {Key: 2}}).
 				Exec(ctx, db)).To(Succeed())

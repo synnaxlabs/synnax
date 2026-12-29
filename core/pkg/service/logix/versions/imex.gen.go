@@ -33,6 +33,8 @@ var ReadConfigLadder = imex.Ladder[ReadConfig]{
 	Links: []imex.Link{
 		{Path: "device", Type: "logix_controller"},
 		{Path: "channels.*.channel", Type: "channel"},
+		{Path: "channels.*.scale", Type: "scale"},
+		{Path: "channels.*.raw.channel", Type: "channel"},
 	},
 	Decode: decodeReadConfig,
 }

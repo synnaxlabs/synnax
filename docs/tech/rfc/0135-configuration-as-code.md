@@ -151,6 +151,7 @@ projects/stand_3/panels/operations.json
 - **Not in the tree**: Racks, ranges, statuses, users, API keys, secret values, draft
   panels, saved filters of a list (`schemas/synnax/view.oracle`), internal tasks,
   built-in channels, built-in roles and policies, and the hardware facts of §4.3.
+  Cleanup rules are not in it until their file form lands.
 
 ### 4.1 Projects and tiers
 
@@ -505,9 +506,18 @@ off. The import lists the tasks of both kinds.
 
 ### 4.6 Ranges and old versions
 
-A person attaches the commit of every unit to a range. At attach, the Core warns when a
-deployed task or Arc program differs from its commit. It also warns for each unit that
-has no stored commit, or whose records differ from it, as they do before a push.
+A person attaches the commit of every unit to a range. The range stores the time of the
+attach and, for each unit, its project, its commit, and its folder from the root of the
+repository, since the tree can move later. On a Core that follows no repository, the
+folder starts at the root of the tree. A second attach replaces the first, and an attach
+fails when no unit has a commit. The range keeps the commit of a project that is deleted
+later. A reader sees only the commits of projects that they can retrieve.
+
+At attach, the Core warns when a deployed task or Arc program differs from its commit.
+It also warns for each unit that has no stored commit, or whose records differ from it,
+as they do before a push. An attach waits at most 4 s for the Git host, because the
+Python client gives up on a request after 5 s. A Core that follows no repository has
+nowhere to fetch a commit from, so it does not warn of one that it lacks.
 
 The Console opens an old version read-only from the Core's repository, with the shared
 records as they were. A channel renamed since then is found by following each rename
@@ -559,7 +569,8 @@ Milestone 2 adds a Git repository to the Core.
   at the head of the branch and replaces only the files that the person checked. So two
   teams that commit at the same moment make two commits in order.
 - **Fetch**: The Core fetches about every 60 s to show new commits for each unit. A
-  fetch changes no records and no running tasks.
+  fetch changes no records and no running tasks. It stores the commits of a download
+  last, so a commit that the Core holds always has its files.
 - **Behind**: After its start, a fetch, or an apply, the Core compares the files of each
   unit at its stored commit with the followed branch. A hidden file and a file that is
   not JSON, such as a README, do not count at the top of a unit, because an apply passes

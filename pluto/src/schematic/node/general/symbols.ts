@@ -22,7 +22,7 @@ import { Readout } from "@/schematic/node/general/readout";
 import { Scale } from "@/schematic/node/general/scale";
 import { Select } from "@/schematic/node/general/select";
 import { Setpoint } from "@/schematic/node/general/setpoint";
-import { SYMBOL as SWITCH } from "@/schematic/node/general/switch/Switch";
+import { SYMBOL } from "@/schematic/node/general/switch/Switch";
 import { TextBox } from "@/schematic/node/general/textBox";
 
 export const REGISTRY = {
@@ -43,5 +43,5 @@ export const REGISTRY = {
 
 /** DEFINITIONS holds each built-in general symbol by its name. */
 export const DEFINITIONS: Record<string, Custom.Definition> = {
-  switch: { name: "Switch", spec: SWITCH },
+  switch: { name: "Switch", spec: SYMBOL },
 };

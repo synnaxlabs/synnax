@@ -48,13 +48,16 @@ func (a *Applier) Export(
 	if err != nil || !refused {
 		return limited, nil, err
 	}
-	if files, err = a.export(ctx, snap, units, nil); err != nil {
+	linked, err := a.export(ctx, snap, units, nil)
+	if err != nil {
 		return nil, nil, err
 	}
 	hidden = make(set.Set[string])
-	// Both exports have the same files, because only the links depend on readable.
-	for i, f := range files {
-		linked, err := f.Content()
+	// Both exports have the same files, because only the links depend on readable. A
+	// file with no hidden link stays the limited one, whose Unnamed names no record
+	// that readable refuses.
+	for i, f := range linked {
+		all, err := f.Content()
 		if err != nil {
 			return nil, nil, err
 		}
@@ -62,11 +65,12 @@ func (a *Applier) Export(
 		if err != nil {
 			return nil, nil, err
 		}
-		if content != linked {
+		if content != all {
 			hidden.Add(f.Path)
+			limited[i] = f
 		}
 	}
-	return files, hidden, nil
+	return limited, hidden, nil
 }
 
 // export returns the files of units, sorted by path. No link of a file names a record

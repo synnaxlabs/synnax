@@ -2208,6 +2208,41 @@ var _ = Describe("WriteUnchecked", func() {
 	})
 })
 
+var _ = Describe("WriteUncheckedPrepared", func() {
+	It("Should commit what apply writes with the result of prepare", func(
+		ctx SpecContext,
+	) {
+		l := MustSucceed(bind.WriteUncheckedPrepared(
+			db,
+			func(_ context.Context, name string) (label.Label, error) {
+				return label.Label{Name: name, Color: labelColor}, nil
+			},
+			func(
+				ctx context.Context, tx gorp.Tx, _ string, l label.Label,
+			) (label.Label, error) {
+				err := svc.Label.NewWriter(tx).Create(ctx, &l)
+				return l, err
+			},
+		)(ctx, uuid.New().String()))
+		Expect(labelExists(ctx, l.Key)).To(BeTrue())
+	})
+	It("Should return the error of prepare without running apply", func(
+		ctx SpecContext,
+	) {
+		failed := errors.New("failed")
+		applied := false
+		Expect(bind.WriteUncheckedPrepared(
+			db,
+			func(context.Context, string) (string, error) { return "", failed },
+			func(context.Context, gorp.Tx, string, string) (string, error) {
+				applied = true
+				return "response", nil
+			},
+		)(ctx, "request")).Error().To(MatchError(failed))
+		Expect(applied).To(BeFalse())
+	})
+})
+
 // insertRangeLabel returns the action that adds the label to a range.
 func insertRangeLabel(l label.Key) ranger.Action {
 	return ranger.NewInsertAction(ranger.InsertPayload{

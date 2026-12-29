@@ -20,6 +20,11 @@
   The draft stays in the picker when the picker already edits that kind of value, as the
   color picker does. Otherwise it opens the create modal, as for a label or an
   enumeration. The modal asks before Esc or a click outside discards a changed draft.
+- A scale is the exception: **New scale** in an input makes the record at once, named
+  after the channel, and its fields show in the form under the picker and save as the
+  user types. Most scales belong to one sensor, so a draft would put a dialog between
+  the user and a few numbers. When the user picks another scale or none before an edit
+  to the new one, the Console deletes it.
 - A right click on an item in a picker opens its menu, with Edit. Shift+F10 and the Menu
   key open it on a focused item. Edit opens the type's editor in place. A picker has no
   hover edit button.

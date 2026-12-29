@@ -942,25 +942,29 @@ TEST(DeviceTest, WriteGoesBeforeWaitingReads) {
     ASSERT_NIL(slave.start());
     Manager manager;
     ConnectionConfig cfg{"127.0.0.1", slave.port()};
+    // The held read must not time out before the spec releases it.
+    cfg.timeout = x::telem::SECOND * 30;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
     uint16_t reg = 0;
     ASSERT_NIL(dev->read_registers(HoldingRegister, 0, 1, &reg));
 
-    slave.stall_next(MODBUS_TCP_SLAVE, std::chrono::milliseconds(300));
+    slave.hold_next(MODBUS_TCP_SLAVE);
     std::thread slow([&] {
         uint16_t r = 0;
         ASSERT_NIL(dev->read_registers(HoldingRegister, 0, 1, &r));
     });
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    ASSERT_TRUE(slave.wait_for_stall(std::chrono::seconds(5)));
     std::thread read([&] {
         uint8_t bit = 0;
         ASSERT_NIL(dev->read_bits(Coil, 0, 1, &bit));
     });
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    ASSERT_EVENTUALLY_EQ(dev->waiting(), 1U);
     std::thread write([&] {
         const uint16_t value = 5;
         ASSERT_NIL(dev->write_registers(0, 1, &value));
     });
+    ASSERT_EVENTUALLY_EQ(dev->waiting(), 2U);
+    slave.release();
     slow.join();
     read.join();
     write.join();
@@ -1135,21 +1139,23 @@ TEST(DeviceTest, ReadWaitsBehindOneWrite) {
     ASSERT_NIL(slave.start());
     Manager manager;
     ConnectionConfig cfg{"127.0.0.1", slave.port()};
+    // The held read must not time out before the spec releases it.
+    cfg.timeout = x::telem::SECOND * 30;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
     uint16_t reg = 0;
     ASSERT_NIL(dev->read_registers(HoldingRegister, 0, 1, &reg));
 
-    slave.stall_next(MODBUS_TCP_SLAVE, std::chrono::milliseconds(300));
+    slave.hold_next(MODBUS_TCP_SLAVE);
     std::thread slow([&] {
         uint16_t r = 0;
         ASSERT_NIL(dev->read_registers(HoldingRegister, 0, 1, &r));
     });
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    ASSERT_TRUE(slave.wait_for_stall(std::chrono::seconds(5)));
     std::thread read([&] {
         uint8_t bit = 0;
         ASSERT_NIL(dev->read_bits(Coil, 0, 1, &bit));
     });
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    ASSERT_EVENTUALLY_EQ(dev->waiting(), 1U);
     std::vector<std::thread> writes;
     writes.reserve(2);
     for (int i = 0; i < 2; i++)
@@ -1157,6 +1163,8 @@ TEST(DeviceTest, ReadWaitsBehindOneWrite) {
             const uint16_t value = 5;
             ASSERT_NIL(dev->write_registers(0, 1, &value));
         });
+    ASSERT_EVENTUALLY_EQ(dev->waiting(), 3U);
+    slave.release();
     slow.join();
     read.join();
     for (auto &w: writes)
@@ -1533,8 +1541,9 @@ TEST(DeviceTest, WaitsDelayBetweenRequests) {
     requests.delay = x::telem::MILLISECOND * 100;
     auto dev = ASSERT_NIL_P(manager.acquire({"127.0.0.1", slave.port()}, requests));
     uint16_t reg = 0;
-    ASSERT_NIL(dev->read_registers(HoldingRegister, 0, 1, &reg));
+    // The delay counts from the end of the previous request, so the clock starts first.
     const auto start = std::chrono::steady_clock::now();
+    ASSERT_NIL(dev->read_registers(HoldingRegister, 0, 1, &reg));
     ASSERT_NIL(dev->read_registers(HoldingRegister, 0, 1, &reg));
     ASSERT_NIL(dev->read_registers(HoldingRegister, 0, 1, &reg));
     EXPECT_GE(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(190));
@@ -1552,8 +1561,9 @@ TEST(DeviceTest, WaitsDelayBetweenSingleCodeWrites) {
     requests.delay = x::telem::MILLISECOND * 100;
     auto dev = ASSERT_NIL_P(manager.acquire({"127.0.0.1", slave.port()}, requests));
     uint16_t reg = 0;
-    ASSERT_NIL(dev->read_registers(HoldingRegister, 0, 1, &reg));
+    // The delay counts from the end of the previous request, so the clock starts first.
     const auto start = std::chrono::steady_clock::now();
+    ASSERT_NIL(dev->read_registers(HoldingRegister, 0, 1, &reg));
     const std::vector<uint8_t> bits{1, 0};
     ASSERT_NIL(dev->write_bits(0, bits.size(), bits.data()));
     const std::vector<uint16_t> registers{1, 2};

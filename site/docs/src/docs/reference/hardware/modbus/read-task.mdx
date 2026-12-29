@@ -232,6 +232,8 @@ Reads a number from one or more holding registers.
 | -------------------------------- | ---------- | ----------------------------------------------------------------------------------------------- |
 | `data_type`                      | `"uint16"` | `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, `float64`. |
 | `bytes_swapped`, `words_swapped` |            | Absent uses the server order. See [byte and word order](#byte-and-word-order).                  |
+| `scale`                          |            | The key of a [scale](/reference/hardware/scales). Absent writes the number as it is.            |
+| `raw`                            |            | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.     |
 
 </Channel.Type>
 
@@ -247,6 +249,8 @@ Reads a number from one or more input registers.
 | -------------------------------- | ---------- | ----------------------------------------------------------------------------------------------- |
 | `data_type`                      | `"uint16"` | `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, `float64`. |
 | `bytes_swapped`, `words_swapped` |            | Absent uses the server order. See [byte and word order](#byte-and-word-order).                  |
+| `scale`                          |            | The key of a [scale](/reference/hardware/scales). Absent writes the number as it is.            |
+| `raw`                            |            | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.     |
 
 </Channel.Type>
 

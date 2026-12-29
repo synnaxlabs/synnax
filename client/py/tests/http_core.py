@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import override
 
@@ -27,6 +28,8 @@ class HTTPCore:
         self.replies: list[tuple[int, str | bytes]] = []
         self.sent: list[tuple[str, bytes]] = []
         """The path of each request, with no query, and its body."""
+        self.delay = 0.0
+        """The seconds that each answer takes."""
         core = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -35,6 +38,7 @@ class HTTPCore:
                 core.sent.append((path, self._read_body()))
                 status, body = core.replies.pop(0)
                 data = body.encode() if isinstance(body, str) else body
+                time.sleep(core.delay)
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(data)))
@@ -60,8 +64,9 @@ class HTTPCore:
         threading.Thread(
             target=self._server.serve_forever, args=(0.01,), daemon=True
         ).start()
+        self.url = URL(host="127.0.0.1", port=self._server.server_address[1])
         self.http = HTTPClient(
-            url=URL(host="127.0.0.1", port=self._server.server_address[1]),
+            url=self.url,
             codec=JSONCodec(),
             registry=create_registry(impact.EXCEPTION_PROVIDER),
         )

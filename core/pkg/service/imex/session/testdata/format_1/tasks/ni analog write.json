@@ -13,15 +13,8 @@
       "disabled": false,
       "port": 0,
       "range": {
-        "lower": -9.5,
-        "upper": 9.5
-      },
-      "custom_scale": {
-        "type": "linear",
-        "slope": 0.5,
-        "y_intercept": 1.25,
-        "pre_scaled_units": "Volts",
-        "scaled_units": "valve-percent"
+        "lower": -21.5,
+        "upper": 16.5
       },
       "cmd_channel": "plant_1",
       "state_channel": "plant_2",
@@ -34,17 +27,8 @@
       "disabled": true,
       "port": 1,
       "range": {
-        "lower": 0.004,
-        "upper": 0.02
-      },
-      "custom_scale": {
-        "type": "map",
-        "pre_scaled_min": 0.004,
-        "pre_scaled_max": 0.02,
-        "scaled_min": 0.5,
-        "scaled_max": 100.5,
-        "pre_scaled_units": "Amps",
-        "scaled_units": "percent-open"
+        "lower": 0.00392064,
+        "upper": 0.0039232
       },
       "cmd_channel": "plant_3",
       "state_channel": "plant_4",
