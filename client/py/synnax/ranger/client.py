@@ -14,6 +14,7 @@ import functools
 import warnings
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any, Literal, overload, override
+from uuid import UUID
 
 import numpy as np
 from pydantic import JsonValue, PrivateAttr
@@ -285,6 +286,7 @@ class Range(Payload, _Clients):
         parent: Key | Payload | None = None,
         has_children: bool = False,
         configuration: Configuration | None = None,
+        origin: UUID | None = None,
         _frame_client: framer.Client | None = None,
         _channel_retriever: channel.Retriever | None = None,
         _kv: kv.Client | None = None,
@@ -309,6 +311,8 @@ class Range(Payload, _Clients):
             sets it on each retrieve, and it is never stored.
         :param configuration: The configuration that a person attached to the range. The
             Core sets it, and a create ignores it.
+        :param origin: The cluster key of the Core that the range was copied from, or
+            None for a range made on this Core.
         :param _frame_client: The backing client for reading and writing data to
             and from the cluster. This is provided by Synnax during calls to
             .ranges.create() and .ranges.retrieve(), and should not be set by the user.
@@ -325,6 +329,7 @@ class Range(Payload, _Clients):
             parent=parent.key if isinstance(parent, Payload) else parent,
             has_children=has_children,
             configuration=configuration,
+            origin=origin,
         )
         self._cached_frame_client = _frame_client
         self._channels = _channel_retriever
@@ -429,6 +434,7 @@ class Range(Payload, _Clients):
             parent=self.parent,
             has_children=self.has_children,
             configuration=self.configuration,
+            origin=self.origin,
         )
 
     @overload
@@ -704,6 +710,7 @@ class Client:
         not_: WhereInput = ...,
         where: Where | None = ...,
         search_term: str = ...,
+        origin_core: UUID | None = ...,
         one: bool = ...,
     ) -> Range: ...
 
@@ -726,6 +733,7 @@ class Client:
         not_: WhereInput = ...,
         where: Where | None = ...,
         search_term: str = ...,
+        origin_core: UUID | None = ...,
         one: bool = ...,
     ) -> Range: ...
 
@@ -752,6 +760,7 @@ class Client:
         overlaps_with: CrudeTimeRange | None = ...,
         has_labels: list[label.Key] | None = ...,
         search_term: str = ...,
+        origin_core: UUID | None = ...,
         one: Literal[True],
     ) -> Range: ...
 
@@ -778,6 +787,7 @@ class Client:
         overlaps_with: CrudeTimeRange | None = ...,
         has_labels: list[label.Key] | None = ...,
         search_term: str = ...,
+        origin_core: UUID | None = ...,
         limit: int | None = ...,
         order: Order | None = ...,
         after: Cursor | None = ...,
@@ -794,6 +804,7 @@ class Client:
         overlaps_with: CrudeTimeRange | None = None,
         has_labels: list[label.Key] | None = None,
         search_term: str = "",
+        origin_core: UUID | None = None,
         limit: int | None = None,
         order: Order | None = None,
         after: Cursor | None = None,
@@ -829,6 +840,8 @@ class Client:
         :param overlaps_with: Keeps ranges whose time range overlaps this one.
         :param has_labels: Keeps ranges that have one of these labels.
         :param search_term: A fuzzy search term matched against range names.
+        :param origin_core: Keeps only the ranges that were copied from one Core, by its
+            cluster key.
         :param limit: The maximum number of ranges to retrieve.
         :param order: The order of the ranges. Defaults to no set order.
         :param after: Retrieves the ranges past this position in the order: the key of
@@ -855,6 +868,7 @@ class Client:
         req = RetrieveRequest(
             where=request_where(Where, filter.merge(where, flat), fields),
             search_term=search_term,
+            origin_core=origin_core,
             limit=limit,
             order=order,
             after=after,

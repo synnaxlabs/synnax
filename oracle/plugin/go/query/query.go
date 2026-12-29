@@ -1288,8 +1288,19 @@ func (c *fieldCollector) checkUnique(field resolution.Field, other bool) error {
 	if other || plugindomain.HasExprFromField(field, "index", "lookup") {
 		return fail("which takes another index")
 	}
-	if !isScalar(field.Type, c.table) {
-		return fail("which is not a string, number, bool, UUID, or enum")
+	if isScalar(field.Type, c.table) {
+		return nil
+	}
+	typ, _, ok := resolution.Dealias(field.Type, c.table)
+	form, isStruct := typ.Form.(resolution.StructForm)
+	if !ok || !isStruct || form.IsGeneric() {
+		return fail("which is not a string, number, bool, UUID, enum, or flat struct")
+	}
+	for _, f := range resolution.UnifiedFields(typ, c.table) {
+		if f.Optional || !isScalar(f.Type, c.table) {
+			return fail("whose field " + f.Name +
+				" is not a required string, number, bool, UUID, or enum")
+		}
 	}
 	return nil
 }

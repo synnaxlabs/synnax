@@ -67,6 +67,9 @@ type Channel struct {
 	Calculation *uuid.UUID `json:"calculation,omitzero" msgpack:"calculation,omitempty"`
 	// Project is the project that holds the channel. Absent when global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Origin is the channel on another Core that this channel is a copy of. Absent for
+	// a channel that was made on this Core. Only a create sets it.
+	Origin *servicechannel.Origin `json:"origin,omitzero" msgpack:"origin,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -78,6 +81,9 @@ func (c Channel) Validate() error {
 	v.MaxLength("description", c.Description, 1024)
 	for i := range c.Uses {
 		v.Exec(func() error { return validate.PathedError(c.Uses[i].Validate(), "uses", strconv.Itoa(i)) })
+	}
+	if c.Origin != nil {
+		v.Exec(func() error { return validate.PathedError(c.Origin.Validate(), "origin") })
 	}
 	return v.Error()
 }
@@ -192,6 +198,9 @@ type RetrieveRequest struct {
 	IncludeUses bool `json:"include_uses" msgpack:"include_uses"`
 	// IncludePath includes the path of each record.
 	IncludePath bool `json:"include_path" msgpack:"include_path"`
+	// OriginCore keeps only the channels that were copied from one Core, by its cluster
+	// key.
+	OriginCore *uuid.UUID `json:"origin_core,omitzero" msgpack:"origin_core,omitempty"`
 	// Project is the project to read each path of the where in, and each name of a
 	// strict where: from the top of the project and of the Global tier. An absent
 	// project reads them in every project. A project that does not exist fails as not
@@ -200,8 +209,8 @@ type RetrieveRequest struct {
 	// Strict looks up each key, name, and path of the where as the Core does: a name is
 	// the channel of that name at the top level, and a missing one fails as not found.
 	// A strict where holds only key, name, and path matches, at the top level or as the
-	// branches of one or. A strict retrieve takes no search term, order, cursor, or
-	// limit. A name or path at which several projects hold a channel fails.
+	// branches of one or. A strict retrieve takes no search term, order, cursor, limit,
+	// or origin_core. A name or path at which several projects hold a channel fails.
 	Strict bool `json:"strict" msgpack:"strict"`
 }
 

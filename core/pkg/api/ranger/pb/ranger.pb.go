@@ -228,7 +228,10 @@ type RetrieveRequest struct {
 	// after starts the ranges strictly past this position in their order.
 	After *Cursor `protobuf:"bytes,4,opt,name=after,proto3,oneof" json:"after,omitempty"`
 	// limit is the most ranges to return.
-	Limit         *uint32 `protobuf:"varint,5,opt,name=limit,proto3,oneof" json:"limit,omitempty"`
+	Limit *uint32 `protobuf:"varint,5,opt,name=limit,proto3,oneof" json:"limit,omitempty"`
+	// origin_core keeps only the ranges that were copied from one Core, by its cluster
+	// key.
+	OriginCore    *string `protobuf:"bytes,6,opt,name=origin_core,json=originCore,proto3,oneof" json:"origin_core,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -296,6 +299,13 @@ func (x *RetrieveRequest) GetLimit() uint32 {
 		return *x.Limit
 	}
 	return 0
+}
+
+func (x *RetrieveRequest) GetOriginCore() string {
+	if x != nil && x.OriginCore != nil {
+		return *x.OriginCore
+	}
+	return ""
 }
 
 // RetrieveResponse holds the ranges a RetrieveRequest selects.
@@ -371,18 +381,21 @@ const file_core_pkg_api_ranger_pb_ranger_proto_rawDesc = "" +
 	"\x05field\x18\x01 \x01(\x0e2\x19.api.ranger.pb.OrderFieldR\x05field\x12\x1e\n" +
 	"\n" +
 	"descending\x18\x02 \x01(\bR\n" +
-	"descending\"\x8d\x02\n" +
+	"descending\"\xc3\x02\n" +
 	"\x0fRetrieveRequest\x123\n" +
 	"\x05where\x18\x01 \x01(\v2\x18.service.ranger.pb.WhereH\x00R\x05where\x88\x01\x01\x12\x1f\n" +
 	"\vsearch_term\x18\x02 \x01(\tR\n" +
 	"searchTerm\x12/\n" +
 	"\x05order\x18\x03 \x01(\v2\x14.api.ranger.pb.OrderH\x01R\x05order\x88\x01\x01\x120\n" +
 	"\x05after\x18\x04 \x01(\v2\x15.api.ranger.pb.CursorH\x02R\x05after\x88\x01\x01\x12\x19\n" +
-	"\x05limit\x18\x05 \x01(\rH\x03R\x05limit\x88\x01\x01B\b\n" +
+	"\x05limit\x18\x05 \x01(\rH\x03R\x05limit\x88\x01\x01\x12$\n" +
+	"\vorigin_core\x18\x06 \x01(\tH\x04R\n" +
+	"originCore\x88\x01\x01B\b\n" +
 	"\x06_whereB\b\n" +
 	"\x06_orderB\b\n" +
 	"\x06_afterB\b\n" +
-	"\x06_limit\"V\n" +
+	"\x06_limitB\x0e\n" +
+	"\f_origin_core\"V\n" +
 	"\x10RetrieveResponse\x120\n" +
 	"\x06ranges\x18\x01 \x03(\v2\x18.service.ranger.pb.RangeR\x06ranges\x12\x10\n" +
 	"\x03seq\x18\x02 \x01(\x04R\x03seq*\x81\x01\n" +

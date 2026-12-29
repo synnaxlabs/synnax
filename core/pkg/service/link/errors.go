@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/link/conn"
 	"github.com/synnaxlabs/x/errors"
+	xnet "github.com/synnaxlabs/x/net"
 )
 
 // ErrDown is returned for a call that never left this Core: its link was down, or this
@@ -27,7 +28,7 @@ import (
 var ErrDown = errors.New("the link is down, so the call was not sent")
 
 var (
-	// errConnecting is the cause of a link that this Core has not opened yet.
+	// errConnecting is the cause of a link that this Core has not tried to open yet.
 	errConnecting = errors.New("this Core has not connected yet")
 	// errWaiting is the cause of a link that the other Core opens and has not opened.
 	errWaiting = errors.New("the other Core has not connected yet")
@@ -59,10 +60,40 @@ func newReleaseError(name, theirs, ours string) error {
 		ours + ": the two Cores run releases that do not work together")}
 }
 
-// describe returns why a link to the Core with the given name is not connected, and
-// what to do now. The text of one cause is the same at each try.
-func describe(cause error, name string) string {
+// openedError is why a link that was open ended. The other Core was on then, so only a
+// goodbye makes the link shut down.
+type openedError struct{ error }
+
+// Unwrap returns the cause of the end.
+func (e openedError) Unwrap() error { return e.error }
+
+// isEnd reports whether cause says only that a connection ended or did not open.
+func isEnd(cause error) bool {
+	failed, isNet := errors.AsType[*net.OpError](cause)
+	return isNet && failed.Op != "remote error" || errors.IsAny(
+		cause, io.EOF, io.ErrUnexpectedEOF, net.ErrClosed, conn.ErrStale,
+	)
+}
+
+// wasOpen reports whether cause is the end of a link that was open.
+func wasOpen(cause error) bool {
+	_, ok := errors.AsType[openedError](cause)
+	return ok
+}
+
+// isUnanswered reports whether cause says only that nobody answered, which is what a
+// Core that is off looks like.
+func isUnanswered(cause error) bool {
+	return !wasOpen(cause) && (isEnd(cause) || errors.IsAny(
+		cause, errConnecting, errWaiting, context.DeadlineExceeded,
+	))
+}
+
+// describe returns why l is not connected, and what to do now. The text of one cause is
+// the same at each try.
+func describe(cause error, l Link) string {
 	var (
+		name                  = l.Name
 		failed, isNet         = errors.AsType[*net.OpError](cause)
 		invalid, isInvalid    = errors.AsType[x509.CertificateInvalidError](cause)
 		_, isUntrusted        = errors.AsType[x509.UnknownAuthorityError](cause)
@@ -70,8 +101,12 @@ func describe(cause error, name string) string {
 		_, isPlaintext        = errors.AsType[tls.RecordHeaderError](cause)
 	)
 	switch {
+	case errors.Is(cause, conn.ErrShutDown):
+		return name + " said that it shut down. This link opens again on its own " +
+			"when " + name + " is on."
 	case errors.Is(cause, auth.ErrInvalidCredentials):
-		return name + " refused the API key of this link. Give the link a new secret."
+		return name + " refused the API key of this link. Give the link a new " +
+			"API key."
 	case isUntrusted:
 		return "This Core does not trust the certificate of " + name +
 			". Add the CA certificate of " + name + " to this link."
@@ -86,9 +121,13 @@ func describe(cause error, name string) string {
 		return "The port of " + name + " does not use TLS. Check the port, or set " +
 			"this link to plain TCP."
 	case errors.Is(cause, context.DeadlineExceeded), isNet && failed.Op == "dial":
-		return name + " does not answer. Check its address, and that it is on."
-	case isNet && failed.Op != "remote error",
-		errors.IsAny(cause, io.EOF, net.ErrClosed, conn.ErrStale):
+		if route, ok := l.Route.Variant.(DialRoute); ok && !wasOpen(cause) {
+			return "This Core cannot reach " + name + " at " +
+				xnet.HostPort(route.Address, defaultPort) + ". Check the address, " +
+				"and that " + name + " is on."
+		}
+		return name + " did not answer in time. This link opens again on its own."
+	case isEnd(cause):
 		return "The connection to " + name + " ended. It opens again on its own."
 	default:
 		return cause.Error()

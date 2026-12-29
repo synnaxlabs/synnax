@@ -304,6 +304,17 @@ const payloadZSchema = z.object({
    * attaches it.
    */
   configuration: configurationZ.optional(),
+  /**
+   * origin is the cluster key of the Core that the range was copied from. Absent for a
+   * range that was made on this Core. Only a create sets it.
+   */
+  origin: z
+    .uuid()
+    .refine(
+      (v) => v !== "00000000-0000-0000-0000-000000000000",
+      "Origin must not be the nil UUID",
+    )
+    .optional(),
 });
 type PayloadZSchema = typeof payloadZSchema;
 export interface PayloadZ extends PayloadZSchema {}
@@ -320,6 +331,11 @@ const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   order: orderZ.optional(),
   /** after starts the ranges strictly past this position in their order. */
   after: cursorZ.optional(),
+  /**
+   * originCore keeps only the ranges that were copied from one Core, by its cluster
+   * key.
+   */
+  originCore: z.uuid().optional(),
 });
 type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
 export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
