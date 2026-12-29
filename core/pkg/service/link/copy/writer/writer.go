@@ -18,19 +18,15 @@ import (
 	"slices"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/freighter"
-	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
-	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/http"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // maxOpen is the most requests of a Writer that wait for an answer, and the room for
@@ -168,7 +164,7 @@ func Open(
 ) (*Writer, error) {
 	w := &Writer{
 		cfg:     cfg,
-		errors:  newErrorCodec(),
+		errors:  link.NewErrorCodec(),
 		from:    maps.Clone(from),
 		next:    make(map[uint32]telem.Alignment),
 		types:   make(map[channel.Key]telem.DataType, len(cfg.Copies)),
@@ -181,21 +177,6 @@ func Open(
 		return nil, err
 	}
 	return w, nil
-}
-
-// newErrorCodec returns the codec of the errors of the write route.
-func newErrorCodec() *errors.Codec {
-	return errors.NewCodec(
-		freighter.ErrorProvider(),
-		query.ErrorProvider(),
-		// An overlap and a held time are also validation errors, and must decode as
-		// what they are.
-		cesium.ErrorProvider(),
-		control.ErrorProvider(),
-		storage.ErrorProvider(),
-		validate.ErrorProvider(),
-		auth.ErrorProvider(),
-	)
 }
 
 // splitByEvery splits each of groups into those whose copies keep the same samples.

@@ -2266,12 +2266,15 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 					},
 				)
 				uncopied, err := l.LinkCopyFactory.Unsent(ctx)
+				if err != nil {
+					return nil, err
+				}
 				for _, u := range uncopied {
 					needs = append(needs, retentionruntime.Need{
 						By: u.Task, Channel: u.Channel, TimeRange: u.TimeRange,
 					})
 				}
-				return needs, err
+				return needs, nil
 			},
 		},
 	); !ok(

@@ -14,11 +14,14 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
@@ -32,11 +35,17 @@ const (
 	connectPath = "/api/v1/link/connect"
 )
 
-// newErrorCodec returns the codec of the errors with which another Core refuses a link.
-func newErrorCodec() *errors.Codec {
+// NewErrorCodec returns the codec of the errors with which another Core answers the
+// calls over a link. It knows each error that a user of a link looks for by its type.
+func NewErrorCodec() *errors.Codec {
 	return errors.NewCodec(
 		freighter.ErrorProvider(),
 		query.ErrorProvider(),
+		// An overlap and a held time are also validation errors, and must decode as
+		// what they are.
+		cesium.ErrorProvider(),
+		control.ErrorProvider(),
+		storage.ErrorProvider(),
 		validate.ErrorProvider(),
 		auth.ErrorProvider(),
 		license.ErrorProvider(),

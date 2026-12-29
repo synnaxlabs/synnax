@@ -241,7 +241,10 @@ func (t *there) layout(ctx context.Context) (*layout, error) {
 			},
 		}},
 	)
-	return newLayout(held.Projects, folders.Groups), err
+	if err != nil {
+		return nil, err
+	}
+	return newLayout(held.Projects, folders.Groups), nil
 }
 
 // siblings returns the channels in the folders with keys in and those in no folder.

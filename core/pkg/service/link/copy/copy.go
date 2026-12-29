@@ -37,8 +37,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// TaskType is the type of a task that copies channels to a linked Core.
-const TaskType = "link_copy"
+// taskType is the type of a task that copies channels to a linked Core.
+const taskType = "link_copy"
 
 // FactoryConfig is the configuration of a Factory.
 type FactoryConfig struct {
@@ -229,7 +229,7 @@ func (f *Factory) ConfigureTask(
 	t task.Task,
 	cmdKey string,
 ) (driver.Task, error) {
-	if t.Type != TaskType {
+	if t.Type != taskType {
 		return nil, driver.ErrTaskNotHandled
 	}
 	var cfg Config

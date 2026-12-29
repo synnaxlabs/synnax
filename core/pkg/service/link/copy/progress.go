@@ -370,10 +370,10 @@ func (p *progress) taskLocked(
 		Where(task.MatchKeys(p.status.Details.Task)).
 		Entry(&t).
 		Exec(ctx, snap); err != nil {
-		return t, cfg, false, errors.Skip(err, query.ErrNotFound)
+		return task.Task{}, Config{}, false, errors.Skip(err, query.ErrNotFound)
 	}
 	if err = t.Config.Unmarshal(&cfg); err != nil {
-		return t, cfg, false, errors.Wrapf(
+		return task.Task{}, Config{}, false, errors.Wrapf(
 			err, "failed to read the config of %s", t.Name,
 		)
 	}

@@ -16,7 +16,6 @@ import (
 	"maps"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/synnaxlabs/alamos"
@@ -200,8 +199,9 @@ type Engine struct {
 	// parts keeps a delete out of the time in which a part of a late span goes out,
 	// which could bring back what the delete removes.
 	parts sync.Mutex
-	// deleting is set while a delete waits for parts, which ends the part early.
-	deleting atomic.Bool
+	// deleting closes when a delete waits for parts, which ends the part early. parts
+	// guards it.
+	deleting chan struct{}
 }
 
 // New returns an Engine that copies nothing until Run.
@@ -211,8 +211,9 @@ func New(cfgs ...Config) (*Engine, error) {
 		return nil, err
 	}
 	return &Engine{
-		cfg:   cfg,
-		state: State{Positions: maps.Clone(cfg.Positions)},
+		cfg:      cfg,
+		state:    State{Positions: maps.Clone(cfg.Positions)},
+		deleting: make(chan struct{}),
 	}, nil
 }
 

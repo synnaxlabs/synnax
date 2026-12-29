@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"context"
+	"io"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -23,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/writer"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	xhttp "github.com/synnaxlabs/x/http"
@@ -432,6 +434,63 @@ var _ = Describe("Writer", func() {
 		Expect(again.Write(ctx, frame(clock, 4, 1, here, 11, 12))).To(Succeed())
 		Expect(again.Close()).To(MatchError(cesium.ErrWriteConflict))
 		Expect(again.Unanswered()).To(ContainElement(span(1, 11, 12)))
+	})
+
+	Describe("Over a real link", func() {
+		// linkTo makes cfg write late samples to new channels of to, over a link.
+		linkTo := func(ctx context.Context, to testutil.Core) {
+			GinkgoHelper()
+			from := testutil.Serve(ctx, "Core A")
+			session := MustSucceed(from.Link.Session(
+				ctx, from.LinkTo(ctx, to, "Core B"),
+			))
+			DeferCleanup(session.Close)
+			cfg.Stream = session.Stream[writer.Request, writer.Response]
+			copies = to.CreateChannels(ctx, len(here))
+			cfg.Copies = map[channel.Key]writer.Copy{
+				1: copyTo(copies[0], 1), 2: copyTo(copies[1], 1),
+			}
+			cfg.Mode = framer.WriterModePersistOnly
+		}
+		// store stores a late sample at 10 s, and returns what ended its writer.
+		store := func(ctx context.Context) error {
+			GinkgoHelper()
+			at := 10 * telem.SecondTS
+			w, err := writer.Open(
+				ctx, cfg, map[channel.Key]telem.TimeStamp{1: at, 2: at},
+			)
+			if err != nil {
+				return err
+			}
+			err = errors.Skip(w.Write(ctx, frame(clock, 4, 0, here, 10)), io.EOF)
+			return errors.Combine(err, w.Close())
+		}
+
+		It("Should tell that samples are stored there already", func(ctx SpecContext) {
+			linkTo(ctx, testutil.Serve(ctx, "Core B"))
+			Expect(store(ctx)).To(Succeed())
+			Expect(store(ctx)).To(MatchError(cesium.ErrWriteConflict))
+		})
+
+		It("Should tell that another writer there holds the time", func(
+			ctx SpecContext,
+		) {
+			linkTo(ctx, testutil.Serve(ctx, "Core B"))
+			cfg.Mode = framer.WriterModePersistStream
+			live := open(ctx, 5)
+			Expect(live.Write(ctx, frame(clock2, 1, 0, here, 5))).To(Succeed())
+			commit(live)
+			cfg.Mode = framer.WriterModePersistOnly
+			Expect(store(ctx)).To(MatchError(control.ErrHeld))
+			Expect(live.Close()).To(Succeed())
+		})
+
+		It("Should tell that the disk there is full", func(ctx SpecContext) {
+			to, setFull := testutil.ServeOnDisk(ctx, "Core B")
+			linkTo(ctx, to)
+			setFull(true)
+			Expect(store(ctx)).To(MatchError(storage.ErrDiskFull))
+		})
 	})
 
 	It("Should give the time up to a skip, and leave out what comes before it", func(

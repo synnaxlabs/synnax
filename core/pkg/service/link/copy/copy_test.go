@@ -181,7 +181,7 @@ func (s *sender) newTask(
 		Key:    uuid.New(),
 		Rack:   new(s.Rack.EmbeddedKey),
 		Name:   name,
-		Type:   linkcopy.TaskType,
+		Type:   "link_copy",
 		Config: encode(cfg),
 	}
 	s.setTask(ctx, t)

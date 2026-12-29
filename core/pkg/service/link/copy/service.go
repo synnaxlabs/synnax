@@ -77,7 +77,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	if s.Config, err = config.OpenService(ctx, config.ServiceConfig[Config, *Config]{
 		DB:              cfg.DB,
 		Instrumentation: cfg.Instrumentation,
-		Type:            TaskType,
+		Type:            taskType,
 		Ladder:          versions.ConfigLadder,
 		References:      configReferences(),
 		SetEntryKey:     (*Config).SetKey,

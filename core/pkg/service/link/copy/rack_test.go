@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	linkcopy "github.com/synnaxlabs/synnax/pkg/service/link/copy"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -95,7 +94,7 @@ var _ = Describe("The rack", func() {
 		Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return here.Channel.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
-		key := create(ctx, linkcopy.TaskType, nil, msgpack.EncodedJSON{
+		key := create(ctx, "link_copy", nil, msgpack.EncodedJSON{
 			"link": line,
 			"sources": []any{map[string]any{
 				"item": map[string]any{"type": "channel", "channel": ch.Key()},
