@@ -33,12 +33,32 @@ var _ = Describe("NewErrorCodec", func() {
 		},
 		Entry("an ended stream", freighter.ErrStreamClosed),
 		Entry("a missing record", query.ErrNotFound),
-		Entry("samples that are stored already", cesium.ErrWriteConflict),
 		Entry("a time that another writer holds", control.ErrHeld),
 		Entry("a full disk", storage.ErrDiskFull),
 		Entry("a request that is not valid", validate.ErrValidation),
 		Entry("an ended login", auth.ErrInvalidToken),
 		Entry("a missing right", auth.ErrAccessDenied),
 		Entry("a full license", license.ErrTooMany),
+	)
+
+	// The validation provider would decode these as plain validation errors, so they
+	// show that it comes after the others.
+	DescribeTable("Should keep what a refused write is beside a validation error",
+		func(err, kind error) {
+			codec := link.NewErrorCodec()
+			Expect(codec.Decode(codec.Encode(err, false))).To(SatisfyAll(
+				MatchError(kind), MatchError(validate.ErrValidation),
+			))
+		},
+		Entry(
+			"samples that are stored already",
+			errors.Wrap(cesium.ErrWriteConflict, "p_01"),
+			cesium.ErrWriteConflict,
+		),
+		Entry(
+			"a time that another writer holds",
+			errors.Mark(errors.Wrap(validate.ErrValidation, "p_01"), control.ErrHeld),
+			control.ErrHeld,
+		),
 	)
 })
