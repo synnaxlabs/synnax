@@ -159,6 +159,25 @@ const codeHtmls = EXAMPLES.map((example) => highlight(example.code, "arc"));
         font-weight: 450;
     }
 
+    /* A narrow column crops the empty sides of the drawing instead of shrinking its
+       text, so the badges move in from the cropped side. */
+    @container (width <= 560px) {
+        .automate-diagram-svg {
+            display: block;
+            width: max(100%, 484px);
+            height: auto;
+            margin-inline: calc((100% - max(100%, 484px)) / 2);
+        }
+
+        .automate-diagram-svg .diagram-badges {
+            transform: translateX(-70px);
+        }
+
+        .automate-diagram-svg .diagram-badge-sm {
+            font-size: 9.5px;
+        }
+    }
+
     .automate-diagram-svg .flow-line {
         animation: flow-dash 0.8s linear infinite;
     }
@@ -295,7 +314,7 @@ const codeHtmls = EXAMPLES.map((example) => highlight(example.code, "arc"));
         flex: 1;
         text-align: center;
         color: var(--pluto-gray-l5);
-        font-size: clamp(1.4rem, 0.8rem + 0.8vw, 2rem);
+        font-size: max(10px, clamp(1.4rem, 0.8rem + 0.8vw, 2rem));
         font-weight: 500;
         font-family: "Geist Mono", monospace;
         letter-spacing: 0.08em;
@@ -312,9 +331,21 @@ const codeHtmls = EXAMPLES.map((example) => highlight(example.code, "arc"));
         z-index: 1;
     }
 
+    .automate-bento-graphic text {
+        font-size: 13px;
+    }
+
     @media (width <= 900px) {
         .automate-bento {
             grid-template-columns: repeat(2, 1fr);
+        }
+
+        .automate-bento-graphic {
+            width: 100%;
+        }
+
+        .automate-bento-graphic text {
+            font-size: 14px;
         }
     }
 
