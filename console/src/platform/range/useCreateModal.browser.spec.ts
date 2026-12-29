@@ -7,8 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { ranger, Synnax } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { ranger, type Synnax } from "@synnaxlabs/client";
+import {
+  createTestClient,
+  holdRequests,
+  rejectRequests,
+} from "@synnaxlabs/client/testutil";
 import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -207,19 +211,118 @@ describe("Range.useCreateModal", () => {
 });
 
 describe("Range.useCreateChildModal", () => {
-  /** Creates a child of a range with the time, and returns the time of the child. */
-  const childTimeOf = async (timeRange: TimeRange): Promise<TimeRange> => {
-    const parent = await createTestRange(client, { timeRange });
+  /** Opens the dialog for a child of the parent and enters a name, which it returns. */
+  const openChild = async (parent: ranger.Range, as: Synnax = client) => {
     const name = createTestRangeName(client, "child");
-    await renderModalOpener(Range.useCreateChildModal, [parent], { client });
+    await renderModalOpener(Range.useCreateChildModal, [parent], { client: as });
     fireEvent.change(await screen.findByLabelText("Range name"), {
       target: { value: name },
     });
+    return name;
+  };
+
+  /** Creates the child in the open dialog, and returns its time. */
+  const create = async (name: string, parent: ranger.Range): Promise<TimeRange> => {
     await clickWhenEnabled("Create");
     const child = await waitFor(async () => await client.ranges.retrieve(name));
     expect(child.parent).toEqual(parent.key);
     return child.timeRange;
   };
+
+  /** Creates a child of a range with the time, and returns the time of the child. */
+  const childTimeOf = async (timeRange: TimeRange): Promise<TimeRange> => {
+    const parent = await createTestRange(client, { timeRange });
+    return await create(await openChild(parent), parent);
+  };
+
+  // 1 to 3 PM local time, on a day that is over.
+  const ONE = new TimeStamp(new Date(2026, 2, 2, 13));
+  const TWO = ONE.add(TimeSpan.HOUR);
+  const THREE = TWO.add(TimeSpan.HOUR);
+  const AFTERNOON = new TimeRange(ONE, THREE);
+
+  /** Creates a range from 1 to 3 PM with a child for each time. */
+  const createParent = async (...children: TimeRange[]): Promise<ranger.Range> => {
+    const parent = await createTestRange(client, { timeRange: AFTERNOON });
+    for (const timeRange of children)
+      await createTestRange(client, { timeRange, parent: parent.key });
+    return parent;
+  };
+
+  const isChildrenRead = (target: string, req: unknown): boolean =>
+    target === "/range/retrieve" &&
+    ranger.retrieveRequestZ.parse(req).where?.parents != null;
+
+  /** The read that the dialog makes of the children, as the lists of a range do. */
+  const childrenOf = (parent: ranger.Range): ranger.RetrieveMultipleParams => ({
+    where: { parents: [parent.key] },
+    order: { field: "time_range_start", descending: false },
+  });
+
+  const findTime = async (bound: "Start" | "End", hour: number): Promise<HTMLElement> =>
+    await screen.findByRole("button", {
+      name: new RegExp(`^${bound}, .*${hour}:00$`),
+    });
+
+  it("should start the child after the last child of a completed range", async () => {
+    const parent = await createParent(new TimeRange(ONE, TWO));
+    const name = await openChild(parent);
+    await findTime("Start", 14);
+    expect(await create(name, parent)).toEqual(new TimeRange(TWO, THREE));
+  });
+
+  it("should give the child the longest gap when a child reaches the end", async () => {
+    const parent = await createParent(new TimeRange(TWO, THREE));
+    const name = await openChild(parent);
+    await findTime("End", 14);
+    expect(await create(name, parent)).toEqual(new TimeRange(ONE, TWO));
+  });
+
+  it("should open with the free time when the cache holds the children", async () => {
+    const parent = await createParent(new TimeRange(ONE, TWO));
+    const reader = createTestClient();
+    await reader.ranges.watch(childrenOf(parent)).retrieve();
+    const { sent } = holdRequests(reader, isChildrenRead);
+    await openChild(parent, reader);
+    await findTime("Start", 14);
+    expect(sent()).toBe(0);
+  });
+
+  it("should show the time of the parent until the children load", async () => {
+    const parent = await createParent(new TimeRange(ONE, TWO));
+    const reader = createTestClient();
+    const { release, sent } = holdRequests(reader, isChildrenRead);
+    const name = await openChild(parent, reader);
+    await expect.poll(sent).toBe(1);
+    await findTime("Start", 13);
+    release();
+    await findTime("Start", 14);
+    expect(await create(name, parent)).toEqual(new TimeRange(TWO, THREE));
+  });
+
+  it("should keep a time that the user edits before the children load", async () => {
+    const parent = await createParent(new TimeRange(ONE, TWO));
+    const reader = createTestClient();
+    const { release, sent } = holdRequests(reader, isChildrenRead);
+    const name = await openChild(parent, reader);
+    await expect.poll(sent).toBe(1);
+    fireEvent.click(await screen.findByRole("button", { name: "Completed" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Reopen" }));
+    release();
+    const children = reader.ranges.watch(childrenOf(parent));
+    await waitFor(() => expect(children.getCached()?.records).toHaveLength(1));
+    expect(await create(name, parent)).toEqual(new TimeRange(ONE, TimeStamp.MAX));
+  });
+
+  it("should keep the time of the parent when the children do not load", async () => {
+    const parent = await createParent(new TimeRange(ONE, TWO));
+    const reader = createTestClient();
+    const spy = rejectRequests(reader, isChildrenRead, new Error("Core unreachable"));
+    const name = await openChild(parent, reader);
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    expect(await create(name, parent)).toEqual(AFTERNOON);
+    expect(screen.queryByText("Core unreachable")).toBeNull();
+  });
 
   it("should give the child of a completed range the time of its parent", async () => {
     const end = TimeStamp.now().sub(TimeSpan.minutes(15));

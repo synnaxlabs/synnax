@@ -392,6 +392,27 @@ describe("range/overview", () => {
       expect(child.timeRange).toEqual(parent.timeRange);
     });
 
+    it("should create the next child after the last child of an ended range", async () => {
+      const { key, timeRange } = await createTestRange(client);
+      const middle = timeRange.start.add(TimeSpan.seconds(5));
+      await createTestRange(client, {
+        parent: key,
+        timeRange: new TimeRange(timeRange.start, middle),
+      });
+      await renderOverview(key);
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Create child range" }),
+      );
+      const name = createTestRangeName(client, "child");
+      fireEvent.change(await screen.findByLabelText("Range name"), {
+        target: { value: name },
+      });
+      fireEvent.click(await screen.findByRole("button", { name: "Create" }));
+      const child = await waitFor(async () => await client.ranges.retrieve(name));
+      expect(child.parent).toBe(key);
+      expect(child.timeRange).toEqual(new TimeRange(middle, timeRange.end));
+    });
+
     it("should list the children of an open child newest first in the tree", async () => {
       const end = TimeStamp.now();
       const parent = await createTestRange(client, {
