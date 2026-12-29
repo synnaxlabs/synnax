@@ -114,7 +114,7 @@ export class Client extends statused.GroupedClient<
    */
   async browse(
     server: Key | { key: Key; rack: rack.Key },
-    { nodeId = "", field = "", timeout = TimeSpan.seconds(10) }: BrowseParams = {},
+    { nodeID = "", field = "", timeout = TimeSpan.seconds(10) }: BrowseParams = {},
   ): Promise<BrowseResult> {
     const { key, rack } =
       typeof server === "string" ? await this.retrieve(server) : server;
@@ -126,7 +126,7 @@ export class Client extends statused.GroupedClient<
     });
     const reply = await scan.executeCommandSync({
       type: BROWSE_COMMAND_TYPE,
-      args: { device: key, node_id: nodeId, field },
+      args: { device: key, node_id: nodeID, field },
       timeout,
     });
     if (reply.variant === "error") throw status.toError(reply);
