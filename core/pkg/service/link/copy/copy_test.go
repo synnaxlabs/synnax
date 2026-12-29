@@ -680,6 +680,30 @@ var _ = Describe("Copy", func() {
 		Entry("once it copies to another one", true),
 	)
 
+	It("Should keep the progress when another link is taken back before a start", func(
+		ctx SpecContext,
+	) {
+		keys := here.channels(ctx, nil, "p_01")
+		here.store(ctx, keys, 1, 5)
+		t := here.newTask(ctx, "Copy", everything())
+		stop := here.start(ctx, t)
+		here.arrive(ctx, other, keys, 1, 5)
+		stop()
+		wrong := everything()
+		wrong.Link = here.LinkTo(ctx, testutil.Serve(ctx, "Core C"), "Core C")
+		t.Config = encode(wrong)
+		here.setTask(ctx, t)
+		here.store(ctx, keys, 3)
+		here.reopen(ctx)
+		Eventually(here.progressTo).WithArguments(ctx, other).
+			WithTimeout(10 * time.Second).
+			Should(HaveField("Details.Fills", HaveLen(1)))
+		t.Config = encode(everything())
+		here.setTask(ctx, t)
+		DeferCleanup(here.start(ctx, t))
+		here.arrive(ctx, other, keys, 1, 3, 5)
+	})
+
 	DescribeTable("Should end the progress with its task",
 		func(ctx SpecContext, restarts bool) {
 			keys := here.channels(ctx, nil, "p_01")
@@ -688,6 +712,8 @@ var _ = Describe("Copy", func() {
 			stop := here.start(ctx, first)
 			here.arrive(ctx, other, keys, 1, 5)
 			stop()
+			// The first task still owes this sample, between two that it copied.
+			here.store(ctx, keys, 3)
 			Expect(here.progressTo(ctx, other)).
 				To(HaveField("Details.Task", first.Key))
 			if restarts {
@@ -700,7 +726,6 @@ var _ = Describe("Copy", func() {
 			Eventually(here.progressTo).WithArguments(ctx, other).
 				WithTimeout(10 * time.Second).
 				Error().Should(MatchError(query.ErrNotFound))
-			here.store(ctx, keys, 3)
 			DeferCleanup(here.start(ctx, here.newTask(ctx, "Second", everything())))
 			here.arrive(ctx, other, keys, 1, 3, 5)
 		},
