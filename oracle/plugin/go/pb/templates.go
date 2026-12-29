@@ -379,7 +379,7 @@ func {{.SliceName}}FromPB(pbs []*{{.PBType}}) ([]{{.GoType}}, error) {
 	}
 {{- else}}
 	if pb.{{.PBName}} != nil {
-{{- if or .IsOptionalStruct .IsOptionalEnum}}
+{{- if or .IsOptionalStruct .IsOptionalEnum .IsOptionalFixedBytes}}
 {{- if .HasBackwardError}}
 		val, err := {{.BackwardExpr}}
 		if err != nil {

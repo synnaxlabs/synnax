@@ -833,8 +833,15 @@ func (p *Plugin) setOptionalListConversion(
 	typeRef resolution.TypeRef,
 	data *templateData,
 ) {
-	if !field.Optional || !arrays.IsArray(typeRef, data.table) ||
-		arrays.IsNested(typeRef, data.table) {
+	if !field.Optional {
+		return
+	}
+	// Proto holds a fixed-size byte array as optional bytes, not in a wrapper.
+	if arrays.IsFixedSizeUint8(typeRef, data.table) {
+		fd.IsOptionalFixedBytes = true
+		return
+	}
+	if !arrays.IsArray(typeRef, data.table) || arrays.IsNested(typeRef, data.table) {
 		return
 	}
 	f, b, e, be := p.generateArrayConversion(
@@ -3071,6 +3078,9 @@ type fieldTranslatorData struct {
 	// Triggers the same val/&val backward dance as IsOptionalStruct so the
 	// pointer-typed Go field is populated from the value-returning EnumFromPB call.
 	IsOptionalEnum bool
+	// IsOptionalFixedBytes is true for an optional fixed-size byte array, which Go
+	// holds behind a pointer and proto holds as optional bytes.
+	IsOptionalFixedBytes bool
 	// NeedsPtrConversion is true when a optional primitive needs type conversion (e.g.,
 	// *uint8 <-> *uint32). The template must dereference, convert, and re-address.
 	NeedsPtrConversion bool
