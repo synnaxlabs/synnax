@@ -617,7 +617,11 @@ var _ = Describe("Cutover", func() {
 					LjmScanBacklogWarnOnCount:    new(uint32(200)),
 				},
 			),
-			Entry("no inputs", labjackv2.ReadConfig{}, labjack.ReadConfig{}),
+			Entry(
+				"no inputs",
+				labjackv2.ReadConfig{Channels: []labjackv2.ReadChannel{}},
+				labjack.ReadConfig{Channels: []labjack.ReadChannel{}},
+			),
 		)
 	})
 
@@ -1005,6 +1009,42 @@ var _ = Describe("Cutover", func() {
 				}},
 			})
 			storeRead(ctx, uuid.New(), keys[0], "AIN1")
+			ports := retrievePorts(ctx, openObserved(ctx), "470010001")
+			Expect(ports.AnalogInput).To(Equal(
+				map[device.T7AnalogInputPort]channel.Key{"AIN1": keys[0]},
+			))
+			Expect(dropped("AIN0")).To(Equal(1))
+		})
+
+		It("Should keep the port of a read config that a 0.60 Core stored", func(
+			ctx SpecContext,
+		) {
+			keys := createChannels(ctx, 1)
+			createLegacy(ctx, legacy.Device{
+				Key: "470010001",
+				Properties: msgpack.EncodedJSON{"AI": map[string]any{
+					"channels": map[string]any{"AIN0": keys[0], "AIN1": keys[0]},
+				}},
+			})
+			cfg := labjackv2.ReadConfig{
+				Key:    uuid.New(),
+				Device: "470010001",
+				Channels: []labjackv2.ReadChannel{{
+					Variant: labjackv2.AnalogReadChannel{
+						BaseReadChannel: labjackv2.BaseReadChannel{
+							Key: "a", Channel: keys[0], Port: "AIN1",
+						},
+						Range:   10,
+						NegChan: 199,
+						Scale:   taskv2.Scale{Variant: taskv2.NoneScale{}},
+					},
+				}},
+			}
+			inTx(ctx, func(tx gorp.Tx) error {
+				return gorp.NewCreate[uuid.UUID, *labjackv2.ReadConfig]().
+					Entry(&cfg).
+					Exec(ctx, tx)
+			})
 			ports := retrievePorts(ctx, openObserved(ctx), "470010001")
 			Expect(ports.AnalogInput).To(Equal(
 				map[device.T7AnalogInputPort]channel.Key{"AIN1": keys[0]},
