@@ -60,6 +60,8 @@ Channel struct {
 
 - **Key 0**: The data from before units. It has no text until a person labels it (§3.4).
   A channel created with a unit has no such data, so its unit is the text of key 0.
+  `unit` never moves back to key 0 while it has no text, so a later label of the old
+  data never covers newer data.
 - **Key 65535**: The unit is not known, because a repair lost it (§3.1). A person can
   label it too, but `unit` never points at it. When a later repair loses a unit of the
   channel, the Core empties that label, since it was for other data.
@@ -78,8 +80,8 @@ Channel struct {
 - **Clients**: `APIChannel` gets `unit` as text, and `units` for the channel page. Only
   `set_unit` and `label_unit` (§3.4) write the two fields, never a patch action.
 - **Numbers only**: The Core refuses a unit on a channel that holds no numbers. A change
-  to such a data type also sets the empty unit, as `set_unit` does (§3.4), so `unit`
-  moves to an entry with no text. The old data keeps its unit. After a change back to
+  to such a data type also takes the unit off, as `set_unit` does (§3.4), so `unit`
+  moves to a new entry with no text. The old data keeps its unit. After a change back to
   numbers, the channel has no unit until a deploy or a person sets one.
 
 A dated list of units on the channel, with no change to Cesium, was the other option. It
@@ -200,7 +202,9 @@ client.channels.create(name="pt_1", data_type="float32", unit="psi")
 ### 3.4 Two changes: a new unit, and a wrong label
 
 - **A new unit** (`set_unit`): New data comes in another unit. It moves `unit` to the
-  highest entry below 65535 with that text, or adds one. Old stretches keep their entry.
+  highest entry below 65535 with that text, or adds one. Empty text, which takes the
+  unit off, always adds one, so a person can label each stretch with no unit alone. Old
+  stretches keep their entry.
 - **A wrong label** (`label_unit`): The text was wrong, and the numbers were right. It
   names an entry by its key and changes its text, so every stretch that points at it is
   right at once. No segment changes, and no bare number of an automation or a
