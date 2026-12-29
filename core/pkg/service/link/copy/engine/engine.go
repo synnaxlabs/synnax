@@ -105,9 +105,11 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to 2 s.
 	MaxLag telem.TimeSpan
-	// CommitInterval is the time between two commits on the other Core.
+	// CommitInterval is the time between two commits on the other Core. That Core syncs
+	// a file for each channel in a commit, and the live samples wait meanwhile. After a
+	// cut, the samples since the last commit go again.
 	//
-	// [OPTIONAL] - Defaults to 1 s.
+	// [OPTIONAL] - Defaults to 5 s.
 	CommitInterval telem.TimeSpan
 	// ScanInterval is the time between two searches for samples that this Core stored
 	// but did not stream. It must be above MaxLag.
@@ -121,7 +123,7 @@ var (
 	// DefaultConfig is the default configuration of an Engine.
 	DefaultConfig = Config{
 		MaxLag:         2 * telem.Second,
-		CommitInterval: telem.Second,
+		CommitInterval: 5 * telem.Second,
 		ScanInterval:   5 * telem.Second,
 		Retry: breaker.Config{
 			BaseInterval: 500 * time.Millisecond,
@@ -190,9 +192,9 @@ type Engine struct {
 	mu     sync.Mutex
 	// state is what State returns. mu guards it, holds, and waiting.
 	state State
-	// holds is, for each channel, the time from which on the live writer keeps the late
+	// holds is, for each channel, the time for which the live writer keeps the late
 	// spans off the copy. That writer holds none of a channel that is not in holds.
-	holds map[channel.Key]telem.TimeStamp
+	holds map[channel.Key]writer.Hold
 	// waiting is, for each channel, the end of the late spans that holds kept back.
 	waiting map[channel.Key]telem.TimeStamp
 	// parts keeps a delete out of the time in which a part of a late span goes out,
@@ -230,21 +232,22 @@ func (e *Engine) update(fn func(s *State)) {
 	fn(&e.state)
 }
 
-// hold notes that the live writer keeps the late spans of keys off the time after from.
-func (e *Engine) hold(keys channel.Keys, from telem.TimeStamp) {
+// hold notes that the live writer keeps the late spans of keys off the time of h.
+func (e *Engine) hold(keys channel.Keys, h writer.Hold) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, key := range keys {
-		e.holds[key] = from
+		e.holds[key] = h
 	}
 }
 
-// held returns whether late spans still wait for a time that the live writer holds.
+// held returns whether late spans wait for a time that no answer to the live writer
+// frees.
 func (e *Engine) held() bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for key, end := range e.waiting {
-		if from, ok := e.holds[key]; ok && from < end {
+		if h, ok := e.holds[key]; ok && h.Next < end {
 			return true
 		}
 	}
@@ -289,7 +292,7 @@ func (e *Engine) attempt(ctx context.Context) (err error) {
 		return ctx.Err()
 	}
 	e.cfg.Fills.Restart()
-	e.holds = make(map[channel.Key]telem.TimeStamp, len(e.keys))
+	e.holds = make(map[channel.Key]writer.Hold, len(e.keys))
 	e.waiting = nil
 	sCtx, cancel := signal.WithCancel(
 		ctx, signal.WithInstrumentation(e.cfg.Instrumentation),

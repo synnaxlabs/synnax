@@ -230,9 +230,9 @@ func (s *lateSender) free() [][]telem.TimeRange {
 	s.waiting = make(map[channel.Key]telem.TimeStamp)
 	free := make([][]telem.TimeRange, len(s.spans))
 	for i, sp := range s.spans {
-		held, ok := s.holds[sp.Channel]
-		if !ok {
-			held = telem.TimeStampMax
+		held := telem.TimeStampMax
+		if h, ok := s.holds[sp.Channel]; ok {
+			held = h.From
 		}
 		free[i] = within(sp.ranges, telem.TimeRange{End: held})
 		if n := len(sp.ranges); n > 0 && sp.ranges[n-1].End > held {
@@ -266,7 +266,7 @@ func (s *lateSender) write(
 	// The time before a sample that does not follow the last one holds no samples.
 	cfg.OnSkip = func([]late.Fill) {}
 	cfg.OnStore = s.onStore
-	cfg.OnHold = func(channel.Keys, telem.TimeStamp) {}
+	cfg.OnHold = func(channel.Keys, writer.Hold) {}
 	cfg.OnRefuse = func(res writer.Response, _ []late.Fill) {
 		whole = false
 		// The spans stay as they are, so there is nothing to add.

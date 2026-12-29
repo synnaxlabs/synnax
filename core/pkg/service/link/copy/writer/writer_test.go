@@ -48,12 +48,12 @@ var _ = Describe("Writer", func() {
 		skipped, storedF []late.Fill
 		refused          []late.Fill
 		answers          []writer.Response
-		held             map[channel.Key]telem.TimeStamp
+		held             map[channel.Key]writer.Hold
 	)
 	BeforeEach(func(ctx SpecContext) {
 		copies = other.CreateChannels(ctx, len(here))
 		skipped, storedF, refused, answers = nil, nil, nil, nil
-		held = make(map[channel.Key]telem.TimeStamp)
+		held = make(map[channel.Key]writer.Hold)
 		cfg = writer.Config{
 			Stream: func(
 				ctx context.Context,
@@ -76,9 +76,9 @@ var _ = Describe("Writer", func() {
 				refused = append(refused, fills...)
 				answers = append(answers, res)
 			},
-			OnHold: func(keys channel.Keys, from telem.TimeStamp) {
+			OnHold: func(keys channel.Keys, h writer.Hold) {
 				for _, key := range keys {
-					held[key] = from
+					held[key] = h
 				}
 			},
 		}
@@ -131,6 +131,12 @@ var _ = Describe("Writer", func() {
 				return
 			}
 		}
+	}
+
+	holds := func(from, next telem.TimeStamp) {
+		GinkgoHelper()
+		h := writer.Hold{From: from, Next: next}
+		Expect(held).To(Equal(map[channel.Key]writer.Hold{1: h, 2: h}))
 	}
 
 	It("Should store the samples of a live writer, and say which it stored", func(
@@ -449,16 +455,12 @@ var _ = Describe("Writer", func() {
 	It("Should tell from which time on it keeps other writers off", func(
 		ctx SpecContext,
 	) {
-		holds := func(from telem.TimeStamp) {
-			GinkgoHelper()
-			Expect(held).To(Equal(map[channel.Key]telem.TimeStamp{1: from, 2: from}))
-		}
 		// store stores a sample at second with a writer of its own.
 		store := func(second telem.TimeStamp) error {
 			GinkgoHelper()
 			behindCfg := cfg
 			behindCfg.Mode = framer.WriterModePersistOnly
-			behindCfg.OnHold = func(channel.Keys, telem.TimeStamp) {}
+			behindCfg.OnHold = func(channel.Keys, writer.Hold) {}
 			at := second * telem.SecondTS
 			behind := MustSucceed(writer.Open(
 				ctx, behindCfg, map[channel.Key]telem.TimeStamp{1: at, 2: at},
@@ -469,18 +471,46 @@ var _ = Describe("Writer", func() {
 			return behind.Close()
 		}
 		w := open(ctx, 10)
-		holds(telem.TimeStampMax)
+		holds(telem.TimeStampMax, telem.TimeStampMax)
 		Expect(w.Write(ctx, frame(clock, 4, 0, here, 10, 11))).To(Succeed())
-		holds(10 * telem.SecondTS)
+		holds(10*telem.SecondTS, 10*telem.SecondTS)
 		commit(w)
 		Expect(store(13)).To(MatchError(control.ErrHeld))
 		Expect(w.Write(ctx, frame(clock, 5, 0, here, 16))).To(Succeed())
-		holds(10 * telem.SecondTS)
+		holds(10*telem.SecondTS, 16*telem.SecondTS)
 		commit(w)
-		holds(16 * telem.SecondTS)
+		holds(16*telem.SecondTS, 16*telem.SecondTS)
 		Expect(store(13)).To(Succeed())
 		Expect(w.Close()).To(Succeed())
 		Expect(other.Stored(ctx, copies[0])).To(Equal([]int64{10, 11, 13, 16}))
+	})
+
+	It("Should hold the same time after an end that the other Core refused", func(
+		ctx SpecContext,
+	) {
+		operator := MustSucceed(other.Framer.OpenWriter(
+			context.WithoutCancel(ctx),
+			framer.WriterConfig{
+				Keys:           copies,
+				ControlSubject: control.Subject{Name: "Operator"},
+				Authorities:    []control.Authority{0},
+			},
+		))
+		w := open(ctx, 10)
+		Expect(w.Write(ctx, frame(clock, 4, 0, here, 10, 11))).To(Succeed())
+		commit(w)
+		Expect(operator.SetAuthority(framer.WriterConfig{
+			Authorities: []control.Authority{control.AuthorityAbsolute},
+		})).To(Succeed())
+		Expect(w.Write(ctx, frame(clock, 5, 0, here, 16))).To(Succeed())
+		holds(10*telem.SecondTS, 16*telem.SecondTS)
+		commit(w)
+		holds(10*telem.SecondTS, 10*telem.SecondTS)
+		Expect(operator.Close()).To(Succeed())
+		Expect(w.Write(ctx, frame(clock, 5, 1, here, 17))).To(Succeed())
+		commit(w)
+		holds(17*telem.SecondTS, 17*telem.SecondTS)
+		Expect(w.Close()).To(Succeed())
 	})
 
 	It("Should return the error of a stream that does not open", func(ctx SpecContext) {

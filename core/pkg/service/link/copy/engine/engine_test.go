@@ -45,6 +45,8 @@ type remote struct {
 	delay time.Duration
 	// loseCommits is how many streams end in place of the answer to a commit.
 	loseCommits int
+	// lives counts the live writers that opened.
+	lives int
 	// asked counts the questions for the times that to holds.
 	asked int
 	// onAnswer is called once to has an answer, before the Engine gets it.
@@ -103,6 +105,10 @@ var errCut = errors.New("the line was cut")
 func (s *stream) Send(req writer.Request) error {
 	s.remote.mu.Lock()
 	delay := s.remote.delay
+	if req.Command == svcframer.WriterCommandOpen &&
+		req.Config.Mode == svcframer.WriterModePersistStream {
+		s.remote.lives++
+	}
 	s.remote.mu.Unlock()
 	if req.Command == svcframer.WriterCommandWrite && delay > 0 {
 		time.Sleep(delay)
@@ -479,6 +485,36 @@ var _ = Describe("Engine", func() {
 		write(w, 200)
 		arrive(ctx, append(values, 200)...)
 		Expect(attempts.Load()).To(BeEquivalentTo(1))
+	})
+
+	It("Should keep its live writer open while a slow line leaves samples out", func(
+		ctx SpecContext,
+	) {
+		cfg.CommitInterval = cfg.ScanInterval
+		line.set(func() { line.delay = 100 * time.Millisecond })
+		e, _ := start(ctx)
+		w := open(ctx, svcframer.WriterModePersistStream)
+		lives := func() int {
+			line.mu.Lock()
+			defer line.mu.Unlock()
+			return line.lives
+		}
+		var (
+			values []int64
+			opened int
+		)
+		for s := range int64(250) {
+			values = append(values, 10+s)
+			write(w, 10+s)
+			if opened == 0 && e.State().Dropped != 0 {
+				opened = lives()
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		Expect(opened).To(BeNumerically(">", 0))
+		Expect(lives()).To(Equal(opened))
+		line.set(func() { line.delay = 0 })
+		arrive(ctx, values...)
 	})
 
 	It("Should send live values over a line with a long delay", func(ctx SpecContext) {

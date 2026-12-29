@@ -94,12 +94,21 @@ type Config struct {
 	//
 	// [REQUIRED]
 	OnRefuse func(Response, []late.Fill)
-	// OnHold gets channels here and the time from which on the Writer keeps other
-	// writers off their copies: telem.TimeStampMax once it opens, and an earlier time
-	// after a write. An end of a domain frees no time until the next domain begins.
+	// OnHold gets channels here and the time for which the Writer keeps other writers
+	// off their copies, once it opens and after each change.
 	//
 	// [REQUIRED]
-	OnHold func(channel.Keys, telem.TimeStamp)
+	OnHold func(channel.Keys, Hold)
+}
+
+// Hold is the time for which a Writer keeps other writers off a copy. The end of a
+// domain frees no time until the next domain begins.
+type Hold struct {
+	// From is the time from which on the Writer keeps other writers off, or
+	// telem.TimeStampMax before its first write.
+	From telem.TimeStamp
+	// Next is what From becomes once the other Core answered each commit.
+	Next telem.TimeStamp
 }
 
 // Writer writes samples of this Core to their copies on another Core. A domain there
@@ -144,8 +153,8 @@ type group struct {
 	clock channel.Key
 	// ends is true when the domain of the copies ends before the next write.
 	ends bool
-	// holds is what OnHold got last.
-	holds telem.TimeStamp
+	// hold is what OnHold got last.
+	hold Hold
 	// begins is the start of a domain that no commit holds yet, or zero.
 	begins telem.TimeStamp
 }
@@ -241,9 +250,10 @@ func (w *Writer) reopen(ctx context.Context, groups []channel.Keys) error {
 	w.groups = make([]group, len(groups))
 	for i, keys := range groups {
 		w.groups[i] = group{
-			keys: keys, clock: opened.Clocks[i], holds: telem.TimeStampMax,
+			keys: keys, clock: opened.Clocks[i],
+			hold: Hold{From: telem.TimeStampMax, Next: telem.TimeStampMax},
 		}
-		w.cfg.OnHold(keys, telem.TimeStampMax)
+		w.cfg.OnHold(keys, w.groups[i].hold)
 	}
 	w.stream, w.answers, w.failed = stream, make(chan Response, maxOpen), nil
 	go w.listen(stream, w.answers)
@@ -399,11 +409,16 @@ func (w *Writer) writePiece(ctx context.Context, p *piece, breaks bool) error {
 		if stamps.Len() == 0 {
 			continue
 		}
+		start, hold := stamps.ValueAt[telem.TimeStamp](0), g.hold
+		if g.ends || hold.From == telem.TimeStampMax {
+			hold.Next = start
+		}
 		if g.ends {
 			ends = append(ends, g.clock)
-			g.ends, g.begins = false, stamps.ValueAt[telem.TimeStamp](0)
+			g.ends, g.begins = false, start
 		}
-		w.hold(g, min(g.holds, stamps.ValueAt[telem.TimeStamp](0)))
+		hold.From = min(hold.From, start)
+		w.hold(g, hold)
 		// The clock of the samples here means nothing on the other Core.
 		stamps.Clock = uint32(g.clock)
 		fr = fr.Append(g.clock, stamps)
@@ -491,11 +506,11 @@ func (w *Writer) Positions() map[channel.Key]telem.TimeStamp {
 	return maps.Clone(w.from)
 }
 
-// hold tells OnHold when g now holds its copies from another time on.
-func (w *Writer) hold(g *group, from telem.TimeStamp) {
-	if g.holds != from {
-		g.holds = from
-		w.cfg.OnHold(g.keys, from)
+// hold tells OnHold when g now holds another time of its copies.
+func (w *Writer) hold(g *group, h Hold) {
+	if g.hold != h {
+		g.hold = h
+		w.cfg.OnHold(g.keys, h)
 	}
 }
 
@@ -576,6 +591,17 @@ func (w *Writer) answerEnd(res Response) {
 	if !res.Authorized {
 		// The copies kept their domains, so the next write tries again.
 		w.end(func(g group) bool { return slices.Contains(clocks, g.clock) })
+		for i := range w.groups {
+			g := &w.groups[i]
+			if !slices.Contains(clocks, g.clock) {
+				continue
+			}
+			g.begins = 0
+			for _, c := range w.commits {
+				delete(c.begins, g.clock)
+			}
+			w.hold(g, Hold{From: g.hold.From, Next: g.hold.From})
+		}
 		w.cfg.OnRefuse(res, nil)
 	}
 }
@@ -586,7 +612,9 @@ func (w *Writer) answerCommit(res Response) {
 	if res.Authorized && !res.Unsaved {
 		for i := range w.groups {
 			g := &w.groups[i]
-			w.hold(g, max(g.holds, c.begins[g.clock]))
+			w.hold(g, Hold{
+				From: max(g.hold.From, c.begins[g.clock]), Next: g.hold.Next,
+			})
 		}
 		w.cfg.OnStore(fillsOf(c.spans))
 		return
