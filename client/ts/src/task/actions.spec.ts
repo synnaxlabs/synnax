@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { mqtt } from "@/mqtt";
@@ -75,6 +76,37 @@ describe("task.reduceAll", () => {
       expect(next.name).toBe("Renamed");
     });
 
+    it("should set the tares that the Core stored", () => {
+      const { next } = task.reduceAll(createTask(), [
+        task.set({
+          path: ["tares"],
+          value: [
+            { channel: 7, offset: 0.4, input: "in", time: "1766926800000000000" },
+          ],
+        }),
+      ]);
+      expect(next.tares).toEqual([
+        {
+          channel: 7,
+          offset: 0.4,
+          input: "in",
+          time: new TimeStamp(1766926800000000000n),
+        },
+      ]);
+    });
+
+    it("should move the task into a project and back", () => {
+      const project = "7c9f5a3e-4b6d-4e8f-a0b1-2c3d4e5f6a7b";
+      const moved = task.reduceAll(createTask(), [
+        task.set({ path: ["project"], value: project }),
+      ]);
+      expect(moved.next.project).toBe(project);
+      const back = task.reduceAll(moved.next, [
+        task.remove({ path: [], key: "project" }),
+      ]);
+      expect(back.next.project).toBeUndefined();
+    });
+
     it("should set the config hash that the Core broadcasts", () => {
       const { next } = task.reduceAll(createTask(), [
         task.set({ path: ["config_hash"], value: "h2" }),
@@ -112,7 +144,7 @@ describe("task.reduceAll", () => {
           guards: [{ path: ["type"], value: "ni_digital_read" }],
         }),
       ]);
-      expect(res).toEqual({ next: prev, inverse: [], targets: [] });
+      expect(res).toEqual({ next: prev, inverse: [], targets: [], touches: [] });
       expect(res.next).toBe(prev);
     });
 

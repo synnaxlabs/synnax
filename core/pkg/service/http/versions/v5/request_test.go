@@ -254,6 +254,8 @@ var _ = Describe("Request lift", func() {
 		},
 		Entry("a name with no value", "/now?pretty"),
 		Entry("a repeated name", "/now?a=1&a=2"),
+		Entry("a value that is not UTF-8", "/now?ort=M%FCnchen"),
+		Entry("a name that is not UTF-8", "/now?%FF=1"),
 	)
 
 	DescribeTable("Should refuse a read request whose method v5 removed",

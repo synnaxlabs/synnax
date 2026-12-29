@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError, type project, type Synnax as Client } from "@synnaxlabs/client";
+import { NotFoundError, type project, type Synnax } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { Canvas } from "@synnaxlabs/pluto";
 import { aether, canvas } from "@synnaxlabs/pluto/ether";
@@ -28,6 +28,54 @@ class PointerStub extends aether.Leaf<typeof pointerStateZ> {
   static readonly TYPE = canvas.Pointer.TYPE;
   override schema = pointerStateZ;
 }
+
+const controllerStateZ = z.looseObject({
+  status: z.enum(["acquired", "released"]).optional(),
+  needsControlOf: z.number().array().default([]),
+  disabled: z.boolean().default(false),
+});
+
+const controllerMethodsZ = {
+  acquire: z.function({ input: z.tuple([]), output: z.void() }),
+  release: z.function({ input: z.tuple([]), output: z.void() }),
+};
+
+/**
+ * Stubs the control workers of a view that sends commands to the channels. It takes and
+ * returns control at once, returns it when the view disables control, and opens no
+ * writer.
+ */
+export const createControlRegistry = (
+  ...needsControlOf: number[]
+): aether.ComponentRegistry => {
+  class ControllerStub
+    extends aether.Composite<
+      typeof controllerStateZ,
+      object,
+      aether.Component,
+      typeof controllerMethodsZ
+    >
+    implements aether.HandlersFromSchema<typeof controllerMethodsZ>
+  {
+    override schema = controllerStateZ;
+    override methods = controllerMethodsZ;
+
+    override afterUpdate(): void {
+      if (this.state.needsControlOf.length !== needsControlOf.length)
+        this.setState((prev) => ({ ...prev, needsControlOf }));
+      if (this.state.disabled && this.state.status === "acquired") this.release();
+    }
+
+    acquire(): void {
+      this.setState((prev) => ({ ...prev, status: "acquired" }));
+    }
+
+    release(): void {
+      this.setState((prev) => ({ ...prev, status: "released" }));
+    }
+  }
+  return { Controller: ControllerStub, ControlStates: PointerStub };
+};
 
 /** The Aether component that {@link inPointer} mounts. */
 export const POINTER_REGISTRY: aether.ComponentRegistry = {
@@ -58,8 +106,8 @@ export interface DescribeContextMenuParams<R extends Visualization> {
   noun: string;
   ContextMenu: FC<ContextMenuProps<string, R>>;
   /** Creates a visualization in the project. */
-  create: (client: Client, project: string) => Promise<R>;
-  retrieve: (client: Client, key: string) => Promise<R>;
+  create: (client: Synnax, project: string) => Promise<R>;
+  retrieve: (client: Synnax, key: string) => Promise<R>;
 }
 
 /** Tests the menu that `Vis.createContextMenu` creates for a visualization type. */

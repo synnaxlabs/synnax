@@ -24,8 +24,7 @@ export const FavoriteButton = ({ range, ...rest }: FavoriteButtonProps) => {
   const dispatch = Session.useDispatch();
   const isFavorite = sliceRange != null;
   const handleFavorite = () => {
-    if (!isFavorite)
-      Session.Range.fromClient(range).forEach((r) => dispatch(Session.Range.add(r)));
+    if (!isFavorite) dispatch(Session.Range.add(Session.Range.fromClient(range)));
     else dispatch(Session.Range.remove({ keys: [range.key] }));
   };
   return (

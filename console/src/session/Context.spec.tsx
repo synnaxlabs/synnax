@@ -16,6 +16,7 @@ import {
   testCoreAddress,
 } from "@synnaxlabs/client/testutil";
 import { Synnax } from "@synnaxlabs/pluto";
+import { id } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { useSelector } from "react-redux";
@@ -116,7 +117,7 @@ const createStreamlessUser = async (): Promise<Credentials> => {
   const root = createTestClient();
   const role = await createEmptyRole(root);
   await root.access.policies.create({
-    name: "all but streams",
+    name: `all but streams ${id.create()}`,
     role: role.key,
     objects: resource.TYPES.filter((type) => type !== "framer").map((type) => ({
       type,

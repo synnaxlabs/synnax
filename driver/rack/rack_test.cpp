@@ -666,7 +666,7 @@ TEST_F(RackTest, DrainsItsSpoolAndReportsRefusedFrames) {
             .cluster = cluster,
             .channels = {data.key},
             .data_types = {x::telem::FLOAT32_T},
-            .subject = {.key = "rack_test", .name = "rack_test"},
+            .subject = {.name = "rack_test"},
             .time_groups = {{data.key}},
         }));
         for (size_t i = 0; i < frames; i++) {

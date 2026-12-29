@@ -28,7 +28,7 @@ import { Shell } from "@/feature/shell";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
-import { Project as PlatformProject } from "@/platform/project";
+import { Project } from "@/platform/project";
 import { Session } from "@/session";
 
 const LogOutAction = (): ReactElement => {
@@ -51,7 +51,7 @@ export const Splash = (props: SplashProps): ReactElement => {
   const activeCore = Session.Core.useSelectSelected();
   const hasRetrievePermission = Access.useRetrieveGranted(project.TYPE_RESOURCE_ID);
   const hasCreatePermission = Access.useCreateGranted(project.TYPE_RESOURCE_ID);
-  const openCreate = PlatformProject.useCreateModal();
+  const openCreate = Project.useCreateModal();
   const openSample = useOpenSample();
   const sampleVisible = Session.Runtime.CORE_EMBEDDED && hasCreatePermission;
   const { data, getItem, subscribe, answered, status, more, search } = Flux.useList(

@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -61,6 +62,9 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// Timeout bounds each request to a camera, and the time that a stream may send
 	// nothing before the task connects again.
@@ -76,6 +80,10 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to driver.SkipHold.
 	SkipHold time.Duration
+	// Now returns the wall clock that read tasks stamp their frames from.
+	//
+	// [OPTIONAL] - Defaults to telem.Now.
+	Now func() telem.TimeStamp
 }
 
 var (
@@ -84,6 +92,7 @@ var (
 		Timeout:         10 * time.Second,
 		KeyframeTimeout: 10 * time.Second,
 		SkipHold:        driver.SkipHold,
+		Now:             telem.Now,
 	}
 )
 
@@ -100,6 +109,7 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.Timeout = override.Numeric(c.Timeout, other.Timeout)
 	c.KeyframeTimeout = override.Numeric(c.KeyframeTimeout, other.KeyframeTimeout)
 	c.SkipHold = override.Numeric(c.SkipHold, other.SkipHold)
+	c.Now = override.Nil(c.Now, other.Now)
 	return c
 }
 
@@ -116,6 +126,7 @@ func (c FactoryConfig) Validate() error {
 	v.Positive("timeout", c.Timeout)
 	v.Positive("keyframe_timeout", c.KeyframeTimeout)
 	v.Positive("skip_hold", c.SkipHold)
+	v.NotNil("now", c.Now)
 	return v.Error()
 }
 
@@ -240,6 +251,10 @@ func (f *factory) configureRead(
 	}); err != nil {
 		return nil, false, err
 	}
+	mode := framer.WriterModePersistStream
+	if cfg.DataSavingDisabled {
+		mode = framer.WriterModeStreamOnly
+	}
 	rt, err := driver.NewReadTask(driver.ReadTaskConfig{
 		Instrumentation: f.cfg.Child(t.Key.String()),
 		Source: &readSource{
@@ -250,14 +265,18 @@ func (f *factory) configureRead(
 			timeout:         f.cfg.Timeout,
 			keyframeTimeout: f.cfg.KeyframeTimeout,
 			skipHold:        f.cfg.SkipHold,
+			framer:          f.cfg.Framer,
+			saves:           !cfg.DataSavingDisabled,
+			clock:           telem.MonoClock{Source: f.cfg.Now},
 		},
-		DB:       f.cfg.DB,
-		Status:   f.cfg.Status,
-		Framer:   f.cfg.Framer,
-		Channel:  f.cfg.Channel,
-		Channels: channel.Keys{ch},
-		Task:     t,
-		Mode:     framer.WriterModeStreamOnly,
+		DB:         f.cfg.DB,
+		Status:     f.cfg.Status,
+		Framer:     f.cfg.Framer,
+		Channel:    f.cfg.Channel,
+		Channels:   channel.Keys{ch},
+		TimeGroups: []channel.Keys{{ch}},
+		Task:       t,
+		Mode:       mode,
 	})
 	if err != nil {
 		return nil, false, err
@@ -296,7 +315,7 @@ func (f *factory) camera(
 
 // boundChannel returns the channel that the camera of cfg binds its path to. It returns
 // a validation error when the camera is missing or on another rack than t, when it does
-// not bind the path, or when the channel does not hold video.
+// not bind the path, or when checkVideo refuses the channel.
 func (f *factory) boundChannel(
 	ctx context.Context,
 	snap gorp.Snapshot,

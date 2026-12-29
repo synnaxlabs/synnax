@@ -50,6 +50,8 @@ class SilentLink(ConsoleCase):
         self.log("Testing the link after it comes back")
         link.resume()
         readout.wait_for_name("Closed")
+        # The held sample is as old as the silence, so only a new one is surely fresh.
+        self.write(state, 2)
         readout.stale_indicator.wait_for(state="hidden", timeout=5000)
         select.send("Closed")
         self.wait_for_eq(command, 2)

@@ -20,11 +20,11 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -79,15 +79,17 @@ var _ = Describe("Calculation fault checks", func() {
 				index := channel.Channel{
 					Name:     name + "_time",
 					DataType: telem.TimestampT,
-					IsIndex:  true,
 				}
 				create(&index)
 				data := channel.Channel{
-					Name:       name,
-					DataType:   telem.Float32T,
-					LocalIndex: index.LocalKey,
+					Name:     name,
+					DataType: telem.Float32T,
 				}
 				create(&data)
+				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					channeltestutil.StageIndexFacts(ctx, tx, index.Key(), data.Key())
+					return nil
+				})).To(Succeed())
 				// A v0.62 Core stored the samples on the clock of their index.
 				clock, key := uint32(index.Key()), uint32(data.Key())
 				keys := []cesium.ChannelKey{clock, key}
@@ -113,10 +115,10 @@ var _ = Describe("Calculation fault checks", func() {
 			stored("b")
 			// A v0.62 Core gave the output an index, a free virtual channel.
 			index := channel.Channel{
-				Name:        "out_time",
-				DataType:    telem.Float32T,
-				Virtual:     true,
-				Leaseholder: node.KeyFree,
+				Name:     "out_time",
+				DataType: telem.Float32T,
+				Virtual:  true,
+				RawKey:   channel.FreeKey,
 			}
 			create(&index)
 			c := calculation.Calculation{Expression: "return a + b"}
@@ -126,10 +128,10 @@ var _ = Describe("Calculation fault checks", func() {
 				if err != nil {
 					return err
 				}
-				index.DataType, index.IsIndex = telem.TimestampT, true
-				index.LocalIndex, outs[0].LocalIndex = index.LocalKey, index.LocalKey
+				channeltestutil.StageIndexFacts(ctx, tx, index.Key(), outs[0].Key())
+				index.DataType = telem.TimestampT
 				return gorp.WrapWriter[channel.Key, *channel.Channel](tx).
-					Set(ctx, &index, &outs[0])
+					Set(ctx, &index)
 			})).To(Succeed())
 			stop(ctx, n, l)
 

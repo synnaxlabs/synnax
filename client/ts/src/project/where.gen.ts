@@ -19,8 +19,9 @@ import {
   type Where,
 } from "@/project/types.gen";
 
-const matcher = /* @__PURE__ */ filter.createMatcher<Project, Where, "key">({
+const matcher = /* @__PURE__ */ filter.createMatcher<Project, Where, "key" | "name">({
   key: filter.matchesSet,
+  name: filter.matchesString,
 });
 
 /**
@@ -39,6 +40,8 @@ export const serverComputed = (where?: Where): boolean =>
 const inputsShape = {
   /** key selects by key. */
   key: filter.setInputZ(keyZ).exactOptional(),
+  /** name selects by name. */
+  name: filter.stringInputZ.exactOptional(),
 };
 type InputsShape = typeof inputsShape;
 interface Inputs extends InputsShape {}
@@ -70,7 +73,7 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
       ...inputs,
       ...options,
     })
-    .transform((input) => filter.split(input, ["and", "or", "not", "key"]));
+    .transform((input) => filter.split(input, ["and", "or", "not", "key", "name"]));
 
 /** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
 export const LIST_FIELDS: readonly string[] = ["key", "name"];
@@ -102,3 +105,9 @@ export const cursor: (record: Project, order?: Order) => Cursor = orderer.cursor
  */
 export const compareCursors: (a: Cursor, b: Cursor, order?: Order) => number =
   orderer.compareCursors;
+
+/**
+ * shortcutZ reads a key, a name, or a list of either into a request whose where holds
+ * it. A list reads as keys only when every member is a key.
+ */
+export const shortcutZ = /* @__PURE__ */ filter.shortcutZ(keyZ);

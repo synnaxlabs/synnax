@@ -35,7 +35,7 @@ def http_server(client: sy.Synnax, task_targets: TaskTargets) -> sy.http.server.
     return client.http.servers.create(
         sy.http.server.Server(
             rack=task_targets.rack,
-            name="Weather API",
+            name=random_name(),
             address=net.Address(host="127.0.0.1", port=8080),
         )
     ).key
@@ -101,7 +101,7 @@ def create_read_task(
     request = request_message(path=path, parameters=parameters, replies=[reply.key])
     ic = client.icds.create(name=random_name(), messages=[request, reply])
     return sy.http.ReadTask(
-        name="test-http-read-task",
+        name=f"test-http-read-task {uuid4()}",
         device=server,
         endpoints=[
             sy.http.ReadEndpoint(
@@ -285,7 +285,10 @@ class TestHTTPReadTask:
             ],
         )
         created = task_targets.create(task, "test-http-read-task")
-        sy.http.ReadTask(created)
+        retrieved = sy.http.ReadTask(client.tasks.retrieve(created.key))
+        assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
+            exclude={"key"}
+        )
 
     def test_configure_binds_the_pointers_on_the_server(
         self, client: sy.Synnax, http_server: sy.http.server.Key
@@ -519,6 +522,7 @@ class TestHTTPWriteTask:
 
     def test_create_and_retrieve_write_task(
         self,
+        client: sy.Synnax,
         task_targets: TaskTargets,
         http_server: sy.http.server.Key,
     ) -> None:
@@ -531,7 +535,10 @@ class TestHTTPWriteTask:
             ],
         )
         created = task_targets.create(task, "test-http-write-task")
-        sy.http.WriteTask(created)
+        retrieved = sy.http.WriteTask(client.tasks.retrieve(created.key))
+        assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
+            exclude={"key"}
+        )
 
     def test_write_task_serialization_round_trip(
         self,
@@ -620,7 +627,7 @@ class TestHTTPWriteTask:
             )
 
         task = sy.http.WriteTask(
-            name="test-http-write-task",
+            name=f"test-http-write-task {uuid4()}",
             device=http_server,
             endpoints=[endpoint(setpoint), endpoint(off, disabled=True)],
         )
@@ -746,7 +753,7 @@ class TestHTTPServerBindings:
             parameters=[unit, given, default, open_, header],
             replies=[reply.key],
         )
-        ic = sy.icd.ICD(name="API", messages=[request, reply])
+        ic = sy.icd.ICD(name=random_name(), messages=[request, reply])
         ep = sy.http.ReadEndpoint(
             icd=ic.key,
             request=sy.icd.WriteMessage(
@@ -785,7 +792,7 @@ class TestHTTPServerBindings:
         temp = sy.icd.FloatJSONField(name="temp", pointer="/temp")
         reply = sy.icd.Message(name="reply", payload=sy.icd.JSONPayload(fields=[temp]))
         request = sy.icd.Message(name="request", payload=sy.icd.TextPayload())
-        ic = sy.icd.ICD(name="API", messages=[request, reply])
+        ic = sy.icd.ICD(name=random_name(), messages=[request, reply])
         read = sy.icd.ReadMessage(
             message=reply.key,
             bindings=[sy.icd.ReadBinding(field=temp.key, channel=5)],
@@ -811,7 +818,7 @@ class TestHTTPServerBindings:
             parameters=[mode],
             payload=sy.icd.JSONPayload(fields=[value]),
         )
-        ic = sy.icd.ICD(name="API", messages=[message])
+        ic = sy.icd.ICD(name=random_name(), messages=[message])
 
         def endpoint(channel: int, disabled: bool) -> sy.http.WriteEndpoint:
             return sy.http.WriteEndpoint(

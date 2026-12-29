@@ -93,11 +93,17 @@ func (c *useCore) stored(
 	dt telem.DataType,
 ) channel.Keys {
 	GinkgoHelper()
-	data := channel.Channel{Name: name, DataType: dt}
+	return channel.Keys{
+		c.create(ctx, channel.Channel{Name: name, DataType: dt}).Key(),
+	}
+}
+
+func (c *useCore) create(ctx context.Context, ch channel.Channel) channel.Channel {
+	GinkgoHelper()
 	Expect(c.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return c.cfg.Channel.NewWriter(tx).Create(ctx, &data)
+		return c.cfg.Channel.NewWriter(tx).Create(ctx, &ch)
 	})).To(Succeed())
-	return channel.Keys{data.Key()}
+	return ch
 }
 
 func (c *useCore) calculation(
@@ -129,7 +135,7 @@ func (c *useCore) openWriter(
 		Start:          useStamp(start),
 		Keys:           slices.Concat(groups...),
 		TimeGroups:     groups,
-		ControlSubject: control.Subject{Name: subject, Key: subject},
+		ControlSubject: control.Subject{Name: subject},
 	}))
 }
 
@@ -168,8 +174,14 @@ func outputsOf(fr framer.Frame, ch channel.Channel, outputs []useOutput) []useOu
 			}
 		}
 		Expect(stamps).To(HaveLen(int(d.Len())))
-		for k, v := range d.Unmarshal[float64]() {
-			outputs = append(outputs, useOutput{useSeconds(stamps[k]), v})
+		for k, stamp := range stamps {
+			var v float64
+			if d.DataType == telem.Float32T {
+				v = float64(d.ValueAt[float32](k))
+			} else {
+				v = d.ValueAt[float64](k)
+			}
+			outputs = append(outputs, useOutput{useSeconds(stamp), v})
 		}
 	}
 	return outputs
@@ -220,6 +232,18 @@ func (s useStream) next(description ...any) framer.Frame {
 	return res.Frame
 }
 
+// skip reads frames until they have given n samples of key. A write or a commit can
+// return before its frames pass, and a read that opens then still gets them. A spec
+// whose read must not get them skips them on another stream first.
+func (s useStream) skip(key channel.Key, n int) {
+	GinkgoHelper()
+	for n > 0 {
+		for _, d := range s.next("%d samples to go", n).Get(key).Series {
+			n -= int(d.Len())
+		}
+	}
+}
+
 func (c *useCore) stream(
 	ctx context.Context,
 	calculations ...channel.Channel,
@@ -244,6 +268,7 @@ func (c *useCore) streamKeys(ctx context.Context, keys channel.Keys) useStream {
 		inlet.Close()
 		for range outlet.Outlet() {
 		}
+		Expect(sCtx.Wait()).To(Succeed())
 		cancel()
 	})
 	// A spec that fails does not reach its own close.
@@ -372,11 +397,14 @@ var _ = Describe("Check: use cases of calculations", func() {
 				}, inputs[e.input]))).To(BeTrue())
 			}
 			if len(prior) > 0 {
+				first := c.streamKeys(ctx, slices.Concat(inputs...))
 				w := c.openWriter(ctx, "prior", prior[0].at, groups...)
 				for _, e := range prior {
 					write(w, e)
+					first.skip(inputs[e.input][0], 1)
 				}
 				Expect(w.Close()).To(Succeed())
+				first.close()
 			}
 			for _, inner := range u.chain {
 				c.calculation(ctx, inner[0], inner[1])
@@ -640,9 +668,12 @@ var _ = Describe("Check: a later stream of a running operation", func() {
 					telem.NewSeriesV(useStamp(at)), telem.NewSeriesV(value),
 				}, group))).To(BeTrue())
 			}
+			first := c.streamKeys(ctx, pressure)
 			write(offset, 0, 1000)
 			write(pressure, 1, 1)
 			MustSucceed2(w.Commit())
+			first.skip(pressure[0], 1)
+			first.close()
 			s := c.stream(ctx, output, echo)
 			var got []useOutput
 			pass := func(at float64) {
@@ -716,10 +747,12 @@ var _ = Describe("Check: a later stream of a running operation", func() {
 			s             useStream
 			got, averages []useOutput
 			sent          []float64
+			first         = c.streamKeys(ctx, pressure)
 		)
 		for at := 0.0; at <= last; at++ {
 			if at == opens {
 				MustSucceed2(w.Commit())
+				first.close()
 				s = c.stream(ctx, output, average)
 			}
 			if at < quietFrom && math.Mod(at, 10) == 0 {
@@ -729,6 +762,9 @@ var _ = Describe("Check: a later stream of a running operation", func() {
 				}
 			}
 			write(pressure, at+0.5, at)
+			if at < opens {
+				first.skip(pressure[0], 1)
+			}
 			for at >= opens && (len(got) == 0 || got[len(got)-1].stamp < at+0.5) {
 				fr := s.next("no output at %v s", at+0.5)
 				got = outputsOf(fr, output, got)
@@ -932,9 +968,14 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 				Expect(w.Write(framed(w, b, flow))).To(BeTrue())
 				Expect(w.Write(framed(w, a, pressure))).To(BeTrue())
 			}
+			// At the first stamps of all, flow has no value yet, and then no input
+			// leads, so the outputs differ from the echoes.
+			first := c.streamKeys(ctx, pressure)
 			for range 3 {
 				write()
 			}
+			first.skip(pressure[0], 3*frameSize)
+			first.close()
 			for open := range 25 {
 				// The frames of the writer go on while the read opens.
 				var (
@@ -1218,7 +1259,10 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 				telem.NewSeries(late), telem.NewSeries(values),
 			}, pressure, flow))).To(BeTrue())
 		}
+		first := c.streamKeys(ctx, pressure)
 		write(0, 1)
+		first.skip(pressure[0], 1)
+		first.close()
 		s := c.stream(ctx, output)
 		write(1, frameSize)
 		var got []useOutput

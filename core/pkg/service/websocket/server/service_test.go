@@ -17,14 +17,12 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -74,7 +72,7 @@ var _ = Describe("Service", func() {
 	createSecret := func(ctx context.Context) secret.Key {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Name: "API token"},
+			Base: secret.Base{Name: uuid.New().String()},
 		}}
 		Expect(secrets.NewWriter(tx).Create(ctx, &s, []byte("hunter2"))).To(Succeed())
 		return s.Base().Key
@@ -480,35 +478,62 @@ var _ = Describe("Service", func() {
 			s.Auth = auth.Auth{Variant: auth.BearerAuth{Token: uuid.New()}}
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("auth")),
+				MatchError(ContainSubstring("auth.token")),
 			))
 		})
 
-		DescribeTable("Should refuse to delete a secret that a server uses",
-			func(ctx SpecContext, login func(secret.Key) auth.AuthVariant) {
+		It("Should refuse a file secret of another rack", func(ctx SpecContext) {
+			other := rack.Rack{Name: "Other"}
+			Expect(env.Rack.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+			file := secret.Secret{Variant: secret.FileSecret{
+				Base:     secret.Base{Name: "Feed token"},
+				Filename: "token",
+				Rack:     other.Key,
+			}}
+			Expect(secrets.NewWriter(tx).Create(ctx, &file, nil)).To(Succeed())
+			s := newServer()
+			s.Auth = auth.Auth{Variant: auth.BearerAuth{Token: file.Base().Key}}
+			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					`auth.token: secret "Feed token" is a file of rack %d, not of rack %d`,
+					other.Key,
+					s.Rack,
+				)),
+			))
+		})
+
+		DescribeTable(
+			"Should refuse to delete a secret that a server uses",
+			func(ctx SpecContext, path string, login func(secret.Key) auth.AuthVariant) {
 				key := createSecret(ctx)
 				s := newServer()
 				s.Auth = auth.Auth{Variant: login(key)}
 				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 				Expect(secrets.NewWriter(tx).Delete(ctx, key)).To(MatchError(
 					ContainSubstring(
-						"because websocket_server %s references it through auth",
+						"because websocket_server %s references it through %s",
 						s.Key,
+						path,
 					),
 				))
 			},
-			Entry("bearer", func(k secret.Key) auth.AuthVariant {
+			Entry("bearer", "auth.token", func(k secret.Key) auth.AuthVariant {
 				return auth.BearerAuth{Token: k}
 			}),
-			Entry("basic", func(k secret.Key) auth.AuthVariant {
+			Entry("basic", "auth.password", func(k secret.Key) auth.AuthVariant {
 				return auth.BasicAuth{Username: "admin", Password: new(k)}
 			}),
-			Entry("API key header", func(k secret.Key) auth.AuthVariant {
+			Entry("API key header", "auth.key", func(k secret.Key) auth.AuthVariant {
 				return auth.APIKeyHeaderAuth{Key: k, Header: "X-Key"}
 			}),
-			Entry("API key query parameter", func(k secret.Key) auth.AuthVariant {
-				return auth.APIKeyQueryParamAuth{Key: k, Parameter: "key"}
-			}),
+			Entry(
+				"API key query parameter",
+				"auth.key",
+				func(k secret.Key) auth.AuthVariant {
+					return auth.APIKeyQueryParamAuth{Key: k, Parameter: "key"}
+				},
+			),
 		)
 
 		It("Should free a secret when the server stops naming it", func(
@@ -542,7 +567,7 @@ var _ = Describe("Service", func() {
 			s := withCA(uuid.New())
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("transport.certificates")),
+				MatchError(ContainSubstring("transport.server_trust.certificate")),
 			))
 		})
 
@@ -652,16 +677,10 @@ var _ = Describe("Channels", func() {
 		rackKey    rack.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
-		groups := channeltestutil.OpenGroups(ctx, db)
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		rackSvc := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         db,
-			HostKey:    node.Identity.HostKey,
-			Status:     stat,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roles)),
-		}))
+		env := racktestutil.OpenServicesOn(ctx, db, node.Identity.HostKey)
+		groups := env.Group
+		stat := env.Status
+		rackSvc := env.Rack
 		rackKey = rackSvc.EmbeddedKey
 		secrets, certs := openSecrets(ctx, db, stat, rackKey)
 		svc = MustOpen(server.OpenService(ctx, server.ServiceConfig{
@@ -670,15 +689,7 @@ var _ = Describe("Channels", func() {
 			Secret:      secrets,
 			Certificate: certs,
 		}))
-		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      db,
-			HostKey: node.Identity.HostKey,
-			Status:  stat,
-			Group:   groups,
-		}))
+		channelSvc = channeltestutil.OpenService(ctx, node, stat, groups)
 		ch = MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 4))
 	})
 
@@ -687,7 +698,7 @@ var _ = Describe("Channels", func() {
 		var s server.Server
 		s.SetDefaults()
 		s.Rack = rackKey
-		s.Name = "Feed"
+		s.Name = "Feed " + uuid.New().String()
 		s.Address = net.Address{Host: "feed.example.com"}
 		s.Reads = map[string]server.ReadChannels{
 			"entry#message": {

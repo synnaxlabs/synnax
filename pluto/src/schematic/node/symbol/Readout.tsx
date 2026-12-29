@@ -14,11 +14,14 @@ import { useNodesStore } from "@xyflow/react";
 import type { ComponentPropsWithoutRef, ReactElement } from "react";
 
 import { CSS } from "@/css";
+import { Keepout } from "@/schematic/keepout";
 import { Lens } from "@/schematic/lens";
 import { Grid } from "@/schematic/node/common/grid";
 import { Handle } from "@/schematic/node/common/handle";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Primitive } from "@/schematic/node/general/readout/primitive";
+import { telem } from "@/telem/aether";
+import { Readout as BaseReadout } from "@/vis/readout";
 import { Value } from "@/vis/value";
 
 // The level that a new readout stores.
@@ -81,12 +84,14 @@ const Number = ({
     // A number with no names has units beside it. Another takes the place of a name.
     group: names == null ? { units, range } : undefined,
     location: location.CENTER,
-    telem: Value.stringSource({ channel, precision, notation }),
+    telem: telem.streamChannelValue({ channel }),
     precision,
     notation,
     minWidth: 0,
-    placeholder: Primitive.PLACEHOLDER,
+    placeholder: BaseReadout.PLACEHOLDER,
   });
+  // The canvas measures the default width after the box mounts.
+  Keepout.useRefit(nodeKey, groupWidth == null ? null : true);
   return (
     <Primitive.Box
       {...rest}
@@ -101,13 +106,14 @@ const Number = ({
 };
 
 const Internal = ({ name, className, ...rest }: InternalProps): ReactElement => {
+  Keepout.useRefit(rest.nodeKey, rest.names?.join("\n"));
   const cls = CSS.cls(CSS.BE("symbol", "readout"), className);
   if (name == null) return <Number {...rest} className={cls} />;
   const { nodeKey, channel, units, range, precision, notation, layout, ...box } = rest;
   return (
     <Primitive.Box {...box} className={cls} level={LEVEL}>
       {name.length === 0 ? (
-        <Primitive.Placeholder level={LEVEL} />
+        <BaseReadout.Placeholder level={LEVEL} />
       ) : (
         <Text.Text level={LEVEL} variant="numeric">
           {name}

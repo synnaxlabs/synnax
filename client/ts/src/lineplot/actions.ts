@@ -53,7 +53,7 @@ import {
   setXChannel,
 } from "@/lineplot/actions.gen";
 import { reconcileLines } from "@/lineplot/line";
-import type { LinePlot, XAxisKind } from "@/lineplot/types.gen";
+import type { LinePlot, XAxisKind, YAxisKey } from "@/lineplot/types.gen";
 import { project } from "@/project";
 import type { ranger } from "@/ranger";
 
@@ -69,11 +69,16 @@ const applyPath = (state: Draft<LinePlot>, action: patch.Action): HandlerResult 
   actions.applyField(state, action, documentZ);
 
 // Handlers report the narrowest resource each action touches as its target,
-// type-prefixed to keep the key spaces (numeric channels, "y1" axes, uuid lines/rules)
-// from colliding within a plot's undo state. Plot-level config (title, legend) targets
-// the plot key itself, and a path action targets its path. Everything else targets the
-// specific channel/range/axis/line/rule so concurrent edits to distinct resources
-// neither coalesce nor invalidate each other's undoables.
+// type-prefixed to keep the key spaces (numeric channels, "y1" axes, uuid lines/rules,
+// axis orders) from colliding within a plot's undo state. Plot-level config (title,
+// legend) targets the plot key itself, and a path action targets its path. Everything
+// else targets the specific channel/range/axis/line/rule/order so concurrent edits to
+// distinct resources neither coalesce nor invalidate each other's undoables.
+
+// orderTarget names the channel order of a y-axis. The undo of setChannels writes the
+// whole list, so setChannels targets the order. An edit that adds or removes one
+// channel only touches it, which keeps the undo of that edit per channel.
+const orderTarget = (axis: YAxisKey): string => `order:${axis}`;
 
 // AnyRef is a range reference or a draft of one.
 type AnyRef = ranger.Ref | Draft<ranger.Ref>;
@@ -216,6 +221,7 @@ const handlers: Handlers = {
     return {
       inverse: [removeChannel({ axisKey: axis, channel: payload.channel })],
       targets: [`channel:${payload.channel}`],
+      touches: [orderTarget(axis)],
     };
   },
 
@@ -236,15 +242,16 @@ const handlers: Handlers = {
         ...dropped.map((l) => setLine({ line: actions.snapshotDraft(l) })),
       ],
       targets: [`channel:${payload.channel}`],
+      touches: [orderTarget(axis)],
     };
   },
 
-  // setChannels replaces a y-axis's whole channel set in one edit, reconciling
-  // the line set once. It is the bulk form of addChannel/removeChannel for the
-  // multi-select toolbar: channels new to the set add lines, channels dropped
-  // from it tear theirs down. Dropped lines are restored verbatim on undo so
-  // styling survives, and targets name only the channels that actually changed
-  // so the undoable invalidation stays per-channel.
+  // setChannels replaces a y-axis's whole channel set in one edit, reconciling the line
+  // set once. It is the bulk form of addChannel/removeChannel for the multi-select
+  // toolbar: channels new to the set add lines, channels dropped from it tear theirs
+  // down. Dropped lines are restored verbatim on undo so styling survives. An edit
+  // targets the channels that changed and the axis order, because its undo writes the
+  // whole list.
   setChannels: (state, payload) => {
     const axis = payload.axisKey;
     const current = state.channels[axis];
@@ -252,8 +259,20 @@ const handlers: Handlers = {
     const currentSet = new Set(current);
     const removed = current.filter((channel) => !nextSet.has(channel));
     const added = payload.channels.filter((channel) => !currentSet.has(channel));
-    if (added.length === 0 && removed.length === 0) return actions.NO_OP_RESULT;
     const oldChannels = actions.snapshotDraft(current);
+    if (deep.equal(oldChannels, payload.channels)) return actions.NO_OP_RESULT;
+    // A new order or a dropped duplicate changes no membership, so the channels at
+    // each position that differs and the order are the targets.
+    const sameMembers = added.length === 0 && removed.length === 0;
+    const changed = sameMembers
+      ? Array.from(
+          { length: Math.max(current.length, payload.channels.length) },
+          (_, i) => [payload.channels[i], current[i]],
+        )
+          .filter(([a, b]) => a !== b)
+          .flat()
+          .filter((c): c is channel.Key => c != null)
+      : [...removed, ...added];
     state.channels[axis] = [...payload.channels];
     const { lines, dropped } = reconcileLines(state.key, state.channels, state.lines);
     state.lines = lines;
@@ -262,7 +281,10 @@ const handlers: Handlers = {
         setChannels({ axisKey: axis, channels: oldChannels }),
         ...dropped.map((l) => setLine({ line: actions.snapshotDraft(l) })),
       ],
-      targets: [...removed, ...added].map((channel) => `channel:${channel}`),
+      targets: [
+        ...[...new Set(changed)].map((channel) => `channel:${channel}`),
+        orderTarget(axis),
+      ],
     };
   },
 

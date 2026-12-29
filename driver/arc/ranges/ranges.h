@@ -36,6 +36,7 @@
 #include "arc/cpp/stl/strings/state.h"
 #include "arc/cpp/types/types.h"
 #include "driver/arc/reporter.h"
+#include "driver/arc/status/status.h"
 #include "driver/outbox/outbox.h"
 
 namespace driver::arc::ranges {
@@ -226,25 +227,6 @@ inline bool uses_ranges(
     });
 }
 
-/// @brief validates that the named param holds a string value.
-inline x::errors::Error validate_string(
-    const ::arc::types::Params &params,
-    const std::string &scope,
-    const std::string &name
-) {
-    const auto &p = params[name];
-    // A var-bound param takes its value from the variable at fire time, so the
-    // declared initial carries no contract.
-    if (p.type.kind == ::arc::types::Kind::VarRef) return x::errors::NIL;
-    const auto sv = ::arc::types::to_sample_value(p.value, p.type);
-    if (sv.has_value() && std::holds_alternative<std::string>(*sv))
-        return x::errors::NIL;
-    return x::errors::Error(
-        x::errors::VALIDATION,
-        scope + " inputs: " + name + " must be a string"
-    );
-}
-
 /// @brief Flow node for `ranges.create`. Queues an open range on every trigger and
 /// emits the new range key on Output(0). Inputs are read at fire time so var-bound
 /// params track the referenced variable's latest value.
@@ -405,8 +387,11 @@ public:
         if (!this->handles(cfg.node.type)) return {nullptr, x::errors::NOT_FOUND};
         if (cfg.node.type == "create") {
             for (const auto *name: {"name", "parent", "color"})
-                if (const auto
-                        err = validate_string(cfg.node.inputs, "ranges.create", name);
+                if (const auto err = status::validate_string(
+                        cfg.node.inputs,
+                        name,
+                        "ranges.create"
+                    );
                     err)
                     return {nullptr, err};
             return {
@@ -419,7 +404,9 @@ public:
                 x::errors::NIL
             };
         }
-        if (const auto err = validate_string(cfg.node.inputs, "ranges.end", "key"); err)
+        if (const auto
+                err = status::validate_string(cfg.node.inputs, "key", "ranges.end");
+            err)
             return {nullptr, err};
         return {
             std::make_unique<EndRange>(

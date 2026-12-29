@@ -125,6 +125,7 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
   private observed: z.infer<Z>;
   /** How many writes are open, so the state skips the changes it makes itself. */
   private depth = 0;
+  private wholeValid = true;
 
   constructor(store: Store<z.infer<Z>>, schema?: Z) {
     this.schema = schema;
@@ -468,9 +469,11 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
     // A status outside the validated path stays while its issue remains.
     const outside = new Set<string>();
     let success = true;
+    this.wholeValid = true;
     if (result?.success === false)
       this.errorsToStatuses(result.error.issues, [], []).forEach((status) => {
         const { key: issuePath, variant } = status;
+        if (variant !== "warning") this.wholeValid = false;
         if (issuePath == null) return;
         const matchesPath =
           validationPath == null ||
@@ -514,6 +517,14 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
       this.markStale(path);
     });
     return success;
+  }
+
+  /**
+   * Whether the last validation found no error on any path, touched or not. A warning
+   * does not count as an error.
+   */
+  get valid(): boolean {
+    return this.wholeValid;
   }
 
   get hasBeenTouched() {

@@ -7,12 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type channel,
-  DataType,
-  lineplot,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
+import { type channel, DataType, lineplot, type Synnax } from "@synnaxlabs/client";
 import { newCalculatedChannel, RoleClients } from "@synnaxlabs/client/testutil";
 import {
   dynamicWindow,
@@ -38,16 +33,11 @@ import { countDownloadSpans } from "@/platform/framer/testutil";
 import { findButton, getSwitch } from "@/platform/modals/testutil";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
-import {
-  captureBrowserDownloads,
-  getIconButton,
-  getIconButtons,
-  readBlob,
-} from "@/testutil";
+import { captureBrowserDownloads, getIconButton, getIconButtons } from "@/testutil";
 
 const roles = new RoleClients(client);
 
-const renderToolbar = async (linePlot: Partial<lineplot.New> = {}, as?: Client) => {
+const renderToolbar = async (linePlot: Partial<lineplot.New> = {}, as?: Synnax) => {
   const name = linePlot.name ?? uniqueName("plot");
   return {
     name,
@@ -178,7 +168,7 @@ describe("lineplot/toolbar/Toolbar", () => {
         fireEvent.click(download);
       });
       await waitFor(() => expect(downloads.blobs).toHaveLength(1));
-      const rows = (await readBlob(downloads.blobs[0])).trim().split("\n").slice(1);
+      const rows = (await downloads.blobs[0].text()).trim().split("\n").slice(1);
       expect(rows.map((r) => Number(r.split(",").at(-1)))).toEqual([1, 2, 3, 4, 5]);
     });
 
@@ -203,7 +193,7 @@ describe("lineplot/toolbar/Toolbar", () => {
         fireEvent.click(download);
       });
       await waitFor(() => expect(downloads.blobs).toHaveLength(1));
-      const [header, ...rows] = (await readBlob(downloads.blobs[0])).trim().split("\n");
+      const [header, ...rows] = (await downloads.blobs[0].text()).trim().split("\n");
       expect(header).toContain(data.name);
       expect(header).not.toContain(removed.data.name);
       expect(rows.map((r) => Number(r.split(",").at(-1)))).toEqual([1, 2, 3, 4, 5]);
@@ -218,7 +208,7 @@ describe("lineplot/toolbar/Toolbar", () => {
         fireEvent.click(download);
       });
       await waitFor(() => expect(downloads.blobs).toHaveLength(1));
-      const rows = (await readBlob(downloads.blobs[0])).trim().split("\n").slice(1);
+      const rows = (await downloads.blobs[0].text()).trim().split("\n").slice(1);
       expect(rows.map((r) => Number(r.split(",").at(-1)))).toEqual([1, 2, 3, 4, 5]);
     });
 
@@ -315,11 +305,11 @@ describe("lineplot/toolbar/Toolbar", () => {
     fireEvent.change(input, { target: { value: newName } });
     // The title commits on blur, so a keystroke alone must not reach the server.
     await act(async () => {});
-    expect((await client.lineplots.retrieve(key)).name).toBe(name);
+    expect((await client.linePlots.retrieve(key)).name).toBe(name);
     fireEvent.blur(input);
     expect(await screen.findByText(newName)).toBeDefined();
     await waitFor(async () => {
-      const remote = await client.lineplots.retrieve(key);
+      const remote = await client.linePlots.retrieve(key);
       expect(remote.name).toBe(newName);
     });
   });
@@ -332,7 +322,7 @@ describe("lineplot/toolbar/Toolbar", () => {
     expect(titleSwitch.checked).toBe(false);
     fireEvent.click(titleSwitch);
     await waitFor(async () => {
-      const plot = await client.lineplots.retrieve(key);
+      const plot = await client.linePlots.retrieve(key);
       expect(plot.title.visible).toBe(true);
     });
     expect(titleSwitch.checked).toBe(true);
@@ -346,7 +336,7 @@ describe("lineplot/toolbar/Toolbar", () => {
     expect(legendSwitch.checked).toBe(true);
     fireEvent.click(legendSwitch);
     await waitFor(async () => {
-      const plot = await client.lineplots.retrieve(key);
+      const plot = await client.linePlots.retrieve(key);
       expect(plot.legend.hidden).toBe(true);
     });
   });

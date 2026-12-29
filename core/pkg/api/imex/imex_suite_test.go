@@ -50,14 +50,16 @@ func TestAPIImEx(t *testing.T) {
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
-	db       *gorp.DB
-	rbacSvc  *rbac.Service
-	userSvc  *user.Service
-	imexSvc  *imex.Service
-	groupSvc *group.Service
-	importer *recordingImporter
-	root     user.User
-	logSvc   *log.Service
+	db         *gorp.DB
+	rbacSvc    *rbac.Service
+	userSvc    *user.Service
+	imexSvc    *imex.Service
+	groupSvc   *group.Service
+	importer   *recordingImporter
+	root       user.User
+	logSvc     *log.Service
+	projectSvc *project.Service
+	channelSvc *channel.Service
 	// ch is a channel that imported logs use, and chName is its name.
 	ch     channel.Key
 	chName string
@@ -119,7 +121,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		})),
 		RemoveOrphans: noOrphans,
 	}))
-	channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
 		Framer:  node.Framer,
@@ -135,7 +137,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Entry(&created).
 		Exec(ctx, db)).To(Succeed())
 	chName = created.Name
-	projectSvc := MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
+	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
 	proj.Name = "Imports"
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return projectSvc.NewWriter(tx).Create(ctx, &proj)
@@ -152,7 +154,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		RBAC:              rbacSvc,
 		Held:              apiauth.HeldTables(),
 	}))
-	importEnvelope = bind.WriteRetrievable(binder, apiSvc.Import)
+	importEnvelope = bind.WriteRights(binder, apiSvc.Import)
 	export = bind.Read(binder, apiSvc.Export)
 	Expect(userSvc.NewRetrieve().
 		Where(user.MatchRootUser(true)).

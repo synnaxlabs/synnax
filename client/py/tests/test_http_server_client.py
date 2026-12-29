@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from uuid import uuid4
+
 import pytest
 
 import synnax as sy
@@ -14,13 +16,11 @@ from synnax.http import server
 from x import net
 
 
-def _create(
-    client: sy.Synnax, rack: sy.Rack, name: str = "Weather API"
-) -> server.Server:
+def _create(client: sy.Synnax, rack: sy.Rack, name: str | None = None) -> server.Server:
     return client.http.servers.create(
         server.Server(
             rack=rack.key,
-            name=name,
+            name=name or f"Weather API {uuid4()}",
             address=net.Address(host="weather.example.com"),
         )
     )
@@ -48,15 +48,17 @@ class TestHTTPServerClient:
     def test_retrieve_by_filter(self, client: sy.Synnax) -> None:
         """Should retrieve the servers that a filter field selects."""
         rack = client.racks.create(name="http_server_rack")
-        first = _create(client, rack, "First")
-        second = _create(client, rack, "Second")
+        first = _create(client, rack)
+        second = _create(client, rack)
         got = client.http.servers.retrieve(rack=rack.key)
         assert {s.key for s in got} == {first.key, second.key}
 
     def test_retrieve_order(self, client: sy.Synnax) -> None:
         """Should page through servers by name without regard to case."""
         rack = client.racks.create(name="http_server_rack")
-        for name in ["c", "B", "a"]:
+        suffix = uuid4()
+        names = [f"c {suffix}", f"B {suffix}", f"a {suffix}"]
+        for name in names:
             _create(client, rack, name)
         order = server.Order(field="name")
         pages: list[list[server.Server]] = []
@@ -67,20 +69,21 @@ class TestHTTPServerClient:
             pages.append(page)
             after = server.Cursor(key=page[-1].key, name=page[-1].name)
         assert [len(p) for p in pages] == [2, 1]
-        assert [s.name for p in pages for s in p] == ["a", "B", "c"]
+        assert [s.name for p in pages for s in p] == sorted(names, key=str.lower)
 
     def test_dispatch(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should apply set actions in order and keep the other fields."""
         created = _create(client, rack)
+        name = f"Forecast API {uuid4()}"
         client.http.servers.dispatch(
             created.key,
             [
-                server.set(server.SetPayload(path=["name"], value="Forecast API")),
+                server.set(server.SetPayload(path=["name"], value=name)),
                 server.set(server.SetPayload(path=["base_path"], value="/v2")),
             ],
         )
         got = client.http.servers.retrieve(created.key)
-        assert got.name == "Forecast API"
+        assert got.name == name
         assert got.base_path == "/v2"
         assert got.address == created.address
 

@@ -21,9 +21,7 @@ import {
 } from "@/feature/sift/environment/queries";
 import { INTEGRATION, MAKE } from "@/feature/sift/environment/scan";
 import { Address } from "@/platform/address";
-import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
-import { Rack } from "@/platform/rack";
 import { Secret } from "@/platform/secret";
 import { TLS } from "@/platform/tls";
 
@@ -68,36 +66,23 @@ const APIKeyField = (): ReactElement => {
   );
 };
 
-export const Connect = ({
-  deviceKey,
-  rack: defaultRack,
-  close,
-  onBack,
-}: PlatformDevice.ConnectProps): ReactElement => {
-  const { capture } = Analytics.use();
-  const result = useForm({
-    query: deviceKey == null ? null : { key: deviceKey },
-    initialValues: { ...ZERO_FORM_VALUES, rack: defaultRack ?? 0 },
-    afterSave: ({ get }) => {
-      if (deviceKey == null) capture("device_connected", { integration: INTEGRATION });
-      close(get(path.key).value);
-    },
-  });
-  const rack = Form.useFieldValue(path.rack, { ctx: result.form });
-  const reason = Rack.useBlockedReason({
-    integration: INTEGRATION,
-    name: "Sift",
-    rack,
-  });
+const useConnectForm = PlatformDevice.createUseConnectForm({
+  useForm,
+  integration: INTEGRATION,
+  name: "Sift",
+  initialValues: ZERO_FORM_VALUES,
+});
+
+export const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
+  const result = useConnectForm(props);
   return (
     <PlatformDevice.ConnectForm
       {...result}
       icon={<Icon.Logo.Sift />}
       header={HEADER}
       namePlaceholder="Environment name"
-      reason={reason}
-      onCancel={() => close()}
-      onBack={onBack}
+      onCancel={() => props.close()}
+      onBack={props.onBack}
     >
       <Form.Section title="Connection">
         <Address.Field path={path.address} defaultPort={DEFAULT_PORT} />

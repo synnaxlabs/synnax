@@ -2151,7 +2151,7 @@ const file_core_pkg_service_labjack_device_pb_labjack_device_proto_rawDesc = "" 
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
 	"\x06device\x18\x02 \x01(\tR\x06device\x12\x1c\n" +
-	"\tconnected\x18\x03 \x01(\bR\tconnected\"\x99\x03\n" +
+	"\tconnected\x18\x03 \x01(\bR\tconnected\"\x9f\x03\n" +
 	"\x06Device\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
@@ -2169,7 +2169,7 @@ const file_core_pkg_service_labjack_device_pb_labjack_device_proto_rawDesc = "" 
 	"\x05group\x18\n" +
 	" \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
 	"\a_statusB\b\n" +
-	"\x06_group\"E\n" +
+	"\x06_groupJ\x04\b\v\x10\f\"E\n" +
 	"\tWhereList\x128\n" +
 	"\x06values\x18\x01 \x03(\v2 .service.labjack_device.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -2207,7 +2207,7 @@ const file_core_pkg_service_labjack_device_pb_labjack_device_proto_rawDesc = "" 
 	"\x02in\x18\x02 \x01(\v2&.service.labjack_device.pb.RackKeyListR\x02inB\x05\n" +
 	"\x03_eq\"&\n" +
 	"\fGroupKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\x81\x05\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\x87\x05\n" +
 	"\x05Where\x126\n" +
 	"\x03and\x18\x01 \x01(\v2$.service.labjack_device.pb.WhereListR\x03and\x124\n" +
 	"\x02or\x18\x02 \x01(\v2$.service.labjack_device.pb.WhereListR\x02or\x127\n" +
@@ -2227,7 +2227,7 @@ const file_core_pkg_service_labjack_device_pb_labjack_device_proto_rawDesc = "" 
 	"\x06_modelB\a\n" +
 	"\x05_rackB\n" +
 	"\n" +
-	"\b_grouped\"\xe8\x05\n" +
+	"\b_groupedJ\x04\b\v\x10\f\"\xe8\x05\n" +
 	"\x0ePortsT4Payload\x12]\n" +
 	"\fanalog_input\x18\x01 \x03(\v2:.service.labjack_device.pb.PortsT4Payload.AnalogInputEntryR\vanalogInput\x12`\n" +
 	"\ranalog_output\x18\x02 \x03(\v2;.service.labjack_device.pb.PortsT4Payload.AnalogOutputEntryR\fanalogOutput\x12`\n" +

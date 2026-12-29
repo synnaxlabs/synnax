@@ -15,6 +15,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/synnaxlabs/arc/ir"
@@ -127,7 +128,7 @@ func (a *analysis) addFunction(fn ir.Function, n ir.Node) {
 	for key := range b.counts {
 		written.Add(key)
 	}
-	written.Add(b.dirty.Slice()...)
+	maps.Copy(written, b.dirty)
 	// Every write of the body must name its channel, so that n writes the channels
 	// that the body names.
 	if !sameKeys(fn.Channels.Write, written) || !sameKeys(n.Channels.Write, written) {
@@ -139,7 +140,7 @@ func (a *analysis) addFunction(fn ir.Function, n ir.Node) {
 			a.loose.Add(key)
 		}
 	}
-	a.loose.Add(b.dirty.Slice()...)
+	maps.Copy(a.loose, b.dirty)
 	for _, segment := range b.segments {
 		a.addSegment(segment)
 	}

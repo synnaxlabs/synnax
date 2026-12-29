@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType, log, type Synnax as Client } from "@synnaxlabs/client";
+import { type channel, DataType, log, type Synnax } from "@synnaxlabs/client";
 import { RoleClients } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { dropHighlight } from "@synnaxlabs/lyra/styletest";
@@ -41,7 +41,7 @@ const entry = (
 
 const roles = new RoleClients(client);
 
-const renderChannels = (channels: log.ChannelEntry[] = [], as?: Client) =>
+const renderChannels = (channels: log.ChannelEntry[] = [], as?: Synnax) =>
   renderLog(Toolbar, { log: { channels }, as });
 
 // The channel rows, not counting the add-channel row.

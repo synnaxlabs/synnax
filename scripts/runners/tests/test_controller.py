@@ -15,25 +15,29 @@ import pytest
 import synnax as sy
 
 from aws import AWS
-from common import Channels
-from conftest import Client, Clock, Server, github
+from common import BUSY, IDLE, Channels, channel_name
+from conftest import Client, Clock, Server, disabled_log, github
 from controller import (
+    EC2_TIME,
     FAILED_POLLS,
+    GH_TIME,
     Controller,
     Health,
     Toggle,
     scaled_states,
     wait_for_cmds,
 )
-from cost import Cost
+from cost import FETCHED, QUERY_TIME, RATE, Cost
 from gate import Gate
 from heartbeat import Heartbeat
 from jobs import Jobs
 from log import Log
+from publisher import ANCHOR
 from registry import RunnerRegistry
 from reruns import Reruns
 from scaler import SCALER_CMD, Scaler
 from subscription import Subscription
+from test_cost import Account
 from test_jobs import Held, Responses, runs
 from test_scaler import scaler as create_scaler
 from test_seats import CLAUDE, CLAUDE_2, Instances, seat, seats
@@ -174,6 +178,134 @@ class TestStartSeats:
         }
         c.start_seats(found)
         assert aws.started == []
+
+
+RUNNER = "ubuntu-build-bot-i-0aaa"
+
+
+class Fleet(AWS):
+    """Stands in for AWS with the one running instance of RUNNER."""
+
+    def instances(self) -> dict[str, dict]:
+        return {
+            "i-0aaa": {
+                "region": "us-east-2",
+                "state": "running",
+                "running": True,
+                "launched": sy.TimeStamp.now() - sy.TimeSpan.MINUTE,
+                "tags": {},
+            }
+        }
+
+
+class TestCycle:
+    """Tests for what one poll writes to the Core."""
+
+    @pytest.fixture
+    def listed(self) -> dict:
+        """RUNNER as GitHub lists it, online and idle."""
+        return {
+            "name": RUNNER,
+            "status": "online",
+            "busy": False,
+            "labels": [{"name": "ubuntu-build-bot"}],
+        }
+
+    @pytest.fixture
+    def controller(
+        self, client: Client, webhook: Webhook, listed: dict, tmp_path: Path
+    ) -> Iterator[Controller]:
+        log = disabled_log(client)
+        gh = Responses(
+            {
+                "/actions/runners?per_page=100&page=1": {"runners": [listed]},
+                "/actions/runs?status=queued&per_page=100&page=1": runs(),
+                "/actions/runs?status=in_progress&per_page=100&page=1": runs(),
+            }
+        )
+        channels = Channels(client=client, enabled=True)
+        gate = Gate(client=client, channels=channels, log=log)
+        cost = Cost(log=log, aws=Account())
+        # A fetch just ran, so the poll writes only the live frame.
+        cost.attempted = sy.TimeStamp.now()
+        cost.latest = {FETCHED: int(cost.attempted)}
+        cost.priced = {RUNNER: ("i-0aaa", 0.5, 0.1)}
+        c = Controller(
+            client=client,
+            channels=channels,
+            github=gh,
+            aws=Fleet(),
+            runners=RunnerRegistry(tmp_path / "registry.json"),
+            jobs=Jobs(github=gh, log=log, pool=Held()),
+            cost=cost,
+            scaler=Scaler(
+                client=client,
+                cooldown=sy.TimeSpan.HOUR,
+                boot_grace=sy.TimeSpan.HOUR,
+                log=log,
+                gate=gate,
+                github=gh,
+            ),
+            seats=seats(client, Instances()),
+            gate=gate,
+            log=log,
+            webhook=webhook,
+            reruns=Reruns(github=gh, log=log, path=tmp_path / "reruns.json"),
+        )
+        yield c
+        c.close()
+
+    def test_should_create_each_channel_on_the_index_of_its_group(
+        self, client: Client, controller: Controller
+    ) -> None:
+        controller.cycle(sy.Timer())
+        stored = client.channels.stored
+        for name, time in (
+            (channel_name("gh", runner=RUNNER), GH_TIME),
+            (channel_name("ec2", runner=RUNNER), EC2_TIME),
+            (channel_name(RATE, runner=RUNNER), QUERY_TIME),
+            (
+                channel_name("gh_cmd", runner=RUNNER),
+                f"{channel_name('gh_cmd', runner=RUNNER)}_time",
+            ),
+        ):
+            assert stored[time].is_index
+            assert stored[name].index == stored[time].key
+
+    def test_should_write_the_state_of_each_runner_with_its_time(
+        self, client: Client, controller: Controller
+    ) -> None:
+        controller.cycle(sy.Timer())
+        gh = channel_name("gh", runner=RUNNER)
+        (frame,) = [f for f in client.frames if gh in f]
+        assert frame[gh] == IDLE
+        assert frame[channel_name("ec2", runner=RUNNER)]
+        assert frame[channel_name(RATE, runner=RUNNER)] == pytest.approx(0.6)
+        assert frame[GH_TIME] == frame[EC2_TIME] == frame[QUERY_TIME]
+
+    def test_should_write_only_the_state_that_changed(
+        self, client: Client, controller: Controller, listed: dict
+    ) -> None:
+        controller.cycle(sy.Timer())
+        listed["busy"] = True
+        controller.cycle(sy.Timer())
+        gh = channel_name("gh", runner=RUNNER)
+        _, frame = [f for f in client.frames if gh in f]
+        assert frame.keys() == {GH_TIME, gh}
+        assert frame[gh] == [IDLE, BUSY]
+        before, now = frame[GH_TIME]
+        assert now - before == ANCHOR
+
+    def test_should_write_the_state_again_after_a_failed_write(
+        self, client: Client, controller: Controller
+    ) -> None:
+        client.failing = True
+        controller.cycle(sy.Timer())
+        assert client.written(channel_name("gh", runner=RUNNER)) == []
+        client.failing = False
+        controller.cycle(sy.Timer())
+        assert client.written(channel_name("gh", runner=RUNNER)) == [IDLE]
+        assert len(client.written(channel_name(RATE, runner=RUNNER))) == 1
 
 
 class TestScaledStates:

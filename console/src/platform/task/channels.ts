@@ -7,8 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type Synnax as Client } from "@synnaxlabs/client";
+import { channel, type Synnax } from "@synnaxlabs/client";
 import { DataType, deep, errors, primitive } from "@synnaxlabs/x";
+
+import { firstFree, numberedNames } from "@/platform/task/numberedNames";
 
 const isVariable = (dataType: string): boolean => new DataType(dataType).isVariable;
 
@@ -147,9 +149,7 @@ const createPlanner = (loaded: Loaded, misses: Misses): Planner => {
   };
   const free = (name: string): string => {
     read(name);
-    let candidate = name;
-    for (let n = 2; holdersOf(candidate).size > 0; n++) candidate = `${name}_${n}`;
-    return candidate;
+    return firstFree(name, (n) => holdersOf(n).size > 0);
   };
   return {
     retrieve: (key) => {
@@ -179,15 +179,12 @@ const createPlanner = (loaded: Loaded, misses: Misses): Planner => {
   };
 };
 
-const escapeRegex = (text: string): string =>
-  text.replace(/[\\^$.|?*+()[\]{}]/g, "\\$&");
-
 /**
  * @returns the channels at keys that the caller can retrieve. A key that no channel
  * holds, or whose channel the caller cannot retrieve, returns no channel.
  */
 const retrieveVisible = async (
-  client: Client,
+  client: Synnax,
   keys: channel.Key[],
 ): Promise<channel.Channel[]> =>
   keys.length === 0
@@ -200,12 +197,12 @@ const retrieveVisible = async (
  * Loads what misses holds into loaded, with one read of keys, one of visible keys, and
  * one of names.
  */
-const load = async (client: Client, loaded: Loaded, misses: Misses): Promise<void> => {
+const load = async (client: Synnax, loaded: Loaded, misses: Misses): Promise<void> => {
   const keys = [...misses.keys];
   const visible = [...misses.visible].filter((key) => !misses.keys.has(key));
   const names = [...misses.names];
-  // Also matches each numbered form, such as `_2`, that claim and move can give.
-  const regex = `^(?:${names.map(escapeRegex).join("|")})(?:_[0-9]+)?$`;
+  // The numbered forms are the names that claim and move can give.
+  const regex = numberedNames(names);
   const [channels, visibleChannels, holders] = await Promise.all([
     keys.length === 0 ? [] : client.channels.retrieve(keys),
     retrieveVisible(client, visible),
@@ -229,7 +226,7 @@ const load = async (client: Client, loaded: Loaded, misses: Misses): Promise<voi
  * a defect of plan.
  */
 export const planChannels = async <P>(
-  client: Client,
+  client: Synnax,
   plan: (planner: Planner) => P,
   signal?: AbortSignal,
 ): Promise<P> => {
@@ -308,7 +305,7 @@ export const planReadChannels = <F extends ReadChannelField>({
  * in place.
  */
 export const applyReadChannels = async (
-  client: Client,
+  client: Synnax,
   plan: ReadChannelPlan,
   fields: ReadChannelField[],
   stored?: StoredChannels,
@@ -349,13 +346,13 @@ export type CreateChannels = (channels: channel.New[]) => Promise<channel.Channe
 /**
  * Runs deploy, which creates channels with create and binds them to a device. When it
  * fails, deletes each of those channels, so that a retry can take their names again. If
- * the bindings landed before the error reached us, the Core refuses the delete, so the
- * next deploy finds the channels.
+ * the bindings landed before the error reached us, the delete takes the channels out of
+ * the device too.
  *
  * @throws the error of deploy.
  */
 export const withNewChannels = async <T>(
-  client: Client,
+  client: Synnax,
   deploy: (create: CreateChannels) => Promise<T>,
 ): Promise<T> => {
   const created: channel.Key[] = [];
@@ -398,6 +395,12 @@ export interface CommandChannelSpec {
    * target keeps it.
    */
   former?: channel.Key[];
+  /**
+   * The key in the write properties of a channel that sets the whole message, when it
+   * is free and no other field of the message has a channel. The target takes that
+   * channel, under any name, when it suits, and the entry of the key goes.
+   */
+  wholeKey?: string;
 }
 
 /**
@@ -411,7 +414,14 @@ export type CommandChannelPlan =
 const planCommandChannel = (
   planner: Planner,
   write: Record<string, channel.Key>,
-  { propertiesKey, channel: current, name, dataTypes, former = [] }: CommandChannelSpec,
+  {
+    propertiesKey,
+    channel: current,
+    name,
+    dataTypes,
+    former = [],
+    wholeKey,
+  }: CommandChannelSpec,
   kept: ReadonlySet<channel.Key>,
 ): CommandChannelPlan => {
   const suits = (ch: channel.Channel) =>
@@ -421,11 +431,14 @@ const planCommandChannel = (
   const formers = former
     .filter((key) => !kept.has(key))
     .map((key) => planner.retrieve(key));
+  const whole = planner.retrieve(wholeKey == null ? 0 : write[wholeKey]);
   planner.readNames([name]);
   if (ch != null && suits(ch)) return { keeps: current };
   if (stored != null && suits(stored)) return { keeps: stored.key };
   const reused = formers.find((c) => c?.name === name && suits(c));
   if (reused != null) return { keeps: reused.key };
+  if (whole != null && !kept.has(whole.key) && suits(whole))
+    return { keeps: whole.key };
   const holder = [ch, stored].find((c) => c?.name === name);
   const moves =
     holder == null ? undefined : { channel: holder, name: planner.move(holder) };
@@ -462,7 +475,7 @@ export const planCommandChannels = (
 };
 
 const configure = async (
-  client: Client,
+  client: Synnax,
   write: Record<string, channel.Key>,
   spec: CommandChannelSpec,
   kept: ReadonlySet<channel.Key>,
@@ -471,6 +484,8 @@ const configure = async (
     planCommandChannel(planner, write, spec, kept),
   );
   if ("keeps" in plan) {
+    const { wholeKey } = spec;
+    if (wholeKey != null && write[wholeKey] === plan.keeps) delete write[wholeKey];
     write[spec.propertiesKey] = plan.keeps;
     return plan.keeps;
   }
@@ -488,15 +503,16 @@ const configure = async (
 
 /**
  * Gives a write target a command channel: the one it has, the one the device stores for
- * its key, the former channel that has the name of a new one, or a new one. A replaced
- * channel that holds the name of the new one moves to a numbered name first. Another
- * channel that holds it gives the new one the first free number, such as `_2`.
+ * its key, the former channel that has the name of a new one, the one that sets the
+ * whole message, or a new one. A replaced channel that holds the name of the new one
+ * moves to a numbered name first. Another channel that holds it gives the new one the
+ * first free number, such as `_2`.
  *
  * @param write - The write properties of the device. Updated in place.
  * @returns the command channel.
  */
 export const configureCommandChannel = async (
-  client: Client,
+  client: Synnax,
   write: Record<string, channel.Key>,
   spec: CommandChannelSpec,
 ): Promise<channel.Key> => await configure(client, write, spec, new Set());
@@ -511,7 +527,7 @@ export const configureCommandChannel = async (
  * @returns the command channel of each target.
  */
 export const configureCommandChannels = async (
-  client: Client,
+  client: Synnax,
   write: Record<string, channel.Key>,
   specs: CommandChannelSpec[],
   onConfigured?: (i: number, key: channel.Key) => void,

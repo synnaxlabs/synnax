@@ -23,7 +23,7 @@ import { isConfigured, MAKE } from "@/feature/ethercat/device/types";
 import { useRetrieveMultiple } from "@/feature/ethercat/slave/queries";
 import { READ_TYPE, SCAN_TYPE, slavesOf, WRITE_TYPE } from "@/feature/ethercat/types";
 import { Analytics } from "@/platform/analytics";
-import { Device as PlatformDevice } from "@/platform/device";
+import { Device } from "@/platform/device";
 import { identifierZ } from "@/platform/device/types";
 
 export interface ToggleEnabledParams {
@@ -200,9 +200,7 @@ export const { useUpdate: useSetStandalone } = Flux.createUpdate<
     }
     // The scan task writes each slave and its status at a scan. It also scans every
     // 5 s, so a failed scan command only delays them.
-    await scanTask
-      .executeCommand({ type: PlatformDevice.SCAN_COMMAND })
-      .catch(() => undefined);
+    await scanTask.executeCommand({ type: Device.SCAN_COMMAND }).catch(() => undefined);
     if (tasks.length === 0) return { ...data, answer: res };
     const description = `${res.description} Start your tasks again.`.trimStart();
     return { ...data, answer: { ...res, description } };

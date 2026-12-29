@@ -10,7 +10,7 @@
 import { uuid } from "@synnaxlabs/x";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { POST as deleteRoute } from "@/pages/api/organizations/[key]/delete";
+import { POST } from "@/pages/api/organizations/[key]/delete";
 import { POST as revokeInvitationRoute } from "@/pages/api/organizations/[key]/invitations/[id]/revoke";
 import { POST as inviteRoute } from "@/pages/api/organizations/[key]/invite";
 import { POST as removeRoute } from "@/pages/api/organizations/[key]/members/[user]/remove";
@@ -676,7 +676,7 @@ describe("organization routes", () => {
 
   describe("POST /api/organizations/[key]/delete", () => {
     const remove = async (key = acme.key) =>
-      await h.call(deleteRoute, {
+      await h.call(POST, {
         params: { key },
         path: `/api/organizations/${key}/delete`,
       });

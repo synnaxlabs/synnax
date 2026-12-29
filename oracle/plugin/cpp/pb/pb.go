@@ -1737,6 +1737,28 @@ func (p *Plugin) elementConversion(
 			return dst + "emplace_back(item.begin(), item.end());"
 		}
 		return toPB, fromPB, true
+	case "record":
+		data.AddInternal("x/cpp/json/struct.h")
+		toPB = func(add string) string {
+			return fmt.Sprintf(`auto [v, err] = x::json::to_struct(item);
+            if (err) return {{}, err};
+            *%s() = v;`, add)
+		}
+		fromPB = func(dst string) string {
+			return `auto [v, err] = x::json::from_struct(item);
+            if (err) return {{}, err};
+            ` + dst + "push_back(v);"
+		}
+		return toPB, fromPB, true
+	case "any":
+		data.AddInternal("x/cpp/json/json.h")
+		toPB = func(add string) string {
+			return add + "(item.dump());"
+		}
+		fromPB = func(dst string) string {
+			return dst + "push_back(x::json::json::parse(item, nullptr, false));"
+		}
+		return toPB, fromPB, true
 	}
 	resolved, _, ok := resolution.Dealias(elemType, data.table)
 	if !ok {
@@ -1997,29 +2019,23 @@ func (p *Plugin) generateMapLoops(
 
 	valueType := distinctStructBase(typeRef.TypeArgs[1], data.table)
 	if inst, ok := instance.Of(valueType, data.rawNs, data.table); ok {
-		name := p.addInstance(inst, data)
-		forward = fmt.Sprintf(`for (const auto& [k, v] : %s) {
-        auto [pb_v, err] = %s_to_proto(v);
-        if (err) return {{}, err};
-        (*pb.mutable_%s())[k] = pb_v;
-    }`, src, name, accessorName)
-		backward = fmt.Sprintf(`for (const auto& [k, v] : pb.%s()) {
-        auto [cpp_v, err] = %s_from_proto(v);
-        if (err) return {{}, err};
-        %s[k] = cpp_v;
-    }`, accessorName, name, dst)
-		return forward, backward
+		return instanceMapLoops(src, dst, accessorName, p.addInstance(inst, data))
 	}
 	if key.ResolvePrimitive(valueType, data.table) == "uuid" {
 		return uuidMapLoops(src, dst, accessorName)
 	}
-	// An alias value converts as the type it stands for.
-	value, valueRef, dealiased := resolution.Dealias(valueType, data.table)
-
-	if dealiased && valueRef.Name == "record" {
+	switch key.ResolvePrimitive(valueType, data.table) {
+	case "record":
 		data.AddInternal("x/cpp/json/struct.h")
 		return recordMapLoops(src, dst, accessorName)
+	case "any":
+		data.AddInternal("x/cpp/json/json.h")
+		return anyMapLoops(src, dst, accessorName)
+	case "bytes":
+		return bytesMapLoops(src, dst, accessorName)
 	}
+	// An alias value converts as the type it stands for.
+	value, _, dealiased := resolution.Dealias(valueType, data.table)
 
 	if dealiased {
 		if _, isStruct := value.Form.(resolution.StructForm); isStruct {
@@ -2030,12 +2046,38 @@ func (p *Plugin) generateMapLoops(
 		}
 	}
 
+	primitive := key.ResolvePrimitive(valueType, data.table)
+	return primitiveMapLoops(src, dst, accessorName, primitive)
+}
+
+// instanceMapLoops translates a map whose values are the generic instance name.
+func instanceMapLoops(
+	src, dst, accessorName, name string,
+) (forward, backward string) {
+	forward = fmt.Sprintf(`for (const auto& [k, v] : %s) {
+        auto [pb_v, err] = %s_to_proto(v);
+        if (err) return {{}, err};
+        (*pb.mutable_%s())[k] = pb_v;
+    }`, src, name, accessorName)
+	backward = fmt.Sprintf(`for (const auto& [k, v] : pb.%s()) {
+        auto [cpp_v, err] = %s_from_proto(v);
+        if (err) return {{}, err};
+        %s[k] = cpp_v;
+    }`, accessorName, name, dst)
+	return forward, backward
+}
+
+// primitiveMapLoops translates a map whose values are primitive. A value that proto
+// holds in a wider type is narrowed.
+func primitiveMapLoops(
+	src, dst, accessorName, primitive string,
+) (forward, backward string) {
 	forward = fmt.Sprintf(
 		"for (const auto& [k, v] : %s) (*pb.mutable_%s())[k] = v",
 		src,
 		accessorName,
 	)
-	if narrow := narrowType(key.ResolvePrimitive(valueType, data.table)); narrow != "" {
+	if narrow := narrowType(primitive); narrow != "" {
 		backward = fmt.Sprintf(`for (const auto& [k, v] : pb.%s()) {
         auto [cpp_v, err] = x::pb::narrow<%s>(v);
         if (err) return {{}, err};
@@ -2084,6 +2126,38 @@ func enumMapLoops(
         if (err) return {{}, err};
         %s[k] = cpp_v;
     }`, accessorName, funcName, dst)
+	return forward, backward
+}
+
+// anyMapLoops translates a map whose values are any, which proto holds as JSON bytes.
+func anyMapLoops(src, dst, accessorName string) (forward, backward string) {
+	forward = fmt.Sprintf(
+		"for (const auto& [k, v] : %s) (*pb.mutable_%s())[k] = v.dump()",
+		src,
+		accessorName,
+	)
+	backward = fmt.Sprintf(
+		"for (const auto& [k, v] : pb.%s()) "+
+			"%s[k] = x::json::json::parse(v, nullptr, false);",
+		accessorName,
+		dst,
+	)
+	return forward, backward
+}
+
+// bytesMapLoops translates a map whose values are bytes, which proto holds as strings.
+func bytesMapLoops(src, dst, accessorName string) (forward, backward string) {
+	forward = fmt.Sprintf(
+		"for (const auto& [k, v] : %s) "+
+			"(*pb.mutable_%s())[k].assign(v.begin(), v.end())",
+		src,
+		accessorName,
+	)
+	backward = fmt.Sprintf(
+		"for (const auto& [k, v] : pb.%s()) %s[k].assign(v.begin(), v.end());",
+		accessorName,
+		dst,
+	)
 	return forward, backward
 }
 

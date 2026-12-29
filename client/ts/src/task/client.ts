@@ -29,8 +29,10 @@ import {
 import * as z from "zod";
 
 import { actions } from "@/actions";
+import type { channel } from "@/channel";
 import { DisconnectedError, NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
+import type { project } from "@/project";
 import { query } from "@/query";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
@@ -59,6 +61,7 @@ import {
   type Status,
   type StatusDetailsZodObject,
   statusZ,
+  type Tare,
   type Where,
 } from "@/task/types.gen";
 import { LINES } from "@/task/where";
@@ -83,6 +86,9 @@ export interface DriftedParams extends Pick<
   Payload,
   "configHash" | "rack" | "status"
 > {}
+
+/** The fields that every config write sets. */
+const CONFIG_FIELDS = ["config_hash"];
 
 /**
  * Reports whether a task's live instance has drifted from its stored task: the task is
@@ -117,6 +123,12 @@ const COMMAND_DEADLINE = TimeSpan.seconds(10);
  * to a Driver restart.
  */
 const FINAL_STATUS_TIMEOUT = TimeSpan.minutes(2);
+
+/**
+ * How long to wait for the answer to a tare. The Driver gives one within 140 seconds:
+ * two minutes for the channels to get values, then 20 seconds for the Core to store it.
+ */
+export const TARE_TIMEOUT = TimeSpan.seconds(150);
 
 /** A command awaiting the Driver's reply. */
 interface PendingCommand {
@@ -201,6 +213,10 @@ export interface ExecuteCommandSyncParams<StatusData extends z.ZodType> extends 
   "frameClient" | "openStatuses" | "name" | "racks"
 > {}
 
+const throwIfFailed = (reply: status.Status<z.ZodType>): void => {
+  if (reply.variant === "error") throw status.toError(reply);
+};
+
 /**
  * A unit of work a rack runs against hardware: its config, its running status, and the
  * commands it accepts. Get one from `client.tasks` rather than building it.
@@ -208,11 +224,14 @@ export interface ExecuteCommandSyncParams<StatusData extends z.ZodType> extends 
 export class Task<S extends Schemas = Schemas> {
   readonly key: Key;
   readonly rack?: rack.Key;
+  readonly project?: project.Key;
   name: string;
   internal: boolean;
   type: z.infer<S["type"]>;
   config: z.infer<S["config"]>;
   readonly configHash: string;
+  /** The offset that the task subtracts from each channel that has one. */
+  readonly tares: Tare[];
   status?: Status<S["statusData"]>;
 
   readonly schemas: S;
@@ -228,10 +247,12 @@ export class Task<S extends Schemas = Schemas> {
     {
       key,
       rack,
+      project,
       type,
       name,
       config,
       configHash = "",
+      tares,
       internal = false,
       status,
     }: Payload<S>,
@@ -241,10 +262,12 @@ export class Task<S extends Schemas = Schemas> {
   ) {
     this.key = key;
     this.rack = rack;
+    this.project = project;
     this.name = name;
     this.type = type;
     this.config = config;
     this.configHash = configHash;
+    this.tares = tares;
     this.schemas =
       schemas ??
       ({
@@ -262,10 +285,12 @@ export class Task<S extends Schemas = Schemas> {
     return {
       key: this.key,
       rack: this.rack,
+      project: this.project,
       name: this.name,
       type: this.type,
       config: this.config,
       configHash: this.configHash,
+      tares: this.tares,
       status: this.status,
       internal: this.internal,
     };
@@ -310,6 +335,38 @@ export class Task<S extends Schemas = Schemas> {
 
   async stop(): Promise<void> {
     await this.executeCommand({ type: "stop" });
+  }
+
+  /**
+   * Makes the present values of channels of a running read task read as zero, until a
+   * clear, another tare, or a deploy that changes how the task gets the values.
+   * @param channels - The channels to tare. Defaults to every float channel of the
+   * task, so name an integer channel to tare it.
+   * @throws {Error} if the Driver refuses the tare or does not answer in time.
+   */
+  async tare(channels: channel.Key[] = []): Promise<void> {
+    throwIfFailed(
+      await this.executeCommandSync({
+        type: "tare",
+        args: { keys: channels },
+        timeout: TARE_TIMEOUT,
+      }),
+    );
+  }
+
+  /**
+   * Removes the tares of channels of a read task, which does not have to run.
+   * @param channels - The channels to clear. Defaults to every channel of the task.
+   * @throws {Error} if the Driver refuses the clear or does not answer in time.
+   */
+  async clearTare(channels: channel.Key[] = []): Promise<void> {
+    throwIfFailed(
+      await this.executeCommandSync({
+        type: "clear_tare",
+        args: { keys: channels },
+        timeout: TARE_TIMEOUT,
+      }),
+    );
   }
 
   async run<T>(fn: () => Promise<T>): Promise<T> {
@@ -391,7 +448,11 @@ const retrieveResZ = <S extends Schemas = Schemas>(schemas?: S) =>
   });
 
 const createReqZ = <S extends Schemas = Schemas>(schemas?: S) =>
-  z.object({ tasks: payloadZ(schemas).array(), dispatchKey: z.string() });
+  z.object({
+    tasks: payloadZ(schemas).array(),
+    dispatchKey: z.string(),
+    renameIfTaken: z.boolean().optional(),
+  });
 const createResZ = <S extends Schemas = Schemas>(schemas?: S) =>
   z.object({ tasks: payloadZ(schemas).array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
@@ -406,6 +467,8 @@ export interface ClientConfig {
   framer: framer.Client;
   cache: query.Cache;
   statuses: status.Client;
+  /** Receives the keys of tasks whose config changed on the Core. */
+  onConfigChange?: (tasks: ReadonlySet<Key>) => void;
 }
 
 interface Parsed {
@@ -471,6 +534,20 @@ export class Client extends query.Retriever<
       },
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
+    const { onConfigChange } = cfg;
+    if (onConfigChange != null)
+      cache.listen({
+        channel: ACTION_CHANNEL_NAME,
+        records: store.name,
+        schema: scopedActionZ,
+        onChange: (changes) => {
+          const changed = changes.filter(({ actions: acts }) =>
+            acts.some((action) => actions.changesField(action, CONFIG_FIELDS)),
+          );
+          if (changed.length > 0)
+            onConfigChange(new Set(changed.map(({ key }) => key)));
+        },
+      });
     cache.listen({
       channel: COMMAND_CHANNEL_NAME,
       records: store.name,
@@ -484,6 +561,10 @@ export class Client extends query.Retriever<
             // the Driver answers.
             const held = statuses.ownedBy(resourceID(changed.task));
             if (held == null) return;
+            if (changed.type === "start" && this.isUnassigned(changed.task)) {
+              this.refuseUnassigned(changed, held.key);
+              return;
+            }
             const optimistic = this.optimisticStatus(changed, held.key);
             this.setLocal(optimistic);
             this.awaitReply(changed, optimistic);
@@ -539,15 +620,28 @@ export class Client extends query.Retriever<
     this.dispatcher = dispatcher;
   }
 
-  async create(task: New): Promise<Task>;
-  async create(tasks: New[]): Promise<Task[]>;
+  async create(task: New, schemas?: undefined, opts?: query.NameOptions): Promise<Task>;
+  async create(
+    tasks: New[],
+    schemas?: undefined,
+    opts?: query.NameOptions,
+  ): Promise<Task[]>;
 
-  async create<S extends Schemas>(task: New<S>, schemas: S): Promise<Task<S>>;
-  async create<S extends Schemas>(tasks: New<S>[], schemas: S): Promise<Task<S>[]>;
+  async create<S extends Schemas>(
+    task: New<S>,
+    schemas: S,
+    opts?: query.NameOptions,
+  ): Promise<Task<S>>;
+  async create<S extends Schemas>(
+    tasks: New<S>[],
+    schemas: S,
+    opts?: query.NameOptions,
+  ): Promise<Task<S>[]>;
 
   async create<S extends Schemas>(
     task: New<S> | New<S>[],
     schemas?: S,
+    { renameIfTaken }: query.NameOptions = {},
   ): Promise<Task<S> | Task<S>[]> {
     const isSingle = !Array.isArray(task);
     const tasks = array.toArray(task);
@@ -559,7 +653,7 @@ export class Client extends query.Retriever<
       async (dispatchKey) =>
         await this.cfg.unary.send(
           "/task/create",
-          { tasks, dispatchKey },
+          { tasks, dispatchKey, renameIfTaken },
           createReq,
           createRes,
         ),
@@ -791,6 +885,37 @@ export class Client extends query.Retriever<
       description: down.description,
       details: { ...details, cmd: cmd.key, running: false },
     });
+  }
+
+  private isUnassigned(key: Key): boolean {
+    const cached = this.store.get(key);
+    return cached != null && primitive.isZero(cached.rack);
+  }
+
+  // Each Driver takes the commands of the tasks on its rack, so none answers a start of
+  // a task that has no rack.
+  private refuseUnassigned(cmd: Command, key: status.Key): void {
+    const pending = this.pendingCommands.get(cmd.task);
+    if (pending != null) this.forget(pending);
+    const latest = this.latestStatusOf(cmd.task);
+    this.setLocal(
+      status.create<StatusDetailsZodObject>({
+        key,
+        name: this.store.get(cmd.task)?.name ?? latest?.name ?? "",
+        owner: resourceID(cmd.task),
+        variant: "error",
+        message: "Failed to start task",
+        description:
+          "The task has no Driver to run it. Select a device or a Driver for the " +
+          "task, then start it again.",
+        details: {
+          cmd: cmd.key,
+          configHash: latest?.details.configHash ?? "",
+          rack: latest?.details.rack,
+          running: false,
+        },
+      }),
+    );
   }
 
   private awaitReply(cmd: Command, optimistic: Status): void {

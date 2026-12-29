@@ -99,8 +99,47 @@ var _ = Describe("Writer groups", func() {
 		Expect(cfg).To(Equal(group(data, data)))
 	})
 
-	It("Should use the stored stamps of an index that is not in the keys, until a "+
-		"write includes the index", func(ctx SpecContext) {
+	It("Should store the other channels of a frame that excludes the series of a "+
+		"channel that another writer holds, and leave that channel to its holder", func(
+		ctx SpecContext,
+	) {
+		other := GenerateChannelKey()
+		dataTypes[other] = telem.Int64T
+		holder := MustSucceed(db.OpenWriter(ctx, group(data)))
+		hold := func(second telem.TimeStamp, v int64) {
+			GinkgoHelper()
+			mustWrite(ctx, holder, telem.MultiFrame(
+				[]cesium.ChannelKey{holder.Clocks()[0], data},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(second),
+					telem.NewSeriesV(v),
+				},
+			))
+			mustCommit(ctx, holder)
+		}
+		hold(10, 1)
+		cfg := group(data, other)
+		cfg.Inheriting, cfg.Groups[0].Adaptive = true, true
+		w := MustSucceed(db.OpenWriter(ctx, cfg))
+		mustWrite(ctx, w, telem.MultiFrame(
+			[]cesium.ChannelKey{w.Clocks()[0], data, other},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(11),
+				telem.NewSeriesV[int64](7),
+				telem.NewSeriesV[int64](8),
+			},
+		).ExcludeKeys([]cesium.ChannelKey{data}))
+		mustCommit(ctx, w)
+		hold(12, 2)
+		Expect(w.Close(ctx)).To(Succeed())
+		Expect(holder.Close(ctx)).To(Succeed())
+		Expect(read(ctx, other).Data).To(Equal(telem.NewSeriesV[int64](8).Data))
+		Expect(read(ctx, data).Data).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+	})
+
+	It("Should use the stored stamps of an index that is not in the keys", func(
+		ctx SpecContext,
+	) {
 		clock := MustSucceed(db.OpenWriter(ctx, onIndex(index)))
 		mustWrite(ctx, clock, telem.UnaryFrame(index, telem.NewSeriesSecondsTSV(10)))
 		MustSucceed2(clock.Commit(ctx, nil))
@@ -116,17 +155,9 @@ var _ = Describe("Writer groups", func() {
 		Expect(w.Sync(ctx)).To(Succeed())
 		Expect(syncs).To(Equal(1))
 		Expect(clock.Close(ctx)).To(Succeed())
-		mustWrite(ctx, w, telem.MultiFrame(
-			[]cesium.ChannelKey{index, data},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(11),
-				telem.NewSeriesV[int64](2),
-			},
-		))
-		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
-		Expect(read(ctx, index).Data).To(Equal(telem.NewSeriesSecondsTSV(10, 11).Data))
-		Expect(read(ctx, data).Data).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+		Expect(read(ctx, index).Data).To(Equal(telem.NewSeriesSecondsTSV(10).Data))
+		Expect(read(ctx, data).Data).To(Equal(telem.NewSeriesV[int64](1).Data))
 	})
 
 	It(
@@ -396,9 +427,11 @@ var _ = Describe("Writer groups", func() {
 			}
 			w := MustSucceed(db.OpenWriter(ctx, cfg))
 			mustWrite(ctx, w, telem.MultiFrame(
-				[]cesium.ChannelKey{data, data2},
+				[]cesium.ChannelKey{w.Clocks()[0], data, w.Clocks()[1], data2},
 				[]telem.Series{
+					telem.NewSeriesSecondsTSV(10),
 					telem.NewSeriesV[int64](1),
+					telem.NewSeriesSecondsTSV(10, 11),
 					telem.NewSeriesV[int64](-1, -2),
 				},
 			))
@@ -469,25 +502,31 @@ var _ = Describe("Writer groups", func() {
 			Expect(holder.Close(ctx)).To(Succeed())
 		})
 
+		// domains writes a frame at at to w, a writer of both groups, and returns the
+		// alignment domain of each group.
+		domains := func(
+			ctx context.Context,
+			w *cesium.Writer,
+			at telem.TimeStamp,
+		) (uint32, uint32) {
+			GinkgoHelper()
+			written := mustWrite(ctx, w, frame(w, at, at))
+			return written.Get(w.Clocks()[0]).Series[0].Alignment.DomainIndex(),
+				written.Get(w.Clocks()[1]).Series[0].Alignment.DomainIndex()
+		}
+
 		It("Should end the domain of each group whose clock is not skipped", func(
 			ctx SpecContext,
 		) {
 			w := MustSucceed(db.OpenWriter(ctx, both()))
-			clock, clock2 := w.Clocks()[0], w.Clocks()[1]
-			// domains writes a frame, and returns the alignment domain of each group.
-			domains := func(at telem.TimeStamp) (uint32, uint32) {
-				GinkgoHelper()
-				written := mustWrite(ctx, w, frame(w, at, at))
-				return written.Get(clock).Series[0].Alignment.DomainIndex(),
-					written.Get(clock2).Series[0].Alignment.DomainIndex()
-			}
-			first, second := domains(10)
+			clock := w.Clocks()[0]
+			first, second := domains(ctx, w, 10)
 			Expect(w.EndDomain(ctx, skipping(clock))).To(BeTrue())
-			kept, ended := domains(11)
+			kept, ended := domains(ctx, w, 11)
 			Expect(kept).To(Equal(first))
 			Expect(ended).ToNot(Equal(second))
 			Expect(w.EndDomain(ctx, nil)).To(BeFalse())
-			last, _ := domains(12)
+			last, _ := domains(ctx, w, 12)
 			Expect(last).ToNot(Equal(first))
 			Expect(w.Close(ctx)).To(Succeed())
 		})
@@ -496,16 +535,10 @@ var _ = Describe("Writer groups", func() {
 			ctx SpecContext,
 		) {
 			w := MustSucceed(db.OpenWriter(ctx, both()))
-			clock, clock2 := w.Clocks()[0], w.Clocks()[1]
-			domains := func(at telem.TimeStamp) (uint32, uint32) {
-				GinkgoHelper()
-				written := mustWrite(ctx, w, frame(w, at, at))
-				return written.Get(clock).Series[0].Alignment.DomainIndex(),
-					written.Get(clock2).Series[0].Alignment.DomainIndex()
-			}
-			first, second := domains(10)
+			clock2 := w.Clocks()[1]
+			first, second := domains(ctx, w, 10)
 			Expect(w.EndDomain(ctx, nil, clock2)).To(BeFalse())
-			kept, ended := domains(11)
+			kept, ended := domains(ctx, w, 11)
 			Expect(kept).To(Equal(first))
 			Expect(ended).ToNot(Equal(second))
 			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).

@@ -28,7 +28,7 @@ TEST(Client, CreatesServer) {
     const auto client = new_test_client();
     auto r = rack::Rack{.name = "http_server_rack"};
     ASSERT_NIL(client.racks.create(r));
-    Server srv{.rack = r.key, .name = "API"};
+    Server srv{.rack = r.key, .name = make_unique_name("API")};
     srv.address.host = "api.local";
     ASSERT_NIL(client.http.servers.create(srv));
     ASSERT_FALSE(srv.key.is_nil());
@@ -37,7 +37,7 @@ TEST(Client, CreatesServer) {
     );
     ASSERT_EQ(servers.size(), 1);
     ASSERT_EQ(servers[0].key, srv.key);
-    ASSERT_EQ(servers[0].name, "API");
+    ASSERT_EQ(servers[0].name, srv.name);
     ASSERT_EQ(servers[0].address.host, "api.local");
 }
 
@@ -46,12 +46,12 @@ TEST(Client, CreateSetsStoredServer) {
     const auto client = new_test_client();
     auto r = rack::Rack{.name = "http_server_rack"};
     ASSERT_NIL(client.racks.create(r));
-    const auto ch = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("http_server_valve"),
+    const auto ch = create_virtual_channel(
+        client,
         x::telem::FLOAT64_T,
-        true
-    ));
-    Server srv{.rack = r.key, .name = "API"};
+        "http_server_valve"
+    );
+    Server srv{.rack = r.key, .name = make_unique_name("API")};
     srv.address.host = "api.local";
     srv.writes.push_back(
         Write{

@@ -11,6 +11,7 @@ package lsp
 
 import (
 	"context"
+	"strings"
 
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
@@ -27,12 +28,18 @@ func (s *Server) FoldingRanges(
 		return []protocol.FoldingRange{}, nil
 	}
 	var ranges []protocol.FoldingRange
-	collectFoldingRanges(doc, doc.IR.Symbols, &ranges)
+	collectFoldingRanges(
+		doc,
+		strings.Split(doc.Content, "\n"),
+		doc.IR.Symbols,
+		&ranges,
+	)
 	return ranges, nil
 }
 
 func collectFoldingRanges(
 	doc *document,
+	lines []string,
 	scope *symbol.Symbol,
 	ranges *[]protocol.FoldingRange,
 ) {
@@ -40,8 +47,12 @@ func collectFoldingRanges(
 		start := scope.AST.GetStart()
 		stop := scope.AST.GetStop()
 		if start != nil && stop != nil {
-			startPos := doc.toDocPosition(diagnostics.TokenStart(start))
-			endPos := doc.toDocPosition(diagnostics.TokenEnd(stop))
+			startPos := utf16Position(
+				lines, doc.toDocPosition(diagnostics.TokenStart(start)),
+			)
+			endPos := utf16Position(
+				lines, doc.toDocPosition(diagnostics.TokenEnd(stop)),
+			)
 			if endPos.Line > startPos.Line {
 				*ranges = append(*ranges, protocol.FoldingRange{
 					StartLine:      startPos.Line,
@@ -58,7 +69,7 @@ func collectFoldingRanges(
 		return
 	}
 	for _, child := range scope.Children() {
-		collectFoldingRanges(doc, child, ranges)
+		collectFoldingRanges(doc, lines, child, ranges)
 	}
 }
 

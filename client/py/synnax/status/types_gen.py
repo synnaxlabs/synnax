@@ -38,8 +38,12 @@ Variant = Literal["success", "info", "warning", "error", "loading", "disabled"]
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
+ORDER_FIELD_VARIANT: Literal["variant"] = "variant"
 
-OrderField = Literal["name"]
+ORDER_FIELD_TIME: Literal["time"] = "time"
+
+
+OrderField = Literal["name", "variant", "time"]
 
 Key: TypeAlias = str
 
@@ -153,10 +157,17 @@ class Cursor(BaseModel):
     Attributes:
         key: Is the key of the status at the position.
         name: Is the name of the status at the position, when the order sorts by it.
+        variant: Is the variant of the status at the position, when the order sorts by
+            it.
+        time: Is the time of the status at the position, when the order sorts by it.
     """
 
     key: Key
     name: str | None = None
+    variant: Variant | None = None
+    time: telem.Timestamp | None = Field(
+        default=None, ge=-9223372036854775808, le=9223372036854775807
+    )
 
 
 class RetrieveResponse(BaseModel):

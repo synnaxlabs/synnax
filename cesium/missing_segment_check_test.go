@@ -10,7 +10,7 @@
 package cesium_test
 
 import (
-	"strconv"
+	"path"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -37,8 +37,7 @@ var _ = Describe("Check: a channel whose segment file is missing", func() {
 		breakWrite(ctx, db, 10, 11, 12)
 		segs := breakSegments(fs)
 		Expect(segs).To(HaveLen(1))
-		dir := strconv.Itoa(int(breakData))
-		Expect(fs.Remove(dir + "/" + segs[0])).To(Succeed())
+		Expect(fs.Remove(segs[0])).To(Succeed())
 		if reopen {
 			closeDB()
 			db, closeDB = breakOpen(ctx, fs)
@@ -46,12 +45,12 @@ var _ = Describe("Check: a channel whose segment file is missing", func() {
 		DeferCleanup(func() { closeDB() })
 		Expect(breakRead(ctx, db)).Error().To(SatisfyAll(
 			beMarked(place.ErrCorrupt),
-			MatchError(ContainSubstring(segs[0])),
+			MatchError(ContainSubstring(path.Base(segs[0]))),
 		))
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, breakIdx))
 		Expect(fr.Get(breakIdx).Len()).To(BeEquivalentTo(3))
 		Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
-		Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
+		Eventually(fs.Exists).WithArguments(path.Dir(segs[0])).Should(BeFalse())
 		Eventually(func() error {
 			w, err := db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{breakIdx, breakData},

@@ -15,6 +15,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -87,11 +88,22 @@ var _ = Describe("Stop during a start", func() {
 		Expect(stopAtKey(ctx, newCore())).To(Succeed())
 	})
 
-	It("Should undo an update and not record it as failed", func(ctx SpecContext) {
+	It("Should leave a stopped update to the next start, which updates again", func(
+		ctx SpecContext,
+	) {
 		viper.Set(start.FlagMem, false)
 		createData(ctx, data)
 		Expect(stopAtKey(ctx, newCore(start.CoreConfig{Version: "0.64.0"}))).
 			To(MatchError(context.Canceled))
-		expectData(ctx, data, "0.63.0")
+		Expect(fs.ReadFile(os.DirFS(data), "UPDATING")).To(HaveSuffix("\nstopped"))
+		Expect(filepath.Join(data, "UPDATE_FAILED")).ToNot(BeAnExistingFile())
+
+		viper.Set(start.FlagSecretsKeyFile, "")
+		core := newCore(start.CoreConfig{Version: "0.64.0"})
+		errs := runCore(ctx, core)
+		Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+		core.Stop()
+		Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+		expectData(ctx, data, "0.64.0")
 	})
 })

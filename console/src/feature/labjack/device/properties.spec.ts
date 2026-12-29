@@ -7,7 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { project } from "@synnaxlabs/client";
 import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
+import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -31,7 +33,7 @@ describe("LabJack.Device properties with typed devices", async () => {
   const create = async (model: "t4" | "t7" = "t7") =>
     await client.labjack.devices.create({
       rack: rack.key,
-      name: "Bench",
+      name: uniqueName("Bench"),
       serial: (serial += 1),
       connection: "LJM_ctUSB",
       model,
@@ -210,7 +212,12 @@ describe("LabJack.Device properties with typed devices", async () => {
     expect(ports.analogOutput).toEqual({});
   });
 
-  const createPort = async (name: string, defaultName: string, properties = NONE) =>
+  const createPort = async (
+    name: string,
+    defaultName: string,
+    properties = NONE,
+    openProject?: project.Key,
+  ) =>
     await Task.withNewChannels(
       client,
       async (create) =>
@@ -219,14 +226,15 @@ describe("LabJack.Device properties with typed devices", async () => {
           create,
           [{ name, defaultName, dataType: "float32" }],
           properties,
+          openProject,
         ),
     );
 
-  it("should create a channel with no index", async () => {
+  it("should create a stored channel", async () => {
     const name = uniqueName("labjack_port");
     const [{ key }] = await createPort("", name);
     const ch = await client.channels.retrieve(key);
-    expect([ch.isIndex, ch.index, ch.virtual]).toEqual([false, 0, false]);
+    expect(ch.virtual).toBe(false);
   });
 
   it("should take back a channel that has the default name", async () => {
@@ -234,6 +242,18 @@ describe("LabJack.Device properties with typed devices", async () => {
     const [first] = await createPort("", name);
     const [again] = await createPort("", name);
     expect(again.key).toBe(first.key);
+  });
+
+  it("should read a default name in the open project", async () => {
+    const name = uniqueName("labjack_port");
+    const [first] = await createPort("", name);
+    const { key } = await client.projects.create({ name: uniqueName("stand") });
+    const [again] = await createPort("", name, NONE, key);
+    expect(again.key).toBe(first.key);
+    const missing = uuid.create();
+    await expect(createPort("", name, NONE, missing)).rejects.toThrow(
+      `project ${missing} not found`,
+    );
   });
 
   it("should refuse a name that the user gave when a channel has it", async () => {

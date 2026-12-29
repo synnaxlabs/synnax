@@ -26,6 +26,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
@@ -44,7 +45,7 @@ import (
 func field(key string, ch channel.Channel, pointer string) map[string]any {
 	GinkgoHelper()
 	return map[string]any{
-		"type":    string(MustBeOk(payload.KindOf(ch.DataType))),
+		"type":    string(MustBeOK(payload.KindOf(ch.DataType))),
 		"key":     key,
 		"name":    key,
 		"channel": ch.Key(),
@@ -287,6 +288,18 @@ var _ = Describe("Read task", func() {
 				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
 			},
 		)
+
+		It("Should control its channels as the task", func(ctx SpecContext) {
+			data := createChannels(ctx, telem.Float64T)
+			t := start(ctx, readConfig(ctx, dev, plainEntry(
+				"plant/line1", field("temperature", data[0], "/temperature"),
+			)))
+			Eventually(framerSvc.ControlStates).Should(ContainElement(SatisfyAll(
+				HaveField("Resource", data[0].Key()),
+				HaveField("Subject.Name", t.Name),
+				HaveField("Subject.Source", framer.SubjectReference(t.ResourceID())),
+			)))
+		})
 
 		It("Should take the time from the time field, which can write a channel too",
 			func(ctx SpecContext) {
@@ -947,7 +960,7 @@ var _ = Describe("Read task", func() {
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					other := createBroker(ctx, createRack(ctx), 0)
 					return msgpack.EncodedJSON{"device": other.Key},
-						"device: broker Test Broker is on another rack"
+						"device: broker " + other.Name + " is on another rack"
 				},
 			),
 			Entry("no enabled entries",
@@ -1033,9 +1046,10 @@ var _ = Describe("Read task", func() {
 							plainEntry("plant/x", field("v", data[0], "")),
 							plainEntry("plant/y", field("v", data[0], "")),
 						), fmt.Sprintf(
-							"channel %d is also written by "+
-								"entries.0.messages.0.bindings.0.channel",
-							data[0].Key(),
+							`field v of message plant/x (topic "plant/x") and field v `+
+								`of message plant/y (topic "plant/y") both use `+
+								"channel %s. Give each its own channel",
+							data[0].Name,
 						)
 				},
 			),
@@ -1056,9 +1070,10 @@ var _ = Describe("Read task", func() {
 							field("v", data[0], "/v"),
 							field("again", data[0], "/v"),
 						)), fmt.Sprintf(
-							"channel %d is also written by "+
-								"entries.0.messages.0.bindings.0.channel",
-							data[0].Key(),
+							`field v of message plant/x (topic "plant/x") and field `+
+								`again of message plant/x (topic "plant/x") both use `+
+								"channel %s. Give each its own channel",
+							data[0].Name,
 						)
 				},
 			),

@@ -139,6 +139,17 @@ var _ = Describe("Writer in concurrent transactions", func() {
 					Exec(ctx, db)).To(Succeed())
 				return res.Group
 			}
+			// set sets a field of the symbol in a transaction of its own.
+			set := func(field string, value any) {
+				GinkgoHelper()
+				act := symbol.NewSetAction(
+					symbol.SetPayload{Path: []string{field}, Value: value},
+				)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := svc.NewWriter(tx).Apply(ctx, created.Key, act)
+					return err
+				})).To(Succeed())
+			}
 			var (
 				wg    sync.WaitGroup
 				moved atomic.Bool
@@ -147,10 +158,7 @@ var _ = Describe("Writer in concurrent transactions", func() {
 				wg.Go(func() {
 					defer GinkgoRecover()
 					for !moved.Load() {
-						Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-							return svc.NewWriter(tx).Rename(ctx, created.Key, "renamed")
-						})).
-							To(Succeed())
+						set("name", "renamed")
 					}
 				})
 			}
@@ -158,10 +166,7 @@ var _ = Describe("Writer in concurrent transactions", func() {
 				defer GinkgoRecover()
 				defer moved.Store(true)
 				for _, g := range groups {
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).SetGroup(ctx, &g.Key, created.Key)
-					})).
-						To(Succeed())
+					set("group", g.Key)
 					Expect(retrieveGroup()).To(Equal(&g.Key))
 				}
 			})

@@ -14,23 +14,9 @@ from framework.utils import create_channel
 
 CHANNEL_NAME = "button_cmd"
 
-# Display names of every schematic edge variant, mirroring the items of SelectVariant in
-# Pluto's edge/common/segmented/Form.tsx. A name whose key does not resolve in the edge
-# registry crashes the schematic graph view, so this list guards every option the user
-# can pick.
-EDGE_VARIANTS = [
-    "Pipe",
-    "Hose",
-    "Jacketed",
-    "Connection",
-    "Capillary",
-    "Vacuum",
-    "Power",
-    "Electric signal",
-    "Pneumatic signal",
-    "Hydraulic signal",
-    "Data",
-]
+# Two of the names that the Type dropdown of a line lists. The type check of Pluto's
+# line registry covers the rest.
+EDGE_VARIANTS = ["Hose", "Electric signal"]
 
 
 def assert_properties(
@@ -189,7 +175,7 @@ class EditProps(ConsoleCase):
         expected_default_props: Properties = {
             "channel": CHANNEL_NAME,
             "activation_delay": 0,
-            "show_control_chip": True,
+            "show_control_icon": True,
             "mode": "fire",
         }
         assert_symbol_properties(button, expected_default_props)
@@ -197,14 +183,14 @@ class EditProps(ConsoleCase):
         self.log("2.2 Edited")
         button.set_properties(
             channel_name=CHANNEL_NAME,
-            show_control_chip=False,
+            show_control_icon=False,
             mode="momentary",
         )
         # Momentary hides the activation delay field: the hold is the
         # actuation, so no delay applies and the property is not read back.
         expected_edited_props: Properties = {
             "channel": CHANNEL_NAME,
-            "show_control_chip": False,
+            "show_control_icon": False,
             "mode": "momentary",
         }
         assert_symbol_properties(button, expected_edited_props)
@@ -214,7 +200,7 @@ class EditProps(ConsoleCase):
         non_default_props: Properties = {
             "channel": CHANNEL_NAME,
             "activation_delay": 2.3,
-            "show_control_chip": True,
+            "show_control_icon": True,
             "mode": "pulse",
         }
         non_default_button = schematic.create_symbol(
@@ -222,7 +208,7 @@ class EditProps(ConsoleCase):
                 label=CHANNEL_NAME,
                 channel_name=CHANNEL_NAME,
                 activation_delay=2.3,
-                show_control_chip=True,
+                show_control_icon=True,
                 mode="pulse",
             )
         )

@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from freighter import Empty, UnaryClient
 from synnax import resource
 from synnax.auth.types_gen import Session, SessionKey
+from synnax.util import DeleteRequest
 
 
 class _RetrieveRequest(BaseModel):
@@ -20,10 +21,6 @@ class _RetrieveRequest(BaseModel):
 
 class _RetrieveResponse(BaseModel):
     sessions: list[Session] = []
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[SessionKey] = []
 
 
 _RETRIEVE_ENDPOINT = "/auth/session/retrieve"
@@ -51,4 +48,6 @@ class Client:
 
     def delete(self, *keys: SessionKey) -> None:
         """Ends the given sessions. Unknown keys are ignored."""
-        self._client.send(DELETE_ENDPOINT, _DeleteRequest(keys=list(keys)), Empty)
+        self._client.send(
+            DELETE_ENDPOINT, DeleteRequest[SessionKey](keys=list(keys)), Empty
+        )

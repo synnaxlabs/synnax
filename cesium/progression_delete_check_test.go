@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/rewrite"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -76,7 +77,7 @@ var _ = Describe("A delete during an encode try", func() {
 			ctx,
 			"",
 			cesium.WithFS(fs),
-			cesium.WithGCConfig(cesium.GCConfig{Rate: 1 << 30}),
+			cesium.WithGCConfig(rewrite.GCConfig{Rate: 1 << 30}),
 		))
 		StartRun(db.Run)
 		DeferCleanup(resume)
@@ -86,18 +87,11 @@ var _ = Describe("A delete during an encode try", func() {
 		)
 		write := func(stamps []telem.TimeStamp) {
 			GinkgoHelper()
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: keys,
-				Clock:    idx,
-				Start:    stamps[0],
-				Types:    types,
-			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			fr := telem.MultiFrame(keys, []telem.Series{
 				telem.NewSeries(stamps),
 				telem.NewSeries(make([]int64, len(stamps))),
-			}), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
+			})
+			Expect(commitOn(ctx, db, idx, stamps[0], types, fr)).To(Succeed())
 		}
 		r := rand.New(rand.NewPCG(3, 4))
 		stamps := make([]telem.TimeStamp, irregular+regular)

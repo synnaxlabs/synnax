@@ -50,19 +50,10 @@ var _ = Describe("Compile keys", Ordered, func() {
 			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{Raw: raw}}},
 		}
 	}
-	retrieve := func(ctx SpecContext, key arc.Key) arc.Base {
-		GinkgoHelper()
-		var a arc.Arc
-		Expect(svc.NewRetrieve().
-			Where(arc.MatchKeys(key)).
-			Entry(&a).
-			Exec(ctx, db)).To(Succeed())
-		return a.Base()
-	}
 	// lists returns the stored reads and writes of the Arc with key.
 	lists := func(ctx SpecContext, key arc.Key) func() [2][]channel.Key {
 		return func() [2][]channel.Key {
-			b := retrieve(ctx, key)
+			b := retrieveArc(ctx, key).Base()
 			return [2][]channel.Key{b.Reads, b.Writes}
 		}
 	}
@@ -78,7 +69,7 @@ var _ = Describe("Compile keys", Ordered, func() {
 	overwrite := func(ctx SpecContext, key arc.Key, raw string) {
 		GinkgoHelper()
 		editor++
-		replaceText(ctx, retrieve(ctx, key), editor, "ck", raw)
+		replaceText(ctx, retrieveArc(ctx, key).Base(), editor, "ck", raw)
 	}
 	configHash := func(ctx SpecContext, key task.Key) func() string {
 		return func() string {

@@ -23,10 +23,8 @@ to turn it off.
 Before you start, you need a
 [configured device](/reference/hardware/ni/configure-device).
 
-Two tasks whose channels share an index channel, such as two tasks of a device from an
-earlier version, cannot run at the same time, because only one writer can hold an index
-channel. The second task stops right after it starts, with an error that names the
-running task.
+Two tasks that write to the same channel cannot run at the same time. The second task
+stops right after it starts, with an error that names the running task.
 
 <Divider.Divider x />
 
@@ -202,7 +200,7 @@ Change the **Line** to a number in the range of the message.
 <Problem.Item message={"... has no control authority - it is currently held by ..."}>
 <Problem.Cause>
 
-Another running task writes to the same index channel. The error names that task.
+Another running task writes to the same channel. The error names that task.
 
 </Problem.Cause>
 <Problem.Fix>

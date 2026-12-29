@@ -73,6 +73,8 @@ func (p *Port) Patch(c patch.Cursor) error {
 		return patch.Map(&p.Writes, c)
 	case "group":
 		return patch.OptionalValue(&p.Group, c.Next())
+	case "project":
+		return patch.OptionalValue(&p.Project, c.Next())
 	default:
 		return c.UnknownField()
 	}

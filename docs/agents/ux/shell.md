@@ -6,6 +6,9 @@
   docs ("?"), the Library, the Settings gear, then the Core badge, the order Jira and
   Confluence use. Synnax Desktop shows "Reconnecting" there in place of the badge, and
   only while the Core is down.
+- A red "Not saving" text with a warning icon comes first at that end while the disk of
+  the Core is full. It shows in every window, on hover it says what to do, and nothing
+  hides it. A toast alone can be missed, and lost data cannot be recovered.
 - The Core badge is a pack of two standard outlined buttons: the avatar of the logged-in
   user, then the connection status icon. Neither shows text, and each opens its own
   menu. The avatar sits inset in its button.
@@ -14,8 +17,8 @@
   connection, and Disconnect. The copy button of the address shows on hover or focus.
 - The left bar holds toolbars only. Settings and the Library are tabs, not toolbars, so
   their buttons never go in the left bar.
-- The Library holds what users make to use again: labels, colors, enumerations, and
-  ICDs. Settings holds who gets in and with what: preferences, users, secrets,
+- The Library holds what users make to use again: labels, colors, enumerations, scales,
+  and ICDs. Settings holds who gets in and with what: preferences, users, secrets,
   certificates, and the license.
 - A pre-workspace surface, such as login or the project splash, has one island in the
   look of the top bar: the theme toggle, the Settings gear on the project splash, then
@@ -42,6 +45,10 @@
 - Rejected: full-height backplates as Windows 11 draws them. At 46 px they take too much
   space, at 36 px they are taller than wide, and short ones that hang from the top edge
   move the glyphs off the bar's center line.
+- A window with nothing of its own in the top bar, such as the one of the Core
+  management tool, keeps the title bar of Windows, in the color of its background. A
+  panel with no title bar lets Windows draw its border and corners. A page that rounds
+  its own corners shows the white of the window behind them.
 
 ## Toolbar search
 
@@ -120,10 +127,21 @@
   The pane shows the description first among the facts, with the line breaks its author
   typed, up to three lines.
 - The pane beside the list shows the highlighted result: its name and type, the facts
-  that describe it, then its actions at the foot. A channel that opens in a plot also
-  shows its newest value and a plot of its last 2 min of data. The plot's room is held
-  from the start, and the plot loads once the result has been highlighted for 150 ms. No
-  other type shows live data.
+  that describe it, then its actions at the foot.
+- A channel that opens in a plot shows its reading first, edge to edge under the name:
+  the newest value at the top left, "Live" or the age of the last sample at the top
+  right, and a filled plot of the last 2 min of data that starts at the pane's edge.
+  Hairlines name the highest and the lowest value at the right, and "2 min ago" and
+  "Now" stand under the ends of the line. A stopped channel shows clock times there. A
+  divider closes the reading.
+- The reading takes 44% of the pane between the name and the actions, at least 156 px,
+  and never depends on what the channel holds, so a long calculation cannot shrink it.
+  Its room is held from the start, and it loads once the result has been highlighted for
+  150 ms. No other type shows live data.
+- The facts of a channel follow in one order: its description, its calculation, its
+  folder, then what writes it and what reads it, one per line with its icon. Up to five
+  show by name. A longer list shows four and "and 3 more". A fact that is empty takes no
+  room.
 - Enter does what a click does. Cmd+Enter does the same in a new place: beside the
   focused tab, or in a new plot or log. Alt+Enter is the most used other action of the
   type, and a type can have none. Cmd+E renames the result, and on a calculated channel
@@ -137,7 +155,12 @@
   edit: "Add to log". Else Enter adds a plot channel to a focused plot: "Add to plot".
   Else Enter makes a new plot or log: "Plot" or "Log". Cmd+Enter always makes a new one:
   "New plot" or "New log". A video channel always opens in a new video view: "Video" or
-  "New video".
+  "New video". A channel of another project always opens in a new view of its own
+  project.
+- The palette is 81.5rem tall under its search field for every type of result, so it
+  never changes size as a person types a name. The command list is as tall when it shows
+  every command, and shrinks to the ones that match.
 - The list takes 48% of the palette, at least 340 px, and the pane takes the rest. A
-  palette narrower than 140rem puts the pane under the list, 220 px tall. A short window
-  takes results away, never the actions.
+  palette narrower than 140rem puts the pane under the list, 265 px tall, with the
+  reading of a channel on its left half and the facts on its right. A short window takes
+  results away, never the actions.

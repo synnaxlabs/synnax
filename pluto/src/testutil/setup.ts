@@ -55,22 +55,13 @@ const install = (name: string, value: unknown): void => {
 install("ResizeObserver", ResizeObserver);
 install("OffscreenCanvas", {});
 install("IntersectionObserver", MockIntersectionObserver);
-// jsdom does not implement matchMedia. Every query reports no match and never changes.
-install("matchMedia", (media: string): MediaQueryList =>
-  Object.assign(new EventTarget(), {
-    media,
-    matches: false,
-    onchange: null,
-    addListener: () => {},
-    removeListener: () => {},
-  }),
-);
 
 beforeAll(() => {
   Element.prototype.setPointerCapture = () => {};
   Element.prototype.releasePointerCapture = () => {};
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.scrollIntoView = () => {};
+  Element.prototype.scrollBy = () => {};
   installInnerText();
   // jsdom has no font set. Fonts never load, so no load event fires.
   Object.defineProperty(document, "fonts", {

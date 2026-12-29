@@ -8,11 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import type { channel, icd } from "@synnaxlabs/client";
-import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import type { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree } from "@synnaxlabs/lyra/tree";
-import { ICD as PICD } from "@synnaxlabs/pluto";
+import { ICD } from "@synnaxlabs/pluto";
 import { deep, type record, unique, uuid } from "@synnaxlabs/x";
 import {
   type Dispatch,
@@ -184,9 +184,9 @@ const FieldItem = ({
   stored,
   ...props
 }: FieldItemProps) => {
-  const bindings = PForm.useFieldValue(path);
-  const skipped = PForm.useFieldValue(disabledPath);
-  const payload = PForm.useFieldValue(PICD.formPath.messages[message].payload, {
+  const bindings = Form.useFieldValue(path);
+  const skipped = Form.useFieldValue(disabledPath);
+  const payload = Form.useFieldValue(ICD.formPath.messages[message].payload, {
     ctx: format,
   });
   const unsent =
@@ -248,10 +248,10 @@ export const useTree = <T extends Target>({
   onExpand,
   copyMenuItems,
 }: UseTreeArgs<T>): UseTreeReturn => {
-  const ctx = PForm.useContext();
+  const ctx = Form.useContext();
   const formats = useFormats();
   const deleteItem = ICDTree.useDeleteItem();
-  const all = PForm.useFieldValue(path);
+  const all = Form.useFieldValue(path);
   const [added, setAdded] = useState<icd.FieldKey>();
   const [created, setCreated] = useState<icd.FieldKey[]>([]);
   const structure = ICDTree.useStructure(formats, (): Structure =>
@@ -402,7 +402,7 @@ export const useTree = <T extends Target>({
     );
   };
   const removeTargets = (keys: string[]) => {
-    PForm.fieldListUtils(ctx, path).remove(keys);
+    Form.fieldListUtils(ctx, path).remove(keys);
     onSelect([]);
   };
   const setEnabled = (keys: string[], enabled: boolean) =>
@@ -416,7 +416,7 @@ export const useTree = <T extends Target>({
           const copies = targets()
             .filter(({ key }) => keys.includes(key))
             .map(duplicate);
-          PForm.fieldListUtils(ctx, path).push(copies);
+          Form.fieldListUtils(ctx, path).push(copies);
           onExpand((prev) => unique.unique([...prev, ...expandedOf(copies, groups)]));
           onSelect([copies[0].key]);
         };

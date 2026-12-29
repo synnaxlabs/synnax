@@ -16,12 +16,10 @@ import { ICD } from "@/platform/icd";
 describe("ICD.Stored", () => {
   describe("bindingsOf", () => {
     const [a, a2, b, c, g, i] = Array.from({ length: 6 }, () => uuid.create());
-    // 1 and 4 are on index 10, 5 on index 20, 2 is virtual, and 10 is an index.
-    const stored = new Map<channel.Key, ICD.Stored.Channel>([
-      [1, { dataType: "float64", isIndex: false }],
-      [2, { dataType: "string", isIndex: false }],
-      [4, { dataType: "int32", isIndex: false }],
-      [10, { dataType: "timestamp", isIndex: true }],
+    const stored = new Map<channel.Key, string>([
+      [1, "float64"],
+      [2, "string"],
+      [4, "int32"],
     ]);
     const channelsOf = (
       fields: {
@@ -34,7 +32,7 @@ describe("ICD.Stored", () => {
       written = new Set<channel.Key>(),
     ) =>
       ICD.Stored.bindingsOf(
-        { "/a": 1, "/b": 2, "/gone": 3, "/i": 4, "/t": 10 },
+        { "/a": 1, "/b": 2, "/gone": 3, "/i": 4 },
         fields.map((f) => icd.jsonFieldZ.parse({ name: "field", ...f })),
         written,
         stored,
@@ -113,14 +111,6 @@ describe("ICD.Stored", () => {
       expect(channelsOf([{ key: g, pointer: "/gone", type: "float" }])).toEqual([
         [g, 0],
       ]);
-    });
-
-    it("should bind no index channel, even to a timestamp field", () => {
-      expect(
-        channelsOf([
-          { key: a, pointer: "/t", type: "timestamp", timeFormat: "unix_ms" },
-        ]),
-      ).toEqual([[a, 0]]);
     });
   });
 

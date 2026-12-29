@@ -14,6 +14,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -72,9 +73,9 @@ func (s *Server) PrepareRename(
 		return nil, nil
 	}
 	s.logUnexpectedSymbolError(sym, err)
-	if p, ok := doc.pathAt(params.Position); ok && p.name.Quoted {
+	if p, ok := doc.pathAt(doc.toRunes(params.Position)); ok && p.name.Quoted {
 		return &protocol.PrepareRenamePlaceholder{
-			Range:       p.last,
+			Range:       utf16Range(strings.Split(doc.Content, "\n"), p.last),
 			Placeholder: lastSegment(p.name),
 		}, nil
 	}
@@ -195,7 +196,7 @@ func (s *Server) channelRenameEdits(
 }
 
 // positionEdits returns edits, whose offsets count the runes of content in the order of
-// the text, as edits of positions in content.
+// the text, as edits of positions in content, in the UTF-16 units of LSP clients.
 func positionEdits(content string, edits []text.Edit) []protocol.TextEdit {
 	var (
 		out   = make([]protocol.TextEdit, 0, len(edits))
@@ -209,7 +210,7 @@ func positionEdits(content string, edits []text.Edit) []protocol.TextEdit {
 				pos.Line++
 				pos.Character = 0
 			} else {
-				pos.Character++
+				pos.Character += uint32(utf16.RuneLen(runes[off]))
 			}
 		}
 		return pos
@@ -246,7 +247,37 @@ func (s *Server) renameTextEdits(
 			cmp.Compare(a.Range.Start.Character, b.Range.Start.Character),
 		)
 	})
+	lines := strings.Split(doc.Content, "\n")
+	for i := range edits {
+		edits[i].Range = utf16Range(lines, edits[i].Range)
+	}
 	return edits
+}
+
+// utf16Range converts the characters of r from the runes of lines, as ANTLR counts
+// them, to the UTF-16 units that LSP clients count.
+func utf16Range(lines []string, r protocol.Range) protocol.Range {
+	return protocol.Range{
+		Start: utf16Position(lines, r.Start),
+		End:   utf16Position(lines, r.End),
+	}
+}
+
+// utf16Position keeps the distance of a position past the end of its line, as an error
+// at the end of the text has.
+func utf16Position(lines []string, pos protocol.Position) protocol.Position {
+	if int(pos.Line) < len(lines) {
+		var extra uint32
+		for i, r := range []rune(lines[pos.Line]) {
+			if i >= int(pos.Character) {
+				break
+			}
+			// Only a rune of two units moves the position.
+			extra += uint32(utf16.RuneLen(r) - 1)
+		}
+		pos.Character += extra
+	}
+	return pos
 }
 
 // tokenRenameEdits returns the edits of renameTextEdits in tokens, the tokens of the
@@ -309,9 +340,9 @@ func (s *Server) tokenRenameEdits(
 	return edits
 }
 
-// renameTarget returns the symbol that a rename at pos renames. A segment of a dotted
-// channel name other than the last names a folder, which a channel rename cannot
-// rename, so it returns no symbol there.
+// renameTarget returns the symbol that a rename at pos, a position of an LSP client,
+// renames. A segment of a dotted channel name other than the last names a folder, which
+// a channel rename cannot rename, so it returns no symbol there.
 func (d *document) renameTarget(
 	ctx context.Context,
 	pos protocol.Position,
@@ -320,8 +351,9 @@ func (d *document) renameTarget(
 	if err != nil || sym == nil || sym.Kind != symbol.KindChannel {
 		return sym, err
 	}
-	p, ok := d.pathAt(pos)
-	if ok && pos.Character < p.last.Start.Character &&
+	at := d.toRunes(pos)
+	p, ok := d.pathAt(at)
+	if ok && at.Character < p.last.Start.Character &&
 		lastSegment(p.name) != p.name.String() {
 		return nil, nil
 	}

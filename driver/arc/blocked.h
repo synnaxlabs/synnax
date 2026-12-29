@@ -54,7 +54,7 @@ class Tracker {
     void update(std::vector<State> next) {
         const auto same = [](const State &a, const State &b) {
             return a.resource == b.resource && a.authority == b.authority &&
-                   a.subject == b.subject && a.subject.name == b.subject.name;
+                   a.subject.key == b.subject.key && a.subject.name == b.subject.name;
         };
         if (std::ranges::equal(next, this->blocked, same)) return;
         this->blocked = std::move(next);
@@ -65,7 +65,7 @@ class Tracker {
     /// It follows the rule of the gate of the writer in the Core: on a shared channel,
     /// a write goes through at the authority of the holder or above. Requires mu.
     [[nodiscard]] bool blocks(const size_t i, const State &holder) const {
-        if (holder.subject == this->subject) return false;
+        if (holder.subject.key == this->subject.key) return false;
         if (!this->shared.contains(this->writer.channels[i])) return true;
         const auto &auths = this->writer.authorities;
         auto own = x::control::AUTHORITY_ABSOLUTE;
@@ -170,7 +170,7 @@ inline common::Warning warning(
     std::vector<std::pair<x::control::Subject, std::vector<std::string>>> holders;
     for (const auto &state: blocked) {
         auto it = std::ranges::find_if(holders, [&state](const auto &h) {
-            return h.first == state.subject;
+            return h.first.key == state.subject.key;
         });
         if (it == holders.end())
             it = holders.insert(holders.end(), {state.subject, {}});

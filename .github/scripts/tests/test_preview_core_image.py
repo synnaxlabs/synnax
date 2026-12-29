@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from scripts_common import git, stub_env, write_stubs
+from scripts_common import git, read_lines, stub_env, write_stubs
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 
@@ -112,10 +112,7 @@ class Repo:
         )
         assert result.returncode == 0, result.stderr
         self.stderr = result.stderr
-        if not self.output.exists():
-            return {}
-        lines = self.output.read_text().splitlines()
-        return dict(line.split("=", 1) for line in lines)
+        return dict(line.split("=", 1) for line in read_lines(self.output))
 
 
 @pytest.fixture

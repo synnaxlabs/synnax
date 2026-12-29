@@ -155,7 +155,7 @@ The async streamer has the same options as the normal one. Await each call:
 frame = await streamer.read(timeout=5)
 if frame is None:
     print("No data in 5 seconds")
-await streamer.update_channels(["temperature", "pressure"])
+await streamer.update(["temperature", "pressure"])
 ```
 
 Both Python streamers detect a lost connection through the
@@ -194,7 +194,7 @@ channels:
   <Fragment slot="python">
 
 ```python
-streamer.update_channels(["temperature", "pressure"])
+streamer.update(["temperature", "pressure"])
 ```
 
   </Fragment>
@@ -353,8 +353,14 @@ declared with `await using` closes when its block ends.
 
 <Field.List>
 
-<Field.Item name="channels" id="typescript-channels" type="string[] | number[]">
-  The names or keys of the channels to stream.
+<Field.Item
+  name="channels"
+  id="typescript-channels"
+  type="Channel | string | number | (Channel | string | number)[]"
+>
+  The channels to stream, as channel objects, names, or keys. One list can mix them.
+  When the first entry is a name, each frame uses channel names. Otherwise, it uses
+  channel keys.
 </Field.Item>
 
 <Field.Item

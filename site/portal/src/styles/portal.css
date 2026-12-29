@@ -366,6 +366,9 @@ section.portal {
 section.portal-auth-page {
     position: relative;
     isolation: isolate;
+
+    /* The login rings reach past the edge of a phone. */
+    overflow-x: clip;
     display: flex;
     flex-direction: column;
     align-items: center;

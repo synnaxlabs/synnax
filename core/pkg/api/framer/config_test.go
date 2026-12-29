@@ -17,12 +17,15 @@ import (
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/activity"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/errors"
@@ -37,6 +40,7 @@ var _ = Describe("ServiceConfig", func() {
 			Channel:         &channel.Service{},
 			Calculation:     &calculation.Service{},
 			RBAC:            &rbac.Service{},
+			Records:         map[channel.Key]signals.Record{1: {}},
 			Errors:          errors.NewCodec(),
 			User:            &user.Service{},
 			APIKey:          &apikey.Service{},
@@ -44,6 +48,8 @@ var _ = Describe("ServiceConfig", func() {
 			Rack:            &rack.Service{},
 			Namer:           &apichannel.Namer{},
 			Task:            &task.Service{},
+			Activity:        &activity.Service{},
+			Ranger:          &ranger.Service{},
 		}
 	}
 
@@ -119,42 +125,28 @@ var _ = Describe("ServiceConfig", func() {
 				func(c *apiframer.ServiceConfig) { c.Task = nil },
 				"task: must be non-nil",
 			),
+			Entry(
+				"activity",
+				func(c *apiframer.ServiceConfig) { c.Activity = nil },
+				"activity: must be non-nil",
+			),
+			Entry(
+				"ranger",
+				func(c *apiframer.ServiceConfig) { c.Ranger = nil },
+				"ranger: must be non-nil",
+			),
 		)
 	})
 
 	Describe("Override", func() {
 		It("Should take the other config's services when set", func() {
 			cfg := full()
-			merged := apiframer.ServiceConfig{}.Override(cfg)
-			Expect(merged.DB).To(BeIdenticalTo(cfg.DB))
-			Expect(merged.Framer).To(BeIdenticalTo(cfg.Framer))
-			Expect(merged.Channel).To(BeIdenticalTo(cfg.Channel))
-			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
-			Expect(merged.Errors).To(BeIdenticalTo(cfg.Errors))
-			Expect(merged.User).To(BeIdenticalTo(cfg.User))
-			Expect(merged.APIKey).To(BeIdenticalTo(cfg.APIKey))
-			Expect(merged.Password).To(BeIdenticalTo(cfg.Password))
-			Expect(merged.Rack).To(BeIdenticalTo(cfg.Rack))
-			Expect(merged.Namer).To(BeIdenticalTo(cfg.Namer))
-			Expect(merged.Task).To(BeIdenticalTo(cfg.Task))
-			Expect(merged.Meta).To(Equal(cfg.Meta))
+			Expect(apiframer.ServiceConfig{}.Override(cfg)).To(Equal(cfg))
 		})
 
 		It("Should keep the receiver's services when the other's are nil", func() {
 			cfg := full()
-			merged := cfg.Override(apiframer.ServiceConfig{})
-			Expect(merged.DB).To(BeIdenticalTo(cfg.DB))
-			Expect(merged.Framer).To(BeIdenticalTo(cfg.Framer))
-			Expect(merged.Channel).To(BeIdenticalTo(cfg.Channel))
-			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
-			Expect(merged.Errors).To(BeIdenticalTo(cfg.Errors))
-			Expect(merged.User).To(BeIdenticalTo(cfg.User))
-			Expect(merged.APIKey).To(BeIdenticalTo(cfg.APIKey))
-			Expect(merged.Password).To(BeIdenticalTo(cfg.Password))
-			Expect(merged.Rack).To(BeIdenticalTo(cfg.Rack))
-			Expect(merged.Namer).To(BeIdenticalTo(cfg.Namer))
-			Expect(merged.Task).To(BeIdenticalTo(cfg.Task))
-			Expect(merged.Meta).To(Equal(cfg.Meta))
+			Expect(cfg.Override(apiframer.ServiceConfig{})).To(Equal(cfg))
 		})
 	})
 })

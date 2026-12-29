@@ -19,6 +19,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
+	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	"github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/spatial"
@@ -89,7 +90,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(s.Edges[0].Config).To(Equal(versions.EdgeConfig{
 			Variant: versions.PipeEdgeConfig{
 				SegmentedEdgeConfig: versions.SegmentedEdgeConfig{
-					StalenessConfig: versions.StalenessConfig{
+					StalenessConfig: vis.StalenessConfig{
 						StalenessTimeout: 5 * telem.Second,
 					},
 					Segments:    []versions.Segment{},

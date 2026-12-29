@@ -41,8 +41,8 @@ from synnax.auth.oidc.invite.client import (
 )
 from synnax.auth.password import SetUsernamePayload
 from synnax.auth.password.client import _SetResponse
-from synnax.auth.session.client import _DeleteRequest
 from synnax.exceptions import create_registry
+from synnax.util import DeleteRequest
 from tests.loop import LoopResponse
 from tests.proxy import Proxy
 from tests.user import create_user, log_in
@@ -436,7 +436,7 @@ class TestAuthRenewal:
         thread.join()
         assert not auth.authenticated
         ended = transport.requests[-1]
-        assert isinstance(ended, _DeleteRequest)
+        assert isinstance(ended, DeleteRequest)
         assert ended.keys == [replacement.key]
 
 
@@ -531,20 +531,11 @@ class TestSessions:
         assert not proxied_client.connectivity._thread.is_alive()
 
     def test_close_when_logout_times_out(
-        self, login_info: tuple[str, int, str, str], proxy: Proxy
+        self, proxied_client: sy.Synnax, proxy: Proxy
     ) -> None:
         """Should close without error when logout gets no response in time."""
-        _, _, username, password = login_info
-        client = sy.Synnax(
-            host=proxy.host,
-            port=proxy.port,
-            username=username,
-            password=password,
-            read_timeout=0.5,
-            insecure=True,
-        )
         assert proxy.blackhole() > 0
-        client.close()
+        proxied_client.close()
 
 
 @pytest.mark.auth

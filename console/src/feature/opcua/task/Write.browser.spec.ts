@@ -89,7 +89,10 @@ const ZERO_DRAFT: task.New<OPCUA.Task.WriteSchemas> = {
 const createDraft = async (
   client: Synnax,
   config: z.infer<OPCUA.Task.WriteSchemas["config"]>,
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, OPCUA.Task.WRITE_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, OPCUA.Task.WRITE_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 describe("Write", () => {
   afterEach(() => {
@@ -137,7 +140,7 @@ describe("Write", () => {
     expect(config.channels[0].cmdChannel).not.toBe(0);
   });
 
-  it("should create command channels with no index on deploy", async () => {
+  it("should create command channels on deploy", async () => {
     const dev = await createOPCServer(client);
     const chA = createWriteChannel();
     const chB = createWriteChannel();
@@ -165,7 +168,6 @@ describe("Write", () => {
     const cmd = await client.channels.retrieve(config.channels[0].cmdChannel);
     expect(cmd.name).toBe(`${chA.nodeName}_cmd`);
     expect(cmd.dataType.toString()).toBe("float32");
-    expect(cmd.index).toBe(0);
   });
 
   it("should bind a new entry to the channel the device already maps", async () => {

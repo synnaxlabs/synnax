@@ -2272,7 +2272,7 @@ var _ = Describe("Writer in concurrent transactions", func() {
 		func(ctx SpecContext) {
 			for range 30 {
 				g := createGroup(ctx, group.Group{
-					Name:  "Moving",
+					Name:  uuid.New().String(),
 					Scope: resource.TypeDevice,
 				})
 				r := rack.Rack{Name: "joining"}

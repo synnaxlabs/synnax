@@ -19,8 +19,10 @@ import {
   aggregationZ,
   bounds,
   type breaker,
+  type CrudeTimeRange,
   DataType,
   type destructor,
+  math,
   MultiSeries,
   narrow,
   primitive,
@@ -57,13 +59,15 @@ import {
 
 /** The slice of a Synnax client that remote telemetry sources consume. */
 export interface Client {
-  feed: Pick<framer.Feed, "subscribe" | "firstTime">;
+  feed: Pick<framer.Feed, "subscribe" | "firstTime" | "onHistoryChange">;
   channels: {
     retrieve: (ch: channel.Key | channel.Name) => Promise<channel.Channel>;
     watch: (
       key: channel.Key,
     ) => Pick<query.Live<channel.Channel>, "getCached" | "onChange">;
   };
+  /** Reads the time ranges in tr that the channel holds stored samples for. */
+  timesWithData: (tr: CrudeTimeRange, channel: channel.Key) => Promise<TimeRange[]>;
   /** @returns the current time on the Core's clock, which stamps every sample. */
   now: () => TimeStamp;
 }
@@ -145,31 +149,6 @@ export const streamChannelValuePropsZ = z.object({
 });
 
 export type StreamChannelValueProps = z.infer<typeof streamChannelValuePropsZ>;
-
-/** Converts the newest sample of a non-empty series to a source's value. */
-interface Conversion<V> {
-  /** The value of a channel with no samples. */
-  empty: V;
-  convert: (series: Series) => V;
-}
-
-// A boolean reads as 0 or 1, an int64 as its nearest number, and bytes as the number
-// that their text spells.
-const NUMBER: Conversion<number> = {
-  empty: NaN,
-  convert: (series) =>
-    Number(
-      series.dataType.equals(DataType.BYTES)
-        ? series.asString(-1, true)
-        : series.at(-1, true),
-    ),
-};
-
-// Keeps variable density data types as text rather than coercing them to a number.
-const STRING: Conversion<string> = {
-  empty: "",
-  convert: (series) => series.asString(-1, true),
-};
 
 interface Converted<V> {
   series: Series;
@@ -312,40 +291,37 @@ abstract class ChannelSubscriber<
 }
 
 /** A source of the newest sample of a channel, converted to V. */
-class ChannelValue<V>
-  extends ChannelSubscriber<typeof streamChannelValuePropsZ>
+abstract class ChannelValue<V, P extends z.ZodType<StreamChannelValueProps>>
+  extends ChannelSubscriber<P>
   implements Source<V>
 {
-  static readonly NUMBER_TYPE = "stream-channel-value";
-  static readonly STRING_TYPE = "stream-channel-string-value";
-  schema = streamChannelValuePropsZ;
   protected readonly failure = "Failed to stream channel value";
 
-  private readonly conversion: Conversion<V>;
   private converted: Converted<V> | null = null;
   // notified is the value listeners last heard of. A read can convert a new sample
   // before the subscription's notice runs.
   private notified: Converted<V> | null = null;
 
-  constructor(
-    client: Client | null,
-    props: unknown,
-    conversion: Conversion<V>,
-    options?: CreateOptions,
-    breakerConfig?: breaker.Config,
-  ) {
-    super(client, props, options, breakerConfig);
-    this.conversion = conversion;
-  }
+  /** The value of a channel with no samples. */
+  protected abstract readonly empty: V;
+
+  /** Converts the newest sample of a series that has one. */
+  protected abstract convert(series: Series): V;
+
+  /** Takes each value that listeners are about to hear of. */
+  protected arrive(_value: V, _appended?: number): void {}
 
   value(): Result<V> {
-    const { empty } = this.conversion;
-    if (primitive.isZero(this.props.channel)) return success(empty);
+    if (primitive.isZero(this.props.channel)) return success(this.empty);
     const snapshot = this.read();
-    if (snapshot == null) return { data: empty, status: this.pending };
-    this.convert(snapshot);
+    if (snapshot == null) return { data: this.empty, status: this.pending };
+    this.track(snapshot);
     const { status, end, appended } = snapshot;
-    return { data: this.converted?.value ?? empty, status, end, appended };
+    return { data: this.newest, status, end, appended };
+  }
+
+  private get newest(): V {
+    return this.converted == null ? this.empty : this.converted.value;
   }
 
   protected request(key: channel.Key): framer.SubscribeRequest {
@@ -355,9 +331,10 @@ class ChannelValue<V>
   // A history change that rewrites the newest sample notifies too, so the value
   // redraws. Consumers that count arrivals compare its appended count.
   protected receive(snapshot: framer.Snapshot): void {
-    this.convert(snapshot);
+    this.track(snapshot);
     if (this.converted === this.notified) return;
     this.notified = this.converted;
+    this.arrive(this.newest, snapshot.appended);
     this.observer.notify();
   }
 
@@ -369,7 +346,7 @@ class ChannelValue<V>
   // Converts the newest sample when its series or length changes, since a string
   // conversion scans the series. A successful read with no samples, as after a delete,
   // clears it.
-  private convert({ series, status }: framer.Snapshot): void {
+  private track({ series, status }: framer.Snapshot): void {
     const last = series.series.at(-1);
     if (last == null || last.length === 0) {
       if (status.variant === "success") this.converted = null;
@@ -377,11 +354,88 @@ class ChannelValue<V>
     }
     const prev = this.converted;
     if (prev?.series === last && prev.length === last.length) return;
-    this.converted = {
-      series: last,
-      length: last.length,
-      value: this.conversion.convert(last),
-    };
+    this.converted = { series: last, length: last.length, value: this.convert(last) };
+  }
+}
+
+const channelNumberPropsZ = streamChannelValuePropsZ.extend({
+  /** How many of the last samples to average. Below 2, the newest sample shows. */
+  rollingAverage: z.number().default(1),
+});
+
+/**
+ * A source of the newest sample of a channel as a number, or of the average of its last
+ * samples. A boolean reads as 0 or 1, an int64 as its nearest number, and bytes as the
+ * number that their text spells.
+ */
+class ChannelNumber extends ChannelValue<number, typeof channelNumberPropsZ> {
+  static readonly TYPE = "stream-channel-value";
+  schema = channelNumberPropsZ;
+  protected readonly empty = NaN;
+
+  // The last samples that arrived. A NaN enters like any other, so the average reports
+  // it until it leaves.
+  private readonly window: number[] = [];
+  // The appended count of the newest sample in window.
+  private counted?: number;
+
+  /** Takes a new average in place. */
+  update(props: unknown): boolean {
+    const next = this.parseProps(props);
+    if (next.channel !== this.props.channel) return false;
+    this.setProps(next);
+    this.trim();
+    return true;
+  }
+
+  override value(): Result<number> {
+    const result = super.value();
+    if (this.props.rollingAverage < 2 || isNaN(result.data) || this.window.length === 0)
+      return result;
+    return { ...result, data: math.mean(this.window) };
+  }
+
+  protected convert(series: Series): number {
+    return Number(
+      series.dataType.equals(DataType.BYTES)
+        ? series.asString(-1, true)
+        : series.at(-1, true),
+    );
+  }
+
+  // A rewrite of the newest sample keeps the appended count, and adds no sample.
+  protected override arrive(value: number, appended?: number): void {
+    if (appended != null) {
+      if (this.counted != null && appended <= this.counted) return;
+      this.counted = appended;
+    }
+    this.window.push(value);
+    this.trim();
+  }
+
+  protected override clear(): void {
+    super.clear();
+    this.window.length = 0;
+    this.counted = undefined;
+  }
+
+  private trim(): void {
+    const size = Math.max(this.props.rollingAverage, 1);
+    while (this.window.length > size) this.window.shift();
+  }
+}
+
+/**
+ * A source of the newest sample of a channel as text. It keeps the text of a data type
+ * of variable density, which a number would lose.
+ */
+class ChannelText extends ChannelValue<string, typeof streamChannelValuePropsZ> {
+  static readonly TYPE = "stream-channel-string-value";
+  schema = streamChannelValuePropsZ;
+  protected readonly empty = "";
+
+  protected convert(series: Series): string {
+    return series.asString(-1, true);
   }
 }
 
@@ -509,10 +563,8 @@ export class ChannelData
   private generation = 0;
   private valid = false;
   private channel: SelectedChannelProperties | null = null;
-  // xy is true when the line's x channel does not time itself.
+  // xy is true when the line has an x channel.
   private xy = false;
-  // closeClock stops the read that finds if the line's x channel times itself.
-  private closeClock: destructor.Destructor | null = null;
   private points = DEFAULT_POINTS;
   // draw serves the samples the line draws, and bounds the min_max samples that bound a
   // line that is not xy. Each status is the last one its subscription served.
@@ -675,10 +727,7 @@ export class ChannelData
       this.backAsked = false;
     }
     const snapshot = this.draw.value(key);
-    // An xy line draws no time, so it needs no access to one.
-    this.drawStatus = this.xy
-      ? snapshot.status
-      : cstatus.worst(snapshot.status, snapshot.timeStatus);
+    this.drawStatus = snapshot.status;
     this.hold(this.served(snapshot), snapshot.time);
     return snapshot;
   }
@@ -887,11 +936,8 @@ export class ChannelData
     while (generation === this.generation)
       try {
         const { key, dataType } = await client.channels.retrieve(channel);
-        const xy =
-          !primitive.isZero(xChannel) &&
-          !(await this.timesItself(client, xChannel, generation));
         if (generation !== this.generation) return;
-        [this.channel, this.xy] = [{ key, dataType }, xy];
+        [this.channel, this.xy] = [{ key, dataType }, !primitive.isZero(xChannel)];
         this.breaker.reset();
         this.failures.reset();
         const live = client.channels.watch(key);
@@ -914,50 +960,6 @@ export class ChannelData
       }
   }
 
-  // Resolves to true when the x channel is the clock of its own samples. A timestamp
-  // channel with no samples counts as one until its first sample names another clock,
-  // which makes the line an xy line.
-  private async timesItself(
-    client: Client,
-    xChannel: channel.Key | channel.Name,
-    generation: number,
-  ): Promise<boolean> {
-    const { key, dataType, calculated } = await client.channels.retrieve(xChannel);
-    if (calculated || !dataType.equals(DataType.TIMESTAMP)) return false;
-    if (generation !== this.generation) return true;
-    const { promise, resolve } = Promise.withResolvers<boolean>();
-    const x = client.feed.subscribe({
-      keys: [key],
-      limit: { variant: "latest", count: 1 },
-    });
-    this.closeClock?.();
-    this.closeClock = () => {
-      this.closeClock = null;
-      x.close();
-      resolve(true);
-    };
-    const decide = (): void => {
-      const { series, reading, status } = x.value(key);
-      if (series.length === 0) {
-        // A failed read can retry without end, so the line draws over time until one
-        // lands.
-        if (reading !== true || status.variant !== "loading") resolve(true);
-        return;
-      }
-      const own = series.series.every((s) => s.clock === key);
-      resolve(own);
-      this.closeClock?.();
-      if (own || this.channel == null || this.xy) return;
-      const { channel } = this;
-      this.release();
-      [this.channel, this.xy] = [channel, true];
-      this.observer.notify();
-    };
-    x.onChange(decide);
-    decide();
-    return await promise;
-  }
-
   // Stops reading a channel the Core deleted, and drops its samples. The source stays
   // valid, so it never retrieves the channel again.
   private delete(): void {
@@ -966,15 +968,14 @@ export class ChannelData
   }
 
   private drop(): void {
-    this.unwatch?.();
-    this.unwatch = null;
     this.release();
     this.loading = false;
     this.failures.delete();
   }
 
   private release(): void {
-    this.closeClock?.();
+    this.unwatch?.();
+    this.unwatch = null;
     this.draw?.close();
     this.draw = null;
     this.drawStatus = undefined;
@@ -990,8 +991,6 @@ export class ChannelData
   override cleanup(): void {
     this.generation++;
     this.retryNotifier.notify();
-    this.unwatch?.();
-    this.unwatch = null;
     this.release();
     this.valid = false;
     this.loading = true;
@@ -1011,10 +1010,10 @@ const REGISTRY: Record<string, Create> = {
     new ChannelPoints(client, props, options, breakerConfig),
   [ChannelData.TYPE]: (client, props, options, breakerConfig) =>
     new ChannelData(client, props, options, breakerConfig),
-  [ChannelValue.NUMBER_TYPE]: (client, props, options, breakerConfig) =>
-    new ChannelValue(client, props, NUMBER, options, breakerConfig),
-  [ChannelValue.STRING_TYPE]: (client, props, options, breakerConfig) =>
-    new ChannelValue(client, props, STRING, options, breakerConfig),
+  [ChannelNumber.TYPE]: (client, props, options, breakerConfig) =>
+    new ChannelNumber(client, props, options, breakerConfig),
+  [ChannelText.TYPE]: (client, props, options, breakerConfig) =>
+    new ChannelText(client, props, options, breakerConfig),
 };
 
 export class RemoteFactory {
@@ -1054,9 +1053,9 @@ export const channelPoints = (props: ChannelPointsProps): SeriesSourceSpec => ({
 });
 
 export const streamChannelValue = (
-  props: Omit<StreamChannelValueProps, "units">,
+  props: z.input<typeof channelNumberPropsZ>,
 ): NumberSourceSpec => ({
-  type: ChannelValue.NUMBER_TYPE,
+  type: ChannelNumber.TYPE,
   props,
   variant: "source",
   valueType: "number",
@@ -1065,7 +1064,7 @@ export const streamChannelValue = (
 export const streamChannelStringValue = (
   props: StreamChannelValueProps,
 ): StringSourceSpec => ({
-  type: ChannelValue.STRING_TYPE,
+  type: ChannelText.TYPE,
   props,
   variant: "source",
   valueType: "string",

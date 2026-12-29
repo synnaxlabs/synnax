@@ -18,8 +18,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
-	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -80,10 +78,10 @@ var _ = Describe("ClearUnissuedChannelLinks after a start that did not finish", 
 			Entry(&metric).
 			Exec(ctx, old.node.DB)).To(Succeed())
 		last := channel.Channel{
-			Name:        "last_0_62_channel",
-			DataType:    telem.Float32T,
-			Virtual:     true,
-			Leaseholder: node.KeyFree,
+			Name:     "last_0_62_channel",
+			DataType: telem.Float32T,
+			Virtual:  true,
+			RawKey:   channel.FreeKey,
 		}
 		Expect(old.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return old.layer.Channel.NewWriter(tx).Create(ctx, &last)
@@ -91,7 +89,7 @@ var _ = Describe("ClearUnissuedChannelLinks after a start that did not finish", 
 		Expect(old.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return old.layer.Channel.NewWriter(tx).Delete(ctx, metric.Key(), false)
 		})).To(Succeed())
-		never := distchannel.NewKey(last.Leaseholder, last.LocalKey+1)
+		never := last.Key() + 1
 		proj := project.Project{Name: "Upgraded"}
 		Expect(old.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return old.layer.Project.NewWriter(tx).Create(ctx, &proj)

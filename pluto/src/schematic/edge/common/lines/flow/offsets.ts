@@ -16,6 +16,7 @@ import {
   tubeWidth,
 } from "@/schematic/edge/common/lines/layout";
 import { Path } from "@/schematic/edge/common/path";
+import { tubular } from "@/schematic/edge/spec";
 
 // Length of a quadratic corner with unit tangents on either side.
 const bend = (cosine: number): number => {
@@ -32,11 +33,7 @@ const length = (line: Line): number => {
   for (let i = 1; i < ps.length - 1; i++) {
     const u = xy.sub(ps[i], ps[i - 1]),
       v = xy.sub(ps[i + 1], ps[i]);
-    const r = Math.min(
-      cornerRadius(line.width),
-      xy.distance(ps[i - 1], ps[i]) / 2,
-      xy.distance(ps[i], ps[i + 1]) / 2,
-    );
+    const r = Path.radiusAt(ps, i, cornerRadius(line.width));
     if (r > 0) total -= r * (2 - bend(xy.dot(xy.normalize(u), xy.normalize(v))));
   }
   line.joint?.ends.forEach(({ stop, bend: corner }, i) => {
@@ -63,7 +60,7 @@ export const offsets = (
   const keyOf = (p: xy.XY, ln: Line): string =>
     `${p.x},${p.y},${tubeWidth(ln.strokeWidth)}`;
   for (const ln of lines) {
-    if (!ln.tubular || !configs.has(ln.key) || ln.variant === "vacuum") continue;
+    if (!tubular(ln.draw) || ln.draw === "vacuum" || !configs.has(ln.key)) continue;
     if (!ln.joint?.ends[0].stop) starts.set(keyOf(ln.points[0], ln), ln);
     if (!ln.joint?.ends[1].stop) ends.set(keyOf(ln.points.at(-1)!, ln), ln);
   }

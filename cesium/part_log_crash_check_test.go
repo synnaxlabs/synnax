@@ -254,6 +254,24 @@ func partedOptions(
 	return opts
 }
 
+// crashFaulted returns the image of fs, a fault.FS with more than one read fault, after
+// a crash.
+func crashFaulted(fs xfs.FS, runKey uint64) xfs.FS {
+	GinkgoHelper()
+	disk, ok := fs.(*fault.FS)
+	Expect(ok).To(BeTrue(), "%T", fs)
+	Expect(len(disk.ReadFaults())).To(BeNumerically(">", 1))
+	return MustSucceed(disk.Crash(fault.CrashConfig{RunKey: runKey}))
+}
+
+// partedCorrupt reports whether err tells of corrupt data in a run of profile.
+func partedCorrupt(profile crash.Profile, err error) bool {
+	if profile == crash.NewCorruption && errors.Is(err, errOpenRefused) {
+		return false
+	}
+	return errors.Is(err, place.ErrCorrupt) || skipped(err)
+}
+
 // runParted runs the harness on the pointer log with a part at each switch, and returns
 // its counts and the number of part files that the heads of the workload named.
 func runParted(
@@ -290,11 +308,8 @@ func runParted(
 			// Both reads of a channel file failed, so the open skipped the channel and
 			// keeps its files. An open after a crash, with no read fault, must have the
 			// channel whole.
-			disk, ok := fs.(*fault.FS)
-			Expect(ok).To(BeTrue(), "%T", fs)
-			Expect(len(disk.ReadFaults())).To(BeNumerically(">", 1))
 			skips.Add(1)
-			fs = MustSucceed(disk.Crash(fault.CrashConfig{RunKey: runKey}))
+			fs = crashFaulted(fs, runKey)
 			eng, err = openCrashEngine(ack, opts...)(ctx, fs)
 		}
 		if err != nil || !first {
@@ -318,12 +333,7 @@ func runParted(
 		// A failed sync can fail each later write. The first commit ends once its
 		// switch made a part, so each workload names one.
 		SyncErrorsAfter: 1,
-		Corrupt: func(err error) bool {
-			if profile == crash.NewCorruption && errors.Is(err, errOpenRefused) {
-				return false
-			}
-			return errors.Is(err, place.ErrCorrupt) || skipped(err)
-		},
+		Corrupt:         func(err error) bool { return partedCorrupt(profile, err) },
 	}))
 	if n := skips.Load(); n > 0 {
 		AddReportEntry("opens that skipped a channel", n)

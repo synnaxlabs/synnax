@@ -16,12 +16,12 @@ import {
 } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Status } from "@synnaxlabs/lyra/status";
-import { ICD as PICD, Synnax as PSynnax, Task as PTask } from "@synnaxlabs/pluto";
+import { ICD, Synnax as PSynnax, Task as PTask } from "@synnaxlabs/pluto";
 import {
   bounds,
   DataType,
   deep,
-  type payload,
+  payload,
   TimeSpan,
   TimeStamp,
   unique,
@@ -264,14 +264,12 @@ const suit = (
 
 type ValueMatch = Exclude<icd.JSONMatch, { type: "present" }>;
 
-const NUMBER_TYPES: readonly string[] = ["float", "integer", "unsigned"];
-
 /** @returns rule's value as a value of field, or undefined if field cannot hold it. */
 const ruleValue = (
   rule: ValueMatch,
   field: icd.JSONField,
 ): icd.WriteValue | undefined => {
-  const numeric = NUMBER_TYPES.includes(rule.type) && NUMBER_TYPES.includes(field.type);
+  const numeric = payload.isNumber(rule.type) && payload.isNumber(field.type);
   if (!numeric && rule.type !== field.type) return undefined;
   let value: unknown = rule.value;
   if (numeric) value = field.type === "float" ? Number(rule.value) : String(rule.value);
@@ -383,7 +381,7 @@ export const send = async ({
     { ...message, payload: { ...message.payload, fields: fields.map(sendWriteTime) } },
     bound,
   );
-  const { payload } = PICD.formPath.messages[message.key];
+  const { payload } = ICD.formPath.messages[message.key];
   const held = deep.variant(payload, "format", "json").fields;
   const paths = fields
     .filter((f) => takesWriteTime(f) && !write.bindings.some((b) => b.field === f.key))
@@ -527,16 +525,16 @@ const boundKeys = ({ naming, message }: CommandTarget): string[] =>
   );
 
 /**
- * @returns a function that gives the channels that record holds at an address for
- * fields that no target has. A channel that a field or a binding of a target holds is
- * never one, and nor is one that a binding of another task on the device holds or reads
- * at its key.
+ * @returns a function that gives the keys of the channels that record holds at an
+ * address for fields that no target has. A channel that a field or a binding of a
+ * target holds is never one, and nor is one that a binding of another task on the
+ * device holds or reads at its key.
  */
 const formerChannels = (
   record: Record<string, channel.Key>,
   targets: { target: CommandTarget; fields: Field[] }[],
   others: CommandTarget[],
-): ((address: string) => channel.Key[]) => {
+): ((address: string) => string[]) => {
   const live = new Set([
     ...targets.flatMap(({ target, fields }) =>
       fields.map((field) => propertiesKey(target.naming, field)),
@@ -562,7 +560,7 @@ const formerChannels = (
           !live.has(key) &&
           !held.has(ch),
       )
-      .map(([, ch]) => ch);
+      .map(([key]) => key);
   };
 };
 
@@ -574,7 +572,9 @@ const fieldsOf = (messages: Messages, { icd: key, message }: CommandTarget): Fie
  * with what its command channel needs, in the order of targets. A new channel takes the
  * data type of the binding, or the default of its field when the binding names none or
  * one that the field no longer takes. A field that is removed and added again keeps the
- * channel that record holds for it, when that channel has the name of a new one.
+ * channel that record holds for it, when that channel has the name of a new one. The
+ * only field of a message with a channel takes the free channel of the whole message. A
+ * field that already has that channel takes its entry away.
  */
 const commandChannels = (
   targets: CommandTarget[],
@@ -590,7 +590,10 @@ const commandChannels = (
   return withFields.flatMap(({ target, fields }) => {
     if (target.disabled === true) return [];
     const { naming, message } = target;
-    const former = formerAt(naming.address);
+    const wholeKey = propertiesKey(naming, { key: "" });
+    const free = formerAt(naming.address);
+    const former = free.filter((key) => key !== wholeKey).map((key) => record[key]);
+    const alone = boundChannels(message).length === 1 && free.includes(wholeKey);
     return message.bindings.flatMap(
       (binding): [icd.ChannelWriteBinding, Task.CommandChannelSpec][] => {
         if (binding.type !== "channel") return [];
@@ -611,6 +614,8 @@ const commandChannels = (
                 encodes(field, dt),
               ),
               former,
+              wholeKey:
+                alone || binding.channel === record[wholeKey] ? wholeKey : undefined,
             },
           ],
         ];
@@ -676,7 +681,7 @@ export const useOthers = <C extends DeviceConfig>(
   const type = Form.useFieldValue(Task.formPath.type);
   const tasks = PTask.useMultiple({ where: { type: { eq: type } } });
   const configs = othersOf(tasks, { task: key, device }, params);
-  const icds = PICD.useMultiple({ keys: icdsOf(configs, params) });
+  const icds = ICD.useMultiple({ keys: icdsOf(configs, params) });
   const messages: Messages = new Map(icds.map((i) => [i.key, i.messages]));
   return configs.flatMap((config) => params.targetsOf(config, messages));
 };
@@ -720,9 +725,9 @@ export const useCommandChannels = (): ((
  * Gives each channel binding of each enabled target a command channel that its field
  * takes, in order: the one it has, the one that record holds at its key, the one that
  * record holds at its address for a field of its name that no target has and no other
- * task uses, or a new one. Changes the bindings of targets and the channels of record
- * in place, each as it gets its channel, so a failure keeps the channels given before
- * it.
+ * task uses, the free one of the whole message when no other field has a channel, or a
+ * new one. Changes the bindings of targets and the channels of record in place, each as
+ * it gets its channel, so a failure keeps the channels given before it.
  * @param others - The writes of the other tasks on the device.
  */
 export const configureChannels = async (

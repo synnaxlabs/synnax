@@ -54,6 +54,21 @@ describe("Rename", () => {
     await expect(handle.result()).resolves.toEqual("channel_1");
   });
 
+  it("should show why a name is invalid and stay open until it is valid", async () => {
+    const validate = (name: string) =>
+      name.includes(" ") ? "Name cannot have spaces" : undefined;
+    const handle = await openRename({ initialValue: "bad name", validate });
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    await screen.findByText("Name cannot have spaces");
+    expect(getInput().value).toEqual("bad name");
+    fireEvent.change(getInput(), { target: { value: "good_name" } });
+    await waitFor(() =>
+      expect(screen.queryByText("Name cannot have spaces")).toBeNull(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await expect(handle.result()).resolves.toEqual("good_name");
+  });
+
   it("should resolve null when empty values are allowed and saved empty", async () => {
     const handle = await openRename({ allowEmpty: true });
     fireEvent.click(await screen.findByRole("button", { name: "Save" }));

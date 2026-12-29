@@ -11,6 +11,7 @@ import {
   type channel,
   labjack,
   NotFoundError,
+  type project,
   type rack,
   type Synnax,
 } from "@synnaxlabs/client";
@@ -19,10 +20,12 @@ import { deep, patch, primitive } from "@synnaxlabs/x";
 import { useRetrieve } from "@/feature/labjack/device/queries";
 import {
   isMux80Port,
+  type Model,
+  MODELS,
   MUX80_ADDRESS_LINES,
   type Properties,
 } from "@/feature/labjack/device/types";
-import type { Device as PlatformDevice } from "@/platform/device";
+import type { Device } from "@/platform/device";
 import type { Task } from "@/platform/task";
 
 /** A LabJack device that a task configures, with its channels as generic properties. */
@@ -30,6 +33,7 @@ export interface Target {
   key: labjack.device.Key;
   name: string;
   rack: rack.Key;
+  model: Model;
   configured: boolean;
   properties: Properties;
 }
@@ -37,7 +41,7 @@ export interface Target {
 const toPair = ({
   command,
   state,
-}: channel.CommandStatePair): PlatformDevice.CommandStatePair => ({
+}: channel.CommandStatePair): Device.CommandStatePair => ({
   command,
   state: state ?? 0,
 });
@@ -45,7 +49,7 @@ const toPair = ({
 const fromPair = ({
   command,
   state,
-}: PlatformDevice.CommandStatePair): channel.CommandStatePair => ({
+}: Device.CommandStatePair): channel.CommandStatePair => ({
   command,
   state: primitive.isZero(state) ? undefined : state,
 });
@@ -71,7 +75,7 @@ const toProperties = ({ identifier, ports }: labjack.device.Device): Properties 
 // A pair gets its command channel after its state channel, so a configure that fails
 // between the two leaves a pair with no command, which the typed table refuses.
 const commanded = (
-  pairs: Record<string, PlatformDevice.CommandStatePair>,
+  pairs: Record<string, Device.CommandStatePair>,
 ): Record<string, channel.CommandStatePair> =>
   mapValues(
     Object.fromEntries(
@@ -171,11 +175,12 @@ export const retrieveTarget = async (
 ): Promise<Target> => {
   if (key == null) throw new NotFoundError("The task has no LabJack device");
   const dev = await client.labjack.devices.retrieve({ key });
-  const { name, rack, identifier } = dev;
+  const { name, rack, model, identifier } = dev;
   return {
     key,
     name,
     rack,
+    model: MODELS[model],
     configured: identifier !== "",
     properties: toProperties(dev),
   };
@@ -290,6 +295,7 @@ export interface NewPortChannel {
  * devices can have one identifier. The Core refuses a name that the user gave when a
  * channel has it.
  * @param create - Creates the channels that do not exist, once every check passes.
+ * @param openProject - The open project, in which each default name is read.
  * @throws {Error} if a default name exists with another data type, or belongs to
  * another port or device.
  */
@@ -298,6 +304,7 @@ export const createChannels = async (
   create: Task.CreateChannels,
   channels: NewPortChannel[],
   properties: Properties,
+  openProject?: project.Key,
 ): Promise<channel.Channel[]> => {
   const isNamed = ({ name }: NewPortChannel): boolean => primitive.isNonZero(name);
   const defaults = channels.filter((c) => !isNamed(c));
@@ -305,7 +312,10 @@ export const createChannels = async (
   const found =
     names.length === 0
       ? []
-      : await client.channels.retrieve({ where: { path: { in: names } } });
+      : await client.channels.retrieve({
+          where: { path: { in: names } },
+          project: openProject,
+        });
   const existing = new Map(found.map((c) => [c.name, c]));
   const taken = portKeys(properties);
   const devices = found.length === 0 ? [] : await client.labjack.devices.retrieve({});

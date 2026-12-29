@@ -7,42 +7,65 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { enumeration, schematic } from "@synnaxlabs/client";
-import { type DataType, primitive } from "@synnaxlabs/x";
+import type { schematic } from "@synnaxlabs/client";
+import { Text } from "@synnaxlabs/lyra/text";
+import { theme } from "@synnaxlabs/lyra/theme";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import type { FC, ReactElement } from "react";
 
-import { Channel } from "@/channel";
+import { Color } from "@/color";
 import type { KindProps } from "@/schematic/node/general/readout/Frame";
 import { Name } from "@/schematic/node/general/readout/Name";
 import { Number } from "@/schematic/node/general/readout/Number";
-import { Text } from "@/schematic/node/general/readout/Text";
+import { Primitive } from "@/schematic/node/general/readout/primitive";
+import { Text as TextKind } from "@/schematic/node/general/readout/Text";
 import type { NodeProps } from "@/schematic/node/spec";
+import { Readout } from "@/vis/readout";
 
-const kindOf = (
-  dataType: DataType | undefined,
-  enumeration: enumeration.Key | undefined,
-): FC<KindProps> => {
-  if (dataType?.isVariable === true) return Text;
-  return enumeration == null ? Number : Name;
+const KINDS: Record<Readout.Kind, FC<KindProps>> = {
+  number: Number,
+  text: TextKind,
+  name: Name,
 };
 
-/**
- * Symbol shows the latest sample of any channel. The data type of the channel picks
- * how: text shows as text, a number shows the name of its entry when the readout has an
- * enumeration, and any other number shows as a number.
- */
+/** Symbol shows the latest sample of any channel. */
 export const Symbol = (props: NodeProps<schematic.ReadoutNodeConfig>): ReactElement => {
-  const { channel, enumeration } = props.config;
-  const dataType = Channel.useResultDataType(
-    primitive.isZero(channel) ? null : { key: channel },
-  );
-  const Kind = kindOf(dataType.data, enumeration);
+  const { kind, ...state } = Readout.useKind(props.config);
+  const Kind = KINDS[kind];
+  return <Kind {...props} {...state} />;
+};
+
+/** Renders the symbol in the symbol list, with its colors resolved for the theme. */
+export const Preview = ({
+  strokeColor,
+  fillColor,
+  textColor,
+  orientation,
+  units,
+  inlineSize,
+  level,
+}: schematic.ReadoutNodeConfig): ReactElement => {
+  const resolve = Color.useResolve();
+  const t = Theming.use();
+  const fill = resolve(fillColor);
+  // Text on no fill takes the color of the page, as a drag preview has no theme.
+  const autoColor = fill && theme.textOn(t, t.colors.gray.l11, fill);
   return (
-    <Kind
-      {...props}
-      loading={dataType.variant === "loading"}
-      unreadable={dataType.variant === "error"}
-      deleted={Channel.isDeleted(dataType)}
-    />
+    <Primitive.Readout
+      strokeColor={resolve(strokeColor)}
+      fillColor={fill}
+      orientation={orientation}
+      units={units}
+      minWidth={inlineSize ?? Primitive.DEFAULT_WIDTH}
+      level={level}
+    >
+      <Text.Text
+        level={level}
+        variant="numeric"
+        color={resolve(textColor) ?? autoColor}
+      >
+        50.00
+      </Text.Text>
+    </Primitive.Readout>
   );
 };

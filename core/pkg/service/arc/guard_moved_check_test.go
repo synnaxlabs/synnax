@@ -27,21 +27,14 @@ var _ = Describe(
 	"Check: an edit from the path of a listed channel to its bare name",
 	func() {
 		var editor uint32 = 900
-		retrieve := func(ctx SpecContext, key arc.Key) arc.Base {
-			GinkgoHelper()
-			var a arc.Arc
-			Expect(svc.NewRetrieve().Where(arc.MatchKeys(key)).Entry(&a).Exec(ctx, db)).
-				To(Succeed())
-			return a.Base()
-		}
 		reads := func(ctx SpecContext, key arc.Key) func() []channel.Key {
-			return func() []channel.Key { return retrieve(ctx, key).Reads }
+			return func() []channel.Key { return retrieveArc(ctx, key).Base().Reads }
 		}
 		// overwrite replaces the text of the Arc with key by raw.
 		overwrite := func(ctx SpecContext, key arc.Key, raw string) {
 			GinkgoHelper()
 			editor++
-			replaceText(ctx, retrieve(ctx, key), editor, "guard_moved", raw)
+			replaceText(ctx, retrieveArc(ctx, key).Base(), editor, "guard_moved", raw)
 		}
 
 		// refused stores an Arc that reads the path of a channel in a folder, waits for

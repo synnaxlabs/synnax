@@ -13,7 +13,6 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/arc/formatter"
-	"github.com/synnaxlabs/arc/parser"
 	"go.lsp.dev/protocol"
 )
 
@@ -25,19 +24,13 @@ func (s *Server) Formatting(
 	if !ok {
 		return nil, nil
 	}
-	formatted := formatter.Format(
-		doc.Content,
-		parser.Config{},
-	)
+	formatted := formatter.Format(doc.Content)
 	if formatted == doc.Content {
 		return nil, nil
 	}
 	lines := formatter.SplitLines(doc.Content)
 	endLine := len(lines) - 1
-	endChar := 0
-	if endLine >= 0 && len(lines) > 0 {
-		endChar = len(lines[endLine])
-	}
+	endChar := len(lines[endLine])
 	return []protocol.TextEdit{
 		{
 			Range: protocol.Range{
@@ -67,21 +60,13 @@ func (s *Server) RangeFormatting(
 	if params.Range.End.Character == 0 && endLine > startLine {
 		endLine--
 	}
-	formatted := formatter.FormatRange(
-		doc.Content,
-		startLine,
-		endLine,
-		parser.Config{},
-	)
+	formatted := formatter.FormatRange(doc.Content, startLine, endLine)
 	if formatted == doc.Content {
 		return nil, nil
 	}
 	lines := formatter.SplitLines(doc.Content)
 	docEndLine := len(lines) - 1
-	docEndChar := 0
-	if docEndLine >= 0 && len(lines) > 0 {
-		docEndChar = len(lines[docEndLine])
-	}
+	docEndChar := len(lines[docEndLine])
 	return []protocol.TextEdit{
 		{
 			Range: protocol.Range{

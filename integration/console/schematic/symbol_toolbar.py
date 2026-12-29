@@ -265,7 +265,7 @@ class SymbolToolbar:
 
         return read_json_object(save_path)
 
-    def add_symbol(self, symbol_type: str, *, group: str | None = None) -> str:
+    def add_symbol(self, symbol_type: str) -> str:
         """Add any symbol to the schematic and return its ID.
 
         This is the universal factory method for adding both built-in and custom
@@ -273,7 +273,6 @@ class SymbolToolbar:
 
         :param symbol_type: Name of the symbol (e.g., "Button", "Valve", "My Custom
             Pump")
-        :param group: Symbol group name (ignored - kept for backward compatibility).
         :returns: The data-testid of the newly created symbol node (e.g.,
             "rf__node-{uuid}")
         """

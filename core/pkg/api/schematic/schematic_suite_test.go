@@ -60,8 +60,7 @@ var (
 	rbacSvc      *rbac.Service
 	schematicSvc *schematic.Service
 	apiSvc       *apischematic.Service
-	// create, del, dispatch, retrieve, dispatchSymbol, and importFile run their routes
-	// as the API layer binds them.
+	// The handlers below run their routes as the API layer binds them.
 	create freighter.UnaryHandler[
 		apischematic.CreateRequest,
 		apischematic.CreateResponse,
@@ -72,6 +71,7 @@ var (
 		apischematic.RetrieveRequest,
 		apischematic.RetrieveResponse,
 	]
+	createSymbol   freighter.UnaryHandler[apisymbol.CreateRequest, apisymbol.CreateResponse]
 	dispatchSymbol freighter.UnaryHandler[apisymbol.DispatchRequest, apisymbol.DispatchResponse]
 	importFile     freighter.UnaryHandler[apiimex.ImportRequest, apiimex.ImportResponse]
 	proj           project.Project
@@ -147,12 +147,13 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	symbolSvc := MustSucceed(apisymbol.NewService(apisymbol.ServiceConfig{
 		Symbol: schematicSvc.Symbol,
 	}))
+	createSymbol = bind.Write(binder, symbolSvc.Create)
 	dispatchSymbol = bind.Write(binder, symbolSvc.Dispatch)
 	imexAPI := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{
 		ImEx:    imexSvc,
 		Channel: channelSvc,
 	}))
-	importFile = bind.WriteRetrievable(binder, imexAPI.Import)
+	importFile = bind.WriteRights(binder, imexAPI.Import)
 	author = MustSucceed(rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc, user.User{
 		Name: "test",
 	}))

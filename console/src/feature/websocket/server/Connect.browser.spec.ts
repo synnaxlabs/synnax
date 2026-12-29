@@ -65,6 +65,11 @@ describe("WebSocket.Server.useConnectModal", () => {
     expect(screen.getByDisplayValue("65536")).toBeTruthy();
   });
 
+  it("should start the cursor on the name", async () => {
+    await renderModalOpener(WebSocket.Server.useConnectModal, [{}], { client });
+    expect(await screen.findByLabelText("Name")).toHaveFocus();
+  });
+
   it("should create a server with the trimmed host and report it", async () => {
     const rack = await createRunningRack(client, WebSocket.Server.INTEGRATION_KEY);
     const analytics = createTestSink();

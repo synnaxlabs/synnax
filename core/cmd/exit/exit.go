@@ -7,13 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package exit maps the error that ends the synnax command to its exit code.
+// Package exit sorts the error that ends the synnax command: into its exit code, and
+// into the cause that an installed Core reports.
 package exit
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/driver"
+	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/synnax/pkg/security/cert"
+	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -50,5 +55,41 @@ func Code(err error) int {
 		return Config
 	default:
 		return Failure
+	}
+}
+
+// Cause returns why the Core stopped with err, or nil when err is nil.
+func Cause(err error) *installation.Cause {
+	if err == nil {
+		return nil
+	}
+	return &installation.Cause{Variant: causeVariant(err)}
+}
+
+func causeVariant(err error) installation.CauseVariant {
+	base := installation.BaseCause{Message: err.Error()}
+	if inUse, ok := errors.AsType[*server.PortInUseError](err); ok {
+		cause := installation.PortInUseCause{BaseCause: base, Port: inUse.Port}
+		if inUse.Program != "" {
+			cause.Program = &inUse.Program
+		}
+		return cause
+	}
+	switch {
+	case xfs.IsDiskFull(err):
+		return installation.DiskFullCause{BaseCause: base}
+	case errors.Is(err, storage.ErrRefused):
+		return installation.DataRefusedCause{BaseCause: base}
+	case errors.Is(err, driver.ErrNotLoaded):
+		return installation.DriverUnavailableCause{BaseCause: base}
+	case errors.Is(err, storage.ErrLocked):
+		return installation.DataLockedCause{BaseCause: base}
+	// The Core also marks some bad certificates as a config that a person must fix.
+	case errors.Is(err, cert.ErrInvalid):
+		return installation.CertificateInvalidCause{BaseCause: base}
+	case errors.Is(err, validate.ErrValidation):
+		return installation.ConfigInvalidCause{BaseCause: base}
+	default:
+		return installation.OtherCause{BaseCause: base}
 	}
 }

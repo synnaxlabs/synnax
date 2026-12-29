@@ -422,7 +422,7 @@ describe("log/aether/Log", () => {
       updateState({ scrolling: true, empty: false, wheelPos: 300 });
       expect(source.resumeCalls).toBe(0);
       updateState({ scrolling: true, empty: false, wheelPos: 0 });
-      expect(source.resumeCalls).toBeGreaterThan(0);
+      expect(source.resumeCalls).toBe(1);
     });
 
     it("should clear the loading state of a read that resuming cancels", () => {
@@ -447,7 +447,7 @@ describe("log/aether/Log", () => {
       expect(source.resumeCalls).toBe(0);
       leaf.hold(false);
       expect(leaf.state.scrolling).toBe(false);
-      expect(source.resumeCalls).toBeGreaterThan(0);
+      expect(source.resumeCalls).toBe(1);
     });
   });
 
@@ -2030,6 +2030,20 @@ describe("log/aether/Log", () => {
       leaf.hold(true);
       source.push(makeEntry(100));
       source.notify();
+      expect(rowEntries(leaf).at(-1)).toBe(99);
+    });
+
+    it("should show the newest entries that a log paused while empty reads", () => {
+      const { leaf, source } = setup();
+      leaf.hold(true);
+      source.setEntries(Array.from({ length: 100 }, (_, i) => makeEntry(i)));
+      source.notify();
+      expect(rowEntries(leaf).at(-1)).toBe(99);
+    });
+
+    it("should show the newest entries of a log that mounts paused at no position", () => {
+      const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
+      const { leaf } = setup(entries, REGION_500, { scrolling: true });
       expect(rowEntries(leaf).at(-1)).toBe(99);
     });
   });

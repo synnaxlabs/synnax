@@ -58,7 +58,7 @@ client.channels.create(channels_to_create, retrieve_if_name_exists=True)
 for i in range(1, TEST_COUNT + 1):
     test_tr = sy.TimeRange(
         start=datetime(2012, 1, i, 13, 0, 0, tzinfo=UTC),  # January i, 2012 1:00 PM
-        end=datetime(2012, 1, i, 14, 45, 0, tzinfo=UTC),  # January i, 2012 3:00 PM
+        end=datetime(2012, 1, i, 14, 45, 0, tzinfo=UTC),  # January i, 2012 2:45 PM
     )
     parent_tr = client.ranges.create(
         name=f"Test January {i}",
@@ -66,7 +66,7 @@ for i in range(1, TEST_COUNT + 1):
         color="#E0E0E0",
         retrieve_if_name_exists=True,
     )
-    child_tr_1 = parent_tr.create_child_range(
+    parent_tr.create_child_range(
         name="Pre-test",
         time_range=sy.TimeRange(
             start=datetime(2012, 1, i, 13, 0, 0, tzinfo=UTC),
@@ -74,7 +74,7 @@ for i in range(1, TEST_COUNT + 1):
         ),
         color="#00FF00",
     )
-    child_tr_2 = parent_tr.create_child_range(
+    parent_tr.create_child_range(
         name="Test Run",
         time_range=sy.TimeRange(
             start=datetime(2012, 1, i, 13, 30, 0, tzinfo=UTC),
@@ -82,7 +82,7 @@ for i in range(1, TEST_COUNT + 1):
         ),
         color="#0000FF",
     )
-    child_tr_3 = parent_tr.create_child_range(
+    parent_tr.create_child_range(
         name="Post-test",
         time_range=sy.TimeRange(
             start=datetime(2012, 1, i, 14, 45, 0, tzinfo=UTC),

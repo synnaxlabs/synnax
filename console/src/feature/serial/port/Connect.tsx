@@ -23,9 +23,8 @@ import {
   useForm,
 } from "@/feature/serial/port/queries";
 import { INTEGRATION_KEY, MAKE } from "@/feature/serial/port/types";
-import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
-import { Rack } from "@/platform/rack";
+import { Serial } from "@/platform/serial";
 
 const linePath = formPath.line;
 
@@ -89,49 +88,29 @@ const FlowControlField = Form.buildSelectField<serial.port.FlowControl>({
   },
 });
 
+const useConnectForm = PlatformDevice.createUseConnectForm({
+  useForm,
+  integration: INTEGRATION_KEY,
+  name: "Serial",
+  initialValues: INITIAL_VALUES,
+  beforeValidate,
+});
+
 /** The connect form of a typed serial port. Closes with the key of the port. */
-const Connect = ({
-  deviceKey,
-  rack: defaultRack,
-  close,
-  onBack,
-}: PlatformDevice.ConnectProps): ReactElement => {
-  const { capture } = Analytics.use();
-  const result = useForm({
-    query: deviceKey == null ? null : { key: deviceKey },
-    initialValues: { ...INITIAL_VALUES, rack: defaultRack ?? 0 },
-    beforeValidate,
-    afterSave: ({ get }) => {
-      if (deviceKey == null)
-        capture("device_connected", { integration: INTEGRATION_KEY });
-      close(get(formPath.key).value);
-    },
-  });
-  const rackKey = Form.useFieldValue(formPath.rack, { ctx: result.form });
-  const reason = Rack.useBlockedReason({
-    integration: INTEGRATION_KEY,
-    name: "Serial",
-    rack: rackKey,
-  });
+const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
+  const result = useConnectForm(props);
   return (
     <PlatformDevice.ConnectForm
       {...result}
       icon={<Icon.Serial />}
       header={HEADER}
       namePlaceholder="Device name"
-      reason={reason}
-      onCancel={() => close()}
-      onBack={onBack}
+      onCancel={() => props.close()}
+      onBack={props.onBack}
     >
       <Form.Section title="Port">
         <Flex.Box x>
-          <Form.TextField
-            path={formPath.path}
-            label="Port"
-            padHelpText={false}
-            required
-            inputProps={PORT_INPUT_PROPS}
-          />
+          <Serial.PortField path={formPath.path} label="Port" />
           <Form.NumericField
             path={linePath.baudRate}
             label="Baud rate"
@@ -164,8 +143,6 @@ export const useConnectModal = PlatformDevice.createConnectModal(
 );
 
 const HEADER = ["Device", "Connect", "Serial device"];
-
-const PORT_INPUT_PROPS = { placeholder: "/dev/ttyUSB0" } as const;
 
 export const NETWORK: PlatformDevice.Network = {
   key: INTEGRATION_KEY,

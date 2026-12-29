@@ -121,7 +121,7 @@ func (rd *Reader) Read(r io.ReaderAt, s Committed, p []byte, off int64) error {
 // is nil. It decodes the stamp of a version 2 segment through rd, which must not be
 // nil.
 func (s *Committed) Stamp(rd *Reader, r io.ReaderAt, off int64, i int) (int64, error) {
-	var b [stampSize]byte
+	var b [StampSize]byte
 	if err := s.Stamps(rd, r, b[:], off, i); err != nil {
 		return 0, err
 	}
@@ -138,9 +138,9 @@ func (s *Committed) Stamps(
 	i int,
 ) error {
 	if s.Version == ProgressionVersion {
-		return rd.Stamps(r, *s, dst, off/stampSize+int64(i))
+		return rd.Stamps(r, *s, dst, off/StampSize+int64(i))
 	}
-	return s.read(rd, r, dst, off+int64(i)*stampSize)
+	return s.read(rd, r, dst, off+int64(i)*StampSize)
 }
 
 // read reads len(p) stream bytes from stream offset off of s in r, through rd as Read
@@ -191,7 +191,7 @@ func (rd *Reader) fill(
 		rd.cached = nil
 	}
 	if rd.buf == nil {
-		rd.buf = make([]byte, BlockSize+variableTrailer)
+		rd.buf = make([]byte, BlockSize+maxTrailer)
 	}
 	if err := rd.readChecked(r, s, start, rd.buf[:size]); err != nil {
 		return err
@@ -304,19 +304,11 @@ func (rd *Reader) readBlock(r io.ReaderAt, s Committed, start int64, b []byte) e
 		at, want = s.barePlace(fileOff), s.Checks.Sums[start/BlockSize-s.Checks.From]
 	case len(b) > BlockSize:
 		data = b[:BlockSize]
-		want = binary.LittleEndian.Uint32(b[BlockSize+crcOffset(s.Variable):])
+		want = binary.LittleEndian.Uint32(b[BlockSize+s.crcOffset():])
 	}
 	if at.Sum(data) != want {
 		return errors.Wrapf(place.ErrCorrupt, "block at file offset %d fails its check",
 			fileOff)
 	}
 	return nil
-}
-
-// crcOffset returns the offset of the crc field in a trailer.
-func crcOffset(variable bool) int {
-	if variable {
-		return 8
-	}
-	return 0
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/filter"
@@ -56,8 +57,12 @@ type Snapshot struct {
 	gorp.Snapshot
 	subject resource.ID
 	allowed func(resource.ID) bool
+	rights  rbac.Rights
 	holders *taskconfig.Holders
 }
+
+// Rights returns the rights of the subject of the request.
+func (s Snapshot) Rights() rbac.Rights { return s.rights }
 
 // Allowed reports whether the subject of the request can retrieve the record with id.
 func (s Snapshot) Allowed(id resource.ID) bool { return s.allowed(id) }
@@ -127,15 +132,15 @@ func Read[RQ, RS freighter.Payload](
 		var res, zero RS
 		if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 			subject := auth.GetSubject(ctx)
-			allowed, err := s.cfg.RBAC.NewEnforcer(snap).
-				Allowed(ctx, subject, access.ActionRetrieve)
+			rights, err := s.cfg.RBAC.NewEnforcer(snap).Rights(ctx, subject)
 			if err != nil {
 				return err
 			}
 			rs := Snapshot{
 				Snapshot: snap,
 				subject:  subject,
-				allowed:  allowed,
+				allowed:  rights.Allowed(access.ActionRetrieve),
+				rights:   rights,
 				holders:  s.cfg.Holders,
 			}
 			if n, ok := any(req).(Named); ok {

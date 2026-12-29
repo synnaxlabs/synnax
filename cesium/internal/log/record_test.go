@@ -335,10 +335,10 @@ var _ = Describe("Record", func() {
 			b := concat(entryOf(r), entryOf(next))
 			var d log.Decoder
 			n := MustSucceed(d.Reset(b))
-			decoded := MustBeOk(MustSucceed2(d.Next()))
+			decoded := MustBeOK(MustSucceed2(d.Next()))
 			clone := log.Clone(decoded)
 			Expect(d.Reset(b[n:])).To(Equal(len(b) - n))
-			Expect(valueOf(MustBeOk(MustSucceed2(d.Next())))).To(Equal(valueOf(next)))
+			Expect(valueOf(MustBeOK(MustSucceed2(d.Next())))).To(Equal(valueOf(next)))
 			Expect(valueOf(clone)).To(Equal(valueOf(r)))
 		},
 		Entry(
