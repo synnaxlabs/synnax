@@ -101,8 +101,8 @@ func (s *Service) ReadPull(
 	if out.Last == nil {
 		return out, nil
 	}
-	if at != followed.Theirs {
-		back, err := isBetween(ctx, r, at, out.Last.Hash, followed.Theirs)
+	if p.Commit != "" {
+		back, err := s.goesBack(ctx, r, followed, at, out.Last.Hash)
 		if err != nil {
 			return Pulled{}, err
 		}
@@ -129,12 +129,15 @@ func (s *Service) ReadPull(
 func (s *Service) followPull(ctx context.Context, p Pull) (remote.Followed, error) {
 	if p.Commit == "" {
 		f, err := s.cfg.Remote.Fetch(ctx)
-		if err == nil && f.Theirs == "" {
-			err = errors.Wrapf(
+		if err != nil {
+			return remote.Followed{}, err
+		}
+		if f.Theirs == "" {
+			return remote.Followed{}, errors.Wrapf(
 				query.ErrNotFound, "the branch %q has no commit", f.Remote.Branch,
 			)
 		}
-		return f, err
+		return f, nil
 	}
 	f, err := s.cfg.Remote.Followed(ctx)
 	if err != nil || f.Theirs == p.Commit {
@@ -167,20 +170,32 @@ func holds(ctx context.Context, r git.Reader, head, c git.Hash) (bool, error) {
 	return base == c, err
 }
 
-// isBetween reports whether c comes after the commit from and is in the history of to.
-func isBetween(
+// goesBack reports whether the branch f holds last, the last commit of a unit, after
+// the commit at. It fetches the branch when the Core lacks last, because a person can
+// apply a commit that came after the last fetch.
+func (s *Service) goesBack(
 	ctx context.Context,
 	r git.Reader,
-	from, c, to git.Hash,
+	f remote.Followed,
+	at, last git.Hash,
 ) (bool, error) {
-	if c == from {
+	if last == at {
 		return false, nil
 	}
-	after, err := holds(ctx, r, c, from)
+	missing, err := r.Missing(ctx, last)
+	if err != nil {
+		return false, err
+	}
+	if len(missing) > 0 {
+		if f, err = s.cfg.Remote.Fetch(ctx); err != nil {
+			return false, err
+		}
+	}
+	after, err := holds(ctx, r, last, at)
 	if err != nil || !after {
 		return false, err
 	}
-	return holds(ctx, r, to, c)
+	return holds(ctx, r, f.Theirs, last)
 }
 
 // findPull returns the project and the folder of p in files, the tree to pull, and the
