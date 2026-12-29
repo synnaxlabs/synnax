@@ -40,7 +40,9 @@ const corpseName = (error: Error): string | undefined =>
 const TabNameContent = ({ name }: Flux.Tombstone): ReactElement => (
   <>
     <Icon.Warning />
-    <Text.Text status="warning">{name ?? "Not found"}</Text.Text>
+    <Text.Text status="warning" overflow="fade">
+      {name ?? "Not found"}
+    </Text.Text>
   </>
 );
 

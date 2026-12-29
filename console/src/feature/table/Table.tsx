@@ -14,10 +14,11 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Panel as PPanel, Table as Base } from "@synnaxlabs/pluto";
 import { location } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { type ReactElement, useRef, useState } from "react";
 
 import { Controller } from "@/feature/table/Controller";
 import { CellMenu } from "@/feature/table/menu/CellMenu";
+import { Problems, type ProblemsProps } from "@/feature/table/Problems";
 import { PropertiesCommands } from "@/feature/table/PropertiesCommands";
 import { useChangeVariant } from "@/feature/table/useChangeVariant";
 import { useConfirmReplace } from "@/feature/table/useConfirmLosses";
@@ -35,6 +36,8 @@ const Internal: Panel.Content = () => {
   const visible = Session.Panel.useSelectIsTabVisible();
   const changeVariant = useChangeVariant();
   const confirmReplace = useConfirmReplace();
+  const tableRef = useRef<HTMLDivElement>(null);
+  const [freeSpace, setFreeSpace] = useState<ProblemsProps["freeSpace"]>(null);
 
   const handleSelectionChange = (cells: string[]) =>
     dispatch(Session.Table.setSelectedCells({ key, cells }));
@@ -46,6 +49,7 @@ const Internal: Panel.Content = () => {
   return (
     <div className={CSS.B("table")}>
       <Base.Table
+        ref={tableRef}
         menu={<CellMenu />}
         commands={<PropertiesCommands />}
         selected={selected}
@@ -54,16 +58,17 @@ const Internal: Panel.Content = () => {
         confirmLosses={confirmReplace}
         editable={editing}
         visible={visible}
+        onFreeSpaceChange={setFreeSpace}
         showIndicators={editing || indicatorsVisible}
         centered={centered}
         onDoubleClick={handleDoubleClick}
       />
-      <TableControls />
+      <TableControls tableRef={tableRef} freeSpace={freeSpace} />
     </div>
   );
 };
 
-const TableControls = (): ReactElement => {
+const TableControls = (props: ProblemsProps): ReactElement => {
   const view = useView();
   const { canEdit, editing, isAcquired, centered, indicatorsVisible } = view;
   return (
@@ -103,6 +108,7 @@ const TableControls = (): ReactElement => {
         )}
         <Vis.ControlToggle />
       </Flex.Box>
+      <Problems {...props} />
     </Vis.Controls>
   );
 };

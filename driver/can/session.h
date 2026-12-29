@@ -29,12 +29,12 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/telem.h"
 
-#include "driver/bus/holders.h"
 #include "driver/can/clock.h"
 #include "driver/can/frame.h"
 #include "driver/can/joiner.h"
 #include "driver/can/port.h"
 #include "driver/can/status.h"
+#include "driver/common/holders.h"
 #include "driver/transport/connection.h"
 
 namespace driver::can {
@@ -153,7 +153,7 @@ public:
     Session(
         Config cfg,
         synnax::can::bus::Bus bus,
-        std::unique_ptr<bus::Holders::Claim> claim,
+        std::unique_ptr<common::Holders::Claim> claim,
         Report report
     );
     /// @brief stops the receive loop, closes the port, and reports that the bus is
@@ -180,7 +180,7 @@ private:
 
     const Config cfg;
     const synnax::can::bus::Bus bus;
-    const std::unique_ptr<bus::Holders::Claim> claim;
+    const std::unique_ptr<common::Holders::Claim> claim;
 
     /// @brief mu guards the fields below it, and the queues of the subscriptions.
     std::mutex mu;
@@ -298,7 +298,7 @@ class Sessions {
 
     Session::Config cfg;
     /// @brief interfaces holds each interface for the bus whose session has it.
-    std::shared_ptr<bus::Holders> interfaces = std::make_shared<bus::Holders>();
+    std::shared_ptr<common::Holders> interfaces = std::make_shared<common::Holders>();
     std::mutex mu;
     std::unordered_map<std::string, Entry> entries;
 

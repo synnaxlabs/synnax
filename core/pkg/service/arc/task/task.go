@@ -392,7 +392,12 @@ func (t *impl) newHosts(
 	); err != nil {
 		return hosts{}, err
 	}
-	if _, err = series.NewHost(ctx, wasmRT, drt.state.series); err != nil {
+	if _, err = series.NewHost(
+		ctx,
+		wasmRT,
+		drt.state.series,
+		drt.state.strings,
+	); err != nil {
 		return hosts{}, err
 	}
 	if h.strings, err = strings.NewHost(

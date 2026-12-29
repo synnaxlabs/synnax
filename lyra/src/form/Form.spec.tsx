@@ -1286,6 +1286,37 @@ describe("Form", () => {
       expect(calls.set).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ["before", ["own", "twin", "twin"]],
+      ["after", ["twin", "twin", "own"]],
+      ["between", ["twin", "own", "twin"]],
+    ])(
+      "should keep the entry %s two entries that repeat a key when a store removes both at once",
+      (_, keys) => {
+        const store = createLocalStore({
+          array: keys.map((key, i) => ({
+            key,
+            name: key === "own" ? key : `${key} ${i}`,
+          })),
+        });
+        vi.spyOn(store, "remove").mockImplementation((at) => {
+          const { array } = store.get();
+          const { key } = array[Number(at.split(".")[1])];
+          store.set(
+            "array",
+            array.filter((e) => e.key !== key),
+          );
+        });
+        const { result } = renderHook(() =>
+          Form.fieldListUtils(Form.use({ store }), path.array),
+        );
+        act(() => {
+          result.current.remove("twin");
+        });
+        expect(store.get().array).toEqual([{ key: "own", name: "own" }]);
+      },
+    );
+
     it.each<[string, (utils: Form.FieldListUtils<record.KeyedNamed>) => void]>([
       ["remove", (utils) => utils.remove("1")],
       ["keepOnly", (utils) => utils.keepOnly("0")],
