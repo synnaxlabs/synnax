@@ -50,6 +50,16 @@ TEST(Line, PutsTheLineInRawMode) {
     EXPECT_EQ(s.c_cc[VTIME], static_cast<cc_t>(0));
 }
 
+/// @brief it should apply software flow control.
+TEST(Line, AppliesSoftwareFlowControl) {
+    synnax::serial::port::Line p;
+    p.flow_control = synnax::serial::port::FLOW_CONTROL_SOFTWARE;
+    auto s = dirty();
+    ASSERT_NIL(apply(p, s));
+    EXPECT_EQ(s.c_iflag, static_cast<tcflag_t>(INPCK | PARMRK | IXON | IXOFF));
+    EXPECT_EQ(s.c_cflag & CRTSCTS, static_cast<tcflag_t>(0));
+}
+
 /// @brief it should apply each character size from 5 to 8 data bits.
 TEST(Line, AppliesEachCharacterSize) {
     const std::array<std::pair<std::uint8_t, tcflag_t>, 4> sizes{

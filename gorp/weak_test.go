@@ -439,21 +439,29 @@ var _ = Describe("Weak reference", func() {
 			db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 			StartRun(db.Run)
 		})
+		openChannels := func(
+			ctx SpecContext,
+		) (*gorp.Table[uint32, *weakChannel], error) {
+			return gorp.OpenTable(ctx, gorp.TableConfig[uint32, *weakChannel]{
+				DB:   db,
+				Name: "channel",
+			})
+		}
+		openSymbols := func(
+			ctx SpecContext,
+		) (*gorp.Table[string, *weakSymbol], error) {
+			return gorp.OpenTable(ctx, gorp.TableConfig[string, *weakSymbol]{
+				DB:         db,
+				Name:       "symbol",
+				References: []gorp.Reference[string, *weakSymbol]{newWeakChannelsRef()},
+			})
+		}
 
 		It("Should reject a holder whose open target table has no Issued", func(
 			ctx SpecContext,
 		) {
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *weakChannel]{
-				DB:   db,
-				Name: "channel",
-			}))
-			Expect(gorp.OpenTable(ctx, gorp.TableConfig[string, *weakSymbol]{
-				DB:   db,
-				Name: "symbol",
-				References: []gorp.Reference[string, *weakSymbol]{
-					newWeakChannelsRef(),
-				},
-			})).Error().To(MatchError(
+			MustOpen(openChannels(ctx))
+			Expect(openSymbols(ctx)).Error().To(MatchError(
 				`[gorp] - weak reference channels of table "symbol" points at ` +
 					`table "channel", which has no Issued`,
 			))
@@ -464,17 +472,8 @@ var _ = Describe("Weak reference", func() {
 			func(
 				ctx SpecContext,
 			) {
-				MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *weakSymbol]{
-					DB:   db,
-					Name: "symbol",
-					References: []gorp.Reference[string, *weakSymbol]{
-						newWeakChannelsRef(),
-					},
-				}))
-				Expect(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *weakChannel]{
-					DB:   db,
-					Name: "channel",
-				})).Error().To(MatchError(
+				MustOpen(openSymbols(ctx))
+				Expect(openChannels(ctx)).Error().To(MatchError(
 					`[gorp] - weak reference channels of table "symbol" points at ` +
 						`table "channel", which has no Issued`,
 				))
@@ -484,17 +483,9 @@ var _ = Describe("Weak reference", func() {
 		It(
 			"Should free the holder's name after a rejected open",
 			func(ctx SpecContext) {
-				MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *weakChannel]{
-					DB:   db,
-					Name: "channel",
-				}))
-				Expect(gorp.OpenTable(ctx, gorp.TableConfig[string, *weakSymbol]{
-					DB:   db,
-					Name: "symbol",
-					References: []gorp.Reference[string, *weakSymbol]{
-						newWeakChannelsRef(),
-					},
-				})).Error().To(MatchError(ContainSubstring("which has no Issued")))
+				MustOpen(openChannels(ctx))
+				Expect(openSymbols(ctx)).Error().
+					To(MatchError(ContainSubstring("which has no Issued")))
 				MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *weakSymbol]{
 					DB:   db,
 					Name: "symbol",

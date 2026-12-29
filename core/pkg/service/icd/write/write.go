@@ -150,22 +150,34 @@ func check(
 		}
 		return pass(bindingPath(w.Message, field), err)
 	}
+	return checkCodec(msg.Name, p, bindings, enumerations, report)
+}
+
+// checkCodec checks the codec of the message named name, with payload p and bindings,
+// and passes each error to report.
+func checkCodec(
+	name string,
+	p icd.Payload,
+	bindings []codec.Binding,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
+	report codec.Report,
+) error {
 	switch v := p.Variant.(type) {
 	case icd.JSONPayload:
 		return codec.CheckJSON(codec.JSONMessage{
-			Name:         msg.Name,
+			Name:         name,
 			Payload:      v,
 			Bindings:     bindings,
 			Enumerations: enumerations,
 		}, report)
 	case icd.BinaryPayload:
 		return codec.CheckBinary(
-			codec.BinaryMessage{Name: msg.Name, Payload: v, Bindings: bindings},
+			codec.BinaryMessage{Name: name, Payload: v, Bindings: bindings},
 			report,
 		)
 	case icd.TextPayload:
 		return codec.CheckText(
-			codec.TextMessage{Name: msg.Name, Payload: v, Bindings: bindings},
+			codec.TextMessage{Name: name, Payload: v, Bindings: bindings},
 			report,
 		)
 	default:
@@ -324,25 +336,19 @@ func bind(
 			bindings = append(bindings, codec.Binding{Field: key, DataType: dt})
 		case icd.ValueWriteBinding:
 			var err error
-			switch {
-			case !ok:
-				err = pass(validate.Errorf("field %s does not exist", key), "field")
-			case counts[key] > 1:
-				err = pass(validate.Errorf(
-					"field %s has more than one binding", fields[i].name,
-				), "field")
-			case fields[i].identifier:
-				err = pass(validate.Errorf(
-					"field %s holds the identifier, so it takes no value",
-					fields[i].name,
-				), "field")
-			default:
-				valued, valueErr := withFieldValue(p, i, v.Value, enumerations)
-				if valueErr != nil {
-					err = pass(valueErr, "value")
-				} else {
-					p = valued
-				}
+			if !ok {
+				err = validate.Errorf("field %s does not exist", key)
+			} else {
+				err = takesValue(fields[i], counts[key])
+			}
+			if err != nil {
+				err = pass(err, "field")
+			} else if valued, valueErr := withFieldValue(
+				p, i, v.Value, enumerations,
+			); valueErr != nil {
+				err = pass(valueErr, "value")
+			} else {
+				p = valued
 			}
 			if err != nil {
 				return icd.Payload{}, nil, err
@@ -352,6 +358,21 @@ func bind(
 		}
 	}
 	return p, bindings, nil
+}
+
+// takesValue returns a validation error when f, a field that count bindings name, does
+// not take the value of a binding.
+func takesValue(f field, count int) error {
+	if count > 1 {
+		return validate.Errorf("field %s has more than one binding", f.name)
+	}
+	if f.identifier {
+		return validate.Errorf(
+			"field %s holds the identifier, so it takes no value",
+			f.name,
+		)
+	}
+	return nil
 }
 
 // field is the part of a message field that a write checks.

@@ -56,7 +56,8 @@ describe("NI.Device.HARDWARE.Configure", () => {
   });
 
   it("should suggest identifiers from the device name when no form of the NI MAX name fits", async () => {
-    await openConfigure("9205_1", "NI 9205");
-    findButton("n9205");
+    const suffix = id.create();
+    await openConfigure("9205_1", `NI 9205 ${suffix}`);
+    findButton(`n9205${suffix.charAt(0).toLowerCase()}`);
   });
 });

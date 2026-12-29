@@ -19,7 +19,10 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
@@ -100,6 +103,33 @@ func (s *Service) DropDangling(
 	return s.table.DropDangling(ctx, tx, d)
 }
 
+// FollowChassis moves each device in the chassis with key into the project proj in tx.
+// Give it to the OnProjectSet of the chassis service. It returns a validation error
+// when the chassis is in another project.
+func (s *Service) FollowChassis(
+	ctx context.Context,
+	tx gorp.Tx,
+	key chassis.Key,
+	proj project.Key,
+) error {
+	var devices []Device
+	if err := s.NewRetrieve().
+		Where(And(MatchChassisList(key), Not(MatchProjects(proj)))).
+		Entries(&devices).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	w := s.NewWriter(tx)
+	return gorp.Derive(tx, func() error {
+		for _, d := range devices {
+			if err := w.Apply(ctx, d.Key, newSetAction("project", proj)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // NewWriter opens a writer that runs its operations in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
@@ -107,12 +137,22 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		status:     s.cfg.Status.NewWriter(tx),
 		statuses:   s.cfg.Status,
 		table:      s.table,
+		named:      s.indexes.named(s.table),
 		dispatcher: s.state.Dispatcher(),
 	}
 }
 
 // Idempotency returns the idempotency index of NI devices.
 func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
+// NumberDuplicateNames gives a free name to each stored device whose name another
+// device holds at its place, and returns the renames.
+func (s *Service) NumberDuplicateNames(
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]group.Rename, error) {
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
+}
 
 // NewRetrieve opens a query over the stored devices.
 func (s *Service) NewRetrieve() Retrieve {

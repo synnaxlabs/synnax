@@ -18,7 +18,9 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -26,17 +28,25 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	labjackv2 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v2"
 	labjackv3 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v3"
+	labjackv4 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v4"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
+	"github.com/synnaxlabs/x/curve"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
@@ -70,6 +80,7 @@ var _ = Describe("Cutover", func() {
 		channels *channel.Service
 		devices  *legacy.Service
 		groups   *group.Service
+		scales   *scale.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
 		node = testutil.NewNode(ctx)
@@ -79,6 +90,7 @@ var _ = Describe("Cutover", func() {
 		rackSvc = env.Rack
 		rackKey = rackSvc.EmbeddedKey
 		channels = channeltestutil.OpenService(ctx, node, stat, groups)
+		scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: node.DB}))
 		devices = MustOpen(legacy.OpenService(ctx, legacy.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
@@ -132,6 +144,7 @@ var _ = Describe("Cutover", func() {
 			Status:  stat,
 			Legacy:  devices,
 			Channel: channels,
+			Scale:   scales,
 		}))
 	}
 
@@ -374,19 +387,18 @@ var _ = Describe("Cutover", func() {
 
 	var logs *observer.ObservedLogs
 
+	var ins alamos.Instrumentation
+
 	openObserved := func(ctx context.Context) *labjack.Service {
 		GinkgoHelper()
-		var core zapcore.Core
-		core, logs = observer.New(zapcore.WarnLevel)
-		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-			ZapLogger: zap.New(core),
-		}))
+		ins, logs = ObservedInstrumentation(zapcore.WarnLevel)
 		return MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:              node.DB,
 			Status:          stat,
 			Legacy:          devices,
 			Channel:         channels,
-			Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+			Instrumentation: ins,
+			Scale:           scales,
 		}))
 	}
 
@@ -473,6 +485,380 @@ var _ = Describe("Cutover", func() {
 				FilterField(zap.String("channel", "tc")).
 				Len()).To(Equal(1))
 		})
+	})
+
+	Describe("A read config that a Core before 0.61 stored", func() {
+		const serial = "470010001"
+
+		analog := func(key, port string, negChan int32) labjackv2.ReadChannel {
+			return labjackv2.ReadChannel{Variant: labjackv2.AnalogReadChannel{
+				BaseReadChannel: labjackv2.BaseReadChannel{Key: key, Port: port},
+				Range:           10,
+				NegChan:         negChan,
+				Scale:           taskv2.Scale{Variant: taskv2.NoneScale{}},
+			}}
+		}
+		digital := labjackv2.ReadChannel{Variant: labjackv2.DigitalReadChannel{
+			BaseReadChannel: labjackv2.BaseReadChannel{Key: "a", Port: "DIO4"},
+		}}
+		lifted := func(key, port string, negChan *uint16) labjack.ReadChannel {
+			return labjack.ReadChannel{Variant: labjack.AnalogReadChannel{
+				BaseReadChannel: labjack.BaseReadChannel{Key: key, Port: port},
+				Range:           10,
+				NegChan:         negChan,
+			}}
+		}
+		liftedDigital := labjack.ReadChannel{Variant: labjack.DigitalReadChannel{
+			BaseReadChannel: labjack.BaseReadChannel{Key: "a", Port: "DIO4"},
+		}}
+
+		DescribeTable("Should move to the current shape with its device", func(
+			ctx SpecContext, old labjackv2.ReadConfig, expected labjack.ReadConfig,
+		) {
+			createLegacy(ctx, legacy.Device{Key: serial})
+			old.Key, old.Device = uuid.New(), serial
+			inTx(ctx, func(tx gorp.Tx) error {
+				return gorp.NewCreate[uuid.UUID, *labjackv2.ReadConfig]().
+					Entry(&old).
+					Exec(ctx, tx)
+			})
+			openObserved(ctx)
+			var got labjack.ReadConfig
+			Expect(gorp.BindValue(
+				gorp.NewRetrieve[uuid.UUID, *labjack.ReadConfig]().
+					Where(gorp.MatchKeys[uuid.UUID, *labjack.ReadConfig](old.Key)),
+				&got,
+			).Exec(ctx, node.DB)).To(Succeed())
+			expected.Key, expected.Device = old.Key, new(legacy.TypedKey(serial))
+			Expect(got).To(Equal(expected))
+		},
+			Entry(
+				"a single-ended analog input",
+				labjackv2.ReadConfig{
+					Channels: []labjackv2.ReadChannel{analog("a", "AIN0", 199)},
+				},
+				labjack.ReadConfig{
+					Channels: []labjack.ReadChannel{lifted("a", "AIN0", nil)},
+				},
+			),
+			Entry(
+				"a disabled analog input",
+				labjackv2.ReadConfig{Channels: []labjackv2.ReadChannel{{
+					Variant: labjackv2.AnalogReadChannel{
+						BaseReadChannel: labjackv2.BaseReadChannel{
+							Key: "a", Port: "AIN0", Disabled: true,
+						},
+						Range:   10,
+						NegChan: 199,
+						Scale:   taskv2.Scale{Variant: taskv2.NoneScale{}},
+					},
+				}}},
+				labjack.ReadConfig{Channels: []labjack.ReadChannel{{
+					Variant: labjack.AnalogReadChannel{
+						BaseReadChannel: labjack.BaseReadChannel{
+							Key: "a", Port: "AIN0", Disabled: true,
+						},
+						Range: 10,
+					},
+				}}},
+			),
+			Entry(
+				"a differential analog input",
+				labjackv2.ReadConfig{
+					Channels: []labjackv2.ReadChannel{analog("a", "AIN0", 1)},
+				},
+				labjack.ReadConfig{
+					Channels: []labjack.ReadChannel{
+						lifted("a", "AIN0", new(uint16(1))),
+					},
+				},
+			),
+			Entry(
+				"an analog input with 0 as its negative channel",
+				labjackv2.ReadConfig{
+					Channels: []labjackv2.ReadChannel{analog("a", "AIN0", 0)},
+				},
+				labjack.ReadConfig{
+					Channels: []labjack.ReadChannel{lifted("a", "AIN0", nil)},
+				},
+			),
+			Entry(
+				"two analog inputs",
+				labjackv2.ReadConfig{Channels: []labjackv2.ReadChannel{
+					analog("a", "AIN0", 199), analog("b", "AIN2", 199),
+				}},
+				labjack.ReadConfig{Channels: []labjack.ReadChannel{
+					lifted("a", "AIN0", nil), lifted("b", "AIN2", nil),
+				}},
+			),
+			Entry(
+				"a thermocouple input",
+				labjackv2.ReadConfig{Channels: []labjackv2.ReadChannel{{
+					Variant: labjackv2.ThermocoupleReadChannel{
+						BaseReadChannel: labjackv2.BaseReadChannel{
+							Key: "a", Port: "AIN0",
+						},
+						ThermocoupleType: labjackv2.ThermocoupleTypeJ,
+						NegChan:          199,
+						CJCSource:        "AIN4",
+						CJCSlope:         2,
+						CJCOffset:        3,
+						Units:            labjackv2.TemperatureUnitsFahrenheit,
+						Scale:            taskv2.Scale{Variant: taskv2.NoneScale{}},
+					},
+				}}},
+				labjack.ReadConfig{Channels: []labjack.ReadChannel{{
+					Variant: labjack.ThermocoupleReadChannel{
+						BaseReadChannel: labjack.BaseReadChannel{
+							Key: "a", Port: "AIN0",
+						},
+						ThermocoupleType: "J",
+						CJCSource:        "AIN4",
+						CJCSlope:         2,
+						CJCOffset:        3,
+						Units:            labjack.TemperatureUnitsFahrenheit,
+					},
+				}}},
+			),
+			Entry(
+				"a digital input",
+				labjackv2.ReadConfig{Channels: []labjackv2.ReadChannel{digital}},
+				labjack.ReadConfig{Channels: []labjack.ReadChannel{liftedDigital}},
+			),
+			Entry(
+				"a digital input and both backlog counts",
+				labjackv2.ReadConfig{
+					Channels:                     []labjackv2.ReadChannel{digital},
+					DeviceScanBacklogWarnOnCount: 100,
+					LjmScanBacklogWarnOnCount:    200,
+				},
+				labjack.ReadConfig{
+					Channels:                     []labjack.ReadChannel{liftedDigital},
+					DeviceScanBacklogWarnOnCount: new(uint32(100)),
+					LjmScanBacklogWarnOnCount:    new(uint32(200)),
+				},
+			),
+			Entry(
+				"no inputs",
+				labjackv2.ReadConfig{Channels: []labjackv2.ReadChannel{}},
+				labjack.ReadConfig{Channels: []labjack.ReadChannel{}},
+			),
+		)
+
+		It("Should move the config of a snapshot", func(ctx SpecContext) {
+			createLegacy(ctx, legacy.Device{Key: serial})
+			old := labjackv2.ReadConfig{
+				Key:      uuid.New(),
+				Device:   serial,
+				Channels: []labjackv2.ReadChannel{analog("a", "AIN0", 199)},
+			}
+			inTx(ctx, func(tx gorp.Tx) error {
+				if err := gorp.NewCreate[taskv2.Key, *taskv2.Task]().
+					Entry(&taskv2.Task{
+						Key:      old.Key,
+						Name:     "Read",
+						Type:     "labjack_read",
+						Snapshot: true,
+					}).
+					Exec(ctx, tx); err != nil {
+					return err
+				}
+				return gorp.NewCreate[uuid.UUID, *labjackv2.ReadConfig]().
+					Entry(&old).
+					Exec(ctx, tx)
+			})
+			openObserved(ctx)
+			var got labjack.ReadConfig
+			Expect(gorp.BindValue(
+				gorp.NewRetrieve[uuid.UUID, *labjack.ReadConfig]().
+					Where(gorp.MatchKeys[uuid.UUID, *labjack.ReadConfig](old.Key)),
+				&got,
+			).Exec(ctx, node.DB)).To(Succeed())
+			Expect(got.Channels).To(Equal(
+				[]labjack.ReadChannel{lifted("a", "AIN0", nil)},
+			))
+		})
+	})
+
+	Describe("The scales of a stored read config", func() {
+		analog := func(
+			key string,
+			ch channel.Key,
+			old taskv2.ScaleVariant,
+		) labjackv3.ReadChannel {
+			return labjackv3.ReadChannel{Variant: labjackv3.AnalogReadChannel{
+				BaseReadChannel: labjackv3.BaseReadChannel{
+					Key: key, Port: "AIN0", Channel: ch,
+				},
+				Range: 10,
+				Scale: taskv2.Scale{Variant: old},
+			}}
+		}
+		// held reports whether the database holds a value at key.
+		held := func(key []byte) bool {
+			GinkgoHelper()
+			_, closer, err := node.DB.Get(key)
+			if errors.Is(err, query.ErrNotFound) {
+				return false
+			}
+			Expect(err).ToNot(HaveOccurred())
+			Expect(closer.Close()).To(Succeed())
+			return true
+		}
+		// move stores a read config with chs, opens the service, moves the scales of
+		// the config as the Core does once the tasks open, and returns the channels of
+		// the config by key.
+		move := func(
+			ctx context.Context,
+			chs ...labjackv3.ReadChannel,
+		) map[string]labjack.ReadChannel {
+			GinkgoHelper()
+			cfg := labjackv3.ReadConfig{Key: uuid.New(), Channels: chs}
+			putRead(ctx, cfg)
+			svc := openObserved(ctx)
+			staged := []byte(labjackv4.StagedScalesKVPrefix + cfg.Key.String())
+			Expect(held(staged)).To(BeTrue())
+			inTx(ctx, func(tx gorp.Tx) error {
+				return svc.ScaleMigration(func(
+					_ context.Context, _ gorp.Tx, keys []uuid.UUID,
+				) (map[uuid.UUID]string, error) {
+					Expect(keys).To(Equal([]uuid.UUID{cfg.Key}))
+					return map[uuid.UUID]string{cfg.Key: "Stand"}, nil
+				}).Run(ctx, tx, ins)
+			})
+			Expect(held(staged)).To(BeFalse())
+			var got labjack.ReadConfig
+			Expect(gorp.BindValue(
+				gorp.NewRetrieve[uuid.UUID, *labjack.ReadConfig]().
+					Where(gorp.MatchKeys[uuid.UUID, *labjack.ReadConfig](cfg.Key)),
+				&got,
+			).Exec(ctx, node.DB)).To(Succeed())
+			Expect(got.Inline).To(BeNil())
+			return lo.KeyBy(got.Channels, func(ch labjack.ReadChannel) string {
+				return ch.Base().Key
+			})
+		}
+		stored := func(ctx context.Context) []scale.Scale {
+			GinkgoHelper()
+			var found []scale.Scale
+			Expect(scales.NewRetrieve().Entries(&found).Exec(ctx, node.DB)).
+				To(Succeed())
+			return found
+		}
+
+		DescribeTable("Should become a record named after the channel",
+			func(
+				ctx SpecContext,
+				old taskv2.ScaleVariant,
+				expected curve.CurveVariant,
+			) {
+				chs := createChannels(ctx, 1)
+				var named channel.Channel
+				Expect(channels.NewRetrieve().
+					Where(channel.MatchKeys(chs[0])).
+					Entry(&named).
+					Exec(ctx, node.DB)).To(Succeed())
+				got := move(ctx, analog("ai", chs[0], old))
+				found := stored(ctx)
+				Expect(found).To(HaveLen(1))
+				Expect(found[0]).To(Equal(scale.Scale{
+					Key:     found[0].Key,
+					Name:    named.Name,
+					RawUnit: "V",
+					Curve:   curve.Curve{Variant: expected},
+				}))
+				Expect(got["ai"].Variant).To(SatisfyAll(
+					HaveField("Scale", HaveValue(Equal(found[0].Key))),
+					HaveField("Disabled", BeFalse()),
+				))
+			},
+			Entry("a line",
+				taskv2.LinearScale{Slope: 2.25, Offset: -1},
+				curve.LinearCurve{Slope: 2.25, Offset: -1},
+			),
+			Entry("a map",
+				taskv2.MapScale{PreScaledMin: 0.5, PreScaledMax: 4.5, ScaledMax: 500},
+				curve.MapCurve{
+					Raw:    spatial.ClosedBounds{Lower: 0.5, Upper: 4.5},
+					Scaled: spatial.Endpoints{Lower: 0, Upper: 500},
+				},
+			),
+			Entry("a table out of order",
+				taskv2.TableScale{
+					PreScaledVals: []float64{1, 0}, ScaledVals: []float64{10, 0},
+				},
+				curve.TableCurve{Breakpoints: []curve.Breakpoint{
+					{Raw: 0, Scaled: 0}, {Raw: 1, Scaled: 10},
+				}},
+			),
+			Entry("a polynomial",
+				taskv2.PolynomialScale{Coeffs: []float64{1, 2}},
+				curve.PolynomialCurve{Coeffs: []curve.Coefficient{1, 2}},
+			),
+		)
+
+		It("Should keep the units of a thermocouple", func(ctx SpecContext) {
+			got := move(ctx, labjackv3.ReadChannel{
+				Variant: labjackv3.ThermocoupleReadChannel{
+					BaseReadChannel: labjackv3.BaseReadChannel{Key: "tc", Port: "AIN4"},
+					Units:           labjackv3.TemperatureUnitsFahrenheit,
+					Scale: taskv2.Scale{
+						Variant: taskv2.LinearScale{Slope: 1, Offset: 0.5},
+					},
+				},
+			})
+			Expect(got["tc"].Variant).To(HaveField("Scale", Not(BeNil())))
+			Expect(stored(ctx)).To(HaveExactElements(SatisfyAll(
+				HaveField("Name", "Stand"),
+				HaveField("RawUnit", "°F"),
+			)))
+		})
+
+		It("Should disable a channel whose scale was not finished, and keep the rest",
+			func(ctx SpecContext) {
+				got := move(
+					ctx,
+					analog("open", 0, taskv2.TableScale{}),
+					analog("plain", 0, taskv2.NoneScale{}),
+					analog("done", 0, taskv2.LinearScale{Slope: 2}),
+				)
+				disabled := set.New[string]()
+				for key, ch := range got {
+					if ch.Base().Disabled {
+						disabled.Add(key)
+					}
+				}
+				Expect(disabled).To(Equal(set.New("open")))
+				Expect(got["open"].Variant).To(HaveField("Scale", BeNil()))
+				Expect(got["plain"].Variant).To(HaveField("Scale", BeNil()))
+				Expect(stored(ctx)).To(HaveLen(1))
+				Expect(logs.FilterMessageSnippet("its scale was not finished").
+					FilterField(zap.String("task", "Stand")).
+					FilterField(zap.String("key", "open")).
+					Len()).To(Equal(1))
+			},
+		)
+
+		It("Should keep a scale that a config uses from a delete", func(
+			ctx SpecContext,
+		) {
+			move(ctx, analog("ai", 0, taskv2.LinearScale{Slope: 2}))
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return scales.NewWriter(tx).Delete(ctx, stored(ctx)[0].Key)
+			})).To(MatchError(ContainSubstring("references it through")))
+			Expect(stored(ctx)).To(HaveLen(1))
+		})
+
+		It("Should stage nothing for a config that a 0.62.1 Core stored with no scale",
+			func(ctx SpecContext) {
+				read := decodeReleased[labjackv3.ReadConfig]("read_config.hex")
+				putRead(ctx, read)
+				openObserved(ctx)
+				Expect(held(
+					[]byte(labjackv4.StagedScalesKVPrefix + read.Key.String()),
+				)).To(BeFalse())
+			},
+		)
 	})
 
 	Describe("A channel on several ports", func() {
@@ -685,6 +1071,42 @@ var _ = Describe("Cutover", func() {
 			Expect(dropped("AIN0")).To(Equal(1))
 		})
 
+		It("Should keep the port of a read config that a 0.60 Core stored", func(
+			ctx SpecContext,
+		) {
+			keys := createChannels(ctx, 1)
+			createLegacy(ctx, legacy.Device{
+				Key: "470010001",
+				Properties: msgpack.EncodedJSON{"AI": map[string]any{
+					"channels": map[string]any{"AIN0": keys[0], "AIN1": keys[0]},
+				}},
+			})
+			cfg := labjackv2.ReadConfig{
+				Key:    uuid.New(),
+				Device: "470010001",
+				Channels: []labjackv2.ReadChannel{{
+					Variant: labjackv2.AnalogReadChannel{
+						BaseReadChannel: labjackv2.BaseReadChannel{
+							Key: "a", Channel: keys[0], Port: "AIN1",
+						},
+						Range:   10,
+						NegChan: 199,
+						Scale:   taskv2.Scale{Variant: taskv2.NoneScale{}},
+					},
+				}},
+			}
+			inTx(ctx, func(tx gorp.Tx) error {
+				return gorp.NewCreate[uuid.UUID, *labjackv2.ReadConfig]().
+					Entry(&cfg).
+					Exec(ctx, tx)
+			})
+			ports := retrievePorts(ctx, openObserved(ctx), "470010001")
+			Expect(ports.AnalogInput).To(Equal(
+				map[device.T7AnalogInputPort]channel.Key{"AIN1": keys[0]},
+			))
+			Expect(dropped("AIN0")).To(Equal(1))
+		})
+
 		It(
 			"Should keep the output of a write config that is already in its table",
 			func(
@@ -843,6 +1265,7 @@ var _ = Describe("Cutover", func() {
 		pre := MustSucceed(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
+			Scale:  scales,
 		}))
 		existing := device.Device{
 			Rack:       rackKey,
@@ -870,6 +1293,7 @@ var _ = Describe("Cutover", func() {
 		pre := MustSucceed(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
+			Scale:  scales,
 		}))
 		existing := device.Device{
 			Rack:       rackKey,

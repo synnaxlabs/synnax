@@ -338,8 +338,9 @@ const readRelative: DateReader = (cursor, today) => {
   if (month != null) {
     const { next, last } = yearly((year) => spanAt(Date.UTC(year, month), "month"));
     if (relation === 0) return dateSide(next(startOf(today, "year")));
-    // `next june` can be the coming June or the one of next year.
-    return relation === 1 ? null : dateSide(last(startOf(today, "month") - 1));
+    // `last june` ends before this month, and `next june` starts after it.
+    const current = startOf(today, "month");
+    return dateSide(relation < 0 ? last(current - 1) : next(current + 1));
   }
   const unit = cursor.lookup(CALENDAR_UNITS);
   if (unit == null) return null;

@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -62,4 +63,31 @@ func receive[T any](ctx context.Context, ch <-chan T) T {
 	var v T
 	Eventually(ctx, ch).Should(Receive(&v))
 	return v
+}
+
+// callLimit bounds each call that could wait for a lock forever.
+const callLimit = 10 * time.Second
+
+// within returns what f returns, and fails when f does not return in time.
+func within(call string, f func() error) error {
+	GinkgoHelper()
+	var (
+		done = make(chan error, 1)
+		err  error
+	)
+	go func() {
+		defer GinkgoRecover()
+		done <- f()
+	}()
+	Eventually(done, callLimit).Should(Receive(&err), "%s did not return", call)
+	return err
+}
+
+// allowed returns the error of a call of a session, or an error when the session was
+// not authorized.
+func allowed(call string, authorized bool, err error) error {
+	if err == nil && !authorized {
+		return errors.Newf("%s was not authorized", call)
+	}
+	return err
 }

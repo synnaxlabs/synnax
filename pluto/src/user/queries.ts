@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type access, auth, type avatar, user } from "@synnaxlabs/client";
-import { array, binary, deep, errors, verbs } from "@synnaxlabs/x";
+import { binary, deep, errors, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { Flux } from "@/flux";
@@ -23,8 +23,7 @@ export const { useUpdate: useDelete } = Flux.createUpdate<UseDeleteParams>({
   name: RESOURCE_NAME,
   verbs: verbs.DELETE,
   update: async ({ client, data, onOptimisticComplete }) => {
-    const keys = array.toArray(data);
-    await client.users.delete(keys, {
+    await client.users.delete(data, {
       onOptimistic: async () => await onOptimisticComplete(data),
     });
     return data;

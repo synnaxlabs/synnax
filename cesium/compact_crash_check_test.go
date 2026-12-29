@@ -22,13 +22,24 @@ import (
 	"github.com/synnaxlabs/cesium"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
-// rewriteFast is a rate at which a rewrite of a few segments never waits.
-const rewriteFast telem.Size = 1 << 55
+// crashPair returns a strict crash image of disk, which keeps only its durable state,
+// and a lossy one, which also keeps a random part of the rest. key seeds both.
+func crashPair(disk *fault.FS, key uint64) (strict, lossy *fault.FS, err error) {
+	if strict, err = disk.Crash(fault.CrashConfig{RunKey: key}); err != nil {
+		return nil, nil, err
+	}
+	lossy, err = disk.Crash(fault.CrashConfig{
+		RunKey:            key,
+		DataSurvivalRate:  0.5,
+		TornRate:          0.25,
+		EntrySurvivalRate: 0.5,
+	})
+	return strict, lossy, err
+}
 
 type rewriteImage struct {
 	strict, lossy *fault.FS
@@ -60,18 +71,7 @@ func (im *rewriteImages) take() {
 	if len(im.wants) == 0 || im.err != nil {
 		return
 	}
-	key := uint64(len(im.list)) + 1
-	strict, err := im.disk.Crash(fault.CrashConfig{RunKey: key})
-	if err != nil {
-		im.err = err
-		return
-	}
-	lossy, err := im.disk.Crash(fault.CrashConfig{
-		RunKey:            key,
-		DataSurvivalRate:  0.5,
-		TornRate:          0.25,
-		EntrySurvivalRate: 0.5,
-	})
+	strict, lossy, err := crashPair(im.disk, uint64(len(im.list))+1)
 	if err != nil {
 		im.err = err
 		return
@@ -172,7 +172,7 @@ func (im *rewriteImages) check(
 				disk:   disk,
 				fs:     disk,
 				clock:  timetestutil.NewClock(time.Unix(1_000_000, 0)),
-				rate:   rewriteFast,
+				rate:   unpaced,
 				nudges: 100,
 			}
 			r.open(ctx)
@@ -200,7 +200,7 @@ var _ = Describe("Check: a crash at each disk call of a rewrite", func() {
 			disk:  disk,
 			fs:    &rewriteFS{FS: disk, im: im},
 			clock: timetestutil.NewClock(time.Unix(1_000_000, 0)),
-			rate:  rewriteFast,
+			rate:  unpaced,
 		}
 		w.open(ctx)
 		all := []int{0, 1, 2}

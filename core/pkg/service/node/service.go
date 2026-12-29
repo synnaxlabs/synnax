@@ -19,6 +19,9 @@ import (
 
 // ServiceConfig configures a node Service.
 type ServiceConfig struct {
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
 	alamos.Instrumentation
 	// Host is the host node of the Core.
 	//

@@ -9,7 +9,9 @@
 
 import type { channel } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
-import { location, primitive, type text, xy } from "@synnaxlabs/x";
+import { theme } from "@synnaxlabs/lyra/theme";
+import { Theming } from "@synnaxlabs/lyra/theming";
+import { location, type text, xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
@@ -18,6 +20,7 @@ import { Lens } from "@/schematic/lens";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";
 import { Primitive } from "@/schematic/node/general/readout/primitive";
+import { telem } from "@/telem/aether";
 import { Options } from "@/vis/options";
 import { Readout } from "@/vis/readout";
 import { Value } from "@/vis/value";
@@ -51,9 +54,9 @@ const Unnamed = ({
     fill,
     box,
     location: location.CENTER,
-    telem: Value.stringSource({ channel }),
+    telem: telem.streamChannelValue({ channel }),
     minWidth: 0,
-    placeholder: Primitive.PLACEHOLDER,
+    placeholder: Readout.PLACEHOLDER,
   });
   return (
     <div
@@ -87,7 +90,8 @@ export const Name = ({
     },
   } = rest;
   const resolve = Color.useResolve();
-  const { states, ready, entry, unnamed, stale } = Readout.useEntry({
+  const t = Theming.use();
+  const { states, ready, entry, unnamed, stale, received } = Readout.useEntry({
     aetherKey: nodeKey,
     loading,
     channel,
@@ -95,21 +99,23 @@ export const Name = ({
     stalenessTimeout,
   });
   const color = resolve(textColor);
-  const unknown = ready && entry == null && primitive.isNonZero(channel);
+  const fill = resolve(fillColor);
+  const unmatched = ready && received && entry == null;
   Lens.useReport(nodeKey, {
     reading: true,
     offNominal: entry?.abnormal,
-    lost: stale || unknown || rest.deleted,
+    lost: unmatched || Lens.isLost({ channel, stale, received, deleted: rest.deleted }),
   });
   return (
     <Frame
       {...rest}
       stale={stale}
-      unknown={unknown}
+      missing={!received}
+      unmatched={unmatched}
       minWidth={inlineSize ?? Primitive.DEFAULT_WIDTH}
       names={states.map(Options.optionName)}
       strokeColor={resolve(strokeColor)}
-      fillColor={resolve(fillColor)}
+      fillColor={fill}
       strip={
         states.some((s) => s.color != null) ? (
           <Primitive.StateStrip value={entry?.color} />
@@ -117,11 +123,17 @@ export const Name = ({
       }
     >
       {entry != null && (
-        <Text.Text level={level} variant="numeric" color={color}>
+        <Text.Text
+          level={level}
+          variant="numeric"
+          color={color ?? theme.textOn(t, t.colors.gray.l11, fill)}
+        >
           {Options.optionName(entry)}
         </Text.Text>
       )}
-      {ready && entry == null && !unnamed && <Primitive.Placeholder level={level} />}
+      {ready && entry == null && !unnamed && (
+        <Readout.Placeholder level={level} fill={fill} />
+      )}
       {unnamed && (
         <Unnamed
           nodeKey={nodeKey}
@@ -129,7 +141,7 @@ export const Name = ({
           position={position}
           level={level}
           color={color}
-          fill={resolve(fillColor)}
+          fill={fill}
         />
       )}
     </Frame>

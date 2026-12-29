@@ -160,7 +160,8 @@ class _Server2OutageCase(RemoteOutageCase[_Server2Outage]):
                 name="HITL Arduino",
                 path=ARDUINO_PORT,
                 line=serial.port.Line(),
-            )
+            ),
+            rename_if_taken=True,
         )
         self.track_test_serial_ports([device.key])
         count = create_channel(

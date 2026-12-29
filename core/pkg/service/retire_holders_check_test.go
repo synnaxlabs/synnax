@@ -240,7 +240,7 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 		ctx SpecContext,
 	) {
 		logKey := storeLog(ctx)
-		tbl := table.Table{
+		tbl := defaults.Fill(table.Table{
 			Name:    "table",
 			Project: &proj.Key,
 			Columns: []table.Column{{Key: "c0", Size: 80}},
@@ -250,7 +250,7 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 					Variant: table.ReadoutCellConfig{Channel: daqTime.Key()},
 				}),
 			}}}},
-		}
+		})
 		store(ctx, func(tx gorp.Tx) error {
 			return old.Table.NewWriter(tx).Create(ctx, &tbl)
 		})

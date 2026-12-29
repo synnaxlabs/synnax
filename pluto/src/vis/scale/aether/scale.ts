@@ -26,15 +26,13 @@ import * as z from "zod";
 import { aether } from "@/aether/aether";
 import { color as aetherColor } from "@/color/aether";
 import { telem } from "@/telem/aether";
-import { theming } from "@/theming/aether";
 import { axis } from "@/vis/axis";
 import { draw2d } from "@/vis/draw2d";
 import { fade } from "@/vis/fade/aether";
+import { live } from "@/vis/live/aether";
 import { render } from "@/vis/render";
-import { staleness } from "@/vis/staleness/aether";
 
-export const scaleStateZ = staleness.stateZ.extend({
-  ...fade.stateZ.shape,
+export const scaleStateZ = live.stateZ.extend({
   box: box.box,
   telem: telem.numberSourceSpecZ.default(telem.noopNumericSourceSpec),
   bounds: endpoints.endpointsZ.default({ lower: 0, upper: 100 }),
@@ -117,8 +115,6 @@ interface Layout extends render.BoxedLayout {
   ratio: number;
   /** Whether to draw a surface across the fill at the value. */
   surface: boolean;
-  /** Null when the scale draws no ticks. */
-  ticks: Mark[] | null;
   /** Null when the scale draws no caret. */
   readout: Readout | null;
 }
@@ -208,13 +204,7 @@ const UNITS_GAP = 4;
 const EXTERNAL_GAP = 10;
 
 interface InternalState {
-  fade: fade.Fade;
-  theme: baseTheme.Theme;
-  render: render.Context;
-  telem: telem.NumberSource;
-  staleness: staleness.Registration;
-  stopListening?: () => void;
-  requestRender: render.Requestor;
+  live: live.Live<number>;
   fillColor: color.Color;
   surfaceColor: color.Color;
   backgroundColor?: color.Color;
@@ -222,9 +212,11 @@ interface InternalState {
   textColor: color.Color;
   tickFactory: axis.TickFactory;
   minorTickFactory: axis.TickFactory;
-  ticks: axis.Tick[];
-  minorTicks: axis.Tick[];
   tickFont: string;
+  /** The ticks, or null when the scale draws none. They do not follow the value. */
+  ticks: Mark[] | null;
+  /** Holds what draws at every value, in the units of the scale's box. */
+  still: box.Box;
 }
 
 export class Scale
@@ -238,34 +230,31 @@ export class Scale
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
-    i.fade ??= new fade.Fade();
-    i.fade.update(this.state.faded);
-    i.render = render.Context.use(ctx);
-    i.theme = theming.use(ctx);
-    i.requestRender = render.useRequestor(ctx, this.key);
-    i.telem = telem.useSource(ctx, this.state.telem, i.telem);
-    i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.telem);
-    i.stopListening?.();
-    i.stopListening = i.telem.onChange(() => {
-      i.staleness.received();
-      i.requestRender("data");
-    });
-
+    i.live = new live.Live(ctx, i.live, this, { source: this.state.telem });
+    const { theme } = i.live;
     const { axisColor, textColor, backgroundColor, faded } = this.state;
     const fill =
-      this.state.color ?? levelColorFallback(i.theme, aetherColor.useSeries(ctx));
+      this.state.color ?? levelColorFallback(theme, aetherColor.useSeries(ctx));
     const surface = this.state.surfaceColor ?? surfaceColor(fill);
     i.fillColor = fade.ink(fill, faded);
     i.surfaceColor = fade.ink(surface, faded);
-    i.axisColor = fade.ink(axisColor ?? axisColorFallback(i.theme), faded);
-    i.textColor = fade.ink(textColor ?? textColorFallback(i.theme), faded);
+    i.axisColor = fade.ink(axisColor ?? axisColorFallback(theme), faded);
+    i.textColor = fade.ink(textColor ?? textColorFallback(theme), faded);
     i.backgroundColor =
       backgroundColor == null ? undefined : fade.ink(backgroundColor, faded);
-    i.tickFont = baseTheme.fontString(i.theme, {
+    i.tickFont = baseTheme.fontString(theme, {
       level: this.state.level,
       variant: "numeric",
     });
 
+    const bar = this.barRegion;
+    i.ticks = this.state.showScale ? this.ticksOf(bar) : null;
+    i.still = this.stillBox(bar);
+  }
+
+  /** Creates the ticks along the bounds of the scale, major ones first. */
+  private createTicks(): [axis.Tick[], axis.Tick[]] {
+    const { internal: i } = this;
     const { lower, upper } = this.state.bounds;
     const decimal = scale.Transform.scale<number>(0, 1);
     // Transform.scale orders its bounds, so an inverted scale flips the decimal first.
@@ -278,21 +267,12 @@ export class Scale
       type: "linear",
       tickSpacing: MINOR_TICK_SPACING,
     });
-    i.ticks = i.tickFactory.create({ decimalToDataScale, size: this.alongLength });
-    i.minorTicks = i.minorTickFactory.create({
-      decimalToDataScale,
-      size: this.alongLength,
-    });
-
-    i.requestRender("layout");
+    const props = { decimalToDataScale, size: this.alongLength };
+    return [i.tickFactory.create(props), i.minorTickFactory.create(props)];
   }
 
   override afterDelete(): void {
-    const { internal: i } = this;
-    i.stopListening?.();
-    i.staleness?.cleanup();
-    i.telem.cleanup?.();
-    i.requestRender("layout");
+    this.internal.live.cleanup();
   }
 
   /** Length of the bar along the value axis in pixels. */
@@ -395,8 +375,9 @@ export class Scale
   }
 
   layout({ viewportScale }: LayoutContext): Layout {
-    this.internal.fade.step();
-    const { data: value, status } = this.internal.telem.value();
+    const { live } = this.internal;
+    live.fade.step();
+    const { data: value, status } = live.source.value();
     const { lower, upper } = this.state.bounds;
     const range = upper - lower;
     const ratio =
@@ -411,38 +392,37 @@ export class Scale
     const surface =
       this.state.showSurface && range !== 0 && !Number.isNaN(value) && !deleted;
     const bar = this.barRegion;
-    const ticks = this.state.showScale ? this.ticksOf(bar) : null;
     const readout = caret ? this.readoutOf(bar, ratio, this.valueText(value)) : null;
     return {
-      box: viewportScale.box(this.drawnBox(bar, ticks, readout)),
+      box: viewportScale.box(this.drawnBox(readout)),
       transform: viewportScale,
       bar,
       ratio,
       surface,
-      ticks,
       readout,
     };
   }
 
-  // drawnBox returns a box that holds every pixel that draw paints, in the units of the
-  // scale's box.
-  private drawnBox(
-    bar: box.Box,
-    ticks: Mark[] | null,
-    readout: Readout | null,
-  ): box.Box {
-    const { text } = this.internal.render;
+  private stillBox(bar: box.Box): box.Box {
+    const { live, ticks } = this.internal;
     const parts: Array<box.Box | xy.XY> = [bar];
     if (this.state.extent != null) parts.push(this.state.extent.box);
     ticks?.forEach(({ line: [start, end], label }) => {
       parts.push(start, end);
-      if (label != null) parts.push(draw2d.textBox(text, label));
+      if (label != null) parts.push(draw2d.textBox(live.renderCtx.text, label));
     });
+    return box.bound(parts);
+  }
 
+  // drawnBox returns a box that holds every pixel that draw paints, in the units of the
+  // scale's box.
+  private drawnBox(readout: Readout | null): box.Box {
+    const { live, still } = this.internal;
+    const parts: Array<box.Box | xy.XY> = [still];
     if (readout != null) {
       parts.push(...this.caretPoints(readout.tip));
       if (readout.region != null) parts.push(readout.region);
-      readout.texts.forEach((t) => parts.push(draw2d.textBox(text, t)));
+      readout.texts.forEach((t) => parts.push(draw2d.textBox(live.renderCtx.text, t)));
     }
     // Each stroke is centered on its path, so half of it falls outside the parts.
     const b = box.bound(parts);
@@ -455,25 +435,25 @@ export class Scale
   }
 
   draw(
-    { transform, bar, ratio, surface, ticks, readout }: Layout,
+    { transform, bar, ratio, surface, readout }: Layout,
     { pass }: render.DrawContext<never>,
   ): void {
-    const { internal: i } = this;
+    const { live, ticks, axisColor } = this.internal;
+    const { lower2d, upper2d } = live.renderCtx;
     if (pass === FILL) {
       if (!this.state.showFill) return;
-      i.render.lower2d.setTransform(transform);
-      i.render.lower2d.globalAlpha = i.fade.opacity;
-      this.renderFill(i.render.lower2d, bar, ratio);
-      if (surface) this.renderSurface(i.render.lower2d, bar, ratio);
+      lower2d.setTransform(transform);
+      lower2d.globalAlpha = live.fade.opacity;
+      this.renderFill(lower2d, bar, ratio);
+      if (surface) this.renderSurface(lower2d, bar, ratio);
       return;
     }
-    const { upper2d } = i.render;
     upper2d.setTransform(transform);
-    upper2d.globalAlpha = i.fade.opacity;
+    upper2d.globalAlpha = live.fade.opacity;
     if (this.showTrack)
       upper2d.box({
         region: bar,
-        stroke: i.axisColor,
+        stroke: axisColor,
         strokeWidth: LINE_WIDTH,
         radius: this.state.borderRadius,
       });
@@ -551,7 +531,7 @@ export class Scale
     const { showFill, caretSide } = this.state;
     const onFill =
       showFill && this.caretAlongBar && this.outwardOf(caretSide) === -this.fillGrowth;
-    return onFill ? this.internal.theme.colors.gray.l1 : this.internal.fillColor;
+    return onFill ? this.internal.live.theme.colors.gray.l1 : this.internal.fillColor;
   }
 
   /** The caret readout. Empty when the source has no value yet. */
@@ -575,9 +555,10 @@ export class Scale
     const tip = this.point(this.valuePosition(bar, ratio), across);
     if (valueText.length === 0) return { tip, region: null, texts: [] };
     const { units } = this.state;
-    const { theme, tickFont, render: r } = this.internal;
+    const { live, tickFont } = this.internal;
+    const { theme, renderCtx } = live;
     const measure = (t: string): dimensions.Dimensions =>
-      r.text.dimensions(t, tickFont, { useAtlas: true });
+      renderCtx.text.dimensions(t, tickFont, { useAtlas: true });
     const value = measure(valueText);
     const unitsWidth = units.length === 0 ? 0 : measure(units).width + UNITS_GAP;
     const region = this.valueBoxRegion(bar, tip, {
@@ -633,7 +614,8 @@ export class Scale
     canvas.fillStyle = color.hex(this.caretColor);
     canvas.fill();
     if (region == null) return;
-    const { theme, fillColor } = this.internal;
+    const { live, fillColor } = this.internal;
+    const { theme } = live;
     canvas.box({
       region,
       fill: theme.colors.gray.l1,
@@ -678,7 +660,8 @@ export class Scale
   }
 
   private ticksOf(bar: box.Box): Mark[] {
-    const { ticks, minorTicks, tickFont, textColor } = this.internal;
+    const [ticks, minorTicks] = this.createTicks();
+    const { tickFont, textColor } = this.internal;
     const { direction: d } = this.state;
     const { side } = this;
     const dir = this.outwardOf(side);
@@ -736,7 +719,7 @@ export class Scale
   }
 
   afterDraw(): void {
-    if (this.internal.fade.easing) this.internal.requestRender("tool");
+    this.internal.live.continueFade();
   }
 }
 

@@ -10,6 +10,7 @@
 package server_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -226,17 +227,36 @@ var _ = Describe("Service", func() {
 					if err != nil {
 						return nil, err
 					}
-					named := make([]testutil.Named[server.Key], len(res.Servers))
-					for i, e := range res.Servers {
-						named[i] = testutil.Named[server.Key]{Key: e.Key, Name: e.Name}
-					}
-					return named, nil
+					return lo.Map(
+						res.Servers,
+						func(e server.Server, _ int) testutil.Named[server.Key] {
+							return testutil.Named[server.Key]{Key: e.Key, Name: e.Name}
+						},
+					), nil
 				},
 			}
 		})
 	})
 
 	Describe("Create", func() {
+		testutil.ItRenamesIfTaken(func(
+			ctx context.Context, name string, renameIfTaken bool,
+		) (string, error) {
+			testutil.GrantWrites(
+				ctx, db, svc, u, serverType, svc.Rack.EmbeddedKey.ResourceID(),
+			)
+			record := newServer()
+			record.Key, record.Name = uuid.Nil(), name
+			res, err := create(testutil.AuthedCtx(ctx, u), apiserver.CreateRequest{
+				Servers:       []server.Server{record},
+				RenameIfTaken: renameIfTaken,
+			})
+			if err != nil {
+				return "", err
+			}
+			return res.Servers[0].Name, nil
+		})
+
 		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(

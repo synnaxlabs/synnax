@@ -10,6 +10,8 @@
 package project_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -40,7 +42,7 @@ var _ = Describe("Retrieve", func() {
 		It("Should bound the result set", func(ctx SpecContext) {
 			keys := make([]project.Key, 3)
 			for i := range keys {
-				p := project.Project{Name: "page"}
+				p := project.Project{Name: uuid.New().String()}
 				Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
 				keys[i] = p.Key
 			}

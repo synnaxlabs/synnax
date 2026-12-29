@@ -42,7 +42,7 @@ func (s *Service) NameErrors(
 	if rErr := gorp.BindValues(s.table.NewRetrieve().
 		Where(gorp.MatchKeys[Key, *Channel](keys.Slice()...)).
 		SkipMissingKeys(), &found).
-		Exec(ctx, s.db); rErr != nil {
+		Exec(ctx, s.cfg.DB); rErr != nil {
 		s.cfg.L.Warn("failed to name the channels of an error", zap.Error(rErr))
 		return err
 	}
@@ -74,11 +74,12 @@ func addErrorKeys(keys set.Set[Key], err error) {
 	}
 }
 
-// HasError reports whether err holds a channel error, from Cesium or from the
-// distribution layer: an error that NameErrors can name.
-func HasError(err error) bool {
-	_, ok := findChannelError(err)
-	return ok
+// ErrorKey returns the key of the first channel error in err, from Cesium or from the
+// distribution layer, and false when err holds none. NameErrors can name an error that
+// has one.
+func ErrorKey(err error) (Key, bool) {
+	ce, ok := findChannelError(err)
+	return ce.key, ok
 }
 
 // channelError is a channel error from Cesium or from the distribution layer.

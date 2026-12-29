@@ -132,6 +132,20 @@ public:
     }
 };
 
+/// @brief a sink that refuses each command above 5 on channel 1.
+class RefusingSink final : public Sink {
+public:
+    using Sink::Sink;
+
+    x::errors::Error write(x::telem::Frame &frame) override {
+        const auto &commands = this->convert(frame);
+        const auto *value = commands.find(1, x::telem::FLOAT64_T);
+        if (value != nullptr && x::telem::cast<double>(*value) > 5) this->refuse(1);
+        this->set_state();
+        return x::errors::NIL;
+    }
+};
+
 /// @brief holds the opens of a test factory until release.
 class Gate {
     std::promise<void> promise;
@@ -1590,6 +1604,30 @@ TEST(TestCommonWriteTask, SkipsStateOfRefusedCommand) {
     EXPECT_FALSE(writes->at(1).contains(1));
     std::lock_guard lock(raw->chan_state_lock);
     EXPECT_EQ(std::get<std::uint8_t>(raw->chan_state.at(3)), 5);
+}
+
+/// @brief it should keep the state of a command that the sink refuses, and echo the
+/// other commands of the same write.
+TEST(TestCommonWriteTask, KeepsStateOfACommandThatTheSinkRefuses) {
+    auto state = state_channel();
+    state.data_type = x::telem::FLOAT64_T;
+    auto other = state;
+    other.key = 4;
+    RefusingSink sink(
+        x::telem::HERTZ * 10,
+        {{1, state, x::telem::FLOAT64_T, "a_cmd"},
+         {2, other, x::telem::FLOAT64_T, "b_cmd"}},
+        false
+    );
+    x::telem::Frame taken(1, x::telem::Series(3.0));
+    ASSERT_NIL(sink.write(taken));
+    x::telem::Frame mixed(2);
+    mixed.emplace(1, x::telem::Series(7.0));
+    mixed.emplace(2, x::telem::Series(8.0));
+    ASSERT_NIL(sink.write(mixed));
+    std::lock_guard lock(sink.chan_state_lock);
+    EXPECT_EQ(std::get<double>(sink.chan_state.at(state.key)), 3);
+    EXPECT_EQ(std::get<double>(sink.chan_state.at(other.key)), 8);
 }
 
 /// @brief a write task that runs a SkippingSink on the given commands.

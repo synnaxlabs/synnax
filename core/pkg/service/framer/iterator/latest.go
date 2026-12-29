@@ -46,7 +46,7 @@ func (p *pacer) part(ctx context.Context) error {
 				}
 				return err
 			}
-			o.timeKeys = p.timeKeys
+			o.numbering = p.numbering
 			own = append(own, o)
 		}
 		p.own = own
@@ -268,16 +268,12 @@ func (p *pacer) prevAuto(
 			break
 		}
 		if !found {
-			low = p.bounds.Start
 			break
 		}
 		if chunks == 1 {
 			cursor = tr.End
 		}
 		low, p.onSample = tr.Start, true
-	}
-	if low <= *p.floor {
-		low = p.bounds.Start
 	}
 	p.cursor, p.prevStart = cursor, max(low, l.start)
 	if err := p.emit(l.out, &sent, send); err != nil || sent {

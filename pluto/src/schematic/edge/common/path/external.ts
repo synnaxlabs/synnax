@@ -8,10 +8,11 @@
 // included in the file licenses/APL.txt.
 
 export {
+  type Leave,
+  leave,
   lengthOf,
   type Nearest,
   nearest,
   pointAt,
 } from "@/schematic/edge/common/path/along";
-export { rounded } from "@/schematic/edge/common/path/calc";
-export { offset } from "@/schematic/edge/common/path/offset";
+export { radiusAt, rounded } from "@/schematic/edge/common/path/calc";

@@ -14,14 +14,16 @@ import { context } from "@synnaxlabs/lyra/context";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Input } from "@synnaxlabs/lyra/input";
-import { List as Base } from "@synnaxlabs/lyra/list";
+import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Flux } from "@synnaxlabs/pluto";
 import { destructor, type record, strings } from "@synnaxlabs/x";
-import { Fragment, type MouseEvent, type ReactElement, useRef } from "react";
+import { Fragment, type MouseEvent, type ReactElement, useRef, useState } from "react";
 
 import { CSS } from "@/platform/css";
+import { Stale } from "@/platform/palette/stale";
 
 const [Term, useTermContext] = context.create<string>({
   defaultValue: "",
@@ -41,13 +43,17 @@ export interface PaneProps {
 
 export interface BaseListProps<E extends record.Keyed<string>>
   extends
-    Pick<Base.FrameProps<string, E>, "getItem" | "subscribe">,
+    Pick<List.FrameProps<string, E>, "getItem" | "subscribe">,
     Input.Control<string>,
-    Pick<Base.ItemsProps<string>, "emptyContent"> {
+    Pick<List.ItemsProps<string>, "emptyContent"> {
   data: string[];
   prefix?: string;
-  listItem: Component.RenderProp<Base.ItemProps<string>>;
+  listItem: Component.RenderProp<List.ItemProps<string>>;
   search: (term: string) => void;
+  /** Whether data is an answer. Only a list that answers after the search has it. */
+  answered?: boolean;
+  /** The term of the last search that ended, in an answer or a failure. */
+  settledTerm?: string;
   more?: () => void;
   inputPlaceholder: ReactElement;
   /** Renders the details and actions of the highlighted result beside the list. */
@@ -79,7 +85,8 @@ export const ListItem = ({ onSelect, itemKey, ...rest }: Select.ItemProps<string
 };
 
 const ITEM_HEIGHT = 36;
-const DISPLAY_ITEMS = 10;
+// The results of a list with no pane, which is then as tall as a list with one.
+const DISPLAY_ITEMS = 13;
 
 interface PaneFrameProps {
   pane: Component.RenderProp<PaneProps>;
@@ -106,6 +113,8 @@ const PaneFrame = ({ pane }: PaneFrameProps): ReactElement => {
 export const BaseList = <E extends record.Keyed<string>>({
   listItem,
   search,
+  answered,
+  settledTerm,
   more,
   prefix = "",
   inputPlaceholder,
@@ -121,10 +130,17 @@ export const BaseList = <E extends record.Keyed<string>>({
   // The search field keeps the focus while the palette is open, so the palette's
   // commands beat the ones of the workspace behind it.
   const inputRef = useRef<HTMLInputElement>(null);
+  // The last term this list searched, which a palette that opens with text has not.
+  const [searched, setSearched] = useState<string>();
   const handleSearch = (v: string) => {
+    const next = strings.trimPrefix(v, prefix);
     onChange(v);
-    search(strings.trimPrefix(v, prefix));
+    setSearched(next);
+    search(next);
   };
+  let searchVariant: Select.SearchVariant = "success";
+  if (answered != null && searched != null)
+    searchVariant = Flux.searchVariant({ answered, settledTerm }, searched);
   return (
     <Term value={strings.trimPrefix(value, prefix)}>
       <Shortcut.Area active focus={inputRef}>
@@ -134,6 +150,8 @@ export const BaseList = <E extends record.Keyed<string>>({
           onFetchMore={more}
           itemHeight={ITEM_HEIGHT}
           initialHover={0}
+          searchText={value}
+          searchVariant={searchVariant}
           closeDialogOnSelect
           virtual
         >
@@ -161,14 +179,18 @@ export const BaseList = <E extends record.Keyed<string>>({
             )}
             onContextMenu={menu != null ? menuProps.open : undefined}
           >
-            <Base.Scroll
+            <List.Scroll
               className={CSS.BE("palette", "list")}
               displayItems={pane == null ? DISPLAY_ITEMS : undefined}
               animateHeight={pane == null}
             >
-              <Base.Items emptyContent={emptyContent}>{listItem}</Base.Items>
-            </Base.Scroll>
-            {pane != null && <PaneFrame pane={pane} />}
+              <List.Items emptyContent={emptyContent}>{listItem}</List.Items>
+            </List.Scroll>
+            {pane != null && (
+              <Stale value={searchVariant === "loading"}>
+                <PaneFrame pane={pane} />
+              </Stale>
+            )}
           </Flex.Box>
         </Select.Frame>
       </Shortcut.Area>

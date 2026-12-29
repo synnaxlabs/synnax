@@ -9,6 +9,7 @@
 
 export * from "@/platform/tree/children";
 export * from "@/platform/tree/commands";
+export * from "@/platform/tree/commonParent";
 export { type ContextMenus, useItems, useMenuCommands } from "@/platform/tree/context";
 export * from "@/platform/tree/CopyContextMenuItem";
 export * from "@/platform/tree/CopyJSONContextMenuItem";
@@ -22,4 +23,5 @@ export * from "@/platform/tree/Provider";
 export * from "@/platform/tree/search";
 export * from "@/platform/tree/Tree";
 export * from "@/platform/tree/types";
+export { useCopy } from "@/platform/tree/useCopy";
 export * from "@/platform/tree/useResource";

@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -33,6 +34,7 @@ type Writer struct {
 	certs      *certificate.Service
 	racks      *rack.Service
 	table      *gorp.Table[Key, *Cluster]
+	named      group.NamedTable[Key, *Cluster]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -43,16 +45,33 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "PLC (1)", to a cluster whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
 // prepare validates c and refuses a rack that does not run Kafka and a client
 // certificate with no private key.
 func (w Writer) prepare(ctx context.Context, c Cluster) error {
 	if err := validateFields(&c); err != nil {
 		return err
 	}
-	if err := w.checkRack(ctx, c); err != nil {
+	if err := hardware.CheckRack(
+		ctx,
+		w.tx,
+		w.racks,
+		c.Rack,
+		Integration,
+	); err != nil {
 		return err
 	}
-	return w.checkClientCertificate(ctx, c)
+	t, ok := c.Transport.Variant.(TLSTransport)
+	if !ok {
+		return nil
+	}
+	return hardware.CheckClientCertificate(ctx, w.tx, w.certs, t.TLS)
 }
 
 func (w Writer) setStatus(ctx context.Context, c Cluster) error {
@@ -73,11 +92,11 @@ func (w Writer) setStatus(ctx context.Context, c Cluster) error {
 
 // Create stores c and writes a pending status when it has none. An existing status
 // takes the name and rack of c. A cluster with a nil key gets a new one. It returns a
-// validation error when a cluster is stored under the key of c, when c is invalid, has
-// no brokers, holds a duplicate broker or read, or names a rack that does not run
-// Kafka, a client certificate with no private key, or a file certificate or secret of
-// another rack. After the transaction commits, Create broadcasts a create action that
-// carries the stored cluster.
+// validation error when a cluster is stored under the key of c, when its name is taken,
+// when c is invalid, has no brokers, holds a duplicate broker or read, or names a rack
+// that does not run Kafka, a client certificate with no private key, or a file
+// certificate or secret of another rack. After the transaction commits, Create
+// broadcasts a create action that carries the stored cluster.
 func (w Writer) Create(ctx context.Context, c *Cluster) error {
 	if c.Key == uuid.Nil() {
 		c.Key = uuid.New()
@@ -88,7 +107,7 @@ func (w Writer) Create(ctx context.Context, c *Cluster) error {
 	if err := w.checkGroup(ctx, *c); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(c).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, c); err != nil {
 		return err
 	}
 	if err := w.setStatus(ctx, *c); err != nil {
@@ -103,8 +122,8 @@ func (w Writer) Create(ctx context.Context, c *Cluster) error {
 // action edits only its path of the cluster that the transaction reads, so edits to
 // other paths that committed before it survive. An empty action list does nothing.
 // Apply returns an error wrapping validate.ErrValidation when an action is a create or
-// the result is invalid, and an error wrapping query.ErrNotFound when no cluster is
-// stored under key.
+// the result is invalid or has a taken name, and an error wrapping query.ErrNotFound
+// when no cluster is stored under key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if len(acts) == 0 {
 		return nil
@@ -151,7 +170,7 @@ func (w Writer) update(
 			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return group.SiblingError(err)
 	}
 	if left {
 		w.leaveGroup(key)

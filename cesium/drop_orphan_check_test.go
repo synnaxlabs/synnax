@@ -58,35 +58,25 @@ var _ = Describe("Check: a Delete during the orphan pass", func() {
 		func(ctx SpecContext) {
 			open := func(fs xfs.FS) *cesium.DB {
 				GinkgoHelper()
-				return MustSucceed(cesium.Open(
-					ctx,
-					"",
-					cesium.WithFS(fs), heldIdentity(fs),
-					cesium.WithLogFileSize(minLogFileSize),
-					cesium.WithRandom(rand.NewPCG(1, 2)),
-				))
+				return openDBOnFS(ctx, fs, cesium.WithRandom(rand.NewPCG(1, 2)))
 			}
 			disk := MustSucceed(fault.New(fault.Config{}))
 			keys := []cesium.ChannelKey{1, 2, 3}
 			db := open(disk)
 			stop := GoRun(ctx, db.Run)
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: keys,
-				Clock:    1,
-				Start:    10 * telem.SecondTS,
-				Types: testutil.Types(
+			Expect(commitOn(
+				ctx, db, 1, 10*telem.SecondTS,
+				testutil.Types(
 					testutil.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
 					testutil.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
 					testutil.Channel{Key: 3, Index: 1, DataType: telem.Int64T},
 				),
-			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeriesSecondsTSV(10, 11),
-				telem.NewSeriesV[int64](1, 2),
-				telem.NewSeriesV[int64](3, 4),
-			}), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
+				telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(10, 11),
+					telem.NewSeriesV[int64](1, 2),
+					telem.NewSeriesV[int64](3, 4),
+				}),
+			)).To(Succeed())
 			Expect(stop()).To(Succeed())
 			Expect(db.Close(ctx)).To(Succeed())
 			gate := orphanGateFS{

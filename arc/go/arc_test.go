@@ -442,17 +442,20 @@ sequence main() {
 
 		press := findMember(main, "press")
 		Expect(press.Scope).ToNot(BeNil())
-		Expect(scopeNodeRefs(*press.Scope)).ToNot(BeEmpty())
+		Expect(scopeNodeRefs(*press.Scope)).To(ConsistOf(
+			"const_0", "on_press_pt_0", "write_press_vlv_cmd_0", "expression_1_0",
+		))
 
 		stop := findMember(main, "stop")
 		Expect(stop.Scope).ToNot(BeNil())
-		Expect(scopeNodeRefs(*stop.Scope)).ToNot(BeEmpty())
+		Expect(scopeNodeRefs(*stop.Scope)).To(
+			ConsistOf("const_1", "write_press_vlv_cmd_1"),
+		)
 
-		nextAfterPress, ok := nextMember(main, "press")
-		Expect(ok).To(BeTrue())
+		nextAfterPress := MustBeOK(nextMember(main, "press"))
 		Expect(nextAfterPress.Key()).To(Equal("stop"))
 
-		_, ok = nextMember(main, "stop")
+		_, ok := nextMember(main, "stop")
 		Expect(ok).To(BeFalse())
 
 		// press → stop transition comes from `press_pt > 50 => next`.
@@ -521,17 +524,27 @@ sequence main() {
 
 		press := findMember(main, "press")
 		Expect(press.Scope).ToNot(BeNil())
-		Expect(press.Scope.Strata).ToNot(BeEmpty())
+		Expect(press.Scope.Strata).To(HaveLen(2))
+		Expect(scopeNodeRefs(*press.Scope)).To(ConsistOf(
+			"const_0", "on_press_pt_0", "write_press_vlv_cmd_0", "expr_0",
+		))
 
 		vent := findMember(main, "vent")
 		Expect(vent.Scope).ToNot(BeNil())
-		Expect(vent.Scope.Strata).ToNot(BeEmpty())
+		Expect(vent.Scope.Strata).To(HaveLen(2))
+		Expect(scopeNodeRefs(*vent.Scope)).To(ConsistOf(
+			"const_1",
+			"const_2",
+			"on_press_pt_1",
+			"write_vent_vlv_cmd_0",
+			"write_press_vlv_cmd_1",
+			"expr2_0",
+		))
 
-		nextAfterPress, ok := nextMember(main, "press")
-		Expect(ok).To(BeTrue())
+		nextAfterPress := MustBeOK(nextMember(main, "press"))
 		Expect(nextAfterPress.Key()).To(Equal("vent"))
 
-		_, ok = nextMember(main, "vent")
+		_, ok := nextMember(main, "vent")
 		Expect(ok).To(BeFalse())
 
 		// Two => transitions: press→next and vent→press.

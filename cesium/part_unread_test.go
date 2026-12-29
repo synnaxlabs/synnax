@@ -296,7 +296,7 @@ func (r *partRoot) switchLog(ctx context.Context) {
 
 // size returns the bytes of the samples of r, less those that switchLog wrote.
 func (r *partRoot) size() telem.Size {
-	return r.db.Metrics().DiskSize - 8*telem.Size(r.filled)
+	return sampleSize(r.db) - 8*telem.Size(r.filled)
 }
 
 // kill opens r again on its files at one instant, as a process that died leaves them.
@@ -731,7 +731,11 @@ var _ = Describe("Unread parts", func() {
 			// inHead returns the channel of key in the newest head that reads whole.
 			inHead := func(key uint32) *state.Channel {
 				GinkgoHelper()
-				_, s := MustSucceed2(checkpoint.Read(r.FS, waitNewest(r.FS)))
+				var s *state.Snapshot
+				Eventually(func() *state.Snapshot {
+					_, s = readNewest(r.FS)
+					return s
+				}).ShouldNot(BeNil())
 				i := slices.IndexFunc(
 					s.Channels,
 					func(ch *state.Channel) bool { return ch.Key == key },

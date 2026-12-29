@@ -15,7 +15,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { theme } from "@synnaxlabs/lyra/theme";
-import { color as xcolor } from "@synnaxlabs/x";
+import { color } from "@synnaxlabs/x";
 import { type KeyboardEvent, type ReactElement, type ReactNode, useId } from "react";
 
 import { formPath } from "@/color/queries";
@@ -69,8 +69,8 @@ const NameField = ({ onEnter }: { onEnter?: () => void }): ReactElement => {
 };
 
 const ValuesField = (): ReactElement => {
-  const light = Form.useField<xcolor.Crude, xcolor.Color>(formPath.light);
-  const dark = Form.useField<xcolor.Crude | undefined, xcolor.Color | undefined>(
+  const light = Form.useField<color.Crude, color.Color>(formPath.light);
+  const dark = Form.useField<color.Crude | undefined, color.Color | undefined>(
     formPath.dark,
   );
   return (
@@ -78,9 +78,9 @@ const ValuesField = (): ReactElement => {
       label={<Input.Label className={labelClass}>Color</Input.Label>}
       value={{ light: light.value, dark: dark.value }}
       onChange={(next: theme.Pair) => {
-        if (next.light !== light.value) light.onChange(xcolor.construct(next.light));
+        if (next.light !== light.value) light.onChange(color.construct(next.light));
         if (next.dark !== dark.value)
-          dark.onChange(next.dark == null ? undefined : xcolor.construct(next.dark));
+          dark.onChange(next.dark == null ? undefined : color.construct(next.dark));
       }}
     />
   );

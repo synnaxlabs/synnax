@@ -15,6 +15,7 @@ import { location } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { LensPicker, type LensPickerProps } from "@/feature/schematic/LensPicker";
+import { Problems } from "@/feature/schematic/Problems";
 import { CSS } from "@/platform/css";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
@@ -78,22 +79,23 @@ export const Controls = ({
 }: ControlsProps): ReactElement => {
   const lens = Session.Schematic.useSelectLens();
   const isAcquired = Session.Schematic.useSelectControlIsAcquired();
-  const { canEdit, isCurrentlyEditable } = Session.Schematic.useSelectEditable();
+  const { canEdit, editing } = Session.Schematic.useSelectEditable();
   return (
     <Vis.Controls x>
-      {!isCurrentlyEditable && (
+      {!editing && (
         <Flex.Box x className={CSS.cls(lens !== "all" && Vis.CONTROLS_PINNED_CLASS)}>
           <LensPicker preview={lensPreview} onPreview={onLensPreview} />
         </Flex.Box>
       )}
-      {isCurrentlyEditable && <SnapControls />}
-      {isCurrentlyEditable && <Diagram.Controls.SelectViewportMode />}
+      {editing && <SnapControls />}
+      {editing && <Diagram.Controls.SelectViewportMode />}
       <ZoomControls />
       <TooltipsToggleButton />
       <Flex.Box x pack className={CSS.cls(isAcquired && Vis.CONTROLS_PINNED_CLASS)}>
         {canEdit && <Diagram.Controls.ToggleEdit disabled={isAcquired} />}
         <Vis.ControlToggle />
       </Flex.Box>
+      <Problems />
     </Vis.Controls>
   );
 };

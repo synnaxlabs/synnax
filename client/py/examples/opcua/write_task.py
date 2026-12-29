@@ -119,3 +119,6 @@ print("-" * 70)
 print("✓ Write task completed successfully!")
 print("Check your server terminal to verify the commands were received:")
 print("You should see timestamps and values for each command variable")
+
+# Task names are unique, so delete the task to let the example start again.
+client.tasks.delete(tsk.key)

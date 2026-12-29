@@ -12,6 +12,9 @@
 package testutil
 
 import (
+	"os"
+	"path/filepath"
+
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
@@ -31,4 +34,35 @@ func GenerateCerts(fs xfs.FS) {
 	}))
 	gomega.Expect(f.CreateCAPair()).To(gomega.Succeed())
 	gomega.Expect(f.CreateNodePair()).To(gomega.Succeed())
+}
+
+// WriteForeignNodePair writes the node certificate and key of another CA to dir, for a
+// host that is not this computer, as an operator with a CA of their own does.
+func WriteForeignNodePair(dir string) {
+	ginkgo.GinkgoHelper()
+	source := ginkgo.GinkgoT().TempDir()
+	f := testutil.MustSucceed(cert.NewFactory(cert.FactoryConfig{
+		CertsDir: source,
+		KeySize:  SmallKeySize,
+		Hosts:    []string{"core.example.com"},
+	}))
+	gomega.Expect(f.CreateAll()).To(gomega.Succeed())
+	files := ReadDir(source)
+	for _, name := range []string{"node.crt", "node.key"} {
+		gomega.Expect(
+			os.WriteFile(filepath.Join(dir, name), []byte(files[name]), 0o600),
+		).To(gomega.Succeed())
+	}
+}
+
+// ReadDir returns the content of each file in dir by its name.
+func ReadDir(dir string) map[string]string {
+	ginkgo.GinkgoHelper()
+	files := make(map[string]string)
+	for _, entry := range testutil.MustSucceed(os.ReadDir(dir)) {
+		path := filepath.Join(dir, entry.Name())
+		data := testutil.MustSucceed(os.ReadFile(filepath.Clean(path)))
+		files[entry.Name()] = string(data)
+	}
+	return files
 }

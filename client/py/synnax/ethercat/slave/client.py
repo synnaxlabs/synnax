@@ -31,6 +31,7 @@ DELETE_CHANNEL = "sy_ethercat_slave_delete"
 
 class _CreateRequest(BaseModel):
     slaves: list[Slave]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -46,20 +47,27 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, slaves: Slave) -> Slave: ...
+    def create(self, slaves: Slave, *, rename_if_taken: bool = ...) -> Slave: ...
 
     @overload
-    def create(self, slaves: list[Slave]) -> list[Slave]: ...
+    def create(
+        self, slaves: list[Slave], *, rename_if_taken: bool = ...
+    ) -> list[Slave]: ...
 
-    def create(self, slaves: Slave | list[Slave]) -> Slave | list[Slave]:
+    def create(
+        self, slaves: Slave | list[Slave], *, rename_if_taken: bool = False
+    ) -> Slave | list[Slave]:
         """Creates EtherCAT slaves.
 
         :param slaves: The slave to create, or a list of slaves.
+        :param rename_if_taken: Whether a slave whose name is taken gets the first free
+            number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created slave, or the list of created slaves.
         """
         res = self._client.send(
             "/ethercat/slave/create",
-            _CreateRequest(slaves=normalize(slaves)),
+            _CreateRequest(slaves=normalize(slaves), rename_if_taken=rename_if_taken),
             _CreateResponse,
         )
         return res.slaves[0] if isinstance(slaves, Slave) else res.slaves

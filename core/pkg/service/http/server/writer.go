@@ -30,6 +30,7 @@ type Writer struct {
 	status     status.Writer
 	statuses   *status.Service
 	table      *gorp.Table[Key, *Server]
+	named      group.NamedTable[Key, *Server]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -37,6 +38,13 @@ type Writer struct {
 // broadcasts it emits, so the client that sent the write recognizes its own echo.
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "PLC (1)", to a server whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
 	return w
 }
 
@@ -56,11 +64,11 @@ func (w Writer) setStatus(ctx context.Context, s Server) error {
 	return w.status.Set(ctx, &st)
 }
 
-// Create normalizes the request paths and queries of s, stores it, and writes a
-// pending status when it has none. An existing status takes the name and rack of s. A
-// server with a nil key gets a new one. It returns a validation error when s is
-// invalid, its key exists, it holds a duplicate binding, or it names a rack or auth
-// secret that does not exist. After the transaction commits, Create broadcasts a
+// Create normalizes the request paths and queries of s, stores it, and writes a pending
+// status when it has none. An existing status takes the name and rack of s. A server
+// with a nil key gets a new one. It returns a validation error when s is invalid, its
+// key exists, its name is taken, it holds a duplicate binding, or it names a rack or
+// auth secret that does not exist. After the transaction commits, Create broadcasts a
 // create action that carries the stored server.
 func (w Writer) Create(ctx context.Context, s *Server) error {
 	if s.Key == uuid.Nil() {
@@ -72,7 +80,7 @@ func (w Writer) Create(ctx context.Context, s *Server) error {
 	if err := w.checkGroup(ctx, *s); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(s).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, s); err != nil {
 		return err
 	}
 	if err := w.setStatus(ctx, *s); err != nil {
@@ -89,8 +97,8 @@ func (w Writer) Create(ctx context.Context, s *Server) error {
 // Apply returns the actions that the Core adds: a set of each binding request that
 // storing normalized. The broadcast carries them after the dispatched actions. Apply
 // returns an error wrapping validate.ErrValidation when an action is a create or the
-// result is invalid, and an error wrapping query.ErrNotFound when no server is stored
-// under key.
+// result is invalid or has a taken name, and an error wrapping query.ErrNotFound when
+// no server is stored under key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	if len(acts) == 0 {
 		return nil, nil
@@ -140,7 +148,7 @@ func (w Writer) update(
 			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return group.SiblingError(err)
 	}
 	if left {
 		w.leaveGroup(key)

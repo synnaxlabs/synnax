@@ -99,10 +99,10 @@ func DetectCompletionContext(
 	pos protocol.Position,
 	cfg parser.Config,
 ) CompletionContext {
-	if isPositionInComment(content, pos, cfg) {
+	tokens := tokenizeContent(content, cfg)
+	if isPositionInComment(tokens, pos) {
 		return ContextComment
 	}
-	tokens := tokenizeContent(content, cfg)
 	if inQuotedPath(tokens, pos) {
 		return ContextNone
 	}
@@ -163,15 +163,10 @@ func inQuotedPath(tokens []antlr.Token, pos protocol.Position) bool {
 	})
 }
 
-func isPositionInComment(
-	content string,
-	pos protocol.Position,
-	cfg parser.Config,
-) bool {
-	allTokens := tokenizeContent(content, cfg)
+func isPositionInComment(tokens []antlr.Token, pos protocol.Position) bool {
 	line := int(pos.Line) + 1
 	col := int(pos.Character)
-	for _, t := range allTokens {
+	for _, t := range tokens {
 		tokenType := t.GetTokenType()
 		if tokenType != parser.ArcLexerSINGLE_LINE_COMMENT &&
 			tokenType != parser.ArcLexerMULTI_LINE_COMMENT {

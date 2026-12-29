@@ -9,7 +9,7 @@
 
 import type { channel } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
-import { Form as Base } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { deep, type direction, location, notation, strings } from "@synnaxlabs/x";
@@ -20,13 +20,13 @@ import { Notation } from "@/notation";
 import { Form as NodeForm } from "@/schematic/node/common/form";
 import type { Config } from "@/schematic/node/common/scale/config";
 import type { ColorFallbacks } from "@/schematic/node/spec";
-import { Scale as VisScale } from "@/vis/scale";
+import { Scale } from "@/vis/scale";
 import { Staleness } from "@/vis/staleness";
 
 const root = deep.path<Config>();
 
 export const colorFallbacks = {
-  textColor: VisScale.textColorFallback,
+  textColor: Scale.textColorFallback,
 } satisfies ColorFallbacks;
 
 const WINDOW_SIZE_INPUT_PROPS: Partial<Input.NumericProps> = {
@@ -71,7 +71,7 @@ interface SideFieldProps {
 
 // A field on the other axis takes the side facing the same way as the default.
 const SideField = ({ path, label, sides }: SideFieldProps): ReactElement => (
-  <Base.Field path={path} label={label} padHelpText={false}>
+  <Form.Field path={path} label={label} padHelpText={false}>
     {({ value, onChange }) => (
       <Select.Buttons value={value} onChange={onChange}>
         {sides.map((side) => (
@@ -81,7 +81,7 @@ const SideField = ({ path, label, sides }: SideFieldProps): ReactElement => (
         ))}
       </Select.Buttons>
     )}
-  </Base.Field>
+  </Form.Field>
 );
 
 export interface TelemFormProps {
@@ -91,13 +91,13 @@ export interface TelemFormProps {
 
 /** TelemForm renders telemetry sections; place it inside `Form.Sections`. */
 export const TelemForm = ({ allowNone = false }: TelemFormProps): ReactElement => {
-  const { set } = Base.useContext();
-  const channel = Base.useFieldValue(root.channel);
+  const { set } = Form.useContext();
+  const channel = Form.useFieldValue(root.channel);
   const handleChannelChange = (key: channel.Key | null): void =>
     set(root.channel, key ?? 0);
   return (
     <>
-      <Base.Section title="Source">
+      <Form.Section title="Source">
         <Input.Item label="Channel" padHelpText={false}>
           <Channel.SelectSingle
             value={channel}
@@ -105,28 +105,28 @@ export const TelemForm = ({ allowNone = false }: TelemFormProps): ReactElement =
             allowNone={allowNone}
           />
         </Input.Item>
-        <Base.NumericField
+        <Form.NumericField
           path={root.rollingAverage}
           label="Averaging window"
           padHelpText={false}
           inputProps={WINDOW_SIZE_INPUT_PROPS}
         />
-      </Base.Section>
-      <Base.Section title="Range">
+      </Form.Section>
+      <Form.Section title="Range">
         <NodeForm.RangeField path={root.bounds} unordered />
-      </Base.Section>
-      <Base.Section title="Format">
-        <Base.Field path={root.notation} label="Notation" padHelpText={false}>
+      </Form.Section>
+      <Form.Section title="Format">
+        <Form.Field path={root.notation} label="Notation" padHelpText={false}>
           {NotationSelect}
-        </Base.Field>
-        <Base.Field path={root.precision} label="Precision" padHelpText={false}>
+        </Form.Field>
+        <Form.Field path={root.precision} label="Precision" padHelpText={false}>
           {PrecisionInput}
-        </Base.Field>
+        </Form.Field>
         <NodeForm.UnitsField path={root.units} />
-      </Base.Section>
-      <Base.Section title="Staleness">
+      </Form.Section>
+      <Form.Section title="Staleness">
         <Staleness.TimeoutField />
-      </Base.Section>
+      </Form.Section>
     </>
   );
 };
@@ -166,20 +166,20 @@ export const StyleFields = (): ReactElement => (
     <NodeForm.ColorField
       path={root.levelColor}
       label="Level"
-      fallback={VisScale.levelColorFallback}
+      fallback={Scale.levelColorFallback}
     />
     <NodeForm.ColorField
       path={root.axisColor}
       label="Axis"
-      fallback={VisScale.axisColorFallback}
+      fallback={Scale.axisColorFallback}
     />
     <NodeForm.ColorField
       path={root.textColor}
       label="Text"
       fallback={colorFallbacks.textColor}
     />
-    <Base.Field path={root.level} label="Text size" padHelpText={false}>
+    <Form.Field path={root.level} label="Text size" padHelpText={false}>
       {(p) => <NodeForm.SelectTextLevel {...p} />}
-    </Base.Field>
+    </Form.Field>
   </>
 );

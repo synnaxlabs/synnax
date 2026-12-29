@@ -87,6 +87,12 @@ func mkdirPrivate(path string) error {
 	if err != nil {
 		return err
 	}
+	return mkdirFor(path, sids)
+}
+
+// mkdirFor creates the folder at path. Only sids can open it or the files that it
+// holds.
+func mkdirFor(path string, sids []string) error {
 	sa, err := SecurityAttributes(sids, "OICI")
 	if err != nil {
 		return err
@@ -200,7 +206,7 @@ func RestrictDir(path string) (Restriction, error) {
 		return Restriction{}, err
 	}
 	if created || unfinished {
-		if err = os.Remove(marker); err != nil {
+		if err = RemoveFile(marker); err != nil {
 			return Restriction{}, err
 		}
 	}
@@ -216,14 +222,8 @@ func resolveLocalDir(path string, trusted []string) (string, error) {
 	if err := checkLocalDir(path); err != nil {
 		return "", err
 	}
-	for p := path; filepath.Dir(p) != p; p = filepath.Dir(p) {
-		foreign, err := isForeignLink(p, trusted)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return "", err
-		}
-		if foreign {
-			return "", foreignLinkError(p)
-		}
+	if err := checkLinks(path, trusted); err != nil {
+		return "", err
 	}
 	if err := os.MkdirAll(path, 0o755); err != nil {
 		return "", err
@@ -235,6 +235,21 @@ func resolveLocalDir(path string, trusted []string) (string, error) {
 		return "", err
 	}
 	return path, checkLocalDir(path)
+}
+
+// checkLinks returns validate.ErrValidation when an account outside trusted owns a link
+// at path or above it.
+func checkLinks(path string, trusted []string) error {
+	for p := path; filepath.Dir(p) != p; p = filepath.Dir(p) {
+		foreign, err := isForeignLink(p, trusted)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if foreign {
+			return foreignLinkError(p)
+		}
+	}
+	return nil
 }
 
 // restrictedDir returns the new DACL of the folder at path, as restrictedDACL does. If
@@ -364,25 +379,8 @@ const writeAccess = windows.FILE_WRITE_DATA | windows.FILE_APPEND_DATA |
 
 // WritableByOthers reports whether an account outside sids owns the file at path, or
 // has an access entry that lets it change the file. It follows a link.
-func WritableByOthers(path string, sids []string) (_ bool, err error) {
-	f, err := os.Open(filepath.Clean(path))
-	if err != nil {
-		return false, err
-	}
-	defer func() { err = errors.Combine(err, f.Close()) }()
-	sd, err := windows.GetSecurityInfo(
-		windows.Handle(f.Fd()),
-		windows.SE_FILE_OBJECT,
-		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION,
-	)
-	if err != nil {
-		return false, err
-	}
-	owner, _, err := sd.Owner()
-	if err != nil {
-		return false, err
-	}
-	dacl, _, err := sd.DACL()
+func WritableByOthers(path string, sids []string) (bool, error) {
+	owner, dacl, err := security(path)
 	if err != nil {
 		return false, err
 	}

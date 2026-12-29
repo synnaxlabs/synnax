@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { certificate, user } from "@synnaxlabs/client";
+import { certificate, connection, user } from "@synnaxlabs/client";
 import {
   CERTIFICATE,
   createTestClient,
@@ -31,6 +31,7 @@ import { assert, describe, expect, it } from "vitest";
 import { Settings } from "@/app/settings";
 import { renderSettings } from "@/app/settings/testutil";
 import { renderPalette } from "@/feature/command/testutil";
+import { answerAsService, json } from "@/feature/core/testutil";
 import { findCommand } from "@/platform/command/testutil";
 import {
   createPanelWrapper,
@@ -67,7 +68,8 @@ describe("Settings", () => {
   it("should open the page of each section", async () => {
     await renderSettings();
     const sections = ["Profile", "API keys", "Appearance", "Storage", "About"];
-    for (const name of [...sections, "Users", "Secrets", "Certificates", "License"]) {
+    const ofCore = ["Disk space", "Users", "Secrets", "Certificates", "License"];
+    for (const name of [...sections, ...ofCore]) {
       fireEvent.click(await screen.findByRole("menuitem", { name }));
       expect(await screen.findByRole("heading", { name })).toBeTruthy();
     }
@@ -76,8 +78,40 @@ describe("Settings", () => {
   it("should hide the sections that a user cannot use", async () => {
     await renderSettings(await createLimitedClient());
     expect(await screen.findByRole("menuitem", { name: "Appearance" })).toBeTruthy();
-    for (const name of ["License", "Users", "Secrets", "Certificates"])
+    for (const name of ["License", "Disk space", "Users", "Secrets", "Certificates"])
       expect(screen.queryByRole("menuitem", { name })).toBeNull();
+  });
+
+  it("should show the Core page to an administrator of a Core that is a service", async () => {
+    answerAsService();
+    await renderSettings(undefined, {
+      ...connection.DEFAULT_STATUS,
+      variant: "success",
+      message: "Connected",
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Core" }));
+    expect(await screen.findByRole("heading", { name: "Core" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Restart" })).toBeTruthy();
+  });
+
+  it("should hide the Core page of a Core that is no service", async () => {
+    const { retrieve } = answerAsService({
+      retrieve: () => json({ installation: null }),
+    });
+    await renderSettings();
+    // The answers to both arrive before the check.
+    expect(await screen.findByRole("menuitem", { name: "Users" })).toBeTruthy();
+    await waitFor(() => expect(retrieve).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByRole("menuitem", { name: "Core" })).toBeNull();
+  });
+
+  it("should not ask for the service of the Core without its grant", async () => {
+    const { retrieve } = answerAsService();
+    await renderSettings(await createLimitedClient());
+    expect(await screen.findByRole("menuitem", { name: "Appearance" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Core" })).toBeNull();
+    expect(retrieve).not.toHaveBeenCalled();
   });
 
   it("should show Certificates and not Secrets to a user who can read only certificates", async () => {
@@ -120,7 +154,10 @@ describe("Settings", () => {
     }
   });
 
-  it("should show the License page when Show license info runs", async () => {
+  it.each([
+    ["License", "Show license info"],
+    ["Disk space", "Show disk space"],
+  ])("should show the %s page when %s runs", async (section, command) => {
     const existing = await createServerPanel(client, {
       variant: "leaf",
       tabs: [{ variant: "view", key: uuid.create(), type: "other" }],
@@ -139,12 +176,15 @@ describe("Settings", () => {
       store,
     });
     await openCommandPalette();
-    await selectCommand("Show license info");
-    expect(await screen.findByRole("heading", { name: "License" })).toBeTruthy();
+    await selectCommand(command);
+    expect(await screen.findByRole("heading", { name: section })).toBeTruthy();
   });
 
-  it("should withhold Show license info without a license grant", async () => {
-    const gate = findCommand(Settings.COMMANDS, "Show license info").useVisible;
+  it.each([
+    ["Show license info", "a license grant"],
+    ["Show disk space", "a grant to read samples"],
+  ])("should withhold %s without %s", async (command) => {
+    const gate = findCommand(Settings.COMMANDS, command).useVisible;
     assertDefined(gate);
     // The user grant resolves through the same query, so the gate has answered too.
     const { result } = await renderHookWithConsole(

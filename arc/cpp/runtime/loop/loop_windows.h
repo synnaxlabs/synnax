@@ -73,12 +73,7 @@ public:
         std::shared_ptr<x::thread::rt::Handle> rt_handle = nullptr,
         Api api = Api{}
     ):
-        config(config), rt_handle(std::move(rt_handle)), api(std::move(api)) {
-        if (this->config.memory_locked) {
-            LOG(WARNING) << "[arc.loop] Memory locking on Windows requires "
-                         << "VirtualLock API (not implemented)";
-        }
-    }
+        config(config), rt_handle(std::move(rt_handle)), api(std::move(api)) {}
 
     ~Windows() override { this->close_handles(); }
 

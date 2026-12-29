@@ -230,8 +230,10 @@ describe("import through the change dialog", () => {
     await pickFiles(client, proj, [{ name: "Exported.json", text }]);
     await waitFor(async () =>
       expect(
-        (await client.logs.retrieve({ projects: [proj.key] })).map(({ name }) => name),
-      ).toEqual([original.name, original.name]),
+        (await client.logs.retrieve({ projects: [proj.key] }))
+          .map(({ name }) => name)
+          .toSorted(),
+      ).toEqual([original.name, `${original.name} (1)`]),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });

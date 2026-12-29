@@ -106,28 +106,7 @@ func openPartWorkload(ctx context.Context, sizeCap telem.Size) *partWorkload {
 	}
 	wl.watch, wl.taken = watchHeads()
 	wl.open(ctx)
-	keys := []cesium.ChannelKey{partDelIndex, partDelData}
-	w := MustSucceed(wl.db.OpenWriter(ctx, cesium.WriterConfig{
-		Channels: keys,
-		Clock:    partDelIndex,
-		Start:    100 * telem.SecondTS,
-		Types:    testutil.Types(partDelChannels...),
-	}))
-	for i := range partDelCommits {
-		stamps := make([]telem.TimeStamp, 10)
-		values := make([]float64, 10)
-		for j := range stamps {
-			s := (i+1)*100 + j
-			stamps[j] = telem.TimeStamp(s) * telem.SecondTS
-			values[j] = float64(s)
-		}
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeries(stamps),
-			telem.NewSeries(values),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-	}
-	Expect(w.Close(ctx)).To(Succeed())
+	partDelWrite(ctx, wl.db, testutil.Types(partDelChannels...))
 	wl.switchHead(ctx)
 	wl.switchHead(ctx)
 	_, parts := partedNewest(wl.disk)

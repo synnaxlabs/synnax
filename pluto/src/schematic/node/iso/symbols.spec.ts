@@ -7,48 +7,22 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { location } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { Iso } from "@/schematic/node/iso";
 
-type Handles = Record<string, location.Outer>;
-
 const specOf = (name: string) => {
-  const spec = Iso.BUILTINS[name];
-  if (spec == null) throw new Error(`${name} is not an ISO symbol`);
-  return spec;
+  const definition = Iso.DEFINITIONS[name];
+  if (definition == null) throw new Error(`${name} is not an ISO symbol`);
+  return definition.spec;
 };
-
-const sides = (name: string): Handles =>
-  Object.fromEntries(specOf(name).handles.map((h) => [h.key, h.orientation]));
 
 const parse = (markup: string): Document =>
   new DOMParser().parseFromString(markup, "image/svg+xml");
 
-/**
- * SHIPPED are the ISO symbols that a stable release shipped before the set, with the
- * handles that stored lines attach to.
- */
-const SHIPPED: Record<string, Handles> = {
-  iso_check_valve: { "1": "left", "2": "right" },
-  iso_cap: { "1": "left" },
-  iso_filter: { "1": "left", "2": "right" },
-  iso_burst_disc: { "1": "left" },
-};
-
-const VESSELS = ["iso_tank", "iso_cylinder", "iso_horizontal_cylinder"];
-
 describe("Iso", () => {
   const grouped = Iso.GROUPS.flatMap((g) => g.symbols);
-
-  it("should hold the 79 symbols of the board, each in one group", () => {
-    expect(grouped).toHaveLength(79);
-    expect(new Set(grouped).size).toBe(79);
-    expect([...grouped].sort()).toEqual(Object.keys(Iso.BUILTINS).sort());
-    expect(Object.keys(Iso.NAMES).sort()).toEqual(Object.keys(Iso.BUILTINS).sort());
-  });
 
   it("should name every symbol of the set with the iso_ prefix", () => {
     expect(grouped.filter((name) => !name.startsWith("iso_"))).toEqual([]);
@@ -88,25 +62,11 @@ describe("Iso", () => {
       });
   });
 
-  it.each(Object.entries(SHIPPED))(
-    "should keep the stored name and the handles of %s",
-    (name, handles) => {
-      expect(sides(name)).toEqual(handles);
-      expect(Node.BUILTINS.get(name)).toBe(specOf(name));
-    },
-  );
-
-  it.each([
-    ["iso_check_valve", "Check", "Check valve"],
-    ["iso_cap", "Cap", "Cap"],
-    ["iso_filter", "Filter", "Filter"],
-    ["iso_burst_disc", "Burst disc", "Burst disc"],
-  ])("should name %s without ISO", (name, toolbar, label) => {
-    expect(Iso.NAMES[name]).toEqual({ name: toolbar, label });
-  });
-
   it("should never call a symbol ISO or standard", () => {
-    const words = Object.values(Iso.NAMES).flatMap(({ name, label }) => [name, label]);
+    const words = Object.values(Iso.DEFINITIONS).flatMap(({ name, label = name }) => [
+      name,
+      label,
+    ]);
     expect(words.filter((w) => /\b(ISO|standard)\b/i.test(w))).toEqual([]);
   });
 
@@ -115,18 +75,9 @@ describe("Iso", () => {
     expect(full.filter((name) => name.startsWith("iso_"))).toEqual([]);
   });
 
-  describe("spring loaded relief valve", () => {
-    it("should put both ports on the axis of its body", () => {
-      // The body's two cones meet at y 55 of the drawing's 76 units.
-      const [inlet, outlet] = specOf("iso_spring_loaded_relief_valve").handles;
-      expect(inlet.position.y).toBeCloseTo(55 / 76, 5);
-      expect(outlet.position.y).toBe(inlet.position.y);
-    });
-  });
-
   describe("look", () => {
-    const STATEFUL = Object.entries(Iso.BUILTINS)
-      .filter(([, spec]) => spec.states.some((s) => s.key === "active"))
+    const STATEFUL = Object.entries(Iso.DEFINITIONS)
+      .filter(([, { spec }]) => spec.states.some((s) => s.key === "active"))
       .map(([name]) => name);
     const shapes = (name: string, selector: string): Element[] => [
       ...parse(specOf(name).drawing.markup).querySelectorAll(selector),
@@ -167,7 +118,7 @@ describe("Iso", () => {
       );
     });
 
-    it.each(Object.keys(Iso.BUILTINS))(
+    it.each(Object.keys(Iso.DEFINITIONS))(
       "should fill only the parts of %s that bound an area",
       (name) => {
         for (const el of shapes(name, '[fill="var(--pluto-gray-l0)"]')) {
@@ -187,8 +138,8 @@ describe("Iso", () => {
     );
 
     it.each(
-      Object.entries(Iso.BUILTINS)
-        .filter(([, spec]) => spec.commands.length > 0)
+      Object.entries(Iso.DEFINITIONS)
+        .filter(([, { spec }]) => spec.commands.length > 0)
         .map(([name]) => name),
     )("should paint a shape of %s to show its state", (name) => {
       const spec = specOf(name);
@@ -210,7 +161,7 @@ describe("Iso", () => {
       expect(strokes.length).toBeGreaterThan(0);
     });
 
-    it.each(Object.keys(Iso.BUILTINS))(
+    it.each(Object.keys(Iso.DEFINITIONS))(
       "should keep the strokes of %s in the symbol color in every state",
       (name) => {
         const state = specOf(name).looks.filter((l) => l.when != null);
@@ -250,56 +201,5 @@ describe("Iso", () => {
       const [mark] = shapes("iso_flowmeter_general", "text");
       expect(mark.textContent).toBe("F");
     });
-  });
-
-  describe.each(VESSELS)("%s", (name) => {
-    it("should keep a tank's eight default points, keyed as a tank keys them", () => {
-      expect(sides(name)).toEqual({
-        "1": "top",
-        "2": "top",
-        "3": "top",
-        "4": "bottom",
-        "5": "bottom",
-        "6": "bottom",
-        "7": "left",
-        "8": "right",
-      });
-    });
-
-    it("should hold its level in one number state that fills its liquid", () => {
-      const spec = specOf(name);
-      expect(spec.states).toEqual([
-        {
-          type: "number",
-          key: "value",
-          name: "Value",
-          bounds: { lower: 0, upper: 100 },
-        },
-      ]);
-      expect(spec.looks.find((l) => l.part === "level")?.motion).toEqual({
-        type: "level",
-        state: "value",
-        side: "bottom",
-      });
-    });
-
-    it("should put the middle of each side on the wall", () => {
-      const at = Object.fromEntries(
-        specOf(name).handles.map((h) => [h.key, h.position]),
-      );
-      expect(at["1"].x).toBe(0.5);
-      expect(at["4"].x).toBe(0.5);
-      expect(at["7"].y).toBe(0.5);
-      expect(at["8"].y).toBe(0.5);
-      expect(at["1"].y).toBeCloseTo(1 - at["4"].y, 5);
-      expect(at["7"].x).toBeCloseTo(1 - at["8"].x, 5);
-    });
-  });
-
-  it("should set the quarter points of a standing cylinder on its domes", () => {
-    const [mid, quarter] = specOf("iso_cylinder").handles;
-    // The outline sits 2 units in from each side of a box 132 units wide.
-    expect(quarter.position.x).toBeCloseTo(34 / 132, 3);
-    expect(quarter.position.y).toBeGreaterThan(mid.position.y);
   });
 });

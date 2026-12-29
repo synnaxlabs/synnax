@@ -70,6 +70,9 @@
   (`Task.Views.LIST_WRITE_CHANNEL_COLUMNS`). The enabled switch follows the state name.
 - A record table that does not fit its pane scrolls sideways, and the headings scroll
   with it. Fields never shrink to fit: a cut value can read as another value.
+- An item of a record table can open a drawer under it for fields that need more room
+  than a column, such as the scale of a Modbus input. The drawer is as wide as the
+  visible part of the table, and it scrolls into view when it opens.
 - A field whose glyph shows its value, such as the Modbus byte order, drops its name
   when the form is below its maximum width. Its menu still names each option.
 - A task channel's icon shows its state, in place of the flow arrow in a record table:

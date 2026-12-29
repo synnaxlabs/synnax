@@ -8,7 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { modbus, status, type task, TimeSpan } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  createListPortsReply,
+  createSerialScanDriver,
+  createTestClient,
+} from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -73,6 +77,11 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(screen.getByText("Little-endian")).toBeTruthy();
   });
 
+  it("should start the cursor on the name", async () => {
+    await renderModalOpener(Modbus.Server.useConnectModal, [{}], { client });
+    expect(await screen.findByLabelText("Name")).toHaveFocus();
+  });
+
   it("should create a server in the typed table", async () => {
     const { rack, scan } = await createScanRack();
     const { result } = await renderModalOpener(
@@ -80,7 +89,10 @@ describe("Modbus.Server.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(await screen.findByPlaceholderText("localhost"), {
+    fireEvent.change(await screen.findByLabelText("Name"), {
+      target: { value: uniqueName("modbus_server") },
+    });
+    fireEvent.change(screen.getByPlaceholderText("localhost"), {
       target: { value: "gateway.local" },
     });
     commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("255"), "12");
@@ -168,6 +180,24 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(screen.queryByPlaceholderText("localhost")).toBeNull();
   });
 
+  it("should fill the serial port with one that the Driver finds", async () => {
+    const rack = await createRunningRack(client, "modbus", "serial");
+    const path = "/dev/ttyUSB7";
+    const { answered } = await createSerialScanDriver(
+      client,
+      rack,
+      createListPortsReply([{ path }]),
+    );
+    await renderModalOpener(Modbus.Server.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    fireEvent.click(await screen.findByText("Serial"));
+    fireEvent.click(await screen.findByRole("button", { name: "Find ports" }));
+    fireEvent.mouseDown(await screen.findByText(path));
+    expect(screen.getByLabelText<HTMLInputElement>(/^Serial port/).value).toBe(path);
+    await answered;
+  });
+
   it("should show the request counters that the Driver reports", async () => {
     const { server } = await createServer();
     await client.statuses.set(
@@ -238,7 +268,10 @@ describe("Modbus.Server.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(await screen.findByPlaceholderText("localhost"), {
+    fireEvent.change(await screen.findByLabelText("Name"), {
+      target: { value: uniqueName("modbus_server") },
+    });
+    fireEvent.change(screen.getByPlaceholderText("localhost"), {
       target: { value: "tested.local" },
     });
     const cmd = await testAndSubmit(scan);
@@ -282,6 +315,17 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(
       await client.modbus.servers.retrieve({ where: { name: { eq: name } } }),
     ).toEqual([]);
+  });
+
+  it("should ask for a name when a new server has none", async () => {
+    const { rack } = await createScanRack();
+    await renderModalOpener(Modbus.Server.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    const name = await screen.findByLabelText<HTMLInputElement>("Name");
+    expect(name.value).toBe("");
+    pressSubmit();
+    expect(await screen.findByText("Name is required")).toBeTruthy();
   });
 
   it("should not show diagnostics for a new server", async () => {

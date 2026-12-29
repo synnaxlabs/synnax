@@ -66,8 +66,8 @@ export interface TextProps
  * @param props.resetOnBlurIfEmpty - Whether the input should reset to its previous
  * value if blurred while empty.
  * @param props.onlyChangeOnBlur - If true, the input calls `onChange` only when the
- * user blurs it or presses 'Enter', and only when the text differs from `value`. Esc
- * discards the typed text.
+ * user blurs it or presses 'Enter', and only when the text differs from `value`. In an
+ * area, 'Enter' adds a line, and Mod+Enter commits. Esc discards the typed text.
  * @param props.flush - Marks the input as its surface's sole keystroke target,
  * removing the focus ring and widening the content inset.
  * @param props.onKeyDown - Called before the input handles Escape, which blurs the
@@ -193,7 +193,8 @@ export const Text = ({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>): void => {
-    if (onlyChangeOnBlur && e.key === "Enter") e.currentTarget.blur();
+    const commits = e.key === "Enter" && (!area || e.metaKey || e.ctrlKey);
+    if (onlyChangeOnBlur && commits) e.currentTarget.blur();
     onKeyDown?.(e);
     if (e.key !== "Escape") return;
     if (onlyChangeOnBlur) {

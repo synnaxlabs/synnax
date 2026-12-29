@@ -32,6 +32,7 @@ from x.sensitive import SensitiveModel
 
 class _CreateRequest(SensitiveModel):
     certificates: list[New]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -45,15 +46,33 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, certificates: New) -> Certificate: ...
+    def create(
+        self,
+        certificates: New,
+        *,
+        rename_if_taken: bool = ...,
+    ) -> Certificate: ...
 
     @overload
-    def create(self, certificates: list[New]) -> list[Certificate]: ...
+    def create(
+        self,
+        certificates: list[New],
+        *,
+        rename_if_taken: bool = ...,
+    ) -> list[Certificate]: ...
 
-    def create(self, certificates: New | list[New]) -> Certificate | list[Certificate]:
+    def create(
+        self,
+        certificates: New | list[New],
+        *,
+        rename_if_taken: bool = False,
+    ) -> Certificate | list[Certificate]:
         """Creates certificates.
 
         :param certificates: The certificates to create.
+        :param rename_if_taken: Whether a certificate whose name is taken gets the first
+            free number, such as ``"Overview (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created certificates.
         :raises PathError: If a certificate has no name, a PEM does not parse, or a
             private key does not match its certificate.
@@ -62,7 +81,9 @@ class Client:
             secrets for private keys.
         """
         is_single = not isinstance(certificates, list)
-        req = _CreateRequest(certificates=normalize(certificates))
+        req = _CreateRequest(
+            certificates=normalize(certificates), rename_if_taken=rename_if_taken
+        )
         res = self._client.send("/certificate/create", req, _CreateResponse)
         return res.certificates[0] if is_single else res.certificates
 

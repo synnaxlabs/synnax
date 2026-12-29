@@ -38,7 +38,7 @@ func wall(outline symbol.Ref) *schematic.Wall {
 // container returns a group box node that w makes a container.
 func container(key string, w *schematic.Wall) schematic.Node {
 	return configured(
-		node(key, 0, 0),
+		node(key),
 		schematic.NodeConfig{Variant: schematic.GroupBoxNodeConfig{Wall: w}},
 	)
 }
@@ -50,7 +50,11 @@ var _ = Describe("Containers", func() {
 		createSymbol(ctx, &sym)
 	})
 	diagram := func(nodes ...schematic.Node) schematic.Schematic {
-		return schematic.Schematic{Project: &proj.Key, Name: "containers", Nodes: nodes}
+		return schematic.Schematic{
+			Project: &proj.Key,
+			Name:    uuid.New().String(),
+			Nodes:   nodes,
+		}
 	}
 	create := func(ctx SpecContext, s *schematic.Schematic) error {
 		GinkgoHelper()

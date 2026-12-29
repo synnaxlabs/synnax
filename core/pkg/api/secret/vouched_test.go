@@ -36,7 +36,7 @@ var _ = Describe("Vouched", func() {
 		return ok, err
 	}
 	It("Should vouch for a secret", func(ctx SpecContext) {
-		s := createSecret(ctx, "Password", "hunter2")
+		s := createSecret(ctx, "hunter2")
 		Expect(vouched(ctx, s.ResourceID())).To(BeTrue())
 	})
 	It("Should vouch for a certificate with a private key", func(ctx SpecContext) {

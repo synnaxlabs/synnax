@@ -18,7 +18,11 @@ cc_library(
         "frame.cpp",
         "series.cpp",
         "time_span.cpp",
-    ],
+    ] + select({
+        "@platforms//os:macos": ["uptime_darwin.cpp"],
+        "@platforms//os:windows": ["uptime_windows.cpp"],
+        "//conditions:default": ["uptime_linux.cpp"],
+    }),
     hdrs = [
         "alignment.h",
         "clock_skew.h",
@@ -38,6 +42,7 @@ cc_library(
         "time_span.h",
         "timestamp.h",
         "types.gen.h",
+        "uptime.h",
     ],
     visibility = ["//visibility:public"],
     deps = [
@@ -86,6 +91,7 @@ cc_test(
         "time_range_test.cpp",
         "time_span_test.cpp",
         "timestamp_test.cpp",
+        "uptime_test.cpp",
     ],
     deps = [
         "//x/cpp/args",

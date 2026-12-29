@@ -56,22 +56,13 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:        node.DB,
 		NameRules: NameRules(),
 	}))
-	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
-		Framer:  node.Framer,
-		DB:      node.DB,
-		HostKey: node.Identity.HostKey,
-		Status:  statusSvc,
-		Group:   groups,
-	}))
+	channelSvc = OpenService(ctx, node, statusSvc, groups)
 	creator = calctestutil.Creator{
 		DB:      db,
 		Channel: channelSvc,
 		Calculation: MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:      db,
 			Channel: channelSvc,
-			Framer:  node.Framer,
 		})),
 	}
 })
@@ -652,7 +643,7 @@ var _ = Describe("Check", func() {
 		c calculation.Calculation,
 	) error {
 		GinkgoHelper()
-		a := compiler.NewAnalyzer(resolver.New(channelSvc, db), db)
+		a := compiler.NewAnalyzer(resolver.ByReader(channelSvc, db), db)
 		result := MustSucceed(a.AnalyzeExpression(
 			ctx,
 			out,
@@ -727,8 +718,10 @@ var _ = Describe("Check", func() {
 			Expression: target.Name + " = 1.0\nreturn 2.0",
 			Output:     out.Key(),
 		}
-		result := MustSucceed(compiler.NewAnalyzer(resolver.New(channelSvc, db), db).
-			AnalyzeExpression(ctx, out, c.Expression, false))
+		result := MustSucceed(
+			compiler.NewAnalyzer(resolver.ByReader(channelSvc, db), db).
+				AnalyzeExpression(ctx, out, c.Expression, false),
+		)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).
 				Rename(ctx, target.Key(), target.Name+"x", false)
@@ -766,11 +759,11 @@ var _ = Describe("HasDerivative", func() {
 	)
 })
 
-var _ = Describe("PreProcess", func() {
+var _ = Describe("Compile with a comment", func() {
 	It("Should read the channels of an expression whose last line ends in a comment",
 		func(ctx SpecContext) {
 			base := channel.Channel{
-				Name:     "pre_comment_base",
+				Name:     "compile_comment_base",
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}
@@ -780,15 +773,14 @@ var _ = Describe("PreProcess", func() {
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
-				Expression: "return pre_comment_base * 2 // doubled",
+				Expression: "return compile_comment_base * 2 // doubled",
 			}))
-			prog := MustSucceed(compiler.PreProcess(ctx, db, compiler.Config{
+			mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
 				ChannelService: channelSvc,
 				Channel:        calc,
 				Calculation:    MustSucceed(creator.CalculationOf(ctx, calc.Key())),
 			}))
-			Expect(prog.Functions).To(HaveLen(1))
-			Expect(prog.Functions[0].Channels.Read).To(HaveKey(uint32(base.Key())))
+			Expect(mod.Dependencies.Reads.Contains(base.Key())).To(BeTrue())
 		},
 	)
 })

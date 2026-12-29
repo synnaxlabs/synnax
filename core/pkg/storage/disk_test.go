@@ -11,6 +11,7 @@ package storage_test
 
 import (
 	"context"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
@@ -32,21 +33,33 @@ import (
 // that a storage layer raises and clears.
 type spaceFS struct {
 	vfs.FS
-	mu      sync.Mutex
-	free    telem.Size
-	total   telem.Size
-	err     error
+	mu    sync.Mutex
+	free  telem.Size
+	total telem.Size
+	err   error
+	// reads counts the readings for the directory of the telemetry. Pebble reads the
+	// space for its own.
+	reads   int
 	raised  []error
 	cleared []error
 }
 
-func (f *spaceFS) GetDiskUsage(string) (vfs.DiskUsage, error) {
+func (f *spaceFS) GetDiskUsage(dir string) (vfs.DiskUsage, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if filepath.Base(dir) == "cesium" {
+		f.reads++
+	}
 	return vfs.DiskUsage{
 		AvailBytes: uint64(f.free),
 		TotalBytes: uint64(f.total),
 	}, f.err
+}
+
+func (f *spaceFS) readings() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.reads
 }
 
 func (f *spaceFS) set(free telem.Size, err error) {
@@ -222,8 +235,44 @@ var _ = Describe("Free space of the disk", func() {
 		Expect(got).ToNot(MatchError(validate.ErrValidation))
 	})
 
+	DescribeTable("Should tell the space of the disk as of the newest reading",
+		func(ctx SpecContext, cfg storage.LayerConfig, reserve telem.Size) {
+			l := open(ctx, cfg)
+			space := storage.DiskSpace{Size: total, Free: 500 * gb, Reserve: reserve}
+			Expect(MustBeOK(l.DiskSpace())).To(Equal(space))
+			settle()
+			disk.set(300*gb, nil)
+			read(0)
+			space.Free = 300 * gb
+			Expect(MustBeOK(l.DiskSpace())).To(Equal(space))
+			disk.set(200*gb, vfs.ErrUnsupported)
+			read(0)
+			Expect(MustBeOK(l.DiskSpace())).To(Equal(space))
+		},
+		Entry("with the default reserve", storage.LayerConfig{}, gb),
+		Entry("with a reserve of zero",
+			storage.LayerConfig{DiskReserve: new(telem.Size(0))}, telem.Size(0)),
+	)
+
+	DescribeTable("Should tell no space without a disk", func(
+		ctx SpecContext,
+		cfg storage.LayerConfig,
+		err error,
+	) {
+		disk.err = err
+		_, ok := open(ctx, cfg).DiskSpace()
+		Expect(ok).To(BeFalse())
+	},
+		Entry("in memory", storage.LayerConfig{InMemory: new(true)}, nil),
+		Entry("on a file system that has no disk",
+			storage.LayerConfig{}, vfs.ErrUnsupported),
+	)
+
 	It("Should never report a Layer that OpenLayer did not open", func() {
-		Expect((&storage.Layer{}).DiskFull()).To(BeFalse())
+		l := &storage.Layer{}
+		Expect(l.DiskFull()).To(BeFalse())
+		_, ok := l.DiskSpace()
+		Expect(ok).To(BeFalse())
 	})
 
 	It("Should refuse a negative reserve", func(ctx SpecContext) {

@@ -72,14 +72,7 @@ var _ = Describe("Channel links", func() {
 				},
 			}}},
 		})
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &a)
-		})).To(Succeed())
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, a.Base().Key)
-			})).To(Succeed())
-		})
+		createScoped(ctx, &a)
 		return a
 	}
 
@@ -113,6 +106,7 @@ var _ = Describe("Channel links", func() {
 		links := channelSvc.NewLinkReader(
 			ctx,
 			db,
+			uuid.Nil(),
 			func(resource.ID) bool { return true },
 		)
 		write := MustSucceed(svc.Decode(ctx, env.WithDecodeOptions(links.Options())))

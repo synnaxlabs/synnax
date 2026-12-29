@@ -23,7 +23,7 @@ import {
   type Reading,
 } from "@/input/time/grammar";
 import { parsePhrase } from "@/input/time/phrase";
-import { Text as TelemText } from "@/telem/text";
+import { Text } from "@/telem/text";
 
 /** The end of a range an input holds. Decides what a bare duration or time means. */
 export type Bound = "start" | "end";
@@ -70,8 +70,6 @@ const onDayOf = (value: TimeStamp, day: TimeStamp): TimeStamp => {
   return new TimeStamp(moved).add(new TimeSpan(value.valueOf() % 1000000n));
 };
 
-const spanWords = (span: TimeSpan): string => span.toString("full") || "0s";
-
 /** Keeps the first reading of each distinct value, up to the cap. */
 const distinct = <S extends { value: { valueOf(): bigint } }>(items: S[]): S[] => {
   const seen = new Set<bigint>();
@@ -99,7 +97,7 @@ const describeReading = (reading: Reading): string => {
       const { offset } = reading;
       if (offset.isZero) return name;
       const word = offset.valueOf() > 0n ? "after" : "before";
-      return `${spanWords(offset.abs())} ${word} ${name}`;
+      return `${offset.abs().toString()} ${word} ${name}`;
     }
     case "epoch":
       return `Unix ${reading.unit}`;
@@ -147,10 +145,10 @@ export const suggestTimeStamps = (
       const shift = (base: TimeStamp): TimeStamp =>
         sign === "+" ? base.add(span) : base.sub(span);
       if (current != null)
-        out.push(stamp(shift(current), `${spanWords(span)} ${word} the current value`));
+        out.push(stamp(shift(current), `${span.toString()} ${word} the current value`));
       if (other != null)
-        out.push(stamp(shift(other), `${spanWords(span)} ${word} ${otherName}`));
-      out.push(stamp(shift(now), `${spanWords(span)} ${word} now`));
+        out.push(stamp(shift(other), `${span.toString()} ${word} ${otherName}`));
+      out.push(stamp(shift(now), `${span.toString()} ${word} now`));
     }
   }
 
@@ -160,11 +158,13 @@ export const suggestTimeStamps = (
   else if (typedSpan.kind === "units") unitRun = typedSpan.value;
   if (unitRun != null) {
     if (bound === "end" && other != null)
-      out.push(stamp(other.add(unitRun), `${spanWords(unitRun)} after the start`));
+      out.push(stamp(other.add(unitRun), `${unitRun.toString()} after the start`));
     if (bound === "start" && other != null)
-      out.push(stamp(other.sub(unitRun), `${spanWords(unitRun)} before the end`));
-    out.push(stamp(now.add(unitRun), `${spanWords(unitRun)} from now`));
-    out.push(stamp(now.sub(unitRun), `${spanWords(unitRun)} ago`));
+      out.push(stamp(other.sub(unitRun), `${unitRun.toString()} before the end`));
+    out.push(stamp(now.add(unitRun), `${unitRun.toString()} from now`));
+    // `for two hours` runs forward.
+    if (!/^for\b/i.test(trimmed))
+      out.push(stamp(now.sub(unitRun), `${unitRun.toString()} ago`));
   }
 
   // The grammar's exact read is authoritative; a phrase only covers what it misses.
@@ -184,6 +184,7 @@ export const suggestTimeStamps = (
     if (bound === "end") out.push(stamp(end, `end of ${name}`));
     out.push(stamp(start, name));
   }
+
   return distinct(out);
 };
 
@@ -243,7 +244,7 @@ export const suggestTimeRange = (
   text: string,
   crudeNow: CrudeTimeStamp,
 ): TimeRange | null => {
-  const now = TelemText.toLocal(crudeNow);
+  const now = Text.toLocal(crudeNow);
   const phrase = parsePhrase(text, now, { pastTimes: true });
   if (phrase == null) return null;
   const { start } = phrase;

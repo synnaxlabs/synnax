@@ -20,7 +20,6 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v4"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
-	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -30,7 +29,6 @@ func analogChannel(rng float64, negChan *uint16) v4.ReadChannel {
 		BaseReadChannel: v4.BaseReadChannel{Key: "ai", Port: "AIN0"},
 		Range:           rng,
 		NegChan:         negChan,
-		Scale:           task.Scale{Variant: task.NoneScale{}},
 	}}
 }
 
@@ -200,7 +198,6 @@ var _ = Describe("MigrateReadConfig", func() {
 				Channels: []v3.ReadChannel{{Variant: v3.AnalogReadChannel{
 					BaseReadChannel: v3.BaseReadChannel{Key: "ai", Port: "AIN0"},
 					Range:           10,
-					Scale:           task.Scale{Variant: task.NoneScale{}},
 				}}},
 			},
 		)
