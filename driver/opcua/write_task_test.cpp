@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <set>
 #include <string>
 #include <thread>
@@ -28,6 +29,16 @@
 #include "driver/secret/testutil/testutil.h"
 
 namespace driver::opcua {
+namespace {
+/// @brief returns a frame of one command of value on ch.
+x::telem::Frame
+uint32_command(const synnax::channel::Channel &ch, const std::uint32_t value) {
+    x::telem::Frame fr(1);
+    fr.emplace(ch.key, x::telem::Series(value, x::telem::UINT32_T));
+    return fr;
+}
+}
+
 class TestWriteTask : public ::testing::Test {
 protected:
     /// @brief the cancel token given to each start.
@@ -759,11 +770,7 @@ TEST_F(TestWriteTask, testWritesNamespaceURINode) {
         "nsu=urn:open62541.server.application;s=TestUInt32"
     );
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
-    auto fr = x::telem::Frame(1);
-    fr.emplace(
-        this->uint32_cmd_channel.key,
-        x::telem::Series(static_cast<uint32_t>(2468), x::telem::UINT32_T)
-    );
+    auto fr = uint32_command(this->uint32_cmd_channel, 2468);
     ASSERT_NIL(sink->write(fr));
     auto client = ASSERT_NIL_P(connection::connect(conn_cfg, {}, "[test.nsu] "));
     const auto result = ASSERT_NIL_P(
@@ -780,11 +787,7 @@ TEST_F(TestWriteTask, testUnknownNamespaceRejectsValue) {
         "nsu=urn:missing;s=TestUInt32"
     );
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
-    auto fr = x::telem::Frame(1);
-    fr.emplace(
-        this->uint32_cmd_channel.key,
-        x::telem::Series(static_cast<uint32_t>(1357), x::telem::UINT32_T)
-    );
+    auto fr = uint32_command(this->uint32_cmd_channel, 1357);
     ASSERT_NIL(sink->write(fr));
     EXPECT_EQ(
         sink->take_warning().description,
@@ -889,11 +892,7 @@ TEST_F(TestWriteTask, testStartsWhileServerOff) {
     server->stop();
     const auto sink = this->create_sink(std::move(*cfg));
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
-    auto fr = x::telem::Frame(1);
-    fr.emplace(
-        this->uint32_cmd_channel.key,
-        x::telem::Series(static_cast<uint32_t>(777), x::telem::UINT32_T)
-    );
+    auto fr = uint32_command(this->uint32_cmd_channel, 777);
     ASSERT_OCCURRED_AS(sink->write(fr), errors::UNREACHABLE);
     ASSERT_TRUE(server->start_and_wait());
     ASSERT_NIL(sink->write(fr));
@@ -921,11 +920,7 @@ TEST_F(TestWriteTask, testSlowConnectSendsNothing) {
     );
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
     server->stop();
-    auto fr = x::telem::Frame(1);
-    fr.emplace(
-        this->uint32_cmd_channel.key,
-        x::telem::Series(static_cast<uint32_t>(778), x::telem::UINT32_T)
-    );
+    auto fr = uint32_command(this->uint32_cmd_channel, 778);
     ASSERT_OCCURRED_AS(sink->write(fr), errors::NOT_OPENED);
     ASSERT_TRUE(server->start_and_wait());
     auto client = ASSERT_NIL_P(connection::connect(conn_cfg, {}, "[test.slow] "));
@@ -956,11 +951,7 @@ TEST_F(TestWriteTask, testWriteUsesNewCertificate) {
     this->create_secured_server(secured->endpoint(), server_id.certificate);
     const auto sink = this->create_secured_sink("NS=1;S=TestUInt32");
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
-    auto fr = x::telem::Frame(1);
-    fr.emplace(
-        this->secured_cmd_channel.key,
-        x::telem::Series(static_cast<uint32_t>(1), x::telem::UINT32_T)
-    );
+    auto fr = uint32_command(this->secured_cmd_channel, 1);
     ASSERT_NIL(sink->write(fr));
     const auto next = ASSERT_NIL_P(store->regenerate());
     secured->stop();
@@ -986,11 +977,7 @@ TEST_F(TestWriteTask, testWriteWaitsForServerCertificatePin) {
     );
     const auto sink = this->create_secured_sink("NS=1;S=TestUInt32");
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
-    auto fr = x::telem::Frame(1);
-    fr.emplace(
-        this->secured_cmd_channel.key,
-        x::telem::Series(static_cast<uint32_t>(1), x::telem::UINT32_T)
-    );
+    auto fr = uint32_command(this->secured_cmd_channel, 1);
     const auto err = sink->write(fr);
     ASSERT_MATCHES(err, errors::SERVER_CERTIFICATE_UNPINNED);
     ASSERT_MATCHES(err, driver::errors::TEMPORARY_HARDWARE_ERROR);
@@ -1032,11 +1019,7 @@ TEST_F(TestWriteTask, testWriteLogsInWithPasswordSecret) {
     );
     const auto sink = this->create_secured_sink("NS=1;S=TestUInt32");
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
-    auto fr = x::telem::Frame(1);
-    fr.emplace(
-        this->secured_cmd_channel.key,
-        x::telem::Series(static_cast<uint32_t>(1), x::telem::UINT32_T)
-    );
+    auto fr = uint32_command(this->secured_cmd_channel, 1);
     ASSERT_NIL(sink->write(fr));
     ASSERT_NIL(sink->stop());
 }
@@ -1054,11 +1037,7 @@ TEST_F(TestWriteTask, testNodeErrorKeepsConnection) {
     this->create_secured_server(secured.endpoint(), server_id.certificate);
     const auto sink = this->create_secured_sink("NS=99;I=99999");
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
-    auto fr = x::telem::Frame(1);
-    fr.emplace(
-        this->secured_cmd_channel.key,
-        x::telem::Series(static_cast<uint32_t>(1), x::telem::UINT32_T)
-    );
+    auto fr = uint32_command(this->secured_cmd_channel, 1);
     ASSERT_NIL_P(store->regenerate());
     ASSERT_NIL(sink->write(fr));
     EXPECT_EQ(sink->take_warning().message, "Failed to write commands");
