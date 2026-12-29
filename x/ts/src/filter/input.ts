@@ -144,3 +144,24 @@ export const split = <T extends object, F extends keyof T>(
   }
   return { ...rest, where: Object.keys(where).length > 0 ? where : undefined };
 };
+
+const createFieldsInputZ = <S extends z.core.$ZodShape, F extends string>(
+  shape: S,
+  fields: readonly (F & keyof z.core.$InferObjectOutput<S, {}>)[],
+) => z.strictObject<S>(shape).transform((input) => split(input, fields));
+
+/** FieldsInputZ is the schema that {@link fieldsInputZ} returns. */
+export interface FieldsInputZ<
+  S extends z.core.$ZodShape,
+  F extends string,
+> extends ReturnType<typeof createFieldsInputZ<S, F>> {}
+
+/**
+ * @returns the schema that reads an object of the given shape into a request whose
+ * where holds the members named by fields, as {@link split} moves them. It rejects
+ * unknown keys.
+ */
+export const fieldsInputZ: <S extends z.core.$ZodShape, F extends string>(
+  shape: S,
+  fields: readonly (F & keyof z.core.$InferObjectOutput<S, {}>)[],
+) => FieldsInputZ<S, F> = createFieldsInputZ;
