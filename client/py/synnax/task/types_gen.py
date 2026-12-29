@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 
 from synnax import (
     channel as channel_,
+    group,
     project as project_,
     rack as rack_,
     resource,
@@ -72,6 +73,23 @@ class Tare(BaseModel):
     offset: float = Field(allow_inf_nan=False)
     input: str
     time: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+
+
+class ChannelSlot(BaseModel):
+    """Is a place in the config of a task that holds the key of a channel.
+
+    Attributes:
+        path: Is the path of the slot in the task, in the form of the path of a set
+            action: a segment into a list names the key of the entry. The path of a
+            validation error names the position of the entry instead.
+        name: Is the name of the channel that the next deploy creates for the slot.
+            Empty when the slot keeps its channel, or when the task skips it.
+        data_types: Are the data types that a channel of the slot may have.
+    """
+
+    path: list[str] = Field(default_factory=list)
+    name: str = ""
+    data_types: list[telem.DataType] = Field(default_factory=list)
 
 
 class KeyedConfig(BaseModel):
@@ -244,6 +262,7 @@ class RetrieveRequest(BaseModel):
         after: Starts the tasks strictly past this position in their order.
         limit: Is the most tasks to return.
         include_status: Includes the status of each record.
+        include_channel_slots: Includes the channel_slots of each record.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -254,6 +273,7 @@ class RetrieveRequest(BaseModel):
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
     include_status: bool = False
+    include_channel_slots: bool = False
 
 
 class Payload(BaseModel):
@@ -279,6 +299,12 @@ class Payload(BaseModel):
         internal: Is true if this is an internal system task.
         status: Is the current execution status of the task.
         project: Is the project that holds the task. Absent when the task is global.
+        channel_group: Is the group that takes the channels a deploy creates for the
+            task. Without one, they go to the top of the channel tree. An exported task
+            file does not carry it, and a task that creates no channels, such as an Arc
+            or a scan task, does not read it.
+        channel_slots: Are the places in the config that hold a channel, in deploy
+            order. Only a retrieve that asks for them fills them.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -291,6 +317,8 @@ class Payload(BaseModel):
     internal: bool = False
     status: Status | None = None
     project: project_.Key | None = None
+    channel_group: group.Key | None = None
+    channel_slots: list[ChannelSlot] | None = None
 
     @_override
     def __hash__(self) -> int:

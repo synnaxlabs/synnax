@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -143,7 +144,10 @@ func Run(ctx context.Context, cfg Config) error {
 		reporter.GoBack(back)
 	}
 	if err = configErr; err == nil {
-		err = run(ctx, cfg, ins, reporter, reportGoBack)
+		err = checkData(ins, cfg.StateDir, data)
+	}
+	if err == nil {
+		err = xfs.ExplainDenied(run(ctx, cfg, ins, reporter, reportGoBack))
 	}
 	err = errors.Skip(err, context.Canceled)
 	restart := errors.Is(err, start.ErrRestart)
@@ -195,6 +199,20 @@ func readConfig(path string, copies io.Writer) (
 		return ins, closeLog, data, err
 	}
 	return configured, closeFile, data, nil
+}
+
+// checkData returns an error when the start would make an empty data folder in place of
+// one on a disk that is not connected. The service manager starts the Core again, so
+// it runs once the disk is there.
+func checkData(ins alamos.Instrumentation, stateDir, data string) error {
+	if data == "" {
+		return nil
+	}
+	last, err := installation.ReadMove(stateDir)
+	if err != nil {
+		ins.L.Warn("failed to read the last move of the data", zap.Error(err))
+	}
+	return installation.CheckData(data, last)
 }
 
 // crashLogPath returns the path of the crash log, which stands beside the log. It is

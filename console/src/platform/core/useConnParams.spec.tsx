@@ -341,9 +341,9 @@ describe("Core.useConnParams", () => {
       const { user: u } = await createTestUser(admin, {
         role,
         username,
-        password: "old",
+        password: "the-old-password",
       });
-      const core = createCore("Local", { username, password: "old" });
+      const core = createCore("Local", { username, password: "the-old-password" });
       const { wrapper, store } = await createConsoleWrapper({
         client: null,
         preloadedState: createCoreState([core], core.key),
@@ -368,9 +368,12 @@ describe("Core.useConnParams", () => {
     it("should keep the client when the user sets their own password", async () => {
       const { client, core, seen, store } = await renderSession();
       const { epoch } = client.connection.status.details;
-      await client.auth.passwords.set({ password: "new", currentPassword: "old" });
-      store.dispatch(Session.Core.set({ ...core, password: "new" }));
-      await waitFor(() => expect(seen.core?.password).toBe("new"));
+      await client.auth.passwords.set({
+        password: "the-new-password",
+        currentPassword: "the-old-password",
+      });
+      store.dispatch(Session.Core.set({ ...core, password: "the-new-password" }));
+      await waitFor(() => expect(seen.core?.password).toBe("the-new-password"));
       await expectAlways(() => {
         expect([...seen.clients]).toEqual([client]);
         expect(seen.status?.details.epoch).toBe(epoch);

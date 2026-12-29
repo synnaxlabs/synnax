@@ -442,7 +442,7 @@ section.portal-auth-page {
         padding: 2rem 2.5rem;
     }
 
-    & > * + * {
+    & > :where(:not(:first-child)) {
         border-top: var(--pluto-border-width) solid var(--pluto-gray-l4);
     }
 

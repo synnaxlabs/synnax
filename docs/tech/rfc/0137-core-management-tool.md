@@ -75,7 +75,9 @@ depends on the tool; and no internet need except for the license key.
    its settings, does.
 4. **The Core never waits for the tool**: The tool can crash, hang, or be missing.
 5. **One writer for each file**: The Core, the updater, and the service commands each
-   write their own.
+   write their own. One exception: while the Core does not run, `synnax service set`
+   writes the setting "Updates from the Console" to `core.json`, because the tool cannot
+   read the config file and no start of the Core follows.
 6. **Say what is true**: When the tool cannot tell the state, it says so, and never
    shows "Stopped" for "no answer".
 
@@ -101,7 +103,7 @@ something directly in it, or can change `config.yaml`.
 | `core.json`   | The Core         | Version, data folder, phase, process, addresses, CA certificate, cause, activity, disk, first password, go back, settings |
 | `hold.json`   | `synnax service` | Who stopped the Core, when, and the old start type                                                                        |
 | `update.json` | `synnax update`  | Versions, step, and result of the last update                                                                             |
-| `move.json`   | `synnax service` | The new folder, the process, and the progress of a move of the data (§5.7)                                                |
+| `move.json`   | `synnax service` | Both folders, the process, the progress, and the result of the last move of the data (§5.7)                               |
 | `synnax.log`  | The Core         | The last 10 to 20 MB of the log, with each secret of the config file removed                                              |
 | `crash.log`   | The Core         | The text of the last Go panic, with the same secrets removed                                                              |
 | `config.yaml` | The Core         | The config file that the Core started with, with each secret removed                                                      |
@@ -205,7 +207,7 @@ new.
 | Start a Core on hold                         | No               | Yes           |
 | Stop, update, go back                        | No               | Yes           |
 | Change the settings, move the data           | No               | Yes           |
-| Cancel an update that waits                  | No               | Yes           |
+| Cancel an update that waits, or a move       | No               | Yes           |
 | Allow a version again that failed            | No               | Yes           |
 | Finish the first setup, uninstall            | No               | Yes           |
 
@@ -500,49 +502,78 @@ the text editor that the person has.
 
 ### 5.7 Move the data
 
-**Move** asks for a folder, and `synnax service set data <folder>` moves the data there.
-A move by hand needs a terminal, because the folder is closed. The copy is a function of
-`core/pkg/storage`, which knows the files and their lock.
+**Move…** in the settings asks for a folder, and `synnax service move <folder>` moves
+the data there. A move by hand needs a terminal, because the folder is closed. It is a
+command of its own, not a setting of `synnax service set`, because it takes hours, not
+one restart. The copy is a function of `core/pkg/storage`, which knows the files and
+their lock.
 
-- **Copy, then stop**: The command copies the data while the Core still records, and
-  again until little is left to copy. It then stops the Core, copies the files that
-  changed, writes the config file, and starts the Core. PostgreSQL documents the same
+- **Copy, then stop**: The Core still records while its data is copied, and again until
+  little is left to copy. The Core then stops, the files that changed are copied, the
+  config file gets the new folder, and the Core starts. PostgreSQL documents the same
   method for a
   [backup with little downtime](https://www.postgresql.org/docs/current/backup-file.html).
   The Core stops for the time of the last copy, not for the hours that the first one can
-  take. That copy holds the open file of each channel that records, up to 1 GB each, so
-  it takes seconds for most Cores, and minutes for one with many fast channels.
-- **What a copy does**: It copies a file again when its size or time changed, or when
-  that time was less than 2 s before the last copy. It removes what the Core removed,
-  and syncs each file before the config file changes. It leaves out the `LOCK` files: on
+  take. That copy reads the open file of each channel that records, up to 1 GB each, and
+  writes little of it. So it takes seconds for most Cores, and longer for one that
+  records many fast channels.
+- **What a copy does**: It reads a file again when its size or time changed, or when
+  that time was less than 2 s before the last copy. It writes only the parts of 1 MiB
+  whose hash changed. To copy only what is new at the end of a file was rejected,
+  because the Core can write over an earlier part. It removes what the Core removed, and
+  syncs each file before the config file changes. It leaves out the `LOCK` files: on
   Windows no other program can open them, and on macOS a program that closes one also
   gives up its own lock on it. On Windows, it opens each file so that the Core can still
-  rename and remove it.
-- **The lock**: From the stop until the Core serves again, the command holds the lock of
+  rename and remove it. It refuses data that holds a link, because the target can be on
+  another disk.
+- **The lock**: From the stop until the Core serves again, the move holds the lock of
   the old data. A Core that a user starts in between, and that read the old config file,
   then fails with "the data is locked", and records nothing that the copy would miss.
+  The move also holds the lock of the updater the whole time, so no update and no change
+  of the settings starts during it. An update that waits goes on waiting.
 - **Its own process**: A log out ends the programs that a person started, and a first
   copy can take the night. So the command only checks the folder and writes `move.json`.
-  On Windows it then sends the service a second control code (§4.2), and the Core starts
-  the move that `move.json` names. On macOS the control job starts it. When the Core
-  does not run, the command moves the data itself.
+  It then starts a process that does the move. On macOS this is a process in a session
+  of its own, and the control job hands the request of the tool to such a command. On
+  Windows a log out ends each process of the person, so it is a service of its own,
+  `SynnaxCoreMove`, which removes itself at the end. To let the service of the Core
+  start the process was rejected, because that service cannot when it is stopped or off.
 - **The new folder**: The command makes it, or takes an empty one, and closes it as the
-  Core closes its data folder. It refuses a relative path, a link, a folder in the old
-  one or around it, the root of a disk, a network drive, a disk that keeps no access
-  rights, a disk without room for the data and the free space to keep, and a parent
-  folder where another user can replace it. It measures the data itself, because the
-  size in `core.json` leaves out the key-value store and the backups.
-- **A disk that is not there**: The Core of a service makes its data folder, but no
-  longer the folders above it. So it does not start while the disk of the data is not
-  mounted, and says why. Today it would make an empty store on the disk of the system,
-  and the data would seem to be gone.
-- **A failure**: The command stops the Core, puts the config file back, starts the Core
-  with the old data, and removes the new copy. When a power cut ends the command, the
-  Core starts with the old data, and the next move removes what is left of the copy.
-  After a success, the old folder stays until the person deletes it, and the window says
-  where it is.
+  Core closes its data folder. The tool makes `Synnax Core` in the folder that the
+  person picks, unless that folder is empty. The command refuses a relative path, a
+  folder in the old one, the root of a disk, a network drive, a disk that keeps no
+  access rights, a disk without room for the data and the free space to keep, and a
+  folder above it that a user who is not an administrator can move. macOS sets a new
+  external disk to ignore the owner of a file, so the error says how to turn that off.
+  The command measures the data itself, because the size in `core.json` leaves out the
+  key-value store and the backups. The Core and other programs fill the disk during a
+  long copy, so the copy also ends before it takes the free space to keep.
+- **The privacy settings of macOS**: They can keep a background program from an external
+  disk, whatever rights it has. The error then names the program and **Full Disk
+  Access**.
+- **A disk that is not there**: The Core of a service starts only when the folder above
+  its data exists, and after a move, only when the data folder itself does. It says that
+  the folder is not there, and the system tries again until the disk is mounted. Before,
+  it made an empty store on the disk of the system, and the data seemed to be gone.
+- **The end**: The Core starts with the new folder, also when it did not run before,
+  unless an administrator stopped it. The old folder stays until the person deletes it,
+  and the window shows where it is.
+- **A failure**: The move stops the Core, puts the config file back, starts the Core
+  with the old data, and removes the new copy. When a power cut ends the move, the Core
+  starts with the old data. A file `MOVING` marks a copy that the Core does not use, so
+  the next move removes such a copy, and no folder of a person. The mark goes before the
+  config file names the folder, so no move removes a folder that the Core used.
+- **A cancel**: An administrator can cancel a move that copies, with **Cancel** in the
+  window or `synnax service move --cancel`. The command writes the file `move-cancel` in
+  the state folder, which the process of the move looks for each second, and waits until
+  that process has removed the copy and the record. The process looks one last time
+  after it recorded that it needs the Core stopped, and the command refuses from then
+  on. To end the process with a signal was rejected: it could leave the Core stopped. An
+  uninstall cancels a move first.
 - **Progress**: `move.json` holds the bytes copied and the whole size, so each user of
-  the computer sees the move and none can restart the Core in the middle.
+  the computer sees the move and none can restart the Core in the middle. An
+  administrator can still stop it. A stopped Core can start (§4.2) until the last part
+  of the copy, which needs it stopped.
 
 ## 6 The Console
 
@@ -754,7 +785,7 @@ PR description names.
 | 7     | Update the Core from the Console                    | `client/ts`, `console`, `core/cmd/service`, `core/cmd/start`, `core/cmd/update`, `core/pkg/api`, `core/pkg/installation`, `core/pkg/transport`, `manager`, `schemas`, `site`                                             | 3, 5, 6    |
 | 8     | Let each user restart the Core and read its log     | `core/cmd/service`, `core/cmd/update`, `core/pkg/installation`, `core/pkg/manager`, `manager`, `console`, `.github`, `site`                                                                                              | 7          |
 | 9     | Change the settings of the Core in the tool         | `core/cmd/listener`, `core/cmd/service`, `core/cmd/start`, `core/cmd/update`, `core/pkg/installation`, `core/pkg/server`, `core/pkg/storage`, `client/ts`, `console`, `manager`, `schemas`, `docs/agents/ux`, `site`     | 8          |
-| 10    | Move the data of the Core from the tool             | `core/cmd/service`, `core/cmd/start`, `core/pkg/installation`, `core/pkg/storage`, `x/go/io/fs`, `client/ts`, `manager`, `schemas`, `site`                                                                               | 9          |
+| 10    | Move the data of the Core from the tool             | `.github`, `core/cmd/exit`, `core/cmd/service`, `core/pkg/installation`, `core/pkg/storage`, `x/go/io/fs`, `client/ts`, `manager`, `schemas`, `docs/agents/ux`, `site`                                                   | 9          |
 
 ### 8.0 Compatibility
 

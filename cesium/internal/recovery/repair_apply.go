@@ -202,8 +202,8 @@ func (p *plan) refuse(pieces []state.Unplaced) {
 	for _, g := range p.groups {
 		var reason error
 		for _, s := range g.spans() {
-			if err := refused[s.cfg.ID]; err != nil && reason == nil {
-				reason = err
+			if reason = refused[s.cfg.ID]; reason != nil {
+				break
 			}
 		}
 		if reason == nil {

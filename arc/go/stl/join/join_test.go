@@ -278,23 +278,18 @@ var _ = Describe("Join", func() {
 		})
 
 		DescribeTable("Should refuse inputs that the join refuses",
-			func(ctx SpecContext, live bool, arrival []bool, primary int, msg string) {
-				cfg := history()
-				if live {
-					cfg = join.Config{Live: true}
-				}
+			func(ctx SpecContext, arrival []bool, primary int, msg string) {
 				p := compile(ctx, join.Symbol(floats(2), arrival, primary), floats(2))
-				Expect(p.create(MustSucceed(join.NewHost(cfg)))).Error().To(SatisfyAll(
+				host := MustSucceed(join.NewHost(join.Config{Live: true}))
+				Expect(p.create(host)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(msg)),
 				))
 			},
-			Entry("a primary out of range", true, []bool{false, false}, 2,
+			Entry("a primary out of range", []bool{false, false}, 2,
 				"primary input 2 is not one of the 2 inputs"),
-			Entry("an arrival-timed primary", true, []bool{true, false}, 0,
+			Entry("an arrival-timed primary", []bool{true, false}, 0,
 				"primary input 0 cannot pair by arrival"),
-			Entry("an arrival-timed input in history", false, []bool{false, true}, 0,
-				"only a live join pairs by arrival"),
 		)
 	})
 
@@ -528,13 +523,20 @@ var _ = Describe("Join", func() {
 			Expect(p.data(1)).To(MatchSeriesDataV(4.0, 5, 6))
 		})
 
-		It("Should pair an arrival-timed input by arrival", func(ctx SpecContext) {
-			p, n := build(ctx, live(), []bool{false, true}, 0)
-			p.push(1, values(5), stamps(0, 100))
-			p.push(0, values(1, 2), stamps(0, 1, 2))
-			Expect(next(ctx, n).changed).To(Equal([]int{0, 1}))
-			Expect(p.data(1)).To(MatchSeriesDataV(5.0, 5))
-		})
+		DescribeTable("Should pair an arrival-timed input by arrival",
+			func(ctx SpecContext, cfg func() join.Config) {
+				p, n := build(ctx, cfg(), []bool{false, true}, 0)
+				p.push(1, values(5), stamps(0, 100))
+				p.push(0, values(1, 2), stamps(0, 1, 2))
+				Expect(next(ctx, n).changed).To(Equal([]int{0, 1}))
+				Expect(p.data(1)).To(MatchSeriesDataV(5.0, 5))
+				p.push(0, values(3), stamps(2, 3))
+				Expect(next(ctx, n).changed).To(Equal([]int{0, 1}))
+				Expect(p.data(1)).To(MatchSeriesDataV(5.0))
+			},
+			Entry("in a live join", live),
+			Entry("in a history join", history),
+		)
 
 		DescribeTable("Should pair a string input on another clock with the primary's "+
 			"stamps",

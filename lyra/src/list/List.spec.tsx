@@ -166,6 +166,24 @@ describe("List", () => {
           expect(result.getByText("three")).toBeTruthy();
         });
 
+        it("should leave no item on screen when two that repeat a key go", () => {
+          const list = (data: string[]): ReactElement => (
+            <List.Frame data={data} virtual={context.virtual}>
+              <List.Scroll>
+                <List.Items>{renderKeyItem}</List.Items>
+              </List.Scroll>
+            </List.Frame>
+          );
+          const error = vi.spyOn(console, "error").mockImplementation(() => {});
+          const result = render(list(["twin", "twin", "own"]));
+          expect(result.getAllByText("twin")).toHaveLength(2);
+          result.rerender(list(["own"]));
+          expect(result.queryAllByText("twin")).toHaveLength(0);
+          expect(result.getAllByText("own")).toHaveLength(1);
+          expect(error).not.toHaveBeenCalled();
+          error.mockRestore();
+        });
+
         it("should allow the caller to pass a subscription function for whenever the item content changes", () => {
           const data: record.KeyedNamed<string>[] = [
             { key: "1", name: "one" },

@@ -165,8 +165,9 @@ public:
         filter(std::move(filter)),
         bus(std::move(bus)),
         origin(std::make_shared<const Origin>(id, this->cfg.time_groups)),
-        publish([bus = this->bus, origin = this->origin](const x::telem::Frame &f) {
-            bus->publish(f, *origin);
+        publish([bus = this->bus,
+                 origin = this->origin](const x::telem::Frame &f, const auto at) {
+            bus->publish(f, *origin, at);
         }) {
         this->bus->open_writer(this->id);
     }
@@ -203,13 +204,22 @@ public:
         Filter before;
         if (this->filter != nullptr) before = this->filter->pin(this->cfg.channels);
         auto err = this->forwarder->set_authority(authorities, std::move(before));
-        this->states->set_authority(
+        const auto tied = this->states->set_authority(
             this->subject,
             this->id,
             authorities.keys.empty() ? this->cfg.channels : authorities.keys,
             authorities.authorities
         );
-        return err;
+        if (err || tied.channels.empty()) return err;
+        // The forwarder can send the first change before the tie waits, so a second
+        // one, which changes nothing in the Core, asks who holds the channels.
+        return this->forwarder->set_authority(
+            {.keys = tied.channels, .authorities = tied.authorities},
+            nullptr,
+            [states = this->states, subject = this->subject, id = tied.id](
+                const auto &holders
+            ) { states->settle(subject, id, holders); }
+        );
     }
 
     ~Writer() override { this->close_gate(); }
@@ -274,6 +284,14 @@ public:
     [[nodiscard]] std::vector<synnax::channel::Channel> channels() const {
         std::lock_guard lock(this->mu);
         return this->retrieved;
+    }
+
+    /// @returns the channels of the writer that share control.
+    [[nodiscard]] std::unordered_set<synnax::channel::Key> shared() const {
+        std::unordered_set<synnax::channel::Key> out;
+        for (const auto &ch: this->channels())
+            if (control::shares_control(ch)) out.insert(ch.key);
+        return out;
     }
 };
 
@@ -358,16 +376,16 @@ public:
         auto forwarder_cfg = this->forwarder;
         const auto id = this->states->writer_id();
         const auto local = control::local_subject(cfg.subject);
-        forwarder_cfg.on_open = [states = this->states, subject = local, id] {
-            states->opened_on_core(subject, id);
-        };
-        forwarder_cfg.on_close = [states = this->states, subject = local, id] {
-            states->closed_on_core(subject, id);
-        };
         auto opener = std::make_shared<ChannelFactory>(
             this->server,
             this->retrieve_channels
         );
+        forwarder_cfg.on_open = [states = this->states, subject = local, id, opener] {
+            states->opened_on_core(subject, id, opener->shared());
+        };
+        forwarder_cfg.on_close = [states = this->states, subject = local, id] {
+            states->closed_on_core(subject, id);
+        };
         std::shared_ptr<SubjectFilter> filter;
         if (this->spool.spool != nullptr) {
             filter = std::make_shared<SubjectFilter>(
