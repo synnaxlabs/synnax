@@ -16,7 +16,7 @@ set -euxo pipefail
 
 # A SHA-256 comes from the vendor's release page or checksum file. Change it with its
 # version. The two keys sign the APT repositories of GitHub CLI and NodeSource: when a
-# vendor replaces its key, compare the fingerprint in its docs, then change the hash.
+# vendor replaces its key, confirm the new fingerprint, then change the hash.
 GO_VERSION=1.27.5
 GO_SHA256=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
 NODE_MAJOR=26
