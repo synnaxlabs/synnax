@@ -13,7 +13,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { http } from "@/http";
 import type { query } from "@/query";
 import { serial } from "@/serial";
-import { createTestClient, waitForStreamLive } from "@/testutil";
+import { createTestClient } from "@/testutil";
 
 const client = createTestClient();
 
