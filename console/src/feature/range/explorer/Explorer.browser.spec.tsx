@@ -20,7 +20,7 @@ import { createTestClient, rejectRequests } from "@synnaxlabs/client/testutil";
 import { CSS } from "@synnaxlabs/lyra/css";
 import { ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { List } from "@synnaxlabs/lyra/list";
-import { computed, treatment } from "@synnaxlabs/lyra/styletest";
+import { computed, resolve, treatment } from "@synnaxlabs/lyra/styletest";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { theme } from "@synnaxlabs/lyra/theme";
@@ -1061,14 +1061,16 @@ describe("range/explorer/Explorer", () => {
         const parsed = theme.themeZ.parse(spec);
         CSS.applyVars(bar, Theming.toCSSVars(parsed));
         const { gray } = parsed.colors;
-        const fill = () => color.hex(computed(bar, "background-color"));
+        const fill = () => computed(bar, "background-color");
+        const tint = (percent: number) =>
+          resolve(`color-mix(in srgb, ${color.hex(gray.l9)} ${percent}%, transparent)`);
         expect(
           color.contrast(computed(bar, "border-top-color"), gray.l0),
         ).toBeGreaterThanOrEqual(4.5);
-        expect(fill()).toBe(color.hex(color.setOpacity(gray.l9, 0.22)));
+        expect(fill()).toBe(tint(22));
         // The tooltip opens on a timer, which can fire before a slow hover returns.
         await act(async () => await userEvent.hover(bar));
-        expect(fill()).toBe(color.hex(color.setOpacity(gray.l9, 0.38)));
+        expect(fill()).toBe(tint(38));
       },
     );
 
