@@ -21,8 +21,7 @@ import (
 
 // NewNameMigration returns a migration that corrects each stored name that breaks the
 // rule of Name. It removes the whitespace at the ends of the name. When nothing is
-// left,
-// the name becomes kind and the first eight characters of the key, such as "Range
+// left, the name becomes kind and the first eight characters of the key, such as "Range
 // 1a2b3c4d". name returns the name of a record, and setName sets it. Two records can
 // then share a name, so the migration that numbers duplicate names must run after it.
 func NewNameMigration[K gorp.Key, E gorp.Entry[K]](
