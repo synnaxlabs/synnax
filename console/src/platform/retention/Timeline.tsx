@@ -93,7 +93,7 @@ export const Timeline = ({
   const fates = new Map(ranges.map((r) => [r.key, fateOf(draft, r, pieces)]));
   const timeline = SavedData.useTimeline({
     channels,
-    all: SavedData.viewFor(all),
+    stored: all,
     ranges: ranges.map((r) => ({ ...r, color: colors.get(fates.get(r.key)!) })),
     pieces,
   });

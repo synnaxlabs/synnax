@@ -7,20 +7,40 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { act, renderHook } from "@testing-library/react";
+import { TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { act, renderHook, type RenderHookResult } from "@testing-library/react";
 import { useLayoutEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SavedData } from "@/platform/saved-data";
 
-const ALL: SavedData.View = { start: 0, end: 1000 };
-const RANGE: SavedData.View = { start: 100, end: 200 };
+const between = (start: number, end: number): TimeRange =>
+  new TimeRange(TimeStamp.seconds(start), TimeStamp.seconds(end));
 
-const useTimeline = (home?: SavedData.View): SavedData.TimelineState =>
-  SavedData.useTimeline({ channels: [], all: ALL, home, ranges: [], pieces: [] });
+const STORED = between(1000, 2000);
+// The channel is live, so there is more data at each read.
+const MORE = between(1000, 2100);
+// The range is in progress, so it ends after the last sample.
+const RANGE = between(1900, 2050);
+
+interface Props {
+  stored?: TimeRange;
+  focus?: TimeRange;
+}
+
+const useTimeline = ({ stored = STORED, focus }: Props): SavedData.TimelineState =>
+  SavedData.useTimeline({ channels: [], stored, focus, ranges: [], pieces: [] });
+
+const renderTimeline = (
+  initialProps: Props,
+): RenderHookResult<SavedData.TimelineState, Props> =>
+  renderHook(useTimeline, { initialProps });
 
 const finishZoom = async (): Promise<void> =>
   await act(async () => await vi.advanceTimersByTimeAsync(1000));
+
+const ALL_VIEW = SavedData.viewFor(STORED);
+const RANGE_VIEW = SavedData.viewFor(STORED, RANGE);
 
 describe("useTimeline", () => {
   beforeEach(() => {
@@ -30,29 +50,28 @@ describe("useTimeline", () => {
     vi.useRealTimers();
   });
 
-  it("should zoom to a new home", async () => {
-    const { result, rerender } = renderHook(({ home }) => useTimeline(home), {
-      initialProps: { home: ALL },
-    });
-    rerender({ home: RANGE });
+  it("should zoom to a new focus, and back when it goes away", async () => {
+    const { result, rerender } = renderTimeline({});
+    expect(result.current.layout.view).toEqual(ALL_VIEW);
+    rerender({ focus: RANGE });
     await finishZoom();
-    expect(result.current.layout.view).toEqual(RANGE);
-    rerender({ home: ALL });
+    expect(result.current.layout.view).toEqual(RANGE_VIEW);
+    rerender({});
     await finishZoom();
-    expect(result.current.layout.view).toEqual(ALL);
+    expect(result.current.layout.view).toEqual(ALL_VIEW);
   });
 
   it("should hold the view when a drag starts before the effects of a render", async () => {
     const { result, rerender } = renderHook(
       ({ drags }) => {
-        const [home, setHome] = useState<SavedData.View | undefined>(RANGE);
-        const timeline = useTimeline(home);
+        const [focus, setFocus] = useState<TimeRange | undefined>(RANGE);
+        const timeline = useTimeline({ focus });
         // A layout effect comes after the render and before its other effects, as an
         // event of the pointer can.
         useLayoutEffect(() => {
           if (!drags) return;
           timeline.hold();
-          setHome(undefined);
+          setFocus(undefined);
         }, [drags]);
         return timeline;
       },
@@ -60,6 +79,51 @@ describe("useTimeline", () => {
     );
     rerender({ drags: true });
     await finishZoom();
-    expect(result.current.layout.view).toEqual(RANGE);
+    expect(result.current.layout.view).toEqual(RANGE_VIEW);
+  });
+
+  describe("when there is more data", () => {
+    it("should show it when the view shows all the data", async () => {
+      const { result, rerender } = renderTimeline({});
+      rerender({ stored: MORE });
+      await finishZoom();
+      expect(result.current.layout.view).toEqual(SavedData.viewFor(MORE));
+    });
+
+    it("should stay at the focus", async () => {
+      const { result, rerender } = renderTimeline({ focus: RANGE });
+      rerender({ focus: RANGE, stored: MORE });
+      await finishZoom();
+      expect(result.current.layout.view).toEqual(RANGE_VIEW);
+    });
+
+    it("should stay at the view that a drag holds", async () => {
+      const { result, rerender } = renderTimeline({ focus: RANGE });
+      act(() => {
+        result.current.hold();
+        rerender({});
+      });
+      rerender({ stored: MORE });
+      await finishZoom();
+      expect(result.current.layout.view).toEqual(RANGE_VIEW);
+    });
+
+    it("should stay at the view that the user zoomed to", async () => {
+      const { result, rerender } = renderTimeline({});
+      const view = SavedData.viewOf(between(1200, 1300));
+      act(() => result.current.zoomTo(view));
+      await finishZoom();
+      rerender({ stored: MORE });
+      await finishZoom();
+      expect(result.current.layout.view).toEqual(view);
+    });
+  });
+
+  it("should show all the data when none is left in the view", async () => {
+    const { result, rerender } = renderTimeline({ focus: RANGE });
+    const other = between(0, 500);
+    rerender({ focus: RANGE, stored: other });
+    await finishZoom();
+    expect(result.current.layout.view).toEqual(SavedData.viewFor(other));
   });
 });
