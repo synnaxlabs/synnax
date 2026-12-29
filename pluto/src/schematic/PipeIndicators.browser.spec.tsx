@@ -15,7 +15,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { box, id, TimeSpan, uuid, type xy } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { type ReactElement, useEffect } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -127,6 +127,16 @@ const Focus = ({ parts }: FocusProps): null => {
   return null;
 };
 
+interface CausesProps {
+  onChange: (count: number) => void;
+}
+
+const Causes = ({ onChange }: CausesProps): null => {
+  const { length } = Problem.useCauses();
+  useEffect(() => onChange(length), [length]);
+  return null;
+};
+
 interface ViewOptions {
   editable?: boolean;
   focus?: ReadonlySet<string> | null;
@@ -143,6 +153,7 @@ const draw = async (
     name: "schematic",
   });
   const { sources, factory } = TelemTest.createChannels();
+  const onCauses = vi.fn<CausesProps["onChange"]>();
   const Wrapper = await createAsyncSynnaxWrapper({
     client,
     connectionStatus: CONNECTED,
@@ -169,6 +180,7 @@ const draw = async (
                 onSnapChange={() => {}}
               >
                 <Focus parts={focus} />
+                <Causes onChange={onCauses} />
               </Schematic.Schematic>
             </Schematic.Suspended>
           </Errors.SuspenseBoundary>
@@ -182,6 +194,10 @@ const draw = async (
     setFocus: async (next: ReadonlySet<string> | null) => await rerender(view(next)),
     send: (channel: channel.Key, value: number) =>
       sources.get(channel)?.setValue(value),
+    // Waits for the Core to say why the data is lost, which can be after the indicators
+    // show.
+    causes: async (): Promise<void> =>
+      await expect.poll(() => onCauses.mock.lastCall?.[0]).toBeGreaterThan(0),
     // The indicators once there are so many of them.
     find: async (count: number): Promise<Element[]> =>
       await vi.waitFor(
@@ -349,12 +365,12 @@ describe("PipeIndicators", () => {
   });
 
   it("should say why the data is lost under the pointer", async () => {
-    const { find } = await draw(branched());
+    const { find, causes } = await draw(branched());
     const [indicator] = await find(1);
-    await vi.waitFor(async () => {
-      await userEvent.hover(indicator);
-      expect(page.getByText("No data yet").query()).not.toBeNull();
-    });
+    // A tooltip opens only as the pointer enters, so the causes must be there first.
+    await causes();
+    await userEvent.hover(indicator);
+    await expect.element(page.getByText("No data yet")).toBeVisible();
   });
 
   it("should let a press through to the pipe while editing", async () => {

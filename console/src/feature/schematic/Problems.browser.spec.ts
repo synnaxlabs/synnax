@@ -12,7 +12,6 @@ import {
   connection,
   DataType,
   panel,
-  rack,
   schematic,
   task,
 } from "@synnaxlabs/client";
@@ -30,6 +29,7 @@ import {
   renderSchematic,
   STUB_REGISTRY,
 } from "@/feature/schematic/testutil";
+import { createRunningRack } from "@/platform/device/testutil";
 import { Session } from "@/session";
 
 const { Content } = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
@@ -59,14 +59,7 @@ const createReadout = (key: string, ch: channel.Channel, y: number): schematic.N
 
 /** @returns a failed task that writes the channel, on a rack whose Driver runs. */
 const createFailedTask = async (ch: channel.Channel): Promise<task.Task> => {
-  const host = await client.racks.create({ name: uniqueName("rack") });
-  await client.statuses.set<typeof rack.statusDetailsZ>({
-    owner: rack.resourceID(host.key),
-    name: host.name,
-    variant: "success",
-    message: "Driver running",
-    details: { running: true },
-  });
+  const host = await createRunningRack(client);
   const created = await host.createTask({
     name: uniqueName("sensors"),
     type: "labjack_read",

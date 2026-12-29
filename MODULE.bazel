@@ -169,6 +169,9 @@ single_version_override(
     patches = [
         # When its registry key is missing, OpenSSL closes a handle that it never set.
         "//patches:openssl-windows-registry-handle.patch",
+        # The Driver holds the openssl command that sets up the FIPS module, and the
+        # module has the command only as a program.
+        "//patches:openssl-fipsinstall-library.patch",
     ],
     version = "3.5.10.bcr.1",
 )
