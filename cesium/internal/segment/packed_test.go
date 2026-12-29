@@ -455,6 +455,18 @@ var _ = Describe("Packed", func() {
 				Expect(rd.Unpack(f, s, got, 0)).To(MatchError(place.ErrCorrupt))
 			})
 
+			It("Should check a block that it read without checks after a checked read "+
+				"of another block", func() {
+				h, s := mustPack(makeFS(), telem.Int64T, mixed(8, 9))
+				f := &flipReader{ReaderAt: h, at: s.FileOffset(3), left: -1}
+				got := make([]byte, 80)
+				Expect(rd.Unpack(f, s, got, 8*segment.BlockSize)).To(Succeed())
+				rd.UseChecks(false)
+				Expect(rd.Unpack(f, s, got, 0)).To(Succeed())
+				rd.UseChecks(true)
+				Expect(rd.Unpack(f, s, got, 0)).To(MatchError(place.ErrCorrupt))
+			})
+
 			DescribeTable("Should refuse a table that does not make sense",
 				func(edit func(b []byte), want string) {
 					stamps := irregular(20_000, 6)

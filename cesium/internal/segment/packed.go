@@ -202,6 +202,8 @@ func (rd *Reader) loadPacked(r io.ReaderAt, s Committed) error {
 	}
 	t := rd.packed
 	if t.id == s.ID && t.db == s.DB && t.id != 0 && (t.checked || rd.checksOff) {
+		// The reads that follow without checks can put unchecked bytes in t.
+		t.checked = !rd.checksOff
 		return nil
 	}
 	t.id, t.held, t.from = 0, -1, -1
