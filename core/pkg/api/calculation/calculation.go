@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -275,10 +276,9 @@ func (s *Service) attachStatuses(
 	snap gorp.Snapshot,
 	calculations []calculation.Calculation,
 ) error {
-	ids := make([]resource.ID, len(calculations))
-	for i, c := range calculations {
-		ids[i] = calculation.ResourceID(c.Key)
-	}
+	ids := lo.Map(calculations, func(c calculation.Calculation, _ int) resource.ID {
+		return calculation.ResourceID(c.Key)
+	})
 	statuses, err := s.status.Join[struct{}](ctx, snap, ids)
 	if err != nil {
 		return err

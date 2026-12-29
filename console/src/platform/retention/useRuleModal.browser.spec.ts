@@ -509,7 +509,7 @@ describe("useRuleModal", () => {
       it("should not open that modal when a label is close to the text", async () => {
         const [first, close] = [uniqueName("hotfire"), uniqueName("static")];
         await createLabels(first, close);
-        const text = close.replace("static", "statik");
+        const text = close.replace("static", "statics");
         const held = await enterEarly(first, text);
         held.release();
         await findLabels(close);

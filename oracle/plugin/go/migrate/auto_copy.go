@@ -402,12 +402,16 @@ func (c *collector) collect(types []resolution.Type) fileData {
 	return fileData{Package: c.pkg, Imports: imps, Funcs: c.funcs}
 }
 
+// bodyNames are the names the template declares in a function body: the context
+// parameter, the error, and the variables of its loops and closures.
+var bodyNames = []string{"ctx", "err", "i", "k", "v", "nv"}
+
 // renameShadowingVars renames each preamble variable that takes the name of an
-// imported package, since the variable would shadow the package its own call reads.
-// The new name appends "Val" until it matches no import and no other variable of the
-// function.
+// imported package or a name the template declares, since the variable would shadow
+// the name or the name would shadow it. The new name appends "Val" until it matches no
+// such name and no other variable of the function.
 func (c *collector) renameShadowingVars() {
-	aliases := make(set.Set[string], len(c.imports))
+	aliases := set.New(bodyNames...)
 	for _, imp := range c.imports {
 		alias := imp.Alias
 		if alias == "" {

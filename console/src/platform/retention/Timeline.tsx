@@ -151,7 +151,7 @@ export const Timeline = ({
   return (
     <SavedData.Timeline
       timeline={timeline}
-      cursor={dragging || overLimit != null ? "resize" : undefined}
+      cursor={idle ? undefined : "resize"}
       over={idle ? overBar : undefined}
       hovered={hovered}
       isDimmed={({ key }) => isDimmed(fates.get(key) ?? "newer")}
