@@ -310,9 +310,12 @@ describe("arc/Toolbar search", () => {
     );
     await renderToolbar();
     searchTree(tok);
-    const row = await findTreeRow(itemName(name));
-    expect(row.querySelector("mark")?.textContent).toBe(tok);
-    expect(row.textContent).toContain(dir.name);
+    // The mark and the directory can come after the row.
+    await waitFor(async () => {
+      const row = await findTreeRow(itemName(name));
+      expect(row.querySelector("mark")?.textContent).toBe(tok);
+      expect(row.textContent).toContain(dir.name);
+    });
   });
 
   it("finds a directory by name", async () => {

@@ -105,7 +105,10 @@ var _ = Describe("NewService", func() {
 
 var _ = Describe("Disabled password method", func() {
 	It("Should refuse a password login and keep the password", func(ctx SpecContext) {
-		own := auth.Credentials{Username: uuid.New().String(), Password: "old"}
+		own := auth.Credentials{
+			Username: uuid.New().String(),
+			Password: "the-old-password",
+		}
 		createUser(ctx, own.Username, own.Password)
 		other := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(other.Run)
@@ -345,8 +348,8 @@ var _ = Describe("Sessions", func() {
 		))
 	}
 	BeforeEach(func(ctx SpecContext) {
-		bob = createUser(ctx, "bob-"+uuid.New().String(), "p")
-		bobToken = logIn(ctx, bob.Name, "p").Token
+		bob = createUser(ctx, "bob-"+uuid.New().String(), "synnax-password")
+		bobToken = logIn(ctx, bob.Name, "synnax-password").Token
 		rootToken = logIn(ctx, creds.Username, creds.Password).Token
 	})
 	Describe("Retrieve", func() {
@@ -374,7 +377,7 @@ var _ = Describe("Sessions", func() {
 		It(
 			"Should return an empty list for a subject with no sessions",
 			func(ctx SpecContext) {
-				idle := createUser(ctx, "idle-"+uuid.New().String(), "p")
+				idle := createUser(ctx, "idle-"+uuid.New().String(), "synnax-password")
 				res := MustSucceed(retrieveSessions(
 					authed(ctx, rootToken),
 					session.RetrieveRequest{
@@ -421,8 +424,8 @@ var _ = Describe("Sessions", func() {
 		It(
 			"Should let a caller that may delete on a subject end its session",
 			func(ctx SpecContext) {
-				eng := createUser(ctx, "eng-"+uuid.New().String(), "p")
-				engToken := logIn(ctx, eng.Name, "p").Token
+				eng := createUser(ctx, "eng-"+uuid.New().String(), "synnax-password")
+				engToken := logIn(ctx, eng.Name, "synnax-password").Token
 				key := MustSucceed(authSvc.Authenticate(ctx, engToken)).Key
 				grant(ctx, bob.Key, access.ActionDelete, eng.ResourceID())
 				Expect(deleteSessions(

@@ -7,11 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type color as clientColor,
-  type Synnax as Client,
-  table,
-} from "@synnaxlabs/client";
+import { type color as clientColor, type Synnax, table } from "@synnaxlabs/client";
 import {
   createTestClient,
   dispatchesTo,
@@ -44,7 +40,7 @@ import { dragHandle, getInputByItemLabel } from "@/testutil";
 interface RenderToolbarOptions {
   tableState?: Partial<Session.Table.State>;
   withCells?: boolean;
-  as?: Client;
+  as?: Synnax;
 }
 
 const roles = new RoleClients(client);

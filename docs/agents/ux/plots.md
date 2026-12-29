@@ -27,6 +27,14 @@
   the plot shows that zoom, the item reads "Zoom out". The tooltip hides while the menu
   is open.
 
+## Plot zoom on live data
+
+- A zoomed or panned plot follows the newest data if and only if the newest data is in
+  view. Otherwise it keeps its exact times while new data records, until the user resets
+  the zoom or moves back to the newest data. There is no pixel allowance near the edge,
+  only slack for float rounding. A view that follows keeps its span and the place of the
+  newest sample. A view of the future waits until the data fills it, then follows.
+
 ## Plot breaks
 
 - On an absolute time x1 axis, each gap between ranges, past a margin on each side,

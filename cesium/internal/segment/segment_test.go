@@ -447,6 +447,17 @@ var _ = Describe("Segment", func() {
 		Expect(h.Close()).To(Succeed())
 	})
 
+	DescribeTable("Should be encoded only when a read of its samples needs a Reader",
+		func(version uint16, want bool) {
+			Expect(segment.Config{Version: version}.Encoded()).To(Equal(want))
+		},
+		Entry("of an old file", uint16(0), false),
+		Entry("raw", segment.RawVersion, false),
+		Entry("of progressions", segment.ProgressionVersion, true),
+		Entry("of key frames", segment.KeyframeVersion, false),
+		Entry("packed", segment.PackedVersion, true),
+	)
+
 	// The files keep nothing, so the count leaves out OS file writes, which allocate in
 	// the Go runtime on Windows.
 	DescribeTable(
