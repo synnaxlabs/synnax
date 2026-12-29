@@ -787,7 +787,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				expectRead(tripled.Key(), 15)
 
 				sensor := &channel.Channel{
-					Name:     "constant_neighbour_sensor",
+					Name:     "constant_neighbor_sensor",
 					DataType: telem.Float32T,
 				}
 				channeltestutil.Create(ctx, node.DB, channelSvc, sensor)
@@ -798,13 +798,13 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					telem.NewSeriesSecondsTSV(2, 4, 5, 12, 13),
 					telem.NewSeriesV[float32](1, 2, 3, 4, 5),
 				)
-				neighbour := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "constant_neighbour",
+				neighbor := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "constant_neighbor",
 					DataType:   telem.Float32T,
-					Expression: "return constant_neighbour_sensor * 2",
+					Expression: "return constant_neighbor_sensor * 2",
 				}))
 				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
-					Keys:      []channel.Key{neighbour.Key(), tripled.Key()},
+					Keys:      []channel.Key{neighbor.Key(), tripled.Key()},
 					Bounds:    telem.TimeRangeMax,
 					ChunkSize: 1,
 				}))
@@ -813,7 +813,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				for range 7 {
 					// A span with no sample returns false, and the next one goes on.
 					iter.Next(2 * telem.Second)
-					for _, s := range iter.Value().Get(neighbour.Key()).Series {
+					for _, s := range iter.Value().Get(neighbor.Key()).Series {
 						values = append(values, s.Unmarshal[float32]()...)
 					}
 				}
