@@ -65,6 +65,16 @@ var _ = Describe("Unit literals in arithmetic", func() {
 		Entry("a value in range", "a i8 min := 2\ns i8 s := a\nreturn i64(s)", 120),
 		Entry("a wider type", "a i8 min := 3\ns := i64 s(a)\nreturn i64(s)", 180),
 		Entry(
+			"not for a factor above the i32 range",
+			"a i8 min := 3\ns i8 ns := a\nreturn i64(s)",
+			127,
+		),
+		Entry(
+			"not for an operand of a quotient",
+			"a i8 min := 3\ns i8 s := 2\nreturn i64(a / s)",
+			90,
+		),
+		Entry(
 			"not in a comparison",
 			"a i8 min := 3\ns i8 s := 100\nif a > s {\nreturn 1\n}\nreturn 0",
 			1,
