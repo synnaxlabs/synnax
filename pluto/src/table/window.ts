@@ -63,8 +63,8 @@ export interface UseLanesProps {
   /** How far a move in progress slides each row and column. */
   rowShifts?: number[];
   columnShifts?: number[];
-  /** Cells whose row and column show wherever they are. */
-  pinned: xy.XY[];
+  /** Rows (y) and columns (x) that show wherever they are. */
+  pinned: Partial<xy.XY>[];
   /** Cells that stay on the page wherever they are. */
   kept: xy.XY[];
 }
@@ -98,13 +98,13 @@ const useAxis = (
   shifts: number[] | undefined,
   from: number,
   to: number,
-  pinned: xy.XY[],
+  pinned: Partial<xy.XY>[],
   kept: xy.XY[],
 ): Lane[] =>
   lanesAlong(
     sizes,
     shifts,
     [from, to],
-    pinned.map((p) => p[dir]),
+    pinned.flatMap((p) => p[dir] ?? []),
     kept.map((k) => k[dir]),
   );

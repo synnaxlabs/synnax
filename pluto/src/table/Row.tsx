@@ -99,31 +99,36 @@ export const Row = memo(
     isKept = false,
     kept = NONE,
   }: RowProps): ReactElement => {
-    const { topLeft, topRight, bottomLeft, bottomRight } = corners;
     const top = index === 0;
     // Only the row reads the table. If each cell looked for itself, every change would
     // scan the whole row once for each of its cells.
     const cells = useRowCells({ row: itemKey }) ?? [];
-    // The radii read only the length, so a changed cell does not render the corners.
     const { length } = cells;
     const parts =
       lanes == null
         ? allOf(length)
         : partsOf(lanes, kept, isKept, isKept && showIndicator ? 1 : 0);
-    const radiusOf = (i: number): border.CrudeRadius | undefined => {
-      const left = i === 0;
-      const right = i === length - 1;
-      if ((!top && !last) || (!left && !right)) return undefined;
-      return {
-        topLeft: top && left ? topLeft : 0,
-        topRight: top && right ? topRight : 0,
-        bottomRight: last && right ? bottomRight : 0,
-        bottomLeft: last && left ? bottomLeft : 0,
-      };
-    };
-    const radii = new Map(
-      parts.flatMap((p) => ("index" in p ? [[p.index, radiusOf(p.index)]] : [])),
-    );
+    // The radii read only numbers, so a change with the same look renders no corner again.
+    const { topLeft, topRight, bottomLeft, bottomRight } = corners;
+    const isLone = length === 1;
+    const startRadius =
+      top || last
+        ? {
+            topLeft: top ? topLeft : 0,
+            topRight: top && isLone ? topRight : 0,
+            bottomRight: last && isLone ? bottomRight : 0,
+            bottomLeft: last ? bottomLeft : 0,
+          }
+        : undefined;
+    const endRadius =
+      top || last
+        ? {
+            topLeft: top && isLone ? topLeft : 0,
+            topRight: top ? topRight : 0,
+            bottomRight: last ? bottomRight : 0,
+            bottomLeft: last && isLone ? bottomLeft : 0,
+          }
+        : undefined;
     const style = lanes == null ? undefined : { height: size };
     return (
       <tr
@@ -161,7 +166,9 @@ export const Row = memo(
               fillColor={fillColor}
               width={columns[i].size}
               height={size}
-              borderRadius={radii.get(i)}
+              borderRadius={
+                i === 0 ? startRadius : i === length - 1 ? endRadius : undefined
+              }
               bottomInset={bottomInsets[i]}
               shiftX={colShifts?.[i] ?? 0}
               shiftY={shift}

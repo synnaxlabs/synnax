@@ -118,6 +118,10 @@ export interface Resize {
   cancel: () => void;
 }
 
+/** @returns the DOM id of the letter of a column or the number of a row. */
+export const idOf = (dir: direction.Direction, key: string): string =>
+  `resizer-${dir}-${key}`;
+
 export interface ItemProps {
   direction: direction.Direction;
   index: number;
@@ -167,7 +171,7 @@ export const Item = ({
   const label = dir === "x" ? getCellColumn(index) : index + 1;
   return (
     <td
-      id={`resizer-${dir}-${itemKey}`}
+      id={idOf(dir, itemKey)}
       className={CSS.cls(
         CSS.BE("table", "resizer"),
         CSS.dir(dir),

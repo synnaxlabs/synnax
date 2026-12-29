@@ -13,7 +13,7 @@ import { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { unique, xy } from "@synnaxlabs/x";
+import { xy } from "@synnaxlabs/x";
 import { type ComponentPropsWithRef, type ReactElement, useRef, useState } from "react";
 
 import { Aether } from "@/aether";
@@ -68,9 +68,21 @@ const shownLane = ({ size }: Sized, index: number): Lane => ({
   size,
 });
 
-// The places of the cells that must be on the page wherever they are.
-const usePlaces = (rows: RowLayout[], keys: string[]): xy.XY[] =>
-  keys.map((key) => findCellPosition(rows, key)).filter((at) => at != null);
+// Finds the rows and columns of elements of the table by their DOM ids.
+const usePinned = (
+  rows: RowLayout[],
+  columns: Sized[],
+  ...ids: (string | null)[]
+): Partial<xy.XY>[] =>
+  ids.flatMap((id): Partial<xy.XY>[] => {
+    if (id == null) return [];
+    const x = columns.findIndex(({ key }) => Indicator.idOf("x", key) === id);
+    if (x !== -1) return [{ x }];
+    const y = rows.findIndex(({ key }) => Indicator.idOf("y", key) === id);
+    if (y !== -1) return [{ y }];
+    const cell = findCellPosition(rows, id);
+    return cell == null ? [] : [cell];
+  });
 
 const useKeptByRow = (kept: xy.XY[]): Map<number, number[]> => {
   const byRow = new Map<number, number[]>();
@@ -266,10 +278,11 @@ export const Table = ({
   const handleFocus = ({ target }: React.FocusEvent) =>
     setFocused(cellAt(rows, target));
   const lone = selected.length === 1 ? selected[0] : null;
-  const pinned = usePlaces(
-    rows,
-    unique.unique([focused, lone].filter((k) => k != null)),
-  );
+  // The element that the pointer pressed last stays, as a drag ends when it goes.
+  const [held, setHeld] = useState<string | null>(null);
+  const handleHold = ({ target }: React.PointerEvent) =>
+    setHeld(target instanceof Element ? (target.closest("td")?.id ?? null) : null);
+  const pinned = usePinned(rows, columns, focused, lone, held);
   const kept = useKept();
   const keptByRow = useKeptByRow(kept);
   const lanes = useLanes({
@@ -408,6 +421,7 @@ export const Table = ({
               onPaste={editable ? onPaste : undefined}
               onClick={selection.onClick}
               onContextMenu={selection.onClick}
+              onPointerDownCapture={handleHold}
               onPointerDown={selection.onPointerDown}
               onKeyDownCapture={selection.onKeyDownCapture}
               onFocus={handleFocus}
