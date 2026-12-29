@@ -16,6 +16,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
 
+#include "core/pkg/transport/grpc/channel/channel.pb.h"
 #include "driver/common/claims.h"
 
 namespace driver::common {

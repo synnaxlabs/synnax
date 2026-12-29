@@ -159,6 +159,7 @@ cc_test(
         "//client/cpp/scale/testutil",
         "//client/cpp/task/testutil",
         "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:channel_grpc",
         "//driver/bypass",
         "//driver/bypass/pipeline",
         "//driver/common",
