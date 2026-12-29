@@ -1008,6 +1008,23 @@ var _ = Describe("Service", func() {
 				To(Equal(telem.Float64T))
 		})
 
+		DescribeTable("Should keep a raw channel of the type of its input", func(
+			ctx SpecContext,
+			virtual bool,
+		) {
+			integer := channel.Channel{DataType: telem.Int16T, Virtual: virtual}
+			input, raw := createChannel(ctx, integer), createChannel(ctx, integer)
+			t := readTask(dev, analog("a", "AIN0", entry{
+				"channel": input.Key(), "raw": entry{"channel": raw.Key()},
+			}))
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(keyAt(t, "a", "raw", "channel")).To(Equal(raw.Key()))
+			Expect(retrieveChannel(ctx, raw.Key())).To(Equal(raw))
+		},
+			Entry("stored", false),
+			Entry("virtual", true),
+		)
+
 		It("Should number the name when another channel has it", func(
 			ctx SpecContext,
 		) {

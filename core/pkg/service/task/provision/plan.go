@@ -338,6 +338,8 @@ func rawSlot(st *step, input channel.Channel) bool {
 	st.slot.DataType = telem.Float64T
 	if slices.Contains(floatTypes, input.DataType) {
 		st.slot.DataType = input.DataType
+	} else {
+		st.slot.Accepts = append(slices.Clone(floatTypes), input.DataType)
 	}
 	return true
 }

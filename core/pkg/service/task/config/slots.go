@@ -39,8 +39,9 @@ type Slot struct {
 	// channel with another type to DataType when both are numbers, and refuses any
 	// other channel.
 	Accepts []telem.DataType
-	// Converts is whether the Driver converts between any two number types for the
-	// slot. A deploy then keeps a virtual channel of a number type that Accepts lacks.
+	// Converts is whether a channel of any number type works in the slot, because the
+	// Driver converts its samples. A deploy then keeps a virtual channel of a number
+	// type that Accepts lacks, and still sets a stored one to DataType.
 	Converts bool
 	// Channel is the key in the slot, or zero when it holds none yet.
 	Channel channel.Key
