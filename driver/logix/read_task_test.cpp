@@ -469,6 +469,17 @@ TEST_F(LogixReadTest, Interrupts) {
     other.join();
 }
 
+/// @brief it should accept the channel of another tag that is disabled.
+TEST_F(LogixReadTest, AcceptsADisabledEntryOnASharedChannel) {
+    const auto rate = create_stored_channel(*this->client);
+    this->bind("Rate", rate);
+    this->bind("Rate", rate);
+    this->config["channels"][1]["disabled"] = true;
+    x::json::Parser parser(this->config);
+    const ReadTaskConfig cfg(this->client, parser);
+    ASSERT_NIL(parser.error());
+}
+
 /// @brief it should name the field of each mistake in a config.
 TEST_F(LogixReadTest, ConfigErrors) {
     EXPECT_EQ(
@@ -487,7 +498,8 @@ TEST_F(LogixReadTest, ConfigErrors) {
     this->config["channels"][1]["channel"] = rate.key;
     EXPECT_EQ(
         this->config_error("channels.1.channel"),
-        "another channel in the task reads into it"
+        "Two entries for Rate use channel " + rate.name +
+            ". Give each its own channel, or switch one off, then deploy the task."
     );
     this->config["channels"][1]["channel"] = 0;
     EXPECT_EQ(this->config_error("channels.1.channel"), "channel must be specified");

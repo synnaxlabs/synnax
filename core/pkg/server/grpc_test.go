@@ -17,6 +17,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -153,6 +154,40 @@ var _ = Describe("gRPC", func() {
 		cancelFirst()
 		Expect(watch(ctx)).To(Succeed())
 	})
+
+	DescribeTable("Should fail only a call whose message is over the size limit", func(
+		ctx SpecContext, branch server.GRPCBranch, limit int,
+	) {
+		branch.Transports = []fgrpc.BindableTransport{
+			healthTransport{Server: health.NewServer()},
+		}
+		b := run(server.Config{
+			Listeners: []server.Listener{{Address: localhost}},
+			Security:  server.SecurityConfig{Insecure: new(true)},
+			Branches:  []server.Branch{&branch},
+		})
+		conn := MustSucceed(grpc.NewClient(
+			passthrough+xnet.HostPort(b.Addresses()[0], 0),
+			grpc.WithTransportCredentials(insecure.NewCredentials()),
+		))
+		DeferCleanup(conn.Close)
+		client := healthpb.NewHealthClient(conn)
+		// The message also holds a few bytes for the tag and length of the string.
+		check := func(size int) error {
+			_, err := client.Check(ctx, &healthpb.HealthCheckRequest{
+				Service: strings.Repeat("a", size),
+			})
+			return err
+		}
+		// The health server answers a service that it does not know with NotFound.
+		Expect(check(limit - 16)).To(MatchError(ContainSubstring("code = NotFound")))
+		Expect(check(limit)).
+			To(MatchError(ContainSubstring("code = ResourceExhausted")))
+		Expect(check(1)).To(MatchError(ContainSubstring("code = NotFound")))
+	},
+		Entry("by default, at 32 MiB", server.GRPCBranch{}, 32<<20),
+		Entry("when set", server.GRPCBranch{MessageSizeLimit: 1 << 10}, 1<<10),
+	)
 
 	Describe("Close with a call in flight", func() {
 		var transport *lingeringTransport

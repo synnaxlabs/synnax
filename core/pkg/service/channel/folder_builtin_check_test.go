@@ -65,12 +65,7 @@ var _ = Describe("Folders that hold a built-in name", func() {
 	}
 	retrieve := func(ctx SpecContext, key channel.Key) channel.Channel {
 		GinkgoHelper()
-		var ch channel.Channel
-		Expect(svc.NewRetrieve().
-			Where(channel.MatchKeys(key)).
-			Entry(&ch).
-			Exec(ctx, db)).To(Succeed())
-		return ch
+		return retrieveChannel(ctx, svc, db, key)
 	}
 	// warnings returns the warning statuses with message that name the record named.
 	warnings := func(ctx SpecContext, message, named string) []status.Status[any] {
