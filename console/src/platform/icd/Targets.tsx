@@ -166,7 +166,7 @@ const TargetDetails = ({ target: key, onAddField, made }: TargetDetailsProps) =>
             preview={isPreview}
           />
           <MessageError message={message} written />
-          <Write.ChannelError path={path.message.bindings} message={message} />
+          <Write.ChannelError path={path.message} message={message} />
           <SpanField
             path={path.period}
             label="Period"

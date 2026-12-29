@@ -186,7 +186,7 @@ const MessageDetails = ({ epKey, onAddField }: DetailsProps) => {
         preview={isPreview}
       />
       <ICD.MessageError message={message} written />
-      <ICD.Write.ChannelError path={path.message.bindings} message={message} />
+      <ICD.Write.ChannelError path={path.message} message={message} />
     </PForm.Section>
   );
 };

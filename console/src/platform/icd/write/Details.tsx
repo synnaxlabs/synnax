@@ -40,6 +40,9 @@ import {
   initialValue,
   select,
   unselected,
+  withBinding,
+  withChannel,
+  withDefault,
 } from "@/platform/icd/write/write";
 import { Task } from "@/platform/task";
 
@@ -139,8 +142,8 @@ interface Refused {
 }
 
 export interface FieldDetailsProps {
-  /** The bindings of the message that the target sends. */
-  path: deep.Path<icd.WriteBinding[]>;
+  /** The message that the target sends. */
+  path: deep.Path<icd.WriteMessage>;
   /** The ICD of the message, which an enclosing WithFormats opens. */
   icdKey: icd.Key;
   message: icd.MessageKey;
@@ -180,11 +183,12 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   const field = Form.useFieldValue(fieldsPath(message)[key], { ctx: format });
   const json = "pointer" in field ? field : null;
   const start = useStartValue(json);
-  const bindings = Form.useFieldValue(path);
+  const write = Form.useFieldValue(path);
+  const { bindings } = write;
   const i = bindings.findIndex((b) => b.field === key);
   const binding = i >= 0 ? bindings[i] : undefined;
-  const bound = binding != null;
-  const valuePath = deep.variant(path[i], "type", "value").value;
+  const bindingPath = path.bindings[i];
+  const valuePath = deep.variant(bindingPath, "type", "value").value;
   // The Core refuses a message that puts no field on a channel.
   const only =
     binding?.type === "channel" &&
@@ -207,32 +211,35 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
       ? current.value
       : null;
   // An edit of a multiplexor also moves the channels to the fields that it selects.
-  const setBindings = (next: icd.WriteBinding[]) => {
+  const setWrite = (next: icd.WriteMessage) => {
     const held = multiplexes ? heldMessage(formats, icdKey, message) : null;
     if (multiplexes && held == null)
       throw new Error(`ICD ${icdKey} has no message ${message}`);
     const selected = held == null ? next : select(held, next);
     // The Core refuses a write with no channel on a field that it sends.
-    if (held != null && channeled(held, bindings) && !channeled(held, selected)) {
-      const own = next.find((b) => b.field === key);
+    if (
+      held != null &&
+      channeled(held, bindings) &&
+      !channeled(held, selected.bindings)
+    ) {
+      const own = next.bindings.find((b) => b.field === key);
       setRefused({ binding: own?.type === "value" ? own : undefined });
       return;
     }
     setRefused(null);
     set(path, selected);
   };
-  const put = (next: icd.WriteBinding) =>
-    setBindings(bound ? bindings.with(i, next) : [...bindings, next]);
+  const put = (next: icd.WriteBinding) => setWrite(withBinding(write, next));
   const handleMode = (mode: Mode) => {
-    if (mode === "default") {
-      setBindings(bindings.filter((b) => b.field !== key));
-      return;
+    if (mode === "default") setWrite(withDefault(write, key));
+    else if (mode === "channel") setWrite(withChannel(write, key));
+    else {
+      const kept = write.disabledBindings.find(
+        (b) =>
+          b.field === key && b.type === "value" && b.value.type === valueKind(field),
+      );
+      put(kept ?? { type: "value", field: key, value: initialValue(field, start) });
     }
-    put(
-      mode === "channel"
-        ? { type: "channel", field: key, channel: 0 }
-        : { type: "value", field: key, value: initialValue(field, start) },
-    );
   };
   const rename = (renamed: icd.JSONField, name: string) => {
     const pointer = renamedPointer(
@@ -314,12 +321,12 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
           {!unsent && current?.type === "channel" && (
             <>
               <Task.ChannelField
-                path={deep.variant(path[i], "type", "channel").channel}
+                path={deep.variant(bindingPath, "type", "channel").channel}
                 defaultName={channelName}
                 skipped={skipped}
               />
               <Task.Payload.DataTypeField
-                path={deep.variant(path[i], "type", "channel").dataType}
+                path={deep.variant(bindingPath, "type", "channel").dataType}
                 channel={current.channel}
                 defaultDataType={defaultDataType(field)}
                 hideDataTypes={hiddenDataTypes(field)}
@@ -390,8 +397,8 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
 };
 
 export interface ChannelErrorProps {
-  /** The bindings of the message that the target sends. */
-  path: deep.Path<icd.WriteBinding[]>;
+  /** The message that the target sends. */
+  path: deep.Path<icd.WriteMessage>;
   /** The message in the ICD, or null when the ICD has no message with its key. */
   message: icd.Message | null;
 }
@@ -407,18 +414,11 @@ export const ChannelError = ({
 }: ChannelErrorProps): ReactElement | null => {
   const { set } = Form.useContext();
   const isPreview = Task.useIsPreview();
-  const bindings = Form.useFieldValue(path);
-  if (message == null || channeled(message, bindings)) return null;
-  const first = channelField(message, bindings);
+  const write = Form.useFieldValue(path);
+  if (message == null || channeled(message, write.bindings)) return null;
+  const first = channelField(message, write.bindings);
   if (first == null) return null;
-  const handleClick = () =>
-    set(
-      path,
-      select(message, [
-        { type: "channel", field: first.key, channel: 0 },
-        ...bindings.filter(({ field }) => field !== first.key),
-      ]),
-    );
+  const handleClick = () => set(path, select(message, withChannel(write, first.key)));
   return (
     <Flex.Box x align="center" justify="between">
       <Status.Summary

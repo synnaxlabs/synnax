@@ -39,12 +39,68 @@ const channelBinding = (field: icd.FieldKey): icd.ChannelWriteBinding => ({
 export const commandName = (prefix: string, { name }: Pick<Field, "name">): string =>
   `${prefix}_${channel.escapeInvalidName(name)}_cmd`;
 
+const unbindField = (b: icd.WriteBinding): icd.WriteBinding =>
+  b.type === "channel" ? { ...b, channel: 0 } : b;
+
 /** @returns message with no command channels, so deploying gives each field a new one. */
 export const unbind = (message: icd.WriteMessage): icd.WriteMessage => ({
   ...message,
-  bindings: message.bindings.map((b) =>
-    b.type === "channel" ? { ...b, channel: 0 } : b,
-  ),
+  bindings: message.bindings.map(unbindField),
+  disabledBindings: message.disabledBindings.map(unbindField),
+});
+
+/** @returns write with binding in place of the one that its field has, on or off. */
+export const withBinding = (
+  { bindings, disabledBindings, ...write }: icd.WriteMessage,
+  binding: icd.WriteBinding,
+): icd.WriteMessage => {
+  const i = bindings.findIndex(({ field }) => field === binding.field);
+  return {
+    ...write,
+    bindings: i < 0 ? [...bindings, binding] : bindings.with(i, binding),
+    disabledBindings: disabledBindings.filter(({ field }) => field !== binding.field),
+  };
+};
+
+/**
+ * @returns write with the field on a channel: the one that it had when it was switched
+ * off, else a new one.
+ */
+export const withChannel = (
+  write: icd.WriteMessage,
+  field: icd.FieldKey,
+): icd.WriteMessage =>
+  withBinding(
+    write,
+    write.disabledBindings.find((b) => b.field === field && b.type === "channel") ??
+      channelBinding(field),
+  );
+
+/**
+ * @returns write with the field switched off, so it sends its default. It keeps its
+ * channel or fixed value for when it is on again.
+ */
+export const withDefault = (
+  write: icd.WriteMessage,
+  field: icd.FieldKey,
+): icd.WriteMessage => {
+  const binding = write.bindings.find((b) => b.field === field);
+  if (binding == null) return write;
+  return {
+    ...write,
+    bindings: write.bindings.filter((b) => b !== binding),
+    disabledBindings: [...write.disabledBindings, binding],
+  };
+};
+
+/** @returns write with nothing of the field, for a field that leaves its message. */
+export const withoutField = (
+  write: icd.WriteMessage,
+  field: icd.FieldKey,
+): icd.WriteMessage => ({
+  ...write,
+  bindings: write.bindings.filter((b) => b.field !== field),
+  disabledBindings: write.disabledBindings.filter((b) => b.field !== field),
 });
 
 /**
@@ -146,38 +202,47 @@ export const request = (message: icd.Message): icd.WriteMessage => {
         field: field.key,
         value: initialValue(field),
       })),
+    disabledBindings: [],
   };
 };
 
 /**
- * @returns bindings with no channel on a field in never, and a new channel on each
- * other field of fields that has no default and no binding.
+ * @returns write with the channel of each field in never switched off, and a channel on
+ * each other field of fields that has no default and no binding.
  */
 const complete = (
-  bindings: icd.WriteBinding[],
+  write: icd.WriteMessage,
   fields: Field[],
   never: Set<icd.FieldKey>,
-): icd.WriteBinding[] => {
+): icd.WriteMessage => {
+  const { bindings } = write;
   const bound = new Set(bindings.map(({ field }) => field));
-  return [
-    ...bindings.filter((b) => b.type !== "channel" || !never.has(b.field)),
-    ...fields
-      .filter((f) => !never.has(f.key) && f.default == null && !bound.has(f.key))
-      .map((f) => channelBinding(f.key)),
-  ];
+  const idle = bindings.filter((b) => b.type === "channel" && never.has(b.field));
+  const next = {
+    ...write,
+    bindings: bindings.filter((b) => !idle.includes(b)),
+    disabledBindings: [
+      ...write.disabledBindings,
+      ...idle.filter((b) => b.type === "channel" && b.channel !== 0),
+    ],
+  };
+  return fields
+    .filter((f) => !never.has(f.key) && f.default == null && !bound.has(f.key))
+    .reduce((w, { key }) => withChannel(w, key), next);
 };
 
 /**
- * @returns bindings, changed to suit the fields that the multiplexors of message
- * select: no channel on a field that a fixed multiplexor never selects, and a new
- * channel on each selected field with no default and no binding. An edit of a
- * multiplexor applies it, so the edit leaves a write that the Core accepts.
+ * @returns write, changed to suit the fields that the multiplexors of message select:
+ * no channel on a field that a fixed multiplexor never selects, and a channel on each
+ * selected field with no default and no binding. An edit of a multiplexor applies it,
+ * so the edit leaves a write that the Core accepts. A field that is selected again gets
+ * the channel that it had.
  */
 export const select = (
   message: icd.Message,
-  bindings: icd.WriteBinding[],
-): icd.WriteBinding[] =>
-  complete(bindings, writeFields(message), unsentOf(message, bindings));
+  write: icd.WriteMessage,
+): icd.WriteMessage =>
+  complete(write, writeFields(message), unsentOf(message, write.bindings));
 
 /**
  * @returns whether bindings put a field that message has and sends on a channel. The
@@ -216,22 +281,34 @@ export const channelField = (
 };
 
 /**
- * @returns bindings, without the binding of a field that message lacks. A field that a
- * fixed multiplexor never selects takes no channel. Each other field with no default
- * and no binding takes a channel. When no field takes one, the field of channelField
- * does, because the Core refuses a message that binds no channels.
+ * @returns the write of message with bindings, without the binding of a field that
+ * message lacks. A field that a fixed multiplexor never selects takes no channel. Each
+ * other field with no default and no binding takes a channel. When no field takes one,
+ * the field of channelField does, because the Core refuses a message that binds no
+ * channels.
  */
 const suit = (
   bindings: icd.WriteBinding[],
   message: icd.Message,
-): icd.WriteBinding[] => {
+): icd.WriteMessage => {
   const fields = writeFields(message);
   const keys = new Set(fields.map(({ key }) => key));
   const kept = bindings.filter(({ field }) => keys.has(field));
-  const suited = complete(kept, fields, unsentOf(message, kept));
+  const suited = complete(
+    { message: message.key, bindings: kept, disabledBindings: [] },
+    fields,
+    unsentOf(message, kept),
+  );
   const first = channelField(message, kept);
-  if (first == null || suited.some(({ type }) => type === "channel")) return suited;
-  return [channelBinding(first.key), ...suited.filter((b) => b.field !== first.key)];
+  if (first == null || suited.bindings.some(({ type }) => type === "channel"))
+    return suited;
+  return {
+    ...suited,
+    bindings: [
+      channelBinding(first.key),
+      ...suited.bindings.filter((b) => b.field !== first.key),
+    ],
+  };
 };
 
 type ValueMatch = Exclude<icd.JSONMatch, { type: "present" }>;
@@ -274,7 +351,7 @@ export const create = (
     );
   }
   const channels = bound.filter((key) => key !== ruled?.key).map(channelBinding);
-  return { message: message.key, bindings: suit([...fixed, ...channels], message) };
+  return suit([...fixed, ...channels], message);
 };
 
 /**

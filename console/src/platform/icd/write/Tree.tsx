@@ -34,7 +34,7 @@ import {
 import { type Field, fieldsPath, jsonFields, writeFields } from "@/platform/icd/read";
 import { Tree as ICDTree } from "@/platform/icd/tree";
 import { FieldDetails } from "@/platform/icd/write/Details";
-import { unselected } from "@/platform/icd/write/write";
+import { unselected, withChannel, withoutField } from "@/platform/icd/write/write";
 import { Task } from "@/platform/task";
 
 /** A target of a write task, in the task's form. */
@@ -339,11 +339,7 @@ export const useTree = <T extends Target>({
       for (const t of targets()) {
         const other = messageOf(t);
         if (other?.message !== sent.message) continue;
-        const bindings = ctx.get(other.path.bindings).value;
-        ctx.set(other.path.bindings, [
-          ...bindings,
-          { type: "channel", field: field.key, channel: 0 },
-        ]);
+        ctx.set(other.path, withChannel(ctx.get(other.path).value, field.key));
       }
     });
     setAdded(field.key);
@@ -404,11 +400,7 @@ export const useTree = <T extends Target>({
         for (const t of targets()) {
           const sent = messageOf(t);
           if (sent?.message !== message) continue;
-          const bindings = ctx.get(sent.path.bindings).value;
-          ctx.set(
-            sent.path.bindings,
-            bindings.filter((b) => b.field !== field.key),
-          );
+          ctx.set(sent.path, withoutField(ctx.get(sent.path).value, field.key));
         }
       }
     });
@@ -548,7 +540,7 @@ export const useTree = <T extends Target>({
       details: (
         <FieldDetails
           key={first}
-          path={sent.path.bindings}
+          path={sent.path}
           icdKey={sent.icd}
           message={sent.message}
           field={node.field.key}

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { icd, scale, Synnax } from "@synnaxlabs/client";
+import { icd, type scale, type Synnax } from "@synnaxlabs/client";
 import { ICD } from "@synnaxlabs/pluto";
 import { array, DataType, type deep, map, type record, unique } from "@synnaxlabs/x";
 
