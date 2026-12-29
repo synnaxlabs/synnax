@@ -45,6 +45,8 @@ const (
 	// The other Core reads calls of up to 4 MiB.
 	maxPart = 2 << 20
 	maxItem = 4<<20 - 1<<10
+	// maxPairs is about the most bytes of metadata here that a pass holds at once.
+	maxPairs = 8 << 20
 )
 
 // The messages of the routes of the other Core, with the fields that a copy uses.
@@ -424,58 +426,78 @@ func (s *pass) createRanges(ctx context.Context) error {
 	}, func(r ranger.Range, err error) { s.refuse(r.Key, err) })
 }
 
-// readPairs returns the pairs here of each range that the pass sends, and the values
-// there of the pairs of those that the other Core had, by the keys of the pairs.
-func (s *pass) readPairs(
-	ctx context.Context,
-) (held map[ranger.Key][]kv.Pair, there map[string]string, err error) {
-	held, there = make(map[ranger.Key][]kv.Pair), make(map[string]string)
-	reader := s.cfg.Pair.NewReader(s.cfg.DB)
+// update sends the pairs of the new ranges, and what differs in the others. It holds
+// the
+// pairs of a few ranges at a time when they are large.
+func (s *pass) update(ctx context.Context) error {
+	var (
+		part   []ranger.Range
+		size   int
+		held   = make(map[ranger.Key][]kv.Pair)
+		reader = s.cfg.Pair.NewReader(s.cfg.DB)
+	)
 	for _, r := range slices.Concat(s.creates, s.updates) {
-		if held[r.Key], err = reader.List(ctx, r.Key); err != nil {
-			return nil, nil, err
+		found, err := reader.List(ctx, r.Key)
+		if err != nil {
+			return err
 		}
+		part, held[r.Key] = append(part, r), found
+		for _, p := range found {
+			size += len(p.Key) + len(p.Value)
+		}
+		if size < maxPairs {
+			continue
+		}
+		if err = s.updatePart(ctx, part, held); err != nil {
+			return err
+		}
+		part, size = nil, 0
+		clear(held)
 	}
+	return s.updatePart(ctx, part, held)
+}
+
+// valuesThere returns the values there of the pairs of the ranges with keys, by the
+// keys
+// of the pairs.
+func (s *pass) valuesThere(
+	ctx context.Context,
+	keys []ranger.Key,
+) (map[string]string, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	res, err := s.to.Core.Send[pairRetrieveRequest, pairs](
+		ctx, pairRetrievePath, pairRetrieveRequest{Ranges: keys},
+	)
+	return lo.SliceToMap(res.Pairs, func(p kv.Pair) (string, string) {
+		return p.GorpKey(), p.Value
+	}), err
+}
+
+// updatePart updates the ranges of part. held holds their pairs here.
+func (s *pass) updatePart(
+	ctx context.Context,
+	part []ranger.Range,
+	held map[ranger.Key][]kv.Pair,
+) error {
 	var ask []ranger.Key
-	for _, r := range s.updates {
-		if len(held[r.Key]) > 0 {
+	for _, r := range part {
+		if lo.HasKey(s.there, r.Key) && len(held[r.Key]) > 0 {
 			ask = append(ask, r.Key)
 		}
 	}
-	if len(ask) == 0 {
-		return held, there, nil
-	}
-	res, err := s.to.Core.Send[pairRetrieveRequest, pairs](
-		ctx, pairRetrievePath, pairRetrieveRequest{Ranges: ask},
-	)
-	if err != nil {
-		return nil, nil, err
-	}
-	for _, p := range res.Pairs {
-		there[p.GorpKey()] = p.Value
-	}
-	return held, there, nil
-}
-
-// update sends the pairs of the new ranges, and what differs in the others.
-func (s *pass) update(ctx context.Context) error {
-	held, values, err := s.readPairs(ctx)
+	values, err := s.valuesThere(ctx, ask)
 	if err != nil {
 		return err
 	}
-	var edits []edit
-	for _, r := range s.creates {
-		edits = append(
-			edits,
-			edit{key: r.Key, requests: pairRequests(held[r.Key], nil)},
-		)
-	}
-	for _, r := range s.updates {
-		edits = append(edits, edit{key: r.Key, requests: append(
-			rangeRequests(s.valuesOf(r), s.there[r.Key]),
-			pairRequests(held[r.Key], values)...,
-		)})
-	}
+	edits := lo.Map(part, func(r ranger.Range, _ int) edit {
+		requests := pairRequests(held[r.Key], values)
+		if there, ok := s.there[r.Key]; ok {
+			requests = append(rangeRequests(s.valuesOf(r), there), requests...)
+		}
+		return edit{key: r.Key, requests: requests}
+	})
 	edits = lo.Filter(edits, func(e edit, _ int) bool { return len(e.requests) > 0 })
 	return inParts(edits, func(part []edit) error {
 		_, err := s.to.Core.Send[batchRequest, struct{}](
