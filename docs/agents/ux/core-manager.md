@@ -49,6 +49,20 @@ too. This file holds what is only here.
   is a button that shows the folder in File Explorer or Finder.
 - Settings, Log, and More are quiet text buttons in the footer. Rare actions go in More.
 
+## A move of the data
+
+- Home, the Folder setting, and the panel show the same bar with the same line under it:
+  "12 GB of 48 GB copied, about 9min left". It guesses no time in the first 10 s. On
+  Home it takes the place of the data card.
+- The Core works on, so its state stays "Running", and Stop stays. What the Core refuses
+  during a move is disabled, not hidden, because it comes back.
+- A Core that is stopped during the copy shows its own state and Start. "Moving data",
+  with no buttons, is only for the last part, which needs the Core stopped.
+- The card on Home has **Cancel** during the copy. It asks no question, because the
+  system asks for an administrator, and the Core only keeps its folder.
+- The result is a notice on Home until the person dismisses it: "The data moved", with a
+  button that shows the old folder, or why the move failed.
+
 ## Settings
 
 - The settings take the place of the page in the same window, with Back in the header.
@@ -61,5 +75,6 @@ too. This file holds what is only here.
   Discard and one primary button that names what happens: "Save", "Save and restart", or
   "Save and start".
 - Nothing changes before the save, and what the person typed stays when a save fails.
+- The folder of the data is not part of the save: **Move…** starts a change of its own.
 - The page has no editor for the settings file. It shows the file in Finder, or opens it
   in Notepad.

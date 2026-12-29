@@ -224,6 +224,18 @@ directory.
 
 </Field.Item>
 
+<Field.Item name="--reset-secrets-key" env="SYNNAX_RESET_SECRETS_KEY">
+
+Start with the given secrets key when it cannot decrypt the stored secrets and password
+hashes, such as after the old key is lost. The Core clears the value of each stored
+secret and the password of each user, and keeps their records. Then it sets the root
+password from the start settings, or generates one when they have none. When the key
+opens the stored data, the flag does nothing and the Core logs a warning. Remove the
+flag after the reset. See
+[recover from a lost secrets key](/reference/enterprise/cryptography#recover-from-a-lost-secrets-key).
+
+</Field.Item>
+
 <Field.Item name="--secrets-dir" type="path" env="SYNNAX_SECRETS_DIR">
 
 The folder that holds the file secrets of the Core and its embedded Driver.
@@ -1063,9 +1075,10 @@ prove who it is, so another program that answers on its port can read the passwo
 Removes the service. On Windows, it does not stop a running service, so run
 `synnax service stop` first. On Linux and macOS, it stops the service. On Windows and
 macOS, it also removes
-[Synnax Core Manager](/reference/enterprise/service#control-the-core-with-no-terminal).
-The data, the logs, and the config file stay. When the command fails, fix the cause that
-it names, then use it again to finish the removal.
+[Synnax Core Manager](/reference/enterprise/service#control-the-core-with-no-terminal),
+and gives up a move of the data that still copies. The data, the logs, and the config
+file stay. When the command fails, fix the cause that it names, then use it again to
+finish the removal.
 
 ```bash
 synnax service uninstall
@@ -1142,6 +1155,31 @@ change `port`, `encryption`, and `networks` in `config.yaml` instead. When `conf
 names a certificate of your own in `node-cert` or `node-key`, the command also refuses
 `encryption on`, `networks none`, and one network.
 
+### service move
+
+On Windows and macOS, [moves the data](/reference/enterprise/service#move-the-data) of
+the Core to a new or an empty folder, such as one on another disk:
+
+```bash
+synnax service move "D:\Synnax Core"
+```
+
+The command checks the folder and returns. The Core works on while its data is copied.
+It then stops for the last part of the copy, and starts with the new folder. A stop with
+`--hold` stays on. `synnax service status` shows the progress and the result. When the
+Core does not start with the new folder, it goes back to the old one. The old folder
+stays until you delete it.
+
+To give up a move that still copies, and remove the copy, use `--cancel`:
+
+```bash
+synnax service move --cancel
+```
+
+The command changes nothing when the folder is not empty, is on another computer, or is
+on a disk with too little space. The same holds when a user who is not an administrator
+could open the files or move the folder.
+
 ### service status
 
 Shows whether the service is installed and running, its version, its data folder, log
@@ -1149,8 +1187,8 @@ file, certificate folder, listen address, and whether it runs with `--insecure`.
 the service is stopped, it also shows the last 10 warnings and errors.
 
 On Windows and macOS, it also shows the step of a start, why the Core stopped, a stop
-with `--hold`, the addresses, the code of the CA certificate, a full disk, and the tasks
-and clients that save data now.
+with `--hold`, a move of the data, the addresses, the code of the CA certificate, a full
+disk, and the tasks and clients that save data now.
 
 ```bash
 synnax service status

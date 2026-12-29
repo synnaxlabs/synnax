@@ -25,7 +25,7 @@ type DeleteRequest struct {
 	// Names are the names or paths of more channels to delete samples from.
 	Names []string `json:"names" msgpack:"names"`
 	// Project is the project to read each of names in, from the top of the project and
-	// of the Core-wide part. An absent project reads them in every project.
+	// of the Global tier. An absent project reads them in every project.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// Bounds is the time range to delete.
 	Bounds telem.TimeRange `json:"bounds" msgpack:"bounds"`
@@ -76,7 +76,7 @@ type DiskUsageRequest struct {
 	// Names are the names or paths of more channels to measure.
 	Names []string `json:"names" msgpack:"names"`
 	// Project is the project to read each of names in, from the top of the project and
-	// of the Core-wide part. An absent project reads them in every project.
+	// of the Global tier. An absent project reads them in every project.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// TimeRanges are the time ranges to measure. With none, it measures all time.
 	TimeRanges []telem.TimeRange `json:"time_ranges" msgpack:"time_ranges"`

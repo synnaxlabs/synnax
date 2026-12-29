@@ -1300,9 +1300,7 @@ public:
             if (const auto states = ctx->control_states(); states != nullptr) {
                 std::unordered_set<synnax::channel::Key> shared;
                 for (const auto &ch: channels)
-                    if (ch.is_virtual ||
-                        ch.concurrency == x::control::Concurrency::Shared)
-                        shared.insert(ch.key);
+                    if (control::shares_control(ch)) shared.insert(ch.key);
                 task->blocked = std::make_unique<blocked::Tracker>(
                     states,
                     control::local_subject(subject),

@@ -21,6 +21,7 @@ import {
   PRETEND_FUTURE,
   PRETEND_GO_BACK,
   PRETEND_SHARED,
+  pretendMove,
   pretendSnapshot,
   pretendUpdate,
 } from "@/native/testutil";
@@ -527,6 +528,52 @@ describe("Window", () => {
     }
     for (const name of ["Cancel", "Update now"])
       expect(isInView(getByRole("button", { name }).element())).toBe(true);
+  });
+
+  it("should show how far a move is, with the buttons and the menu in view", async () => {
+    const { getByRole, getByText } = await renderWindow(
+      pretendSnapshot("running", {
+        state: PRETEND_ENCRYPTED,
+        snapshot: { move: pretendMove() },
+      }),
+    );
+    for (const el of [
+      getByRole("button", { name: /^Stop/ }),
+      getByRole("button", { name: "Cancel" }),
+      getByText(/^12 GB of 48 GB copied/),
+      getByRole("button", { name: "More" }),
+    ])
+      expect(isInView(el.element())).toBe(true);
+    const bar = getByRole("progressbar").element().getBoundingClientRect();
+    const label = getByText(/^12 GB of 48 GB copied/)
+      .element()
+      .getBoundingClientRect();
+    expect(label.top).toBeGreaterThanOrEqual(bar.bottom);
+  });
+
+  it.each([
+    ["/Volumes/Data/Synnax Core"],
+    ["D:\\Measurements of the engine test cell 2\\Winter campaign\\Synnax Core"],
+    ["/Volumes/a_name_that_has_no_place_to_break_the_line_at_all_in_it/Synnax Core"],
+  ])("should show the whole new folder %s in the question to move", async (folder) => {
+    let ask: (question: Core.Question) => void = () => {};
+    const { getByRole, getByText } = await renderWindow(
+      pretendSnapshot("running", { snapshot: { folder } }),
+      {
+        watchQuestion: (onAsk) => {
+          ask = onAsk;
+          return () => {};
+        },
+      },
+    );
+    ask("move");
+    await expect.element(getByRole("alertdialog")).toBeVisible();
+    const dialog = getByRole("alertdialog").element();
+    expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+    const { left, right } = getByText(folder).element().getBoundingClientRect();
+    expect(left).toBeGreaterThanOrEqual(0);
+    expect(right).toBeLessThanOrEqual(window.innerWidth);
+    expect(isInView(getByRole("button", { name: /^Move/ }).element())).toBe(true);
   });
 
   it("should show the whole path of the data folder", async () => {

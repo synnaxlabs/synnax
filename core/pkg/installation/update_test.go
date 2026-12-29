@@ -425,6 +425,20 @@ var _ = Describe("Update", func() {
 		Expect(cancel(ctx, true)).To(Succeed())
 	})
 
+	It("Should not start the updater during a move of the data", func(ctx SpecContext) {
+		Expect(installation.WriteMove(state, installation.Move{
+			From:  data,
+			To:    "/new",
+			Phase: installation.MovePhaseCopying,
+		})).To(Succeed())
+		const moves = "a move of the data to /new is in progress"
+		Expect(update(ctx, true)).To(MatchError(moves))
+		show(installation.UpdatePhaseWaiting, "0.64.0")
+		Expect(resume(ctx, true)).To(MatchError(moves))
+		Expect(calls).To(BeEmpty())
+		Expect(cancel(ctx, true)).To(Succeed())
+	})
+
 	Describe("An updater that does not begin", func() {
 		It("Should return why it did not start", func(ctx SpecContext) {
 			missing := errors.New("the binary is gone")

@@ -47,10 +47,14 @@ public:
     /// @brief Retrieves the control state of the given channels.
     /// @param keys The channels to read the state of. An empty set reads every
     /// controlled channel in the cluster.
+    /// @param canceler Ends the retrieve from another thread, which then returns
+    /// x::errors::CANCELLED. Null leaves the retrieve to synnax::Config::canceler.
     /// @returns One state per controlled channel. Channels that no subject controls
     /// are absent from the result.
-    [[nodiscard]] std::pair<std::vector<State>, x::errors::Error>
-    retrieve(const std::vector<synnax::channel::Key> &keys = {}) const;
+    [[nodiscard]] std::pair<std::vector<State>, x::errors::Error> retrieve(
+        const std::vector<synnax::channel::Key> &keys = {},
+        const std::shared_ptr<freighter::Canceler> &canceler = nullptr
+    ) const;
 
 private:
     std::shared_ptr<RetrieveClient> retrieve_client;
