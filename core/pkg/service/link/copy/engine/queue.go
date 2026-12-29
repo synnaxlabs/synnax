@@ -11,6 +11,7 @@ package engine
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -96,9 +97,9 @@ func (q *queue) cut() {
 		seen = make(set.Set[channel.Key])
 		next = len(q.frames)
 	)
-	for i := len(q.frames) - 1; i >= 0; i-- {
+	for _, f := range slices.Backward(q.frames) {
 		newest := false
-		for _, key := range q.frames[i].RawKeys() {
+		for _, key := range f.RawKeys() {
 			if !seen.Contains(key) {
 				newest = true
 				seen.Add(key)
@@ -106,7 +107,7 @@ func (q *queue) cut() {
 		}
 		if newest {
 			next--
-			q.frames[next] = q.frames[i]
+			q.frames[next] = f
 		}
 	}
 	dropped := next > 0

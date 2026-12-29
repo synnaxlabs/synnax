@@ -122,6 +122,7 @@ func (r *registry) onHistoryChange(_ context.Context, c framer.HistoryChange) {
 				p.unsaved.Store(true)
 			}
 		case framer.HistoryLost, framer.HistoryExpired:
+		default:
 		}
 	}
 }

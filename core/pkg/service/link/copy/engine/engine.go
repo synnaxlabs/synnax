@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package engine sends the stored and live samples of channels to copies of them on
+// another Core.
 package engine
 
 import (
@@ -237,19 +239,18 @@ func (e *Engine) Run(ctx context.Context) error {
 	}
 	for {
 		err := e.attempt(ctx)
-		if ctx.Err() != nil {
-			return nil
-		}
 		if errors.Is(err, ErrRefused) {
 			return err
 		}
-		e.update(func(s *State) {
-			// An attempt that stored samples ended the failures before it.
-			if s.Err == nil {
-				brk.Reset()
-			}
-			s.Err = err
-		})
+		if ctx.Err() == nil {
+			e.update(func(s *State) {
+				// An attempt that stored samples ended the failures before it.
+				if s.Err == nil {
+					brk.Reset()
+				}
+				s.Err = err
+			})
+		}
 		if !brk.Wait(ctx) {
 			return nil
 		}

@@ -205,13 +205,12 @@ func (t *copyTask) reach(
 	}
 	for {
 		to, err := t.prepare(ctx, there, name)
-		if err == nil || ctx.Err() != nil {
-			return to, nil
+		if err == nil || errors.As(err, new(driver.Failure)) {
+			return to, err
 		}
-		if errors.As(err, new(driver.Failure)) {
-			return target{}, err
+		if ctx.Err() == nil {
+			t.Report(ctx, "Cannot copy to "+name, err)
 		}
-		t.Report(ctx, "Cannot copy to "+name, err)
 		if !brk.Wait(ctx) {
 			return target{}, nil
 		}

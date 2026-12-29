@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package writer writes the samples of channels to their copies on another Core.
 package writer
 
 import (
@@ -150,11 +151,9 @@ func Open(
 func (w *Writer) splitByEvery(groups []channel.Keys) []channel.Keys {
 	split := make([]channel.Keys, 0, len(groups))
 	for _, keys := range groups {
-		for _, part := range lo.PartitionBy(keys, func(key channel.Key) uint32 {
+		split = append(split, lo.PartitionBy(keys, func(key channel.Key) uint32 {
 			return w.cfg.Copies[key].Every
-		}) {
-			split = append(split, part)
-		}
+		})...)
 	}
 	return split
 }
@@ -474,28 +473,35 @@ func (w *Writer) listen(
 
 // Answer takes res, the next value of Answers.
 func (w *Writer) Answer(res Response) {
-	switch res.Command {
-	case framer.WriterCommandEndDomain:
-		clocks := w.endings[0]
-		w.endings = w.endings[1:]
-		if !res.Authorized {
-			// The copies kept their domains, so the next write tries again.
-			w.end(func(g group) bool { return slices.Contains(clocks, g.clock) })
-			w.cfg.OnRefuse(res, nil)
-		}
-	case framer.WriterCommandCommit:
-		spans := w.commits[0]
-		w.commits = w.commits[1:]
-		if res.Authorized && !res.Unsaved {
-			w.cfg.OnStore(fillsOf(spans))
-			return
-		}
-		w.end(func(g group) bool {
-			_, refused := spans[g.keys[0]]
-			return refused
-		})
-		w.cfg.OnRefuse(res, fillsOf(spans))
+	if res.Command == framer.WriterCommandEndDomain {
+		w.answerEnd(res)
+	} else if res.Command == framer.WriterCommandCommit {
+		w.answerCommit(res)
 	}
+}
+
+func (w *Writer) answerEnd(res Response) {
+	clocks := w.endings[0]
+	w.endings = w.endings[1:]
+	if !res.Authorized {
+		// The copies kept their domains, so the next write tries again.
+		w.end(func(g group) bool { return slices.Contains(clocks, g.clock) })
+		w.cfg.OnRefuse(res, nil)
+	}
+}
+
+func (w *Writer) answerCommit(res Response) {
+	spans := w.commits[0]
+	w.commits = w.commits[1:]
+	if res.Authorized && !res.Unsaved {
+		w.cfg.OnStore(fillsOf(spans))
+		return
+	}
+	w.end(func(g group) bool {
+		_, refused := spans[g.keys[0]]
+		return refused
+	})
+	w.cfg.OnRefuse(res, fillsOf(spans))
 }
 
 // end makes the next write end the domains of the groups for which ends returns true.

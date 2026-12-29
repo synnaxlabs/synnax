@@ -180,6 +180,7 @@ var _ = Describe("Engine", func() {
 					fills.Add(late.Fill{Channel: c.Key, TimeRange: c.TimeRange})
 				case svcframer.HistoryDeleted:
 					deletes.Add(c.Key, c.TimeRange)
+				case svcframer.HistoryLost, svcframer.HistoryExpired:
 				default:
 				}
 			},
@@ -366,7 +367,7 @@ var _ = Describe("Engine", func() {
 		line.set(func() { line.delay = 150 * time.Millisecond })
 		e, _ := start(ctx)
 		w := open(ctx, svcframer.WriterModePersistStream)
-		var values []int64
+		values := make([]int64, 0, 50)
 		for s := range int64(50) {
 			values = append(values, 10+s)
 			write(w, 10+s)
