@@ -10,6 +10,7 @@
 // @vitest-environment node
 
 import { tokens } from "@synnaxlabs/arc";
+import { color } from "@synnaxlabs/site-common/shiki";
 import { experimental_AstroContainer } from "astro/container";
 import type { Element } from "hast";
 import { fromHtml } from "hast-util-from-html";
@@ -135,12 +136,8 @@ describe("Field.Item", () => {
     it("should color the type and default as Arc code does", async () => {
       const { get } = await render({ name: "rate", type: "number", default: "0" });
       const { style } = get("field").properties;
-      expect(style).toContain(
-        `--type-color: light-dark(${tokens.type.light}, ${tokens.type.dark})`,
-      );
-      expect(style).toContain(
-        `--default-color: light-dark(${tokens.string.light}, ${tokens.string.dark})`,
-      );
+      expect(style).toContain(`--type-color: ${color(tokens.type)}`);
+      expect(style).toContain(`--default-color: ${color(tokens.string)}`);
     });
 
     it("should show a default without a type", async () => {

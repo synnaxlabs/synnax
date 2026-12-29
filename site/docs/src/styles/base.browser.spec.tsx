@@ -9,6 +9,8 @@
 
 import "@/styles/main.css";
 
+import { tokens } from "@synnaxlabs/arc";
+import { color as arcColor } from "@synnaxlabs/site-common/shiki";
 import { describe, expect, it } from "vitest";
 import { render } from "vitest-browser-react";
 
@@ -55,17 +57,30 @@ describe("base styles", () => {
     // The code block of each theme. The gray steps follow the system, not the element.
     const surface = scheme === "light" ? "#f6f7f9" : "#0a0b0d";
 
+    const ratio = async (color: string): Promise<number> => {
+      const { container } = await render(
+        <code style={{ colorScheme: scheme }}>
+          <span style={{ color }}>x</span>
+        </code>,
+      );
+      const span = getComputedStyle(container.querySelector("span")!);
+      return contrast(span.color, surface);
+    };
+
     it.each(["string", "string-expression", "function", "keyword"])(
       "should keep a %s readable",
       async (token) => {
         const color = `var(--astro-code-token-${token})`;
-        const { container } = await render(
-          <code style={{ colorScheme: scheme }}>
-            <span style={{ color }}>x</span>
-          </code>,
-        );
-        const span = getComputedStyle(container.querySelector("span")!);
-        expect(contrast(span.color, surface)).toBeGreaterThanOrEqual(4.5);
+        expect(await ratio(color)).toBeGreaterThanOrEqual(4.5);
+      },
+    );
+
+    // CSS colors a comment.
+    const { comment: _, ...arcTokens } = tokens;
+    it.each(Object.entries(arcTokens))(
+      "should keep an Arc %s readable",
+      async (_, token) => {
+        expect(await ratio(arcColor(token))).toBeGreaterThanOrEqual(4.5);
       },
     );
   });

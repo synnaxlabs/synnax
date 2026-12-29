@@ -17,16 +17,29 @@ import {
   splitTokens,
 } from "shiki";
 
+/** The Console's Arc colors that are too faint in the code of a page, made readable. */
+const READABLE: Record<string, string> = {
+  [tokens.keyword.dark]: "#e5508a",
+  [tokens.function.light]: "#2f66ba",
+  [tokens.type.light]: "#0b7a69",
+  [tokens.channel.light]: "#0070b1",
+  [tokens.string.light]: "#008000",
+};
+
+const readable = (hex: string): string => READABLE[hex] ?? hex;
+
 /** The CSS color of an Arc token in the light and dark themes. */
 export const color = ({ light, dark }: Token): string =>
-  `light-dark(${light}, ${dark})`;
+  `light-dark(${readable(light)}, ${readable(dark)})`;
 
-const arcRules = Object.values(tokens).flatMap((token) =>
+// The scope of a comment is common to all languages, so CSS sets its color.
+const { comment: _, ...arcTokens } = tokens;
+const arcRules = Object.values(arcTokens).flatMap((token) =>
   token.scopes.map((scope) => ({ scope, settings: { foreground: color(token) } })),
 );
 
 /**
- * Astro's css-variables theme, extended with the Arc colors the Console uses. Every Arc
+ * Astro's css-variables theme, extended with the Arc colors of the Console. Every Arc
  * scope ends in `.arc`, so the added rules outrank the generic ones and reach no other
  * language. `light-dark()` needs `color-scheme` on the root element.
  */
