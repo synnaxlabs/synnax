@@ -58,6 +58,7 @@ export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRet
   ...flux.listReads(({ client, query }) => client.secrets.watch(query)),
 });
 
+// The form holds the fields of both sources, so a switch keeps what was entered.
 const createFieldsZ = z.object({
   key: secret.keyZ.optional(),
   name: z.string().trim().min(1, "Name is required"),

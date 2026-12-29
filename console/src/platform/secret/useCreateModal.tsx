@@ -24,7 +24,6 @@ import * as z from "zod";
 import { FileBrowser } from "@/platform/file-browser";
 import { Modals } from "@/platform/modals";
 
-// The form holds the fields of both sources, so a switch keeps what was entered.
 const valueFormZ = z.object({ value: z.string().min(1, "Value is required") });
 
 const path = Secret.createFormPath;
