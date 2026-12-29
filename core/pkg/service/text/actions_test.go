@@ -39,10 +39,10 @@ var _ = Describe("Reduce", func() {
 
 	It("Should set the color, then remove it", func() {
 		res := MustSucceed(text.Reduce(base, set(
-			map[string]any{"type": "fixed", "color": "#ff0000"}, "color",
+			map[string]any{"type": "fixed", "value": "#ff0000"}, "color",
 		)))
 		Expect(res.Color).To(Equal(&color.Ref{Variant: color.FixedRef{
-			Color: MustSucceed(xcolor.Parse("#ff0000")),
+			Value: MustSucceed(xcolor.Parse("#ff0000")),
 		}}))
 		res = MustSucceed(text.Reduce(res, text.NewRemoveAction(
 			text.RemovePayload{Key: "color"},
