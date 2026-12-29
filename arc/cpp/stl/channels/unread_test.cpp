@@ -14,6 +14,7 @@
 
 #include "gtest/gtest.h"
 
+#include "x/cpp/telem/convert.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
