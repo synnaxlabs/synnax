@@ -420,6 +420,13 @@ var _ = Describe("Writer", func() {
 				Expect(at(ctx, one, keys[1])).To(Equal([]move.Spot{spot("DAC1")}))
 			})
 
+			It("Should move the entry at a port of any device", func(ctx SpecContext) {
+				change := to(keys[1], resource.ID{}, "DAC0")
+				change.From = &move.Spot{Address: "DAC1"}
+				MustSucceed(apply(ctx, false, change))
+				Expect(at(ctx, two, keys[1])[0].Address).To(Equal("DAC0"))
+			})
+
 			It("Should refuse a port that the channel is not at", func(
 				ctx SpecContext,
 			) {
@@ -575,10 +582,10 @@ var _ = Describe("Writer", func() {
 					To(refusal("changes.0.task", "cannot use the device"))
 			})
 
-			Describe("By its name", func() {
+			Describe("By its key or its name", func() {
 				named := func(ch channel.Key, name string) move.Change {
 					return move.Change{
-						Channel: ch, To: move.Spot{Address: "2"}, DeviceName: name,
+						Channel: ch, To: move.Spot{Address: "2"}, Device: name,
 					}
 				}
 				BeforeEach(func(ctx SpecContext) {
@@ -592,10 +599,21 @@ var _ = Describe("Writer", func() {
 					Expect(res.Moved[0].To.Spot).To(Equal(there("AIN2")[0]))
 				})
 
+				It("Should find the device by its key", func(ctx SpecContext) {
+					res := MustSucceed(apply(ctx, false, named(keys[0], other.Key)))
+					Expect(res.Moved[0].To.Spot).To(Equal(there("AIN2")[0]))
+				})
+
+				It("Should refuse a key that no device has", func(ctx SpecContext) {
+					key := uuid.New().String()
+					Expect(apply(ctx, false, named(keys[0], key))).Error().
+						To(refusal("changes.0.device", "is named "+key))
+				})
+
 				It("Should refuse a name that no device has", func(ctx SpecContext) {
 					Expect(apply(ctx, false, named(keys[0], "nowhere"))).Error().
 						To(refusal(
-							"changes.0.device_name",
+							"changes.0.device",
 							"no device of the kind that the channel uses is named nowhere",
 						))
 				})
@@ -608,7 +626,7 @@ var _ = Describe("Writer", func() {
 							return id != other
 						}).Apply(ctx, []move.Change{named(keys[0], otherName)}, false)
 						return err
-					})).To(refusal("changes.0.device_name", "no device of the kind"))
+					})).To(refusal("changes.0.device", "no device of the kind"))
 				})
 			})
 

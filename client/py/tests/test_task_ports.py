@@ -1,0 +1,172 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+import random
+import threading
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+
+import synnax as sy
+from synnax import labjack
+from synnax.exceptions import NotFoundError, ValidationError
+from tests.driver import Driver, set_reply
+from x.strings import random_name
+
+
+class Rig:
+    """A LabJack on a new rack, with channels to read from it."""
+
+    def __init__(self, client: sy.Synnax) -> None:
+        self.client = client
+        self.rack = client.racks.create(name=random_name())
+        self.daq = self.device()
+        self.a, self.b = (
+            client.channels.create(
+                name=random_name(), data_type=sy.DataType.FLOAT32, virtual=True
+            )
+            for _ in range(2)
+        )
+
+    def device(self) -> labjack.device.Device:
+        return self.client.labjack.devices.create(
+            labjack.device.Device(
+                rack=self.rack.key,
+                name=random_name(),
+                serial=random.randint(1, 2**32 - 1),
+                connection=labjack.device.CONNECTION_USB,
+                model=labjack.device.MODEL_T7,
+            )
+        )
+
+    def read(self, **ports: sy.Channel) -> sy.labjack.ReadTask:
+        """Configures a task that reads each channel from the port that names it."""
+        task = sy.labjack.ReadTask(
+            name=random_name(),
+            device=self.daq.key,
+            sample_rate=10,
+            stream_rate=10,
+            channels=[
+                sy.labjack.AnalogReadChannel(port=port, channel=ch.key)
+                for port, ch in ports.items()
+            ],
+        )
+        self.client.tasks.configure(task)
+        return task
+
+    def ports(self, task: UUID) -> dict[sy.channel.Key, str]:
+        """Returns the port of each channel of the stored task."""
+        config: Any = self.client.tasks.retrieve(task).config
+        return {ch["channel"]: ch["port"] for ch in config["channels"]}
+
+
+@pytest.fixture
+def rig(client: sy.Synnax) -> Rig:
+    return Rig(client)
+
+
+@pytest.mark.task
+class TestChangePort:
+    def test_same_device(self, client: sy.Synnax, rig: Rig) -> None:
+        """Should put a channel that its path names on a port that a number names."""
+        task = rig.read(AIN0=rig.a, AIN1=rig.b)
+        res = client.tasks.change_port(rig.a.name, 9)
+        assert [m.channels for m in res.moved] == [[rig.a.key]]
+        assert res.moved[0].from_.address == "AIN0"
+        assert res.moved[0].to.address == "AIN9"
+        assert res.moved[0].to.task_name == task.name
+        assert res.tasks() == [task.key]
+        assert rig.ports(task.key) == {rig.a.key: "AIN9", rig.b.key: "AIN1"}
+
+    def test_dry_run(self, client: sy.Synnax, rig: Rig) -> None:
+        """Should return the same answer as the change, and change nothing."""
+        task = rig.read(AIN0=rig.a)
+        planned = client.tasks.change_port(rig.a, "AIN9", dry_run=True)
+        assert rig.ports(task.key) == {rig.a.key: "AIN0"}
+        assert client.tasks.change_port(rig.a, "AIN9") == planned
+
+    def test_taken_port(self, client: sy.Synnax, rig: Rig) -> None:
+        """Should name the channel on a taken port, and swap the two when told to."""
+        task = rig.read(AIN0=rig.a, AIN1=rig.b)
+        with pytest.raises(ValidationError, match=f"AIN1 is taken by {rig.b.name}"):
+            client.tasks.change_port(rig.a.key, 1)
+        assert len(client.tasks.change_port(rig.a.key, 1, swap=True).moved) == 2
+        assert rig.ports(task.key) == {rig.a.key: "AIN1", rig.b.key: "AIN0"}
+
+    @pytest.mark.parametrize("by", ["name", "key"])
+    def test_other_device(self, client: sy.Synnax, rig: Rig, by: str) -> None:
+        """Should make a task on the device that the name or the key gives."""
+        task = rig.read(AIN0=rig.a, AIN1=rig.b)
+        other = rig.device()
+        res = client.tasks.change_port(rig.a, 4, device=getattr(other, by))
+        assert res.emptied == []
+        assert res.tasks() == [task.key, *res.created]
+        [created] = res.created
+        assert client.tasks.retrieve(created).name == other.name
+        assert rig.ports(created) == {rig.a.key: "AIN4"}
+        assert rig.ports(task.key) == {rig.b.key: "AIN1"}
+
+    def test_several(self, client: sy.Synnax, rig: Rig) -> None:
+        """Should let channels pass their ports on to each other."""
+        task = rig.read(AIN0=rig.a, AIN1=rig.b)
+        client.tasks.change_port(
+            [
+                sy.task.PortChange(channel=rig.a.key, port=1),
+                sy.task.PortChange(channel=rig.b.name, port=0),
+            ]
+        )
+        assert rig.ports(task.key) == {rig.a.key: "AIN1", rig.b.key: "AIN0"}
+
+    def test_deploy(self, client: sy.Synnax, rig: Rig) -> None:
+        """Should stop the task with no channels left, then start the one that takes
+        its channel."""
+        old = rig.read(AIN0=rig.a)
+        other = rig.device()
+        new = sy.labjack.ReadTask(
+            name=random_name(),
+            device=other.key,
+            sample_rate=10,
+            stream_rate=10,
+            channels=[sy.labjack.AnalogReadChannel(port="AIN0", channel=rig.b.key)],
+        )
+        client.tasks.configure(new)
+        commands: list[tuple[UUID, str]] = []
+
+        def driver(ready: threading.Event) -> None:
+            with client.open_streamer("sy_task_cmd") as s:
+                ready.set()
+                while len(commands) < 2:
+                    frame = s.read(timeout=10)
+                    assert frame is not None
+                    for raw in frame["sy_task_cmd"]:
+                        cmd = sy.task.Command.model_validate(raw)
+                        if cmd.task not in (old.key, new.key):
+                            continue
+                        commands.append((cmd.task, cmd.type))
+                        set_reply(client, cmd, sy.status.VARIANT_SUCCESS)
+
+        d = Driver(driver)
+        client.tasks.change_port(rig.a, 4, device=other.name, deploy=True)
+        d.join()
+        assert commands == [(old.key, "stop"), (new.key, "start")]
+
+    def test_unknown(self, client: sy.Synnax, rig: Rig) -> None:
+        """Should fail for a channel and for a device that do not exist."""
+        rig.read(AIN0=rig.a)
+        with pytest.raises(NotFoundError):
+            client.tasks.change_port(random_name(), 1)
+        name = str(uuid4())[:8]
+        with pytest.raises(ValidationError, match=f"is named {name}"):
+            client.tasks.change_port(rig.a, 1, device=name)
+
+    def test_no_port(self, client: sy.Synnax, rig: Rig) -> None:
+        """Should fail for one channel with no port."""
+        with pytest.raises(TypeError, match="needs the port"):
+            client.tasks.change_port(rig.a.key)  # type: ignore[call-overload]

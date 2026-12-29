@@ -2104,7 +2104,8 @@ var _ = Describe("Rehearsal", func() {
 		func(ctx SpecContext, rehearse rehearsal, stored bool) {
 			u := newUser(ctx)
 			grant(ctx, u, access.ActionCreate, resource.ID{Type: resource.TypeLabel})
-			l := label.Label{Key: uuid.New(), Name: "planned", Color: labelColor}
+			key := uuid.New()
+			l := label.Label{Key: key, Name: key.String(), Color: labelColor}
 			res := MustSucceed(bind.Write(binder, createLabelIn(l))(
 				AuthedCtx(ctx, u), rehearse,
 			))

@@ -112,11 +112,13 @@ type Change struct {
 	Channel channel.Key `json:"channel"`
 	// To is where the channel goes.
 	To Spot `json:"to"`
-	// DeviceName names the device of To, when To.Device is zero.
+	// Device is the key or the name of the device of To, when To.Device is zero. The
+	// device has the type of the one that the channel leaves.
 	//
 	// [OPTIONAL]
-	DeviceName string `json:"device_name"`
-	// From picks one place of a channel that tasks use at several.
+	Device string `json:"device"`
+	// From picks one place of a channel that tasks use at several. The zero Device
+	// matches each device.
 	//
 	// [OPTIONAL]
 	From *Spot `json:"from"`
@@ -127,6 +129,12 @@ type Change struct {
 	//
 	// [OPTIONAL]
 	Task *task.Key `json:"task"`
+}
+
+// leaves returns whether c moves the entry at spot.
+func (c Change) leaves(spot Spot) bool {
+	return c.From == nil || (c.From.Address == spot.Address &&
+		(c.From.Device.IsZero() || c.From.Device == spot.Device))
 }
 
 // Place is where a task uses a channel.

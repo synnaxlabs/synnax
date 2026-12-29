@@ -1,0 +1,177 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { DataType } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { beforeAll, describe, expect, it } from "vitest";
+
+import type { channel } from "@/channel";
+import { NotFoundError, PathError } from "@/index";
+import { labjack } from "@/labjack";
+import type { rack } from "@/rack";
+import type { task } from "@/task";
+import { createTestClient } from "@/testutil";
+
+const client = createTestClient();
+
+describe("changePort", () => {
+  let r: rack.Rack;
+  beforeAll(async () => {
+    r = await client.racks.create({ name: uniqueName("ports") });
+  });
+
+  const createDevice = async (): Promise<labjack.device.Device> =>
+    await client.labjack.devices.create({
+      rack: r.key,
+      name: uniqueName("T7"),
+      serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+      connection: "LJM_ctUSB",
+      model: "t7",
+    });
+
+  const createChannels = async (count: number): Promise<channel.Channel[]> =>
+    await client.channels.create(
+      Array.from({ length: count }, () => ({
+        name: uniqueName("c").replaceAll("-", "_"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      })),
+    );
+
+  /** Creates a task that reads the channels from AIN0, AIN1, and so on. */
+  const createRead = async (
+    device: labjack.device.Key,
+    channels: channel.Channel[],
+  ): Promise<task.Task> =>
+    await client.tasks.create({
+      name: uniqueName("read"),
+      type: "labjack_read",
+      config: {
+        device,
+        channels: channels.map(({ key }, i) => ({
+          key: `${i}`,
+          type: "analog",
+          port: `AIN${i}`,
+          channel: key,
+        })),
+      },
+    });
+
+  const ports = async (key: task.Key): Promise<string[]> => {
+    const { config } = await client.tasks.retrieve(key);
+    const { channels } = config as { channels: { port: string }[] };
+    return channels.map(({ port }) => port);
+  };
+
+  it("should put a channel on another port and cache the task", async () => {
+    const device = await createDevice();
+    const [a, b] = await createChannels(2);
+    const { key, name } = await createRead(device.key, [a, b]);
+    const spot = { device: labjack.device.resourceID(device.key), task: key };
+    expect(await client.tasks.changePort({ channel: a.name, port: 9 })).toEqual({
+      moved: [
+        {
+          channels: [a.key],
+          from: { ...spot, address: "AIN0", taskName: name },
+          to: { ...spot, address: "AIN9", taskName: name },
+        },
+      ],
+      created: [],
+      emptied: [],
+      needs: [],
+    });
+    expect(await ports(key)).toEqual(["AIN9", "AIN1"]);
+  });
+
+  it("should change nothing in a dry run", async () => {
+    const [a] = await createChannels(1);
+    const { key } = await createRead((await createDevice()).key, [a]);
+    const change = { channel: a.key, port: "AIN9" };
+    const planned = await client.tasks.changePort(change, { dryRun: true });
+    expect(await ports(key)).toEqual(["AIN0"]);
+    expect(await client.tasks.changePort(change)).toEqual(planned);
+  });
+
+  it("should refuse a taken port, or swap the two channels", async () => {
+    const [a, b] = await createChannels(2);
+    const { key } = await createRead((await createDevice()).key, [a, b]);
+    const change = { channel: a.key, port: "AIN1" };
+    await expect(client.tasks.changePort(change)).rejects.toSatisfy(
+      (e) =>
+        PathError.matches(e) &&
+        e.path.join(".") === "changes.0.to" &&
+        e.message.includes(`AIN1 is taken by ${b.name}`),
+    );
+    const { moved } = await client.tasks.changePort(change, { swap: true });
+    expect(moved.map(({ channels }) => channels)).toEqual([[a.key], [b.key]]);
+    expect(await ports(key)).toEqual(["AIN1", "AIN0"]);
+  });
+
+  it("should let channels pass their ports on to each other", async () => {
+    const [a, b] = await createChannels(2);
+    const { key } = await createRead((await createDevice()).key, [a, b]);
+    await client.tasks.changePort([
+      { channel: a.key, port: 1 },
+      { channel: b.key, port: 0 },
+    ]);
+    expect(await ports(key)).toEqual(["AIN1", "AIN0"]);
+  });
+
+  it.each(["key", "name"] as const)(
+    "should make a task on the device with a %s",
+    async (by) => {
+      const [a, b] = await createChannels(2);
+      const { key } = await createRead((await createDevice()).key, [a, b]);
+      const other = await createDevice();
+      const res = await client.tasks.changePort({
+        channel: a.key,
+        port: 4,
+        device: other[by],
+      });
+      expect(res.created).toHaveLength(1);
+      expect(res.moved[0].to.taskName).toBe(other.name);
+      expect(await ports(res.created[0])).toEqual(["AIN4"]);
+      expect(await ports(key)).toEqual(["AIN1"]);
+    },
+  );
+
+  it("should ask for the port that a channel leaves when it has two", async () => {
+    const [state, a, b] = await createChannels(3);
+    const { key: device } = await createDevice();
+    const write = async (port: string, command: channel.Channel) =>
+      await client.tasks.create({
+        name: uniqueName("write"),
+        type: "labjack_write",
+        config: {
+          device,
+          channels: [
+            {
+              key: "0",
+              type: "digital",
+              port,
+              cmdChannel: command.key,
+              stateChannel: state.key,
+            },
+          ],
+        },
+      });
+    const { key } = await write("DIO4", a);
+    await write("DIO5", b);
+    const change = { channel: state.key, port: 7 };
+    await expect(client.tasks.changePort(change)).rejects.toThrow("at several ports");
+    await client.tasks.changePort({ ...change, from: { port: "DIO4" } });
+    expect(await ports(key)).toEqual(["DIO7"]);
+  });
+
+  it("should fail for a channel that does not exist", async () => {
+    await expect(
+      client.tasks.changePort({ channel: uniqueName("none"), port: 1 }),
+    ).rejects.toSatisfy(NotFoundError.matches);
+  });
+});

@@ -307,7 +307,7 @@ func (m *mover) find(ctx context.Context, i int, c Change) (*entry, error) {
 			}
 			used = true
 			at := Spot{Device: p.Device, Address: p.Address}
-			if seen.Contains(p.Entry) || (c.From != nil && *c.From != at) {
+			if seen.Contains(p.Entry) || !c.leaves(at) {
 				continue
 			}
 			seen.Add(p.Entry)
@@ -345,35 +345,57 @@ func (m *mover) find(ctx context.Context, i int, c Change) (*entry, error) {
 	}
 }
 
-// findDevice sets the target device of e when c gives its name.
+// findDevice sets the target device of e when c gives its key or its name.
 func (m *mover) findDevice(ctx context.Context, e *entry, c Change) error {
-	if c.DeviceName == "" || !c.To.Device.IsZero() {
+	if c.Device == "" || !c.To.Device.IsZero() {
 		return nil
 	}
 	if e.from.Device.IsZero() {
 		return e.fail(validate.Errorf(
-			"the channel is on no device yet, so %s can be of any kind", c.DeviceName,
-		), "device_name")
+			"the channel is on no device yet, so %s can be of any kind", c.Device,
+		), "device")
 	}
-	ids, err := m.svc.cfg.Named(ctx, m.tx, e.from.Device.Type, c.DeviceName)
+	ids, err := m.devices(ctx, e.from.Device.Type, c.Device)
 	if err != nil {
 		return err
-	}
-	if m.visible != nil {
-		ids = lo.Filter(ids, func(id resource.ID, _ int) bool { return m.visible(id) })
 	}
 	switch len(ids) {
 	case 0:
 		return e.fail(validate.Errorf(
-			"no device of the kind that the channel uses is named %s", c.DeviceName,
-		), "device_name")
+			"no device of the kind that the channel uses is named %s", c.Device,
+		), "device")
 	case 1:
 		e.to.Device = ids[0]
 		return nil
 	}
 	return e.fail(validate.Errorf(
-		"%d devices are named %s", len(ids), c.DeviceName,
-	), "device_name")
+		"%d devices are named %s", len(ids), c.Device,
+	), "device")
+}
+
+// devices returns the devices of type t that the subject can see and whose key or name
+// is text.
+func (m *mover) devices(
+	ctx context.Context,
+	t resource.Type,
+	text string,
+) (ids []resource.ID, err error) {
+	if _, notKey := uuid.Parse(text); notKey != nil {
+		ids, err = m.svc.cfg.Named(ctx, m.tx, t, text)
+	} else {
+		ids = []resource.ID{{Type: t, Key: text}}
+		var names []string
+		if names, err = m.svc.cfg.Names(ctx, m.tx, ids); err == nil && names[0] == "" {
+			return nil, nil
+		}
+	}
+	if err != nil || m.visible == nil {
+		return ids, err
+	}
+	return lo.Filter(
+		ids,
+		func(id resource.ID, _ int) bool { return m.visible(id) },
+	), nil
 }
 
 // group is the entries that leave one task for one device.

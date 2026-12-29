@@ -35,6 +35,7 @@ from synnax.exceptions import AccessDenied, NotFoundError
 from synnax.resource import ID
 from synnax.status import VARIANT_ERROR, VARIANT_LOADING
 from synnax.task import actions_gen
+from synnax.task.ports import PortChange, PortChanges, to_request
 from synnax.task.types_gen import (
     Command,
     Cursor,
@@ -585,6 +586,7 @@ class Client:
     _client: UnaryClient
     _frame_client: framer.Client
     _racks: rack_.Client
+    _channels: channel.Retriever
     instrumentation: Instrumentation = NOOP
 
     def __init__(
@@ -593,11 +595,13 @@ class Client:
         client: UnaryClient,
         frame_client: framer.Client,
         rack_client: rack_.Client,
+        channel_retriever: channel.Retriever,
         instrumentation: Instrumentation = NOOP,
     ) -> None:
         self._client = client
         self._frame_client = frame_client
         self._racks = rack_client
+        self._channels = channel_retriever
         self.instrumentation = instrumentation
 
     @overload
@@ -733,6 +737,104 @@ class Client:
         res = self._client.send("/task/provision", req, _ProvisionResponse)
         task.set_internal(self.sugar([res.task])[0])
         return task
+
+    @overload
+    def change_port(
+        self,
+        channel: channel.Key | str | channel.Payload,
+        port: int | str,
+        *,
+        device: UUID | str | None = None,
+        from_port: str | None = None,
+        task: Key | None = None,
+        swap: bool = False,
+        dry_run: bool = False,
+        deploy: bool = False,
+    ) -> PortChanges: ...
+
+    @overload
+    def change_port(
+        self,
+        channel: Sequence[PortChange],
+        *,
+        swap: bool = False,
+        dry_run: bool = False,
+        deploy: bool = False,
+    ) -> PortChanges: ...
+
+    def change_port(
+        self,
+        channel: channel.Key | str | channel.Payload | Sequence[PortChange],
+        port: int | str | None = None,
+        *,
+        device: UUID | str | None = None,
+        from_port: str | None = None,
+        task: Key | None = None,
+        swap: bool = False,
+        dry_run: bool = False,
+        deploy: bool = False,
+    ) -> PortChanges:
+        """Puts a channel on another port, of the same device or of another one. The
+        channel keeps its name, its data, and every plot and schematic that shows it.
+        The Core makes all the changes or none.
+
+        On another device, the channel joins the task that uses the device. When no task
+        does, it gets a new task with the same settings, or its task changes its device
+        if all the channels of the task go there.
+
+        :param channel: The channel, by its path, key, or payload. For several channels
+            at once, a list of changes. They can pass their ports on to each other.
+        :param port: The port to put it on, such as "AIN9" on a LabJack or "ai9" on an
+            NI device. For a port with a number, the number alone is enough.
+        :param device: The name or the key of the device that has the port. Defaults to
+            the device that the channel is on now.
+        :param from_port: The port that the channel leaves. Only a channel that several
+            tasks use needs it.
+        :param task: The key of the task that takes the channel, when several tasks use
+            the device.
+        :param swap: Whether a channel that holds the port gets the port that this one
+            leaves. Without it, a taken port is an error.
+        :param dry_run: Whether to return what would change, and change nothing.
+        :param deploy: Whether to start the tasks that changed. Without it, a running
+            task keeps its old ports until its next start.
+        :returns: The entries that moved, and the tasks that the Core made or emptied.
+        :raises NotFoundError: If no channel has the key or the path.
+        :raises ValidationError: If a port is taken or does not fit the channel, or if
+            no device has the name.
+        :raises RuntimeError: If the Driver fails to start a task. The ports stay
+            changed.
+        """
+        if isinstance(channel, Sequence) and not isinstance(channel, str):
+            changes = list(channel)
+        elif port is None:
+            raise TypeError("change_port needs the port of the channel")
+        else:
+            changes = [
+                PortChange(
+                    channel=channel,
+                    port=port,
+                    device=device,
+                    from_port=from_port,
+                    task=task,
+                )
+            ]
+        res = self._client.send(
+            "/task/change-port",
+            to_request(self._channels, changes, swap=swap, dry_run=dry_run),
+            PortChanges,
+        )
+        if deploy and not dry_run:
+            self._deploy(res)
+        return res
+
+    def _deploy(self, changes: PortChanges) -> None:
+        """Stops the tasks that changes emptied, then starts the others in order, so a
+        task lets go of a channel before the next one takes it.
+        """
+        commands = [NewCommand(task=k, type="stop") for k in changes.emptied]
+        commands += [NewCommand(task=k, type="start") for k in changes.tasks()]
+        for command in commands:
+            _raise_if_failed(self.execute_commands_sync([command])[0])
 
     def execute_commands(self, commands: Sequence[NewCommand]) -> list[str]:
         """Sends commands to tasks and does not wait for the Driver to answer.

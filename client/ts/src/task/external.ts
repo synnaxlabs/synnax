@@ -10,4 +10,12 @@
 export * from "@/task/actions";
 export * from "@/task/actions.gen";
 export * from "@/task/client";
+export {
+  type ChangePortOptions,
+  type Port,
+  type PortChange,
+  type PortChanges,
+  type PortMove,
+  type PortNeed,
+} from "@/task/ports";
 export * from "@/task/types.gen";

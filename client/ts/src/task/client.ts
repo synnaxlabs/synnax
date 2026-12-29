@@ -47,6 +47,15 @@ import {
   set,
 } from "@/task/actions.gen";
 import {
+  changedTasks,
+  type ChangePortOptions,
+  changePortReq,
+  changePortReqZ,
+  type PortChange,
+  type PortChanges,
+  portChangesZ,
+} from "@/task/ports";
+import {
   type ChannelSlot,
   type Command,
   commandZ,
@@ -54,7 +63,7 @@ import {
   keyZ,
   type New,
   type Payload,
-  type PayloadSchemas as Schemas,
+  type PayloadSchemas,
   payloadZ,
   resourceID,
   type RetrieveRequest,
@@ -223,7 +232,7 @@ const throwIfFailed = (reply: status.Status<z.ZodType>): void => {
  * A unit of work a rack runs against hardware: its config, its running status, and the
  * commands it accepts. Get one from `client.tasks` rather than building it.
  */
-export class Task<S extends Schemas = Schemas> {
+export class Task<S extends PayloadSchemas = PayloadSchemas> {
   readonly key: Key;
   readonly rack?: rack.Key;
   readonly project?: project.Key;
@@ -445,26 +454,26 @@ type OneParams = query.OneInput<typeof retrieveMultiParamsZ>;
 
 const isOneParams = (params: object): params is OneParams => query.addressesOne(params);
 
-interface RetrieveSchemas<S extends Schemas = Schemas> {
+interface RetrieveSchemas<S extends PayloadSchemas = PayloadSchemas> {
   schemas?: S;
 }
 
-const retrieveResZ = <S extends Schemas = Schemas>(schemas?: S) =>
+const retrieveResZ = <S extends PayloadSchemas = PayloadSchemas>(schemas?: S) =>
   retrieveResponseZ.extend({
     tasks: payloadZ(schemas)
       .array()
       .default(() => []),
   });
 
-const createReqZ = <S extends Schemas = Schemas>(schemas?: S) =>
+const createReqZ = <S extends PayloadSchemas = PayloadSchemas>(schemas?: S) =>
   z.object({
     tasks: payloadZ(schemas).array(),
     dispatchKey: z.string(),
     renameIfTaken: z.boolean().optional(),
   });
-const createResZ = <S extends Schemas = Schemas>(schemas?: S) =>
+const createResZ = <S extends PayloadSchemas = PayloadSchemas>(schemas?: S) =>
   z.object({ tasks: payloadZ(schemas).array() });
-const provisionNewReqZ = <S extends Schemas = Schemas>(schemas?: S) =>
+const provisionNewReqZ = <S extends PayloadSchemas = PayloadSchemas>(schemas?: S) =>
   z.object({ task: payloadZ(schemas) });
 const provisionReqZ = dispatchReqZ.omit({ dispatchKey: true });
 const provisionResZ = z.object({ task: z.object({ key: keyZ }) });
@@ -480,6 +489,8 @@ export interface ClientConfig {
   framer: framer.Client;
   cache: query.Cache;
   statuses: status.Client;
+  /** Finds the channel of each lookup, in order. */
+  lookUpChannels: (lookups: channel.Lookup[]) => Promise<channel.Payload[]>;
   /** Receives the keys of tasks whose config changed on the Core. */
   onConfigChange?: (tasks: ReadonlySet<Key>) => void;
 }
@@ -507,7 +518,7 @@ export class Client extends query.Retriever<
   private readonly cfg: ClientConfig;
   private readonly dispatcher: actions.Controller<Key, Omit<Task, "status">, Action>;
   private readonly pendingCommands = new Map<Key, PendingCommand>();
-  private readonly parsed = new WeakMap<Schemas, Parsed>();
+  private readonly parsed = new WeakMap<PayloadSchemas, Parsed>();
   // Each status that this client made for a command, with the status it stands over.
   private readonly localStatuses = new WeakMap<status.Status, status.Status | null>();
 
@@ -640,18 +651,18 @@ export class Client extends query.Retriever<
     opts?: query.NameOptions,
   ): Promise<Task[]>;
 
-  async create<S extends Schemas>(
+  async create<S extends PayloadSchemas>(
     task: New<S>,
     schemas: S,
     opts?: query.NameOptions,
   ): Promise<Task<S>>;
-  async create<S extends Schemas>(
+  async create<S extends PayloadSchemas>(
     tasks: New<S>[],
     schemas: S,
     opts?: query.NameOptions,
   ): Promise<Task<S>[]>;
 
-  async create<S extends Schemas>(
+  async create<S extends PayloadSchemas>(
     task: New<S> | New<S>[],
     schemas?: S,
     { renameIfTaken }: query.NameOptions = {},
@@ -729,6 +740,41 @@ export class Client extends query.Retriever<
     return await this.retrieve(key);
   }
 
+  /**
+   * Puts channels on other ports, of the same device or of another one. A channel keeps
+   * its name, its data, and every plot and schematic that shows it. The Core makes all
+   * the changes or none, so channels can pass their ports on to each other. A running
+   * task keeps its old ports until its next start.
+   *
+   * On another device, a channel joins the task that uses the device. When no task
+   * does, it gets a new task with the same settings, or its task changes its device if
+   * all the channels of the task go there.
+   * @returns the entries that moved, and the tasks that the Core made or emptied.
+   * @throws {NotFoundError} if a channel does not exist.
+   * @throws {PathError} at `changes.<index>` if a port is taken or does not fit the
+   * channel, or if no device has the name.
+   */
+  async changePort(
+    changes: PortChange | PortChange[],
+    options: ChangePortOptions = {},
+  ): Promise<PortChanges> {
+    const all = array.toArray(changes);
+    const channels = await this.cfg.lookUpChannels(all.map((c) => c.channel));
+    const res = await this.cfg.unary.send(
+      "/task/change-port",
+      changePortReq(
+        all,
+        channels.map(({ key }) => key),
+        options,
+      ),
+      changePortReqZ,
+      portChangesZ,
+    );
+    if (options.dryRun !== true)
+      await this.store.retrieve(changedTasks(res), { refresh: true });
+    return res;
+  }
+
   /** Sends a provision, then reads the stored task into the cache. */
   private async sendProvision<Z extends z.ZodType>(
     req: z.input<Z>,
@@ -779,16 +825,22 @@ export class Client extends query.Retriever<
    * {@link provision} refuses it.
    */
   async configure(task: New): Promise<Task>;
-  async configure<S extends Schemas>(task: New<S>, schemas: S): Promise<Task<S>>;
+  async configure<S extends PayloadSchemas>(task: New<S>, schemas: S): Promise<Task<S>>;
 
-  async configure<S extends Schemas>(task: New<S>, schemas?: S): Promise<Task<S>> {
+  async configure<S extends PayloadSchemas>(
+    task: New<S>,
+    schemas?: S,
+  ): Promise<Task<S>> {
     const key = await this.save(task, schemas);
     return schemas == null
       ? ((await this.retrieve(key)) as Task<S>)
       : await this.retrieve({ key, schemas });
   }
 
-  private async save<S extends Schemas>(task: New<S>, schemas?: S): Promise<Key> {
+  private async save<S extends PayloadSchemas>(
+    task: New<S>,
+    schemas?: S,
+  ): Promise<Key> {
     const stored = await this.retrieveStored(task.key);
     if (stored == null)
       try {
@@ -854,19 +906,19 @@ export class Client extends query.Retriever<
     return this.dispatcher.transaction(key);
   }
 
-  override async retrieve<S extends Schemas = Schemas>(
+  override async retrieve<S extends PayloadSchemas = PayloadSchemas>(
     params: (RetrieveSingleParams | OneParams) & RetrieveSchemas<S>,
   ): Promise<Task<S>>;
   override async retrieve(
     params: Key | RetrieveSingleParams | OneParams,
   ): Promise<Task>;
-  override async retrieve<S extends Schemas = Schemas>(
+  override async retrieve<S extends PayloadSchemas = PayloadSchemas>(
     params: (RetrieveMultipleParams | FilterParams) & RetrieveSchemas<S>,
   ): Promise<Task<S>[]>;
   override async retrieve(
     params: Key[] | query.RequestInput<typeof retrieveMultiParamsZ>,
   ): Promise<Task[]>;
-  override async retrieve<S extends Schemas = Schemas>(
+  override async retrieve<S extends PayloadSchemas = PayloadSchemas>(
     rawParams:
       Key | Key[] | ((RetrieveParams | OneParams | FilterParams) & RetrieveSchemas<S>),
   ): Promise<Task<S> | Task<S>[]> {
@@ -893,7 +945,7 @@ export class Client extends query.Retriever<
     return (await super.retrieve(params)) as unknown as Task<S>[];
   }
 
-  private async execRetrieve<S extends Schemas = Schemas>(
+  private async execRetrieve<S extends PayloadSchemas = PayloadSchemas>(
     params: RetrieveParams | OneParams | FilterParams,
     schemas?: S,
   ): Promise<query.Answer<Task<S>>> {
@@ -1236,11 +1288,17 @@ export class Client extends query.Retriever<
     );
   }
 
-  sugar<S extends Schemas = Schemas>(payloads: Payload<S>[], schemas?: S): Task<S>[];
+  sugar<S extends PayloadSchemas = PayloadSchemas>(
+    payloads: Payload<S>[],
+    schemas?: S,
+  ): Task<S>[];
 
-  sugar<S extends Schemas = Schemas>(payload: Payload<S>, schemas?: S): Task<S>;
+  sugar<S extends PayloadSchemas = PayloadSchemas>(
+    payload: Payload<S>,
+    schemas?: S,
+  ): Task<S>;
 
-  sugar<S extends Schemas = Schemas>(
+  sugar<S extends PayloadSchemas = PayloadSchemas>(
     payloads: Payload<S> | Payload<S>[],
     schemas?: S,
   ): Task<S>[] | Task<S> {
@@ -1257,7 +1315,7 @@ export class Client extends query.Retriever<
    * undefined. The result is memoized per schemas and cached task, so the same input
    * always returns the same instance.
    */
-  parse<S extends Schemas>(
+  parse<S extends PayloadSchemas>(
     cached: query.Cached<Task> | undefined,
     schemas: S,
   ): query.Cached<Task<S>> | undefined {
