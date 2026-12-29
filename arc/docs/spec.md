@@ -49,6 +49,10 @@ ChannelType ::= 'chan' PrimitiveType UnitSuffix?
               | 'chan' SeriesType
 ```
 
+`chan series T` is only the type of a parameter. It takes a channel of `T`, and a
+function reads and writes many samples of the channel at once through it. See
+[Channel series](#channel-series).
+
 ### Series types
 
 ```
@@ -579,6 +583,53 @@ func controller(input chan f64, output chan f64, threshold f64) {
 ```
 
 Functions can also reference global channels directly by name.
+
+#### Channel series
+
+A `chan series T` parameter takes a channel whose data type is `T`. `T` is any number
+type, `bool`, or `str`, with or without a unit.
+
+```arc
+func double(input chan series f64, output chan series f64) {
+    output = input * 2.0
+}
+
+time.interval(100ms) -> double(sensor, doubled)
+```
+
+**Read**: a read gives, as a `series T` in the order they came, each sample that came
+since the last run of this function node that read the channel. It is empty when there
+is none.
+
+- Each function node has its own position in each channel, so two functions that read
+  one channel both get every sample.
+- The first run gets the samples that came in the cycle of that run, and none from
+  before it.
+- Every read in one run gives the same samples. A run that does not read the channel
+  leaves the samples for the next run.
+- A run with a trigger happens once for each sample of the trigger. The first of those
+  runs in a cycle gets the samples, and the others get an empty series.
+- When the stage or the sequence of the function stops, the function forgets its
+  position. The next time it starts, its first run is a first run again.
+- A run reads the samples that came in, as a read of a `chan T` does. A write in the
+  same cycle does not change them.
+- A change of the data type of the channel converts the samples. A sample that does not
+  convert ends the run with an error, and the next run reads the samples after it.
+
+The program holds the samples for the slowest function: at most 1,024 series of one
+channel, and 16 MiB for the program. A series is one batch of samples as a writer sent
+it. Past a limit the program drops the oldest series and gives the warning
+`Skipped samples of a channel`, once for each channel. The newest series always stays.
+
+**Write**: a write of a `series T` writes each of its samples, as repeated writes of the
+samples to a `chan T` do. Their timestamps are 1 ns apart, and all of them come after
+the last timestamp that the program wrote to the channel. An empty series writes
+nothing.
+
+**Restrictions**: the element type and the unit of the channel must match. A
+`chan series T` parameter can go to a `chan series T` or a `series T` parameter, but not
+to a `chan T` parameter. A stage or a sequence can have a `chan series T` parameter, but
+it can only pass it to a function: a flow cannot start or end with it.
 
 `time.of(channel)` gives the timestamp of the sample that a read of `channel` gives in
 the same call: the stamp that the sample was written with, or its arrival stamp for a
@@ -1120,6 +1171,8 @@ Example imports:
 ```wasm
 "env"."channel_read_f64": [i32] -> [f64]
 "env"."channel_write_i32": [i32, i32] -> []
+"env"."channel_read_series_f64": [i32] -> [i32]
+"env"."channel_write_series_f64": [i32, i32] -> []
 "env"."series_len": [i32] -> [i64]
 "env"."state_load_f64": [i32, i32] -> [f64]
 "env"."channel_read_bool": [i32] -> [i32]

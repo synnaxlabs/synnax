@@ -80,7 +80,7 @@ fired(const std::vector<std::vector<Part>> &frames, const bool join) {
         std::vector<Digest>{{DATA, ::x::telem::FLOAT32_T}},
         std::vector<Group>{}
     );
-    Module module(channels, nullptr);
+    Module module(channels, nullptr, nullptr);
     auto node = ASSERT_NIL_P(module.create(
         runtime::node::Config(ir, ir.nodes[0], ASSERT_NIL_P(s->node("source")))
     ));

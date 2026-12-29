@@ -163,6 +163,51 @@ The data types must match. Passing an `f64` channel to a `chan i32` parameter na
 `sensor` of a function `count` fails with `E2001`:
 `type mismatch: expected i32, got f64 in argument 'sensor' of 'count' (element types)`.
 
+### Channel series
+
+A `chan T` parameter reads only the latest value. To read every sample of a channel, use
+a `chan series T` parameter. It takes the same channel, and a read gives a `series T`:
+
+```arc channels="tank_pt, tank_avg" bodies="average"
+import time
+
+func average(sensor chan series f64, out chan f64) {
+    if len(sensor) == 0 {
+        return
+    }
+    total := 0.0
+    for v := sensor {
+        total = total + v
+    }
+    out = total / f64(len(sensor))
+}
+
+time.interval(100ms) -> average(sensor=tank_pt, out=tank_avg)
+```
+
+A read gives each sample since the last run of the function that read the channel, in
+order. The series is empty when no sample came. The first run gets only the samples that
+came in with it.
+
+| Case                                | What a read gives                                                                   |
+| ----------------------------------- | ----------------------------------------------------------------------------------- |
+| Two reads in one run                | The same samples.                                                                   |
+| Two functions that read one channel | Every sample to each function.                                                      |
+| A function with a trigger           | The samples to the first run. The other runs for the same batch of values get none. |
+| A stage that stops and starts again | A new start. Arc leaves out the samples that came while the stage was stopped.      |
+
+A write of a series to a `chan series T` writes each of its samples, 1 ns apart. A write
+of an empty series writes nothing.
+
+Arc keeps up to 1,024 batches of samples for each channel, and up to 16 MiB for the
+automation. When a function runs too seldom, Arc drops the oldest samples and the
+automation shows the warning `Skipped samples of a channel`. The stored data is
+complete. To read every sample, run the function more often.
+
+A stage or a sequence can also take a `chan series T`, but can only pass it to a
+function. A flow that uses it fails with `E2001`:
+`type mismatch: a flow cannot use parameter 'sensor' of type chan series f64`.
+
 <Divider.Divider x />
 
 ## Series

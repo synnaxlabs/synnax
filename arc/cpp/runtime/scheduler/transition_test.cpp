@@ -82,6 +82,8 @@ TEST_F(SchedulerTest, AdvancesOnTransitionFire) {
     s->next(tick(2 * x::telem::MILLISECOND));
     EXPECT_EQ(second.next_called, 1);
     EXPECT_EQ(second.reset_called, 1);
+    EXPECT_EQ(first.deactivate_called, 1);
+    EXPECT_EQ(second.deactivate_called, 0);
 }
 
 TEST_F(SchedulerTest, ExitTargetDeactivatesSequence) {

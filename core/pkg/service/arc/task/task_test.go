@@ -4617,7 +4617,9 @@ var _ = Describe("Task", func() {
 			}
 			Expect(next()).To(BeZero())
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys: channel.Keys{input.Key()}, Start: telem.Now(),
+				Keys:           channel.Keys{input.Key()},
+				Start:          telem.Now(),
+				ControlSubject: testSubject,
 			}))
 			DeferClose(w)
 			for _, ser := range []telem.Series{
@@ -6665,8 +6667,9 @@ var _ = Describe("Task", func() {
 					)}, "test-slow")
 					outputs := openReader(ctx, *output, 1)
 					w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-						Keys:  channel.Keys{input.Key(), trigger.Key()},
-						Start: telem.Now(),
+						Keys:           channel.Keys{input.Key(), trigger.Key()},
+						Start:          telem.Now(),
+						ControlSubject: testSubject,
 					}))
 					DeferClose(w)
 					run := func() {

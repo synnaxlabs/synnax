@@ -1133,6 +1133,16 @@ TEST(RuntimeSkipTest, ReportsAChannelOnce) {
     );
 }
 
+/// @brief it should say that a function read the samples too late.
+TEST(RuntimeSkipTest, DescribesSamplesThatAFunctionReadTooLate) {
+    EXPECT_EQ(
+        skipped_samples("The automation", {.key = 1, .name = "valve", .unread = true}),
+        "A function did not run often enough to read each sample of valve (1), so the "
+        "automation dropped the oldest ones. The stored data is complete. Run the "
+        "function more often."
+    );
+}
+
 TEST(RuntimeTruncationTest, ReportsAChannelOnce) {
     std::mutex mu;
     std::vector<std::pair<std::string, std::string>> reports;

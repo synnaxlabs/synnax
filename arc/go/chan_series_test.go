@@ -363,6 +363,24 @@ var _ = Describe("Chan series", func() {
 			To(MatchSeriesDataV(11.0))
 	})
 
+	It("Should average the samples between two runs", func(ctx SpecContext) {
+		h := open(ctx, `
+			func average(sensor chan series f64, out chan f64) {
+				if len(sensor) == 0 {
+					return
+				}
+				total := 0.0
+				for v := sensor {
+					total = total + v
+				}
+				out = total / f64(len(sensor))
+			}
+			go -> average(sensor=in, out=out)`, telem.Float64T, telem.Float64T)
+		Expect(cycle(ctx, h, true).Data).To(BeEmpty())
+		cycle(ctx, h, false, telem.NewSeriesV(1.0, 2.0))
+		Expect(cycle(ctx, h, true, telem.NewSeriesV(6.0))).To(MatchSeriesDataV(3.0))
+	})
+
 	It("Should convert the samples of a channel that changed its data type", func(
 		ctx SpecContext,
 	) {
