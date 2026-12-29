@@ -1376,7 +1376,7 @@ var _ = Describe("Task", func() {
 				}),
 			)
 			Expect(func() {
-				_ = t.Exec(startCtx, task.Command{Type: "start"})
+				Expect(t.Exec(startCtx, task.Command{Type: "start"})).To(Succeed())
 			}).To(Panic())
 			Expect(closed.Load()).To(BeNumerically(">", 0))
 			Expect(t.Stop(ctx)).To(Succeed())

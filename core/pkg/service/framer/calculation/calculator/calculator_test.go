@@ -238,10 +238,10 @@ var _ = Describe("Calculator", Ordered, func() {
 				),
 			)
 			Expect(func() {
-				_, _ = calculator.Open(openCtx, calculator.Config{
+				MustSucceed(calculator.Open(openCtx, calculator.Config{
 					Module:   mod,
 					TimeKeys: new(calculator.TimeKeys),
-				})
+				}))
 			}).To(Panic())
 			Expect(closed).To(BeNumerically(">", 0))
 		})
