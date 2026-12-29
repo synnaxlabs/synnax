@@ -130,10 +130,7 @@ func (s *Service) ImportGroup(
 	if err != nil {
 		return group.Group{}, err
 	}
-	g := group.Group{
-		Name:  strings.TrimSpace(manifest.Name),
-		Scope: resource.TypeSchematicSymbol,
-	}
+	g := group.Group{Name: manifest.Name, Scope: resource.TypeSchematicSymbol}
 	if err := s.cfg.Group.NewWriter(tx).
 		WithRenameIfTaken(true).
 		Create(ctx, &g); err != nil {
@@ -180,6 +177,7 @@ func decodeGroupManifest(
 			manifestType, imex.Version(manifest.Version), manifestVersion,
 		)
 	}
+	manifest.Name = strings.TrimSpace(manifest.Name)
 	if manifest.Name == "" {
 		return imex.Manifest{}, nil, errors.Wrapf(
 			validate.ErrValidation, "%s names no group", manifestFilename,

@@ -489,6 +489,10 @@ var _ = Describe("ImportGroup", func() {
 			zip.Files{"manifest.json": []byte(
 				`{"version":2,"type":"symbol_group","name":""}`,
 			)}, "manifest.json names no group"),
+		Entry("a manifest with a blank name",
+			zip.Files{"manifest.json": []byte(
+				`{"version":2,"type":"symbol_group","name":" "}`,
+			)}, "manifest.json names no group"),
 	)
 	DescribeTable("Should name the manifest in a decode error",
 		func(ctx SpecContext, manifest string) {

@@ -178,13 +178,7 @@ TEST(TrimUnicode, RemovesWhitespaceAtTheEnds) {
 
 /// @brief it should keep inner whitespace and other characters of more than one byte.
 TEST(TrimUnicode, KeepsOtherCharacters) {
-    for (const std::string s:
-         {"",
-          "a",
-          "a\xC2\xA0"
-          "b",
-          "\xC3\xA0",
-          "\xE2\x80\x8B"})
+    for (const std::string s: {"", "a", "a\xC2\xA0z", "\xC3\xA0", "\xE2\x80\x8B"})
         EXPECT_EQ(x::strings::trim_unicode(s), s);
 }
 
