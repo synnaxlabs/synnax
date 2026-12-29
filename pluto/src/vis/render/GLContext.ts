@@ -15,6 +15,7 @@ import { draw2d } from "@/vis/draw2d";
 import { Buffers, GLData } from "@/vis/render/buffers";
 import { clear } from "@/vis/render/clear";
 import { type CanvasVariant, Context, type ContextProps } from "@/vis/render/context";
+import { createPrograms } from "@/vis/render/GLProgram";
 import { GPUTimer } from "@/vis/render/gpu";
 import { createCountedGL } from "@/vis/render/stats";
 
@@ -102,7 +103,8 @@ export class GLContext extends Context {
     this.glCanvas.addEventListener("webglcontextrestored", () =>
       handleError(() => this.restore(), "Failed to restore WebGL context"),
     );
-    if (this.os === "Windows") this.clearProgram = new clear.Program(this);
+    if (this.os === "Windows")
+      this.clearProgram = createPrograms(gl, () => new clear.Program(this));
   }
 
   /**
@@ -182,7 +184,7 @@ export class GLContext extends Context {
     this.markDirty(["gl"]);
     if (this.os === "Windows") this.clearProgram = new clear.Program(this);
     this.restoreHandlers.forEach((f) => f());
-    this.loop.glLost = this.gl.isContextLost();
+    this.loop.glLost = false;
     this.resetGPUTimer();
     this.addStatus({
       key: this.statusKey,

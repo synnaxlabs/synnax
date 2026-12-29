@@ -7,12 +7,30 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color, type destructor, xy } from "@synnaxlabs/x";
+import { color, type destructor, errors, xy } from "@synnaxlabs/x";
 
 import type { GLContext } from "@/vis/render/GLContext";
 
 const errorCompile = (msg: string): Error =>
   new Error(`failed to compile webgl program: ${msg}`);
+
+/**
+ * Calls create, which compiles programs on gl. Every compile on a lost context fails,
+ * so a failure then says nothing of the programs.
+ * @returns undefined when the context is lost. Compile again when it is restored.
+ * @throws {Error} if create throws on a live context.
+ */
+export const createPrograms = <T>(
+  gl: WebGL2RenderingContext,
+  create: () => T,
+): T | undefined => {
+  try {
+    return create();
+  } catch (e) {
+    if (gl.isContextLost()) return undefined;
+    throw errors.fromUnknown(e);
+  }
+};
 
 /** A general purpose compiler and utility container for working with WebGL programs. */
 export class GLProgram {
@@ -28,8 +46,7 @@ export class GLProgram {
 
   /**
    * @constructor compiles the given vertex and fragment shaders under the given render
-   * context into a program. A program made while the context is lost draws nothing, so
-   * make it again when the context is restored.
+   * context into a program.
    * @param ctx - The render context to use.
    * @param vertShader - The vertex shader code.
    * @param fragShader - The fragment shader code.
@@ -80,7 +97,7 @@ export class GLProgram {
     this.compileShader(this.fragShader, gl.FRAGMENT_SHADER);
     gl.linkProgram(this.prog);
     const linked = gl.getProgramParameter(this.prog, gl.LINK_STATUS) as GLboolean;
-    if (!linked) this.failCompile(gl.getProgramInfoLog(this.prog));
+    if (!linked) throw errorCompile(gl.getProgramInfoLog(this.prog) ?? "unknown");
   }
 
   private compileShader(shader: string, type: number): void {
@@ -91,17 +108,10 @@ export class GLProgram {
     gl.compileShader(vs);
     const compiled = gl.getShaderParameter(vs, gl.COMPILE_STATUS) as GLboolean;
     if (!compiled) {
-      const log = gl.getShaderInfoLog(vs);
+      const error = gl.getShaderInfoLog(vs);
       gl.deleteShader(vs);
-      this.failCompile(log);
-      return;
+      throw errorCompile(error ?? "unknown");
     }
     gl.attachShader(this.prog, vs);
-  }
-
-  // Every compile on a lost context fails, so the failure says nothing of the shaders.
-  private failCompile(log: string | null): void {
-    if (this.renderCtx.gl.isContextLost()) return;
-    throw errorCompile(log ?? "unknown");
   }
 }

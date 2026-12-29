@@ -56,6 +56,17 @@ export const LOST: Returns = {
   getUniformLocation: () => null,
 };
 
+/** What a lost context returns in older browsers, such as Safari 26: no handles. */
+export const LOST_NO_HANDLES: Returns = {
+  ...LOST,
+  createProgram: () => null,
+  createShader: () => null,
+  createBuffer: () => null,
+  createVertexArray: () => null,
+  createFramebuffer: () => null,
+  createRenderbuffer: () => null,
+};
+
 export interface RecordingGL {
   gl: WebGL2RenderingContext;
   /** Every GL method call, in encounter order. */

@@ -302,11 +302,14 @@ describe("render.Context", () => {
     });
   });
 
-  describe("when the canvas mounts on a lost WebGL context", () => {
+  describe.each([
+    ["handles", canvasTest.LOST],
+    ["no handles", canvasTest.LOST_NO_HANDLES],
+  ])("when the canvas mounts on a lost WebGL context that gives %s", (_, lost) => {
     // Clearing the overrides brings the context back, as the browser does before it
     // sends the restore event.
     const mountLost = (os?: runtime.OS) => {
-      const m = mount(os, { ...canvasTest.LOST });
+      const m = mount(os, { ...lost });
       const restore = () => {
         Object.keys(m.returns).forEach((name) => delete m.returns[name]);
         m.restore();
@@ -342,12 +345,24 @@ describe("render.Context", () => {
     it("should keep holding back GL renders when the restore loses it again", () => {
       const m = mount();
       m.lose();
-      Object.assign(m.returns, canvasTest.LOST);
+      Object.assign(m.returns, lost);
       m.restore();
       const req = glRequest();
       m.renderCtx.loop.set(req);
       vi.advanceTimersToNextFrame();
       expect(req.render).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when a shader does not compile at the mount", () => {
+    it("should throw the shader log", () => {
+      const returns = {
+        getShaderParameter: () => false,
+        getShaderInfoLog: () => "syntax error",
+      };
+      expect(() => mount("macOS", returns)).toThrow(
+        "failed to compile webgl program: syntax error",
+      );
     });
   });
 
