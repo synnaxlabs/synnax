@@ -272,6 +272,7 @@ hotfire
 hotfires
 hotspot
 hotspots
+hotwire
 hresult
 hstring
 htmls
