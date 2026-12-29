@@ -19,6 +19,7 @@ import { deep } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement, ReactNode } from "react";
 
 import { CSS } from "@/platform/css";
+import { type ChannelPaths, ChannelSelect } from "@/platform/task/ChannelField";
 import { ChannelName } from "@/platform/task/ChannelName";
 import { EnabledCheckbox } from "@/platform/task/EnabledCheckbox";
 import { getChannelNameID } from "@/platform/task/getChannelNameID";
@@ -39,6 +40,8 @@ export const LIST_WRITE_CHANNEL_COLUMNS: List.Column[] = [
 
 interface ItemChannel extends Channel {
   name?: string;
+  cmdChannel?: channel.Key;
+  stateChannel?: channel.Key;
   cmdChannelName?: string;
   stateChannelName?: string;
 }
@@ -56,6 +59,8 @@ export interface ListChannelItemProps extends List.ItemProps<string> {
   stateDefaultName?: string;
   /** Deploying the task skips the channel. */
   skipped?: boolean;
+  /** Shows a select beside each name of a write channel, which picks its channel. */
+  selectable?: boolean;
   /** Shows a tare button for a float read channel. */
   tareable?: boolean;
   /** One {@link List.Cell} for each of the task's own columns. */
@@ -74,6 +79,45 @@ const ChannelCell = ({ children }: PropsWithChildren) => (
   </Flex.Box>
 );
 
+interface CellSelectProps extends Pick<ChannelPaths, "path" | "namePath"> {
+  "aria-label": string;
+}
+
+/** Picks the channel that a cell names. The name itself takes a rename. */
+const CellSelect = ({ path, namePath, ...rest }: CellSelectProps): ReactElement => (
+  <Form.Field path={path} showLabel={false} showHelpText={false} padHelpText={false}>
+    {({ preview }) => (
+      <ChannelSelect
+        path={path}
+        namePath={namePath}
+        preview={preview}
+        dialogProps={{ className: CSS.BE("list-channel-item", "options") }}
+        triggerProps={{
+          ...rest,
+          iconOnly: true,
+          variant: "shadow",
+          renderIcon: undefined,
+          icon: <Icon.Caret.Down />,
+        }}
+      />
+    )}
+  </Form.Field>
+);
+
+/** A name with the select of its channel at the end of the cell. */
+const NameCell = ({ children }: PropsWithChildren) => (
+  <Flex.Box
+    x
+    grow
+    align="center"
+    justify="between"
+    gap="small"
+    className={CSS.BE("list-channel-item", "name")}
+  >
+    {children}
+  </Flex.Box>
+);
+
 /**
  * A channel of a task's record table: a checkbox, the task's fields, an arrow, then
  * the channel's name and enabled switch. A write channel shows its command and state
@@ -87,6 +131,7 @@ export const ListChannelItem = ({
   stateChannel,
   stateDefaultName,
   skipped,
+  selectable = false,
   tareable = false,
   children,
   className,
@@ -139,9 +184,29 @@ export const ListChannelItem = ({
     );
     channels = (
       <>
-        <ChannelCell>{cmd}</ChannelCell>
         <ChannelCell>
-          {state}
+          <NameCell>
+            {cmd}
+            {selectable && (
+              <CellSelect
+                path={deep.present(item.cmdChannel)}
+                namePath={item.cmdChannelName}
+                aria-label="Command channel"
+              />
+            )}
+          </NameCell>
+        </ChannelCell>
+        <ChannelCell>
+          <NameCell>
+            {state}
+            {selectable && (
+              <CellSelect
+                path={deep.present(item.stateChannel)}
+                namePath={item.stateChannelName}
+                aria-label="State channel"
+              />
+            )}
+          </NameCell>
           {enabled}
         </ChannelCell>
       </>

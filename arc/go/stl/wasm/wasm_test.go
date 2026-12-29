@@ -153,7 +153,7 @@ func newProgramHarness(
 
 	wasmRT := wazero.NewRuntimeWithConfig(ctx, cfg)
 	statefulMod := MustSucceed(stateful.NewHost(ctx, wasmRT, seriesState, stringsState))
-	MustSucceed(series.NewHost(ctx, wasmRT, seriesState))
+	MustSucceed(series.NewHost(ctx, wasmRT, seriesState, stringsState))
 	stringsMod := MustSucceed(stlstrings.NewHost(ctx, wasmRT, stringsState, nil))
 	mathMod := MustSucceed(stlmath.NewHost(ctx, wasmRT))
 	errorsMod := MustSucceed(stlerrors.NewHost(ctx, wasmRT, nil))
