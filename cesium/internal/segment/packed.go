@@ -43,6 +43,17 @@ func packedDensity(c Config) (int, bool) {
 	return d, d == 1 || d == 2 || d == 4 || d == 8
 }
 
+// Packable reports whether version 5 can hold samples of the data type code dataType.
+func Packable(dataType uint8) bool {
+	variable := telem.DataTypeCode(dataType).DataType().IsVariable()
+	_, ok := packedDensity(Config{DataType: dataType, Variable: variable})
+	return ok
+}
+
+// MaxPackedSize returns the most stream bytes that raw bytes of samples take in version
+// 5: those of blocks that packing does not shrink.
+func MaxPackedSize(raw int64) int64 { return packedSize(raw, raw) }
+
 // slotCount returns the number of entries of the table for raw bytes of samples.
 func slotCount(raw int64) int64 { return (raw+BlockSize-1)/BlockSize + 1 }
 

@@ -269,7 +269,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--server", default="localhost")
     parser.add_argument("--port", type=int, default=9090)
     parser.add_argument("--username", default="synnax")
-    parser.add_argument("--password", default="seldon")
+    parser.add_argument("--password", default="synnax-test-password")
     parser.add_argument("--secure", action="store_true", help="Use secure connection")
     parser.add_argument("--ca-cert", help="CA certificate that signs the Core's cert")
     args = parser.parse_args(argv)

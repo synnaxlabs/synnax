@@ -69,7 +69,7 @@ func openBench(b *testing.B) (*password.Service, *gorp.DB, password.Key) {
 	if err = users.NewCreate().Entry(&u).Exec(ctx, db); err != nil {
 		b.Fatal(err)
 	}
-	h, err := svc.Hash("p")
+	h, err := svc.Hash("synnax-password")
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -112,7 +112,10 @@ func BenchmarkAuthenticate(b *testing.B) {
 			svc, _, _ := openBench(b)
 			ctx := context.Background()
 			proof := auth.Proof{Variant: auth.PasswordProof{
-				Credentials: auth.Credentials{Username: username, Password: "p"},
+				Credentials: auth.Credentials{
+					Username: username,
+					Password: "synnax-password",
+				},
 			}}
 			for b.Loop() {
 				if _, err := svc.Authenticate(ctx, proof); err != nil {

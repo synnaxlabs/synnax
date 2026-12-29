@@ -181,7 +181,7 @@ func scanStagedLayouts(
 		var slice legacySlice
 		if jerr := json.Unmarshal(iter.Value(), &slice); jerr != nil {
 			ins.L.Warn(
-				"skipping project with unparseable staged layout",
+				"skipping project with unparsable staged layout",
 				zap.String("key", string(key)),
 				zap.Error(jerr),
 			)
