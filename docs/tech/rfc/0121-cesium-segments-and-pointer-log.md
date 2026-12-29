@@ -495,6 +495,10 @@ table, and still returns full `int64` stamps. The Driver uses one whole-nanoseco
 inside a write (`x/cpp/telem/series.h:1319-1343`), so the worst case is one progression
 per write: 16 bytes for 125 stamps on a 25 kHz clock.
 
+_(Amended by RFC 0145: version 5 is a sealed segment of 1, 2, 4, or 8-byte samples,
+packed in blocks. Its pointers keep raw offsets too, and a Kept can name any sealed raw
+segment.)_
+
 **Version 0, an old file in place**: `<key>/<N>.domain` is a sealed segment with a new
 identity, no blocks, and a stream offset equal to its file offset. Its reads are
 unchecked until the check pass reaches it. The pass runs in the background, newest files
@@ -560,6 +564,7 @@ Replace. The copy always goes in: as version 2 when the progressions of a clock 
 half rule (§5.6), else with the version of new segments. A raw copy of a clock is a new
 segment that gets its own try, which ends in a Kept, so no Kept record names a version 0
 segment. A block that fails its check keeps the whole file until the next open.
+_(Amended by RFC 0145 §3.3: the copy goes in packed when that saves a fifth.)_
 
 An old file whose dead bytes pass the threshold of compaction goes with the rewrites
 that free space, and can use the same room as they do. Each other old file goes last,
@@ -1154,7 +1159,8 @@ The writer reads the end of its channel and goes on after it.
   the wait before the first one, waits for its end, about a minute for a version 0 file
   of 1 GB. A delete that comes during a later wait waits for the end of the wait, which
   is at most half a second at the default rate, and longer after a version 0 file that
-  held several segments.
+  held several segments. _(Amended by RFC 0145 §3.2 and §3.3: the try also packs, and it
+  takes each sealed segment of a fixed-density type.)_
 
 ### 5.7 Alignment
 
