@@ -54,14 +54,6 @@ type siblingPlace struct {
 	Exempt string
 }
 
-// Field returns the selector that reads the marked field from an entry.
-func (p *siblingPlace) Field() string {
-	if p.Handle != "" {
-		return p.Handle
-	}
-	return p.Name
-}
-
 // placeOf returns the place that newSiblingPlace returns for the field of typ called
 // field, and adds the import of the group package to imps when it returns one. The
 // table of typ is named tableName.
