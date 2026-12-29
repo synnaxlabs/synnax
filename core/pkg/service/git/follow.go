@@ -26,9 +26,12 @@ const remoteName = "origin"
 // ErrMoved is returned when a branch no longer holds the commit that a caller read.
 var ErrMoved = errors.New("the branch moved")
 
-// MirrorTables returns the table of the branches, which a delete or another address of
-// the remote removes beside it. Pass it as part of bind.ServiceConfig.Mirrors.
-func MirrorTables() []string { return []string{types.Name[Ref]()} }
+// MirrorTables returns the tables of the branches and the objects. A delete or another
+// address of the remote removes the branches beside it, and a restore commits beside
+// the records that it writes. Pass it as part of bind.ServiceConfig.Mirrors.
+func MirrorTables() []string {
+	return []string{types.Name[Ref](), types.Name[Object]()}
+}
 
 func remoteRef(branch string) string {
 	return plumbing.NewRemoteReferenceName(remoteName, branch).String()

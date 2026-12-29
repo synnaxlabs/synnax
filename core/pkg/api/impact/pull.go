@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/synnax/pkg/service/git/unit"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -60,18 +61,21 @@ func (s *Service) PullApplyHandler(
 	return s.pull(binder, s.applyUnit(binder))
 }
 
+// readRights returns the rights of the subject that snap reads for.
+func readRights[RQ any](
+	_ context.Context,
+	snap bind.Snapshot,
+	_ RQ,
+) (rbac.Rights, error) {
+	return snap.Rights(), nil
+}
+
 // pull returns a handler on binder that reads the unit of a pull and calls do with it.
 func (s *Service) pull(
 	binder *bind.Service,
 	do freighter.UnaryHandler[unitRequest, impact.UnitPlan],
 ) freighter.UnaryHandler[PullApplyRequest, PullPlan] {
-	rightsOf := bind.Read(binder, func(
-		_ context.Context,
-		snap bind.Snapshot,
-		_ PullApplyRequest,
-	) (rbac.Rights, error) {
-		return snap.Rights(), nil
-	})
+	rightsOf := bind.Read(binder, readRights[PullApplyRequest])
 	return func(ctx context.Context, req PullApplyRequest) (PullPlan, error) {
 		// The read can wait for the host, and no write commits while a snapshot is
 		// open.
@@ -84,13 +88,11 @@ func (s *Service) pull(
 			Path:    req.Path,
 			Commit:  lo.FromPtr(req.Commit),
 			NoBase:  req.NoBase,
-		}, func(k project.Key) bool {
-			return rights.Allows(access.ActionRetrieve, project.ResourceID(k))
-		})
+		}, canRetrieve(rights))
 		if err != nil {
 			return PullPlan{}, err
 		}
-		if err = checkPull(ctx, rights, pulled); err != nil {
+		if err = checkCommit(ctx, rights, pulled.Unit, pulled.Last); err != nil {
 			return PullPlan{}, err
 		}
 		if pulled.Path != "" && pulled.Project == nil && !req.NewProject {
@@ -124,14 +126,26 @@ func (s *Service) pull(
 	}
 }
 
-// checkPull returns a denial when rights do not allow the write of the commit of
-// pulled, which its apply makes.
-func checkPull(ctx context.Context, rights rbac.Rights, pulled unit.Pulled) error {
-	action, p := access.ActionCreate, pulled.Project
-	if pulled.Last != nil {
+// canRetrieve returns whether rights allow the retrieve of a project.
+func canRetrieve(rights rbac.Rights) func(project.Key) bool {
+	return func(k project.Key) bool {
+		return rights.Allows(access.ActionRetrieve, project.ResourceID(k))
+	}
+}
+
+// checkCommit returns a denial when rights do not allow the write of the commit record
+// of u, whose last commit is last, or nil for none.
+func checkCommit(
+	ctx context.Context,
+	rights rbac.Rights,
+	u session.Unit,
+	last *commit.Commit,
+) error {
+	action, p := access.ActionCreate, u.Project
+	if last != nil {
 		action = access.ActionUpdate
 	}
-	if p == nil && pulled.Path != "" {
+	if p == nil && u.Path != "" {
 		// No policy names a project that the apply makes, so only one that covers every
 		// commit allows it.
 		p = &project.Key{}

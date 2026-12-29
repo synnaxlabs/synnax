@@ -42,10 +42,27 @@ PLAN: dict[str, Any] = {
     "commit": COMMIT,
     "candidates": [],
 }
+RESTORE_PLAN: dict[str, Any] = {
+    "project": str(PROJECT),
+    "lines": [],
+    "holders": {"entries": [], "kept": 0, "token": "", "records": []},
+    "token": "5e",
+    "folder": "config/projects/rig",
+    "commit": COMMIT,
+    "lost_edits": 2,
+}
 NO_PULL: dict[str, Any] = {
     "path": "",
     "new_project": False,
     "no_base": False,
+    "picks": [],
+    "holder_picks": {},
+}
+
+
+GLOBAL_RESTORE: dict[str, Any] = {
+    "commit": COMMIT,
+    "new_project": False,
     "picks": [],
     "holder_picks": {},
 }
@@ -116,17 +133,22 @@ def test_slow_host() -> None:
             (200, '{"push": {"type": "up_to_date"}}'),
             (200, json.dumps(PLAN)),
             (200, json.dumps(PLAN)),
+            (200, json.dumps(RESTORE_PLAN)),
+            (200, json.dumps(RESTORE_PLAN)),
         ]
         assert client.changes.retrieve() == []
         assert client.commit("Change the colors") == COMMIT
         assert client.push() == remote.UpToDatePush()
         client.pull(client.plan_pull())
+        client.restore(client.plan_restore(COMMIT))
         assert [path.removeprefix("/api/v1") for path, _ in core.sent] == [
             "/git/change/retrieve",
             "/git/commit",
             "/git/push",
             "/impact/pull/plan",
             "/impact/pull/apply",
+            "/impact/restore/plan",
+            "/impact/restore/apply",
         ]
     finally:
         core.close()
@@ -335,5 +357,55 @@ class TestGitRemote:
         with pytest.raises(sy.ValidationError, match="two picks for the path logs/"):
             git_client(client).plan_pull(
                 picks=[impact.UnitPick(path="logs/events.json")] * 2
+            )
+        assert client.sent == []
+
+    def test_plan_restore_global(self) -> None:
+        """Should plan a restore of the Global tier when no unit is given."""
+        client = _GitClient(RESTORE_PLAN)
+        git_client(client).plan_restore(COMMIT)
+        assert client.sent == [("/impact/restore/plan", GLOBAL_RESTORE)]
+
+    def test_restore(self) -> None:
+        """Should restore with the request and the token of the plan."""
+        client = _GitClient(RESTORE_PLAN)
+        c = git_client(client)
+        plan = c.plan_restore(
+            COMMIT,
+            project=PROJECT,
+            picks=[impact.UnitPick(path="logs/events.json", choice="keep")],
+            holder_picks=[impact.Pick(record=COLOR, effect="delete")],
+        )
+        assert plan.folder == "config/projects/rig"
+        assert plan.commit == COMMIT
+        assert plan.lost_edits == 2
+        assert plan.restored is None
+        client.res = {**RESTORE_PLAN, "restored": COMMIT}
+        assert c.restore(plan).restored == COMMIT
+        req = {
+            **GLOBAL_RESTORE,
+            "project": str(PROJECT),
+            "picks": [{"path": "logs/events.json", "choice": "keep"}],
+            "holder_picks": {str(COLOR): "delete"},
+        }
+        assert client.sent == [
+            ("/impact/restore/plan", req),
+            ("/impact/restore/apply", {**req, "token": "5e"}),
+        ]
+
+    @pytest.mark.parametrize("folder", ["config/projects/rig", ""])
+    def test_plan_restore_folder(self, folder: str) -> None:
+        """Should name a folder, also the root of the repository."""
+        client = _GitClient(RESTORE_PLAN)
+        git_client(client).plan_restore(COMMIT, folder=folder, new_project=True)
+        [(_, req)] = client.sent
+        assert req == {**GLOBAL_RESTORE, "folder": folder, "new_project": True}
+
+    def test_plan_restore_two_picks(self) -> None:
+        """Should refuse two picks for one path before any request."""
+        client = _GitClient(RESTORE_PLAN)
+        with pytest.raises(sy.ValidationError, match="two picks for the path logs/"):
+            git_client(client).plan_restore(
+                COMMIT, picks=[impact.UnitPick(path="logs/events.json")] * 2
             )
         assert client.sent == []
