@@ -168,7 +168,7 @@ class TestQueries:
 
     def test_should_reject_a_console_without_an_openssl_version(self) -> None:
         """Should fail when the Console's OpenSSL crate names no version."""
-        with pytest.raises(ValueError, match="openssl-src/src/lib.rs has no VERSION"):
+        with pytest.raises(ValueError, match=r"openssl-src/src/lib\.rs has no VERSION"):
             queries(MODULE, FIPS_BZL, "", GITLINKS)
 
     def test_should_read_the_openssl_version_of_the_console(self) -> None:

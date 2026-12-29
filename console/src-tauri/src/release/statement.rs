@@ -416,7 +416,7 @@ mod tests {
     #[test]
     fn uses_the_openssl_of_this_repository() {
         // Cargo can take the openssl-src of crates.io in its place without a word.
-        assert!(openssl::version::version().starts_with("OpenSSL 3.5."));
+        assert!(openssl::version::version().starts_with("OpenSSL 3.5.10 "));
     }
 
     /// Runs a spec again in a process whose OPENSSL_CONF removes every algorithm.

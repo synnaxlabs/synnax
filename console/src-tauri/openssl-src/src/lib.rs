@@ -89,7 +89,9 @@ fn configure(target: &str, src: &Path, root: &Path) -> Command {
         .arg("Configure")
         .arg(match target {
             "aarch64-apple-darwin" => "darwin64-arm64-cc",
+            "aarch64-pc-windows-msvc" => "VC-WIN64-ARM",
             "aarch64-unknown-linux-gnu" => "linux-aarch64",
+            "x86_64-apple-darwin" => "darwin64-x86_64-cc",
             "x86_64-pc-windows-msvc" => "VC-WIN64A",
             "x86_64-unknown-linux-gnu" => "linux-x86_64",
             _ => panic!("openssl-src has no OpenSSL settings for {target}"),
