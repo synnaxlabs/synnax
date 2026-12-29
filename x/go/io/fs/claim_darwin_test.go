@@ -25,20 +25,25 @@ var _ = Describe("ClaimDir on macOS", func() {
 	BeforeEach(func() {
 		above = MustSucceed(filepath.EvalSymlinks(GinkgoT().TempDir()))
 	})
+	// letAllWrite lets every user change what dir holds.
+	letAllWrite := func(dir string) {
+		GinkgoHelper()
+		mode := MustSucceed(os.Stat(dir)).Mode()
+		Expect(os.Chmod(dir, mode|0o022)).To(Succeed())
+	}
 
 	It("Should close a folder that was open to other users", func() {
 		path := filepath.Join(above, "data")
 		Expect(os.Mkdir(path, 0o755)).To(Succeed())
-		Expect(os.Chmod(path, 0o777)).To(Succeed())
+		letAllWrite(path)
 		Expect(xfs.ClaimDir(path)).To(Equal(path))
-		Expect(MustSucceed(os.Stat(path)).Mode().Perm()).
-			To(Equal(os.FileMode(xfs.UserRWX)))
+		Expect(MustSucceed(os.Stat(path)).Mode().Perm()).To(Equal(xfs.UserRWX))
 	})
 
 	It("Should refuse a folder that other users can replace", func() {
 		open := filepath.Join(above, "open")
 		Expect(os.Mkdir(open, 0o755)).To(Succeed())
-		Expect(os.Chmod(open, 0o777)).To(Succeed())
+		letAllWrite(open)
 		path := filepath.Join(open, "data")
 		Expect(xfs.ClaimDir(path)).Error().
 			To(beRefused("can move or replace "+open, "Read only"))
@@ -48,7 +53,7 @@ var _ = Describe("ClaimDir on macOS", func() {
 	It("Should refuse a folder below one that other users can replace", func() {
 		open := filepath.Join(above, "open")
 		Expect(os.MkdirAll(filepath.Join(open, "closed"), 0o755)).To(Succeed())
-		Expect(os.Chmod(open, 0o777)).To(Succeed())
+		letAllWrite(open)
 		Expect(xfs.ClaimDir(filepath.Join(open, "closed", "data"))).Error().
 			To(beRefused("can move or replace " + open))
 	})
@@ -56,7 +61,9 @@ var _ = Describe("ClaimDir on macOS", func() {
 	It("Should take a folder in one where each user can move only their own", func() {
 		sticky := filepath.Join(above, "sticky")
 		Expect(os.Mkdir(sticky, 0o755)).To(Succeed())
-		Expect(os.Chmod(sticky, 0o777|os.ModeSticky)).To(Succeed())
+		letAllWrite(sticky)
+		mode := MustSucceed(os.Stat(sticky)).Mode()
+		Expect(os.Chmod(sticky, mode|os.ModeSticky)).To(Succeed())
 		path := filepath.Join(sticky, "data")
 		Expect(xfs.ClaimDir(path)).To(Equal(path))
 	})
@@ -72,7 +79,17 @@ var _ = Describe("ClaimDir on macOS", func() {
 				out, err := exec.Command("hdiutil", args...).CombinedOutput()
 				Expect(err).ToNot(HaveOccurred(), string(out))
 			}
-			run("create", "-quiet", "-size", "8m", "-fs", format, "-volname", "T", image)
+			run(
+				"create",
+				"-quiet",
+				"-size",
+				"8m",
+				"-fs",
+				format,
+				"-volname",
+				"T",
+				image,
+			)
 			run("attach", "-quiet", "-nobrowse", "-mountpoint", mount, image)
 			DeferCleanup(func() { run("detach", "-quiet", "-force", mount) })
 			return mount
@@ -86,7 +103,11 @@ var _ = Describe("ClaimDir on macOS", func() {
 				Expect(xfs.ClaimDir(mount)).Error().
 					To(beRefused("is a whole disk"))
 			},
-			Entry("With a format of the Mac", "HFS+", "Ignore ownership on this volume"),
+			Entry(
+				"With a format of the Mac",
+				"HFS+",
+				"Ignore ownership on this volume",
+			),
 			Entry("With a format that keeps no owners", "MS-DOS", "format is msdos"),
 		)
 	})

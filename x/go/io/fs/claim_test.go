@@ -23,12 +23,13 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// beRefused matches an error of ClaimDir that a person can act on and that contains each
-// of texts.
+// beRefused matches an error of ClaimDir that a person can act on and that contains
+// each of texts.
 func beRefused(texts ...string) OmegaMatcher {
-	matchers := []OmegaMatcher{MatchError(func(err error) bool {
+	matchers := make([]OmegaMatcher, 0, len(texts)+1)
+	matchers = append(matchers, MatchError(func(err error) bool {
 		return errors.Is(err, validate.ErrValidation)
-	}, "a validation error")}
+	}, "a validation error"))
 	for _, text := range texts {
 		matchers = append(matchers, MatchError(ContainSubstring(text)))
 	}

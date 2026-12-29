@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"syscall"
 
+	"github.com/synnaxlabs/x/errors"
 	"golang.org/x/sys/unix"
 )
 
@@ -78,7 +79,10 @@ func checkMovers(dir string) error {
 		groupWrite = 0o020
 		otherWrite = 0o002
 	)
-	owner := info.Sys().(*syscall.Stat_t)
+	owner, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return errors.Newf("read the owner of %s", dir)
+	}
 	open := info.Mode()&otherWrite != 0 ||
 		(info.Mode()&groupWrite != 0 && owner.Gid != 0 && owner.Gid != adminGroup)
 	// In a sticky folder, a user can rename only what the user owns.
