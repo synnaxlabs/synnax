@@ -400,7 +400,8 @@ nothing.
 
 ### 5.3 First setup
 
-1. The installer ends by opening the tool, which shows "Finish setup".
+1. The installer ends by opening the tool, which shows "Finish setup". When the computer
+   has the data of an older Core, the tool offers that data first (§5.8).
 2. The window asks for a password for the `synnax` user. An administrator approves.
 3. `synnax service setup` logs in to the Core with the `root-password` file, sets the
    new password through the API, and deletes the file. The password never stands on a
@@ -574,6 +575,70 @@ their lock.
   the computer sees the move and none can restart the Core in the middle. An
   administrator can still stop it. A stopped Core can start (§4.2) until the last part
   of the copy, which needs it stopped.
+
+### 5.8 Use the data of an older Core
+
+Until 0.62, macOS had no service, so each person there started the Core by hand, and
+some do on Windows. The installed Core starts with data of its own, so after the
+installer their data seems to be gone. The tool therefore finds the data of such a Core,
+and the installed Core works on with a copy of it.
+
+```
+Data of an older Core
+~/Desktop/synnax-data
+48 GB, last used today, running now
+
+[ Use this data ]   Choose another folder…   Start empty
+```
+
+- **When it shows**: The tool looks while the first setup is not finished, and while the
+  Core cannot start because an older Core holds its port. The installer no longer warns
+  about an older Core, because the tool opens next and can help. "Start empty" goes on
+  with the first setup. Later, the settings offer "Use data from an older Core…" beside
+  **Move…**.
+- **How it finds the data**: `synnax service find-data` works with the rights of the
+  person and changes nothing. It reads the folder, the arguments, and the environment of
+  each Core that runs, then the config file `.synnax` in the home folder, which a Core
+  up to 0.62 reads by default. It then looks for folders with the default name
+  `synnax-data`: with Spotlight on macOS, and in the home folder and on the top of each
+  disk on Windows. A folder counts only when it holds the stores of a Core, `kv` and
+  `cesium`. The Core that runs comes first, then the data that was used last.
+- **The person decides**: One computer can hold several such folders, so the tool never
+  takes one by itself, also not when it finds only one.
+- **A copy, never the folder itself**: The new Core converts the data, and an older Core
+  cannot read it after that. The older folder and its program stay, so the person can go
+  back to them. The copy needs room for the whole data. When the disk has too little,
+  the error says how much is missing. The person can then move the data of the new Core
+  to a larger disk first (§5.7).
+- **The person reads, and the service writes**: macOS can keep a background program from
+  the Desktop, the Documents, and the Downloads folder, whatever rights it has, and asks
+  the person when a program in a window opens them. So `synnax service send-data` reads
+  the folder with the rights of the person, and the tool sends its output to
+  `synnax service use-data`, as it sends the file of an update (§5.4). That command runs
+  with the rights of the service, checks each name, and makes each file itself. So no
+  link and no owner of the older folder reaches the service. To give the background
+  program the right to every folder was rejected, because only the person can, deep in
+  the system settings. A copy in a folder that both can open was rejected, because the
+  service would then take over files that a program of the person can still change.
+- **The older Core stops first**: `send-data` asks it to stop, as Ctrl+C does, waits for
+  it, and holds the lock of its data until the end. When it runs, the tool asks first,
+  and says that recordings end. A Core that another user started stays, and the error
+  says how to stop it. To copy while it works, as a move does, was rejected: the two
+  Cores need the same port, so the older one has to stop in any case.
+- **Its settings come along**: An update keeps the settings of a Core, and this does the
+  same: the address, the encryption, the certificates, the license, and the settings of
+  the Driver. Without them, other computers could no longer connect, because a new
+  install serves only this computer (§7.1). `use-data` takes a fixed list of settings,
+  and no path: the content of a file comes in place of its path. The arguments of a Core
+  that does not run are not known. The Core then serves only this computer, and the
+  result says so, with a button for the settings.
+- **The switch**: The rest is a move (§5.7): the same record in `move.json`, the same
+  lock, bar, cancel, and way back. When the new Core cannot open the copy, it gets its
+  own data and settings back, and the copy goes away. The users of the older Core come
+  with its data, so the first setup asks for no password. The data that the new Core had
+  stays in its folder.
+- **In a terminal**: `sudo synnax service use-data <folder>` does both halves, also for
+  a folder that only root can read.
 
 ## 6 The Console
 
@@ -771,7 +836,10 @@ PR description names.
 - **Phase 10** moves the data of a Core that records, on Windows and on a Mac. On the
   Mac it also tries an external disk, because macOS can keep a background program from
   one.
-- **Phases 8 to 10** ship in the same stable release as phases 1 to 7, so the old names,
+- **Phase 11** starts from a running 0.62 Core in the test of each installer, with
+  recorded data, a user, and another port than the default. It also opens the data of
+  each stable release that the new Core can still read.
+- **Phases 8 to 11** ship in the same stable release as phases 1 to 7, so the old names,
   verbs, and settings need no compatibility.
 
 | Phase | Scope                                               | Touches                                                                                                                                                                                                                  | Depends on |
@@ -786,6 +854,7 @@ PR description names.
 | 8     | Let each user restart the Core and read its log     | `core/cmd/service`, `core/cmd/update`, `core/pkg/installation`, `core/pkg/manager`, `manager`, `console`, `.github`, `site`                                                                                              | 7          |
 | 9     | Change the settings of the Core in the tool         | `core/cmd/listener`, `core/cmd/service`, `core/cmd/start`, `core/cmd/update`, `core/pkg/installation`, `core/pkg/server`, `core/pkg/storage`, `client/ts`, `console`, `manager`, `schemas`, `docs/agents/ux`, `site`     | 8          |
 | 10    | Move the data of the Core from the tool             | `.github`, `core/cmd/exit`, `core/cmd/service`, `core/pkg/installation`, `core/pkg/storage`, `x/go/io/fs`, `client/ts`, `manager`, `schemas`, `docs/agents/ux`, `site`                                                   | 9          |
+| 11    | Use the data of an older Core                       | `.github`, `core/cmd/service`, `core/pkg/installation`, `core/pkg/storage`, `client/ts`, `manager`, `schemas`, `docs/agents/ux`, `site`                                                                                  | 10         |
 
 ### 8.0 Compatibility
 
