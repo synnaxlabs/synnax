@@ -187,7 +187,7 @@ class TestCANTask:
         bus = _create_bus(client, task_targets.rack)
         task = _write_task(client, task_targets, bus, None)
         ic = client.icds.retrieve(key=task.config.targets[0].icd)
-        reason = f"essage Reading of ICD {ic.name} has no CAN identifier"
+        reason = f"(?i:message) Reading of ICD {ic.name} has no CAN identifier"
         with pytest.raises(sy.ValidationError, match=reason):
             client.tasks.configure(task)
         stored = client.tasks.create(

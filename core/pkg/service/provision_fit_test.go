@@ -57,8 +57,8 @@ var _ = Describe(
 			})).To(Succeed())
 		})
 
-		// store stores a task on a device of the stand, with the status of a
-		// task that runs.
+		// store stores a task on a device of the stand, with the status of a task that
+		// runs.
 		store := func(ctx SpecContext, taskType string, cfg msgpack.EncodedJSON) task.Task {
 			GinkgoHelper()
 			t := task.Task{
