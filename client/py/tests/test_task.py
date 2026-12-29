@@ -30,6 +30,19 @@ from x.strings import random_name
 from x.testutil import assert_eventually, untyped
 
 
+def _labjack(client: sy.Synnax, rack: sy.Rack) -> UUID:
+    """Creates a configured LabJack on the rack and returns its key."""
+    device = new_device(rack)
+    device.identifier = f"lj_{uuid4().hex[:8]}"
+    return client.labjack.devices.create(device).key
+
+
+def _read_channels(tsk: sy.Task) -> list[int]:
+    """Returns the channel of each entry of a LabJack read task."""
+    config = sy.labjack.ReadConfig.model_validate(tsk.config)
+    return [c.channel for c in config.channels]
+
+
 def _tcp_server(client: sy.Synnax, rack: sy.rack.Key) -> sy.tcp.server.Server:
     return client.tcp.servers.create(
         sy.tcp.server.Server(
@@ -1165,6 +1178,122 @@ class TestTaskClient:
         assert res.name == tsk.name
         assert res.config["routing_key"] == routing_key
         assert tsk.config_hash == res.config_hash
+
+    @pytest.mark.labjack
+    def test_configure_makes_missing_channels(
+        self, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
+        """Should make a channel in the folder of the task for an enabled entry that has
+        none, and keep it when the task is configured again."""
+        folder = client.groups.create(f"Folder {uuid4()}", scope="channel")
+        name = f"ain_{uuid4().hex}"
+        tsk = sy.Task(
+            name=f"test {uuid4()}",
+            type="labjack_read",
+            channel_group=folder.key,
+            config=sy.labjack.ReadConfig(
+                device=_labjack(client, rack),
+                channels=[
+                    sy.labjack.AnalogReadChannel(key="a", port="AIN0", name=name),
+                    sy.labjack.AnalogReadChannel(key="b", port="AIN1", disabled=True),
+                ],
+            ).model_dump(mode="json"),
+        )
+        client.tasks.configure(tsk)
+        made, skipped = _read_channels(tsk)
+        assert skipped == 0
+        ch = client.channels.retrieve(made)
+        assert (ch.name, ch.group) == (name, folder.key)
+        assert tsk.channel_group == folder.key
+        client.tasks.configure(tsk)
+        assert _read_channels(tsk) == [made, 0]
+
+    @pytest.mark.labjack
+    def test_configure_gives_a_typed_task_its_new_channel(
+        self, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
+        """Should put the new channel in the config of a typed task, so the next
+        configure keeps it, and leave a config that the Core kept as it was."""
+        tsk = sy.labjack.ReadTask(
+            name=f"test {uuid4()}",
+            device=_labjack(client, rack),
+            sample_rate=10,
+            stream_rate=5,
+            channels=[sy.labjack.AnalogReadChannel(port="AIN0")],
+        )
+        client.tasks.configure(tsk)
+        made = tsk.config
+        key = made.channels[0].channel
+        assert client.channels.retrieve(key).key == key
+        client.tasks.configure(tsk)
+        assert tsk.config is made
+        assert made.channels[0].channel == key
+
+    @pytest.mark.labjack
+    def test_configure_keeps_virtual_channels(
+        self, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
+        """Should keep the virtual command, state, and read channels that a task
+        names."""
+        device = _labjack(client, rack)
+        cmd, state, read = (
+            client.channels.create(
+                name=f"virtual_{uuid4().hex}", data_type="float32", virtual=True
+            ).key
+            for _ in range(3)
+        )
+        write = sy.labjack.WriteTask(
+            name=f"write {uuid4()}",
+            device=device,
+            state_rate=20,
+            channels=[
+                sy.labjack.AnalogWriteChannel(
+                    port="DAC0", cmd_channel=cmd, state_channel=state
+                )
+            ],
+        )
+        client.tasks.configure(write)
+        output = write.config.channels[0]
+        assert (output.cmd_channel, output.state_channel) == (cmd, state)
+        tsk = sy.labjack.ReadTask(
+            name=f"read {uuid4()}",
+            device=device,
+            sample_rate=10,
+            stream_rate=5,
+            channels=[sy.labjack.AnalogReadChannel(port="AIN0", channel=read)],
+        )
+        client.tasks.configure(tsk)
+        assert tsk.config.channels[0].channel == read
+
+    @pytest.mark.labjack
+    def test_configure_refused_keeps_the_stored_task(
+        self, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
+        """Should keep neither the edit nor a new channel when two enabled entries write
+        one channel."""
+        config = sy.labjack.ReadConfig(
+            device=_labjack(client, rack),
+            channels=[sy.labjack.AnalogReadChannel(key="a", port="AIN0")],
+        )
+        tsk = sy.Task(
+            name=f"test {uuid4()}",
+            type="labjack_read",
+            config=config.model_dump(mode="json"),
+        )
+        client.tasks.configure(tsk)
+        stored = client.tasks.retrieve(key=tsk.key).config
+        [bound] = _read_channels(tsk)
+        name = f"ain_{uuid4().hex}"
+        config.channels = [
+            sy.labjack.AnalogReadChannel(key="a", port="AIN0", channel=bound),
+            sy.labjack.AnalogReadChannel(key="b", port="AIN1", channel=bound),
+            sy.labjack.AnalogReadChannel(key="c", port="AIN2", name=name),
+        ]
+        tsk.config = config.model_dump(mode="json")
+        with pytest.raises(sy.ValidationError, match="both use channel"):
+            client.tasks.configure(tsk)
+        assert client.tasks.retrieve(key=tsk.key).config == stored
+        assert client.channels.retrieve(name=[name]) == []
 
     def test_configure_puts_task_on_rack_of_device(self, client: sy.Synnax) -> None:
         """Should configure a task with no rack onto the rack of its device."""
