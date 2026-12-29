@@ -22,8 +22,8 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-// ErrDown is returned for a call that never left this Core, because its link was down,
-// or because the other Core refused this Core. The text of the error names the cause.
+// ErrDown is returned for a call that never left this Core: its link was down, or this
+// Core could not log in to the other one. The text of the error names the cause.
 var ErrDown = errors.New("the link is down, so the call was not sent")
 
 var (
@@ -52,18 +52,12 @@ func (unsentError) Unwrap() error { return ErrDown }
 
 // releaseError is an ErrDown for a Core whose release does not work with that of this
 // Core. Clients see it as a type of its own.
-type releaseError string
+type releaseError struct{ unsentError }
 
 func newReleaseError(name, theirs, ours string) error {
-	return releaseError(name + " runs " + theirs + " and this Core runs " + ours +
-		": the two Cores run releases that do not work together")
+	return releaseError{unsentError(name + " runs " + theirs + " and this Core runs " +
+		ours + ": the two Cores run releases that do not work together")}
 }
-
-// Error implements error.
-func (e releaseError) Error() string { return string(e) }
-
-// Unwrap returns ErrDown.
-func (releaseError) Unwrap() error { return ErrDown }
 
 // describe returns why a link to the Core with the given name is not connected, and
 // what to do now. The text of one cause is the same at each try.
@@ -141,7 +135,7 @@ func decodeError(_ *errors.Codec, p errors.Payload) (error, bool) {
 	case downType:
 		return unsentError(p.Data), true
 	case releaseType:
-		return releaseError(p.Data), true
+		return releaseError{unsentError(p.Data)}, true
 	}
 	return nil, false
 }

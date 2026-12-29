@@ -318,8 +318,8 @@ func (s *Service) openSessionOn(
 			" refused the key of this Core, so the call was not sent")
 	default:
 		return openedSession{}, unsentError(
-			"the call was not sent, because the login " +
-				"to " + p.link.Load().Name + " failed: " + err.Error(),
+			"the call was not sent, because the login to " + p.link.Load().Name +
+				" failed: " + err.Error(),
 		)
 	}
 }

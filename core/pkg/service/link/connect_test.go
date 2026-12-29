@@ -286,6 +286,10 @@ func (c *runningCore) logIn(w http.ResponseWriter, r *http.Request) {
 		c.refuse(w, auth.ErrInvalidCredentials)
 		return
 	}
+	if err := c.guests.failure(); err != nil {
+		c.refuse(w, err)
+		return
+	}
 	session, opened := map[string]any{}, ""
 	if req.Scope == nil || strings.Contains(req.Scope.Name, ", through ") {
 		session["key"], opened = c.guests.open(req.Scope)

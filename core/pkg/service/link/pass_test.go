@@ -48,6 +48,8 @@ type guestSessions struct {
 	logins  int
 	// refusesKey is true for a Core that no longer takes the key of the other one.
 	refusesKey bool
+	// fault is the error of each login and each check of a session, if any.
+	fault error
 	// held gets a value for each login that waits until release closes.
 	held    chan struct{}
 	release chan struct{}
@@ -84,6 +86,18 @@ func (g *guestSessions) refuseKey() {
 	g.Lock()
 	defer g.Unlock()
 	g.refusesKey = true
+}
+
+func (g *guestSessions) fail(err error) {
+	g.Lock()
+	defer g.Unlock()
+	g.fault = err
+}
+
+func (g *guestSessions) failure() error {
+	g.Lock()
+	defer g.Unlock()
+	return g.fault
 }
 
 func (g *guestSessions) open(scope *auth.Scope) (auth.SessionKey, string) {
@@ -144,6 +158,10 @@ func (g *guestSessions) bind(c *runningCore, mux *http.ServeMux) {
 	}
 	mux.HandleFunc("POST /api/v1/auth/session/renew", serve(
 		func(w http.ResponseWriter, _ *http.Request, s auth.Session) {
+			if err := g.failure(); err != nil {
+				c.refuse(w, err)
+				return
+			}
 			c.respond(w, http.StatusOK, map[string]any{"session": s})
 		},
 	))
@@ -689,6 +707,30 @@ var _ = Describe("Pass", func() {
 					"Core A refused the key of this Core, so the call was not sent",
 				),
 				Not(MatchError(auth.ErrAuth)),
+			))
+		})
+
+		It("Should say why the login failed", func(ctx SpecContext) {
+			a.guests.fail(validate.ErrValidation)
+			Expect(refusal(ctx, "channel/retrieve")).To(SatisfyAll(
+				MatchError(link.ErrDown),
+				MatchError(HavePrefix(
+					"the call was not sent, because the login to Core A failed: ",
+				)),
+				Not(MatchError(validate.ErrValidation)),
+			))
+		})
+
+		It("Should say why a stream could not use its session", func(ctx SpecContext) {
+			call(ctx)
+			a.guests.fail(validate.ErrValidation)
+			req := newRequest(ctx, http.MethodGet, "frame/stream", "")
+			req.Header.Set("Upgrade", "websocket")
+			Expect(refusalOf(req)).To(SatisfyAll(
+				MatchError(link.ErrDown),
+				MatchError(HavePrefix("the call was not sent, because Core A did not "+
+					"confirm the session: ")),
+				Not(MatchError(validate.ErrValidation)),
 			))
 		})
 
