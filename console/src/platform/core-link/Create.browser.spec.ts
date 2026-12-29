@@ -36,7 +36,7 @@ import {
 
 const client = createTestClient();
 
-// The answer to Connect takes several calls to both Cores.
+// The answer to Link takes several calls to both Cores.
 const CONNECT_WAIT = { timeout: 10_000 };
 
 // The dialog gives a Core that is silent 10 seconds to answer.
@@ -80,7 +80,7 @@ const openDialog = async ({
   const status = await here.connect();
   assert(status.variant !== "error");
   const connectionStatus = { ...status, details: { ...status.details, coreName } };
-  const handle = await renderModalOpener(CoreLink.useConnectModal, [], {
+  const handle = await renderModalOpener(CoreLink.useCreateModal, [], {
     client: here,
     preloadedState,
     createWrapper: async (params) =>
@@ -99,7 +99,7 @@ const openLiveDialog = async () => {
     ({ coreName } = PSynnax.useConnectionStatus().details);
     return children;
   };
-  const { reopen } = await renderModalOpener(CoreLink.useConnectModal, [], {
+  const { reopen } = await renderModalOpener(CoreLink.useCreateModal, [], {
     provider,
     createWrapper: async (params) =>
       await createConnectedConsoleWrapper({
@@ -150,7 +150,7 @@ const fillKnownCore = async (
   return { login, result };
 };
 
-describe("CoreLink.useConnectModal", () => {
+describe("CoreLink.useCreateModal", () => {
   beforeAll(async () => {
     await client.core.rename("Core B");
   });

@@ -114,7 +114,7 @@ const ensureNamed = async (
   } catch (e) {
     if (!AccessDeniedError.matches(e)) throw errors.fromUnknown(e);
     throw new Error(
-      `${called} has no name. Ask a person who manages it to name it in Settings, then connect again.`,
+      `${called} has no name. Ask a person who manages it to name it in Settings, then try again.`,
       { cause: e },
     );
   }
@@ -130,7 +130,7 @@ const retrieveRole = async (client: Synnax, name: string): Promise<access.role.K
 const explainUserRefusal = (e: unknown, onName: string): Error =>
   AccessDeniedError.matches(e)
     ? new Error(
-        `You may not make users on ${onName}. Ask an Owner of ${onName} to connect the Cores, or use an API key.`,
+        `You may not make users on ${onName}. Ask an Owner of ${onName} to link the Cores, or use an API key.`,
         { cause: e },
       )
     : errors.fromUnknown(e);
@@ -264,7 +264,7 @@ const awaitConnected = async (
     // Another Core refuses the API key, so its key comes before its answer.
     const known = before?.details.cluster;
     if (known != null && details.cluster != null && details.cluster !== known)
-      throw new Error("This is another Core. Connect it as a new one.");
+      throw new Error("This is another Core. Link it as a new one.");
     if (details.state === "connected") return;
     throw new Error(description === "" ? message : description);
   } finally {

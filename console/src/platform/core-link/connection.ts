@@ -199,7 +199,7 @@ export const connect = async ({
       if (name === "") throw new NameError("Enter a name. The other Core has none.");
       if (!namesThere)
         throw new NameError(
-          "The other Core has no name yet. Connect again to give it this one.",
+          "The other Core has no name yet. Link again to give it this one.",
         );
     }
     return await pair({

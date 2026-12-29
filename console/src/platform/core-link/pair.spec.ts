@@ -239,7 +239,7 @@ describe("CoreLink", () => {
       );
       const { name, hereName, made } = await pair({ there: engineer, viewable: true });
       await expect(made).rejects.toThrow(
-        `${name} has no name. Ask a person who manages it to name it in Settings, then connect again.`,
+        `${name} has no name. Ask a person who manages it to name it in Settings, then try again.`,
       );
       const { users, secrets, links } = await retrieveMade(here, [name, hereName]);
       expect([...users, ...secrets, ...links]).toEqual([]);
@@ -475,7 +475,7 @@ describe("CoreLink", () => {
       const address = await serveOtherRelease();
       await expect(
         CoreLink.reroute({ here, key, address, transport: PLAINTEXT }),
-      ).rejects.toThrow("This is another Core. Connect it as a new one.");
+      ).rejects.toThrow("This is another Core. Link it as a new one.");
       expect((await retrieve(key)).route).toEqual(route);
     });
 
@@ -495,7 +495,7 @@ describe("CoreLink", () => {
           address: sameCore(),
           transport: PLAINTEXT,
         }),
-      ).rejects.toThrow("This is another Core. Connect it as a new one.");
+      ).rejects.toThrow("This is another Core. Link it as a new one.");
       expect((await retrieve(key)).route).toEqual(route);
     });
 

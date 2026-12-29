@@ -44,8 +44,6 @@ const path = deep.path<Values>();
 const passwordPath = deep.variant(path.login, "type", "password");
 const apiKeyPath = deep.variant(path.login, "type", "api_key");
 
-const HEADER = ["Core", "Connect"];
-
 const NAME_INPUT_PROPS = {
   level: "h2",
   variant: "text",
@@ -209,7 +207,7 @@ const TransportFields = (): ReactElement => {
   return <TLS.TransportButtonsField path={path.transport} rack={NO_RACK} name={name} />;
 };
 
-const Connect = ({
+const Create = ({
   close,
 }: Modals.ContentProps<Record<never, never>, link.Key>): ReactElement => {
   const client = Synnax.use();
@@ -249,7 +247,7 @@ const Connect = ({
     setAsksName(false);
   }, [asksName, coreName, set, value]);
 
-  const handleConnect = async (): Promise<void> => {
+  const handleCreate = async (): Promise<void> => {
     if (variant === "loading" || !form.validate()) return;
     setVariant("loading");
     setMessage(undefined);
@@ -275,7 +273,7 @@ const Connect = ({
 
   return (
     <Device.ConnectFrame>
-      <Modal.Header icon={<Icon.Core />}>{HEADER}</Modal.Header>
+      <Modal.Header icon={<Icon.Core />}>Link a Core</Modal.Header>
       <Modal.Body gap="large" justify="start">
         <Form.Form<typeof formZ> {...form}>
           <Form.TextField
@@ -298,7 +296,8 @@ const Connect = ({
         reason={null}
         variant={variant}
         message={message}
-        onConnect={() => void handleConnect()}
+        label="Link"
+        onConnect={() => void handleCreate()}
         onCancel={() => close()}
       />
     </Device.ConnectFrame>
@@ -309,4 +308,4 @@ const Connect = ({
  * Opens the dialog that links this Core to another one. It resolves with the key of the
  * link once the two are connected.
  */
-export const useConnectModal = Modals.createPrompt<link.Key>(Connect);
+export const useCreateModal = Modals.createPrompt<link.Key>(Create);

@@ -238,8 +238,8 @@ const useLines = (): Collection.TableData<link.Key, Line> => {
 
 const CoresTable = (): ReactElement => {
   const list = useLines();
-  const canConnect = Access.useCreateGranted(link.TYPE_RESOURCE_ID);
-  const openConnect = CoreLink.useConnectModal();
+  const canCreate = Access.useCreateGranted(link.TYPE_RESOURCE_ID);
+  const openCreate = CoreLink.useCreateModal();
   return (
     <Flex.Box y gap="medium">
       <Text.Text level="h5">Cores</Text.Text>
@@ -248,8 +248,8 @@ const CoresTable = (): ReactElement => {
         columns={COLUMNS}
         noun="Cores"
         menu={menu}
-        createLabel={canConnect ? "Connect a Core" : undefined}
-        onCreate={() => void openConnect()}
+        createLabel={canCreate ? "Link a Core" : undefined}
+        onCreate={() => void openCreate()}
       >
         {({ key, ...p }) =>
           p.itemKey === HERE ? (

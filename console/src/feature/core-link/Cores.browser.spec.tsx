@@ -252,10 +252,11 @@ describe("CoreLink.Cores", () => {
     await waitFor(() => expect(renameCore).toHaveBeenCalledWith("Engine 2"));
   });
 
-  it("should open the dialog that connects a Core", async () => {
+  it("should open the dialog that links a Core", async () => {
     await renderCores();
-    fireEvent.click(await screen.findByRole("button", { name: "Connect a Core" }));
-    await screen.findByRole("dialog");
+    fireEvent.click(await screen.findByRole("button", { name: "Link a Core" }));
+    within(await screen.findByRole("dialog")).getByText("Link a Core");
+    findButton("Link");
   });
 
   it("should offer no change to a user who can only read", async () => {
@@ -265,7 +266,7 @@ describe("CoreLink.Cores", () => {
     });
     await renderCores({ as: reader });
     await findLine(name);
-    expect(screen.queryByRole("button", { name: "Connect a Core" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Link a Core" })).toBeNull();
     await openContextMenu(name);
     await screen.findByText("Reload Console");
     expect(screen.queryByText("Rename")).toBeNull();
