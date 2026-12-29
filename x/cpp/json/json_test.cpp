@@ -1929,20 +1929,31 @@ TEST(CheckIncreasing, BindTheComparedField) {
 /// @brief returns true for an item that is not disabled.
 const auto enabled = [](const bool disabled) { return !disabled; };
 
-/// @brief it should accept a read that holds the limit.
-TEST(CheckSamplesPerRead, AcceptReadAtLimit) {
-    const Parser parser(json::object());
-    const std::vector<bool> disabled{false, true, false};
+/// @brief checks the samples per read of the items that are not disabled, against a
+/// limit of 100, with the message "bad" bound to sample_rate.
+void check_enabled(
+    const Parser &parser,
+    const double sample_rate,
+    const double stream_rate,
+    const std::vector<bool> &disabled
+) {
     check_samples_per_read(
         parser,
         "sample_rate",
-        100,
-        2,
+        sample_rate,
+        stream_rate,
         disabled,
         enabled,
         100,
         "bad"
     );
+}
+
+/// @brief it should accept a read that holds the limit.
+TEST(CheckSamplesPerRead, AcceptReadAtLimit) {
+    const Parser parser(json::object());
+    const std::vector<bool> disabled{false, true, false};
+    check_enabled(parser, 100, 2, disabled);
     EXPECT_TRUE(parser.ok());
 }
 
@@ -1950,16 +1961,7 @@ TEST(CheckSamplesPerRead, AcceptReadAtLimit) {
 TEST(CheckSamplesPerRead, BindReadOverLimit) {
     const Parser parser(json::object());
     const std::vector<bool> disabled{false, true, false};
-    check_samples_per_read(
-        parser,
-        "sample_rate",
-        102,
-        2,
-        disabled,
-        enabled,
-        100,
-        "bad"
-    );
+    check_enabled(parser, 102, 2, disabled);
     ASSERT_EQ(parser.errors->size(), 1);
     EXPECT_EQ((*parser.errors)[0]["path"], "sample_rate");
     EXPECT_EQ((*parser.errors)[0]["message"], "bad");
@@ -1969,20 +1971,11 @@ TEST(CheckSamplesPerRead, BindReadOverLimit) {
 TEST(CheckSamplesPerRead, FloorSamplesAndCountOneItem) {
     const Parser parser(json::object());
     const std::vector<bool> disabled{false, true, false};
-    check_samples_per_read(
-        parser,
-        "sample_rate",
-        101.9,
-        2,
-        disabled,
-        enabled,
-        100,
-        "bad"
-    );
+    check_enabled(parser, 101.9, 2, disabled);
     const std::vector<bool> none{true, true};
-    check_samples_per_read(parser, "sample_rate", 200, 2, none, enabled, 100, "bad");
+    check_enabled(parser, 200, 2, none);
     EXPECT_TRUE(parser.ok());
-    check_samples_per_read(parser, "sample_rate", 202, 2, none, enabled, 100, "bad");
+    check_enabled(parser, 202, 2, none);
     EXPECT_FALSE(parser.ok());
 }
 
@@ -1990,16 +1983,7 @@ TEST(CheckSamplesPerRead, FloorSamplesAndCountOneItem) {
 TEST(CheckSamplesPerRead, SkipStreamRateNotPositive) {
     const Parser parser(json::object());
     const std::vector<bool> disabled{false};
-    check_samples_per_read(
-        parser,
-        "sample_rate",
-        1e12,
-        0,
-        disabled,
-        enabled,
-        100,
-        "bad"
-    );
+    check_enabled(parser, 1e12, 0, disabled);
     EXPECT_TRUE(parser.ok());
 }
 
