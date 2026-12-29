@@ -21,6 +21,7 @@ import {
   dispatchReqZ,
   dispatchResZ,
   scopedActionZ,
+  set,
 } from "@/scale/actions.gen";
 import {
   type Key,
@@ -216,6 +217,10 @@ export class Client extends query.Retriever<
         this.store.set(zod.parse(createResZ, res, { label: "create response" }).scales);
       },
     };
+  }
+
+  async rename(key: Key, name: string): Promise<void> {
+    await this.dispatcher.send(key, [set({ path: ["name"], value: name })]);
   }
 
   /**

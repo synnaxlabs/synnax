@@ -251,8 +251,7 @@ std::unique_ptr<Input> make_input(
     auto input = std::make_unique<Input>(Input{
         .entry = *entry,
         .synnax_key = c.channel,
-        .scale = c.scale,
-        .raw = c.raw,
+        .input = {.scale = c.scale, .raw = c.raw},
     });
     // Newer firmware sends floats, which are physical values already.
     if (!c.calibrated || !sends_integers(slave, *entry)) return input;

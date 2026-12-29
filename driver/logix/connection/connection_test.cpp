@@ -160,6 +160,45 @@ TEST_F(ClientTest, Refusals) {
     EXPECT_EQ(past->error().data(), "the index is past the end of the array");
 }
 
+/// @brief it should fail each request of a packet that the controller refuses, once and
+/// on the same connection.
+TEST_F(ClientTest, RefusedPacket) {
+    constexpr std::size_t COUNT = 5;
+    this->controller.refuse(testutil::Service::MULTIPLE);
+    const auto alone = this->client->open("Count");
+    ASSERT_NIL(this->client->wait());
+    ASSERT_OCCURRED_AS(alone->error(), errors::REFUSED);
+    EXPECT_EQ(
+        alone->error().data(),
+        "the controller refused the request (PLCTAG_ERR_UNSUPPORTED)"
+    );
+    EXPECT_EQ(this->controller.requests(testutil::Service::MULTIPLE), 1);
+    std::vector<std::unique_ptr<Handle>> handles;
+    handles.reserve(COUNT);
+    for (std::size_t i = 0; i < COUNT; i++)
+        handles.push_back(this->client->open("Count"));
+    ASSERT_NIL(this->client->wait());
+    for (const auto &handle: handles)
+        ASSERT_OCCURRED_AS(handle->error(), errors::REFUSED);
+    // The library chooses how many packets the requests share.
+    EXPECT_LE(this->controller.requests(testutil::Service::MULTIPLE), 1 + COUNT);
+    EXPECT_EQ(this->controller.accepted(), 1);
+}
+
+/// @brief it should refuse a reply that holds more data than its type can.
+TEST_F(ClientTest, OversizedReply) {
+    // The STRING type of a Logix controller, which always takes 88 bytes.
+    constexpr std::uint16_t STRING = 0x0FCE;
+    this->controller.set_structure("Fits", STRING, Bytes(88));
+    this->controller.set_structure("Long", STRING, Bytes(92));
+    const auto fits = this->client->open("Fits");
+    const auto oversized = this->client->open("Long");
+    ASSERT_NIL(this->client->wait());
+    ASSERT_NIL(fits->error());
+    EXPECT_EQ(fits->size(), 88);
+    ASSERT_OCCURRED_AS(oversized->error(), errors::REFUSED);
+}
+
 /// @brief it should report a tag whose type changed instead of its data.
 TEST_F(ClientTest, TypeChanged) {
     const auto handle = this->client->open("Count");
@@ -278,6 +317,32 @@ TEST_F(ClientTest, ReconnectsOnce) {
                 ASSERT_NIL(handle->error());
         }
         ASSERT_EQ(this->controller.accepted(), (drops + 1) * COUNT);
+    }
+}
+
+/// @brief it should end the wait for each handle that is gone, whether its first read
+/// or a later one was in flight. The thread of the library can end a request too, and
+/// many handles make that likely.
+TEST_F(ClientTest, DropsRead) {
+    constexpr std::size_t COUNT = 100;
+    constexpr std::size_t ROUNDS = 5;
+    for (std::size_t round = 0; round < ROUNDS; round++) {
+        this->controller.set_silent(false);
+        Client dropped(config_of(this->controller), this->batch, take_groups(1));
+        std::vector<std::unique_ptr<Handle>> handles;
+        handles.reserve(2 * COUNT);
+        for (std::size_t i = 0; i < COUNT; i++)
+            handles.push_back(dropped.open("Count"));
+        ASSERT_NIL(dropped.wait());
+        this->controller.set_silent(true);
+        for (const auto &handle: handles)
+            handle->read();
+        for (std::size_t i = 0; i < COUNT; i++)
+            handles.push_back(dropped.open("Count"));
+        for (const auto &handle: handles)
+            ASSERT_TRUE(handle->pending());
+        handles.clear();
+        ASSERT_NIL(dropped.wait(std::chrono::milliseconds(0)));
     }
 }
 

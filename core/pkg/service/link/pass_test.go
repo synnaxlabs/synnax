@@ -48,6 +48,8 @@ type guestSessions struct {
 	logins  int
 	// refusesKey is true for a Core that no longer takes the key of the other one.
 	refusesKey bool
+	// fault is the error of each login and each check of a session, if any.
+	fault error
 	// held gets a value for each login that waits until release closes.
 	held    chan struct{}
 	release chan struct{}
@@ -86,11 +88,23 @@ func (g *guestSessions) refuseKey() {
 	g.refusesKey = true
 }
 
-func (g *guestSessions) open(scope auth.Scope) (auth.SessionKey, string) {
+func (g *guestSessions) fail(err error) {
+	g.Lock()
+	defer g.Unlock()
+	g.fault = err
+}
+
+func (g *guestSessions) failure() error {
+	g.Lock()
+	defer g.Unlock()
+	return g.fault
+}
+
+func (g *guestSessions) open(scope *auth.Scope) (auth.SessionKey, string) {
 	g.Lock()
 	defer g.Unlock()
 	g.logins++
-	s := auth.Session{Key: uuid.New(), Scope: &scope}
+	s := auth.Session{Key: uuid.New(), Scope: scope}
 	if g.byToken == nil {
 		g.byToken = make(map[string]auth.Session)
 	}
@@ -104,12 +118,12 @@ func (g *guestSessions) count() int {
 	return g.logins
 }
 
-// scopes returns the scope of each open session.
-func (g *guestSessions) scopes() []auth.Scope {
+// scopes returns the scope of each open session, or nil for one that has none.
+func (g *guestSessions) scopes() []*auth.Scope {
 	g.Lock()
 	defer g.Unlock()
-	return lo.MapToSlice(g.byToken, func(_ string, s auth.Session) auth.Scope {
-		return *s.Scope
+	return lo.MapToSlice(g.byToken, func(_ string, s auth.Session) *auth.Scope {
+		return s.Scope
 	})
 }
 
@@ -144,6 +158,10 @@ func (g *guestSessions) bind(c *runningCore, mux *http.ServeMux) {
 	}
 	mux.HandleFunc("POST /api/v1/auth/session/renew", serve(
 		func(w http.ResponseWriter, _ *http.Request, s auth.Session) {
+			if err := g.failure(); err != nil {
+				c.refuse(w, err)
+				return
+			}
 			c.respond(w, http.StatusOK, map[string]any{"session": s})
 		},
 	))
@@ -484,7 +502,7 @@ var _ = Describe("Pass", func() {
 					Type: resource.TypeRange, Key: uuid.New().String(),
 				})
 				call(ctx)
-				Expect(a.guests.scopes()).To(ConsistOf(auth.Scope{
+				Expect(a.guests.scopes()).To(ConsistOf(&auth.Scope{
 					Name: "Alice, through Core B",
 					Permissions: []auth.Permission{{
 						Types: []resource.Type{resource.TypeChannel},
@@ -685,8 +703,34 @@ var _ = Describe("Pass", func() {
 			a.guests.refuseKey()
 			Expect(refusal(ctx, "channel/retrieve")).To(SatisfyAll(
 				MatchError(link.ErrDown),
-				MatchError(ContainSubstring("Core A refused the key of this Core")),
+				MatchError(
+					"Core A refused the key of this Core, so the call was not sent",
+				),
 				Not(MatchError(auth.ErrAuth)),
+			))
+		})
+
+		It("Should say why the login failed", func(ctx SpecContext) {
+			a.guests.fail(validate.ErrValidation)
+			Expect(refusal(ctx, "channel/retrieve")).To(SatisfyAll(
+				MatchError(link.ErrDown),
+				MatchError(HavePrefix(
+					"the call was not sent, because the login to Core A failed: ",
+				)),
+				Not(MatchError(validate.ErrValidation)),
+			))
+		})
+
+		It("Should say why a stream could not use its session", func(ctx SpecContext) {
+			call(ctx)
+			a.guests.fail(validate.ErrValidation)
+			req := newRequest(ctx, http.MethodGet, "frame/stream", "")
+			req.Header.Set("Upgrade", "websocket")
+			Expect(refusalOf(req)).To(SatisfyAll(
+				MatchError(link.ErrDown),
+				MatchError(HavePrefix("the call was not sent, because Core A did not "+
+					"confirm the session: ")),
+				Not(MatchError(validate.ErrValidation)),
 			))
 		})
 

@@ -10,13 +10,9 @@
 import type { scale } from "@synnaxlabs/client";
 import { DataType, payload } from "@synnaxlabs/x";
 
-const NUMBERS: ReadonlySet<payload.Kind> = new Set(["float", "integer", "unsigned"]);
-
 /** @returns whether a channel of the data type can hold scaled values. */
-export const holdsScaled = (dataType: string): boolean => {
-  const kind = payload.kindOf(dataType);
-  return kind != null && NUMBERS.has(kind);
-};
+export const holdsScaled = (dataType: string): boolean =>
+  payload.isNumber(payload.kindOf(dataType));
 
 interface TypedInput {
   dataType: string;

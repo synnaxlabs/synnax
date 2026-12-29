@@ -64,6 +64,7 @@ export const InputScaling = <C extends InputChannel>({
       range={rangeOf(channel)}
       scales={scales}
       tareable
+      skipped={channel.disabled}
     />
   );
 };

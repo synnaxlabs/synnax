@@ -62,7 +62,7 @@ TEST(TestReadChannelParse, testAIChan) {
     ASSERT_EQ(ai_chan->enabled, true);
     ASSERT_EQ(ai_chan->synnax_key, 1);
     ASSERT_EQ(ai_chan->range, 5);
-    ASSERT_EQ(ai_chan->scale.value().to_string(), SCALE_KEY);
+    ASSERT_EQ(ai_chan->input.scale.value().to_string(), SCALE_KEY);
 }
 
 /// @brief it should parse digital input channel configuration.
@@ -115,7 +115,7 @@ TEST(TestReadChannelParse, testTCChan) {
     ASSERT_EQ(tc_chan->cjc_source, DEVICE_CJC_SOURCE);
     ASSERT_EQ(tc_chan->cjc_slope, 1);
     ASSERT_EQ(tc_chan->cjc_offset, 0);
-    ASSERT_EQ(tc_chan->scale.value().to_string(), SCALE_KEY);
+    ASSERT_EQ(tc_chan->input.scale.value().to_string(), SCALE_KEY);
 }
 
 /// @brief parses a K-type thermocouple channel on the port.

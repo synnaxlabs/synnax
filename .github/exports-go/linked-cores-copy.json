@@ -8,14 +8,15 @@
   {
     "module": "core",
     "package": "github.com/synnaxlabs/synnax/pkg/service/link",
-    "name": "ErrRelease",
+    "receiver": "Service",
+    "name": "Transport",
     "caller": "linked-cores-copy"
   },
   {
     "module": "core",
     "package": "github.com/synnaxlabs/synnax/pkg/service/link",
-    "receiver": "Service",
-    "name": "Transport",
+    "receiver": "Session",
+    "name": "Send",
     "caller": "linked-cores-copy"
   }
 ]

@@ -15,6 +15,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
@@ -91,7 +92,7 @@ type ServiceConfig struct {
 	) ([]resource.ID, error)
 	// Holders names the tables whose records stand for a task.
 	//
-	// [OPTIONAL] - A retrieve that filters by ICD fails without it.
+	// [OPTIONAL] - A retrieve that filters by ICD or by device fails without it.
 	Holders *config.Holders
 	// RackOf returns the rack that a record a config uses sits on, and false when it
 	// sits on none. A task whose config uses records on a rack goes on that rack.
@@ -276,6 +277,66 @@ func detachedStatus(t Task, shared bool) status.Status[any] {
 	}
 }
 
+// DisableAutoStarts makes every task wait for a person to start it, and writes one
+// warning status that names the tasks that did not wait before. It is for a Core that
+// was rebuilt from a backup, whose lost Core can still run. Call it after
+// SyncConfigs and before the Driver configures the tasks, so that none of them starts.
+// A config that a newer rule refuses does not stop it.
+func (s *Service) DisableAutoStarts(ctx context.Context, tx gorp.Tx) error {
+	var tasks []Task
+	if err := s.NewRetrieve().Entries(&tasks).Exec(ctx, tx); err != nil {
+		return err
+	}
+	w := s.NewWriter(tx)
+	var names []string
+	for _, t := range tasks {
+		_, store, err := w.withStore(ctx, t.Key)
+		if err != nil {
+			return err
+		}
+		disabled, err := store.DisableAutoStart(ctx, tx, t.Key)
+		if err != nil {
+			return err
+		}
+		if !disabled {
+			continue
+		}
+		if err = w.syncConfig(ctx, t.Key); err != nil {
+			return err
+		}
+		names = append(names, t.Name)
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	slices.Sort(names)
+	s.cfg.L.Warn(
+		"turned off the auto start of tasks, because this Core was rebuilt from a "+
+			"backup",
+		zap.Strings("tasks", names),
+	)
+	report := rebuiltStatus(names)
+	return w.status.Set(ctx, &report)
+}
+
+// autoStartStatusKey is the key of the status of DisableAutoStarts. The status of a
+// later restore replaces the one that its backup holds.
+const autoStartStatusKey = "task_auto_start"
+
+// rebuiltStatus returns the warning status that lists names, the tasks that
+// DisableAutoStarts changed.
+func rebuiltStatus(names []string) status.Status[any] {
+	return status.Status[any]{
+		Key:     autoStartStatusKey,
+		Variant: status.VariantWarning,
+		Message: "Auto start is off after the restore",
+		Description: "This Core was rebuilt from a backup, so these tasks wait for a " +
+			"person: " + strings.Join(names, ", ") + ". Check that the old Core is " +
+			"off, then start each task, and turn its auto start on again.",
+		Time: telem.Now(),
+	}
+}
+
 // registerImEx registers s as the exporter of tasks and as the importer of every
 // config type, retired types included.
 func (s *Service) registerImEx() error {
@@ -383,6 +444,7 @@ func (s *Service) NewRetrieve() Retrieve {
 		configs:   s.cfg.Configs,
 		matchArcs: s.cfg.MatchArcs,
 		icdUses:   s.cfg.ICDUses,
+		uses:      s.cfg.DB.Uses,
 		holders:   s.cfg.Holders,
 	}
 }

@@ -15,7 +15,6 @@ import (
 	"crypto/x509"
 	"io"
 	"net"
-	"strings"
 
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -23,14 +22,9 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-var (
-	// ErrDown is returned for a call that never left this Core, because its link was
-	// down.
-	ErrDown = errors.New("the link is down, so the call was not sent")
-	// ErrRelease is returned while the other Core runs a release that this one cannot
-	// work with.
-	ErrRelease = errors.New("the two Cores run releases that do not work together")
-)
+// ErrDown is returned for a call that never left this Core: its link was down, or this
+// Core could not log in to the other one. The text of the error names the cause.
+var ErrDown = errors.New("the link is down, so the call was not sent")
 
 var (
 	// errConnecting is the cause of a link that this Core has not opened yet.
@@ -47,14 +41,22 @@ const (
 	releaseType = errorType + ".release"
 )
 
+// unsentError is an ErrDown with the text of its cause.
+type unsentError string
+
+// Error implements error.
+func (e unsentError) Error() string { return string(e) }
+
+// Unwrap returns ErrDown.
+func (unsentError) Unwrap() error { return ErrDown }
+
+// releaseError is an ErrDown for a Core whose release does not work with that of this
+// Core. Clients see it as a type of its own.
+type releaseError struct{ unsentError }
+
 func newReleaseError(name, theirs, ours string) error {
-	return errors.Wrapf(
-		ErrRelease,
-		"%s runs %s and this Core runs %s",
-		name,
-		theirs,
-		ours,
-	)
+	return releaseError{unsentError(name + " runs " + theirs + " and this Core runs " +
+		ours + ": the two Cores run releases that do not work together")}
 }
 
 // isUnanswered reports whether cause says only that nobody answered, which is what a
@@ -138,11 +140,11 @@ func nameError(err error, name string) error {
 }
 
 func encodeError(_ *errors.Codec, err error) (errors.Payload, bool) {
+	if _, ok := errors.AsType[releaseError](err); ok {
+		return errors.Payload{Type: releaseType, Data: err.Error()}, true
+	}
 	if errors.CheapIs(err, ErrDown) {
 		return errors.Payload{Type: downType, Data: err.Error()}, true
-	}
-	if errors.CheapIs(err, ErrRelease) {
-		return errors.Payload{Type: releaseType, Data: err.Error()}, true
 	}
 	return errors.Payload{}, false
 }
@@ -150,19 +152,11 @@ func encodeError(_ *errors.Codec, err error) (errors.Payload, bool) {
 func decodeError(_ *errors.Codec, p errors.Payload) (error, bool) {
 	switch p.Type {
 	case downType:
-		return wrapDecoded(ErrDown, p.Data), true
+		return unsentError(p.Data), true
 	case releaseType:
-		return wrapDecoded(ErrRelease, p.Data), true
+		return releaseError{unsentError(p.Data)}, true
 	}
 	return nil, false
-}
-
-// wrapDecoded returns ref with the detail of data, the text of an error that wraps ref.
-func wrapDecoded(ref error, data string) error {
-	if detail, ok := strings.CutSuffix(data, ": "+ref.Error()); ok {
-		return errors.Wrap(ref, detail)
-	}
-	return ref
 }
 
 // ErrorProvider encodes and decodes the errors of links for an errors.Codec.

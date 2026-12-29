@@ -48,6 +48,7 @@ interface RenderOptions extends Partial<Pick<opcua.ReadChannel, "raw">> {
   running?: boolean;
   drifted?: boolean;
   tareable?: boolean;
+  skipped?: boolean;
   mode?: Form.Mode;
   onStatuses?: (statuses: Status.NotificationSpec[]) => void;
 }
@@ -61,6 +62,7 @@ const renderSection = async (
     running = true,
     drifted = false,
     tareable = true,
+    skipped,
     mode,
     raw,
     onStatuses = () => {},
@@ -76,6 +78,7 @@ const renderSection = async (
         unit="kN"
         scales={[]}
         tareable={tareable}
+        skipped={skipped}
       />
       <CaptureStatuses onStatuses={onStatuses} />
     </>,
@@ -164,8 +167,11 @@ describe("Scale.Section tare", () => {
     ).toBeTruthy();
   });
 
-  it("should clear but not tare while the task is stopped", async () => {
-    await renderSection(await createChannel(), { running: false, tare: { offset: 1 } });
+  it.each<[string, RenderOptions]>([
+    ["while the task is stopped", { running: false }],
+    ["a channel that the task skips", { skipped: true }],
+  ])("should clear but not tare %s", async (_, options) => {
+    await renderSection(await createChannel(), { ...options, tare: { offset: 1 } });
     expect((await findButton("Tare")).getAttribute("aria-disabled")).toBe("true");
     expect((await findButton("Clear")).getAttribute("aria-disabled")).not.toBe("true");
   });

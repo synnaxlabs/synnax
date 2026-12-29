@@ -12,11 +12,9 @@
 package repair
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -24,6 +22,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/synnax/cmd/confirm"
 	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -121,20 +120,6 @@ var errBothWays = errors.Wrap(
 		"layout, and --convert moves them aside",
 )
 
-// errNoTerminal refuses a change that no terminal can confirm and no --yes allows.
-var errNoTerminal = errors.Wrap(
-	validate.ErrValidation,
-	"no terminal to confirm: run the command again with --yes",
-)
-
-// errNoAnswer refuses a change when the input ends before an answer, as /dev/null
-// does.
-var errNoAnswer = errors.Wrap(
-	validate.ErrValidation,
-	"the input ended with no answer: answer on a terminal, or run the command again "+
-		"with --yes",
-)
-
 // mismatchText says why the Core refuses the data that adopt and convert settle.
 const mismatchText = "The telemetry files belong to a database other than the one " +
 	"that the metadata store\nrecords.\n\n"
@@ -213,7 +198,7 @@ func repair(
 		if asked = list(w, rep); asked != nil {
 			return false
 		}
-		agreed, asked = confirm(in, w, yes, "Repair the data?")
+		agreed, asked = confirm.Ask(in, w, yes, "Repair the data?")
 		return agreed
 	}, layerConfig(dir))
 	if err = errors.Join(err, asked); err != nil {
@@ -422,7 +407,7 @@ func settle(
 		if _, asked = fmt.Fprint(w, effect); asked != nil {
 			return false
 		}
-		agreed, asked = confirm(in, w, yes, question)
+		agreed, asked = confirm.Ask(in, w, yes, question)
 		return agreed
 	})
 	if err = errors.Join(err, asked); err != nil {
@@ -433,44 +418,4 @@ func settle(
 	}
 	_, err = fmt.Fprintln(w, "\n"+done)
 	return err
-}
-
-// confirm reports whether to go on: when yes is true, or when the answer to question
-// that it reads from in is yes. It refuses a file that is not a terminal.
-func confirm(in io.Reader, w io.Writer, yes bool, question string) (bool, error) {
-	switch {
-	case yes:
-		return true, nil
-	case !terminal(in):
-		return false, errNoTerminal
-	}
-	return ask(in, w, question)
-}
-
-// terminal reports whether in can answer the question: a file only when it is a
-// terminal, and any other reader.
-func terminal(in io.Reader) bool {
-	f, ok := in.(*os.File)
-	if !ok {
-		return true
-	}
-	info, err := f.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
-}
-
-// ask asks question on w, and reports whether the answer that it reads from in is yes.
-// It refuses an input that ends with no answer.
-func ask(in io.Reader, w io.Writer, question string) (bool, error) {
-	if _, err := fmt.Fprint(w, "\n"+question+" [y/N] "); err != nil {
-		return false, err
-	}
-	answer, err := bufio.NewReader(in).ReadString('\n')
-	if errors.Is(err, io.EOF) && answer == "" {
-		return false, errNoAnswer
-	}
-	if err != nil && !errors.Is(err, io.EOF) {
-		return false, err
-	}
-	answer = strings.ToLower(strings.TrimSpace(answer))
-	return answer == "y" || answer == "yes", nil
 }

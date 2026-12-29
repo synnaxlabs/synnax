@@ -11,23 +11,8 @@
 // or names a dial target. It does not parse a host or a port; use x/net for that.
 package address
 
-import (
-	"fmt"
-	"uuid"
-)
-
 // Address is an opaque routing or dial target.
 type Address string
 
-// Newf creates a new address with the given format.
-func Newf(format string, args ...any) Address {
-	return Address(fmt.Sprintf(format, args...))
-}
-
 // String implements fmt.Stringer.
 func (a Address) String() string { return string(a) }
-
-// Rand returns a random address.
-func Rand() Address {
-	return Address(uuid.New().String())
-}

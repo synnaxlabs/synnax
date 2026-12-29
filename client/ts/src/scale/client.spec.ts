@@ -207,6 +207,17 @@ describe("scale.Client", () => {
     });
   });
 
+  describe("rename", () => {
+    it("should rename a scale that the client never read", async () => {
+      const { key } = await createScale();
+      const renamed = `Renamed ${id.create()}`;
+      await createTestClient().scales.rename(key, renamed);
+      const stored = await createTestClient().scales.retrieve(key);
+      expect(stored.name).toEqual(renamed);
+      expect(stored.curve).toEqual(PRESSURE);
+    });
+  });
+
   describe("batch", () => {
     it("should create a scale and an ICD in one transaction", async () => {
       const name = `batched-${id.create()}`;

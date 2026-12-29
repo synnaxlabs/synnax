@@ -16,8 +16,8 @@ import (
 	. "github.com/onsi/gomega"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
-	"github.com/synnaxlabs/x/curve"
-	"github.com/synnaxlabs/x/spatial"
+	curve "github.com/synnaxlabs/x/curve/versions/v0"
+	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 )
 
 var _ = Describe("InlineList", func() {

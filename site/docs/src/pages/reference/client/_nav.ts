@@ -50,8 +50,8 @@ export const CLIENT_NAV: Nav.PageNavNode = {
       name: "Delete data",
     },
     {
-      href: "/reference/client/cleanup-rules",
-      name: "Cleanup rules",
+      href: "/reference/client/retention-rules",
+      name: "Retention rules",
     },
     {
       href: "/reference/client/examples",

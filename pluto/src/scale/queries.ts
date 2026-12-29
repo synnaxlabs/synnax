@@ -89,9 +89,7 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   verbs: verbs.RENAME,
   update: async ({ client, data }) => {
     const { key, name } = data;
-    // A dispatch reaches the Core only for a cached scale.
-    await client.scales.retrieve(key);
-    await client.scales.dispatch(key, scale.set({ path: ["name"], value: name }));
+    await client.scales.rename(key, name);
     return data;
   },
 });

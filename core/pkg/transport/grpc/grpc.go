@@ -28,7 +28,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/calculation"
 	apicanbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
-	"github.com/synnaxlabs/synnax/pkg/api/cleanup"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
 	"github.com/synnaxlabs/synnax/pkg/api/core"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
@@ -56,6 +55,7 @@ import (
 	apiranger "github.com/synnaxlabs/synnax/pkg/api/ranger"
 	apikv "github.com/synnaxlabs/synnax/pkg/api/ranger/kv"
 	apiresource "github.com/synnaxlabs/synnax/pkg/api/resource"
+	"github.com/synnaxlabs/synnax/pkg/api/retention"
 	apirtspcamera "github.com/synnaxlabs/synnax/pkg/api/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/api/scale"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
@@ -71,7 +71,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	apiwebsocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
-	svccleanup "github.com/synnaxlabs/synnax/pkg/service/cleanup"
+	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/arc"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/auth/session"
@@ -493,27 +493,27 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		color.RetrieveBuiltinsResponse,
 	]{}
 
-	// CLEANUP RULE
-	t.CleanupRuleCreate = noop.UnaryServer[
-		cleanup.CreateRequest,
-		cleanup.CreateResponse,
+	// RETENTION RULE
+	t.RetentionRuleCreate = noop.UnaryServer[
+		retention.CreateRequest,
+		retention.CreateResponse,
 	]{}
-	t.CleanupRuleRetrieve = noop.UnaryServer[
-		cleanup.RetrieveRequest,
-		cleanup.RetrieveResponse,
+	t.RetentionRuleRetrieve = noop.UnaryServer[
+		retention.RetrieveRequest,
+		retention.RetrieveResponse,
 	]{}
-	t.CleanupRuleDelete = noop.UnaryServer[cleanup.DeleteRequest, struct{}]{}
-	t.CleanupRuleDispatch = noop.UnaryServer[
-		cleanup.DispatchRequest,
+	t.RetentionRuleDelete = noop.UnaryServer[retention.DeleteRequest, struct{}]{}
+	t.RetentionRuleDispatch = noop.UnaryServer[
+		retention.DispatchRequest,
 		struct{},
 	]{}
-	t.CleanupRulePreview = noop.UnaryServer[
-		cleanup.PreviewRequest,
-		svccleanup.Preview,
+	t.RetentionRulePreview = noop.UnaryServer[
+		retention.PreviewRequest,
+		svcretention.Preview,
 	]{}
-	t.CleanupRuleApplied = noop.UnaryServer[
-		cleanup.AppliedRequest,
-		cleanup.AppliedResponse,
+	t.RetentionRuleApplied = noop.UnaryServer[
+		retention.AppliedRequest,
+		retention.AppliedResponse,
 	]{}
 
 	// CALCULATION

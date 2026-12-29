@@ -18,7 +18,8 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v4"
 	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
-	"github.com/synnaxlabs/x/curve"
+	live "github.com/synnaxlabs/x/curve"
+	curve "github.com/synnaxlabs/x/curve/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -143,7 +144,7 @@ var _ = Describe("Bridge calibrations", func() {
 			in, s := migrate(ctx, ch)
 			Expect(s.OutputUnit).To(Equal(unit))
 			readings := []float64{2}
-			curve.Evaluate(*s.Curve, readings)
+			live.Evaluate(*s.Curve, readings)
 			Expect(readings[0]).To(BeNumerically("~", 100*perUnit, 1e-9*perUnit))
 			Expect(in.Range).To(Equal(spatial.ClosedBounds{Upper: 2}))
 		},
@@ -297,7 +298,7 @@ var _ = Describe("Bridge calibrations", func() {
 		Expect(points[0]).To(Equal(curve.Breakpoint{}))
 		Expect(points[999]).To(Equal(curve.Breakpoint{PreScaled: 2, Scaled: 4}))
 		readings := []float64{0.5, 1, 1.5}
-		curve.Evaluate(*s.Curve, readings)
+		live.Evaluate(*s.Curve, readings)
 		// 20, 40, and 70 N.
 		Expect(readings).To(HaveExactElements(
 			BeNumerically("~", 0.4, 1e-3),
@@ -359,7 +360,7 @@ var _ = Describe("Bridge calibrations", func() {
 		Expect(s.InputUnit).To(Equal("mVoltsPerVolt"))
 		Expect(s.OutputUnit).To(Equal("bags"))
 		readings := []float64{2}
-		curve.Evaluate(*s.Curve, readings)
+		live.Evaluate(*s.Curve, readings)
 		Expect(readings[0]).To(BeNumerically("~", 224.808943099710, 1e-9))
 	})
 

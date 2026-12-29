@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/cmd/purge"
 	"github.com/synnaxlabs/synnax/cmd/repair"
+	"github.com/synnaxlabs/synnax/cmd/restore"
 	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/cmd/update"
@@ -73,6 +74,7 @@ func NewCmd(opts start.Options) *cobra.Command {
 		driver.NewCmd(release.DefaultConfig),
 		purge.NewCmd(),
 		repair.NewCmd(),
+		restore.NewCmd(),
 	)
 	root.AddCommand(service.NewCmd())
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {

@@ -62,7 +62,7 @@ type peer struct {
 	// ctx ends when the link changes, when it is deleted, or when Run ends.
 	ctx    context.Context
 	cancel context.CancelFunc
-	// refusal is the ErrRelease for which the link is not connected, or nil.
+	// refusal is the releaseError for which the link is not connected, or nil.
 	refusal atomic.Pointer[error]
 	// token is the login for each try to dial, until the other Core refuses it. Only
 	// the goroutine that dials uses it. A login for each try would store a session on
@@ -361,7 +361,7 @@ func (s *Service) logIn(
 		return openedSession{}, errNameless
 	}
 	return s.openSession(
-		ctx, client, p.link.Load().Secret, auth.Scope{Name: name},
+		ctx, client, p.link.Load().Secret, &auth.Scope{Name: name},
 	)
 }
 
@@ -371,7 +371,7 @@ func (s *Service) openSession(
 	ctx context.Context,
 	client *http.Client,
 	key secret.Key,
-	scope auth.Scope,
+	scope *auth.Scope,
 ) (openedSession, error) {
 	keys, err := s.cfg.Secret.Reveal(ctx, s.cfg.DB, key)
 	if err != nil {
@@ -387,12 +387,21 @@ func (s *Service) openSession(
 // true. This Core then calls the other one, which it allows only for a link that names
 // u. Accept returns a validation error while another connection of u lives that calls
 // the same way: with one key on two Cores, each would end the connection of the other.
+// It also returns one for calls to this Core over a connection without TLS, unless
+// ServiceConfig.PlaintextServed is true: this Core would close each of them.
 func (s *Service) Accept(
 	w nethttp.ResponseWriter,
 	r *nethttp.Request,
 	u user.Key,
 ) error {
 	isServed := r.URL.Query().Get(serveParam) == "true"
+	if !isServed && !*s.cfg.PlaintextServed && !http.UsesTLS(r) {
+		return errors.Wrap(
+			validate.ErrValidation,
+			"the Core that was dialed serves its API only over TLS, so the link must "+
+				"use TLS",
+		)
+	}
 	leave, ok := s.enter(visitor{user: u, isServed: isServed})
 	if !ok {
 		return errors.Wrap(
@@ -481,8 +490,8 @@ func (s *Service) answering(u user.Key) (*peer, bool) {
 func (s *Service) Listener() net.Listener { return s.listener }
 
 // Transport returns what sends requests to the other Core of the link with key. A
-// request fails with ErrDown or ErrRelease when it never left this Core, and with an
-// error that wraps freighter.ErrInterrupted when the other Core may have acted on it.
+// request fails with ErrDown when it never left this Core, and with an error that wraps
+// freighter.ErrInterrupted when the other Core may have acted on it.
 func (s *Service) Transport(key Key) nethttp.RoundTripper {
 	return transport{svc: s, key: key}
 }
@@ -530,7 +539,7 @@ func (s *Service) report(p *peer, cause error) {
 	if p.ctx.Err() != nil {
 		return
 	}
-	if errors.Is(cause, ErrRelease) {
+	if _, ok := errors.AsType[releaseError](cause); ok {
 		p.refusal.Store(&cause)
 	} else {
 		p.refusal.Store(nil)
