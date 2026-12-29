@@ -95,7 +95,9 @@ func (s *liveSender) serve(ctx, wCtx context.Context) error {
 			err = s.deleteThere(ctx, wCtx)
 		case <-s.frames.ready:
 			if fr, ok := s.frames.take(); ok {
+				Trace("live write %v from %v", stampsOf(fr), s.writer.Positions())
 				err = s.writer.Write(wCtx, fr)
+				Trace("live wrote, err %v", err)
 			}
 		}
 		// The writer gives the reason once its answers close.
@@ -130,6 +132,7 @@ func (s *liveSender) scan(ctx context.Context) error {
 		}
 	}
 	s.stored = stored
+	Trace("live scan from %v stored %v", positions, stored)
 	return nil
 }
 
@@ -227,6 +230,7 @@ func (s *liveSender) makeDeletes(
 
 // onSkip keeps the spans that the writer left out.
 func (s *liveSender) onSkip(fills []late.Fill) {
+	Trace("live skip %v known %v", fills, s.known)
 	fills = slices.DeleteFunc(fills, func(f late.Fill) bool {
 		return f.TimeRange.End <= s.known[f.Channel]
 	})
@@ -241,7 +245,17 @@ func (s *liveSender) onSkip(fills []late.Fill) {
 	s.owe(fills)
 }
 
+func stampsOf(fr framer.Frame) (stamps []telem.TimeStamp) {
+	for i, key := range fr.RawKeys() {
+		if ser := fr.RawSeriesAt(i); uint32(key) == ser.Clock {
+			stamps = append(stamps, ser.Unmarshal[telem.TimeStamp]()...)
+		}
+	}
+	return stamps
+}
+
 func (s *liveSender) onStore(fills []late.Fill) {
+	Trace("live stored %v", fills)
 	s.update(func(st *State) {
 		if len(fills) > 0 {
 			st.Err = nil

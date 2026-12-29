@@ -98,6 +98,7 @@ func (s *lateSender) take() {
 	if len(taken) == 0 {
 		return
 	}
+	Trace("late takes %v", taken)
 	added := make(map[channel.Key][]telem.TimeRange, len(taken))
 	for _, t := range taken {
 		added[t.Channel] = append(added[t.Channel], t.TimeRange)
@@ -127,6 +128,7 @@ func (s *lateSender) load(ctx context.Context) error {
 			return err
 		}
 		sp.ranges = within(ranges, sp.TimeRange)
+		Trace("late loads %v: %v", sp.Fill, sp.ranges)
 	}
 	s.confirm()
 	return nil
@@ -184,7 +186,9 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 	s.parts.Lock()
 	defer s.parts.Unlock()
 	start := time.Now()
+	Trace("late part %v reads %v", part, reads)
 	whole, err := s.write(ctx, part, reads)
+	Trace("late part ends: whole %v err %v", whole, err)
 	if errors.Is(err, cesium.ErrWriteConflict) {
 		return true, s.ask(ctx, part)
 	}
@@ -267,6 +271,7 @@ func (s *lateSender) write(
 
 // onStore takes fills, which the other Core stores, out of the spans.
 func (s *lateSender) onStore(fills []late.Fill) {
+	Trace("late stored %v", fills)
 	stored := make(map[channel.Key]telem.TimeRange, len(fills))
 	for _, f := range fills {
 		stored[f.Channel] = f.TimeRange
@@ -347,6 +352,7 @@ func (s *lateSender) ask(ctx context.Context, part telem.TimeRange) error {
 		if err != nil {
 			return err
 		}
+		Trace("late asked %v: held %v, to send %v", sp.Fill, held, sp.ranges)
 		sp.ranges, sp.asked, asked = without(sp.ranges, held), true, true
 	}
 	if !asked {

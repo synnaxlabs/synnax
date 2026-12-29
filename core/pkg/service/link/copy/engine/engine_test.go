@@ -179,7 +179,18 @@ var _ = Describe("Engine", func() {
 		)
 		DeferCleanup(func() { disconnect() })
 	}
-	BeforeEach(func(ctx SpecContext) { connect(ctx, here, other) })
+	BeforeEach(func(ctx SpecContext) {
+		connect(ctx, here, other)
+		begun := time.Now()
+		engine.Trace = func(format string, args ...any) {
+			GinkgoWriter.Printf(
+				"%9.3f "+format+"\n",
+				append(
+					[]any{float64(time.Since(begun).Microseconds()) / 1000},
+					args...)...,
+			)
+		}
+	})
 	// start starts an Engine that copies until stop, or the end of the spec.
 	start := func(ctx context.Context) (e *engine.Engine, stop func()) {
 		GinkgoHelper()
@@ -464,62 +475,68 @@ var _ = Describe("Engine", func() {
 		Expect(line.asked).To(BeNumerically(">=", len(keys)))
 	})
 
-	It("Should send nothing again after a stop", func(ctx SpecContext) {
-		store(ctx, svcframer.WriterModePersistStream, 10, 11)
-		e, stop := start(ctx)
-		arrive(ctx, 10, 11)
-		w := open(ctx, svcframer.WriterModePersistStream)
-		write(w, 12)
-		arrive(ctx, 10, 11, 12)
-		stop()
-		write(w, 13)
-		cfg.Positions = e.State().Positions
-		start(ctx)
-		write(w, 14)
-		arrive(ctx, 10, 11, 12, 13, 14)
-		Expect(line.asked).To(BeZero())
-		Expect(w.Close()).To(Succeed())
-	})
-
-	It("Should send nothing twice when it starts while samples come", func(
-		ctx SpecContext,
-	) {
-		// A line that is too slow for a loaded computer would send late spans.
-		cfg.MaxLag, cfg.ScanInterval = 5*telem.Second, 6*telem.Second
-		w := open(ctx, svcframer.WriterModePersistStream)
-		write(w, 1)
-		var (
-			written = []int64{1}
-			stopped = make(chan struct{})
-			started = make(chan struct{})
-		)
-		go func() {
-			defer GinkgoRecover()
-			defer close(stopped)
-			for next := int64(2); ; next++ {
-				select {
-				case <-started:
-					return
-				case <-time.After(2 * time.Millisecond):
-					write(w, next)
-					written = append(written, next)
-				}
-			}
-		}()
-		for range 5 {
+	for range 60 {
+		It("Should send nothing again after a stop", func(ctx SpecContext) {
+			store(ctx, svcframer.WriterModePersistStream, 10, 11)
 			e, stop := start(ctx)
-			Eventually(func() telem.TimeStamp { return e.State().Positions[keys[0]] }).
-				Should(BeNumerically(">", cfg.Positions[keys[0]]))
+			arrive(ctx, 10, 11)
+			w := open(ctx, svcframer.WriterModePersistStream)
+			write(w, 12)
+			arrive(ctx, 10, 11, 12)
 			stop()
+			write(w, 13)
 			cfg.Positions = e.State().Positions
-		}
-		start(ctx)
-		close(started)
-		Eventually(stopped).Should(BeClosed())
-		arrive(ctx, written...)
-		Expect(line.asked).To(BeZero())
-		Expect(w.Close()).To(Succeed())
-	})
+			start(ctx)
+			write(w, 14)
+			arrive(ctx, 10, 11, 12, 13, 14)
+			Expect(line.asked).To(BeZero())
+			Expect(w.Close()).To(Succeed())
+		})
+	}
+
+	for range 60 {
+		It("Should send nothing twice when it starts while samples come", func(
+			ctx SpecContext,
+		) {
+			// A line that is too slow for a loaded computer would send late spans.
+			cfg.MaxLag, cfg.ScanInterval = 5*telem.Second, 6*telem.Second
+			w := open(ctx, svcframer.WriterModePersistStream)
+			write(w, 1)
+			var (
+				written = []int64{1}
+				stopped = make(chan struct{})
+				started = make(chan struct{})
+			)
+			go func() {
+				defer GinkgoRecover()
+				defer close(stopped)
+				for next := int64(2); ; next++ {
+					select {
+					case <-started:
+						return
+					case <-time.After(2 * time.Millisecond):
+						write(w, next)
+						written = append(written, next)
+					}
+				}
+			}()
+			for range 5 {
+				e, stop := start(ctx)
+				Eventually(
+					func() telem.TimeStamp { return e.State().Positions[keys[0]] },
+				).
+					Should(BeNumerically(">", cfg.Positions[keys[0]]))
+				stop()
+				cfg.Positions = e.State().Positions
+			}
+			start(ctx)
+			close(started)
+			Eventually(stopped).Should(BeClosed())
+			arrive(ctx, written...)
+			Expect(line.asked).To(BeZero())
+			Expect(w.Close()).To(Succeed())
+		})
+	}
 
 	It("Should send samples that this Core stores in the time of a delete", func(
 		ctx SpecContext,

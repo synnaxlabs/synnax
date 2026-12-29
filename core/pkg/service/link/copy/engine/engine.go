@@ -37,6 +37,9 @@ import (
 // says that it holds none.
 var ErrRefused = errors.New("the other Core refused samples that it does not hold")
 
+// Trace gets each step of an Engine.
+var Trace = func(string, ...any) {}
+
 // Remote calls the other Core.
 type Remote interface {
 	// Stream opens the stream route at path, with messages that codec encodes.
@@ -236,7 +239,9 @@ func (e *Engine) Run(ctx context.Context) error {
 		return err
 	}
 	for {
+		Trace("ATTEMPT from %v", e.State().Positions)
 		err := e.attempt(ctx)
+		Trace("ATTEMPT ends: %v", err)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -306,6 +311,7 @@ func (e *Engine) writerConfig(
 
 // onRefuse keeps the spans that the other Core did not store.
 func (e *Engine) onRefuse(res writer.Response, fills []late.Fill) {
+	Trace("REFUSED %+v fills %v", res, fills)
 	e.owe(fills)
 	e.update(func(s *State) {
 		if res.Unsaved {
