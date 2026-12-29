@@ -1385,10 +1385,10 @@ x::errors::Error Writer::fail(
     const std::uint64_t marker
 ) {
     this->failed = err;
+    const auto end = this->size + reserved;
     if (this->file != nullptr) this->drop_unflushed();
     // The journal appends a record before it syncs, so after a failed sync the frame is
     // in the segment.
-    const auto end = this->size + reserved;
     if (this->file != nullptr && this->file->pos() == end) {
         this->size = end;
         this->kept = true;
