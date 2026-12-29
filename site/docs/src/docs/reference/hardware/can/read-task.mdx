@@ -430,6 +430,20 @@ each task that sends the message. Set the **Reply time** of a message in the
 
 <Divider.Divider x />
 
+## Tare channels
+
+Tare sets the current value of a `float32` or `float64` channel to zero. The task must
+be running.
+
+1. In the entry list, click **Tare** on a field with a float channel. To tare several
+   fields, select them, right-click, and select **Tare**.
+2. The values of those channels start from zero.
+
+The tare stays, also after a restart, until you clear it or change how the task reads
+the channel. See [tares](/reference/hardware/scales#tare-an-input).
+
+<Divider.Divider x />
+
 ## Task options
 
 | Field                  | Default | Notes                                                     |
@@ -443,7 +457,7 @@ Entry settings:
 | Field           | Default | Notes                                                                                           |
 | --------------- | ------- | ----------------------------------------------------------------------------------------------- |
 | `icd`           |         | The ICD that holds the messages.                                                                |
-| `messages`      |         | The messages to read, and the channel of each field.                                            |
+| `messages`      |         | The messages to read, and the channel and [scale](/reference/hardware/scales) of each field.    |
 | `start_request` |         | The [message](#send-requests) that the task sends each time it starts. Absent when none.        |
 | `requests`      | `[]`    | The messages that the task sends, each with the values of its open fields and its `rate` in Hz. |
 | `disabled`      | `false` | The task skips a disabled entry.                                                                |

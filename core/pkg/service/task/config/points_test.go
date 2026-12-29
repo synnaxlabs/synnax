@@ -19,6 +19,7 @@ import (
 	arcversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
@@ -37,6 +38,26 @@ var _ = Describe("Points", func() {
 
 		It("Should return the zero ID when there is no key", func() {
 			Expect(config.DeviceID(nil, task.ResourceID)).To(Equal(resource.ID{}))
+		})
+	})
+
+	Describe("InputPoints", func() {
+		at := config.Point{
+			Address: "AIN4", Device: task.ResourceID(uuid.New()), Disabled: true,
+		}
+		of := func(ch channel.Key) config.Point {
+			p := at
+			p.Channel = ch
+			return p
+		}
+
+		It("Should return the point for the channel of the input", func() {
+			Expect(config.InputPoints(1, nil, at)).To(Equal([]config.Point{of(1)}))
+		})
+
+		It("Should return the point for the channel of the raw readings last", func() {
+			Expect(config.InputPoints(1, &scale.RawReadings{Channel: 2}, at)).
+				To(Equal([]config.Point{of(1), of(2)}))
 		})
 	})
 

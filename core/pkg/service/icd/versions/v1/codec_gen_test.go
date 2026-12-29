@@ -20,6 +20,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
+	scale "github.com/synnaxlabs/synnax/pkg/service/scale/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	http "github.com/synnaxlabs/x/http/versions/v0"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
@@ -614,11 +615,15 @@ var _ = Describe("Codec", func() {
 				Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				Channel:  channel.Key(3),
 				DataType: new(telem.DataType("test_3")),
+				Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+				Raw:      new(scale.RawReadings{Channel: channel.Key(7)}),
 			}),
 			Entry("zero values", v1.ReadBinding{
 				Field:    uuid.Nil(),
 				Channel:  channel.Key(0),
 				DataType: nil,
+				Scale:    nil,
+				Raw:      nil,
 			}),
 		)
 	})
@@ -641,6 +646,8 @@ var _ = Describe("Codec", func() {
 						Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
 						Channel:  channel.Key(6),
 						DataType: new(telem.DataType("test_6")),
+						Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+						Raw:      new(scale.RawReadings{Channel: channel.Key(10)}),
 					},
 				},
 			}),
@@ -1231,6 +1238,8 @@ func BenchmarkEncodeDecodeReadBinding(b *testing.B) {
 		Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		Channel:  channel.Key(3),
 		DataType: new(telem.DataType("test_3")),
+		Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+		Raw:      new(scale.RawReadings{Channel: channel.Key(7)}),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1256,6 +1265,8 @@ func BenchmarkEncodeDecodeReadMessage(b *testing.B) {
 				Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
 				Channel:  channel.Key(6),
 				DataType: new(telem.DataType("test_6")),
+				Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+				Raw:      new(scale.RawReadings{Channel: channel.Key(10)}),
 			},
 		},
 	}
@@ -2462,6 +2473,8 @@ func FuzzDecodeReadBinding(f *testing.F) {
 			Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			Channel:  channel.Key(3),
 			DataType: new(telem.DataType("test_3")),
+			Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+			Raw:      new(scale.RawReadings{Channel: channel.Key(7)}),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2474,6 +2487,8 @@ func FuzzDecodeReadBinding(f *testing.F) {
 			Field:    uuid.Nil(),
 			Channel:  channel.Key(0),
 			DataType: nil,
+			Scale:    nil,
+			Raw:      nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2513,6 +2528,8 @@ func FuzzDecodeReadMessage(f *testing.F) {
 					Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
 					Channel:  channel.Key(6),
 					DataType: new(telem.DataType("test_6")),
+					Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+					Raw:      new(scale.RawReadings{Channel: channel.Key(10)}),
 				},
 			},
 		}

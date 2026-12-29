@@ -81,11 +81,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 		values := func(ctx context.Context) []int64 {
 			GinkgoHelper()
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
-			vs := make([]int64, 0, fr.Get(data).Len())
-			for _, s := range fr.Get(data).Series {
-				vs = append(vs, s.Unmarshal[int64]()...)
-			}
-			return vs
+			return int64s(fr, data)
 		}
 
 		It("Should take back and report the samples of a write beside a failed sync, "+

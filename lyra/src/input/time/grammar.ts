@@ -9,7 +9,7 @@
 
 import { type CrudeTimeStamp, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
-import { Text as TelemText } from "@/telem/text";
+import { Text } from "@/telem/text";
 
 /** The instants a typed expression may be anchored on. */
 export interface Anchors {
@@ -163,8 +163,8 @@ export const formatInstant = (
   resolution?: TimeSpan,
 ): string => {
   const ts = new TimeStamp(value);
-  const day = TelemText.describeDay(ts, new TimeStamp(now));
-  return `${day} ${TelemText.formatTime(ts, resolution)}`;
+  const day = Text.describeDay(ts, new TimeStamp(now));
+  return `${day} ${Text.formatTime(ts, resolution)}`;
 };
 
 /** A unit of the fixed layout, in caret order. */

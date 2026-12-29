@@ -143,6 +143,20 @@ func batchOf(r *rand.Rand, c segment.Config, at int, n *int) ([]byte, []int64) {
 	return batch, starts
 }
 
+// eachRunKey calls f with each run key below n, each on its own goroutine, and returns
+// once every call returns.
+func eachRunKey(n uint64, f func(runKey uint64)) {
+	GinkgoHelper()
+	var wg sync.WaitGroup
+	for runKey := range n {
+		wg.Go(func() {
+			defer GinkgoRecover()
+			f(runKey)
+		})
+	}
+	wg.Wait()
+}
+
 var _ = Describe("Write model check", func() {
 	DescribeTable(
 		"Should write the reference bytes over random writes, commits, and short "+

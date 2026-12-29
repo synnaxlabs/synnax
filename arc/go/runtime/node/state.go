@@ -29,8 +29,7 @@ type value struct {
 	rev uint64
 }
 
-// ProgramState manages runtime data for an arc program.
-// It stores node outputs, channel I/O buffers, and index relationships.
+// ProgramState holds the output values of the nodes of an Arc program.
 type ProgramState struct {
 	ir      ir.IR
 	outputs map[ir.Handle]*value
@@ -40,10 +39,9 @@ type ProgramState struct {
 	rev uint64
 }
 
-// New creates a state manager for the given program IR.
-// It initializes output storage for all node outputs and maps channel keys
-// to their indexes. It fails when a node output has a type that holds no data type,
-// such as a flow over a bytes channel.
+// New creates a state manager for the given program IR, with the storage of every node
+// output. It fails when a node output has a type that holds no data type, such as the
+// type of a flow over a bytes channel.
 func New(inter ir.IR) (*ProgramState, error) {
 	s := &ProgramState{
 		ir:      inter,
@@ -70,9 +68,7 @@ func New(inter ir.IR) (*ProgramState, error) {
 	return s, nil
 }
 
-// Node creates a node-specific state accessor for the given node key.
-// It initializes alignment buffers and watermark tracking for the node's
-// inputs.
+// Node returns the State of the node at key, with its inputs bound to their sources.
 func (s *ProgramState) Node(key string) *State {
 	n := s.ir.Nodes.Get(key)
 	nd := &State{
@@ -263,15 +259,15 @@ const (
 	rearmOnArrival
 )
 
-// State provides node-specific access to state, handling input alignment and
-// output storage.
+// State gives one node its inputs and outputs, and tracks which input values the node
+// consumed.
 type State struct {
 	// inputs are the declared inputs in order, then the trigger edges that gate a node
 	// with no edge-fed input.
 	inputs []input
 	// params are the declared inputs with their configured values.
 	params types.Params
-	// edgeFed is true when an edge feeds at least one data input. Reset leaves the
+	// edgeFed is true when an edge feeds an input or gates the node. Reset leaves the
 	// literals of such a node consumed, so only fresh edge data re-runs it.
 	edgeFed bool
 	outputs []*value
@@ -454,7 +450,7 @@ func periodInput[T telem.NumericSample](v T, factor float64) T {
 	return T(math.RoundToEven(period))
 }
 
-// AbsorbInputs marks every data input consumed at its current source timestamp,
+// AbsorbInputs marks every data input consumed at its current source revision,
 // so only writes after this call re-fire the node.
 func (s *State) AbsorbInputs() {
 	for i := range s.inputs {

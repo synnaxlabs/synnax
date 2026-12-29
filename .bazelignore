@@ -22,7 +22,6 @@ oracle/lsp/extensions/vscode/node_modules
 pluto/node_modules
 site/common/node_modules
 site/docs/node_modules
-site/foundation/node_modules
 site/portal/node_modules
 site/www/node_modules
 studio/node_modules

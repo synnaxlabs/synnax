@@ -339,7 +339,7 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
             except TimeoutError:
                 if caller_first:
                     raise
-                # Windows can end a timed wait before its timeout.
+                # More waits are left, or Windows ended this one before its timeout.
                 if self._liveness.grace() > 0:
                     continue
                 raise self._fail(self._liveness.unreachable()) from None
@@ -598,7 +598,7 @@ class SyncWebsocketStream(Stream[RQ, RS]):
             except TimeoutError:
                 if caller_first:
                     raise
-                # Windows can end a timed wait before its timeout.
+                # More waits are left, or Windows ended this one before its timeout.
                 if self._liveness.grace() > 0:
                     continue
                 raise self._fail(self._liveness.unreachable()) from None

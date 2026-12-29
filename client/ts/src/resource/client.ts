@@ -191,12 +191,7 @@ export class Client {
   ): query.Live<Resource> | query.Live<Resource[]> | query.list.List<Resource, string> {
     if (Array.isArray(target)) return this.byKeys.watch(idToString(target));
     if (isID(target)) return this.byKey.watch(idToString(target));
-    const { searchTerm, types, limit } = target;
-    return this.lists.list({
-      ...(searchTerm != null && searchTerm !== "" && { searchTerm }),
-      ...(types != null && types.length > 0 && { types }),
-      ...(limit != null && { limit }),
-    });
+    return this.lists.list(normalize(target));
   }
 
   /**

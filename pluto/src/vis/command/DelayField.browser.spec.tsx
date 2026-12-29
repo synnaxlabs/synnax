@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Form as Base } from "@synnaxlabs/lyra/form";
+import { Form } from "@synnaxlabs/lyra/form";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { TimeSpan } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
@@ -19,14 +19,14 @@ import { Command } from "@/vis/command";
 
 const schema = z.object({ onClickDelay: z.number().default(0) });
 
-let methods: Base.ContextValue<typeof schema>;
+let methods: Form.ContextValue<typeof schema>;
 
 const Host = ({ values }: { values: z.infer<typeof schema> }): ReactElement => {
-  methods = Base.use({ values, schema });
+  methods = Form.use({ values, schema });
   return (
-    <Base.Form<typeof schema> {...methods}>
+    <Form.Form<typeof schema> {...methods}>
       <Command.DelayField />
-    </Base.Form>
+    </Form.Form>
   );
 };
 

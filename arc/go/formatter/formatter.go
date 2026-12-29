@@ -12,6 +12,7 @@
 package formatter
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -30,21 +31,12 @@ func SplitLines(content string) []string {
 }
 
 func Format(content string, cfgs ...parser.Config) string {
-	if content == "" {
-		return ""
-	}
-
 	tokens := parser.NewLexer(content, parser.ConfigOf(cfgs...)).GetAllTokens()
-
-	hasVisibleTokens := false
-	for _, tok := range tokens {
-		tokType := tok.GetTokenType()
-		if tokType != parser.ArcLexerWS && tokType != antlr.TokenEOF {
-			hasVisibleTokens = true
-			break
-		}
-	}
-	if !hasVisibleTokens {
+	visible := slices.ContainsFunc(tokens, func(t antlr.Token) bool {
+		tt := t.GetTokenType()
+		return tt != parser.ArcLexerWS && tt != antlr.TokenEOF
+	})
+	if !visible {
 		return content
 	}
 
@@ -74,22 +66,10 @@ func FormatRange(
 	rangeContent := strings.Join(lines[startLine:endLine+1], "\n")
 	formatted := Format(rangeContent, cfgs...)
 	formatted = strings.TrimSuffix(formatted, "\n")
-	var result strings.Builder
-	for i := range startLine {
-		if i > 0 {
-			result.WriteString("\n")
-		}
-		result.WriteString(lines[i])
-	}
-	if startLine > 0 {
-		result.WriteString("\n")
-	}
-	result.WriteString(formatted)
-	for i := endLine + 1; i < len(lines); i++ {
-		result.WriteString("\n")
-		result.WriteString(lines[i])
-	}
-	return result.String()
+	return strings.Join(
+		slices.Concat(lines[:startLine], []string{formatted}, lines[endLine+1:]),
+		"\n",
+	)
 }
 
 // topLevelItemStarts reports, for each of the n lines of content, whether the line

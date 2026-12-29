@@ -10,7 +10,7 @@
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Form as BaseForm } from "@synnaxlabs/lyra/form";
-import { Modal as Base } from "@synnaxlabs/lyra/modal";
+import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -27,7 +27,7 @@ export interface FrameProps
   trigger?: ReactNode;
   /** name is the modal's title. Dots split it into breadcrumb segments. */
   name: string;
-  icon?: Base.HeaderProps["icon"];
+  icon?: Modal.HeaderProps["icon"];
   className?: string;
 }
 
@@ -47,14 +47,14 @@ export const Frame = ({
 }: FrameProps): ReactElement => (
   <Dialog.Frame variant="modal" visible={visible} onVisibleChange={onVisibleChange}>
     {trigger}
-    <Base.Frame className={`portal-modal ${className ?? ""}`}>
-      <Base.Header icon={icon}>{name}</Base.Header>
+    <Modal.Frame className={`portal-modal ${className ?? ""}`}>
+      <Modal.Header icon={icon}>{name}</Modal.Header>
       {children}
-    </Base.Frame>
+    </Modal.Frame>
   </Dialog.Frame>
 );
 
-export const Body = Base.Body;
+export const Body = Modal.Body;
 
 export interface FooterProps {
   /** error reads at the start of the footer when set. */
@@ -67,7 +67,7 @@ export interface FooterProps {
 
 /** Footer is the modal's action bar. Put the primary action last. */
 export const Footer = ({ error, hint, children }: FooterProps): ReactElement => (
-  <Base.Footer>
+  <Modal.Footer>
     {error != null ? (
       <Nav.Bar.Start>
         <Status.Summary variant="error" level="small" message={error} />
@@ -84,7 +84,7 @@ export const Footer = ({ error, hint, children }: FooterProps): ReactElement => 
     <Nav.Bar.End x align="center" gap="small">
       {children}
     </Nav.Bar.End>
-  </Base.Footer>
+  </Modal.Footer>
 );
 
 /** Cancel closes the enclosing modal. */

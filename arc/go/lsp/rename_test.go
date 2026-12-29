@@ -69,6 +69,18 @@ var _ = Describe("Rename", func() {
 		})
 	}
 
+	// openGlobal opens a document that reads a global variable of the root.
+	openGlobal := func(ctx SpecContext) {
+		GinkgoHelper()
+		open(ctx, lsp.Config{NewRoot: func() *symbol.Symbol {
+			return NewRoot(nil, symbol.Symbol{
+				Name: "myGlobal",
+				Type: types.I32(),
+				Kind: symbol.KindVariable,
+			})
+		}}, "func test() i32 {\n    return myGlobal\n}")
+	}
+
 	Describe("PrepareRename", func() {
 		It("should return range for renameable variable", func(ctx SpecContext) {
 			content := `func test() {
@@ -96,17 +108,7 @@ var _ = Describe("Rename", func() {
 		})
 
 		It("should return nil for global/builtin symbols", func(ctx SpecContext) {
-			server, _ = SetupTestServer(lsp.Config{NewRoot: func() *symbol.Symbol {
-				return NewRoot(nil, symbol.Symbol{
-					Name: "myGlobal",
-					Type: types.I32(),
-					Kind: symbol.KindVariable,
-				})
-			}})
-
-			content := "func test() i32 {\n    return myGlobal\n}"
-			OpenArcDocument(server, ctx, docURI, content)
-
+			openGlobal(ctx)
 			result := MustSucceed(prepareRename(ctx, 12))
 			Expect(result).To(BeNil())
 		})
@@ -336,17 +338,7 @@ func main() {
 		})
 
 		It("should return nil for global/builtin symbols", func(ctx SpecContext) {
-			server, _ = SetupTestServer(lsp.Config{NewRoot: func() *symbol.Symbol {
-				return NewRoot(nil, symbol.Symbol{
-					Name: "myGlobal",
-					Type: types.I32(),
-					Kind: symbol.KindVariable,
-				})
-			}})
-
-			content := "func test() i32 {\n    return myGlobal\n}"
-			OpenArcDocument(server, ctx, docURI, content)
-
+			openGlobal(ctx)
 			result := MustSucceed(rename(ctx, 1, 12, "renamed"))
 			Expect(result).To(BeNil())
 		})
@@ -391,6 +383,26 @@ func main() {
 		}
 		newRootWithChannels := func() *symbol.Symbol {
 			return NewRoot(nil, channelSymbols...)
+		}
+		// openLen opens a document that reads a channel named len and calls the len
+		// func.
+		openLen := func(ctx SpecContext, onRename lsp.OnRename) {
+			GinkgoHelper()
+			open(ctx, lsp.Config{
+				NewRoot: func() *symbol.Symbol {
+					return NewRoot(StaticResolver{{
+						Name:       "len",
+						Type:       types.Chan(types.I64()),
+						Kind:       symbol.KindChannel,
+						ID:         44,
+						Renameable: true,
+					}})
+				},
+				OnRename: onRename,
+			}, "func test() {s str} i64 {\n"+
+				"    x := len\n"+
+				"    return len(s)\n"+
+				"}")
 		}
 		channelContent := `func test() {
     x f32 := sensor + 1.0
@@ -458,21 +470,7 @@ func main() {
 					calls++
 					return nil
 				}
-				open(ctx, lsp.Config{
-					NewRoot: func() *symbol.Symbol {
-						return NewRoot(StaticResolver{{
-							Name:       "len",
-							Type:       types.Chan(types.I64()),
-							Kind:       symbol.KindChannel,
-							ID:         44,
-							Renameable: true,
-						}})
-					},
-					OnRename: onRename,
-				}, "func test() {s str} i64 {\n"+
-					"    x := len\n"+
-					"    return len(s)\n"+
-					"}")
+				openLen(ctx, onRename)
 				Expect(rename(ctx, 2, 11, "size")).To(BeNil())
 				Expect(calls).To(BeZero())
 			},
@@ -482,21 +480,7 @@ func main() {
 			"should not rename a call of a built-in func that the channel shares a name with",
 			func(ctx SpecContext) {
 				onRename := func(context.Context, *symbol.Symbol, string, string) error { return nil }
-				open(ctx, lsp.Config{
-					NewRoot: func() *symbol.Symbol {
-						return NewRoot(StaticResolver{{
-							Name:       "len",
-							Type:       types.Chan(types.I64()),
-							Kind:       symbol.KindChannel,
-							ID:         44,
-							Renameable: true,
-						}})
-					},
-					OnRename: onRename,
-				}, "func test() {s str} i64 {\n"+
-					"    x := len\n"+
-					"    return len(s)\n"+
-					"}")
+				openLen(ctx, onRename)
 				result := MustSucceed(rename(ctx, 1, 9, "size"))
 				Expect(result).ToNot(BeNil())
 				Expect(result.Changes[docURI]).To(ConsistOf(protocol.TextEdit{

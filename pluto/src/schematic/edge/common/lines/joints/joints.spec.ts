@@ -268,7 +268,11 @@ describe("meet", () => {
       tube("a", 10, LEFT, P),
       tube("b", 10, { x: 100.1, y: 0 }, { x: 100.1, y: 100 }),
     ]);
-    expect(met.get("a")!.ends[1].bend).toBeDefined();
+    expect(met.get("a")!.ends[1].bend).toEqual({
+      toward: { x: 0, y: 1 },
+      radius: 10,
+      share: "half",
+    });
   });
 });
 

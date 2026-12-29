@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"path"
 	"slices"
 	"strconv"
@@ -190,6 +191,16 @@ func withIndex(index, data cesium.ChannelKey, dt telem.DataType) []testutil.Chan
 	}
 }
 
+// int64s returns the samples of key in fr.
+func int64s(fr cesium.Frame, key cesium.ChannelKey) []int64 {
+	series := fr.Get(key)
+	out := make([]int64, 0, series.Len())
+	for _, s := range series.Series {
+		out = append(out, s.Unmarshal[int64]()...)
+	}
+	return out
+}
+
 // skipping returns a filter that skips keys, or nil when keys is empty.
 func skipping(keys ...cesium.ChannelKey) func(cesium.ChannelKey) bool {
 	if len(keys) == 0 {
@@ -329,6 +340,16 @@ func failNext(disk *fstestutil.Interceptor, match fstestutil.Match, err error) {
 }
 
 func channelKeyToPath(key cesium.ChannelKey) string { return strconv.Itoa(int(key)) }
+
+// listDir returns the files in dir of fs. A missing dir has none: a DB removes the
+// directory of a key in the background.
+func listDir(fs fs.FS, dir string) ([]fs.FileInfo, error) {
+	infos, err := fs.List(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	return infos, err
+}
 
 // beMarked matches an error that ref marks.
 func beMarked(ref error) types.GomegaMatcher {

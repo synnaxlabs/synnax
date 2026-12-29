@@ -30,13 +30,8 @@ import (
 // reapSegs returns the names of the segment files of key in fs.
 func reapSegs(fs xfs.FS, key cesium.ChannelKey) []string {
 	GinkgoHelper()
-	// The orphan pass of an Open removes the directory of a key that keeps no data.
-	dir := strconv.Itoa(int(key))
-	if !MustSucceed(fs.Exists(dir)) {
-		return nil
-	}
 	var out []string
-	for _, info := range MustSucceed(fs.List(dir)) {
+	for _, info := range MustSucceed(listDir(fs, strconv.Itoa(int(key)))) {
 		if strings.HasSuffix(info.Name(), ".seg") {
 			out = append(out, info.Name())
 		}

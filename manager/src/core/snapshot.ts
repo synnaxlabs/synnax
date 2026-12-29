@@ -40,8 +40,6 @@ const readable = <S extends z.ZodType>(schema: S) =>
   });
 
 export const snapshotZ = z.object({
-  /** The name of this computer. */
-  host: z.string(),
   condition: conditionZ,
   /**
    * What the Core wrote last. Absent when it never wrote, or when that no longer
@@ -93,4 +91,15 @@ export const isWaiting = ({ request }: Snapshot): boolean =>
 export const needsAdministrator = (
   { type }: Change,
   { condition }: Snapshot,
-): boolean => type !== "start" || condition === "held";
+): boolean => {
+  switch (type) {
+    case "restart":
+    case "log":
+    case "support_file":
+      return false;
+    case "start":
+      return condition === "held";
+    default:
+      return true;
+  }
+};

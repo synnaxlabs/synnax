@@ -1,0 +1,53 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-retention-rule {
+    /* The form shows in full when the cards stack. */
+    --console-saved-data-side-height: max-content;
+}
+
+.console-retention-rule__form {
+    gap: 3rem;
+    padding: 2.5rem;
+    overflow-y: auto;
+}
+
+.console-retention-rule__select {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.console-retention-rule__times {
+    --pluto-dialog-max-height: 340px;
+}
+
+.console-retention-rule__typed {
+    padding: 1rem 1.5rem;
+}
+
+.console-retention-rule__effect {
+    padding: 0.75rem 0;
+}
+
+.console-retention-rule__legend {
+    flex: none;
+    cursor: default;
+
+    /* The form shows each exception too, so these give way first. */
+    &.console-retention-rule__legend--exception {
+        flex: 0 1 auto;
+        min-width: 1.5rem;
+    }
+}
+
+.console-retention-rule__add {
+    align-self: start;
+}

@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
@@ -590,18 +591,21 @@ var _ = Describe("Database identity", func() {
 			Entry("a second log", "0000000000000002.log"),
 		)
 
-		It("Should keep a log with a frame when the caller stored no identity", func(
-			ctx SpecContext,
-		) {
+		It("Should keep log 1 with a frame when the caller stored no identity, also "+
+			"when any one read of it is bad", func(ctx SpecContext) {
 			db, closeDB := openConverted(ctx, disk, cesium.WithIdentity(id))
 			writeSamples(ctx, db, 10, 1, 2)
 			closeDB()
 			for _, name := range layoutFiles(disk) {
-				if !strings.HasSuffix(name, ".log") && path.Base(name) != "channel" {
+				if name != log.Name(1) && path.Base(name) != "channel" {
 					Expect(disk.Remove(name)).To(Succeed())
 				}
 			}
-			expectKept(0)
+			files := filesOf(disk)
+			eachReadBad(disk, readsOf(log.Name(1)), func(fs xfs.FS) {
+				Expect(cesium.RemoveConversion(fs, 0)).To(BeFalse())
+				Expect(filesOf(disk)).To(Equal(files))
+			})
 		})
 
 		It("Should keep the rest of the files that an undo stopped before its end "+

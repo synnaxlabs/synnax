@@ -76,7 +76,7 @@ func timeOfClock(
 // for a sync of w in progress. The write then moves only onto clocks whose stamps are
 // durable. A wait releases the lock, so the caller then prepares the write again.
 func (w *groupWriter) planMoves(ctx context.Context) error {
-	if w.stamps == nil || w.unstored || w.in.n == 0 || w.in.held || w.in.taking {
+	if w.stamps == nil || w.unstored || w.in.n == 0 || w.in.held {
 		return nil
 	}
 	// left is the count of the pieces before the last move, or -1 with no move.
