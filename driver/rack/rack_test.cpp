@@ -374,6 +374,28 @@ TEST_F(RackTest, WritesTheLastStatusesOnAStop) {
     EXPECT_EQ(count_running(), 0);
 }
 
+/// @brief it should report that the Driver stopped when it stops while the Core
+/// answers, so the rack does not look like it still runs.
+TEST_F(RackTest, ReportsThatItStopped) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("reported stop rack"));
+    CorePipe pipe(test_client_config().port);
+    auto args = piped_args(client, rack, pipe);
+    Rack r(FAST_RETRY);
+    r.start(args, [] {});
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(running(client, rack), TIMEOUT, INTERVAL);
+    EXPECT_LT(time_stop(r), STOP_LIMIT);
+    const synnax::rack::RetrieveOptions opts{.include_status = true};
+    const auto stopped = ASSERT_NIL_P(client.racks.retrieve(rack.key, opts));
+    ASSERT_TRUE(stopped.status.has_value());
+    const auto &status = stopped.status.value();
+    EXPECT_FALSE(status.details.running);
+    EXPECT_EQ(status.message, "Driver stopped");
+    EXPECT_EQ(status.name, rack.name);
+    // The Console shows a notification for a warning or an error.
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_INFO);
+}
+
 /// @brief it should keep running when the Core resets its streams.
 TEST_F(RackTest, KeepsRunningThroughAStreamReset) {
     const auto client = new_test_client();
@@ -556,6 +578,33 @@ TEST_F(RackTest, KeepsTasksRunningWhenTheCoreIsOnANewMinor) {
     ASSERT_TRUE(scanner_running());
     ASSERT_FALSE(shut_down);
     ASSERT_NIL(r.stop());
+}
+
+/// @brief it should not report that the Driver stopped to a Core that came back changed
+/// at the same address, even though that Core answers.
+TEST_F(RackTest, HoldsTheStoppedStatusAfterALostCore) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("held stop rack"));
+    CorePipe pipe(test_client_config().port);
+    auto args = piped_args(client, rack, pipe);
+    std::atomic compatible = true;
+    Rack r(FAST_RETRY, [&](const std::string &) { return compatible.load(); });
+    r.start(args, [] {});
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(running(client, rack), TIMEOUT, INTERVAL);
+    pipe.pause();
+    compatible = false;
+    pipe.resume();
+    // The rack reached the Core again and found that it changed.
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        rack_message(client, rack),
+        NEEDS_UPDATE_MSG,
+        TIMEOUT,
+        INTERVAL
+    );
+    EXPECT_LT(time_stop(r), STOP_LIMIT);
+    const auto message = rack_message(client, rack);
+    EXPECT_FALSE(message.empty());
+    EXPECT_NE(message, "Driver stopped");
 }
 
 /// @brief it should wait out an interrupted error only while it reconnects.
