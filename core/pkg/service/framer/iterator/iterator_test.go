@@ -727,6 +727,54 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				}),
 			)
 
+			It("Should read the value of a constant that a stored channel resets", func(
+				ctx SpecContext,
+			) {
+				reset := &channel.Channel{
+					Name:     "constant_reset",
+					DataType: telem.BooleanT,
+				}
+				channeltestutil.Create(ctx, node.DB, channelSvc, reset)
+				writeSamples(
+					ctx,
+					node,
+					channel.Keys{reset.Key()},
+					telem.NewSeriesSecondsTSV(1, 2, 3),
+					telem.NewSeriesV(false, true, false),
+				)
+				window := calculation.Window{Reset: new(reset.Key())}
+				constant := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "constant",
+					Expression: "return 5.0",
+					Operations: []calculation.Operation{
+						{Variant: calculation.MaxOperation{Window: window}},
+					},
+				}))
+				doubled := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "constant_doubled",
+					Expression: "return constant * 2",
+				}))
+				expectRead := func(key channel.Key, value float64) {
+					GinkgoHelper()
+					iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+						Keys:   []channel.Key{key},
+						Bounds: telem.TimeRangeMax,
+					}))
+					Expect(iter.SeekFirst()).To(BeTrue())
+					Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+					Expect(merged(iter.Value().Get(key).Series)).
+						To(MatchSeriesDataV(value))
+					Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
+					Expect(iter.SeekLast()).To(BeTrue())
+					Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
+					Expect(merged(iter.Value().Get(key).Series)).
+						To(MatchSeriesDataV(value))
+					Expect(iter.Close()).To(Succeed())
+				}
+				expectRead(constant.Key(), 5)
+				expectRead(doubled.Key(), 10)
+			})
+
 			It("Should carry calculation state across domains", func(
 				ctx SpecContext,
 			) {
