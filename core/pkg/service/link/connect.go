@@ -249,22 +249,11 @@ func (s *Service) dial(p *peer, route DialRoute, onUp func()) error {
 	opening, cancel := context.WithTimeout(p.ctx, openTimeout)
 	defer cancel()
 	isLoggedIn := p.token != ""
-	cfg := conn.DialConfig{
-		Address: xnet.HostPort(route.Address, defaultPort),
-		URL:     connectPath,
-		Errors:  s.errs,
+	cfg, url, err := s.dialConfig(opening, route)
+	if err != nil {
+		return err
 	}
-	scheme := "http://"
-	if t, ok := route.Transport.Variant.(svctls.TLSTransport); ok {
-		var err error
-		if cfg.TLS, err = svctls.ClientConfig(
-			opening, s.cfg.DB, s.cfg.Certificate, t.TLS,
-		); err != nil {
-			return err
-		}
-		scheme = "https://"
-	}
-	if err := s.introduce(opening, p, scheme+cfg.Address, cfg.TLS); err != nil {
+	if err = s.introduce(opening, p, url, cfg.TLS); err != nil {
 		return err
 	}
 	cfg.Header = nethttp.Header{"Authorization": {"Bearer " + p.token}}
@@ -314,6 +303,28 @@ func (s *Service) dial(p *peer, route DialRoute, onUp func()) error {
 		return called
 	}
 	return openedError{err}
+}
+
+// dialConfig returns how to connect to the Core that route leads to, and the URL of its
+// API.
+func (s *Service) dialConfig(
+	ctx context.Context,
+	route DialRoute,
+) (cfg conn.DialConfig, url string, err error) {
+	cfg = conn.DialConfig{
+		Address: xnet.HostPort(route.Address, defaultPort),
+		URL:     connectPath,
+		Errors:  s.errs,
+	}
+	t, ok := route.Transport.Variant.(svctls.TLSTransport)
+	if !ok {
+		return cfg, "http://" + cfg.Address, nil
+	}
+	cfg.TLS, err = svctls.ClientConfig(ctx, s.cfg.DB, s.cfg.Certificate, t.TLS)
+	if err != nil {
+		return conn.DialConfig{}, "", err
+	}
+	return cfg, "https://" + cfg.Address, nil
 }
 
 // introduce checks the release of the Core at url, and logs in to it when p has no
@@ -629,6 +640,8 @@ func newStatus(l Link, at telem.TimeStamp, cause error) Status {
 		st.Variant, st.Message = status.VariantDisabled, "Shut down"
 		st.Description = describe(cause, l)
 	case StateDisconnected:
+		fallthrough
+	default:
 		st.Variant, st.Message = status.VariantWarning, "Not connected"
 		st.Description = describe(cause, l)
 	}
