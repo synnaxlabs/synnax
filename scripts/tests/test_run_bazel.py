@@ -133,12 +133,14 @@ class TestRetries:
         assert result.returncode == 0, result.stderr
         assert runner.builds == 2
         assert runner.expunged
+        assert (runner.repo_cache / "contents").exists()
 
     def test_should_retry_a_stale_external_compile(self, runner: Runner) -> None:
         result = runner.run(fail_output=EXTERNAL_COMPILE)
         assert result.returncode == 0, result.stderr
         assert runner.builds == 2
         assert runner.expunged
+        assert (runner.repo_cache / "contents").exists()
 
 
 class TestNoRetry:
