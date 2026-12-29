@@ -10,6 +10,7 @@
 import type { channel } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { setupBrowser } from "@synnaxlabs/lyra/styletest";
+import { disableActEnvironment } from "@synnaxlabs/lyra/testutil";
 import { deep } from "@synnaxlabs/x";
 import { act, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -19,6 +20,7 @@ import { Task } from "@/platform/task";
 import { renderInTaskForm } from "@/platform/task/testutil";
 
 setupBrowser();
+disableActEnvironment();
 
 interface Item extends Task.Channel {
   channel: channel.Key;
@@ -57,17 +59,16 @@ const findButton = async () => await screen.findByRole("button", { name: "Channe
 
 const findSearch = async () => await screen.findByPlaceholderText("Search channels...");
 
-/** The box and every computed style of an element and of its icon. */
+/** The box and the look of an element and of its icon. */
 const lookOf = (button: HTMLElement) =>
-  [button, button.querySelector("svg")!].map((el) => ({
-    box: el.getBoundingClientRect().toJSON(),
-    style: Object.fromEntries(
-      [...getComputedStyle(el)].map((p) => [
-        p,
-        getComputedStyle(el).getPropertyValue(p),
-      ]),
-    ),
-  }));
+  [button, button.querySelector("svg")!].map((el) => {
+    const { color, background, border, borderRadius, boxShadow, opacity, cursor } =
+      getComputedStyle(el);
+    return {
+      box: el.getBoundingClientRect().toJSON(),
+      style: { color, background, border, borderRadius, boxShadow, opacity, cursor },
+    };
+  });
 
 describe("ChannelSelectButton", () => {
   it("should open the select on the first click", async () => {

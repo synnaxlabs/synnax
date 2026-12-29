@@ -27,6 +27,7 @@ interface ClosedProps {
 /** Looks like the trigger of the select. */
 const Closed = ({ preview, ...rest }: ClosedProps): ReactElement => (
   <Button.Button
+    className={CSS.BE("channel-select-button", "closed")}
     variant="shadow"
     full="x"
     preview={preview}
