@@ -47,6 +47,18 @@ const formatSpan = (span: TimeSpan): string => {
   return many(Math.round(days / 365), "year");
 };
 
+/** Whether a release is so old that it may not work with the newest one. */
+const isVersionOld = (version?: string, newest?: string): boolean =>
+  version != null &&
+  newest != null &&
+  semver.compare(version, newest, { patchIgnored: true }) < 0;
+
+const isDiskLow = (disk: Origin.Disk | undefined, now: TimeStamp): boolean =>
+  disk != null && disk.full.span(now).lessThan(DISK_SOON);
+
+const isBackupOld = (backup: TimeStamp | undefined, now: TimeStamp): boolean =>
+  backup != null && backup.span(now).greaterThan(BACKUP_OLD);
+
 const Unknown = (): ReactElement => (
   <Flex.Box x>
     <Text.Text color={9}>-</Text.Text>
@@ -61,11 +73,12 @@ interface VersionCellProps {
 const VersionCell = ({ version, newest }: VersionCellProps): ReactElement => {
   if (version == null) return <Unknown />;
   const behind = newest != null && semver.compare(version, newest) < 0;
-  // A patch behind is normal. A minor release behind may not work with this Core.
-  const old = behind && semver.compare(version, newest, { patchIgnored: true }) < 0;
   return (
     <Flex.Box x align="center" gap="medium">
-      <Text.Text color={10} status={old ? "warning" : undefined}>
+      <Text.Text
+        color={10}
+        status={isVersionOld(version, newest) ? "warning" : undefined}
+      >
         {Version.format(version)}
       </Text.Text>
       {behind && (
@@ -126,7 +139,7 @@ const Item = ({
               {disk?.size}
               <Text.Text
                 color={10}
-                status={left.lessThan(DISK_SOON) ? "warning" : undefined}
+                status={isDiskLow(disk, now) ? "warning" : undefined}
               >
                 Full in {formatSpan(left)}
               </Text.Text>
@@ -142,7 +155,7 @@ const Item = ({
                 {Origin.formatWhen(backup, now)}
                 <Text.Text
                   color={10}
-                  status={age.greaterThan(BACKUP_OLD) ? "warning" : undefined}
+                  status={isBackupOld(backup, now) ? "warning" : undefined}
                 >
                   {formatSpan(age)} ago
                 </Text.Text>
@@ -159,11 +172,23 @@ const Item = ({
 export const Cores = (): ReactElement | null => {
   const isPrototype = Origin.usePrototype();
   const here = Origin.useHere();
-  const others = Origin.useCores().sort((a, b) => a.name.localeCompare(b.name));
+  const cores = Origin.useCores();
   const now = Origin.useMinute();
   const showBackup = Access.useCreateGranted(core.BACKUP_RESOURCE_ID);
-  if (!isPrototype || others.length === 0) return null;
-  const shared = { now, showBackup, newest: here?.version };
+  if (!isPrototype || cores.length === 0) return null;
+  const newest = here?.version;
+  const shared = { now, showBackup, newest };
+  // A Core with a yellow fact comes first.
+  const rank = ({ state, version, disk, backup }: Origin.Core): number =>
+    state === "disconnected" ||
+    isVersionOld(version, newest) ||
+    isDiskLow(disk, now) ||
+    (showBackup && isBackupOld(backup, now))
+      ? 0
+      : 1;
+  const others = [...cores].sort(
+    (a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name),
+  );
   return (
     <Page.Card title="Cores" flush>
       <div className={CSS.B("cores")}>
