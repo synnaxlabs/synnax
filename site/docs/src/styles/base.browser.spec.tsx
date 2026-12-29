@@ -12,7 +12,7 @@ import "@/styles/main.css";
 import { describe, expect, it } from "vitest";
 import { render } from "vitest-browser-react";
 
-import { Text } from "@/components/text";
+import { Text } from "@synnaxlabs/site-common/text";
 import { contrast } from "@/testutil/contrast";
 
 const Heading = Text.factory({ level: "h2", includeAnchor: true });

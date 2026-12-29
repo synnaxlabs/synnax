@@ -14,7 +14,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import Releases from "@/layouts/Releases.astro";
 import { createContainer } from "@/testutil/container";
-import { elements, text } from "@/testutil/hast";
+import { elements, text } from "@synnaxlabs/site-common/testutil/hast";
 import { createReleases } from "@/testutil/releases";
 import { ROOT } from "@/util/version";
 
