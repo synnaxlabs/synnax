@@ -3087,7 +3087,7 @@ var _ = Describe("CompileOperand", func() {
 		ctx := NewContext(bCtx)
 		operand := MustSucceed(parser.ParseExpression("x"))
 		ctx.TypeMap[operand] = analyzed
-		_, unit, err := expression.CompileOperand(ctx, left, operand,
+		right, err := expression.CompileOperand(ctx, "+", left, operand,
 			func(c ccontext.Context[parser.IExpressionContext]) (types.Type, error) {
 				c.Writer.WriteLocalGet(0)
 				return t, nil
@@ -3095,7 +3095,7 @@ var _ = Describe("CompileOperand", func() {
 		if err != nil {
 			return nil, nil, err
 		}
-		return FinalizeContext(ctx), unit, nil
+		return FinalizeContext(ctx), right.Unit, nil
 	}
 
 	DescribeTable("should compile an operand in the unit that it and the stack meet in",

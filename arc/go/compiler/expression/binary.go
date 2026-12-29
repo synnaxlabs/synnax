@@ -13,6 +13,7 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/compiler/context"
+	"github.com/synnaxlabs/arc/compiler/wasm"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
@@ -79,14 +80,98 @@ func primaryLiteralOnly[N antlr.ParserRuleContext](
 	return literalOnly(ctx, prim.Expression())
 }
 
+// calculationType returns the type that op calculates in for two scalars of type t in
+// different units. A comparison, a quotient, and a remainder of integers need a type
+// that holds the converted value: f64 orders each pair of them, and i64 divides them.
+func calculationType(op string, t types.Type) types.Type {
+	if !isNarrowInteger(t) {
+		return t
+	}
+	switch op {
+	case "+", "-", "*":
+		return t
+	case "/", "%":
+		return types.I64()
+	default:
+		return types.F64()
+	}
+}
+
+// emitLeftOperand converts the operand of type t on the stack to the type calc in unit.
+func emitLeftOperand[N antlr.ParserRuleContext](
+	ctx context.Context[N],
+	t, calc types.Type,
+	unit *types.Unit,
+) error {
+	converts := types.UnitsConvertible(t.Unwrap().Unit, unit)
+	switch {
+	case t.Kind == types.KindSeries || calc.Kind == t.Unwrap().Kind:
+		if converts {
+			return emitUnitScale(ctx, t, unit)
+		}
+		return nil
+	case !converts:
+		return emitKindCast(ctx, t.Unwrap(), calc)
+	case calc.IsFloat():
+		return emitOrderedScale(ctx, t.Unwrap(), unit)
+	default:
+		return emitIntegerScale(ctx, t.Unwrap(), unit)
+	}
+}
+
+// emitRightOperand converts the operand of type t on the stack to the type calc in
+// unit. An i64 stops at its limits, which are far above each value that the left
+// operand can have, so the quotient and the remainder are correct.
+func emitRightOperand[N antlr.ParserRuleContext](
+	ctx context.Context[N],
+	t, calc types.Type,
+	unit *types.Unit,
+) error {
+	if t.Kind == types.KindSeries || calc.Kind == t.Unwrap().Kind || calc.IsFloat() ||
+		!types.UnitsConvertible(t.Unwrap().Unit, unit) ||
+		t.Unwrap().Unit.Scale < unit.Scale {
+		return emitLeftOperand(ctx, t, calc, unit)
+	}
+	if err := emitFloatScale(ctx, t.Unwrap(), unit); err != nil {
+		return err
+	}
+	return emitKindCast(ctx, types.F64(), calc)
+}
+
+// emitOrderedScale converts the integer of type t on the stack to a whole f64 in the
+// unit to.
+func emitOrderedScale[N antlr.ParserRuleContext](
+	ctx context.Context[N],
+	t types.Type,
+	to *types.Unit,
+) error {
+	if err := emitFloatScale(ctx, t, to); err != nil {
+		return err
+	}
+	ctx.Writer.WriteOpcode(wasm.OpF64Trunc)
+	return nil
+}
+
+// Operand is the right operand of an operator that CompileOperand compiled.
+type Operand struct {
+	// Type is the type of the operand before it converts.
+	Type types.Type
+	// Unit is the unit that the two operands meet in.
+	Unit *types.Unit
+	// Calculation is the type of the two values on the stack. For a series, it is the
+	// type of the left operand.
+	Calculation types.Type
+}
+
 // CompileOperand compiles operand in the unit that it and the value on the stack, of
-// type left, meet in. It returns the type of the operand and that unit.
+// type left, meet in. It converts both values to the type that op calculates in.
 func CompileOperand[N, O antlr.ParserRuleContext](
 	ctx context.Context[N],
+	op string,
 	left types.Type,
 	operand O,
 	compile func(context.Context[O]) (types.Type, error),
-) (types.Type, *types.Unit, error) {
+) (Operand, error) {
 	hint := left.Unwrap()
 	unit := hint.Unit
 	if next := ctx.TypeMap[operand].Unwrap().Unit; !types.UnitsIncompatible(
@@ -95,28 +180,70 @@ func CompileOperand[N, O antlr.ParserRuleContext](
 	) {
 		unit = types.CommonUnit(unit, next)
 	}
-	if types.UnitsConvertible(hint.Unit, unit) {
-		if err := emitUnitScale(ctx, left, unit); err != nil {
-			return types.Type{}, nil, err
-		}
+	calc := left
+	if right := ctx.TypeMap[operand]; right.Kind != types.KindSeries &&
+		types.UnitsConvertible(hint.Unit, right.Unwrap().Unit) {
+		calc = calculationType(op, left)
+	}
+	if err := emitLeftOperand(ctx, left, calc, unit); err != nil {
+		return Operand{}, err
 	}
 	hint.Unit = unit
 	t, err := compile(ctx.Child(operand).WithHint(hint))
 	if err != nil {
-		return types.Type{}, nil, err
+		return Operand{}, err
 	}
-	if from := t.Unwrap().Unit; types.UnitsConvertible(from, unit) {
-		if from.Scale < unit.Scale {
-			return types.Type{}, nil, errors.Newf(
-				"operand in %s was not analyzed before a value in %s",
-				from.Name, unit.Name,
-			)
-		}
-		if err = emitUnitScale(ctx, t, unit); err != nil {
-			return types.Type{}, nil, err
-		}
+	if from := t.Unwrap().Unit; types.UnitsConvertible(from, unit) &&
+		from.Scale < unit.Scale {
+		return Operand{}, errors.Newf(
+			"operand in %s was not analyzed before a value in %s",
+			from.Name, unit.Name,
+		)
 	}
-	return t, unit, nil
+	if err = emitRightOperand(ctx, t, calc, unit); err != nil {
+		return Operand{}, err
+	}
+	return Operand{Type: t, Unit: unit, Calculation: calc}, nil
+}
+
+// CompileRemainder compiles the operand of a compound remainder in the unit of the
+// scalar on the stack, of type left. ok is false, and it compiles nothing, when the
+// calculation needs no type wider than left.
+func CompileRemainder(
+	ctx context.Context[parser.IAssignmentContext],
+	left types.Type,
+	operand parser.IExpressionContext,
+) (calc types.Type, ok bool, err error) {
+	right := ctx.TypeMap[operand]
+	if right.Kind == types.KindSeries || !isNarrowInteger(left) ||
+		!types.UnitsConvertible(left.Unit, right.Unwrap().Unit) {
+		return left, false, nil
+	}
+	calc = calculationType("%", left)
+	if err = emitKindCast(ctx, left, calc); err != nil {
+		return calc, true, err
+	}
+	t, err := Compile(ctx.Child(operand).WithHint(left))
+	if err != nil {
+		return calc, true, err
+	}
+	return calc, true, emitRightOperand(ctx, t, calc, left.Unit)
+}
+
+// EmitScalarArithmetic writes op for two values of type calc on the stack, and converts
+// the result to the numeric type t. An integer wraps.
+func EmitScalarArithmetic[N antlr.ParserRuleContext](
+	ctx context.Context[N],
+	op string,
+	calc, t types.Type,
+) error {
+	if calc.Kind == t.Kind {
+		return ctx.Writer.WriteArithmetic(op, t)
+	}
+	if err := ctx.Writer.WriteArithmetic(op, calc); err != nil {
+		return err
+	}
+	return emitKindCast(ctx, calc, t)
 }
 
 // arithmeticOperators maps the token of each arithmetic operator to its text.
@@ -196,7 +323,7 @@ func emitArithmetic[N antlr.ParserRuleContext](
 	ctx context.Context[N],
 	c *arithmeticChain,
 	op string,
-	operand types.Type,
+	operand, calc types.Type,
 ) error {
 	operandIsSeries := operand.Kind == types.KindSeries
 	switch {
@@ -218,7 +345,7 @@ func emitArithmetic[N antlr.ParserRuleContext](
 		ctx.Resolver.EmitStringConcat(ctx.Writer, ctx.WriterID)
 		return nil
 	default:
-		return ctx.Writer.WriteArithmetic(op, c.hint)
+		return EmitScalarArithmetic(ctx, op, calc, c.hint)
 	}
 }
 
@@ -239,14 +366,16 @@ func compileArithmetic[N, O antlr.ParserRuleContext](
 	operators := operatorTokens(ctx.AST)
 	for i, operand := range operands[1:] {
 		left := chain.resultType()
-		operandType, unit, err := CompileOperand(ctx, left, operand, compile)
+		right, err := CompileOperand(ctx, operators[i], left, operand, compile)
 		if err != nil {
 			return types.Type{}, err
 		}
 		chain.setUnit(resultUnit(
-			operators[i], left.Unwrap().Unit, operandType.Unwrap().Unit, unit,
+			operators[i], left.Unwrap().Unit, right.Type.Unwrap().Unit, right.Unit,
 		))
-		if err = emitArithmetic(ctx, chain, operators[i], operandType); err != nil {
+		if err = emitArithmetic(
+			ctx, chain, operators[i], right.Type, right.Calculation,
+		); err != nil {
 			return types.Type{}, err
 		}
 	}
@@ -308,7 +437,7 @@ func compileComparison[N, O antlr.ParserRuleContext](
 	if isSeries {
 		left = leftType
 	}
-	rightType, _, err := CompileOperand(ctx, left, operands[1], compile)
+	right, err := CompileOperand(ctx, op, left, operands[1], compile)
 	if err != nil {
 		return types.Type{}, err
 	}
@@ -318,7 +447,7 @@ func compileComparison[N, O antlr.ParserRuleContext](
 			ctx.WriterID,
 			op,
 			*leftType.Elem,
-			rightType.Kind != types.KindSeries,
+			right.Type.Kind != types.KindSeries,
 		); err != nil {
 			return types.Type{}, err
 		}
@@ -331,7 +460,7 @@ func compileComparison[N, O antlr.ParserRuleContext](
 		}
 		return types.Bool(), nil
 	}
-	if err = ctx.Writer.WriteBinaryOpInferred(op, hintType); err != nil {
+	if err = ctx.Writer.WriteBinaryOpInferred(op, right.Calculation); err != nil {
 		return types.Type{}, err
 	}
 	return types.Bool(), nil
@@ -367,7 +496,9 @@ func compileScalarSeriesComparison[N, O antlr.ParserRuleContext](
 	if err != nil {
 		return types.Type{}, err
 	}
-	if _, _, err = CompileOperand(ctx, seriesType, operands[0], compile); err != nil {
+	if _, err = CompileOperand(
+		ctx, op, seriesType, operands[0], compile,
+	); err != nil {
 		return types.Type{}, err
 	}
 	if err = ctx.Resolver.EmitSeriesComparison(

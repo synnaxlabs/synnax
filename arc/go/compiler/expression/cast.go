@@ -12,6 +12,7 @@ package expression
 import (
 	"fmt"
 	"math"
+	"math/big"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/samber/lo"
@@ -53,13 +54,18 @@ func EmitCast[ASTNode antlr.ParserRuleContext](
 	if !types.UnitsConvertible(from.Unit, to.Unit) {
 		return emitKindCast(ctx, from, to)
 	}
+	if isNarrowInteger(from) && isNarrowInteger(to) {
+		if err := emitIntegerScale(ctx, from, to.Unit); err != nil {
+			return err
+		}
+		return emitKindCast(ctx, types.I64(), to)
+	}
 	// The wider of the two types holds the value while it converts. On a tie, the
 	// source type keeps the sign that the value was read with. A signed source scales
-	// in a signed type that also holds the range of an unsigned target as wide or
-	// wider.
+	// in a signed type.
 	wide := to
 	if from.IsSignedInteger() && to.IsUnsignedInteger() && width(from) <= width(to) {
-		wide = lo.Ternary(width(to) >= 4, types.I64(), types.I32())
+		wide = types.I64()
 	} else if width(from) >= width(to) {
 		wide = from
 	}
@@ -70,8 +76,61 @@ func EmitCast[ASTNode antlr.ParserRuleContext](
 	if err := emitUnitScale(ctx, wide, to.Unit); err != nil {
 		return err
 	}
-	ctx.Writer.WriteNarrow(wide)
 	return emitKindCast(ctx, wide, to)
+}
+
+// isNarrowInteger reports whether t is an integer of 32 bits or less.
+func isNarrowInteger(t types.Type) bool { return t.IsInteger() && !t.Is64Bit() }
+
+// emitIntegerScale converts the integer of type t on the stack, of 32 bits or less, to
+// an i64 in the unit to. The i64 wraps, so its low bits are always correct.
+func emitIntegerScale[ASTNode antlr.ParserRuleContext](
+	ctx context.Context[ASTNode],
+	t types.Type,
+	to *types.Unit,
+) error {
+	up, down := types.UnitFactor(t.Unit, to), types.UnitFactor(to, t.Unit)
+	switch {
+	case up == math.Trunc(up):
+		if err := emitKindCast(ctx, t, types.I64()); err != nil {
+			return err
+		}
+		ctx.Writer.WriteI64Const(lowBits(up))
+		ctx.Writer.WriteBinaryOp(wasm.OpI64Mul)
+		return nil
+	case down == math.Trunc(down) && down < math.MaxInt64:
+		if err := emitKindCast(ctx, t, types.I64()); err != nil {
+			return err
+		}
+		ctx.Writer.WriteI64Const(int64(down))
+		ctx.Writer.WriteBinaryOp(wasm.OpI64DivS)
+		return nil
+	default:
+		if err := emitFloatScale(ctx, t, to); err != nil {
+			return err
+		}
+		return emitKindCast(ctx, types.F64(), types.I64())
+	}
+}
+
+// emitFloatScale converts the integer of type t on the stack to an f64 in the unit to.
+func emitFloatScale[ASTNode antlr.ParserRuleContext](
+	ctx context.Context[ASTNode],
+	t types.Type,
+	to *types.Unit,
+) error {
+	if err := emitKindCast(ctx, t, types.F64()); err != nil {
+		return err
+	}
+	ctx.Writer.WriteF64Const(types.UnitFactor(t.Unit, to))
+	ctx.Writer.WriteBinaryOp(wasm.OpF64Mul)
+	return nil
+}
+
+// lowBits returns the low 64 bits of the whole number v.
+func lowBits(v float64) int64 {
+	whole, _ := big.NewFloat(v).Int(nil)
+	return int64(whole.And(whole, new(big.Int).SetUint64(math.MaxUint64)).Uint64())
 }
 
 // emitPeriod converts the rate on the stack to its period, which an integer rounds.
@@ -115,6 +174,13 @@ func emitUnitScale[ASTNode antlr.ParserRuleContext](
 	to *types.Unit,
 ) error {
 	elem := t.Unwrap()
+	if t.Kind != types.KindSeries && isNarrowInteger(elem) {
+		if err := emitIntegerScale(ctx, elem, to); err != nil {
+			return err
+		}
+		ctx.Writer.WriteOpcode(wasm.OpI32WrapI64)
+		return nil
+	}
 	factor, divide, exact := types.UnitScale(elem, to)
 	op := "*"
 	if divide {
