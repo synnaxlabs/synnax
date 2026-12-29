@@ -112,7 +112,7 @@ func (c Config) Override(other Config) Config {
 	c.Pair = override.Nil(c.Pair, other.Pair)
 	c.Label = override.Nil(c.Label, other.Label)
 	c.Color = override.Nil(c.Color, other.Color)
-	c.ClusterKey = override.Zero(c.ClusterKey, other.ClusterKey)
+	c.ClusterKey = override.UUID(c.ClusterKey, other.ClusterKey)
 	c.Retry = c.Retry.Override(other.Retry)
 	return c
 }
@@ -127,7 +127,7 @@ func (c Config) Validate() error {
 	v.NotNil("pair", c.Pair)
 	v.NotNil("label", c.Label)
 	v.NotNil("color", c.Color)
-	v.NonZero("cluster_key", c.ClusterKey)
+	v.Ternary("cluster_key", c.ClusterKey == uuid.Nil(), "must be set")
 	v.Exec(c.Retry.Validate)
 	return v.Error()
 }

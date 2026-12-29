@@ -398,9 +398,13 @@ func (p *progress) walk(ctx context.Context) (more bool, err error) {
 
 // isHeld reports whether snap holds the status of the progress.
 func (p *progress) isHeld(ctx context.Context, snap gorp.Snapshot) (bool, error) {
-	return p.cfg.Status.NewRetrieve[Details]().
+	var found []status.Status[Details]
+	err := p.cfg.Status.NewRetrieve[Details]().
 		Where(status.MatchKeys[Details](statusKey(p.there))).
-		Exists(ctx, snap)
+		SkipMissingKeys().
+		Entries(&found).
+		Exec(ctx, snap)
+	return len(found) > 0, err
 }
 
 // save saves the progress when it changed, and deletes its status when its task is
