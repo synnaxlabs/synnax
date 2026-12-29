@@ -47,8 +47,7 @@ type StatusInfo struct {
 	// Moving is whether a process does Move now.
 	Moving bool
 	// CoreError is the error from reading Core, Update, or Move, if any. Another
-	// version
-	// of the Core can have written them.
+	// version of the Core can have written them.
 	CoreError error
 	// Hold is the hold of an administrator, or nil when there is none.
 	Hold *installation.Hold

@@ -355,8 +355,7 @@ func (c *Copy) copyFile(
 			return err
 		}
 		// The Core and other programs fill the disk during a copy that takes hours.
-		// Each
-		// worker writes one part before its next check.
+		// Each worker writes one part before its next check.
 		return c.checkRoom(copyWorkers * copyBuffer)
 	}
 	// CopyBuffer leaves the buffer unused for a file, which has a method ReadFrom.
