@@ -171,7 +171,7 @@ var _ = Describe("Group", Ordered, func() {
 			Expect(x.keysAt(ctx, x.db, channel.MatchWithin(uuid.New()))).To(BeEmpty())
 		})
 
-		It("Should not walk a group that AllowFolders refuses", func(ctx SpecContext) {
+		It("Should not walk a group that Allow refuses", func(ctx SpecContext) {
 			inTop, inMid, inLow := create(ctx, top), create(ctx, mid),
 				create(ctx, low)
 			allowed := func(id resource.ID) bool { return id != group.ResourceID(*mid) }
@@ -180,7 +180,7 @@ var _ = Describe("Group", Ordered, func() {
 				var res []channel.Channel
 				Expect(x.svc.NewRetrieve().
 					Where(channel.MatchWithin(key)).
-					AllowFolders(allowed).
+					Allow(allowed).
 					Entries(&res).
 					Exec(ctx, x.db)).To(Succeed())
 				return channel.KeysFromChannels(res)

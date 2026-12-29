@@ -631,19 +631,19 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/certificate/create",
 			),
 			Entry(
-				"unary cleanup rule create",
+				"unary retention rule create",
 				http.MethodPost,
-				"/api/v1/cleanup/rule/create",
+				"/api/v1/retention/rule/create",
 			),
 			Entry(
-				"unary cleanup rule preview",
+				"unary retention rule preview",
 				http.MethodPost,
-				"/api/v1/cleanup/rule/preview",
+				"/api/v1/retention/rule/preview",
 			),
 			Entry(
-				"unary cleanup rule applied",
+				"unary retention rule applied",
 				http.MethodPost,
-				"/api/v1/cleanup/rule/applied",
+				"/api/v1/retention/rule/applied",
 			),
 		)
 

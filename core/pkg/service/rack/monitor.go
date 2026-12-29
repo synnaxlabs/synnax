@@ -344,7 +344,7 @@ func (m *monitor) handleChange(
 			resource.TypeOPCUAServer, resource.TypeArcDirectory, resource.TypeSecret,
 			resource.TypeCertificate, resource.TypeColor, resource.TypeICD,
 			resource.TypeCommit, resource.TypeCoreLink, resource.TypeSiftEnvironment,
-			resource.TypeGitRemote, resource.TypeCleanupRule,
+			resource.TypeGitRemote, resource.TypeRetentionRule,
 			resource.TypeEnumeration,
 			resource.TypeScale,
 			resource.TypeMqttBroker,

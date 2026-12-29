@@ -19,8 +19,9 @@ import (
 )
 
 // HistoryChange names a time range of a channel's history that changed: by a change to
-// its stored data, which Kind names, or by a change to a calculation that the channel
-// depends on. OnHistoryChange reports only changes to stored data.
+// its stored data, which Kind names, or by a change to a calculation or a stored
+// channel that the channel depends on. OnHistoryChange reports only changes to stored
+// data.
 type HistoryChange struct {
 	// Key is the channel whose history changed.
 	Key channel.Key `json:"key"`

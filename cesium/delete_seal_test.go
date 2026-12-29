@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"path"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -237,6 +238,57 @@ var _ = Describe("Deletes on a full disk", func() {
 		Expect(writeSynced(ctx, w, filler, i)).To(Succeed())
 		Expect(writeSynced(ctx, w, filler, i+1)).To(Succeed())
 		Expect(w.Close(ctx)).To(Succeed())
+	})
+
+	It("Should keep writing, and open again, after one log write of a close fails on "+
+		"segments that a delete emptied", func(ctx SpecContext) {
+		mem := xfs.NewMem()
+		disk := fstestutil.Intercept(mem)
+		db := openDBOnFS(ctx, disk)
+		stop := StartRun(db.Run)
+		idx, data := GenerateChannelKey(), GenerateChannelKey()
+		keys := []cesium.ChannelKey{idx, data}
+		open := func(start telem.TimeStamp) *cesium.Writer {
+			GinkgoHelper()
+			return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    testutil.Types(withIndex(idx, data, telem.Int64T)...),
+				Channels: keys,
+				Clock:    idx,
+				Start:    start * telem.SecondTS,
+			}))
+		}
+		first := open(1)
+		Expect(commitSeconds(ctx, first, keys, 1)).To(Succeed())
+		Expect(first.Close(ctx)).To(Succeed())
+		next := open(2)
+		Expect(db.DeleteTimeRange(ctx, keys, nil, telem.NewRangeSeconds(1, 2))).
+			To(Succeed())
+		var writes atomic.Int64
+		disk.Add(logWrite, func(_ *fstestutil.Call, do func() error) error {
+			switch writes.Add(1) {
+			case 1:
+				return syscall.ENOSPC
+			case 2:
+				// The writer takes back while this write holds the Seals that the state
+				// logged again. A wait that is too short cannot fail the spec.
+				time.Sleep(200 * time.Millisecond)
+			}
+			return do()
+		})
+		Expect(next.Close(ctx)).To(MatchError(syscall.ENOSPC))
+		last := open(5)
+		Expect(commitSeconds(ctx, last, keys, 5)).To(Succeed())
+		Expect(last.Close(ctx)).To(Succeed())
+		stop()
+		Expect(db.Close(ctx)).To(Succeed())
+		for range 2 {
+			db = openDBOnFS(ctx, mem)
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys...))
+			for _, key := range keys {
+				Expect(fr.Get(key).Len()).To(Equal(int64(1)), "key %d", key)
+			}
+			Expect(db.Close(ctx)).To(Succeed())
+		}
 	})
 
 	DescribeTable(

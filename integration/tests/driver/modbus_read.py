@@ -300,13 +300,6 @@ class ModbusReadTare(ModbusReadTaskCase):
         assert self.tsk is not None
         delete_scales(self.client, self.tsk.config.channels)
 
-    def _execute(self, command: str, channel: int) -> None:
-        assert self.tsk is not None
-        status = self.tsk._internal.execute_command_sync(
-            command, args={"keys": [channel]}
-        )
-        assert status.variant == "success", f"{command}: {status.message}"
-
     def _assert_values(self, expected: dict[int, float]) -> None:
         """Checks the first samples that arrive from now on."""
         with self.client.open_streamer(list(expected)) as streamer:
@@ -328,7 +321,7 @@ class ModbusReadTare(ModbusReadTaskCase):
 
         with self.tsk.run():
             self._assert_values({value: 50, raw: 100})
-            self._execute("tare", value)
+            self.tsk.tare([value])
             assert stored() == [50], f"The Core should store the tare, got {stored()}"
             self._assert_values({value: 0, raw: 100})
 
@@ -340,10 +333,10 @@ class ModbusReadTare(ModbusReadTaskCase):
             assert_streamed_values(
                 self.client, streamer, expected={value: 0}, task_name=self.task_name
             )
-            self._execute("clear_tare", value)
+            self.tsk.clear_tare([value])
             assert stored() == [], f"A clear should remove the tare, got {stored()}"
             self._assert_values({value: 50})
-            self._execute("tare", value)
+            self.tsk.tare([value])
 
         curve = sy.curve.linear(2).model_dump()
         self.client.scales.dispatch(

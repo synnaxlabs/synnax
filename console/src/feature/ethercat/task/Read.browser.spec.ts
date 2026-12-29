@@ -1829,7 +1829,10 @@ describe("Read", () => {
     ]);
   });
 
-  it("should give a calibrated scaled channel its own channel and name", async () => {
+  it.each([
+    ["a calibrated scaled channel", true, "calibrated"],
+    ["an uncalibrated scaled channel", false, "uncalibrated"],
+  ])("should give %s its own channel and name", async (_, second, suffix) => {
     const identifier = createIdentifier();
     const slave = await createRackSlave(testRack.key, {
       identifier,
@@ -1854,21 +1857,20 @@ describe("Read", () => {
       unmount();
       return deployed.config.channels[0].channel;
     };
-    const rawKey = await deploy(scaled(false));
-    const calibratedKey = await deploy(scaled(true));
-    expect(calibratedKey).not.toBe(rawKey);
-    const [raw, calibrated] = await client.channels.retrieve([rawKey, calibratedKey]);
-    expect(raw.name).toBe(`${identifier}_Status_scaled`);
-    expect(calibrated.name).toBe(`${identifier}_Status_scaled_calibrated`);
+    const firstKey = await deploy(scaled(!second));
+    const secondKey = await deploy(scaled(second));
+    expect(secondKey).not.toBe(firstKey);
+    const channels = await client.channels.retrieve([firstKey, secondKey]);
+    expect(channels.map(({ name }) => name)).toEqual([
+      `${identifier}_Status_scaled`,
+      `${identifier}_Status_scaled_${suffix}`,
+    ]);
     const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
+    const samplesOf = (calibrated: boolean): ethercat.slave.Samples =>
+      calibrated ? "calibrated_scaled" : "scaled";
     expect(updated.readBindings).toEqual([
-      { index: 0x6000, subIndex: 1, samples: "scaled", channel: rawKey },
-      {
-        index: 0x6000,
-        subIndex: 1,
-        samples: "calibrated_scaled",
-        channel: calibratedKey,
-      },
+      { index: 0x6000, subIndex: 1, samples: samplesOf(!second), channel: firstKey },
+      { index: 0x6000, subIndex: 1, samples: samplesOf(second), channel: secondKey },
     ]);
   });
 

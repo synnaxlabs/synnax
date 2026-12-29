@@ -110,8 +110,8 @@ Task struct<
     tares       Tare[] = [] {
         @doc value """
             are the tares of the channels that the task writes, at most one for each.
-            The Core changes them only through the tare commands of the task, and
-            ignores them on every other write.
+            Only the tare commands of the task change them: a create stores none, and
+            the Core refuses an action that sets them.
         """
     }
     internal    bool = false {

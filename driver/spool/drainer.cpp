@@ -47,6 +47,10 @@ std::uint64_t byte_size(const x::telem::Frame &fr) {
 /// @brief the authority of a drain writer. Any live writer takes control from it.
 constexpr x::control::Authority DRAIN_AUTHORITY = 0;
 
+/// @brief the samples of variable types that one step of a read of stored times reads,
+/// summed over the channels. The step also carries the samples, and one can be long.
+constexpr std::int64_t VARIABLE_CHUNK = 1000;
+
 /// @returns false when the Core refuses the frames for good, so the drainer drops
 /// them. A refusal for control that an old live writer still holds, a login or access
 /// refusal that an operator can fix, and every error that is not a refusal, send the
@@ -160,27 +164,24 @@ std::pair<StoredTimes, x::errors::Error> read_times(
     const std::shared_ptr<freighter::Canceler> &canceler
 ) {
     StoredTimes times;
-    ChannelBounds fixed;
-    for (const auto &[channel, range]: bounds) {
-        if (!types.at(channel).is_variable()) {
-            fixed.emplace(channel, range);
-            continue;
+    ChannelBounds fixed, variable;
+    for (const auto &[channel, range]: bounds)
+        (types.at(channel).is_variable() ? variable : fixed).emplace(channel, range);
+    // One iterator reads all channels of a kind, as each iterator costs round trips.
+    // The channels share the samples of a step, so the message stays as small as for
+    // one channel.
+    const auto read = [&](ChannelBounds &left, const std::int64_t shared) {
+        while (!left.empty()) {
+            const auto count = static_cast<std::int64_t>(left.size());
+            const auto chunk = std::max<std::int64_t>(1, shared / count);
+            if (const auto err = read_part(client, chunk, canceler, left, times))
+                return err;
         }
-        // A gRPC message holds at most 4 MiB, and one text can be long, so a message
-        // holds one text.
-        ChannelBounds text{{channel, range}};
-        if (const auto err = read_part(client, 1, canceler, text, times))
-            return {{}, err};
-    }
-    // One iterator reads every other channel, as each iterator costs round trips. The
-    // channels share a chunk, so the message stays as small as for one channel.
-    constexpr std::int64_t shared = synnax::framer::IteratorConfig{}.chunk_size;
-    while (!fixed.empty()) {
-        const auto count = static_cast<std::int64_t>(fixed.size());
-        const auto chunk = std::max<std::int64_t>(1, shared / count);
-        if (const auto err = read_part(client, chunk, canceler, fixed, times))
-            return {{}, err};
-    }
+        return x::errors::NIL;
+    };
+    if (const auto err = read(variable, VARIABLE_CHUNK)) return {{}, err};
+    if (const auto err = read(fixed, synnax::framer::IteratorConfig{}.chunk_size))
+        return {{}, err};
     for (auto &[_, stamps]: times)
         std::ranges::sort(stamps);
     return {std::move(times), x::errors::NIL};
