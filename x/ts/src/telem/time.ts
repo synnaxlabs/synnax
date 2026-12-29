@@ -75,9 +75,11 @@ const remainder = <T extends TimeStamp | TimeSpan>(
   return (value instanceof TimeStamp ? new TimeStamp(v) : new TimeSpan(v)) as T;
 };
 
-const createTimeStampZ = () =>
+// The class passes itself, because the build emits `let TimeStamp = class TimeStamp`, and
+// the outer name has no value yet while the static fields are built.
+const createTimeStampZ = (Class: typeof TimeStamp) =>
   z.union([
-    z.instanceof(TimeStamp),
+    z.instanceof(Class),
     z.object({ value: z.bigint() }).transform((v) => new TimeStamp(v.value)),
     z
       .string()
@@ -688,7 +690,7 @@ export class TimeStamp
   static readonly ZERO = new TimeStamp(0);
 
   /** A zod schema for validating timestamps */
-  static readonly z: TimeStampZ = createTimeStampZ();
+  static readonly z: TimeStampZ = createTimeStampZ(TimeStamp);
 
   /**
    * @returns a positive number when a is after b, negative when before, 0 when equal.
@@ -698,7 +700,8 @@ export class TimeStamp
   }
 }
 
-const createTimeSpanZ = () =>
+// The class passes itself for the same reason as in createTimeStampZ.
+const createTimeSpanZ = (Class: typeof TimeSpan) =>
   z.union([
     z.object({ value: z.bigint() }).transform((v) => new TimeSpan(v.value)),
     z
@@ -707,7 +710,7 @@ const createTimeSpanZ = () =>
       .transform((n) => new TimeSpan(BigInt(n))),
     z.number().transform((n) => new TimeSpan(n)),
     z.bigint().transform((n) => new TimeSpan(n)),
-    z.instanceof(TimeSpan),
+    z.instanceof(Class),
     z.instanceof(TimeStamp).transform((t) => new TimeSpan(t)),
     z.custom<Rate>((r) => r instanceof Rate).transform((r) => new TimeSpan(r)),
   ]);
@@ -1026,7 +1029,7 @@ export class TimeSpan
   static readonly ZERO = new TimeSpan(0);
 
   /** A zod schema for validating and transforming time spans */
-  static readonly z: TimeSpanZ = createTimeSpanZ();
+  static readonly z: TimeSpanZ = createTimeSpanZ(TimeSpan);
 }
 
 const UNIT_NAMES: [TimeSpan, string[]][] = [
