@@ -27,9 +27,9 @@ type Slot struct {
 	// Name is the name of a channel made for the slot, before a number is added to a
 	// name that is taken.
 	Name string
-	// NameField is the field of the entry that stores Name, which takes an error about
-	// the name. It is empty when the config stores no name.
-	NameField string
+	// NamePosition is the path of the field that stores Name, in the form of Position.
+	// An error about the name goes there. It is empty when the config stores no name.
+	NamePosition []string
 	// Unnamed is the error of a deploy that must make a channel for the slot while the
 	// integration has no name for it. It is nil when Name is set.
 	Unnamed error

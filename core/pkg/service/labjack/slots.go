@@ -100,13 +100,13 @@ func (s *Service) readSlots(
 		}
 		base := ch.Base()
 		slot := named(typed(config.Slot{
-			Path:      []string{"channels", base.Key, "channel"},
-			Position:  []string{"channels", strconv.Itoa(i), "channel"},
-			Channel:   base.Channel,
-			Entry:     base.Port,
-			Disabled:  base.Disabled,
-			Exclusive: true,
-			NameField: "name",
+			Path:         []string{"channels", base.Key, "channel"},
+			Position:     []string{"channels", strconv.Itoa(i), "channel"},
+			Channel:      base.Channel,
+			Entry:        base.Port,
+			Disabled:     base.Disabled,
+			Exclusive:    true,
+			NamePosition: []string{"channels", strconv.Itoa(i), "name"},
 		}, digital), base.Name, dev, "")
 		if scaled != nil {
 			slot = slot.Scaled()
@@ -140,11 +140,15 @@ func (s *Service) writeSlots(
 		base := ch.Base()
 		slot := func(field, name, suffix string) config.Slot {
 			s := named(typed(config.Slot{
-				Path:      []string{"channels", base.Key, field},
-				Position:  []string{"channels", strconv.Itoa(i), field},
-				NameField: config.NameField(field),
-				Entry:     base.Port,
-				Disabled:  base.Disabled,
+				Path:     []string{"channels", base.Key, field},
+				Position: []string{"channels", strconv.Itoa(i), field},
+				NamePosition: []string{
+					"channels",
+					strconv.Itoa(i),
+					config.NameField(field),
+				},
+				Entry:    base.Port,
+				Disabled: base.Disabled,
 			}, digital), name, dev, suffix)
 			// The Driver skips a command that it cannot convert.
 			s.AnyKind = true

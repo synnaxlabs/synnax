@@ -67,16 +67,16 @@ func slot(
 		entry = fmt.Sprintf("%s (%s)", ch.NodeName, ch.NodeID)
 	}
 	s := config.Slot{
-		Path:      []string{"channels", ch.Key, field},
-		Position:  []string{"channels", strconv.Itoa(i), field},
-		Channel:   held,
-		Entry:     entry,
-		Name:      cmp.Or(ch.Name, name),
-		NameField: "name",
-		DataType:  dataType,
-		Accepts:   nodeTypes(dataType),
-		Converts:  config.IsNumber(dataType),
-		Disabled:  ch.Disabled,
+		Path:         []string{"channels", ch.Key, field},
+		Position:     []string{"channels", strconv.Itoa(i), field},
+		Channel:      held,
+		Entry:        entry,
+		Name:         cmp.Or(ch.Name, name),
+		NamePosition: []string{"channels", strconv.Itoa(i), "name"},
+		DataType:     dataType,
+		Accepts:      nodeTypes(dataType),
+		Converts:     config.IsNumber(dataType),
+		Disabled:     ch.Disabled,
 	}
 	if ch.Name == "" && ch.NodeName == "" {
 		s.Name = ""

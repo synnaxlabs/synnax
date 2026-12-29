@@ -336,15 +336,15 @@ var _ = Describe("Service", func() {
 			types := config.SwitchTypes()
 			Expect(svc.Read.Slots(ctx, db, key)).To(Equal([]config.Slot{
 				{
-					Name:      "Main_Speed",
-					Entry:     "program:Main.Speed",
-					DataType:  telem.BooleanT,
-					Accepts:   types,
-					Converts:  true,
-					Path:      []string{"channels", "a", "channel"},
-					Position:  []string{"channels", "0", "channel"},
-					NameField: "name",
-					Exclusive: true,
+					Name:         "Main_Speed",
+					Entry:        "program:Main.Speed",
+					DataType:     telem.BooleanT,
+					Accepts:      types,
+					Converts:     true,
+					Path:         []string{"channels", "a", "channel"},
+					Position:     []string{"channels", "0", "channel"},
+					NamePosition: []string{"channels", "0", "name"},
+					Exclusive:    true,
 				},
 				{
 					Entry:     "the raw reading of program:Main.Speed",
@@ -355,17 +355,17 @@ var _ = Describe("Service", func() {
 					RawOf:     true,
 				},
 				{
-					Name:      "tank_level",
-					Entry:     "Level",
-					DataType:  telem.Int16T,
-					Accepts:   types,
-					Converts:  true,
-					Path:      []string{"channels", "b", "channel"},
-					Position:  []string{"channels", "1", "channel"},
-					NameField: "name",
-					Channel:   channels[1],
-					Disabled:  true,
-					Exclusive: true,
+					Name:         "tank_level",
+					Entry:        "Level",
+					DataType:     telem.Int16T,
+					Accepts:      types,
+					Converts:     true,
+					Path:         []string{"channels", "b", "channel"},
+					Position:     []string{"channels", "1", "channel"},
+					NamePosition: []string{"channels", "1", "name"},
+					Channel:      channels[1],
+					Disabled:     true,
+					Exclusive:    true,
 				},
 			}))
 		})
@@ -448,15 +448,15 @@ var _ = Describe("Service", func() {
 				}},
 			}))
 			Expect(svc.Write.Slots(ctx, db, key)).To(Equal([]config.Slot{{
-				Name:      "Valves_3__Open_cmd",
-				Entry:     "Valves[3].Open",
-				DataType:  telem.Int32T,
-				Accepts:   config.SwitchTypes(),
-				Converts:  true,
-				Path:      []string{"channels", "a", "cmd_channel"},
-				Position:  []string{"channels", "0", "cmd_channel"},
-				NameField: "name",
-				Exclusive: true,
+				Name:         "Valves_3__Open_cmd",
+				Entry:        "Valves[3].Open",
+				DataType:     telem.Int32T,
+				Accepts:      config.SwitchTypes(),
+				Converts:     true,
+				Path:         []string{"channels", "a", "cmd_channel"},
+				Position:     []string{"channels", "0", "cmd_channel"},
+				NamePosition: []string{"channels", "0", "name"},
+				Exclusive:    true,
 			}}))
 		})
 

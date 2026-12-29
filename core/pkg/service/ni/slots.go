@@ -90,15 +90,19 @@ func (d slotDevices) slot(
 	name, suffix string,
 ) (config.Slot, error) {
 	s := config.Slot{
-		Path:      []string{"channels", e.key, field},
-		Position:  []string{"channels", strconv.Itoa(e.index), field},
-		Channel:   ch,
-		Name:      name,
-		NameField: config.NameField(field),
-		DataType:  e.dataType,
-		Accepts:   e.dataTypes,
-		Converts:  true,
-		Disabled:  e.disabled,
+		Path:     []string{"channels", e.key, field},
+		Position: []string{"channels", strconv.Itoa(e.index), field},
+		Channel:  ch,
+		Name:     name,
+		NamePosition: []string{
+			"channels",
+			strconv.Itoa(e.index),
+			config.NameField(field),
+		},
+		DataType: e.dataType,
+		Accepts:  e.dataTypes,
+		Converts: true,
+		Disabled: e.disabled,
 	}
 	if e.scaled {
 		s = s.Scaled()

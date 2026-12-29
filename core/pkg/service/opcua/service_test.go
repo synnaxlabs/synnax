@@ -453,13 +453,13 @@ var _ = Describe("Service", func() {
 			found[0].Accepts, found[2].Accepts = nil, nil
 			Expect(found).To(Equal([]config.Slot{
 				{
-					Name:      "Pump_temp",
-					Entry:     "Pump temp (NS=2;S=T)",
-					DataType:  telem.Float64T,
-					Path:      []string{"channels", "a", "channel"},
-					Position:  []string{"channels", "0", "channel"},
-					NameField: "name",
-					Exclusive: true,
+					Name:         "Pump_temp",
+					Entry:        "Pump temp (NS=2;S=T)",
+					DataType:     telem.Float64T,
+					Path:         []string{"channels", "a", "channel"},
+					Position:     []string{"channels", "0", "channel"},
+					NamePosition: []string{"channels", "0", "name"},
+					Exclusive:    true,
 				},
 				{
 					Entry:     "the raw reading of Pump temp (NS=2;S=T)",
@@ -469,16 +469,16 @@ var _ = Describe("Service", func() {
 					RawOf:     true,
 				},
 				{
-					Name:      "pump_on",
-					Entry:     "On of NS=2;S=T",
-					DataType:  telem.Uint8T,
-					Converts:  true,
-					Path:      []string{"channels", "b", "channel"},
-					Position:  []string{"channels", "1", "channel"},
-					NameField: "name",
-					Channel:   channels[0],
-					Disabled:  true,
-					Exclusive: true,
+					Name:         "pump_on",
+					Entry:        "On of NS=2;S=T",
+					DataType:     telem.Uint8T,
+					Converts:     true,
+					Path:         []string{"channels", "b", "channel"},
+					Position:     []string{"channels", "1", "channel"},
+					NamePosition: []string{"channels", "1", "name"},
+					Channel:      channels[0],
+					Disabled:     true,
+					Exclusive:    true,
 				},
 			}))
 		})
@@ -492,15 +492,15 @@ var _ = Describe("Service", func() {
 				}},
 			}))
 			Expect(found).To(Equal([]config.Slot{{
-				Name:      "_2nd_valve_cmd",
-				Entry:     "2nd valve (NS=2;S=V)",
-				DataType:  telem.StringT,
-				Accepts:   []telem.DataType{telem.StringT},
-				AnyKind:   true,
-				Exclusive: true,
-				Path:      []string{"channels", "a", "cmd_channel"},
-				Position:  []string{"channels", "0", "cmd_channel"},
-				NameField: "name",
+				Name:         "_2nd_valve_cmd",
+				Entry:        "2nd valve (NS=2;S=V)",
+				DataType:     telem.StringT,
+				Accepts:      []telem.DataType{telem.StringT},
+				AnyKind:      true,
+				Exclusive:    true,
+				Path:         []string{"channels", "a", "cmd_channel"},
+				Position:     []string{"channels", "0", "cmd_channel"},
+				NamePosition: []string{"channels", "0", "name"},
 			}}))
 		})
 

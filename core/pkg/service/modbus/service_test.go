@@ -799,13 +799,13 @@ var _ = Describe("Service", func() {
 			found[0].Name, found[0].Accepts, found[2].Accepts = "", nil, nil
 			Expect(found).To(Equal([]config.Slot{
 				{
-					Entry:     entry,
-					DataType:  telem.Uint16T,
-					Converts:  true,
-					Path:      []string{"channels", "a", "channel"},
-					Position:  []string{"channels", "0", "channel"},
-					NameField: "name",
-					Exclusive: true,
+					Entry:        entry,
+					DataType:     telem.Uint16T,
+					Converts:     true,
+					Path:         []string{"channels", "a", "channel"},
+					Position:     []string{"channels", "0", "channel"},
+					NamePosition: []string{"channels", "0", "name"},
+					Exclusive:    true,
 				},
 				{
 					Entry:     "the raw reading of " + entry,
@@ -815,16 +815,16 @@ var _ = Describe("Service", func() {
 					RawOf:     true,
 				},
 				{
-					Name:      "pump_on",
-					Entry:     "Coil 4 of " + s.Name,
-					DataType:  telem.Uint8T,
-					Converts:  true,
-					Path:      []string{"channels", "b", "channel"},
-					Position:  []string{"channels", "1", "channel"},
-					NameField: "name",
-					Channel:   channels[0],
-					Disabled:  true,
-					Exclusive: true,
+					Name:         "pump_on",
+					Entry:        "Coil 4 of " + s.Name,
+					DataType:     telem.Uint8T,
+					Converts:     true,
+					Path:         []string{"channels", "b", "channel"},
+					Position:     []string{"channels", "1", "channel"},
+					NamePosition: []string{"channels", "1", "name"},
+					Channel:      channels[0],
+					Disabled:     true,
+					Exclusive:    true,
 				},
 			}))
 		})

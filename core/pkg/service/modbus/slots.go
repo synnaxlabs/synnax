@@ -53,16 +53,16 @@ func slot(
 	disabled bool,
 ) config.Slot {
 	return config.Slot{
-		Path:      []string{"channels", key, "channel"},
-		Position:  []string{"channels", strconv.Itoa(i), "channel"},
-		Channel:   held,
-		Entry:     address + " of " + srv.Name,
-		Name:      cmp.Or(name, channel.EscapeName(srv.Name)+"_"+loc.name()),
-		NameField: "name",
-		DataType:  loc.newDataType(),
-		Accepts:   loc.channelTypes(),
-		Converts:  loc.form != stringForm,
-		Disabled:  disabled,
+		Path:         []string{"channels", key, "channel"},
+		Position:     []string{"channels", strconv.Itoa(i), "channel"},
+		Channel:      held,
+		Entry:        address + " of " + srv.Name,
+		Name:         cmp.Or(name, channel.EscapeName(srv.Name)+"_"+loc.name()),
+		NamePosition: []string{"channels", strconv.Itoa(i), "name"},
+		DataType:     loc.newDataType(),
+		Accepts:      loc.channelTypes(),
+		Converts:     loc.form != stringForm,
+		Disabled:     disabled,
 	}
 }
 

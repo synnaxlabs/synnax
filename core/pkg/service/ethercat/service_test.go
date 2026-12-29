@@ -866,15 +866,15 @@ var _ = Describe("Service", func() {
 			found := MustSucceed(svc.Read.Slots(ctx, db, key))
 			Expect(found).To(HaveLen(6))
 			Expect(found[0]).To(Equal(config.Slot{
-				Name:      "s1_Value",
-				Entry:     "0x6000:01 of slave",
-				DataType:  telem.Int16T,
-				Accepts:   config.AnalogTypes(),
-				Converts:  true,
-				Path:      []string{"channels", "a", "channel"},
-				Position:  []string{"channels", "0", "channel"},
-				NameField: "name",
-				Exclusive: true,
+				Name:         "s1_Value",
+				Entry:        "0x6000:01 of slave",
+				DataType:     telem.Int16T,
+				Accepts:      config.AnalogTypes(),
+				Converts:     true,
+				Path:         []string{"channels", "a", "channel"},
+				Position:     []string{"channels", "0", "channel"},
+				NamePosition: []string{"channels", "0", "name"},
+				Exclusive:    true,
 			}))
 			Expect(found[1]).To(Equal(config.Slot{
 				Entry:     "the raw reading of 0x6000:01 of slave",
@@ -924,15 +924,15 @@ var _ = Describe("Service", func() {
 			}))
 			slot := func(field, name string) config.Slot {
 				return config.Slot{
-					Name:      name,
-					Entry:     "0x7000:01 of slave",
-					DataType:  telem.Int16T,
-					Accepts:   config.AnalogTypes(),
-					Converts:  true,
-					AnyKind:   true,
-					Path:      []string{"channels", "a", field},
-					Position:  []string{"channels", "0", field},
-					NameField: field + "_name",
+					Name:         name,
+					Entry:        "0x7000:01 of slave",
+					DataType:     telem.Int16T,
+					Accepts:      config.AnalogTypes(),
+					Converts:     true,
+					AnyKind:      true,
+					Path:         []string{"channels", "a", field},
+					Position:     []string{"channels", "0", field},
+					NamePosition: []string{"channels", "0", field + "_name"},
 				}
 			}
 			Expect(svc.Write.Slots(ctx, db, key)).To(Equal([]config.Slot{

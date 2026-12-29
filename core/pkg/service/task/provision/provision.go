@@ -215,8 +215,8 @@ func createError(err error, slots []config.Slot) error {
 		return err
 	}
 	s := slots[i]
-	if s.NameField != "" && slices.Equal(pathed.Path[1:], []string{"name"}) {
-		s.Position = append(slices.Clone(s.Position[:len(s.Position)-1]), s.NameField)
+	if len(s.NamePosition) > 0 && slices.Equal(pathed.Path[1:], []string{"name"}) {
+		s.Position = s.NamePosition
 	}
 	return slotError(pathed.Err, s)
 }

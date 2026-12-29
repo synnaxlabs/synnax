@@ -117,14 +117,14 @@ var _ = Describe("Slots", func() {
 			found[0].Accepts = nil
 			entry += " of " + stand.Name
 			expected := []config.Slot{{
-				Name:      name,
-				Entry:     entry,
-				DataType:  dataType,
-				Converts:  !decimals,
-				Path:      []string{"channels", "a", "channel"},
-				Position:  []string{"channels", "0", "channel"},
-				NameField: "name",
-				Exclusive: true,
+				Name:         name,
+				Entry:        entry,
+				DataType:     dataType,
+				Converts:     !decimals,
+				Path:         []string{"channels", "a", "channel"},
+				Position:     []string{"channels", "0", "channel"},
+				NamePosition: []string{"channels", "0", "name"},
+				Exclusive:    true,
 			}}
 			if saveRaw {
 				expected = append(expected, config.Slot{
