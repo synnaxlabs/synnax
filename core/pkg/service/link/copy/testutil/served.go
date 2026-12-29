@@ -38,17 +38,17 @@ import (
 // the spec or of the suite.
 func Serve(ctx context.Context, name string) Core {
 	GinkgoHelper()
-	return serve(ctx, testutil.NewNode(ctx), name)
+	return serve(ctx, testutil.NewNode(ctx), name, &line{})
 }
 
 // ServeOnDisk opens a Core as Serve does, on a disk that setFull fills and empties.
 func ServeOnDisk(ctx context.Context, name string) (c Core, setFull func(full bool)) {
 	GinkgoHelper()
 	node, setFull := nodeOnDisk(ctx)
-	return serve(ctx, node, name), setFull
+	return serve(ctx, node, name, &line{}), setFull
 }
 
-func serve(ctx context.Context, node testutil.Node, name string) Core {
+func serve(ctx context.Context, node testutil.Node, name string, l *line) Core {
 	GinkgoHelper()
 	c := Core{
 		DB:         node.DB,
@@ -68,7 +68,9 @@ func serve(ctx context.Context, node testutil.Node, name string) Core {
 	router := MustSucceed(http.NewRouter(http.RouterConfig{Errors: c.Errors}))
 	thttp.Bind(routes, router)
 	StartRun(router.Run)
-	server := httptest.NewServer(router)
+	server := httptest.NewUnstartedServer(router)
+	l.Listener, server.Listener = server.Listener, l
+	server.Start()
 	DeferCleanup(server.Close)
 	c.address = MustSucceed(net.Parse(strings.TrimPrefix(server.URL, "http://")))
 	return c

@@ -513,6 +513,42 @@ var _ = Describe("Copy", func() {
 			setFull(false)
 			cleared(ctx, target, 1, 2)
 		})
+
+		It("Should say while the line is too slow, and fill the copy after", func(
+			ctx SpecContext,
+		) {
+			target, setRate := testutil.ServeOnLine(ctx, "Core C")
+			copyFirst(ctx, target)
+			// The samples below come about ten times as fast.
+			setRate(100_000)
+			w := MustOpen(here.Framer.OpenWriter(ctx, framer.WriterConfig{
+				Keys: keys, ControlSubject: control.Subject{Name: "Recorder"},
+			}))
+			values := []int64{1}
+			write := func() {
+				GinkgoHelper()
+				next := lo.RangeFrom(values[len(values)-1]+1, 5000)
+				MustSucceed(w.Write(framer.Frame{}.Append(
+					w.Clocks()[keys[0]],
+					telem.NewSeriesSecondsTSV(lo.Map(
+						next,
+						func(s int64, _ int) telem.TimeStamp { return telem.TimeStamp(s) },
+					)...),
+				).Append(keys[0], telem.NewSeries(next))))
+				values = append(values, next...)
+			}
+			Eventually(func() (string, error) {
+				write()
+				stat, err := here.statusOf(ctx, t)
+				return stat.Message, err
+			}).WithTimeout(30 * time.Second).WithPolling(80 * time.Millisecond).
+				Should(Equal("The connection to Core C is too slow"))
+			setRate(0)
+			cleared(ctx, target, values...)
+			last := telem.TimeStamp(values[len(values)-1]) * telem.SecondTS
+			Expect(here.factory.Unsent(ctx)).
+				To(HaveEach(HaveField("TimeRange.Start", BeNumerically(">", last))))
+		}, SpecTimeout(2*time.Minute))
 	})
 
 	It("Should keep the channels of two Cores with one name apart, in one plot", func(

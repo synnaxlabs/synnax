@@ -180,6 +180,14 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 	if errors.Is(context.Cause(ctx), errMoved) {
 		return errMoved
 	}
+	if errors.Is(err, engine.ErrRefused) {
+		return driver.Failure{
+			Message: to.name + " refused samples",
+			Description: "It holds no other samples at their time, so this is a fault " +
+				"in Synnax. The samples stay on this Core. Start the task again to " +
+				"send them, and report the fault if it comes back.",
+		}
+	}
 	return err
 }
 
