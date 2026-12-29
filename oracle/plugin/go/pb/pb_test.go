@@ -329,6 +329,46 @@ var _ = Describe("Go PB Plugin", func() {
 						"inner, err := BodyFromPB(v.ScramSha_256)",
 					)
 			})
+
+			It(
+				"Should add an underscore to a name that protoc-gen-go reserves",
+				func() {
+					resp := MustGenerate(`
+					@go output "core/pkg/service/thing"
+					@pb
+
+					Body struct {
+						r float64
+					}
+
+					Auth union on mechanism {
+						marshal       Body
+						proto_reflect Body
+					}
+
+					Thing struct {
+						reset      uint32
+						descriptor string
+						name       string
+						auth       Auth
+					}
+				`, "thing", loader, pbPlugin)
+					ExpectContent(resp, "translator.gen.go").
+						ToBeValidGoSource().
+						ToContain(
+							"Reset_: r.Reset,",
+							"r.Reset = pb.Reset_",
+							"Descriptor_: r.Descriptor,",
+							"r.Descriptor = pb.Descriptor_",
+							"Name: r.Name,",
+							"pb.Variant = &Auth_Marshal_{Marshal_: inner}",
+							"case *Auth_Marshal_:",
+							"inner, err := BodyFromPB(v.Marshal_)",
+							"pb.Variant = &Auth_ProtoReflect{ProtoReflect: inner}",
+							"inner, err := BodyFromPB(v.ProtoReflect)",
+						)
+				},
+			)
 		})
 
 		Context("union translation", func() {

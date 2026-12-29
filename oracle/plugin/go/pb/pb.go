@@ -632,7 +632,7 @@ func (p *Plugin) unionVariant(
 	target resolution.Type,
 	data *templateData,
 ) unionVariantTranslatorData {
-	pbField := protocOneofGoName(v.Name)
+	pbField := protocGoName(v.Name)
 	vt := unionVariantTranslatorData{
 		GoVariantType: fmt.Sprintf(
 			"%s.%s",
@@ -662,22 +662,21 @@ func (p *Plugin) unionVariant(
 	return vt
 }
 
-// protocOneofGoName mirrors protoc-gen-go's naming for oneof member fields: the
-// CamelCase field name gains a trailing underscore when it collides with a method
-// protoc generates on every message.
-func protocOneofGoName(value string) string {
-	name := protocGoName(value)
-	switch name {
-	case "Reset", "String", "ProtoMessage", "ProtoReflect", "Descriptor":
-		return name + "_"
-	}
-	return name
-}
-
 // protocGoName returns the Go name that protoc-gen-go gives the proto field that
 // pb/types declares for the schema field name. It mirrors protoc-gen-go's GoCamelCase,
-// which keeps an underscore that a digit follows (a_1 becomes A_1).
+// which keeps an underscore that a digit follows (a_1 becomes A_1), and adds a trailing
+// underscore to each name that protoc-gen-go reserves for a field.
 func protocGoName(name string) string {
+	goName := protocCamelCase(name)
+	switch goName {
+	case "Reset", "String", "ProtoMessage", "Marshal", "Unmarshal",
+		"ExtensionRangeArray", "ExtensionMap", "Descriptor":
+		return goName + "_"
+	}
+	return goName
+}
+
+func protocCamelCase(name string) string {
 	s := casing.FieldSnake(name)
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
