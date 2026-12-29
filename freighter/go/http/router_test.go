@@ -391,6 +391,43 @@ var _ = Describe("Router", func() {
 				),
 			)
 
+			It("should read a large body past the read timeout of the server", func(
+				ctx SpecContext,
+			) {
+				server := httptest.NewUnstartedServer(router)
+				server.Config.ReadTimeout = 50 * time.Millisecond
+				server.Start()
+				DeferCleanup(server.Close)
+				// slow sends the last bytes after the read timeout.
+				slow := func(size int) (int, error) {
+					GinkgoHelper()
+					const msg = `{"id":1}`
+					r, w := io.Pipe()
+					go func() {
+						_, _ = io.WriteString(w, msg)
+						time.Sleep(150 * time.Millisecond)
+						_, _ = io.WriteString(w, strings.Repeat(" ", size-len(msg)))
+						_ = w.Close()
+					}()
+					req := MustSucceed(http.NewRequestWithContext(
+						ctx,
+						http.MethodPost,
+						server.URL+"/large",
+						r,
+					))
+					req.ContentLength = int64(size)
+					req.Header.Set("Content-Type", "application/json")
+					res, err := http.DefaultClient.Do(req)
+					if err != nil {
+						return 0, err
+					}
+					return res.StatusCode, res.Body.Close()
+				}
+				Expect(slow(128)).To(Equal(http.StatusOK))
+				status, err := slow(64)
+				Expect(err != nil || status != http.StatusOK).To(BeTrue())
+			})
+
 			It("should handle one large request at a time", func(ctx SpecContext) {
 				first := start(ctx, "/hold", 128)
 				Eventually(started).Should(Receive())

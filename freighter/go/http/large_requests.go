@@ -9,7 +9,18 @@
 
 package http
 
-import "context"
+import (
+	"context"
+	"errors"
+	nethttp "net/http"
+	"time"
+
+	"github.com/synnaxlabs/x/errors"
+)
+
+// largeReadTimeout is the longest the server reads a large body. The clients of the
+// Core wait as long for a response by default.
+const largeReadTimeout = time.Minute
 
 // LargeRequests lets unary servers take request bodies larger than the limit of their
 // router. The servers that share one decode and handle one such request at a time, as
@@ -26,6 +37,17 @@ func NewLargeRequests(sizeLimit int64) *LargeRequests {
 
 // SizeLimit returns the size in bytes of the largest body that the servers take.
 func (l *LargeRequests) SizeLimit() int64 { return l.sizeLimit }
+
+// extendRead gives a large body more time than the read timeout of the net/http server,
+// which suits small requests.
+func (l *LargeRequests) extendRead(w nethttp.ResponseWriter) error {
+	err := nethttp.NewResponseController(w).
+		SetReadDeadline(time.Now().Add(largeReadTimeout))
+	if errors.Is(err, nethttp.ErrNotSupported) {
+		return nil
+	}
+	return err
+}
 
 // begin waits until no other large request runs. The caller must call the returned
 // function when its request ends.

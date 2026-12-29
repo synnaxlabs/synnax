@@ -206,6 +206,11 @@ func (c *unaryCall[RQ, RS]) Finalize(ctx freighter.Context) (freighter.Context, 
 	if c.r.ContentLength > limit {
 		return oCtx, &nethttp.MaxBytesError{Limit: limit}
 	}
+	if n := c.r.ContentLength; large != nil && (n < 0 || n > c.server.bodyLimit) {
+		if err := large.extendRead(c.w); err != nil {
+			return oCtx, err
+		}
+	}
 	c.reading = true
 	body, err := readBody(c.w, c.r, limit)
 	if err != nil {
