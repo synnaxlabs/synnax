@@ -90,19 +90,6 @@ export const retrieveMessages = async (
 };
 
 /**
- * @returns the fields that a read gives channels: the bound ones. A time field times
- * the message, so it gets no channel, unless it has one or no other field is bound.
- */
-export const readFields = <F extends Field>(
-  fields: F[],
-  { bindings, time }: Pick<icd.ReadMessage, "bindings" | "time">,
-): F[] => {
-  const bound = fields.filter(({ key }) => bindings.some(({ field }) => field === key));
-  const hasChannel = bindings.some((b) => b.field === time && b.channel !== 0);
-  return hasChannel ? bound : fieldsToBind(bound, time);
-};
-
-/**
  * @returns the fields that a new read of a message binds: each of fields but the time
  * field, which times the message and needs no channel. A read must bind a field, so it
  * binds a time field that comes alone.

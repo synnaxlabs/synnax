@@ -345,33 +345,4 @@ describe("ICD", () => {
       expect(ICD.givesTime(undefined)).toBe(false);
     });
   });
-
-  describe("readFields", () => {
-    it("should give no channel to a time field with no binding", () => {
-      const stamp = jsonFieldOf({ type: "timestamp", timeFormat: "unix_ms" });
-      expect(
-        ICD.readFields([stamp, level], {
-          bindings: [{ field: level.key, channel: 10 }],
-        }),
-      ).toEqual([level]);
-    });
-
-    it.each([
-      { name: "no channel beside another field", ch: 0, alone: false, kept: false },
-      { name: "a channel beside another field", ch: 11, alone: false, kept: true },
-      { name: "no channel and no other field", ch: 0, alone: true, kept: true },
-    ])("should read a bound time field with $name: $kept", ({ ch, alone, kept }) => {
-      const stamp = jsonFieldOf({ type: "timestamp", timeFormat: "unix_ms" });
-      const others = alone ? [] : [level];
-      expect(
-        ICD.readFields([stamp, level], {
-          time: stamp.key,
-          bindings: [stamp, ...others].map(({ key }) => ({
-            field: key,
-            channel: key === stamp.key ? ch : 10,
-          })),
-        }),
-      ).toEqual([...(kept ? [stamp] : []), ...others]);
-    });
-  });
 });

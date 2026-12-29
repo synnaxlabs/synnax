@@ -67,8 +67,7 @@ func (w Writer) setStatus(ctx context.Context, s Server) error {
 // takes the name and rack of s. A server with a nil key gets a new one. It returns a
 // validation error when s is invalid, its key exists, its name is taken, or it names a
 // rack or auth secret that does not exist. After the transaction commits, Create
-// broadcasts a
-// create action that carries the stored server.
+// broadcasts a create action that carries the stored server.
 func (w Writer) Create(ctx context.Context, s *Server) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()

@@ -24,8 +24,7 @@ var sparkplugID = regexp.MustCompile("^[^/+#\x00]+$")
 
 // ValidateWrite returns the error of Validate. It also refuses a keep alive of a
 // fraction of a second, a client ID that holds NUL, and a Sparkplug group that cannot
-// be
-// a topic level or repeats another. Each error wraps validate.ErrValidation. Writes
+// be a topic level or repeats another. Each error wraps validate.ErrValidation. Writes
 // check it, so stored brokers that break it stay readable.
 func (b Broker) ValidateWrite() error {
 	if err := b.Validate(); err != nil {

@@ -24,9 +24,8 @@ import (
 // into an ICD named after its task. A field with enum values gets an enumeration. An
 // endpoint whose fields have more than one time keeps the fields of one, and each other
 // time goes to a new task that split creates. A field with no channel takes the one
-// that
-// its device in legacy stores for its pointer, since the lift reads the type of a field
-// from its channel.
+// that its device in legacy stores for its pointer, since the lift reads the type of a
+// field from its channel.
 func (s *Service) ICDMigration(
 	names config.TaskNames,
 	split config.SplitTask,

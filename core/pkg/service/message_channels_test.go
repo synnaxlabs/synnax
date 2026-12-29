@@ -123,8 +123,7 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 	}
 
 	// create stores a task with cfg, gives it its channels, and decodes its stored
-	// config
-	// into stored.
+	// config into stored.
 	create := func(ctx context.Context, taskType string, cfg, stored any) {
 		GinkgoHelper()
 		t := task.Task{

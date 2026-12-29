@@ -9,7 +9,13 @@
 
 import "@/feature/kafka/task/Task.css";
 
-import { type batch, channel, DisconnectedError, icd, kafka } from "@synnaxlabs/client";
+import {
+  type batch,
+  channel,
+  DisconnectedError,
+  type icd,
+  kafka,
+} from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";

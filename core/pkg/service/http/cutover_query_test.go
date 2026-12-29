@@ -205,8 +205,7 @@ var _ = Describe("DeviceMigration of a host with a query", func() {
 		return s
 	}
 
-	// params returns the name and the default of each query parameter of each
-	// request
+	// params returns the name and the default of each query parameter of each request
 	// of ic.
 	params := func(ctx SpecContext) [][]xhttp.QueryParam {
 		GinkgoHelper()

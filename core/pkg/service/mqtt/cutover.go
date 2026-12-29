@@ -102,15 +102,14 @@ func legacyClientID(key string) string {
 const legacyMake = "mqtt"
 
 // DeviceMigration returns the migration that moves each MQTT device of legacy into the
-// broker table, under device.TypedKey of its key. Its password becomes a secret, its
-// CA file a file certificate, its client certificate and key a stored certificate, and
-// it keeps its status. A client certificate that cannot be read stays out of its
-// broker, with a report. A device whose properties do not decode or whose broker is
-// invalid is dropped. The channels that the properties of a device store fill the
-// entries of its tasks that hold none, also when the device is dropped. Each device
-// then
-// leaves legacy, and a task config whose device did not move loses its broker. A device
-// that already has a broker is skipped.
+// broker table, under device.TypedKey of its key. Its password becomes a secret, its CA
+// file a file certificate, its client certificate and key a stored certificate, and it
+// keeps its status. A client certificate that cannot be read stays out of its broker,
+// with a report. A device whose properties do not decode or whose broker is invalid is
+// dropped. The channels that the properties of a device store fill the entries of its
+// tasks that hold none, also when the device is dropped. Each device then leaves
+// legacy, and a task config whose device did not move loses its broker. A device that
+// already has a broker is skipped.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_mqtt_typed_brokers",

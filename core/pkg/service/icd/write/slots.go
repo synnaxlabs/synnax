@@ -34,8 +34,7 @@ type SlotWrite struct {
 }
 
 // Slots returns the slot of each channel binding of writes. It leaves out a binding of
-// a
-// field that its ICD, read through snap, does not hold, or that fills a parameter.
+// a field that its ICD, read through snap, does not hold, or that fills a parameter.
 func (r Resolver) Slots(
 	ctx context.Context,
 	snap gorp.Snapshot,

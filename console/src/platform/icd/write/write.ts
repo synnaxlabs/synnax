@@ -43,7 +43,7 @@ export const commandName = (prefix: string, { name }: Pick<Field, "name">): stri
 const unbindField = (b: icd.WriteBinding): icd.WriteBinding =>
   b.type === "channel" ? { ...b, channel: 0 } : b;
 
-/** @returns message with no command channels, so deploying gives each field a new one. */
+/** @returns message with no command channels, so a deploy gives each field a new one. */
 export const unbind = (message: icd.WriteMessage): icd.WriteMessage => ({
   ...message,
   bindings: message.bindings.map(unbindField),

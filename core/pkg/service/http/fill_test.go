@@ -107,8 +107,7 @@ var _ = Describe("Channels that a v0.62.1 device stores", func() {
 	}
 
 	// stageRead stores a read task of dev, before the lift, with one endpoint at path
-	// and
-	// one field at pointer.
+	// and one field at pointer.
 	stageRead := func(ctx context.Context, path, pointer string) {
 		GinkgoHelper()
 		key := uuid.New()

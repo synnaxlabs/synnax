@@ -24,8 +24,7 @@ import (
 )
 
 // slotPrefix returns the prefix of the names of the channels that a deploy makes for
-// the
-// entry at i of a config, on the device with key.
+// the entry at i of a config, on the device with key.
 func (s *Service[R, W, PR, PW]) slotPrefix(
 	ctx context.Context,
 	snap gorp.Snapshot,

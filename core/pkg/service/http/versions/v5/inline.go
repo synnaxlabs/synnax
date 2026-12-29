@@ -216,8 +216,7 @@ func (l *readLift) lift(ctx context.Context, i int, e InlineEndpoint) error {
 }
 
 // split sets the messages of ep, the lift of e, staged endpoint i, to the first time of
-// read,
-// whose index field is index, and adds the other times to further. off holds the
+// read, whose index field is index, and adds the other times to further. off holds the
 // bindings of the disabled fields of e.
 func (l *readLift) split(
 	ctx context.Context,
@@ -258,9 +257,8 @@ func (l *readLift) split(
 }
 
 // noteNewTimes notes each disabled field of rm, a part of read, the read of msg at
-// path,
-// that takes the time of the time field of rm when it is enabled, where the Driver gave
-// its time before.
+// path, that takes the time of the time field of rm when it is enabled, where the
+// Driver gave its time before.
 func (l *readLift) noteNewTimes(
 	path string,
 	msg icdv0.Message,
