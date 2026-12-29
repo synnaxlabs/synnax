@@ -81,15 +81,14 @@ func withFlowWrite(
 
 // takesOperator reports whether the arithmetic operator op works on a value of type t.
 func takesOperator(t types.Type, op string) bool {
-	switch {
-	case t.Kind == types.KindSeries:
+	if t.Kind == types.KindSeries {
 		// A flow cannot write a series to a variable.
 		return false
-	case t.Kind == types.KindString:
-		return op == "+"
-	default:
-		return t.IsNumeric()
 	}
+	if t.Kind == types.KindString {
+		return op == "+"
+	}
+	return t.IsNumeric()
 }
 
 // isOperand reports whether node is one operand with no operator outside it.
