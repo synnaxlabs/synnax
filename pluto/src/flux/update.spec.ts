@@ -213,6 +213,16 @@ describe("update", () => {
       expect(showAll).not.toHaveBeenCalled();
       expect(result.current.notifications).toHaveLength(0);
     });
+
+    it("should pass an error that one run does not show to the hook", async () => {
+      const showAll = vi.fn(() => false);
+      const { result } = renderRefused(showAll);
+      const showError = vi.fn(() => false);
+      await act(async () => await result.current.updateAsync(12, { showError }));
+      expect(showError).toHaveBeenCalledExactlyOnceWith(refusal);
+      expect(showAll).toHaveBeenCalledExactlyOnceWith(refusal);
+      expect(result.current.notifications).toHaveLength(1);
+    });
   });
 
   describe("rollback", () => {
