@@ -113,7 +113,7 @@ export const startOf = (wall: Wall, unit: CalendarUnit): Wall => {
 };
 
 /** Moves `wall` by whole months, onto the last day of a month that is too short. */
-export const addMonths = (wall: Wall, months: number): Wall => {
+const addMonths = (wall: Wall, months: number): Wall => {
   const date = new Date(wall);
   const first = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + months);
   const last = new Date(first);
