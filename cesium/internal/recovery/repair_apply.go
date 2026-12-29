@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -202,8 +203,8 @@ func (p *plan) refuse(pieces []state.Unplaced) {
 	for _, g := range p.groups {
 		var reason error
 		for _, s := range g.spans() {
-			if err := refused[s.cfg.ID]; err != nil && reason == nil {
-				reason = err
+			if reason = refused[s.cfg.ID]; reason != nil {
+				break
 			}
 		}
 		if reason == nil {
@@ -274,24 +275,16 @@ func (rp *repairer) tailCRC(
 // fileLimit returns one above the identity in the name of each segment file of a
 // channel directory, under any suffix.
 func (rp *repairer) fileLimit() (uint64, error) {
-	keys, err := names.ListDirs(rp.fs)
-	if err != nil {
-		return 0, err
-	}
 	var limit uint64
-	for _, key := range keys {
-		infos, err := rp.fs.List(names.Dir(key))
-		if err != nil {
-			return 0, err
-		}
+	err := rp.eachDir(func(_ channel.Key, infos []xfs.FileInfo) {
 		for _, info := range infos {
 			hex, _, ok := strings.Cut(info.Name(), ".seg")
 			if id, isID := names.ParseNumber(hex, ""); ok && isID {
 				limit = max(limit, id+1)
 			}
 		}
-	}
-	return limit, nil
+	})
+	return limit, err
 }
 
 // replayEach applies the records of the entry of sequence after a bad frame, as

@@ -57,15 +57,7 @@ func (rp *repairer) checkFiles() error {
 // listUnnamed lists each old data file left without a segment. Several segments can
 // name one file, including records that the repair put back from parts.
 func (rp *repairer) listUnnamed() error {
-	keys, err := names.ListDirs(rp.fs)
-	if err != nil {
-		return err
-	}
-	for _, key := range keys {
-		infos, err := rp.fs.List(names.Dir(key))
-		if err != nil {
-			return err
-		}
+	return rp.eachDir(func(key channel.Key, infos []xfs.FileInfo) {
 		files := set.New[uint16]()
 		for _, info := range infos {
 			if n, ok := names.ParseOldData(info.Name()); ok && !info.IsDir() {
@@ -73,7 +65,7 @@ func (rp *repairer) listUnnamed() error {
 			}
 		}
 		if len(files) == 0 {
-			continue
+			return
 		}
 		for _, seg := range rp.state.ReplaySegments(key) {
 			files.Remove(seg.File)
@@ -81,8 +73,7 @@ func (rp *repairer) listUnnamed() error {
 		for _, file := range slices.Sorted(maps.Keys(files)) {
 			rp.rep.Unnamed = append(rp.rep.Unnamed, names.Data(key, 0, file))
 		}
-	}
-	return nil
+	})
 }
 
 // emptiedReason is the reason of each segment file that holds only extents that the
