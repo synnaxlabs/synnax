@@ -144,10 +144,11 @@ type disk struct {
 	lowDays int
 }
 
-// diskReserve returns the free space of a disk with usage at which saving stops.
-func diskReserve(cfg LayerConfig, usage vfs.DiskUsage) uint64 {
-	if cfg.DiskReserve != nil {
-		return uint64(*cfg.DiskReserve)
+// diskReserve returns the free space of a disk with usage at which saving stops: set,
+// or the default when set is nil.
+func diskReserve(set *telem.Size, usage vfs.DiskUsage) uint64 {
+	if set != nil {
+		return uint64(*set)
 	}
 	return min(maxDiskReserve, usage.TotalBytes/diskReserveShare)
 }
@@ -163,7 +164,8 @@ func copyRoom(cfg LayerConfig, fs vfs.FS, dir string) telem.Size {
 			"wait for their copy", zap.Error(err))
 		return 0
 	}
-	return telem.Size(usage.AvailBytes) - 2*telem.Size(diskReserve(cfg, usage))
+	reserve := telem.Size(diskReserve(cfg.DiskReserve, usage))
+	return telem.Size(usage.AvailBytes) - 2*reserve
 }
 
 // openDisk returns a watch of the disk that holds dir, after its first reading. It
@@ -183,7 +185,7 @@ func openDisk(cfg LayerConfig, fs vfs.FS, dir string) *disk {
 		fs:      fs,
 		dir:     dir,
 		clock:   cmp.Or(cfg.Clock, xtime.Real),
-		reserve: diskReserve(cfg, usage),
+		reserve: diskReserve(cfg.DiskReserve, usage),
 		onError: cfg.ErrorHandler,
 		onClear: cfg.ClearHandler,
 		lowDays: -1,

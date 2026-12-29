@@ -346,6 +346,22 @@ protected:
         return std::make_unique<Drainer>(std::move(cfg));
     }
 
+    /// @brief drains the spool, then stops the drainer. The drainer removes a segment
+    /// before it counts the loss, but it reports the loss before it stops.
+    /// @returns the losses that the drainer reported.
+    [[nodiscard]] Losses reported_losses() const {
+        Losses reported;
+        auto cfg = this->config();
+        cfg.on_loss = [&reported](const Losses &lost, const std::vector<BadSegment> &) {
+            reported = lost;
+        };
+        {
+            Drainer drainer(std::move(cfg));
+            EXPECT_TRUE(this->drained(&drainer));
+        }
+        return reported;
+    }
+
     /// @returns 50 times a millisecond apart, from an hour ago.
     static std::vector<x::telem::Timestamp> outage_times() {
         const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
@@ -773,10 +789,7 @@ TEST_F(DrainerTest, DrainsPastASegmentWhoseRemoveFailed) {
 /// @brief it should delete and count a segment of another cluster.
 TEST_F(DrainerTest, DeletesASegmentOfAnotherCluster) {
     this->write_segment({x::telem::Timestamp::now()}, x::uuid::create());
-    const auto drainer = this->drainer();
-    ASSERT_TRUE(this->drained(drainer.get()));
-    ASSERT_EQ(drainer->lost().segments, 1);
-    ASSERT_EQ(drainer->lost().frames, 0);
+    ASSERT_EQ(this->reported_losses(), (Losses{.segments = 1}));
 }
 
 /// @brief it should count a segment of another cluster whose file a failed remove
@@ -792,10 +805,7 @@ TEST_F(DrainerTest, CountsASegmentOfAnotherClusterWhoseRemoveFailed) {
             },
         },
     });
-    const auto drainer = this->drainer();
-    ASSERT_TRUE(this->drained(drainer.get()));
-    ASSERT_EVENTUALLY_EQ(drainer->lost().segments, 1);
-    ASSERT_EQ(drainer->lost().frames, 0);
+    ASSERT_EQ(this->reported_losses(), (Losses{.segments = 1}));
 }
 
 /// @brief it should set aside a segment with no cluster.

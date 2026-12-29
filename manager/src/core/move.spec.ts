@@ -34,7 +34,7 @@ describe("move", () => {
     });
   });
 
-  describe("Core.canMove", () => {
+  describe("Core.isSettled", () => {
     it.each<[Core.Condition, boolean]>([
       ["running", true],
       ["held", true],
@@ -46,21 +46,21 @@ describe("move", () => {
       ["updating", false],
       ["moving", false],
       ["unknown", false],
-    ])("should tell whether the data of a Core that is %s can move: %s", (c, can) => {
-      expect(Core.canMove(pretendSnapshot(c))).toBe(can);
+    ])("should tell whether a Core that is %s can change now: %s", (c, can) => {
+      expect(Core.isSettled(pretendSnapshot(c))).toBe(can);
     });
 
-    it("should start no second move, only a new one after the last ended", () => {
-      expect(Core.canMove(withMove("copying"))).toBe(false);
-      expect(Core.canMove(withMove("failed"))).toBe(true);
-      expect(Core.canMove(withMove("done"))).toBe(true);
+    it("should wait for a move that goes on, not for one that ended", () => {
+      expect(Core.isSettled(withMove("copying"))).toBe(false);
+      expect(Core.isSettled(withMove("failed"))).toBe(true);
+      expect(Core.isSettled(withMove("done"))).toBe(true);
     });
 
     it("should wait for an update that the tool gets, not for one that waits", () => {
       const withUpdate = (phase: installation.UpdatePhase): Core.Snapshot =>
         pretendSnapshot("running", { snapshot: { update: pretendUpdate({ phase }) } });
-      expect(Core.canMove(withUpdate("running"))).toBe(false);
-      expect(Core.canMove(withUpdate("waiting"))).toBe(true);
+      expect(Core.isSettled(withUpdate("running"))).toBe(false);
+      expect(Core.isSettled(withUpdate("waiting"))).toBe(true);
     });
   });
 
