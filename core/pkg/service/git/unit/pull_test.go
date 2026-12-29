@@ -316,7 +316,7 @@ var _ = Describe("ReadPull", func() {
 				rig + "/project.json": named("Rig"),
 			}))
 			Expect(pull(ctx, unit.Pull{Project: p, Commit: head})).To(SatisfyAll(
-				HaveField("Base", lo.ToPtr(first)), HaveField("BaseFiles", on),
+				HaveField("Base", new(first)), HaveField("BaseFiles", on),
 			))
 			Expect(pull(ctx, unit.Pull{Project: p, Commit: head, NoBase: true})).To(
 				SatisfyAll(
@@ -337,7 +337,7 @@ var _ = Describe("ReadPull", func() {
 			e.apply(ctx, p, lost, rig)
 			Expect(pull(ctx, unit.Pull{Project: p})).To(SatisfyAll(
 				HaveField("Commit", head),
-				HaveField("Base", lo.ToPtr(lost)),
+				HaveField("Base", new(lost)),
 				HaveField("BaseFiles", HaveKeyWithValue(rig+"/a.json", "1")),
 			))
 		})
@@ -438,7 +438,7 @@ var _ = Describe("ReadPull", func() {
 			other := e.push(ctx, "stand_3", first, lo.Assign(on, files{channels: "2"}))
 			e.apply(ctx, p, other, rig)
 			Expect(pull(ctx, unit.Pull{Project: p, Commit: first})).To(SatisfyAll(
-				HaveField("Commit", first), HaveField("Base", lo.ToPtr(other)),
+				HaveField("Commit", first), HaveField("Base", new(other)),
 			))
 		})
 

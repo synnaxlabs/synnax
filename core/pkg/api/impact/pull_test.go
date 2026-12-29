@@ -98,7 +98,7 @@ var _ = Describe("Pull", func() {
 	pull := func(ctx context.Context) apiimpact.PullPlan {
 		GinkgoHelper()
 		return MustSucceed(apply(ctx, apiimpact.PullApplyRequest{
-			PullPlanRequest: apiimpact.PullPlanRequest{Project: &stand.Key},
+			Project: &stand.Key,
 		}))
 	}
 	// logFile is a file of a log with name and the JSON fields of extra.
@@ -135,12 +135,12 @@ var _ = Describe("Pull", func() {
 			return err
 		})).To(Succeed())
 	}
-	lastCommits := func(ctx context.Context, p *project.Key) []commit.Commit {
+	lastCommit := func(ctx context.Context, p *project.Key) commit.Commit {
 		GinkgoHelper()
-		var last []commit.Commit
+		var last commit.Commit
 		Expect(layer.Commit.NewRetrieve().
 			Where(commit.MatchUnit(p)).
-			Entries(&last).
+			Entry(&last).
 			Exec(ctx, db)).To(Succeed())
 		return last
 	}
@@ -168,7 +168,9 @@ var _ = Describe("Pull", func() {
 				))),
 			))
 			Expect(logs(ctx)).To(BeEmpty())
-			Expect(lastCommits(ctx, &stand.Key)).To(BeEmpty())
+			Expect(layer.Commit.NewRetrieve().
+				Where(commit.MatchUnit(&stand.Key)).
+				Exists(ctx, db)).To(BeFalse())
 			req.Commit = &head
 			Expect(apply(ctx, apiimpact.PullApplyRequest{
 				PullPlanRequest: req, Token: seen.Token,
@@ -177,11 +179,11 @@ var _ = Describe("Pull", func() {
 				HaveField("Name", "Pressures"),
 				HaveField("Project", HaveValue(Equal(stand.Key))),
 			)))
-			Expect(lastCommits(ctx, &stand.Key)).To(ConsistOf(SatisfyAll(
+			Expect(lastCommit(ctx, &stand.Key)).To(SatisfyAll(
 				HaveField("Hash", head),
 				HaveField("Path", folder),
 				HaveField("User", HaveValue(Equal(u.Key))),
-			)))
+			))
 		})
 
 		It("Should apply the commit of the plan after another push", func(
@@ -330,11 +332,15 @@ var _ = Describe("Pull", func() {
 			))
 			Expect(logs(ctx)).To(BeEmpty())
 			req.NewProject = true
-			made := MustSucceed(apply())
-			Expect(made.Project).ToNot(HaveValue(Equal(stand.Key)))
-			Expect(lastCommits(ctx, made.Project)).
-				To(ConsistOf(HaveField("Hash", seen.Commit)))
-			Expect(logs(ctx)).To(ConsistOf(HaveField("Project", Equal(made.Project))))
+			Expect(apply()).To(HaveField("Project", BeNil()))
+			var made project.Project
+			Expect(layer.Project.NewRetrieve().
+				Where(project.MatchNames("Pump stand")).
+				Entry(&made).
+				Exec(ctx, db)).To(Succeed())
+			Expect(lastCommit(ctx, &made.Key)).To(HaveField("Hash", seen.Commit))
+			Expect(logs(ctx)).
+				To(ConsistOf(HaveField("Project", HaveValue(Equal(made.Key)))))
 		})
 
 		It("Should need the create of every commit", func(ctx SpecContext) {
@@ -400,6 +406,7 @@ var _ = Describe("Pull", func() {
 	It("Should stop a running task before it deletes it", func(ctx SpecContext) {
 		allow(
 			ctx,
+			resource.TypeCertificate,
 			resource.TypeChannel,
 			resource.TypeColor,
 			resource.TypeCommit,
@@ -409,6 +416,7 @@ var _ = Describe("Pull", func() {
 			resource.TypePolicy,
 			resource.TypeRack,
 			resource.TypeRole,
+			resource.TypeSecret,
 			resource.TypeStatus,
 			resource.TypeTask,
 		)
@@ -448,8 +456,8 @@ var _ = Describe("Pull", func() {
 			reportStopped(ctx, db, layer, running)
 		})
 		MustSucceed(apply(ctx, apiimpact.PullApplyRequest{
-			PullPlanRequest: apiimpact.PullPlanRequest{Commit: &seen.Commit},
-			Token:           seen.Token,
+			Commit: &seen.Commit,
+			Token:  seen.Token,
 		}))
 		Eventually(driver).Should(BeClosed())
 		Expect(taskExists(ctx, db, layer, running.Key)).To(BeFalse())

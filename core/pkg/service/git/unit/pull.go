@@ -207,7 +207,8 @@ func (s *Service) findPull(
 			}
 		}
 		out = Pulled{
-			Unit:       session.Unit{Path: q.Path, Project: found.Project},
+			Path:       q.Path,
+			Project:    found.Project,
 			Candidates: found.Candidates,
 			Last:       found.Commit,
 		}
