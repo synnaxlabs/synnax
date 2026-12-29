@@ -10,5 +10,5 @@
 export * from "@/platform/framer/access";
 export * from "@/platform/framer/deletion/MenuItem";
 export { useDeleteDataModal } from "@/platform/framer/deletion/useDeleteDataModal";
-export * from "@/platform/framer/DownloadMenuItem";
+export * from "@/platform/framer/DownloadDataMenuItem";
 export * from "@/platform/framer/useDownloadModal";
