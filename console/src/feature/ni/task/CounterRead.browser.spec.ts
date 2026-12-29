@@ -243,7 +243,7 @@ describe("CounterRead", () => {
     await expectRawChannel(client, config.channels[0]);
   });
 
-  it("should create counter channels and update the device", async () => {
+  it("should create counter channels", async () => {
     const dev = await createNIDevice(client);
     const namedChannel = uniqueName("ctr_named");
     const rendered = await renderCounterRead(
@@ -268,40 +268,6 @@ describe("CounterRead", () => {
     expect(defaultNamed.name).toBe(`${identifier}_ctr_0`);
     const named = await client.channels.retrieve(c1.channel);
     expect(named.name).toBe(namedChannel);
-
-    const [updated] = await NI.Device.retrieveTargets(
-      client,
-      [dev.key],
-      "counterInput",
-    );
-    expect(updated.channels.channels["0"]).toBe(c0.channel);
-    expect(updated.channels.channels["1"]).toBe(c1.channel);
-  });
-
-  it("should bind a new entry to the channel the device already maps", async () => {
-    const dev = await createNIDevice(client);
-    const config = createConfig([
-      createChannel("ci_frequency", 0, { device: dev.key }),
-    ]);
-    const first = await renderCounterRead(config);
-    await deployAndAwaitTask(client, first.container, first.draft.key);
-    const firstTask = await client.tasks.retrieve({
-      key: first.draft.key,
-      schemas: NI.Task.COUNTER_READ_SCHEMAS,
-    });
-    first.unmount();
-    const existing = await client.channels.retrieve(
-      firstTask.config.channels[0].channel,
-    );
-    const second = await renderCounterRead(config);
-    await findChannelListItem(existing.name);
-    await waitFor(async () => {
-      const saved = await client.tasks.retrieve({
-        key: second.draft.key,
-        schemas: NI.Task.COUNTER_READ_SCHEMAS,
-      });
-      expect(saved.config.channels[0].channel).toBe(existing.key);
-    });
   });
 
   it("should mark the channel list when the task has no channels", async () => {

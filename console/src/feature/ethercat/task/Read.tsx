@@ -80,7 +80,6 @@ const ChannelListItem = (props: Task.ChannelListItemProps) => {
       path={entry}
       channel={ch.channel}
       defaultName={defaultName}
-      selectable
       skipped={ch.disabled}
       warned={!ch.disabled && slave != null && Device.needsSetup(slave)}
       portMaxChars={20}

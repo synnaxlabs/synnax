@@ -76,7 +76,6 @@ const ChannelListItem = (props: Task.ChannelListItemProps) => {
       defaultName={defaultName}
       stateChannel={ch.stateChannel}
       stateDefaultName={stateDefaultName}
-      selectable
       skipped={ch.disabled}
       warned={!ch.disabled && slave != null && Device.needsSetup(slave)}
       nameDirection="y"
