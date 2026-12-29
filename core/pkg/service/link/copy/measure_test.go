@@ -12,14 +12,20 @@ package copy_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	linkcopy "github.com/synnaxlabs/synnax/pkg/service/link/copy"
 	"github.com/synnaxlabs/synnax/pkg/service/link/copy/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -137,6 +143,54 @@ var _ = Describe("Measure", func() {
 		stop()
 		report("after the stop: %s", size(MustSucceed(here.progressTo(ctx, other))))
 	}, SpecTimeout(25*time.Minute))
+
+	DescribeTable("Should measure one save", func(ctx SpecContext, channels, each int) {
+		here := testutil.Open(ctx)
+		t := task.Task{
+			Key: uuid.New(), Rack: new(here.Rack.EmbeddedKey), Name: "Copy",
+			Type: linkcopy.TaskType, Config: encode(linkcopy.Config{Link: uuid.New()}),
+		}
+		Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&t).Exec(ctx, here.DB)).
+			To(Succeed())
+		var (
+			now  = telem.Now()
+			keys = make([]channel.Key, channels)
+			stat = linkcopy.ProgressStatus{
+				Key: linkcopy.ProgressKey(uuid.New()), Name: "Copy",
+				Variant: status.VariantInfo, Message: "Copied to Core B",
+				Description: "The other Core has a copy of 1000 channels.", Time: now,
+				Details: linkcopy.Details{Task: t.Key, Link: uuid.New()},
+			}
+		)
+		for i := range keys {
+			keys[i] = channel.Key(1<<20 + i)
+			for n := range each {
+				start := now + telem.TimeStamp(60*n)*telem.SecondTS
+				stat.Details.Fills = append(stat.Details.Fills, late.Fill{
+					Channel: keys[i], TimeRange: start.Range(start + telem.SecondTS),
+				})
+			}
+		}
+		stat.Details.Positions = []linkcopy.Position{{Sent: now, Channels: keys}}
+		const saves = 50
+		times := make([]time.Duration, saves)
+		for i := range times {
+			stat.Time = telem.Now()
+			begin := time.Now()
+			Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return here.Status.NewWriter(tx).Set(ctx, &stat)
+			})).To(Succeed())
+			times[i] = time.Since(begin)
+		}
+		slices.Sort(times)
+		report("%d channels, %d late spans each: %s; a save takes %s in the middle, "+
+			"%s at most", channels, each, size(stat), times[saves/2], times[saves-1])
+	},
+		Entry("with no late span", 1000, 0),
+		Entry("with one late span for each channel", 1000, 1),
+		Entry("with ten", 1000, 10),
+		Entry("of 10,000 channels", 10_000, 1),
+	)
 
 	DescribeTable(
 		"Should measure a start with nothing new",
