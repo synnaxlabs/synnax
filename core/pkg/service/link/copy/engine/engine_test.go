@@ -47,6 +47,8 @@ type remote struct {
 	loseCommits int
 	// lives counts the live writers that opened.
 	lives int
+	// onLate is called before each writer of late spans opens.
+	onLate func()
 	// asked counts the questions for the times that to holds.
 	asked int
 	// onAnswer is called once to has an answer, before the Engine gets it.
@@ -104,12 +106,16 @@ var errCut = errors.New("the line was cut")
 
 func (s *stream) Send(req writer.Request) error {
 	s.remote.mu.Lock()
-	delay := s.remote.delay
-	if req.Command == svcframer.WriterCommandOpen &&
-		req.Config.Mode == svcframer.WriterModePersistStream {
+	delay, onLate := s.remote.delay, s.remote.onLate
+	opens := req.Command == svcframer.WriterCommandOpen
+	live := req.Config.Mode == svcframer.WriterModePersistStream
+	if opens && live {
 		s.remote.lives++
 	}
 	s.remote.mu.Unlock()
+	if opens && !live && onLate != nil {
+		onLate()
+	}
 	if req.Command == svcframer.WriterCommandWrite && delay > 0 {
 		time.Sleep(delay)
 	}
@@ -400,6 +406,28 @@ var _ = Describe("Engine", func() {
 		Eventually(func() telem.TimeStamp { return e.State().Dropped }).
 			ShouldNot(BeZero())
 		line.set(func() { line.delay = 0 })
+		arrive(ctx, values...)
+	})
+
+	It("Should send each sample of two late spans that overlap in part", func(
+		ctx SpecContext,
+	) {
+		values := lo.RangeFrom[int64](10, 51)
+		store(ctx, svcframer.WriterModePersistOnly, values...)
+		owe := func(start, last telem.TimeStamp) {
+			for _, key := range keys {
+				fills.Add(late.Fill{Channel: key, TimeRange: (start * telem.SecondTS).
+					Range(last*telem.SecondTS + 1)})
+			}
+		}
+		fills.Start(0)
+		owe(10, 40)
+		for _, key := range keys {
+			cfg.Positions[key] = 60*telem.SecondTS + 1
+		}
+		// The second span comes once the first one is taken.
+		line.set(func() { line.onLate = sync.OnceFunc(func() { owe(30, 60) }) })
+		start(ctx)
 		arrive(ctx, values...)
 	})
 

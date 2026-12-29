@@ -513,6 +513,54 @@ var _ = Describe("Writer", func() {
 		Expect(w.Close()).To(Succeed())
 	})
 
+	DescribeTable("Should not handle samples whose new writer does not open",
+		func(ctx SpecContext, next func() framer.Frame) {
+			var (
+				down   = errors.New("the link is down")
+				isDown bool
+				stream = cfg.Stream
+			)
+			cfg.Stream = func(
+				ctx context.Context,
+				path string,
+				codec xhttp.Codec,
+			) (freighter.ClientStream[writer.Request, writer.Response], error) {
+				if isDown {
+					return nil, down
+				}
+				return stream(ctx, path, codec)
+			}
+			w := open(ctx, 10)
+			Expect(w.Write(ctx, frame(clock, 4, 0, here, 10, 11))).To(Succeed())
+			isDown = true
+			Expect(w.Write(ctx, next())).To(MatchError(down))
+			isDown = false
+			Expect(storedF).To(Equal([]late.Fill{span(1, 10, 11), span(2, 10, 11)}))
+			Expect(w.Unanswered()).To(BeEmpty())
+			Expect(skipped).To(BeEmpty())
+			again := MustSucceed(writer.Open(ctx, cfg, w.Positions()))
+			end := 12*telem.SecondTS + 1
+			again.Skip(map[channel.Key]telem.TimeStamp{1: end, 2: end})
+			rest := (11*telem.SecondTS + 1).Range(end)
+			Expect(skipped).To(Equal([]late.Fill{
+				{Channel: 1, TimeRange: rest}, {Channel: 2, TimeRange: rest},
+			}))
+			Expect(again.Close()).To(Succeed())
+		},
+		Entry("for some of the channels of a clock", func() framer.Frame {
+			return frame(clock, 4, 2, here[:1], 12)
+		}),
+		Entry("for another data type", func() framer.Frame {
+			fr := frame(clock, 4, 2, nil, 12)
+			for _, key := range here {
+				value := telem.NewSeriesV[float32](1.5)
+				value.Clock, value.Alignment = clock, telem.NewAlignment(4, 2)
+				fr = fr.Append(key, value)
+			}
+			return fr
+		}),
+	)
+
 	It("Should return the error of a stream that does not open", func(ctx SpecContext) {
 		refusal := errors.New("the link is down")
 		cfg.Stream = func(
