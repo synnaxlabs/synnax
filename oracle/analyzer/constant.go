@@ -94,12 +94,14 @@ func finalizeConstants(c *analysisCtx) {
 		if !validateConstantType(c, *constant) {
 			continue
 		}
-		l := literal{
-			c:        c,
-			subject:  fmt.Sprintf("constant %q", constant.Name),
-			complete: true,
+		elem, _ := resolution.ArrayElement(constant.Type, c.table)
+		for j, val := range constant.Value.Elements {
+			literal{
+				c:        c,
+				subject:  fmt.Sprintf("value %d of constant %q", j+1, constant.Name),
+				complete: true,
+			}.check(constant.Name, elem, val)
 		}
-		l.check(constant.Name, constant.Type, constant.Value)
 		constant.Value = fillDefaults(constant.Type, constant.Value, c.table)
 	}
 }
@@ -125,8 +127,9 @@ func validateConstantOutputs(c *analysisCtx, constant resolution.Constant) {
 // validateConstantType reports whether a generator can write each value that the type
 // of constant holds, and reports the first type that it cannot.
 func validateConstantType(c *analysisCtx, constant resolution.Constant) bool {
-	problem := "must be a list, such as Unit[]"
-	if elem, ok := resolution.ArrayElement(constant.Type, c.table); ok {
+	problem := "must be a list of any length, such as Unit[]"
+	_, fixed := resolution.ArraySize(constant.Type, c.table)
+	if elem, ok := resolution.ArrayElement(constant.Type, c.table); ok && !fixed {
 		problem = constantTypes{c: c, visited: set.New[string]()}.problem(elem)
 	}
 	if problem == "" {

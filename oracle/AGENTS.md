@@ -480,9 +480,10 @@ Go gets a function, `func Units() []Unit`, that returns a new list on each call,
 caller can change another caller's list. TypeScript gets `UNITS`, a read-only array.
 Both go in `constants.gen.*` next to the types.
 
-- The value is a list of text, numbers, booleans, members of a string enum, or structs
-  of these and lists of these. The types are in the same file as the constant. The
-  analyzer refuses every other type, a struct with `extends`, and an optional field.
+- The value is a list of any length. It holds text, numbers, booleans, members of a
+  string enum, or structs of these and lists of these. The types are in the same file as
+  the constant. The analyzer refuses every other type, a struct with `extends`, and an
+  optional field.
 - The analyzer checks each value against its type. A struct value names every required
   field, and Oracle writes the default of each field it leaves out.
 - Only Go and TypeScript have a generator. In a file with a `@py` or `@cpp` output, put

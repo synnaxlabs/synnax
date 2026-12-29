@@ -392,7 +392,8 @@ func (l literal) mismatch(
 		return primitive, val.Kind != resolution.ValueKindInt &&
 			val.Kind != resolution.ValueKindFloat
 	case resolution.IsNumberPrimitive(primitive):
-		return primitive, val.Kind != resolution.ValueKindInt
+		return primitive, val.Kind != resolution.ValueKindInt ||
+			!holdsInteger(primitive, val.IntValue)
 	}
 	return "", false
 }

@@ -109,7 +109,12 @@ Units const Unit[] = [{ factor = 1.0, kind = mass, symbol = "kg" }]
 		Entry(
 			"a type that is not a list",
 			`Units const Unit = []`,
-			`constant "Units" must be a list, such as Unit[]`,
+			`constant "Units" must be a list of any length, such as Unit[]`,
+		),
+		Entry(
+			"a list of a fixed length",
+			`Names const string[2] = ["a"]`,
+			`constant "Names" must be a list of any length, such as Unit[]`,
 		),
 		Entry(
 			"a type that does not exist",
@@ -128,8 +133,11 @@ Units const Unit[] = [{ factor = 1.0, kind = mass, symbol = "kg" }]
 		),
 		Entry(
 			"a missing required field",
-			`Units const Unit[] = [{ symbol = "kg", kind = mass }]`,
-			`constant "Units" leaves out "factor", which Unit requires`,
+			`Units const Unit[] = [
+	{ symbol = "psi", kind = pressure, factor = 1.0 },
+	{ symbol = "kg", kind = mass }
+]`,
+			`value 2 of constant "Units" leaves out "factor", which Unit requires`,
 		),
 		Entry(
 			"an empty value of a struct that has a required field",
@@ -152,6 +160,28 @@ Units const Unit[] = [{ factor = 1.0, kind = mass, symbol = "kg" }]
 			"a value of another type",
 			`Units const Unit[] = [{ symbol = 4, kind = mass, factor = 1.0 }]`,
 			`constant "Units" has the number 4 for "symbol", whose type is string`,
+		),
+		Entry(
+			"a number above the range of its type",
+			`Counts const uint8[] = [255, 256]`,
+			`value 2 of constant "Counts" has the number 256 for "Counts", whose type is uint8`,
+		),
+		Entry(
+			"a number below the range of its type",
+			`Counts const int8[] = [-128, -129]`,
+			`constant "Counts" has the number -129 for "Counts", whose type is int8`,
+		),
+		Entry(
+			"a negative number for a type that has none",
+			`Counts const uint32[] = [-1]`,
+			`constant "Counts" has the number -1 for "Counts", whose type is uint32`,
+		),
+		Entry(
+			"a type that a language of the constant omits",
+			"Label struct {\n\ttext string\n\n\t@ts omit\n}\n"+
+				`Labels const Label[] = []`,
+			`unit.Labels generates for ts but its type references unit.Label, which `+
+				`is omitted in ts`,
 		),
 		Entry(
 			"a 64-bit integer",
@@ -183,6 +213,22 @@ Units const Unit[] = [{ factor = 1.0, kind = mass, symbol = "kg" }]
 			`cannot hold unit.Level, an integer enum`,
 		),
 	)
+
+	It("Should keep an output alive that only a constant uses", func() {
+		_, diag := Analyze(`
+@go output "x/go/names"
+@ts output "x/ts/src/names"
+
+Kind enum {
+	mass = "mass"
+
+	@ts omit
+}
+
+Names const string[] = ["a"]
+`, "names", loader)
+		Expect(diag).To(HaveNoDiagnostics())
+	})
 
 	DescribeTable(
 		"Should reject a type that another file declares",
