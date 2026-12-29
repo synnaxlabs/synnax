@@ -34,8 +34,8 @@ const METRICS_FOLDER = "Metrics";
 
 /**
  * Puts the channels in the tree that a choice follows: the Core, its projects, their
- * folders, and the channels. What is in no project comes after the projects. The metrics
- * of the Core are left out.
+ * folders, and the channels. What is in no project comes after the projects. It leaves
+ * out the metrics of the Core.
  */
 export const build = (
   channels: readonly channel.Channel[],
