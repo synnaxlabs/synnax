@@ -26,7 +26,7 @@ from tests.bus import (
     new_socket,
     new_websocket_server,
 )
-from tests.test_labjack_device import new_device
+from tests.test_labjack_device import new_device as new_labjack_device
 from tests.test_logix_controller import new_controller
 from tests.test_modbus_server import new_server as new_modbus_server
 from x.strings import random_name
@@ -92,7 +92,9 @@ RESOURCES = [
         marks=pytest.mark.modbus,
     ),
     pytest.param(
-        Resource("device", labjack.device, new_device, lambda c: c.labjack.devices),
+        Resource(
+            "device", labjack.device, new_labjack_device, lambda c: c.labjack.devices
+        ),
         id="labjack",
         marks=pytest.mark.labjack,
     ),
@@ -263,11 +265,13 @@ class TestHardwareClient:
     def test_dispatch_invalid(
         self, res: Resource, client: sy.Synnax, rack: sy.Rack
     ) -> None:
-        """Should raise a ValidationError for an invalid result."""
+        """Should raise a ValidationError for an invalid result and keep the stored
+        resource."""
         c = res.client(client)
         created = c.create(res.new(rack, random_name()))
         with pytest.raises(sy.ValidationError, match="name: required"):
             c.dispatch(created.key, res.rename(""))
+        assert c.retrieve(created.key).name == created.name
 
 
 @pytest.mark.parametrize("res", BUSES)
