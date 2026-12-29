@@ -65,22 +65,16 @@ type Restorable struct {
 //
 // ReadRestore returns an error wrapping query.ErrNotFound when the Core has no remote
 // or no project of r, when it lacks a commit and cannot fetch it, and when the commit
-// has no tree or no folder of the project. It returns a validation error for no commit
-// and for a folder that is not the one of a unit. It returns an error wrapping
-// access.ErrDenied when no project that readable allows last applied from the folder of
-// the project, as for each folder outside the tree that the Core follows. Only a caller
-// who can retrieve every project, for whom readable allows the zero key, can restore
-// such a folder.
+// has no tree or no folder of the project. It returns a validation error for a folder
+// that is not the one of a unit. It returns an error wrapping access.ErrDenied when no
+// project that readable allows last applied from the folder of the project, as for each
+// folder outside the tree that the Core follows. Only a caller who can retrieve every
+// project, for whom readable allows the zero key, can restore such a folder.
 func (s *Service) ReadRestore(
 	ctx context.Context,
 	r Restore,
 	readable func(project.Key) bool,
 ) (Restorable, error) {
-	if r.Commit == "" {
-		return Restorable{}, validate.PathedError(errors.Wrap(
-			validate.ErrValidation, "a restore needs a commit",
-		), "commit")
-	}
 	followed, err := s.cfg.Remote.Followed(ctx)
 	if err != nil {
 		return Restorable{}, err
@@ -223,8 +217,7 @@ type Restored struct {
 	// Commit is the hash of the commit that the restore made, or "" when it changed no
 	// file of the branch.
 	Commit git.Hash
-	// LostEdits is how many lines take back an edit in a file with a change that no
-	// commit holds.
+	// LostEdits is how many lines take back an edit that no commit holds.
 	LostEdits uint32
 }
 
@@ -367,42 +360,28 @@ func (c comparison) changedSince(before comparison) set.Set[string] {
 }
 
 // lost returns how many of lines, the plan of an apply to the unit of c, take back an
-// edit in a file with a line in c.
+// edit that c shows.
 func (c comparison) lost(lines []impact.UnitLine) uint32 {
 	var (
-		paths   = make(set.Set[string])
-		records = make(set.Set[resource.ID])
+		edited  = make(set.Set[resource.ID])
+		deleted = make(set.Set[string])
 		lost    uint32
 	)
 	for _, l := range c.lines {
-		paths.Add(pathsOf(l.Compared, c.folder)...)
-		if l.File != nil {
-			records.Add(l.File.Records...)
-		}
+		edited.Add(l.Edited...)
+		deleted.Add(l.Deleted...)
 	}
 	for _, l := range lines {
 		if l.Side == impact.UnitSideFiles ||
 			lo.FromPtr(l.Choice) != impact.UnitChoiceApply {
 			continue
 		}
-		edited := paths.Contains(fileOf(l.Path))
-		if l.Record != nil {
-			edited = records.Contains(*l.Record)
-		}
-		if edited {
+		if l.Record != nil && edited.Contains(*l.Record) ||
+			l.Record == nil && deleted.Contains(l.Path) {
 			lost++
 		}
 	}
 	return lost
-}
-
-// fileOf returns the path of the file with the record that an impact.UnitLine has at p.
-func fileOf(p string) string {
-	const extension = ".json"
-	if file, _, ok := strings.Cut(p, extension+"#"); ok {
-		return file + extension
-	}
-	return p
 }
 
 // restoreMessage returns the message of the commit of a restore of the project p, or of

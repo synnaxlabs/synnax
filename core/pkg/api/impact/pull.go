@@ -77,6 +77,9 @@ func (s *Service) pull(
 ) freighter.UnaryHandler[PullApplyRequest, PullPlan] {
 	rightsOf := bind.Read(binder, readRights[PullApplyRequest])
 	return func(ctx context.Context, req PullApplyRequest) (PullPlan, error) {
+		if err := req.Validate(); err != nil {
+			return PullPlan{}, err
+		}
 		// The read can wait for the host, and no write commits while a snapshot is
 		// open.
 		rights, err := rightsOf(ctx, req)

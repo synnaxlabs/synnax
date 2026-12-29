@@ -39,6 +39,13 @@ type Compared struct {
 	// the order of the fields make no difference, and neither does an older version. A
 	// file from before trees is never equal, because only its import can lift it.
 	Equal bool
+	// Edited are the records of File that the tree does not hold as the Core does. A
+	// channel stands for its calculation too.
+	Edited []resource.ID
+	// Deleted are the records that the tree holds and the Core does not, each one as
+	// impact.UnitLine.Path names it, such as "channels/channels.json#feed_pt". It can
+	// also have a second copy of a record.
+	Deleted []string
 	// Write holds the texts that make the tree have the records of the Core, by their
 	// paths: the file, the text beside it, and the names of the folders above it.
 	Write map[string]string
@@ -153,7 +160,9 @@ func (c *comparer) compare(ctx context.Context, files []TreeFile) ([]Compared, e
 	}
 	for p := range c.theirs.records {
 		if !c.taken.Contains(p) {
-			out = append(out, Compared{Path: p, Exists: true, Remove: c.allOf(p)})
+			out = append(out, Compared{
+				Path: p, Exists: true, Deleted: c.deletedFrom(p), Remove: c.allOf(p),
+			})
 		}
 	}
 	slices.SortFunc(out, func(a, b Compared) int { return cmp.Compare(a.Path, b.Path) })
@@ -240,6 +249,7 @@ func (c *comparer) compareFile(
 	if out.Equal {
 		return out, nil
 	}
+	out.Edited = editedOf(f, ours, held)
 	out.Write = map[string]string{out.Path: c.texts[f.Path]}
 	if text, ok := c.texts[c.besideArc(f.Path)]; ok {
 		out.Write[c.besideArc(out.Path)] = text
@@ -251,6 +261,7 @@ func (c *comparer) compareFile(
 		from.Add(out.Path)
 	}
 	for p := range from {
+		out.Deleted = append(out.Deleted, c.deletedFrom(p)...)
 		if p != out.Path && c.given.Contains(p) {
 			continue
 		}
@@ -260,8 +271,33 @@ func (c *comparer) compareFile(
 			}
 		}
 	}
+	slices.Sort(out.Deleted)
 	slices.Sort(out.Remove)
 	return out, nil
+}
+
+// editedOf returns the ones of ours, the records of f, that held does not have.
+func editedOf(f TreeFile, ours, held []*unitRecord) []resource.ID {
+	setIDs(ours, map[string][]resource.ID{f.Path: f.Records})
+	var edited []resource.ID
+	for _, r := range ours {
+		if !slices.ContainsFunc(held, r.same) {
+			edited = append(edited, r.id)
+		}
+	}
+	return edited
+}
+
+// deletedFrom returns the paths from the folder of the unit of the records that the
+// file of the tree at p has and that no file of the Core in ours has.
+func (c *comparer) deletedFrom(p string) []string {
+	var paths []string
+	for _, r := range c.theirs.records[p] {
+		if len(c.ours.places[r.place()]) == 0 {
+			paths = append(paths, r.path)
+		}
+	}
+	return paths
 }
 
 // pathOf returns the path in the tree for f, a file of the Core: that of the first file

@@ -14,6 +14,7 @@ package impact
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"regexp"
 	"strconv"
 
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -25,6 +26,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^([0-9a-f]{40}|[0-9a-f]{64})$")
 
 // ChangeType is the "type" value that selects a variant of Change.
 type ChangeType string
@@ -869,6 +872,9 @@ type PullPlanRequest struct {
 // schema constraints.
 func (p PullPlanRequest) Validate() error {
 	v := validate.New()
+	if p.Commit != nil {
+		v.Ternary("commit", !validatePattern0.MatchString(string(*p.Commit)), "must be a full commit hash")
+	}
 	for i := range p.Picks {
 		v.Exec(func() error { return validate.PathedError(p.Picks[i].Validate(), "picks", strconv.Itoa(i)) })
 	}
@@ -941,6 +947,7 @@ type RestorePlanRequest struct {
 // schema constraints.
 func (r RestorePlanRequest) Validate() error {
 	v := validate.New()
+	v.Ternary("commit", !validatePattern0.MatchString(string(r.Commit)), "must be a full commit hash")
 	for i := range r.Picks {
 		v.Exec(func() error { return validate.PathedError(r.Picks[i].Validate(), "picks", strconv.Itoa(i)) })
 	}
@@ -973,8 +980,8 @@ type RestorePlan struct {
 	// BaseCommit is the commit that the unit last applied, which tells what changed
 	// since. Absent for a unit that applied none.
 	BaseCommit *string `json:"base_commit,omitzero" msgpack:"base_commit,omitempty"`
-	// LostEdits is how many lines take back an edit in a file with a change that no
-	// commit holds. To keep the edits in Git, commit them first.
+	// LostEdits is how many lines take back an edit that no commit holds. To keep the
+	// edits in Git, commit them first.
 	LostEdits uint32 `json:"lost_edits" msgpack:"lost_edits"`
 	// Restored is the hash of the commit that the restore made. Absent in a plan, and
 	// when no file on the branch changed.

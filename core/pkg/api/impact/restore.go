@@ -74,6 +74,9 @@ func (s *Service) restore(
 ) freighter.UnaryHandler[RestoreApplyRequest, RestorePlan] {
 	rightsOf := bind.Read(binder, readRights[RestoreApplyRequest])
 	return func(ctx context.Context, req RestoreApplyRequest) (RestorePlan, error) {
+		if err := req.Validate(); err != nil {
+			return RestorePlan{}, err
+		}
 		by, err := restorer(ctx)
 		if err != nil {
 			return RestorePlan{}, err

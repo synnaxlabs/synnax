@@ -267,11 +267,6 @@ var _ = Describe("ReadRestore", func() {
 				MatchError(ContainSubstring("The host does not give this commit")),
 			))
 		})
-
-		It("Should be required", func(ctx SpecContext) {
-			Expect(read(ctx, unit.Restore{})).Error().
-				To(MatchError(validate.ErrValidation))
-		})
 	})
 
 	Describe("The base", func() {

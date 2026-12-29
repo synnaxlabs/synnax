@@ -20,12 +20,15 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -173,8 +176,102 @@ var _ = Describe("Applier.Compare", func() {
 			Path:   events,
 			File:   file(ctx, record.ResourceID()),
 			Exists: true,
+			Edited: []resource.ID{record.ResourceID()},
 			Write:  map[string]string{events: texts(ctx)[events]},
 		}))
+	})
+
+	Describe("A file with a list", func() {
+		const (
+			list = root + "channels/daq/channels.json"
+			// entry is the path of a record of the list, without its name.
+			entry = "channels/daq/channels.json#"
+		)
+		var (
+			average, pt, tc, lt channel.Channel
+			calc                calculation.Calculation
+		)
+		rename := func(ctx SpecContext, ch channel.Channel, name string) {
+			GinkgoHelper()
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Channel.NewWriter(tx).Rename(ctx, ch.Key(), name, false)
+			})
+		}
+		remove := func(ctx SpecContext, ch channel.Channel) {
+			GinkgoHelper()
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Channel.NewWriter(tx).Delete(ctx, ch.Key(), false)
+			})
+		}
+		BeforeEach(func(ctx SpecContext) {
+			daq := c.createGroup(ctx, group.Group{
+				Name:   "daq",
+				Scope:  resource.TypeChannel,
+				Parent: new(stand.ResourceID()),
+			})
+			create := func(
+				name string, calc *calculation.Calculation,
+			) channel.Channel {
+				GinkgoHelper()
+				return c.createChannel(
+					ctx, name, telem.Float32T, daq, &stand.Key, calc,
+				)
+			}
+			pt, tc, lt = create("feed_pt", nil), create("feed_tc", nil),
+				create("feed_lt", nil)
+			// The file holds two records of this channel, before those of the others.
+			calc = calculation.Calculation{Expression: "return daq.feed_lt * 2"}
+			average = create("average", &calc)
+			tree = texts(ctx)
+			Expect(tree).To(HaveKey(list))
+		})
+
+		It("Should name only the records that differ", func(ctx SpecContext) {
+			rename(ctx, pt, "purge_pt")
+			remove(ctx, tc)
+			files := changed(ctx)
+			Expect(files).To(HaveLen(1))
+			Expect(files[list]).To(SatisfyAll(
+				HaveField("Edited", HaveExactElements(pt.ResourceID())),
+				HaveField("Deleted", HaveExactElements(
+					entry+"feed_pt", entry+"feed_tc",
+				)),
+			))
+		})
+
+		It("Should name the channel of an edited calculation once", func(
+			ctx SpecContext,
+		) {
+			c.write(ctx, func(tx gorp.Tx) error {
+				_, err := c.Calculation.NewWriter(tx).Apply(
+					ctx, calc.Key, calculation.NewSetExpressionAction(
+						calculation.SetExpressionPayload{
+							Expression: "return daq.feed_lt * 3",
+						},
+					),
+				)
+				return err
+			})
+			Expect(changed(ctx)[list]).To(SatisfyAll(
+				HaveField("Edited", HaveExactElements(average.ResourceID())),
+				HaveField("Deleted", BeEmpty()),
+			))
+		})
+
+		It("Should name a record when no record of the file is the same", func(
+			ctx SpecContext,
+		) {
+			for _, ch := range []channel.Channel{average, tc, lt} {
+				remove(ctx, ch)
+			}
+			tree = texts(ctx)
+			rename(ctx, pt, "purge_pt")
+			Expect(changed(ctx)[list]).To(SatisfyAll(
+				HaveField("Exists", BeTrue()),
+				HaveField("Edited", HaveExactElements(pt.ResourceID())),
+				HaveField("Deleted", HaveExactElements(entry+"feed_pt")),
+			))
+		})
 	})
 
 	Describe("A name that a person gave", func() {
@@ -225,7 +322,10 @@ var _ = Describe("Applier.Compare", func() {
 		Expect(
 			slices.Collect(maps.Values(changed(ctx))),
 		).To(HaveExactElements(session.Compared{
-			Path: events, Exists: true, Remove: []string{events},
+			Path:    events,
+			Exists:  true,
+			Deleted: []string{"logs/feed/events.json"},
+			Remove:  []string{events},
 		}))
 	})
 
@@ -281,9 +381,10 @@ var _ = Describe("Applier.Compare", func() {
 		Expect(
 			slices.Collect(maps.Values(changed(ctx))),
 		).To(HaveExactElements(session.Compared{
-			Path:   root + "logs/feed/copy.json",
-			Exists: true,
-			Remove: []string{root + "logs/feed/copy.json"},
+			Path:    root + "logs/feed/copy.json",
+			Exists:  true,
+			Deleted: []string{"logs/feed/copy.json"},
+			Remove:  []string{root + "logs/feed/copy.json"},
 		}))
 	})
 

@@ -834,9 +834,9 @@ var _ = Describe("The changes of the Core", func() {
 			return MustSucceed(tryRestore(ctx, ofFirst(), all, picks...))
 		}
 		// commitAll commits every change of the project, removed files included.
-		commitAll := func(ctx context.Context) git.Hash {
+		commitAll := func(ctx context.Context) {
 			GinkgoHelper()
-			return commit(ctx, lo.Map(
+			commit(ctx, lo.Map(
 				changes(ctx, all),
 				func(f unit.FileChange, _ int) string { return f.Path },
 			)...)
@@ -1004,6 +1004,35 @@ var _ = Describe("The changes of the Core", func() {
 				HaveField("Commit", BeEmpty()),
 			))
 			Expect(changes(ctx, all)).To(BeEmpty())
+		})
+
+		It("Should not count the edits of a list that a commit holds", func(
+			ctx SpecContext,
+		) {
+			list := lo.Map(
+				[]string{"feed_pt", "feed_tc", "feed_lt", "purge_pt", "purge_tc"},
+				func(name string, _ int) channel.Channel { return virtual(name) },
+			)
+			e.write(ctx, func(tx gorp.Tx) error {
+				return e.Channel.NewWriter(tx).CreateMany(ctx, &list)
+			})
+			start(ctx)
+			change := func(renamed, gone channel.Channel) {
+				GinkgoHelper()
+				e.write(ctx, func(tx gorp.Tx) error {
+					w := e.Channel.NewWriter(tx)
+					return errors.Join(
+						w.Rename(ctx, renamed.Key(), renamed.Name+"_2", false),
+						w.Delete(ctx, gone.Key(), false),
+					)
+				})
+			}
+			change(list[0], list[1])
+			commitAll(ctx)
+			change(list[3], list[4])
+			restored := restore(ctx)
+			Expect(restored.Lines).To(HaveLen(4))
+			Expect(restored.LostEdits).To(BeEquivalentTo(2))
 		})
 
 		It("Should not count an edit that a pick keeps", func(ctx SpecContext) {

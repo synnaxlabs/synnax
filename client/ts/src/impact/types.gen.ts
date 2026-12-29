@@ -483,7 +483,10 @@ const pullPlanRequestZSchema = z.object({
    * commit is the hash of the commit to pull, which the branch must hold. Absent
    * fetches the branch and takes its head.
    */
-  commit: z.string().optional(),
+  commit: z
+    .string()
+    .regex(/^([0-9a-f]{40}|[0-9a-f]{64})$/u, "must be a full commit hash")
+    .optional(),
   /**
    * newProject makes a new project when the Core has none that the files belong to.
    * Without it, the apply then refuses.
@@ -525,7 +528,9 @@ const restorePlanRequestZSchema = z.object({
   /**
    * commit is the hash of the commit to restore. The branch does not need to hold it.
    */
-  commit: z.string(),
+  commit: z
+    .string()
+    .regex(/^([0-9a-f]{40}|[0-9a-f]{64})$/u, "must be a full commit hash"),
   /**
    * newProject makes a new project for the folder of a project when the request names
    * none. Without it, the apply then refuses.

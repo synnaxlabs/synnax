@@ -376,10 +376,11 @@ PullPlanRequest struct {
         """
     }
     commit       string?                    {
-        @doc value """
+        @doc value        """
             is the hash of the commit to pull, which the branch must hold. Absent
             fetches the branch and takes its head.
         """
+        @validate pattern "^([0-9a-f]{40}|[0-9a-f]{64})$" "must be a full commit hash"
     }
     new_project  bool = false {
         @doc value """
@@ -464,9 +465,10 @@ RestorePlanRequest struct {
         """
     }
     commit       string                     {
-        @doc value """
+        @doc value        """
             is the hash of the commit to restore. The branch does not need to hold it.
         """
+        @validate pattern "^([0-9a-f]{40}|[0-9a-f]{64})$" "must be a full commit hash"
     }
     new_project  bool = false {
         @doc value """
@@ -519,8 +521,8 @@ RestorePlan struct extends impact.UnitPlan {
     }
     lost_edits  uint32  {
         @doc value """
-            is how many lines take back an edit in a file with a change that no commit
-            holds. To keep the edits in Git, commit them first.
+            is how many lines take back an edit that no commit holds. To keep the edits
+            in Git, commit them first.
         """
     }
     restored    string? {

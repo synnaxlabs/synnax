@@ -403,7 +403,7 @@ class PullPlanRequest(BaseModel):
 
     project: project_.Key | None = None
     path: str = ""
-    commit: str | None = None
+    commit: str | None = Field(default=None, pattern="^([0-9a-f]{40}|[0-9a-f]{64})$")
     new_project: bool = False
     no_base: bool = False
     picks: list[UnitPick] = Field(default_factory=list)
@@ -431,7 +431,7 @@ class RestorePlanRequest(BaseModel):
 
     project: project_.Key | None = None
     folder: str | None = None
-    commit: str
+    commit: str = Field(pattern="^([0-9a-f]{40}|[0-9a-f]{64})$")
     new_project: bool = False
     picks: list[UnitPick] = Field(default_factory=list)
     holder_picks: dict[str, Effect] = Field(default_factory=dict)
@@ -624,8 +624,8 @@ class RestorePlan(UnitPlan):
         commit: Is the hash of the commit that the restore applies.
         base_commit: Is the commit that the unit last applied, which tells what changed
             since. Absent for a unit that applied none.
-        lost_edits: Is how many lines take back an edit in a file with a change that no
-            commit holds. To keep the edits in Git, commit them first.
+        lost_edits: Is how many lines take back an edit that no commit holds. To keep
+            the edits in Git, commit them first.
         restored: Is the hash of the commit that the restore made. Absent in a plan, and
             when no file on the branch changed.
     """

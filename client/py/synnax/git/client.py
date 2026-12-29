@@ -73,8 +73,8 @@ class RestorePlan:
             that the restore makes.
         commit: Is the hash of the commit whose files the restore applies.
         base_commit: Is the hash of the commit that the unit applied last, or None.
-        lost_edits: Is how many lines take back an edit in a file with a change that no
-            commit holds. To keep the edits in Git, commit them first.
+        lost_edits: Is how many lines take back an edit that no commit holds. To keep
+            the edits in Git, commit them first.
         restored: Is the hash of the commit that the restore made. None in a plan, and
             when no file on the branch changed.
         lines: Are the differences between the files and the Core, sorted by path. A
