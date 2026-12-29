@@ -7,18 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-#include <chrono>
+import { context } from "@synnaxlabs/lyra/context";
 
-#include "x/cpp/telem/uptime.h"
-
-namespace x::telem {
-TimeSpan uptime() {
-    // The performance counter, which steady_clock reads, counts sleep on Windows.
-    return TimeSpan(
-        std::chrono::duration_cast<std::chrono::nanoseconds>(
-            std::chrono::steady_clock::now().time_since_epoch()
-        )
-            .count()
-    );
-}
-}
+/** Tells whether the results answer an older text than the search field holds. */
+export const [Stale, useStale] = context.create<boolean>({
+  defaultValue: false,
+  displayName: "Palette.Stale",
+});
