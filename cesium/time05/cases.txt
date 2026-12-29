@@ -52,6 +52,30 @@
   ]
  },
  {
+  "id": "auto-lower",
+  "file": "internal/unary/iterator.go",
+  "old": "\t\tfirst, endSample, err := i.sliceDomain(ctx)\n\t\tif err != nil {\n\t\t\ti.err = err\n\t\t\treturn false\n\t\t}\n",
+  "new": "\t\tfirst, endSample, err := i.sliceDomain(ctx)\n\t\tif err != nil {\n\t\t\ti.err = err\n\t\t\treturn false\n\t\t}\n\t\tif broken(\"auto-lower\") && first > 0 {\n\t\t\tfirst--\n\t\t}\n",
+  "drop": [
+   "should align a backward auto-span read with the samples it returns chunk reaching the lower bound"
+  ],
+  "keep": [
+   "Should give each sample once in automatic spans Prev, to between two samples"
+  ]
+ },
+ {
+  "id": "auto-wide",
+  "file": "internal/unary/iterator.go",
+  "old": "\t\tmore = closed || nRemaining <= 0\n\t\tif closed || (more && i.tail == nil)",
+  "new": "\t\tif broken(\"auto-wide\") && !closed && nRemaining > 0 {\n\t\t\tend = i.bounds.End\n\t\t\tbreak\n\t\t}\n\t\tmore = closed || nRemaining <= 0\n\t\tif closed || (more && i.tail == nil)",
+  "drop": [
+   "should return every sample once across two domains a chunk wider"
+  ],
+  "keep": [
+   "Should give each sample once in automatic spans Next, from before every sample"
+  ]
+ },
+ {
   "id": "f-close",
   "file": "iterator.go",
   "old": "\tfor _, u := range i.internal {\n\t\terr = errors.Join(err, u.Close())\n\t}\n\ti.view.Free()\n",
