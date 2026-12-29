@@ -95,14 +95,18 @@ var _ = Describe("Copies of old data files", func() {
 	})
 	roomy := func() telem.Size { return math.MaxInt64 }
 	// options returns opts after those of a DB with fast copies, and with
-	// WithVersion0Rewritable when room is not nil.
+	// WithVersion0Rewritable and room when room is not nil.
 	options := func(room func() telem.Size, opts ...cesium.Option) []cesium.Option {
 		all := []cesium.Option{
 			cesium.WithGCConfig(rewrite.GCConfig{Rate: math.MaxInt64}),
 			errs.handler(),
 		}
 		if room != nil {
-			all = append(all, cesium.WithVersion0Rewritable(room))
+			all = append(
+				all,
+				cesium.WithVersion0Rewritable(),
+				cesium.WithRewriteRoom(room),
+			)
 		}
 		return append(all, opts...)
 	}

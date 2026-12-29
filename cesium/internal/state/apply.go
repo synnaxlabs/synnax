@@ -35,11 +35,13 @@ type core struct {
 	threshold float32
 	block     int64
 	pointers  int
+	// packable and packedSize are those of the Config, or nil.
+	packable   func(dataType uint8) bool
+	packedSize func(n int64) int64
 	// takesOld is true when a rewrite takes a version 0 segment that has its checks.
 	takesOld bool
-	// candidates holds the segments that pass the candidate test, with what a rewrite
-	// of each does.
-	candidates map[uint64]candidacy
+	// candidates holds the segments that pass the candidate test.
+	candidates candidateSet
 	// count counts the publishes of the owner for readers of more than one Channel.
 	count    *pubCount
 	channels map[uint32]*keyEntry
@@ -90,9 +92,11 @@ func newCore(cfg Config) *core {
 		version:    cfg.Version,
 		threshold:  cfg.Threshold,
 		takesOld:   cfg.Version0Rewritable,
+		packable:   cfg.Packable,
+		packedSize: cfg.PackedSize,
 		block:      int64(cfg.Block),
 		pointers:   log.ReplacePointers(cfg.EntryLimit),
-		candidates: map[uint64]candidacy{},
+		candidates: newCandidateSet(),
 		count:      &pubCount{},
 		channels:   map[uint32]*keyEntry{},
 		segments:   map[uint64]*segEntry{},
@@ -135,7 +139,7 @@ func (c *core) addSegment(s *segEntry) {
 // the candidates.
 func (c *core) removeSegment(s *segEntry) {
 	delete(c.segments, s.vis.ID)
-	delete(c.candidates, s.vis.ID)
+	c.candidates.put(s.vis.ID, candidacy{})
 	timed := c.clocks[s.vis.Clock]
 	if timed.Remove(s); len(timed) == 0 {
 		delete(c.clocks, s.vis.Clock)

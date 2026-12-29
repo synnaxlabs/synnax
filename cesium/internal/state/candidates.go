@@ -1,0 +1,213 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package state
+
+import (
+	"cmp"
+	"maps"
+	"slices"
+
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
+)
+
+// Candidate is a segment that passes the candidate test of a rewrite.
+type Candidate struct {
+	// Key is the key whose samples the segment holds.
+	Key uint32
+	// Segment is the durable record of the segment.
+	Segment Segment
+	// Encodable is true for a candidate of encoding: as progressions when it is a
+	// clock, or in packed blocks.
+	Encodable bool
+	// Reclaimable is true when a rewrite of the live samples frees more than the
+	// threshold of the segment.
+	Reclaimable bool
+}
+
+// candidacy is what a rewrite of a segment does. The zero value is no candidate.
+type candidacy struct {
+	// encodable is true for a raw segment without a Kept mark that has 2 blocks or more
+	// live, of a type that a rewrite can encode.
+	encodable bool
+	// reclaimable is true when a rewrite of the live samples frees more than the
+	// threshold of the segment.
+	reclaimable bool
+	// live is the number of live sample bytes, and pointers the number of pointers that
+	// name them.
+	live     int64
+	pointers int
+}
+
+// records returns the bytes that the record of the segment takes in a head: 32, and 36
+// for each pointer.
+func (c candidacy) records() int64 { return 32 + 36*int64(c.pointers) }
+
+// candidateSet holds the segments that pass the candidate test, by identity.
+type candidateSet struct {
+	byID map[uint64]candidacy
+	// reclaims holds the reclaimable ones.
+	reclaims set.Set[uint64]
+	// queue holds the encodable ones, the next one to try first. One that stops being
+	// encodable stays in it until it comes first.
+	queue []uint64
+	// waiting adds up the encodable ones.
+	waiting Waiting
+}
+
+func newCandidateSet() candidateSet {
+	return candidateSet{byID: map[uint64]candidacy{}, reclaims: set.New[uint64]()}
+}
+
+// put gives segment id the candidacy to, or takes it out when to is zero.
+func (s *candidateSet) put(id uint64, to candidacy) {
+	was := s.byID[id]
+	if was.encodable {
+		s.waiting.add(was, -1)
+	}
+	if to.encodable {
+		s.waiting.add(to, 1)
+	}
+	// Live bytes only fall and a Kept mark stays, so no segment becomes encodable again
+	// and the queue holds each one once.
+	if to.encodable && !was.encodable {
+		s.queue = append(s.queue, id)
+	}
+	if to.reclaimable {
+		s.reclaims.Add(id)
+	} else {
+		s.reclaims.Remove(id)
+	}
+	if to == (candidacy{}) {
+		delete(s.byID, id)
+	} else {
+		s.byID[id] = to
+	}
+}
+
+// Waiting adds up the candidates of encoding.
+type Waiting struct {
+	// Segments is the number of them.
+	Segments int
+	// Live is the size of their live samples, and Records that of their records in a
+	// head, which hold them out of its parts.
+	Live, Records telem.Size
+}
+
+// add adds c to w, or takes it out when sign is -1.
+func (w *Waiting) add(c candidacy, sign int64) {
+	w.Segments += int(sign)
+	w.Live += telem.Size(sign * c.live)
+	w.Records += telem.Size(sign * c.records())
+}
+
+// candidateOf returns segment id, which passes the candidate test.
+func (c *core) candidateOf(id uint64) Candidate {
+	seg, cand := c.segments[id], c.candidates.byID[id]
+	return Candidate{
+		Key:         seg.key,
+		Segment:     seg.durable(),
+		Encodable:   cand.encodable,
+		Reclaimable: cand.reclaimable,
+	}
+}
+
+// intended reports whether the key of segment id has a delete intent. Replace and Keep
+// refuse such a segment.
+func (c *core) intended(id uint64) bool {
+	return c.intents.Contains(c.segments[id].key)
+}
+
+// Reclaimable returns the candidates whose rewrite frees enough space, in rising order
+// of identity. It leaves out those of a key with a delete intent, which Replace
+// refuses.
+func (s *State) Reclaimable() ([]Candidate, error) {
+	var found []Candidate
+	err := s.ask(func() error {
+		for _, id := range slices.Sorted(maps.Keys(s.core.candidates.reclaims)) {
+			if !s.core.intended(id) {
+				found = append(found, s.core.candidateOf(id))
+			}
+		}
+		return nil
+	})
+	return found, err
+}
+
+// NextEncodable returns the candidate of encoding that waits longest since the last
+// call that returned it, and false when there is none. It leaves out those of a key
+// with a delete intent, which Replace and Keep refuse.
+func (s *State) NextEncodable() (next Candidate, ok bool, err error) {
+	err = s.ask(func() error {
+		c := &s.core.candidates
+		for range len(c.queue) {
+			id := c.queue[0]
+			c.queue = c.queue[1:]
+			if !c.byID[id].encodable {
+				continue
+			}
+			c.queue = append(c.queue, id)
+			if !s.core.intended(id) {
+				next, ok = s.core.candidateOf(id), true
+				return nil
+			}
+		}
+		return nil
+	})
+	return next, ok, err
+}
+
+// Waiting returns the totals of the candidates of encoding.
+func (s *State) Waiting() (Waiting, error) {
+	var w Waiting
+	err := s.ask(func() error {
+		w = s.core.candidates.waiting
+		return nil
+	})
+	return w, err
+}
+
+// Excess returns candidates of encoding whose records take over bytes or more, the ones
+// with the most pointers first, and at most n of them. It leaves out those of a key
+// with a delete intent, which Keep refuses.
+func (s *State) Excess(over telem.Size, n int) ([]Candidate, error) {
+	var found []Candidate
+	err := s.ask(func() error {
+		type big struct {
+			id   uint64
+			cand candidacy
+		}
+		var most []big
+		for id, cand := range s.core.candidates.byID {
+			if !cand.encodable || s.core.intended(id) {
+				continue
+			}
+			b := big{id: id, cand: cand}
+			i, _ := slices.BinarySearchFunc(most, b, func(a, b big) int {
+				return cmp.Or(
+					cmp.Compare(b.cand.pointers, a.cand.pointers),
+					cmp.Compare(a.id, b.id),
+				)
+			})
+			if i < n {
+				most = slices.Insert(most[:min(len(most), n-1)], i, b)
+			}
+		}
+		for _, b := range most {
+			if over <= 0 {
+				break
+			}
+			over -= telem.Size(b.cand.records())
+			found = append(found, s.core.candidateOf(b.id))
+		}
+		return nil
+	})
+	return found, err
+}

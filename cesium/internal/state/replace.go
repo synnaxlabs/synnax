@@ -28,29 +28,17 @@ const (
 	packedVersion uint16 = 5
 )
 
-// candidacy is what a rewrite of a segment does. The zero value is no candidate.
-type candidacy struct {
-	// encodable is true for a raw clock segment without a Kept mark that has 2 blocks
-	// or more live, which the rewrite tries to encode as progressions.
-	encodable bool
-	// reclaimable is true when a rewrite of the live bytes, padded to whole blocks,
-	// frees more than the threshold of the length of the segment.
-	reclaimable bool
-}
-
 // testCandidate adds s to the candidates of a rewrite when its durable view is sealed,
-// no part holds its record, it has the version of new segments of its data type, the
-// entry of its Replace fits in the entry limit, and it has a candidacy. It takes s out
-// of them when not. It reads only durable records and the parts of the last head, so
-// replay and the owner name the same candidates.
+// no part holds its record, it has the version of new segments of its data type or
+// packed blocks, the entry of its Replace fits in the entry limit, and it has a
+// candidacy. It takes s out of them when not. It reads only durable records and the
+// parts of the last head, so replay and the owner name the same candidates.
 func (c *core) testCandidate(s *segEntry) {
-	delete(c.candidates, s.vis.ID)
-	if !s.dur.sealed {
-		return
+	cand := candidacy{}
+	if s.dur.sealed {
+		cand = c.candidacyOf(s, s.dur.pointers, s.dur.length)
 	}
-	if cand := c.candidacyOf(s, s.dur.pointers, s.dur.length); cand != (candidacy{}) {
-		c.candidates[s.vis.ID] = cand
-	}
+	c.candidates.put(s.vis.ID, cand)
 }
 
 // candidacyOf returns the candidacy of s once it is sealed at length with pointers.
@@ -58,12 +46,23 @@ func (c *core) candidacyOf(s *segEntry, pointers Pointers, length uint32) candid
 	if s.vis.Part != 0 || !c.rewrites(&s.vis, pointers.Len()) {
 		return candidacy{}
 	}
-	n := int64(pointers.Size())
-	return candidacy{
-		encodable: c.block > 0 && s.key == s.vis.Clock && !s.vis.Kept &&
-			n >= 2*c.block,
-		reclaimable: c.reclaims(n, int64(length)),
+	cand := candidacy{
+		live:     int64(pointers.Size()),
+		pointers: pointers.Len(),
 	}
+	cand.encodable = !s.vis.Kept && c.encodable(s.key, &s.vis, cand.live)
+	cand.reclaimable = c.reclaims(&s.vis, cand.live, pointers.End(), int64(length))
+	if !cand.encodable && !cand.reclaimable {
+		return candidacy{}
+	}
+	return cand
+}
+
+// encodable reports whether a rewrite can encode seg, a segment of key with live bytes
+// of raw samples: a clock, or a segment of a type that packed blocks take.
+func (c *core) encodable(key uint32, seg *Segment, live int64) bool {
+	return c.block > 0 && !encoded(seg.Version) && live >= 2*c.block &&
+		(key == seg.Clock || c.packable != nil && c.packable(seg.DataType))
 }
 
 // oldCandidacy returns the candidacy of seg, a segment of key, as a version 0 segment
@@ -76,8 +75,7 @@ func (c *core) oldCandidacy(key uint32, seg *Segment) candidacy {
 		return candidacy{}
 	}
 	return candidacy{
-		encodable: c.block > 0 && key == seg.Clock &&
-			int64(seg.Pointers.Size()) >= 2*c.block,
+		encodable:   c.encodable(key, seg, int64(seg.Pointers.Size())),
 		reclaimable: true,
 	}
 }
@@ -97,23 +95,43 @@ func (s *State) OldCandidate(key uint32, seg Segment) (Candidate, bool) {
 // rewrites reports whether a rewrite takes seg once it holds pointers pointers.
 func (c *core) rewrites(seg *Segment, pointers int) bool {
 	return c.threshold > 0 && pointers <= c.pointers &&
-		seg.Version == c.version(seg.DataType)
+		(seg.Version == c.version(seg.DataType) || seg.Version == packedVersion)
 }
 
-// reclaims reports whether a rewrite of live bytes frees enough of a segment of length.
-func (c *core) reclaims(live, length int64) bool {
-	return float64(length-c.padded(live)) > float64(c.threshold)*float64(length)
+// reclaims reports whether a rewrite of the live bytes of seg, whose last one ends at
+// offset end, frees enough of its length. The space that each sample of a packed
+// segment takes is not known. So its rewrite frees enough when the dead share of the
+// bytes before end is over the threshold, or when the live bytes would free enough even
+// where packing saves nothing.
+func (c *core) reclaims(seg *Segment, live, end, length int64) bool {
+	enough := func(freed, of int64) bool {
+		return float64(freed) > float64(c.threshold)*float64(of)
+	}
+	if seg.Version == packedVersion {
+		return enough(end-live, end) || enough(length-c.packedLimit(live), length)
+	}
+	return enough(length-c.padded(live), length)
 }
 
-// RewrittenLength returns the stream length of the file of seg once live stream bytes
-// of it are left: the length of its copy when a rewrite then takes it, and its own
-// length otherwise. It reads seg as sealed, with its record in no part.
-func (s *State) RewrittenLength(seg *Segment, live int64) int64 {
+// RewrittenLength returns the stream length of the file of seg once live bytes of its
+// samples are left, the last of which ends at offset end: the length of its copy when a
+// rewrite then takes it, and its own length otherwise. It reads seg as sealed, with its
+// record in no part. For a packed segment, the length of the copy is an estimate: the
+// same share of the length as the live bytes are of those before end.
+func (s *State) RewrittenLength(seg *Segment, live, end int64) int64 {
 	length := int64(seg.Length)
-	if s.core.rewrites(seg, seg.Pointers.Len()) && s.core.reclaims(live, length) {
+	switch {
+	case !s.core.rewrites(seg, seg.Pointers.Len()) ||
+		!s.core.reclaims(seg, live, end, length):
+		return length
+	case seg.Version == packedVersion:
+		return min(
+			length,
+			s.core.padded(int64(float64(length)*float64(live)/float64(end))),
+		)
+	default:
 		return s.core.padded(live)
 	}
-	return length
 }
 
 // shrinks reports whether a Seal of s, an open segment, at its committed length frees
@@ -129,6 +147,15 @@ func (c *core) padded(n int64) int64 {
 		return n
 	}
 	return (n + c.block - 1) / c.block * c.block
+}
+
+// packedLimit returns the most stream bytes that n bytes of samples take in packed
+// blocks.
+func (c *core) packedLimit(n int64) int64 {
+	if c.packedSize == nil {
+		return c.padded(n)
+	}
+	return c.packedSize(n)
 }
 
 // keep marks the segment of r, so that no try encodes it again. It applies r whether or
