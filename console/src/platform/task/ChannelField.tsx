@@ -39,7 +39,10 @@ export interface ChannelPaths {
 export interface ChannelSelectProps
   extends
     ChannelPaths,
-    Pick<Channel.SelectSingleProps, "triggerProps" | "preview" | "full"> {}
+    Pick<
+      Channel.SelectSingleProps,
+      "dialogProps" | "triggerProps" | "preview" | "full"
+    > {}
 
 /**
  * Selects the channel of an input or an output of a task: one that deploying creates,
@@ -80,6 +83,8 @@ export const ChannelSelect = ({
       value={value}
       onChange={handleChange}
       allowNone={false}
+      // The item of a new channel brings its own icon.
+      {...(value === NEW && { icon: undefined })}
       query={
         slot == null
           ? null

@@ -91,6 +91,7 @@ const CellSelect = ({ path, namePath, ...rest }: CellSelectProps): ReactElement 
         path={path}
         namePath={namePath}
         preview={preview}
+        dialogProps={{ className: CSS.BE("list-channel-item", "options") }}
         triggerProps={{
           ...rest,
           iconOnly: true,
@@ -101,6 +102,20 @@ const CellSelect = ({ path, namePath, ...rest }: CellSelectProps): ReactElement 
       />
     )}
   </Form.Field>
+);
+
+/** A name with the select of its channel at the end of the cell. */
+const NameCell = ({ children }: PropsWithChildren) => (
+  <Flex.Box
+    x
+    grow
+    align="center"
+    justify="between"
+    gap="small"
+    className={CSS.BE("list-channel-item", "name")}
+  >
+    {children}
+  </Flex.Box>
 );
 
 /**
@@ -170,18 +185,20 @@ export const ListChannelItem = ({
     channels = (
       <>
         <ChannelCell>
-          {cmd}
-          {selectable && (
-            <CellSelect
-              path={deep.present(item.cmdChannel)}
-              namePath={item.cmdChannelName}
-              aria-label="Command channel"
-            />
-          )}
+          <NameCell>
+            {cmd}
+            {selectable && (
+              <CellSelect
+                path={deep.present(item.cmdChannel)}
+                namePath={item.cmdChannelName}
+                aria-label="Command channel"
+              />
+            )}
+          </NameCell>
         </ChannelCell>
         <ChannelCell>
-          {state}
-          <Flex.Box x align="center" gap="tiny">
+          <NameCell>
+            {state}
             {selectable && (
               <CellSelect
                 path={deep.present(item.stateChannel)}
@@ -189,8 +206,8 @@ export const ListChannelItem = ({
                 aria-label="State channel"
               />
             )}
-            {enabled}
-          </Flex.Box>
+          </NameCell>
+          {enabled}
         </ChannelCell>
       </>
     );
