@@ -22,6 +22,7 @@ import { deep, TimeStamp } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 
 import { Sources } from "@/feature/core-link/sources";
+import { Holder } from "@/feature/core-link/task/Holder";
 import { OpenButton } from "@/feature/core-link/task/OpenButton";
 import { Placement } from "@/feature/core-link/task/Placement";
 import {
@@ -77,17 +78,23 @@ const FromField = (): ReactElement => (
 
 const { useResult: useProgressResult } = PStatus.createRetrieve(link.copy.detailsZ);
 
-interface ProgressContentProps {
+interface ProgressProps {
   /** The link to the Core that gets the copy, with its status. */
   link: link.Link;
   /** The cluster key of that Core. */
   there: string;
 }
 
-const ProgressContent = ({
-  link: target,
-  there,
-}: ProgressContentProps): ReactElement | null => {
+/** Names another task that already copies to the Core. */
+const OtherCopy = ({ link: target, there }: ProgressProps): ReactElement | null => {
+  const key = PForm.useFieldValue(path.key);
+  const { data } = useProgressResult({ key: `${PROGRESS_KEY_PREFIX}${there}` });
+  if (data == null || data.details.task === key) return null;
+  const { task, link: through } = data.details;
+  return <Holder taskKey={task} through={through} there={target.name} />;
+};
+
+const Progress = ({ link: target, there }: ProgressProps): ReactElement | null => {
   const key = PForm.useFieldValue(path.key);
   const { data } = useProgressResult({ key: `${PROGRESS_KEY_PREFIX}${there}` });
   // Another task can have copied to that Core before this one.
@@ -116,32 +123,31 @@ const ProgressContent = ({
   );
 };
 
-// The link keeps the key of the other Core while it is down, so the progress stays.
-const Progress = (): ReactElement | null => {
+const Form: FC = () => {
   const { data } = Link.useResult({ key: PForm.useFieldValue(path.config.link) });
+  // The link keeps the key of the other Core while it is down, so the progress stays.
   const there = data?.status?.details.cluster;
-  if (data == null || there == null) return null;
-  return <ProgressContent link={data} there={there} />;
+  const target = data != null && there != null ? { link: data, there } : null;
+  return (
+    <div className={CSS.B(B)}>
+      <Sources.Field path={path.config.sources} />
+      <PForm.Sections className={CSS.BE(B, "details")}>
+        {target != null && <OtherCopy {...target} />}
+        <PForm.Section title="Data">
+          <FromField />
+          <PForm.CheckboxField
+            path={path.config.keepsDeleted}
+            label="Deleted samples"
+            padHelpText={false}
+            helpText="Keep samples there that are deleted here"
+          />
+        </PForm.Section>
+        <Placement />
+        {target != null && <Progress {...target} />}
+      </PForm.Sections>
+    </div>
+  );
 };
-
-const Form: FC = () => (
-  <div className={CSS.B(B)}>
-    <Sources.Field path={path.config.sources} />
-    <PForm.Sections className={CSS.BE(B, "details")}>
-      <PForm.Section title="Data">
-        <FromField />
-        <PForm.CheckboxField
-          path={path.config.keepsDeleted}
-          label="Deleted samples"
-          padHelpText={false}
-          helpText="Keep samples there that are deleted here"
-        />
-      </PForm.Section>
-      <Placement />
-      <Progress />
-    </PForm.Sections>
-  </div>
-);
 
 const onConfigure: Task.OnConfigure<CopySchemas["config"]> = async (
   _client: Synnax,

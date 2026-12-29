@@ -276,6 +276,7 @@ describe("Copy form", () => {
               { sent: start, channels: [1] },
               { sent, channels: [2, 3] },
             ],
+            projects: [],
             fills: [],
             deleted: [],
             deletes: [],
@@ -360,6 +361,41 @@ describe("Copy form", () => {
       await renderCopy(key);
       await screen.findByRole("tree", { name: "What to copy" });
       expect(screen.queryByText("Progress")).toBeNull();
+    });
+
+    it("should name the task that already copies to the Core, and open it", async () => {
+      const first = await createTask([{ every: 1, excluded: false }]);
+      const { key } = await createTask([{ every: 1, excluded: false }]);
+      await report(first.key, TimeStamp.now());
+      const { panelKey } = await renderCopy(key);
+      await screen.findByText(`${first.name} already copies to ${target.name}`);
+      fireEvent.click(screen.getByRole("button", { name: `Open ${first.name}` }));
+      await waitFor(() =>
+        expect(JSON.stringify(client.panels.watch(panelKey).getCached())).toContain(
+          first.key,
+        ),
+      );
+    });
+
+    it("should name no other task once that one is deleted", async () => {
+      const first = await createTask([{ every: 1, excluded: false }]);
+      const { key } = await createTask([{ every: 1, excluded: false }]);
+      await report(first.key, TimeStamp.now());
+      await renderCopy(key);
+      const message = `${first.name} already copies to ${target.name}`;
+      await screen.findByText(message);
+      await client.tasks.delete(first.key);
+      await waitFor(() => expect(screen.queryByText(message)).toBeNull());
+    });
+
+    it("should name no other task that uses another link now", async () => {
+      const own = await createIdleLink(client, uniqueName("Other"));
+      const first = await createTask([{ every: 1, excluded: false }], own.key);
+      const { key } = await createTask([{ every: 1, excluded: false }]);
+      await report(first.key, TimeStamp.now());
+      await renderCopy(key);
+      await screen.findByRole("tree", { name: "What to copy" });
+      expect(screen.queryByText(/already copies to/)).toBeNull();
     });
   });
 });
