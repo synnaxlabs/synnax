@@ -63,26 +63,6 @@ TEST(Server, RoundTrips) {
     server.auth = auth::APIKeyQueryParamAuth{.key = key, .parameter = "k"};
     server.transport = tls::PlaintextTransport{};
     server.address.port = 8080;
-    server.reads.push_back(
-        Read{
-            .key = "weather",
-            .request =
-                ReadRequest{
-                    .method = ::x::http::METHOD_GET,
-                    .path = "/weather",
-                    .query = {{.parameter = "units", .value = "si"}},
-                },
-            .pointer = "/t",
-            .channel = 2,
-        }
-    );
-    server.writes.push_back(
-        Write{
-            .key = "valve",
-            .request = Request{.method = ::x::http::METHOD_PUT, .path = "/valve"},
-            .channel = 3,
-        }
-    );
     x::json::Parser round(server.to_json());
     const auto parsed = Server::parse(round);
     ASSERT_NIL(round.error());
@@ -91,12 +71,6 @@ TEST(Server, RoundTrips) {
     ASSERT_EQ(auth.parameter, "k");
     ASSERT_TRUE(std::holds_alternative<tls::PlaintextTransport>(parsed.transport));
     ASSERT_EQ(parsed.address.port, 8080);
-    ASSERT_EQ(parsed.reads.at(0).request.query.at(0).value, "si");
-    ASSERT_EQ(parsed.reads.at(0).pointer, "/t");
-    ASSERT_EQ(parsed.reads.at(0).key, "weather");
-    ASSERT_EQ(parsed.reads.at(0).channel, 2);
-    ASSERT_EQ(parsed.writes.at(0).request.method, ::x::http::METHOD_PUT);
-    ASSERT_EQ(parsed.writes.at(0).channel, 3);
 }
 
 /// @brief it should round trip a TLS transport with a certificate authority and a

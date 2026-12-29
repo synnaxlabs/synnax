@@ -47,6 +47,7 @@ import {
   answerCommandsUntil,
   awaitCommand,
   clickDeploy,
+  clickFailedDeploy,
   clickListButton,
   type CommandAnswer,
   deployAndAwaitTask,
@@ -57,6 +58,7 @@ import {
   preloadForms,
   renderTaskFormTab,
   reportTaskRunning,
+  selectFromDropdown,
 } from "@/platform/task/testutil";
 import { findDialogTriggerByText } from "@/testutil";
 
@@ -4781,6 +4783,55 @@ describe("Kafka read form", () => {
       const changed = await createTestClient().channels.retrieve(ch.key);
       expect(changed.dataType.toString()).toBe("float64");
     });
+
+    it.each([
+      ["saved", false],
+      ["streamed", true],
+    ])(
+      "should refuse the %s channel of a field that became text, then deploy with a new one",
+      async (_, virtual) => {
+        const ch = await client.channels.create({
+          name: uniqueName("count"),
+          dataType: DataType.INT64,
+          virtual,
+        });
+        const count = createField("count", "integer");
+        const rec = await createRecord({
+          fields: [count],
+          bound: { [count.key]: ch.key },
+        });
+        const { container, draft } = await renderRead({
+          records: [rec],
+          beforeRender: () =>
+            retype(
+              client,
+              { icd: rec.icd, message: rec.messages[0].message },
+              count,
+              "string",
+            ),
+        });
+        await selectField("count");
+        await clickFailedDeploy(container);
+        await screen.findByText(
+          new RegExp(
+            `^channel ${ch.name} holds int64, but field count of message .+ needs ` +
+              "string. Pick another channel or New channel, then deploy the task",
+            "i",
+          ),
+        );
+        expect((await retrieveBindings(draft.key))[0].channel).toBe(ch.key);
+        await selectFromDropdown(ch.name, "New channel");
+        await deploy(container, draft.key);
+        const [{ channel: made }] = await retrieveBindings(draft.key);
+        expect(made).not.toBe(ch.key);
+        const [kept, added] = await createTestClient().channels.retrieve([
+          ch.key,
+          made,
+        ]);
+        expect(kept.dataType.toString()).toBe("int64");
+        expect(added.dataType.toString()).toBe("string");
+      },
+    );
   });
 
   describe("timestamp", () => {

@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -40,21 +41,28 @@ var _ = Describe(
 		var (
 			layer *service.Layer
 			db    *gorp.DB
+			stand rack.Rack
 		)
 		BeforeAll(func(ctx SpecContext) {
 			ShouldNotLeakGoroutines()
 			node := testutil.NewNode(ctx)
 			db = node.DB
 			layer = MustOpenContext(svclayer.Open(ctx, node))
+			stand = rack.Rack{Name: "Stand", Integrations: []rack.Integration{
+				rack.IntegrationKafka, rack.IntegrationLabjack, rack.IntegrationUDP,
+			}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Rack.NewWriter(tx).Create(ctx, &stand)
+			})).To(Succeed())
 		})
 
-		// store stores a task on a device of the embedded rack, with the status of a
+		// store stores a task on a device of the stand, with the status of a
 		// task that runs.
 		store := func(ctx SpecContext, taskType string, cfg msgpack.EncodedJSON) task.Task {
 			GinkgoHelper()
 			t := task.Task{
 				Name:   uuid.New().String(),
-				Rack:   new(layer.Rack.EmbeddedKey),
+				Rack:   new(stand.Key),
 				Type:   taskType,
 				Config: cfg,
 			}
@@ -117,7 +125,7 @@ var _ = Describe(
 					return f
 				}
 				temp := field("temp", icd.FloatJSONField{})
-				mode := field("mode", icd.StringJSONField{})
+				mode := field("mode", icd.FloatJSONField{})
 				ic := icd.ICD{Key: uuid.New(), Name: "Plant", Messages: []icd.Message{{
 					Key:  uuid.New(),
 					Name: "Status",
@@ -151,6 +159,21 @@ var _ = Describe(
 					taskType,
 					msgpack.EncodedJSON{"device": dev, name: list},
 				)
+				// The field of the stored task becomes a text, which takes no number.
+				base := mode.Base()
+				mode.Variant = icd.StringJSONField{JSONBaseField: base}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.ICD.NewWriter(tx).Apply(ctx, ic.Key, icd.NewSetAction(
+						icd.SetPayload{
+							Path: []string{
+								"messages", ic.Messages[0].Key.String(), "payload",
+							},
+							Value: icd.Payload{Variant: icd.JSONPayload{
+								Fields: []icd.JSONField{temp, mode},
+							}},
+						},
+					))
+				})).To(Succeed())
 				before := retrieve(ctx, t.Key)
 				channels := MustSucceed(layer.Channel.NewRetrieve().Count(ctx, db))
 				Expect(deploy(ctx, t.Key)).To(MatchError(And(
@@ -166,7 +189,7 @@ var _ = Describe(
 				func(ctx SpecContext, tx gorp.Tx) (uuid.UUID, error) {
 					c := cluster.Cluster{
 						Name:    "Plant 1",
-						Rack:    layer.Rack.EmbeddedKey,
+						Rack:    stand.Key,
 						Brokers: []net.Address{{Host: "kafka.example.com"}},
 					}
 					c.SetDefaults()
@@ -184,7 +207,7 @@ var _ = Describe(
 				func(ctx SpecContext, tx gorp.Tx) (uuid.UUID, error) {
 					s := socket.Socket{
 						Name:  "Sensor",
-						Rack:  layer.Rack.EmbeddedKey,
+						Rack:  stand.Key,
 						Local: net.BindAddress{Port: new(uint16(4000))},
 					}
 					err := layer.UDP.Sockets.NewWriter(tx).Create(ctx, &s)
@@ -208,7 +231,7 @@ var _ = Describe(
 			It("Should deploy a LabJack task", func(ctx SpecContext) {
 				dev := device.Device{
 					Name:       "T7",
-					Rack:       layer.Rack.EmbeddedKey,
+					Rack:       stand.Key,
 					Serial:     rand.Uint32(),
 					Connection: device.ConnectionUSB,
 					Model:      device.ModelT7,
@@ -244,7 +267,7 @@ var _ = Describe(
 				}}}
 				s := socket.Socket{
 					Name:  "Oven sensor",
-					Rack:  layer.Rack.EmbeddedKey,
+					Rack:  stand.Key,
 					Local: net.BindAddress{Port: new(uint16(4001))},
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

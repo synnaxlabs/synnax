@@ -222,14 +222,59 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 	It("Should change a streamed integer channel to a float one in place for a field "+
 		"that became a float, and read into it", func(ctx SpecContext) {
 		live := createVirtual(ctx, telem.Int64T)
-		bound := deploy(ctx, "tank", icd.ReadBinding{Field: temp, Channel: live.Key()})
-		Expect(bound[0].Channel).To(Equal(live.Key()))
+		level := func(v icd.JSONFieldVariant) icd.JSONField {
+			f := icd.JSONField{Variant: v}
+			f.SetBase(icd.JSONBaseField{
+				Key: temp, Name: "level", Scale: 1, Pointer: "/temp",
+			})
+			return f
+		}
+		tank := icd.ICD{Key: uuid.New(), Name: "Tank", Messages: []icd.Message{{
+			Key:  uuid.New(),
+			Name: "Level",
+			Payload: icd.Payload{Variant: icd.JSONPayload{
+				Fields: []icd.JSONField{level(icd.IntegerJSONField{})},
+			}},
+		}}}
+		bound := []icd.ReadBinding{{Field: temp, Channel: live.Key()}}
+		rd := read.Read{ICD: tank.Key, Messages: []icd.ReadMessage{{
+			Message: tank.Messages[0].Key, Bindings: bound,
+		}}}
+		cfg := readOf("tank")
+		cfg.Topics[0].Records[0].ICD = rd.ICD
+		cfg.Topics[0].Records[0].Messages = rd.Messages
+		t := task.Task{
+			Name:   uuid.New().String(),
+			Rack:   new(plant.Rack),
+			Type:   kafka.ReadTaskType,
+			Config: MustSucceed(msgpack.NewEncodedJSON(cfg)),
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.ICD.NewWriter(tx).Create(ctx, &tank); err != nil {
+				return err
+			}
+			return layer.Task.NewWriter(tx).Create(ctx, &t)
+		})).To(Succeed())
+		payload := []string{"messages", tank.Messages[0].Key.String(), "payload"}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.ICD.NewWriter(tx).Apply(ctx, tank.Key, icd.NewSetAction(
+				icd.SetPayload{Path: payload, Value: icd.Payload{
+					Variant: icd.JSONPayload{
+						Fields: []icd.JSONField{level(icd.FloatJSONField{})},
+					},
+				}},
+			)); err != nil {
+				return err
+			}
+			_, err := layer.TaskProvision.NewWriter(tx).Apply(ctx, t.Key)
+			return err
+		})).To(Succeed())
+		var stored kafka.ReadConfig
+		Expect(t.Config.Unmarshal(&stored)).To(Succeed())
+		Expect(stored.Topics[0].Records[0].Messages[0].Bindings).To(Equal(bound))
 		live.DataType = telem.Float64T
 		Expect(retrieve(ctx, live.Key())).To(Equal(live))
 
-		rd := read.Read{ICD: ic.Key, Messages: []icd.ReadMessage{{
-			Message: ic.Messages[0].Key, Bindings: bound,
-		}}}
 		checker := MustSucceed(
 			read.NewResolver(layer.ICD, icd.ReadChannels(layer.Channel)).
 				NewChecker(ctx, db, []read.Read{rd}, nil, nil, nil),
