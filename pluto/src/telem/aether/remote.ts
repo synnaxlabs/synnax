@@ -445,18 +445,10 @@ const SPACING_SAMPLES = 100;
 // Returns the second longest gap between the stamps, or the only one. One long gap is
 // an outage, and one that comes back is how the channel sends.
 const usualGap = (time: MultiSeries): number => {
-  const { length } = time;
-  let [longest, second] = [0, 0];
-  let early = length - SPACING_SAMPLES;
-  let prev: bigint | null = null;
-  for (const stamp of time as MultiSeries<bigint>) {
-    if (early-- > 0) continue;
-    const gap = prev == null ? 0 : Number(stamp - prev);
-    if (gap > longest) [longest, second] = [gap, longest];
-    else if (gap > second) second = gap;
-    prev = stamp;
-  }
-  return length === 2 ? longest : second;
+  const stamps = [...time.as("bigint")].slice(-SPACING_SAMPLES);
+  const gaps = stamps.slice(1).map((stamp, i) => Number(stamp - stamps[i]));
+  const [longest = 0, second = longest] = gaps.sort((a, b) => b - a);
+  return second;
 };
 
 /**

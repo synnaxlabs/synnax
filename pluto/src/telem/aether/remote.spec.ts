@@ -2013,11 +2013,11 @@ describe("remote", () => {
 
     const PERIOD = RATE.period;
 
-    // Each gap is the count of samples that the channel leaves out, and each run the
-    // count that it writes before it.
     interface Case {
       name: string;
+      /** The pauses of the channel, each after a count of samples. */
       pauses: Array<{ after: number; pause: TimeSpan }>;
+      /** The count of samples after the last pause. */
       tail: number;
       expected: TimeSpan;
     }

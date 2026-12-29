@@ -67,7 +67,7 @@ export interface WorkerAnswers {
   /** The range that the strip of x1 reads as under the pointer. */
   hoveredRange?: Omit<LinePlot.Range.MenuProps, "zoomed" | "onZoom">;
   /** What the channel of each line lost, as the sweep of a drawn plot finds it. */
-  loss?: "stale" | "missing";
+  loss?: "stale";
 }
 
 const plotMethodsZ = {

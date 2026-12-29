@@ -14,6 +14,7 @@ import { useEffect } from "react";
 
 import { useContext } from "@/lineplot/Frame";
 import { Line as Base } from "@/vis/line";
+import { line } from "@/vis/line/aether";
 import { Problem } from "@/vis/problem";
 
 export interface LineProps extends Base.UseProps {
@@ -28,8 +29,6 @@ export interface LineProps extends Base.UseProps {
   /** Entries with one problem group count as one line that lost data. */
   problemGroup?: string;
 }
-
-const NONE: Base.Lost = { x: null, y: null };
 
 export const Line = ({
   aetherKey,
@@ -52,7 +51,7 @@ export const Line = ({
     return () => removeLine(cKey);
   }, [label, color, visible, legendGroup, legend, axis]);
   const reported = Base.use({ aetherKey: cKey, color, label, visible, ...rest });
-  const lost = legend ? reported : NONE;
+  const lost = legend ? reported : line.NOT_LOST;
   const lostBy = (loss: Base.Loss): channel.Key[] => [
     ...(lost.x === loss && xChannel != null ? [xChannel] : []),
     ...(lost.y === loss && yChannel != null ? [yChannel] : []),

@@ -38,7 +38,10 @@ export class Watch {
 
   constructor(readonly spacing: telem.MemoizedSource<number>) {}
 
-  /** @returns how the channel lost its data at now, from what its source serves. */
+  /**
+   * @returns how the channel lost its data at now, from what its source serves. Call it
+   * only while the source can take new samples, and close the watch after that.
+   */
   check(served: telem.Result<unknown>, now: TimeStamp): Loss | null {
     this.loss = this.find(served, now);
     return this.loss;
@@ -53,13 +56,10 @@ export class Watch {
     this.spacing.cleanup();
   }
 
-  private find(
-    { status, end, streaming }: telem.Result<unknown>,
-    now: TimeStamp,
-  ): Loss | null {
-    if (streaming !== true || status === telem.DELETED_STATUS) {
+  private find({ status, end }: telem.Result<unknown>, now: TimeStamp): Loss | null {
+    if (status === telem.DELETED_STATUS) {
       this.close();
-      return streaming === true ? "deleted" : null;
+      return "deleted";
     }
     if (end != null && !isQuiet(end, now, staleness.DEFAULT_TIMEOUT)) {
       this.rest();

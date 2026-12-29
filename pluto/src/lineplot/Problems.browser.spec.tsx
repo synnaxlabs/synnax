@@ -14,7 +14,7 @@ import {
   withMotion,
 } from "@synnaxlabs/lyra/styletest";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { color, TimeSpan } from "@synnaxlabs/x";
+import { color, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { type ReactElement, useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -70,7 +70,7 @@ const SIMPLE: LineProps[] = [
   { lineKey: "c", label: "Temp", lost: "unreadable" },
 ];
 const GROUPED = SIMPLE.map((l, i) => ({ ...l, group: i === 1 ? "Y2" : "Y1" }));
-const RANGES: LinePlot.LegendProps["ranges"] = [{ key: "Y1", name: "Hotfire 1" }];
+const RANGES: LinePlot.LegendRange[] = [{ key: "Y1", name: "Hotfire 1" }];
 
 const setup = async (
   lines: LineProps[],
@@ -161,6 +161,19 @@ describe("problems of a line plot", () => {
         expect(right(eye("b"))).toBeCloseTo(right(entry("b")), 0);
       },
     );
+
+    it("should share the column of the T0 badge of a range", async () => {
+      const [range] = RANGES;
+      const start = TimeStamp.seconds(10);
+      await setup(SIMPLE, {
+        ranges: [{ ...range, start, zero: start.add(TimeSpan.seconds(5)) }],
+        onRangeVisibleChange: vi.fn(),
+      });
+      await settled();
+      const badge = page.getByText("T0", { exact: true }).element();
+      for (const key of ["a", "c"])
+        expect(right(clock(key))).toBeCloseTo(right(badge), 0);
+    });
 
     it("should not move as the eyes come and go", async () => {
       await setup(SIMPLE);
