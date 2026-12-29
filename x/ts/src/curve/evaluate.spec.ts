@@ -11,7 +11,6 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { caseconv } from "@/caseconv";
 import { curve } from "@/curve";
 
 // The Core and the Driver give the same values. The canonical copy lives in
@@ -29,7 +28,7 @@ const cases = JSON.parse(readFileSync(VALUES_URL, "utf-8")) as Case[];
 
 describe("evaluate", () => {
   it.each(cases)("should give the shared values of a $name", (c) => {
-    const parsed = curve.curveZ.parse(caseconv.snakeToCamel(c.curve));
+    const parsed = curve.curveZ.parse(c.curve);
     expect(c.readings).toHaveLength(c.values.length);
     c.readings.forEach((reading, i) => {
       const value = curve.evaluate(parsed, reading ?? NaN);

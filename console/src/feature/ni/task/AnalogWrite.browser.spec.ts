@@ -745,8 +745,8 @@ describe("AnalogWrite scales", () => {
       await clickNewScale();
       const s = await awaitScaleOf(client, draft.key);
       expect(s.name).toMatch(new RegExp(`^cmd_${type}_0`));
-      expect(s.inputUnit).toBe(unit);
-      expect(s.curve).toMatchObject({ type: "map", preScaled: range });
+      expect(s.rawUnit).toBe(unit);
+      expect(s.curve).toMatchObject({ type: "map", raw: range });
     },
   );
 

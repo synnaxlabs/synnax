@@ -79,7 +79,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Framer:  dist.Framer,
 	}))
 	controlSvc := MustOpen(control.OpenService(ctx, control.ServiceConfig{
-		Control: dist.Control,
+		Framer:  framerSvc,
 		Signals: sigs,
 	}))
 	StartRun(sigs.Run)

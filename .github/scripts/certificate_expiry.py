@@ -9,15 +9,15 @@
 
 # cspell:words clcerts enddate nameopt nokeys noout passin
 
-"""Fails when a macOS signing certificate expires within WARN, has expired, or cannot
-be read.
+"""Fails when a signing credential expires within WARN, has expired, or cannot be read.
 
-Prints one line for each certificate, with its type and its expiry only: the subject
-names a person or a team, and the logs are public. One error line then names every
-secret that needs a person.
+Prints one line for each credential, with its type and its expiry only: the subject of a
+certificate names a person or a team, and the logs are public. One error line then names
+every secret that needs a person.
 
 Usage: certificate_expiry.py. Reads each secret in CERTIFICATES, a base64-encoded .p12,
 from the environment variable of the same name, and its password from <name>_PASSWORD.
+Reads the end date of each secret in DATED, as YYYY-MM-DD, from <name>_EXPIRES.
 Needs OpenSSL 3 or later.
 """
 
@@ -30,6 +30,7 @@ import subprocess
 import sys
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
+from functools import partial
 
 WARN = timedelta(days=45)
 # The type that the common name of the certificate in each secret starts with.
@@ -37,6 +38,8 @@ CERTIFICATES = {
     "APPLE_CERTIFICATE": "Developer ID Application",
     "APPLE_INSTALLER_CERTIFICATE": "Developer ID Installer",
 }
+# Secrets that do not hold their own expiry, and what each one is.
+DATED = {"AZURE_CLIENT_SECRET": "Windows signing secret"}
 _PEM = re.compile(
     rb"-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----", re.DOTALL
 )
@@ -76,6 +79,17 @@ def expiry(secret: str, kind: str, env: Mapping[str, str]) -> datetime:
     return min(found)
 
 
+def recorded(secret: str, env: Mapping[str, str]) -> datetime:
+    """Returns the end date written down for secret. Raises ValueError when there is
+    none."""
+    try:
+        return datetime.strptime(env.get(f"{secret}_EXPIRES", ""), "%Y-%m-%d").replace(
+            tzinfo=UTC
+        )
+    except ValueError:
+        raise ValueError("has no valid end date") from None
+
+
 def judge(expires: datetime, *, now: datetime) -> tuple[bool, str]:
     """Returns whether the credential needs no person yet, and its state."""
     left = expires - now
@@ -86,21 +100,26 @@ def judge(expires: datetime, *, now: datetime) -> tuple[bool, str]:
 
 
 def check(env: Mapping[str, str], *, now: datetime) -> tuple[bool, list[str]]:
-    """Returns whether no certificate needs a person, and one line for each. When one
+    """Returns whether no credential needs a person, and one line for each. When one
     does, a last line names every secret to renew."""
+    reads = {
+        secret: (f"{kind} certificate", partial(expiry, secret, kind, env))
+        for secret, kind in CERTIFICATES.items()
+    }
+    reads |= {s: (label, partial(recorded, s, env)) for s, label in DATED.items()}
     lines = []
     renew = []
-    for secret, kind in CERTIFICATES.items():
+    for secret, (label, read) in reads.items():
         try:
-            good, state = judge(expiry(secret, kind, env), now=now)
+            good, state = judge(read(), now=now)
         except ValueError as e:
             good, state = False, str(e)
-        lines.append(f"{kind} certificate: {state}")
+        lines.append(f"{label}: {state}")
         if not good:
-            renew.append(f"{secret} ({state})")
+            renew.append(secret)
     if renew:
         # The Slack digest shows only the first error of a job, cut at MAX_CAUSE of
-        # triage_failures.py.
+        # triage_failures.py, so it leaves out the states.
         lines.append(f"::error::Renew these secrets: {', '.join(renew)}")
     return not renew, lines
 

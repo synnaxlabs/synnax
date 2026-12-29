@@ -57,7 +57,7 @@ pub struct Input {
     pub password: Option<String>,
 }
 
-/// What a command reads from this tool. The command has more rights than this tool, so
+/// What a command reads from this tool. Such a command has more rights than this tool, so
 /// it gets the content of a file and never the path. A password never goes in the
 /// arguments, which every program can read.
 struct Content {

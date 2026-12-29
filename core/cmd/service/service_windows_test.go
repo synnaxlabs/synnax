@@ -273,8 +273,9 @@ var _ = Describe("The answer flag", func() {
 	// The specs of the management tool read the same file.
 	var contract struct {
 		Windows struct {
-			Pipe     string   `json:"pipe"`
-			Commands []string `json:"commands"`
+			Pipe         string   `json:"pipe"`
+			Commands     []string `json:"commands"`
+			UserCommands []string `json:"user_commands"`
 		} `json:"windows"`
 	}
 	BeforeEach(func() {
@@ -339,6 +340,18 @@ var _ = Describe("The answer flag", func() {
 			Expect(cmd.ValidateArgs(cmd.Flags().Args())).To(Succeed(), line)
 		}
 		Expect(checked).To(Equal(13))
+		Expect(contract.Windows.Commands).
+			To(ContainElements(contract.Windows.UserCommands))
+	})
+
+	It("Should save a support file", func() {
+		path := filepath.Join(GinkgoT().TempDir(), "support.zip")
+		cmd := service.NewCmd()
+		cmd.SetArgs([]string{"support-file", path})
+		cmd.SetOut(GinkgoWriter)
+		cmd.SetErr(GinkgoWriter)
+		Expect(cmd.Execute()).To(Succeed())
+		Expect(path).To(BeARegularFile())
 	})
 
 	It("Should not follow the folder that the user set", func() {
