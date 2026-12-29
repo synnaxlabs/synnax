@@ -218,29 +218,29 @@ var _ = Describe("Cutover", func() {
 			Properties: msgpack.EncodedJSON{
 				"resource_name": "cDAQ1Mod1",
 				"identifier":    "mod1",
-				"analogInput": map[string]any{
+				"analog_input": map[string]any{
 					"index": keys[0],
 					"channels": map[string]any{
-						"3":               keys[1],
-						"boardTempSensor": keys[2],
+						"3":                 keys[1],
+						"board_temp_sensor": keys[2],
 					},
 				},
-				"analogOutput": map[string]any{
-					"stateIndex": keys[3],
+				"analog_output": map[string]any{
+					"state_index": keys[3],
 					"channels": map[string]any{
 						"1": map[string]any{"command": keys[4], "state": keys[5]},
 					},
 				},
-				"counterInput": map[string]any{
+				"counter_input": map[string]any{
 					"index":    keys[6],
 					"channels": map[string]any{"0": keys[7]},
 				},
-				"digitalInput": map[string]any{
+				"digital_input": map[string]any{
 					"index":    keys[8],
 					"channels": map[string]any{"0l3": keys[9]},
 				},
-				"digitalOutput": map[string]any{
-					"stateIndex": keys[10],
+				"digital_output": map[string]any{
+					"state_index": keys[10],
 					"channels": map[string]any{
 						"1l2": map[string]any{"command": keys[11], "state": keys[12]},
 						"1l4": map[string]any{"command": 0, "state": keys[9]},
@@ -522,7 +522,7 @@ var _ = Describe("Cutover", func() {
 			Make: "NI",
 			Properties: msgpack.EncodedJSON{
 				"resource_name": "Dev1",
-				"analogInput": map[string]any{
+				"analog_input": map[string]any{
 					"index":    keys[0],
 					"channels": map[string]any{"0": 999999, "1": keys[0]},
 				},
@@ -584,12 +584,12 @@ var _ = Describe("Cutover", func() {
 				Properties: msgpack.EncodedJSON{
 					"resource_name": "Dev1",
 					"identifier":    "dev1",
-					"analogInput": map[string]any{
+					"analog_input": map[string]any{
 						"index":    index.Key(),
 						"channels": map[string]any{"10": a, "2": a, "3": b},
 					},
-					"analogOutput": map[string]any{
-						"stateIndex": index.Key(),
+					"analog_output": map[string]any{
+						"state_index": index.Key(),
 						"channels": map[string]any{
 							"0": map[string]any{"command": command, "state": b},
 							"1": map[string]any{"command": command, "state": 0},
@@ -626,10 +626,10 @@ var _ = Describe("Cutover", func() {
 				Make: "NI",
 				Properties: msgpack.EncodedJSON{
 					"resource_name": "Dev1",
-					"analogInput": map[string]any{
-						"channels": map[string]any{"boardTempSensor": keys[0]},
+					"analog_input": map[string]any{
+						"channels": map[string]any{"board_temp_sensor": keys[0]},
 					},
-					"digitalInput": map[string]any{
+					"digital_input": map[string]any{
 						"channels": map[string]any{"0l1": keys[0]},
 					},
 				},
@@ -694,7 +694,7 @@ var _ = Describe("Cutover", func() {
 						"resource_name": "Dev1",
 						"identifier":    "dev1",
 						"hardware":      map[string]any{"ai_min_rate": 10},
-						"analogInput": map[string]any{
+						"analog_input": map[string]any{
 							"index":    index,
 							"channels": map[string]any{"10": a, "2": a, "3": b},
 						},
@@ -982,7 +982,7 @@ var _ = Describe("Cutover", func() {
 			Make: "NI",
 			Properties: msgpack.EncodedJSON{
 				"resource_name": "Dev1",
-				"analogInput":   map[string]any{"channels": "none"},
+				"analog_input":  map[string]any{"channels": "none"},
 			},
 		})
 		expectDropped(ctx, openNI(ctx), "01BB4F2A")
@@ -993,11 +993,11 @@ var _ = Describe("Cutover", func() {
 			keys := createChannels(ctx, 1)
 			props := msgpack.EncodedJSON{
 				"resource_name": "Dev1",
-				"analogInput": map[string]any{
+				"analog_input": map[string]any{
 					"channels": map[string]any{"0": keys[0]},
 				},
 			}
-			if kind == "analogInput" {
+			if kind == "analog_input" {
 				props[kind] = map[string]any{
 					"channels": map[string]any{"0": keys[0], port: value},
 				}
@@ -1019,15 +1019,15 @@ var _ = Describe("Cutover", func() {
 				HaveField("Description", ContainSubstring("`"+port+"`")),
 			)))
 		},
-		Entry("an analog input", "analogInput", "ai0", 1),
-		Entry("a port above the range", "analogInput", "70000", 1),
-		Entry("an analog output", "analogOutput", "ao0", map[string]any{"command": 1}),
-		Entry("a counter input", "counterInput", "ctr", 1),
-		Entry("a digital line that is not a number", "digitalInput", "0lx", 1),
-		Entry("a digital line with no port", "digitalInput", "3", 1),
+		Entry("an analog input", "analog_input", "ai0", 1),
+		Entry("a port above the range", "analog_input", "70000", 1),
+		Entry("an analog output", "analog_output", "ao0", map[string]any{"command": 1}),
+		Entry("a counter input", "counter_input", "ctr", 1),
+		Entry("a digital line that is not a number", "digital_input", "0lx", 1),
+		Entry("a digital line with no port", "digital_input", "3", 1),
 		Entry(
 			"a digital output line",
-			"digitalOutput",
+			"digital_output",
 			"xl0",
 			map[string]any{"command": 1},
 		),
@@ -1043,7 +1043,7 @@ var _ = Describe("Cutover", func() {
 				Make: "NI",
 				Properties: msgpack.EncodedJSON{
 					"resource_name": "Dev" + strconv.Itoa(i),
-					"analogInput": map[string]any{
+					"analog_input": map[string]any{
 						"channels": map[string]any{"ai0": 1},
 					},
 				},
@@ -1288,8 +1288,8 @@ var _ = Describe("Cutover", func() {
 			Make:  "NI",
 			Model: "cDAQ-9178",
 			Properties: msgpack.EncodedJSON{
-				"is_chassis":  true,
-				"analogInput": "none",
+				"is_chassis":   true,
+				"analog_input": "none",
 			},
 		})
 		parent := "01C0FFEE"
