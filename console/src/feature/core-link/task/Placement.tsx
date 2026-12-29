@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { link, type project } from "@synnaxlabs/client";
+import type { link, project } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -26,13 +26,10 @@ import type { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<CopySchemas>>();
 
-interface PlanQuery extends Pick<
-  link.copy.PlacedConfig,
-  "link" | "sources" | "projects"
-> {
+type PlanQuery = Pick<link.copy.PlacedConfig, "link" | "sources" | "projects"> & {
   /** Says which opening of the form asks, so that each one gets a new answer. */
   opening: string;
-}
+};
 
 const { useResult: usePlan, useRefresh: useRefreshPlan } = Flux.createRetrieve<
   PlanQuery,
@@ -54,7 +51,7 @@ const { useResult: useProjectsThere } = Flux.createRetrieve<
     try {
       return await there.projects.retrieve({});
     } finally {
-      there.close();
+      await there.close();
     }
   },
 });

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type link, status, type task, TimeStamp, user } from "@synnaxlabs/client";
+import { link, status, type task, TimeStamp, user } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestUser,

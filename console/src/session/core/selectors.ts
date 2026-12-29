@@ -59,6 +59,10 @@ export const selectByClusterKey = (
   );
 };
 
+/** The Core to reach the given cluster through, or undefined if none reaches it. */
+export const useSelectByClusterKey = (clusterKey: string): Core | undefined =>
+  useSelector((s: StoreState) => selectByClusterKey(s, clusterKey));
+
 /**
  * Whether no Core still names the cluster. Its stored state is unreachable once true.
  * Ask after the change that dropped the name, not before.
