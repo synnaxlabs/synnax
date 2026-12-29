@@ -74,9 +74,6 @@ func (s *Service) restore(
 ) freighter.UnaryHandler[RestoreApplyRequest, RestorePlan] {
 	rightsOf := bind.Read(binder, readRights[RestoreApplyRequest])
 	return func(ctx context.Context, req RestoreApplyRequest) (RestorePlan, error) {
-		if err := req.Validate(); err != nil {
-			return RestorePlan{}, err
-		}
 		by, err := restorer(ctx)
 		if err != nil {
 			return RestorePlan{}, err
@@ -155,6 +152,9 @@ func (s *Service) readRestore(
 	rights rbac.Rights,
 	req RestorePlanRequest,
 ) (unit.Restorable, error) {
+	if err := req.Validate(); err != nil {
+		return unit.Restorable{}, err
+	}
 	// The read fetches a commit that the Core lacks, and the Core keeps it.
 	if err := checkFetch(ctx, rights, req); err != nil {
 		return unit.Restorable{}, err
