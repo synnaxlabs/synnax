@@ -4180,6 +4180,50 @@ var _ = Describe("Text", func() {
 				interval(1s) => count(5)`, "str"),
 			)
 
+			DescribeTable("Should reject a number as a bool default",
+				func(ctx SpecContext, source, message string) {
+					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+					_, diagnostics := text.Analyze(
+						ctx, parsedText, symbol.NewRoot(nil, stl.NewSymbols()),
+					)
+					Expect(diagnostics.String()).To(ContainSubstring(message))
+				},
+				Entry("a func in a flow", `
+				func check(e bool = 1) bool { return e }
+				func print() {}
+				check() -> print()`, "cannot assign integer to bool"),
+				Entry("a stage", `
+				stage hold(e bool = -0.5) {}
+				interval(1s) => hold()`, "cannot assign float to bool"),
+				Entry("a sequence", `
+				sequence hold(e bool = 5ms) {
+					stage first {}
+				}
+				interval(1s) => hold()`, "cannot assign integer to bool"),
+			)
+
+			DescribeTable("Should accept a bool literal as a bool default",
+				func(ctx SpecContext, source string) {
+					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+					_, diagnostics := text.Analyze(
+						ctx, parsedText, symbol.NewRoot(nil, stl.NewSymbols()),
+					)
+					Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				},
+				Entry("true in a func", `
+				func check(e bool = true) bool { return e }
+				func print() {}
+				check() -> print()`),
+				Entry("false in a stage", `
+				stage hold(e bool = false) {}
+				interval(1s) => hold()`),
+				Entry("true in a sequence", `
+				sequence hold(e bool = true) {
+					stage first {}
+				}
+				interval(1s) => hold()`),
+			)
+
 			It("Should extract named input values", func(ctx SpecContext) {
 				source := `
 				func processor(threshold i64, scale f64) i64 {

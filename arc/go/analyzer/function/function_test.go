@@ -1273,6 +1273,36 @@ var _ = Describe("Function Analyzer", func() {
 					ContainSubstring("cannot assign integer to str"),
 				),
 				Entry(
+					"integer for a bool input",
+					`func foo(e bool = 1) bool { return e }`,
+					ContainSubstring("cannot assign integer to bool"),
+				),
+				Entry(
+					"negated integer for a bool input",
+					`func foo(e bool = -1) bool { return e }`,
+					ContainSubstring("cannot assign integer to bool"),
+				),
+				Entry(
+					"float for a bool input",
+					`func foo(e bool = 0.5) bool { return e }`,
+					ContainSubstring("cannot assign float to bool"),
+				),
+				Entry(
+					"negated float for a bool input",
+					`func foo(e bool = -0.5) bool { return e }`,
+					ContainSubstring("cannot assign float to bool"),
+				),
+				Entry(
+					"integer with a unit for a bool input",
+					`func foo(e bool = 5ms) bool { return e }`,
+					ContainSubstring("cannot assign integer to bool"),
+				),
+				Entry(
+					"integer for a bool parameter",
+					`func foo() {e bool = 1} bool { return e }`,
+					ContainSubstring("cannot assign integer to bool"),
+				),
+				Entry(
 					"format string with a placeholder",
 					`func foo(s str = f"{x}") str { return s }`,
 					ContainSubstring("is not a compile-time constant"),
@@ -1609,6 +1639,8 @@ var _ = Describe("Input lists", func() {
 				"invalid default value for input parameter limit"),
 			Entry("a scalar default for a series", "limits series f64 = 5",
 				"cannot assign integer to series f64"),
+			Entry("a number default for a bool", "enabled bool = 1",
+				"cannot assign integer to bool"),
 			Entry(
 				"a required input after an optional one",
 				"limit f64 = 1.0, gain f64",
@@ -1675,6 +1707,8 @@ var _ = Describe("Input lists", func() {
 				"invalid default value for input parameter limit"),
 			Entry("a scalar default for a series", "limits series f64 = 5",
 				"cannot assign integer to series f64"),
+			Entry("a number default for a bool", "enabled bool = 1",
+				"cannot assign integer to bool"),
 			Entry("two inputs with one name", "limit f64, limit f64",
 				"name limit conflicts with existing input parameter"),
 		)

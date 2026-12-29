@@ -813,7 +813,7 @@ var _ = Describe("Literal Parser", func() {
 				Error().To(MatchError(ContainSubstring("out of range for i8")))
 		})
 
-		DescribeTable("Should reject a series, channel, or string target",
+		DescribeTable("Should reject a series, channel, string, or bool target",
 			func(text string, target types.Type, message string) {
 				Expect(parseSigned(text, false, target)).
 					Error().To(MatchError(ContainSubstring(message)))
@@ -830,6 +830,12 @@ var _ = Describe("Literal Parser", func() {
 				"cannot assign integer to str"),
 			Entry("float into a string", "1.5", types.String(),
 				"cannot assign float to str"),
+			Entry("integer into a bool", "1", types.Bool(),
+				"cannot assign integer to bool"),
+			Entry("float into a bool", "0.5", types.Bool(),
+				"cannot assign float to bool"),
+			Entry("integer with a unit into a bool", "5ms", types.Bool(),
+				"cannot assign integer to bool"),
 		)
 
 		DescribeTable("Should accept a target that can hold a number",
@@ -839,7 +845,6 @@ var _ = Describe("Literal Parser", func() {
 			},
 			Entry("no target", types.Type{}),
 			Entry("a type variable", types.Variable("T", nil)),
-			Entry("a bool", types.Bool()),
 		)
 	})
 

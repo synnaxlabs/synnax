@@ -145,7 +145,7 @@ func IsConstant(expr parser.IExpressionContext) bool {
 // ParseNumeric parses a numeric literal (integer or float, with optional unit suffix)
 // and returns its value and type.
 // It validates that the value fits within the target type's range and rejects lossy
-// conversions and a series, channel, or string target.
+// conversions and a series, channel, string, or bool target.
 // If a unit suffix is present (e.g., "300ms"), unit conversion is applied.
 func ParseNumeric(
 	numLit parser.INumericLiteralContext,
@@ -182,11 +182,10 @@ func ParseNumericSigned(
 	return ParsedValue{}, codes.InvalidLiteral.Errorf("unknown numeric literal")
 }
 
-// takesNumber reports whether a numeric literal can be a value of t. A bool takes one,
-// since a flow reads a default such as `enabled bool = 1` as true.
+// takesNumber reports whether a numeric literal can be a value of t.
 func takesNumber(t types.Type) bool {
 	return t.Kind != types.KindSeries && t.Kind != types.KindChan &&
-		t.Kind != types.KindString
+		t.Kind != types.KindString && t.Kind != types.KindBool
 }
 
 func parseIntegerMagnitude(
