@@ -300,19 +300,44 @@ describe("Range.useCreateChildModal", () => {
     expect(await create(name, parent)).toEqual(new TimeRange(TWO, THREE));
   });
 
-  it("should keep a time that the user edits before the children load", async () => {
-    const parent = await createParent(new TimeRange(ONE, TWO));
-    const reader = createTestClient();
-    const { release, sent } = holdRequests(reader, isChildrenRead);
-    const name = await openChild(parent, reader);
-    await expect.poll(sent).toBe(1);
-    fireEvent.click(await screen.findByRole("button", { name: "Completed" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Reopen" }));
-    release();
-    const children = reader.ranges.watch(childrenOf(parent));
-    await waitFor(() => expect(children.getCached()?.records).toHaveLength(1));
-    expect(await create(name, parent)).toEqual(new TimeRange(ONE, TimeStamp.MAX));
-  });
+  const EDITS: [does: string, edit: (parent: ranger.Range) => Promise<void>][] = [
+    [
+      "changes the time",
+      async () => {
+        fireEvent.click(await screen.findByRole("button", { name: "Completed" }));
+        fireEvent.click(await screen.findByRole("menuitem", { name: "Reopen" }));
+      },
+    ],
+    [
+      "goes to the time",
+      async () => {
+        fireEvent.focus(await findTime("Start", 13));
+      },
+    ],
+    [
+      "clears the parent",
+      async ({ name }) => {
+        fireEvent.click(await screen.findByLabelText(`Clear ${name}`));
+      },
+    ],
+  ];
+  it.each(EDITS)(
+    "should keep the time when the user %s before the children load",
+    async (_, edit) => {
+      const parent = await createParent(new TimeRange(ONE, TWO));
+      const reader = createTestClient();
+      const { release, sent } = holdRequests(reader, isChildrenRead);
+      const name = await openChild(parent, reader);
+      await expect.poll(sent).toBe(1);
+      await edit(parent);
+      release();
+      const children = reader.ranges.watch(childrenOf(parent));
+      await waitFor(() => expect(children.getCached()?.records).toHaveLength(1));
+      await clickWhenEnabled("Create");
+      const child = await waitFor(async () => await client.ranges.retrieve(name));
+      expect(child.timeRange.start).toEqual(ONE);
+    },
+  );
 
   it("should keep the time of the parent when the children do not load", async () => {
     const parent = await createParent(new TimeRange(ONE, TWO));

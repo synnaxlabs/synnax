@@ -393,11 +393,13 @@ describe("range/overview", () => {
     });
 
     it("should create the next child after the last child of an ended range", async () => {
-      const { key, timeRange } = await createTestRange(client);
-      const middle = timeRange.start.add(TimeSpan.seconds(5));
+      const start = new TimeStamp(new Date(2026, 2, 2, 13));
+      const middle = start.add(TimeSpan.HOUR);
+      const timeRange = start.spanRange(TimeSpan.hours(2));
+      const { key } = await createTestRange(client, { timeRange });
       await createTestRange(client, {
         parent: key,
-        timeRange: new TimeRange(timeRange.start, middle),
+        timeRange: new TimeRange(start, middle),
       });
       await renderOverview(key);
       fireEvent.click(
@@ -407,6 +409,7 @@ describe("range/overview", () => {
       fireEvent.change(await screen.findByLabelText("Range name"), {
         target: { value: name },
       });
+      await screen.findByRole("button", { name: /^Start, .*14:00$/ });
       fireEvent.click(await screen.findByRole("button", { name: "Create" }));
       const child = await waitFor(async () => await client.ranges.retrieve(name));
       expect(child.parent).toBe(key);
