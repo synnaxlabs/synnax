@@ -44,10 +44,10 @@
   "old": "\ti.taken = nil\n\tg, err := i.startCall()\n\ti.err = err\n",
   "new": "\ti.taken = nil\n\tif prior := i.err; prior != nil && broken(\"f-seek\") {\n\t\tdefer func() { i.err = prior }()\n\t}\n\tg, err := i.startCall()\n\ti.err = err\n",
   "drop": [
-   "Should clear the error of a failed chunked read on a seek"
+   "Close Should clear the error of a failed chunked read on a seek"
   ],
   "keep": [
-   "Should clear the error of a failed chunked read on a seek"
+   "Faults of an iterator Should clear the error of a failed chunked read on a seek"
   ]
  },
  {
@@ -56,10 +56,10 @@
   "old": "\ti.err = nil\n\ti.frame = Frame{}\n\ti.bounds = bounds\n",
   "new": "\tif !broken(\"f-bounds\") {\n\t\ti.err = nil\n\t}\n\ti.frame = Frame{}\n\ti.bounds = bounds\n",
   "drop": [
-   "Should clear the error of a failed chunked read on SetBounds"
+   "Close Should clear the error of a failed chunked read on SetBounds"
   ],
   "keep": [
-   "Should clear the error of a failed chunked read on SetBounds"
+   "Faults of an iterator Should clear the error of a failed chunked read on SetBounds"
   ]
  },
  {
@@ -68,12 +68,40 @@
   "old": "\tif emitErr == nil {\n\t\ti.err = err\n\t}\n",
   "new": "\tif emitErr == nil && !broken(\"f-emit\") {\n\t\ti.err = err\n\t}\n",
   "drop": [
-   "with an error of the channel that looked it up an index and its data channel",
-   "with an error of the channel that looked it up a data channel alone"
+   "Close Should fail a chunked read whose index lookup fails after its first chunk with an error of the channel that looked it up an index and its data channel",
+   "Close Should fail a chunked read whose index lookup fails after its first chunk with an error of the channel that looked it up a data channel alone"
   ],
   "keep": [
-   "with an error of the channel that looked it up an index and its data channel",
-   "with an error of the channel that looked it up a data channel alone"
+   "Faults of an iterator Should fail a chunked read whose index lookup fails after its first chunk with an error of the channel that looked it up an index and its data channel",
+   "Faults of an iterator Should fail a chunked read whose index lookup fails after its first chunk with an error of the channel that looked it up a data channel alone"
+  ]
+ },
+ {
+  "id": "f-move-on",
+  "file": "iterator.go",
+  "old": "\ti.guard.Check()\n\tif i.err != nil {\n\t\treturn false\n",
+  "new": "\ti.guard.Check()\n\tif i.err != nil && !broken(\"f-move-on\") {\n\t\treturn false\n",
+  "drop": [
+   "Close Should fail a chunked read whose index lookup fails after its first chunk with an error of the channel that looked it up an index and its data channel",
+   "Close Should fail a chunked read whose index lookup fails after its first chunk with an error of the channel that looked it up a data channel alone"
+  ],
+  "keep": [
+   "Faults of an iterator Should fail a chunked read whose index lookup fails after its first chunk with an error of the channel that looked it up an index and its data channel",
+   "Faults of an iterator Should fail a chunked read whose index lookup fails after its first chunk with an error of the channel that looked it up a data channel alone"
+  ]
+ },
+ {
+  "id": "f-chunk-on",
+  "file": "iterator.go",
+  "old": "\tif i.err != nil {\n\t\treturn false, i.Error()\n",
+  "new": "\tif i.err != nil && !broken(\"f-chunk-on\") {\n\t\treturn false, i.Error()\n",
+  "drop": [
+   "Close Should fail a chunked read whose index lookup fails after its first chunk with an error of the channel that looked it up an index and its data channel",
+   "Close Should fail a chunked read whose index lookup fails after its first chunk with an error of the channel that looked it up a data channel alone"
+  ],
+  "keep": [
+   "Faults of an iterator Should fail a chunked read whose index lookup fails after its first chunk with an error of the channel that looked it up an index and its data channel",
+   "Faults of an iterator Should fail a chunked read whose index lookup fails after its first chunk with an error of the channel that looked it up a data channel alone"
   ]
  },
  {
@@ -82,10 +110,10 @@
   "old": "\tif i.closed {\n\t\treturn nil, ErrIteratorClosed\n\t}\n\tif len(i.internal)+len(i.pending) == 0 {\n",
   "new": "\tif i.closed && broken(\"f-closed\") {\n\t\treturn nil, ErrDBClosed\n\t}\n\tif i.closed {\n\t\treturn nil, ErrIteratorClosed\n\t}\n\tif len(i.internal)+len(i.pending) == 0 {\n",
   "drop": [
-   "Should end a chunked read whose caller closes the iterator before its last chunk"
+   "Close Should end a chunked read whose caller closes the iterator before its last chunk"
   ],
   "keep": [
-   "Should end a chunked read whose caller closes the iterator before its last chunk"
+   "Faults of an iterator Should end a chunked read whose caller closes the iterator before its last chunk"
   ]
  },
  {
@@ -94,7 +122,7 @@
   "old": "\t\tif !more {\n\t\t\treturn nil\n\t\t}\n\t\tvar err error\n\t\tg, err = i.enterRead()\n",
   "new": "\t\tif broken(\"f-last\") && !more && i.closed {\n\t\t\treturn ErrIteratorClosed\n\t\t}\n\t\tif !more {\n\t\t\treturn nil\n\t\t}\n\t\tvar err error\n\t\tg, err = i.enterRead()\n",
   "drop": [
-   "Should end a chunked read whose caller closes the iterator in its last chunk"
+   "Close Should end a chunked read whose caller closes the iterator in its last chunk"
   ],
   "keep": [
    "Should end a chunked read whose caller closes the iterator in its last chunk, on disk"
@@ -109,7 +137,7 @@
    "Should not allow operations on a closed iterator"
   ],
   "keep": [
-   "Should end a chunked read whose caller closes the iterator before its last chunk",
+   "Faults of an iterator Should end a chunked read whose caller closes the iterator before its last chunk",
    "Should end a chunked read whose caller closes the iterator in its last chunk, on disk"
   ]
  },
