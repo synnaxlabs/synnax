@@ -30,8 +30,8 @@ export interface CommitOptions {
   project?: project.Key;
   /**
    * The files to commit, as `changes.retrieve` gives them. When absent, the Core commits
-   * each added and changed file, and an empty list commits nothing. A removed file stays
-   * in Git unless its path is here.
+   * each added and changed file, and refuses when the caller cannot see one of them. An
+   * empty list commits nothing. A removed file stays in Git unless its path is here.
    */
   paths?: string[];
 }

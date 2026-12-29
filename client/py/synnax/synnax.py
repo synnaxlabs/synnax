@@ -275,7 +275,8 @@ class Synnax(framer.Client):
         :param open_timeout: The time to wait for a connection. A bare number is
             seconds.
         :param read_timeout: The time to wait for a response. A bare number is seconds.
-            The methods of ``tree`` wait for the files of a tree with no limit.
+            An export, a plan, and an apply of a tree have no limit, and neither has a
+            request that can wait for the Git host.
         :param keep_alive: The time between the keep-alives that the Core sends on each
             stream. Zero asks for none, and a nonzero time must be at least one second.
             A bare number is seconds.
@@ -478,7 +479,10 @@ class Synnax(framer.Client):
     @_Lazy
     def git(self) -> git_.Client:
         """The clients of the Git resources in the Core."""
-        return git_.Client(client=self._transport.unary)
+        return git_.Client(
+            client=self._transport.unary,
+            no_read_timeout=self._transport.no_read_timeout,
+        )
 
     @_Lazy
     def http(self) -> http_.Client:
