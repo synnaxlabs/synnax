@@ -27,6 +27,15 @@ import (
 // waits for it, and the size of each save.
 const maxFills = 1000
 
+// Fill is a span of stored data that a stream still owes its destination and that no
+// position covers.
+type Fill struct {
+	// Channel is the data channel of the fill.
+	Channel channel.Key
+	// TimeRange holds every sample of the fill.
+	TimeRange telem.TimeRange
+}
+
 // Taken is a fill that a reader took to send.
 type Taken struct {
 	Fill
@@ -86,8 +95,8 @@ func (f *Fills) Started() bool {
 	return f.started
 }
 
-// Track sets the data channels of the stream. It drops the fills of every other
-// channel.
+// Track sets the data channels of the stream, which share the limit of NewFills. It
+// drops the fills of every other channel.
 func (f *Fills) Track(keys channel.Keys) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -95,6 +104,9 @@ func (f *Fills) Track(keys channel.Keys) {
 	maps.DeleteFunc(f.pending, func(key channel.Key, _ []telem.TimeRange) bool {
 		return !f.keys.Contains(key)
 	})
+	for key, spans := range f.pending {
+		f.pending[key] = f.join(spans)
+	}
 	maps.DeleteFunc(f.taken, func(_ uint64, t Fill) bool {
 		return !f.keys.Contains(t.Channel)
 	})
@@ -167,19 +179,21 @@ func (f *Fills) insert(spans map[channel.Key][]telem.TimeRange, fill Fill) bool 
 	slices.SortFunc(held, func(a, b telem.TimeRange) int {
 		return cmp.Compare(a.Start, b.Start)
 	})
-	for limit := f.limit(); len(held) > limit; {
-		held = joinNearest(held)
-	}
-	spans[fill.Channel] = held
+	spans[fill.Channel] = f.join(held)
 	return true
 }
 
-// limit returns the most fills of one channel. f.mu must be held.
-func (f *Fills) limit() int {
-	if f.most == 0 {
-		return maxFills
+// join joins the nearest spans of a channel while it has more than its share of the
+// limit. spans must be in time order. f.mu must be held.
+func (f *Fills) join(spans []telem.TimeRange) []telem.TimeRange {
+	limit := maxFills
+	if f.most > 0 {
+		limit = min(limit, max(1, f.most/max(1, len(f.keys))))
 	}
-	return min(maxFills, max(1, f.most/max(1, len(f.keys))))
+	for len(spans) > limit {
+		spans = joinNearest(spans)
+	}
+	return spans
 }
 
 // joinNearest joins the two of spans that have the smallest gap. The spans must be in

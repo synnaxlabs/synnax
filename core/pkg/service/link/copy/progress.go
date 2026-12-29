@@ -246,7 +246,13 @@ func (p *progress) load(s ProgressStatus) {
 	}
 	p.deleted = set.New(s.Details.Deleted...)
 	p.trackLocked()
-	p.fills.Start(s.Details.Start, s.Details.Fills...)
+	var fills []late.Fill
+	for _, span := range s.Details.Fills {
+		for _, key := range span.Channels {
+			fills = append(fills, late.Fill{Channel: key, TimeRange: span.TimeRange})
+		}
+	}
+	p.fills.Start(s.Details.Start, fills...)
 	for _, d := range s.Details.Deletes {
 		for _, key := range d.Channels {
 			p.deletes.Add(key, d.TimeRange)
@@ -461,10 +467,10 @@ func (p *progress) save(ctx context.Context) {
 		maps.Copy(p.positions, p.engine.State().Positions)
 	}
 	p.status.Details.Positions = toPositions(p.positions)
-	p.status.Details.Fills = p.fills.All()
+	p.status.Details.Fills = toSpans(p.fills.All())
 	p.status.Details.Deletes = lo.Map(
 		p.deletes.All(),
-		func(d engine.Delete, _ int) Delete { return Delete(d) },
+		func(d engine.Delete, _ int) Span { return Span(d) },
 	)
 	p.status.Details.Deleted = slices.Sorted(maps.Keys(p.deleted))
 	p.status.Description = p.describeLocked()
@@ -514,10 +520,12 @@ func (p *progress) describeLocked() string {
 		owed    = make(map[channel.Key]telem.TimeSpan)
 		longest telem.TimeSpan
 	)
-	for _, f := range p.status.Details.Fills {
-		if !p.deleted.Contains(f.Channel) && !p.left.Contains(f.Channel) {
-			owed[f.Channel] += f.TimeRange.Span()
-			longest = max(longest, owed[f.Channel])
+	for _, span := range p.status.Details.Fills {
+		for _, key := range span.Channels {
+			if !p.deleted.Contains(key) && !p.left.Contains(key) {
+				owed[key] += span.TimeRange.Span()
+				longest = max(longest, owed[key])
+			}
 		}
 	}
 	if len(owed) > 0 {
@@ -561,6 +569,26 @@ func toPositions(positions map[channel.Key]telem.TimeStamp) []Position {
 		func(a, b Position) int { return cmp.Compare(a.Sent, b.Sent) },
 	)
 	return joined
+}
+
+// toSpans joins the channels of fills that owe the same time, as those of one clock do
+// after a cut. fills must be in the order of their channels.
+func toSpans(fills []late.Fill) []Span {
+	byTime := make(map[telem.TimeRange]channel.Keys)
+	for _, f := range fills {
+		byTime[f.TimeRange] = append(byTime[f.TimeRange], f.Channel)
+	}
+	spans := make([]Span, 0, len(byTime))
+	for tr, keys := range byTime {
+		spans = append(spans, Span{Channels: keys, TimeRange: tr})
+	}
+	slices.SortFunc(spans, func(a, b Span) int {
+		return cmp.Or(
+			cmp.Compare(a.TimeRange.Start, b.TimeRange.Start),
+			cmp.Compare(a.TimeRange.End, b.TimeRange.End),
+		)
+	})
+	return spans
 }
 
 // progressMessage returns the message by which a person finds the status that holds the

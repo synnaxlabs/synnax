@@ -136,6 +136,17 @@ var _ = Describe("Fills", func() {
 				fill(a, 1, 10), fill(b, 1, 2)),
 		)
 
+		It("Should lower the share of a channel when more are tracked", func() {
+			fills = late.NewFills(2)
+			fills.Track(channel.Keys{a})
+			fills.Start(at(0))
+			Expect(fills.Add(fill(a, 1, 2))).To(BeTrue())
+			Expect(fills.Add(fill(a, 5, 6))).To(BeTrue())
+			Expect(fills.All()).To(HaveLen(2))
+			fills.Track(channel.Keys{a, b})
+			Expect(fills.All()).To(Equal([]late.Fill{fill(a, 1, 6)}))
+		})
+
 		DescribeTable("Should ignore what the stream does not owe",
 			func(f late.Fill) {
 				fills.Start(at(10))

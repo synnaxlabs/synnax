@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
-import "schemas/synnax/framer_late"
 import "schemas/synnax/group"
 import "schemas/synnax/link"
 import "schemas/synnax/project"
@@ -119,15 +118,15 @@ Position struct {
     @doc value "is how far a copy has reached on some channels."
 }
 
-Delete struct {
+Span struct {
     channels   channel.Key[]   {
-        @doc value "are the channels on this Core that lost the samples."
+        @doc value "are the channels on this Core."
     }
     time_range telem.TimeRange {
-        @doc value "holds every deleted sample."
+        @doc value "holds every sample of the span."
     }
 
-    @doc value "is a delete on this Core that the other Core has not made yet."
+    @doc value "is a span of time of some channels."
 }
 
 Details struct {
@@ -148,7 +147,7 @@ Details struct {
             copies stays until it is deleted.
         """
     }
-    fills     framer_late.Fill[] {
+    fills     Span[] {
         @doc value """
             holds the stored samples that the other Core has not got yet: those from
             before the copy, from a cut, from a slow line, and those written late.
@@ -160,7 +159,7 @@ Details struct {
             task does not copy them.
         """
     }
-    deletes   Delete[]           {
+    deletes   Span[] {
         @doc value "holds the deletes that the other Core has not made, oldest first."
     }
 

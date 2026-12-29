@@ -683,7 +683,7 @@ var _ = Describe("Copy", func() {
 	It("Should keep the progress when another link is taken back before a start", func(
 		ctx SpecContext,
 	) {
-		keys := here.channels(ctx, nil, "p_01")
+		keys := here.channels(ctx, nil, "p_01", "p_02")
 		here.store(ctx, keys, 1, 5)
 		t := here.newTask(ctx, "Copy", everything())
 		stop := here.start(ctx, t)
@@ -697,7 +697,9 @@ var _ = Describe("Copy", func() {
 		here.reopen(ctx)
 		Eventually(here.progressTo).WithArguments(ctx, other).
 			WithTimeout(10 * time.Second).
-			Should(HaveField("Details.Fills", HaveLen(1)))
+			Should(HaveField("Details.Fills", ConsistOf(
+				HaveField("Channels", ConsistOf(keys[0], keys[1])),
+			)))
 		t.Config = encode(everything())
 		here.setTask(ctx, t)
 		DeferCleanup(here.start(ctx, t))
