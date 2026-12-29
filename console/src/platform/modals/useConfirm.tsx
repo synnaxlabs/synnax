@@ -18,7 +18,7 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type PropsWithChildren, useId, useState } from "react";
+import { type PropsWithChildren, type ReactElement, useId, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { createPrompt } from "@/platform/modals/factory";
@@ -162,13 +162,38 @@ interface OptionAnswer {
   option: boolean;
 }
 
+export interface ConfirmCheckboxProps
+  extends ConfirmOption, Pick<Input.CheckboxProps, "value" | "onChange" | "disabled"> {}
+
+/** A checkbox for the content of a {@link ConfirmLayout}. */
+export const ConfirmCheckbox = ({
+  label,
+  description,
+  ...rest
+}: ConfirmCheckboxProps): ReactElement => {
+  const id = useId();
+  const labelID = `${id}-label`;
+  return (
+    <Flex.Box x gap="small" align="start">
+      <Input.Checkbox id={id} aria-labelledby={labelID} {...rest} />
+      <Flex.Box y>
+        {/* As tall as the checkbox, so the label stays level with it. */}
+        <Flex.Box x align="center" size="medium">
+          <Text.Text el="label" id={labelID} htmlFor={id} weight={450}>
+            {label}
+          </Text.Text>
+        </Flex.Box>
+        {description != null && <Text.Text color={9}>{description}</Text.Text>}
+      </Flex.Box>
+    </Flex.Box>
+  );
+};
+
 const ConfirmWithOption = ({
-  option: { label, description },
+  option,
   close,
   ...rest
 }: Session.Modals.ContentProps<ConfirmWithOptionParams, OptionAnswer>) => {
-  const id = useId();
-  const labelID = `${id}-label`;
   const [checked, setChecked] = useState(false);
   return (
     <ConfirmLayout
@@ -176,23 +201,7 @@ const ConfirmWithOption = ({
       onConfirm={() => close({ option: checked })}
       onCancel={() => close()}
     >
-      <Flex.Box x gap="small" align="start">
-        <Input.Checkbox
-          id={id}
-          aria-labelledby={labelID}
-          value={checked}
-          onChange={setChecked}
-        />
-        <Flex.Box y>
-          {/* As tall as the checkbox, so the label stays level with it. */}
-          <Flex.Box x align="center" size="medium">
-            <Text.Text el="label" id={labelID} htmlFor={id} weight={450}>
-              {label}
-            </Text.Text>
-          </Flex.Box>
-          {description != null && <Text.Text color={9}>{description}</Text.Text>}
-        </Flex.Box>
-      </Flex.Box>
+      <ConfirmCheckbox {...option} value={checked} onChange={setChecked} />
     </ConfirmLayout>
   );
 };
