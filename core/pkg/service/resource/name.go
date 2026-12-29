@@ -26,7 +26,8 @@ func CleanName(name Name, kind, key string) Name {
 	if name = strings.TrimSpace(name); name != "" {
 		return name
 	}
-	return kind + " " + key[:min(len(key), 8)]
+	start := []rune(key)
+	return strings.TrimSpace(kind + " " + string(start[:min(len(start), 8)]))
 }
 
 // NewNameMigration returns a migration that gives each stored record whose name breaks
