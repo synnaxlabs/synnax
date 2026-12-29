@@ -6,6 +6,7 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
+import { Note } from "@/components/note";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
@@ -177,6 +178,14 @@ func press(limit f64) {
 
 The target is a channel name, a path in quotes, a `chan` parameter, a `chan` field of a
 struct, or a variable that names a channel. `channel = value` is the same write.
+
+<Note.Note variant="warning">
+
+A new line does not end an expression. After a line that is only a call, put a value
+that starts with `-` or `[` in parentheses: `(-1) -> press_vlv_cmd`. Without them,
+`check()` and then `-1 -> press_vlv_cmd` writes `check() - 1`.
+
+</Note.Note>
 
 In a function, `->` takes one value and one channel. It does not make a flow: a chain
 such as `a -> b -> c`, a call as the target, and `=>` are parse errors. To set a

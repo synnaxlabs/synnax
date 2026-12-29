@@ -52,9 +52,6 @@ type printer struct {
 	atLineStart       bool
 	prevLine          int
 	lastWasUnaryMinus bool
-	// afterTarget is true after the name that follows a `->`. In a function body, that
-	// name ends the write.
-	afterTarget       bool
 	indentCache       []string
 	delimiterStack    []int
 	braceContextStack []braceContext
@@ -83,6 +80,8 @@ type printer struct {
 	pendingBreak           bool
 	// structValues holds the start of the brace that opens each struct value.
 	structValues set.Set[int]
+	// leadingMinuses holds the start of each '-' that starts a statement or an item.
+	leadingMinuses set.Set[int]
 	// inlineStructValues holds, for each open struct value, if it is on one line.
 	inlineStructValues []bool
 	// inlineStructDecl holds if the open struct declaration is on one line.
@@ -102,6 +101,7 @@ func newPrinter() *printer {
 		multilineParens:      make(set.Set[int]),
 		importCollapseDepths: make(set.Set[int]),
 		structValues:         make(set.Set[int]),
+		leadingMinuses:       make(set.Set[int]),
 	}
 }
 
@@ -114,6 +114,43 @@ func (p *printer) markStructValues(tokens []antlr.Token) {
 			p.structValues.Add(tok.GetStart())
 		}
 	}
+}
+
+// markLeadingMinuses records each '-' of content that starts a statement or an item.
+// The
+// token before it cannot show this, because a newline does not end an expression. It
+// records none when content does not parse.
+func (p *printer) markLeadingMinuses(
+	content string,
+	tokens []antlr.Token,
+	cfgs ...parser.Config,
+) {
+	line, found := 0, false
+	for _, tok := range tokens {
+		if tok.GetTokenType() == parser.ArcLexerWS {
+			continue
+		}
+		found = found ||
+			tok.GetTokenType() == parser.ArcLexerMINUS && tok.GetLine() > line
+		line = lastLine(tok)
+	}
+	if !found {
+		return
+	}
+	program, diags := parser.Parse(content, cfgs...)
+	if program == nil || (diags != nil && !diags.Ok()) {
+		return
+	}
+	walk(program, func(node antlr.Tree) {
+		switch n := node.(type) {
+		case parser.IStatementContext, parser.IBodyItemContext,
+			parser.ITopLevelItemContext:
+			start := n.(antlr.ParserRuleContext).GetStart()
+			if start.GetTokenType() == parser.ArcLexerMINUS {
+				p.leadingMinuses.Add(start.GetStart())
+			}
+		}
+	})
 }
 
 // inStructValue reports whether the innermost open delimiter is of a struct value.
@@ -435,13 +472,7 @@ func (p *printer) emitToken(
 	}
 
 	p.lastWasUnaryMinus = p.isUnaryMinus(tokType) ||
-		tokType == parser.ArcLexerMINUS && p.afterTarget && p.inFuncBody()
-	p.afterTarget = p.lastTokenType == parser.ArcLexerARROW &&
-		(tokType == parser.ArcLexerIDENTIFIER ||
-			tokType == parser.ArcLexerCHANNEL_PATH) ||
-		p.afterTarget && (tokType == parser.ArcLexerDOT ||
-			tokType == parser.ArcLexerIDENTIFIER &&
-				p.lastTokenType == parser.ArcLexerDOT)
+		p.leadingMinuses.Contains(tok.GetStart())
 	p.lastTokenType = tokType
 	p.prevLine = lastLine(tok)
 }
@@ -530,7 +561,7 @@ func (p *printer) isTriggerList(idx int, tokens []antlr.Token) bool {
 func (p *printer) isInputValuesParen(idx int, tokens []antlr.Token) bool {
 	if idx < 1 || tokens[idx-1].GetTokenType() != parser.ArcLexerIDENTIFIER ||
 		!p.tokensAdjacent(tokens[idx-1], tokens[idx]) ||
-		p.inFuncBody() {
+		slices.Contains(p.braceContextStack, braceContextFuncBody) {
 		return false
 	}
 	// Walk back through the preceding expression to find the enclosing
@@ -1422,10 +1453,6 @@ func (p *printer) isBinaryOperator(tokType int) bool {
 	return false
 }
 
-func (p *printer) inFuncBody() bool {
-	return slices.Contains(p.braceContextStack, braceContextFuncBody)
-}
-
 func (p *printer) isUnaryMinus(tokType int) bool {
 	if tokType != parser.ArcLexerMINUS {
 		return false
@@ -1434,8 +1461,7 @@ func (p *printer) isUnaryMinus(tokType int) bool {
 		return true
 	}
 	switch p.lastTokenType {
-	case parser.ArcLexerLPAREN, parser.ArcLexerLBRACKET, parser.ArcLexerLBRACE,
-		parser.ArcLexerRBRACE, parser.ArcLexerCOMMA,
+	case parser.ArcLexerLPAREN, parser.ArcLexerLBRACKET, parser.ArcLexerCOMMA,
 		parser.ArcLexerCOLON, parser.ArcLexerRETURN, parser.ArcLexerDECLARE,
 		parser.ArcLexerSTATE_DECLARE, parser.ArcLexerASSIGN,
 		parser.ArcLexerPLUS, parser.ArcLexerSTAR, parser.ArcLexerSLASH, parser.ArcLexerPERCENT,

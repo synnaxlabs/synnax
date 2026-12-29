@@ -582,7 +582,7 @@ Functions can also reference global channels directly by name.
 
 ```
 ChannelWrite ::= Expression '->' Target
-Target ::= Identifier | Identifier '.' Identifier | QuotedName
+Target ::= Identifier ('.' Identifier)* | QuotedName
 ```
 
 `value -> target` writes the value of one expression to one channel. The target is a
@@ -590,6 +590,10 @@ channel name, a `chan` parameter, a `chan` field of a struct, or a variable that
 channel. In a function, `->` is a statement and not a flow: it runs one time when the
 function reaches it, and it cannot chain, end in a call, or write a variable.
 `target = value` is the same write.
+
+A newline does not end an expression. A value that starts with `-` or `[` needs
+parentheses after a line that is only an expression, such as a call: `f()` and then
+`(-1) -> output`. Without them, the write is `f() - 1 -> output`.
 
 `time.of(channel)` gives the timestamp of the sample that a read of `channel` gives in
 the same call: the stamp that the sample was written with, or its arrival stamp for a
