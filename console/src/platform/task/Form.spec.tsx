@@ -881,10 +881,10 @@ describe("wrapForm", () => {
       // clock with each check, so no wait depends on how fast a busy runner ticks.
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       await act(async () => fireEvent.click(start));
-      await sent;
       await vi.waitFor(() => screen.getByText("Sending start command"), {
         timeout: getConfig().asyncUtilTimeout,
       });
+      await sent;
       await act(
         async () =>
           await vi.advanceTimersByTimeAsync(TimeSpan.seconds(10).milliseconds),
