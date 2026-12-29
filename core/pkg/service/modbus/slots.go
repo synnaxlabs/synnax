@@ -29,16 +29,18 @@ func (s *Service) slotServer(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key *server.Key,
-) (srv server.Server, err error) {
+) (server.Server, error) {
 	if key == nil {
-		return srv, validate.PathedError(
+		return server.Server{}, validate.PathedError(
 			errors.Wrap(validate.ErrValidation, "choose a server"), "device",
 		)
 	}
-	return srv, s.Servers.NewRetrieve().
+	var srv server.Server
+	err := s.Servers.NewRetrieve().
 		Where(server.MatchKeys(*key)).
 		Entry(&srv).
 		Exec(ctx, snap)
+	return srv, err
 }
 
 // slot returns the slot of the channel of entry i of a config on srv. address names loc

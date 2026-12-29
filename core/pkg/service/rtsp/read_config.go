@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -47,16 +46,10 @@ func (s *Service) readSlots(
 		)
 	}
 	var cam camera.Camera
-	err := s.Cameras.NewRetrieve().
+	if err := s.Cameras.NewRetrieve().
 		Where(camera.MatchKeys(*c.Device)).
 		Entry(&cam).
-		Exec(ctx, snap)
-	if errors.Is(err, query.ErrNotFound) {
-		return nil, validate.PathedError(
-			validate.Errorf("camera %s does not exist", *c.Device), "device",
-		)
-	}
-	if err != nil {
+		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
 	if c.Path == "" {
