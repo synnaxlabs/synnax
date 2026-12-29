@@ -10,7 +10,7 @@
 import "@synnaxlabs/site-common/lostSignal.css";
 
 import { Button } from "@synnaxlabs/lyra/button";
-import { type CSSProperties } from "react";
+import type { CSSProperties } from "react";
 import { describe, expect, it } from "vitest";
 import { render } from "vitest-browser-react";
 
