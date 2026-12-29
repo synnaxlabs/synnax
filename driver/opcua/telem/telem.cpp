@@ -16,6 +16,7 @@
 #include <limits>
 #include <locale>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -149,6 +150,16 @@ bool holds_as(const V &v) {
             const double d = std::trunc(static_cast<double>(v));
             return std::isfinite(d) && d >= start && d < end;
         }
+    } else if constexpr (std::is_same_v<V, std::string>) {
+        // Parses as the cast does. A text that does not parse fails in the cast.
+        try {
+            if constexpr (std::is_floating_point_v<T>)
+                return holds_as<T>(std::stod(v));
+            else if (v.find('-') != std::string::npos)
+                return holds_as<T>(std::stoll(v));
+            else
+                return holds_as<T>(std::stoull(v));
+        } catch (const std::logic_error &) { return true; }
     } else
         return true;
 }
