@@ -113,7 +113,7 @@ var _ = Describe("Iterator", func() {
 			DescribeTable("Should hold no data after a seek", func(
 				ctx SpecContext, seek func(*iterator.Iterator) bool,
 			) {
-				iter := MustOpen(s.dist.Framer.OpenIterator(ctx, iterator.Config{
+				iter := MustSucceed(s.dist.Framer.OpenIterator(ctx, iterator.Config{
 					Keys:   s.keys,
 					Bounds: telem.TimeRangeMax,
 				}))
@@ -122,6 +122,7 @@ var _ = Describe("Iterator", func() {
 				Expect(iter.Value().Count()).To(Equal(2))
 				Expect(seek(iter)).To(BeTrue())
 				Expect(iter.Value().Count()).To(BeZero())
+				Expect(iter.Close()).To(Succeed())
 			},
 				Entry("to the start", (*iterator.Iterator).SeekFirst),
 				Entry("to the end", (*iterator.Iterator).SeekLast),
