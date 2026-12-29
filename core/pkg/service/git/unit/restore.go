@@ -112,8 +112,7 @@ func (s *Service) ReadRestore(
 		)
 	}
 	out := Restorable{
-		Unit:     session.Unit{Path: at, Project: r.Project, Commit: r.Commit},
-		followed: followed,
+		Path: at, Project: r.Project, Commit: r.Commit, followed: followed,
 	}
 	if err = s.findRestore(ctx, r, files, readable, &out); err != nil {
 		return Restorable{}, err

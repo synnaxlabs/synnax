@@ -115,7 +115,7 @@ var _ = Describe("Restore", func() {
 		GinkgoHelper()
 		MustSucceed(svc.PullApplyHandler(binder)(
 			AuthedCtx(ctx, u), apiimpact.PullApplyRequest{
-				PullPlanRequest: apiimpact.PullPlanRequest{Project: &stand.Key},
+				Project: &stand.Key,
 			},
 		))
 	}
