@@ -808,11 +808,25 @@ describe("Table", () => {
       );
       const { rerender } = render(element(props), { wrapper });
       await waitFor(() => expect(new Set(rendered()).size).toBe(9));
-      return (next: Partial<Table.TableProps>): string[] => {
+      const rerenderWith = (next: Partial<Table.TableProps>): string[] => {
         cell.mockClear();
         rerender(element(next));
         return rendered();
       };
+      const edit = async (key: string): Promise<string[]> => {
+        cell.mockClear();
+        const config = { ...Cell.defaultConfig("text"), value: "edited" };
+        await act(
+          async () =>
+            await client.tables.dispatch(
+              tableKey,
+              table.setCell({ cell: { key, config } }),
+            ),
+        );
+        expect(await screen.findByText("edited")).toBeTruthy();
+        return [...new Set(rendered())];
+      };
+      return { rerender: rerenderWith, edit };
     };
 
     it.each([false, true])(
@@ -823,7 +837,7 @@ describe("Table", () => {
           showIndicators: editable,
           onSelectionChange: vi.fn(),
         };
-        const rerender = await renderCounted({ ...props, selected: ["11"] });
+        const { rerender } = await renderCounted({ ...props, selected: ["11"] });
         expect(rerender({ ...props, selected: ["12"] })).toEqual([]);
         expect(document.querySelector(".pluto-table__cell.lyra--selected")?.id).toEqual(
           "12",
@@ -832,14 +846,22 @@ describe("Table", () => {
     );
 
     it("should render no readout when editing starts", async () => {
-      const rerender = await renderCounted({ editable: false }, "readout");
+      const { rerender } = await renderCounted({ editable: false }, "readout");
       expect(rerender({ editable: true })).toEqual([]);
     });
 
     it("should render no cell when the table moves in its container", async () => {
-      const rerender = await renderCounted({ centered: false });
+      const { rerender } = await renderCounted({ centered: false });
       expect(rerender({ centered: true })).toEqual([]);
     });
+
+    it.each(["00", "01", "11", "21", "22"])(
+      "should render only cell %s on an edit of it",
+      async (key) => {
+        const { edit } = await renderCounted({});
+        expect(await edit(key)).toEqual([key]);
+      },
+    );
 
     // Counts how often an edit of one cell reads the table from the cache.
     const countReads = async (columns: number): Promise<number> => {
