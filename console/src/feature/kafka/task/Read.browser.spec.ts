@@ -4811,6 +4811,10 @@ describe("Kafka read form", () => {
             ),
         });
         await selectField("count");
+        const help = await screen.findByText(
+          "This field no longer fits the data type of its channel. Pick another channel or New channel.",
+        );
+        expect(help.classList).toContain("lyra--status-error");
         await clickFailedDeploy(container);
         await screen.findAllByText(
           new RegExp(

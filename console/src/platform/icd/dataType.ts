@@ -80,8 +80,8 @@ export const takesScale = (field: Field): boolean => {
  * value writes to a channel of its kind. A number or a boolean also writes to a float,
  * and an unsigned number or a boolean to any integer. A scaled field writes only to a
  * float, and a binary field only to an integer that holds its bits.
- * @param through - The scale that the read puts the values through, if any. Such a value
- * writes only to a float.
+ * @param through - The scale that the read puts the values through, if any. Such a
+ * value writes only to a float.
  */
 export const converts = (
   field: Field,

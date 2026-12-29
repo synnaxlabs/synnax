@@ -4717,7 +4717,7 @@ describe("MQTT read form", () => {
       });
       await selectField("count");
       await screen.findByText(
-        "This field no longer fits this data type. Pick another.",
+        "This field no longer fits this data type. Deploy uses the default data type.",
       );
     });
 
@@ -5416,23 +5416,23 @@ describe("MQTT read form", () => {
       expect((await retrieveBindings(draft.key))[0].channel).toBe(streamed.key);
     });
 
-    it("should keep the streamed channel of a field whose kind changes to a number", async () => {
+    it("should keep the streamed channel of an integer field that became a float", async () => {
       const streamed = await client.channels.create({
-        name: uniqueName("mode"),
-        dataType: DataType.STRING,
+        name: uniqueName("count"),
+        dataType: DataType.INT64,
         virtual: true,
       });
-      const mode = createField("mode", "string");
+      const count = createField("count", "integer");
       const entry = await createEntry({
-        fields: [mode],
-        bound: { [mode.key]: streamed.key },
+        fields: [count],
+        bound: { [count.key]: streamed.key },
       });
       const { container, draft } = await renderRead({
         entries: [entry],
-        beforeRender: () => retype(client, messageOf(entry), mode, "float"),
+        beforeRender: () => retype(client, messageOf(entry), count, "float"),
       });
       await deploy(container, draft.key);
-      const kept = await retrieveChannel(draft.key, mode);
+      const kept = await retrieveChannel(draft.key, count);
       expect(kept.key).toBe(streamed.key);
       expect(kept.virtual).toBe(true);
       expect(kept.dataType.equals(DataType.FLOAT64)).toBe(true);

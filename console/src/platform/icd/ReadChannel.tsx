@@ -13,7 +13,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel } from "@synnaxlabs/pluto";
-import { DataType, type deep } from "@synnaxlabs/x";
+import { DataType, type deep, payload } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { converts, defaultDataType, takesScale } from "@/platform/icd/dataType";
@@ -23,7 +23,11 @@ import { Task } from "@/platform/task";
 const STALE_CHANNEL_HELP =
   "This field no longer fits the data type of its channel. Deploy changes the data type.";
 
-const STALE_DATA_TYPE_HELP = "This field no longer fits this data type. Pick another.";
+const OTHER_KIND_HELP =
+  "This field no longer fits the data type of its channel. Pick another channel or New channel.";
+
+const STALE_DATA_TYPE_HELP =
+  "This field no longer fits this data type. Deploy uses the default data type.";
 
 const STALE_SCALE_HELP =
   "This field no longer holds numbers, so it cannot take a scale.";
@@ -121,7 +125,7 @@ export const ReadChannel = ({
       {binding.channel !== 0 && (
         <StaleChannel channel={binding.channel} field={field} through={through} />
       )}
-      {staleDataType && <Text.Text status="error">{STALE_DATA_TYPE_HELP}</Text.Text>}
+      {staleDataType && <Text.Text status="warning">{STALE_DATA_TYPE_HELP}</Text.Text>}
       {staleScale && (
         <Flex.Box x align="center" justify="between">
           <Text.Text status="error">{STALE_SCALE_HELP}</Text.Text>
@@ -143,9 +147,12 @@ interface StaleChannelProps {
   through?: icd.ReadBinding["scale"];
 }
 
+const isNumber = (dataType: string): boolean =>
+  payload.isNumber(payload.kindOf(dataType));
+
 /**
- * Warns when the channel can no longer hold the values of the field. Deploy fixes it,
- * so it is not an error.
+ * Says that the channel can no longer hold the values of the field. Deploy changes a
+ * number type to another one, and refuses a channel of any other kind.
  */
 const StaleChannel = ({
   channel: key,
@@ -154,5 +161,9 @@ const StaleChannel = ({
 }: StaleChannelProps): ReactElement | null => {
   const { data } = Channel.useResultDataType({ key });
   if (data == null || converts(field, data.toString(), through)) return null;
-  return <Text.Text status="warning">{STALE_CHANNEL_HELP}</Text.Text>;
+  return isNumber(data.toString()) && isNumber(defaultDataType(field, through)) ? (
+    <Text.Text status="warning">{STALE_CHANNEL_HELP}</Text.Text>
+  ) : (
+    <Text.Text status="error">{OTHER_KIND_HELP}</Text.Text>
+  );
 };
