@@ -95,25 +95,20 @@ func (f Filler) TakeOutput(
 	return true
 }
 
-// Mapped returns the channel that channels, a map of a stored device, holds for
-// address,
-// or 0. The Python client stored an address as it is, and the Console its snake case.
-// That form stands for address only when own, the addresses that the tasks of the
-// device
-// name, does not hold it.
-func Mapped(
-	channels map[string]channel.Key,
-	own set.Set[string],
-	address string,
-) channel.Key {
-	if key, ok := channels[address]; ok {
-		return key
+// Mapped returns the value that stored, a map of a stored device, holds for address, or
+// the zero value. The Python client stored an address as it is, and the Console its
+// snake case. That form stands for address only when own, the addresses that the tasks
+// of the device name, does not hold it.
+func Mapped[V any](stored map[string]V, own set.Set[string], address string) V {
+	if v, ok := stored[address]; ok {
+		return v
 	}
 	changed := legacy.CamelToSnake(address)
 	if own.Contains(changed) {
-		return 0
+		var none V
+		return none
 	}
-	return channels[changed]
+	return stored[changed]
 }
 
 // FieldsOf returns a copy of the struct in variant whose fields can be set.
