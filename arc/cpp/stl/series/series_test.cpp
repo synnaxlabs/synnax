@@ -912,6 +912,72 @@ TEST_NEGATE_NULL(f64)
 #undef TEST_NEGATE
 #undef TEST_NEGATE_NULL
 
+/// @brief scales a series of samples in the data type dt, and returns the result.
+x::telem::Series
+scale(const std::string &suffix, const x::telem::Series &samples, const double factor) {
+    Wat w;
+    w.forward("scale_" + suffix, "scale", {"i32", "f64"}, "i32");
+    Fixture f(w.str());
+    const auto h = static_cast<int32_t>(f.state->store(samples.deep_copy()));
+    const auto result = f.call("scale", {wasmtime::Val(h), wasmtime::Val(factor)});
+    return f.state->get(result[0].i32())->deep_copy();
+}
+
+/// @brief it should truncate each product toward zero and stop at the bounds of the
+/// type.
+template<typename T>
+void expect_scaled(
+    const std::string &suffix,
+    const std::vector<T> &samples,
+    const double factor,
+    const std::vector<T> &expected
+) {
+    const auto got = scale(suffix, x::telem::Series(samples), factor);
+    EXPECT_EQ(got.data_type(), x::telem::DataType::infer<T>());
+    EXPECT_EQ(got.values<T>(), expected) << suffix;
+}
+
+/// @brief it should truncate a signed product toward zero.
+TEST(SeriesModule, ScaleTruncatesTowardZero) {
+    expect_scaled<int8_t>("i8", {3, -3}, 1.5, {4, -4});
+    expect_scaled<int16_t>("i16", {3, -3}, 1.5, {4, -4});
+    expect_scaled<int32_t>("i32", {3, -3}, 1.5, {4, -4});
+    expect_scaled<int64_t>("i64", {3, -3}, 1.5, {4, -4});
+    expect_scaled<uint8_t>("u8", {3, 0}, 1.5, {4, 0});
+    expect_scaled<uint16_t>("u16", {3, 0}, 1.5, {4, 0});
+    expect_scaled<uint32_t>("u32", {3, 0}, 1.5, {4, 0});
+    expect_scaled<uint64_t>("u64", {3, 0}, 1.5, {4, 0});
+}
+
+/// @brief it should stop a product out of range at the nearest bound of the type.
+TEST(SeriesModule, ScaleStopsAtTheBounds) {
+    expect_scaled<int8_t>("i8", {1, -1}, 1e30, {INT8_MAX, INT8_MIN});
+    expect_scaled<int16_t>("i16", {1, -1}, 1e30, {INT16_MAX, INT16_MIN});
+    expect_scaled<int32_t>("i32", {1, -1}, 1e30, {INT32_MAX, INT32_MIN});
+    expect_scaled<int64_t>("i64", {1, -1}, 1e30, {INT64_MAX, INT64_MIN});
+    expect_scaled<uint8_t>("u8", {1}, 1e30, {UINT8_MAX});
+    expect_scaled<uint16_t>("u16", {1}, 1e30, {UINT16_MAX});
+    expect_scaled<uint32_t>("u32", {1}, 1e30, {UINT32_MAX});
+    expect_scaled<uint64_t>("u64", {1}, 1e30, {UINT64_MAX});
+}
+
+/// @brief it should give an empty series for an empty series.
+TEST(SeriesModule, ScaleEmptySeries) {
+    expect_scaled<int64_t>("i64", {}, 1.5, {});
+}
+
+/// @brief it should return handle 0 for a missing series.
+TEST(SeriesModule, ScaleNullHandle) {
+    Wat w;
+    w.forward("scale_i64", "scale", {"i32", "f64"}, "i32");
+    Fixture f(w.str());
+    const auto result = f.call(
+        "scale",
+        {wasmtime::Val(int32_t{999}), wasmtime::Val(1.5)}
+    );
+    EXPECT_EQ(result[0].i32(), 0);
+}
+
 const std::string_view MISC_WAT = R"wat(
 (module
   (import "series" "create_empty_u8" (func $create_empty_u8 (param i32) (result i32)))

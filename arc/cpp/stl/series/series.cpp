@@ -15,8 +15,11 @@
 #include <optional>
 #include <string>
 #include <type_traits>
+#include <vector>
 
 #include "wasmtime.hh"
+
+#include "x/cpp/telem/convert.h"
 
 #include "arc/cpp/stl/series/series.h"
 
@@ -174,6 +177,34 @@ void bind_arithmetic(
     series_op("compare_le_", "comparison", std::less_equal<>());
     series_op("compare_eq_", "comparison", std::equal_to<>());
     series_op("compare_ne_", "comparison", std::not_equal_to<>());
+}
+
+/// @brief registers the product of a series of the integer type T and an f64 factor.
+/// Each sample truncates toward zero and stops at the bounds of T, as a scalar does. A
+/// missing series gives handle 0.
+template<typename T>
+void bind_scale(
+    wasmtime::Linker &linker,
+    const std::shared_ptr<State> &ss,
+    const std::string &suffix
+) {
+    linker
+        .func_wrap(
+            MODULE_NAME,
+            "scale_" + suffix,
+            [ss](uint32_t handle, double factor) -> uint32_t {
+                const auto *s = ss->get(handle);
+                if (s == nullptr) return 0;
+                std::vector<double> scaled(s->size());
+                for (size_t i = 0; i < scaled.size(); i++)
+                    scaled[i] = static_cast<double>(s->at<T>(static_cast<int>(i))) *
+                                factor;
+                return ss->store(
+                    x::telem::saturate(x::telem::Series(scaled), s->data_type()).first
+                );
+            }
+        )
+        .unwrap();
 }
 }
 
@@ -341,6 +372,15 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
     BIND_SERIES_OPS(f64, double, x::telem::FLOAT64_T)
 
 #undef BIND_SERIES_OPS
+
+    bind_scale<uint8_t>(linker, ss, "u8");
+    bind_scale<uint16_t>(linker, ss, "u16");
+    bind_scale<uint32_t>(linker, ss, "u32");
+    bind_scale<uint64_t>(linker, ss, "u64");
+    bind_scale<int8_t>(linker, ss, "i8");
+    bind_scale<int16_t>(linker, ss, "i16");
+    bind_scale<int32_t>(linker, ss, "i32");
+    bind_scale<int64_t>(linker, ss, "i64");
 
     // A str series holds variable-length samples, so it starts with no samples.
     linker

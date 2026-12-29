@@ -217,6 +217,20 @@ timeout = 1s * 2 // holds 2000
 timeout = 1s + 5 // holds 6000
 ```
 
+A series converts as a number does, element by element, in a write and in a calculation.
+The result is a new series:
+
+```arc
+delays := [1s, 2s] // series i64 s
+limits series i64 ms := delays // [1000, 2000]
+limits += delays // [2000, 4000]
+late := delays > 1500ms // [false, true]
+```
+
+An integer that converts by a factor that is not whole, or to a larger unit, truncates
+toward zero with warning `W2002`. A series of rates does not convert to a series of time
+spans (`E2001`).
+
 ## Variables
 
 A variable names a value. `:=` declares a variable; `$=` declares a stateful variable.

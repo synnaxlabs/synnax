@@ -151,7 +151,7 @@ func compileStatefulVariable(
 			name,
 		)
 	}
-	if types.WriteConverts(exprType.Unit, varType.Unit) {
+	if types.WriteConverts(exprType.Unwrap().Unit, varType.Unwrap().Unit) {
 		if err = expression.EmitCast(ctx, exprType, varType); err != nil {
 			return err
 		}
@@ -249,9 +249,11 @@ func compileCompoundValue(
 	} else {
 		exprType, err = expression.Compile(ctx.Child(expr).WithHint(elem))
 	}
-	if err != nil || exprType.Kind == types.KindSeries ||
-		types.Equal(elem, exprType) {
+	if err != nil || types.Equal(elem, exprType) {
 		return exprType, err
+	}
+	if exprType.Kind == types.KindSeries {
+		elem = types.Series(elem)
 	}
 	return exprType, expression.EmitCast(ctx, exprType, elem)
 }

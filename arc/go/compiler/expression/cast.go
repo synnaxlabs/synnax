@@ -47,6 +47,12 @@ func EmitCast[ASTNode antlr.ParserRuleContext](
 	ctx context.Context[ASTNode],
 	from, to types.Type,
 ) error {
+	if from.Kind == types.KindSeries && to.Kind == types.KindSeries {
+		if unit := to.Elem.Unit; types.UnitsConvertible(from.Elem.Unit, unit) {
+			return emitUnitScale(ctx, from, unit)
+		}
+		return nil
+	}
 	if types.UnitsReciprocal(from.Unit, to.Unit) {
 		return emitPeriod(ctx, from, to)
 	}
@@ -120,8 +126,13 @@ func emitUnitScale[ASTNode antlr.ParserRuleContext](
 		op = "/"
 	}
 	if t.Kind == types.KindSeries {
-		if !exact {
-			return errors.Newf("cannot convert a series of %s to %s", elem, to.Name)
+		// The divisor of a series has the type of its elements. A narrow type cannot
+		// hold each divisor.
+		if !exact ||
+			divide && !elem.IsFloat() && factor > float64(elem.IntegerMaxValue()) {
+			ctx.Writer.WriteF64Const(types.UnitFactor(elem.Unit, to))
+			ctx.Resolver.EmitSeriesScale(ctx.Writer, ctx.WriterID, elem)
+			return nil
 		}
 		writeConst(ctx.Writer, elem, factor)
 		return ctx.Resolver.EmitSeriesArithmetic(

@@ -920,6 +920,66 @@ var _ = Describe("Series", func() {
 		})
 	})
 
+	Describe("scale", func() {
+		DescribeTable("Should truncate each product toward zero, within the bounds",
+			func(
+				ctx SpecContext,
+				suffix string,
+				samples telem.Series,
+				factor float64,
+				expected telem.Series,
+			) {
+				h := ss.Store(samples)
+				rh := callU32(
+					ctx, "scale_"+suffix, testutil.U32(h), testutil.F64(factor),
+				)
+				Expect(rh).ToNot(Equal(h))
+				got := MustBeOK(ss.Get(rh))
+				Expect(got.DataType).To(Equal(expected.DataType))
+				Expect(got.Data).To(Equal(expected.Data))
+			},
+			Entry("i8", "i8", telem.NewSeriesV[int8](3, -3), 1.5,
+				telem.NewSeriesV[int8](4, -4)),
+			Entry("i16", "i16", telem.NewSeriesV[int16](3, -3), 1.5,
+				telem.NewSeriesV[int16](4, -4)),
+			Entry("i32", "i32", telem.NewSeriesV[int32](3, -3), 1.5,
+				telem.NewSeriesV[int32](4, -4)),
+			Entry("i64", "i64", telem.NewSeriesV[int64](3, -3), 1.5,
+				telem.NewSeriesV[int64](4, -4)),
+			Entry("u8", "u8", telem.NewSeriesV[uint8](3), 1.5,
+				telem.NewSeriesV[uint8](4)),
+			Entry("u16", "u16", telem.NewSeriesV[uint16](3), 1.5,
+				telem.NewSeriesV[uint16](4)),
+			Entry("u32", "u32", telem.NewSeriesV[uint32](3), 1.5,
+				telem.NewSeriesV[uint32](4)),
+			Entry("u64", "u64", telem.NewSeriesV[uint64](3), 1.5,
+				telem.NewSeriesV[uint64](4)),
+			Entry("i8 past its bounds", "i8", telem.NewSeriesV[int8](1, -1), 1e30,
+				telem.NewSeriesV[int8](math.MaxInt8, math.MinInt8)),
+			Entry("i16 past its bounds", "i16", telem.NewSeriesV[int16](1, -1), 1e30,
+				telem.NewSeriesV[int16](math.MaxInt16, math.MinInt16)),
+			Entry("i32 past its bounds", "i32", telem.NewSeriesV[int32](1, -1), 1e30,
+				telem.NewSeriesV[int32](math.MaxInt32, math.MinInt32)),
+			Entry("i64 past its bounds", "i64", telem.NewSeriesV[int64](1, -1), 1e30,
+				telem.NewSeriesV[int64](math.MaxInt64, math.MinInt64)),
+			Entry("u8 past its bound", "u8", telem.NewSeriesV[uint8](1), 1e30,
+				telem.NewSeriesV[uint8](math.MaxUint8)),
+			Entry("u16 past its bound", "u16", telem.NewSeriesV[uint16](1), 1e30,
+				telem.NewSeriesV[uint16](math.MaxUint16)),
+			Entry("u32 past its bound", "u32", telem.NewSeriesV[uint32](1), 1e30,
+				telem.NewSeriesV[uint32](math.MaxUint32)),
+			Entry("u64 past its bound", "u64", telem.NewSeriesV[uint64](1), 1e30,
+				telem.NewSeriesV[uint64](math.MaxUint64)),
+			Entry("an empty series", "i64", telem.NewSeriesV[int64](), 1.5,
+				telem.NewSeriesV[int64]()),
+		)
+
+		It("Should return handle 0 for a missing series", func(ctx SpecContext) {
+			Expect(callU32(ctx, "scale_i64", testutil.U32(999), testutil.F64(1.5))).
+				To(BeZero())
+		})
+	})
+
 	Describe("negate", func() {
 		It("Should negate signed i32 types", func(ctx SpecContext) {
 			for _, suffix := range []string{"i8", "i16", "i32"} {

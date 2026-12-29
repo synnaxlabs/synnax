@@ -25,6 +25,13 @@ func firstOperandHint[N, T antlr.ParserRuleContext](
 	operands []T,
 ) types.Type {
 	if !literalOnly(ctx, operands[0]) {
+		if first, ok := ctx.TypeMap[operands[0]]; ok &&
+			ctx.Hint.Kind == types.KindSeries && first.Kind == types.KindSeries {
+			// The result converts to the unit of the hint. A series literal that took
+			// it
+			// first would give that unit to each number after it.
+			return types.WithUnit(ctx.Hint, first.Elem.Unit)
+		}
 		return ctx.Hint
 	}
 	resolved, ok := ctx.TypeMap[ctx.AST]

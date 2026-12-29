@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/x/lsp/doc"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/telem/op"
+	"github.com/synnaxlabs/x/unsafe"
 	"github.com/tetratelabs/wazero"
 )
 
@@ -84,6 +85,10 @@ func NewSymbols() []*symbol.Symbol {
 		hostFuncs(scalarArithIn, out, "compare_gt_scalar", "compare_lt_scalar",
 			"compare_ge_scalar", "compare_le_scalar", "compare_eq_scalar",
 			"compare_ne_scalar"),
+		hostFuncs(types.Params{
+			{Name: "handle", Type: i32},
+			{Name: "factor", Type: types.F64()},
+		}, out, "scale"),
 		hostFuncs(seriesBinIn, out, "and", "or"),
 		hostFuncs(scalarArithIn, out, "and_scalar", "or_scalar"),
 		handleSymbols(out),
@@ -182,6 +187,14 @@ func NewHost(
 	builder = bindI64(builder, s)
 	builder = bindF32(builder, s)
 	builder = bindF64(builder, s)
+	builder = bindScale[uint8](builder, s, "u8")
+	builder = bindScale[uint16](builder, s, "u16")
+	builder = bindScale[uint32](builder, s, "u32")
+	builder = bindScale[uint64](builder, s, "u64")
+	builder = bindScale[int8](builder, s, "i8")
+	builder = bindScale[int16](builder, s, "i16")
+	builder = bindScale[int32](builder, s, "i32")
+	builder = bindScale[int64](builder, s, "i64")
 	builder = bindBool(builder, s)
 	builder = bindCreateEmpty(builder, s, "str", telem.StringT)
 	builder = bindIndexConversions(builder)
@@ -599,6 +612,27 @@ func bindCompareOps[T any](
 		)
 	}
 	return builder
+}
+
+// bindScale registers the product of an integer series and an f64 factor. Each element
+// truncates toward zero and stops at the bounds of T, as a scalar does.
+func bindScale[T numeric](
+	builder wazero.HostModuleBuilder,
+	s *ProgramState,
+	suffix string,
+) wazero.HostModuleBuilder {
+	return builder.NewFunctionBuilder().
+		WithFunc(func(_ context.Context, handle uint32, factor float64) uint32 {
+			ser, ok := s.Get(handle)
+			if !ok {
+				return 0
+			}
+			data := make([]byte, 0, len(ser.Data))
+			for _, v := range unsafe.CastSlice[byte, T](ser.Data) {
+				data, _ = telem.AppendSaturated(data, ser.DataType, float64(v)*factor)
+			}
+			return s.Store(telem.Series{DataType: ser.DataType, Data: data})
+		}).Export("scale_" + suffix)
 }
 
 func bindNegate(

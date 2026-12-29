@@ -281,7 +281,7 @@ func compileBody(
 		}
 	case parser.IExpressionContext:
 		t, err := expression.Compile(ctx.Child(body))
-		if err == nil && types.WriteConverts(t.Unit, results.Unit) {
+		if err == nil && types.WriteConverts(t.Unwrap().Unit, results.Unwrap().Unit) {
 			err = expression.EmitCast(ctx, t, results)
 		}
 		if err != nil {
