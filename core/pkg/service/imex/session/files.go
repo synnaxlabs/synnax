@@ -220,7 +220,10 @@ func (t *Tree) withTexts(files []TreeFile) ([]TreeFile, error) {
 func (t *Tree) Header() (TreeFile, error) {
 	if t.recs.project.IsZero() {
 		env, err := imex.TreeFormat()
-		return TreeFile{Path: imex.FormatFilename, Envelope: env}, err
+		if err != nil {
+			return TreeFile{}, err
+		}
+		return TreeFile{Path: imex.FormatFilename, Envelope: env}, nil
 	}
 	root, err := t.root()
 	if err != nil {
@@ -237,8 +240,10 @@ func (t *Tree) Header() (TreeFile, error) {
 	f := TreeFile{
 		Path: path.Join(root, projectFilename), Records: []resource.ID{p.ID},
 	}
-	f.Envelope, err = t.joinRule(&f, p.ID, env)
-	return f, err
+	if f.Envelope, err = t.joinRule(&f, p.ID, env); err != nil {
+		return TreeFile{}, err
+	}
+	return f, nil
 }
 
 // projectFile returns the file of the project with name.
@@ -344,8 +349,10 @@ func (t *Tree) folderFile(at string, in resource.Resource) (TreeFile, error) {
 	if err != nil {
 		return TreeFile{}, err
 	}
-	f.Envelope, err = t.joinRule(&f, in.ID, env)
-	return f, err
+	if f.Envelope, err = t.joinRule(&f, in.ID, env); err != nil {
+		return TreeFile{}, err
+	}
+	return f, nil
 }
 
 // writeRecords returns the files of recs, the records of the folder at the path at, and

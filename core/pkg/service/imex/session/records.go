@@ -502,8 +502,10 @@ func (r *records) ruleOf(target resource.ID) (rule resource.ID, ok bool, err err
 
 // hasRule reports whether the Core has a retention rule.
 func (r *records) hasRule() (bool, error) {
-	err := r.listRules()
-	return len(r.rules) > 0, err
+	if err := r.listRules(); err != nil {
+		return false, err
+	}
+	return len(r.rules) > 0, nil
 }
 
 // listRules fills rules on the first call.

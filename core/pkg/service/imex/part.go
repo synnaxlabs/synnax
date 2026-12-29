@@ -108,7 +108,10 @@ func (p Part) Split(text string) (record, part string, err error) {
 		return string(value), "", err
 	}
 	own, err := joined('{', held)
-	return string(value), string(own), err
+	if err != nil {
+		return "", "", err
+	}
+	return string(value), string(own), nil
 }
 
 // split returns the fields of the file of the record that fields hold, and the fields

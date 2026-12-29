@@ -226,7 +226,8 @@ file `retention.json` at the root of the tree.
 }
 ```
 
-- A time is `forever`, or an amount of at least one hour, such as `30d` or `1d 12h`.
+- A time is `forever`, or an amount of at least one hour, such as `30d` or `1d 12h`. It
+  starts with days or hours, so 90 minutes is `1h 30m`.
 - A rule in a file needs both `keep` and `keep_longer`. An empty list keeps no range
   longer.
 - `label` is the name of the label. An entry without one keeps the data inside any

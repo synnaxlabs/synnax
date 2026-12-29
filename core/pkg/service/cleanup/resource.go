@@ -79,11 +79,14 @@ func (p provider) Placed(
 	}
 	return lo.MapErr(rules, func(r Rule, _ int) (resource.Placed, error) {
 		named, err := resourceOf(ctx, snap, r)
+		if err != nil {
+			return resource.Placed{}, err
+		}
 		placed := resource.Placed{Resource: named}
 		if r.Target != nil {
 			placed.Places = []resource.ID{*r.Target}
 		}
-		return placed, err
+		return placed, nil
 	})
 }
 

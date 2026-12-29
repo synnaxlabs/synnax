@@ -392,9 +392,9 @@ var _ = Describe("Retention rules", func() {
 			Entry("no keep_longer", func(files map[string]string) {
 				setSite(files, map[string]any{"keep": "30d"})
 			}, "channels/site/folder.json: retention.keep_longer: required"),
-			Entry("a time that is no span", func(files map[string]string) {
+			Entry("a time in words", func(files map[string]string) {
 				setRule(files, standFolder+"/project.json", rule("30 days"))
-			}, `project.json: retention.keep: must be "forever" or at least one hour`),
+			}, `project.json: retention.keep: must be written as "30d"`),
 			Entry("a time under one hour", func(files map[string]string) {
 				setBusRule(files, rule("30m"))
 			}, `retention.keep: must be "forever" or at least one hour`),

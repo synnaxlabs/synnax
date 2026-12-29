@@ -86,8 +86,11 @@ func (t *Tree) joinRule(
 	env imex.Envelope,
 ) (imex.Envelope, error) {
 	rule, ok, err := t.ruleFile(f, target)
-	if err != nil || !ok {
-		return env, err
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	if !ok {
+		return env, nil
 	}
 	return rulePart.Join(env, rule)
 }
@@ -430,7 +433,10 @@ func (w *unitApply) targetOf(l *unitLine) (target *resource.ID, ok bool, err err
 			return nil, true, nil
 		}
 		id, ok, err := w.channelFolder(l.target.folders)
-		return &id, ok, err
+		if err != nil {
+			return nil, false, err
+		}
+		return &id, ok, nil
 	}
 	if l.of.target.typ == resource.TypeProject {
 		return &w.owner, true, nil
@@ -498,7 +504,10 @@ func (w *unitApply) startKeepTest(
 	}
 	t.channels = channel.KeysFromChannels(channels)
 	t.before, err = w.services.CleanupRuntime.Applied(w.ctx, w.tx, t.channels...)
-	return t, err
+	if err != nil {
+		return nil, err
+	}
+	return t, nil
 }
 
 // checkKeeps counts on each line that applies the channels with recorded data that the
