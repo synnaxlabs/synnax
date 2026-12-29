@@ -78,15 +78,15 @@ const useChoices = (): Choices => {
   const channels = PChannel.useResultList(STORED);
   const folders = Group.useResultList(EVERY_FOLDER);
   const ids = Channel.projectIDs(channels.data ?? [], folders.data ?? []);
-  const projects = Resource.useResultMultiple({ ids });
-  for (const result of [channels, folders, projects])
+  const projects = Resource.useResultMultiple(ids.length === 0 ? null : { ids });
+  for (const result of [channels, folders])
     if (result.variant === "error") return { error: result.status };
-  if (channels.data == null || folders.data == null || projects.data == null) return {};
+  if (channels.data == null || folders.data == null) return {};
   return {
     root: build(
       channels.data.filter((ch) => isMadeHere(ch, details.clusterKey)),
       folders.data,
-      new Map(projects.data.map(({ id, name }) => [id.key, name])),
+      new Map((projects.data ?? []).map(({ id, name }) => [id.key, name])),
     ),
   };
 };

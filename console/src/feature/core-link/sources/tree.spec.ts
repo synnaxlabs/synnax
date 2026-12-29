@@ -99,6 +99,15 @@ describe("Sources", () => {
       expect(root.branches).toEqual([]);
     });
 
+    it("should keep the line of a project whose name is not known yet", () => {
+      const root = Sources.build(CHANNELS, FOLDERS, new Map());
+      expect(root.branches.map(({ key, name }) => [key, name])).toEqual([
+        [Sources.keyOf(project), "Project"],
+        [expect.any(String), "Lab"],
+      ]);
+      expect(Sources.toLines(root, []).get(Sources.keyOf(project))?.total).toBe(5);
+    });
+
     it("should leave out the metrics of the Core, but not a folder in a project", () => {
       const metrics = uuid.create();
       const inProject = uuid.create();

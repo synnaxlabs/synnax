@@ -35,7 +35,7 @@ const METRICS_FOLDER = "Metrics";
 /**
  * Puts the channels in the tree that a choice follows: the Core, its projects, their
  * folders, and the channels. What is in no project comes after the projects. It leaves
- * out the metrics of the Core.
+ * out the metrics of the Core. A project with no known name keeps its line.
  */
 export const build = (
   channels: readonly channel.Channel[],
@@ -53,8 +53,9 @@ export const build = (
   const treeOf = (key?: project.Key): Channel.Branch =>
     Channel.build(channelsIn.get(key) ?? [], foldersIn.get(key) ?? [], NO_NAMES);
   const rest = treeOf();
-  const named = [...projects]
-    .filter(([key]) => channelsIn.has(key))
+  const named = [...channelsIn.keys()]
+    .filter((key) => key != null)
+    .map((key) => [key, projects.get(key) ?? "Project"] as const)
     .toSorted(([, a], [, b]) => compare.natural(a, b))
     .map(([project, name]) => ({
       ...treeOf(project),
