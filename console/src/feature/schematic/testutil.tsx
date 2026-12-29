@@ -242,6 +242,8 @@ export const renderSchematic = async (
     client: as,
     preloadedState: createPreloadedState(created.key, sessionState),
     additionalRegistry: { ...POINTER_REGISTRY, ...additionalRegistry },
+    // The tooltip of a symbol reads the newest sample of its channel.
+    telemetry: visible,
     bindings: { ...BINDINGS, ...bindings },
     os,
   });
