@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { link, status, type task, TimeStamp, user } from "@synnaxlabs/client";
+import { type link, status, type task, TimeStamp, user } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestUser,
@@ -17,7 +17,7 @@ import {
 import { TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { beforeAll, describe, expect, it } from "vitest";
+import { assert, beforeAll, describe, expect, it } from "vitest";
 
 import { CoreLink } from "@/feature/core-link";
 import {
@@ -219,28 +219,26 @@ describe("Copy form", () => {
       expect(Session.Core.selectSelectedKey(store.getState())).toEqual(there.key);
     });
 
-    it("should not offer to open a Core that is not connected", async () => {
+    it("should show how far the copy is while the link is down", async () => {
       const own = await linkToItself();
       const { key } = await createTask([{ every: 1, excluded: false }], own.key);
       await report(key, TimeStamp.now());
       await renderCopy(key);
       const name = `Open ${own.name}`;
       await screen.findByRole("link", { name });
-      // Nothing listens on this port.
-      const address = { ...testCoreAddress(), port: 1 };
-      await client.links.dispatch(
-        own.key,
-        link.set({
-          path: ["route"],
-          value: {
-            type: "dial",
-            address,
-            transport: { type: "plaintext" },
-            two_way: false,
-          },
-        }),
-      );
+      const { status: up } = await client.links.retrieve({
+        key: own.key,
+        includeStatus: true,
+      });
+      assert(up != null);
+      await client.statuses.set({
+        ...up,
+        variant: "disabled",
+        message: "Shut down",
+        details: { ...up.details, state: "shut_down" },
+      });
       await waitFor(() => expect(screen.queryByRole("link", { name })).toBeNull());
+      screen.getByText("The other Core has a copy of 3 channels.");
     });
 
     it("should not show how far another task was", async () => {

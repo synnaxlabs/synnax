@@ -23,6 +23,7 @@ import type { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { useConnectModal } from "@/platform/core-link/Connect";
+import { StatusBadge } from "@/platform/core-link/StatusBadge";
 import { CSS } from "@/platform/css";
 import { Device } from "@/platform/device";
 
@@ -58,9 +59,7 @@ const DIALOG_PROPS = { className: CSS.BE(B, "dialog") };
 
 const renderStatus = (entry: unknown): ReactElement | undefined => {
   const parsed = link.linkZ.safeParse(entry);
-  return parsed.success ? (
-    <Status.ConnectionBadge status={parsed.data.status} />
-  ) : undefined;
+  return parsed.success ? <StatusBadge status={parsed.data.status} /> : undefined;
 };
 
 const TRIGGER_PROPS = { renderEndContent: renderStatus };

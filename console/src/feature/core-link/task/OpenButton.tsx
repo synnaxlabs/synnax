@@ -9,26 +9,12 @@
 
 import type { link } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
-import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Flux } from "@synnaxlabs/pluto";
-import { deep, url } from "@synnaxlabs/x";
+import { url } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import type { CopySchemas } from "@/feature/core-link/task/types";
 import { CoreLink } from "@/platform/core-link";
-import type { Task } from "@/platform/task";
 import { Session } from "@/session";
-
-const path = deep.path<Task.Values<CopySchemas>>();
-
-const { useResult } = Flux.createRetrieve<link.RetrieveSingleParams, link.Link>({
-  name: "Core",
-  normalizeQuery: (query) => ({ includeStatus: true, ...query }),
-  retrieve: async ({ client, query }) => await client.links.retrieve(query),
-  onChange: ({ client, query }, handler) => client.links.watch(query).onChange(handler),
-  getCached: ({ client, query }) => client.links.watch(query).getCached(),
-});
 
 const consoleURL = ({ address, transport }: link.DialRoute): string => {
   const { host, port = CoreLink.DEFAULT_PORT } = address;
@@ -38,7 +24,9 @@ const consoleURL = ({ address, transport }: link.DialRoute): string => {
 
 /** Props for {@link OpenButton}. */
 export interface OpenButtonProps {
-  /** The cluster key of the Core to open. */
+  /** The link to the Core to open, with its status. */
+  link: link.Link;
+  /** The cluster key of that Core. */
   clusterKey: string;
 }
 
@@ -47,12 +35,13 @@ export interface OpenButtonProps {
  * has it in its list, or else in the browser, in the Console that it serves. A link
  * that the other Core opened holds no address of it, so it has no page to open.
  */
-export const OpenButton = ({ clusterKey }: OpenButtonProps): ReactElement | null => {
-  const { data } = useResult({ key: Form.useFieldValue(path.config.link) });
+export const OpenButton = ({
+  link: { name, route, status },
+  clusterKey,
+}: OpenButtonProps): ReactElement | null => {
   const core = Session.Core.useSelectByClusterKey(clusterKey);
   const dispatch = Session.useDispatch();
-  if (data?.status?.details.connected !== true) return null;
-  const { name, route } = data;
+  if (status?.details.state !== "connected") return null;
   if (core != null)
     return (
       <Button.Button

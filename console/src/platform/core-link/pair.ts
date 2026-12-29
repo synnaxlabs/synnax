@@ -221,12 +221,6 @@ const createLogin = async (
   return { user: created.key, secret: secret.key };
 };
 
-/** The text of the Core for a link that it did not try yet. */
-const NOT_TRIED = "this Core has not connected yet";
-
-const isPending = (status?: link.Status): boolean =>
-  status == null || status.variant === "info" || status.description === NOT_TRIED;
-
 /**
  * Waits for the result of the first try of a new link.
  * @throws {Error} with the text of the Core if the link does not connect.
@@ -237,7 +231,7 @@ const awaitConnected = async (client: Synnax, key: link.Key): Promise<void> => {
   let stop: (() => void) | undefined;
   const tried = new Promise<link.Status>((resolve, reject) => {
     const check = (status?: link.Status) => {
-      if (status != null && !isPending(status)) resolve(status);
+      if (status != null && status.details.state !== "connecting") resolve(status);
     };
     stop = live.onChange((changed) => {
       if (query.isLive(changed)) check(changed.status);
@@ -245,12 +239,12 @@ const awaitConnected = async (client: Synnax, key: link.Key): Promise<void> => {
     live.retrieve().then(({ status }) => check(status), reject);
   });
   try {
-    const { variant, message, description } = await sync.withTimeout(
+    const { details, message, description } = await sync.withTimeout(
       tried,
       ANSWER_LIMIT,
       () => new Error("This Core did not answer. Check that it is on, then try again."),
     );
-    if (variant === "success") return;
+    if (details.state === "connected") return;
     throw new Error(description === "" ? message : description);
   } finally {
     stop?.();

@@ -369,25 +369,27 @@ describe("CoreLink", () => {
         reason: "the Core refuses the API key",
         address: testCoreAddress,
         transport: PLAINTEXT,
-        text: "refused the API key",
+        text: (name: string) =>
+          `${name} refused the API key of this link. Give the link a new API key.`,
       },
       {
         reason: "the Core runs another release",
         address: serveOtherRelease,
         transport: PLAINTEXT,
-        text: "runs 0.1.0 and this Core runs",
+        text: (name: string) => `${name} runs 0.1.0 and this Core runs`,
       },
       {
         reason: "the Core does not use TLS",
         address: testCoreAddress,
         transport: TLS,
-        text: "does not use TLS",
+        text: (name: string) => `${name} does not use TLS`,
       },
       {
         reason: "no Core answers",
         address: () => ({ host: "127.0.0.1", port: 1 }),
         transport: PLAINTEXT,
-        text: "does not answer",
+        text: (name: string) =>
+          `This Core cannot reach ${name} at 127.0.0.1:1. Check the address, and that ${name} is on.`,
       },
     ])(
       "should say why and delete the link when $reason",
@@ -401,7 +403,7 @@ describe("CoreLink", () => {
           transport,
           secret: await createSecret(here, "wrong"),
         });
-        await expect(made).rejects.toThrow(`${name} ${text}`);
+        await expect(made).rejects.toThrow(text(name));
         const links = await here.links.retrieve({ where: { name: { eq: name } } });
         expect(links).toEqual([]);
       },

@@ -115,6 +115,10 @@ const formatSince = (since: TimeStamp, now: TimeStamp): string => {
   return `${day === "Yesterday" ? "yesterday" : day} ${time}`;
 };
 
+/** Whether the link is down, and not only on its first try. */
+const isDown = ({ details: { state } }: link.Status): boolean =>
+  state === "disconnected" || state === "shut_down";
+
 const nextMinute = (now: TimeStamp): TimeStamp => now.add(TimeSpan.MINUTE);
 
 const LinkItem = (props: List.ItemProps<link.Key>): ReactElement | null => {
@@ -147,14 +151,14 @@ const LinkItem = (props: List.ItemProps<link.Key>): ReactElement | null => {
         <List.Cell>
           <Flex.Box x align="center" gap="medium">
             <CoreLink.StatusBadge status={status} />
-            {status != null && !status.details.connected && (
+            {status != null && isDown(status) && (
               <Text.Text level="small" color={9} overflow="fade">
                 since {formatSince(status.time, now)}
               </Text.Text>
             )}
           </Flex.Box>
         </List.Cell>
-        <VersionCell />
+        <VersionCell version={status?.details.version} />
       </List.Cells>
     </Select.Item>
   );

@@ -17,7 +17,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Status as PStatus } from "@synnaxlabs/pluto";
+import { Link, Status as PStatus } from "@synnaxlabs/pluto";
 import { deep, TimeStamp } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 
@@ -30,7 +30,6 @@ import {
   deployCopyConfigZ,
   PROGRESS_KEY_PREFIX,
 } from "@/feature/core-link/task/types";
-import { useCoreKey } from "@/feature/core-link/task/useCoreKey";
 import { CoreLink } from "@/platform/core-link";
 import { CSS } from "@/platform/css";
 import { Task } from "@/platform/task";
@@ -78,11 +77,16 @@ const FromField = (): ReactElement => (
 const { useResult: useProgressResult } = PStatus.createRetrieve(link.copy.detailsZ);
 
 interface ProgressContentProps {
-  /** The cluster key of the Core that gets the copy. */
+  /** The link to the Core that gets the copy, with its status. */
+  link: link.Link;
+  /** The cluster key of that Core. */
   there: string;
 }
 
-const ProgressContent = ({ there }: ProgressContentProps): ReactElement | null => {
+const ProgressContent = ({
+  link: target,
+  there,
+}: ProgressContentProps): ReactElement | null => {
   const key = PForm.useFieldValue(path.key);
   const { data } = useProgressResult({ key: `${PROGRESS_KEY_PREFIX}${there}` });
   // Another task can have copied to that Core before this one.
@@ -105,15 +109,18 @@ const ProgressContent = ({ there }: ProgressContentProps): ReactElement | null =
         </Text.Text>
       )}
       <Flex.Box x>
-        <OpenButton clusterKey={there} />
+        <OpenButton link={target} clusterKey={there} />
       </Flex.Box>
     </PForm.Section>
   );
 };
 
+// The link keeps the key of the other Core while it is down, so the progress stays.
 const Progress = (): ReactElement | null => {
-  const there = useCoreKey(PForm.useFieldValue(path.config.link));
-  return there == null ? null : <ProgressContent there={there} />;
+  const { data } = Link.useResult({ key: PForm.useFieldValue(path.config.link) });
+  const there = data?.status?.details.cluster;
+  if (data == null || there == null) return null;
+  return <ProgressContent link={data} there={there} />;
 };
 
 const Form: FC = () => (
