@@ -335,8 +335,6 @@ func seedBenchDB(b *testing.B, size int) *gorp.DB {
 	return db
 }
 
-// openIndexBenchTable opens a table on db with indexes and closes it when the benchmark
-// ends.
 // expectRetrieved retrieves the entries of table that match filter, and fails b when
 // the retrieve fails or finds other than want entries.
 func expectRetrieved(
@@ -358,6 +356,8 @@ func expectRetrieved(
 	}
 }
 
+// openIndexBenchTable opens a table on db with indexes and closes it when the benchmark
+// ends.
 func openIndexBenchTable(
 	b *testing.B,
 	ctx context.Context,
