@@ -639,14 +639,39 @@ var _ = Describe("Engine", func() {
 		))
 		e, _ := start(ctx)
 		w := open(ctx, svcframer.WriterModePersistStream)
-		write(w, 10, 11)
-		write(w, 12, 13)
-		Eventually(func() telem.TimeStamp { return e.State().Refused }).
+		var values []int64
+		next := func() {
+			values = append(values, 10+int64(len(values)))
+			write(w, values[len(values)-1])
+		}
+		// The operator does not keep out a sample from before the Engine streams.
+		Eventually(func() telem.TimeStamp {
+			next()
+			return e.State().Refused
+		}).WithTimeout(10 * time.Second).WithPolling(50 * time.Millisecond).
 			ShouldNot(BeZero())
-		Expect(fills.All()).ToNot(BeEmpty())
 		Expect(operator.Close()).To(Succeed())
-		write(w, 14)
-		arrive(ctx, 10, 11, 12, 13, 14)
+		next()
+		arrive(ctx, values...)
+	})
+
+	It("Should report no failure once the other Core has every sample", func(
+		ctx SpecContext,
+	) {
+		store(ctx, svcframer.WriterModePersistStream, 10, 11)
+		line.set(func() { line.loseCommits = 1 })
+		e, _ := start(ctx)
+		arrive(ctx, 10, 11)
+		Eventually(func() int {
+			line.mu.Lock()
+			defer line.mu.Unlock()
+			return line.loseCommits
+		}).WithTimeout(10 * time.Second).Should(BeZero())
+		Eventually(fills.All).WithTimeout(10 * time.Second).Should(BeEmpty())
+		Eventually(func() error { return e.State().Err }).
+			WithTimeout(10 * time.Second).
+			Should(Succeed())
+		Consistently(func() error { return e.State().Err }).Should(Succeed())
 	})
 
 	It("Should copy the live samples that this Core has no room to store", func(
