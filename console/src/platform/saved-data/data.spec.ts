@@ -19,7 +19,9 @@ describe("useLoaded", () => {
   it("should load again after each answer when it refreshes", async () => {
     let count = 0;
     const load = async () => await Promise.resolve(++count);
-    const { result } = renderHook(() => SavedData.useLoaded("a", load, REFRESH));
+    const { result } = renderHook(() =>
+      SavedData.useLoaded("a", load, { refresh: REFRESH }),
+    );
     await waitFor(() => expect(result.current.value).toBeGreaterThan(3));
     expect(result.current.current).toBe(true);
   });
@@ -27,7 +29,8 @@ describe("useLoaded", () => {
   it("should load an old answer again at once when the refresh comes back", async () => {
     const load = vi.fn(async () => await Promise.resolve(1));
     const { result, rerender } = renderHook(
-      ({ refresh }: { refresh?: TimeSpan }) => SavedData.useLoaded("a", load, refresh),
+      ({ refresh }: { refresh?: TimeSpan }) =>
+        SavedData.useLoaded("a", load, { refresh }),
       { initialProps: {} },
     );
     await waitFor(() => expect(result.current.value).toBe(1));
@@ -52,6 +55,24 @@ describe("useLoaded", () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
+  it("should keep the answer current while a new version loads", async () => {
+    let count = 0;
+    const load = async () => await Promise.resolve(++count);
+    const seen: boolean[] = [];
+    const { result, rerender } = renderHook(
+      ({ version }) => {
+        const loaded = SavedData.useLoaded("a", load, { version });
+        seen.push(loaded.current);
+        return loaded;
+      },
+      { initialProps: { version: "1" } },
+    );
+    await waitFor(() => expect(result.current.value).toBe(1));
+    rerender({ version: "2" });
+    await waitFor(() => expect(result.current.value).toBe(2));
+    expect(seen.slice(seen.indexOf(true))).not.toContain(false);
+  });
+
   it("should keep only the last answer when the load for another key fails", async () => {
     const load = vi.fn(async () => await Promise.resolve(1));
     const { result, rerender } = renderHook(
@@ -74,7 +95,7 @@ describe("useLoaded", () => {
     };
     const values: Array<number | undefined> = [];
     const { result } = renderHook(() => {
-      const loaded = SavedData.useLoaded("a", load, REFRESH);
+      const loaded = SavedData.useLoaded("a", load, { refresh: REFRESH });
       values.push(loaded.last);
       return loaded;
     });

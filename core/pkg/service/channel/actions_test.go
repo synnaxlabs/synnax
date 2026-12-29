@@ -68,12 +68,7 @@ var _ = Describe("Actions", Ordered, func() {
 	}
 	retrieve := func(ctx context.Context, key channel.Key) channel.Channel {
 		GinkgoHelper()
-		var res channel.Channel
-		Expect(svc.NewRetrieve().
-			Where(channel.MatchKeys(key)).
-			Entry(&res).
-			Exec(ctx, db)).To(Succeed())
-		return res
+		return retrieveChannel(ctx, svc, db, key)
 	}
 	set := func(path string, value any) channel.Action {
 		return channel.NewSetAction(

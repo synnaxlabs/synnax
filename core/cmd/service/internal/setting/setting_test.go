@@ -46,6 +46,30 @@ func matchInvalid() types.GomegaMatcher {
 	}, "is a validation error")
 }
 
+var _ = Describe("WithData", func() {
+	const listen = "listen: localhost:9090\ninsecure: true\n"
+	DescribeTable("Should change only the data folder",
+		func(before, after string) {
+			Expect(string(MustSucceed(setting.WithData([]byte(before), "/new disk")))).
+				To(Equal(after))
+		},
+		Entry("of a config that names one",
+			"# Set by hand\ndata: /old # here\n"+listen,
+			"# Set by hand\ndata: /new disk # here\n"+listen),
+		Entry("of a config that names none", listen, listen+"data: /new disk\n"),
+	)
+
+	It("Should quote a disk name that YAML would cut", func() {
+		data := MustSucceed(setting.WithData([]byte(listen), "/Volumes/Data #1"))
+		Expect(string(data)).To(HaveSuffix("data: '/Volumes/Data #1'\n"))
+	})
+
+	It("Should fail on a config that the Core cannot use", func() {
+		Expect(setting.WithData(nil, "/new")).Error().
+			To(MatchError("the file is empty"))
+	})
+})
+
 var _ = Describe("Parse", func() {
 	DescribeTable("Should refuse what is not in the list",
 		func(message string, words ...string) {

@@ -17,7 +17,6 @@ import { type PropsWithChildren, type ReactElement, useRef } from "react";
 
 import { CSS } from "@/css";
 import { Commands } from "@/schematic/Commands";
-import { Control } from "@/schematic/control";
 import { Convert } from "@/schematic/Convert";
 import { Copy } from "@/schematic/copy";
 import { DimensionGrips } from "@/schematic/DimensionGrips";
@@ -32,9 +31,9 @@ import { LinesProvider, type LinesProviderProps } from "@/schematic/LinesProvide
 import { useLock } from "@/schematic/lock";
 import { Menu } from "@/schematic/menu";
 import { Node } from "@/schematic/node";
+import { PipeIndicators } from "@/schematic/PipeIndicators";
 import { Placement } from "@/schematic/placement";
 import { port } from "@/schematic/port";
-import { Problem } from "@/schematic/problem";
 import {
   useAllEdges,
   useAllNodes,
@@ -63,6 +62,7 @@ import { useDrop } from "@/schematic/useDrop";
 import { useHits } from "@/schematic/useHits";
 import { useMeasured } from "@/schematic/useMeasured";
 import { Diagram } from "@/vis/diagram";
+import { Problem } from "@/vis/problem";
 
 /** SelectionOptions tell how a selection came about. */
 export interface SelectionOptions {
@@ -286,6 +286,7 @@ const Canvas = ({
           {editable && <Convert />}
           {filter}
           {!editable && lens !== "all" && <LineHover />}
+          <PipeIndicators explained={!editable && !tooltipsDisabled} />
           {!editable && !tooltipsDisabled && <HoverTooltip />}
           {nodes.length === 0 && emptyContent != null && (
             <Flex.Box center className={CSS.BE("schematic", "empty")}>
@@ -323,13 +324,12 @@ const Provider = ({
       >
         <HighlightProvider>
           <DragScope>
-            <LinesProvider snap={snap}>
-              <Node.Indicator.Provider visible={visible}>
-                <Problem.Provider visible={visible} editable={editable}>
-                  <Tooltip.Provider>{children}</Tooltip.Provider>
-                </Problem.Provider>
-              </Node.Indicator.Provider>
-            </LinesProvider>
+            <Problem.Provider visible={visible} editable={editable}>
+              <Lens.Focus />
+              <LinesProvider snap={snap}>
+                <Tooltip.Provider>{children}</Tooltip.Provider>
+              </LinesProvider>
+            </Problem.Provider>
           </DragScope>
         </HighlightProvider>
       </Node.GroupBox.Locked.Context>
@@ -342,7 +342,6 @@ export const Schematic = (props: SchematicProps): ReactElement => {
   const { editable, visible, lens = "all", snap } = props;
   return (
     <Lens.Provider lens={editable ? "all" : lens}>
-      <Control.Focus />
       <Diagram.Provider>
         <Provider snap={snap} visible={visible} editable={editable}>
           <Canvas {...props} />

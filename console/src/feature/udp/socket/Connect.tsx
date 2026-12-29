@@ -17,7 +17,7 @@ import type { ReactElement } from "react";
 import { formPath, INITIAL_VALUES, useForm } from "@/feature/udp/socket/form";
 import { INTEGRATION_KEY } from "@/feature/udp/socket/types";
 import { Address } from "@/platform/address";
-import { Device as PlatformDevice } from "@/platform/device";
+import { Device } from "@/platform/device";
 
 const remotePath = formPath.remote;
 const shownRemote = deep.present(remotePath);
@@ -61,7 +61,7 @@ const RemoteFields = () => {
   );
 };
 
-const useConnectForm = PlatformDevice.createUseConnectForm({
+const useConnectForm = Device.createUseConnectForm({
   useForm,
   integration: INTEGRATION_KEY,
   name: "UDP",
@@ -69,10 +69,10 @@ const useConnectForm = PlatformDevice.createUseConnectForm({
 });
 
 /** The connect form of a typed UDP socket. Closes with the key of the socket. */
-export const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
+export const Connect = (props: Device.ConnectProps): ReactElement => {
   const result = useConnectForm(props);
   return (
-    <PlatformDevice.ConnectForm
+    <Device.ConnectForm
       {...result}
       icon={<Icon.Network />}
       header={HEADER}
@@ -97,19 +97,16 @@ export const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
             {(p) => <Address.PortInput {...p} any placeholder="Any" />}
           </Form.Field>
         </Flex.Box>
-        <PlatformDevice.RackField integration={INTEGRATION_KEY} />
+        <Device.RackField integration={INTEGRATION_KEY} />
       </Form.Section>
       <Form.Section title="Remote">
         <RemoteFields />
       </Form.Section>
-    </PlatformDevice.ConnectForm>
+    </Device.ConnectForm>
   );
 };
 
-export const useConnectModal = PlatformDevice.createConnectModal(
-  Connect,
-  INTEGRATION_KEY,
-);
+export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KEY);
 
 const HEADER = ["Device", "Connect", "UDP device"];
 

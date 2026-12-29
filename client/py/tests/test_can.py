@@ -7,14 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import threading
 from collections.abc import Iterator
 
 import pytest
-from pydantic import JsonValue
 
 import synnax as sy
-from tests.driver import Driver, read_command, set_reply
+from tests.driver import answer_scan
 from tests.task_targets import TaskTargets
 from x import payload
 from x.strings import random_name
@@ -221,25 +219,6 @@ def scan_task(client: sy.Synnax, silent_rack: sy.Rack) -> Iterator[sy.Task]:
     client.tasks.delete(scan.key)
 
 
-def _scan_driver(
-    client: sy.Synnax,
-    scan: sy.Task,
-    variant: sy.status.Variant,
-    message: str,
-    description: str = "",
-    data: dict[str, JsonValue] | None = None,
-) -> Driver:
-    """Answers the next command of the scan task with a status."""
-
-    def answer(ready: threading.Event) -> None:
-        cmd = read_command(client, ready)
-        assert cmd.task == scan.key
-        assert cmd.type == "list_interfaces"
-        set_reply(client, cmd, variant, message, description, data)
-
-    return Driver(answer)
-
-
 @pytest.mark.can
 class TestListInterfaces:
     """Tests for the listing of the CAN interfaces that a Driver finds."""
@@ -248,9 +227,10 @@ class TestListInterfaces:
         self, client: sy.Synnax, silent_rack: sy.Rack, scan_task: sy.Task
     ) -> None:
         """Should list the interfaces that the Driver finds."""
-        driver = _scan_driver(
+        driver = answer_scan(
             client,
             scan_task,
+            "list_interfaces",
             sy.status.VARIANT_SUCCESS,
             "Listed CAN interfaces",
             data={
@@ -286,9 +266,10 @@ class TestListInterfaces:
         """Should give why a backend could not list its interfaces, with the interfaces
         of the others."""
         message = "Kvaser CANlib library is not installed."
-        driver = _scan_driver(
+        driver = answer_scan(
             client,
             scan_task,
+            "list_interfaces",
             sy.status.VARIANT_WARNING,
             "Failed to list all CAN interfaces",
             message,
@@ -321,9 +302,10 @@ class TestListInterfaces:
         self, client: sy.Synnax, silent_rack: sy.Rack, scan_task: sy.Task
     ) -> None:
         """Should list no interfaces when the Driver finds none."""
-        driver = _scan_driver(
+        driver = answer_scan(
             client,
             scan_task,
+            "list_interfaces",
             sy.status.VARIANT_SUCCESS,
             "Listed CAN interfaces",
             data={"interfaces": [], "failures": []},
@@ -338,9 +320,10 @@ class TestListInterfaces:
     ) -> None:
         """Should raise the reason when the Driver does not take the command."""
         reason = "The task does not accept the 'list_interfaces' command."
-        driver = _scan_driver(
+        driver = answer_scan(
             client,
             scan_task,
+            "list_interfaces",
             sy.status.VARIANT_ERROR,
             "Failed to execute command",
             reason,

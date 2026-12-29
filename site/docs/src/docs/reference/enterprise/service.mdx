@@ -348,8 +348,9 @@ The icon shows the state of the Core:
 | `?`        | The tool cannot see what the Core does   |
 
 - **Finish the setup** -> a new Core has a password that it made itself. Enter one of
-  your own for the user `synnax`, and click **Finish setup**. It needs an administrator.
-  The tool deletes the file with the old password and opens the Console in your browser.
+  your own, with 15 to 256 characters, for the user `synnax`, and click **Finish
+  setup**. It needs an administrator. The tool deletes the file with the old password
+  and opens the Console in your browser.
 - **See what records** -> click the icon. The panel shows the version and the address of
   the Core, and the tasks and clients that save data now. When the Core cannot start, it
   shows the cause.
@@ -394,6 +395,7 @@ administrator.
 - **Port** -> the port of the Core. After a change, every Console, script, and Driver
   must use the new port.
 - **Security** -> with **TLS**, the connections of other computers are encrypted.
+- **Folder** -> where the data is. See [Move the data](#move-the-data).
 - **Free space to keep** -> when the disk has less free space, the Core stops saving
   data. Live values and control go on.
 - **Built-in Driver** -> connects the hardware of this computer to the Core.
@@ -421,6 +423,43 @@ file.
 
 To change the same settings in a terminal, see
 [`synnax service set`](/reference/enterprise/cli-reference#service-set).
+
+<Divider.Divider x />
+
+## Move the data
+
+On Windows and macOS, you can move the data of the Core to another folder, such as one
+on a larger disk. The Core records while its data is copied, and stops only for the last
+part, which takes seconds for most Cores, and longer for one that records many fast
+channels.
+
+1. Open Synnax Core Manager and click **Settings**. Beside **Folder**, click **Move…**
+   and pick a folder. The data goes into a new folder `Synnax Core` there. In an empty
+   folder, it goes directly into that folder.
+2. The tool shows the new folder and lists the recordings that the restart at the end
+   interrupts. Click **Move**. Windows or macOS asks for an administrator.
+3. You can close the tool and log out. The Settings page, the home page, and the icon
+   show the progress. Do not turn off the computer.
+
+When the data has moved, the Core uses the new folder. The old folder stays: check your
+data, then delete that folder. During a move, you cannot restart or update the Core or
+change its settings. To end a move while it still copies, click **Cancel**: the Core
+keeps its folder, and the copy is removed. When the move fails, the Core uses the old
+folder again, and the tool says why.
+
+The new folder must be on a disk of the computer, with the format NTFS on Windows or
+APFS on macOS, and with room for all of the data. Only administrators can open it, and
+no other user can have the right to move a folder above it. macOS sets each external
+disk to ignore who owns a file. Turn that off first: select the disk in Finder, choose
+**File** > **Get Info**, and under **Sharing & Permissions**, turn off **Ignore
+ownership on this volume**.
+
+Keep the disk connected. While it is not there, the Core does not start, and says that
+its data folder is not there. It starts within a minute after you connect the disk, or
+when you click **Try again**.
+
+To move the data in a terminal, see
+[`synnax service move`](/reference/enterprise/cli-reference#service-move).
 
 <Divider.Divider x />
 

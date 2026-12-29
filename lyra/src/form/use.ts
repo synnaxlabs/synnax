@@ -86,10 +86,10 @@ export const use = <Z extends z.ZodType>(params: UseParams<Z>): UseReturn<Z> => 
   // The changes of the open batch, settled together when it closes.
   const batchRef = useRef<Change[] | null>(null);
 
-  const finish = (changes: Change[], prevHasTouched: boolean) => {
+  const finish = (changes: Change[], prevHasTouched: boolean, valid: boolean) => {
     changes.forEach(({ path, prev, silent }) => {
       if (!silent)
-        onChangeRef.current?.({ values: ref.current.values, path, prev, valid: true });
+        onChangeRef.current?.({ values: ref.current.values, path, prev, valid });
     });
     ref.current.notify();
     const hasTouched = ref.current.hasBeenTouched;
@@ -102,10 +102,10 @@ export const use = <Z extends z.ZodType>(params: UseParams<Z>): UseReturn<Z> => 
     } catch (_) {
       return handleError(async () => {
         await ref.current.validateAsync();
-        finish(changes, prevHasTouched);
+        finish(changes, prevHasTouched, ref.current.valid);
       }, "Failed to validate form");
     }
-    finish(changes, prevHasTouched);
+    finish(changes, prevHasTouched, ref.current.valid);
   };
   const settleRef = useSyncedRef(settle);
 
@@ -177,17 +177,11 @@ export const use = <Z extends z.ZodType>(params: UseParams<Z>): UseReturn<Z> => 
     const prevValues = ref.current.values;
     const prevHasTouched = ref.current.hasBeenTouched;
     ref.current.reset(values);
-    const valuesChanged = prevValues !== ref.current.values;
-    if (valuesChanged)
-      onChangeRef.current?.({
-        values: ref.current.values,
-        path: "",
-        prev: prevValues,
-        valid: true,
-      });
-    ref.current.notify();
-    const hasTouched = ref.current.hasBeenTouched;
-    if (hasTouched !== prevHasTouched) onHasTouchedRef.current?.(hasTouched);
+    const changes =
+      prevValues === ref.current.values
+        ? []
+        : [{ path: "", prev: prevValues, silent: false }];
+    settle(changes, prevHasTouched);
   };
 
   const validateAsync: ContextValue["validateAsync"] = async (target) => {

@@ -17,7 +17,13 @@ import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { type destructor, location, primitive, strings, TimeSpan } from "@synnaxlabs/x";
+import {
+  type destructor,
+  location,
+  type primitive,
+  strings,
+  TimeSpan,
+} from "@synnaxlabs/x";
 import {
   createContext,
   type PropsWithChildren,
@@ -79,6 +85,10 @@ export const useIsHidden = (): boolean => use(HiddenContext);
 export interface PanelProps {
   anchor: HTMLElement;
   config: Node.Config;
+  /** stateChannels are the channels that the symbol reads its values from. */
+  stateChannels: channel.Key[];
+  /** commandChannels are the channels that the symbol writes commands to. */
+  commandChannels: channel.Key[];
   /** Shows first, such as why the symbol has no data. It waits for no channel. */
   header?: ReactElement | null;
 }
@@ -91,15 +101,6 @@ const LIST_CLASS = CSS.BE("schematic-tooltip", "list");
 
 type KeysOf<C> = C extends object ? keyof C : never;
 type Field = KeysOf<Node.Config>;
-
-const CHANNEL_ROWS: { field: Field; icon: Icon.FC }[] = [
-  { field: "stateChannel", icon: Icon.Channel },
-  { field: "channel", icon: Icon.Channel },
-  { field: "commandChannel", icon: Icon.Control },
-];
-
-// Channels the symbol already streams come first, so the row adds no subscription.
-const SAMPLE_AGE_ORDER: Field[] = ["stateChannel", "channel", "commandChannel"];
 
 const FIELD_ROWS: { field: Field; label?: string }[] = [
   { field: "mode" },
@@ -178,7 +179,13 @@ const SampleAge = ({ channel }: SampleAgeProps): ReactElement | null => {
 };
 
 /** Shows a symbol's configuration beside its element. */
-export const Panel = ({ anchor, config, header }: PanelProps): ReactElement | null => {
+export const Panel = ({
+  anchor,
+  config,
+  stateChannels,
+  commandChannels,
+  header,
+}: PanelProps): ReactElement | null => {
   const { delay, isWarm, markClosed } = Tooltip.useConfig();
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -191,35 +198,29 @@ export const Panel = ({ anchor, config, header }: PanelProps): ReactElement | nu
   }, []);
   useEffect(() => (visible ? markClosed : undefined), [visible]);
   const values: Partial<Record<Field, primitive.Value>> = config;
-  const keys = CHANNEL_ROWS.flatMap(({ field }) => {
-    const key = values[field];
-    return typeof key === "number" && !primitive.isZero(key) ? key : [];
-  });
-  const keyOf = (field: Field): number => {
-    const key = values[field];
-    return typeof key === "number" ? key : 0;
-  };
+  // Channels the symbol already streams come first, so the sample age row, which
+  // follows the first one, adds no subscription.
+  const channelRows = [
+    ...stateChannels.map((key) => ({ key, role: "state" })),
+    ...commandChannels.map((key) => ({ key, role: "command" })),
+  ];
+  const keys = channelRows.map(({ key }) => key);
   // The symbol reads the same answers, so the tooltip and the symbol agree.
-  const deleted: Partial<Record<Field, boolean>> = {
-    stateChannel: Channel.useDeleted(keyOf("stateChannel")),
-    channel: Channel.useDeleted(keyOf("channel")),
-    commandChannel: Channel.useDeleted(keyOf("commandChannel")),
-  };
+  const deleted = Channel.useDeletedKeys(keys);
   // A null query holds the fetch until the delay passes, so mouse sweeps fire nothing.
   const { data } = Channel.useResultMultiple(
     visible && keys.length > 0 ? { where: { key: { in: keys } } } : null,
   );
   if (!visible || (keys.length > 0 && data == null && header == null)) return null;
-  const channels = CHANNEL_ROWS.flatMap(({ field, icon: RoleIcon }) => {
-    const key = values[field];
-    if (typeof key !== "number" || primitive.isZero(key)) return [];
+  const channels = channelRows.flatMap(({ key, role }) => {
+    const RoleIcon = role === "command" ? Icon.Control : Icon.Channel;
     const ch = data?.find((c) => c.key === key);
     if (ch == null) {
       // A retrieve also leaves out a channel the user cannot read.
-      if (deleted[field] !== true) return [];
+      if (!deleted.has(key)) return [];
       return (
         <Row
-          key={field}
+          key={`${role}-${key}`}
           labelColor={9}
           label={
             <>
@@ -234,7 +235,7 @@ export const Panel = ({ anchor, config, header }: PanelProps): ReactElement | nu
     const KindIcon = kindIcon(ch);
     return (
       <Row
-        key={field}
+        key={`${role}-${key}`}
         labelColor={10}
         label={
           <>
@@ -251,9 +252,9 @@ export const Panel = ({ anchor, config, header }: PanelProps): ReactElement | nu
       />
     );
   });
-  const followed = SAMPLE_AGE_ORDER.map((field) =>
-    data?.find((c) => c.key === values[field]),
-  ).find((c) => c != null);
+  const followed = keys
+    .map((key) => data?.find((c) => c.key === key))
+    .find((c) => c != null);
   const fields = FIELD_ROWS.flatMap(({ field, label }) => {
     const value = values[field];
     if (value == null) return [];

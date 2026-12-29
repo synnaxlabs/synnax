@@ -11,6 +11,7 @@ import { can, type rack, status, task } from "@synnaxlabs/client";
 import {
   createCANScanDriver,
   createListInterfacesReply,
+  createRunningRack,
   createTestClient,
   type DriverReply,
 } from "@synnaxlabs/client/testutil";
@@ -19,7 +20,6 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { CAN } from "@/feature/can";
-import { createRunningRack } from "@/platform/device/testutil";
 import { pressEscape, renderModalOpener } from "@/platform/modals/testutil";
 import { answerCommand, awaitCommand } from "@/platform/task/testutil";
 import { queryIcon } from "@/testutil";

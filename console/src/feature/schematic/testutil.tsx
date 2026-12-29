@@ -19,12 +19,8 @@ import {
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import {
-  Panel as PlutoPanel,
-  Schematic as PSchematic,
-  Synnax,
-} from "@synnaxlabs/pluto";
-import { aether } from "@synnaxlabs/pluto/ether";
+import { Panel, Schematic as PSchematic, Synnax } from "@synnaxlabs/pluto";
+import { aether, latestSample } from "@synnaxlabs/pluto/ether";
 import { color, id, type runtime } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -100,6 +96,11 @@ class StringValueStub extends aether.Leaf<typeof stubStateZ> {
   override schema = stubStateZ;
 }
 
+class GaugeStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "gauge";
+  override schema = stubStateZ;
+}
+
 class BackdropStub extends aether.Leaf<typeof stubStateZ> {
   static readonly TYPE = "backdrop";
   override schema = stubStateZ;
@@ -120,8 +121,10 @@ export const STUB_REGISTRY: aether.ComponentRegistry = {
   [SymbolNodeStub.TYPE]: SymbolNodeStub,
   [ValueStub.TYPE]: ValueStub,
   [StringValueStub.TYPE]: StringValueStub,
+  [GaugeStub.TYPE]: GaugeStub,
   [BackdropStub.TYPE]: BackdropStub,
   [GridStub.TYPE]: GridStub,
+  ...latestSample.REGISTRY,
 };
 
 /**
@@ -129,7 +132,7 @@ export const STUB_REGISTRY: aether.ComponentRegistry = {
  * session wiring, so a render count sees only what the children read.
  */
 export const SchematicBench = ({ children }: PropsWithChildren): ReactElement => {
-  const { key } = PlutoPanel.useTabResource();
+  const { key } = Panel.useTabResource();
   return (
     <PSchematic.Suspended schematicKey={key}>
       <PSchematic.Schematic
@@ -241,6 +244,8 @@ export const renderSchematic = async (
     client: as,
     preloadedState: createPreloadedState(created.key, sessionState),
     additionalRegistry: { ...POINTER_REGISTRY, ...additionalRegistry },
+    // The tooltip of a symbol reads the newest sample of its channel.
+    telemetry: visible,
     bindings: { ...BINDINGS, ...bindings },
     os,
   });
@@ -271,12 +276,12 @@ export const renderSchematic = async (
   let result!: ReturnType<typeof render>;
   await act(async () => {
     result = render(
-      <PlutoPanel.Scope.Provider value={panelKey}>
-        <PlutoPanel.TabScope.Provider value={tabKey}>
+      <Panel.Scope.Provider value={panelKey}>
+        <Panel.TabScope.Provider value={tabKey}>
           <Content />
           <Modals.Stack />
-        </PlutoPanel.TabScope.Provider>
-      </PlutoPanel.Scope.Provider>,
+        </Panel.TabScope.Provider>
+      </Panel.Scope.Provider>,
       { wrapper: Wrapper },
     );
   });

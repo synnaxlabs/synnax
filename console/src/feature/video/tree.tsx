@@ -9,7 +9,7 @@
 
 import { video } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Video as Base } from "@synnaxlabs/pluto";
+import { Video } from "@synnaxlabs/pluto";
 
 import { ContextMenu } from "@/feature/video/ContextMenu";
 import { Group } from "@/platform/group";
@@ -20,7 +20,7 @@ const tree = Group.createPanelTree({
   typeName: "Video",
   icon: <Icon.Video />,
   resourceID: video.resourceID,
-  useUpdate: Base.useRename,
+  useUpdate: Video.useRename,
   ContextMenu,
   retriever: (client) => client.videos,
 });

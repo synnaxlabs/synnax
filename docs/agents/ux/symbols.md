@@ -96,8 +96,8 @@
   fitting, a valve, or a pump does not read its line's contents, so its 10% tint stays
   on an empty line and on a line with no data.
 - A line keeps the color its user picked in every state: with no flow, empty, stale, or
-  with no data. A missing reading or a deleted channel clears the tint and the marks. A
-  badge at the middle of the line says why: stale, unknown, or "Deleted channel".
+  with no data. A missing reading or a deleted channel clears the tint and the marks,
+  and the badge of its pipe says why ("Why data is lost").
 - The nominal rate defaults to 100. A negative rate reverses motion. Bands move at 66
   px/s at nominal and follow the square root of the fraction of nominal. Motion stops
   below 5% and caps at 150%. Ease changes over 250 ms. Data sends more packets at a
@@ -247,6 +247,15 @@
 - A symbol that shows no name shows no badge when a named symbol of the schematic shows
   the same problem of the same channel. Otherwise its badge sits at the right of the
   body, or on a side with no item.
+- A button, a setpoint, a select, an input, a gauge, or a scale with no channel shows a
+  gray badge with the None icon in the same place, to the right of a button. A control
+  with no channel is grayed out and takes no press, but keeps its look while a person
+  edits, so its colors show. Yellow says that data is lost, and gray says that a part
+  was never set up. A valve, a tank, a switch, or a fitting shows nothing, because many
+  drawings have parts with no channel on purpose, and a readout keeps its dashes.
+- Rejected for a part with no channel: a "No channel" text under it, a yellow, blue, or
+  violet badge, and a plug icon, which is too complex at 12 px and means Disconnect in
+  the account menu.
 - Rejected places for the badges: the top right corner of the body, where a badge covers
   the drawing, and under or to the right of the symbol, where it covers the names of the
   symbols nearby.
@@ -259,14 +268,27 @@
   from.
 - A small warning button with the number of causes sits under the toolbar, in line with
   its right edge. It stays when the toolbar fades out. It is gone when nothing is wrong
-  and while a person edits.
+  and while a person edits. It is yellow while any data is lost, and gray when only
+  parts with no channel are left. Lost data comes first in its list.
 - Its list is a popover. It opens while the pointer is on the button, and a click holds
   it open until Escape or a click elsewhere.
 - A line of the list names one cause and the number of symbols it touches. One failed
   task is one line, and so is one lost Driver. A click on a line opens what to fix.
 - Pointing at a line fades every symbol that its cause does not touch.
-- A channel that has sent nothing counts as lost one second after a symbol starts to
-  read it, so a first sample on its way shows no badge.
+- A channel that has sent nothing counts as lost one second after a symbol or a line
+  starts to read it, so a first sample on its way shows no badge.
+- A pipe that lost data shows one badge, however many lines and tees make it: stale,
+  unknown, or "Deleted channel". It sits in the middle of the longest straight stretch
+  of the lines that lost data, on a solid ground, and its hover panel gives the reason.
+  Where no stretch is 60 px long, it shows none when a symbol at the end of a line lost
+  data too.
+- A pipe runs on through a tee, a part on the line, and a meter, a check valve, or a
+  regulator where two lines meet. It ends at every other symbol, because a wrong join
+  hides a loss, and a missed join only draws one more badge. A line that a person still
+  draws changes no pipe. The list of causes counts a pipe as one symbol.
+- Rejected for pipes: a badge on each line, which puts three around a tee, a see-through
+  badge, and no badge on a pipe with a lost symbol on it, which leaves most lost pipes
+  without one.
 - Rejected: a fixed box at the top of the schematic, which hides what is under it, the
   count inside the toolbar, a list that is always open, and the icon with no count.
 
@@ -305,6 +327,16 @@
 - A control cell of a table follows these rules. Its icon keeps its room beside the
   control, and the same room on the other side, so the control stays still in the middle
   of the cell. A cell has no **Control icon** switch, and a table has no legend.
+
+## Presses while a command is pending
+
+- A press on a valve, a switch, or a table's Switch sends the other command only when
+  the state agrees with the newest command. If they differ, it opens the menu of the two
+  commands and sends nothing.
+- The newest command is the value just sent from here, until its command channel reports
+  it, another takes control, or 5 seconds pass. After that, it is the value that the
+  command channel reports.
+- A sent value never shows as the state.
 
 ## Control cells of a table
 
@@ -398,7 +430,7 @@
   has no fixed place beside them. A cell has no unknown badge: a sample that matches no
   entry shows as its number. With no data it shows the dashes of a readout, and so does
   the state beside a setpoint or a select.
-- A table cell shows the stale badge as a 12 px tab in its top left corner, on a solid
+- A table cell shows the stale badge as a 14 px tab in its top left corner, on a solid
   background, and the text keeps its color and place. It is smaller than the badge of a
   symbol and stays inside the cell, because the cell beside it is another value. A cell
   with a deleted channel says so and has no stale badge. Rejected: a staleness color,

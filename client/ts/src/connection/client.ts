@@ -21,7 +21,6 @@ import {
   type destructor,
   errors,
   observe,
-  semver,
   sync,
   TimeSpan,
   TimeStamp,
@@ -39,6 +38,7 @@ import {
   type Info,
   type Status,
 } from "@/connection/status";
+import { version } from "@/connection/version";
 import { env } from "@/env";
 import {
   AuthError,
@@ -661,7 +661,7 @@ export class Client implements Handle {
     if (clientServerCompatible || this.versionWarned) return;
     this.versionWarned = true;
     const clientIsNewer =
-      nodeVersion == null || semver.newer(clientVersion, nodeVersion);
+      nodeVersion == null || version.isNewer(clientVersion, nodeVersion);
     const toUpgrade = clientIsNewer ? "Core" : "client";
     this.onWarning(
       `The Synnax Core version ${nodeVersion != null ? `${nodeVersion} ` : ""}is too ` +

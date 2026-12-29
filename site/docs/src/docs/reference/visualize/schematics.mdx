@@ -218,17 +218,23 @@ schematic. Click it again to show them.
 ## Find out why data is missing
 
 When a symbol has no good data, an indicator shows beside its name: a clock when the
-data stopped, or a question mark when none has arrived yet.
+data stopped, or a question mark when none has arrived yet. A pipe with tees shows one
+indicator, on the longest straight stretch that lost data.
 
-1. Move the pointer over the symbol. The tooltip starts with the reason, such as a task
-   that lost its device, and what to do.
+1. Move the pointer over the symbol, or over the indicator of a pipe. The tooltip starts
+   with the reason, such as a task that lost its device, and what to do.
 2. For every problem on the schematic, move the pointer over <Icon.Warning /> under the
    controls. The number is how many causes there are. The list names each cause and the
-   number of symbols it affects.
+   number of symbols and pipes it affects.
 3. Point at a cause to fade the symbols it does not affect. Click it to open the task,
    the calculated channel, or the Arc automation to fix.
 
 Click <Icon.Warning /> to keep the list open. The button hides while editing is on.
+
+A gray <Icon.None /> marks a button, setpoint, text input, select, gauge, or scale that
+has no channel. An operator cannot press or fill in a control until you select its
+channel in the symbol's properties. The button under the controls is gray too when no
+data is lost.
 
 <Divider.Divider x />
 
@@ -698,9 +704,9 @@ These work while editing is on. On macOS, use **Cmd** for **Ctrl** and **Option*
 | Delete, Backspace        | Delete the selection.                         |
 | Ctrl+'                   | Turn snapping on or off.                      |
 
-R, the Alt keys, Ctrl+D, Ctrl+Alt+A, Ctrl+Alt+C, Ctrl+Alt+V, and the menu keys work only
-while the schematic has the focus. Elsewhere, R opens the Ranges toolbar. The menu keys
-also work while editing is off.
+R, Shift+R, Shift+H, Shift+V, `[`, `]`, the Alt keys, Ctrl+D, Ctrl+Alt+A, Ctrl+Alt+C,
+Ctrl+Alt+V, and the menu keys work only while the schematic has the focus. Elsewhere, R
+opens the Ranges toolbar. The menu keys also work while editing is off.
 
 Right-click a symbol, a line, or the empty schematic for a menu of the actions that
 apply to it. A symbol that reads a numeric channel has **Open line plot** at the top, in

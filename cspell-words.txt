@@ -1,5 +1,7 @@
 absl
+acdt
 acontext
+acst
 actiongraph
 actool
 addf
@@ -7,9 +9,13 @@ addopts
 advapi
 advfirewall
 adyen
+aedt
+aest
 aexpression
 affordances
 airtd
+akdt
+akst
 alamostestutil
 algoliasearch
 alives
@@ -44,6 +50,7 @@ apilabel
 apilicense
 apilineplot
 apilog
+apimetadata
 apioidc
 apipanel
 apipassword
@@ -99,6 +106,7 @@ autoclean
 automations
 autosequence
 aveva
+awst
 azerty
 backplane
 backticked
@@ -148,6 +156,7 @@ caplog
 capsys
 caretless
 casn
+CBOM
 ccontext
 cdab
 cdaq
@@ -170,7 +179,9 @@ chassispb
 checkpointer
 ches
 choco
+chst
 cigps
+CISA
 ckpt
 clks
 closability
@@ -187,6 +198,7 @@ codingame
 coeffs
 coldflow
 collab
+colorpb
 colortestutil
 colorv
 configdc
@@ -264,6 +276,8 @@ dewesoft
 dframes
 diffable
 differencer
+diskpart
+diskutil
 disps
 distchannel
 distframer
@@ -291,6 +305,7 @@ DWMWINDOWATTRIBUTE
 ecat
 ecrt
 eeprom
+eest
 einride
 elistt
 embbadcrc
@@ -332,6 +347,8 @@ fhttp
 fhttptestutil
 fieldtest
 findstr
+fipsinstall
+fipsmodule
 flatnonzero
 flippable
 flowmeters
@@ -370,6 +387,7 @@ ginkgosuite
 gitdir
 githttp
 githubcli
+gitlinks
 gitremote
 gitremoteversions
 gleak
@@ -427,6 +445,7 @@ handleid
 handlepos
 hascomponent
 hasdc
+hashers
 headerimage
 headerless
 healthpb
@@ -443,6 +462,7 @@ hotfire
 hotfires
 hotspot
 hotspots
+hotwire
 hresult
 hstring
 htmls
@@ -476,6 +496,9 @@ interner
 invalidf
 ioav
 iovs
+irdt
+irkt
+irst
 issubdtype
 itemless
 jdoe
@@ -503,7 +526,9 @@ kfake
 kilosecond
 kiloseconds
 kolkata
+krat
 kratos
+kuala
 kvaser
 kvfs
 labelversions
@@ -553,18 +578,22 @@ lookback
 lreal
 lsan
 luks
+lumpur
 lvclass
 lvdt
 lvlib
 lvproj
 macroend
 maintidx
+manaus
+manchesterunited
 mapbox
 markable
 marshalers
 massflow
 masterpb
 mbar
+Mbed
 mbedtls
 mbxprot
 megasecond
@@ -572,11 +601,13 @@ megaseconds
 memkv
 memprofilerate
 memtable
+metadataversions
 microfortnight
 microfortnights
 milliday
 millidays
 millihertz
+minh
 minimumsamplinginterval
 minisign
 minusassign
@@ -585,6 +616,7 @@ mldsa
 mlkem
 mmcss
 mmin
+mntonname
 mochi
 modbus
 modbusserver
@@ -632,6 +664,7 @@ nlohmann
 nmake
 nmea
 noautostart
+nobrowse
 nodesselection
 nodiscard
 nodrag
@@ -652,6 +685,8 @@ nptype
 nrse
 nsis
 ntdll
+nzdt
+nzst
 objcopy
 oici
 oidctestutil
@@ -676,6 +711,7 @@ operationlimits
 opfs
 oracleparser
 orientable
+ossl
 overlayable
 overrange
 owrite
@@ -687,6 +723,7 @@ panelv
 panelversions
 parsererror
 partitioner
+passwordpassword
 passwordversions
 pastable
 pathconv
@@ -736,6 +773,7 @@ prrt
 prüfstand
 psapi
 psnet
+pwdb
 pymodbus
 pypa
 pytestmark
@@ -794,6 +832,7 @@ repost
 reqwest
 rescanned
 respan
+resynced
 retarget
 retargeted
 retargets
@@ -802,6 +841,7 @@ rigetti
 rngs
 rnode
 rockwellautomation
+rockyou
 rodata
 roleversions
 rotameter
@@ -835,6 +875,8 @@ schematicversions
 scpi
 scrollport
 sddl
+sdset
+sdshow
 secrettestutil
 secretversions
 sectestutil
@@ -850,6 +892,7 @@ servercapabilities
 serverpb
 servertestutil
 servicecolor
+servicecolorpb
 servicetls
 setpoints
 shapekind
@@ -874,6 +917,7 @@ soem
 soheilhy
 sparkline
 sparklines
+sparseimage
 spatialv
 spctl
 splitn
@@ -881,6 +925,8 @@ spsc
 srcs
 stageless
 starassign
+startf
+startupinfoexw
 statedeclare
 statefuls
 statused
@@ -956,6 +1002,7 @@ taskconfig
 taskkill
 tasklegacy
 taskpb
+taskprovision
 taskreporter
 taskset
 tasktestutil
@@ -963,6 +1010,7 @@ taskv
 taskversions
 tcpserverversions
 tcrc
+tdac
 tdms
 teardowns
 tedsai
@@ -1096,23 +1144,32 @@ uuidt
 valtype
 valuerank
 vcan
+vcruntime
+vdisk
 versionless
 versiontest
+vhdx
 videoversions
 viewversions
+vlat
 vmihailenco
 vmsgpack
+volname
 vsym
 vxcan
 wago
 warningf
 wazero
+wcsnicmp
+wdac
 webglcontextlost
 webglcontextrestored
 websocketserver
 websocketserverversions
 welcomefinishpage
 werror
+wita
+wordlists
 wordmark
 wrapf
 wrapverb
@@ -1144,6 +1201,7 @@ xtls
 xtypes
 xunsafe
 xyflow
+yakt
 zaptest
 zeroable
 zidx

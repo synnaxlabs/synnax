@@ -349,7 +349,7 @@ func compileSeriesCompoundAssignment(
 	case symbol.KindChannel, symbol.KindFunction, symbol.KindBlock, symbol.KindOutput,
 		symbol.KindSequence, symbol.KindStage, symbol.KindConstant, symbol.KindLoop,
 		symbol.KindLoopVariable, symbol.KindModule, symbol.KindModuleAlias,
-		symbol.KindAmbient:
+		symbol.KindAmbient, symbol.KindStruct:
 		fallthrough
 	default:
 		return errors.Newf("compound assignment not supported for %v", sym.Kind)
@@ -420,7 +420,7 @@ func emitCompoundStore(
 	case symbol.KindChannel, symbol.KindFunction, symbol.KindBlock,
 		symbol.KindSequence, symbol.KindStage, symbol.KindConstant, symbol.KindLoop,
 		symbol.KindLoopVariable, symbol.KindModule, symbol.KindModuleAlias,
-		symbol.KindAmbient:
+		symbol.KindAmbient, symbol.KindStruct:
 		fallthrough
 	default:
 		return errors.Newf("compound assignment not supported for %v", scope.Kind)
@@ -524,7 +524,8 @@ func emitAssignmentStore(
 		}
 	case symbol.KindFunction, symbol.KindBlock, symbol.KindSequence, symbol.KindStage,
 		symbol.KindConstant, symbol.KindLoop, symbol.KindLoopVariable,
-		symbol.KindModule, symbol.KindModuleAlias, symbol.KindAmbient:
+		symbol.KindModule, symbol.KindModuleAlias, symbol.KindAmbient,
+		symbol.KindStruct:
 		fallthrough
 	default:
 		return errors.Newf("cannot assign to %v '%s'", scope.Kind, name)
@@ -612,7 +613,7 @@ func emitOutputStore(w *wasm.Writer, t types.Type) error {
 	case types.KindInvalid, types.KindChan, types.KindSeries, types.KindVariable,
 		types.KindNumericConstant, types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
-		types.KindStage, types.KindVarRef:
+		types.KindStage, types.KindVarRef, types.KindStruct:
 		fallthrough
 	default:
 		return errors.Newf("unsupported output type %v", t)

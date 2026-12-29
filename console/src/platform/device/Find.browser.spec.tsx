@@ -8,17 +8,20 @@
 // included in the file licenses/APL.txt.
 
 import type { rack, task } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  createRunningRack,
+  createTestClient,
+  startRackHeartbeat,
+} from "@synnaxlabs/client/testutil";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { Device } from "@/platform/device";
 import {
   ADAPTER,
-  createRunningRack,
   createTestDevice,
   createWarningScanner,
 } from "@/platform/device/testutil";
@@ -92,6 +95,27 @@ describe("Device.useFindModal", () => {
     });
     expect(await screen.findByText("Failed to scan for devices")).toBeTruthy();
     expect(screen.getByText("Cannot open en1 for raw Ethernet access.")).toBeTruthy();
+  });
+
+  it("should show that the Driver of the rack is starting", async () => {
+    const hardware = createHardware();
+    const r = await client.racks.create({
+      name: uniqueName("rack"),
+      integrations: [hardware.key],
+    });
+    const stop = await startRackHeartbeat(client, r, {
+      variant: "loading",
+      message: "Driver is starting",
+      description: "The Driver does not take commands yet.",
+      details: { running: false },
+    });
+    onTestFinished(stop);
+    await renderModalOpener(Device.useFindModal, [{ hardware, rack: r.key }], {
+      client,
+    });
+    const message = await screen.findByText("Driver is starting");
+    expect(message.querySelector(".lyra-icon--loading")).not.toBeNull();
+    expect(screen.getByText("The Driver does not take commands yet.")).toBeTruthy();
   });
 
   it("should not repeat the last scanner state while the Core is out of reach", async () => {

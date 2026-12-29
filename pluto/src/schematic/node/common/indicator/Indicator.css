@@ -9,12 +9,12 @@
  * included in the file licenses/APL.txt.
  */
 
-.pluto-unknown-badge {
+.pluto-problem-badge {
     justify-content: center;
     min-width: 3rem;
     padding: 0 0.5rem;
 
-    & .pluto-unknown-badge__icon {
+    & .pluto-problem-badge__icon {
         width: 2rem;
         height: 2rem;
     }

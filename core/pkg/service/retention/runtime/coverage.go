@@ -42,10 +42,7 @@ func advance(
 		next.Held = new(min(*prev.Held, now))
 	}
 	for _, k := range channels {
-		next.Channels[k] = now
-		if found, ok := prev.Channels[k]; ok {
-			next.Channels[k] = min(found, now)
-		}
+		next.Channels[k] = min(lo.ValueOr(prev.Channels, k, now), now)
 	}
 	end := limitAt(r.Keep, now.Add(retention.Grace))
 	for _, p := range r.KeepLonger {
@@ -85,10 +82,7 @@ func lostOf(
 		if lo.FromPtr(k.Label) != lo.FromPtr(l) {
 			continue
 		}
-		since := now
-		if k.Lost != nil {
-			since = min(*k.Lost, now)
-		}
+		since := min(lo.FromPtrOr(k.Lost, now), now)
 		tr, ok := clip(k.TimeRange, window)
 		if !ok || since.Add(retention.Grace) <= now {
 			continue
