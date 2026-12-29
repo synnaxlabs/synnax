@@ -181,7 +181,7 @@ var _ = Describe("Slots", func() {
 		ctx SpecContext,
 	) {
 		Expect(slots(ctx, svc.AnalogWrite, map[string]any{
-			"type": "ao_func_gen", "key": "a", "port": 0,
+			"type": "ao_func_gen", "key": "a", "port": 0, "frequency": 10,
 		})).To(BeEmpty())
 	})
 
