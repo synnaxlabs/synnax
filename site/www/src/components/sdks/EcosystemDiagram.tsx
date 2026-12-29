@@ -21,7 +21,7 @@ const SynnaxIcon = ({ style }: { style?: CSSProperties }): ReactElement => (
   />
 );
 
-export const DIAGRAM: DiagramDef = {
+const DIAGRAM: DiagramDef = {
   viewBox: "-100 -30 1100 360",
   variant: "pill",
   nodes: [
