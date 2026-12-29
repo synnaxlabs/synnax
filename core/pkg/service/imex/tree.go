@@ -20,9 +20,9 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// FolderFilename is the name of the file that holds the true name of a folder of a
-// tree and its retention rule. A folder has the file when the name of its directory
-// differs from its own, or when it has a rule.
+// FolderFilename is the name of the file that holds the true name of a folder of a tree
+// and its retention rule. A folder has the file when the name of its directory differs
+// from its own, or when it has a rule.
 const FolderFilename = "folder.json"
 
 const (
