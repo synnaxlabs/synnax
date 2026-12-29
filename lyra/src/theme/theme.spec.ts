@@ -25,6 +25,26 @@ describe("theme", () => {
     });
   });
 
+  describe.each([
+    ["light", LIGHT],
+    ["dark", DARK],
+  ])("text contrast in %s", (_, { colors }) => {
+    const { gray, primary, primaryText, textOnPrimary } = colors;
+
+    it("should keep the text on a filled button readable", () => {
+      expect(color.contrast(textOnPrimary, primary.z)).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it.each(["l0", "l1", "l2"] as const)(
+      "should keep primary text readable on %s and on a tint over it",
+      (step) => {
+        const tint = color.over(primary.z, gray[step], 0.15);
+        expect(color.contrast(primaryText, gray[step])).toBeGreaterThanOrEqual(4.5);
+        expect(color.contrast(primaryText, tint)).toBeGreaterThanOrEqual(4.5);
+      },
+    );
+  });
+
   describe("legible", () => {
     it("should lift a dark color to the band floor on the dark theme", () => {
       expect(lightness(theme.legible("#202060", DARK))).toBeCloseTo(DARK.symbol.lMin);

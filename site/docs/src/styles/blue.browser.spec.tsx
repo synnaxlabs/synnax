@@ -27,7 +27,6 @@ describe("blue text and buttons", () => {
     expect(contrast(color, backgroundColor)).toBeGreaterThanOrEqual(4.5);
   });
 
-  // The theme's own color passes in light but not in dark.
   it("should set white text on a filled button", async () => {
     const { container } = await render(
       <Button.Button variant="filled" style={{ outlineColor: "var(--pluto-white)" }}>
