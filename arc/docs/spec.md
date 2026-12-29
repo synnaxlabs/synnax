@@ -75,7 +75,9 @@ mask := data > 2.0 // [false, false, true] (series bool)
 - A slice bound can be left out: `data[:2]` starts at 0, `data[1:]` runs to the end, and
   `data[:]` copies the whole series
 - `data[-1]` is the last element. Out-of-bounds access = runtime error
-- Binary ops require equal-length series
+- Binary ops require equal-length series. When literals fix both lengths, a mismatch is
+  a compile error (`E2012`), such as `[1, 2] + [1]` or `[] + [1]`. Any other mismatch,
+  such as one with the length of a variable, a slice, or a call, is a runtime error
 - Comparisons return `series bool` elementwise
 - `and` and `or` apply elementwise to `series bool` operands. A `bool` operand on either
   side applies to each element. When any operand is a series, every operand runs: there
@@ -993,7 +995,8 @@ These simplify implementation while maintaining expressiveness:
 - **Flow graph**: Cycles in non-transition flows, unconnected triggers, type mismatches
 - **Dimensional**: Unknown unit names (`E2002`), incompatible units in operations,
   non-literal exponent with dimensioned base
-- **Operands**: Non-`bool` logical operands
+- **Operands**: Non-`bool` logical operands, series literals of different lengths
+  (`E2012`)
 - **Constants**: An expression made only of integer literals that overflows its type
   (`E2007`), such as `x i8 := 100 + 100`, or that divides or takes a modulo by zero
   (`E2000`), such as `x := 1 / 0`. A negated literal is one signed value, so
@@ -1003,7 +1006,8 @@ These simplify implementation while maintaining expressiveness:
 ### Runtime errors
 
 - **Arithmetic**: Integer division/modulo by a zero that is not constant
-- **Array/String**: Out-of-bounds access, length mismatch in series operations
+- **Array/String**: Out-of-bounds access, length mismatch in series operations that
+  literals do not show
 - **Channel**: Type mismatches (if not statically verified)
 
 A runtime error traps the node. The runtime reports the error and ends that node's

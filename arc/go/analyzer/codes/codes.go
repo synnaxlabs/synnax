@@ -186,6 +186,17 @@ func f(x f64) u8 {
     return t
 }`,
 	}
+	// SeriesLengthMismatch is an operation on series of different lengths.
+	SeriesLengthMismatch = diagnostics.Kind{
+		Code:     "E2012",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "series length mismatch",
+		Problem: "An operation combines two series, and their literals give them " +
+			"different lengths.",
+		Example: `func f() {
+    x := [1, 2] + [1]
+}`,
+	}
 	// TruthyCondition is a number or a string used as a condition.
 	TruthyCondition = diagnostics.Kind{
 		Code:     "W2000",
@@ -826,6 +837,7 @@ var All = []diagnostics.Kind{
 	InvalidLiteral,
 	NaNComparison,
 	UnitMissing,
+	SeriesLengthMismatch,
 	TruthyCondition,
 	BoolCast,
 	UnitPrecisionLoss,
