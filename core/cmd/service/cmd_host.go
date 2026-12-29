@@ -46,6 +46,7 @@ func NewCmd() *cobra.Command {
 	stopCmd := newStopCmd()
 	restartCmd := newRestartCmd()
 	setCmd := newSetCmd()
+	moveCmd := newMoveCmd()
 	setupCmd := newSetupCmd()
 	statusCmd := newStatusCmd()
 	logCmd := newLogCmd()
@@ -57,6 +58,7 @@ func NewCmd() *cobra.Command {
 		stopCmd,
 		restartCmd,
 		setCmd,
+		moveCmd,
 		setupCmd,
 		statusCmd,
 		logCmd,

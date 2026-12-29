@@ -808,11 +808,25 @@ describe("Table", () => {
       );
       const { rerender } = render(element(props), { wrapper });
       await waitFor(() => expect(new Set(rendered()).size).toBe(9));
-      return (next: Partial<Table.TableProps>): string[] => {
+      const rerenderWith = (next: Partial<Table.TableProps>): string[] => {
         cell.mockClear();
         rerender(element(next));
         return rendered();
       };
+      const edit = async (key: string): Promise<string[]> => {
+        cell.mockClear();
+        const config = { ...Cell.defaultConfig("text"), value: "edited" };
+        await act(
+          async () =>
+            await client.tables.dispatch(
+              tableKey,
+              table.setCell({ cell: { key, config } }),
+            ),
+        );
+        expect(await screen.findByText("edited")).toBeTruthy();
+        return [...new Set(rendered())];
+      };
+      return { rerender: rerenderWith, edit };
     };
 
     it.each([false, true])(
@@ -823,7 +837,7 @@ describe("Table", () => {
           showIndicators: editable,
           onSelectionChange: vi.fn(),
         };
-        const rerender = await renderCounted({ ...props, selected: ["11"] });
+        const { rerender } = await renderCounted({ ...props, selected: ["11"] });
         expect(rerender({ ...props, selected: ["12"] })).toEqual([]);
         expect(document.querySelector(".pluto-table__cell.lyra--selected")?.id).toEqual(
           "12",
@@ -832,13 +846,70 @@ describe("Table", () => {
     );
 
     it("should render no readout when editing starts", async () => {
-      const rerender = await renderCounted({ editable: false }, "readout");
+      const { rerender } = await renderCounted({ editable: false }, "readout");
       expect(rerender({ editable: true })).toEqual([]);
     });
 
     it("should render no cell when the table moves in its container", async () => {
-      const rerender = await renderCounted({ centered: false });
+      const { rerender } = await renderCounted({ centered: false });
       expect(rerender({ centered: true })).toEqual([]);
+    });
+
+    it.each(["00", "01", "11", "21", "22"])(
+      "should render only cell %s on an edit of it",
+      async (key) => {
+        const { edit } = await renderCounted({});
+        expect(await edit(key)).toEqual([key]);
+      },
+    );
+
+    // Counts how often an edit of one cell reads the table from the cache.
+    const countReads = async (columns: number): Promise<number> => {
+      const project = await client.projects.create({ name: `reads ${id.create()}` });
+      const { key: tableKey } = await client.tables.create({
+        project: project.key,
+        name: "reads_table",
+        rows: [
+          {
+            size: ROW_SIZE,
+            cells: Array.from({ length: columns }, (_, x) => ({
+              key: `c${x}`,
+              config: { variant: "text" },
+            })),
+          },
+        ],
+        columns: Array.from({ length: columns }, () => ({ size: COL_SIZE })),
+      });
+      await loadTable(wrapper, tableKey);
+      const { container, unmount } = render(
+        <Table.Suspended tableKey={tableKey}>
+          <Table.Table visible />
+        </Table.Suspended>,
+        { wrapper },
+      );
+      await waitFor(() =>
+        expect(container.querySelectorAll(".pluto-table__cell")).toHaveLength(columns),
+      );
+      const watch = vi.spyOn(client.tables, "watch");
+      const config = { ...Cell.defaultConfig("text"), value: "edited" };
+      await act(
+        async () =>
+          await client.tables.dispatch(
+            tableKey,
+            table.setCell({ cell: { key: "c0", config } }),
+          ),
+      );
+      expect(await screen.findByText("edited")).toBeTruthy();
+      const reads = watch.mock.calls.filter(([key]) => key === tableKey).length;
+      watch.mockRestore();
+      unmount();
+      return reads;
+    };
+
+    it("should not read the table more often for an edit when it has more columns", async () => {
+      const reads = await countReads(2);
+      expect(reads).toBeGreaterThan(0);
+      expect(await countReads(40)).toBeLessThan(reads * 2);
     });
 
     it("should render no cell while a cell type drags over the table", async () => {

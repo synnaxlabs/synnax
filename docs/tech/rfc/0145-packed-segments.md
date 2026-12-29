@@ -122,18 +122,21 @@ Replace can name it. The limit is about 100,000 pointers, and a segment seals at
   (version 0) goes straight to a packed segment, in the pass that copies it anyway.
 - **A failed try is marked**: The Kept record means "do not try this segment again", now
   for any sealed segment and not only for a clock. Its bytes do not change.
-- **Pace**: The job starts at the 16 MiB/s that all background work shares. A Core that
-  stores more than that would fall behind for good. So that limit grows with the raw
-  bytes that wait and have room: `16 MiB/s × (1 + waiting / 16 GiB)`, and at most 64
-  MiB/s, which 48 GiB reach. There, on the Mac of §4, the p99 of a live write did not
-  rise, with 1 channel or with 32. The median write of 1 channel rose from 18.5 to 22.8
-  µs, and that of 32 channels from 138 to 141 µs. Phase 2 checks both against `main` and
-  the target of RFC 0121 §8.
+- **Pace**: The job starts at the 16 MiB/s of reads that all background work shares. A
+  Core that stores more than that would fall behind for good. So that limit grows with
+  the raw bytes that wait and have room: `16 MiB/s × (1 + waiting / 16 GiB)`, and at
+  most 64 MiB/s, which 48 GiB reach. A second limit lets about 4 new files through each
+  second. A copy that frees space does not wait for it, and a packed copy counts as one.
+  There, on the Mac of §4, the p99 of a live write did not rise, with 1 channel or
+  with 32. The median write of 1 channel rose from 18.5 to 22.8 µs, and that of 32
+  channels from 138 to 141 µs. Phase 2 checks both against `main` and the target of RFC
+  0121 §8.
 - **Room**: The job packs a segment only when four fifths of its raw size fit in the
-  free space above twice the disk reserve. Old files follow this rule today, but only
-  with `WithVersion0Rewritable`, so the room becomes an option of its own. A segment
-  with no room does not end the pass, since a later one can be smaller. A disk that
-  stays below that space packs nothing until a delete makes room.
+  free space above twice the disk reserve. Today only the copy of an old file that frees
+  too little space waits for room, by its whole size, and it ends the pass. So the room
+  becomes an option of its own. A segment with no room does not end the pass, since a
+  later one can be smaller. A disk that stays below that space packs nothing until a
+  delete makes room.
 - **The wait has a bound**: A segment that waits for its try stays in the head, which a
   switch writes and a start reads. So the records of the segments that wait take at most
   16 MiB, the limit that RFC 0121 §5.3 gives to unheld open segments. Each Seal wakes
@@ -141,7 +144,12 @@ Replace can name it. The limit is about 100,000 pointers, and a segment seals at
   segment, tried or not, so a disk with no room for any try keeps the bound too. Past
   the limit it logs a Kept for the segment with the most pointers, then for the next,
   until the rest fits. Those segments go to a part and stay raw for good. The Kept is in
-  the log, so a replay finds the same candidates.
+  the log, so a replay finds the same candidates. The bound does not reach a key that a
+  delete removes while other data uses its clock: the state refuses each Kept and
+  Replace of it, and it stops growing.
+- **A short list**: Today the job asks the state for every candidate at once, and
+  commits wait for that answer. With 240,000 segments that wait, the job asks for the
+  next few instead.
 - **What the bound costs**: A recording without a break has one pointer a segment, which
   is 68 bytes of records, so 16 MiB hold about 240,000 segments. Only two stores meet
   the bound: one that takes in more than 64 MiB/s for good, and one whose disk stays too
@@ -176,7 +184,8 @@ reads past its memory.
 packed clock where it needs them. When a bad frame of the log loses the Create and the
 Replace of a packed file, repair sets that file aside and lists it. The raw segment
 stays when its file is still there. If not, its samples leave the channel, as those of a
-clock do today (RFC 0121 §6.0).
+clock do today (RFC 0121 §6.0). Repair also sets aside a packed file whose Create holds
+and whose Replace it skips: no head can name a packed segment without samples.
 
 ### 3.6 Upgrade and undo
 
@@ -249,7 +258,7 @@ allocations inside Cesium. Phase 2 does not start while one of them passes its l
 
 ## 6 Implementation phases
 
-| Phase | Scope                                  | Touches                                                                                                                                                                         | Depends on |
-| ----- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Read and repair packed segments        | `cesium/internal/pack`, `cesium/internal/segment`, `cesium/internal/read`, `cesium/internal/state`, `cesium/internal/log`, `cesium/internal/recovery`, `cesium/internal/remove` | -          |
-| 2     | Pack sealed segments in the background | `cesium/internal/rewrite`, `cesium/internal/state`, `cesium/internal/recovery`, `cesium/internal/store`, `cesium`, `core/pkg/storage`, `site/docs`                              | 1          |
+| Phase | Scope                                  | Touches                                                                                                                                                                        | Depends on |
+| ----- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
+| 1     | Read and repair packed segments        | `cesium/internal/pack`, `cesium/internal/segment`, `cesium/internal/read`, `cesium/internal/state`, `cesium/internal/log`, `cesium/internal/recovery`, `cesium/internal/files` | -          |
+| 2     | Pack sealed segments in the background | `cesium/internal/rewrite`, `cesium/internal/state`, `cesium/internal/recovery`, `cesium/internal/store`, `cesium`, `core/pkg/storage`, `site/docs`                             | 1          |

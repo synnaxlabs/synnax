@@ -1253,6 +1253,56 @@ var _ = Describe("Function Analyzer", func() {
 					),
 				),
 				Entry(
+					"integer for a series input",
+					`func foo(s series i64 = 5) i64 { return len(s) }`,
+					ContainSubstring("cannot assign integer to series i64"),
+				),
+				Entry(
+					"integer for a series parameter",
+					`func foo() {s series i64 = 5} i64 { return len(s) }`,
+					ContainSubstring("cannot assign integer to series i64"),
+				),
+				Entry(
+					"integer for a channel input",
+					`func foo(c chan i64 = 5) i64 { return c }`,
+					ContainSubstring("cannot assign integer to chan i64"),
+				),
+				Entry(
+					"integer for a string input",
+					`func foo(s str = 5) str { return s }`,
+					ContainSubstring("cannot assign integer to str"),
+				),
+				Entry(
+					"integer for a bool input",
+					`func foo(e bool = 1) bool { return e }`,
+					ContainSubstring("cannot assign integer to bool"),
+				),
+				Entry(
+					"negated integer for a bool input",
+					`func foo(e bool = -1) bool { return e }`,
+					ContainSubstring("cannot assign integer to bool"),
+				),
+				Entry(
+					"float for a bool input",
+					`func foo(e bool = 0.5) bool { return e }`,
+					ContainSubstring("cannot assign float to bool"),
+				),
+				Entry(
+					"negated float for a bool input",
+					`func foo(e bool = -0.5) bool { return e }`,
+					ContainSubstring("cannot assign float to bool"),
+				),
+				Entry(
+					"integer with a unit for a bool input",
+					`func foo(e bool = 5ms) bool { return e }`,
+					ContainSubstring("cannot assign integer to bool"),
+				),
+				Entry(
+					"integer for a bool parameter",
+					`func foo() {e bool = 1} bool { return e }`,
+					ContainSubstring("cannot assign integer to bool"),
+				),
+				Entry(
 					"format string with a placeholder",
 					`func foo(s str = f"{x}") str { return s }`,
 					ContainSubstring("is not a compile-time constant"),
@@ -1587,6 +1637,10 @@ var _ = Describe("Input lists", func() {
 			},
 			Entry("a default of the wrong type", `limit f64 = "high"`,
 				"invalid default value for input parameter limit"),
+			Entry("a scalar default for a series", "limits series f64 = 5",
+				"cannot assign integer to series f64"),
+			Entry("a number default for a bool", "enabled bool = 1",
+				"cannot assign integer to bool"),
 			Entry(
 				"a required input after an optional one",
 				"limit f64 = 1.0, gain f64",
@@ -1651,6 +1705,10 @@ var _ = Describe("Input lists", func() {
 			},
 			Entry("a default of the wrong type", `limit f64 = "high"`,
 				"invalid default value for input parameter limit"),
+			Entry("a scalar default for a series", "limits series f64 = 5",
+				"cannot assign integer to series f64"),
+			Entry("a number default for a bool", "enabled bool = 1",
+				"cannot assign integer to bool"),
 			Entry("two inputs with one name", "limit f64, limit f64",
 				"name limit conflicts with existing input parameter"),
 		)

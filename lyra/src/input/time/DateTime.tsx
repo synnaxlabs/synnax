@@ -35,7 +35,6 @@ import {
   zoneName,
 } from "@/input/time/grammar";
 import { type Bound, type Suggestion, suggestTimeStamps } from "@/input/time/suggest";
-import { useLanguage } from "@/input/time/useLanguage";
 import type { Control } from "@/input/types";
 import { Text as TelemText } from "@/telem/text";
 import { Text } from "@/text";
@@ -165,7 +164,6 @@ export const DateTime = ({
   const nameDay = (day: TimeStamp, now: TimeStamp): string =>
     wholeDays ? TelemText.formatDate(day) : TelemText.describeDay(day, now);
   const parentStart = parent?.start;
-  const language = useLanguage();
   const today = useNow(TelemText.nextMidnight);
 
   // Editor memoizes the readings on this function. Anchors resolve on each call, so
@@ -173,7 +171,6 @@ export const DateTime = ({
   const suggest = (text: string): Suggestion<TimeStamp>[] => {
     const suggestions = suggestTimeStamps(text, {
       anchors: resolveAnchors(start, end, parentStart),
-      language,
       current: stamp ?? undefined,
       bound,
     });

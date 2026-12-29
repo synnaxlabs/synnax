@@ -656,13 +656,17 @@ TEST_F(RackConfigTest, PasswordOnly) {
     ASSERT_EQ(cfg.connection.password, "envpass");
 }
 
-/// @brief it should default a missing password when only a username is set.
-TEST_F(RackConfigTest, UsernameOnly) {
+/// @brief it should fail to load without an API key or a password, and name each way to
+/// set the password.
+TEST_F(RackConfigTest, LoadWithoutCredentials) {
     x::env::set("SYNNAX_DRIVER_USERNAME", "envuser");
     x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_USERNAME"); });
-    const auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
-    ASSERT_EQ(cfg.connection.username, "envuser");
-    ASSERT_EQ(cfg.connection.password, "seldon");
+    const auto [cfg, err] = Config::load(state_args, brk);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    for (const auto *way:
+         {"--password", "SYNNAX_DRIVER_PASSWORD", "connection.password", "login"})
+        EXPECT_NE(err.data().find(way), std::string::npos) << way;
+    EXPECT_EQ(cfg.connection.username, "envuser");
 }
 
 /// @brief it should prefer a saved API key over a username and password.

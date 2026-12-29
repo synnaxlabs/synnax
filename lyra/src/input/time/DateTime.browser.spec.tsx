@@ -14,7 +14,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Input } from "@/input";
 import { Shortcut } from "@/shortcut";
 import { renderThemed, treatment } from "@/styletest";
-import { preloadTimeLanguage } from "@/testutil";
 import { Tooltip } from "@/tooltip";
 
 const at = (ts: TimeStamp): string => String(ts.valueOf());
@@ -39,8 +38,6 @@ const type = (field: HTMLInputElement, text: string): void => {
 };
 
 describe("Input.DateTime", () => {
-  preloadTimeLanguage();
-
   it("should open the editor on the value in a fixed local layout", () => {
     const { container } = render(<Input.DateTime value={VALUE} onChange={vi.fn()} />);
     expect(open(container).value).toBe("2026-08-23 14:05:00");
@@ -632,6 +629,27 @@ describe("Input.DateTime", () => {
       expect(onChange).not.toHaveBeenCalled();
     });
 
+    it("should drop the readings of a phrase that fail", () => {
+      const onChange = vi.fn();
+      const start = TimeStamp.now();
+      const { container } = render(
+        <Input.DateTime
+          value={VALUE}
+          onChange={onChange}
+          bound="end"
+          check={(to) => (to.before(start) ? "Too early" : null)}
+        />,
+      );
+      const field = open(container);
+      type(field, "yesterday");
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(screen.getByText("Too early")).toBeTruthy();
+      expect(onChange).not.toHaveBeenCalled();
+      type(field, "tomorrow");
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(onChange).toHaveBeenCalledTimes(1);
+    });
+
     it("should disable only the actions that fail, and say why", async () => {
       const onChange = vi.fn();
       const { container } = render(
@@ -752,7 +770,7 @@ describe("Input.DateTime", () => {
         <Input.DateTime value={DAY} onChange={vi.fn()} resolution={TimeSpan.DAY} />,
       );
       const field = open(container);
-      type(field, "tomorrow 3");
+      type(field, "1 minute");
       const days = screen
         .getAllByRole("menuitem")
         .filter((item) => item.classList.contains("lyra-time-editor__suggestion"))
