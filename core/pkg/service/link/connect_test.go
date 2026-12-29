@@ -1152,9 +1152,7 @@ var _ = Describe("Connections", func() {
 			})
 
 		It("Should name the Core that it cannot reach", func(ctx SpecContext) {
-			key := a.answer(ctx)
-			a.keep()
-			Eventually(a.statusOf).WithArguments(ctx, key).Should(beDown(""))
+			key := a.keepAnswering(ctx)
 			Expect(a.get(ctx, key, "/name")).Error().To(SatisfyAll(
 				MatchError(link.ErrDown),
 				MatchError(ContainSubstring("Core B: the link is down")),
