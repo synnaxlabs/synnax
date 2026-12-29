@@ -767,9 +767,12 @@ var _ = Describe("EmitCast", func() {
 })
 
 var _ = Describe("CompileWrite", func() {
-	unit := func(name string) *types.Unit { return MustBeOK(units.Resolve(name)) }
-	seconds := types.Series(types.WithUnit(types.I64(), unit("s")))
-	millis := types.Series(types.WithUnit(types.I64(), unit("ms")))
+	seconds := types.Series(
+		types.WithUnit(types.I64(), MustBeOK(units.Resolve("s"))),
+	)
+	millis := types.Series(
+		types.WithUnit(types.I64(), MustBeOK(units.Resolve("ms"))),
+	)
 	DescribeTable("should give a lone series literal the type of the target",
 		func(bCtx SpecContext, source string, target, expected types.Type) {
 			ctx := NewContext(bCtx)
