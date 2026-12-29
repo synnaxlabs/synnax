@@ -290,7 +290,10 @@ func (s *Service) dial(p *peer, route DialRoute, onUp func()) error {
 		if err != nil {
 			return errors.Combine(err, calls.Close())
 		}
-		hold(served, func() error { return s.listener.Serve(served) })
+		hold(
+			served,
+			func() error { return s.listener.Serve(served, only(*route.User)) },
+		)
 	}
 	var called error
 	hold(calls, func() error {
@@ -404,6 +407,13 @@ func (s *Service) openSession(
 	return logIn(ctx, client, keys[key], scope)
 }
 
+// only makes a Core that calls this one over a link act as u and nobody else.
+func only(u user.Key) func(context.Context) context.Context {
+	return func(ctx context.Context) context.Context {
+		return auth.WithSubject(ctx, user.ResourceID(u))
+	}
+}
+
 // Accept takes the connection that another Core opens with r, and holds it until it
 // ends or the context of r does. The other Core logged in as u.
 //
@@ -429,7 +439,7 @@ func (s *Service) Accept(
 	}
 	if s.listener.IsLeaving() {
 		// The last connection of u can still be on its way out.
-		return s.serve(w, r)
+		return s.serve(w, r, u)
 	}
 	leave, ok := s.enter(visitor{user: u, isServed: isServed})
 	if !ok {
@@ -439,7 +449,7 @@ func (s *Service) Accept(
 	}
 	defer leave()
 	if !isServed {
-		return s.serve(w, r)
+		return s.serve(w, r, u)
 	}
 	p, ok := s.answering(u)
 	if !ok {
@@ -474,14 +484,18 @@ func (s *Service) Accept(
 }
 
 // serve takes the connection that another Core opens with r, over which it calls this
-// one, and holds it until it ends or the context of r does.
-func (s *Service) serve(w nethttp.ResponseWriter, r *nethttp.Request) error {
+// one as u only, and holds it until it ends or the context of r does.
+func (s *Service) serve(
+	w nethttp.ResponseWriter,
+	r *nethttp.Request,
+	u user.Key,
+) error {
 	c, err := conn.Accept(w, r, xtime.Uptime)
 	if err != nil {
 		return err
 	}
 	defer context.AfterFunc(r.Context(), func() { s.close(c) })()
-	s.logEnd("another Core disconnected", s.listener.Serve(c))
+	s.logEnd("another Core disconnected", s.listener.Serve(c, only(u)))
 	return nil
 }
 

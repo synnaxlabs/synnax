@@ -13,10 +13,27 @@ import type { rack } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import type { deep } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import type { PropsWithChildren, ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 import { Field } from "@/platform/secret/Field";
+
+export interface LoginRowProps extends PropsWithChildren {
+  /** The path to the username in the form values. */
+  username: deep.Path<string>;
+}
+
+/** A username beside the field of its password, equally wide on one line. */
+export const LoginRow = ({ username, children }: LoginRowProps): ReactElement => (
+  <Form.Field<string> path={username} label="Username" padHelpText={false} emptiable>
+    {({ value, onChange }) => (
+      <div className={CSS.B("login-field")}>
+        <Input.Text value={value} onChange={onChange} />
+        {children}
+      </div>
+    )}
+  </Form.Field>
+);
 
 export interface LoginFieldProps {
   /** The path to the username in the form values. */
@@ -39,19 +56,14 @@ export const LoginField = ({
   rack,
   allowNone = false,
 }: LoginFieldProps): ReactElement => (
-  <Form.Field<string> path={username} label="Username" padHelpText={false} emptiable>
-    {({ value, onChange }) => (
-      <div className={CSS.B("login-field")}>
-        <Input.Text value={value} onChange={onChange} />
-        <Field
-          path={password}
-          label="Password"
-          defaultName={`${name} password`}
-          rack={rack}
-          padHelpText={false}
-          allowNone={allowNone}
-        />
-      </div>
-    )}
-  </Form.Field>
+  <LoginRow username={username}>
+    <Field
+      path={password}
+      label="Password"
+      defaultName={`${name} password`}
+      rack={rack}
+      padHelpText={false}
+      allowNone={allowNone}
+    />
+  </LoginRow>
 );

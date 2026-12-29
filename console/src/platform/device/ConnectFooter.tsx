@@ -24,6 +24,8 @@ export interface ConnectFooterProps {
   reason: Rack.BlockedReason | null;
   variant: status.Variant;
   message?: string;
+  /** The text of the submit button. Defaults to "Connect". */
+  label?: string;
   onConnect: () => void;
   onCancel: () => void;
   onBack?: () => void;
@@ -33,6 +35,7 @@ export const ConnectFooter = ({
   reason,
   variant,
   message,
+  label = "Connect",
   onConnect,
   onCancel,
   onBack,
@@ -78,7 +81,7 @@ export const ConnectFooter = ({
           shortcut
           disabled={reason != null}
         >
-          Connect
+          {label}
         </Button.Button>
       </Nav.Bar.End>
     </Modal.Footer>

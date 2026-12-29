@@ -55,7 +55,7 @@ type DialRoute struct {
 	Transport tls.Transport `json:"transport" msgpack:"transport"`
 	// User is the user that the other Core logs in as when it calls this one. A user
 	// belongs to at most one link. Absent when the other Core may not call this one.
-	// This Core does not check that the other one logs in as this user.
+	// This Core refuses each call over the link as anyone else.
 	User *user.Key `json:"user,omitzero" msgpack:"user,omitempty"`
 }
 

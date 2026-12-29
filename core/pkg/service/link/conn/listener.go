@@ -10,6 +10,7 @@
 package conn
 
 import (
+	"context"
 	"io"
 	"net"
 	"net/http"
@@ -59,7 +60,13 @@ func NewListener(ins alamos.Instrumentation) *Listener {
 
 // Serve accepts what the other Core opens over conn until conn or l ends, and returns
 // why conn ended. The other Core must give its end of the connection to Caller.Use.
-func (l *Listener) Serve(conn *Conn) error {
+//
+// A server that sets ConnContext of freighter/http serves each request on what within
+// returns for its context.
+func (l *Listener) Serve(
+	conn *Conn,
+	within func(context.Context) context.Context,
+) error {
 	// Each handler holds serving, which http.Server does not wait for.
 	var serving sync.RWMutex
 	srv := &http.Server{
@@ -67,7 +74,7 @@ func (l *Listener) Serve(conn *Conn) error {
 			serving.RLock()
 			defer serving.RUnlock()
 			if !conn.hasEnded() {
-				l.serveStream(conn, w, r)
+				l.serveStream(stream{carrier: conn, within: within}, w, r)
 			}
 		}),
 		Protocols: onlyHTTP2(),
@@ -105,11 +112,12 @@ func (l *Listener) Serve(conn *Conn) error {
 	return errors.Combine(cause, errors.Skip(err, net.ErrClosed))
 }
 
-func (l *Listener) serveStream(conn *Conn, w http.ResponseWriter, r *http.Request) {
+func (l *Listener) serveStream(s stream, w http.ResponseWriter, r *http.Request) {
 	near, far := net.Pipe()
+	s.Conn = near
 	select {
-	case l.streams <- stream{Conn: near, carrier: conn}:
-	case <-conn.done:
+	case l.streams <- s:
+	case <-s.carrier.done:
 		return
 	}
 	// The other Core waits for the head before it sends.
@@ -186,6 +194,7 @@ func (s *single) Addr() net.Addr { return s.conn.LocalAddr() }
 type stream struct {
 	net.Conn
 	carrier *Conn
+	within  func(context.Context) context.Context
 }
 
 // Read implements net.Conn. It fails when the connection that carries s ended, so what
@@ -200,6 +209,11 @@ func (s stream) Read(p []byte) (int, error) {
 
 // NetConn returns the connection that carries s.
 func (s stream) NetConn() net.Conn { return s.carrier }
+
+// ConnContext returns the context of the requests on s.
+func (s stream) ConnContext(ctx context.Context) context.Context {
+	return s.within(ctx)
+}
 
 // LocalAddr implements net.Conn.
 func (s stream) LocalAddr() net.Addr { return s.carrier.LocalAddr() }
