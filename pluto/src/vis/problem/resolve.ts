@@ -18,23 +18,23 @@ import {
 } from "@synnaxlabs/client";
 import { compare, map } from "@synnaxlabs/x";
 
-import type { Node } from "@/schematic/node";
+import type { Reports } from "@/vis/problem/reports";
 
 /** Kind is what sort of problem a cause is, which picks its icon. */
 export type Kind = "stale" | "missing" | "failed" | "setup";
 
-/** Symbol is a symbol, or a line of a pipe, that a cause touches. */
-export interface Symbol {
+/** Part is a part of a view that a cause touches: a symbol, a line, or a cell. */
+export interface Part {
   key: string;
-  /** The name that the schematic draws for it, or else the name of its channel. */
+  /** The name that shows for it, or else the name of its channel. */
   name: string;
   /** How its channel leads to the cause, when another channel is in between. */
   via?: string;
-  /** The pipe that a line is part of. The lines of one pipe share it. */
-  pipe?: string;
+  /** Parts that count as one share it, as the lines of a pipe do. */
+  group?: string;
 }
 
-/** Cause is one reason why symbols have no good data. */
+/** Cause is one reason why parts have no good data. */
 export interface Cause {
   /** Two causes with one key are the same cause. */
   key: string;
@@ -45,12 +45,12 @@ export interface Cause {
   description: string;
   /** The record to open to fix it. */
   opens?: resource.ID;
-  symbols: Symbol[];
+  parts: Part[];
 }
 
-/** @returns how many symbols the cause touches. The lines of one pipe count as one. */
-export const countSymbols = ({ symbols }: Pick<Cause, "symbols">): number =>
-  new Set(symbols.map(({ key, pipe }) => pipe ?? key)).size;
+/** @returns how many parts the cause touches. The parts of one group count as one. */
+export const countParts = ({ parts }: Pick<Cause, "parts">): number =>
+  new Set(parts.map(({ key, group }) => group ?? key)).size;
 
 type Task = Pick<task.Task, "key" | "name" | "rack" | "configHash" | "status">;
 type Calculation = Pick<calculation.Calculation, "key" | "output" | "reads" | "status">;
@@ -70,7 +70,7 @@ export interface Records {
   racks: Rack[];
 }
 
-type Found = Omit<Cause, "symbols"> & Pick<Symbol, "via">;
+type Found = Omit<Cause, "parts"> & Pick<Part, "via">;
 
 const UNKNOWN_KEY = "unknown";
 const NO_REPORT = "No task or calculation reports a problem with the channel.";
@@ -127,14 +127,14 @@ const byKey = <K, V extends { key: K }>(records: V[]): Map<K, V> =>
   new Map(records.map((record) => [record.key, record]));
 
 /**
- * Finds why the symbols in the reports have no good data. It names only what the Core
+ * Finds why the parts in the reports have no good data. It names only what the Core
  * reports: it cannot tell a channel that nothing writes from one whose writer the user
  * may not read.
- * @returns the causes, the one that touches the most symbols first. The symbols with no
+ * @returns the causes, the one that touches the most parts first. The parts with no
  * known cause come last, in one cause.
  */
 export const resolve = (
-  reports: Iterable<[string, Node.Indicator.Report]>,
+  reports: Iterable<[string, Reports.Report]>,
   { connection, ...records }: Records,
 ): Cause[] => {
   const channels = byKey(records.channels);
@@ -257,16 +257,16 @@ export const resolve = (
   };
 
   const causes = new Map<string, Cause>();
-  const add = (symbol: Symbol, { via, ...found }: Found): void => {
-    const cause = map.getOrInsert(causes, found.key, () => ({ ...found, symbols: [] }));
-    // A symbol with old data says more than one that never had any.
+  const add = (part: Part, { via, ...found }: Found): void => {
+    const cause = map.getOrInsert(causes, found.key, () => ({ ...found, parts: [] }));
+    // A part with old data says more than one that never had any.
     if (cause.kind === "missing" && found.kind === "stale") Object.assign(cause, found);
     if (cause.opens?.key !== found.opens?.key) cause.opens = undefined;
-    if (cause.symbols.at(-1)?.key === symbol.key) return;
-    cause.symbols.push(via == null ? symbol : { ...symbol, via });
+    if (cause.parts.at(-1)?.key === part.key) return;
+    cause.parts.push(via == null ? part : { ...part, via });
   };
 
-  // Many symbols can show one channel, so each channel is worked out once.
+  // Many parts can show one channel, so each channel is worked out once.
   const found = { stale: new Map<number, Found>(), missing: new Map<number, Found>() };
   const causeOf = (key: channel.Key, problem: "stale" | "missing"): Found =>
     map.getOrInsert(found[problem], key, () => {
@@ -280,21 +280,21 @@ export const resolve = (
       );
     });
 
-  // A pipe has only the name of its channel, so the symbols come first.
+  // A group has only the name of its channel, so the parts of none come first.
   const ordered = [...reports].sort(
-    compare.by(([, { pipe }]) => (pipe == null ? 0 : 1), compare.numbers),
+    compare.by(([, { group }]) => (group == null ? 0 : 1), compare.numbers),
   );
   for (const [key, report] of ordered) {
-    const { name, stale, missing, unmatched, unreadable, deleted, pipe } = report;
-    const symbolOf = (ch: channel.Key): Symbol => ({
+    const { name, stale, missing, unmatched, unreadable, deleted, group } = report;
+    const partOf = (ch: channel.Key): Part => ({
       key,
       name: name || (channels.get(ch)?.name ?? ""),
-      pipe,
+      group,
     });
     const lost = [...stale, ...missing, ...unmatched, ...unreadable];
     if (lost.length === 0 && !deleted) continue;
     if (!isConnected(connection)) {
-      add(symbolOf(lost[0] ?? 0), {
+      add(partOf(lost[0] ?? 0), {
         key: "connection",
         kind: "failed",
         source: "Core",
@@ -303,19 +303,18 @@ export const resolve = (
       });
       continue;
     }
-    if (deleted) add(symbolOf(0), DELETED);
-    unmatched.forEach((ch) => add(symbolOf(ch), UNMATCHED));
-    unreadable.forEach((ch) => add(symbolOf(ch), UNREADABLE));
+    if (deleted) add(partOf(0), DELETED);
+    unmatched.forEach((ch) => add(partOf(ch), UNMATCHED));
+    unreadable.forEach((ch) => add(partOf(ch), UNREADABLE));
     // The records leave out a deleted channel, and its cause is known.
     const explains = (ch: channel.Key): boolean => !deleted || channels.has(ch);
-    for (const ch of stale) if (explains(ch)) add(symbolOf(ch), causeOf(ch, "stale"));
-    for (const ch of missing)
-      if (explains(ch)) add(symbolOf(ch), causeOf(ch, "missing"));
+    for (const ch of stale) if (explains(ch)) add(partOf(ch), causeOf(ch, "stale"));
+    for (const ch of missing) if (explains(ch)) add(partOf(ch), causeOf(ch, "missing"));
   }
   return [...causes.values()].sort(
     compare.chain<Cause>(
       compare.by((c) => (c.key === UNKNOWN_KEY ? 1 : 0), compare.numbers),
-      compare.by((c) => -countSymbols(c), compare.numbers),
+      compare.by((c) => -countParts(c), compare.numbers),
       compare.by((c) => c.source ?? c.message),
       compare.by((c) => c.key),
     ),

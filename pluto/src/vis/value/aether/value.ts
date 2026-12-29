@@ -426,6 +426,10 @@ export class Value
     };
   }
 
+  start(): void {
+    this.internal.live.start();
+  }
+
   layout({ viewportScale }: LayoutContext): Layout | null {
     const { live, fontString } = this.internal;
     const { renderCtx, source, theme } = live;
