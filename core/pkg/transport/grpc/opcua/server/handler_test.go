@@ -129,18 +129,18 @@ var _ = Describe("Retrieve", func() {
 })
 
 var _ = Describe("Dispatch", func() {
-	It("Should decode the actions and encode the added actions", func(ctx SpecContext) {
+	It("Should decode the actions", func(ctx SpecContext) {
 		key := uuid.New()
 		var received server.DispatchRequest
 		transport.OPCUAServerDispatch.BindHandler(func(
 			_ context.Context,
 			req server.DispatchRequest,
-		) (server.DispatchResponse, error) {
+		) (struct{}, error) {
 			received = req
-			return server.DispatchResponse{Actions: req.Actions}, nil
+			return struct{}{}, nil
 		})
 		client := grpcserver.NewOPCUAServerDispatchServiceClient(conn)
-		res := MustSucceed(client.Exec(ctx, &grpcserver.DispatchRequest{
+		MustSucceed(client.Exec(ctx, &grpcserver.DispatchRequest{
 			Key:         key.String(),
 			DispatchKey: "dk",
 			Actions: [][]byte{
@@ -151,16 +151,14 @@ var _ = Describe("Dispatch", func() {
 		Expect(received.DispatchKey).To(Equal("dk"))
 		Expect(received.Actions).To(HaveLen(1))
 		Expect(received.Actions[0].Set.Path).To(Equal([]string{"name"}))
-		Expect(res.Actions).To(HaveLen(1))
-		Expect(string(res.Actions[0])).To(ContainSubstring(`"Renamed"`))
 	})
 
 	bindNoop := func() {
 		transport.OPCUAServerDispatch.BindHandler(func(
 			context.Context,
 			server.DispatchRequest,
-		) (server.DispatchResponse, error) {
-			return server.DispatchResponse{}, nil
+		) (struct{}, error) {
+			return struct{}{}, nil
 		})
 	}
 

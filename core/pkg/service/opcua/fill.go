@@ -11,6 +11,8 @@ package opcua
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strings"
 	"uuid"
 
@@ -55,9 +57,11 @@ func fillFromNodes(
 			continue
 		}
 		f.devices[d.Key] = p
-		for _, b := range legacyBindings(p, nil) {
-			bound = append(bound, b.channel)
+		bound = slices.AppendSeq(bound, maps.Values(p.Read.Channels))
+		for _, field := range p.Read.Fields {
+			bound = append(bound, field.Channel)
 		}
+		bound = slices.AppendSeq(bound, maps.Values(p.Write.Channels))
 	}
 	facts, err := channel.IndexFactsOf(ctx, tx, bound)
 	if err != nil {
@@ -113,6 +117,8 @@ func (f nodeFiller) readNodes(ctx context.Context, tx gorp.Tx) error {
 	}
 	return nil
 }
+
+func isUpper(c byte) bool { return c >= 'A' && c <= 'Z' }
 
 // snake returns the key under which the Console of v0.62.1 stored s in a map.
 func snake(s string) string {

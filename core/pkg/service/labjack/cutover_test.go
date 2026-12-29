@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	labjackv2 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v2"
 	labjackv3 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v3"
 	labjackv4 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v4"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -458,7 +459,7 @@ var _ = Describe("Cutover", func() {
 						"AIN0": float[0], "AIN1": gone[0], "AIN2": bit[0],
 					}},
 					"DI": map[string]any{"channels": map[string]any{
-						"DIO1": bit[0], "DIO9": bit[1],
+						"DIO1": bit[0], "DIO9": bit[1], "DIO10": float[3],
 					}},
 					"AO": map[string]any{"channels": map[string]any{
 						"DAC0": pair(float[1], float[2]),
@@ -533,8 +534,9 @@ var _ = Describe("Cutover", func() {
 			chs ...labjackv3.WriteChannel,
 		) [][2]channel.Key {
 			GinkgoHelper()
-			cfg := labjackv3.WriteConfig{Key: uuid.New(), Channels: chs}
-			cfg.Device = serial
+			cfg := labjackv3.WriteConfig{
+				Key: uuid.New(), Device: serial, Channels: chs,
+			}
 			putWrite(ctx, cfg)
 			openObserved(ctx)
 			var c labjack.WriteConfig
@@ -574,6 +576,50 @@ var _ = Describe("Cutover", func() {
 				ctx, serial,
 				in("AIN1", 0, false), in("AIN2", 0, false), in("AIN3", 0, false),
 			)).To(Equal([]channel.Key{0, 0, 0}))
+		})
+
+		It("Should give a digital input a channel of any number type", func(
+			ctx SpecContext,
+		) {
+			Expect(read(ctx, serial, in("DIO10", 0, false))).
+				To(Equal([]channel.Key{float[3]}))
+		})
+
+		It("Should give an input of a config of 0.60 its channel", func(
+			ctx SpecContext,
+		) {
+			key := uuid.New()
+			inTx(ctx, func(tx gorp.Tx) error {
+				return gorp.NewCreate[uuid.UUID, *labjackv2.ReadConfig]().
+					Entry(&labjackv2.ReadConfig{
+						Key:    key,
+						Device: serial,
+						Channels: []labjackv2.ReadChannel{{
+							Variant: labjackv2.AnalogReadChannel{
+								BaseReadChannel: labjackv2.BaseReadChannel{
+									Key: "a", Port: "AIN0",
+								},
+								Range:   10,
+								NegChan: 199,
+								Scale:   taskv2.Scale{Variant: taskv2.NoneScale{}},
+							},
+						}},
+					}).
+					Exec(ctx, tx)
+			})
+			openObserved(ctx)
+			var c labjack.ReadConfig
+			Expect(gorp.BindValue(
+				gorp.NewRetrieve[uuid.UUID, *labjack.ReadConfig]().
+					Where(gorp.MatchKeys[uuid.UUID, *labjack.ReadConfig](key)),
+				&c,
+			).Exec(ctx, node.DB)).To(Succeed())
+			Expect(c.Channels).To(HaveLen(1))
+			in, ok := c.Channels[0].Variant.(labjack.AnalogReadChannel)
+			Expect(ok).To(BeTrue())
+			Expect(in.Port).To(Equal("AIN0"))
+			Expect(in.NegChan).To(BeNil())
+			Expect(in.Channel).To(Equal(float[0]))
 		})
 
 		It("Should give a disabled input the channel of an enabled one", func(
@@ -649,13 +695,13 @@ var _ = Describe("Cutover", func() {
 			ctx SpecContext,
 		) {
 			cfg := labjackv3.WriteConfig{
-				Key: uuid.New(),
+				Key:    uuid.New(),
+				Device: serial,
 				Channels: []labjackv3.WriteChannel{
 					out("DAC1", float[1], float[2]), out("DAC0", float[1], 0),
 					out("FIO3", 0, 0), out("FIO5", 0, 0),
 				},
 			}
-			cfg.Device = serial
 			putWrite(ctx, cfg)
 			openObserved(ctx)
 			var c labjack.WriteConfig

@@ -26,7 +26,7 @@ service OPCUAServerRetrieveService {
 }
 
 service OPCUAServerDispatchService {
-  rpc Exec(DispatchRequest) returns (DispatchResponse);
+  rpc Exec(DispatchRequest) returns (google.protobuf.Empty);
 }
 
 service OPCUAServerDeleteService {
@@ -48,12 +48,6 @@ message DispatchRequest {
   // actions holds the JSON encoding of each action, in the shape the HTTP dispatch
   // route takes, such as {"type": "set", "set": {...}}.
   repeated bytes actions = 3;
-}
-
-// DispatchResponse holds the JSON encoding of each action that the Core added to the
-// dispatch.
-message DispatchResponse {
-  repeated bytes actions = 1;
 }
 
 message DeleteRequest {

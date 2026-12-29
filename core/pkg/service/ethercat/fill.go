@@ -97,7 +97,7 @@ func fillFromEntries(
 	f := entryFiller{slaves: make(map[device.Key]legacyBindings, len(rows))}
 	keys := make(set.Set[channel.Key])
 	for _, r := range rows {
-		// The move drops bindings that do not decode and reports them.
+		// A map that does not decode gives no channel, and the other map still does.
 		reads, err := r.props.Read.reads()
 		if err != nil {
 			reads = nil

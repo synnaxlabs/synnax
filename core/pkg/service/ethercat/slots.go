@@ -10,7 +10,6 @@
 package ethercat
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"strconv"
@@ -78,11 +77,11 @@ func (s *Service) slotSlaves(snap gorp.Snapshot) slotSlaves {
 }
 
 // retrieve returns the slave of e. It returns a path error when e names no slave or no
-// PDO entry, or when the slave has no identifier.
+// PDO entry.
 func (r slotSlaves) retrieve(ctx context.Context, e slotEntry) (slave.Slave, error) {
-	fail := func(field, format string, args ...any) (slave.Slave, error) {
+	fail := func(field, message string) (slave.Slave, error) {
 		return slave.Slave{}, validate.PathedError(
-			errors.Wrapf(validate.ErrValidation, format, args...),
+			errors.Wrap(validate.ErrValidation, message),
 			"channels", strconv.Itoa(e.position), field,
 		)
 	}
@@ -102,14 +101,12 @@ func (r slotSlaves) retrieve(ctx context.Context, e slotEntry) (slave.Slave, err
 		}
 		r.found[*e.slave] = s
 	}
-	if s.Identifier == "" {
-		return fail("device", "configure slave %q first", s.Name)
-	}
 	return s, nil
 }
 
 // slot returns the slot of the channel key held in field of e. A deploy calls its
-// channel name, or when name is empty, what defaultName returns for the slave.
+// channel name, or when name is empty, what defaultName returns for the slave. The slot
+// is unnamed when the slave then has no identifier.
 func (r slotSlaves) slot(
 	ctx context.Context,
 	e slotEntry,
@@ -136,7 +133,17 @@ func (r slotSlaves) slot(
 		return config.Slot{}, err
 	}
 	s.Entry = entryAddress(e.index, e.subIndex) + " of " + sl.Name
-	s.Name = cmp.Or(name, defaultName(sl))
+	if name != "" {
+		return s, nil
+	}
+	if sl.Identifier == "" {
+		s.Unnamed = validate.PathedError(
+			errors.Wrapf(validate.ErrValidation, "configure slave %q first", sl.Name),
+			"channels", strconv.Itoa(e.position), "device",
+		)
+		return s, nil
+	}
+	s.Name = defaultName(sl)
 	return s, nil
 }
 
