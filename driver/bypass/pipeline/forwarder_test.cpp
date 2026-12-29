@@ -2094,12 +2094,15 @@ TEST(ForwarderTest, BoundsTheWaitOfAWriteBehindAStall) {
         server,
         {.channels = {1}},
         {.drain_timeout = SHORT_DRAIN,
+         .commit_interval = x::telem::HOUR,
          .stall_floor = 2 * x::telem::MILLISECOND,
          .clock = [clock, &clock_reads] {
              ++clock_reads;
              return clock->now();
          }}
     );
+    // Without this, a failed assertion leaves the forwarder thread at the gate.
+    x::defer::defer unblock([&server] { server->allow(1000); });
     ASSERT_NIL(forwarder.opened());
     // Frames that cost far less than the stall floor keep the bound at the floor.
     for (size_t i = 1; i <= 3; i++) {
