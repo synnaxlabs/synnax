@@ -321,7 +321,10 @@ func (s *Service) dialConfig(
 		return cfg, "http://" + cfg.Address, nil
 	}
 	cfg.TLS, err = svctls.ClientConfig(ctx, s.cfg.DB, s.cfg.Certificate, t.TLS)
-	return cfg, "https://" + cfg.Address, err
+	if err != nil {
+		return conn.DialConfig{}, "", err
+	}
+	return cfg, "https://" + cfg.Address, nil
 }
 
 // introduce checks the release of the Core at url, and logs in to it when p has no
