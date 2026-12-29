@@ -381,21 +381,60 @@ var _ = Describe("Packing on the pointer log", func() {
 		})
 	})
 
-	It("Should read faster while more bytes wait", func(ctx SpecContext) {
-		closeDB(ctx)
-		fake := timetestutil.NewClock(time.Unix(1, 0))
-		clock, gc.Rate = fake, 100
-		open(ctx)
-		awaitSwitchArmed(fake)
-		base := fake.Pending()
-		write(ctx, 0, 1<<16, slow(5*block))
-		seal(ctx, far, telem.Float64T)
-		// The first job reads the 5 blocks of the clock. The 10 blocks that wait add
-		// 640 bytes a second to the rate, which grows to 4 times itself at most.
-		Eventually(fake.Pending).Should(Equal(base + 1))
-		wait := slices.MinFunc(fake.Deadlines(), time.Time.Compare).Sub(fake.Now())
-		Expect(wait.Seconds()).To(BeNumerically("~", 5*65_536/400, 2))
-	})
+	DescribeTable("Should read faster while more bytes wait, at most 4 times, and at "+
+		"its rate once none do",
+		func(ctx SpecContext, rate, both, one telem.Size) {
+			closeDB(ctx)
+			fake := timetestutil.NewClock(time.Unix(1, 0))
+			clock, gc.Rate = fake, rate
+			room.Store(0)
+			open(ctx)
+			awaitSwitchArmed(fake)
+			base := fake.Pending()
+			next := func() time.Duration {
+				return slices.MinFunc(fake.Deadlines(), time.Time.Compare).
+					Sub(fake.Now())
+			}
+			// expectRead expects the next job to read size bytes at the rate want.
+			expectRead := func(size int, want telem.Size) {
+				GinkgoHelper()
+				Eventually(fake.Pending).Should(Equal(base + 1))
+				Expect(next().Seconds()).
+					To(BeNumerically("~", float64(size)/float64(want), 1))
+			}
+			// advanceUntil lets each wait of the compactor pass until done.
+			advanceUntil := func(done func() bool) {
+				GinkgoHelper()
+				Eventually(func() bool {
+					// The compactor changes no file while it waits.
+					waits, ok := fake.Pending() > base, done()
+					if waits && !ok {
+						fake.Advance(next())
+					}
+					return ok
+				}).Should(BeTrue())
+			}
+			write(ctx, 0, 1<<16, slow(5*block))
+			write(ctx, far, 2, slow(2))
+			all := func() []int64 { return slices.Concat(files(idx)(), files(data)()) }
+			raw := func() int { return lo.Count(all(), 5*65_540) }
+			Expect(raw()).To(Equal(2))
+			room.Store(math.MaxInt64)
+			deleteRange(ctx, far, far+1, data)
+			// The clock and the data wait, with 5 blocks each, in any order.
+			expectRead(5*65_536, both)
+			advanceUntil(func() bool { return raw() == 1 && len(all()) == 4 })
+			advanceUntil(func() bool { return len(all()) == 5 })
+			expectRead(5*65_536, one)
+			advanceUntil(func() bool { return raw() == 0 && len(all()) == 4 })
+			deleteRange(ctx, 0, 4*block, data)
+			expectRead(65_536, rate)
+			Expect(errs.sent()).To(BeEmpty())
+		},
+		// Each 5 blocks add 320 bytes a second.
+		Entry("below the limit", telem.Size(1000), telem.Size(1640), telem.Size(1320)),
+		Entry("at the limit", telem.Size(100), telem.Size(400), telem.Size(400)),
+	)
 })
 
 var _ = Describe("Check: a crash at each disk call of a pack", func() {

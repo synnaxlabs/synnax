@@ -336,8 +336,8 @@ func (c *Compactor) boundWaiting(ctx context.Context) (state.Waiting, error) {
 func (c *Compactor) setRate(waiting telem.Size) {
 	rate := c.cfg.Rate + max(waiting, 0)/growth
 	rate = min(rate, maxGrowth*c.cfg.Rate)
-	c.reads.Limit.SetRate(rate)
-	c.files.Limit.SetRate(rate)
+	c.reads.Limit.setRate(rate)
+	c.files.Limit.setRate(rate)
 }
 
 // convert copies the old data files of units, which free too little space, until the

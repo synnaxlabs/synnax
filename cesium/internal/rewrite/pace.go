@@ -42,8 +42,8 @@ func NewLimiter(clock xtime.Clock, rate telem.Size) *Limiter {
 	return &Limiter{clock: clock, rate: float64(rate)}
 }
 
-// SetRate sets the rate of the work that a later Reserve counts.
-func (l *Limiter) SetRate(rate telem.Size) {
+// setRate sets the rate of the work that a later Reserve counts.
+func (l *Limiter) setRate(rate telem.Size) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.rate = float64(rate)

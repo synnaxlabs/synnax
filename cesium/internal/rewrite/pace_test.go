@@ -38,15 +38,6 @@ var _ = Describe("Pace", func() {
 			clock.Advance(10 * time.Second)
 			Expect(l.Reserve(100)).To(Equal(begin.Add(11 * time.Second)))
 		})
-
-		It("Should count only later work at a new rate", func() {
-			l := rewrite.NewLimiter(clock, 100)
-			l.Reserve(200)
-			l.SetRate(200)
-			Expect(l.Reserve(200)).To(Equal(begin.Add(3 * time.Second)))
-			l.SetRate(50)
-			Expect(l.Reserve(100)).To(Equal(begin.Add(5 * time.Second)))
-		})
 	})
 
 	Describe("Pacer", func() {
