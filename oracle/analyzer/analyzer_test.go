@@ -6775,8 +6775,8 @@ Node union on variant {
 			),
 			Entry(
 				"an unknown enum member",
-				"Item struct {\n\tu Unit = { symbol = \"N\", kind = forse }\n}",
-				`has the name forse for "kind", whose type is Kind`,
+				"Item struct {\n\tu Unit = { symbol = \"N\", kind = mass }\n}",
+				`has the name mass for "kind", whose type is Kind`,
 			),
 			Entry(
 				"text for a number",
@@ -6802,9 +6802,56 @@ Node union on variant {
 				`has the number 1 for "value", whose type is string`,
 			),
 			Entry(
-				"a list for a struct",
+				"an array for a struct",
 				"Item struct {\n\tu Unit = [1]\n}",
-				`has a list for "u", whose type is Unit`,
+				`has an array for "u", whose type is Unit`,
+			),
+			Entry(
+				"a struct for an array",
+				"Item struct {\n\tu Unit[] = { symbol = \"N\", kind = force }\n}",
+				`has a struct for "u", whose type is an array`,
+			),
+			Entry(
+				"a number for an array",
+				"Path struct {\n\tpoints float64[]\n}\n\n"+
+					"Item struct {\n\tp Path = { points = 1 }\n}",
+				`has the number 1 for "points", whose type is an array`,
+			),
+			Entry(
+				"an array for a map",
+				"Item struct {\n\tm map<string, int32> = [1]\n}",
+				`has an array for "m", whose type is a map`,
+			),
+			Entry(
+				"a number other than 0 for a uuid",
+				"Item struct {\n\tkeys uuid[] = [1]\n}",
+				`has the number 1 for "keys", whose type is uuid`,
+			),
+			Entry(
+				"a union with no discriminator",
+				"Shape union on kind {\n\tline {\n\t\tlength float64\n\t}\n}\n\n"+
+					"Item struct {\n\ts Shape = { length = 1 }\n}",
+				`names no variant of Shape in "kind"`,
+			),
+			Entry(
+				"a missing field of a union variant",
+				"Shape union on kind {\n\tline {\n\t\tlength float64\n\t}\n}\n\n"+
+					"Item struct {\n\ts Shape = { kind = \"line\" }\n}",
+				`leaves out "length", which Shape requires`,
+			),
+			Entry(
+				"a missing field of a union variant named alone",
+				"Shape union on kind {\n\tline {\n\t\tlength float64\n\t}\n}\n\n"+
+					"Item struct {\n\ts Shape[] = [line]\n}",
+				`leaves out "length", which Shape requires`,
+			),
+			Entry(
+				"a value that fits only the union base's type of a restated field",
+				"Base struct {\n\tsize string\n}\n\n"+
+					"Shape union on kind extends Base {\n"+
+					"\tline {\n\t\tsize float64\n\t}\n}\n\n"+
+					"Item struct {\n\ts Shape = { kind = \"line\", size = \"1\" }\n}",
+				`has the text "1" for "size", whose type is float64`,
 			),
 		)
 
@@ -6843,6 +6890,24 @@ Node union on variant {
 				"for a union variant",
 				"Shape union on kind {\n\tline {\n\t\tlength float64\n\t}\n}\n\n"+
 					"Item struct {\n\ts Shape = { kind = \"line\", length = 1 }\n}",
+			),
+			Entry(
+				"without a base field that the union variant restates with a default",
+				"Base struct {\n\tname string\n}\n\n"+
+					"Shape union on kind extends Base {\n"+
+					"\tline {\n\t\tname string = \"a\"\n\t\tlength float64\n\t}\n}\n\n"+
+					"Item struct {\n\ts Shape = { kind = \"line\", length = 1 }\n}",
+			),
+			Entry(
+				"for a union variant named alone",
+				"Shape union on kind {\n\tnone {}\n}\n\n"+
+					"Item struct {\n\ts Shape[] = [none]\n}",
+			),
+			Entry("for the zero uuid", "Item struct {\n\tkeys uuid[] = [0]\n}"),
+			Entry(
+				"for the entries of a map and a record",
+				"Item struct {\n\tm map<string, int32> = { a = 1 }\n"+
+					"\tr record = { a = [1] }\n}",
 			),
 		)
 
