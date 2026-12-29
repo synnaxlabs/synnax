@@ -427,6 +427,38 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 		))
 	})
 
+	It("Should keep the text and the boolean commands that an MQTT target holds", func(
+		ctx SpecContext,
+	) {
+		held := []channel.Channel{
+			createVirtual(ctx, telem.BooleanT), createVirtual(ctx, telem.StringT),
+		}
+		send := func(field icd.FieldKey, ch channel.Key) icd.WriteBinding {
+			return icd.WriteBinding{Variant: icd.ChannelWriteBinding{
+				WriteBaseBinding: icd.WriteBaseBinding{Field: field}, Channel: ch,
+			}}
+		}
+		target := mqtt.PlainWriteTarget{
+			Topic: "line/hold", ICD: ic.Key, Message: icd.WriteMessage{
+				Message: ic.Messages[0].Key,
+				Bindings: []icd.WriteBinding{
+					send(temp, held[0].Key()), send(mode, held[1].Key()), send(text, 0),
+				},
+			},
+		}
+		target.Key = "hold"
+		var stored mqtt.WriteConfig
+		create(ctx, mqtt.WriteTaskType, mqtt.WriteConfig{
+			Device: new(site.Key), Targets: []mqtt.WriteTarget{{Variant: target}},
+		}, &stored)
+		plain, ok := stored.Targets[0].Variant.(mqtt.PlainWriteTarget)
+		Expect(ok).To(BeTrue())
+		Expect(plain.Message.Bindings[:2]).To(Equal(target.Message.Bindings[:2]))
+		for _, ch := range held {
+			Expect(retrieve(ctx, ch.Key())).To(Equal(ch))
+		}
+	})
+
 	It("Should make the command channels of the tags of an edge node", func(
 		ctx SpecContext,
 	) {
