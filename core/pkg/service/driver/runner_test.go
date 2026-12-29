@@ -894,8 +894,11 @@ var _ = Describe("Runner", func() {
 		It("Should write nothing when the task does not run", func(ctx SpecContext) {
 			r := open(waitRun)
 			Expect(r.Start(ctx, "cmd-1")).To(Succeed())
-			Expect(r.Stop(ctx)).To(Succeed())
+			Expect(r.Exec(
+				ctx, task.Command{Task: t.Key, Type: "stop", Key: "cmd-2"},
+			)).To(Succeed())
 			before := retrieve(ctx)
+			Expect(before.Details.Running).To(BeFalse())
 			r.ReportState(ctx, status.VariantError, "Now", "", data)
 			Expect(retrieve(ctx)).To(Equal(before))
 		})
