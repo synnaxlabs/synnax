@@ -1283,10 +1283,15 @@ TEST(TestCommonReadTask, testAnswersATareOnStop) {
     ASSERT_TRUE(read_task.start("start_cmd", cancel));
     send(read_task, TARE_CMD_TYPE, "tare_cmd");
     read_task.stop("stop_cmd", true);
+    // The answer to the stop can still wait for the write of another status.
+    ASSERT_EVENTUALLY_EQ(tared.answered("stop_cmd"), synnax::status::VARIANT_SUCCESS);
+    std::vector<std::string> answers;
+    for (const auto &status: tared.ctx->snapshot())
+        if (!status.details.cmd.empty()) answers.push_back(status.details.cmd);
+    EXPECT_EQ(answers, (std::vector<std::string>{"start_cmd", "tare_cmd", "stop_cmd"}));
     EXPECT_EQ(tared.answered("tare_cmd"), synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(tared.ctx->last_status().details.cmd, "stop_cmd");
     send(read_task, TARE_CMD_TYPE, "late_cmd");
-    EXPECT_EQ(tared.answered("late_cmd"), synnax::status::VARIANT_ERROR);
+    ASSERT_EVENTUALLY_EQ(tared.answered("late_cmd"), synnax::status::VARIANT_ERROR);
     EXPECT_FALSE(tared.ctx->last_status().details.running);
 }
 

@@ -1627,6 +1627,51 @@ var _ = Describe("Python Types Plugin", func() {
 			},
 		)
 
+		It("Should render each value of a map default against the map value type",
+			func() {
+				source := `
+				@py output "out"
+
+				Mode enum {
+					a = 0
+					b = 1
+				}
+
+				Inner struct {
+					x int32
+				}
+
+				Duration int64
+
+				Config struct {
+					modes  map<string, Mode> = { first = b }
+					inners map<string, Inner> = { first = { x = 2 } }
+					spans  map<string, Duration> = { first = 5 }
+				}
+			`
+				resp := MustGenerate(source, "config", loader, typesPlugin)
+				ExpectContent(resp, "types_gen.py").ToContain(
+					`default_factory=lambda: {"first": Mode.b}`,
+					`default_factory=lambda: {"first": Inner(x=2)}`,
+					`default_factory=lambda: {"first": Duration(5)}`,
+				)
+			},
+		)
+
+		It("Should render a nested record default as a dict literal", func() {
+			source := `
+				@py output "out"
+
+				Config struct {
+					args record = { nested = { a = 1, items = [{ b = "c" }] } }
+				}
+			`
+			resp := MustGenerate(source, "config", loader, typesPlugin)
+			ExpectContent(resp, "types_gen.py").ToContain(
+				`default_factory=lambda: {"nested": {"a": 1, "items": [{"b": "c"}]}}`,
+			)
+		})
+
 		It(
 			"Should wrap int defaults in distinct type constructor",
 			func() {

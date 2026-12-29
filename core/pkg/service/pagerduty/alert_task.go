@@ -29,24 +29,18 @@ import (
 const AlertTaskType = "pagerduty_alert"
 
 // validateConfig checks the deploy-time constraints on a task config: a routing key
-// and at least one enabled alert that watches a status.
+// and at least one enabled alert.
 func validateConfig(c TaskConfig) error {
 	v := validate.New()
 	v.Ternary("routing_key", c.RoutingKey == nil, "the task has no routing key")
-	var hasEnabled, watches bool
+	var hasEnabled bool
 	for _, a := range c.Alerts {
-		if a.Disabled {
-			continue
+		if !a.Disabled {
+			hasEnabled = true
+			break
 		}
-		hasEnabled = true
-		watches = watches || a.Status != ""
 	}
 	v.Ternary("alerts", !hasEnabled, "at least one alert must be enabled")
-	v.Ternary(
-		"alerts",
-		hasEnabled && !watches,
-		"at least one enabled alert must have a status to watch",
-	)
 	return v.Error()
 }
 

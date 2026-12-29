@@ -11,6 +11,7 @@ import {
   access,
   arc,
   channel,
+  type connection,
   lineplot,
   NotFoundError,
   panel,
@@ -29,7 +30,8 @@ import {
   createTestClient,
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
-import type { Status } from "@synnaxlabs/lyra/status";
+import { Status } from "@synnaxlabs/lyra/status";
+import { Synnax } from "@synnaxlabs/pluto";
 import { id } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -80,11 +82,13 @@ import {
   type CaptureStatusesProps,
   commitTextEdit,
   createConsoleWrapper,
+  getBySelector,
   getIconButton,
   openContextMenu,
   queryIconButton,
   resolveFocusedTab,
   selectTestProject,
+  UNREACHABLE_STATUS,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -254,19 +258,22 @@ const renderToolbar = async ({
   onTestFinished(as.panels.watch(created.panelKey).onChange(() => {}));
   await as.panels.retrieve(created.panelKey);
   // The Arc menu copies through the tree items, which the app provides at its root.
-  render(
-    <Analytics.Provider sink={analytics}>
-      <Tree.Provider items={{}}>
-        <Task.RegistryProvider registry={Task.REGISTRY}>
-          {Task.TOOLBAR.content}
-          <Modals.Stack />
-          {onStatuses != null && <CaptureStatuses onStatuses={onStatuses} />}
-        </Task.RegistryProvider>
-      </Tree.Provider>
-    </Analytics.Provider>,
-    { wrapper },
+  const withStatus = (current?: connection.Status) => (
+    <Synnax.TestProvider client={as} status={current}>
+      <Analytics.Provider sink={analytics}>
+        <Tree.Provider items={{}}>
+          <Task.RegistryProvider registry={Task.REGISTRY}>
+            {Task.TOOLBAR.content}
+            <Modals.Stack />
+            {onStatuses != null && <CaptureStatuses onStatuses={onStatuses} />}
+          </Task.RegistryProvider>
+        </Tree.Provider>
+      </Analytics.Provider>
+    </Synnax.TestProvider>
   );
-  return { created, store };
+  const { rerender } = render(withStatus(), { wrapper });
+  const setStatus = (next: connection.Status) => rerender(withStatus(next));
+  return { created, store, setStatus };
 };
 
 const awaitTab = async (created: CreatedPanel, type: string): Promise<void> =>
@@ -431,6 +438,17 @@ describe("task/Toolbar Arc rows", () => {
       expect(await screen.findByText("main › hold")).toBeTruthy();
     });
 
+    it("hides the stage path while the Core is unreachable", async () => {
+      const { arc: a, task: t } = await createBoundArc();
+      const { setStatus } = await renderToolbar();
+      await screen.findByText(a.name);
+      await setScopes(t, [["main", "hold"]]);
+      await screen.findByText("main › hold");
+      setStatus(UNREACHABLE_STATUS);
+      expect(screen.queryByText("main › hold")).toBeNull();
+      expect(screen.getByText("Arc automation task")).toBeTruthy();
+    });
+
     it("shows Idle when no scope runs", async () => {
       const { arc: a, task: t } = await createBoundArc();
       await renderToolbar();
@@ -442,6 +460,57 @@ describe("task/Toolbar Arc rows", () => {
         expect(within(row).getByText("Idle")).toBeTruthy();
       });
     });
+  });
+
+  it("grays the dot of a running task while the Core is unreachable", async () => {
+    const t = await createTask({ running: true });
+    const { setStatus } = await renderToolbar();
+    await screen.findByText(t.name);
+    const dotColor = () => {
+      const row = document.getElementById(t.key);
+      assertDefined(row, `no list item for ${t.name}`);
+      return getBySelector<SVGElement>(row, ".console-task__status-indicator").style
+        .color;
+    };
+    await waitFor(() => expect(dotColor()).toBe(Status.VARIANT_COLORS.success));
+    setStatus(UNREACHABLE_STATUS);
+    expect(dotColor()).toBe(Status.VARIANT_COLORS.disabled);
+  });
+
+  it("keeps the loading button of a task while the Core is unreachable", async () => {
+    const t = await createTask();
+    await client.statuses.set(
+      createTaskStatus({ owner: task.resourceID(t.key), variant: "loading" }),
+    );
+    const { setStatus } = await renderToolbar();
+    await screen.findByText(t.name);
+    // The dot of a loading task has a loading icon too.
+    const loadingButtons = () => {
+      const row = document.getElementById(t.key);
+      assertDefined(row, `no list item for ${t.name}`);
+      return row.querySelectorAll("button .lyra-icon--loading").length;
+    };
+    await waitFor(() => expect(loadingButtons()).toBe(1));
+    setStatus(UNREACHABLE_STATUS);
+    expect(loadingButtons()).toBe(1);
+  });
+
+  it("stops the data saving pulse while the Core is unreachable", async () => {
+    const t = await createTask({
+      config: { dataSavingDisabled: false },
+      running: true,
+    });
+    const { setStatus } = await renderToolbar();
+    await screen.findByText(t.name);
+    const button = () => {
+      const row = document.getElementById(t.key);
+      assertDefined(row, `no list item for ${t.name}`);
+      return getIconButton(row, "database");
+    };
+    const ACTIVE = "console-task__data-saving--active";
+    await waitFor(() => expect(button().classList).toContain(ACTIVE));
+    setStatus(UNREACHABLE_STATUS);
+    expect(button().classList).not.toContain(ACTIVE);
   });
 
   it("leaves out an Arc that has no task", async () => {

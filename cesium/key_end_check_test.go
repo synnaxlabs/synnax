@@ -45,14 +45,7 @@ var _ = Describe("Check: a damaged data tail whose pointer ends inside a clock p
 				StartRun(db.Run)
 				idx, data := GenerateChannelKey(), GenerateChannelKey()
 				keys := []cesium.ChannelKey{idx, data}
-				types := testutil.Types(
-					testutil.Channel{
-						Key:      idx,
-						IsIndex:  true,
-						DataType: telem.TimestampT,
-					},
-					testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-				)
+				types := testutil.Types(withIndex(idx, data, telem.Int64T)...)
 				open := func(start telem.TimeStamp) *cesium.Writer {
 					GinkgoHelper()
 					return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{

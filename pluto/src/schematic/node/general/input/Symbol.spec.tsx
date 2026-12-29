@@ -68,11 +68,11 @@ const StaleWrapper = createSynnaxWrapper({
 });
 
 describe("Input.Symbol staleness", () => {
-  it("should show the stale indicator on the corner of the body", async () => {
+  it("should show the stale indicator beside its body without a name", async () => {
     const { findByRole } = renderNode(StaleWrapper, createNode());
     const indicator = await findByRole("img", { name: "Stale" });
     expect(
-      indicator.closest(".pluto-drag-handle > .pluto-badge-corner"),
+      indicator.closest(".pluto-drag-handle > .pluto-node-indicator"),
     ).not.toBeNull();
   });
 });

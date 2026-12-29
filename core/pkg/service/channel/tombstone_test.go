@@ -559,11 +559,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Declare(ctx, &builtin)
 			})).To(Succeed())
-			var renamed channel.Channel
-			Expect(svc.NewRetrieve().
-				Where(channel.MatchKeys(user.Key())).
-				Entry(&renamed).
-				Exec(ctx, db)).To(Succeed())
+			renamed := retrieveChannel(ctx, svc, db, user.Key())
 			Expect(renamed.Name).To(Equal(name + "_3"))
 			MustBeOK(tombstoneOf(ctx, dead.Key()))
 		})
@@ -583,11 +579,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Declare(ctx, &builtin)
 				})).To(Succeed())
-				var renamed channel.Channel
-				Expect(svc.NewRetrieve().
-					Where(channel.MatchKeys(user.Key())).
-					Entry(&renamed).
-					Exec(ctx, db)).To(Succeed())
+				renamed := retrieveChannel(ctx, svc, db, user.Key())
 				Expect(renamed.Name).To(Equal(name + "_2"))
 			},
 		)

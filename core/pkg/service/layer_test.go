@@ -2483,6 +2483,18 @@ var _ = Describe("LayerConfig", func() {
 		))
 	})
 
+	It(
+		"Should keep SecretsKeyResetAllowed when a later config leaves it unset",
+		func() {
+			cfg := service.LayerConfig{SecretsKeyResetAllowed: true}.
+				Override(service.LayerConfig{})
+			Expect(cfg.SecretsKeyResetAllowed).To(BeTrue())
+			cfg = service.LayerConfig{}.
+				Override(service.LayerConfig{SecretsKeyResetAllowed: true})
+			Expect(cfg.SecretsKeyResetAllowed).To(BeTrue())
+		},
+	)
+
 	Describe("Wrong secrets key", func() {
 		storedKeys := func(node testutil.Node) []string {
 			GinkgoHelper()
