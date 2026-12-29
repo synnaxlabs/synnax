@@ -12,7 +12,6 @@ import {
   box,
   color,
   dimensions,
-  direction,
   type location,
   map,
   xy,
@@ -28,7 +27,6 @@ import {
   BREAK_WIDTH,
   type Layout,
   type MeasuredTick,
-  MIN_TICK_SPACING,
   type ParsedAxisState,
 } from "@/vis/axis/axis";
 import {
@@ -82,13 +80,6 @@ export const newCanvas = (
   state: ParsedAxisState,
 ): Axis => AXES[loc](ctx, state);
 
-// createTickFactory returns the tick factory of an axis, with its spacing held to the
-// least that the direction of the axis can show.
-const createTickFactory = (state: ParsedAxisState): TickFactory => {
-  const min = MIN_TICK_SPACING[direction.swap(state.location)];
-  return newTickFactory({ ...state, tickSpacing: Math.max(state.tickSpacing, min) });
-};
-
 export class Base {
   renderCtx: render.Context;
   state: ParsedAxisState;
@@ -97,12 +88,12 @@ export class Base {
   constructor(ctx: render.Context, state: ParsedAxisState) {
     this.renderCtx = ctx;
     this.state = state;
-    this.tickFactory = createTickFactory(this.state);
+    this.tickFactory = newTickFactory(this.state);
   }
 
   setState(state: AxisState): void {
     this.state = zod.parse(axisStateZ, state, { label: "axis" });
-    this.tickFactory = createTickFactory(this.state);
+    this.tickFactory = newTickFactory(state);
   }
 
   // measurer returns a function that measures a label in the font of the axis, once for

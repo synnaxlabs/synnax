@@ -7,8 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { lineplot } from "@synnaxlabs/client";
-import { axis } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -26,10 +24,10 @@ import {
   queryIconButton,
 } from "@/testutil";
 
-const renderAxesTab = async (axes?: lineplot.New["axes"]) => {
+const renderAxesTab = async () => {
   const name = uniqueName("plot");
   const handle = await renderLinePlot(Toolbar, {
-    linePlot: { name, axes },
+    linePlot: { name },
     preloadedState: (key) => createPreloadedState(key),
   });
   fireEvent.click(await screen.findByText("Axes"));
@@ -178,22 +176,15 @@ describe("lineplot/toolbar/Axes", () => {
     commit("0");
     await waitFor(async () => {
       const { axes } = await client.linePlots.retrieve(key);
-      expect(axes.x1.tickSpacing).toBe(axis.MIN_TICK_SPACING.x);
+      expect(axes.x1.tickSpacing).toBe(50);
     });
     fireEvent.click(screen.getByText("Y1"));
     await screen.findByText("Label direction");
     commit("-5");
     await waitFor(async () => {
       const { axes } = await client.linePlots.retrieve(key);
-      expect(axes.y1.tickSpacing).toBe(axis.MIN_TICK_SPACING.y);
+      expect(axes.y1.tickSpacing).toBe(15);
     });
-  });
-
-  it("shows the spacing that the axis draws for a smaller saved one", async () => {
-    await renderAxesTab({ x1: { key: "x1", tickSpacing: 10 } });
-    expect(getLabeledInput("Tick spacing").value).toBe(
-      axis.MIN_TICK_SPACING.x.toString(),
-    );
   });
 
   it("marks the upper bound as manual when edited", async () => {
