@@ -7,19 +7,26 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, framer, retention, Synnax as Client } from "@synnaxlabs/client";
+import type { channel, framer, Synnax as Client } from "@synnaxlabs/client";
 import { useNow } from "@synnaxlabs/lyra/hooks";
 import { Synnax } from "@synnaxlabs/pluto";
-import { math, type Size, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import {
+  compare,
+  math,
+  type Size,
+  TimeRange,
+  TimeSpan,
+  TimeStamp,
+  unique,
+} from "@synnaxlabs/x";
 import pluralize from "pluralize";
 
-import { useRangesIn } from "@/platform/retention/data";
 import {
   type Draft,
   draftOf,
+  type Exception,
   hash,
   inside,
-  type LabeledRange,
   longerIn,
   split,
 } from "@/platform/retention/rule";
@@ -53,9 +60,21 @@ export interface Trend {
   final: number;
 }
 
-/** The channels with one rule, or with none. */
+const KEEP_ALL: Draft = { exceptions: [] };
+
+/** @returns the time in days, where an absent one is forever. */
+const daysOf = (keep?: TimeSpan): number => keep?.days ?? Infinity;
+
+const LONGEST_FIRST = compare.reverse(
+  compare.by<Pick<Exception, "keep">, number>(
+    ({ keep }) => daysOf(keep),
+    compare.numbers,
+  ),
+);
+
+/** The channels with one rule, or with rules that keep the same. */
 interface Flow {
-  rule?: retention.Rule;
+  draft: Draft;
   channels: channel.Key[];
   stored: SavedData.View;
 }
@@ -66,23 +85,67 @@ const flowsOf = (tree: Tree, { channels }: framer.DiskUsage): Flow[] => {
     if (stored == null) return;
     const { start, end } = SavedData.viewOf(stored);
     const rule = ruleOf(tree, { type: "channel", key: key.toString() })?.rule;
-    const ruleKey = rule?.key ?? "";
-    const flow = flows.get(ruleKey);
+    const draft = rule == null ? KEEP_ALL : draftOf(rule);
+    const id = hash(draft);
+    const flow = flows.get(id);
     if (flow == null) {
-      flows.set(ruleKey, { rule, channels: [key], stored: { start, end } });
+      flows.set(id, { draft, channels: [key], stored: { start, end } });
       return;
     }
     flow.channels.push(key);
     flow.stored.start = Math.min(flow.stored.start, start);
     flow.stored.end = Math.max(flow.stored.end, end);
   });
-  return [...flows.values()];
+  // Flows that tie in a range stay in this order there, so most rules need one order.
+  return [...flows.values()].sort((a, b) => LONGEST_FIRST(a.draft, b.draft));
 };
 
-const KEEP_ALL: Draft = { exceptions: [] };
+/** @returns how long the rule keeps data, then how long each exception does. */
+const keepsOf = (draft: Draft): Array<Pick<Exception, "id" | "keep">> => [
+  { id: "goes", keep: draft.keep },
+  ...longerIn(draft),
+];
 
-/** @returns the time in days, where an absent one is forever. */
-const daysOf = (keep?: TimeSpan): number => keep?.days ?? Infinity;
+const ALL_TIME = SavedData.viewOf(TimeRange.MAX);
+
+/** The flows from the one that keeps its data longest. */
+interface Order {
+  flows: Flow[];
+  /** The times when the flows have another order. */
+  except: SavedData.View[];
+}
+
+/** An exception can put a flow before another in some ranges only. */
+const ordersOf = (flows: Flow[], ranges: SavedData.LabeledRange[]): Order[] => {
+  const kept = flows.map((flow) => {
+    const keeps = new Map(keepsOf(flow.draft).map(({ id, keep }) => [id, keep]));
+    const exceptions = longerIn(flow.draft).map(({ id, ranges }) => ({ id, ranges }));
+    const draft = { keep: TimeSpan.ZERO, exceptions };
+    return { flow, keeps, pieces: split(draft, ALL_TIME.end, ALL_TIME, ranges) };
+  });
+  const starts = unique
+    .unique(kept.flatMap(({ pieces }) => pieces.map(({ start }) => start)))
+    .sort(compare.numbers);
+  const orders = new Map<string, { flows: Flow[]; views: SavedData.View[] }>();
+  starts.forEach((start, i) => {
+    const view = { start, end: starts[i + 1] ?? ALL_TIME.end };
+    const sorted = kept
+      .map(({ flow, keeps, pieces }) => ({
+        flow,
+        keep: keeps.get(inside(pieces, view)[0].kind),
+      }))
+      .sort(LONGEST_FIRST)
+      .map(({ flow }) => flow);
+    const id = sorted.map((flow) => flows.indexOf(flow)).join();
+    const order = orders.get(id);
+    if (order == null) orders.set(id, { flows: sorted, views: [view] });
+    else order.views.push(view);
+  });
+  return [...orders.values()].map(({ flows, views }) => ({
+    flows,
+    except: SavedData.without([ALL_TIME], views),
+  }));
+};
 
 /** New data that stays for some days. */
 interface Rate {
@@ -97,13 +160,32 @@ interface FlowTrend {
   gone: number[];
 }
 
+/**
+ * Measures what the channels add to those that keep their data longer. The Core keeps
+ * the timestamps that channels share until the last one lets go of them.
+ */
+const loadSizes = async (
+  client: Client,
+  channels: channel.Key[],
+  longer: channel.Key[],
+  times: TimeRange[],
+): Promise<number[]> => {
+  if (times.length === 0) return [];
+  const [all, before] = await Promise.all([
+    client.diskUsage([...longer, ...channels], times),
+    client.diskUsage(longer, times),
+  ]);
+  return all.timeRanges.map((size, i) => size.sub(before.timeRanges[i]).valueOf());
+};
+
 const loadFlow = async (
   client: Client,
-  { rule, channels, stored }: Flow,
-  ranges: LabeledRange[],
+  { draft, channels, stored }: Flow,
+  longer: channel.Key[],
+  except: SavedData.View[],
+  ranges: SavedData.LabeledRange[],
   now: number,
 ): Promise<FlowTrend> => {
-  const draft = rule == null ? KEEP_ALL : draftOf(rule);
   const age = Math.min(Math.max((now - stored.start) / DAY, 1), RECENT_DAYS);
   // New data stays as long as the exception that takes it does, or else as the rule.
   const exceptions = longerIn(draft);
@@ -113,17 +195,15 @@ const loadFlow = async (
     { start: now - age * DAY, end: now },
     ranges,
   );
-  const fresh = [{ id: "goes", keep: draft.keep }, ...exceptions].map(
-    ({ id, keep }) => {
-      const days = Math.min(age, daysOf(keep));
-      const window = { start: now - days * DAY, end: now };
-      return {
-        days,
-        keep: daysOf(keep),
-        views: inside(recent, window).filter(({ kind }) => kind === id),
-      };
-    },
-  );
+  const fresh = keepsOf(draft).map(({ id, keep }) => {
+    const days = Math.min(age, daysOf(keep));
+    const window = { start: now - days * DAY, end: now };
+    return {
+      days,
+      keep: daysOf(keep),
+      views: inside(recent, window).filter(({ kind }) => kind === id),
+    };
+  });
   // Each step takes what the ones before it left.
   const longest = Math.max(
     0,
@@ -139,16 +219,20 @@ const loadFlow = async (
     taken = goes;
     return views;
   });
-  const views = [...fresh.map(({ views }) => views), ...old];
-  const { timeRanges } = await client.diskUsage(
+  const views = [...fresh.map(({ views }) => views), ...old].map((views) =>
+    SavedData.without(views, except),
+  );
+  const measured = await loadSizes(
+    client,
     channels,
+    longer,
     views.flat().map(SavedData.toTimeRange),
   );
   let next = 0;
   const sizes = views.map(({ length }) => {
     const from = next;
     next += length;
-    return math.sum(timeRanges.slice(from, next).map((size) => size.valueOf()));
+    return math.sum(measured.slice(from, next));
   });
   let gone = 0;
   return {
@@ -161,13 +245,18 @@ const loadTrend = async (
   client: Client,
   tree: Tree,
   usage: framer.DiskUsage,
-  ranges: LabeledRange[],
+  ranges: SavedData.LabeledRange[],
   now: TimeStamp,
 ): Promise<Trend> => {
   const at = Number(now.valueOf());
   const flows = flowsOf(tree, usage);
   const loaded = await Promise.all(
-    flows.map(async (flow) => await loadFlow(client, flow, ranges, at)),
+    ordersOf(flows, ranges).flatMap(({ flows, except }) =>
+      flows.map(async (flow, i) => {
+        const longer = flows.slice(0, i).flatMap(({ channels }) => channels);
+        return await loadFlow(client, flow, longer, except, ranges, at);
+      }),
+    ),
   );
   const rates = loaded.flatMap(({ rates }) => rates);
   const growth = math.sum(rates.map(({ size }) => size));
@@ -209,7 +298,7 @@ export const useTrend = (tree?: Tree, usage?: framer.DiskUsage): TrendResult => 
   const stored = usage == null ? undefined : SavedData.storedIn(usage);
   const excepts = rules.some(({ keepLonger }) => keepLonger.length > 0);
   // With no end, the query stays the same while the newest data comes in.
-  const { ranges, error } = useRangesIn(
+  const { ranges, error } = SavedData.useRangesIn(
     stored == null || !excepts ? undefined : new TimeRange(stored.start, TimeStamp.MAX),
   );
   const ready = client != null && usage != null && (ranges != null || !excepts);
@@ -217,9 +306,7 @@ export const useTrend = (tree?: Tree, usage?: framer.DiskUsage): TrendResult => 
     now.toString(),
     tree?.shape,
     ...rules.map((rule) => `${rule.key} ${hash(draftOf(rule))}`),
-    ...(ranges ?? []).map(({ key, timeRange, labels }) =>
-      [key, timeRange.toString(), ...labels].join(" "),
-    ),
+    SavedData.hashRanges(ranges ?? []),
   ].join();
   const loaded = SavedData.useLoaded(
     ready && tree != null ? key : null,

@@ -11,7 +11,7 @@ import type { ranger } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Size, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+import { math, Size, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import type { ReactElement } from "react";
 
@@ -70,10 +70,14 @@ export const Outcome = ({
       </SavedData.Outcome>
     );
   const { sizes, losses } = effect;
-  const size = (starts == null ? undefined : first) ?? sizes.get("goes") ?? Size.ZERO;
+  const goes = sizes.get("goes") ?? Size.ZERO;
+  const size = (starts == null ? undefined : first) ?? goes;
+  // The size from the Core leaves out timestamps that other channels still use, and the
+  // sizes of the ranges do not.
+  const share = goes.isZero ? 1 : Math.min(1, size.valueOf() / goes.valueOf());
   const later = `data is deleted when it gets older than ${nameKeep(keep)}.`;
   const when = starts == null ? "in the next 24 hours" : nameStart(starts, now);
-  const lost = losses.reduce((sum, { size }) => sum.add(size), Size.ZERO);
+  const lost = math.sum(losses.map(({ size }) => size.valueOf()));
   return (
     <SavedData.Outcome>
       {size.isZero ? (
@@ -96,7 +100,7 @@ export const Outcome = ({
           losses.length === 0 ? undefined : (
             <Text.Text weight={500} status="warning">
               <Icon.Warning />
-              {`${pluralize("range", losses.length, true)} ${losses.length === 1 ? "loses" : "lose"} ${lost.toString("semantic")}`}
+              {`${pluralize("range", losses.length, true)} ${losses.length === 1 ? "loses" : "lose"} ${SavedData.nameSize(lost * share)}`}
             </Text.Text>
           )
         }
@@ -114,7 +118,7 @@ export const Outcome = ({
             onHover={onHover}
           >
             <Text.Text level="small" color={11}>
-              {size.toString("semantic")}
+              {SavedData.nameSize(size.valueOf() * share)}
             </Text.Text>
           </SavedData.RangeLine>
         ))}

@@ -194,7 +194,7 @@ const Branch = ({ item, depth, ...rest }: BranchProps): ReactElement => {
         style={{ ...colored(top.color, size / most), ...indented(depth) }}
         onLight={(on) => onLight(on ? top.key : undefined)}
       >
-        <div role="gridcell" className={CSS.BE(B, "cell")}>
+        <div role="gridcell">
           <Flex.Box
             x
             align="center"

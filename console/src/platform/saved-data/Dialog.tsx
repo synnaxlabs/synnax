@@ -71,7 +71,7 @@ export interface FailureProps {
   /** What failed. Defaults to the read of the saved data. */
   message?: string;
   error: Error;
-  /** Absent when what failed tries again by itself. */
+  /** Absent when only a reconnect reads again what failed. */
   retry?: () => void;
 }
 

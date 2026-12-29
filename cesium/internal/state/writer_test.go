@@ -2744,6 +2744,39 @@ var _ = Describe("Writer", func() {
 				MatchError(ContainSubstring("key 5 has a delete intent")),
 			))
 		})
+
+		It("Should free the time before a kept stretch at the first commit on a "+
+			"regained clock", func(ctx SpecContext) {
+			w := open(clockWriter(50, false, 5, 6))
+			five, six := MustSucceed(w.NewSegment(5)), MustSucceed(w.NewSegment(6))
+			n := MustSucceed(w.NewAlignment())
+			c := commit(2, n, 0, 60, 70, slot(five, 16), slot(six, 16))
+			Expect(w.Commit(nil, c)).Error().To(Succeed())
+			durable(create(five, 5, 5), create(six, 6, 5), c)
+			to := inheriting(80, 9, 5)
+			Expect(w.MoveTo(ctx, to, []uint32{5})).To(BeTrue())
+			seal := MustSucceed(w.Seal(5))
+			durable(&seal)
+			Expect(to.Close()).To(Succeed())
+
+			between := open(clockWriter(100, false, 5))
+			five = MustSucceed(between.NewSegment(5))
+			n = MustSucceed(between.NewAlignment())
+			c = commit(3, n, 0, 100, 120, slot(five, 24))
+			Expect(between.Commit(nil, c)).Error().To(Succeed())
+			durable(create(five, 5, 5), c)
+			Expect(between.CloseKeeping(
+				state.Stretch{Number: n, Next: 3, Last: 120, Step: 10},
+			)).To(Succeed())
+
+			Expect(w.ClaimFree(ctx, []uint32{5})).To(Equal([]uint32{5}))
+			MustBeOK(MustSucceed2(w.Continue(130, 1)))
+			Expect(w.Commit(
+				nil, commit(1, n, 3, 130, 130, slot(six, 24), slot(five, 32)),
+			)).Error().To(Succeed())
+			Expect(open(clockWriter(80, true, 9, 6)).Close()).To(Succeed())
+			Expect(w.Close()).To(Succeed())
+		})
 	})
 
 	Describe("Stretch", func() {
