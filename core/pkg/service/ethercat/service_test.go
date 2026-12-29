@@ -11,6 +11,7 @@ package ethercat_test
 
 import (
 	"encoding/json/v2"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -830,6 +831,26 @@ var _ = Describe("Service", func() {
 			}
 		}
 
+		DescribeTable("Should take only a float for a PDO entry that is a float",
+			func(ctx SpecContext, dataType string, decimals bool) {
+				identify(ctx, "slave", "s1")
+				entry := entryAt("a", "slave", 0x6000)
+				entry["data_type"] = dataType
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"channels": []any{entry},
+				}))
+				found := MustSucceed(svc.Read.Slots(ctx, db, key))
+				Expect(found).To(HaveLen(1))
+				Expect(found[0].DataType).To(Equal(telem.DataType(dataType)))
+				Expect(slices.Contains(found[0].Accepts, telem.Int16T)).
+					To(Equal(!decimals))
+				Expect(found[0].Converts).To(Equal(!decimals))
+			},
+			Entry("float32", "float32", true),
+			Entry("float64", "float64", true),
+			Entry("int16", "int16", false),
+		)
+
 		It("Should return the slots of a read task", func(ctx SpecContext) {
 			identify(ctx, "slave", "s1")
 			identify(ctx, "el1008", "di")
@@ -848,14 +869,15 @@ var _ = Describe("Service", func() {
 			found := MustSucceed(svc.Read.Slots(ctx, db, key))
 			Expect(found).To(HaveLen(6))
 			Expect(found[0]).To(Equal(config.Slot{
-				Name:      "s1_Value",
-				Entry:     "0x6000:01 of slave",
-				DataType:  telem.Int16T,
-				Accepts:   config.AnalogTypes(),
-				Converts:  true,
-				Path:      []string{"channels", "a", "channel"},
-				Position:  []string{"channels", "0", "channel"},
-				Exclusive: true,
+				Name:         "s1_Value",
+				Entry:        "0x6000:01 of slave",
+				DataType:     telem.Int16T,
+				Accepts:      config.AnalogTypes(),
+				Converts:     true,
+				Path:         []string{"channels", "a", "channel"},
+				Position:     []string{"channels", "0", "channel"},
+				NamePosition: []string{"channels", "0", "name"},
+				Exclusive:    true,
 			}))
 			Expect(found[1]).To(Equal(config.Slot{
 				Entry:     "the raw reading of 0x6000:01 of slave",
@@ -874,7 +896,7 @@ var _ = Describe("Service", func() {
 			Expect(found[5].Channel).To(Equal(channels[1]))
 		})
 
-		It("Should convert the readings of a calibrated input that has a scale", func(
+		It("Should take only a float for a calibrated input that has a scale", func(
 			ctx SpecContext,
 		) {
 			identify(ctx, "slave", "s1")
@@ -893,8 +915,9 @@ var _ = Describe("Service", func() {
 			found := MustSucceed(svc.Read.Slots(ctx, db, key))
 			Expect(found).To(HaveLen(1))
 			Expect(found[0].Name).To(Equal("s1_Value_scaled"))
-			Expect(found[0].Accepts).To(Equal(config.AnalogTypes()))
-			Expect(found[0].Converts).To(BeTrue())
+			Expect(found[0].DataType).To(Equal(telem.Float64T))
+			Expect(found[0].Accepts).To(Equal(config.FloatTypes()))
+			Expect(found[0].Converts).To(BeFalse())
 		})
 
 		It("Should return the slots of a write task", func(ctx SpecContext) {
@@ -904,14 +927,15 @@ var _ = Describe("Service", func() {
 			}))
 			slot := func(field, name string) config.Slot {
 				return config.Slot{
-					Name:     name,
-					Entry:    "0x7000:01 of slave",
-					DataType: telem.Int16T,
-					Accepts:  config.AnalogTypes(),
-					Converts: true,
-					AnyKind:  true,
-					Path:     []string{"channels", "a", field},
-					Position: []string{"channels", "0", field},
+					Name:         name,
+					Entry:        "0x7000:01 of slave",
+					DataType:     telem.Int16T,
+					Accepts:      config.AnalogTypes(),
+					Converts:     true,
+					AnyKind:      true,
+					Path:         []string{"channels", "a", field},
+					Position:     []string{"channels", "0", field},
+					NamePosition: []string{"channels", "0", field + "_name"},
 				}
 			}
 			Expect(svc.Write.Slots(ctx, db, key)).To(Equal([]config.Slot{

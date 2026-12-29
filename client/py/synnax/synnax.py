@@ -205,7 +205,7 @@ class Synnax(framer.Client):
             host="synnax.example.com",
             port=9090,
             username="synnax",
-            password="seldon",
+            password="your-password",
             ca_cert="/path/to/ca.crt",
         )
 
@@ -279,8 +279,8 @@ class Synnax(framer.Client):
             A bare number is seconds.
         :param keep_alive_timeout: The time after the Core sent its last keep-alive at
             which a stream read raises Unreachable. None is three keep-alive intervals,
-            and zero sets no limit. A keep-alive waits behind the data sent before it,
-            so a slow link that carries large frames needs a longer timeout. A bare
+            and zero sets no limit. The timeout must cover one message part (1 MiB by
+            default), and the data that the link buffers, on the slowest link. A bare
             number is seconds.
         :param max_retries: How many times to retry a request that fails to reach the
             Core, such as the login of a new client. When the connection does not open,
@@ -510,6 +510,7 @@ class Synnax(framer.Client):
             frame_client=self._frames,
             rack_client=self.racks,
             channel_retriever=self._channel_retriever,
+            status_client=self.statuses,
         )
 
     @_Lazy

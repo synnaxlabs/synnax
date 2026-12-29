@@ -1368,6 +1368,32 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   }
 
   /**
+   * Creates the docs, as {@link create} sends a create. The store holds the docs before
+   * the send and drops them when it fails, then holds the docs that the Core returns.
+   * @param send - Sends the create with the dispatch key, and returns the created docs.
+   * @param rollbacks - Undo other changes made for the create when the send fails.
+   * @returns the docs that the Core returns.
+   */
+  async createDocs(
+    docs: Array<query.Keyed<Key, State>>,
+    { onOptimistic }: query.WriteOptions<State[]>,
+    send: (dispatchKey: string) => Promise<Array<query.Keyed<Key, State>>>,
+    rollbacks: destructor.Destructor[] = [],
+  ): Promise<Array<query.Keyed<Key, State>>> {
+    const created = await query.optimistic({
+      rollbacks: [...rollbacks, this.docs.set(docs)],
+      onOptimistic: () => onOptimistic?.(docs),
+      commit: async () =>
+        await this.create(
+          docs.map(({ key }) => key),
+          send,
+        ),
+    });
+    this.docs.set(created);
+    return created;
+  }
+
+  /**
    * Builds a batch request that creates the docs with the keys, as {@link create} sends
    * a create: the cached docs among them hold the create as pending, and dispatches to
    * the keys wait for the batch.

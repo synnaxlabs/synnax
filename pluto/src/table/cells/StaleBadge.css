@@ -22,8 +22,8 @@
 
     /* The solid background keeps the clock readable on any fill. */
     & > .pluto-stale-badge {
-        height: 2rem;
-        min-width: 2rem;
+        height: round(2.3333rem, 1px);
+        min-width: round(2.3333rem, 1px);
         padding: 0;
         border-radius: 0 0 0.5rem;
         background: linear-gradient(
@@ -33,8 +33,8 @@
             var(--pluto-gray-l0);
 
         & .pluto-stale-badge__icon {
-            width: round(1.6667rem, 1px);
-            height: round(1.6667rem, 1px);
+            width: 2rem;
+            height: 2rem;
         }
     }
 }

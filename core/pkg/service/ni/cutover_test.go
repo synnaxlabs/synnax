@@ -11,7 +11,10 @@ package ni_test
 
 import (
 	"context"
+	"maps"
 	"reflect"
+	"strconv"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -22,19 +25,23 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	deviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
 	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
+	"github.com/synnaxlabs/synnax/pkg/service/ni/versions"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -744,6 +751,62 @@ var _ = Describe("Cutover", func() {
 			))
 		})
 
+		It("Should leave on only the last analog output of a command", func(
+			ctx SpecContext,
+		) {
+			volts := func(port uint32, disabled bool) v3.AOChannel {
+				return v3.AOChannel{Variant: v3.AOVoltageChannel{
+					BaseAOChannel: v3.BaseAOChannel{
+						Key: uuid.New().String(), Port: port, Disabled: disabled,
+					},
+					CommandedAOChannel: v3.CommandedAOChannel{CmdChannel: float[2]},
+					MinMaxVal:          v3.MinMaxVal{MaxVal: 5},
+					CustomScale: v3.CustomScale{
+						CustomScale: v3.Scale{Variant: v3.NoneScale{}},
+					},
+				}}
+			}
+			wave := v3.AOChannel{Variant: v3.AOFuncGenChannel{
+				BaseAOChannel: v3.BaseAOChannel{Key: "wave", Port: 3},
+				WaveType:      v3.WaveTypeSine, Frequency: 10, Amplitude: 1,
+			}}
+			cfg := v3.AnalogWriteConfig{
+				Key:    uuid.New(),
+				Device: serial,
+				Channels: []v3.AOChannel{
+					volts(4, false), wave, volts(5, false), volts(6, true),
+				},
+			}
+			putConfig(ctx, node.DB, &cfg, v3.AnalogWriteMigration)
+			openNI(ctx)
+			got := getConfig[ni.AnalogWriteConfig](ctx, node.DB, cfg.Key)
+			Expect(lo.Map(got.Channels, func(ch ni.AOChannel, _ int) bool {
+				return ch.Base().Disabled
+			})).To(Equal([]bool{true, false, false, true}))
+			Expect(got.Channels[0].Variant).To(HaveField("CmdChannel", float[2]))
+			Expect(got.Channels[2].Variant).To(HaveField("CmdChannel", float[2]))
+		})
+
+		It("Should leave on only the last digital output of a command", func(
+			ctx SpecContext,
+		) {
+			cfg := v3.DigitalWriteConfig{
+				Key:    uuid.New(),
+				Device: serial,
+				Channels: []v3.DOChannel{
+					{Key: "a", Port: 2, Line: 1, CmdChannel: bit[2]},
+					{Key: "b", Port: 2, Line: 2, CmdChannel: bit[3]},
+					{Key: "c", Port: 2, Line: 3, CmdChannel: bit[2]},
+				},
+			}
+			putConfig(ctx, node.DB, &cfg, v3.DigitalWriteMigration)
+			openNI(ctx)
+			got := getConfig[ni.DigitalWriteConfig](ctx, node.DB, cfg.Key)
+			Expect(lo.Map(got.Channels, func(ch ni.DOChannel, _ int) bool {
+				return ch.Disabled
+			})).To(Equal([]bool{true, false, false}))
+		})
+
 		It("Should give a digital output its command, with no state that is gone", func(
 			ctx SpecContext,
 		) {
@@ -1378,4 +1441,60 @@ var _ = Describe("Cutover", func() {
 			Where(device.MatchKeys(key)).
 			Exists(ctx, node.DB)).To(BeTrue())
 	})
+
+	DescribeTable("Should import the outputs that share a command", func(
+		ctx SpecContext,
+		store func(*ni.Service) config.Store,
+		version imex.Version,
+		output map[string]any,
+		disabled bool,
+		told []string,
+	) {
+		chs := createTyped(ctx, telem.Float64T, 3)
+		outputs := make([]any, 2)
+		for i := range outputs {
+			out := maps.Clone(output)
+			out["key"], out["port"] = strconv.Itoa(i), i
+			out["cmd_channel"], out["state_channel"] = chs[0], chs[i+1]
+			outputs[i] = out
+		}
+		decoded := MustSucceed(store(openNI(ctx)).Decode(
+			ctx, version, msgpack.EncodedJSON{"channels": outputs},
+		))
+		var got msgpack.EncodedJSON
+		inTx(ctx, func(tx gorp.Tx) (err error) {
+			got, err = decoded.Import(ctx, tx, "Valves", imex.ImportOptions{
+				Allows: func(access.Action, resource.ID) bool { return true },
+			})
+			return err
+		})
+		Expect(got["channels"]).To(HaveExactElements(
+			HaveKeyWithValue("disabled", disabled),
+			HaveKeyWithValue("disabled", false),
+		))
+		var all []status.Status[any]
+		Expect(stat.NewRetrieve[any]().Entries(&all).Exec(ctx, node.DB)).To(Succeed())
+		Expect(lo.FilterMap(all, func(s status.Status[any], _ int) (string, bool) {
+			_, names, _ := strings.Cut(s.Description, "disabled: ")
+			names, _, _ = strings.Cut(names, ". ")
+			return names, s.Name == "Valves"
+		})).To(Equal(told))
+	},
+		Entry("analog, from v0.62",
+			func(s *ni.Service) config.Store { return s.AnalogWrite }, v3.Version,
+			map[string]any{"type": "ao_voltage", "min_val": 0, "max_val": 5},
+			true, []string{"ao0"}),
+		Entry("analog, from this version",
+			func(s *ni.Service) config.Store { return s.AnalogWrite }, versions.Latest,
+			map[string]any{"type": "ao_voltage"},
+			false, []string{}),
+		Entry("digital, from v0.62",
+			func(s *ni.Service) config.Store { return s.DigitalWrite }, v3.Version,
+			map[string]any{"line": 3},
+			true, []string{"port0/line3"}),
+		Entry("digital, from this version",
+			func(s *ni.Service) config.Store { return s.DigitalWrite }, versions.Latest,
+			map[string]any{"line": 3},
+			false, []string{}),
+	)
 })

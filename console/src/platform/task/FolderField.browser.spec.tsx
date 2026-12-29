@@ -9,6 +9,7 @@
 
 import { group, project } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -26,19 +27,24 @@ const formZ = z.looseObject({
   channelGroup: group.keyZ.optional(),
 });
 
-const createFolder = async (holder?: project.Project): Promise<group.Group> =>
+const createFolder = async (
+  holder?: project.Project,
+  name: string = uniqueName("folder"),
+): Promise<group.Group> =>
   await client.groups.create({
-    name: uniqueName("folder"),
+    name,
     scope: "channel",
     ...(holder != null && { parent: project.resourceID(holder.key) }),
   });
 
 const openFolders = async (values: Record<string, unknown>) => {
-  const rendered = await renderInTaskFormWithClient(<Task.FolderField />, {
-    client,
-    values,
-    schema: formZ,
-  });
+  const rendered = await renderInTaskFormWithClient(
+    // A task form lays the field out in a line with its other properties.
+    <Flex.Box x wrap>
+      <Task.FolderField />
+    </Flex.Box>,
+    { client, values, schema: formZ },
+  );
   fireEvent.click(await findDialogTriggerByText("No folder"));
   const search = await screen.findByPlaceholderText("Search folders...");
   const find = async ({ name }: group.Group): Promise<HTMLElement> => {
@@ -82,5 +88,15 @@ describe("FolderField", () => {
     fireEvent.click(await findDialogTriggerByText(folder.name));
     fireEvent.click(await screen.findByRole("option", { name: "No folder" }));
     await waitFor(() => expect(chosen()).toBeUndefined());
+  });
+
+  it("should keep its width with a long folder name", async () => {
+    const folder = await createFolder(undefined, uniqueName("folder".repeat(8)));
+    const { find } = await openFolders({});
+    const widthOf = async (name: string): Promise<number> =>
+      (await findDialogTriggerByText(name)).getBoundingClientRect().width;
+    const empty = await widthOf("No folder");
+    fireEvent.click(await find(folder));
+    expect(await widthOf(folder.name)).toBe(empty);
   });
 });

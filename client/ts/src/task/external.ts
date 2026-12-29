@@ -10,6 +10,7 @@
 export * from "@/task/actions";
 export * from "@/task/actions.gen";
 export * from "@/task/client";
+export { StartSupersededError } from "@/task/hold";
 export {
   type ChangePortOptions,
   type Port,

@@ -33,7 +33,7 @@ import { MQTT } from "@/feature/mqtt";
 import { OPCUA } from "@/feature/opcua";
 import { createPort, createPortRack } from "@/feature/serial/testutil";
 import { Sift } from "@/feature/sift";
-import { createServer as createTCPServer } from "@/feature/tcp/testutil";
+import { createServer } from "@/feature/tcp/testutil";
 import { createFileRack } from "@/platform/file-browser/testutil";
 import {
   settleWrites,
@@ -238,7 +238,7 @@ describe("Notifications.useForward", () => {
     });
     await renderForward();
     const r = await client.racks.create({ name: uniqueName("rack") });
-    const s = await createTCPServer(client, r.key);
+    const s = await createServer(client, r.key);
     await settleWrites(client);
     const message = await writeStatus(client, tcp.server.resourceID(s.key), "warning");
     await settleWrites(client);

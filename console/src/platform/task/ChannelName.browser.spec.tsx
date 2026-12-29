@@ -132,6 +132,32 @@ describe("ChannelName", () => {
     );
   });
 
+  it("should mark a refused name until the user types another", async () => {
+    const editID = Task.getChannelNameID("refused");
+    const { form } = await renderInTaskForm(
+      <Task.ChannelName channel={0} namePath={path.config.name} id={editID} />,
+      { values: { config: { name: "" } } },
+    );
+    act(() =>
+      form.current?.setStatus(path.config.name, {
+        variant: "error",
+        message: "enter a name",
+      }),
+    );
+    expect(await hoverTip("No channel")).toBe(
+      "Enter a nameRename the channel, then deploy the task.",
+    );
+    act(() => Text.edit(editID));
+    const el = await awaitTextEditing(editID);
+    act(() => commitTextEdit(el, "valve"));
+    await waitFor(() =>
+      expect(form.current?.get(path.config.name)).toMatchObject({
+        value: "valve",
+        status: { variant: "success" },
+      }),
+    );
+  });
+
   it("should not mark a skipped channel as new", async () => {
     await renderInTaskForm(
       <Task.ChannelName

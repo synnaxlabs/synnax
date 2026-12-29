@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -54,15 +53,16 @@ func slot(
 	disabled bool,
 ) config.Slot {
 	return config.Slot{
-		Path:     []string{"channels", key, "channel"},
-		Position: []string{"channels", strconv.Itoa(i), "channel"},
-		Channel:  held,
-		Entry:    address + " of " + srv.Name,
-		Name:     cmp.Or(name, channel.EscapeName(srv.Name)+"_"+loc.name()),
-		DataType: loc.newDataType(),
-		Accepts:  loc.channelTypes(),
-		Converts: loc.form != stringForm,
-		Disabled: disabled,
+		Path:         []string{"channels", key, "channel"},
+		Position:     []string{"channels", strconv.Itoa(i), "channel"},
+		Channel:      held,
+		Entry:        address + " of " + srv.Name,
+		Name:         cmp.Or(name, channel.EscapeName(srv.Name)+"_"+loc.name()),
+		NamePosition: []string{"channels", strconv.Itoa(i), "name"},
+		DataType:     loc.newDataType(),
+		Accepts:      loc.channelTypes(),
+		Converts:     loc.form != stringForm,
+		Disabled:     disabled,
 	}
 }
 
@@ -106,8 +106,9 @@ func (s *Service) readSlots(
 			scaled, raw = v.Scale, v.Raw
 		}
 		if scaled != nil {
-			in.DataType, in.Accepts = telem.Float64T, config.AnalogTypes()
+			in = in.Scaled()
 		}
+		in = in.Decimals()
 		slots = append(slots, in)
 		if raw != nil {
 			slots = append(slots, in.Raw(raw.Channel))

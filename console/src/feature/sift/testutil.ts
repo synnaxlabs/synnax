@@ -8,9 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import { rack, type secret, sift, type Synnax, type task } from "@synnaxlabs/client";
+import { createRunningRack } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-
-import { createRunningRack } from "@/platform/device/testutil";
 
 /** Creates a stored secret that holds a Sift API key on the live Core. */
 export const createAPIKey = async (client: Synnax): Promise<secret.Secret> =>

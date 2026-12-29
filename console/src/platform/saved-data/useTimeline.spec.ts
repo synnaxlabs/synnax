@@ -9,7 +9,6 @@
 
 import { TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { act, renderHook, type RenderHookResult } from "@testing-library/react";
-import { useLayoutEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SavedData } from "@/platform/saved-data";
@@ -63,27 +62,6 @@ describe("useTimeline", () => {
     expect(result.current.layout.view).toEqual(ALL_VIEW);
   });
 
-  it("should hold the view when a drag starts before the effects of a render", async () => {
-    const { result, rerender } = renderHook(
-      ({ drags }) => {
-        const [focus, setFocus] = useState<TimeRange | undefined>(RANGE);
-        const timeline = useTimeline({ focus });
-        // A layout effect comes after the render and before its other effects, as an
-        // event of the pointer can.
-        useLayoutEffect(() => {
-          if (!drags) return;
-          timeline.hold();
-          setFocus(undefined);
-        }, [drags]);
-        return timeline;
-      },
-      { initialProps: { drags: false } },
-    );
-    rerender({ drags: true });
-    await finishZoom();
-    expect(result.current.layout.view).toEqual(RANGE_VIEW);
-  });
-
   describe("when there is more data", () => {
     it("should show it when the view shows all the data", async () => {
       const { result, rerender } = renderTimeline({});
@@ -108,6 +86,17 @@ describe("useTimeline", () => {
       rerender({ stored: MORE });
       await finishZoom();
       expect(result.current.layout.view).toEqual(RANGE_VIEW);
+    });
+
+    it("should show it only on the release of a press", async () => {
+      const { result, rerender } = renderTimeline({});
+      act(() => result.current.grab());
+      rerender({ stored: MORE });
+      await finishZoom();
+      expect(result.current.layout.view).toEqual(ALL_VIEW);
+      act(() => result.current.release());
+      await finishZoom();
+      expect(result.current.layout.view).toEqual(SavedData.viewFor(MORE));
     });
 
     it("should stay at the view that the user zoomed to", async () => {

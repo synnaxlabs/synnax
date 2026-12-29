@@ -74,6 +74,10 @@ type entry struct {
 	port      string
 	dataType  telem.DataType
 	dataTypes []telem.DataType
+	// scaled is whether an input has a scale.
+	scaled bool
+	// counts is whether an input sends whole numbers, although dataType is a float.
+	counts bool
 }
 
 // slot returns the slot of the channel key ch in field of e. A deploy calls its channel
@@ -91,6 +95,11 @@ func (d slotDevices) slot(
 		Position: []string{"channels", strconv.Itoa(e.index), field},
 		Channel:  ch,
 		Name:     name,
+		NamePosition: []string{
+			"channels",
+			strconv.Itoa(e.index),
+			config.NameField(field),
+		},
 		DataType: e.dataType,
 		Accepts:  e.dataTypes,
 		Converts: true,
@@ -133,6 +142,11 @@ func (d slotDevices) input(
 		return nil, err
 	}
 	s.Exclusive = true
+	if e.scaled {
+		s = s.Scaled()
+	} else if !e.counts {
+		s = s.Decimals()
+	}
 	if raw == nil {
 		return []config.Slot{s}, nil
 	}
@@ -154,7 +168,7 @@ func (d slotDevices) output(
 	if err != nil {
 		return nil, err
 	}
-	st.Exclusive = true
+	cmd.Exclusive, st.Exclusive = true, true
 	// The Driver skips a command that it cannot convert, and casts a state to the type
 	// of its channel.
 	cmd.AnyKind, st.AnyKind = true, true
@@ -181,6 +195,7 @@ func (s *Service) analogReadSlots(
 			port:      "ai_temp",
 			dataType:  telem.Float32T,
 			dataTypes: config.AnalogTypes(),
+			scaled:    aiField[*scale.Key](ch, "Scale") != nil,
 		}
 		if address := analogReadAddress(ch); address != "" {
 			e.address = address
@@ -213,6 +228,7 @@ func (s *Service) counterReadSlots(
 			continue
 		}
 		base := ch.Base()
+		_, counts := ch.Variant.(CIEdgeCountChannel)
 		in, err := devices.input(ctx, entry{
 			key:       base.Key,
 			index:     i,
@@ -222,6 +238,8 @@ func (s *Service) counterReadSlots(
 			port:      fmt.Sprintf("ctr_%d", base.Port),
 			dataType:  telem.Float64T,
 			dataTypes: config.AnalogTypes(),
+			scaled:    base.Scale != nil,
+			counts:    counts,
 		}, base.Channel, base.Name, base.Raw)
 		if err != nil {
 			return nil, err
@@ -272,6 +290,10 @@ func (s *Service) analogWriteSlots(
 			continue
 		}
 		base := ch.Base()
+		dataType := telem.Float32T
+		if commanded.Scale != nil {
+			dataType = telem.Float64T
+		}
 		out, err := devices.output(ctx, entry{
 			key:       base.Key,
 			index:     i,
@@ -279,7 +301,7 @@ func (s *Service) analogWriteSlots(
 			disabled:  base.Disabled,
 			address:   fmt.Sprintf("ao%d", base.Port),
 			port:      fmt.Sprintf("ao_%d", base.Port),
-			dataType:  telem.Float32T,
+			dataType:  dataType,
 			dataTypes: config.AnalogTypes(),
 		},
 			commanded.CmdChannel, commanded.StateChannel,
