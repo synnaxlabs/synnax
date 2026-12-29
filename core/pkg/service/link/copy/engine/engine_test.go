@@ -46,6 +46,8 @@ type remote struct {
 	loseCommits int
 	// asked counts the questions for the times that to holds.
 	asked int
+	// onAnswer is called once to has an answer, before the Engine gets it.
+	onAnswer func(held []telem.TimeRange) []telem.TimeRange
 }
 
 func (r *remote) Stream(
@@ -67,8 +69,13 @@ func (r *remote) TimesWithData(
 ) ([]telem.TimeRange, error) {
 	r.mu.Lock()
 	r.asked++
+	onAnswer := r.onAnswer
 	r.mu.Unlock()
-	return r.to.Channel.TimesWithData(ctx, key, tr)
+	held, err := r.to.Channel.TimesWithData(ctx, key, tr)
+	if err == nil && onAnswer != nil {
+		held = onAnswer(held)
+	}
+	return held, err
 }
 
 func (r *remote) DeleteTimeRange(
@@ -195,9 +202,15 @@ var _ = Describe("Engine", func() {
 		DeferCleanup(stop)
 		return e, stop
 	}
-	open := func(ctx context.Context, mode svcframer.WriterMode) *svcframer.Writer {
+	// openOn opens a writer of keys on c, which closes at the end of the spec.
+	openOn := func(
+		ctx context.Context,
+		c testutil.Core,
+		keys channel.Keys,
+		mode svcframer.WriterMode,
+	) *svcframer.Writer {
 		GinkgoHelper()
-		return MustSucceed(from.Framer.OpenWriter(
+		return MustOpen(c.Framer.OpenWriter(
 			context.WithoutCancel(ctx),
 			svcframer.WriterConfig{
 				Keys:           keys,
@@ -207,8 +220,12 @@ var _ = Describe("Engine", func() {
 			},
 		))
 	}
-	// write writes the number of each second as its value, and stores it.
-	write := func(w *svcframer.Writer, seconds ...int64) {
+	open := func(ctx context.Context, mode svcframer.WriterMode) *svcframer.Writer {
+		GinkgoHelper()
+		return openOn(ctx, from, keys, mode)
+	}
+	// writeTo writes the number of each second as the value of keys, and stores it.
+	writeTo := func(w *svcframer.Writer, keys channel.Keys, seconds ...int64) {
 		GinkgoHelper()
 		values := telem.NewSeries(seconds)
 		fr := svcframer.Frame{}.Append(
@@ -224,6 +241,17 @@ var _ = Describe("Engine", func() {
 		MustSucceed(w.Write(fr))
 		_, authorized := MustSucceed2(w.Commit())
 		Expect(authorized).To(BeTrue())
+	}
+	write := func(w *svcframer.Writer, seconds ...int64) {
+		GinkgoHelper()
+		writeTo(w, keys, seconds...)
+	}
+	// storeThere stores samples of the copies on to, in a domain of their own.
+	storeThere := func(ctx context.Context, seconds ...int64) {
+		GinkgoHelper()
+		w := openOn(ctx, to, copies, svcframer.WriterModePersistOnly)
+		writeTo(w, copies, seconds...)
+		Expect(w.Close()).To(Succeed())
 	}
 	// store stores samples in a domain of their own.
 	store := func(ctx context.Context, mode svcframer.WriterMode, seconds ...int64) {
@@ -298,7 +326,6 @@ var _ = Describe("Engine", func() {
 		write(w, 20)
 		write(w, 21, 22)
 		arrive(ctx, 10, 11, 12, 16, 17, 20, 21, 22)
-		Expect(w.Close()).To(Succeed())
 	})
 
 	It("Should send samples from between two domains here that came live", func(
@@ -433,7 +460,6 @@ var _ = Describe("Engine", func() {
 		line.set(func() { line.delay = 0 })
 		write(w, 200)
 		arrive(ctx, append(values, 200)...)
-		Expect(w.Close()).To(Succeed())
 	})
 
 	It("Should send live values over a line with a long delay", func(ctx SpecContext) {
@@ -451,7 +477,6 @@ var _ = Describe("Engine", func() {
 		Eventually(func() int64 {
 			return lo.Max(to.Stored(ctx, copies[0]))
 		}).WithTimeout(4 * time.Second).Should(BeNumerically(">=", 20))
-		Expect(w.Close()).To(Succeed())
 	})
 
 	It("Should send nothing twice when a cut loses the answer to a commit", func(
@@ -463,6 +488,30 @@ var _ = Describe("Engine", func() {
 		arrive(ctx, 10, 11, 12)
 		Expect(line.asked).To(BeNumerically(">=", len(keys)))
 	})
+
+	It("Should go on when samples land there after an answer", func(ctx SpecContext) {
+		store(ctx, svcframer.WriterModePersistStream, 10, 11)
+		storeThere(ctx, 10)
+		land := sync.OnceFunc(func() { storeThere(ctx, 11) })
+		line.onAnswer = func(held []telem.TimeRange) []telem.TimeRange {
+			defer GinkgoRecover()
+			land()
+			return held
+		}
+		start(ctx)
+		arrive(ctx, 10, 11)
+	})
+
+	It("Should stop when the other Core refuses samples that it does not hold", func(
+		ctx SpecContext,
+	) {
+		store(ctx, svcframer.WriterModePersistStream, 10, 11)
+		storeThere(ctx, 10)
+		line.onAnswer = func([]telem.TimeRange) []telem.TimeRange { return nil }
+		e := MustSucceed(engine.New(cfg))
+		Expect(e.Run(ctx)).To(MatchError(engine.ErrRefused))
+		Expect(fills.All()).ToNot(BeEmpty())
+	}, SpecTimeout(20*time.Second))
 
 	It("Should send nothing again after a stop", func(ctx SpecContext) {
 		store(ctx, svcframer.WriterModePersistStream, 10, 11)
@@ -478,7 +527,6 @@ var _ = Describe("Engine", func() {
 		write(w, 14)
 		arrive(ctx, 10, 11, 12, 13, 14)
 		Expect(line.asked).To(BeZero())
-		Expect(w.Close()).To(Succeed())
 	})
 
 	It("Should send nothing twice when it starts while samples come", func(
@@ -518,7 +566,6 @@ var _ = Describe("Engine", func() {
 		Eventually(stopped).Should(BeClosed())
 		arrive(ctx, written...)
 		Expect(line.asked).To(BeZero())
-		Expect(w.Close()).To(Succeed())
 	})
 
 	It("Should send samples that this Core stores in the time of a delete", func(
@@ -599,7 +646,6 @@ var _ = Describe("Engine", func() {
 		Expect(operator.Close()).To(Succeed())
 		write(w, 14)
 		arrive(ctx, 10, 11, 12, 13, 14)
-		Expect(w.Close()).To(Succeed())
 	})
 
 	It("Should copy the live samples that this Core has no room to store", func(
@@ -619,7 +665,6 @@ var _ = Describe("Engine", func() {
 		write(w, 13)
 		arrive(ctx, 10, 11, 12, 13)
 		Expect(from.Stored(ctx, keys[0])).To(Equal([]int64{10, 13}))
-		Expect(w.Close()).To(Succeed())
 	})
 
 	It("Should stream to a Core with a full disk, and fill it once it has room", func(
@@ -648,7 +693,6 @@ var _ = Describe("Engine", func() {
 		setFull(false)
 		write(w, 20)
 		arrive(ctx, 10, 11, 12, 13, 14, 15, 16, 20)
-		Expect(w.Close()).To(Succeed())
 	})
 
 	It("Should refuse a configuration without what it needs", func() {
@@ -677,7 +721,6 @@ var _ = Describe("Engine", func() {
 			WithTimeout(20 * time.Second).
 			Should(Equal([]int64{10, 11, 20, 21, 30}))
 		Eventually(fills.All).Should(BeEmpty())
-		Expect(w.Close()).To(Succeed())
 	})
 
 	It("Should copy nothing while the other Core holds no copy", func(

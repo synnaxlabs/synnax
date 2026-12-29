@@ -211,6 +211,24 @@ var _ = Describe("Writer", func() {
 		Expect(other.Stored(ctx, copies[0])).To(Equal([]int64{10, 11}))
 	})
 
+	It("Should give each time once when one channel handled more than the other", func(
+		ctx SpecContext,
+	) {
+		w := open(ctx, 10)
+		w.Skip(map[channel.Key]telem.TimeStamp{2: 11*telem.SecondTS + 1})
+		skipped = nil
+		Expect(w.Write(ctx, frame(clock, 4, 0, here, 11))).To(Succeed())
+		Expect(skipped).To(ConsistOf(span(1, 10, 11), span(2, 11, 11)))
+		skipped = nil
+		Expect(w.Write(ctx, frame(clock, 4, 1, here, 12))).To(Succeed())
+		after := (11*telem.SecondTS + 1).Range(12 * telem.SecondTS)
+		Expect(skipped).To(ConsistOf(
+			late.Fill{Channel: 1, TimeRange: after},
+			late.Fill{Channel: 2, TimeRange: after},
+		))
+		Expect(w.Close()).To(Succeed())
+	})
+
 	It("Should keep the samples whose alignment is a multiple of every", func(
 		ctx SpecContext,
 	) {
