@@ -158,8 +158,8 @@ func (s *Service) openWriter(
 // group. A write calls the groups in that order, so all writes wait for their groups in
 // one order. A handle follows the entry of its group, so that a call of the session
 // reads control of the group's channels at one state. A session that only persists
-// holds no control, so its handles have entries that no other session locks.
-// source is the time_of source of cfg, or nil.
+// holds no control, so its handles have entries that no other session locks. source is
+// the time_of source of cfg, or nil.
 func (s *Service) clockWriters(
 	cfg Config,
 	channels []channel.Channel,
