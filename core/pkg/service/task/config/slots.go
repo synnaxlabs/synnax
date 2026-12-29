@@ -25,6 +25,9 @@ type Slot struct {
 	// Name is the name of a channel made for the slot, before a number is added to a
 	// name that is taken.
 	Name string
+	// Unnamed is the error of a deploy that must make a channel for the slot while the
+	// integration has no name for it. It is nil when Name is set.
+	Unnamed error
 	// DataType is the data type of a channel made for the slot.
 	DataType telem.DataType
 	// Path is the path of the key in the config, in the form of the path of a set
@@ -38,7 +41,8 @@ type Slot struct {
 	Accepts []telem.DataType
 	// Channel is the key in the slot, or zero when it holds none yet.
 	Channel channel.Key
-	// Virtual is whether the samples of the slot are streamed and not stored.
+	// Virtual is whether a channel made for the slot streams its samples and stores
+	// none. A slot that holds a channel keeps it, virtual or not.
 	Virtual bool
 	// Disabled is whether the task skips the slot.
 	Disabled bool

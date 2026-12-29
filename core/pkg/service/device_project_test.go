@@ -342,7 +342,6 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					Serial:     rand.Uint32(),
 					Connection: labjack.ConnectionUSB,
 					Model:      labjack.ModelT7,
-					Ports:      labjack.Ports{Variant: labjack.T7Ports{}},
 				})
 			},
 			writer: func(tx gorp.Tx) labjack.Writer {
@@ -494,8 +493,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			apply: func(
 				ctx context.Context, w opcua.Writer, key opcua.Key, s patch.Set,
 			) error {
-				_, err := w.Apply(ctx, key, opcua.NewSetAction(opcua.SetPayload(s)))
-				return err
+				return w.Apply(ctx, key, opcua.NewSetAction(opcua.SetPayload(s)))
 			},
 			query: func(p project.Key) opcua.Retrieve {
 				return layer.OPCUA.Servers.NewRetrieve().Where(opcua.MatchProjects(p))

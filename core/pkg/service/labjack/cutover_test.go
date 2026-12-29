@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	labjackv2 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v2"
 	labjackv3 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v3"
 	labjackv4 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v4"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -160,19 +161,8 @@ var _ = Describe("Cutover", func() {
 			Exec(ctx, node.DB)).To(Succeed())
 		return d
 	}
-	// retrievePorts retrieves the device under key from svc and returns its T7 ports.
-	retrievePorts := func(
-		ctx context.Context,
-		svc *labjack.Service,
-		key legacy.Key,
-	) device.T7Ports {
-		GinkgoHelper()
-		ports, ok := retrieve(ctx, svc, key).Ports.Variant.(device.T7Ports)
-		Expect(ok).To(BeTrue())
-		return ports
-	}
 
-	It("Should move a T7 with its channels", func(ctx SpecContext) {
+	It("Should move a T7", func(ctx SpecContext) {
 		keys := createChannels(ctx, 7)
 		createLegacy(ctx, legacy.Device{
 			Key: "470010001",
@@ -198,163 +188,7 @@ var _ = Describe("Cutover", func() {
 		Expect(d.Model).To(Equal(device.ModelT7))
 		Expect(d.Connection).To(Equal(device.ConnectionUSB))
 		Expect(d.Identifier).To(Equal("t7"))
-		Expect(d.Ports.Variant).To(Equal(device.T7Ports{
-			AnalogInput: map[device.T7AnalogInputPort]channel.Key{"AIN0": keys[2]},
-			AnalogOutput: map[device.AnalogOutputPort]channel.CommandStatePair{
-				"DAC0": {Command: keys[3], State: &keys[4]},
-			},
-			DigitalInput: map[device.T7DigitalPort]channel.Key{"DIO4": keys[5]},
-			DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{
-				"DIO5": {Command: keys[6]},
-			},
-		}))
 		Expect(devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
-	})
-
-	It("Should drop outputs whose command channels no longer exist", func(
-		ctx SpecContext,
-	) {
-		keys := createChannels(ctx, 2)
-		createLegacy(ctx, legacy.Device{
-			Key: "470010001",
-			Properties: msgpack.EncodedJSON{
-				"read_index":        999998,
-				"write_state_index": 999999,
-				"AO": map[string]any{"channels": map[string]any{
-					"DAC0": map[string]any{"command": 999997},
-					"DAC1": map[string]any{"command": keys[0], "state": 999996},
-				}},
-				"DO": map[string]any{"channels": map[string]any{
-					"DIO5": map[string]any{"command": 999995},
-					"DIO6": map[string]any{"command": keys[1]},
-				}},
-			},
-		})
-		d := retrieve(ctx, openLabJack(ctx), "470010001")
-		ports, ok := d.Ports.Variant.(device.T7Ports)
-		Expect(ok).To(BeTrue())
-		Expect(ports.AnalogOutput).To(Equal(
-			map[device.AnalogOutputPort]channel.CommandStatePair{
-				"DAC1": {Command: keys[0]},
-			},
-		))
-		Expect(ports.DigitalOutput).To(Equal(
-			map[device.T7DigitalPort]channel.CommandStatePair{
-				"DIO6": {Command: keys[1]},
-			},
-		))
-	})
-
-	It("Should move a T8 with a dangling output state", func(ctx SpecContext) {
-		keys := createChannels(ctx, 3)
-		createLegacy(ctx, legacy.Device{
-			Key:   "480010001",
-			Model: "LJM_dtT8",
-			Properties: msgpack.EncodedJSON{
-				"read_index": keys[0],
-				"AI": map[string]any{
-					"channels": map[string]any{"AIN0": keys[1]},
-				},
-				"DO": map[string]any{"channels": map[string]any{
-					"DIO4": map[string]any{"command": keys[2], "state": 999999},
-				}},
-			},
-		})
-		d := retrieve(ctx, openLabJack(ctx), "480010001")
-		Expect(d.Model).To(Equal(device.ModelT8))
-		ports, ok := d.Ports.Variant.(device.T8Ports)
-		Expect(ok).To(BeTrue())
-		Expect(ports.AnalogInput).To(Equal(
-			map[device.T8AnalogInputPort]channel.Key{"AIN0": keys[1]},
-		))
-		Expect(ports.DigitalOutput).To(Equal(
-			map[device.T8DigitalPort]channel.CommandStatePair{
-				"DIO4": {Command: keys[2]},
-			},
-		))
-	})
-
-	It("Should drop an input on a pin that is also an output", func(
-		ctx SpecContext,
-	) {
-		keys := createChannels(ctx, 2)
-		createLegacy(ctx, legacy.Device{
-			Key: "470010001",
-			Properties: msgpack.EncodedJSON{
-				"DI": map[string]any{"channels": map[string]any{"DIO4": keys[0]}},
-				"DO": map[string]any{"channels": map[string]any{
-					"DIO4": map[string]any{"command": keys[1]},
-				}},
-			},
-		})
-		ports := retrievePorts(ctx, openLabJack(ctx), "470010001")
-		Expect(ports.DigitalInput).To(BeEmpty())
-		Expect(ports.DigitalOutput).To(HaveKey(device.T7DigitalPort("DIO4")))
-	})
-
-	It("Should keep an input whose output on the same pin no longer exists", func(
-		ctx SpecContext,
-	) {
-		keys := createChannels(ctx, 1)
-		createLegacy(ctx, legacy.Device{
-			Key: "470010001",
-			Properties: msgpack.EncodedJSON{
-				"DI": map[string]any{"channels": map[string]any{"DIO4": keys[0]}},
-				"DO": map[string]any{"channels": map[string]any{
-					"DIO4": map[string]any{"command": 999999},
-				}},
-			},
-		})
-		ports := retrievePorts(ctx, openLabJack(ctx), "470010001")
-		Expect(ports.DigitalInput).To(HaveKey(device.T7DigitalPort("DIO4")))
-		Expect(ports.DigitalOutput).To(BeEmpty())
-	})
-
-	It("Should drop a T4 analog input on a pin that is also digital", func(
-		ctx SpecContext,
-	) {
-		keys := createChannels(ctx, 2)
-		createLegacy(ctx, legacy.Device{
-			Key:   "440010001",
-			Model: "LJM_dtT4",
-			Properties: msgpack.EncodedJSON{
-				"AI": map[string]any{"channels": map[string]any{"AIN4": keys[0]}},
-				"DI": map[string]any{"channels": map[string]any{"DIO4": keys[1]}},
-			},
-		})
-		ports, ok := retrieve(ctx, openLabJack(ctx), "440010001").
-			Ports.Variant.(device.T4Ports)
-		Expect(ok).To(BeTrue())
-		Expect(ports.AnalogInput).To(BeEmpty())
-		Expect(ports.DigitalInput).To(HaveKey(device.T4DigitalPort("DIO4")))
-	})
-
-	It("Should drop a digital port that addresses an attached Mux80", func(
-		ctx SpecContext,
-	) {
-		keys := createChannels(ctx, 2)
-		createLegacy(ctx, legacy.Device{
-			Key: "470010001",
-			Properties: msgpack.EncodedJSON{
-				"AI": map[string]any{"channels": map[string]any{"AIN48": keys[0]}},
-				"DI": map[string]any{"channels": map[string]any{"DIO20": keys[1]}},
-			},
-		})
-		ports := retrievePorts(ctx, openLabJack(ctx), "470010001")
-		Expect(ports.Mux80Attached).To(BeTrue())
-		Expect(ports.DigitalInput).To(BeEmpty())
-	})
-
-	It("Should attach a Mux80 to a T7 that reads AIN48 and up", func(ctx SpecContext) {
-		keys := createChannels(ctx, 1)
-		createLegacy(ctx, legacy.Device{
-			Key: "470010001",
-			Properties: msgpack.EncodedJSON{
-				"AI": map[string]any{"channels": map[string]any{"AIN48": keys[0]}},
-			},
-		})
-		ports := retrievePorts(ctx, openLabJack(ctx), "470010001")
-		Expect(ports.Mux80Attached).To(BeTrue())
 	})
 
 	DescribeTable(
@@ -458,7 +292,7 @@ var _ = Describe("Cutover", func() {
 						"AIN0": float[0], "AIN1": gone[0], "AIN2": bit[0],
 					}},
 					"DI": map[string]any{"channels": map[string]any{
-						"DIO1": bit[0], "DIO9": bit[1],
+						"DIO1": bit[0], "DIO9": bit[1], "DIO10": float[3],
 					}},
 					"AO": map[string]any{"channels": map[string]any{
 						"DAC0": pair(float[1], float[2]),
@@ -533,8 +367,9 @@ var _ = Describe("Cutover", func() {
 			chs ...labjackv3.WriteChannel,
 		) [][2]channel.Key {
 			GinkgoHelper()
-			cfg := labjackv3.WriteConfig{Key: uuid.New(), Channels: chs}
-			cfg.Device = serial
+			cfg := labjackv3.WriteConfig{
+				Key: uuid.New(), Device: serial, Channels: chs,
+			}
 			putWrite(ctx, cfg)
 			openObserved(ctx)
 			var c labjack.WriteConfig
@@ -574,6 +409,50 @@ var _ = Describe("Cutover", func() {
 				ctx, serial,
 				in("AIN1", 0, false), in("AIN2", 0, false), in("AIN3", 0, false),
 			)).To(Equal([]channel.Key{0, 0, 0}))
+		})
+
+		It("Should give a digital input a channel of any number type", func(
+			ctx SpecContext,
+		) {
+			Expect(read(ctx, serial, in("DIO10", 0, false))).
+				To(Equal([]channel.Key{float[3]}))
+		})
+
+		It("Should give an input of a config of 0.60 its channel", func(
+			ctx SpecContext,
+		) {
+			key := uuid.New()
+			inTx(ctx, func(tx gorp.Tx) error {
+				return gorp.NewCreate[uuid.UUID, *labjackv2.ReadConfig]().
+					Entry(&labjackv2.ReadConfig{
+						Key:    key,
+						Device: serial,
+						Channels: []labjackv2.ReadChannel{{
+							Variant: labjackv2.AnalogReadChannel{
+								BaseReadChannel: labjackv2.BaseReadChannel{
+									Key: "a", Port: "AIN0",
+								},
+								Range:   10,
+								NegChan: 199,
+								Scale:   taskv2.Scale{Variant: taskv2.NoneScale{}},
+							},
+						}},
+					}).
+					Exec(ctx, tx)
+			})
+			openObserved(ctx)
+			var c labjack.ReadConfig
+			Expect(gorp.BindValue(
+				gorp.NewRetrieve[uuid.UUID, *labjack.ReadConfig]().
+					Where(gorp.MatchKeys[uuid.UUID, *labjack.ReadConfig](key)),
+				&c,
+			).Exec(ctx, node.DB)).To(Succeed())
+			Expect(c.Channels).To(HaveLen(1))
+			in, ok := c.Channels[0].Variant.(labjack.AnalogReadChannel)
+			Expect(ok).To(BeTrue())
+			Expect(in.Port).To(Equal("AIN0"))
+			Expect(in.NegChan).To(BeNil())
+			Expect(in.Channel).To(Equal(float[0]))
 		})
 
 		It("Should give a disabled input the channel of an enabled one", func(
@@ -649,13 +528,13 @@ var _ = Describe("Cutover", func() {
 			ctx SpecContext,
 		) {
 			cfg := labjackv3.WriteConfig{
-				Key: uuid.New(),
+				Key:    uuid.New(),
+				Device: serial,
 				Channels: []labjackv3.WriteChannel{
 					out("DAC1", float[1], float[2]), out("DAC0", float[1], 0),
 					out("FIO3", 0, 0), out("FIO5", 0, 0),
 				},
 			}
-			cfg.Device = serial
 			putWrite(ctx, cfg)
 			openObserved(ctx)
 			var c labjack.WriteConfig
@@ -937,239 +816,19 @@ var _ = Describe("Cutover", func() {
 		)
 	})
 
-	Describe("A channel on several ports", func() {
-		dropped := func(port string) int {
-			return logs.FilterMessageSnippet("repeats the channel of another port").
-				FilterField(zap.String("port", port)).
-				Len()
-		}
-
-		// createSharedState creates three channels and a legacy device whose outputs
-		// DIO0 and DIO1 command the second and third, and share the first as their
-		// state.
-		createSharedState := func(ctx context.Context) channel.Keys {
-			GinkgoHelper()
-			keys := createChannels(ctx, 3)
-			createLegacy(ctx, legacy.Device{
-				Key: "470010001",
-				Properties: msgpack.EncodedJSON{"DO": map[string]any{
-					"channels": map[string]any{
-						"DIO0": map[string]any{"command": keys[1], "state": keys[0]},
-						"DIO1": map[string]any{"command": keys[2], "state": keys[0]},
-					},
-				}},
-			})
-			return keys
-		}
-
-		It("Should keep the first port in numeric order and log the other", func(
-			ctx SpecContext,
-		) {
-			keys := createChannels(ctx, 1)
-			createLegacy(ctx, legacy.Device{
-				Key: "470010001",
-				Properties: msgpack.EncodedJSON{"AI": map[string]any{
-					"channels": map[string]any{"AIN10": keys[0], "AIN2": keys[0]},
-				}},
-			})
-			ports := retrievePorts(ctx, openObserved(ctx), "470010001")
-			Expect(ports.AnalogInput).To(Equal(
-				map[device.T7AnalogInputPort]channel.Key{"AIN2": keys[0]},
-			))
-			Expect(dropped("AIN10")).To(Equal(1))
-		})
-
-		It("Should keep the port that a task reads the channel from", func(
-			ctx SpecContext,
-		) {
-			keys := createChannels(ctx, 1)
-			createLegacy(ctx, legacy.Device{
-				Key: "470010001",
-				Properties: msgpack.EncodedJSON{"AI": map[string]any{
-					"channels": map[string]any{"AIN0": keys[0], "AIN1": keys[0]},
-				}},
-			})
-			task := taskv2.Task{
-				Key:  uuid.New(),
-				Name: "Read",
-				Type: "labjack_read",
-				Config: msgpack.EncodedJSON{
-					"device":      "470010001",
-					"sample_rate": 10,
-					"stream_rate": 5,
-					"channels": []any{map[string]any{
-						"key":     "a",
-						"type":    "AI",
-						"port":    "AIN1",
-						"channel": keys[0],
-						"enabled": true,
-						"range":   10,
-					}},
-				},
-			}
-			inTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewCreate[taskv2.Key, *taskv2.Task]().Entry(&task).
-					Exec(ctx, tx)
-			})
-			ports := retrievePorts(ctx, openObserved(ctx), "470010001")
-			Expect(ports.AnalogInput).To(Equal(
-				map[device.T7AnalogInputPort]channel.Key{"AIN1": keys[0]},
-			))
-			Expect(dropped("AIN0")).To(Equal(1))
-		})
-
-		createTask := func(ctx context.Context, task taskv2.Task) {
-			GinkgoHelper()
-			inTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewCreate[taskv2.Key, *taskv2.Task]().Entry(&task).
-					Exec(ctx, tx)
-			})
-		}
-
-		readOn := func(port string, ch channel.Key) map[string]any {
-			return map[string]any{
-				"key":     "a",
-				"type":    "AI",
-				"port":    port,
-				"channel": ch,
-				"enabled": true,
-				"range":   10,
-			}
-		}
-
-		storeRead := func(
-			ctx context.Context,
-			key uuid.UUID,
-			ch channel.Key,
-			port string,
-		) {
-			GinkgoHelper()
-			cfg := labjackv3.ReadConfig{
-				Key:    key,
-				Device: "470010001",
-				Channels: []labjackv3.ReadChannel{{
-					Variant: labjackv3.AnalogReadChannel{
-						BaseReadChannel: labjackv3.BaseReadChannel{
-							Key:     "a",
-							Channel: ch,
-							Port:    port,
-						},
-						Range: 10,
-						Scale: taskv2.Scale{Variant: taskv2.NoneScale{}},
-					},
-				}},
-			}
-			putRead(ctx, cfg)
-		}
-
-		storeWrite := func(
-			ctx context.Context,
-			cmd channel.Key,
-			state channel.Key,
-			port string,
-		) {
-			GinkgoHelper()
-			cfg := labjackv3.WriteConfig{
-				Key:    uuid.New(),
-				Device: "470010001",
-				Channels: []labjackv3.WriteChannel{{
-					Variant: labjackv3.DigitalWriteChannel{
-						BaseWriteChannel: labjackv3.BaseWriteChannel{
-							Key:          "a",
-							CmdChannel:   cmd,
-							StateChannel: state,
-							Port:         port,
-						},
-					},
-				}},
-			}
-			putWrite(ctx, cfg)
-		}
-
-		It(
-			"Should keep the output whose state a write task pairs with the channel",
-			func(
-				ctx SpecContext,
-			) {
-				keys := createSharedState(ctx)
-				createTask(ctx, taskv2.Task{
-					Key:  uuid.New(),
-					Name: "Write",
-					Type: "labjack_write",
-					Config: msgpack.EncodedJSON{
-						"device":     "470010001",
-						"state_rate": 10,
-						"channels": []any{map[string]any{
-							"key":       "a",
-							"type":      "DO",
-							"port":      "DIO1",
-							"cmd_key":   keys[2],
-							"state_key": keys[0],
-							"enabled":   true,
-						}},
-					},
-				})
-				ports := retrievePorts(ctx, openObserved(ctx), "470010001")
-				Expect(ports.DigitalOutput).To(Equal(
-					map[device.T7DigitalPort]channel.CommandStatePair{
-						"DIO0": {Command: keys[1]},
-						"DIO1": {Command: keys[2], State: &keys[0]},
-					},
-				))
-				Expect(dropped("DIO0")).To(Equal(1))
-			},
-		)
-
-		It("Should keep the port of a read config that is already in its table", func(
-			ctx SpecContext,
-		) {
-			keys := createChannels(ctx, 1)
-			createLegacy(ctx, legacy.Device{
-				Key: "470010001",
-				Properties: msgpack.EncodedJSON{"AI": map[string]any{
-					"channels": map[string]any{"AIN0": keys[0], "AIN1": keys[0]},
-				}},
-			})
-			storeRead(ctx, uuid.New(), keys[0], "AIN1")
-			ports := retrievePorts(ctx, openObserved(ctx), "470010001")
-			Expect(ports.AnalogInput).To(Equal(
-				map[device.T7AnalogInputPort]channel.Key{"AIN1": keys[0]},
-			))
-			Expect(dropped("AIN0")).To(Equal(1))
-		})
-
-		It(
-			"Should keep the output of a write config that is already in its table",
-			func(
-				ctx SpecContext,
-			) {
-				keys := createSharedState(ctx)
-				storeWrite(ctx, keys[2], keys[0], "DIO1")
-				ports := retrievePorts(ctx, openObserved(ctx), "470010001")
-				Expect(ports.DigitalOutput).To(Equal(
-					map[device.T7DigitalPort]channel.CommandStatePair{
-						"DIO0": {Command: keys[1]},
-						"DIO1": {Command: keys[2], State: &keys[0]},
-					},
-				))
-				Expect(dropped("DIO0")).To(Equal(1))
-			},
-		)
-
-		It("Should keep the ports of the configs that a 0.62.1 Core stored", func(
-			ctx SpecContext,
-		) {
+	It(
+		"Should keep the ports and the channels of the configs that a 0.62.1 Core stored",
+		func(ctx SpecContext) {
 			read := decodeReleased[labjackv3.ReadConfig]("read_config.hex")
 			write := decodeReleased[labjackv3.WriteConfig]("write_config.hex")
 			in, ok := read.Channels[0].Variant.(labjackv3.AnalogReadChannel)
 			Expect(ok).To(BeTrue())
 			out, ok := write.Channels[0].Variant.(labjackv3.DigitalWriteChannel)
 			Expect(ok).To(BeTrue())
+			held := []channel.Key{in.Channel, out.CmdChannel, out.StateChannel}
 			inTx(ctx, func(tx gorp.Tx) error {
 				w := gorp.WrapWriter[channel.Key, *channel.Channel](tx)
-				for _, key := range []channel.Key{
-					in.Channel, out.CmdChannel, out.StateChannel,
-				} {
+				for _, key := range held {
 					if err := w.Set(ctx, &channel.Channel{
 						RawKey:   key,
 						Name:     channeltestutil.UniqueChannelName(),
@@ -1181,101 +840,42 @@ var _ = Describe("Cutover", func() {
 				}
 				return nil
 			})
-			other := createChannels(ctx, 1)[0]
 			Expect(channels.NewRetrieve().
-				Where(channel.MatchKeys(in.Channel, out.CmdChannel, out.StateChannel)).
+				Where(channel.MatchKeys(held...)).
 				Count(ctx, node.DB)).To(Equal(3))
-			createLegacy(ctx, legacy.Device{
-				Key: read.Device,
-				Properties: msgpack.EncodedJSON{
-					"AI": map[string]any{"channels": map[string]any{
-						"AIN0": in.Channel,
-						"AIN1": in.Channel,
-					}},
-					"DO": map[string]any{"channels": map[string]any{
-						"DIO0": map[string]any{
-							"command": other,
-							"state":   out.StateChannel,
-						},
-						"DIO1": map[string]any{
-							"command": out.CmdChannel,
-							"state":   out.StateChannel,
-						},
-					}},
-				},
-			})
+			createLegacy(ctx, legacy.Device{Key: read.Device})
 			putRead(ctx, read)
 			putWrite(ctx, write)
-			ports := retrievePorts(ctx, openObserved(ctx), read.Device)
-			Expect(ports.AnalogInput).To(Equal(
-				map[device.T7AnalogInputPort]channel.Key{"AIN1": in.Channel},
-			))
-			Expect(ports.DigitalOutput).To(Equal(
-				map[device.T7DigitalPort]channel.CommandStatePair{
-					"DIO0": {Command: other},
-					"DIO1": {Command: out.CmdChannel, State: &out.StateChannel},
-				},
-			))
-			Expect(dropped("AIN0")).To(Equal(1))
-			Expect(dropped("DIO0")).To(Equal(1))
-		})
-
-		It("Should not keep the port that only a snapshot reads", func(
-			ctx SpecContext,
-		) {
-			keys := createChannels(ctx, 1)
-			createLegacy(ctx, legacy.Device{
-				Key: "470010001",
-				Properties: msgpack.EncodedJSON{"AI": map[string]any{
-					"channels": map[string]any{"AIN0": keys[0], "AIN1": keys[0]},
-				}},
-			})
-			snapshot := uuid.New()
-			createTask(ctx, taskv2.Task{
-				Key:      snapshot,
-				Name:     "Read snapshot",
-				Type:     "labjack_read",
-				Snapshot: true,
-				Config: msgpack.EncodedJSON{
-					"device":      "470010001",
-					"sample_rate": 10,
-					"stream_rate": 5,
-					"channels":    []any{readOn("AIN1", keys[0])},
-				},
-			})
-			storeRead(ctx, snapshot, keys[0], "AIN1")
-			ports := retrievePorts(ctx, openObserved(ctx), "470010001")
-			Expect(ports.AnalogInput).To(Equal(
-				map[device.T7AnalogInputPort]channel.Key{"AIN0": keys[0]},
-			))
-			Expect(dropped("AIN1")).To(Equal(1))
-		})
-
-		It("Should keep the command of an output whose state repeats a read", func(
-			ctx SpecContext,
-		) {
-			keys := createChannels(ctx, 2)
-			createLegacy(ctx, legacy.Device{
-				Key: "470010001",
-				Properties: msgpack.EncodedJSON{
-					"AI": map[string]any{"channels": map[string]any{"AIN0": keys[0]}},
-					"AO": map[string]any{"channels": map[string]any{
-						"DAC0": map[string]any{"command": keys[1], "state": keys[0]},
-					}},
-				},
-			})
-			ports := retrievePorts(ctx, openObserved(ctx), "470010001")
-			Expect(ports.AnalogInput).To(Equal(
-				map[device.T7AnalogInputPort]channel.Key{"AIN0": keys[0]},
-			))
-			Expect(ports.AnalogOutput).To(Equal(
-				map[device.AnalogOutputPort]channel.CommandStatePair{
-					"DAC0": {Command: keys[1]},
-				},
-			))
-			Expect(dropped("DAC0")).To(Equal(1))
-		})
-	})
+			openObserved(ctx)
+			var gotRead labjack.ReadConfig
+			Expect(gorp.BindValue(
+				gorp.NewRetrieve[uuid.UUID, *labjack.ReadConfig]().
+					Where(gorp.MatchKeys[uuid.UUID, *labjack.ReadConfig](read.Key)),
+				&gotRead,
+			).Exec(ctx, node.DB)).To(Succeed())
+			Expect(gotRead.Device).To(HaveValue(Equal(legacy.TypedKey(read.Device))))
+			Expect(
+				gotRead.Channels,
+			).To(HaveExactElements(HaveField("Variant", SatisfyAll(
+				HaveField("Port", "AIN1"),
+				HaveField("Channel", in.Channel),
+			))))
+			var gotWrite labjack.WriteConfig
+			Expect(gorp.BindValue(
+				gorp.NewRetrieve[uuid.UUID, *labjack.WriteConfig]().
+					Where(gorp.MatchKeys[uuid.UUID, *labjack.WriteConfig](write.Key)),
+				&gotWrite,
+			).Exec(ctx, node.DB)).To(Succeed())
+			Expect(gotWrite.Device).To(HaveValue(Equal(legacy.TypedKey(write.Device))))
+			Expect(
+				gotWrite.Channels,
+			).To(HaveExactElements(HaveField("Variant", SatisfyAll(
+				HaveField("Port", "DIO1"),
+				HaveField("CmdChannel", out.CmdChannel),
+				HaveField("StateChannel", out.StateChannel),
+			))))
+		},
+	)
 
 	It("Should keep the group of a device", func(ctx SpecContext) {
 		d := createLegacy(ctx, legacy.Device{Key: "470010001"})
@@ -1304,7 +904,6 @@ var _ = Describe("Cutover", func() {
 			Serial:     470010001,
 			Connection: device.ConnectionUSB,
 			Model:      device.ModelT7,
-			Ports:      device.Ports{Variant: device.T7Ports{}},
 		}
 		inTx(ctx, func(tx gorp.Tx) error {
 			return pre.Devices.NewWriter(tx).Create(ctx, &existing)
@@ -1332,7 +931,6 @@ var _ = Describe("Cutover", func() {
 			Serial:     440010001,
 			Connection: device.ConnectionUSB,
 			Model:      device.ModelT4,
-			Ports:      device.Ports{Variant: device.T4Ports{}},
 		}
 		inTx(ctx, func(tx gorp.Tx) error {
 			return pre.Devices.NewWriter(tx).Create(ctx, &existing)
@@ -1379,23 +977,6 @@ var _ = Describe("Cutover", func() {
 		Expect(retrieve(ctx, openLabJack(ctx), "470010001").Identifier).To(BeEmpty())
 	})
 
-	It("Should drop channels that no longer exist", func(ctx SpecContext) {
-		keys := createChannels(ctx, 1)
-		createLegacy(ctx, legacy.Device{
-			Key: "470010001",
-			Properties: msgpack.EncodedJSON{
-				"AI": map[string]any{"channels": map[string]any{
-					"AIN0": keys[0],
-					"AIN1": 999999,
-				}},
-			},
-		})
-		ports := retrievePorts(ctx, openLabJack(ctx), "470010001")
-		Expect(ports.AnalogInput).To(Equal(
-			map[device.T7AnalogInputPort]channel.Key{"AIN0": keys[0]},
-		))
-	})
-
 	It("Should leave devices of other makes in place", func(ctx SpecContext) {
 		ni := legacy.Device{
 			Key:      "01BB4F2A",
@@ -1432,45 +1013,75 @@ var _ = Describe("Cutover", func() {
 	)
 
 	// The 0.62.1 Console stored the port of a task before the Driver checked it.
-	DescribeTable("Should leave out and report a port that the model does not have",
-		func(ctx SpecContext, model, kind, port string) {
-			keys := createChannels(ctx, 2)
-			ports := map[string]map[string]any{"AI": {}, "DI": {}, "DO": {}}
-			ports["AI"]["AIN0"] = keys[0]
-			ports[kind][port] = keys[1]
-			if kind == "DO" {
-				ports[kind][port] = map[string]any{"command": keys[1]}
-			}
-			d := legacy.Device{
-				Key:        "440010001",
-				Name:       uuid.New().String(),
-				Model:      model,
-				Properties: msgpack.EncodedJSON{},
-			}
-			for k, v := range ports {
-				d.Properties[k] = map[string]any{"channels": v}
-			}
-			createLegacy(ctx, d)
-			var moved []device.Device
-			Expect(openLabJack(ctx).Devices.NewRetrieve().
-				Entries(&moved).
-				Exec(ctx, node.DB)).To(Succeed())
-			Expect(moved).To(HaveLen(1))
-			Expect(device.PortChannels(moved[0].Ports.Variant)).
-				To(HaveExactElements(HaveField("Port", "AIN0")))
-			var all []status.Status[any]
-			Expect(
-				stat.NewRetrieve[any]().Entries(&all).Exec(ctx, node.DB),
-			).To(Succeed())
-			Expect(all).To(ContainElement(And(
-				HaveField("Name", d.Name),
-				HaveField("Message", "Removed ports in the update"),
-				HaveField("Description", ContainSubstring("`"+port+"`")),
-			)))
-		},
-		Entry("DIO0 on a T4", "LJM_dtT4", "DI", "DIO0"),
-		Entry("AIN20 on a T4", "LJM_dtT4", "AI", "AIN20"),
-		Entry("DIO21 on a T8", "LJM_dtT8", "DO", "DIO21"),
+	DescribeTable("Should move a device whatever its port map holds", func(
+		ctx SpecContext, model string, ports func(channel.Keys) map[string]any,
+	) {
+		properties := msgpack.EncodedJSON{"identifier": "lj1"}
+		for kind, chs := range ports(createChannels(ctx, 2)) {
+			properties[kind] = map[string]any{"channels": chs}
+		}
+		createLegacy(ctx, legacy.Device{
+			Key: "470010001", Model: model, Properties: properties,
+		})
+		svc := openObserved(ctx)
+		d := retrieve(ctx, svc, "470010001")
+		Expect(d.Name).To(Equal("T7-0001"))
+		Expect(d.Identifier).To(Equal("lj1"))
+		Expect(devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
+		Expect(logs.All()).To(BeEmpty())
+	},
+		Entry(
+			"a port that a T4 does not have",
+			"LJM_dtT4",
+			func(keys channel.Keys) map[string]any {
+				return map[string]any{"DI": map[string]any{"DIO0": keys[0]}}
+			},
+		),
+		Entry(
+			"a port that a T8 does not have",
+			"LJM_dtT8",
+			func(keys channel.Keys) map[string]any {
+				return map[string]any{
+					"DO": map[string]any{"DIO21": map[string]any{"command": keys[0]}},
+				}
+			},
+		),
+		Entry(
+			"a channel that does not exist",
+			"LJM_dtT7",
+			func(channel.Keys) map[string]any {
+				return map[string]any{"AI": map[string]any{"AIN0": 999999}}
+			},
+		),
+		Entry(
+			"one channel on two ports",
+			"LJM_dtT7",
+			func(keys channel.Keys) map[string]any {
+				return map[string]any{
+					"AI": map[string]any{"AIN0": keys[0], "AIN1": keys[0]},
+				}
+			},
+		),
+		Entry(
+			"a pin that is an input and an output",
+			"LJM_dtT7",
+			func(keys channel.Keys) map[string]any {
+				return map[string]any{
+					"DI": map[string]any{"DIO4": keys[0]},
+					"DO": map[string]any{"DIO4": map[string]any{"command": keys[1]}},
+				}
+			},
+		),
+		Entry(
+			"a Mux80 port and a line that addresses the Mux80",
+			"LJM_dtT7",
+			func(keys channel.Keys) map[string]any {
+				return map[string]any{
+					"AI": map[string]any{"AIN48": keys[0]},
+					"DI": map[string]any{"DIO20": keys[1]},
+				}
+			},
+		),
 	)
 
 	DescribeTable("Should refuse to delete a moved device that a task config uses",

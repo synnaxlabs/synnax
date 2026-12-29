@@ -10,7 +10,6 @@
 package labjack
 
 import (
-	"cmp"
 	"context"
 	"strconv"
 
@@ -23,34 +22,23 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var (
-	digitalTypes = []telem.DataType{telem.Uint8T}
-	// A uint8 channel comes from a port that was digital, so an analog port changes it.
-	analogTypes = []telem.DataType{
-		telem.Float32T, telem.Float64T,
-		telem.Int8T, telem.Int16T, telem.Int32T, telem.Int64T,
-		telem.Uint16T, telem.Uint32T, telem.Uint64T,
-	}
-)
-
 // typed returns s with the data types of a digital or an analog port.
 func typed(s config.Slot, digital bool) config.Slot {
-	s.DataType, s.Accepts = telem.Float32T, analogTypes
+	s.DataType, s.Accepts = telem.Float32T, config.AnalogTypes()
 	if digital {
-		s.DataType, s.Accepts = telem.Uint8T, digitalTypes
+		s.DataType, s.Accepts = telem.Uint8T, config.DigitalTypes()
 	}
 	return s
 }
 
-// identifierOf returns the prefix of the channel names of the device with key. It
-// returns a path error on the device when key is nil or the device has no identifier.
-func (s *Service) identifierOf(
+// slotDevice returns the device with key. A nil key gives a path error on the device.
+func (s *Service) slotDevice(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key *device.Key,
-) (string, error) {
+) (device.Device, error) {
 	if key == nil {
-		return "", validate.PathedError(
+		return device.Device{}, validate.PathedError(
 			errors.Wrap(validate.ErrValidation, "choose a device"), "device",
 		)
 	}
@@ -59,14 +47,25 @@ func (s *Service) identifierOf(
 		Where(device.MatchKeys(*key)).
 		Entry(&dev).
 		Exec(ctx, snap); err != nil {
-		return "", err
+		return device.Device{}, err
 	}
-	if dev.Identifier == "" {
-		return "", validate.PathedError(errors.Wrapf(
+	return dev, nil
+}
+
+// named returns s with the name that the user typed, or else one of the identifier of
+// dev, the port, and suffix. A device with no identifier leaves s unnamed.
+func named(s config.Slot, typed string, dev device.Device, suffix string) config.Slot {
+	switch {
+	case typed != "":
+		s.Name = typed
+	case dev.Identifier != "":
+		s.Name = dev.Identifier + "_" + s.Entry + suffix
+	default:
+		s.Unnamed = validate.PathedError(errors.Wrapf(
 			validate.ErrValidation, "configure device %q first", dev.Name,
 		), "device")
 	}
-	return dev.Identifier, nil
+	return s
 }
 
 // readSlots returns the channel of each input of c, and after it the channel of its raw
@@ -76,7 +75,7 @@ func (s *Service) readSlots(
 	snap gorp.Snapshot,
 	c *ReadConfig,
 ) ([]config.Slot, error) {
-	identifier, err := s.identifierOf(ctx, snap, c.Device)
+	dev, err := s.slotDevice(ctx, snap, c.Device)
 	if err != nil {
 		return nil, err
 	}
@@ -98,25 +97,17 @@ func (s *Service) readSlots(
 			digital = true
 		}
 		base := ch.Base()
-		slots = append(slots, typed(config.Slot{
+		slot := named(typed(config.Slot{
 			Path:      []string{"channels", base.Key, "channel"},
 			Position:  []string{"channels", strconv.Itoa(i), "channel"},
 			Channel:   base.Channel,
 			Entry:     base.Port,
-			Name:      cmp.Or(base.Name, identifier+"_"+base.Port),
 			Disabled:  base.Disabled,
 			Exclusive: true,
-		}, digital))
+		}, digital), base.Name, dev, "")
+		slots = append(slots, slot)
 		if raw != nil {
-			slots = append(slots, config.Slot{
-				Path:      []string{"channels", base.Key, "raw", "channel"},
-				Position:  []string{"channels", strconv.Itoa(i), "raw", "channel"},
-				Channel:   raw.Channel,
-				Entry:     "the raw reading of " + base.Port,
-				Disabled:  base.Disabled,
-				Exclusive: true,
-				RawOf:     true,
-			})
+			slots = append(slots, slot.Raw(raw.Channel))
 		}
 	}
 	return slots, nil
@@ -128,7 +119,7 @@ func (s *Service) writeSlots(
 	snap gorp.Snapshot,
 	c *WriteConfig,
 ) ([]config.Slot, error) {
-	identifier, err := s.identifierOf(ctx, snap, c.Device)
+	dev, err := s.slotDevice(ctx, snap, c.Device)
 	if err != nil {
 		return nil, err
 	}
@@ -140,13 +131,12 @@ func (s *Service) writeSlots(
 		_, digital := ch.Variant.(DigitalWriteChannel)
 		base := ch.Base()
 		slot := func(field, name, suffix string) config.Slot {
-			return typed(config.Slot{
+			return named(typed(config.Slot{
 				Path:     []string{"channels", base.Key, field},
 				Position: []string{"channels", strconv.Itoa(i), field},
 				Entry:    base.Port,
-				Name:     cmp.Or(name, identifier+"_"+base.Port+suffix),
 				Disabled: base.Disabled,
-			}, digital)
+			}, digital), name, dev, suffix)
 		}
 		command := slot("cmd_channel", base.CmdChannelName, "_cmd")
 		command.Channel = base.CmdChannel

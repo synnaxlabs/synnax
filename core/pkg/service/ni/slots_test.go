@@ -181,18 +181,23 @@ var _ = Describe("Slots", func() {
 		ctx SpecContext,
 	) {
 		Expect(slots(ctx, svc.AnalogWrite, map[string]any{
-			"type": "ao_func_gen", "key": "a", "port": 0,
+			"type": "ao_func_gen", "key": "a", "port": 0, "frequency": 10,
 		})).To(BeEmpty())
 	})
 
-	It("Should name the entry whose device has no identifier", func(
+	It("Should give a name on a device with no identifier only when one is typed", func(
 		ctx SpecContext,
 	) {
 		bare := createDevice(ctx, "Dev2", nil)
-		Expect(slots(ctx, svc.DigitalRead,
-			map[string]any{"key": "a"},
+		found := MustSucceed(slots(ctx, svc.DigitalRead,
+			map[string]any{"key": "a", "name": "door", "device": bare.Key.String()},
 			map[string]any{"key": "b", "device": bare.Key.String()},
-		)).Error().To(SatisfyAll(
+		))
+		Expect(found).To(HaveLen(2))
+		Expect(found[0].Name).To(Equal("door"))
+		Expect(found[0].Unnamed).ToNot(HaveOccurred())
+		Expect(found[1].Name).To(BeEmpty())
+		Expect(found[1].Unnamed).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("channels.1.device: configure device")),
 		))

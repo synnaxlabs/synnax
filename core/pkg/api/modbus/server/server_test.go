@@ -20,7 +20,6 @@ import (
 	apiserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -401,24 +400,6 @@ var _ = Describe("Service", func() {
 			got := retrieveServer(ctx, s.Key)
 			Expect(got.Name).To(Equal("Renamed"))
 			Expect(got.Connection).To(Equal(s.Connection))
-		})
-
-		It("Should set the writes and keep the name", func(ctx SpecContext) {
-			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 1))
-			s := createServer(ctx)
-			grantWrites(ctx, s.Rack)
-			testutil.GrantRetrieve(ctx, db, svc, u, channelType)
-			writes := []server.Write{{
-				Key: ch[0].String(),
-				Location: server.WriteLocation{
-					Variant: server.CoilWriteLocation{Address: 1},
-				},
-				Channel: ch[0],
-			}}
-			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), set(s, "writes", writes)))
-			got := retrieveServer(ctx, s.Key)
-			Expect(got.Writes).To(Equal(writes))
-			Expect(got.Name).To(Equal(s.Name))
 		})
 
 		It("Should move a server only with update access on the new rack", func(

@@ -20,20 +20,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
-	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
-	labjack "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
-	logix "github.com/synnaxlabs/synnax/pkg/service/logix/controller"
 	modbus "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
-	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -325,80 +320,6 @@ var _ = Describe("References", Ordered, func() {
 			return idx, state, cmd
 		}
 
-		It("Should give an unresolved OPC UA read binding a write use and a write "+
-			"binding a read use", func(ctx SpecContext) {
-			_, state, cmd := createBindingChannels(ctx)
-			var conn server.Connection
-			conn.SetDefaults()
-			conn.Endpoint = "opc.tcp://boiler:4840"
-			s := server.Server{
-				Rack:       layer.Rack.EmbeddedKey,
-				Name:       "Boiler PLC " + uuid.New().String(),
-				Connection: conn,
-				Unresolved: []server.Unresolved{
-					{Variant: server.ReadUnresolved{Read: server.Read{
-						Key:     state.Key().String(),
-						Node:    "ns=2;s=Temp",
-						Channel: state.Key(),
-					}}},
-					{Variant: server.WriteUnresolved{Write: server.Write{
-						Key:     cmd.Key().String(),
-						Node:    "ns=2;s=Valve",
-						Channel: cmd.Key(),
-					}}},
-				},
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.OPCUA.Servers.NewWriter(tx).Create(ctx, &s)
-			})).To(Succeed())
-			holder := HaveField("Holder.Key", gorp.FormatKey(s.Key))
-			Expect(layer.Channel.Uses(
-				ctx,
-				db,
-				[]channel.Key{state.Key(), cmd.Key()},
-			)).To(HaveExactElements(
-				HaveExactElements(SatisfyAll(
-					holder,
-					HaveField("Direction", channel.DirectionWrite),
-				)),
-				HaveExactElements(SatisfyAll(
-					holder,
-					HaveField("Direction", channel.DirectionRead),
-				)),
-			))
-		})
-
-		It("Should drop the OPC UA server read of a deleted channel", func(
-			ctx SpecContext,
-		) {
-			_, state, _ := createBindingChannels(ctx)
-			var conn server.Connection
-			conn.SetDefaults()
-			conn.Endpoint = "opc.tcp://boiler:4840"
-			s := server.Server{
-				Rack:       layer.Rack.EmbeddedKey,
-				Name:       "Boiler PLC " + uuid.New().String(),
-				Connection: conn,
-				Reads: []server.Read{{
-					Key:     state.Key().String(),
-					Node:    "nsu=urn:plc;s=Temp",
-					Channel: state.Key(),
-				}},
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.OPCUA.Servers.NewWriter(tx).Create(ctx, &s)
-			})).To(Succeed())
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Delete(ctx, state.Key(), false)
-			})).To(Succeed())
-			var got server.Server
-			Expect(layer.OPCUA.Servers.NewRetrieve().
-				Where(server.MatchKeys(s.Key)).
-				Entry(&got).
-				Exec(ctx, db)).To(Succeed())
-			Expect(got.Reads).To(BeEmpty())
-		})
-
 		// bindings is the index, read, and command channel of a record.
 		type bindings struct{ idx, state, cmd channel.Key }
 
@@ -441,43 +362,6 @@ var _ = Describe("References", Ordered, func() {
 				Expect(layer.Channel.Uses(ctx, db, keys)).
 					To(HaveExactElements(expected...))
 			},
-			Entry("EtherCAT slave", func(
-				ctx SpecContext,
-				tx gorp.Tx,
-				b bindings,
-			) (string, error) {
-				bus := master.Master{
-					Key:       uuid.New(),
-					Rack:      layer.Rack.EmbeddedKey,
-					Name:      "Bus",
-					Interface: "eth0",
-				}
-				if err := gorp.NewCreate[master.Key, *master.Master]().
-					Entry(&bus).
-					Exec(ctx, tx); err != nil {
-					return "", err
-				}
-				s := slave.Slave{
-					Key:    uuid.New(),
-					Rack:   layer.Rack.EmbeddedKey,
-					Name:   "Valve",
-					Serial: 1,
-					Master: bus.Key,
-					ReadBindings: []slave.ReadBinding{{
-						Index:    0x6000,
-						SubIndex: 1,
-						Samples:  slave.SamplesRaw,
-						Channel:  b.state,
-					}},
-					WriteBindings: []slave.WriteBinding{
-						{Index: 0x7000, SubIndex: 1, Command: b.cmd},
-					},
-				}
-				err := gorp.NewCreate[slave.Key, *slave.Slave]().
-					Entry(&s).
-					Exec(ctx, tx)
-				return gorp.FormatKey(s.Key), err
-			}, false, true),
 			Entry("HTTP server", func(
 				ctx SpecContext,
 				tx gorp.Tx,
@@ -536,91 +420,6 @@ var _ = Describe("References", Ordered, func() {
 					Exec(ctx, tx)
 				return gorp.FormatKey(c.Key), err
 			}, false, false),
-			Entry("LabJack device", func(
-				ctx SpecContext,
-				tx gorp.Tx,
-				b bindings,
-			) (string, error) {
-				outputs := map[labjack.T7DigitalPort]channel.CommandStatePair{
-					labjack.T7DigitalPortDio1: {Command: b.cmd},
-				}
-				d := labjack.Device{
-					Key:        uuid.New(),
-					Rack:       layer.Rack.EmbeddedKey,
-					Name:       "T7",
-					Serial:     470010001,
-					Connection: labjack.ConnectionWifi,
-					Identifier: "lj",
-					Model:      labjack.ModelT7,
-					Ports: labjack.Ports{Variant: labjack.T7Ports{
-						AnalogInput: map[labjack.T7AnalogInputPort]channel.Key{
-							labjack.T7AnalogInputPortAin0: b.state,
-						},
-						DigitalOutput: outputs,
-					}},
-				}
-				err := gorp.NewCreate[labjack.Key, *labjack.Device]().
-					Entry(&d).
-					Exec(ctx, tx)
-				return gorp.FormatKey(d.Key), err
-			}, false, true),
-			Entry("Logix controller", func(
-				ctx SpecContext,
-				tx gorp.Tx,
-				b bindings,
-			) (string, error) {
-				c := logix.Controller{
-					Key:     uuid.New(),
-					Rack:    layer.Rack.EmbeddedKey,
-					Name:    "Turbine PLC",
-					Address: net.Address{Host: "turbine"},
-					Path:    "1,0",
-					Reads:   []logix.Read{{Tag: "Speed", Channel: b.state}},
-					Writes:  []logix.Write{{Tag: "Start", Channel: b.cmd}},
-				}
-				err := gorp.NewCreate[logix.Key, *logix.Controller]().
-					Entry(&c).
-					Exec(ctx, tx)
-				return gorp.FormatKey(c.Key), err
-			}, false, true),
-			Entry("Modbus server", func(
-				ctx SpecContext,
-				tx gorp.Tx,
-				b bindings,
-			) (string, error) {
-				s := modbus.Server{
-					Key:  uuid.New(),
-					Rack: layer.Rack.EmbeddedKey,
-					Name: "Boiler PLC " + uuid.New().String(),
-					Connection: modbus.Connection{Variant: modbus.TCPConnection{
-						Timeout: telem.Second,
-						Retries: 1,
-						Address: net.Address{Host: "boiler"},
-						UnitID:  255,
-					}},
-					Reads: []modbus.Read{{
-						Location: modbus.Location{
-							Variant: modbus.HoldingRegisterLocation{
-								Address: 5,
-								Value: modbus.Value{Variant: modbus.WholeValue{
-									DataType: telem.NumericDataTypeFloat32,
-								}},
-							},
-						},
-						Channel: b.state,
-					}},
-					Writes: []modbus.Write{{
-						Location: modbus.WriteLocation{
-							Variant: modbus.CoilWriteLocation{Address: 1},
-						},
-						Channel: b.cmd,
-					}},
-				}
-				err := gorp.NewCreate[modbus.Key, *modbus.Server]().
-					Entry(&s).
-					Exec(ctx, tx)
-				return gorp.FormatKey(s.Key), err
-			}, false, true),
 			Entry("MQTT broker", func(
 				ctx SpecContext,
 				tx gorp.Tx,

@@ -7,32 +7,38 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel } from "@synnaxlabs/client";
+import { channel } from "@synnaxlabs/client";
+import type { deep } from "@synnaxlabs/x";
 
 import type { Channel, ReadChannel, WriteChannel } from "@/feature/logix/task/types";
 
-/** How a task reads or writes tags: where its channels and their bindings are. */
+/** How a task reads or writes tags: where an entry keeps its channel, and its name. */
 export interface Side<C extends Channel> {
-  /** The list of a controller that binds the channels to their tags. */
-  bindings: "reads" | "writes";
+  /** @returns the path of the Synnax channel of an entry. */
+  path: (entry: deep.Path<C>) => deep.Target<channel.Key>;
+  /** @returns the Synnax channel of an entry, or 0 for none. */
+  get: (entry: C) => channel.Key;
   /** Ends the name of each new channel. */
   suffix: string;
-  /** @returns the Synnax channel of a task channel, or 0 for none. */
-  get: (channel: C) => channel.Key;
-  /** @returns the fields that give a task channel its Synnax channel. */
-  set: (key: channel.Key) => Partial<C>;
 }
 
 export const READS: Side<ReadChannel> = {
-  bindings: "reads",
-  suffix: "",
+  path: ({ channel }) => channel,
   get: ({ channel }) => channel,
-  set: (channel) => ({ channel }),
+  suffix: "",
 };
 
 export const WRITES: Side<WriteChannel> = {
-  bindings: "writes",
-  suffix: "_cmd",
+  path: ({ cmdChannel }) => cmdChannel,
   get: ({ cmdChannel }) => cmdChannel,
-  set: (cmdChannel) => ({ cmdChannel }),
+  suffix: "_cmd",
 };
+
+const PROGRAM_PREFIX = /^Program:/i;
+
+/**
+ * @returns the name that a new channel of the tag takes when it is free. A tag of a
+ * program starts with the name of the program.
+ */
+export const newChannelName = <C extends Channel>(tag: string, side: Side<C>): string =>
+  `${channel.escapeInvalidName(tag.replace(PROGRAM_PREFIX, ""))}${side.suffix}`;

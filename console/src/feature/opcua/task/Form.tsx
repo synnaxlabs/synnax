@@ -38,8 +38,14 @@ export interface ExtraItemProps<C extends Channel> {
   path: deep.Path<C>;
 }
 
-export interface ChannelKeyAndIDGetter<C extends Channel> {
-  (channel: C): { id: string; key: channel.Key };
+/** @returns where an entry keeps its channel, and the ID of the text that names it. */
+export interface ChannelGetter<C extends Channel> {
+  (entry: deep.Path<C>, key: string): { path: deep.Target<channel.Key>; id: string };
+}
+
+/** @returns the name that deploying gives a new channel of an entry. */
+export interface ChannelNamer {
+  (entry: Pick<Channel, "name" | "nodeName">): string;
 }
 
 /** @returns where a channel keeps its scale and saves its raw readings. */
@@ -52,7 +58,8 @@ interface ChannelListItemProps<C extends Channel> extends Omit<
   "children"
 > {
   children: Component.RenderProp<ExtraItemProps<C>>;
-  getChannelKeyAndID: ChannelKeyAndIDGetter<C>;
+  getChannel: ChannelGetter<C>;
+  channelName: ChannelNamer;
   getScaling?: ScalingGetter<C>;
   path: deep.Path<C>;
   /** Every channel of the task. */
@@ -61,7 +68,8 @@ interface ChannelListItemProps<C extends Channel> extends Omit<
 
 const ChannelListItem = <C extends Channel>({
   children,
-  getChannelKeyAndID,
+  getChannel,
+  channelName,
   getScaling,
   path,
   channels,
@@ -73,6 +81,12 @@ const ChannelListItem = <C extends Channel>({
   const nodeIdState = Form.useFieldState(fields.nodeId, { optional: true });
   Form.useStatusDisplay(nodeIdState == null ? null : fields.nodeId);
   const [scaling, setScaling] = useState(false);
+  const { path: channelPath, id } = getChannel(path, rest.itemKey);
+  const channelKey = Form.useFieldValue(channelPath, { optional: true }) ?? 0;
+  const defaultName = Task.usePlannedChannelName(
+    channelPath,
+    item == null ? "" : channelName(item),
+  );
   if (item == null) return null;
   const { nodeName, nodeId } = item;
   const opcNode = nodeId.length > 0 ? nodeId : "No node selected";
@@ -81,8 +95,8 @@ const ChannelListItem = <C extends Channel>({
   let nodeStatus: Status.Variant | undefined;
   if (marked) nodeStatus = issue?.variant;
   else if (nodeId.length === 0) nodeStatus = "warning";
-  const { key: channelKey, id } = getChannelKeyAndID(item);
-  const paths = Scale.shows(item) ? getScaling?.(path) : undefined;
+  const scalePaths = getScaling?.(path);
+  const paths = Scale.shows(item) ? scalePaths : undefined;
   const entry = (
     <Select.Item {...rest} justify="between" align="center" rightAligned>
       <Flex.Box
@@ -97,6 +111,7 @@ const ChannelListItem = <C extends Channel>({
           channel={channelKey}
           id={id}
           namePath={fields.name}
+          defaultName={defaultName}
         />
         <Flex.Box x align="center" gap="tiny">
           <Icon.Variable color={9} />
@@ -116,6 +131,12 @@ const ChannelListItem = <C extends Channel>({
         </Flex.Box>
       </Flex.Box>
       <Flex.Box direction="x" align="center">
+        <Task.ChannelSelectButton
+          path={channelPath}
+          namePath={fields.name}
+          rawPath={scalePaths?.rawPath}
+          aria-label="Channel"
+        />
         {children({ path })}
         {paths != null && (
           <div className={CSS.BE("opc-channel", "scale")}>
@@ -135,7 +156,7 @@ const ChannelListItem = <C extends Channel>({
           {...paths}
           channels={channels}
           channel={channelKey}
-          defaultName={deployName(item)}
+          defaultName={defaultName}
           tareable={tareable}
           skipped={item.disabled}
         />
@@ -272,7 +293,7 @@ interface Search {
 /** @returns the variables under the folders, named from the folder and their path. */
 const findVariables = async (
   client: Synnax,
-  target: Device.Target,
+  target: Device.ScanTarget,
   folders: Device.ScannedNode[],
 ): Promise<Search> => {
   const search: Search = { nodes: [], truncated: false, skipped: [] };
@@ -325,13 +346,14 @@ const describeMissing = ({ truncated, skipped }: Search): string | undefined => 
 
 interface ChannelListProps<C extends Channel> extends Pick<
   Task.ChannelListProps<C>,
-  "contextMenuItems" | "path" | "resolve" | "tareable"
+  "contextMenuItems" | "path" | "tareable"
 > {
   children: Component.RenderProp<ExtraItemProps<C>>;
-  target: Device.Target;
+  target: Device.ScanTarget;
   /** @returns the channel of a node, or null if the task cannot hold it. */
   convertNodeToChannel: (node: Device.ScannedNode) => C | null;
-  getChannelKeyAndID: ChannelKeyAndIDGetter<C>;
+  getChannel: ChannelGetter<C>;
+  channelName: ChannelNamer;
   /** Absent for a task that takes no scales. */
   getScaling?: ScalingGetter<C>;
   /** True when the task can have a time node, which adds a CSV time column. */
@@ -342,7 +364,8 @@ const ChannelList = <C extends Channel>({
   target: server,
   children,
   convertNodeToChannel,
-  getChannelKeyAndID,
+  getChannel,
+  channelName,
   getScaling,
   timed,
   ...rest
@@ -406,7 +429,8 @@ const ChannelList = <C extends Channel>({
     <ChannelListItem<C>
       key={key}
       {...p}
-      getChannelKeyAndID={getChannelKeyAndID}
+      getChannel={getChannel}
+      channelName={channelName}
       getScaling={getScaling}
       path={path[p.itemKey]}
       channels={path}
@@ -428,6 +452,7 @@ const ChannelList = <C extends Channel>({
       }
       selected={selected}
       listItem={listItem}
+      resolve={null}
       grow
       {...rest}
       {...(isPreview ? {} : haulProps)}
@@ -443,39 +468,37 @@ export interface FormProps<C extends Channel>
     >,
     Pick<ChannelListProps<C>, "timed" | "tareable" | "getScaling"> {
   children?: Component.RenderProp<ExtraItemProps<C>>;
-  getChannelKeyAndID: ChannelKeyAndIDGetter<C>;
-  /** Returns the bindings the server holds for a channel's node. */
-  resolve: (bindings: Device.Bindings, channel: C) => Partial<C>;
+  getChannel: ChannelGetter<C>;
+  channelName: ChannelNamer;
 }
 
 interface BodyProps<C extends Channel>
-  extends FormProps<C>, PlatformDevice.TaskFormContentProps<Device.Target> {}
+  extends FormProps<C>, PlatformDevice.TaskFormContentProps<Device.ScanTarget> {}
 
 const Body = <C extends Channel>({
   device: target,
   convertNodeToChannel,
   children = () => null,
-  getChannelKeyAndID,
+  getChannel,
+  channelName,
   getScaling,
   contextMenuItems,
   path,
-  resolve,
   timed,
   tareable,
 }: BodyProps<C>) => {
   const isPreview = Task.useIsPreview();
-  const resolveOnTarget = (channel: C) => resolve(target.bindings, channel);
   return (
     <>
       {!isPreview && <Device.Browser target={target} />}
       <ChannelList<C>
         target={target}
         convertNodeToChannel={convertNodeToChannel}
-        getChannelKeyAndID={getChannelKeyAndID}
+        getChannel={getChannel}
+        channelName={channelName}
         getScaling={getScaling}
         contextMenuItems={contextMenuItems}
         path={path}
-        resolve={resolveOnTarget}
         timed={timed}
         tareable={tareable}
       >
@@ -486,7 +509,9 @@ const Body = <C extends Channel>({
 };
 
 export const createForm = <C extends Channel>(props: FormProps<C>): FC<{}> => {
-  const Content = ({ device }: PlatformDevice.TaskFormContentProps<Device.Target>) => (
+  const Content = ({
+    device,
+  }: PlatformDevice.TaskFormContentProps<Device.ScanTarget>) => (
     <Body<C> device={device} {...props} />
   );
   Content.displayName = "OPCTaskForm";

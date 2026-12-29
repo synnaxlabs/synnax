@@ -63,15 +63,16 @@ Before you start, you need a
    then click its **Port** and select a port in the grid.
 5. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates the channels. For a device with the identifier `lj1`, the output
-`DIO4` gives the command channel `lj1_DIO4_cmd` and the state channel `lj1_DIO4_state`.
+The Core creates the channels. For a device with the identifier `lj1`, the output `DIO4`
+gives the command channel `lj1_DIO4_cmd` and the state channel `lj1_DIO4_state`.
 
 <Video id="hardware/labjack/write-task" label="Create and start a LabJack write task" />
 
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create them first.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose the name of a channel, create it first.
 
 ```python
 import synnax as sy
@@ -97,7 +98,8 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create them first, as in the Python example.
+When you configure the task, the Core creates each channel that an entry leaves out. To
+choose the name of a channel, create it first, as in the Python example.
 
 ```typescript
 import { labjack } from "@synnaxlabs/client";

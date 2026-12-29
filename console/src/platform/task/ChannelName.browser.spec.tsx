@@ -62,59 +62,6 @@ describe("ChannelName", () => {
     );
   });
 
-  describe("a reused channel", () => {
-    it("should show the default name with no new mark", async () => {
-      await renderInTaskForm(
-        <Task.ChannelName
-          channel={0}
-          namePath={path.config.name}
-          defaultName="pressure_0"
-          reused
-        />,
-        { values: { config: { name: "" } } },
-      );
-      await waitFor(() => expect(screen.getByText("pressure_0")).toBeTruthy());
-      expect(screen.queryByRole("img", { name: "New channel" })).toBeNull();
-    });
-
-    it("should say that deploying skips a skipped channel", async () => {
-      await renderInTaskForm(
-        <Task.ChannelName
-          channel={0}
-          namePath={path.config.name}
-          defaultName="pressure_0"
-          reused
-          skipped
-        />,
-        { values: { config: { name: "" } } },
-      );
-      await waitFor(() => expect(screen.getByText("pressure_0")).toBeTruthy());
-      expect(await hoverTip("pressure_0")).toBe(
-        "Skipped channelDeploying the task does not create a disabled channel.",
-      );
-    });
-
-    it("should write a committed rename to the form", async () => {
-      const editID = Task.getChannelNameID("reused");
-      const { form } = await renderInTaskForm(
-        <Task.ChannelName
-          channel={0}
-          namePath={path.config.name}
-          defaultName="pressure_0"
-          id={editID}
-          reused
-        />,
-        { values: { config: { name: "" } } },
-      );
-      act(() => Text.edit(editID));
-      const el = await awaitTextEditing(editID);
-      act(() => commitTextEdit(el, "name_after"));
-      await waitFor(() =>
-        expect(form.current?.get(path.config.name).value).toBe("name_after"),
-      );
-    });
-  });
-
   it("should show the default name of a new channel that the form names nowhere", async () => {
     await renderInTaskForm(<Task.ChannelName channel={0} defaultName="pressure_0" />, {
       values: { config: { name: "" } },
@@ -183,25 +130,6 @@ describe("ChannelName", () => {
     await waitFor(() =>
       expect(form.current?.get(path.config.name).value).toBe("name_after"),
     );
-  });
-
-  it("should end the form name in the suffix, and store a rename without it", async () => {
-    const editID = Task.getChannelNameID("suffixed");
-    const { form } = await renderInTaskForm(
-      <Task.ChannelName
-        channel={0}
-        namePath={path.config.name}
-        suffix="_int16"
-        id={editID}
-      />,
-      { values: { config: { name: "pressure" } } },
-    );
-    await waitFor(() => expect(screen.getByText("pressure_int16")).toBeTruthy());
-    act(() => Text.edit(editID));
-    const el = await awaitTextEditing(editID);
-    act(() => commitTextEdit(el, "flow_int16"));
-    await waitFor(() => expect(screen.getByText("flow_int16")).toBeTruthy());
-    expect(form.current?.get(path.config.name).value).toBe("flow");
   });
 
   it("should not mark a skipped channel as new", async () => {
@@ -344,16 +272,6 @@ describe("ChannelName", () => {
       await waitFor(() =>
         expect(form.current?.get(path.name).value).toBe("name_after"),
       );
-    });
-
-    it("should end the form name of a missing channel in the suffix", async () => {
-      const deleted = await createDeleted();
-      await renderInTaskFormWithClient(
-        <Task.ChannelName channel={deleted.key} namePath={path.name} suffix="_int16" />,
-        { client, values: { name: "form_name" } },
-      );
-      await waitFor(() => expect(isMissing()).toBe(true));
-      expect(screen.getByText("form_name_int16")).toBeTruthy();
     });
 
     it("should say that deploying skips a missing skipped channel", async () => {

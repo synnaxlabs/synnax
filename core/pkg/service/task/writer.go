@@ -195,10 +195,9 @@ func renameStatus(
 // a set of the new config hash, then a set of the rack when the edited config moves the
 // task to the rack of its devices, then a remove of the channel folder when the task
 // moves to a project that cannot use it. Apply returns the actions it added. Apply
-// returns an
-// error wrapping validate.ErrValidation when an action is a create, the result fails
-// to decode or validate, or the devices of the config sit on more than one rack, and
-// an error wrapping query.ErrNotFound when no task has the key.
+// returns an error wrapping validate.ErrValidation when an action is a create, the
+// result fails to decode or validate, or the devices of the config sit on more than one
+// rack, and an error wrapping query.ErrNotFound when no task has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	added, err := w.apply(ctx, key, acts)
 	if err != nil {

@@ -16,7 +16,11 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { describe, expect, it } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
-import { createOPCServer, createScannedDevice } from "@/feature/opcua/testutil";
+import {
+  createOPCServer,
+  createScannedDevice,
+  ServerBrowser,
+} from "@/feature/opcua/testutil";
 import {
   answerCommand,
   answerNextCommand,
@@ -38,9 +42,7 @@ describe("Browser", () => {
     let statuses: Status.NotificationSpec[] = [];
     const { container } = render(
       <>
-        <OPCUA.Device.Browser
-          target={await OPCUA.Device.retrieveTarget(client, dev.key)}
-        />
+        <ServerBrowser server={dev.key} />
         <CaptureStatuses onStatuses={(s) => (statuses = s)} />
       </>,
       { wrapper },
@@ -88,12 +90,7 @@ describe("Browser structures", () => {
       });
     const { wrapper } = await createConsoleWrapper({ client });
     const root = await browse([MOTOR]);
-    render(
-      <OPCUA.Device.Browser
-        target={await OPCUA.Device.retrieveTarget(client, dev.key)}
-      />,
-      { wrapper },
-    );
+    render(<ServerBrowser server={dev.key} />, { wrapper });
     // The command stream decodes the args, so node_id reads as nodeId here.
     const rootArgs = (await root.answered).args;
     expect(rootArgs).toEqual({ device: dev.key, nodeId: "", field: "" });
@@ -125,12 +122,7 @@ describe("Browser structures", () => {
       type: OPCUA.Device.BROWSE_COMMAND_TYPE,
       data: { channels: [MOTOR, MOTOR] },
     });
-    render(
-      <OPCUA.Device.Browser
-        target={await OPCUA.Device.retrieveTarget(client, dev.key)}
-      />,
-      { wrapper },
-    );
+    render(<ServerBrowser server={dev.key} />, { wrapper });
     await root.answered;
     expect(await screen.findAllByText("TestMotor")).toHaveLength(1);
   });
@@ -175,9 +167,7 @@ const renderBrowser = async () => {
   const { wrapper } = await createConsoleWrapper({ client });
   const { container } = render(
     <HaulProvider>
-      <OPCUA.Device.Browser
-        target={await OPCUA.Device.retrieveTarget(client, dev.key)}
-      />
+      <ServerBrowser server={dev.key} />
     </HaulProvider>,
     { wrapper },
   );
@@ -528,9 +518,7 @@ describe("Browser limits", () => {
     let statuses: Status.NotificationSpec[] = [];
     render(
       <>
-        <OPCUA.Device.Browser
-          target={await OPCUA.Device.retrieveTarget(client, dev.key)}
-        />
+        <ServerBrowser server={dev.key} />
         <CaptureStatuses onStatuses={(s) => (statuses = s)} />
       </>,
       { wrapper },
@@ -568,9 +556,7 @@ describe("Browser limits", () => {
     let statuses: Status.NotificationSpec[] = [];
     render(
       <>
-        <OPCUA.Device.Browser
-          target={await OPCUA.Device.retrieveTarget(client, dev.key)}
-        />
+        <ServerBrowser server={dev.key} />
         <CaptureStatuses onStatuses={(s) => (statuses = s)} />
       </>,
       { wrapper },

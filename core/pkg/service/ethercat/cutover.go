@@ -365,9 +365,6 @@ func (m move) slave(
 	); err != nil {
 		return false, err
 	}
-	if err := m.bind(ctx, r, next.Key); err != nil {
-		return false, err
-	}
 	return true, m.cfg.Legacy.Delete(ctx, m.tx, r.Key)
 }
 

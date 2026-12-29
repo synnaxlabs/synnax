@@ -11,6 +11,7 @@ package provision_test
 
 import (
 	"context"
+	"maps"
 	"math/rand/v2"
 	"reflect"
 	"strconv"
@@ -46,9 +47,7 @@ func digital(key, port string, more ...entry) entry {
 
 func merge(e entry, more ...entry) entry {
 	for _, m := range more {
-		for k, v := range m {
-			e[k] = v
-		}
+		maps.Copy(e, m)
 	}
 	return e
 }
@@ -61,11 +60,10 @@ func createDevice(ctx SpecContext, identifier string) device.Key {
 		Serial:     rand.Uint32(),
 		Connection: device.ConnectionUSB,
 		Model:      device.ModelT7,
-		Ports:      device.Ports{Variant: device.T7Ports{}},
 		Identifier: identifier,
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return labjacks.Devices.NewWriter(tx).Create(ctx, &d)
+		return labjackSvc.Devices.NewWriter(tx).Create(ctx, &d)
 	})).To(Succeed())
 	return d.Key
 }
@@ -182,16 +180,20 @@ func keyAt(t task.Task, entryKey string, path ...string) channel.Key {
 	list, ok := t.Config["channels"].([]any)
 	Expect(ok).To(BeTrue())
 	for _, e := range list {
-		value := e.(map[string]any)
+		value, ok := e.(map[string]any)
+		Expect(ok).To(BeTrue())
 		if value["key"] != entryKey {
 			continue
 		}
 		for _, p := range path[:len(path)-1] {
-			value = value[p].(map[string]any)
+			value, ok = value[p].(map[string]any)
+			Expect(ok).To(BeTrue())
 		}
-		return reflect.ValueOf(value[path[len(path)-1]]).
-			Convert(reflect.TypeFor[channel.Key]()).
-			Interface().(channel.Key)
+		return channel.Key(
+			reflect.ValueOf(value[path[len(path)-1]]).
+				Convert(reflect.TypeFor[uint32]()).
+				Uint(),
+		)
 	}
 	Fail("the config has no entry " + entryKey)
 	return 0
@@ -300,12 +302,48 @@ var _ = Describe("Service", func() {
 				To(BeFalse())
 		})
 
-		It("Should refuse a device with no identifier", func(ctx SpecContext) {
+		It("Should refuse a new channel of a device with no identifier", func(
+			ctx SpecContext,
+		) {
 			t := readTask(createDevice(ctx, ""), analog("a", "AIN0"))
 			Expect(create(ctx, &t)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("configure device")),
+				MatchError(ContainSubstring("config.device: configure device")),
 			))
+		})
+
+		It("Should refuse a task with no device", func(ctx SpecContext) {
+			t := task.Task{Name: uuid.New().String(), Type: "labjack_read"}
+			Expect(create(ctx, &t)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("config.device: choose a device")),
+			))
+		})
+
+		It("Should deploy on a device with no identifier when it makes no name", func(
+			ctx SpecContext,
+		) {
+			held := createChannel(ctx, channel.Channel{}).Key()
+			typed := "c" + uuid.New().String()[:8]
+			t := readTask(
+				createDevice(ctx, ""),
+				analog("a", "AIN0", entry{"channel": held}),
+				analog("b", "AIN2", entry{"name": typed}),
+				analog("c", "AIN4", entry{"disabled": true}),
+			)
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(keyAt(t, "a", "channel")).To(Equal(held))
+			Expect(retrieveChannel(ctx, keyAt(t, "b", "channel")).Name).To(Equal(typed))
+			Expect(keyAt(t, "c", "channel")).To(BeZero())
+			Expect(plan(ctx, t)).To(HaveLen(3))
+		})
+
+		It("Should deploy a task with no entries on a device with no identifier", func(
+			ctx SpecContext,
+		) {
+			t := readTask(createDevice(ctx, ""))
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(plan(ctx, t)).To(BeEmpty())
 		})
 	})
 
@@ -361,6 +399,16 @@ var _ = Describe("Service", func() {
 			)))
 			Expect(keyAt(after, "a", "channel")).To(Equal(key))
 			Expect(retrieveChannel(ctx, key).DataType).To(Equal(telem.Float32T))
+		})
+
+		It("Should keep the data type of the channel of a digital input", func(
+			ctx SpecContext,
+		) {
+			key := createChannel(ctx, channel.Channel{DataType: telem.Int16T}).Key()
+			t := readTask(dev, digital("a", "DIO4", entry{"channel": key}))
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(keyAt(t, "a", "channel")).To(Equal(key))
+			Expect(retrieveChannel(ctx, key).DataType).To(Equal(telem.Int16T))
 		})
 
 		It("Should keep the data type of a channel that holds numbers", func(
@@ -476,7 +524,7 @@ var _ = Describe("Service", func() {
 					MatchError(ContainSubstring("config.channels.1.channel")),
 					MatchError(ContainSubstring(
 						"AIN0 and AIN2 both use channel "+ch.Name+
-							". Give each its own channel, then deploy the task",
+							". Give each its own channel, or switch one off, then deploy the task",
 					)),
 				))
 			})
@@ -533,17 +581,74 @@ var _ = Describe("Service", func() {
 			})
 		})
 
-		It("Should make a stored channel in place of a virtual one", func(
+		DescribeTable("Should keep the virtual channel of a slot", func(
+			ctx SpecContext,
+			dataType telem.DataType,
+			build func(dev device.Key, held, other channel.Key) task.Task,
+			path []string,
+		) {
+			held := createChannel(
+				ctx,
+				channel.Channel{DataType: dataType, Virtual: true},
+			)
+			other := createChannel(ctx, channel.Channel{DataType: dataType})
+			before := MustSucceed(channels.NewRetrieve().Count(ctx, db))
+			t := build(dev, held.Key(), other.Key())
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(keyAt(t, "a", path...)).To(Equal(held.Key()))
+			Expect(retrieveChannel(ctx, held.Key())).To(Equal(held))
+			Expect(channels.NewRetrieve().Count(ctx, db)).To(Equal(before))
+		},
+			Entry(
+				"command",
+				telem.Uint8T,
+				func(dev device.Key, held, other channel.Key) task.Task {
+					return writeTask(dev, digital(
+						"a", "DIO4", entry{"cmd_channel": held, "state_channel": other},
+					))
+				},
+				[]string{"cmd_channel"},
+			),
+			Entry(
+				"state",
+				telem.Uint8T,
+				func(dev device.Key, held, other channel.Key) task.Task {
+					return writeTask(dev, digital(
+						"a", "DIO4", entry{"cmd_channel": other, "state_channel": held},
+					))
+				},
+				[]string{"state_channel"},
+			),
+			Entry(
+				"read",
+				telem.Float32T,
+				func(dev device.Key, held, _ channel.Key) task.Task {
+					return readTask(dev, analog("a", "AIN0", entry{"channel": held}))
+				},
+				[]string{"channel"},
+			),
+			Entry(
+				"raw",
+				telem.Float32T,
+				func(dev device.Key, held, other channel.Key) task.Task {
+					return readTask(dev, analog("a", "AIN0", entry{
+						"channel": other, "raw": entry{"channel": held},
+					}))
+				},
+				[]string{"raw", "channel"},
+			),
+		)
+
+		It("Should change the type of a virtual channel and keep it", func(
 			ctx SpecContext,
 		) {
 			ch := createChannel(ctx, channel.Channel{
-				Name: id + "_AIN0", Virtual: true,
+				DataType: telem.Uint8T, Virtual: true,
 			})
 			t := readTask(dev, analog("a", "AIN0", entry{"channel": ch.Key()}))
 			Expect(create(ctx, &t)).To(Succeed())
-			made := retrieveChannel(ctx, keyAt(t, "a", "channel"))
-			Expect(made.Virtual).To(BeFalse())
-			Expect(made.Name).To(Equal(id + "_AIN0_2"))
+			Expect(keyAt(t, "a", "channel")).To(Equal(ch.Key()))
+			ch.DataType = telem.Float32T
 			Expect(retrieveChannel(ctx, ch.Key())).To(Equal(ch))
 		})
 	})
@@ -709,7 +814,7 @@ var _ = Describe("Service", func() {
 			Expect(slots[1].Path).
 				To(Equal([]string{"config", "channels", "a", "raw", "channel"}))
 			Expect(slots[0].DataTypes).ToNot(ContainElement(telem.Uint8T))
-			Expect(slots[2].DataTypes).To(Equal([]telem.DataType{telem.Uint8T}))
+			Expect(slots[2].DataTypes).To(ContainElements(telem.Uint8T, telem.Float32T))
 			names := []string{slots[0].Name, slots[1].Name, slots[2].Name}
 			Expect(names).
 				To(Equal([]string{id + "_AIN0_2", id + "_AIN0_2_raw", id + "_DIO4"}))
@@ -723,6 +828,28 @@ var _ = Describe("Service", func() {
 			for _, s := range MustSucceed(plan(ctx, after)) {
 				Expect(s.Name).To(BeEmpty())
 			}
+		})
+
+		It("Should give the slots of a task that its deploy refuses", func(
+			ctx SpecContext,
+		) {
+			id := newIdentifier()
+			key := createChannel(ctx, channel.Channel{}).Key()
+			t := readTask(
+				createDevice(ctx, id),
+				analog("a", "AIN0", entry{"channel": key}),
+				analog("b", "AIN2", entry{"channel": key}),
+				analog("c", "AIN4"),
+			)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return tasks.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			slots := MustSucceed(plan(ctx, t))
+			Expect(slots).To(HaveLen(3))
+			Expect(slots[0].DataTypes).To(ContainElement(telem.Float32T))
+			Expect(slots[1].DataTypes).To(ContainElement(telem.Float32T))
+			Expect(slots[2].Name).To(Equal(id + "_AIN4"))
+			Expect(apply(ctx, t.Key)).Error().To(MatchError(validate.ErrValidation))
 		})
 	})
 })

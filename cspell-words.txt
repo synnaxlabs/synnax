@@ -954,6 +954,7 @@ taskconfig
 taskkill
 tasklegacy
 taskpb
+taskprovision
 taskreporter
 taskset
 tasktestutil
@@ -961,6 +962,7 @@ taskv
 taskversions
 tcpserverversions
 tcrc
+tdac
 tdms
 teardowns
 tedsai

@@ -13,9 +13,7 @@ import (
 	"cmp"
 	"context"
 	"strconv"
-	"strings"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
@@ -25,46 +23,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
-
-var shortDataType = strings.NewReplacer("uint", "u", "int", "i", "float", "f")
-
-// name returns what the default name of the channel of l says about it, such as
-// holding_register_input_3_u16.
-func (l location) name() string {
-	prefixes, value := readPrefixes, l.value
-	if l.write {
-		prefixes = writePrefixes
-	}
-	if value == server.StringValueType {
-		value = server.WholeValueType
-	}
-	p, _ := lo.Find(prefixes, func(p prefix) bool {
-		return p.table == l.table && p.value == value
-	})
-	name := strings.ReplaceAll(p.name, "-", "_") + "_" + strconv.Itoa(int(l.address))
-	switch l.value {
-	case server.StringValueType:
-		return name + "_str"
-	case server.BitValueType:
-		return name + "_" + strconv.Itoa(int(l.bit))
-	case server.WholeValueType:
-		return name + "_" + shortDataType.Replace(string(l.dataType))
-	default:
-		return name
-	}
-}
-
-// newDataType returns the data type of a new channel for l.
-func (l location) newDataType() telem.DataType {
-	switch l.value {
-	case server.StringValueType:
-		return telem.StringT
-	case server.WholeValueType:
-		return telem.DataType(l.dataType)
-	default:
-		return telem.Uint8T
-	}
-}
 
 // slotServer retrieves the server that names the channels of one config.
 func (s *Service) slotServer(
@@ -118,13 +76,20 @@ func (s *Service) readSlots(
 	}
 	slots := make([]config.Slot, 0, len(c.Channels))
 	for i, ch := range c.Channels {
-		loc, _, disabled, ok := readOverride(ch)
+		loc, ok := readLocation(ch)
 		if !ok {
 			continue
 		}
 		base := ch.Base()
 		in := slot(
-			srv, i, base.Key, base.Name, readAddress(ch), base.Channel, loc, disabled,
+			srv,
+			i,
+			base.Key,
+			base.Name,
+			readAddress(ch),
+			base.Channel,
+			loc,
+			base.Disabled,
 		)
 		in.Exclusive = true
 		var (
@@ -160,13 +125,20 @@ func (s *Service) writeSlots(
 	}
 	slots := make([]config.Slot, 0, len(c.Channels))
 	for i, ch := range c.Channels {
-		loc, _, disabled, ok := writeOverride(ch)
+		loc, ok := writeLocation(ch)
 		if !ok {
 			continue
 		}
 		base := ch.Base()
 		out := slot(
-			srv, i, base.Key, base.Name, writeAddress(ch), base.Channel, loc, disabled,
+			srv,
+			i,
+			base.Key,
+			base.Name,
+			writeAddress(ch),
+			base.Channel,
+			loc,
+			base.Disabled,
 		)
 		if base.Name == "" {
 			out.Name += "_cmd"
