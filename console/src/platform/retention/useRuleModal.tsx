@@ -188,12 +188,7 @@ const RetentionRule = ({
   const { source, error, retry } = useSource(scope?.channels);
   const { stored, ranges = [] } = source ?? {};
   // What a rule deletes changes with the channels and with the ranges around it.
-  const around = [
-    scope?.channels.join(),
-    ...ranges.map(({ key, name, timeRange, labels }) =>
-      [key, name, timeRange.toString(), ...labels].join(" "),
-    ),
-  ].join();
+  const around = `${scope?.channels.join()} ${SavedData.hashRanges(ranges)}`;
   const plan = SavedData.useLoaded(
     client == null || scope == null || !canEdit || applied.keep == null
       ? null

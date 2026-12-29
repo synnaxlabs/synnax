@@ -250,9 +250,7 @@ export const useTrend = (tree?: Tree, usage?: framer.DiskUsage): TrendResult => 
     now.toString(),
     tree?.shape,
     ...rules.map((rule) => `${rule.key} ${hash(draftOf(rule))}`),
-    ...(ranges ?? []).map(({ key, timeRange, labels }) =>
-      [key, timeRange.toString(), ...labels].join(" "),
-    ),
+    SavedData.hashRanges(ranges ?? []),
   ].join();
   const loaded = SavedData.useLoaded(
     ready && tree != null ? key : null,

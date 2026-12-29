@@ -44,8 +44,10 @@ export const useRangesIn = (time?: TimeRange): RangesResult => {
   };
 };
 
-/** @returns a text that changes when a range comes, goes, or gets a name or a time. */
-export const hashRanges = (ranges: DrawnRange[]): string =>
+/** @returns a text that changes when a range comes, goes, or changes. */
+export const hashRanges = (ranges: LabeledRange[]): string =>
   ranges
-    .map(({ key, name, timeRange }) => `${key} ${name} ${timeRange.toString()}`)
+    .map(({ key, name, timeRange, labels }) =>
+      [key, name, timeRange.toString(), ...labels].join(" "),
+    )
     .join();
