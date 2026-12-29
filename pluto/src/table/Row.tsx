@@ -49,7 +49,7 @@ export interface RowProps extends Pick<
   /** Whether only the kept cells of the row are on the page. */
   isKept?: boolean;
   /** The indices of the cells that are on the page wherever they are. */
-  kept?: number[];
+  kept?: ReadonlySet<number>;
 }
 
 type Part = { index: number } | { span: number };
@@ -60,15 +60,14 @@ const allOf = (length: number): Part[] =>
 // The cells of a row that are on the page, with one gap for each run of the others.
 const partsOf = (
   lanes: Lane[],
-  kept: number[],
+  kept: ReadonlySet<number>,
   isKept: boolean,
   leading: number,
 ): Part[] => {
   const parts: Part[] = leading > 0 ? [{ span: leading }] : [];
   for (const { kind, index } of lanes) {
     const last = parts.at(-1);
-    const isOn =
-      (kind === "shown" && !isKept) || (kind !== "gap" && kept.includes(index));
+    const isOn = (kind === "shown" && !isKept) || (kind !== "gap" && kept.has(index));
     if (isOn) parts.push({ index });
     else if (last != null && "span" in last) last.span++;
     else parts.push({ span: 1 });
@@ -76,7 +75,7 @@ const partsOf = (
   return parts;
 };
 
-const NONE: number[] = [];
+const NONE: ReadonlySet<number> = new Set();
 
 export const Row = memo(
   ({

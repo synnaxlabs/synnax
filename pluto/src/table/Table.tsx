@@ -85,9 +85,12 @@ const usePinned = (
     return cell == null ? [] : [cell];
   });
 
-const useKeptByRow = (kept: xy.XY[]): Map<number, number[]> => {
-  const byRow = new Map<number, number[]>();
-  for (const { x, y } of kept) byRow.set(y, [...(byRow.get(y) ?? []), x]);
+const useKeptByRow = (kept: xy.XY[]): Map<number, Set<number>> => {
+  const byRow = new Map<number, Set<number>>();
+  for (const { x, y } of kept) {
+    const row = byRow.get(y) ?? new Set();
+    byRow.set(y, row.add(x));
+  }
   return byRow;
 };
 
