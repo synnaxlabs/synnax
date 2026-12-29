@@ -244,6 +244,20 @@ describe("Button", () => {
       expect(fireEvent.click(c.getByText("Hello"))).toBe(false);
     });
 
+    it.each([
+      ["disabled", { disabled: true }],
+      ["loading", { status: "loading" }],
+    ] as const)("should render a %s link button as a link with no href", (_, props) => {
+      const c = render(
+        <Button.Button href="#next" {...props}>
+          Hello
+        </Button.Button>,
+      );
+      const el = c.getByText("Hello");
+      expect(el.tagName).toBe("A");
+      expect(el.hasAttribute("href")).toBe(false);
+    });
+
     it("should not submit its form while disabled", () => {
       const onSubmit = vi.fn((e: SyntheticEvent) => e.preventDefault());
       const c = render(
