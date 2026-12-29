@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <string_view>
 #include <system_error>
 
@@ -183,7 +184,13 @@ std::pair<Result, errors::Error> run(const Config &cfg) {
     Result result;
     std::array<char, 4096> buf{};
     DWORD n = 0;
-    while (ReadFile(output.value, buf.data(), DWORD{buf.size()}, &n, nullptr) != 0)
+    while (ReadFile(
+               output.value,
+               buf.data(),
+               static_cast<DWORD>(buf.size()),
+               &n,
+               nullptr
+           ) != 0)
         result.output.append(buf.data(), n);
     const DWORD read_code = GetLastError();
     WaitForSingleObject(process.value, INFINITE);

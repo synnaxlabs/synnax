@@ -19,7 +19,7 @@
 
 #include "x/cpp/process/process.h"
 
-// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): POSIX has it.
+// NOLINTNEXTLINE(*-global-variables,*-redundant-declaration): POSIX defines it.
 extern char **environ;
 
 namespace x::process {

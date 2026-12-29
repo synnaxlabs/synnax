@@ -688,6 +688,7 @@ operationlimits
 opfs
 oracleparser
 orientable
+ossl
 overlayable
 overrange
 owrite
@@ -896,6 +897,8 @@ spsc
 srcs
 stageless
 starassign
+startf
+startupinfoexw
 statedeclare
 statefuls
 statused
@@ -1111,6 +1114,7 @@ uuidt
 valtype
 valuerank
 vcan
+vcruntime
 vdisk
 versionless
 versiontest
@@ -1125,6 +1129,7 @@ vxcan
 wago
 warningf
 wazero
+wcsnicmp
 wdac
 webglcontextlost
 webglcontextrestored
