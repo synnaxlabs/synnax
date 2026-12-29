@@ -214,26 +214,33 @@ func (t *Table[K, E]) PlanDelete(
 		Cascades: lowestPerHolder(w.effects[Cascade]),
 		Detaches: kept(w.effects[Detach]),
 		Weak:     kept(w.effects[Weak]),
-		fixed:    make(set.Set[ReferenceID]),
 	}
-	for _, rs := range w.restrictions {
-		if w.plan.contains(rs.dependent) {
-			continue
-		}
-		effects.Restricts = append(
-			effects.Restricts,
-			newDeleteEffect(rs.ref, rs.dependent, rs.target),
-		)
-		if !rs.ref.canDrop() {
-			effects.fixed.Add(rs.ref.referenceID())
-		}
-	}
+	effects.Restricts, effects.fixed = w.restricts()
 	if st := snap.txIdentity(); st != nil {
 		effects.tx, effects.seq = st, st.changes.seq
 		effects.version = t.db.registry.version.Load()
 		effects.table, effects.keys = t.name, existing
 	}
 	return effects, nil
+}
+
+// restricts returns the Restrict links whose holder the delete keeps, in the order that
+// the walk met them, and those of their references that have no Drop.
+func (w *planWalk) restricts() ([]DeleteEffect, set.Set[ReferenceID]) {
+	var (
+		effects []DeleteEffect
+		fixed   = make(set.Set[ReferenceID])
+	)
+	for _, rs := range w.restrictions {
+		if w.plan.contains(rs.dependent) {
+			continue
+		}
+		effects = append(effects, newDeleteEffect(rs.ref, rs.dependent, rs.target))
+		if !rs.ref.canDrop() {
+			fixed.Add(rs.ref.referenceID())
+		}
+	}
+	return effects, fixed
 }
 
 // Drop returns e with each effect in Restricts whose holder drop accepts moved to
