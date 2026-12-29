@@ -248,7 +248,7 @@ func (s *Service) Delete(
 
 // ReplaceRequest carries a slave and the slave that takes over its module.
 type ReplaceRequest struct {
-	// Key selects the slave that keeps its name, settings, tasks, and channels.
+	// Key selects the slave that keeps its name, tasks, and channels.
 	Key slave.Key `json:"key" msgpack:"key"`
 	// Replacement selects the slave whose module moves to the first one. The Core
 	// deletes it.
