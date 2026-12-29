@@ -13,6 +13,8 @@ import { userEvent } from "vitest/browser";
 import { Icon } from "@/icon";
 import { computed, renderThemed, resolve } from "@/styletest";
 import { Tabs } from "@/tabs";
+import { clickInPage } from "@/testutil";
+import { Text } from "@/text";
 
 const renderTabs = async (
   variant?: Tabs.Variant,
@@ -97,6 +99,35 @@ describe("Tabs", () => {
     expect(tab("Tab A").getBoundingClientRect().width).toBe(
       tab("Tab B").getBoundingClientRect().width,
     );
+  });
+
+  describe.each(["pill", "default"] as const)("fixed %s tabs", (variant) => {
+    it.each([
+      ["with room", 3, 150],
+      ["that scrolls", 12, 120],
+    ])("should keep one width on a click in a strip %s", async (_, count, width) => {
+      const keys = Array.from({ length: count }, (_, i) => `Tab ${i}`);
+      const { getByRole } = await renderThemed(
+        <div style={{ width: 560 }}>
+          <Tabs.Frame initialValue={keys[0]}>
+            <Tabs.Selector variant={variant} sizing="fixed">
+              {keys.map((key) => (
+                <Tabs.Tab key={key} itemKey={key}>
+                  <Icon.Range />
+                  <Text.Text overflow="fade">{key}</Text.Text>
+                </Tabs.Tab>
+              ))}
+            </Tabs.Selector>
+          </Tabs.Frame>
+        </div>,
+      );
+      const tabs = getByRole("tab").elements();
+      const widths = (): number[] => tabs.map((t) => t.getBoundingClientRect().width);
+      expect(widths()).toEqual(keys.map(() => width));
+      await clickInPage(tabs[1]);
+      await expect.poll(() => tabs[1].getAttribute("aria-selected")).toBe("true");
+      expect(widths()).toEqual(keys.map(() => width));
+    });
   });
 
   it("should ring a pill that takes a drag over its resting look", async () => {

@@ -36,8 +36,11 @@
 - Panel tabs and component tabs share one rule, the `fixed` sizing of `Tabs.Selector`.
   Each tab is 150 px wide, whatever its name, and a few tabs leave the strip partly
   empty.
-- The tabs of a full strip shrink together. The selected tab stops at 120 px and the
-  others at 66 px, then the strip scrolls.
+- The tabs of a full strip shrink together to 120 px, then the strip scrolls. At 120 px,
+  a tab still shows its icon and the start of its name, also beside a "Draft" badge.
+- A click changes no width: not of a tab, and not of a name. So the selected tab has the
+  floor and the text weight of the others, and the close button lies over the icon.
+  Rejected: a wider floor or a bolder name for the selected tab.
 - Rejected: component tabs that fit their names. A long name in the selected tab pushed
   the other tabs out of view.
 

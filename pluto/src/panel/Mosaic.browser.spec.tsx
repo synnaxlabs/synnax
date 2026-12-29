@@ -29,7 +29,7 @@ import {
   type RenderResult,
   waitFor,
 } from "@testing-library/react";
-import type { FC, PropsWithChildren, ReactElement } from "react";
+import { type FC, type PropsWithChildren, type ReactElement, useState } from "react";
 import { assert, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -180,10 +180,12 @@ describe("Panel.Mosaic", () => {
   const renderMosaic = async ({
     panelKey,
     bindings = CREATE_TAB_BINDINGS,
+    Mosaic = Panel.Mosaic,
     ...props
   }: Omit<Panel.MosaicProps, "children"> & {
     panelKey: panel.Key;
     bindings?: Record<string, string[]>;
+    Mosaic?: FC<Panel.MosaicProps>;
   }): Promise<RenderResult> => {
     let bootstrap!: RenderResult;
     await act(async () => {
@@ -204,7 +206,7 @@ describe("Panel.Mosaic", () => {
           <Panel.Suspended panelKey={panelKey}>
             <Shortcut.Provider bindings={bindings}>
               <Tooltip.Config delay={TimeSpan.milliseconds(1)}>
-                <Panel.Mosaic {...props}>{children}</Panel.Mosaic>
+                <Mosaic {...props}>{children}</Mosaic>
               </Tooltip.Config>
             </Shortcut.Provider>
           </Panel.Suspended>
@@ -290,8 +292,22 @@ describe("Panel.Mosaic", () => {
     const LONG_NAME = "Pressurization test with a long plot name ".repeat(4).trim();
     const PANE_WIDTH = 560;
     const WIDTH = 150;
-    const MIN_WIDTH = 66;
-    const SELECTED_MIN_WIDTH = 120;
+    const MIN_WIDTH = 120;
+
+    // Selects the tab that is clicked, as the Console does.
+    const SelectingMosaic = ({
+      selected: initial,
+      ...rest
+    }: Panel.MosaicProps): ReactElement => {
+      const [selected, setSelected] = useState(initial);
+      return (
+        <Panel.Mosaic
+          {...rest}
+          selected={selected}
+          onSelect={(key) => setSelected([key])}
+        />
+      );
+    };
 
     // The tab sizes are in rem, and the theme sets the size of a rem.
     beforeEach(() => {
@@ -308,7 +324,12 @@ describe("Panel.Mosaic", () => {
     const renderTabs = async (
       count: number,
       overlaid: boolean = false,
-    ): Promise<{ strip: HTMLElement; name: HTMLElement; widths: () => number[] }> => {
+    ): Promise<{
+      strip: HTMLElement;
+      name: HTMLElement;
+      tabs: HTMLElement[];
+      widths: () => number[];
+    }> => {
       const tabs = Array.from({ length: count }, viewTab);
       const long = tabs[1];
       const p = await createPanel(...tabs);
@@ -318,6 +339,7 @@ describe("Panel.Mosaic", () => {
       };
       const utils = await renderMosaic({
         panelKey: p.key,
+        Mosaic: SelectingMosaic,
         selected: [long.key],
         overlaid: overlaid ? long.key : undefined,
         tabName: () => <Name />,
@@ -330,10 +352,10 @@ describe("Panel.Mosaic", () => {
         await waitFor(() =>
           expect(strip.querySelector(".pluto-panel-mosaic__create")).not.toBeNull(),
         );
-      const shown = overlaid ? [long] : tabs;
+      const shown = (overlaid ? [long] : tabs).map(({ key }) => tabEl(utils, key));
       const widths = (): number[] =>
-        shown.map(({ key }) => tabEl(utils, key).getBoundingClientRect().width);
-      return { strip, name, widths };
+        shown.map((tab) => tab.getBoundingClientRect().width);
+      return { strip, name, tabs: shown, widths };
     };
 
     it("should give tabs with short and long names one width", async () => {
@@ -355,17 +377,40 @@ describe("Panel.Mosaic", () => {
       const { strip, widths } = await renderTabs(4);
       const [first, ...rest] = widths();
       expect(first).toBeLessThan(WIDTH);
-      expect(first).toBeGreaterThan(SELECTED_MIN_WIDTH);
+      expect(first).toBeGreaterThan(MIN_WIDTH);
       rest.forEach((width) => expect(width).toBeCloseTo(first, 1));
       expect(strip.scrollWidth).toBe(strip.clientWidth);
     });
 
     it("should scroll once the tabs reach their smallest widths", async () => {
       const { strip, widths } = await renderTabs(12);
-      const [first, selected, ...rest] = widths();
-      expect(selected).toBe(SELECTED_MIN_WIDTH);
-      [first, ...rest].forEach((width) => expect(width).toBe(MIN_WIDTH));
+      widths().forEach((width) => expect(width).toBe(MIN_WIDTH));
       expect(strip.scrollWidth).toBeGreaterThan(strip.clientWidth);
+    });
+
+    it.each([
+      ["with room", 3],
+      ["that is full", 4],
+      ["that scrolls", 12],
+    ])("should change no width on a click in a strip %s", async (_, count) => {
+      const { tabs, widths } = await renderTabs(count);
+      // The box of each name, and the text in it, which can be wider than the box.
+      const names = (): number[] =>
+        tabs.flatMap((tab) => {
+          const name = tab.querySelector(".lyra-text");
+          assert(name != null, "tab name not found");
+          const text = document.createRange();
+          text.selectNodeContents(name);
+          return [name, text].map((el) => el.getBoundingClientRect().width);
+        });
+      const before = [...widths(), ...names()];
+      for (const tab of [tabs[0], tabs[count - 1], tabs[1]]) {
+        await clickInPage(tab);
+        await waitFor(() => expect(tab.getAttribute("aria-selected")).toBe("true"));
+        [...widths(), ...names()].forEach((width, i) =>
+          expect(width).toBeCloseTo(before[i], 1),
+        );
+      }
     });
 
     it("should keep the width of a tab in focus mode", async () => {

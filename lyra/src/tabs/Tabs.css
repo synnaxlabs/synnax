@@ -41,7 +41,6 @@
     --pluto-focus-ring-offset: -2px;
     --pluto-tabs-tab-width: 25rem;
     --pluto-tabs-tab-min-width: 11rem;
-    --pluto-tabs-selected-min-width: var(--pluto-tabs-tab-min-width);
 
     &::-webkit-scrollbar {
         display: none;
@@ -156,9 +155,9 @@
     min-width: var(--pluto-tabs-tab-min-width);
 }
 
-/* Fixed tabs rest at one width, so a wider selected floor never pads a short label. */
+/* Wide enough for the icon and the start of the name beside a badge. */
 .lyra-tabs__selector--sizing-fixed {
-    --pluto-tabs-selected-min-width: 20rem;
+    --pluto-tabs-tab-min-width: 20rem;
 }
 
 .lyra-tabs__selector--sizing-fixed .lyra-tabs__tab {
@@ -171,13 +170,6 @@
 
 .lyra-tabs__selector--sizing-content .lyra-tabs__tab {
     flex: 0 0 auto;
-}
-
-/* The floor keeps a compacting strip's selected tab readable. Content-sized tabs
-   never compact, so it would only pad a short label. */
-.lyra-tabs__selector:not(.lyra-tabs__selector--sizing-content)
-    .lyra-tabs__tab.lyra--selected:not(:has([contenteditable="true"])) {
-    min-width: var(--pluto-tabs-selected-min-width);
 }
 
 /* A vertical strip is a rail: it scrolls down, and each tab fills its width. It sits
@@ -260,13 +252,8 @@
         &.lyra--alt-color {
             --pluto-tabs-selected-text-color: var(--pluto-primary-z);
 
-            .lyra-text {
-                font-weight: 500;
-            }
-
             > .lyra-icon {
                 color: var(--pluto-primary-z);
-                font-weight: 500;
             }
         }
     }
