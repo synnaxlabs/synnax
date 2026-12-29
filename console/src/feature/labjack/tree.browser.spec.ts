@@ -40,7 +40,6 @@ describe("LabJack device tree item", async () => {
       serial: (serial += 1),
       connection: "LJM_ctUSB",
       model: "t7",
-      ports: { model: "t7" },
       identifier,
     });
     await renderLiveTree({
@@ -135,7 +134,6 @@ describe("LabJack device tree item", async () => {
       serial: (serial += 1),
       connection: "LJM_ctUSB",
       model: "t7",
-      ports: { model: "t7" },
       identifier: "",
     });
     const { ContextMenu } = LabJack.TREE_ITEMS.labjack_device;
@@ -160,7 +158,6 @@ describe("LabJack device tree item", async () => {
       serial: (serial += 1),
       connection: "LJM_ctUSB",
       model: "t7",
-      ports: { model: "t7" },
       identifier: "",
       group: g.key,
     });

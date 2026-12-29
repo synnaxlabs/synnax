@@ -477,22 +477,33 @@ const Internal = (): ReactElement => {
   );
 
   Zoom.useResetOnRangeChange({ key });
+  const linePlotRef = useRef<Base.FrameRef | null>(null);
+
+  const handleError = Status.useErrorHandler();
+
+  // The session outlives the space of a viewport, so it stores a box across the home
+  // view.
+  const toHome = async (b: box.Box): Promise<box.Box> =>
+    (await linePlotRef.current?.getHomeViewport(b)) ?? b;
 
   const handleViewportChange = useDebouncedCallback(
     ({ box: b, stage, mode }: Viewport.UseEvent) => {
       if (stage !== "end") return;
       if (mode === "select") dispatch(Session.LinePlot.setSelection({ key, box: b }));
       else
-        dispatch(
-          Session.LinePlot.storeViewport({
-            key,
-            pan: box.bottomLeft(b),
-            zoom: box.dims(b),
-          }),
-        );
+        handleError(async () => {
+          const home = await toHome(b);
+          dispatch(
+            Session.LinePlot.storeViewport({
+              key,
+              pan: box.bottomLeft(home),
+              zoom: box.dims(home),
+            }),
+          );
+        }, "Failed to store the view of the plot");
     },
     VIEWPORT_DEBOUNCE,
-    [dispatch, key],
+    [dispatch, key, handleError],
   );
 
   const handleOpenBreaksChange = ({
@@ -502,15 +513,18 @@ const Internal = (): ReactElement => {
   }: Base.OpenBreaksChange) => {
     // A view stored after the change would hold the times of the layout before it.
     handleViewportChange.flush();
-    dispatch(
-      Session.LinePlot.storeBreaks({
-        key,
-        open,
-        pan: box.bottomLeft(viewport),
-        zoom: box.dims(viewport),
-        selection,
-      }),
-    );
+    handleError(async () => {
+      const home = await toHome(viewport);
+      dispatch(
+        Session.LinePlot.storeBreaks({
+          key,
+          open,
+          pan: box.bottomLeft(home),
+          zoom: box.dims(home),
+          selection,
+        }),
+      );
+    }, "Failed to store the breaks of the plot");
   };
 
   const handleSelectRule = (ruleKey: string) =>
@@ -531,7 +545,6 @@ const Internal = (): ReactElement => {
     setMenuHovered(hoveredRef.current);
     menuProps.open(e);
   };
-  const linePlotRef = useRef<Base.FrameRef | null>(null);
   const [hasAnnotations, setHasAnnotations] = useState(false);
   const [zoomed, setZoomed] = useState<string | null>(null);
 

@@ -31,13 +31,14 @@ import { CSS } from "@/css";
 import { Content } from "@/table/cells/Cell";
 import type { VariantProps } from "@/table/cells/Cells";
 import { useEditable } from "@/table/cells/editable";
-import { StaleBadge } from "@/table/cells/StaleBadge";
+import { Problems } from "@/table/cells/Problems";
 import { telem } from "@/telem/aether";
 import { Control } from "@/telem/control";
 import { control } from "@/telem/control/aether";
 import { Button as BaseButton } from "@/vis/button";
 import { Command } from "@/vis/command";
 import { Options } from "@/vis/options";
+import { Problem } from "@/vis/problem";
 import { Readout } from "@/vis/readout";
 import { Setpoint as BaseSetpoint } from "@/vis/setpoint";
 import { StateIndicator } from "@/vis/stateIndicator";
@@ -144,9 +145,10 @@ const useSettable = (variant: Variant, props: UseCommandProps): UseSettableRetur
 interface FrameProps extends PropsWithChildren, Pick<VariantProps, "cellKey"> {
   variant: Variant;
   deleted: boolean;
-  stale?: boolean;
   /** What the cell shows before its control. */
   state?: ReactNode;
+  /** The problems of the state, when no state shows before the control. */
+  problems?: ReactNode;
   controlRef?: (el: HTMLDivElement | null) => void;
 }
 
@@ -156,16 +158,20 @@ const Frame = ({
   variant,
   cellKey,
   deleted,
-  stale = false,
   state,
+  problems,
   controlRef,
   children,
 }: FrameProps): ReactElement => {
   const editable = useEditable();
+  const faded = Problem.useIsFaded(cellKey);
   return (
-    <Content kind="control">
+    <Content kind="control" faded={faded}>
       {deleted ? (
-        <Channel.Deleted />
+        <>
+          <Channel.Deleted />
+          <Problems cellKey={cellKey} deleted />
+        </>
       ) : (
         <>
           {state}
@@ -179,7 +185,7 @@ const Frame = ({
           >
             {children}
           </div>
-          {stale && <StaleBadge />}
+          {problems}
         </>
       )}
       <Control.Parts.Icon
@@ -237,7 +243,7 @@ export const Switch = (props: VariantProps<table.SwitchCellConfig>): ReactElemen
     props;
   const resolve = Color.useResolve();
   const { deleted, lost, disabled, guard, value, send } = useSettable("switch", props);
-  const { key, stale } = StateIndicator.use({
+  const { key, unmatched, stale, received } = StateIndicator.use({
     aetherKey: stateKey(cellKey),
     source: telem.streamChannelValue({ channel: stateChannel }),
     options: SWITCH_STATES,
@@ -265,7 +271,15 @@ export const Switch = (props: VariantProps<table.SwitchCellConfig>): ReactElemen
       {...props}
       variant="switch"
       deleted={deleted}
-      stale={stale}
+      problems={
+        <Problems
+          cellKey={cellKey}
+          channel={stateChannel}
+          stale={stale}
+          received={received}
+          unmatched={unmatched}
+        />
+      }
       controlRef={setAnchor}
     >
       <Input.Switch
@@ -301,19 +315,14 @@ export const Switch = (props: VariantProps<table.SwitchCellConfig>): ReactElemen
   );
 };
 
-interface StateProps extends PropsWithChildren, Pick<VariantProps, "box"> {
-  stale: boolean;
-}
+interface StateProps extends PropsWithChildren, Pick<VariantProps, "box"> {}
 
-const State = ({ box: b, stale, children }: StateProps): ReactElement => {
+const State = ({ box: b, children }: StateProps): ReactElement => {
   const style = { width: box.width(stateBox(b)) };
   return (
-    <>
-      <div className={CSS.BE("table", "control-state")} style={style}>
-        {children}
-      </div>
-      {stale && <StaleBadge />}
-    </>
+    <div className={CSS.BE("table", "control-state")} style={style}>
+      {children}
+    </div>
   );
 };
 
@@ -322,17 +331,17 @@ interface NumberStateProps extends Pick<
   "cellKey" | "box" | "fill" | "stateChannel" | "stalenessTimeout" | "level"
 > {}
 
-// NumberState draws the number that the device reports on the canvas, so a sample never
-// renders the cell.
-const NumberState = ({
+// useNumberState draws the number that the device reports on the canvas, so a sample
+// never renders the cell.
+const useNumberState = ({
   cellKey,
   box: b,
   fill,
   stateChannel,
   stalenessTimeout,
   level,
-}: NumberStateProps): ReactElement => {
-  const { stale } = Value.use({
+}: NumberStateProps): Value.UseReturn =>
+  Value.use({
     aetherKey: stateKey(cellKey),
     box: stateBox(b),
     telem: telem.streamChannelValue({ channel: stateChannel }),
@@ -342,8 +351,23 @@ const NumberState = ({
     location: location.CENTER,
     clip: true,
     placeholder: Readout.PLACEHOLDER,
+    faded: Problem.useIsFaded(cellKey),
   });
-  return <State box={b} stale={stale} />;
+
+const NumberState = (props: NumberStateProps): ReactElement => {
+  const { cellKey, box: b, stateChannel } = props;
+  const { stale, received } = useNumberState(props);
+  return (
+    <>
+      <State box={b} />
+      <Problems
+        cellKey={cellKey}
+        channel={stateChannel}
+        stale={stale}
+        received={received}
+      />
+    </>
+  );
 };
 
 /**
@@ -379,32 +403,50 @@ export const Setpoint = (
   );
 };
 
+// Unnamed draws the number of a state that no entry names. It reports no problem, as
+// OptionState does.
+const Unnamed = (props: NumberStateProps): null => {
+  useNumberState(props);
+  return null;
+};
+
 // OptionState shows the name of the state that the device reports. A number that no
 // entry names shows as itself.
 const OptionState = (props: VariantProps<table.SelectCellConfig>): ReactElement => {
   const { cellKey, box: b, fill, stateChannel, enumeration, stalenessTimeout } = props;
   const t = Theming.use();
-  const { ready, entry, unnamed, stale } = Readout.useEntry({
+  const { ready, entry, unnamed, stale, received } = Readout.useEntry({
     aetherKey: `${cellKey}-option`,
     loading: false,
     channel: stateChannel,
     enumeration,
     stalenessTimeout,
   });
-  if (unnamed) return <NumberState {...props} level="h5" />;
   return (
-    <State box={b} stale={stale}>
-      {ready && entry == null && <Readout.Placeholder level="h5" fill={fill} />}
-      {entry != null && (
-        <Text.Text
-          level="h5"
-          overflow="fade"
-          color={theme.textOn(t, t.colors.gray.l11, fill)}
-        >
-          {Options.optionName(entry)}
-        </Text.Text>
-      )}
-    </State>
+    <>
+      <State box={b}>
+        {unnamed && <Unnamed {...props} level="h5" />}
+        {ready && entry == null && !unnamed && (
+          <Readout.Placeholder level="h5" fill={fill} />
+        )}
+        {entry != null && (
+          <Text.Text
+            level="h5"
+            overflow="fade"
+            color={theme.textOn(t, t.colors.gray.l11, fill)}
+          >
+            {Options.optionName(entry)}
+          </Text.Text>
+        )}
+      </State>
+      <Problems
+        cellKey={cellKey}
+        channel={stateChannel}
+        stale={stale}
+        received={received}
+        unmatched={ready && received && entry == null}
+      />
+    </>
   );
 };
 

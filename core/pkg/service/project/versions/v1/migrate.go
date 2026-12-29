@@ -36,7 +36,7 @@ const LegacyLayoutKVPrefix = "sy_project_legacy_layout/"
 
 // migrateLayoutsToStaging copies every project's layout blob into its own staging KV
 // entry keyed by LegacyLayoutKVPrefix plus the project key. The blob is the project
-// layout marshalled to JSON, which the panel migration unmarshals back into its legacy
+// layout marshaled to JSON, which the panel migration unmarshals back into its legacy
 // mosaic structs. The layout field is left intact; this migration only forwards a copy
 // so the panel migration no longer depends on reading it.
 func migrateLayoutsToStaging(
