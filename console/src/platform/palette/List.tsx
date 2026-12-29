@@ -18,7 +18,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import type { Status } from "@synnaxlabs/lyra/status";
+import { Flux } from "@synnaxlabs/pluto";
 import { destructor, type record, strings } from "@synnaxlabs/x";
 import { Fragment, type MouseEvent, type ReactElement, useRef, useState } from "react";
 
@@ -50,10 +50,10 @@ export interface BaseListProps<E extends record.Keyed<string>>
   prefix?: string;
   listItem: Component.RenderProp<List.ItemProps<string>>;
   search: (term: string) => void;
-  /** The term that data answers, when an answer can come after the search. */
-  searchTerm?: string;
-  /** The status of the search, whose error gives the keys back to the list. */
-  status?: Status.Status;
+  /** Whether data is an answer. Only a list that answers after the search has it. */
+  answered?: boolean;
+  /** The term of the last search that ended, in an answer or a failure. */
+  settledTerm?: string;
   more?: () => void;
   inputPlaceholder: ReactElement;
   /** Renders the details and actions of the highlighted result beside the list. */
@@ -113,8 +113,8 @@ const PaneFrame = ({ pane }: PaneFrameProps): ReactElement => {
 export const BaseList = <E extends record.Keyed<string>>({
   listItem,
   search,
-  searchTerm,
-  status,
+  answered,
+  settledTerm,
   more,
   prefix = "",
   inputPlaceholder,
@@ -139,8 +139,8 @@ export const BaseList = <E extends record.Keyed<string>>({
     search(next);
   };
   let searchVariant: Select.SearchVariant = "success";
-  if (searchTerm != null && searched != null && searchTerm !== searched)
-    searchVariant = status?.variant === "error" ? "error" : "loading";
+  if (answered != null && searched != null)
+    searchVariant = Flux.searchVariant({ answered, settledTerm }, searched);
   return (
     <Term value={strings.trimPrefix(value, prefix)}>
       <Shortcut.Area active focus={inputRef}>

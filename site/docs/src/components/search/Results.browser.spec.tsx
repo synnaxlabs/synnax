@@ -96,10 +96,11 @@ describe("Results", () => {
         ".search-results__content input",
       )!;
       await act(async () => fireEvent.change(input, { target: { value: "newer" } }));
+      const type = (value: string) => fireEvent.change(input, { target: { value } });
       const enter = () => fireEvent.keyDown(input, { key: "Enter" });
       enter();
       expect(opened).toEqual([]);
-      return { opened, enter, resolve, reject };
+      return { opened, type, enter, resolve, reject };
     };
 
     it("should open the first result of the text once it arrives", async () => {
@@ -115,6 +116,21 @@ describe("Results", () => {
       expect(opened).toEqual([]);
       enter();
       expect(opened).toEqual(["older"]);
+    });
+
+    it("should open the result of a text typed right after a failure", async () => {
+      vi.spyOn(console, "error").mockImplementationOnce(() => {});
+      const { opened, type, enter, reject } = await enterEarly();
+      await act(async () => reject(new Error("offline")));
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => ({ json: async () => ({ hits: [hit("newest")] }) })),
+      );
+      await act(async () => {
+        type("newest");
+        enter();
+      });
+      expect(opened).toEqual(["newest"]);
     });
   });
 

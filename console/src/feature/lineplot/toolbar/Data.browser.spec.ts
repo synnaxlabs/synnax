@@ -10,6 +10,7 @@
 import { DataType, type lineplot, ranger } from "@synnaxlabs/client";
 import {
   createTestClient,
+  failRequests,
   holdRequests,
   newStoredChannel,
 } from "@synnaxlabs/client/testutil";
@@ -270,6 +271,31 @@ describe("lineplot/toolbar/Data", () => {
       expect(screen.getByRole("option", { name: new RegExp(first.name) })).toBeTruthy();
       held.release();
       await expectRanges(key, [{ variant: "key", key: second.key }]);
+    });
+
+    it("picks nothing for a failed search, and the range of the next text", async () => {
+      const { name, key: range } = await createTestRange(client, {
+        name: `range${uniqueToken()}`,
+      });
+      const { key } = await renderData([]);
+      const input = openSearch();
+      let fails = true;
+      failRequests(
+        client,
+        (target) => fails && target === "/range/retrieve",
+        new Error("no answer"),
+      );
+      const enter = (value: string): void => {
+        fireEvent.change(input, { target: { value } });
+        fireEvent.keyDown(input, { key: "Enter" });
+        fireEvent.keyUp(input, { key: "Enter" });
+      };
+      enter(`failing${uniqueToken()}`);
+      await screen.findByText("no answer");
+      await expectRanges(key, []);
+      fails = false;
+      enter(name);
+      await expectRanges(key, [{ variant: "key", key: range }]);
     });
 
     it("lists a live option for a duration typed into the search", async () => {

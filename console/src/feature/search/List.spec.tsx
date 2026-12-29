@@ -344,6 +344,23 @@ describe("Search.List", () => {
         await waitFor(() => expect(screen.queryByText("Open beside")).toBeNull());
         expect(onSelect).not.toHaveBeenCalled();
       });
+
+      it("runs the result of a text typed right after a failure", async () => {
+        const [first, second] = await renderActions(2);
+        let fails = true;
+        failRequests(
+          client,
+          (target) => fails && target === "/resource/search",
+          new Error("no answer"),
+        );
+        fireEvent.change(searchInput(), { target: { value: first.name } });
+        await waitFor(() => expect(screen.queryByText("Open beside")).toBeNull());
+        fails = false;
+        fireEvent.change(searchInput(), { target: { value: second.name } });
+        press("Enter");
+        await waitFor(() => expect(onSelect).toHaveBeenCalledOnce());
+        expect(onSelect.mock.calls[0][0].name).toEqual(second.name);
+      });
     });
 
     it("runs no action on an older result until the search answers", async () => {
