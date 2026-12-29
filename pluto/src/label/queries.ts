@@ -80,6 +80,7 @@ export const createFormPath = deep.path<z.infer<typeof createFormSchema>>();
 /** The values a label create form starts with. The color is a gray that reads on both
  * themes. */
 export const ZERO_CREATE_FORM_VALUES: z.infer<typeof createFormSchema> = {
+  handle: "",
   name: "",
   color: {
     type: "fixed",

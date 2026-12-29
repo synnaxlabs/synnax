@@ -109,7 +109,13 @@ var _ = Describe("Migration chain", func() {
 			new(parentOf(roleID(a), policy.ResourceID(shared.Key))),
 			new(parentOf(roleID(b), policy.ResourceID(shared.Key))),
 		)).To(Succeed())
-		markApplied(ctx, db, types.Name[role.Role](), roleversions.Migrations)
+		markApplied(
+			ctx,
+			db,
+			types.Name[role.Role](),
+			roleversions.Migrations,
+			"v63_add_handle",
+		)
 		markApplied(
 			ctx,
 			db,
@@ -117,6 +123,7 @@ var _ = Describe("Migration chain", func() {
 			policyversions.Migrations,
 			"v61_add_role",
 			"v61_policy_role",
+			"v63_add_handle",
 		)
 		markApplied(ctx, db, types.Name[user.User](), userversions.Migrations)
 		markApplied(

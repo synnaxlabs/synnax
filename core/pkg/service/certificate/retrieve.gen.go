@@ -161,7 +161,8 @@ func (i indexes) named(
 	}
 }
 
-// handleSiblingOf returns the place of the handle of e among the Certificate records.
+// handleSiblingOf returns the place of the handle of e among the Certificate
+// records.
 func handleSiblingOf(e *Certificate) (group.Sibling, bool) {
 	s := group.Sibling{Name: string(e.Base().Handle)}
 	return s, true

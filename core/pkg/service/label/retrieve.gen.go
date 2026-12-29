@@ -125,7 +125,8 @@ func (i indexes) named(
 	}
 }
 
-// handleSiblingOf returns the place of the handle of e among the Label records.
+// handleSiblingOf returns the place of the handle of e among the Label
+// records.
 func handleSiblingOf(e *Label) (group.Sibling, bool) {
 	s := group.Sibling{Name: string(e.Handle)}
 	return s, true

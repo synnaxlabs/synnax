@@ -117,7 +117,8 @@ func (i indexes) named(
 	}
 }
 
-// handleSiblingOf returns the place of the handle of e among the Secret records.
+// handleSiblingOf returns the place of the handle of e among the Secret
+// records.
 func handleSiblingOf(e *Secret) (group.Sibling, bool) {
 	s := group.Sibling{Name: string(e.Base().Handle)}
 	return s, true

@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var validatePattern0 = regexp.MustCompile("^[a-z_][a-z0-9_]*$")
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
 // Key is a unique identifier for a certificate.
 type Key = v0.Key

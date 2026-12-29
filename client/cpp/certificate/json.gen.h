@@ -11,10 +11,19 @@
 
 #pragma once
 
-#include <cstdint>
 #include <string>
-#include <variant>
 #include <vector>
+// GCC 13 reports a false maybe-uninitialized warning in <regex>.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
+#include <regex>
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#include <cstdint>
+#include <variant>
 
 #include "client/cpp/certificate/types.gen.h"
 #include "client/cpp/rack/key.h"
@@ -58,6 +67,13 @@ inline Base Base::parse(x::json::Parser parser) {
         ),
         .name = parser.required_field<std::string>("name"),
     };
+    static const std::regex handle_pattern(R"re(^([a-z_][a-z0-9_]*)?$)re");
+    if (!parser.field_has_err("handle") &&
+        !std::regex_search(result.handle, handle_pattern))
+        parser.field_err(
+            "handle",
+            "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit"
+        );
     if (!parser.field_has_err("handle") && x::json::code_points(result.handle) > 63)
         parser.field_err("handle", "must be at most 63 characters long");
     return result;

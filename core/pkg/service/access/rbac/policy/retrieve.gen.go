@@ -101,7 +101,8 @@ func (i indexes) named(
 	}
 }
 
-// handleSiblingOf returns the place of the handle of e among the Policy records.
+// handleSiblingOf returns the place of the handle of e among the Policy
+// records.
 func handleSiblingOf(e *Policy) (group.Sibling, bool) {
 	s := group.Sibling{Name: string(e.Handle)}
 	return s, true

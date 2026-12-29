@@ -14,11 +14,8 @@
 @ts output  "x/ts/src/handle"
 
 Handle = string {
-    @doc value   """
+    @doc value """
         is the short text that files, links, and scripts name a record by. In a create,
         an empty handle asks the Core to make one from the name of the record.
     """
-    @go validate pattern "^[a-z_][a-z0-9_]*$" "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit"
-    @py validate pattern "^([a-z_][a-z0-9_]*)?$" "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit"
-    @ts validate pattern "^([a-z_][a-z0-9_]*)?$" "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit"
 }

@@ -82,7 +82,8 @@ func (i indexes) named(
 	}
 }
 
-// handleSiblingOf returns the place of the handle of e among the Project records.
+// handleSiblingOf returns the place of the handle of e among the Project
+// records.
 func handleSiblingOf(e *Project) (group.Sibling, bool) {
 	s := group.Sibling{Name: string(e.Handle)}
 	return s, true

@@ -86,7 +86,8 @@ func (i indexes) named(
 	}
 }
 
-// handleSiblingOf returns the place of the handle of e among the Role records.
+// handleSiblingOf returns the place of the handle of e among the Role
+// records.
 func handleSiblingOf(e *Role) (group.Sibling, bool) {
 	s := group.Sibling{Name: string(e.Handle)}
 	return s, true
