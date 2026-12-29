@@ -216,14 +216,20 @@ func openCore(
 		createUser(ctx, tx, c.user)
 		return c.core.NewWriter(tx).Rename(ctx, name)
 	})).To(Succeed())
-	mux := c.routes(name)
-	c.server = httptest.NewUnstartedServer(mux)
+	c.serve(c.routes(name))
+	return c
+}
+
+// serve serves handler on a port, and over the links to c, until the spec ends.
+func (c *runningCore) serve(handler http.Handler) {
+	GinkgoHelper()
+	c.server = httptest.NewUnstartedServer(handler)
 	c.line = &cuttable{Listener: c.server.Listener}
 	c.server.Listener = c.line
 	c.server.Start()
 	DeferCleanup(c.server.Close)
 	linked := &http.Server{
-		Handler:           mux,
+		Handler:           handler,
 		ConnContext:       fhttp.ConnContext,
 		ReadHeaderTimeout: time.Minute,
 	}
@@ -235,7 +241,6 @@ func openCore(
 			MatchError(http.ErrServerClosed), MatchError(net.ErrClosed),
 		)))
 	})
-	return c
 }
 
 // routes returns the routes of c, the Core with the given name.
