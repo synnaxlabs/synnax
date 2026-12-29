@@ -33,8 +33,8 @@ import { Modals } from "@/platform/modals";
 
 const COLUMNS: List.Column[] = [
   { name: "Name", width: "minmax(24rem, 1fr)" },
-  { name: "Size", width: "14rem", field: true },
-  { name: "Weight", width: "38rem", field: true },
+  { name: "Size", width: "17rem", field: true },
+  { name: "Weight", width: "44rem", field: true },
   { name: "Color", width: "32rem" },
 ];
 

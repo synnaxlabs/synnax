@@ -131,6 +131,18 @@ describe("Text.Settings", () => {
     expect(fontWeight).toBe("300");
   });
 
+  it("should show the whole size and every weight", async () => {
+    const style = await createStyle({ size: 120 });
+    await renderStyles();
+    const item = within(await findStyle(style.name));
+    const size = item.getByRole("textbox", { name: "Size" });
+    expect(size.scrollWidth).toBeLessThanOrEqual(size.clientWidth);
+    const bold = item.getByRole("button", { name: "Bold" });
+    expect(bold.getBoundingClientRect().right).toBeLessThanOrEqual(
+      screen.getByText("Color").getBoundingClientRect().left,
+    );
+  });
+
   it("should save an edit of the size, and move on to the weight with Tab", async () => {
     const prefix = uniqueName("edit");
     const style = await createStyle({ name: `${prefix}-a`, size: 12 });
