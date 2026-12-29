@@ -17,10 +17,10 @@
     align-items: center;
     width: 100%;
     height: var(--pluto-list-item-height);
+}
 
-    > .lyra-header-group {
-        width: 100%;
-    }
+.console-range-section__group {
+    width: 100%;
 }
 
 .console-range-section__name {

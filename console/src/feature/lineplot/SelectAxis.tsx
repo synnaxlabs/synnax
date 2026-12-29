@@ -75,7 +75,7 @@ export const YAxisChannelSelect = ({
   );
 };
 
-/** Says which Core has no line for a channel of the plot, and adds the line if it can. */
+/** Says which Core has no line for a channel, and adds the line if it can. */
 export const AbsentChannels = (): ReactElement | null => {
   const y1 = LinePlot.useYAxisChannels({ axisKey: "y1" });
   const y2 = LinePlot.useYAxisChannels({ axisKey: "y2" });

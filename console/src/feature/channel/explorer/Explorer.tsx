@@ -9,7 +9,7 @@
 
 import "@/feature/channel/explorer/Explorer.css";
 
-import { channel, type resource, view } from "@synnaxlabs/client";
+import { channel, type resource, type view } from "@synnaxlabs/client";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";

@@ -22,6 +22,6 @@
 }
 
 /* Two ranges have the same name here, so the Core must show in full. */
-.lyra-flex.lyra-btn.lyra-tag.console-range-select__core-tag {
+.console-range-select__core-tag {
     max-width: 56rem;
 }

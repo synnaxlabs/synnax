@@ -18,7 +18,6 @@ import type { CSSProperties, ReactElement } from "react";
 import type { Section } from "@/feature/range/explorer/sections/sections";
 import { CSS } from "@/platform/css";
 import { Origin } from "@/platform/origin";
-import { Version } from "@/platform/version";
 
 const B = "range-section";
 
@@ -40,6 +39,7 @@ export const DayHeading = ({
   <div className={CSS.B(B)} style={place(translate)}>
     <Header.Group
       size="large"
+      className={CSS.BE(B, "group")}
       open={open}
       onOpenChange={(next) => onOpenChange(key, next)}
     >
@@ -80,6 +80,7 @@ export const CoreHeading = ({
     <div className={CSS.B(B)} style={place(translate)}>
       <Header.Group
         size="large"
+        className={CSS.BE(B, "group")}
         open={open}
         onOpenChange={(next) => onOpenChange(key, next)}
       >
@@ -88,9 +89,6 @@ export const CoreHeading = ({
         <span className={CSS.BE(B, "state")}>
           <Origin.State core={core} />
         </span>
-        {core.state !== "connected" && core.version != null && (
-          <Fact name="Version" value={Version.format(core.version)} />
-        )}
         <Fact
           name="Last range"
           value={
