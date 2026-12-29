@@ -19,7 +19,8 @@ A number that a person wrote keeps the unit it was written in. When a channel go
 psi to bar, an abort at 50 still trips at 50 psi, and a redline at 800 still means 800
 psi, until a person changes them.
 
-The work is eight pull requests.
+The work is eight phases in nine pull requests. Phase 2 takes two: the list of units,
+then the unit of a channel.
 
 ## 1 Motivation
 
@@ -80,12 +81,15 @@ Channel struct {
 - **Clients**: `APIChannel` gets `unit` as text, and `units` for the channel page. Only
   `set_unit` and `label_unit` (§3.4) write the two fields, never a patch action.
 - **Numbers only**: The Core refuses a unit on a channel that holds no numbers. A change
-  to such a data type also takes the unit off, as `set_unit` does (§3.4), so `unit`
-  moves to a new entry with no text. The old data keeps its unit. After a change back to
-  numbers, the channel has no unit until a deploy or a person sets one.
+  to such a data type leaves both fields alone, `APIChannel` then gives no unit, and a
+  reader ignores the unit of a series with no numbers. A change back to numbers brings
+  the unit back.
 
 A dated list of units on the channel, with no change to Cesium, was the other option. It
 gives late writes and copies the unit of their time, not the one that they came with.
+One unit for all of the data of a channel was another, and a change of it would give the
+old numbers a new meaning. AVEVA Historian keeps a unit with each version of a tag, the
+same shape as this one.
 
 ### 3.1 Cesium
 
@@ -114,22 +118,52 @@ A segment stores a `uint16` unit beside its data type. Cesium never reads its me
 
 ### 3.2 The unit list
 
-`x/go/unit` (NEW) holds one table: symbol, name, kind, factor, offset, and the other
-ways people type it. `go generate` writes the same table for TypeScript, which converts
-what a screen shows, and for C++ (§3.3). PR #14348 makes `scripts/check_go_generate.sh`
-compare the whole repo, so CI fails when a written table is stale. Python holds text
-only.
+One list holds the units that Synnax knows, for every language: symbol, name, kind,
+size, and the other ways people type it. It is an Oracle schema, `schemas/x/unit.oracle`
+(NEW):
 
-- **Conversion**: `to = factor * from + offset`, between two units of one kind. Every
-  factor is above zero, so a minimum stays a minimum.
-- **Kinds**: Gauge and absolute pressure are two kinds, and so are force and mass. psi
-  and psig never convert into each other.
-- **Own text**: A unit that is not in the table is kept and shown, and never converts.
-- **Data type**: A converted `float32` series stays `float32`. Any other number type
-  becomes `float64`, so a conversion never drops a fraction.
-- **Arc**: The table holds each unit of Arc with the factor that it has today
-  (`arc/go/analyzer/units/registry.go`), such as 1,000 kg for `ton`. A spec compares
-  them.
+```oracle
+Units const Unit[] = [
+    { symbol = "psi", name = "Pounds per square inch", kind = pressure,
+      factor = 44482216152605.0, divisor = 6451600000.0, aliases = ["lbf/in²"] },
+    { symbol = "°F", name = "Degrees Fahrenheit", kind = temperature,
+      factor = 5.0, divisor = 9.0, zero = 32.0, aliases = ["degF"] },
+]
+```
+
+- **A typed constant in Oracle** (NEW): Oracle generates types today, but no data. A
+  constant gives Go and TypeScript the same list, and Oracle checks each value against
+  its type. C++ gets it in phase 4, for the local bus of the Driver (§3.3). Apache
+  Thrift and Cap'n Proto have the same feature. A generator for this one list was the
+  other option, and each later list would then need one more. Members of an enum with
+  the sizes as annotations was a third, but Oracle does not check an annotation, and a
+  channel can hold a unit that is not in the list. Python holds text only.
+- **Conversion**: `to = (x - from.zero) * from.size / to.size + to.zero`, between two
+  units of one kind, where a size is `factor / divisor`. The two are whole numbers,
+  which a float holds exactly, so 100 °C gives 212 °F and not 211.99999999999991. Only
+  the units with π have others. A spec works out each size again from the legal
+  definitions, such as the inch of 25.4 mm.
+- **Reductions**: Every size is above zero, so a conversion is a rising line. The
+  minimum, the maximum, and the average of the converted samples are the converted
+  minimum, maximum, and average of the stored ones.
+- **Kinds**: Two units convert only when they measure the same thing. Gauge and absolute
+  pressure are two kinds, and so are force and mass, torque and energy, and a
+  temperature and a difference of two temperatures. 10 °C is 50 °F, but a rise of 10 °C
+  is a rise of 18 °F.
+- **Own text**: A unit that is not in the list is kept and shown, and never converts. So
+  a missing unit is cheap to add later, and a wrong one is not: the list holds only text
+  with one meaning.
+- **Text with two meanings** stays out: `C` and `F`, `fps`, `ton`, and `KB`, `MB`, and
+  `GB`. The last three are powers of 1,000 in `telem.Size` and of 1,024 in Arc.
+- **How text is matched**: The exact symbol or alias wins. Else, text of three or more
+  characters matches in any case when only one unit fits, so `Psi` and `KPA` work. A
+  first `m` or `M` counts as typed unless all of the text is in capitals, because it
+  tells milli from mega: `Mpa` and `Mw` match nothing.
+- **Data type**: A conversion works in `float64`. A `float32` series stays `float32`,
+  and any other number type becomes `float64`, so a conversion never drops a fraction.
+- **Arc** has a list of its own (`arc/go/analyzer/units/registry.go`), with the same
+  sizes except `ton`, `KB`, `MB`, and `GB`. A spec compares every other unit of the two.
+  Phase 6 makes Arc read its sizes from this list.
 
 ### 3.3 Reads and streams
 
@@ -170,10 +204,11 @@ These rules hold for every reader and writer:
   drops the frames of the old one, which are still in psi, and the next read of the
   history fills that gap. A unit picked on a screen converts at draw time, so the cache
   holds each channel once.
-- **A writer names its unit when it opens**, or takes the channel's. The Driver names it
-  on each open, beside the data type (`driver/common/data_types.h`), so a restart cannot
-  label psi as bar. A unit that the channel never had gets an entry from
-  `core/pkg/service/framer/writer`. It does not change the channel's unit.
+- **A writer names its unit when it opens**, or takes the channel's. A missing unit
+  never takes the unit off a channel: a device can fail to give it for a moment. The
+  Driver names it on each open, beside the data type (`driver/common/data_types.h`), so
+  a restart cannot label psi as bar. A unit that the channel never had gets an entry
+  from `core/pkg/service/framer/writer`. It does not change the channel's unit.
 - **An integer channel in another unit gives `float64`**: The codec sends the type of a
   series that differs from its channel's, also on a live stream, and every client reads
   it. An automation or calculation that reads such a channel compiles it as `float64`.
@@ -199,18 +234,22 @@ client.read(tr, "ox_tank_pressure", unit="stored") # the numbers as recorded
 client.channels.create(name="pt_1", data_type="float32", unit="psi")
 ```
 
-### 3.4 Two changes: a new unit, and a wrong label
+### 3.4 A new unit, no unit, and a wrong label
 
 - **A new unit** (`set_unit`): New data comes in another unit. It moves `unit` to the
-  highest entry below 65535 with that text, or adds one. Empty text, which takes the
-  unit off, always adds one, so a person can label each stretch with no unit alone. Old
-  stretches keep their entry.
+  highest entry below 65535 with that text, or adds one. Old stretches keep their entry.
+- **No unit** (`set_unit` with empty text): New data comes in a unit that nobody knows.
+  It always adds an entry, so a person can label each such stretch alone. It is a change
+  of unit like any other, so each number that a person wrote keeps psi (§3.5), and a
+  later change to bar does not move an abort at 50 psi. On a channel with no unit it
+  changes nothing.
 - **A wrong label** (`label_unit`): The text was wrong, and the numbers were right. It
   names an entry by its key and changes its text, so every stretch that points at it is
   right at once. No segment changes, and no bare number of an automation or a
   calculation, which hold the key (§3.5). A symbol, cell, or axis holds text, so a fix
   of the current unit gives it the new one where it named the old one. It also labels
-  key 0, for data from before units, and key 65535, for data that lost its unit.
+  key 0, for data from before units, and key 65535, for data that lost its unit. Empty
+  text is a label too: it says that the unit of those numbers was never known.
 - **A label fix and a number with a unit**: `ox_tank_pressure > 50psi` compares in the
   unit of the channel, so a fix from psi to bar moves that limit from 50 to 3.45. That
   is the limit that the person wrote, but they must not learn of it at a restart. So a
@@ -226,9 +265,10 @@ the channel page offers to label it.
 
 ### 3.5 What happens to the numbers people wrote
 
-When `unit` changes from one unit to another, the Core writes the old unit into each
-record of this table that uses the channel and names no unit for it. It finds them by
-their links to the channel, and edits them in the same transaction, as a rename does:
+When `unit` leaves an entry that has text, for another unit or for none, the Core writes
+the old unit into each record of this table that uses the channel and names no unit for
+it. It finds them by their links to the channel, and edits them in the same transaction,
+as a rename does:
 
 | Record                          | Where the unit goes             | Then                                       |
 | ------------------------------- | ------------------------------- | ------------------------------------------ |
@@ -277,9 +317,11 @@ their links to the channel, and edits them in the same transaction, as a rename 
 
 - **A deploy**: Each input and output states its unit, on its slot beside its data type.
   That is the `scaled_unit` of its scale, else the unit of its sensor type or ICD field,
-  else empty. An empty unit changes nothing. A raw channel takes the raw unit, never the
-  one of the slot it copies. PR #14221 brings the slots for LabJack, and the other
-  devices follow it. The form asks for the plan of §3.5 before the deploy.
+  else empty. An empty unit changes nothing, because a person can have labeled the
+  channel by hand. So when a person removes a scale and the input has no unit of its
+  own, the form offers to take the unit off the channel. A raw channel takes the raw
+  unit, never the one of the slot it copies. PR #14221 brings the slots for LabJack, and
+  the other devices follow it. The form asks for the plan of §3.5 before the deploy.
 - **A person**, on the channel page, when no task states one. When a task does, the page
   names the task, since its next deploy sets the unit again.
 - **A calculation output** has the unit a person gives it.
@@ -340,9 +382,10 @@ in the scale.
 ## 5 Implementation phases
 
 Each phase lands alone, and `main` works after each one. Until phase 7, the Core refuses
-a change from one unit to another, so no reader sees a change that nothing guards. A
-first unit and a label fix work from phase 2. No automation reads a unit before phase 6,
-which adds the list that a label fix shows.
+to change a unit or to take it off, so no reader sees a change that nothing guards. A
+first unit and a label fix work from phase 2, and a person who clears the unit on the
+channel page then empties its label. No automation reads a unit before phase 6, which
+adds the list that a label fix shows.
 
 - **Upgrade**: A channel, calculation, Arc, and plot from v0.62 get empty units.
   Migration specs start from v0.62.2 data. An older client gets converted numbers, and
@@ -354,22 +397,22 @@ which adds the list that a label fix shows.
   to a reader in psi, with the Core up and down. Phase 5 labels a channel psi under a
   symbol that says bar, and shows that its number, redline, and command stay the same.
   Phase 7 switches psi to bar under a live abort at 50, whose input comes from a task of
-  the same Driver and from another one. It restarts the Core and the Driver, and shows
-  that the abort trips at 50 psi and not at 50 bar. It imports an automation from before
-  the change, and stops an output task, tries the change, and shows that the Core
-  refuses it.
+  the same Driver and from another one. It does the same through a stretch with no unit.
+  It restarts the Core and the Driver, and shows that the abort trips at 50 psi and not
+  at 50 bar. It imports an automation from before the change, and stops an output task,
+  tries the change, and shows that the Core refuses it.
 - **Performance**: Phases 1, 3, and 4 measure writes, reads, and streams against `main`,
   with no unit, with one, and with a change in the range.
 - **Rules**: `docs/agents/domain-model.md` says that units wait for a design. Phase 2
   changes that line.
 
-| Phase | Scope                                              | Touches                                                                                                                                                                                                  | Depends on |
-| ----- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Store a unit number with each segment              | `cesium`, `x/go/telem`                                                                                                                                                                                   | -          |
-| 2     | Give a channel a unit                              | `schemas/synnax`, `x/go/unit`, `x/ts/src/unit`, `core/pkg/service/channel`, `core/pkg/distribution/framer`, `core/pkg/api`, `client`, `console/src/feature/channel`, `scripts`, `.github`, `docs/agents` | 1          |
-| 3     | Read and stream a channel in one unit              | `core/pkg/distribution`, `core/pkg/service/framer`, `core/pkg/transport`, `client`, `pluto/src/telem`, `site/docs`                                                                                       | 2          |
-| 4     | Keep units on the local bus of a Driver            | `x/cpp`, `client/cpp`, `driver`                                                                                                                                                                          | 3          |
-| 5     | Show and pick the unit of a readout, cell, or axis | `schemas/synnax`, `core/pkg/service`, `client`, `pluto/src`, `console/src/feature`, `docs/agents/ux`, `site/docs`                                                                                        | 3          |
-| 6     | Check units in Arc automations                     | `schemas/synnax`, `arc`, `core/pkg/service/arc`, `core/pkg/service/channel/resolver`, `core/pkg/api/impact`, `driver/arc`, `client`, `console/src`, `site/docs`                                          | 4          |
-| 7     | Change a unit and keep what people wrote           | `schemas/synnax`, `core/pkg/service`, `core/pkg/api/impact`, `driver`, `client`, `console/src`, `docs/agents`, `site/docs`                                                                               | 5, 6       |
-| 8     | Set the unit of a channel at a deploy              | `core/pkg/service`, `driver`, `console/src/platform/task`, `site/docs`                                                                                                                                   | 7          |
+| Phase | Scope                                              | Touches                                                                                                                                                                               | Depends on |
+| ----- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Store a unit number with each segment              | `cesium`, `x/go/telem`                                                                                                                                                                | -          |
+| 2     | Give a channel a unit                              | `oracle`, `schemas`, `x/go/unit`, `x/ts/src/unit`, `core/pkg/service/channel`, `core/pkg/distribution/framer`, `core/pkg/api`, `client`, `console/src/feature/channel`, `docs/agents` | 1          |
+| 3     | Read and stream a channel in one unit              | `core/pkg/distribution`, `core/pkg/service/framer`, `core/pkg/transport`, `client`, `pluto/src/telem`, `site/docs`                                                                    | 2          |
+| 4     | Keep units on the local bus of a Driver            | `oracle`, `x/cpp`, `client/cpp`, `driver`                                                                                                                                             | 3          |
+| 5     | Show and pick the unit of a readout, cell, or axis | `schemas/synnax`, `core/pkg/service`, `client`, `pluto/src`, `console/src/feature`, `docs/agents/ux`, `site/docs`                                                                     | 3          |
+| 6     | Check units in Arc automations                     | `schemas/synnax`, `arc`, `core/pkg/service/arc`, `core/pkg/service/channel/resolver`, `core/pkg/api/impact`, `driver/arc`, `client`, `console/src`, `site/docs`                       | 4          |
+| 7     | Change a unit and keep what people wrote           | `schemas/synnax`, `core/pkg/service`, `core/pkg/api/impact`, `driver`, `client`, `console/src`, `docs/agents`, `site/docs`                                                            | 5, 6       |
+| 8     | Set the unit of a channel at a deploy              | `core/pkg/service`, `driver`, `console/src/platform/task`, `site/docs`                                                                                                                | 7          |
