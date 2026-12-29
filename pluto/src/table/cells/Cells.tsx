@@ -13,7 +13,7 @@ import type { table } from "@synnaxlabs/client";
 import { Text as BaseText } from "@synnaxlabs/lyra/text";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { type border, box, color, type location } from "@synnaxlabs/x";
+import { type border, box, color, location } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
@@ -32,8 +32,11 @@ export type VariantProps<C extends table.CellConfig = table.CellConfig> = C & {
   borderRadius?: border.CrudeRadius;
   /** The color behind the content. */
   fill?: color.Color;
-  /** Where the content goes. A control fills its cell instead. */
-  place: location.XY;
+  /**
+   * Where the content goes, or undefined for its default place. A control fills its
+   * cell instead.
+   */
+  align?: location.XY;
   /** The height that the line on the bottom edge takes from the cell. */
   bottomInset?: number;
   onChange: (config: C) => void;
@@ -49,7 +52,7 @@ export const Text = ({
   level,
   weight,
   box: b,
-  place,
+  align: place = location.CENTER,
   fill,
   textColor,
 }: VariantProps<table.TextCellConfig>): ReactElement => {

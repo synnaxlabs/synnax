@@ -16,8 +16,7 @@ import { Cell } from "@/table/cells";
 export interface TestCellProps extends Partial<Omit<Cell.CellProps, "children">> {
   config: Partial<table.CellConfig> & Pick<table.CellConfig, "variant">;
   editable?: boolean;
-  /** Where the content goes. Defaults to the place of a cell with no alignment. */
-  place?: location.XY;
+  align?: location.XY;
 }
 
 /** Renders a cell with its content, as a row of the table does. */
@@ -28,7 +27,7 @@ export const TestCell = ({
   box: b = box.construct(xy.ZERO, 100, 20),
   shift = xy.ZERO,
   selected = false,
-  place,
+  align,
   ...rest
 }: TestCellProps): ReactElement => {
   const { Content, schema } = Cell.resolveSpec(config.variant);
@@ -40,7 +39,7 @@ export const TestCell = ({
           cellKey={cellKey}
           box={b}
           onChange={() => {}}
-          place={place ?? Cell.defaultPlace(parsed)}
+          align={align}
           {...rest}
           {...parsed}
         />

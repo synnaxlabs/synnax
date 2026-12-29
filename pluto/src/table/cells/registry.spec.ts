@@ -116,18 +116,24 @@ describe("Cell.changeConfig", () => {
 
 describe("Cell.defaultPlace", () => {
   it.each(VARIANTS)("should center the content of a new %s", (variant) => {
-    expect(Cell.defaultPlace(Cell.defaultConfig(variant))).toEqual(location.CENTER);
+    const config = Cell.defaultConfig(variant);
+    expect(Cell.defaultPlace(config, false)).toEqual(location.CENTER);
   });
 
   it("should put a number at the left of its sparkline while it shows", () => {
     const config = { variant: "readout", sparkline: { visible: true } };
-    expect(Cell.defaultPlace(parse(config))).toEqual(location.CENTER_LEFT);
+    expect(Cell.defaultPlace(parse(config), false)).toEqual(location.CENTER_LEFT);
   });
 
   it("should center a name, which hides its sparkline", () => {
     const sparkline = { visible: true };
     const config = { variant: "readout", enumeration: KEY, sparkline };
-    expect(Cell.defaultPlace(parse(config))).toEqual(location.CENTER);
+    expect(Cell.defaultPlace(parse(config), false)).toEqual(location.CENTER);
+  });
+
+  it("should center text, which hides its sparkline", () => {
+    const config = { variant: "readout", sparkline: { visible: true } };
+    expect(Cell.defaultPlace(parse(config), true)).toEqual(location.CENTER);
   });
 });
 

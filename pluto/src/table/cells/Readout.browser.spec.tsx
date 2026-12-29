@@ -160,7 +160,7 @@ describe("Cell.Readout kinds", () => {
       ...rest
     }: { cell?: box.Box } & Pick<
       ComponentProps<typeof TestCell>,
-      "fill" | "borderRadius" | "place"
+      "fill" | "borderRadius" | "align"
     > = {},
   ) => {
     let number = (): string | undefined => undefined;
@@ -624,14 +624,17 @@ describe("Cell.Readout kinds", () => {
 
     // Each kind returns its cell, and the box of the content in it.
     const showNumber = async (place: location.XY) => {
-      const s = await setup({ channel: await createChannel() }, { cell: TALL, place });
+      const s = await setup(
+        { channel: await createChannel() },
+        { cell: TALL, align: place },
+      );
       await s.send(12.34);
       await expectShown(s, { number: "12.34" });
       return { cell: box.construct(s.find("td")), content: s.drawn() };
     };
     const showUnits = async (place: location.XY) => {
       const channel = await createChannel();
-      const s = await setup({ channel, units: "psi" }, { cell: TALL, place });
+      const s = await setup({ channel, units: "psi" }, { cell: TALL, align: place });
       await s.send(12.34);
       await expectShown(s, { number: "12.34", page: "psi" });
       const units = s.find(".pluto-table__units");
@@ -648,7 +651,7 @@ describe("Cell.Readout kinds", () => {
     const showName = async (place: location.XY) => {
       const channel = await createChannel(DataType.UINT8);
       const enumeration = await createNames(createEntry("Open", 1));
-      const s = await setup({ channel, enumeration }, { cell: TALL, place });
+      const s = await setup({ channel, enumeration }, { cell: TALL, align: place });
       await s.send(1);
       await expectShown(s, { page: "Open" });
       const content = inkOf(s.find("td .lyra-text"));
@@ -656,7 +659,7 @@ describe("Cell.Readout kinds", () => {
     };
     const showChannelText = async (place: location.XY) => {
       const channel = await createChannel(DataType.STRING);
-      const s = await setup({ channel }, { cell: TALL, place });
+      const s = await setup({ channel }, { cell: TALL, align: place });
       await s.sendText("Ready");
       await expectShown(s, { text: "Ready" });
       return { cell: box.construct(s.find("td")), content: s.textDrawn() };
@@ -669,7 +672,7 @@ describe("Cell.Readout kinds", () => {
               <TestCell
                 config={{ variant: "text", value: "Heading" }}
                 box={TALL}
-                place={place}
+                align={place}
               />
             </tr>
           </tbody>
@@ -728,7 +731,7 @@ describe("Cell.Readout kinds", () => {
       const place = location.CENTER_RIGHT;
       const lefts = async (sample: number, shown: string) => {
         const channel = await createChannel();
-        const s = await setup({ channel, units: "psi" }, { cell: TALL, place });
+        const s = await setup({ channel, units: "psi" }, { cell: TALL, align: place });
         await s.send(sample);
         await expectShown(s, { number: shown, page: "psi" });
         const units = s.find(".pluto-table__units");
@@ -757,7 +760,10 @@ describe("Cell.Readout kinds", () => {
       "should show the clock at the %s of a cell at %o",
       async (side, place) => {
         const channel = await createChannel();
-        const s = await setup({ channel, stalenessTimeout }, { cell: TALL, place });
+        const s = await setup(
+          { channel, stalenessTimeout },
+          { cell: TALL, align: place },
+        );
         await s.send(1);
         await expectClock(side, s);
       },
@@ -771,18 +777,28 @@ describe("Cell.Readout kinds", () => {
       async (side, place) => {
         const channel = await createChannel();
         const config = { channel, stalenessTimeout, sparkline };
-        const s = await setup(config, { cell: TALL, place });
+        const s = await setup(config, { cell: TALL, align: place });
         await s.send(1);
         await expectClock(side, s);
       },
     );
+
+    it("should keep text that hides a sparkline in the middle", async () => {
+      const channel = await createChannel(DataType.STRING);
+      const s = await setup({ channel, stalenessTimeout, sparkline }, { cell: TALL });
+      await s.sendText("Ready");
+      await expectShown(s, { text: "Ready" });
+      const middle = box.center(box.construct(s.find("td"))).x;
+      expect(box.center(s.textDrawn()).x).toBeCloseTo(middle, -1);
+      await expectClock("left", s);
+    });
 
     it("should show the clock clear of a name that hides its sparkline", async () => {
       const channel = await createChannel(DataType.UINT8);
       const enumeration = await createNames(createEntry("Open", 1));
       const s = await setup(
         { channel, enumeration, stalenessTimeout, sparkline },
-        { cell: TALL, place: location.CENTER_LEFT },
+        { cell: TALL, align: location.CENTER_LEFT },
       );
       await s.send(1);
       await expectClock("right", s);
