@@ -128,9 +128,8 @@ func (s *Service) pull(
 
 // canRetrieve returns whether rights allow the retrieve of a project.
 func canRetrieve(rights rbac.Rights) func(project.Key) bool {
-	return func(k project.Key) bool {
-		return rights.Allows(access.ActionRetrieve, project.ResourceID(k))
-	}
+	allowed := rights.Allowed(access.ActionRetrieve)
+	return func(k project.Key) bool { return allowed(project.ResourceID(k)) }
 }
 
 // checkCommit returns a denial when rights do not allow the write of the commit record
