@@ -279,7 +279,7 @@ func (p planner) settle(
 ) error {
 	if ch, ok := p.stored[st.slot.Channel]; ok {
 		st.channel = ch
-		if !st.slot.Disabled && !fits(*st) && bothNumbers(*st) {
+		if !st.slot.Disabled && !st.slot.KeepsType && !fits(*st) && bothNumbers(*st) {
 			st.channel.DataType, st.change = st.slot.DataType, changeType
 			// A later slot of the same channel starts from the new type.
 			p.stored[st.slot.Channel] = st.channel

@@ -38,6 +38,7 @@ import {
 } from "@/platform/icd/testutil";
 import {
   clickDeploy,
+  clickFailedDeploy,
   clickListButton,
   deployAndAwaitTask,
   expectRedeployTooltip,
@@ -2985,7 +2986,7 @@ describe("MQTT Write form", () => {
       ]);
     });
 
-    it("should change the type of the integer command channel of a field that gains a scale", async () => {
+    it("should refuse the integer command channel of a field that gained a scale, and keep its type", async () => {
       const message = icd.messageZ.parse({
         name: "Command",
         payload: {
@@ -3040,19 +3041,18 @@ describe("MQTT Write form", () => {
         MQTT.Task.FORMS[MQTT.Task.WRITE_TYPE],
         { client, taskKey: draft.key },
       );
-      const created = await deployAndAwaitTask(
-        client,
-        container,
-        draft.key,
-        MQTT.Task.WRITE_SCHEMAS,
+      fireEvent.click(await screen.findByRole("treeitem", { name: /^count/ }));
+      await clickFailedDeploy(container);
+      await screen.findAllByText(
+        new RegExp(
+          `channel ${name} holds int64, but field count of message .+ needs float64`,
+          "i",
+        ),
       );
-      const [target] = created.config.targets;
-      if (target.type !== "plain") throw new Error("expected a plain target");
-      const [binding] = target.message.bindings;
-      if (binding.type !== "channel") throw new Error("expected a channel binding");
-      const ch = await client.channels.retrieve(binding.channel);
-      expect([ch.name, ch.dataType.toString()]).toEqual([name, "float64"]);
-      expect(ch.key).toBe(old.key);
+      const core = createTestClient();
+      onTestFinished(async () => await core.close());
+      const kept = await core.channels.retrieve(old.key);
+      expect(kept.dataType.toString()).toBe("int64");
     });
 
     it("should deploy a plain target as it is stored", async () => {

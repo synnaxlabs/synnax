@@ -568,6 +568,79 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 		Entry("no type, which keeps the channel", nil, telem.Int16T),
 	)
 
+	It(
+		"Should refuse the integer command channel of a field that got a scale, and keep "+
+			"its type",
+		func(ctx SpecContext) {
+			held := channel.Channel{
+				Name: channeltestutil.UniqueChannelName(), DataType: telem.Int64T,
+			}
+			// payload returns a payload of one integer field, temp, that the ICD
+			// scales.
+			payload := func(scale float64) icd.Payload {
+				f := icd.JSONField{Variant: icd.IntegerJSONField{}}
+				f.SetBase(icd.JSONBaseField{
+					Key: temp, Name: "level", Scale: scale, Pointer: "/level",
+				})
+				return icd.Payload{Variant: icd.JSONPayload{Fields: []icd.JSONField{f}}}
+			}
+			valve := icd.ICD{Key: uuid.New(), Name: "Valve", Messages: []icd.Message{{
+				Key: uuid.New(), Name: "Set", Payload: payload(1),
+			}}}
+			target := mqtt.PlainWriteTarget{
+				Key:   "target",
+				Topic: "valve/set",
+				Qos:   mqtt.QoSAtMostOnce,
+				ICD:   valve.Key,
+				Message: icd.WriteMessage{
+					Message:  valve.Messages[0].Key,
+					Bindings: make([]icd.WriteBinding, 1),
+				},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := layer.Channel.NewWriter(tx).Create(ctx, &held); err != nil {
+					return err
+				}
+				return layer.ICD.NewWriter(tx).Create(ctx, &valve)
+			})).To(Succeed())
+			target.Message.Bindings[0].Variant = icd.ChannelWriteBinding{
+				WriteBaseBinding: icd.WriteBaseBinding{
+					Field: temp,
+				},
+				Channel: held.Key(),
+			}
+			t := task.Task{
+				Name: uuid.New().String(),
+				Rack: new(plant.Rack),
+				Type: mqtt.WriteTaskType,
+				Config: MustSucceed(msgpack.NewEncodedJSON(mqtt.WriteConfig{
+					Device: new(
+						site.Key,
+					),
+					Targets: []mqtt.WriteTarget{{Variant: target}},
+				})),
+			}
+			path := []string{"messages", valve.Messages[0].Key.String(), "payload"}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := layer.Task.NewWriter(tx).Create(ctx, &t); err != nil {
+					return err
+				}
+				return layer.ICD.NewWriter(tx).Apply(ctx, valve.Key, icd.NewSetAction(
+					icd.SetPayload{Path: path, Value: payload(0.5)},
+				))
+			})).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := layer.TaskProvision.NewWriter(tx).Apply(ctx, t.Key)
+				return err
+			})).To(MatchError(And(
+				HavePrefix("config.targets.0.message.bindings.0.channel: "),
+				ContainSubstring("holds int64, but field level of message Set"),
+				ContainSubstring("needs float64. Pick another channel or New channel"),
+			)))
+			Expect(retrieve(ctx, held.Key())).To(Equal(held))
+		},
+	)
+
 	It("Should make the command channels of an MQTT topic and of a tag", func(
 		ctx SpecContext,
 	) {

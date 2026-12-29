@@ -230,7 +230,7 @@ because a binding does work that a delete would break. A loose reference is
 PagerDuty alert status (`pagerduty.oracle:26`).
 
 _(Amended by [RFC 0120](0120-channel-storage-and-time.md) §4.9: no typed device stores
-an index key or a channel, so the port maps and the channel bindings below are gone.)_
+an index key, and a channel appears once across the port maps of a device.)_
 
 Field groups per make:
 
