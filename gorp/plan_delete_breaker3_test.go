@@ -127,34 +127,12 @@ var _ = Describe("Planned delete breaker 3", func() {
 				To(Succeed())
 		}
 	})
-	// plan plans the delete of the channels with planned in tx, runs between, then
-	// deletes the channels with deleted through Delete.Planned.
-	plan := func(
-		ctx SpecContext,
-		tx gorp.Tx,
-		planned, deleted []uint32,
-		between func(tx gorp.Tx) error,
-	) error {
-		effects, err := channels.PlanDelete(ctx, tx, planned)
-		if err != nil {
-			return err
-		}
-		if between != nil {
-			if err = between(tx); err != nil {
-				return err
-			}
-		}
-		return channels.NewDelete().
-			Where(gorp.MatchKeys[uint32, *b2Channel](deleted...)).
-			Planned(effects).
-			Exec(ctx, tx)
-	}
 	planThenDelete := func(
 		ctx SpecContext,
 		between func(tx gorp.Tx) error,
 	) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			return plan(ctx, tx, []uint32{1}, []uint32{1}, between)
+			return planB2Delete(ctx, tx, channels, []uint32{1}, []uint32{1}, between)
 		})
 	}
 	// rolledBack runs f in a transaction that it rolls back, and returns the error of
@@ -183,7 +161,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 	plannedDelete := func(ctx SpecContext, between func(tx gorp.Tx) error) error {
 		GinkgoHelper()
 		return rolledBack(ctx, func(tx gorp.Tx) error {
-			return plan(ctx, tx, []uint32{1}, []uint32{1}, between)
+			return planB2Delete(ctx, tx, channels, []uint32{1}, []uint32{1}, between)
 		})
 	}
 	channelExists := func(ctx SpecContext, k uint32) bool {
@@ -236,7 +214,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 				Entry(&b2Task{Key: "t", Reads: []uint32{1}}).
 				Exec(ctx, db)).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return plan(ctx, tx, []uint32{2}, []uint32{1}, nil)
+				return planB2Delete(ctx, tx, channels, []uint32{2}, []uint32{1}, nil)
 			})).To(MatchError(readsRestrict("t")))
 			Expect(channelExists(ctx, 1)).To(BeTrue())
 		})
@@ -250,7 +228,14 @@ var _ = Describe("Planned delete breaker 3", func() {
 					Entry(&b2Plot{Key: "p", Plotted: []uint32{2}}).
 					Exec(ctx, db)).To(Succeed())
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return plan(ctx, tx, []uint32{1, 2}, []uint32{1}, nil)
+					return planB2Delete(
+						ctx,
+						tx,
+						channels,
+						[]uint32{1, 2},
+						[]uint32{1},
+						nil,
+					)
 				})).To(Succeed())
 				Expect(channelExists(ctx, 2)).To(BeTrue())
 				Expect(statusExists(ctx, "s2")).To(BeTrue())
@@ -310,7 +295,7 @@ var _ = Describe("Planned delete breaker 3", func() {
 			none := func(gorp.Tx) error { return nil }
 			Expect(freshDelete(ctx, none)).To(MatchError(query.ErrNotFound))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return plan(ctx, tx, []uint32{1}, []uint32{1}, nil)
+				return planB2Delete(ctx, tx, channels, []uint32{1}, []uint32{1}, nil)
 			})).To(MatchError(query.ErrNotFound))
 			Expect(channelExists(ctx, 1)).To(BeTrue())
 		})
@@ -573,9 +558,10 @@ var _ = Describe("Planned delete breaker 3", func() {
 		It("Should handle a channel that the transaction creates after the plan",
 			func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return plan(
+					return planB2Delete(
 						ctx,
 						tx,
+						channels,
 						[]uint32{1, 4},
 						[]uint32{1, 4},
 						func(tx gorp.Tx) error {
