@@ -9,7 +9,7 @@
 
 import "@/platform/framer/DownloadModal.css";
 
-import { channel, DisconnectedError } from "@synnaxlabs/client";
+import { type channel, DisconnectedError, type group } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -57,7 +57,9 @@ export interface DownloadModalParams {
    * several with no edit.
    */
   timeRanges: CrudeTimeRange[];
-  channels: channel.Key[];
+  channels?: channel.Key[];
+  /** Starts with every channel in the folders, at any depth. */
+  folders?: group.Key[];
   name: string;
   icon?: Icon.ReactElement;
 }
@@ -124,11 +126,17 @@ const TimeRangeFields = ({ index, preview, labelShown }: TimeRangeFieldsProps) =
 
 const Download = ({
   timeRanges,
-  channels,
+  channels: startingChannels,
+  folders,
   name,
   icon,
   close,
 }: Modals.ContentProps<DownloadModalParams, void>) => {
+  const choices = Channel.useChoices(CHANNEL_QUERY);
+  const [channels, setChannels] = Channel.useChosen(
+    { channels: startingChannels, folders },
+    choices.root,
+  );
   // The list reads in the order of the rows in the file.
   const [{ given, shown }] = useState(() => {
     const sorted = timeRanges.map((tr) => new TimeRange(tr)).sort(TimeRange.sort);
@@ -146,7 +154,6 @@ const Download = ({
   const form = Form.use<typeof formSchema>({
     schema: formSchema,
     values: {
-      channels,
       timeRanges: shown.map((tr) => tr.string),
       downsampleFactor: 1,
       format: "csv",
@@ -155,7 +162,7 @@ const Download = ({
   });
   const footer = (
     <Nav.Bar.End x align="center">
-      <DownloadButton handleFinish={close} toRead={toRead} />
+      <DownloadButton channels={channels} handleFinish={close} toRead={toRead} />
     </Nav.Bar.End>
   );
   return (
@@ -163,7 +170,7 @@ const Download = ({
       <Modal.Frame className={CSS.B("download")}>
         <Modal.Header icon={icon}>Data.Download</Modal.Header>
         <Modals.Cards>
-          <Channel.ChooserField path={path.channels} query={CHANNEL_QUERY} />
+          <Channel.Chooser choices={choices} value={channels} onChange={setChannels} />
           <Flex.Box y gap="huge" className={CSS.BE("download", "fields")}>
             <Text.Text level="h3" weight={450}>
               Download data for {name}
@@ -213,19 +220,19 @@ const DownsampleFactorField = Form.buildNumericField({
 });
 
 interface DownloadButtonProps {
+  channels: channel.Key[];
   handleFinish: () => void;
   /** @returns the ranges to read for the ranges in the form. */
   toRead: (ranges: StringTimeRange[]) => TimeRange[];
 }
 
-const DownloadButton = ({ handleFinish, toRead }: DownloadButtonProps) => {
+const DownloadButton = ({ channels, handleFinish, toRead }: DownloadButtonProps) => {
   const handleError = Status.useErrorHandler();
   const client = Synnax.use();
   const download = Runtime.useDownload();
   const { get } = Form.useContext();
   const handleClick = () => {
     const timeRanges = toRead(get(path.timeRanges).value);
-    const channels = get(path.channels).value;
     const downsampleFactor = get(path.downsampleFactor).value;
     const format = get(path.format).value;
     const name = get(path.name).value;
@@ -249,12 +256,10 @@ const DownloadButton = ({ handleFinish, toRead }: DownloadButtonProps) => {
       { message: `Failed to download ${FORMAT_NAMES[format]} data`, name },
     );
   };
-  const channelKeys = Form.useFieldValue(path.channels);
-  const isDisabled = channelKeys.length === 0;
   return (
     <Button.Button
       variant="filled"
-      disabled={isDisabled}
+      disabled={channels.length === 0}
       onClick={handleClick}
       command={Shortcut.SUBMIT_COMMAND}
       shortcut
@@ -267,7 +272,6 @@ const DownloadButton = ({ handleFinish, toRead }: DownloadButtonProps) => {
 
 const formSchema = z.object({
   name: z.string(),
-  channels: channel.keyZ.array(),
   timeRanges: stringTimeRangeZ
     .refine(({ start, end }) => BigInt(end) >= BigInt(start), {
       error: "End time must be after start time",

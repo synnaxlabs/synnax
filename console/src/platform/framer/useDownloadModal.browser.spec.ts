@@ -378,6 +378,56 @@ describe("useDownloadModal", () => {
       expect(rows.slice(1).map((r) => Number(r.split(",").at(-1)))).toEqual([1, 2]);
     });
 
+    it("downloads the channels of a folder but the one that the user takes out", async () => {
+      const client = createTestClient();
+      const folder = await client.groups.create({
+        name: uniqueName("folder"),
+        scope: "channel",
+      });
+      const [kept, taken] = await client.channels.create(
+        ["kept", "taken"].map((name) => ({
+          name: uniqueName(name),
+          dataType: DataType.FLOAT64,
+          group: folder.key,
+        })),
+      );
+      await client.write(TimeStamp.seconds(1), {
+        time: [TimeStamp.seconds(1)],
+        [kept.key]: [1],
+        [taken.key]: [2],
+      });
+      await openDownloadModal(
+        { timeRanges: [TIME_RANGE], folders: [folder.key], name: folder.name },
+        { client },
+      );
+      expect(await screen.findByText("2 selected")).toBeTruthy();
+      await searchChooser(taken.name);
+      fireEvent.click(await screen.findByRole("checkbox", { name: "Select 1 match" }));
+      expect(await screen.findByText("1 selected")).toBeTruthy();
+      const downloadButton = await findEnabledDownload();
+      await act(async () => {
+        fireEvent.click(downloadButton);
+      });
+      await waitFor(() => expect(downloads.blobs).toHaveLength(1));
+      const [header, ...rows] = (await downloads.blobs[0].text()).trim().split("\n");
+      expect(header).toEqual(`time,${kept.name}`);
+      expect(rows).toHaveLength(1);
+    });
+
+    it("starts with no channels for an empty folder", async () => {
+      const client = createTestClient();
+      const folder = await client.groups.create({
+        name: uniqueName("empty"),
+        scope: "channel",
+      });
+      await openDownloadModal(
+        { timeRanges: [TIME_RANGE], folders: [folder.key], name: folder.name },
+        { client },
+      );
+      expect(await screen.findByText("Nothing selected")).toBeTruthy();
+      expect(findButton("Download").className).toContain("lyra--disabled");
+    });
+
     it("lists stored and calculated channels, and no video or other virtual channel", async () => {
       const client = createTestClient();
       const prefix = uniqueName("csv_dl_list");
