@@ -13,9 +13,10 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
+import { isComposing } from "@synnaxlabs/lyra/util";
 import { Access, Color, Flux } from "@synnaxlabs/pluto";
 import { TimeSpan } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, useEffect, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { Label } from "@/platform/label";
@@ -47,6 +48,10 @@ interface Entry {
   name: string;
 }
 
+/** Whether the text starts a word of the name, so "0 days" is not in "30 days". */
+const startsWord = (name: string, text: string): boolean =>
+  ` ${name.toLowerCase()}`.includes(` ${text}`);
+
 const KeepItem = ({ itemKey, ...rest }: List.ItemRenderProps<string>): ReactElement => {
   const item = List.useItem<string, Entry>(itemKey);
   return (
@@ -61,7 +66,10 @@ const KEEP_DIALOG_PROPS = { className: CSS.BE(B, "times") };
 
 /** The option to follow the rule above. */
 export interface AboveOption {
+  /** Names the option without its time, which a search does not match. */
   name: string;
+  /** How long the rule above keeps data. */
+  keep?: TimeSpan;
   selected: boolean;
   onSelect: () => void;
 }
@@ -91,20 +99,30 @@ export const KeepSelect = ({
   const [term, setTerm] = useState("");
   const createEntry = (key: string): Entry => ({
     key,
-    name: above != null && key === ABOVE ? above.name : nameOf(keepOf(key)),
+    name:
+      above != null && key === ABOVE
+        ? `${above.name}: ${nameOf(above.keep).toLowerCase()}`
+        : nameOf(keepOf(key)),
   });
   const text = term.trim().toLowerCase();
   const typed = parseKeep(text);
   const tooShort = typed?.lessThan(MIN_KEEP) === true;
-  const presets = (above == null ? PRESETS : [ABOVE, ...PRESETS])
-    .map(createEntry)
-    .filter(({ name }) => name.toLowerCase().includes(text));
+  const valid = typed != null && !tooShort;
+  const presets = PRESETS.filter((key) => startsWord(nameOf(keepOf(key)), text));
   const shown = [
     ...new Set([
-      ...(typed == null || tooShort ? [] : [keyOf(typed)]),
-      ...presets.map(({ key }) => key),
+      ...(valid ? [keyOf(typed)] : []),
+      ...(above != null && startsWord(above.name, text) ? [ABOVE] : []),
+      ...presets,
     ]),
   ];
+  // A wrong time deletes data, so Enter picks only the typed time or the one time that
+  // the text can mean. The name of the rule above can hold a time, such as "45 day
+  // tests", so the text must start that option.
+  let clear: string[] = [];
+  if (valid) clear = [keyOf(typed)];
+  else if (text !== "")
+    clear = above?.name.toLowerCase().startsWith(text) ? [ABOVE, ...presets] : presets;
   const selected = above?.selected === true ? ABOVE : keyOf(value);
   const entries = new Map([selected, ...shown].map((key) => [key, createEntry(key)]));
   const getItem = List.createGetItem<string, Entry | undefined>(
@@ -124,8 +142,7 @@ export const KeepSelect = ({
       onSearch={setTerm}
       onVisibleChange={() => setTerm("")}
       virtual={false}
-      // A typed time comes first, so Enter picks it.
-      initialHover={text === "" ? -1 : 0}
+      initialHover={clear.length === 1 ? shown.indexOf(clear[0]) : -1}
       variant="floating"
       disabled={disabled}
       preview={preview}
@@ -204,23 +221,66 @@ export const RangesSelect = ({
   const getItem = List.createGetItem<string, RangesEntry | undefined>(get, (keys) =>
     keys.map(get),
   );
-  const keys = "any range".includes(text) ? [ANY_RANGE, ...list.data] : list.data;
+  const keys = startsWord(ANY_ENTRY.name, text) ? [ANY_RANGE, ...list.data] : list.data;
+  const shown = keys.filter((key) => !taken.has(key));
+  // Until the search of the text ends, the labels are those of an older text.
+  const searching = text !== "" && list.settledTerm !== term;
+  // Wrong ranges leave the data in the right ones to be deleted, so Enter picks only an
+  // exact name or the only match. A match can be taken, and the search of the Core also
+  // finds names that are only close to the text.
+  const exact = keys.filter((key) => get(key)?.name.toLowerCase() === text);
+  let clear = exact;
+  if (exact.length === 0 && keys.length === 1)
+    clear = keys.filter((key) => startsWord(get(key)?.name ?? "", text));
+  let hover = -1;
+  if (text !== "" && !searching && list.answered)
+    // With no option left, the first one is the button that creates a label.
+    if (shown.length === 0) hover = 0;
+    else if (clear.length === 1) hover = shown.indexOf(clear[0]);
+  const [visible, setVisible] = useState(false);
+  // A user who types a name and pushes Enter is faster than the search, so the Enter
+  // waits for the labels of its text. A failed search ends the wait.
+  const [entered, setEntered] = useState(false);
+  useEffect(() => {
+    if (!searching) return;
+    const handleKeyDown = (e: KeyboardEvent): void => {
+      if (e.key !== "Enter" || isComposing(e)) return;
+      if (e.target instanceof HTMLInputElement) setEntered(true);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [searching]);
+  const create = Label.useCreate({ onCreate: onChange });
+  useEffect(() => {
+    if (!entered || searching) return;
+    setEntered(false);
+    if (!visible || hover === -1) return;
+    // The Enter does what it does on the highlighted option.
+    if (shown.length > 0) onChange(shown[hover]);
+    else if (canCreate) create(term.trim());
+    else return;
+    setVisible(false);
+  }, [entered, searching]);
   return (
     <Select.Single<string, RangesEntry | undefined>
       resourceName="label"
       value={value}
       onChange={onChange}
-      data={keys.filter((key) => !taken.has(key))}
+      data={shown}
       getItem={getItem}
       subscribe={list.subscribe}
+      visible={visible}
+      onVisibleChange={setVisible}
       onSearch={(next) => {
         setTerm(next);
+        setEntered(false);
         list.search(next);
       }}
       onFetchMore={list.more}
       status={list.status}
       virtual={false}
-      initialHover={text === "" ? -1 : 0}
+      initialHover={hover}
+      keysActive={searching ? false : undefined}
       variant="floating"
       disabled={disabled}
       preview={preview}

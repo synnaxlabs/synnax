@@ -816,6 +816,45 @@ describe("useList", () => {
     await waitFor(() => expect(result.current.variant).toEqual("error"));
   });
 
+  it("should name the search term that last ended, in an answer or a failure", async () => {
+    const [failing, name] = [randomWord(), randomWord()];
+    const match = await create(name);
+    const local = createTestClient();
+    const { result } = renderHook(
+      () => Flux.useList(ranges, { name: "ranges", query: byName() }),
+      { wrapper: createSynnaxWrapper({ client: local }) },
+    );
+    expect(result.current.settledTerm).toBeUndefined();
+    rejectRequests(
+      local,
+      (target, req) =>
+        target === "/range/retrieve" &&
+        ranger.retrieveRequestZ.parse(req).searchTerm === failing,
+      new Error("boom"),
+    );
+    act(() => result.current.search(failing));
+    await waitFor(() => expect(result.current.settledTerm).toEqual(failing));
+    expect(result.current.answered).toBe(false);
+    // The old failure stays the last read through the debounce of the next search.
+    act(() => result.current.search(name));
+    expect(result.current.variant).toEqual("error");
+    expect(result.current.settledTerm).toEqual(failing);
+    await waitFor(() => expect(result.current.settledTerm).toEqual(name));
+    expect(result.current.answered).toBe(true);
+    expect(result.current.data).toEqual([match.key]);
+  });
+
+  it("should end each search at once with no Core", async () => {
+    const { result } = renderHook(
+      () =>
+        Flux.useList(ranges, { name: "ranges", query: byName(), searchDebounce: 0 }),
+      { wrapper: createSynnaxWrapper({ client: null }) },
+    );
+    act(() => result.current.search("a"));
+    await waitFor(() => expect(result.current.settledTerm).toEqual("a"));
+    expect(result.current.answered).toBe(false);
+  });
+
   it("should read the first page again on more after it fails", async () => {
     const a = await create("a");
     const local = createTestClient();

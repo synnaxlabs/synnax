@@ -19,24 +19,28 @@ export interface CreateFooterProps {
   onCreate: (key: label.Key) => void;
 }
 
+/** Opens the create modal with a name, and calls onCreate with the key of the label. */
+export const useCreate = ({
+  onCreate,
+}: CreateFooterProps): ((name: string) => void) => {
+  const openCreate = useCreateModal();
+  return (name) =>
+    void openCreate({ name }).then((key) => {
+      if (key != null) onCreate(key);
+    });
+};
+
 /**
  * The create option of a label select, under a divider. It opens the create modal with
  * the search text as the name, so the user picks the color.
  */
-export const CreateFooter = ({ onCreate }: CreateFooterProps): ReactElement => {
-  const openCreate = useCreateModal();
-  const handleCreate = (name: string) =>
-    void openCreate({ name }).then((key) => {
-      if (key != null) onCreate(key);
-    });
-  return (
-    <>
-      <Menu.Divider />
-      <Select.CreateItem<label.Key, label.Label>
-        resourceName="label"
-        modal
-        onCreate={handleCreate}
-      />
-    </>
-  );
-};
+export const CreateFooter = (props: CreateFooterProps): ReactElement => (
+  <>
+    <Menu.Divider />
+    <Select.CreateItem<label.Key, label.Label>
+      resourceName="label"
+      modal
+      onCreate={useCreate(props)}
+    />
+  </>
+);
