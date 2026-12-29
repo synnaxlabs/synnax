@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/color"
+import "schemas/synnax/resource"
 import "schemas/x/filter"
 import "schemas/x/patch"
 
@@ -26,14 +27,14 @@ Label struct {
         @doc value "is the unique identifier for this label."
         @key
     }
-    name  string    {
+    name  resource.Name {
         @doc value     "is a human-readable name for the label."
         @index sibling
         @index sorted
         @patch
         @search
     }
-    color color.Ref {
+    color color.Ref     {
         @doc value """
             is the display color for visual identification of the label, a named color
             or a fixed color.

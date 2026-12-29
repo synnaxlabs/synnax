@@ -8,10 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/versions/color/v1"
+import "schemas/synnax/versions/resource/v0"
 
 Key = v0.Key
 
 Label struct extends v1.Label {
+    name  resource.Name {
+        @doc value           "is a human-readable name for the label."
+        @validate min_length 1
+    }
     color color.Ref {
         @doc value """
             is the display color for visual identification of the label, a named color

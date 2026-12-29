@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from synnax import color as color_
+from synnax import color as color_, resource
 from synnax.resource import ID
 from x import filter
 
@@ -52,7 +52,7 @@ class Label(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     color: color_.Ref
 
     @_override
@@ -104,7 +104,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class RetrieveResponse(BaseModel):

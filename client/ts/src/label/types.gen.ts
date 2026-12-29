@@ -34,7 +34,7 @@ const labelZSchema = z.object({
   /** key is the unique identifier for this label. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the label. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ.min(1, "Name is required"),
   /**
    * color is the display color for visual identification of the label, a named color or
    * a fixed color.
@@ -71,7 +71,7 @@ const cursorZSchema = z.object({
   /** key is the key of the label at the position. */
   key: keyZ,
   /** name is the name of the label at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}

@@ -11,10 +11,9 @@
 
 #pragma once
 
-#include <string>
-
 #include "client/cpp/color/json.gen.h"
 #include "client/cpp/label/types.gen.h"
+#include "client/cpp/resource/types.gen.h"
 #include "x/cpp/json/json.h"
 
 namespace synnax::label {
@@ -22,7 +21,7 @@ namespace synnax::label {
 inline Label Label::parse(x::json::Parser parser) {
     Label result{
         .key = parser.field<Key>("key", x::uuid::create()),
-        .name = parser.field<std::string>("name"),
+        .name = parser.field<::synnax::resource::Name>("name"),
         .color = ::synnax::color::parse_ref(parser.child("color")),
     };
     if (!parser.field_has_err("name") && result.name.empty())
