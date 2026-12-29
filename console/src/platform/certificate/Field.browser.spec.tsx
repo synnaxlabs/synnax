@@ -8,7 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { certificate, type rack, type Synnax, task } from "@synnaxlabs/client";
-import { CERTIFICATE, createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  CERTIFICATE,
+  createTestClient,
+  holdRequests,
+} from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import type { Status } from "@synnaxlabs/lyra/status";
@@ -546,6 +550,30 @@ describe("Certificate.Field", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it("shows a taken name at the name field and not in a toast", async () => {
+    const existing = await createStored();
+    const { onChange, statuses } = await renderField();
+    await openCreate();
+    const name = screen.getByLabelText("Certificate name");
+    fireEvent.change(name, { target: { value: existing.name } });
+    typeInto("Certificate", CERTIFICATE.pem);
+    fireEvent.click(findButton("Create"));
+    await screen.findByText(`A certificate named ${existing.name} already exists`);
+    expect(statuses).not.toContainEqual(expect.objectContaining({ variant: "error" }));
+    fireEvent.change(name, { target: { value: uniqueName("certificate") } });
+    await saveCreated(onChange);
+  });
+
+  it("shows a refused private key at the private key field", async () => {
+    const { onChange } = await renderField();
+    await openCreate();
+    typeInto("Certificate", CERTIFICATE.pem);
+    typeInto("Private key", "not a key");
+    fireEvent.click(findButton("Create"));
+    await screen.findByText(/^Private key.* is not a PEM private key$/);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("requires a private key when the field requires one", async () => {
     const { onChange } = await renderField("", { privateKeyRequired: true });
     await openCreate();
@@ -596,10 +624,15 @@ describe("Certificate.Field", () => {
 
   it("holds Cancel while the certificate saves", async () => {
     const { onChange } = await renderField();
+    const { release } = holdRequests(client, "/certificate/create");
     await openCreate();
     typeInto("Certificate", CERTIFICATE.pem);
     fireEvent.click(findButton("Create"));
+    await waitFor(() =>
+      expect(findButton("Cancel").getAttribute("aria-disabled")).toBe("true"),
+    );
     fireEvent.click(findButton("Cancel"));
+    release();
     const key = await waitFor(() => {
       const [last] = onChange.mock.lastCall ?? [];
       if (last == null) throw new Error("the field did not change");
