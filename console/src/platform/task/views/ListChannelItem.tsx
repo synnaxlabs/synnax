@@ -40,6 +40,7 @@ export const LIST_WRITE_CHANNEL_COLUMNS: List.Column[] = [
 
 interface ItemChannel extends Channel {
   name?: string;
+  channel?: channel.Key;
   cmdChannel?: channel.Key;
   stateChannel?: channel.Key;
   cmdChannelName?: string;
@@ -59,7 +60,7 @@ export interface ListChannelItemProps extends List.ItemProps<string> {
   stateDefaultName?: string;
   /** Deploying the task skips the channel. */
   skipped?: boolean;
-  /** Shows a select beside each name of a write channel, which picks its channel. */
+  /** Shows a select beside each name, which picks its channel. */
   selectable?: boolean;
   /** Shows a tare button for a float read channel. */
   tareable?: boolean;
@@ -147,14 +148,23 @@ export const ListChannelItem = ({
   if (stateChannel == null)
     channels = (
       <ChannelCell>
-        <ChannelName
-          channel={channel}
-          namePath={item.name}
-          defaultName={defaultName}
-          skipped={skipped}
-          id={getChannelNameID(rest.itemKey)}
-          icon={flow}
-        />
+        <NameCell>
+          <ChannelName
+            channel={channel}
+            namePath={item.name}
+            defaultName={defaultName}
+            skipped={skipped}
+            id={getChannelNameID(rest.itemKey)}
+            icon={flow}
+          />
+          {selectable && (
+            <CellSelect
+              path={deep.present(item.channel)}
+              namePath={item.name}
+              aria-label="Channel"
+            />
+          )}
+        </NameCell>
         <Flex.Box x align="center" gap="tiny">
           {tareable && <TareButton channel={channel} disabled={disabled ?? false} />}
           {enabled}

@@ -41,7 +41,8 @@ export const fromTyped = ({
   hardware,
 });
 
-const useViews = (keys: ni.device.Key[]): View[] | undefined =>
+/** The views of the devices the keys name, or undefined until they resolve. */
+export const useViews = (keys: ni.device.Key[]): View[] | undefined =>
   useTypedByKeys(keys)?.map(fromTyped);
 
 /** Retrieves the views of the devices the keys name. */
