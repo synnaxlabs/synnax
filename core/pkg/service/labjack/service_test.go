@@ -332,7 +332,7 @@ var _ = Describe("Service", func() {
 				for _, s := range found {
 					Expect(s.DataType).To(Equal(telem.Float64T))
 					Expect(s.Accepts).To(Equal(config.AnalogTypes()))
-					Expect(s.Converts).To(BeTrue())
+					Expect(s.AnyKind).To(BeTrue())
 				}
 			},
 		)

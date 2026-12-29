@@ -306,9 +306,10 @@ the signal of the port, such as volts, and scaled is the command, such as psi. T
 select it in **Scaling** of the output. In a LabJack write task, click **No scale** next
 to the output. In code, set `scale` on the channel, as for an input.
 
-The state channel holds the command, in the scaled unit. The task skips a command that
-needs a signal outside the range of the output, and shows the warning "Skipped
-out-of-range command".
+The state channel holds the command, in the scaled unit. A new command or state channel
+is a `float64`. A channel that exists keeps its data type, and an integer channel holds
+no fraction. The task skips a command that needs a signal outside the range of the
+output, and shows the warning "Skipped out-of-range command".
 
 Over the range of the output, the curve must only rise or only fall. Otherwise one
 command matches two signals, or none, and the task does not start.
