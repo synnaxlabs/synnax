@@ -841,6 +841,55 @@ describe("Table", () => {
       expect(rerender({ centered: true })).toEqual([]);
     });
 
+    // Counts how often an edit of one cell reads the table from the cache.
+    const countReads = async (columns: number): Promise<number> => {
+      const project = await client.projects.create({ name: `reads ${id.create()}` });
+      const { key: tableKey } = await client.tables.create({
+        project: project.key,
+        name: "reads_table",
+        rows: [
+          {
+            size: ROW_SIZE,
+            cells: Array.from({ length: columns }, (_, x) => ({
+              key: `c${x}`,
+              config: { variant: "text" },
+            })),
+          },
+        ],
+        columns: Array.from({ length: columns }, () => ({ size: COL_SIZE })),
+      });
+      await loadTable(wrapper, tableKey);
+      const { container, unmount } = render(
+        <Table.Suspended tableKey={tableKey}>
+          <Table.Table visible />
+        </Table.Suspended>,
+        { wrapper },
+      );
+      await waitFor(() =>
+        expect(container.querySelectorAll(".pluto-table__cell")).toHaveLength(columns),
+      );
+      const watch = vi.spyOn(client.tables, "watch");
+      const config = { ...Cell.defaultConfig("text"), value: "edited" };
+      await act(
+        async () =>
+          await client.tables.dispatch(
+            tableKey,
+            table.setCell({ cell: { key: "c0", config } }),
+          ),
+      );
+      expect(await screen.findByText("edited")).toBeTruthy();
+      const reads = watch.mock.calls.filter(([key]) => key === tableKey).length;
+      watch.mockRestore();
+      unmount();
+      return reads;
+    };
+
+    it("should not read the table more often for an edit when it has more columns", async () => {
+      const reads = await countReads(2);
+      expect(reads).toBeGreaterThan(0);
+      expect(await countReads(40)).toBeLessThan(reads * 2);
+    });
+
     it("should render no cell while a cell type drags over the table", async () => {
       await renderCounted({ editable: true, onChangeVariant: vi.fn() });
       const cell = vi.mocked(Cell.REGISTRY.text.Content);
