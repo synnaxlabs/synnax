@@ -121,8 +121,7 @@ func DiskSizes(
 	case live == 0:
 	case seg.Version == segment.PackedVersion:
 		// Its pointers keep the offsets of raw samples, so take the live share of the
-		// raw
-		// bytes up to the end of the last live sample.
+		// raw bytes up to the end of the last live sample.
 		last := seg.Pointers.At(seg.Pointers.Len() - 1)
 		live = telem.Size(Scale(
 			uint64(file), uint64(live), uint64(last.Offset)+uint64(last.Length),

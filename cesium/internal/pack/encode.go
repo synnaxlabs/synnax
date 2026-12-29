@@ -30,8 +30,7 @@ type Encoder struct {
 }
 
 // Encode packs src, a block of at most MaxBytes of samples of density bytes each. It
-// appends the packed block to out and returns out and the header. A block that no
-// method
+// appends the packed block to out and returns out and the header. A block that no method
 // makes a fifth smaller stays Raw, as does one of another density than 1, 2, 4, or 8.
 func (e *Encoder) Encode(out, src []byte, density int) ([]byte, Header) {
 	switch density {

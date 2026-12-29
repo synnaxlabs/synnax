@@ -301,8 +301,7 @@ func (rd *Reader) slotAt(r io.ReaderAt, s Committed, k int64) (slot, error) {
 }
 
 // packedBlock returns the packed block k of s, whose entry is e, in memory that the
-// next call
-// can reuse.
+// next call can reuse.
 func (rd *Reader) packedBlock(
 	r io.ReaderAt,
 	s Committed,

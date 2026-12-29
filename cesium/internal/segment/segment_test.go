@@ -447,8 +447,6 @@ var _ = Describe("Segment", func() {
 		Expect(h.Close()).To(Succeed())
 	})
 
-	// The files keep nothing, so the count leaves out OS file writes, which allocate in
-	// the Go runtime on Windows.
 	DescribeTable("Should be encoded only when a read of its samples needs a Reader",
 		func(version uint16, want bool) {
 			Expect(segment.Config{Version: version}.Encoded()).To(Equal(want))
@@ -460,6 +458,8 @@ var _ = Describe("Segment", func() {
 		Entry("packed", segment.PackedVersion, true),
 	)
 
+	// The files keep nothing, so the count leaves out OS file writes, which allocate in
+	// the Go runtime on Windows.
 	DescribeTable(
 		"Should allocate nothing per write once its buffer has grown",
 		func(c segment.Config, data []byte) {

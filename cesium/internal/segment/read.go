@@ -214,8 +214,7 @@ func (rd *Reader) fill(
 
 // Reset makes rd as a new reader: it drops the block that rd holds, forgets where the
 // last read ended, and uses the cache and the checks again. A caller resets a reader
-// when it is done
-// with it, which lets the cache drop the block.
+// when it is done with it, which lets the cache drop the block.
 func (rd *Reader) Reset() {
 	rd.release()
 	rd.vec.reset()
