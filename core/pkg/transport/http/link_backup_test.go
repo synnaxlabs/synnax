@@ -39,6 +39,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/backup"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -95,7 +96,9 @@ func openLinkedCore(ctx SpecContext, name string) linkedCore {
 		)))
 	})
 	lifetimes := lifetime.NewStack()
-	svc.Start(GinkgoT().Context(), lifetimes)
+	lifetimes.Go(
+		svc.Start(GinkgoT().Context(), lifetimes), "router", router.Run, nil,
+	)
 	if !svc.AwaitReady(ctx, lifetimes) {
 		// Stop returns the error of the lifetime that ended first.
 		Expect(lifetimes.Stop(ctx)).To(Succeed())
@@ -130,15 +133,15 @@ func (c linkedCore) start(ctx SpecContext, t task.Task) {
 	Expect(w.Close()).To(Succeed())
 }
 
-// taskStatus returns the status of t on c, for the message of a failed spec.
-func (c linkedCore) taskStatus(ctx SpecContext, t task.Task) string {
+// statusOf returns the status of owner on c, for the message of a failed spec.
+func (c linkedCore) statusOf[D any](ctx SpecContext, owner resource.ID) string {
 	GinkgoHelper()
-	var s task.Status
-	Expect(c.Status.NewRetrieve[task.StatusDetails]().
-		Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
+	var s status.Status[D]
+	Expect(c.Status.NewRetrieve[D]().
+		Where(status.MatchOwners[D](owner)).
 		Entry(&s).
 		Exec(ctx, c.db)).To(Succeed())
-	return "status of the task: " + s.Message + ": " + s.Description
+	return fmt.Sprintf("status of %s: %s: %s", owner, s.Message, s.Description)
 }
 
 // post sends body to path as the administrator of c.
@@ -237,7 +240,11 @@ var _ = Describe("Link backup", func() {
 			WithPolling(100*time.Millisecond).
 			Should(
 				And(HaveLen(1), HaveEach(HaveField("Name", "Core A"))),
-				func() string { return coreB.taskStatus(ctx, t) },
+				func() string {
+					return coreB.statusOf[task.StatusDetails](ctx, t.ResourceID()) +
+						"\n" +
+						coreB.statusOf[link.StatusDetails](ctx, link.ResourceID(key))
+				},
 			)
 		stored = MustSucceed(retrieve())
 		Expect(stored[0].Link).To(Equal(key))
@@ -257,7 +264,7 @@ var _ = Describe("Link backup", func() {
 		unpackBackup(dir, got.Body)
 		restored := DeferClose(storagetestutil.OpenLayer(
 			GinkgoT().Context(),
-			storage.LayerConfig{Dirname: dir, InMemory: new(false)},
+			storage.LayerConfig{Dirname: dir, InMemory: new(false), Version: "0.0.0"},
 		))
 		node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: restored.Layer})
 		cores := MustOpen(core.OpenService(ctx, core.ServiceConfig{
