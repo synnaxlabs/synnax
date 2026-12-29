@@ -864,9 +864,10 @@ var _ = Describe("Import", func() {
 	})
 
 	It("Should remove the whitespace at the ends of each name", func(ctx SpecContext) {
+		log := " A / /Tank .json"
 		proj := MustSucceed(importFiles(ctx, zip.Files{
-			"manifest.json":    bundleManifest(" Padded "),
-			" A / /Tank .json": bundleLog(""),
+			"manifest.json": bundleManifest(" Padded "),
+			log:             bundleLog(""),
 		}, "x.zip"))
 		Expect(proj.Name).To(Equal("Padded"))
 		outer := childrenOf(ctx, project.ResourceID(proj.Key))
