@@ -18,14 +18,15 @@ from pathlib import Path
 
 import pytest
 
-from certificate_expiry import CERTIFICATES, check, expiry
+from certificate_expiry import CERTIFICATES, DATED, check, expiry
 from triage_failures import MAX_CAUSE
 
 SCRIPT = Path(__file__).resolve().parents[1] / "certificate_expiry.py"
 APPLICATION = "Developer ID Application"
 INSTALLER = "Developer ID Installer"
 AZURE = "Windows signing secret"
-ERROR = "::error::Renew these secrets: "
+IDENTITY = "Windows signing identity"
+ERROR = "::error::Renew these credentials: "
 OWNER = "Example Owner"
 PASSWORD = "example-password"
 
@@ -54,6 +55,7 @@ def secrets(application: str, installer: str) -> dict[str, str]:
         "APPLE_INSTALLER_CERTIFICATE": installer,
         "APPLE_INSTALLER_CERTIFICATE_PASSWORD": PASSWORD,
         "AZURE_CLIENT_SECRET_EXPIRES": "2999-01-01",
+        "AZURE_IDENTITY_VALIDATION_EXPIRES": "2999-01-01",
     }
 
 
@@ -89,6 +91,7 @@ class TestCheck:
     ) -> None:
         ok, lines = check(env, now=min(ends) - timedelta(days=45, seconds=1))
         assert ok
+        assert lines.pop().startswith(f"{IDENTITY}: expires 2999-01-01, ")
         assert lines.pop().startswith(f"{AZURE}: expires 2999-01-01, ")
         assert lines == [
             f"{APPLICATION} certificate: expires {ends[0]:%Y-%m-%d}, 45 days left",
@@ -103,7 +106,7 @@ class TestCheck:
         assert lines == [
             f"{APPLICATION} certificate: expires {ends[0]:%Y-%m-%d}, 44 days left",
             f"{INSTALLER} certificate: expires {ends[1]:%Y-%m-%d}, 44 days left",
-            lines[2],
+            *lines[2:4],
             f"{ERROR}APPLE_CERTIFICATE, APPLE_INSTALLER_CERTIFICATE",
         ]
 
@@ -117,6 +120,13 @@ class TestCheck:
         assert lines[-1] == f"{ERROR}APPLE_CERTIFICATE, APPLE_INSTALLER_CERTIFICATE"
 
     @pytest.mark.parametrize(
+        ("index", "name", "label"),
+        [
+            (2, "AZURE_CLIENT_SECRET", AZURE),
+            (3, "AZURE_IDENTITY_VALIDATION", IDENTITY),
+        ],
+    )
+    @pytest.mark.parametrize(
         ("hours", "good", "state"),
         [
             (45 * 24 + 1, True, "expires 2027-03-01, 45 days left"),
@@ -124,14 +134,21 @@ class TestCheck:
             (0, False, "expired 2027-03-01"),
         ],
     )
-    def test_should_judge_the_end_date_of_the_windows_secret(
-        self, env: dict[str, str], hours: int, good: bool, state: str
+    def test_should_judge_a_recorded_end_date(
+        self,
+        env: dict[str, str],
+        index: int,
+        name: str,
+        label: str,
+        hours: int,
+        good: bool,
+        state: str,
     ) -> None:
         end = datetime(2027, 3, 1, tzinfo=UTC)
-        dated = {**env, "AZURE_CLIENT_SECRET_EXPIRES": "2027-03-01"}
+        dated = {**env, f"{name}_EXPIRES": "2027-03-01"}
         _, lines = check(dated, now=end - timedelta(hours=hours))
-        assert lines[2] == f"{AZURE}: {state}"
-        assert ("AZURE_CLIENT_SECRET" in lines[-1]) is not good
+        assert lines[index] == f"{label}: {state}"
+        assert (name in lines[-1]) is not good
 
     @pytest.mark.parametrize("value", ["", "soon", "2027-13-01"])
     def test_should_fail_without_a_valid_end_date(
@@ -140,15 +157,13 @@ class TestCheck:
         dated = {**env, "AZURE_CLIENT_SECRET_EXPIRES": value}
         ok, lines = check(dated, now=expires - timedelta(days=60))
         assert not ok
-        assert lines[2:] == [
-            f"{AZURE}: has no valid end date",
-            f"{ERROR}AZURE_CLIENT_SECRET",
-        ]
+        assert lines[2] == f"{AZURE}: has no valid end date"
+        assert lines[4:] == [f"{ERROR}AZURE_CLIENT_SECRET"]
 
-    def test_should_fit_every_secret_in_the_slack_digest(self) -> None:
+    def test_should_fit_every_credential_in_the_slack_digest(self) -> None:
         ok, lines = check({}, now=datetime.now(UTC))
         assert not ok
-        names = "APPLE_CERTIFICATE, APPLE_INSTALLER_CERTIFICATE, AZURE_CLIENT_SECRET"
+        names = ", ".join([*CERTIFICATES, *DATED])
         assert lines[-1] == f"{ERROR}{names}"
         assert len(lines[-1].removeprefix("::error::")) <= MAX_CAUSE
 
@@ -175,12 +190,12 @@ class TestCheck:
         assert not ok
         assert lines[0] == f"{APPLICATION} certificate: {problem}"
         assert lines[1].startswith(f"{INSTALLER} certificate: expires ")
-        assert lines[3:] == [f"{ERROR}APPLE_CERTIFICATE"]
+        assert lines[4:] == [f"{ERROR}APPLE_CERTIFICATE"]
 
         both = {f"{secret}{suffix}": value for secret in CERTIFICATES}
         ok, lines = check({**env, **both}, now=now)
         assert not ok
-        assert lines[3:] == [f"{ERROR}APPLE_CERTIFICATE, APPLE_INSTALLER_CERTIFICATE"]
+        assert lines[4:] == [f"{ERROR}APPLE_CERTIFICATE, APPLE_INSTALLER_CERTIFICATE"]
 
     def test_should_fail_for_certificates_of_the_other_type(
         self, env: dict[str, str], expires: datetime
@@ -213,7 +228,7 @@ class TestScript:
         )
         assert result.returncode == code
         assert result.stderr == ""
-        assert len(result.stdout.splitlines()) == 3 + code
+        assert len(result.stdout.splitlines()) == 4 + code
         assert result.stdout.count("::error::") == code
         for private in (OWNER, "TEAM", PASSWORD, application[:40]):
             assert private not in result.stdout

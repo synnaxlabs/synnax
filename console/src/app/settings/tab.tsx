@@ -30,6 +30,9 @@ export const LICENSE_SECTION = "license";
 /** The key of the Core section. */
 export const SERVICE_SECTION = "service";
 
+/** The key of the Disk space section. */
+export const DISK_SPACE_SECTION = "disk_space";
+
 /** The key of the Keyboard shortcuts section. */
 export const KEYBOARD_SECTION = "keyboard";
 

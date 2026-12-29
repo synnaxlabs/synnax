@@ -142,6 +142,15 @@ func CheckStart(dir string, g Gate) error {
 	return holdError(*held)
 }
 
+// CheckRestart returns why the service must not stop and start now: the error of
+// CheckStart, or that an update or an undo changes the version of the Core.
+func CheckRestart(dir string, g Gate) error {
+	if err := CheckStart(dir, g); err != nil {
+		return err
+	}
+	return installation.CheckUpdate(dir)
+}
+
 func holdError(held installation.Hold) error {
 	return errors.Newf(
 		"%s stopped the Core on %s and blocks its start. Run `synnax service start` as "+

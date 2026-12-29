@@ -43,14 +43,7 @@ var _ = Describe(
 				})
 				idx, data := cesium.ChannelKey(1), cesium.ChannelKey(2)
 				keys := []cesium.ChannelKey{idx, data}
-				types := testutil.Types(
-					testutil.Channel{
-						Key:      idx,
-						IsIndex:  true,
-						DataType: telem.TimestampT,
-					},
-					testutil.Channel{Key: data, Index: idx, DataType: telem.Float64T},
-				)
+				types := testutil.Types(withIndex(idx, data, telem.Float64T)...)
 				// write writes ten samples from start in a writer of its own, so each
 				// call makes a domain of its own.
 				write := func(ctx context.Context, start int, first float64) {

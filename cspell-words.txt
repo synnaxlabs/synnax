@@ -187,6 +187,7 @@ codingame
 coeffs
 coldflow
 collab
+colorpb
 colortestutil
 colorv
 configdc
@@ -444,6 +445,7 @@ hotfires
 hotspot
 hotspots
 hresult
+hstring
 htmls
 httpapi
 httprequest
@@ -793,6 +795,7 @@ repost
 reqwest
 rescanned
 respan
+resynced
 retarget
 retargeted
 retargets
@@ -837,6 +840,7 @@ sddl
 secrettestutil
 secretversions
 sectestutil
+SECUREBITS
 securitycert
 sedosaur
 seldon
@@ -848,6 +852,7 @@ servercapabilities
 serverpb
 servertestutil
 servicecolor
+servicecolorpb
 servicetls
 setpoints
 shapekind

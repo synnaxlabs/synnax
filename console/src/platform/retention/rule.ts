@@ -68,8 +68,7 @@ export const timesOf = ({ keep, exceptions }: Draft): Times => ({
 export const hash = (draft: Draft): string => {
   const { keep, keepLonger } = timesOf(draft);
   return [{ keep }, ...keepLonger]
-    .map(({ keep, ...rest }) => ({ ...rest, keep: keep?.hash() }))
-    .map((entry) => JSON.stringify(entry))
+    .map(({ keep, ...rest }) => JSON.stringify({ ...rest, keep: keep?.hash() }))
     .join();
 };
 
@@ -86,19 +85,18 @@ const BY_START = compare.by<SavedData.Piece, number>(
   compare.numbers,
 );
 
-export interface LabeledRange extends SavedData.DrawnRange {
-  labels: label.Key[];
-}
-
-const matches = ({ ranges }: Exception, { labels }: LabeledRange): boolean =>
+const matches = ({ ranges }: Exception, { labels }: SavedData.LabeledRange): boolean =>
   ranges != null && (ranges === ANY_RANGE || labels.includes(ranges));
 
 /** @returns the exceptions that keep data longer than the rule, the longest first. */
-const longerIn = ({ keep, exceptions }: Draft): Exception[] =>
+export const longerIn = ({ keep, exceptions }: Draft): Exception[] =>
   exceptions.filter((e) => spanOf(e.keep) > spanOf(keep)).sort(LONGEST_FIRST);
 
 /** @returns the exception that keeps the range the longest. */
-export const keeperOf = (draft: Draft, range: LabeledRange): Exception | undefined =>
+export const keeperOf = (
+  draft: Draft,
+  range: SavedData.LabeledRange,
+): Exception | undefined =>
   longerIn(draft).find((exception) => matches(exception, range));
 
 /**
@@ -112,7 +110,7 @@ export const split = (
   draft: Draft,
   at: number,
   stored: SavedData.View,
-  ranges: LabeledRange[],
+  ranges: SavedData.LabeledRange[],
 ): SavedData.Piece[] => {
   const limitOf = (keep?: TimeSpan): number =>
     Math.min(Math.max(at - spanOf(keep), stored.start), stored.end);
@@ -155,9 +153,9 @@ export const inside = (
 /** @returns the ranges that hold data only the exception keeps. */
 export const keptBy = (
   exception: Exception,
-  ranges: LabeledRange[],
+  ranges: SavedData.LabeledRange[],
   pieces: SavedData.Piece[],
-): LabeledRange[] =>
+): SavedData.LabeledRange[] =>
   ranges.filter(
     (range) =>
       matches(exception, range) &&
@@ -169,7 +167,7 @@ export const keptBy = (
 /** @returns what the rule does to the range, or to the part of it that goes. */
 export const fateOf = (
   draft: Draft,
-  range: LabeledRange,
+  range: SavedData.LabeledRange,
   pieces: SavedData.Piece[],
 ): Fate => {
   const parts = inside(pieces, SavedData.viewOf(range.timeRange));

@@ -9,4 +9,4 @@
 
 export * from "@/change/Button";
 export * from "@/change/Failure";
-export * from "@/change/Lock";
+export * from "@/change/Shield";
