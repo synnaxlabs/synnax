@@ -172,20 +172,22 @@ func formatMove(c *cobra.Command, info StatusInfo) {
 	case move.Phase == installation.MovePhaseDone,
 		// The process of the move ended after the Core got the new folder.
 		stopped && info.readableConfig().DataDir == move.To:
+		text := "Move:    The data moved to %s. Delete the old folder %s when you no " +
+			"longer need it.\n"
+		if move.Older {
+			text = "Move:    The Core has the data of an older Core, in %s. The data " +
+				"that it had before is in %s.\n"
+		}
 		// A person who deleted the old folder does not need its path.
 		if _, err := os.Lstat(move.From); err == nil {
-			c.Printf(
-				"Move:    The data moved to %s. Delete the old folder %s when you no "+
-					"longer need it.\n",
-				move.To, move.From,
-			)
+			c.Printf(text, move.To, move.From)
 		}
 	case move.Phase == installation.MovePhaseFailed:
-		c.Printf(
-			"Move:    The data did not move to %s: %s\n",
-			move.To,
-			installation.Printable(lo.FromPtr(move.Error)),
-		)
+		text := "Move:    The data did not move to %s: %s\n"
+		if move.Older {
+			text = "Move:    The data of an older Core did not get to %s: %s\n"
+		}
+		c.Printf(text, move.To, installation.Printable(lo.FromPtr(move.Error)))
 	case stopped:
 		c.Printf("Move:    The move of the data to %s did not end.\n", move.To)
 	case move.Phase == installation.MovePhaseSwitching:

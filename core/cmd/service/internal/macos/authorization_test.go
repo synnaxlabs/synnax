@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -116,7 +117,9 @@ var _ = Describe("Authorization", func() {
 		for _, request := range readContract().Requests {
 			Expect(ask(request+"\n"+approved)).To(HavePrefix("ok"), request)
 			switch {
-			case request == "move", request == "setup", request == "uninstall":
+			case slices.Contains([]string{
+				"move", "use-data", "setup", "keep-password", "uninstall",
+			}, request):
 				Expect(core.args()).To(Equal("service " + request + " --answer -"))
 			case request == "move-cancel":
 				Expect(core.args()).To(Equal("service move --cancel --answer -"))
@@ -169,7 +172,9 @@ var _ = Describe("Authorization", func() {
 		Entry("an undo", "undo", "update undo --yes"),
 		Entry("a move of the data", "move", "service move"),
 		Entry("the end of a move", "move-cancel", "service move --cancel"),
+		Entry("the data of an older Core", "use-data", "service use-data"),
 		Entry("the first password", "setup", "service setup"),
+		Entry("the shared password", "keep-password", "service keep-password"),
 		Entry("an uninstall", "uninstall", "service uninstall"),
 	)
 
@@ -221,7 +226,9 @@ var _ = Describe("Authorization", func() {
 		Entry("undo", "undo"),
 		Entry("move the data", "move"),
 		Entry("cancel a move", "move-cancel"),
+		Entry("use the data of an older Core", "use-data"),
 		Entry("set the first password", "setup"),
+		Entry("keep the shared password", "keep-password"),
 		Entry("uninstall", "uninstall"),
 	)
 
