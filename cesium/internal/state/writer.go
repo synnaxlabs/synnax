@@ -515,7 +515,7 @@ func date(t telem.TimeStamp) string { return t.Time().UTC().Format(time.RFC3339N
 // from first to last, in a refusal of w. The refusal of a commit c names the first key
 // of c, in the order of the open of w, that holds data there. An open has no c, and
 // only its clock gives way to another key of w. When none of them holds data, the clock
-// holds only their times.
+// holds only their times, and the refusal of c names the first key of c.
 func (w *Writer) holding(
 	c *log.Commit,
 	key uint32,
@@ -534,6 +534,7 @@ func (w *Writer) holding(
 			}
 		}
 	}
+	named := key
 	for _, k := range w.cfg.Keys {
 		ch := w.s.core.channels[k.Key]
 		if ch == nil || k.Key == w.cfg.Clock || c != nil && !committed.Contains(k.Key) {
@@ -542,8 +543,11 @@ func (w *Writer) holding(
 		if o, ok := w.pre.overlaps(ch, first, last); ok {
 			return k.Key, o, data
 		}
+		if c != nil && named == key {
+			named = k.Key
+		}
 	}
-	return key, p, "its stored times"
+	return named, p, "its stored times"
 }
 
 // checkStored returns an error that wraps validate.ErrValidation when start lies inside

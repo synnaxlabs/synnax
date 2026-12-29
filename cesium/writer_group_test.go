@@ -156,41 +156,55 @@ var _ = Describe("Writer groups", func() {
 		),
 	)
 
-	It("Should say that a commit overlaps stored times when a delete took the data "+
-		"there and left the times", func(ctx SpecContext) {
-		stored := MustSucceed(db.OpenWriter(ctx, group(data)))
-		mustWrite(ctx, stored, telem.MultiFrame(
-			[]cesium.ChannelKey{stored.Clocks()[0], data},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(10, 12, 20),
-				telem.NewSeriesV[int64](1, 2, 3),
-			},
+	DescribeTable("Should say that a commit overlaps stored times when a delete took "+
+		"the data there and left the times", func(ctx SpecContext, skips bool) {
+		other := GenerateChannelKey()
+		dataTypes[other] = telem.Int64T
+		keys := []cesium.ChannelKey{data}
+		if skips {
+			keys = []cesium.ChannelKey{other, data}
+		}
+		// fill returns a frame on the clock of w with values for each of keys.
+		fill := func(w *cesium.Writer, times, values telem.Series) cesium.Frame {
+			series := append(
+				[]telem.Series{times},
+				slices.Repeat([]telem.Series{values}, len(keys))...,
+			)
+			return telem.MultiFrame(
+				append([]cesium.ChannelKey{w.Clocks()[0]}, keys...),
+				series,
+			)
+		}
+		stored := MustSucceed(db.OpenWriter(ctx, group(keys...)))
+		mustWrite(ctx, stored, fill(
+			stored,
+			telem.NewSeriesSecondsTSV(10, 12, 20),
+			telem.NewSeriesV[int64](1, 2, 3),
 		))
 		mustCommit(ctx, stored)
 		Expect(stored.Close(ctx)).To(Succeed())
 		Expect(db.DeleteTimeRange(
-			ctx, []cesium.ChannelKey{data}, nil,
-			(9 * telem.SecondTS).Range(13*telem.SecondTS),
+			ctx, keys, nil, (9 * telem.SecondTS).Range(13*telem.SecondTS),
 		)).To(Succeed())
-		cfg := group(data)
+		cfg := group(keys...)
 		cfg.Start = 30 * telem.SecondTS
 		w := MustSucceed(db.OpenWriter(ctx, cfg))
 		Expect(w.Clocks()).To(Equal(stored.Clocks()))
-		mustWrite(ctx, w, telem.MultiFrame(
-			[]cesium.ChannelKey{w.Clocks()[0], data},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(11), telem.NewSeriesV[int64](4),
-			},
+		mustWrite(ctx, w, fill(
+			w, telem.NewSeriesSecondsTSV(11), telem.NewSeriesV[int64](4),
 		))
 		refused := SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(HavePrefix("channel <%d>: commit from ", data)),
 			MatchError(ContainSubstring("overlaps its stored times")),
 		)
-		Expect(w.Commit(ctx, nil)).Error().To(refused)
+		Expect(w.Commit(ctx, skipping(other))).Error().To(refused)
 		Expect(w.Close(ctx)).To(refused)
 		Expect(read(ctx, data).Data).To(Equal(telem.NewSeriesV[int64](3).Data))
-	})
+	},
+		Entry("of a writer of one channel", false),
+		Entry("of a writer of two channels whose commit skips the first", true),
+	)
 
 	It("Should store the other channels of a frame that excludes the series of a "+
 		"channel that another writer holds, and leave that channel to its holder", func(
