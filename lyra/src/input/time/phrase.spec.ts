@@ -307,7 +307,43 @@ describe("phrases", () => {
       ["2026-06-15 14:05", "start of june to end of june", "2026-06-01 .. 2026-07-01"],
       ["2026-06-15 14:05", "december", "2025-12-01 .. 2026-01-01"],
       ["2026-06-15 14:05", "q4", "2025-10-01 .. 2026-01-01"],
+      // A day of the week that only some years give the date
+      [
+        "2026-12-29 13:00",
+        "since friday nov 27 morning",
+        "2026-11-27 06:00 .. 2026-12-29 13:00",
+      ],
+      [
+        "2026-12-29 13:00",
+        "end of friday nov 27 to now",
+        "2026-11-28 .. 2026-12-29 13:00",
+      ],
+      [
+        "2026-12-29 13:00",
+        "2 days after friday nov 27 to now",
+        "2026-11-29 .. 2026-12-29 13:00",
+      ],
+      [
+        "2026-12-29 13:00",
+        "monday dec 21 to friday dec 25 evening",
+        "2026-12-21 .. 2026-12-26",
+      ],
+      [
+        "2026-12-29 13:00",
+        "monday dec 21 to end of friday dec 25",
+        "2026-12-21 .. 2026-12-26",
+      ],
+      ["2026-08-19 14:05", "friday aug 21", "2026-08-21 .. 2026-08-22"],
+      // One edge alone, and both edges when the end comes first in the week
+      ["2026-08-19 14:05", "end of friday", "2026-08-15 .. 2026-08-15 01:00"],
+      ["2026-08-19 14:05", "start of june", "2026-06-01 .. 2026-06-01 01:00"],
+      [
+        "2026-08-19 14:05",
+        "start of monday to end of friday",
+        "2026-08-17 .. 2026-08-22",
+      ],
       // The text names a time to come
+      ["2026-08-19 14:05", "friday to next monday", "2026-08-14 .. 2026-08-25"],
       ["2026-08-17 09:00", "this friday", "2026-08-21 .. 2026-08-22"],
       ["2026-08-19 14:05", "next monday", "2026-08-24 .. 2026-08-25"],
       // The small hours

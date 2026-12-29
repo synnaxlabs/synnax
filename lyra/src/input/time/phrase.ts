@@ -32,7 +32,6 @@ import {
   type DateSide,
   dateSide,
   isDay,
-  movedRepeat,
   readDate,
   readMonthDays,
   readRelation,
@@ -214,7 +213,7 @@ const readEdge: Reader<Side> = (cursor, ctx) => {
   return {
     kind: "date",
     span: edgeOf(span),
-    repeat: repeat && movedRepeat(repeat, edgeOf),
+    repeat: repeat?.moved(edgeOf),
     time: 0,
     closing,
     zone,
@@ -246,7 +245,7 @@ const readShifted: Reader<Side> = (cursor, ctx) => {
     return {
       kind: "date",
       span: shifted(span),
-      repeat: repeat && movedRepeat(repeat, shifted),
+      repeat: repeat?.moved(shifted),
       time,
       zone,
     };
