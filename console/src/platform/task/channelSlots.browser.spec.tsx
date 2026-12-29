@@ -47,7 +47,7 @@ describe("channelSlots", () => {
       serial: Math.floor(Math.random() * 0xfffffffe) + 1,
       connection: "LJM_ctUSB",
       model: "t7",
-      identifier: `lj_${id.create()}`,
+      identifier: `lj_${id.create().slice(0, 8)}`,
     });
     const { key: taskKey } = await rack.createTask({
       name: uniqueName("slots"),
