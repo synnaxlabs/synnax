@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
+	"strconv"
 	"time"
 	"uuid"
 
@@ -157,8 +158,7 @@ func writeOn(ctx SpecContext, dev resource.ID, entries ...fields) task.Key {
 func at(ctx SpecContext, key task.Key, ch channel.Key) []move.Spot {
 	GinkgoHelper()
 	t := retrieve(ctx, key)
-	store, ok := configs.Store(t.Type)
-	Expect(ok).To(BeTrue())
+	store := MustBeOK(configs.Store(t.Type))
 	var spots []move.Spot
 	for _, p := range MustSucceed(store.Points(ctx, db, key)) {
 		if p.Channel == ch {
@@ -771,7 +771,7 @@ var _ = Describe("Writer", func() {
 			entries := make([]fields, len(many))
 			changes := make([]move.Change, len(many))
 			for i, ch := range many {
-				entries[i] = input(fmt.Sprint(i), fmt.Sprintf("AIN%d", i), ch)
+				entries[i] = input(strconv.Itoa(i), fmt.Sprintf("AIN%d", i), ch)
 				changes[i] = to(ch, dev, fmt.Sprintf("AIN%d", (i+1)%len(many)))
 			}
 			readOn(ctx, dev, entries...)

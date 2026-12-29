@@ -103,14 +103,20 @@ var _ = Describe("ChangePort", func() {
 			Channel: chs[0].Key(), To: move.Spot{Address: address},
 		}}}
 	}
-	port := func(ctx SpecContext) any {
+	port := func(ctx SpecContext) string {
 		GinkgoHelper()
 		var t task.Task
 		Expect(svc.Task.NewRetrieve().
 			Where(task.MatchKeys(read.Key)).
 			Entry(&t).
 			Exec(ctx, node.DB)).To(Succeed())
-		return t.Config["channels"].([]any)[0].(map[string]any)["port"]
+		var cfg struct {
+			Channels []struct {
+				Port string `json:"port"`
+			} `json:"channels"`
+		}
+		Expect(t.Config.Unmarshal(&cfg)).To(Succeed())
+		return cfg.Channels[0].Port
 	}
 
 	It("Should move a channel and return where it went", func(ctx SpecContext) {
@@ -118,7 +124,8 @@ var _ = Describe("ChangePort", func() {
 		res := MustSucceed(changePort(AuthedCtx(ctx, u), request("AIN5")))
 		Expect(res.Moved).To(HaveLen(1))
 		Expect(res.Moved[0].To).To(Equal(move.Place{
-			Spot:     move.Spot{Device: ljdevice.ResourceID(dev.Key), Address: "AIN5"},
+			Device:   ljdevice.ResourceID(dev.Key),
+			Address:  "AIN5",
 			Task:     read.Key,
 			TaskName: read.Name,
 		}))

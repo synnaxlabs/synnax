@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/set"
@@ -118,7 +117,10 @@ func clone[M ~map[string]any](m M) (M, error) {
 		return nil, err
 	}
 	var out M
-	return out, json.Unmarshal(b, &out)
+	if err = json.Unmarshal(b, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // entry is a config entry that moves.
@@ -795,7 +797,7 @@ func (m *mover) write(ctx context.Context, out *edits) error {
 		t := task.Task{
 			Name:         lo.CoalesceOrEmpty(names[0], n.like.Name),
 			Type:         n.like.Type,
-			Config:       msgpack.EncodedJSON(cfg),
+			Config:       cfg,
 			Project:      n.like.Project,
 			ChannelGroup: n.like.ChannelGroup,
 		}
@@ -832,7 +834,7 @@ func (m *mover) conflicts(ctx context.Context, entries []*entry) ([]conflict, er
 		at := l.at(e.key)[0]
 		e.to = Place{
 			Task: l.Key, TaskName: l.Name,
-			Spot: Spot{Device: at.Device, Address: at.Address},
+			Device: at.Device, Address: at.Address,
 		}
 		if at.Disabled || l.store.Sharing() == config.Shared {
 			continue

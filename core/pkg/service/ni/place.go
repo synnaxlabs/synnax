@@ -327,7 +327,7 @@ func (p placer) digitalRead(
 		return nil, config.EntryNotFound(at.Entry)
 	}
 	return p.digitalLine(ctx, snap, heldLine{
-		heldPort: heldPort{device: ch.Device, port: ch.Port}, line: ch.Line,
+		device: ch.Device, port: ch.Port, line: ch.Line,
 	}, func(d device.DigitalPort) bool { return d.Input }, at)
 }
 
@@ -342,6 +342,6 @@ func (p placer) digitalWrite(
 		return nil, config.EntryNotFound(at.Entry)
 	}
 	return p.digitalLine(ctx, snap, heldLine{
-		heldPort: heldPort{device: ch.Device, port: ch.Port}, line: ch.Line,
+		device: ch.Device, port: ch.Port, line: ch.Line,
 	}, func(d device.DigitalPort) bool { return d.Output }, at)
 }

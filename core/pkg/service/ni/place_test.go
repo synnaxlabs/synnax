@@ -10,6 +10,7 @@
 package ni_test
 
 import (
+	"maps"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -97,9 +98,7 @@ var _ = Describe("Placement", func() {
 	configure := func(ctx SpecContext, s config.Store, entry map[string]any) uuid.UUID {
 		GinkgoHelper()
 		ch := map[string]any{"key": "a", "device": from.Key}
-		for k, v := range entry {
-			ch[k] = v
-		}
+		maps.Copy(ch, entry)
 		return MustSucceed(tasks.Create(ctx, s, msgpack.EncodedJSON{
 			"channels": []any{ch},
 		}))
