@@ -404,7 +404,7 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 			off := read(icd.WriteMessage{Message: base.Key})
 			off.Disabled = true
 			var stored http.ReadConfig
-			create(ctx, http.ReadTaskType, http.ReadConfig{
+			create(ctx, "http_read", http.ReadConfig{
 				Rate:   1,
 				Device: &api.Key,
 				Endpoints: []http.ReadEndpoint{
@@ -424,7 +424,7 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 		It("Should name the command channels of a write after the server and the path",
 			func(ctx SpecContext) {
 				var stored http.WriteConfig
-				create(ctx, http.WriteTaskType, http.WriteConfig{
+				create(ctx, "http_write", http.WriteConfig{
 					Device: &api.Key,
 					Endpoints: []http.WriteEndpoint{{
 						Key: uuid.New().String(),
@@ -464,7 +464,7 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 			t := task.Task{
 				Name: uuid.New().String(),
 				Rack: new(plant.Rack),
-				Type: http.ReadTaskType,
+				Type: "http_read",
 				Config: MustSucceed(msgpack.NewEncodedJSON(http.ReadConfig{
 					Rate: 1, Endpoints: []http.ReadEndpoint{
 						read(icd.WriteMessage{Message: base.Key}),
