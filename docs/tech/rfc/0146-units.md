@@ -59,6 +59,7 @@ Channel struct {
 ```
 
 - **Key 0**: The data from before units. It has no text until a person labels it (§3.4).
+  A channel created with a unit has no such data, so its unit is the text of key 0.
 - **Key 65535**: The unit is not known, because a repair lost it (§3.1). A person can
   label it too.
 - **Entries stay**: A new key is the highest one below 65535, plus one, and the Core
