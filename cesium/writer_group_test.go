@@ -296,6 +296,27 @@ var _ = Describe("Writer groups", func() {
 			Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
 		})
 
+		It("Should return the series of a channel of no group unwritten", func(
+			ctx SpecContext,
+		) {
+			w := MustSucceed(db.OpenWriter(ctx, both()))
+			other := telem.UnaryFrame(index, telem.NewSeriesSecondsTSV(10))
+			written, skipped := MustSucceed2(w.Write(ctx, other, nil))
+			Expect(skipped).To(BeFalse())
+			Expect(written).To(Equal(other))
+			written, skipped = MustSucceed2(w.Write(
+				ctx,
+				frame(w, 10, 30).Append(index, telem.NewSeriesSecondsTSV(10)),
+				nil,
+			))
+			Expect(skipped).To(BeFalse())
+			Expect(written.KeysSlice()).
+				To(ConsistOf(data, data2, w.Clocks()[0], w.Clocks()[1], index))
+			Expect(written.Get(index).Series[0].Alignment).To(BeZero())
+			Expect(w.Close(ctx)).To(Succeed())
+			empty(ctx, index)
+		})
+
 		It("Should refuse a frame with only the stamps of a group", func(
 			ctx SpecContext,
 		) {
