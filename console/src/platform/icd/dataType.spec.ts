@@ -94,8 +94,9 @@ describe("ICD data types", () => {
     const THROUGH = "0f0a1b0e-6f6f-4b2c-9d5c-6e1f2a3b4c5d";
 
     it.each([
-      { type: "float", dataType: "int32", accepted: true },
-      { type: "integer", dataType: "uint8", accepted: true },
+      { type: "integer", dataType: "float64", accepted: true },
+      { type: "float", dataType: "int32", accepted: false },
+      { type: "integer", dataType: "int64", accepted: false },
       { type: "boolean", dataType: "float32", accepted: true },
       { type: "integer", dataType: "string", accepted: false },
       { type: "integer", dataType: "timestamp", accepted: false },

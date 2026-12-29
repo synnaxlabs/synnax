@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -287,6 +288,21 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 		Expect(samples).To(Equal([]read.Sample{
 			{Data: [][]byte{telem.NewSeriesV(1.5).Data}},
 		}))
+	})
+
+	It("Should change an integer channel to a float one in place for a field that is "+
+		"read through a scale", func(ctx SpecContext) {
+		volts := MustSucceed(scaletestutil.Create(ctx, db, layer.Scale, ""))
+		held := channel.Channel{
+			Name: channeltestutil.UniqueChannelName(), DataType: telem.Int64T,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Channel.NewWriter(tx).Create(ctx, &held)
+		})).To(Succeed())
+		bound := icd.ReadBinding{Field: temp, Channel: held.Key(), Scale: &volts}
+		Expect(deploy(ctx, "scaled", bound)).To(Equal([]icd.ReadBinding{bound}))
+		held.DataType = telem.Float64T
+		Expect(retrieve(ctx, held.Key())).To(Equal(held))
 	})
 
 	It("Should refuse a message that binds no field before the task starts", func(

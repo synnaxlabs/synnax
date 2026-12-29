@@ -155,7 +155,7 @@ func (rd SlotRead) slots(
 // decide.
 func (rd SlotRead) slot(i int, b boundField, msg icd.Message) config.Slot {
 	accepts, dataType := b.accepts(), defaultType(b.field)
-	if b.binding.Scale != nil {
+	if b.binding.Scale != nil && len(accepts) > 0 {
 		dataType = telem.Float64T
 	}
 	// A new channel takes a type that the field does not fit too, so the check of the
@@ -168,7 +168,7 @@ func (rd SlotRead) slot(i int, b boundField, msg icd.Message) config.Slot {
 	if rd.Name != "" {
 		entry += " (" + rd.Name + ")"
 	}
-	return config.Slot{
+	s := config.Slot{
 		Path:     channelIn(rd.Keys, i, b.at),
 		Position: channelIn(rd.Path, i, b.at),
 		Channel:  b.binding.Channel,
@@ -177,6 +177,27 @@ func (rd SlotRead) slot(i int, b boundField, msg icd.Message) config.Slot {
 		Entry:    entry,
 		Disabled: rd.Disabled,
 	}
+	if b.binding.Scale != nil {
+		return scaledSlot(s)
+	}
+	return s
+}
+
+// scaledSlot returns s, the slot of a number read through a scale. It takes only a
+// float, since any other type loses the fraction. The slot of a text or a time keeps
+// its
+// type, so a deploy never changes the channel that it holds.
+func scaledSlot(s config.Slot) config.Slot {
+	isFloat := func(dt telem.DataType) bool {
+		return dt == telem.Float32T || dt == telem.Float64T
+	}
+	s.Accepts = lo.Filter(s.Accepts, func(dt telem.DataType, _ int) bool {
+		return isFloat(dt)
+	})
+	if config.IsNumber(s.DataType) && !isFloat(s.DataType) {
+		s.DataType = telem.Float64T
+	}
+	return s
 }
 
 // Slots returns the slot of t, and after it the slot of its raw readings when it saves
@@ -194,8 +215,11 @@ func (t Tag) Slots(
 	s.Exclusive = true
 	s.Virtual = s.DataType.IsVariable()
 	s.Accepts = lo.Filter(codec.ChannelTypes(), func(dt telem.DataType, _ int) bool {
-		return takes(dt) && (t.Scale == nil || holdsNumbers(dt))
+		return takes(dt)
 	})
+	if t.Scale != nil {
+		s = scaledSlot(s)
+	}
 	if t.Raw == nil {
 		return []config.Slot{s}
 	}

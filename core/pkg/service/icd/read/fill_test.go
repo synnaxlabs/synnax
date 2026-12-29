@@ -29,8 +29,8 @@ import (
 
 var _ = Describe("Fill", func() {
 	var (
-		filler              config.Filler
-		number, text, stamp channel.Key
+		filler                     config.Filler
+		number, whole, text, stamp channel.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
@@ -49,9 +49,9 @@ var _ = Describe("Fill", func() {
 			return ch.Key()
 		}
 		number, text = create(telem.Float64T), create(telem.StringT)
-		stamp = create(telem.TimestampT)
+		stamp, whole = create(telem.TimestampT), create(telem.Int64T)
 		filler = MustSucceed(config.NewFiller(
-			ctx, node.DB, channels, set.New(number, text, stamp),
+			ctx, node.DB, channels, set.New(number, whole, text, stamp),
 		))
 	})
 	// fill fills rm, an enabled read of msg, from the channel of each JSON pointer.
@@ -90,13 +90,13 @@ var _ = Describe("Fill", func() {
 		Expect(rm.DisabledBindings).To(BeEmpty())
 	})
 
-	It("Should give a scaled field only a channel of numbers", func() {
+	It("Should give a scaled field a channel of any number type, but not text", func() {
 		scaled := bind(temp, 0)
 		scaled.Scale = new(uuid.New())
 		rm := readOf(status, scaled)
 		Expect(fill(&rm, status, map[string]channel.Key{"/temp": text})).To(BeFalse())
-		Expect(fill(&rm, status, map[string]channel.Key{"/temp": number})).To(BeTrue())
-		Expect(rm.Bindings[0].Channel).To(Equal(number))
+		Expect(fill(&rm, status, map[string]channel.Key{"/temp": whole})).To(BeTrue())
+		Expect(rm.Bindings[0].Channel).To(Equal(whole))
 	})
 
 	It("Should leave out a message that is not JSON", func() {

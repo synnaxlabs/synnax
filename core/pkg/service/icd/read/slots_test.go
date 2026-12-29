@@ -109,9 +109,15 @@ var _ = Describe("Resolver.Slots", func() {
 		},
 		Entry("for a new channel", bind(temp, 0), telem.Float32T, telem.Float32T),
 		Entry("for a new channel that the field cannot fill, which the check refuses",
-			scaled(bind(ticks, 0)), telem.Int64T, telem.Int64T),
+			bind(ticks, 0), telem.Int64T, telem.Int64T),
+		Entry("for a scaled field, when it is a float",
+			scaled(bind(temp, 0)), telem.Float32T, telem.Float32T),
+		Entry("but not an integer for a scaled field",
+			scaled(bind(temp, 0)), telem.Int64T, telem.Float64T),
 		Entry("for a channel that the binding holds",
 			bind(temp, valueKey), telem.Float32T, telem.Float32T),
+		Entry("but not for a scaled text, which the check refuses",
+			scaled(bind(state, valueKey)), telem.Int64T, telem.StringT),
 		Entry("but not for a held channel that the field no longer fits",
 			bind(state, valueKey), telem.Float64T, telem.StringT),
 	)
@@ -211,13 +217,13 @@ var _ = Describe("Resolver.Slots", func() {
 			))
 		})
 
-		It("Should take only numbers for a scaled tag, and stream text", func() {
+		It("Should take only floats for a scaled tag, and stream text", func() {
 			all := func(telem.DataType) bool { return true }
 			scaled := read.Tag{Scale: new(uuid.New())}.Slots(
-				config.Slot{DataType: telem.Float64T}, nil, all,
+				config.Slot{DataType: telem.Int32T}, nil, all,
 			)
-			Expect(scaled[0].Accepts).To(ContainElement(telem.Float64T))
-			Expect(scaled[0].Accepts).ToNot(ContainElement(telem.StringT))
+			Expect(scaled[0].DataType).To(Equal(telem.Float64T))
+			Expect(scaled[0].Accepts).To(ConsistOf(telem.Float32T, telem.Float64T))
 			text := read.Tag{}.Slots(config.Slot{DataType: telem.StringT}, nil, all)
 			Expect(text[0].Virtual).To(BeTrue())
 			Expect(text[0].Accepts).To(ContainElement(telem.StringT))
