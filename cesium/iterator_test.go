@@ -1795,6 +1795,55 @@ var _ = Describe("Iterator Behavior", func() {
 					},
 				)
 
+				DescribeTable(
+					"Should end a chunked read whose caller closes the iterator",
+					func(ctx SpecContext, size int64, moved bool, expected error) {
+						chunked := mustOpenDBOnFS(
+							ctx,
+							openFS(),
+							cesium.WithChunkSize(size),
+						)
+						key := GenerateChannelKey()
+						Expect(writeSeries(
+							ctx, chunked,
+							key,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+							testutil.Channel{
+								Key: key, IsIndex: true, DataType: telem.TimestampT,
+							},
+						)).To(Succeed())
+						i := MustOpen(chunked.OpenIterator(cesium.IteratorConfig{
+							Bounds:   telem.TimeRangeMax,
+							Channels: []cesium.ChannelKey{key},
+						}))
+						Expect(i.SeekFirst(ctx)).To(BeTrue())
+						emitted := 0
+						ok, err := i.NextChunks(
+							ctx, 10*telem.Second,
+							func(cesium.Frame) error {
+								emitted++
+								return i.Close()
+							},
+						)
+						Expect(ok).To(Equal(moved))
+						if expected == nil {
+							Expect(err).ToNot(HaveOccurred())
+						} else {
+							Expect(err).To(MatchError(expected))
+						}
+						Expect(emitted).To(Equal(1))
+						Expect(i.Error()).To(MatchError(cesium.ErrIteratorClosed))
+					},
+					Entry(
+						"before its last chunk",
+						int64(2),
+						false,
+						cesium.ErrIteratorClosed,
+					),
+					Entry("in its last chunk", int64(100), true, nil),
+				)
+
 				It("Should close cleanly after a read of a channel with no data", func(
 					ctx SpecContext,
 				) {

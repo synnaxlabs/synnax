@@ -95,8 +95,7 @@ type Iterator struct {
 	guard  *write.SkipGuard
 	closed bool
 	// err is the error of the last read. It stops the iterator until a seek or
-	// SetBounds
-	// clears it.
+	// SetBounds clears it.
 	err error
 	// db is the DB of the read. deletes is the count of channel deletes of db that the
 	// last check saw.
@@ -241,8 +240,7 @@ func (i *Iterator) load() error {
 }
 
 // chunks reads span as NextChunks or PrevChunks do, and keeps the error of a failed
-// read
-// as move does. An error of emit is not one.
+// read as move does. An error of emit is not one.
 func (i *Iterator) chunks(
 	ctx context.Context,
 	span telem.TimeSpan,
@@ -261,7 +259,10 @@ func (i *Iterator) chunks(
 		return false, err
 	}
 	defer func() {
-		i.park()
+		// emit can close the iterator, which gives the view back.
+		if !i.closed {
+			i.park()
+		}
 		if g != nil {
 			g.Exit()
 		}
@@ -396,6 +397,7 @@ func (i *Iterator) Close() error {
 		err = errors.Join(err, u.Close())
 	}
 	i.view.Free()
+	i.view = nil
 	return err
 }
 
