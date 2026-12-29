@@ -59,8 +59,7 @@ func (s *Service) readSlots(
 			errors.Wrap(validate.ErrValidation, "enter the path of a stream"), "path",
 		)
 	}
-	// A deploy changes the type of a channel that the slot does not accept. A camera
-	// only reads video, so another type means that c names the wrong channel.
+	// A deploy does not refuse a virtual channel, which cannot store the video.
 	if err := s.checkReferences(ctx, snap, c); err != nil &&
 		!errors.Is(err, query.ErrNotFound) {
 		return nil, err
