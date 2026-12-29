@@ -28,7 +28,7 @@ import { sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 
 import { createTestLabel } from "@/platform/label/testutil";
 import {
@@ -340,6 +340,23 @@ describe("useRuleModal", () => {
         expect(shown.sort()).toEqual(names.sort());
       });
 
+    const createLabels = async (...names: string[]): Promise<void> => {
+      await Promise.all(
+        names.map(async (name) => await createTestLabel(client, { name })),
+      );
+    };
+
+    /** Waits for the highlight that shows what Enter picks. */
+    const findLit = async (name: string): Promise<void> =>
+      await waitFor(() => {
+        const option = screen.getByRole("option", { name });
+        expect(option.classList.contains("lyra--hovered")).toBe(true);
+      });
+
+    // The list shows the labels of the older text until the search answers. This label
+    // is in no answer, so findLabels cannot take the older list for one.
+    beforeEach(async () => await createLabels(uniqueName("coldflow")));
+
     /** Opens the ranges of an exception for any range. */
     const openRanges = async (): Promise<void> => {
       const { ch } = await createTestSavedData(client);
@@ -354,18 +371,13 @@ describe("useRuleModal", () => {
       expect(triggers(RANGES)[0].textContent).toContain(name);
     };
 
-    const createLabels = async (...names: string[]): Promise<void> => {
-      await Promise.all(
-        names.map(async (name) => await createTestLabel(client, { name })),
-      );
-    };
-
     it("should pick the label with exactly that name", async () => {
       const name = uniqueName("hotfire");
       await createLabels(name, `${name} two`);
       await openRanges();
       await typeLabel(name.toUpperCase());
       await findLabels(name, `${name} two`);
+      await findLit(name);
       await pushEnter(SEARCH);
       await waitFor(() => expect(screen.queryByPlaceholderText(SEARCH)).toBeNull());
       expect(triggers(RANGES)[0].textContent).toContain(name);
@@ -377,7 +389,7 @@ describe("useRuleModal", () => {
       await createLabels(`${name} two`);
       await openRanges();
       await typeLabel(name);
-      await findLabels(`${name} two`);
+      await findLit(`${name} two`);
       await pushEnter(SEARCH);
       await waitFor(() =>
         expect(triggers(RANGES)[0].textContent).toContain(`${name} two`),
@@ -429,24 +441,48 @@ describe("useRuleModal", () => {
       expect(triggers(RANGES)[nth].textContent).toContain("Any range");
     });
 
-    it("should wait for the labels of the text", async () => {
-      const [first, second] = [uniqueName("hotfire"), uniqueName("coldflow")];
-      await createLabels(first, second);
-      await openRanges();
-      await typeLabel(first);
-      await findLabels(first);
-      const held = holdRequests(client, "/label/retrieve");
-      await typeLabel(second);
-      await pushEnter(SEARCH);
-      await waitFor(() => expect(held.sent()).toBeGreaterThan(0));
-      // The list still shows the label of the older text.
-      await findLabels(first);
-      await pushEnter(SEARCH);
-      expectKept("Any range");
-      held.release();
-      await findLabels(second);
-      await pushEnter(SEARCH);
-      await waitFor(() => expect(triggers(RANGES)[0].textContent).toContain(second));
+    describe("before the labels of the text arrive", () => {
+      /** Pushes Enter for the text while the list still shows the label shown. */
+      const enterEarly = async (shown: string, text: string) => {
+        await openRanges();
+        await typeLabel(shown);
+        await findLabels(shown);
+        const held = holdRequests(client, "/label/retrieve");
+        await typeLabel(text);
+        await pushEnter(SEARCH);
+        await waitFor(() => expect(held.sent()).toBeGreaterThan(0));
+        await findLabels(shown);
+        expectKept("Any range");
+        return held;
+      };
+
+      it("should pick the label of the text once it arrives", async () => {
+        const [first, second] = [uniqueName("hotfire"), uniqueName("static")];
+        await createLabels(first, second);
+        const held = await enterEarly(first, second);
+        held.release();
+        await waitFor(() => expect(triggers(RANGES)[0].textContent).toContain(second));
+        expect(screen.queryByPlaceholderText(SEARCH)).toBeNull();
+      });
+
+      it("should pick none when several match", async () => {
+        const [first, second] = [uniqueName("hotfire"), uniqueName("static")];
+        await createLabels(first, `${second} one`, `${second} two`);
+        const held = await enterEarly(first, second);
+        held.release();
+        await findLabels(`${second} one`, `${second} two`);
+        expectKept("Any range");
+      });
+
+      it("should pick none when the text changes after Enter", async () => {
+        const [first, second] = [uniqueName("hotfire"), uniqueName("static")];
+        await createLabels(first, `${second} one`, `${second} two`);
+        const held = await enterEarly(first, second);
+        await typeLabel(`${second} two`);
+        held.release();
+        await findLit(`${second} two`);
+        expectKept("Any range");
+      });
     });
 
     it("should pick any range only from the start of a word", async () => {
