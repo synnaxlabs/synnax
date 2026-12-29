@@ -35,15 +35,15 @@ import (
 )
 
 var (
-	db       *gorp.DB
-	groups   *group.Service
-	projects *project.Service
-	channels *channel.Service
-	racks    *rack.Service
-	labjacks *labjack.Service
-	tasks    *task.Service
-	configs  config.Registry
-	svc      *provision.Service
+	db         *gorp.DB
+	groups     *group.Service
+	projects   *project.Service
+	channels   *channel.Service
+	racks      *rack.Service
+	labjackSvc *labjack.Service
+	tasks      *task.Service
+	configs    config.Registry
+	svc        *provision.Service
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
@@ -61,12 +61,12 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	groups = channeltestutil.OpenGroups(ctx, db)
 	projects = MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
 	channels = channeltestutil.OpenService(ctx, node, statuses, groups)
-	labjacks = MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
+	labjackSvc = MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 		DB:     db,
 		Status: statuses,
 		Scale:  MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db})),
 	}))
-	configs = MustSucceed(config.NewRegistry(labjacks.Stores()...))
+	configs = MustSucceed(config.NewRegistry(labjackSvc.Stores()...))
 	tasks = MustOpen(task.OpenService(ctx, task.ServiceConfig{
 		DB:      db,
 		Rack:    racks,
