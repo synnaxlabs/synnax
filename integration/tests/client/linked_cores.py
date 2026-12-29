@@ -44,13 +44,13 @@ CONNECT_TIMEOUT = 30 * sy.TimeSpan.SECOND
 HANG = 12 * sy.TimeSpan.SECOND
 # Ends soon after a connection must have ended, so a cut that comes late shows.
 SHORT_HANG = 3 * sy.TimeSpan.SECOND
-# The client has no type for the error of a link that is down.
+# What the person reads while a link is down.
 LINK_DOWN = re.compile(r"Core [AB]: the link is down, so the call was not sent")
 
 
 def _is_link_error(e: Exception) -> bool:
     """Returns whether e tells the person that a link ended or is down."""
-    if isinstance(e, sy.UnexpectedError):
+    if isinstance(e, sy.LinkDown):
         return LINK_DOWN.fullmatch(str(e)) is not None
     return isinstance(e, (ConnectionClosedError, freighter.Interrupted))
 

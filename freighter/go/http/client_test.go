@@ -11,9 +11,12 @@ package http_test
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -254,6 +257,50 @@ var _ = Describe("Client", func() {
 				ctx, "/nowhere", "", json.Codec,
 			)).Error().To(MatchError(ContainSubstring("404 Not Found")))
 		})
+	})
+
+	Describe("A redirect", func() {
+		redirect := func(
+			ctx SpecContext, secure bool, target string,
+		) (greetResponse, error) {
+			GinkgoHelper()
+			s := httptest.NewUnstartedServer(http.HandlerFunc(func(
+				w http.ResponseWriter, r *http.Request,
+			) {
+				http.Redirect(w, r, target, http.StatusMovedPermanently)
+			}))
+			if secure {
+				s.StartTLS()
+				trusted := x509.NewCertPool()
+				trusted.AddCert(s.Certificate())
+				transport.TLSClientConfig = &tls.Config{RootCAs: trusted}
+			} else {
+				s.Start()
+			}
+			DeferCleanup(s.Close)
+			return open(s.URL).Send[greetRequest, greetResponse](
+				ctx, "/greet", "", greetRequest{},
+			)
+		}
+
+		It("Should say that the server uses TLS when it goes to HTTPS", func(
+			ctx SpecContext,
+		) {
+			Expect(redirect(ctx, false, "https://core/greet")).Error().
+				To(MatchError(freighter.ErrRequiresTLS))
+		})
+
+		DescribeTable("Should name the answer when TLS is not the cause",
+			func(ctx SpecContext, secure bool, target string) {
+				Expect(redirect(ctx, secure, target)).Error().To(SatisfyAll(
+					MatchError(ContainSubstring("301 Moved Permanently")),
+					Not(MatchError(freighter.ErrRequiresTLS)),
+				))
+			},
+			Entry("another path", false, "/other"),
+			Entry("another server without TLS", false, "http://core/greet"),
+			Entry("another server from a client with TLS", true, "https://core/greet"),
+		)
 	})
 
 	Describe("Download", func() {

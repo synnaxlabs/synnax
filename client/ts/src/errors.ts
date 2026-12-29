@@ -260,14 +260,16 @@ export const isTLSError = (err: unknown): boolean =>
 
 /**
  * Whether the error means the Core could not be reached: a request that failed on the
- * wire, failed on the TLS setting or certificate of the Core, or got no response in
- * time, or one short-circuited while the connection is known unreachable.
+ * wire, failed on the TLS setting or certificate of the Core, got no response in time,
+ * or never left the Core that has the link to it, or one short-circuited while the
+ * connection is known unreachable.
  */
 export const isConnectionError = (err: unknown): boolean =>
   Unreachable.matches(err) ||
   isTLSError(err) ||
   Timeout.matches(err) ||
-  DisconnectedError.matches(err);
+  DisconnectedError.matches(err) ||
+  LinkError.matches(err);
 
 // The status text of each kind of InternalError: what failed, then what the user loses
 // and what to do now.
@@ -417,6 +419,20 @@ export class LicenseFingerprintError
 /** Raised when a channel would exceed the license's channel cap. */
 export class LicenseLimitError extends /* @__PURE__ */ LicenseError.sub("too_many") {}
 
+/** Raised by a call through a link that never left this Core. */
+export class LinkError extends /* @__PURE__ */ SynnaxError.sub("link") {}
+
+/**
+ * Raised by a call through a link that is down, such as one to a Core that is off, or
+ * that this Core cannot log in to. The message names the other Core.
+ */
+export class LinkDownError extends /* @__PURE__ */ LinkError.sub("down") {}
+
+/**
+ * Raised by a call through a link to a Core whose release does not work with this one.
+ */
+export class LinkReleaseError extends /* @__PURE__ */ LinkError.sub("release") {}
+
 const belongsTo = (type: string, family: string): boolean =>
   type === family || type.startsWith(`${family}.`);
 
@@ -510,6 +526,13 @@ const decode = (payload: errors.Payload): Error | null => {
     if (payload.type.startsWith(LicenseLimitError.TYPE))
       return new LicenseLimitError(payload.data);
     return new LicenseError(payload.data);
+  }
+
+  if (belongsTo(payload.type, LinkError.TYPE)) {
+    if (payload.type === LinkDownError.TYPE) return new LinkDownError(payload.data);
+    if (payload.type === LinkReleaseError.TYPE)
+      return new LinkReleaseError(payload.data);
+    return new LinkError(payload.data);
   }
 
   return new UnexpectedError(payload.data);

@@ -79,6 +79,8 @@ class Client[C]:
         :param link: The key or the name of the link. A string in the format of a key
             is a key, and any other string is a name.
         :raises NotFoundError: If no link has the key or the name.
+        :raises LinkError: If this Core cannot send calls through the link, such as
+            LinkDown for a Core that is off.
         """
         if isinstance(link, str):
             link = parse_key(link) or self.retrieve(name=link).key
