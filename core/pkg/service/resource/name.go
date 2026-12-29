@@ -41,7 +41,7 @@ func NewNameMigration[K gorp.Key, E gorp.Entry[K]](
 ) gorp.Migration {
 	return migrate.New(
 		"v63_trim_names",
-		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) (err error) {
+		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 			stored, closer, err := gorp.WrapReader[K, E](tx).OpenNexter(ctx)
 			if err != nil {
 				return err
