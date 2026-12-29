@@ -432,6 +432,8 @@ var _ = Describe("Packed", func() {
 			DescribeTable("Should allocate nothing to unpack a block that it holds",
 				func(block int64) {
 					h, s := mustPack(makeFS(), telem.Int64T, mixed(8, 9))
+					// Go puts an integer below 256 in an interface with no allocation.
+					s.Key = 1 << 20
 					got, off := make([]byte, 80), block*segment.BlockSize
 					Expect(rd.Unpack(h, s, got, off)).To(Succeed())
 					var err error
