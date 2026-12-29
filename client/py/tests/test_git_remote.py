@@ -284,6 +284,14 @@ class TestGitRemote:
         with pytest.raises(sy.NotFoundError):
             client.git.push()
 
+    def test_plan_pull_no_remote(
+        self, client: sy.Synnax, created: remote.Remote
+    ) -> None:
+        """Should fail to plan a pull when the Core has no remote."""
+        client.git.remotes.delete(created.key)
+        with pytest.raises(sy.NotFoundError):
+            client.git.plan_pull()
+
     def test_plan_pull_global(self) -> None:
         """Should plan a pull of the Global tier when no unit is given."""
         client = _GitClient(PLAN)
