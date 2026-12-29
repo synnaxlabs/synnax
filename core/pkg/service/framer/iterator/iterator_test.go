@@ -3539,13 +3539,14 @@ var _ = Describe("Read failure", func() {
 			Bounds: telem.TimeRangeMax,
 		}))
 		Expect(iter.SeekFirst()).To(BeTrue())
-		// The stored half reads first, so the one panic is its own.
+		// The stored half reads first, so the one panic is its own. The read of the
+		// calculation fails after it.
 		var broke atomic.Bool
 		faulty.SetOptions(WithFailWhere(FaultOpReadAt, func(string) bool {
 			if broke.CompareAndSwap(false, true) {
 				panic("the disk broke")
 			}
-			return false
+			return true
 		}))
 		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
 		Expect(iter.Error()).To(MatchError(ContainSubstring("the disk broke")))
