@@ -10,8 +10,8 @@
 package labjack
 
 import (
-	"cmp"
 	"context"
+	"slices"
 	"strconv"
 
 	"github.com/synnaxlabs/gorp"
@@ -24,7 +24,7 @@ import (
 )
 
 var (
-	digitalTypes = []telem.DataType{telem.Uint8T}
+	digitalTypes = append(slices.Clone(analogTypes), telem.Uint8T)
 	// A uint8 channel comes from a port that was digital, so an analog port changes it.
 	analogTypes = []telem.DataType{
 		telem.Float32T, telem.Float64T,
@@ -42,15 +42,14 @@ func typed(s config.Slot, digital bool) config.Slot {
 	return s
 }
 
-// identifierOf returns the prefix of the channel names of the device with key. It
-// returns a path error on the device when key is nil or the device has no identifier.
-func (s *Service) identifierOf(
+// slotDevice returns the device with key. A nil key gives a path error on the device.
+func (s *Service) slotDevice(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key *device.Key,
-) (string, error) {
+) (device.Device, error) {
 	if key == nil {
-		return "", validate.PathedError(
+		return device.Device{}, validate.PathedError(
 			errors.Wrap(validate.ErrValidation, "choose a device"), "device",
 		)
 	}
@@ -59,14 +58,25 @@ func (s *Service) identifierOf(
 		Where(device.MatchKeys(*key)).
 		Entry(&dev).
 		Exec(ctx, snap); err != nil {
-		return "", err
+		return device.Device{}, err
 	}
-	if dev.Identifier == "" {
-		return "", validate.PathedError(errors.Wrapf(
+	return dev, nil
+}
+
+// named returns s with the name that the user typed, or else one of the identifier of
+// dev, the port, and suffix. A device with no identifier leaves s unnamed.
+func named(s config.Slot, typed string, dev device.Device, suffix string) config.Slot {
+	switch {
+	case typed != "":
+		s.Name = typed
+	case dev.Identifier != "":
+		s.Name = dev.Identifier + "_" + s.Entry + suffix
+	default:
+		s.Unnamed = validate.PathedError(errors.Wrapf(
 			validate.ErrValidation, "configure device %q first", dev.Name,
 		), "device")
 	}
-	return dev.Identifier, nil
+	return s
 }
 
 // readSlots returns the channel of each input of c, and after it the channel of its raw
@@ -76,7 +86,7 @@ func (s *Service) readSlots(
 	snap gorp.Snapshot,
 	c *ReadConfig,
 ) ([]config.Slot, error) {
-	identifier, err := s.identifierOf(ctx, snap, c.Device)
+	dev, err := s.slotDevice(ctx, snap, c.Device)
 	if err != nil {
 		return nil, err
 	}
@@ -98,15 +108,14 @@ func (s *Service) readSlots(
 			digital = true
 		}
 		base := ch.Base()
-		slots = append(slots, typed(config.Slot{
+		slots = append(slots, named(typed(config.Slot{
 			Path:      []string{"channels", base.Key, "channel"},
 			Position:  []string{"channels", strconv.Itoa(i), "channel"},
 			Channel:   base.Channel,
 			Entry:     base.Port,
-			Name:      cmp.Or(base.Name, identifier+"_"+base.Port),
 			Disabled:  base.Disabled,
 			Exclusive: true,
-		}, digital))
+		}, digital), base.Name, dev, ""))
 		if raw != nil {
 			slots = append(slots, config.Slot{
 				Path:      []string{"channels", base.Key, "raw", "channel"},
@@ -128,7 +137,7 @@ func (s *Service) writeSlots(
 	snap gorp.Snapshot,
 	c *WriteConfig,
 ) ([]config.Slot, error) {
-	identifier, err := s.identifierOf(ctx, snap, c.Device)
+	dev, err := s.slotDevice(ctx, snap, c.Device)
 	if err != nil {
 		return nil, err
 	}
@@ -140,13 +149,12 @@ func (s *Service) writeSlots(
 		_, digital := ch.Variant.(DigitalWriteChannel)
 		base := ch.Base()
 		slot := func(field, name, suffix string) config.Slot {
-			return typed(config.Slot{
+			return named(typed(config.Slot{
 				Path:     []string{"channels", base.Key, field},
 				Position: []string{"channels", strconv.Itoa(i), field},
 				Entry:    base.Port,
-				Name:     cmp.Or(name, identifier+"_"+base.Port+suffix),
 				Disabled: base.Disabled,
-			}, digital)
+			}, digital), name, dev, suffix)
 		}
 		command := slot("cmd_channel", base.CmdChannelName, "_cmd")
 		command.Channel = base.CmdChannel
