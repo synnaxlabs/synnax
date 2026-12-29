@@ -292,7 +292,11 @@ func (c *runningCore) refuse(w http.ResponseWriter, err error) {
 }
 
 func (c *runningCore) check(w http.ResponseWriter, r *http.Request) {
+	GinkgoHelper()
+	defer GinkgoRecover()
 	if c.isStuck.Load() {
+		// The server sees the end of a request only after its body is read.
+		MustSucceed(io.Copy(io.Discard, r.Body))
 		<-r.Context().Done()
 		return
 	}
