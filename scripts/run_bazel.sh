@@ -35,13 +35,15 @@ if [ "$status" -eq 0 ]; then
     exit 0
 fi
 
-# Retry an unloadable repo or a stale output tree only. A compile error or a failed test
+# Retry an unloadable repo or a stale output tree only. A source defect or a failed test
 # ends the job here.
 corrupt_repo="Error loading '@@|no such package '@@|@@[^']*' is invalid because"
-# A dependency version bump leaves archives from the old version in a warm output base,
-# so linking an external target finds no definition for the new symbols. A first-party
-# link failure is a source defect and must fail at once, so it is not matched here.
+# A dependency version bump, or a job on a branch with another version, leaves archives
+# and headers from the old version in a warm output base. An external target then fails
+# to link or to compile. A first-party failure is a source defect and must fail at once,
+# so it is not matched here.
 stale_outputs="ERROR: .*Linking external/.* failed"
+stale_outputs+="|ERROR: [^ ]*/external/[^ ]*: Compiling .* failed"
 if ! grep -qE "$corrupt_repo|$stale_outputs" "$log"; then
     exit "$status"
 fi
