@@ -397,6 +397,7 @@ describe("queries", () => {
           Color.useCreateForm({
             query: null,
             initialValues: {
+              handle: "",
               name: "",
               light: xcolor.construct("#FF0000"),
               group: palette.key,

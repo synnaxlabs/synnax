@@ -22,6 +22,7 @@ export const createDraft = (
   rawUnit: string,
   { lower, upper }: closedBounds.ClosedBounds,
 ): Draft => ({
+  handle: "",
   name,
   rawUnit,
   scaledUnit: "",
