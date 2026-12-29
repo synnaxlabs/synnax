@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -93,6 +94,16 @@ var _ = Describe("Backlog writer", func() {
 		Expect(ok).To(BeTrue())
 	}
 
+	stored := func(ctx context.Context) []int64 {
+		GinkgoHelper()
+		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, cesium.ChannelKey(data)))
+		var values []int64
+		for s := range fr.Series() {
+			values = append(values, s.Unmarshal[int64]()...)
+		}
+		return values
+	}
+
 	It("Should let a persist only writer of a task write its outage behind the live "+
 		"writer of the task, with the same subject and authority", func(
 		ctx SpecContext,
@@ -134,6 +145,170 @@ var _ = Describe("Backlog writer", func() {
 			}
 		}
 		Expect(streamed).To(Equal([]int64{20, 21, 22}))
+	})
+
+	DescribeTable("Should let a persist only writer fill the gaps that a live writer "+
+		"leaves when it ends its domains and stays open",
+		func(ctx SpecContext, autoCommit, skipsLate bool) {
+			cfg := config(10*telem.SecondTS, writer.ModePersistStream)
+			cfg.EnableAutoCommit, cfg.SkipsLate = new(autoCommit), new(skipsLate)
+			live := MustSucceed(svc.Open(context.WithoutCancel(ctx), cfg))
+			goOn := func(seconds ...telem.TimeStamp) {
+				GinkgoHelper()
+				Expect(live.Write(samples(live, seconds...))).To(BeTrue())
+				if !autoCommit {
+					commit(live)
+				}
+			}
+			fill := func(seconds ...telem.TimeStamp) {
+				GinkgoHelper()
+				backlog := MustSucceed(svc.Open(
+					context.WithoutCancel(ctx),
+					config(seconds[0]*telem.SecondTS, writer.ModePersistOnly),
+				))
+				Expect(backlog.Write(samples(backlog, seconds...))).To(BeTrue())
+				commit(backlog)
+				Expect(backlog.Close()).To(Succeed())
+			}
+			goOn(10, 11)
+			goOn(12)
+			Expect(live.EndDomain(clocksOf(live, channel.Keys{data}))).To(BeTrue())
+			goOn(16, 17)
+			fill(13, 14, 15)
+			goOn(18)
+			Expect(live.EndDomain(clocksOf(live, channel.Keys{data}))).To(BeTrue())
+			goOn(23)
+			goOn(24)
+			fill(19, 20)
+			fill(21, 22)
+			goOn(25)
+			Expect(live.Close()).To(Succeed())
+			Expect(stored(ctx)).To(Equal([]int64{
+				10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+			}))
+		},
+		Entry("and commits on request", false, false),
+		Entry("and commits each write", true, false),
+		Entry("and skips late samples", true, true),
+	)
+
+	It("Should refuse a persist only writer in a gap of a domain, also after the live "+
+		"writer closed", func(ctx SpecContext) {
+		live := MustSucceed(svc.Open(
+			context.WithoutCancel(ctx),
+			config(10*telem.SecondTS, writer.ModePersistStream),
+		))
+		Expect(live.Write(samples(live, 10, 16))).To(BeTrue())
+		commit(live)
+		expectRefusal := func() {
+			GinkgoHelper()
+			Expect(svc.Open(ctx, config(13*telem.SecondTS, writer.ModePersistOnly))).
+				Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("overlaps with existing data")),
+			))
+		}
+		expectRefusal()
+		Expect(live.Close()).To(Succeed())
+		expectRefusal()
+	})
+
+	DescribeTable("Should go on with the domain of the writer before when one sample "+
+		"is missing between them, unless the new writer ends it first",
+		func(ctx SpecContext, ends bool) {
+			before := MustSucceed(svc.Open(
+				context.WithoutCancel(ctx),
+				config(10*telem.SecondTS, writer.ModePersistStream),
+			))
+			Expect(before.Write(samples(before, 10, 20, 30))).To(BeTrue())
+			commit(before)
+			Expect(before.Close()).To(Succeed())
+			live := DeferClose(MustSucceed(svc.Open(
+				context.WithoutCancel(ctx),
+				config(31*telem.SecondTS, writer.ModePersistStream),
+			)))
+			if ends {
+				Expect(live.EndDomain(clocksOf(live, channel.Keys{data}))).To(BeTrue())
+			}
+			Expect(live.Write(samples(live, 44))).To(BeTrue())
+			commit(live)
+			missing := config(37*telem.SecondTS, writer.ModePersistOnly)
+			if !ends {
+				Expect(svc.Open(ctx, missing)).Error().
+					To(MatchError(validate.ErrValidation))
+				return
+			}
+			backlog := MustSucceed(svc.Open(context.WithoutCancel(ctx), missing))
+			Expect(backlog.Write(samples(backlog, 37))).To(BeTrue())
+			commit(backlog)
+			Expect(backlog.Close()).To(Succeed())
+			Expect(stored(ctx)).To(Equal([]int64{10, 20, 30, 37, 44}))
+		},
+		Entry("when it does not end it", false),
+		Entry("when it ends it", true),
+	)
+
+	DescribeTable("Should keep the newest sample of a live writer from a delete until "+
+		"the writer closes",
+		func(ctx SpecContext, closes bool, kept types.GomegaMatcher) {
+			cfg := config(10*telem.SecondTS, writer.ModePersistStream)
+			cfg.EnableAutoCommit = new(true)
+			cfg.AutoIndexPersistInterval = writer.AlwaysIndexPersistOnAutoCommit
+			live := MustSucceed(svc.Open(context.WithoutCancel(ctx), cfg))
+			Expect(live.Write(samples(live, 10, 11, 12))).To(BeTrue())
+			Expect(live.EndDomain(clocksOf(live, channel.Keys{data}))).To(BeTrue())
+			if closes {
+				Expect(live.Close()).To(Succeed())
+			}
+			Expect(db.DeleteTimeRange(
+				ctx,
+				[]cesium.ChannelKey{cesium.ChannelKey(data)},
+				nil,
+				(5 * telem.SecondTS).Range(20*telem.SecondTS),
+			)).To(Succeed())
+			Expect(stored(ctx)).To(kept)
+			if !closes {
+				Expect(live.Close()).To(Succeed())
+			}
+		},
+		Entry("when it only ends its domain", false, Equal([]int64{12})),
+		Entry("when it closes", true, BeEmpty()),
+	)
+
+	It("Should stream a new domain index after the end of a domain, and from the next "+
+		"writer after a gap", func(ctx SpecContext) {
+		domains := func() (indexes []uint32) {
+			GinkgoHelper()
+			for len(writes.Outlet()) > 0 {
+				var res relay.Response
+				Expect(writes.Outlet()).To(Receive(&res))
+				for _, s := range res.Frame.Get(data).Series {
+					indexes = append(indexes, s.Alignment.DomainIndex())
+				}
+			}
+			return indexes
+		}
+		first := MustSucceed(svc.Open(
+			context.WithoutCancel(ctx),
+			config(10*telem.SecondTS, writer.ModePersistStream),
+		))
+		Expect(first.Write(samples(first, 10, 11))).To(BeTrue())
+		Expect(first.Write(samples(first, 12))).To(BeTrue())
+		Expect(first.EndDomain(clocksOf(first, channel.Keys{data}))).To(BeTrue())
+		Expect(first.Write(samples(first, 16, 17))).To(BeTrue())
+		commit(first)
+		Expect(first.Close()).To(Succeed())
+		second := DeferClose(MustSucceed(svc.Open(
+			context.WithoutCancel(ctx),
+			config(30*telem.SecondTS, writer.ModePersistStream),
+		)))
+		Expect(second.Write(samples(second, 30))).To(BeTrue())
+		commit(second)
+		indexes := domains()
+		Expect(indexes).To(HaveLen(4))
+		Expect(indexes[1]).To(Equal(indexes[0]))
+		Expect(indexes[2]).ToNot(Equal(indexes[1]))
+		Expect(indexes[3]).ToNot(Equal(indexes[2]))
 	})
 
 	It("Should let a persist only writer of a task write its outage between two live "+

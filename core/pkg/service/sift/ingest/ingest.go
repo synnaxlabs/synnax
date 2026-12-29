@@ -261,7 +261,7 @@ func New(ctx context.Context, cfgs ...Config) (*Engine, error) {
 		return nil, err
 	}
 	if cfg.Fills == nil {
-		cfg.Fills = late.NewFills()
+		cfg.Fills = late.NewFills(0)
 	}
 	flows, err := loadFlows(ctx, cfg)
 	if err != nil {

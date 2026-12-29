@@ -861,6 +861,9 @@ func translateWriterRequest(
 	req WriterRequest,
 ) (framer.WriterRequest, bool, error) {
 	r := framer.WriterRequest{Command: req.Command, Frame: req.Frame}
+	if r.Command == framer.WriterCommandEndDomain {
+		r.Config.Keys = req.Config.Keys
+	}
 	if r.Command == framer.WriterCommandSetAuthority {
 		// We decode like this because MessagePack has a tough time decoding slices of
 		// uint8.

@@ -13,10 +13,12 @@ import (
 	"context"
 	"io"
 
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/errors"
+	xhttp "github.com/synnaxlabs/x/http"
 )
 
 // Session is a login on the other Core of a link. It can do all that the user of the
@@ -94,6 +96,18 @@ func (d download) Read(p []byte) (int, error) {
 		return n, err
 	}
 	return n, d.session.explain(err)
+}
+
+// Stream opens the stream route at path, whose messages codec encodes, or returns the
+// error with which the other Core refuses it. The stream is that of http.Client.Stream:
+// it ends with ctx, and with an error that is not io.EOF when the link is cut.
+func (s *Session) Stream[RQ, RS freighter.Payload](
+	ctx context.Context,
+	path string,
+	codec xhttp.Codec,
+) (freighter.ClientStream[RQ, RS], error) {
+	stream, err := s.client.Stream[RQ, RS](ctx, path, s.opened.token, codec)
+	return stream, s.explain(err)
 }
 
 // Close logs out. A Core that it cannot reach ends the session after its own idle

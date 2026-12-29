@@ -13,8 +13,10 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"net"
 	nethttp "net/http"
 
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
@@ -24,6 +26,10 @@ import (
 
 // ClientConfig is the configuration of a Client.
 type ClientConfig struct {
+	// Instrumentation is for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
+	alamos.Instrumentation
 	// Transport sends the requests.
 	//
 	// [REQUIRED]
@@ -36,6 +42,11 @@ type ClientConfig struct {
 	//
 	// [REQUIRED]
 	URL string
+	// Dial opens the connection of each stream. Without it, a stream dials the host of
+	// URL.
+	//
+	// [OPTIONAL]
+	Dial func(ctx context.Context, network, address string) (net.Conn, error)
 }
 
 var _ config.Config[ClientConfig] = ClientConfig{}
@@ -45,7 +56,11 @@ func (c ClientConfig) Override(other ClientConfig) ClientConfig {
 	if other.Transport != nil {
 		c.Transport = other.Transport
 	}
+	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.Errors = override.Nil(c.Errors, other.Errors)
+	if other.Dial != nil {
+		c.Dial = other.Dial
+	}
 	c.URL = override.String(c.URL, other.URL)
 	return c
 }
@@ -59,7 +74,8 @@ func (c ClientConfig) Validate() error {
 	return v.Error()
 }
 
-// Client calls the unary routes of a Router with requests in JSON.
+// Client calls the unary routes of a Router with requests in JSON, and opens its
+// streams.
 type Client struct{ cfg ClientConfig }
 
 // NewClient returns a Client. It returns a validation error when the configuration is

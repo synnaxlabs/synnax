@@ -99,7 +99,7 @@ func (r *progressRegistry) track(key task.Key, keys channel.Keys) *progress {
 	defer r.mu.Unlock()
 	p, ok := r.tasks[key]
 	if !ok {
-		p = &progress{cfg: r.cfg, key: key, fills: late.NewFills()}
+		p = &progress{cfg: r.cfg, key: key, fills: late.NewFills(0)}
 		r.tasks[key] = p
 	}
 	p.fills.Track(keys)

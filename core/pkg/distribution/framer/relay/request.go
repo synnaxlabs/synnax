@@ -42,6 +42,10 @@ type Response struct {
 	// series that it keeps, of another channel, that names the clock. It never leaves
 	// the Core.
 	Repeats channel.Keys `json:"-"`
+	// Committed marks a frame whose writer commits each write before it streams, so a
+	// read finds the samples of stored channels in Frame. It is also set when a full
+	// disk keeps the samples out. It never leaves the Core.
+	Committed bool `json:"-"`
 	// Aligned marks a frame of a calculation session. A streamer passes the mark on, so
 	// a layer that joins responses can keep these frames apart. It never leaves the
 	// Core.
