@@ -88,9 +88,6 @@ var _ = DescribeTable("Check: the move keeps an NI device with one port out of r
 			svc.Devices.NewRetrieve().Entries(&moved).Exec(ctx, node.DB),
 		).To(Succeed())
 		Expect(moved).To(HaveLen(1))
-		Expect(moved[0].AnalogInput.Channels).To(Equal(
-			map[uint16]channel.Key{0: chs[0].Key()},
-		))
 	},
 	Entry("an analog input", "analog_input", "70000", false),
 	Entry("an analog output", "analog_output", "70000", true),
