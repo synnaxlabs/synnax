@@ -48,7 +48,7 @@ func autoMigrateWriteConfig(ctx context.Context, old v2.WriteConfig) (WriteConfi
 }
 
 func autoMigrateReadChannel(ctx context.Context, old v2.ReadChannel) (ReadChannel, error) {
-	baseChannel, err := autoMigrateBaseChannel(ctx, old.BaseChannel)
+	baseChannel, err := MigrateBaseChannel(ctx, old.BaseChannel)
 	if err != nil {
 		return ReadChannel{}, err
 	}
@@ -60,7 +60,7 @@ func autoMigrateReadChannel(ctx context.Context, old v2.ReadChannel) (ReadChanne
 }
 
 func autoMigrateWriteChannel(ctx context.Context, old v2.WriteChannel) (WriteChannel, error) {
-	baseChannel, err := autoMigrateBaseChannel(ctx, old.BaseChannel)
+	baseChannel, err := MigrateBaseChannel(ctx, old.BaseChannel)
 	if err != nil {
 		return WriteChannel{}, err
 	}
@@ -77,6 +77,5 @@ func autoMigrateBaseChannel(_ context.Context, old v2.BaseChannel) (BaseChannel,
 		Disabled: old.Disabled,
 		NodeID:   old.NodeID,
 		NodeName: old.NodeName,
-		DataType: old.DataType,
 	}, nil
 }

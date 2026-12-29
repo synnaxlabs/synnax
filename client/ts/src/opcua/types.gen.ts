@@ -28,11 +28,11 @@ const baseChannelZSchema = z.object({
   /** nodeName is the browse name of the OPC UA node. */
   nodeName: z.string().default(""),
   /**
-   * dataType is the data type of the values of the node. An entry with no type takes
-   * the type of the channel that it holds, or float32 for a new channel. With a scale,
-   * the channel is a float64.
+   * dataType is the data type of the values of the node. Absent takes the type of the
+   * channel that the entry holds, or float32 for a new channel. With a scale, the
+   * channel is a float64.
    */
-  dataType: z.string().default(""),
+  dataType: zod.nullToUndefined(z.string()),
 });
 type BaseChannelZSchema = typeof baseChannelZSchema;
 export interface BaseChannelZ extends BaseChannelZSchema {}

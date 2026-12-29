@@ -58,21 +58,22 @@ func MigrateReadConfig(ctx context.Context, old v2.ReadConfig) (ReadConfig, erro
 	return cfg, nil
 }
 
-// clearDefaultType takes the data type off ch when a script named none. The clients
+// dataType returns the data type of ch, or nil when a script named none. The clients
 // then stored float32, and the Driver used the type of the channel. Such an entry has
-// no node
-// name, which the Console always stores.
-func clearDefaultType(ch *BaseChannel) {
-	if ch.NodeName == "" && ch.DataType == telem.Float32T {
-		ch.DataType = ""
+// no
+// node name, which the Console always stores.
+func dataType(ch v2.BaseChannel) *telem.DataType {
+	if ch.DataType == "" || ch.NodeName == "" && ch.DataType == telem.Float32T {
+		return nil
 	}
+	return &ch.DataType
 }
 
 // MigrateReadChannel lifts a v2 read channel to v3. It drops the index flag, which
 // MigrateReadConfig reads.
 func MigrateReadChannel(ctx context.Context, old v2.ReadChannel) (ReadChannel, error) {
 	ch, err := autoMigrateReadChannel(ctx, old)
-	clearDefaultType(&ch.BaseChannel)
+	ch.DataType = dataType(old.BaseChannel)
 	return ch, err
 }
 
@@ -83,8 +84,8 @@ func MigrateWriteConfig(ctx context.Context, old v2.WriteConfig) (WriteConfig, e
 	if err != nil {
 		return WriteConfig{}, err
 	}
-	for i := range cfg.Channels {
-		clearDefaultType(&cfg.Channels[i].BaseChannel)
+	for i, ch := range old.Channels {
+		cfg.Channels[i].DataType = dataType(ch.BaseChannel)
 	}
 	cfg.StartConfig = old.StartConfig
 	cfg.Device = typedKey(old.Device)

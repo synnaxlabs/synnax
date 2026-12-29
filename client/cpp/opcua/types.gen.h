@@ -47,10 +47,10 @@ struct BaseChannel {
     std::string node_id = "";
     /// @brief node_name is the browse name of the OPC UA node.
     std::string node_name = "";
-    /// @brief data_type is the data type of the values of the node. An entry with no
-    /// type takes the type of the channel that it holds, or float32 for a new channel.
-    /// With a scale, the channel is a float64.
-    ::x::telem::DataType data_type = ::x::telem::DataType("");
+    /// @brief data_type is the data type of the values of the node. Absent takes the
+    /// type of the channel that the entry holds, or float32 for a new channel. With a
+    /// scale, the channel is a float64.
+    std::optional<::x::telem::DataType> data_type;
 
     static BaseChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

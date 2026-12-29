@@ -283,7 +283,12 @@ var _ = Describe("A node that only the map of the device names a channel for", f
 	})
 
 	DescribeTable("Should take the type off an entry whose channel it refuses",
-		func(ctx SpecContext, name string, stored, expected telem.DataType) {
+		func(
+			ctx SpecContext,
+			name string,
+			stored telem.DataType,
+			expected *telem.DataType,
+		) {
 			node := v2.BaseChannel{
 				Key:      uuid.New().String(),
 				NodeID:   "NS=2;S=" + name,
@@ -305,10 +310,10 @@ var _ = Describe("A node that only the map of the device names a channel for", f
 			Expect(channels[0].DataType).To(Equal(expected))
 			Expect(channels[0].Channel).To(Equal(text))
 		},
-		Entry("a number", "Speed", telem.Int16T, telem.DataType("")),
-		Entry("a float", "Speed", telem.Float32T, telem.DataType("")),
-		Entry("a text", "Label", telem.StringT, telem.StringT),
-		Entry("a UUID, which a text holds", "ID", telem.UUIDT, telem.UUIDT),
+		Entry("a number", "Speed", telem.Int16T, nil),
+		Entry("a float", "Speed", telem.Float32T, nil),
+		Entry("a text", "Label", telem.StringT, new(telem.StringT)),
+		Entry("a UUID, which a text holds", "ID", telem.UUIDT, new(telem.UUIDT)),
 	)
 
 	It("Should keep the type of an entry whose channel is another number", func(
@@ -321,6 +326,7 @@ var _ = Describe("A node that only the map of the device names a channel for", f
 			Channel: float[0],
 		})
 		open(ctx)
-		Expect(readConfig(ctx, key).Channels[0].DataType).To(Equal(telem.Uint8T))
+		Expect(readConfig(ctx, key).Channels[0].DataType).
+			To(HaveValue(Equal(telem.Uint8T)))
 	})
 })

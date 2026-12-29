@@ -35,11 +35,11 @@ BaseChannel struct {
     node_name string = "" {
         @doc value "is the browse name of the OPC UA node."
     }
-    data_type telem.DataType = "" {
+    data_type telem.DataType? {
         @doc value """
-            is the data type of the values of the node. An entry with no type takes the
-            type of the channel that it holds, or float32 for a new channel. With a
-            scale, the channel is a float64.
+            is the data type of the values of the node. Absent takes the type of the
+            channel that the entry holds, or float32 for a new channel. With a scale,
+            the channel is a float64.
         """
         @ts type   "string"
     }

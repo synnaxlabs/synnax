@@ -211,7 +211,12 @@ var _ = Describe("Time node", func() {
 
 var _ = Describe("Data type of an entry", func() {
 	DescribeTable("Should take float32 off an entry of a script only",
-		func(ctx SpecContext, nodeName string, stored, expected telem.DataType) {
+		func(
+			ctx SpecContext,
+			nodeName string,
+			stored telem.DataType,
+			expected *telem.DataType,
+		) {
 			base := v2.BaseChannel{
 				Key: "a", NodeID: "ns=2;i=8", NodeName: nodeName, DataType: stored,
 			}
@@ -228,8 +233,9 @@ var _ = Describe("Data type of an entry", func() {
 			Expect(write.Channels[0].DataType).To(Equal(expected))
 			Expect(write.Channels[0].CmdChannel).To(Equal(channel.Key(7)))
 		},
-		Entry("a script that names no type", "", telem.Float32T, telem.DataType("")),
-		Entry("a script that names a type", "", telem.Int16T, telem.Int16T),
-		Entry("the Console", "Speed", telem.Float32T, telem.Float32T),
+		Entry("a script that names no type", "", telem.Float32T, nil),
+		Entry("a script that names a type", "", telem.Int16T, new(telem.Int16T)),
+		Entry("the Console", "Speed", telem.Float32T, new(telem.Float32T)),
+		Entry("no type", "Speed", telem.DataType(""), nil),
 	)
 })

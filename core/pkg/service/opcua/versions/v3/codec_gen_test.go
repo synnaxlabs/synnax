@@ -45,7 +45,7 @@ var _ = Describe("Codec", func() {
 				Disabled: true,
 				NodeID:   "test_4",
 				NodeName: "test_5",
-				DataType: telem.DataType("test_6"),
+				DataType: new(telem.DataType("test_6")),
 			}),
 			Entry("zero values", v3.BaseChannel{
 				Key:      "",
@@ -53,7 +53,7 @@ var _ = Describe("Codec", func() {
 				Disabled: false,
 				NodeID:   "",
 				NodeName: "",
-				DataType: telem.DataType(""),
+				DataType: nil,
 			}),
 		)
 	})
@@ -74,7 +74,7 @@ var _ = Describe("Codec", func() {
 				Disabled: true,
 				NodeID:   "test_4",
 				NodeName: "test_5",
-				DataType: telem.DataType("test_6"),
+				DataType: new(telem.DataType("test_6")),
 				Channel:  channel.Key(8),
 				Field:    "test_8",
 				Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
@@ -86,7 +86,7 @@ var _ = Describe("Codec", func() {
 				Disabled: false,
 				NodeID:   "",
 				NodeName: "",
-				DataType: telem.DataType(""),
+				DataType: nil,
 				Channel:  channel.Key(0),
 				Field:    "",
 				Scale:    nil,
@@ -120,7 +120,7 @@ var _ = Describe("Codec", func() {
 						Disabled: true,
 						NodeID:   "test_12",
 						NodeName: "test_13",
-						DataType: telem.DataType("test_14"),
+						DataType: new(telem.DataType("test_14")),
 						Channel:  channel.Key(16),
 						Field:    "test_16",
 						Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
@@ -208,7 +208,7 @@ var _ = Describe("Codec", func() {
 				Disabled:   true,
 				NodeID:     "test_4",
 				NodeName:   "test_5",
-				DataType:   telem.DataType("test_6"),
+				DataType:   new(telem.DataType("test_6")),
 				CmdChannel: channel.Key(8),
 			}),
 			Entry("zero values", v3.WriteChannel{
@@ -217,7 +217,7 @@ var _ = Describe("Codec", func() {
 				Disabled:   false,
 				NodeID:     "",
 				NodeName:   "",
-				DataType:   telem.DataType(""),
+				DataType:   nil,
 				CmdChannel: channel.Key(0),
 			}),
 		)
@@ -244,7 +244,7 @@ var _ = Describe("Codec", func() {
 						Disabled:   true,
 						NodeID:     "test_8",
 						NodeName:   "test_9",
-						DataType:   telem.DataType("test_10"),
+						DataType:   new(telem.DataType("test_10")),
 						CmdChannel: channel.Key(12),
 					},
 				},
@@ -276,7 +276,7 @@ func BenchmarkEncodeDecodeBaseChannel(b *testing.B) {
 		Disabled: true,
 		NodeID:   "test_4",
 		NodeName: "test_5",
-		DataType: telem.DataType("test_6"),
+		DataType: new(telem.DataType("test_6")),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -300,7 +300,7 @@ func BenchmarkEncodeDecodeReadChannel(b *testing.B) {
 		Disabled: true,
 		NodeID:   "test_4",
 		NodeName: "test_5",
-		DataType: telem.DataType("test_6"),
+		DataType: new(telem.DataType("test_6")),
 		Channel:  channel.Key(8),
 		Field:    "test_8",
 		Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
@@ -337,7 +337,7 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 				Disabled: true,
 				NodeID:   "test_12",
 				NodeName: "test_13",
-				DataType: telem.DataType("test_14"),
+				DataType: new(telem.DataType("test_14")),
 				Channel:  channel.Key(16),
 				Field:    "test_16",
 				Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
@@ -394,7 +394,7 @@ func BenchmarkEncodeDecodeWriteChannel(b *testing.B) {
 		Disabled:   true,
 		NodeID:     "test_4",
 		NodeName:   "test_5",
-		DataType:   telem.DataType("test_6"),
+		DataType:   new(telem.DataType("test_6")),
 		CmdChannel: channel.Key(8),
 	}
 	w := orc.NewWriter(0)
@@ -424,7 +424,7 @@ func BenchmarkEncodeDecodeWriteConfig(b *testing.B) {
 				Disabled:   true,
 				NodeID:     "test_8",
 				NodeName:   "test_9",
-				DataType:   telem.DataType("test_10"),
+				DataType:   new(telem.DataType("test_10")),
 				CmdChannel: channel.Key(12),
 			},
 		},
@@ -452,7 +452,7 @@ func FuzzDecodeBaseChannel(f *testing.F) {
 			Disabled: true,
 			NodeID:   "test_4",
 			NodeName: "test_5",
-			DataType: telem.DataType("test_6"),
+			DataType: new(telem.DataType("test_6")),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -467,7 +467,7 @@ func FuzzDecodeBaseChannel(f *testing.F) {
 			Disabled: false,
 			NodeID:   "",
 			NodeName: "",
-			DataType: telem.DataType(""),
+			DataType: nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -505,7 +505,7 @@ func FuzzDecodeReadChannel(f *testing.F) {
 			Disabled: true,
 			NodeID:   "test_4",
 			NodeName: "test_5",
-			DataType: telem.DataType("test_6"),
+			DataType: new(telem.DataType("test_6")),
 			Channel:  channel.Key(8),
 			Field:    "test_8",
 			Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
@@ -524,7 +524,7 @@ func FuzzDecodeReadChannel(f *testing.F) {
 			Disabled: false,
 			NodeID:   "",
 			NodeName: "",
-			DataType: telem.DataType(""),
+			DataType: nil,
 			Channel:  channel.Key(0),
 			Field:    "",
 			Scale:    nil,
@@ -575,7 +575,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 					Disabled: true,
 					NodeID:   "test_12",
 					NodeName: "test_13",
-					DataType: telem.DataType("test_14"),
+					DataType: new(telem.DataType("test_14")),
 					Channel:  channel.Key(16),
 					Field:    "test_16",
 					Scale:    new(scale.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"))),
@@ -714,7 +714,7 @@ func FuzzDecodeWriteChannel(f *testing.F) {
 			Disabled:   true,
 			NodeID:     "test_4",
 			NodeName:   "test_5",
-			DataType:   telem.DataType("test_6"),
+			DataType:   new(telem.DataType("test_6")),
 			CmdChannel: channel.Key(8),
 		}
 		w := orc.NewWriter(0)
@@ -730,7 +730,7 @@ func FuzzDecodeWriteChannel(f *testing.F) {
 			Disabled:   false,
 			NodeID:     "",
 			NodeName:   "",
-			DataType:   telem.DataType(""),
+			DataType:   nil,
 			CmdChannel: channel.Key(0),
 		}
 		w := orc.NewWriter(0)
@@ -774,7 +774,7 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 					Disabled:   true,
 					NodeID:     "test_8",
 					NodeName:   "test_9",
-					DataType:   telem.DataType("test_10"),
+					DataType:   new(telem.DataType("test_10")),
 					CmdChannel: channel.Key(12),
 				},
 			},

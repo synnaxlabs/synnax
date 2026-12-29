@@ -26,7 +26,12 @@ func (bc BaseChannel) EncodeOrc(w *orc.Writer) error {
 	w.Bool(bc.Disabled)
 	w.String(bc.NodeID)
 	w.String(bc.NodeName)
-	w.String(string(bc.DataType))
+	if bc.DataType != nil {
+		w.Bool(true)
+		w.String(string(*bc.DataType))
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -49,11 +54,21 @@ func (bc *BaseChannel) DecodeOrc(r *orc.Reader) error {
 		return err
 	}
 	{
-		rawV, err := r.String()
+		present, err := r.Bool()
 		if err != nil {
 			return err
 		}
-		bc.DataType = telem.DataType(rawV)
+		if present {
+			var hv telem.DataType
+			{
+				rawV, err := r.String()
+				if err != nil {
+					return err
+				}
+				hv = telem.DataType(rawV)
+			}
+			bc.DataType = &hv
+		}
 	}
 	return nil
 }
@@ -65,7 +80,12 @@ func (rc ReadChannel) EncodeOrc(w *orc.Writer) error {
 	w.Bool(rc.Disabled)
 	w.String(rc.NodeID)
 	w.String(rc.NodeName)
-	w.String(string(rc.DataType))
+	if rc.DataType != nil {
+		w.Bool(true)
+		w.String(string(*rc.DataType))
+	} else {
+		w.Bool(false)
+	}
 	w.Uint32(uint32(rc.Channel))
 	w.String(rc.Field)
 	if rc.Scale != nil {
@@ -104,11 +124,21 @@ func (rc *ReadChannel) DecodeOrc(r *orc.Reader) error {
 		return err
 	}
 	{
-		rawV, err := r.String()
+		present, err := r.Bool()
 		if err != nil {
 			return err
 		}
-		rc.DataType = telem.DataType(rawV)
+		if present {
+			var hv telem.DataType
+			{
+				rawV, err := r.String()
+				if err != nil {
+					return err
+				}
+				hv = telem.DataType(rawV)
+			}
+			rc.DataType = &hv
+		}
 	}
 	{
 		rawV, err := r.Uint32()
@@ -295,7 +325,12 @@ func (wc WriteChannel) EncodeOrc(w *orc.Writer) error {
 	w.Bool(wc.Disabled)
 	w.String(wc.NodeID)
 	w.String(wc.NodeName)
-	w.String(string(wc.DataType))
+	if wc.DataType != nil {
+		w.Bool(true)
+		w.String(string(*wc.DataType))
+	} else {
+		w.Bool(false)
+	}
 	w.Uint32(uint32(wc.CmdChannel))
 	return nil
 }
@@ -319,11 +354,21 @@ func (wc *WriteChannel) DecodeOrc(r *orc.Reader) error {
 		return err
 	}
 	{
-		rawV, err := r.String()
+		present, err := r.Bool()
 		if err != nil {
 			return err
 		}
-		wc.DataType = telem.DataType(rawV)
+		if present {
+			var hv telem.DataType
+			{
+				rawV, err := r.String()
+				if err != nil {
+					return err
+				}
+				hv = telem.DataType(rawV)
+			}
+			wc.DataType = &hv
+		}
 	}
 	{
 		rawV, err := r.Uint32()

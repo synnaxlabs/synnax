@@ -30,7 +30,7 @@ func (rc *ReadChannel) Patch(c patch.Cursor) error {
 	case "node_name":
 		return patch.Value(&rc.BaseChannel.NodeName, c.Next())
 	case "data_type":
-		return patch.Value(&rc.BaseChannel.DataType, c.Next())
+		return patch.OptionalValue(&rc.BaseChannel.DataType, c.Next())
 	case "channel":
 		return patch.Value(&rc.Channel, c.Next())
 	case "field":
@@ -61,7 +61,12 @@ func (rc *ReadChannel) HashContent(h *content.Hash) {
 	h.Bool(rc.BaseChannel.Disabled)
 	h.String(rc.BaseChannel.NodeID)
 	h.String(rc.BaseChannel.NodeName)
-	h.String(string(rc.BaseChannel.DataType))
+	if rc.BaseChannel.DataType == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.String(string(*rc.BaseChannel.DataType))
+	}
 	h.Uint(uint64(rc.Channel))
 	h.String(rc.Field)
 	if rc.Scale == nil {
@@ -184,7 +189,7 @@ func (wc *WriteChannel) Patch(c patch.Cursor) error {
 	case "node_name":
 		return patch.Value(&wc.BaseChannel.NodeName, c.Next())
 	case "data_type":
-		return patch.Value(&wc.BaseChannel.DataType, c.Next())
+		return patch.OptionalValue(&wc.BaseChannel.DataType, c.Next())
 	case "cmd_channel":
 		return patch.Value(&wc.CmdChannel, c.Next())
 	default:
@@ -201,7 +206,12 @@ func (wc *WriteChannel) HashContent(h *content.Hash) {
 	h.Bool(wc.BaseChannel.Disabled)
 	h.String(wc.BaseChannel.NodeID)
 	h.String(wc.BaseChannel.NodeName)
-	h.String(string(wc.BaseChannel.DataType))
+	if wc.BaseChannel.DataType == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.String(string(*wc.BaseChannel.DataType))
+	}
 	h.Uint(uint64(wc.CmdChannel))
 }
 

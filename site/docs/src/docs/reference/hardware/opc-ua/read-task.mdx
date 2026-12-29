@@ -313,7 +313,7 @@ server accepts in one request, the Driver splits each read into smaller requests
 | `node_id`   |         | See [node IDs](#node-ids).                                                                            |
 | `field`     | `""`    | The field of a structure node. See [structure fields](#read-structure-fields).                        |
 | `node_name` | `""`    | The browse name, or the folder path. Names the channel when the name is empty.                        |
-| `data_type` | `""`    | The [data type](#data-types) of the node.                                                             |
+| `data_type` |         | The [data type](#data-types) of the node.                                                             |
 | `scale`     |         | The key of a [scale](/reference/hardware/scales) for a number node. Absent writes the value as it is. |
 | `raw`       |         | Saves the [raw readings](/reference/hardware/scales#save-raw-readings) to a second channel.           |
 | `disabled`  | `false` | **Enabled** in the Console. A disabled channel is not read.                                           |
@@ -347,8 +347,8 @@ to the data type of the channel, and a value that does not fit is a
 channel. When you deploy the task, the Core changes an integer channel of such a node to
 the data type of the entry.
 
-A script can leave `data_type` empty. The entry then takes the type of the channel that
-it holds, or `float32` for a new channel. With a scale, the channel is a `float64`.
+A script can leave out `data_type`. The entry then takes the type of the channel that it
+holds, or `float32` for a new channel. With a scale, the channel is a `float64`.
 
 <Divider.Divider x />
 

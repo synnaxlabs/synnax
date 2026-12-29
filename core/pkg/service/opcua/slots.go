@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
@@ -44,10 +45,9 @@ func nodeTypes(dt telem.DataType) []telem.DataType {
 }
 
 // entryType returns the data type of an entry that stores dt and holds a channel of
-// type
-// held, which is empty when it holds none. A script may name no type for an entry.
-func entryType(dt, held telem.DataType) telem.DataType {
-	return cmp.Or(dt, held, telem.Float32T)
+// type held, which is empty when the entry holds none.
+func entryType(dt *telem.DataType, held telem.DataType) telem.DataType {
+	return cmp.Or(lo.FromPtr(dt), held, telem.Float32T)
 }
 
 func checkServer(key *server.Key) error {
