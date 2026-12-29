@@ -46,7 +46,10 @@ export interface ChannelSelectProps
     Pick<
       Channel.SelectSingleProps,
       "dialogProps" | "triggerProps" | "preview" | "full"
-    > {}
+    > {
+  /** Stores a pick, for a form that does not keep the bare key at path. */
+  onPick?: (channel: channel.Key) => void;
+}
 
 /**
  * Selects the channel of an input or an output of a task: one that deploying creates,
@@ -56,15 +59,20 @@ export const ChannelSelect = ({
   path,
   namePath,
   rawPath,
+  onPick,
   ...rest
 }: ChannelSelectProps): ReactElement => {
   const { batch, get, set } = Form.useContext();
-  const value = Form.useFieldValue(path);
+  const value = Form.useFieldValue(path, { optional: true }) ?? NEW;
   const taskKey = useKey();
   const slot = useChannelSlot(path);
   const held = useOtherChannels(path);
   const handleChange = (next: channel.Key | null): void => {
     if (next == null || next === value) return;
+    if (onPick != null) {
+      onPick(next);
+      return;
+    }
     // One edit, so an undo brings back the channel with its raw readings.
     batch(() => {
       set(path, next);

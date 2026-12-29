@@ -19,7 +19,7 @@ import { deep } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement, ReactNode } from "react";
 
 import { CSS } from "@/platform/css";
-import { type ChannelPaths, ChannelSelect } from "@/platform/task/ChannelField";
+import { type ChannelPaths, ChannelSelect, type ChannelSelectProps } from "@/platform/task/ChannelField";
 import { ChannelName } from "@/platform/task/ChannelName";
 import { EnabledCheckbox } from "@/platform/task/EnabledCheckbox";
 import { getChannelNameID } from "@/platform/task/getChannelNameID";
@@ -79,17 +79,24 @@ const ChannelCell = ({ children }: PropsWithChildren) => (
   </Flex.Box>
 );
 
-interface CellSelectProps extends Pick<ChannelPaths, "path" | "namePath"> {
+export interface CellSelectProps
+  extends Pick<ChannelPaths, "path" | "namePath">, Pick<ChannelSelectProps, "onPick"> {
   "aria-label": string;
 }
 
 /** Picks the channel that a cell names. The name itself takes a rename. */
-const CellSelect = ({ path, namePath, ...rest }: CellSelectProps): ReactElement => (
+export const CellSelect = ({
+  path,
+  namePath,
+  onPick,
+  ...rest
+}: CellSelectProps): ReactElement => (
   <Form.Field path={path} showLabel={false} showHelpText={false} padHelpText={false}>
     {({ preview }) => (
       <ChannelSelect
         path={path}
         namePath={namePath}
+        onPick={onPick}
         preview={preview}
         dialogProps={{ className: CSS.BE("list-channel-item", "options") }}
         triggerProps={{

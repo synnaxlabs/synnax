@@ -280,4 +280,41 @@ var _ = Describe("Channels of the messages of a task", Ordered, func() {
 		Expect(ch.Name).To(Equal("pump_speed"))
 		Expect(ch.DataType).To(Equal(telem.Float32T))
 	})
+
+	It("Should make the command channels of the tags of an edge node", func(
+		ctx SpecContext,
+	) {
+		source := MustSucceed(layer.Channel.Create(ctx, nil, channel.Channel{
+			Name: "tank_level", DataType: telem.Float32T,
+		}))
+		tag := func(key string, command mqtt.EdgeCommand) mqtt.EdgeTag {
+			t := mqtt.EdgeTag{
+				Channel: source.Key(),
+				Name:    "level " + key,
+				TagType: mqtt.SparkplugDataTypeFloat,
+				Command: command,
+			}
+			t.Key = key
+			return t
+		}
+		var stored mqtt.EdgeConfig
+		create(ctx, mqtt.EdgeTaskType, mqtt.EdgeConfig{
+			Device: new(site.Key), Group: "plant", EdgeNode: "gateway",
+			Tags: []mqtt.EdgeTag{
+				tag("none", mqtt.EdgeCommand{Variant: mqtt.NoneEdgeCommand{}}),
+				tag("blank", mqtt.EdgeCommand{Variant: mqtt.CreateEdgeCommand{}}),
+				tag("named", mqtt.EdgeCommand{
+					Variant: mqtt.CreateEdgeCommand{Name: "level_setpoint"},
+				}),
+			},
+		}, &stored)
+		Expect(stored.Tags[0].Command.Variant).To(Equal(mqtt.NoneEdgeCommand{}))
+		Expect(lo.Map(stored.Tags[1:], func(t mqtt.EdgeTag, _ int) string {
+			command, ok := t.Command.Variant.(mqtt.ChannelEdgeCommand)
+			Expect(ok).To(BeTrue())
+			ch := retrieve(ctx, command.Channel)
+			Expect(ch.DataType).To(Equal(telem.Float32T))
+			return ch.Name
+		})).To(Equal([]string{"level_blank_cmd", "level_setpoint"}))
+	})
 })

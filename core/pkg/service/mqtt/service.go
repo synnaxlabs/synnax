@@ -316,6 +316,7 @@ func edgeServiceConfig(
 		DB:              cfg.DB,
 		References:      edgeConfigReferences(),
 		Points:          edgePoints,
+		Slots:           edgeSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            EdgeTaskType,
 		Ladder:          versions.EdgeConfigLadder,

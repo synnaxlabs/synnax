@@ -92,8 +92,7 @@ func (s *Service) readSlots(
 }
 
 // writeSlots returns the command channel of each field that a plain target of cfg
-// sends,
-// and the command channel of each Sparkplug B target.
+// sends, and the command channel of each Sparkplug B target.
 func (s *Service) writeSlots(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -133,24 +132,66 @@ func commandSlot(i int, t SparkplugWriteTarget, brokerName string) config.Slot {
 		name = create.Name
 	}
 	key, _ := commandChannel(t)
-	path := []string{"targets", t.Key, "command"}
-	tagType := sparkplugTypes[t.TagType]
-	accepts := lo.Filter(codec.ChannelTypes(), func(dt telem.DataType, _ int) bool {
-		return sparkplug.Compatible(dt, tagType)
+	slot := tagCommandSlot(t.TagType, "targets", t.Key, i, func(key channel.Key) any {
+		return WriteCommand{Variant: ChannelWriteCommand{Channel: key}}
 	})
-	dataType := channelTypes[t.TagType]
+	slot.Name, slot.Channel = name, key
+	slot.Entry, slot.Disabled = "tag "+t.Tag, t.Disabled
+	return slot
+}
+
+// edgeSlots returns the command channel of each tag of cfg that takes commands.
+func edgeSlots(
+	_ context.Context,
+	_ gorp.Snapshot,
+	cfg *EdgeConfig,
+) ([]config.Slot, error) {
+	var slots []config.Slot
+	for i, t := range cfg.Tags {
+		var (
+			key  channel.Key
+			name = channel.EscapeName(t.Name + "_cmd")
+		)
+		switch c := t.Command.Variant.(type) {
+		case ChannelEdgeCommand:
+			key = c.Channel
+		case CreateEdgeCommand:
+			if c.Name != "" {
+				name = c.Name
+			}
+		default:
+			continue
+		}
+		slot := tagCommandSlot(t.TagType, "tags", t.Key, i, func(key channel.Key) any {
+			return EdgeCommand{Variant: ChannelEdgeCommand{Channel: key}}
+		})
+		slot.Name, slot.Channel = name, key
+		slot.Entry, slot.Disabled = "tag "+t.Name, t.Disabled
+		slots = append(slots, slot)
+	}
+	return slots, nil
+}
+
+// tagCommandSlot returns the slot of the command channel of a tag of type t, the entry
+// at i with the given key in list. command returns the command that holds a channel.
+func tagCommandSlot(
+	t SparkplugDataType,
+	list, key string,
+	i int,
+	command func(channel.Key) any,
+) config.Slot {
+	accepts := lo.Filter(codec.ChannelTypes(), func(dt telem.DataType, _ int) bool {
+		return sparkplug.Compatible(dt, sparkplugTypes[t])
+	})
+	dataType := channelTypes[t]
 	return config.Slot{
-		Name:     name,
-		Path:     path,
-		Position: []string{"targets", strconv.Itoa(i), "command"},
-		Channel:  key,
+		Path:     []string{list, key, "command", "channel"},
+		Position: []string{list, strconv.Itoa(i), "command"},
 		DataType: dataType,
 		Accepts:  accepts,
 		Virtual:  dataType.IsVariable(),
-		Entry:    "tag " + t.Tag,
-		Disabled: t.Disabled,
-		Set: func(key channel.Key) ([]string, any) {
-			return path, WriteCommand{Variant: ChannelWriteCommand{Channel: key}}
+		Set: func(ch channel.Key) ([]string, any) {
+			return []string{list, key, "command"}, command(ch)
 		},
 	}
 }
@@ -182,8 +223,7 @@ func tagName(brokerName string, e SparkplugReadEntry) string {
 }
 
 // levelsName joins the names of a broker and of the levels of a tag. device is empty
-// for
-// a tag of the edge node.
+// for a tag of the edge node.
 func levelsName(brokerName, group, edgeNode, device, tag string) string {
 	levels := []string{brokerName, group, edgeNode, device, tag}
 	return channel.EscapeName(strings.Join(lo.Compact(levels), "_"))
