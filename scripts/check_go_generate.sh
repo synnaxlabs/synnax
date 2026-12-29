@@ -24,17 +24,23 @@ if [ ! -d "$git_root/$directory" ]; then
     exit 1
 fi
 
+# snapshot writes the worktree as a Git tree and prints its hash. It takes the whole
+# repo, because a generator can write outside its directory, such as x/go/tz into
+# x/cpp/tz. It uses a copy of the index, so what the developer staged stays as it is.
+index=$(mktemp)
+trap 'rm -f "$index"' EXIT
+cp "$(git -C "$git_root" rev-parse --absolute-git-dir)/index" "$index"
+snapshot() {
+    GIT_INDEX_FILE="$index" git -C "$git_root" add --all \
+        && GIT_INDEX_FILE="$index" git -C "$git_root" write-tree
+}
+
+before=$(snapshot)
 (cd "$git_root/$directory" && go generate ./...)
-
-# --intent-to-add marks new files as added without staging their content, so they show
-# up in `git diff` alongside modifications. Without this, files generated for the first
-# time would slip past the diff check. It takes the whole repo, because a generator can
-# write outside its directory, such as x/go/tz into x/cpp/tz.
-git -C "$git_root" add --intent-to-add .
-
 "$git_root/scripts/update_copyrights.sh" "$git_root/$directory" > /dev/null
+after=$(snapshot)
 
-if ! git -C "$git_root" diff --exit-code; then
+if ! git -C "$git_root" diff --exit-code "$before" "$after"; then
     echo "::error::go generate produced changes. Run 'go generate ./...' and './scripts/update_copyrights.sh $directory' locally, then commit the result."
     exit 1
 fi

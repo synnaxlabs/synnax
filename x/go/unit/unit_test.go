@@ -21,6 +21,23 @@ import (
 	"github.com/synnaxlabs/x/unit"
 )
 
+// differEntries returns the cases that the TypeScript specs read too.
+func differEntries() []TableEntry {
+	var cases []struct {
+		Name   string `json:"name"`
+		A      string `json:"a"`
+		B      string `json:"b"`
+		Differ bool   `json:"differ"`
+	}
+	file := MustSucceed(os.ReadFile("../../testdata/unit/differ.json"))
+	Expect(json.Unmarshal(file, &cases)).To(Succeed())
+	entries := make([]TableEntry, len(cases))
+	for i, c := range cases {
+		entries[i] = Entry(c.Name, c.A, c.B, c.Differ)
+	}
+	return entries
+}
+
 func find(text string) unit.Unit {
 	GinkgoHelper()
 	return MustBeOK(unit.Find(text))
@@ -137,22 +154,12 @@ var _ = Describe("Unit", func() {
 	})
 
 	Describe("Differ", func() {
-		It("Should give the shared answer for each pair of units", func() {
-			var cases []struct {
-				Name   string `json:"name"`
-				A      string `json:"a"`
-				B      string `json:"b"`
-				Differ bool   `json:"differ"`
-			}
-			Expect(json.Unmarshal(
-				MustSucceed(os.ReadFile("../../testdata/unit/differ.json")),
-				&cases,
-			)).To(Succeed())
-			Expect(cases).ToNot(BeEmpty())
-			for _, c := range cases {
-				Expect(unit.Differ(c.A, c.B)).To(Equal(c.Differ), c.Name)
-				Expect(unit.Differ(c.B, c.A)).To(Equal(c.Differ), c.Name)
-			}
-		})
+		DescribeTable("Should give the shared answer in both orders",
+			func(a, b string, expected bool) {
+				Expect(unit.Differ(a, b)).To(Equal(expected))
+				Expect(unit.Differ(b, a)).To(Equal(expected))
+			},
+			differEntries(),
+		)
 	})
 })
