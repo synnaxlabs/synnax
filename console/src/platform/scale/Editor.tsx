@@ -15,17 +15,16 @@ import type { ReactElement } from "react";
 import { LoadPoints } from "@/platform/scale/LoadPoints";
 import { Task } from "@/platform/task";
 
-export interface EditorProps {
+export interface EditorProps extends Required<
+  Pick<Scale.InlineFieldsProps, "autoFocus" | "rawUnitUnknown">
+> {
   scale: scale.Key;
-  /** Focuses the first unit, for a scale that the user just created. */
-  autoFocus: boolean;
-  /** Nobody knows the unit of the input, so the user gives the raw unit here. */
-  rawUnitUnknown: boolean;
 }
 
 /**
- * Edits the units and the curve of a scale in the form of a task that uses it. Each edit
- * saves to the scale at once, and a deploy of the task sends the pending ones first.
+ * Edits the units and the curve of a scale in the form of a task that uses it. Each
+ * edit saves to the scale at once, and a deploy of the task sends the pending ones
+ * first.
  */
 export const Editor = ({ scale: key, ...rest }: EditorProps): ReactElement => {
   const isPreview = Task.useIsPreview();

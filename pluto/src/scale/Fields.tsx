@@ -299,11 +299,9 @@ export interface InlineFieldsProps extends FieldsProps {
   rawUnitUnknown?: boolean;
 }
 
-interface UnitFieldProps {
+interface UnitFieldProps extends Pick<Input.TextProps, "autoFocus" | "className"> {
   path: typeof formPath.rawUnit;
   label: string;
-  autoFocus?: boolean;
-  className: string;
 }
 
 const UnitField = ({ path, label, ...rest }: UnitFieldProps): ReactElement => (
@@ -322,17 +320,17 @@ const To = (): ReactElement => (
   </Text.Text>
 );
 
-interface UnitsProps extends Pick<CurveProps, "stacked"> {
-  autoFocus?: boolean;
-}
+interface UnitPairProps
+  extends Pick<CurveProps, "stacked">, Pick<InlineFieldsProps, "autoFocus"> {}
 
 /** The raw unit and the scaled unit, on one line: "V to psi". */
-const Units = ({ stacked = false, autoFocus }: UnitsProps): ReactElement => (
+const UnitPair = ({ stacked = false, autoFocus }: UnitPairProps): ReactElement => (
   <Input.Item label="Units" padHelpText={false}>
     <Flex.Box
       x
       align="center"
       gap="small"
+      wrap={stacked}
       className={CSS.cls(stacked && CSS.BEM(CLASS, "pairs", "stacked"))}
     >
       <UnitField
@@ -424,7 +422,7 @@ export const Fields = ({ tableActions }: FieldsProps): ReactElement => {
   const Params = CURVES[type];
   return (
     <Flex.Box y className={CSS.B(CLASS)} gap="large">
-      <Units />
+      <UnitPair />
       <SelectKind />
       <Params tableActions={tableActions} />
       <Flex.Box x gap="large" wrap>
@@ -460,7 +458,7 @@ export const InlineFields = ({
           <Input.Item label="Scale by" padHelpText={false}>
             <KindDropdown />
           </Input.Item>
-          <Units stacked autoFocus={autoFocus} />
+          <UnitPair stacked autoFocus={autoFocus} />
         </>
       ) : (
         <KindAndUnit autoFocus={autoFocus} />

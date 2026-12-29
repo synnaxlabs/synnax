@@ -140,6 +140,26 @@ describe("Scale.InlineFields", () => {
     expect(left(scaled)).toBeCloseTo(left(screen.getByLabelText("Scaled at point 1")));
   });
 
+  it("should wrap the units where it wraps the points", async () => {
+    onTestFinished(() => {
+      document.body.style.removeProperty("width");
+    });
+    document.body.style.width = "1200px";
+    const scaled = await renderFields(await createScale(), { rawUnitUnknown: true });
+    const isUnder = (el: HTMLElement, other: HTMLElement): boolean =>
+      el.getBoundingClientRect().top >= other.getBoundingClientRect().bottom;
+    const wrapped = (): boolean[] => [
+      isUnder(scaled, screen.getByLabelText("Raw unit")),
+      isUnder(
+        screen.getByLabelText("Scaled at point 1"),
+        screen.getByLabelText("Raw at point 1"),
+      ),
+    ];
+    expect(wrapped()).toEqual([false, false]);
+    document.body.style.width = "200px";
+    await waitFor(() => expect(wrapped()).toEqual([true, true]));
+  });
+
   it("should put the unit under the kind before it is too narrow to read", async () => {
     onTestFinished(() => {
       document.body.style.removeProperty("width");
