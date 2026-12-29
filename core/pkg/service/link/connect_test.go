@@ -391,7 +391,9 @@ func (c *runningCore) visit(ctx context.Context, query string) <-chan struct{} {
 	req.Header.Set("Upgrade", "synnax-link")
 	res := MustSucceed((&http.Transport{}).RoundTrip(req))
 	Expect(res.StatusCode).To(Equal(http.StatusSwitchingProtocols))
-	line := DeferClose(MustBeOK(res.Body.(io.ReadWriteCloser)))
+	line, ok := res.Body.(io.ReadWriteCloser)
+	Expect(ok).To(BeTrue())
+	DeferClose(line)
 	goodbye := make(chan struct{})
 	go func() {
 		head := make([]byte, 5)
