@@ -454,6 +454,39 @@ describe("ICD.Entries", () => {
     await waitFor(() => expect(screen.queryByText(help)).toBeNull());
   });
 
+  it("should say so when a message with a time reads only virtual channels", async () => {
+    const { key: virtual } = await client.channels.create({
+      name: uniqueName("temperature"),
+      dataType: DataType.FLOAT64,
+      virtual: true,
+    });
+    const time = icd.jsonFieldZ.parse({
+      key: uuid.create(),
+      name: "time",
+      pointer: "/time",
+      type: "timestamp",
+      timeFormat: "unix_ms",
+    });
+    const temperature = icd.jsonFieldZ.parse({
+      key: uuid.create(),
+      name: "temperature",
+      pointer: "/temperature",
+      type: "number",
+    });
+    const payload = icd.jsonPayloadZ.parse({
+      format: "json",
+      fields: [time, temperature],
+    });
+    const entry = await createEntry(client, payload);
+    entry.messages[0].time = time.key;
+    entry.messages[0].bindings = [
+      icd.readBindingZ.parse({ field: temperature.key, channel: virtual }),
+    ];
+    await renderEntries({ entries: [entry] });
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
+    await screen.findByText(/its values are not saved/);
+  });
+
   it("should not say so when a message with no time reads only virtual channels", async () => {
     const { key: virtual, name } = await client.channels.create({
       name: uniqueName("temperature"),

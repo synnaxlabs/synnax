@@ -574,6 +574,28 @@ describe("MQTT Write form", () => {
       );
     });
 
+    it("should send a tag from the channel that the user picks", async () => {
+      const ch = await client.channels.create({
+        name: uniqueName("mqtt_cmd"),
+        dataType: "float64",
+        virtual: true,
+      });
+      const { draft } = await renderWrite([createTagTarget("s1", "setpoint")]);
+      fireEvent.click(await screen.findByRole("treeitem", { name: /setpoint/ }));
+      await selectFromDropdown("New channel", ch.name, "Search channels...");
+      await waitFor(async () =>
+        expect(await retrieveTargets(draft.key)).toMatchObject([
+          { command: { type: "channel", channel: ch.key } },
+        ]),
+      );
+      await selectFromDropdown(ch.name, "New channel");
+      await waitFor(async () =>
+        expect(await retrieveTargets(draft.key)).toMatchObject([
+          { command: { type: "none" } },
+        ]),
+      );
+    });
+
     it("should show the format and the message of a target whose message is text", async () => {
       const target = await createPlainTarget("t1", "plant/valve/set");
       await renderWrite([target]);

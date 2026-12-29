@@ -208,6 +208,37 @@ describe("MQTT Edge form", () => {
     expect(await client.channels.retrieve({ name: [cmdName] })).toEqual([]);
   });
 
+  it("should take the commands of a tag from the channel that the user picks", async () => {
+    const ch = await createDataChannel();
+    const cmd = await createDataChannel();
+    const { draft } = await renderEdge([
+      createTag("t1", {
+        name: "setpoint",
+        channel: ch.key,
+        command: { type: "create", name: "" },
+      }),
+    ]);
+    const pick = async (option: string): Promise<void> => {
+      fireEvent.click(await screen.findByRole("button", { name: "Command channel" }));
+      const search = await screen.findByPlaceholderText("Search channels...");
+      fireEvent.change(search, { target: { value: option } });
+      fireEvent.click(await screen.findByRole("option", { name: new RegExp(option) }));
+    };
+    await pick(cmd.name);
+    await waitFor(async () =>
+      expect(await retrieveTags(draft.key)).toMatchObject([
+        { channel: ch.key, command: { type: "channel", channel: cmd.key } },
+      ]),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Command channel" }));
+    fireEvent.click(await screen.findByRole("option", { name: /New channel/ }));
+    await waitFor(async () =>
+      expect(await retrieveTags(draft.key)).toMatchObject([
+        { channel: ch.key, command: { type: "create", name: "setpoint_cmd" } },
+      ]),
+    );
+  });
+
   it("should mark a new command channel, unless its tag is disabled", async () => {
     const ch = await createDataChannel();
     const on = uniqueName("a_cmd");
