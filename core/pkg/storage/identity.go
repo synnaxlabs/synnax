@@ -136,13 +136,16 @@ func openReadOnly(
 func changeStore(
 	fs vfs.FS,
 	dir string,
-	logger pebble.Logger,
+	ins alamos.Instrumentation,
 	change func(store kv.DB) error,
 ) error {
+	logger := pebblekv.NewLogger(ins)
 	db, err := pebble.Open(dir, &pebble.Options{
 		FS:               fs,
 		Logger:           logger,
 		ErrorIfNotExists: true,
+		// The next Core compacts the store.
+		DisableAutomaticCompactions: true,
 	})
 	if err != nil {
 		return errors.Wrapf(err, "failed to open the metadata store in %s", dir)

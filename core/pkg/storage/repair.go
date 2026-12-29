@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/kv"
-	"github.com/synnaxlabs/x/kv/pebblekv"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -319,8 +318,7 @@ func (d stoppedData) mismatch() (mismatch, error) {
 // storeIdentity makes the metadata store of d record id as the identity of the
 // database of the telemetry files.
 func (d stoppedData) storeIdentity(ctx context.Context, id uint64) error {
-	logger := pebblekv.NewLogger(d.cfg.Child("kv"))
-	return changeStore(d.kvFS, d.kvDir(), logger, func(store kv.DB) error {
+	return changeStore(d.kvFS, d.kvDir(), d.cfg.Child("kv"), func(store kv.DB) error {
 		return writeIdentity(ctx, store, id)
 	})
 }

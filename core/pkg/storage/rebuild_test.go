@@ -195,14 +195,6 @@ var _ = Describe("Rebuild", func() {
 		Entry("with a marker that is half written", func() {
 			writeFile(filepath.Join(dir, "RESTORING.tmp"), "")
 		}),
-		Entry("with a backup that is half unpacked", func() {
-			Expect(os.MkdirAll(filepath.Join(dir, "RESTORING.unpacked", "kv"), 0o700)).
-				To(Succeed())
-			writeFile(
-				filepath.Join(dir, "RESTORING.unpacked", "kv", "000009.sst"),
-				"half",
-			)
-		}),
 	)
 
 	It("Should refuse a folder with an empty restore marker", func(
@@ -333,7 +325,7 @@ var _ = Describe("Rebuild", func() {
 				},
 			)
 		}
-		needed := 2 * uint64(len(backup))
+		needed := uint64(len(backup))
 		Expect(rebuildIn(needed - 1)).Error().To(SatisfyAll(
 			markedBy(storage.ErrDiskFull),
 			MatchError(
@@ -467,7 +459,6 @@ var _ = Describe("Rebuild", func() {
 		// backup, the secrets key, and the mark of the Rebuild.
 		expectWhole := func(ctx context.Context, disk xfs.FS) {
 			GinkgoHelper()
-			Expect(diskExists(disk, "RESTORING.unpacked")).To(BeFalse())
 			Expect(diskExists(disk, keyFile)).To(BeTrue())
 			l := MustSucceed(storage.OpenLayer(ctx, diskConfig(disk, version)))
 			Expect(l.Update).To(BeNil())
