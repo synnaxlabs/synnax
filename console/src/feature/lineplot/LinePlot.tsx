@@ -484,7 +484,7 @@ const Internal = (): ReactElement => {
       else
         handleError(async () => {
           const view = await linePlotRef.current?.getPersistedView(b);
-          if (view != null) dispatch(Session.LinePlot.storeViewport({ key, ...view }));
+          if (view != null) dispatch(Session.LinePlot.storeViewport({ key, view }));
         }, "Failed to store the view of the plot");
     },
     VIEWPORT_DEBOUNCE,
@@ -501,7 +501,7 @@ const Internal = (): ReactElement => {
     handleError(async () => {
       const view = await linePlotRef.current?.getPersistedView(viewport);
       if (view != null)
-        dispatch(Session.LinePlot.storeBreaks({ key, open, selection, ...view }));
+        dispatch(Session.LinePlot.storeBreaks({ key, open, selection, view }));
     }, "Failed to store the breaks of the plot");
   };
 
@@ -574,7 +574,7 @@ const Internal = (): ReactElement => {
           enableMeasure={clickMode === "measure"}
           measureMode={vis.measure.mode}
           onMeasureModeChange={handleMeasureModeChange}
-          initialView={applied}
+          initialView={applied.view}
           onViewportChange={handleViewportChange}
           viewportGestures={gestures}
           rangeProviderProps={rangeProviderProps}

@@ -17,8 +17,9 @@ import * as z from "zod";
 
 import { Window } from "@/session/window";
 
-const viewportZ = etherLineplot.persistedViewZ.extend({
+const viewportZ = z.object({
   renderTrigger: z.number().default(0),
+  view: etherLineplot.persistedViewZ.default(etherLineplot.HOME_VIEW),
 });
 export interface ViewportState extends z.infer<typeof viewportZ> {}
 
@@ -100,8 +101,11 @@ const fromStored = (raw: unknown): unknown => {
   if (data == null) return raw;
   const { pan, zoom } = data;
   const viewport: z.input<typeof viewportZ> = {
-    x: { variant: "position", lower: pan.x, upper: pan.x + zoom.width },
-    y: { lower: pan.y, upper: pan.y + zoom.height },
+    view: {
+      variant: "position",
+      x: { lower: pan.x, upper: pan.x + zoom.width },
+      y: { lower: pan.y, upper: pan.y + zoom.height },
+    },
   };
   return { ...raw, viewport };
 };
@@ -222,8 +226,7 @@ export const { actions, reducer } = createSlice({
     ),
     storeViewport: withSelectedState<StoreViewportPayload, SliceState>(
       (state, { payload }) => {
-        const { key: _key, windowKey: _windowKey, ...rest } = payload;
-        state.viewport = { ...state.viewport, ...rest };
+        state.viewport.view = payload.view;
         state.selection = deep.copy(ZERO_STATE.selection);
       },
     ),
@@ -234,9 +237,9 @@ export const { actions, reducer } = createSlice({
       },
     ),
     storeBreaks: withSelectedState<StoreBreaksPayload, SliceState>(
-      (state, { payload: { open, x, y, selection } }) => {
+      (state, { payload: { open, view, selection } }) => {
         state.breaks.open = open;
-        state.viewport = { ...state.viewport, x, y };
+        state.viewport.view = view;
         state.selection = { box: selection };
       },
     ),

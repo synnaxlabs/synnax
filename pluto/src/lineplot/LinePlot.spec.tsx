@@ -1041,7 +1041,8 @@ describe("LinePlot", () => {
       root: location.BOTTOM_LEFT,
     });
     const positions = (lower: number, upper: number): lineplot.PersistedView => ({
-      x: { variant: "position", lower, upper },
+      variant: "position",
+      x: { lower, upper },
       y: { lower: 0, upper: 1 },
     });
     const PANNED = decimal(0.1, 0.9);
@@ -1727,19 +1728,19 @@ describe("LinePlot", () => {
       expect(plot.state.viewport).toEqual(decimal(0.2, 0.8));
     });
 
-    it("should open on the times of the initial view until the zoom resets", async () => {
-      const x: lineplot.PersistedX = {
+    it("should open on a held initial view until the zoom resets", async () => {
+      const held: lineplot.HeldView = {
         variant: "time",
         timeRange: { start: 100, end: 200 },
+        y: { y1: { lower: -5, upper: 5, lines: ["l1"] } },
       };
       const { result, plot } = await renderFrame({
-        extra: () => <LinePlot.Viewport initial={{ x, y: { lower: 0, upper: 0.5 } }} />,
+        extra: () => <LinePlot.Viewport initial={held} />,
       });
-      expect(plot.state.openTimes).toEqual(x);
-      expect(box.xBounds(plot.state.viewport)).toEqual({ lower: 0, upper: 1 });
-      expect(box.yBounds(plot.state.viewport)).toEqual({ lower: 0, upper: 0.5 });
+      expect(plot.state.open).toEqual(held);
+      expect(plot.state.viewport).toEqual(decimal(0, 1));
       act(() => result.current.setViewport(ZOOM_RESET));
-      await waitFor(() => expect(plot.state.openTimes).toBeNull());
+      await waitFor(() => expect(plot.state.open).toBeNull());
     });
 
     it("should close the breaks that a change in flight opens", async () => {

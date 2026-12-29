@@ -931,7 +931,8 @@ describe("LinePlot trace spans", () => {
     container: box.construct(0, 0, 1000, 500),
     viewport: box.DECIMAL,
     resets: 0,
-    openTimes: null,
+    open: null,
+    yFrame: 0,
     hold: false,
     breaksHidden: true,
     openBreaks: [],
@@ -990,7 +991,7 @@ describe("LinePlot against a Core", () => {
   const mount = (
     props: telem.ChannelDataProps,
     core?: SyntheticCore,
-    openTimes: lineplot.Times | null = null,
+    open: lineplot.HeldView | null = null,
   ) => {
     const stack = buildStack({
       registry: {
@@ -1013,7 +1014,7 @@ describe("LinePlot against a Core", () => {
       stack.driver.update(base, lineplot.LinePlot.TYPE, {
         container: box.construct(0, 0, 1000, 500),
         viewport,
-        openTimes,
+        open,
       });
     setViewport(box.DECIMAL);
     stack.driver.update([...base, "x1"], lineplot.XAxis.TYPE, {
@@ -1184,8 +1185,9 @@ describe("LinePlot against a Core", () => {
     // The box of the zoom still holds the same times.
     expect(plot.getXBounds(zoom).x1).toEqual(before);
     // A new mount opens on the same times and loads their samples.
-    const { x } = plot.getPersistedView(box.construct(0.2, 0, 0.4, 1));
-    const reopened = mount(props, core, lineplot.timesOf(x));
+    const held = lineplot.heldOf(plot.getPersistedView(box.construct(0.2, 0, 0.4, 1)));
+    expect(held).not.toBeNull();
+    const reopened = mount(props, core, held);
     await expect
       .poll(() => Math.max(...gaps(reopened.find, targets)))
       .toBeLessThan(Number(TimeSpan.milliseconds(20).valueOf()));

@@ -28,8 +28,11 @@ const rolling = (span: TimeSpan): ranger.Ref => ({
 
 const ZOOMED: Session.LinePlot.ViewportState = {
   renderTrigger: 0,
-  x: { variant: "position", lower: 0.25, upper: 0.75 },
-  y: { lower: 0.25, upper: 0.75 },
+  view: {
+    variant: "position",
+    x: { lower: 0.25, upper: 0.75 },
+    y: { lower: 0.25, upper: 0.75 },
+  },
 };
 
 const renderResetZoom = async () => {

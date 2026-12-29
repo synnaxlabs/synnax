@@ -150,14 +150,15 @@ describe("LinePlot context menu", () => {
 });
 
 describe("LinePlot view", () => {
-  const y = { lower: 0, upper: 1 };
   const POSITION: pLineplot.PersistedView = {
-    x: { variant: "position", lower: 0.5, upper: 1 },
-    y,
+    variant: "position",
+    x: { lower: 0.5, upper: 1 },
+    y: bounds.DECIMAL,
   };
-  const TIMES: pLineplot.PersistedView = {
-    x: { variant: "time", timeRange: { start: 100, end: 200 } },
-    y,
+  const HELD: pLineplot.PersistedView = {
+    variant: "time",
+    timeRange: { start: 100, end: 200 },
+    y: { y1: { lower: -5, upper: 5, lines: ["l1"] } },
   };
 
   // render renders a plot with worker answers, and records each stored viewport.
@@ -181,35 +182,37 @@ describe("LinePlot view", () => {
   };
 
   it("should store the times of a view that stays", async () => {
-    const { stored, zoomIn } = await render({ getPersistedView: () => TIMES });
+    const { stored, zoomIn } = await render({ getPersistedView: () => HELD });
     zoomIn();
-    await waitFor(() => expect(stored()).toEqual([{ renderTrigger: 0, ...TIMES }]));
+    await waitFor(() => expect(stored()).toEqual([{ renderTrigger: 0, view: HELD }]));
   });
 
   it("should store the position of a view that follows", async () => {
     const { stored, zoomIn } = await render({ getPersistedView: () => POSITION });
     zoomIn();
-    await waitFor(() => expect(stored()).toEqual([{ renderTrigger: 0, ...POSITION }]));
+    await waitFor(() =>
+      expect(stored()).toEqual([{ renderTrigger: 0, view: POSITION }]),
+    );
   });
 
   it("should drop the times of a zoom in a pause when the pause ends", async () => {
-    const HOME: pLineplot.PersistedView = {
-      x: { variant: "position", ...bounds.DECIMAL },
-      y,
-    };
     const { key, store, state, stored, zoomIn } = await render({
-      getPersistedView: (b) => (box.equals(b, box.DECIMAL) ? HOME : TIMES),
+      getPersistedView: (b) =>
+        box.equals(b, box.DECIMAL) ? pLineplot.HOME_VIEW : HELD,
     });
     act(() => {
       store.dispatch(Session.LinePlot.setControlHold({ key, hold: true }));
     });
     zoomIn();
-    await waitFor(() => expect(stored()).toEqual([{ renderTrigger: 0, ...TIMES }]));
+    await waitFor(() => expect(stored()).toEqual([{ renderTrigger: 0, view: HELD }]));
     act(() => {
       store.dispatch(Session.LinePlot.setControlHold({ key, hold: false }));
     });
     await waitFor(() =>
-      expect(state()?.viewport).toEqual({ renderTrigger: 0, ...HOME }),
+      expect(state()?.viewport).toEqual({
+        renderTrigger: 0,
+        view: pLineplot.HOME_VIEW,
+      }),
     );
   });
 
@@ -217,7 +220,7 @@ describe("LinePlot view", () => {
     const viewport = box.construct(0.25, 0, 0.5, 1);
     const { state, stored, zoomIn } = await render({
       breakChange: { openBreaks: [5], viewport, held: [], selection: box.ZERO },
-      getPersistedView: (b) => (box.equals(b, viewport) ? TIMES : POSITION),
+      getPersistedView: (b) => (box.equals(b, viewport) ? HELD : POSITION),
     });
     openPlotMenu();
     const open = await screen.findByText("Open all breaks");
@@ -225,8 +228,8 @@ describe("LinePlot view", () => {
     fireEvent.click(open);
     await waitFor(() => expect(state()?.breaks.open).toEqual([5]));
     expect(stored()).toEqual([
-      { renderTrigger: 0, ...POSITION },
-      { renderTrigger: 0, ...TIMES },
+      { renderTrigger: 0, view: POSITION },
+      { renderTrigger: 0, view: HELD },
     ]);
   });
 });

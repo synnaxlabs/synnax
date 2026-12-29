@@ -95,7 +95,8 @@ const xCtx = (
     container: region,
     hold,
     resets: 0,
-    openTimes: null,
+    open: null,
+    yFrame: 0,
     breaksHidden,
     openBreaks: [],
     region,
@@ -208,13 +209,16 @@ describe("YAxis", () => {
       container: REGION,
       hold: false,
       resets: 0,
-      openTimes: null,
+      open: null,
+      yFrame: 0,
       breaksHidden: false,
       openBreaks: [],
       region: REGION,
       canvases,
       pointer: null,
       coordinates: across({ lower: 0, upper: 50 }),
+      held: false,
+      wasHeld: false,
     });
 
     it("should lay out ticks only in a frame of the lower canvas", () => {
@@ -771,7 +775,8 @@ describe("XAxis", () => {
       breaksHidden: false,
       viewport: box.DECIMAL,
       resets: 0,
-      openTimes: null,
+      open: null,
+      yFrame: 0,
       openBreaks,
     });
     const segmentBounds = (x: lineplot.XAxis) =>
@@ -966,7 +971,8 @@ describe("XAxis", () => {
       breaksHidden: false,
       viewport: box.DECIMAL,
       resets: 0,
-      openTimes: null,
+      open: null,
+      yFrame: 0,
       openBreaks,
     });
     const view = (lower: number, upper: number): box.Box =>

@@ -78,7 +78,8 @@ const plotMethodsZ = {
 const linePlotStub = ({
   x1Bounds,
   getPersistedView = (viewport) => ({
-    x: { variant: "position", ...box.xBounds(viewport) },
+    variant: "position",
+    x: box.xBounds(viewport),
     y: box.yBounds(viewport),
   }),
   breakChange,

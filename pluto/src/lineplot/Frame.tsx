@@ -195,6 +195,7 @@ interface SavedView {
   key: string;
   viewport: box.Box;
   hold: boolean;
+  yFrame: number;
 }
 
 const changesView = ({ mode, stage }: Viewport.UseEvent): boolean =>
@@ -326,6 +327,9 @@ export const Frame = ({
 
   // The newest view the frame set, for code that resumes after an await.
   const appliedRef = useRef<box.Box>(box.DECIMAL);
+  // The y frame of that view (see LinePlot state), and the count of the frames made.
+  const yFrameRef = useRef(0);
+  const yFramesRef = useRef(0);
   const holdRef = useRef(hold);
   const holdPropRef = useRef(hold);
 
@@ -355,14 +359,14 @@ export const Frame = ({
   const applyViewport = (
     args: Viewport.UseEvent,
     reset = false,
-    openTimes: lineplot.Times | null = null,
+    open: lineplot.HeldView | null = null,
   ) => {
     if (changesView(args)) {
       appliedRef.current = args.box;
       setState((prev) => ({
         ...prev,
         viewport: args.box,
-        ...(reset ? { resets: prev.resets + 1, openTimes } : {}),
+        ...(reset ? { resets: prev.resets + 1, open } : {}),
       }));
     }
     viewportHandlers.current.forEach((_, handler) => handler(args));
@@ -483,7 +487,7 @@ export const Frame = ({
 
   const dispatchViewport = (
     args: Viewport.UseEvent,
-    openTimes: lineplot.Times | null = null,
+    open: lineplot.HeldView | null = null,
   ) => {
     if (changesView(args) && zoomHistory.current.length > 0) {
       zoomHistory.current = [];
@@ -495,7 +499,7 @@ export const Frame = ({
     if (args.mode === "zoomReset") closeBreaks();
     // A zoom that starts is the initial view of the viewport. A gesture only ends one.
     const reset = args.mode === "zoomReset" || args.stage === "start";
-    applyViewport(args, reset, openTimes);
+    applyViewport(args, reset, open);
     onViewportChange?.(args);
   };
 
@@ -507,7 +511,7 @@ export const Frame = ({
         cursor: xy.ZERO,
         stage: "start",
       },
-      lineplot.timesOf(view.x),
+      lineplot.heldOf(view),
     );
 
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
@@ -578,7 +582,12 @@ export const Frame = ({
     const history = zoomHistory.current;
     const back = history.at(-1)?.key === key ? history.pop() : undefined;
     if (back == null)
-      history.push({ key, viewport: appliedRef.current, hold: holdRef.current });
+      history.push({
+        key,
+        viewport: appliedRef.current,
+        hold: holdRef.current,
+        yFrame: yFrameRef.current,
+      });
     setZoomedKey(history.at(-1)?.key ?? null);
     const next =
       back?.viewport ??
@@ -587,6 +596,9 @@ export const Frame = ({
         box.DECIMAL.root,
       );
     viewportRef?.current?.sync(next, selectionRef.current);
+    const yFrame = back?.yFrame ?? ++yFramesRef.current;
+    yFrameRef.current = yFrame;
+    setState((prev) => ({ ...prev, yFrame }));
     applyViewport({ box: next, mode: "zoom", cursor: xy.ZERO, stage: "start" });
     setHold(back?.hold ?? true);
   };

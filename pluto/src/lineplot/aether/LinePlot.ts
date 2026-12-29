@@ -9,14 +9,14 @@
 
 // Declarations of the exports below name the color schema types of the client.
 import type { color as _color } from "@synnaxlabs/client";
-import { bounds, box, deep, type destructor, xy } from "@synnaxlabs/x";
+import { type bounds, box, deep, type destructor, xy } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { AXES, type AxisLayoutContext, BREAKS } from "@/lineplot/aether/axis";
 import { place, type Placement, type Tracks, tracksZ } from "@/lineplot/aether/frame";
 import {
-  openTimesZ,
+  openZ,
   type PersistedView,
   persistedViewZ,
 } from "@/lineplot/aether/persistedView";
@@ -27,6 +27,7 @@ import {
   breaksRequestZ,
   type CoordinatesProps,
   pickedBreakZ,
+  positionOf,
   XAxis,
   type XAxisLayout,
 } from "@/lineplot/aether/XAxis";
@@ -61,10 +62,15 @@ export const linePlotStateZ = z.object({
    */
   resets: z.number().default(0),
   /**
-   * The times on x1 that the last reset opens on, which take the full width of the
-   * viewport, or null for the times of the viewport.
+   * The held view that the last reset opens on, which takes all of the viewport, or
+   * null for a viewport across the home view.
    */
-  openTimes: openTimesZ,
+  open: openZ,
+  /**
+   * Names the y bounds that the viewport counts from in a held view. A zoom to the full
+   * y range sets a new number, and the old number returns to the old bounds.
+   */
+  yFrame: z.number().default(0),
   hold: z.boolean().default(false),
   /** Set when x1 shows its gaps at their true width, with no breaks. */
   breaksHidden: z.boolean().default(false),
@@ -114,7 +120,7 @@ export const linePlotMethodsZ = {
   }),
   /**
    * Returns what a later mount needs to show a viewport of the plot. A view that
-   * follows the newest data gives a position, and a view that stays gives its times.
+   * follows the newest data gives a position, and a held view its times and values.
    */
   getPersistedView: z.function({ input: z.tuple([box.box]), output: persistedViewZ }),
   /** Returns the decimal positions across the home view of the seams of x1. */
@@ -149,7 +155,7 @@ const isX1 = (a: XAxis): boolean => (a.state.axisKey ?? a.key) === "x1";
 
 // axisProps returns the props that the x axis a lays out with.
 const axisProps = <P extends CoordinatesProps>(a: XAxis, props: P): P =>
-  isX1(a) ? props : { ...props, breaksHidden: true, openTimes: null };
+  isX1(a) ? props : { ...props, breaksHidden: true, open: null };
 
 // The passes of the plot, bottom to top. Raised lines draw over the lines of every
 // axis, and the range tooltip over the bands of the breaks.
@@ -308,14 +314,7 @@ export class LinePlot
 
   getPersistedView(viewport: box.Box): PersistedView {
     const x1 = this.axes.find(isX1);
-    return {
-      x: x1?.persistedX({ ...this.state, viewport }) ?? {
-        variant: "position",
-        ...box.xBounds(viewport),
-      },
-      // A box drawn from its top has its y bounds the other way around.
-      y: bounds.construct(box.yBounds(viewport)),
-    };
+    return x1?.persistedView({ ...this.state, viewport }) ?? positionOf(viewport);
   }
 
   getXBounds(positions: bounds.Bounds): AxesBounds {
