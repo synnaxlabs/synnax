@@ -519,6 +519,8 @@ by_hand() {
     install_fails "$NEW" "another Core uses port $PORT"
     wait_install_error "port $PORT is in use by"
     cmp "$STABLE" "$LINK" || fail "the install changed $LINK"
+    # A person who opens the package again gets to the tool, which shows what to do.
+    opens_the_tool
     [ "$(cluster)" = "$key" ] || fail "the install stopped the Core that ran"
     stop_by_hand
     # launchd starts the installed Core again until the port is free.

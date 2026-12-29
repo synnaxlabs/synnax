@@ -22,7 +22,6 @@ from check_macos_floor import FLOOR
 SOURCE = Path(__file__).resolve().parents[1] / "macos_installer"
 DISTRIBUTION = ET.parse(SOURCE / "distribution.xml").getroot()
 
-LINK = "/usr/local/bin/synnax"
 SERVICE = "/Library/LaunchDaemons/com.synnaxlabs.core.plist"
 INSTALLED = '"/Library/Application Support/synnax-core/synnax"'
 
@@ -39,7 +38,6 @@ const system = {
     sysctl: (name) => mac.sysctl[name],
     compareVersions: compare,
     files: {
-        fileExistsAtPath: (path) => mac.files.includes(path),
         bundleAtPath: () =>
             mac.tool == null ? undefined : { CFBundleShortVersionString: mac.tool },
     },
@@ -54,12 +52,11 @@ INTEL = {"hw.machine": "x86_64"}
 def check(
     version: str = "0.64.0",
     sysctl: dict[str, Any] = APPLE,
-    files: tuple[str, ...] = (),
     tool: str | None = None,
 ) -> tuple[bool, dict[str, str]]:
     """Returns the answer of the check before the install, and what it shows."""
     script = DISTRIBUTION.findtext("script") or ""
-    mac = {"sysctl": sysctl, "files": files, "tool": tool}
+    mac = {"sysctl": sysctl, "tool": tool}
     end = "console.log(JSON.stringify([check(), my.result]));"
     output = subprocess.check_output(
         [
@@ -100,22 +97,14 @@ class TestCheck:
     def test_should_pass_over_the_same_or_an_older_core(
         self, version: str, tool: str
     ) -> None:
-        assert check(version, files=(LINK, SERVICE), tool=tool) == (True, {})
+        assert check(version, tool=tool) == (True, {})
 
     def test_should_refuse_over_a_newer_core(self) -> None:
-        passed, result = check("0.64.0", files=(LINK, SERVICE), tool="0.65.1")
+        passed, result = check("0.64.0", tool="0.65.1")
         assert not passed
         assert result["type"] == "Fatal"
         assert "Core 0.65.1 is installed" in result["message"]
         assert "this package has Core 0.64.0" in result["message"]
-
-    def test_should_warn_about_a_core_that_someone_starts_by_hand(self) -> None:
-        passed, result = check(files=(LINK,))
-        assert not passed
-        assert result["type"] == "Warn"
-        assert LINK in result["title"]
-        assert "starts with none" in result["message"]
-        assert "port 9090" in result["message"]
 
     def test_should_refuse_a_macos_that_the_core_does_not_support(self) -> None:
         version = DISTRIBUTION.find("volume-check/allowed-os-versions/os-version")
@@ -246,7 +235,17 @@ class TestPostinstall:
         mac.installed = True
         code, commands, _ = mac.install()
         assert code == 0
-        assert commands == [UPDATE, "asuser 501", "sudo #501", f"open {mac.tool}"]
+        assert commands == [
+            f"{UPDATE} --window",
+            "asuser 501",
+            "sudo #501",
+            f"open {mac.tool}",
+        ]
+
+    def test_should_update_without_a_person(self, mac: Mac) -> None:
+        mac.installed, mac.person = True, 0
+        code, commands, _ = mac.install()
+        assert (code, commands) == (0, [UPDATE])
 
     def test_should_install_the_core_again_when_an_update_lost_it(
         self, mac: Mac
@@ -255,7 +254,7 @@ class TestPostinstall:
         code, commands, _ = mac.install()
         assert code == 0
         assert commands[:2] == [INSTALL, START]
-        assert UPDATE not in commands
+        assert not any(c.startswith(UPDATE) for c in commands)
 
     @pytest.mark.parametrize(
         ("person", "env"), [(0, {}), (501, {"COMMAND_LINE_INSTALL": "1"})]
