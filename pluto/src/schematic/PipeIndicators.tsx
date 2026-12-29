@@ -22,14 +22,14 @@ import { CSS } from "@/css";
 import { Edge } from "@/schematic/edge";
 import { Lens } from "@/schematic/lens";
 import { Node } from "@/schematic/node";
-import { Problem } from "@/schematic/problem";
 import { useAllEdges } from "@/schematic/queries";
+import { Problem } from "@/vis/problem";
 
 // A pipe with no straight stretch this long is a stub. The indicator of a symbol at its
 // end speaks for it.
 const STUB = 60;
 
-type Reports = ReturnType<typeof Node.Indicator.useReports>;
+type Reports = ReturnType<typeof Problem.useReports>;
 
 interface Stretch {
   length: number;
@@ -65,9 +65,9 @@ const PipeIndicator = memo(
     const keys = edges.map(({ key }) => key);
     const faded = Lens.useFadedKeys(keys);
     const reasons = Problem.useCauses().flatMap((cause) => {
-      const line = cause.symbols.find((symbol) => symbol.pipe === pipe);
+      const line = cause.parts.find(({ group }) => group === pipe);
       if (line == null) return [];
-      return <Problem.Reason key={cause.key} cause={cause} nodeKey={line.key} />;
+      return <Problem.Reason key={cause.key} cause={cause} part={line.key} />;
     });
     const lost = keys.flatMap((key) => reports.get(key) ?? []);
     const badges = lost.map(Node.Indicator.badgesOf);
@@ -143,11 +143,11 @@ export interface PipeIndicatorsProps {
 export const PipeIndicators = ({
   explained,
 }: PipeIndicatorsProps): ReactElement | null => {
-  const reports = Node.Indicator.useReports();
+  const reports = Problem.useReports();
   const edges = useAllEdges();
   const pipes = new Map<string, schematic.Edge[]>();
   for (const edge of edges) {
-    const pipe = reports.get(edge.key)?.pipe;
+    const pipe = reports.get(edge.key)?.group;
     if (pipe != null) map.getOrInsert(pipes, pipe, () => []).push(edge);
   }
   if (pipes.size === 0) return null;

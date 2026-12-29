@@ -9,6 +9,8 @@
  * included in the file licenses/APL.txt.
  */
 
-.pluto-schematic-problem-reason {
-    max-width: 46rem;
+/* The canvas eases the values that it draws over the same time. It can draw all that a
+   cell shows, and a transition of an empty element costs as much as any other. */
+.pluto-table__cell--content:not(:empty) {
+    transition: filter 160ms ease-out;
 }
