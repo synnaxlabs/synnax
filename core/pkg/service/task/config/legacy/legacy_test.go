@@ -249,6 +249,20 @@ var _ = Describe("Helpers", func() {
 		Entry("no characters", "", ""),
 	)
 
+	DescribeTable("SnakeToCamel",
+		func(str, expected string) {
+			Expect(legacy.SnakeToCamel(str)).To(Equal(expected))
+		},
+		Entry("one word break", "pump_flow", "pumpFlow"),
+		Entry("a break after a capital", "NS=2;S=PV_tank", "NS=2;S=PVTank"),
+		Entry("a break before a digit", "PLC_1", "PLC_1"),
+		Entry("a break before a capital", "Motor_Speed", "motor_Speed"),
+		Entry("two underscores", "tank__level", "tank_Level"),
+		Entry("two capitals at the start", "PVTank", "PVTank"),
+		Entry("one capital", "P", "p"),
+		Entry("no characters", "", ""),
+	)
+
 	Describe("RenameKey", func() {
 		It("Should move the value under the new key", func() {
 			m := msgpack.EncodedJSON{"old": 1}

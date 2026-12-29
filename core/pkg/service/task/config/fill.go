@@ -95,22 +95,39 @@ func (f Filler) TakeOutput(
 	return true
 }
 
-// Mapped returns the value that stored, a map of a stored device, holds for address, or
-// the zero value. The Python client stored an address as it is, and the Console its
-// snake case. own holds the addresses that the tasks of the device name. When two of
-// them have the same snake case, the value under it belongs to neither.
-func Mapped[V any](stored map[string]V, own set.Set[string], address string) V {
-	changed := legacy.CamelToSnake(address)
-	if v, ok := stored[address]; ok && address != changed {
-		return v
+// Mapped returns a lookup of the value that stored, a map of a stored device, holds for
+// an address, or the zero value. own holds the addresses that the tasks of the device
+// name.
+//
+// The Python client stored an address as it is. The Console converted the case of every
+// key at each read and save, so an address matches the keys with the same converted
+// form. When two addresses of own have that form, the value belongs to neither.
+func Mapped[V any](stored map[string]V, own set.Set[string]) func(address string) V {
+	convert := func(s string) string {
+		return legacy.SnakeToCamel(legacy.CamelToSnake(s))
 	}
-	for other := range own {
-		if other != address && legacy.CamelToSnake(other) == changed {
-			var none V
-			return none
+	names := make(map[string]int, len(own))
+	for address := range own {
+		names[convert(address)]++
+	}
+	held := make(map[string][]V, len(stored))
+	for key, value := range stored {
+		form := convert(key)
+		held[form] = append(held[form], value)
+	}
+	return func(address string) V {
+		var none V
+		form := convert(address)
+		value, ok := stored[address]
+		// The Console stored no key that a save would change.
+		if ok && (names[form] < 2 || legacy.CamelToSnake(address) != address) {
+			return value
 		}
+		if names[form] < 2 && len(held[form]) == 1 {
+			return held[form][0]
+		}
+		return none
 	}
-	return stored[changed]
 }
 
 // FieldsOf returns a copy of the struct in variant whose fields can be set.

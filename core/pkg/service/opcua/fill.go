@@ -119,6 +119,7 @@ func (f nodeFiller) readNodes(ctx context.Context, tx gorp.Tx) error {
 
 func (f nodeFiller) fillRead(c *v2.ReadConfig) bool {
 	read := f.devices[c.Device].Read
+	mapped := config.Mapped(read.Channels, f.reads[c.Device])
 	used := make(set.Set[channel.Key])
 	for _, ch := range c.Channels {
 		if !ch.Disabled {
@@ -130,7 +131,7 @@ func (f nodeFiller) fillRead(c *v2.ReadConfig) bool {
 		ch := &c.Channels[i]
 		var key channel.Key
 		if ch.Field == "" {
-			key = config.Mapped(read.Channels, f.reads[c.Device], ch.NodeID)
+			key = mapped(ch.NodeID)
 		} else {
 			for _, field := range read.Fields {
 				if field.NodeID == ch.NodeID && field.Field == ch.Field {
@@ -146,7 +147,7 @@ func (f nodeFiller) fillRead(c *v2.ReadConfig) bool {
 }
 
 func (f nodeFiller) fillWrite(c *v2.WriteConfig) bool {
-	channels := f.devices[c.Device].Write.Channels
+	mapped := config.Mapped(f.devices[c.Device].Write.Channels, f.writes[c.Device])
 	used := make(set.Set[channel.Key])
 	for _, ch := range c.Channels {
 		if !ch.Disabled {
@@ -158,7 +159,7 @@ func (f nodeFiller) fillWrite(c *v2.WriteConfig) bool {
 		ch := &c.Channels[i]
 		if f.Take(
 			&ch.CmdChannel,
-			config.Mapped(channels, f.writes[c.Device], ch.NodeID),
+			mapped(ch.NodeID),
 			nodeTypes(ch.DataType, false),
 			ch.Disabled,
 			used,
