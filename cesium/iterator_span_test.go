@@ -228,8 +228,12 @@ var _ = Describe("Spans of an iterator", func() {
 		Expect(seek(i, ctx)).To(BeTrue())
 		read := func(key, clock cesium.ChannelKey) []span {
 			GinkgoHelper()
-			var out []span
-			for _, held := range i.Value().Get(key).Series {
+			read := i.Value().Get(key).Series
+			if len(read) == 0 {
+				return nil
+			}
+			out := make([]span, 0, len(read))
+			for _, held := range read {
 				Expect(held.Clock).To(Equal(clock))
 				values := held.Unmarshal[int64]()
 				out = append(out, span{
@@ -368,8 +372,9 @@ var _ = Describe("Spans of an iterator", func() {
 			}))
 			values := func() []float64 {
 				GinkgoHelper()
-				var out []float64
-				for _, held := range i.Value().Get(data).Series {
+				read := i.Value().Get(data)
+				out := make([]float64, 0, read.Len())
+				for _, held := range read.Series {
 					out = append(out, held.Unmarshal[float64]()...)
 				}
 				return out
@@ -545,7 +550,7 @@ var _ = Describe("Spans of an iterator", func() {
 			seek, read = i.SeekLast, i.Prev
 		}
 		Expect(seek(ctx)).To(BeTrue())
-		var got []telem.TimeRange
+		got := make([]telem.TimeRange, 0, len(want))
 		for n, chunk := range want {
 			Expect(read(ctx, cesium.AutoSpan)).To(BeTrue(), "chunk %d", n)
 			Expect(int64s(i.Value(), data)).To(Equal(chunk), "chunk %d", n)
@@ -856,17 +861,18 @@ var _ = Describe("Spans of an iterator", func() {
 			for MustSucceed(read(ctx, span, func(fr cesium.Frame) error {
 				var chunk []string
 				for _, series := range fr.Get(data).Series {
-					switch series.DataType {
-					case telem.StringT:
+					if series.DataType == telem.StringT {
 						chunk = append(chunk, series.Unmarshal[string]()...)
-					case telem.Int64T:
+						continue
+					}
+					if series.DataType == telem.Int64T {
 						for _, v := range series.Unmarshal[int64]() {
 							chunk = append(chunk, strconv.FormatInt(v, 10))
 						}
-					default:
-						for _, v := range series.Unmarshal[float64]() {
-							chunk = append(chunk, strconv.FormatFloat(v, 'g', -1, 64))
-						}
+						continue
+					}
+					for _, v := range series.Unmarshal[float64]() {
+						chunk = append(chunk, strconv.FormatFloat(v, 'g', -1, 64))
 					}
 				}
 				if len(chunk) > 0 {

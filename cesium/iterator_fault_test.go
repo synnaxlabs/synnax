@@ -139,7 +139,7 @@ var _ = Describe("Faults of an iterator", func() {
 	)
 
 	DescribeTable("Should clear the error of a failed chunked read",
-		func(ctx SpecContext, clear func(context.Context, *cesium.Iterator)) {
+		func(ctx SpecContext, reset func(context.Context, *cesium.Iterator)) {
 			i := open(ctx, "memFS", 4, index, data)
 			Expect(i.SeekFirst(ctx)).To(BeTrue())
 			Expect(i.NextChunks(ctx, ten, func(cesium.Frame) error {
@@ -148,7 +148,7 @@ var _ = Describe("Faults of an iterator", func() {
 			})).Error().To(MatchError(ErrFault))
 			heal()
 			Expect(i.Error()).To(MatchError(ErrFault))
-			clear(ctx, i)
+			reset(ctx, i)
 			Expect(i.Error()).To(Succeed())
 			Expect(i.Close()).To(Succeed())
 		},

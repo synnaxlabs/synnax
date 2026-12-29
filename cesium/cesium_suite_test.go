@@ -209,12 +209,9 @@ func store(
 		stamps = append(stamps, telem.TimeStamp(sec)*telem.SecondTS)
 		values = append(values, sec)
 	}
-	var (
-		chs = []testutil.Channel{
-			{Key: index, IsIndex: true, DataType: telem.TimestampT},
-		}
-		fr = telem.UnaryFrame(index, telem.NewSeries(stamps))
-	)
+	fr := telem.UnaryFrame(index, telem.NewSeries(stamps))
+	chs := make([]testutil.Channel, 1, 1+len(keys))
+	chs[0] = testutil.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT}
 	for _, key := range keys {
 		chs = append(chs, testutil.Channel{
 			Key: key, Index: index, DataType: telem.Int64T,

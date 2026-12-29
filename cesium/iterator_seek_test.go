@@ -36,11 +36,10 @@ var _ = Describe("Seeks of an iterator", func() {
 		step   func(*cesium.Iterator, context.Context, telem.TimeSpan) bool
 	)
 
-	// The states of an iterator before a seek.
+	// The states of an iterator before a seek. The first, 0, has read nothing.
 	const (
-		fresh = iota
 		// readAll is after a read of all the data.
-		readAll
+		readAll = iota + 1
 		// onFirst is after a SeekFirst in the bounds.
 		onFirst
 	)
