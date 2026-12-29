@@ -1,6 +1,6 @@
 #!/bin/bash
 # Compiles each C++ target that uses the records of SY-8556, plays the specs that need no Core, then clang-tidy.
-C="//client/cpp/ethercat/... //client/cpp/logix/... //client/cpp/modbus/... //client/cpp/ni/... //client/cpp/opcua/..."
+C="//client/cpp/ethercat/... //client/cpp/logix/... //client/cpp/modbus/... //client/cpp/ni/... //client/cpp/opcua/... //client/cpp/labjack/..."
 D="//driver/ni/... //driver/ethercat/... //driver/opcua/... //driver/modbus/... //driver/logix/... //driver/labjack/..."
 J="--jobs=6 --local_resources=memory=20000 --noshow_progress --color=no"
 date
