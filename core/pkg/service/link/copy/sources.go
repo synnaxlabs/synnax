@@ -11,6 +11,7 @@ package copy
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"uuid"
 
@@ -36,6 +37,25 @@ type copied struct {
 	channel.Channel
 	path  channel.Path
 	every uint32
+}
+
+// found is what the sources of a task name.
+type found struct {
+	copied []copied
+	// gone holds the kind of each item of the sources that this Core no longer has.
+	gone []string
+	// stored holds the key of each channel of this Core.
+	stored channelSet
+}
+
+// equal reports whether the copies of f and other are the same on the other Core.
+func (f found) equal(other found) bool {
+	return slices.Equal(f.gone, other.gone) && slices.EqualFunc(
+		f.copied, other.copied, func(a, b copied) bool {
+			return a.Key() == b.Key() && a.every == b.every && a.Name == b.Name &&
+				a.DataType == b.DataType && a.Description == b.Description
+		},
+	)
 }
 
 // itemID returns the ID of the record that item names, or the zero ID for nil, which is

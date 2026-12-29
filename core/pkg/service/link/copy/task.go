@@ -11,6 +11,7 @@ package copy
 
 import (
 	"context"
+	"sync/atomic"
 	"time"
 	"uuid"
 
@@ -39,10 +40,11 @@ const (
 )
 
 var (
-	// errMoved ends the copy when the link leads to another Core than before.
-	errMoved = errors.New("the link leads to another Core now")
-	errSelf  = refuse("The link leads back to this Core, so the task copies nothing. " +
-		"Choose a link to another Core.")
+	// errChanged ends the copy when it must start again: the link leads to another Core
+	// than before, or the sources name other channels.
+	errChanged = errors.New("the target or the channels of the copy changed")
+	errSelf    = refuse("The link leads back to this Core, so the task copies " +
+		"nothing. Choose a link to another Core.")
 )
 
 // refuse returns the validation error of a task that cannot copy as it is set up. The
@@ -67,6 +69,9 @@ type copyTask struct {
 	task       task.Task
 	cfg        Config
 	progress   *registry
+	// changed is set while the task has not looked at the last change of a channel, a
+	// folder, or a project.
+	changed atomic.Bool
 }
 
 func newCopyTask(
@@ -97,7 +102,7 @@ func (t *copyTask) open(ctx context.Context) (func(context.Context) error, error
 		return nil, refuse("The task names no channels. Add the channels to copy, " +
 			"and start it again.")
 	}
-	if _, _, err := t.resolve(ctx); err != nil {
+	if _, err := t.resolve(ctx); err != nil {
 		return nil, err
 	}
 	return t.run, nil
@@ -115,10 +120,28 @@ func (t *copyTask) run(ctx context.Context) error {
 		link: t.factoryCfg.Link, key: t.cfg.Link, here: t.factoryCfg.ClusterKey,
 	}
 	defer there.close()
+	defer t.factoryCfg.DB.Observe().OnChange(t.onCommit)()
 	for {
-		if err := t.copyTo(ctx, there, l.Name); !errors.Is(err, errMoved) {
+		if err := t.copyTo(ctx, there, l.Name); !errors.Is(err, errChanged) {
 			return err
 		}
+	}
+}
+
+// onCommit marks a change of what the sources can name. It runs in the commit, so it
+// only looks at what changed.
+func (t *copyTask) onCommit(_ context.Context, c gorp.Commit) {
+	for range t.factoryCfg.Channel.Changes(c) {
+		t.changed.Store(true)
+		return
+	}
+	for range t.factoryCfg.Group.Changes(c) {
+		t.changed.Store(true)
+		return
+	}
+	for range t.factoryCfg.Project.Changes(c) {
+		t.changed.Store(true)
+		return
 	}
 }
 
@@ -127,12 +150,11 @@ type target struct {
 	name     string
 	cluster  uuid.UUID
 	progress *progress
-	copied   []copied
-	// gone holds the kind of each item of the sources that this Core no longer has.
-	gone []string
+	// found is what the copy started with.
+	found
 }
 
-// copyTo copies to the Core with name until ctx ends or the link leads to another Core.
+// copyTo copies to the Core with name until ctx ends, or returns errChanged.
 func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error {
 	to, err := t.reach(ctx, there, name)
 	if err != nil || ctx.Err() != nil {
@@ -152,7 +174,7 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 		Retry:           t.factoryCfg.Retry,
 		Copies: func(ctx context.Context) (map[channel.Key]writer.Copy, error) {
 			copies, err := t.copiesOf(ctx, there, to)
-			if errors.Is(err, errMoved) {
+			if errors.Is(err, errChanged) {
 				cancel(err)
 			}
 			return copies, err
@@ -168,14 +190,16 @@ func (t *copyTask) copyTo(ctx context.Context, there *there, name string) error 
 		ctx, signal.WithInstrumentation(t.factoryCfg.Instrumentation),
 	)
 	reports.Go(func(ctx context.Context) error {
-		t.report(ctx, to, e)
+		if t.report(ctx, to, e) {
+			cancel(errChanged)
+		}
 		return nil
 	}, signal.RecoverWithErrOnPanic())
 	err = e.Run(ctx)
 	end()
 	err = errors.Combine(err, reports.Wait())
-	if errors.Is(context.Cause(ctx), errMoved) {
-		return errMoved
+	if errors.Is(context.Cause(ctx), errChanged) {
+		return errChanged
 	}
 	if errors.Is(err, engine.ErrRefused) {
 		return driver.Failure{
@@ -236,22 +260,14 @@ func (t *copyTask) prepare(
 	); err != nil {
 		return target{}, err
 	}
-	here, stored, err := t.resolve(ctx)
-	if err != nil {
-		return target{}, err
-	}
-	to.copied = here
-	if err = t.factoryCfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		to.gone, err = t.factoryCfg.goneItems(ctx, snap, t.cfg.Sources, stored)
-		return err
-	}); err != nil {
+	if to.found, err = t.resolve(ctx); err != nil {
 		return target{}, err
 	}
 	copies, err := there.copies(ctx)
 	if err != nil {
 		return target{}, err
 	}
-	added := to.progress.know(here, stored)
+	added := to.progress.know(to.copied, to.stored)
 	missing := lo.Reject(added, func(c copied, _ int) bool {
 		_, ok := copies[c.Key()]
 		return ok
@@ -265,7 +281,7 @@ func (t *copyTask) prepare(
 			return target{}, err
 		}
 	}
-	if err = there.update(ctx, here, copies); err != nil {
+	if err = there.update(ctx, to.copied, copies); err != nil {
 		return target{}, err
 	}
 	// The copies come first: a channel of the progress with no copy counts as deleted.
@@ -273,21 +289,23 @@ func (t *copyTask) prepare(
 	return to, nil
 }
 
-func (t *copyTask) resolve(ctx context.Context) (
-	here []copied, stored channelSet, err error,
-) {
+// resolve returns what the sources of the task name now.
+func (t *copyTask) resolve(ctx context.Context) (f found, err error) {
 	err = t.factoryCfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		var err error
-		here, stored, err = resolve(
+		if f.copied, f.stored, err = resolve(
 			ctx,
 			snap,
 			t.factoryCfg.Channel,
 			t.factoryCfg.ClusterKey,
 			t.cfg.Sources,
-		)
+		); err != nil {
+			return err
+		}
+		f.gone, err = t.factoryCfg.goneItems(ctx, snap, t.cfg.Sources, f.stored)
 		return err
 	})
-	return here, stored, err
+	return f, err
 }
 
 // places returns where the copies of missing go.
@@ -314,7 +332,7 @@ func (t *copyTask) places(
 	}), nil
 }
 
-// copiesOf returns the copies that the Core of to holds now. It returns errMoved when
+// copiesOf returns the copies that the Core of to holds now. It returns errChanged when
 // the link leads to another Core.
 func (t *copyTask) copiesOf(
 	ctx context.Context,
@@ -326,7 +344,7 @@ func (t *copyTask) copiesOf(
 		return nil, err
 	}
 	if cluster != to.cluster {
-		return nil, errMoved
+		return nil, errChanged
 	}
 	held, err := there.copies(ctx)
 	if err != nil {
@@ -344,16 +362,31 @@ func (t *copyTask) copiesOf(
 	return copies, nil
 }
 
-// report saves the progress and shows the problems of e until ctx ends.
-func (t *copyTask) report(ctx context.Context, to target, e *engine.Engine) {
+// report saves the progress and shows the problems of e until ctx ends. It returns true
+// when the copy must start again, since the sources do not name what to holds any more.
+func (t *copyTask) report(
+	ctx context.Context,
+	to target,
+	e *engine.Engine,
+) (changed bool) {
 	saves := time.NewTicker(t.factoryCfg.SaveInterval.Duration())
 	defer saves.Stop()
 	looks := time.NewTicker(reportInterval)
 	defer looks.Stop()
+	follows := time.NewTicker(t.factoryCfg.FollowInterval.Duration())
+	defer follows.Stop()
 	for {
 		select {
 		case <-ctx.Done():
-			return
+			return false
+		case <-follows.C:
+			if !t.changed.Swap(false) {
+				continue
+			}
+			// The next start shows an error, or that a source cannot be copied.
+			if now, err := t.resolve(ctx); err != nil || !now.equal(to.found) {
+				return true
+			}
 		case <-saves.C:
 			to.progress.save(ctx)
 		case <-looks.C:

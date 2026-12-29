@@ -116,18 +116,19 @@ func (s *sender) reopen(ctx context.Context) {
 		s.close()
 	}
 	s.factory = MustSucceed(linkcopy.OpenFactory(ctx, linkcopy.FactoryConfig{
-		DB:           s.DB,
-		Status:       s.Status,
-		Link:         s.Link,
-		Core:         s.Layer.Core,
-		ClusterKey:   s.ClusterKey,
-		Project:      s.Project,
-		Group:        s.Group,
-		Channel:      s.Channel,
-		Framer:       s.Framer,
-		Task:         s.Task,
-		SaveInterval: s.saveInterval,
-		Retry:        breaker.Config{BaseInterval: 10 * time.Millisecond},
+		DB:             s.DB,
+		Status:         s.Status,
+		Link:           s.Link,
+		Core:           s.Layer.Core,
+		ClusterKey:     s.ClusterKey,
+		Project:        s.Project,
+		Group:          s.Group,
+		Channel:        s.Channel,
+		Framer:         s.Framer,
+		Task:           s.Task,
+		SaveInterval:   s.saveInterval,
+		FollowInterval: 50 * telem.Millisecond,
+		Retry:          breaker.Config{BaseInterval: 10 * time.Millisecond},
 	}))
 	f := s.factory
 	stop := StartRun(f.Run)
@@ -473,6 +474,105 @@ var _ = Describe("Copy", func() {
 			Expect(changed.Name).To(Equal("p_04"))
 			Expect(written).To(Receive(Equal(changed.Key())))
 			Expect(written).ToNot(Receive())
+		})
+	})
+
+	Describe("A change while the task copies", func() {
+		var (
+			keys  channel.Keys
+			tanks group.Group
+		)
+		// writerOf returns the key of the writer that has control of the copy of key.
+		writerOf := func(ctx context.Context, key channel.Key) string {
+			GinkgoHelper()
+			held := MustSucceed(here.copyOf(ctx, other, key))
+			states := other.Control.Retrieve(held.Key())
+			if len(states) == 0 {
+				return ""
+			}
+			return states[0].Subject.Key
+		}
+		move := func(ctx context.Context, to *group.Key, key channel.Key) {
+			GinkgoHelper()
+			Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return here.Channel.NewWriter(tx).SetGroup(ctx, to, key)
+			})).To(Succeed())
+		}
+		BeforeEach(func(ctx SpecContext) {
+			tanks = group.Group{Name: "Tanks", Scope: resource.TypeChannel}
+			Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return here.Group.NewWriter(tx).Create(ctx, &tanks)
+			})).To(Succeed())
+			keys = here.channels(ctx, nil, "p_01", "p_02")
+			here.store(ctx, keys, 1)
+			cfg := everything()
+			cfg.Sources = append(cfg.Sources, linkcopy.Source{
+				Item: &linkcopy.Item{
+					Variant: linkcopy.GroupItem{Group: tanks.Key},
+				},
+				Every: 1, Excluded: true,
+			})
+			DeferCleanup(here.start(ctx, here.newTask(ctx, "Copy", cfg)))
+			here.arrive(ctx, other, keys, 1)
+			Eventually(writerOf).WithArguments(ctx, keys[0]).ShouldNot(BeEmpty())
+		})
+
+		It("Should copy a new channel, and go on with the others", func(
+			ctx SpecContext,
+		) {
+			added := here.channels(ctx, nil, "p_03")
+			here.store(ctx, added, 1, 2)
+			here.arrive(ctx, other, added, 1, 2)
+			here.store(ctx, keys, 5)
+			here.arrive(ctx, other, keys, 1, 5)
+		})
+
+		It("Should leave out a channel in an excluded folder until it is moved out",
+			func(ctx SpecContext) {
+				move(ctx, &tanks.Key, keys[0])
+				Eventually(writerOf).WithArguments(ctx, keys[0]).
+					WithTimeout(10 * time.Second).
+					Should(BeEmpty())
+				here.store(ctx, keys, 5)
+				here.arrive(ctx, other, keys[1:], 1, 5)
+				here.arrive(ctx, other, keys[:1], 1)
+				move(ctx, nil, keys[0])
+				here.arrive(ctx, other, keys, 1, 5)
+			})
+
+		It("Should give a copy the new name of its channel", func(ctx SpecContext) {
+			here.rename(ctx, map[channel.Key]string{keys[0]: "p_04"})
+			Eventually(here.copyOf).WithArguments(ctx, other, keys[0]).
+				WithTimeout(10 * time.Second).
+				Should(HaveField("Name", "p_04"))
+			here.store(ctx, keys, 5)
+			here.arrive(ctx, other, keys, 1, 5)
+		})
+
+		It("Should keep the copy of a channel that is deleted here", func(
+			ctx SpecContext,
+		) {
+			held := MustSucceed(here.copyOf(ctx, other, keys[0]))
+			Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return here.Channel.NewWriter(tx).Delete(ctx, keys[0], false)
+			})).To(Succeed())
+			Eventually(writerOf).WithArguments(ctx, keys[0]).
+				WithTimeout(10 * time.Second).
+				Should(BeEmpty())
+			here.store(ctx, keys[1:], 5)
+			here.arrive(ctx, other, keys[1:], 1, 5)
+			Expect(other.Stored(ctx, held.Key())).To(Equal([]int64{1}))
+		})
+
+		It("Should not start again for a channel that it does not copy", func(
+			ctx SpecContext,
+		) {
+			before := writerOf(ctx, keys[0])
+			added := here.channels(ctx, &tanks.Key, "t_01")
+			here.rename(ctx, map[channel.Key]string{added[0]: "t_02"})
+			Consistently(writerOf).WithArguments(ctx, keys[0]).
+				WithTimeout(500 * time.Millisecond).
+				Should(Equal(before))
 		})
 	})
 

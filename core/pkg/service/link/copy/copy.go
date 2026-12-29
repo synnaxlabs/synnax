@@ -91,6 +91,11 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 10 s.
 	SaveInterval telem.TimeSpan
+	// FollowInterval is how often a task that copies takes over what changed in the
+	// channels of its sources.
+	//
+	// [OPTIONAL] - Defaults to 5 s.
+	FollowInterval telem.TimeSpan
 	// Retry is the wait between two attempts to reach the other Core. Each field that
 	// it leaves zero keeps the value of engine.DefaultConfig.
 	//
@@ -101,7 +106,9 @@ type FactoryConfig struct {
 var (
 	_ config.Config[FactoryConfig] = FactoryConfig{}
 
-	defaultFactoryConfig = FactoryConfig{SaveInterval: 10 * telem.Second}
+	defaultFactoryConfig = FactoryConfig{
+		SaveInterval: 10 * telem.Second, FollowInterval: 5 * telem.Second,
+	}
 )
 
 // Override implements config.Config.
@@ -118,6 +125,7 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.Task = override.Nil(c.Task, other.Task)
 	c.SaveInterval = override.Numeric(c.SaveInterval, other.SaveInterval)
+	c.FollowInterval = override.Numeric(c.FollowInterval, other.FollowInterval)
 	c.Retry = c.Retry.Override(other.Retry)
 	return c
 }
@@ -136,6 +144,7 @@ func (c FactoryConfig) Validate() error {
 	v.NotNil("framer", c.Framer)
 	v.NotNil("task", c.Task)
 	v.Positive("save_interval", c.SaveInterval)
+	v.Positive("follow_interval", c.FollowInterval)
 	return v.Error()
 }
 
