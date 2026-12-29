@@ -259,7 +259,11 @@ func (cfg LayerConfig) Validate() error {
 		cfg.DiskReserve != nil && *cfg.DiskReserve < 0,
 		"must not be negative",
 	)
-	v.Positive("background_disk_rate", *cfg.BackgroundDiskRate)
+	v.Ternary(
+		"background_disk_rate",
+		cfg.BackgroundDiskRate != nil && *cfg.BackgroundDiskRate <= 0,
+		"must be positive",
+	)
 	v.Ternaryf(
 		"version",
 		!*cfg.InMemory && !version.IsDev(cfg.Version) && !version.Valid(cfg.Version),

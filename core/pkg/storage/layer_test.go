@@ -39,7 +39,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
-	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -466,12 +465,16 @@ var _ = Describe("storage", func() {
 
 	DescribeTable("Should compress stored telemetry in the background",
 		func(ctx SpecContext, cfg storage.LayerConfig, compressed bool) {
-			tsFS := xfs.NewMem()
+			var (
+				tsFS  = xfs.NewMem()
+				clock = timetestutil.NewClock(time.Unix(1_000_000, 0))
+			)
 			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
 				Dirname:     "data",
 				Version:     "0.0.0",
 				KVFS:        vfs.NewMem(),
 				TSFS:        tsFS,
+				Clock:       clock,
 				Random:      rand.NewPCG(1, 2),
 				LogFileSize: 8 << 20,
 			}, cfg))
@@ -506,7 +509,9 @@ var _ = Describe("storage", func() {
 			write(telem.SecondTS, n)
 			// A write a year later ends the files of the first one.
 			write(telem.SecondTS.Add(365*telem.Day), 1)
+			// The background work waits for its turn on the clock.
 			size := func() (size int64) {
+				clock.Advance(time.Second)
 				for _, e := range MustSucceed(
 					tsFS.List(path.Join("data", "cesium", "2")),
 				) {
@@ -526,16 +531,6 @@ var _ = Describe("storage", func() {
 		Entry("at no more than the background disk rate",
 			storage.LayerConfig{BackgroundDiskRate: new(telem.Size(1))}, false),
 	)
-
-	It("Should refuse a background disk rate of zero", func(ctx SpecContext) {
-		Expect(storage.OpenLayer(ctx, storage.LayerConfig{
-			InMemory:           new(true),
-			BackgroundDiskRate: new(telem.Size(0)),
-		})).Error().To(And(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("background_disk_rate")),
-		))
-	})
 
 	Describe("Run", func() {
 		It("Should run the time-series engine until its context ends", func(
@@ -736,6 +731,13 @@ var _ = Describe("storage", func() {
 					return cfg
 				},
 				"gorp_wait_warning",
+			),
+			Entry("Background disk rate of zero",
+				func(cfg storage.LayerConfig) storage.LayerConfig {
+					cfg.BackgroundDiskRate = new(telem.Size(0))
+					return cfg
+				},
+				"background_disk_rate",
 			),
 			Entry("Invalid permissions",
 				func(cfg storage.LayerConfig) storage.LayerConfig {
