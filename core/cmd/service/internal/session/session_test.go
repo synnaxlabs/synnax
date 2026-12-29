@@ -535,6 +535,28 @@ var _ = Describe("Run", func() {
 			To(BeAssignableToTypeOf(installation.PortInUseCause{}))
 	}, SpecTimeout(time.Minute))
 
+	It("Should make no data folder while the disk of the data is not there", func(
+		ctx SpecContext,
+	) {
+		disk := filepath.Join(GinkgoT().TempDir(), "disk")
+		data := filepath.Join(disk, "data")
+		write(onDisk + "data: '" + data + "'\n")
+		missing := "the data folder " + data + " is not there"
+		Eventually(run(ctx)).WithContext(ctx).Should(Receive(MatchError(missing)))
+		Expect(read().Phase).To(Equal(installation.PhaseFailed))
+		Expect(read().Cause.Variant).To(Equal(installation.DataMissingCause{
+			Message: missing,
+		}))
+		Expect(disk).ToNot(BeAnExistingFile())
+		// Another disk with the same name holds no data of the Core.
+		Expect(os.Mkdir(disk, 0o700)).To(Succeed())
+		Expect(installation.WriteMove(state, installation.Move{
+			From: "/old", To: data, Phase: installation.MovePhaseDone,
+		})).To(Succeed())
+		Eventually(run(ctx)).WithContext(ctx).Should(Receive(MatchError(missing)))
+		Expect(data).ToNot(BeAnExistingFile())
+	}, SpecTimeout(time.Minute))
+
 	It("Should prepare the service also for a Core that never serves", func(
 		ctx SpecContext,
 	) {

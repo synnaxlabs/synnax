@@ -11,6 +11,7 @@ import { installation } from "@synnaxlabs/client/installation/internal";
 import * as z from "zod";
 
 import { formatTime } from "@/core/describe";
+import { canMove, isMoving } from "@/core/move";
 import type { Snapshot } from "@/core/snapshot";
 import { canUpdate, isUpdateWaiting } from "@/core/update";
 
@@ -21,6 +22,7 @@ export const questionZ = z.enum([
   "update_file",
   "resume_update",
   "go_back",
+  "move",
   "uninstall",
 ]);
 /** What the window asks before a change. */
@@ -28,11 +30,12 @@ export type Question = z.infer<typeof questionZ>;
 
 /** @returns whether the question still makes sense. */
 export const canAsk = (question: Question, snapshot: Snapshot): boolean => {
-  const { condition, state, latest, refused, update } = snapshot;
+  const { condition, state, latest, refused, folder } = snapshot;
   switch (question) {
     case "stop":
-    case "restart":
       return condition === "running";
+    case "restart":
+      return condition === "running" && !isMoving(snapshot);
     case "update":
       return canUpdate(snapshot) && latest != null && latest !== refused;
     case "update_file":
@@ -41,11 +44,10 @@ export const canAsk = (question: Question, snapshot: Snapshot): boolean => {
       return canUpdate(snapshot) && isUpdateWaiting(snapshot);
     case "go_back":
       return canUpdate(snapshot) && state?.goBack != null;
+    case "move":
+      return canMove(snapshot) && folder != null;
     case "uninstall":
-      return (
-        ["running", "held", "stopped", "crashed", "failed"].includes(condition) &&
-        update?.phase !== "running"
-      );
+      return canMove(snapshot);
   }
 };
 
@@ -76,6 +78,21 @@ const describeGoBack = ({ state }: Snapshot): string => {
     opens =
       " It also ignores the networks in the settings, so computers on every network can connect.";
   return `${lost} Version ${version} does not have this tool, so the icon and this window go away.${opens}`;
+};
+
+const describeMove = (snapshot: Snapshot): string => {
+  const { condition, state, folder } = snapshot;
+  const size = state?.disk?.telemetry.toString("semantic");
+  const data = size == null ? "its data" : `${size} of data`;
+  const copies = `The Core copies ${data} to \`${folder ?? "the new folder"}\``;
+  const stays = "The old folder stays until you delete it.";
+  if (condition === "held") return `${copies}. ${stays}`;
+  if (condition !== "running")
+    return `${copies}, then starts with the new folder. ${stays}`;
+  const interrupted = listInterrupted(snapshot);
+  if (interrupted.length === 0)
+    return `${copies} while it works, then restarts to use it. ${stays}`;
+  return `${copies} while it records. Recording stops at the end, when the Core restarts.${installation.describeLeftStopped(interrupted)} ${stays}`;
 };
 
 /** @returns the words of the question, with code in backticks. */
@@ -116,6 +133,16 @@ export const describeQuestion = (
         message: `Go back to ${state?.goBack?.version ?? "the earlier version"}?`,
         detail: describeGoBack(snapshot),
       };
+    case "move": {
+      const interrupted = listInterrupted(snapshot);
+      return {
+        message:
+          interrupted.length > 0
+            ? `Interrupt ${installation.countRecordings(interrupted)} to move the data?`
+            : "Move the data?",
+        detail: describeMove(snapshot),
+      };
+    }
     case "uninstall": {
       const interrupted = listInterrupted(snapshot);
       return {

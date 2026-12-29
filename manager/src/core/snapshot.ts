@@ -18,6 +18,8 @@ export const conditionZ = z.enum([
   "stopping",
   // The updater changes the version of the Core.
   "updating",
+  // The Core is stopped while its data moves to another folder.
+  "moving",
   // An administrator stopped the Core, so only an administrator can start it.
   "held",
   "stopped",
@@ -60,6 +62,10 @@ export const snapshotZ = z.object({
   check: z.enum(["checking", "done", "failed"]).optional(),
   /** The name of the file for an update that the person chose last. */
   file: z.string().optional(),
+  /** The last move of the data, while it goes on or has a result to show. */
+  move: readable(installation.moveZ),
+  /** The path of the new folder for the data that the person chose last. */
+  folder: z.string().optional(),
   /** Absent once the change is done, or when the person declined it. */
   request: requestZ.optional(),
   /** Whether the user hid the icon of the tool. */

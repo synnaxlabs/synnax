@@ -71,8 +71,9 @@ type UpdateOptions struct {
 // update.json shows it.
 //
 // Update refuses when the Core has an UpdateBlock, for a version that is not newer than
-// its own or that the Core refuses, while another update goes on or waits, and under a
-// hold. It returns ErrUnconfirmed when it cannot tell whether the update began.
+// its own or that the Core refuses, while another update goes on or waits, during a
+// move of the data, and under a hold. It returns ErrUnconfirmed when it cannot tell
+// whether the update began.
 func (s *Service) Update(ctx context.Context, to string, opts UpdateOptions) error {
 	release, err := s.acquire(opts.Encrypted)
 	if err != nil {
@@ -313,6 +314,10 @@ func (s *Service) startUpdater(
 ) error {
 	checkAll := func() error {
 		if err := check(); err != nil {
+			return err
+		}
+		// The updater cannot work during a move of the data.
+		if err := CheckMove(s.cfg.Reporter.cfg.Dir); err != nil {
 			return err
 		}
 		return s.cfg.Updater.Check()

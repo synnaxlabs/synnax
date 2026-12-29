@@ -13,11 +13,11 @@
 
 Prints one line for each credential, with its type and its expiry only: the subject of a
 certificate names a person or a team, and the logs are public. One error line then names
-every secret that needs a person.
+every credential that needs a person.
 
 Usage: certificate_expiry.py. Reads each secret in CERTIFICATES, a base64-encoded .p12,
 from the environment variable of the same name, and its password from <name>_PASSWORD.
-Reads the end date of each secret in DATED, as YYYY-MM-DD, from <name>_EXPIRES.
+Reads the end date of each credential in DATED, as YYYY-MM-DD, from <name>_EXPIRES.
 Needs OpenSSL 3 or later.
 """
 
@@ -38,8 +38,11 @@ CERTIFICATES = {
     "APPLE_CERTIFICATE": "Developer ID Application",
     "APPLE_INSTALLER_CERTIFICATE": "Developer ID Installer",
 }
-# Secrets that do not hold their own expiry, and what each one is.
-DATED = {"AZURE_CLIENT_SECRET": "Windows signing secret"}
+# Credentials that do not hold their own expiry, and what each one is.
+DATED = {
+    "AZURE_CLIENT_SECRET": "Windows signing secret",
+    "AZURE_IDENTITY_VALIDATION": "Windows signing identity",
+}
 _PEM = re.compile(
     rb"-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----", re.DOTALL
 )
@@ -79,11 +82,11 @@ def expiry(secret: str, kind: str, env: Mapping[str, str]) -> datetime:
     return min(found)
 
 
-def recorded(secret: str, env: Mapping[str, str]) -> datetime:
-    """Returns the end date written down for secret. Raises ValueError when there is
+def recorded(name: str, env: Mapping[str, str]) -> datetime:
+    """Returns the end date written down for name. Raises ValueError when there is
     none."""
     try:
-        return datetime.strptime(env.get(f"{secret}_EXPIRES", ""), "%Y-%m-%d").replace(
+        return datetime.strptime(env.get(f"{name}_EXPIRES", ""), "%Y-%m-%d").replace(
             tzinfo=UTC
         )
     except ValueError:
@@ -101,7 +104,7 @@ def judge(expires: datetime, *, now: datetime) -> tuple[bool, str]:
 
 def check(env: Mapping[str, str], *, now: datetime) -> tuple[bool, list[str]]:
     """Returns whether no credential needs a person, and one line for each. When one
-    does, a last line names every secret to renew."""
+    does, a last line names every credential to renew."""
     reads = {
         secret: (f"{kind} certificate", partial(expiry, secret, kind, env))
         for secret, kind in CERTIFICATES.items()
@@ -120,7 +123,7 @@ def check(env: Mapping[str, str], *, now: datetime) -> tuple[bool, list[str]]:
     if renew:
         # The Slack digest shows only the first error of a job, cut at MAX_CAUSE of
         # triage_failures.py, so it leaves out the states.
-        lines.append(f"::error::Renew these secrets: {', '.join(renew)}")
+        lines.append(f"::error::Renew these credentials: {', '.join(renew)}")
     return not renew, lines
 
 
