@@ -475,9 +475,10 @@ var _ = Describe("Service", func() {
 		})
 		It("Should refuse to open a session of someone else", func(ctx SpecContext) {
 			session, _ := logIn(ctx)
+			other := subject()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				_, _, err := svc.NewWriter(tx).Open(
-					auth.WithSubject(ctx, subject()), alice, session.Credential, nil,
+					auth.WithSubject(ctx, other), alice, session.Credential, nil,
 				)
 				return err
 			})).To(MatchError(auth.ErrInvalidCredentials))
