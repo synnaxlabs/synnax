@@ -76,7 +76,7 @@ export interface ExportOptions {
 
 /** The inputs of a {@link Client}. */
 export interface ClientConfig {
-  /** unary finds the project of a unit. */
+  /** unary finds the project of a unit, and retrieves the schemas. */
   unary: UnaryClient;
   /** file moves the files of a tree with no time limit, and makes one attempt. */
   file: FileTransport;
