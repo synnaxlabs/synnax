@@ -209,7 +209,7 @@ export const RangesSelect = ({
     <Select.Single<string, RangesEntry | undefined>
       resourceName="label"
       value={value}
-      onChange={(key: string) => onChange(key)}
+      onChange={onChange}
       data={keys.filter((key) => !taken.has(key))}
       getItem={getItem}
       subscribe={list.subscribe}

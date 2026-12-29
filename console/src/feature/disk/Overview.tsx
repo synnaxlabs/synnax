@@ -41,19 +41,18 @@ export const Overview = ({
   lit,
   onLight,
 }: OverviewProps): ReactElement => {
-  const segments = tops.map(({ key, name, size, color }) => ({
-    key,
-    name,
-    size,
-    color,
-  }));
-  if (space != null)
-    segments.push({
-      key: OTHER,
-      name: "Other files",
-      size: space.other + deleted,
-      color: OTHER_COLOR,
-    });
+  const segments =
+    space == null
+      ? tops
+      : [
+          ...tops,
+          {
+            key: OTHER,
+            name: "Other files",
+            size: space.other + deleted,
+            color: OTHER_COLOR,
+          },
+        ];
   return (
     <Flex.Box y gap="large" className={CSS.B(B)}>
       <Flex.Box x align="end" justify="between" wrap>

@@ -68,8 +68,7 @@ export const timesOf = ({ keep, exceptions }: Draft): Times => ({
 export const hash = (draft: Draft): string => {
   const { keep, keepLonger } = timesOf(draft);
   return [{ keep }, ...keepLonger]
-    .map(({ keep, ...rest }) => ({ ...rest, keep: keep?.hash() }))
-    .map((entry) => JSON.stringify(entry))
+    .map(({ keep, ...rest }) => JSON.stringify({ ...rest, keep: keep?.hash() }))
     .join();
 };
 

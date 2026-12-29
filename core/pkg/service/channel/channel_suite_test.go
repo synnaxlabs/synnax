@@ -269,15 +269,26 @@ func (x fixture) folder(
 	return &g.Key
 }
 
+// retrieveChannel returns the channel that svc stores under k in snap.
+func retrieveChannel(
+	ctx context.Context,
+	svc *channel.Service,
+	snap gorp.Snapshot,
+	k channel.Key,
+) channel.Channel {
+	GinkgoHelper()
+	var ch channel.Channel
+	Expect(svc.NewRetrieve().
+		Where(channel.MatchKeys(k)).
+		Entry(&ch).
+		Exec(ctx, snap)).To(Succeed())
+	return ch
+}
+
 // stored returns the stored channel with key k.
 func (x fixture) stored(ctx context.Context, k channel.Key) channel.Channel {
 	GinkgoHelper()
-	var ch channel.Channel
-	Expect(x.svc.NewRetrieve().
-		Where(channel.MatchKeys(k)).
-		Entry(&ch).
-		Exec(ctx, x.db)).To(Succeed())
-	return ch
+	return retrieveChannel(ctx, x.svc, x.db, k)
 }
 
 // keysAt returns the keys of the channels that f matches in snap.
@@ -416,11 +427,7 @@ func storeName(
 	name string,
 ) {
 	GinkgoHelper()
-	var ch channel.Channel
-	Expect(svc.NewRetrieve().
-		Where(channel.MatchKeys(k)).
-		Entry(&ch).
-		Exec(ctx, db)).To(Succeed())
+	ch := retrieveChannel(ctx, svc, db, k)
 	ch.Name = name
 	Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &ch)).
 		To(Succeed())

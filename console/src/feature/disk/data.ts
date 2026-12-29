@@ -80,16 +80,12 @@ const createItems = (
   { channels }: framer.DiskUsage,
 ): Item[] => {
   const sizes = new Map(channels.map(({ key, size }) => [String(key), size.valueOf()]));
-  const inside = new Map<string, string[]>();
-  nodes.forEach(({ parent }, key) => {
-    const at = nodes.has(parent) ? parent : "";
-    const keys = inside.get(at);
-    if (keys == null) inside.set(at, [key]);
-    else keys.push(key);
-  });
+  const inside = Map.groupBy(nodes, ([, { parent }]) =>
+    nodes.has(parent) ? parent : "",
+  );
   const itemsIn = (key: string): Item[] =>
     (inside.get(key) ?? [])
-      .map(createItem)
+      .map(([child]) => createItem(child))
       .filter(({ channels }) => channels.length > 0)
       .sort(LARGEST_FIRST);
   const createItem = (key: string): Item => {
