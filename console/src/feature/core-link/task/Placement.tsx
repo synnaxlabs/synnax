@@ -271,7 +271,9 @@ const Planned = ({
         <Status.Summary status={thereStatus} center={false} />
       )}
       {plan.taken.length > 0 && <TakenPaths taken={plan.taken} preview={preview} />}
-      <Flex.Box x>{checkAgain}</Flex.Box>
+      <Flex.Box x justify="end">
+        {checkAgain}
+      </Flex.Box>
     </>
   );
 };
