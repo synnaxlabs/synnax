@@ -41,6 +41,7 @@ var (
 	projects   *project.Service
 	channels   *channel.Service
 	racks      *rack.Service
+	scales     *scale.Service
 	labjackSvc *labjack.Service
 	modbusSvc  *modbus.Service
 	tasks      *task.Service
@@ -63,7 +64,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	groups = channeltestutil.OpenGroups(ctx, db)
 	projects = MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
 	channels = channeltestutil.OpenService(ctx, node, statuses, groups)
-	scales := MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db}))
+	scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: db}))
 	labjackSvc = MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 		DB: db, Status: statuses, Scale: scales,
 	}))

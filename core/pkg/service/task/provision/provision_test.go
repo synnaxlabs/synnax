@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -889,6 +890,23 @@ var _ = Describe("Service", func() {
 			Entry("time, analog output", telem.TimestampT, analog("a", "DAC0")),
 			Entry("video, analog output", telem.VideoT, analog("a", "DAC0")),
 		)
+
+		It("Should keep the channels of an output that gets a scale", func(
+			ctx SpecContext,
+		) {
+			command := createChannel(ctx, channel.Channel{DataType: telem.Int16T})
+			state := createChannel(ctx, channel.Channel{DataType: telem.Int16T})
+			held := entry{"cmd_channel": command.Key(), "state_channel": state.Key()}
+			t := writeTask(dev, analog("a", "DAC0", held))
+			Expect(create(ctx, &t)).To(Succeed())
+			volts := MustSucceed(scaletestutil.Create(ctx, db, scales, "V"))
+			t.Config = writeTask(
+				dev, analog("a", "DAC0", held, entry{"scale": volts}),
+			).Config
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(retrieveChannel(ctx, command.Key())).To(Equal(command))
+			Expect(retrieveChannel(ctx, state.Key())).To(Equal(state))
+		})
 
 		It("Should offer boolean channels for a digital output only", func(
 			ctx SpecContext,

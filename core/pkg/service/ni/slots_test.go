@@ -155,29 +155,39 @@ var _ = Describe("Slots", func() {
 			"stand_di_1_2", "port1/line2", telem.Uint8T, false, false),
 	)
 
-	DescribeTable("Should take only a float for a port with a scale",
+	DescribeTable("Should take only a float for an input with a scale",
 		func(
 			ctx SpecContext,
 			store func() config.Store,
 			ch map[string]any,
-			count int,
 		) {
 			ch["key"] = "a"
 			ch["scale"] = MustSucceed(scaletestutil.Create(ctx, env.DB, scales, "V"))
 			found := MustSucceed(slots(ctx, store(), ch))
-			Expect(found).To(HaveLen(count))
-			for _, s := range found {
-				Expect(s.DataType).To(Equal(telem.Float64T))
-				Expect(s.Accepts).To(Equal(config.FloatTypes()))
-				Expect(s.Converts).To(BeFalse())
-			}
+			Expect(found).To(HaveLen(1))
+			Expect(found[0].DataType).To(Equal(telem.Float64T))
+			Expect(found[0].Accepts).To(Equal(config.FloatTypes()))
+			Expect(found[0].Converts).To(BeFalse())
 		},
 		Entry("analog input", func() config.Store { return svc.AnalogRead },
-			map[string]any{"type": "ai_voltage", "port": 3}, 1),
+			map[string]any{"type": "ai_voltage", "port": 3}),
 		Entry("counter", func() config.Store { return svc.CounterRead },
-			map[string]any{"type": "ci_edge_count", "port": 1}, 1),
-		Entry("analog output", func() config.Store { return svc.AnalogWrite },
-			map[string]any{"type": "ao_voltage", "port": 0}, 2),
+			map[string]any{"type": "ci_edge_count", "port": 1}),
+	)
+
+	It("Should make float64 channels for an output with a scale, and take any number",
+		func(ctx SpecContext) {
+			found := MustSucceed(slots(ctx, svc.AnalogWrite, map[string]any{
+				"type": "ao_voltage", "key": "a", "port": 0,
+				"scale": MustSucceed(scaletestutil.Create(ctx, env.DB, scales, "V")),
+			}))
+			Expect(found).To(HaveLen(2))
+			for _, s := range found {
+				Expect(s.DataType).To(Equal(telem.Float64T))
+				Expect(s.Accepts).To(Equal(config.AnalogTypes()))
+				Expect(s.Converts).To(BeTrue())
+			}
+		},
 	)
 
 	DescribeTable("Should return the command and the state of an output",
