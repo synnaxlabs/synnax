@@ -25,6 +25,16 @@ import { Canvas } from "@/vis/canvas";
 
 type State = z.infer<typeof table.Table.stateZ>;
 
+/**
+ * The space in px between the cells and each of these edges of the container. It is
+ * less than 0 where the cells go on past the edge.
+ */
+export interface FreeSpace {
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 export interface UseSurfaceProps extends Pick<
   State,
   "visible" | "rows" | "columns" | "hidden"
@@ -35,6 +45,8 @@ export interface UseSurfaceProps extends Pick<
   size: dimensions.Dimensions;
   /** The size of those strips, in px. */
   inset: number;
+  /** Called when the free space changes, and when a hidden table shows again. */
+  onFreeSpaceChange?: (space: FreeSpace) => void;
 }
 
 export interface UseSurfaceReturn {
@@ -55,12 +67,12 @@ export interface UseSurfaceReturn {
   onPointerDown: PointerEventHandler<HTMLElement>;
 }
 
-// The strips take no part, so the cells keep their place when the strips show or hide.
 // How far past the view the cells are on the page, and how far a scroll goes before the
 // table renders the next ones, in px.
 const MARGIN = 160;
 const STEP = 80;
 
+// The strips take no part, so the cells keep their place when the strips show or hide.
 const center = (space: number, cells: number, inset: number): number =>
   Math.max(0, Math.floor((space - cells) / 2) - inset);
 
@@ -73,6 +85,7 @@ export const useSurface = ({
   centered,
   size,
   inset,
+  onFreeSpaceChange,
 }: UseSurfaceProps): UseSurfaceReturn => {
   const { path, setState, subscribe, getSnapshot } = Aether.useLifecycle({
     type: table.Table.TYPE,
@@ -122,6 +135,14 @@ export const useSurface = ({
     { x: scroll.x - x - inset - MARGIN, y: scroll.y - y - inset - MARGIN },
     { width: width + 2 * MARGIN, height: height + 2 * MARGIN },
   );
+
+  const top = y + inset;
+  const right = width - x - inset - size.width;
+  const bottom = height - y - inset - size.height;
+  const isMeasured = visible && width > 0;
+  useLayoutEffect(() => {
+    if (isMeasured) onFreeSpaceChange?.({ top, right, bottom });
+  }, [isMeasured, top, right, bottom, onFreeSpaceChange]);
 
   return {
     path,

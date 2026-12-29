@@ -18,6 +18,7 @@ import { Indicator } from "@/schematic/node/common/indicator";
 import { Label } from "@/schematic/node/common/label";
 import { Places } from "@/schematic/node/common/places";
 import type { NodeProps } from "@/schematic/node/spec";
+import { Problem } from "@/vis/problem";
 
 const NONE: channel.Key[] = [];
 
@@ -29,7 +30,7 @@ export interface ShellProps
       NodeProps<ShellConfig>,
       "nodeKey" | "name" | "onNameChange" | "onConfigChange" | "selected" | "config"
     >,
-    Partial<Indicator.Problems> {
+    Partial<Problem.Lost> {
   /** grid is how the body turns, resizes, and holds its items. */
   grid?: Omit<
     Grid.GridProps,
@@ -67,16 +68,16 @@ export const Shell = ({
 }: ShellProps): ReactElement => {
   // A symbol draws again on each live value, so its report stays the same until a
   // problem changes.
-  const report = useMemoDeepEqual<Indicator.Report>({
+  const report = useMemoDeepEqual<Problem.Report>({
     name: Label.drawnText(label, name),
     stale,
-    missing: Indicator.useMissing(missing),
+    missing: Problem.useMissing(missing),
     unmatched,
     unreadable,
     deleted,
   });
-  const indicated = Indicator.isShown(report);
-  Indicator.useReport(nodeKey, indicated || deleted ? report : null);
+  const indicated = Problem.isShown(report);
+  Problem.useReport(nodeKey, indicated || deleted ? report : null);
   const named = report.name !== "";
   const inside = Places.isLabelInside(places, labelLocation, grid?.allowCenter);
   return (

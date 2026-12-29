@@ -36,6 +36,7 @@ import { Drop } from "@/table/drop";
 import { useCanEditText, useEdits } from "@/table/edits";
 import { Fill } from "@/table/fill";
 import type { RowFormat } from "@/table/format";
+import { HoverReason } from "@/table/HoverReason";
 import { Indicator } from "@/table/indicator";
 import { coverageOf, findCellPosition, type RowLayout } from "@/table/layout";
 import { Menu } from "@/table/menu";
@@ -110,7 +111,7 @@ const EditTextHandler = ({
 export interface TableProps
   extends
     Omit<ComponentPropsWithRef<"div">, "onCopy" | "onPaste" | "onContextMenu">,
-    Pick<UseSurfaceProps, "visible"> {
+    Pick<UseSurfaceProps, "visible" | "onFreeSpaceChange"> {
   /** The keys of the selected cells. The caller owns the selection. */
   selected?: string[];
   /** Receives the cells that a person selects, for the caller to store. */
@@ -162,6 +163,7 @@ export const Table = ({
   onChangeVariant,
   confirmLosses,
   visible,
+  onFreeSpaceChange,
   className,
   ...rest
 }: TableProps): ReactElement => {
@@ -270,6 +272,7 @@ export const Table = ({
     centered,
     size: total,
     inset,
+    onFreeSpaceChange,
   });
   const origin = xy.translate(offset, { x: inset, y: inset });
   // The cell that holds the focus stays on the page, so a scroll never ends an edit. A
@@ -366,6 +369,7 @@ export const Table = ({
       {...rest}
     >
       <div ref={canvasRef} className={CSS.BE("table-surface", "canvas")} />
+      {!editable && <HoverReason tableRef={tableElRef} />}
       {editable && (
         <>
           <Shortcut.Handler command={Shortcut.UNDO_COMMAND} onRun={undo} />

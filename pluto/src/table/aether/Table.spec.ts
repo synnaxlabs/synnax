@@ -41,12 +41,20 @@ const cellChild = (at: string, children: Record<string, MountChild>): MountChild
 const size = { width: 60, height: 30 };
 
 // A value with no text draws nothing, so each cell shows one.
-const createNumber = (): MountChild => ({
+const createNumber = (source = telemTest.source<number>(1)): MountChild => ({
   type: value.Value.TYPE,
   state: {
     box: box.construct(xy.ZERO, size),
     clip: true,
-    telem: telemTest.numberSourceSpec(telemTest.source<number>(1)),
+    telem: telemTest.numberSourceSpec(source),
+  },
+});
+
+const createText = (source: telemTest.TestSource<string>): MountChild => ({
+  type: stringValue.StringValue.TYPE,
+  state: {
+    box: box.construct(xy.ZERO, size),
+    telem: telemTest.stringSourceSpec(source),
   },
 });
 
@@ -173,6 +181,29 @@ describe("aether Table", () => {
       draw();
       expect(shown).toHaveBeenCalled();
       expect(past).not.toHaveBeenCalled();
+    });
+
+    // The first read of a source starts its stream.
+    it.each([
+      ["starts the streams of a cell past the edge", true],
+      ["starts no stream of a cell past the edge while hidden", false],
+    ])("%s", (_, visible) => {
+      const number = telemTest.source<number>(1);
+      const text = telemTest.source<string>("Open");
+      const reads = [vi.spyOn(number, "value"), vi.spyOn(text, "value")];
+      const { component } = renderAether(table.Table, {
+        state: { region: REGION, columns: lanes(COLUMNS), rows: lanes(ROWS), visible },
+        render: canvasTest.record(),
+        registry: { ...table.REGISTRY, ...value.REGISTRY, ...stringValue.REGISTRY },
+        children: {
+          A3: cellChild("A3", { number: createNumber(number), text: createText(text) }),
+        },
+      });
+      component.render();
+      expect(reads.map(({ mock }) => mock.calls.length > 0)).toEqual([
+        visible,
+        visible,
+      ]);
     });
 
     it("draws a cell that only partly overlaps the region", () => {
@@ -343,13 +374,7 @@ describe("aether Table", () => {
       registry: { ...table.REGISTRY, ...stringValue.REGISTRY },
       children: {
         A1: cellChild("A1", {
-          text: {
-            type: stringValue.StringValue.TYPE,
-            state: {
-              box: box.construct(xy.ZERO, size),
-              telem: telemTest.stringSourceSpec(telemTest.source<string>("Open")),
-            },
-          },
+          text: createText(telemTest.source<string>("Open")),
         }),
       },
     });

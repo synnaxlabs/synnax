@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"sync/atomic"
 	"testing"
 
 	"github.com/onsi/gomega"
@@ -39,11 +40,18 @@ func storePacked(
 	b.Helper()
 	gomega.RegisterTestingT(b)
 	root := benchRoot(b, false)
-	rate := heldRate
+	room := noRoom()
 	if steady {
-		rate = fastRate
+		// Only the first try, that of the clock, has room.
+		var asked atomic.Bool
+		room = cesium.WithRewriteRoom(func() telem.Size {
+			if asked.Swap(true) {
+				return 0
+			}
+			return math.MaxInt64
+		})
 	}
-	db, end := openBench(b, root, atRate(rate))
+	db, end := openBench(b, root, atRate(fastRate), room)
 	r := rand.New(rand.NewPCG(3, 4))
 	stamps := benchStamps(n, telem.SecondTS, telem.MillisecondTS)
 	if !steady {
@@ -61,7 +69,7 @@ func storePacked(
 	if packed {
 		packSegments(root, benchKeys...)
 	}
-	db, end = openBench(b, root, atRate(heldRate))
+	db, end = openBench(b, root, noRoom())
 	b.Cleanup(end)
 	return db, stamps
 }
