@@ -595,24 +595,41 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				},
 			)
 
-			It("Should read nothing before a seek", func(ctx SpecContext) {
-				calculation := MustSucceed(
-					creator.Create(ctx, calctestutil.Calculation{
-						Name:       "unsought_output",
-						DataType:   telem.Float32T,
-						Expression: "return sensor_1",
-					}),
-				)
-				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
-					Keys:   []channel.Key{calculation.Key()},
-					Bounds: telem.TimeRangeMax,
-				}))
-				Expect(iter.Prev(2 * telem.Second)).To(BeFalse())
-				Expect(iter.Next(2 * telem.Second)).To(BeFalse())
-				Expect(iter.SeekFirst()).To(BeTrue())
-				Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
-				Expect(iter.Close()).To(Succeed())
-			})
+			DescribeTable(
+				"Should read nothing between a change of bounds and a seek",
+				func(ctx SpecContext, span telem.TimeSpan) {
+					keys := make([]channel.Key, 2)
+					for i := range keys {
+						keys[i] = MustSucceed(
+							creator.Create(ctx, calctestutil.Calculation{
+								Name: fmt.Sprintf(
+									"unsought_output_%d_%d",
+									span,
+									i,
+								),
+								DataType:   telem.Float32T,
+								Expression: "return sensor_1",
+							}),
+						).Key()
+					}
+					iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+						Keys:      keys,
+						Bounds:    telem.TimeRangeMax,
+						ChunkSize: 1,
+					}))
+					Expect(iter.SeekLast()).To(BeTrue())
+					Expect(iter.SetBounds(telem.TimeRangeMax)).To(BeTrue())
+					Expect(iter.Prev(span)).To(BeFalse())
+					Expect(iter.SeekFirst()).To(BeTrue())
+					Expect(iter.SetBounds(telem.TimeRangeMax)).To(BeTrue())
+					Expect(iter.Next(span)).To(BeFalse())
+					Expect(iter.SeekFirst()).To(BeTrue())
+					Expect(iter.Next(span)).To(BeTrue())
+					Expect(iter.Close()).To(Succeed())
+				},
+				Entry("auto span", iterator.AutoSpan),
+				Entry("fixed span", 30*telem.Second),
+			)
 
 			DescribeTable(
 				"Should read from the start of the bounds after a Prev reaches it",
