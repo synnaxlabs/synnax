@@ -294,11 +294,11 @@ func (rp *repairer) fileLimit() (uint64, error) {
 	return limit, nil
 }
 
-// replayEach applies the records of the entry of sequence after a bad frame one at a
-// time. It lists those that break a rule, and lists as unplaced the bytes of each slot
-// of a Commit that the state leaves out, unless their file is gone, as when a later
-// delete took the whole segment. A Reserve below the limits of the rebuild is not
-// listed: the rebuild raised the limits above every later Reserve. Neither is a
+// replayEach applies the records of the entry of sequence after a bad frame, as
+// replayCopies does. It lists those that break a rule, and lists as unplaced the bytes
+// of each slot of a Commit that the state leaves out, unless their file is gone, as
+// when a later delete took the whole segment. A Reserve below the limits of the rebuild
+// is not listed: the rebuild raised the limits above every later Reserve. Neither is a
 // Tombstone of a key whose every segment is in a later part, which holds what it left.
 func (rp *repairer) replayEach(sequence uint64, records []log.Record) error {
 	records, stale, err := rp.retake(records)
