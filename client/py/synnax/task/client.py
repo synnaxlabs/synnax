@@ -30,7 +30,7 @@ from pydantic_core import to_jsonable_python
 
 from alamos import NOOP, Instrumentation
 from freighter import Empty, UnaryClient
-from synnax import channel, framer, project as project_, rack as rack_
+from synnax import channel, framer, group, project as project_, rack as rack_
 from synnax.exceptions import AccessDenied, NotFoundError
 from synnax.resource import ID
 from synnax.status import VARIANT_ERROR, VARIANT_LOADING
@@ -65,6 +65,18 @@ class _CreateResponse(BaseModel):
     tasks: list[Payload]
 
 
+class _ProvisionRequest(BaseModel):
+    """Deploys the config of a new task, or of the stored task with key."""
+
+    task: Payload | None = None
+    key: Key | None = None
+    actions: list[actions_gen.Action] = []
+
+
+class _ProvisionResponse(BaseModel):
+    task: Payload
+
+
 _RETRIEVE_ENDPOINT = "/task/retrieve"
 
 _TASK_STATE_CHANNEL = "sy_status_set"
@@ -96,6 +108,9 @@ class Task:
     key: Key
     rack: rack_.Key | None
     project: project_.Key | None
+    channel_group: group.Key | None
+    """The channel folder that takes the channels that configure makes. None puts them
+    at the top level."""
     name: str
     type: str
     config: Mapping[str, object]
@@ -110,6 +125,7 @@ class Task:
         key: Key | None = None,
         rack: rack_.Key | None = None,
         project: project_.Key | None = None,
+        channel_group: group.Key | None = None,
         name: str = "",
         type: str = "",
         config: Mapping[str, object] | None = None,
@@ -122,6 +138,7 @@ class Task:
         self.key = uuid4() if key is None else key
         self.rack = rack
         self.project = project
+        self.channel_group = channel_group
         self.name = name
         self.type = type
         self.config = config if config is not None else {}
@@ -145,6 +162,7 @@ class Task:
             key=self.key,
             rack=self.rack,
             project=self.project,
+            channel_group=self.channel_group,
             name=self.name,
             type=self.type,
             config=to_jsonable_python(self.config),
@@ -155,6 +173,7 @@ class Task:
         self.key = task.key
         self.rack = task.rack
         self.project = task.project
+        self.channel_group = task.channel_group
         self.name = task.name
         self.type = task.type
         self.config = task.config
@@ -345,6 +364,21 @@ def _execute_commands_sync(
 
 def _is_integration(value: str) -> TypeIs[rack_.Integration]:
     return value in get_args(rack_.Integration)
+
+
+def _edits(pld: Payload) -> list[actions_gen.Action]:
+    """Returns the actions that save pld over the stored task with its key."""
+
+    def put(field: str, value: JsonValue) -> actions_gen.Action:
+        if value is None:
+            return actions_gen.remove(actions_gen.RemovePayload(path=[], key=field))
+        return actions_gen.set(actions_gen.SetPayload(path=[field], value=value))
+
+    actions = [put("name", pld.name), put("rack", pld.rack)]
+    if pld.channel_group is not None:
+        actions.append(put("channel_group", str(pld.channel_group)))
+    # The config goes last, since it moves the task to the rack of its devices.
+    return [*actions, put("config", pld.config)]
 
 
 def _config_devices(config: Mapping[str, Any]) -> list[str]:
@@ -541,6 +575,10 @@ class JSONConfigMixin[C: BaseModel](Protocol):
     def set_internal(self, task: Task) -> None:
         """Implements the Protocol interface."""
         self._internal = task
+        config = type(self.config).model_validate(task.config)
+        # A script may hold the config, so only a change by the Core replaces it.
+        if config != self.config:
+            self.config = config
 
 
 class Client:
@@ -670,7 +708,9 @@ class Client:
         that names no device goes on its rack, or, when it has none, on the
         embedded rack that runs its integration: the start of its type, before the
         first underscore. Configure creates a task that does not exist yet, and sets
-        the name, rack, and config of a task that does.
+        the name, rack, config, and, when given, the channel folder of a task that does.
+        The Core makes a channel for each enabled entry of the config that has none, in
+        the same step: when one part fails, the Core keeps none of it.
 
         :param task: The task to save.
         :returns: The saved task with its key and rack populated.
@@ -686,23 +726,12 @@ class Client:
         stored = self.retrieve(keys=[pld.key])
         if not _config_devices(pld.config):
             pld = self.maybe_assign_def_rack(pld)
-        if not stored:
-            created = self._exec_create(_CreateRequest(tasks=[pld]))
-            task.set_internal(self.sugar(created)[0])
-            return task
-        rack_action = (
-            actions_gen.remove(actions_gen.RemovePayload(path=[], key="rack"))
-            if pld.rack is None
-            else actions_gen.set(actions_gen.SetPayload(path=["rack"], value=pld.rack))
-        )
-        actions: list[actions_gen.Action] = [
-            actions_gen.set(actions_gen.SetPayload(path=["name"], value=pld.name)),
-            rack_action,
-            actions_gen.set(actions_gen.SetPayload(path=["config"], value=pld.config)),
-        ]
-        req = DispatchRequest[Key, actions_gen.Action](key=pld.key, actions=actions)
-        self._client.send("/task/dispatch", req, Empty)
-        task.set_internal(self.retrieve(key=pld.key))
+        if stored:
+            req = _ProvisionRequest(key=pld.key, actions=_edits(pld))
+        else:
+            req = _ProvisionRequest(task=pld)
+        res = self._client.send("/task/provision", req, _ProvisionResponse)
+        task.set_internal(self.sugar([res.task])[0])
         return task
 
     def execute_commands(self, commands: Sequence[NewCommand]) -> list[str]:
@@ -992,6 +1021,7 @@ class Client:
                 key=t.key,
                 rack=t.rack,
                 project=t.project,
+                channel_group=t.channel_group,
                 name=t.name,
                 type=t.type,
                 config=t.config,

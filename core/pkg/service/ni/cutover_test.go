@@ -758,15 +758,24 @@ var _ = Describe("Cutover", func() {
 		})
 
 		It("Should fill a config that a v0.60 Core stored", func(ctx SpecContext) {
-			cfg := v2.AnalogReadConfig{Key: uuid.New(), Channels: []v2.AIChannel{
-				{Variant: v2.AIVoltageChannel{
-					BaseAIChannel: v2.BaseAIChannel{Key: "pt", Device: serial},
-					MinMaxVal:     v2.MinMaxVal{MaxVal: 5},
+			entry := func(key string, port int32) v2.AIChannel {
+				return v2.AIChannel{Variant: v2.AIVoltageChannel{
+					BaseAIChannel: v2.BaseAIChannel{
+						Key:    key,
+						Device: serial,
+						Port:   port,
+					},
+					MinMaxVal: v2.MinMaxVal{MaxVal: 5},
 					CustomScale: v2.CustomScale{
 						CustomScale: v2.Scale{Variant: v2.NoneScale{}},
 					},
-				}},
-			}}
+				}}
+			}
+			// Only the older shape can hold a negative port.
+			cfg := v2.AnalogReadConfig{
+				Key:      uuid.New(),
+				Channels: []v2.AIChannel{entry("pt", 0), entry("negative", -1)},
+			}
 			inTx(ctx, func(tx gorp.Tx) error {
 				return gorp.NewCreate[uuid.UUID, *v2.AnalogReadConfig]().
 					Entry(&cfg).
@@ -774,9 +783,12 @@ var _ = Describe("Cutover", func() {
 			})
 			openNI(ctx)
 			got := getConfig[ni.AnalogReadConfig](ctx, node.DB, cfg.Key)
-			Expect(got.Channels).To(HaveLen(1))
+			Expect(got.Channels).To(HaveLen(2))
 			Expect(got.Channels[0].Variant).To(SatisfyAll(
 				HaveField("Key", "pt"), HaveField("Channel", float[0]),
+			))
+			Expect(got.Channels[1].Variant).To(SatisfyAll(
+				HaveField("Key", "negative"), HaveField("Disabled", BeTrue()),
 			))
 		})
 	})

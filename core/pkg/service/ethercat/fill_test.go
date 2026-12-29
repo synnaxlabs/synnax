@@ -24,6 +24,7 @@ import (
 	v2 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
@@ -48,10 +49,9 @@ var _ = Describe("An entry that only its slave binds a channel for", func() {
 	BeforeEach(func(ctx SpecContext) {
 		cdb = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(cdb.Run)
-		statuses = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: cdb}))
-		channels = openChannels(
-			ctx, cdb, statuses, channeltestutil.OpenGroups(ctx, cdb),
-		)
+		env := racktestutil.OpenServicesOn(ctx, cdb, 1)
+		statuses = env.Status
+		channels = openChannels(ctx, cdb, statuses, env.Group)
 		scales = MustOpen(scale.OpenService(ctx, scale.ServiceConfig{DB: cdb}))
 		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     cdb,
