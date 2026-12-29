@@ -55,7 +55,8 @@ const dialRouteZSchema = z.object({
   transport: tls.transportZ.prefault({ type: "tls" }),
   /**
    * user is the user that the other Core logs in as when it calls this one. A user
-   * belongs to at most one link. Absent when the other Core may not call this one.
+   * belongs to at most one link. Absent when the other Core may not call this one. This
+   * Core does not check that the other one logs in as this user.
    */
   user: zod.nullToUndefined(
     user.keyZ.refine(
@@ -141,7 +142,7 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     key: filter.setZ(keyZ).optional(),
     /** name selects by name. */
     name: filter.stringZ.optional(),
-    /** users matches the links that any of the given users opens. */
+    /** users matches the links that name any of the given users. */
     users: zod.nullToUndefined(user.keyZ.array()),
   },
   () => whereZ,

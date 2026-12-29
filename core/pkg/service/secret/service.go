@@ -164,8 +164,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 }
 
 // PlanDelete returns what a delete of the secrets with keys would do to the records
-// that
-// hold them, as gorp.Table.PlanDelete does. It reads snap and writes nothing.
+// that hold them, as gorp.Table.PlanDelete does. It reads snap and writes nothing.
 func (s *Service) PlanDelete(
 	ctx context.Context,
 	snap gorp.Snapshot,

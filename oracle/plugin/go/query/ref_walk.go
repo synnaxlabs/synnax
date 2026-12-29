@@ -1541,7 +1541,7 @@ func renderNestedRefs(
 }
 
 // canMix reports whether the sites of r can hold their targets in different shapes: a
-// required and an optional key, which the delete of a target never changes.
+// required and an optional key of a reference that refuses the delete of its target.
 func (r *walkedRef) canMix() bool {
 	return !slices.ContainsFunc(r.sites, func(s refSite) bool {
 		onDelete, _, _ := refMode(s.field)

@@ -104,7 +104,7 @@ class Where(BaseModel):
         not_: Matches when the child does not match.
         key: Selects by key.
         name: Selects by name.
-        users: Matches the links that any of the given users opens.
+        users: Matches the links that name any of the given users.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
