@@ -28,7 +28,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
-	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -270,7 +269,7 @@ var _ = Describe("Service", func() {
 						{
 							Source: secret.SourceFile,
 							Name:   "Plant CA " + id,
-							Handle: handle.Handle("plant_" + id),
+							Handle: "plant_" + id,
 							Path:   "/etc/plant/ca.pem",
 							Rack:   svc.Rack.EmbeddedKey,
 						},

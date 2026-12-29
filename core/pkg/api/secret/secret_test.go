@@ -38,7 +38,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/filter"
-	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -219,7 +218,7 @@ var _ = Describe("Service", func() {
 					{
 						Source: secret.SourceStored,
 						Name:   "Historian password " + id,
-						Handle: handle.Handle("historian_" + id),
+						Handle: "historian_" + id,
 						Value:  "a",
 					},
 					{

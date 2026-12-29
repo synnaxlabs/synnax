@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package handle makes the handle of a record, the short text that files, links, and
+// scripts name it by, from its name.
 package handle
 
 import (
@@ -49,14 +51,14 @@ func From(name string, fallback Handle) Handle {
 	if b.Len() == 0 {
 		return fallback
 	}
-	return Handle(cut(b.String(), maxLength))
+	return cut(b.String(), maxLength)
 }
 
 // Numbered returns base with the number n after it, such as daq_read_2. It cuts base
 // where the result would be too long for a handle.
 func Numbered(base Handle, n int) Handle {
 	suffix := "_" + strconv.Itoa(n)
-	return Handle(cut(string(base), maxLength-len(suffix)) + suffix)
+	return cut(base, maxLength-len(suffix)) + suffix
 }
 
 // cut returns s with at most length bytes and no underscore where it cuts.

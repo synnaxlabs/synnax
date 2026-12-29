@@ -28,7 +28,7 @@ var _ = Describe("From", func() {
 			made := handle.From(name, "task")
 			Expect(made).To(Equal(expected))
 			Expect(made).To(beValid())
-			Expect(handle.From(string(made), "task")).To(Equal(expected))
+			Expect(handle.From(made, "task")).To(Equal(expected))
 		},
 		Entry("with a space", "DAQ Read", handle.Handle("daq_read")),
 		Entry("that is a handle", "daq_read", handle.Handle("daq_read")),
@@ -48,7 +48,7 @@ var _ = Describe("From", func() {
 		Entry(
 			"that is too long",
 			strings.Repeat("a", 62)+" b",
-			handle.Handle(strings.Repeat("a", 62)),
+			strings.Repeat("a", 62),
 		),
 	)
 })
@@ -59,9 +59,9 @@ var _ = Describe("Numbered", func() {
 	})
 
 	It("Should cut a handle that leaves no room for the number", func() {
-		long := handle.Handle(strings.Repeat("a", 60) + "_bc")
+		long := strings.Repeat("a", 60) + "_bc"
 		numbered := handle.Numbered(long, 10)
-		Expect(numbered).To(Equal(handle.Handle(strings.Repeat("a", 60) + "_10")))
+		Expect(numbered).To(Equal(strings.Repeat("a", 60) + "_10"))
 		Expect(numbered).To(beValid())
 	})
 })

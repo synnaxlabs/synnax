@@ -71,7 +71,7 @@ func (t HandledTable[K, E]) Take(ctx context.Context, tx gorp.Tx, e E) error {
 	if err != nil {
 		return err
 	}
-	t.SetHandle(e, handle.Handle(free.Name))
+	t.SetHandle(e, free.Name)
 	return nil
 }
 
@@ -84,9 +84,9 @@ func (t HandledTable[K, E]) free(
 	base := handle.From(name, handle.Handle(t.Type))
 	return firstFree(s, taken, func(i int) string {
 		if i == 0 {
-			return string(base)
+			return base
 		}
-		return string(handle.Numbered(base, i+1))
+		return handle.Numbered(base, i+1)
 	})
 }
 
@@ -128,7 +128,7 @@ func (t HandledTable[K, E]) Fill(
 				if free, err = t.free(t.NameOf(entry), e.place, taken); err != nil {
 					return entry, err
 				}
-				t.SetHandle(entry, handle.Handle(free.Name))
+				t.SetHandle(entry, free.Name)
 				return entry, nil
 			}).
 			Exec(ctx, tx); err != nil {

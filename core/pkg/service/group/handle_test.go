@@ -35,7 +35,7 @@ func (p pump) EncodeOrc(w *orc.Writer) error {
 	if err := p.view.EncodeOrc(w); err != nil {
 		return err
 	}
-	w.String(string(p.Handle))
+	w.String(p.Handle)
 	return nil
 }
 
@@ -44,13 +44,13 @@ func (p *pump) DecodeOrc(r *orc.Reader) error {
 		return err
 	}
 	text, err := r.String()
-	p.Handle = handle.Handle(text)
+	p.Handle = text
 	return err
 }
 
 func placeOfPump(p *pump) (group.Sibling, bool) {
 	s, ok := placeOfView(&p.view)
-	s.Name = string(p.Handle)
+	s.Name = p.Handle
 	return s, ok
 }
 
@@ -77,19 +77,21 @@ var _ = Describe("HandledTable", func() {
 		}
 	})
 	named := func(key, name string) pump {
-		return pump{view: view{Key: key, Name: name}}
+		return pump{Key: key, Name: name}
 	}
 	// create takes a handle for p, creates it, and returns the handle.
 	create := func(ctx context.Context, p pump) (handle.Handle, error) {
-		err := db.WithTx(ctx, func(tx gorp.Tx) error {
+		if err := db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := pumps.Take(ctx, tx, &p); err != nil {
 				return err
 			}
 			return group.SiblingError(
 				pumps.Table.NewCreate().Entry(&p).Exec(ctx, tx),
 			)
-		})
-		return p.Handle, err
+		}); err != nil {
+			return "", err
+		}
+		return p.Handle, nil
 	}
 
 	Describe("Take", func() {
@@ -145,8 +147,7 @@ var _ = Describe("HandledTable", func() {
 			first, second := named("1", "A"), named("2", "B")
 			first.Handle, second.Handle = "daq", "daq"
 			Expect(create(ctx, first)).To(Equal(handle.Handle("daq")))
-			_, err := create(ctx, second)
-			Expect(err).To(SatisfyAll(
+			Expect(create(ctx, second)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
 					"handle: a schematic with the handle daq already exists",
