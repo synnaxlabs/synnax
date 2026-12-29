@@ -273,7 +273,7 @@ var _ = Describe("Ranges", func() {
 	var b *bench
 	BeforeEach(func(ctx SpecContext) {
 		b = &bench{
-			here: testutil.Serve(ctx, "Stand"), there: testutil.Serve(ctx, "Lab"),
+			here: testutil.Serve(ctx, "Engine"), there: testutil.Serve(ctx, "Lab"),
 		}
 		b.link, b.proxy = b.here.LinkThrough(ctx, b.there, "Lab")
 		b.task = b.newTask(ctx, "Copy to Lab")
@@ -476,8 +476,7 @@ var _ = Describe("Ranges", func() {
 			inTx(ctx, b.here, func(tx gorp.Tx) error {
 				return b.here.Color.NewWriter(tx).Create(ctx, &own)
 			})
-			shared := color.Named{Key: own.Key, Name: "Shared"}
-			shared.Key, shared.Light = uuid.New(), own.Light
+			shared := color.Named{Key: uuid.New(), Name: "Shared", Light: own.Light}
 			for _, c := range []testutil.Core{b.here, b.there} {
 				inTx(ctx, c, func(tx gorp.Tx) error {
 					made := shared
@@ -838,7 +837,7 @@ var _ = Describe("Config", func() {
 		clear func(*ranges.Config),
 		field string,
 	) {
-		b := &bench{here: testutil.Serve(ctx, "Stand")}
+		b := &bench{here: testutil.Serve(ctx, "Engine")}
 		cfg := b.config()
 		clear(&cfg)
 		Expect(ranges.Open(ctx, cfg)).Error().To(SatisfyAll(

@@ -26,7 +26,7 @@ var _ = Describe("Ranges", func() {
 	It("Should copy ranges, and say in the task how many the other Core refuses", func(
 		ctx SpecContext,
 	) {
-		here, other := serveSender(ctx, "Stand"), testutil.Serve(ctx, "Lab")
+		here, other := serveSender(ctx, "Engine"), testutil.Serve(ctx, "Lab")
 		here.store(ctx, here.channels(ctx, nil, "p_01"), 1)
 		good := ranger.Range{
 			Name: "Hot fire", TimeRange: telem.TimeRange{Start: 1, End: 2},

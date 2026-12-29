@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -30,7 +31,7 @@ type Proxy struct {
 	delay atomic.Int64
 	mu    sync.Mutex
 	isCut bool
-	open  map[stdnet.Conn]struct{}
+	open  set.Set[stdnet.Conn]
 	ended sync.WaitGroup
 }
 
@@ -44,7 +45,7 @@ func (c *Core) LinkThrough(
 	GinkgoHelper()
 	p := &Proxy{
 		target: net.HostPort(to.address, 0),
-		open:   make(map[stdnet.Conn]struct{}),
+		open:   make(set.Set[stdnet.Conn]),
 	}
 	l := MustSucceed(stdnet.Listen("tcp", "127.0.0.1:0"))
 	p.ended.Go(func() {
@@ -106,13 +107,12 @@ func (p *Proxy) relay(near stdnet.Conn) {
 		p.mu.Unlock()
 		return
 	}
-	p.open[near], p.open[far] = struct{}{}, struct{}{}
+	p.open.Add(near, far)
 	p.mu.Unlock()
 	defer func() {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		delete(p.open, near)
-		delete(p.open, far)
+		p.open.Remove(near, far)
 	}()
 	var both sync.WaitGroup
 	both.Go(func() { p.carry(far, near) })
