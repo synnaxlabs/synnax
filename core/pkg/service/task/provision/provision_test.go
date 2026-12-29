@@ -64,7 +64,7 @@ func createDevice(ctx SpecContext, identifier string) device.Key {
 		Identifier: identifier,
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return labjacks.Devices.NewWriter(tx).Create(ctx, &d)
+		return labjackSvc.Devices.NewWriter(tx).Create(ctx, &d)
 	})).To(Succeed())
 	return d.Key
 }
