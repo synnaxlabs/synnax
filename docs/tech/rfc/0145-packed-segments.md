@@ -127,11 +127,10 @@ Replace can name it. The limit is about 100,000 pointers, and a segment seals at
   the raw bytes that wait and have room: `16 MiB/s × (1 + waiting / 16 GiB)`, and at
   most 64 MiB/s, which 48 GiB reach. A second limit lets about 4 new files through each
   second, and grows by the same factor, to 16. A copy that frees space does not wait for
-  it. A packed copy does, since each one syncs a file beside the live writes.
-  There, on the Mac of §4, the p99 of a live write did not rise, with 1 channel or
-  with 32. The median write of 1 channel rose from 18.5 to 22.8 µs, and that of 32
-  channels from 138 to 141 µs. Phase 2 checks both against `main` and the target of RFC
-  0121 §8.
+  it. A packed copy does, since each one syncs a file beside the live writes. There, on
+  the Mac of §4, the p99 of a live write did not rise, with 1 channel or with 32. The
+  median write of 1 channel rose from 18.5 to 22.8 µs, and that of 32 channels from 138
+  to 141 µs. Phase 2 checks both against `main` and the target of RFC 0121 §8.
 - **Room**: The job packs a segment only when four fifths of its raw size fit in the
   free space above twice the disk reserve. Today only the copy of an old file that frees
   too little space waits for room, by its whole size, and it ends the pass. So the room
@@ -250,11 +249,21 @@ longer with 1 reader, the worst case. At the client, reads took -1 % to +6 % lon
 except 1 M samples with 8 readers: +18 % in the first test, and -0.1 % at the median of
 27 more rounds.
 
-A 2017 Intel Xeon unpacks about four times slower than the M3 Max, and a read inside
-Cesium took 40 % longer there. Not measured yet are a read at a client on Intel, long
-streamed reads, point reads, time lookups, and allocations. Phase 1 measures each kind
-of read of §2 at a client on both machines, with both clocks, and its bytes and
-allocations inside Cesium. Phase 2 does not start while one of them passes its limit.
+The reader of phase 1 at the Python client on the same Mac, sensor and times, packed
+against raw at the median, for a steady clock and one with jitter:
+
+| Read                  | Steady, 1 reader | Steady, 8 | Jitter, 1 | Jitter, 8 |
+| --------------------- | ---------------- | --------- | --------- | --------- |
+| 1 M samples           | +4 %             | -2 %      | +8 %      | -1 %      |
+| 4 M samples           | +2 %             | -2 %      | -13 %     | -4 %      |
+| 4 M samples, streamed | +4 %             | -2 %      | +1 %      | +2 %      |
+| 10 k samples          | -1 %             | -4 %      | 0 %       | -4 %      |
+| One sample            | -1 %             | +1 %      | 0 %       | 0 %       |
+| Time lookup           | +1 %             | +1 %      | +7 %      | -3 %      |
+
+A 2017 Intel Xeon unpacks slower. Inside Cesium, a read of 1 M samples and their times
+took 38 % longer there with 1 reader and 7 % with 8, about 1 ms. Not measured yet is a
+read at a client on Intel. Phase 2 does not merge while one passes its limit.
 
 ## 5 What this RFC does not cover
 

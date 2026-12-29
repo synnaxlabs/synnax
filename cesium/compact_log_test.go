@@ -451,10 +451,10 @@ var _ = Describe("Compaction on the pointer log", func() {
 			"mark across an open", func(ctx SpecContext) {
 			room.Store(math.MaxInt64)
 			// No method shrinks noise, so the try of its sealed segment ends in a Kept.
-			noise := make([]int64, 2<<13)
+			noise := make([]int64, 0, 2<<13+1)
 			r := rand.New(rand.NewPCG(1, 2))
-			for i := range noise {
-				noise[i] = int64(r.Uint64())
+			for range 2 << 13 {
+				noise = append(noise, int64(r.Uint64()))
 			}
 			sealed(ctx, data, telem.NewSeries(noise), last)
 			write(ctx, text, telem.NewSeries(words(count(blocks))), 2<<22)

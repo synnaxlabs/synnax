@@ -70,8 +70,7 @@ func waiting(s *state.State) []state.Candidate {
 	GinkgoHelper()
 	var found []state.Candidate
 	for range MustSucceed(s.Waiting()).Segments {
-		cand, ok, err := s.NextEncodable()
-		Expect(err).To(Succeed())
+		cand, ok := MustSucceed2(s.NextEncodable())
 		if !ok {
 			break
 		}

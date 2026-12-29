@@ -12,7 +12,6 @@ package cesium_test
 import (
 	"context"
 	"fmt"
-	"math"
 	"math/rand/v2"
 	"sync"
 	"testing"
@@ -94,9 +93,11 @@ func openBench(
 	return db, runBench(b, db)
 }
 
-// openBenchDB opens and runs a new database until b ends.
+// openBenchDB opens and runs a new database until b ends. It has noRoom, so the samples
+// stay as they are written, unless opts give it room.
 func openBenchDB(b *testing.B, mem bool, opts ...cesium.Option) *cesium.DB {
 	b.Helper()
+	opts = append([]cesium.Option{noRoom()}, opts...)
 	db, end := openBench(b, benchRoot(b, mem), opts...)
 	b.Cleanup(end)
 	return db
@@ -253,12 +254,8 @@ func storeBench(
 	closeWriters(b, w)
 }
 
-// floats returns n samples of noise, which no method shrinks, so they stay raw.
-func floats(n int) telem.Series {
-	return packedSamples(n, func(i int) float32 {
-		return math.Float32frombits(uint32(i) * 2_654_435_761)
-	})
-}
+// floats returns n zeros.
+func floats(n int) telem.Series { return telem.NewSeries(make([]float32, n)) }
 
 // createIndexedChannels returns the given number of index channels, each with perIndex
 // float32 data channels that it indexes, each index followed by its data channels.

@@ -364,7 +364,7 @@ var _ = Describe("Packed", func() {
 					limit := segment.MaxPackedSize(int64(n))
 					_, c, fits := packTo(makeFS(), telem.Int64T, raw, 4096, limit)
 					Expect(fits).To(BeTrue())
-					Expect(int64(c.Length)).To(Equal(limit))
+					Expect(c.Length).To(Equal(limit))
 				},
 				Entry("of one sample", 8),
 				Entry("of one block", segment.BlockSize),
