@@ -444,7 +444,9 @@ const NewPalette = ({ onCreated }: NewPaletteProps): ReactElement => {
         </List.Cell>
         <List.Cell />
         <List.Cell>
-          <Collection.CreateActions onSave={handleSave} status={variant} />
+          <Flex.Box x justify="end">
+            <Collection.CreateActions onSave={handleSave} status={variant} />
+          </Flex.Box>
         </List.Cell>
       </Form.Form>
     </Collection.CreateFrame>
