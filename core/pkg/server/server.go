@@ -481,7 +481,7 @@ func (s *Server) startBranches(
 	mux cmux.CMux,
 	kind connKind,
 ) {
-	branches := lo.Filter(branches, func(b Branch, _ int) bool {
+	branches = lo.Filter(branches, func(b Branch, _ int) bool {
 		return b.Routing().Policy.serves(*s.Security.Insecure, kind)
 	})
 	if len(branches) == 0 {
