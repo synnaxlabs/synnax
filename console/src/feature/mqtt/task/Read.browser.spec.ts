@@ -8,7 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { icd, mqtt, type rack, type Synnax } from "@synnaxlabs/client";
-import { createTestClient, createTestClientWithRole, holdRequests } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  createTestClientWithRole,
+  holdRequests,
+} from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { DataType, id, type payload, TimeStamp, uuid } from "@synnaxlabs/x";
@@ -25,14 +29,38 @@ import {
   type ScannerReply,
 } from "@/feature/mqtt/testutil";
 import { ICD } from "@/platform/icd";
-import { createICDReaderClient, focusedIn, holdBatches, pickMessage, pickMessageFormat, pickNewMessage, removeField, retrieveNames, retrieveStoredStates, retype, searchMessageFormats, selectedIn } from "@/platform/icd/testutil";
+import {
+  createICDReaderClient,
+  focusedIn,
+  holdBatches,
+  pickMessage,
+  pickMessageFormat,
+  pickNewMessage,
+  removeField,
+  retrieveNames,
+  retrieveStoredStates,
+  retype,
+  searchMessageFormats,
+  selectedIn,
+} from "@/platform/icd/testutil";
 import {
   createScale,
   expectRawChannel,
   pickScale,
   saveRawReading,
 } from "@/platform/scale/testutil";
-import { clickDeploy, clickFailedDeploy, deployAndAwaitTask, expectRedeployTooltip, findDetailsButton, findDetailsPane, findListButton, preloadForms, renderTaskFormTab, reportTaskRunning } from "@/platform/task/testutil";
+import {
+  clickDeploy,
+  clickFailedDeploy,
+  deployAndAwaitTask,
+  expectRedeployTooltip,
+  findDetailsButton,
+  findDetailsPane,
+  findListButton,
+  preloadForms,
+  renderTaskFormTab,
+  reportTaskRunning,
+} from "@/platform/task/testutil";
 import { createKeyEndingIn, findDialogTriggerByText } from "@/testutil";
 
 const client = createTestClient();
@@ -249,19 +277,6 @@ const addFields = async (rackKey: rack.Key, topic: string, ...picks: PickedField
   fireEvent.click(dialog.getByRole("button", { name: `Add ${count}` }));
 };
 
-/** Moves a field of the entry's message to the pointer /name, in the ICD. */
-const repoint = async (
-  { icd: key, messages }: MQTT.Task.PlainReadEntry,
-  field: icd.JSONField,
-  name: string,
-) => {
-  const path = ["messages", messages[0].message, "payload", "fields"];
-  await client.icds.dispatch(key, [
-    icd.remove({ path, key: field.key }),
-    icd.insert({ path, value: { ...field, name, pointer: `/${name}` } }),
-  ]);
-};
-
 // The details of a field show once its item in the tree is selected.
 const selectField = async (name: string) =>
   fireEvent.click(
@@ -297,10 +312,6 @@ const edit = async (label: string | RegExp, value: string) => {
   fireEvent.change(input, { target: { value } });
   fireEvent.blur(input);
 };
-
-/** @returns the key of the first message that the task reads. */
-const firstMessage = ({ config }: { config: { entries: MQTT.Task.ReadEntry[] } }) =>
-  plainOf(config.entries[0]).messages[0].message;
 
 /** Adds a message to the ICD of the entry after its last, and reads each field. */
 const addMessage = async (
@@ -4984,7 +4995,7 @@ describe("MQTT read form", () => {
     await screen.findByPlaceholderText(`${dev.name}_plant_oven_temperature_2`);
   });
 
-  it("should keep a bound channel that another message stores when its entry turns on", async () => {
+  it("should keep the channels of an entry when it turns on", async () => {
     const createStored = async (name: string) =>
       await client.channels.create({
         name: uniqueName(name),
@@ -4998,10 +5009,8 @@ describe("MQTT read form", () => {
       bound: { [temperatureField.key]: temperature.key },
     });
     await addMessage(entry, "status", [createField("flow", "float")], KIND_MATCH);
-    // The second message binds the channel that the first stores for /flow.
     entry.messages[1].bindings[0].channel = flow.key;
     entry.disabled = true;
-    const channels = { "/temperature": temperature.key, "/flow": flow.key };
     const { container, draft } = await renderRead({
       entries: [entry],
     });
