@@ -11,6 +11,7 @@ package state
 
 import (
 	"math"
+	"slices"
 	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/log"
@@ -35,9 +36,10 @@ type core struct {
 	threshold float32
 	block     int64
 	pointers  int
-	// packable and packedSize are those of the Config, or nil.
-	packable   func(dataType uint8) bool
-	packedSize func(n int64) int64
+	// packable is that of the Config, or nil, and maxPacked that of the Config, or its
+	// default.
+	packable  func(dataType uint8) bool
+	maxPacked func(n int64) int64
 	// takesOld is true when a rewrite takes a version 0 segment that has its checks.
 	takesOld bool
 	// candidates holds the segments that pass the candidate test.
@@ -87,13 +89,13 @@ type core struct {
 func (c *core) headParts() []Part { return *c.parts.Load() }
 
 func newCore(cfg Config) *core {
-	return &core{
+	c := &core{
 		versions:   cfg.Versions,
 		version:    cfg.Version,
 		threshold:  cfg.Threshold,
 		takesOld:   cfg.Version0Rewritable,
 		packable:   cfg.Packable,
-		packedSize: cfg.PackedSize,
+		maxPacked:  cfg.MaxPacked,
 		block:      int64(cfg.Block),
 		pointers:   log.ReplacePointers(cfg.EntryLimit),
 		candidates: newCandidateSet(),
@@ -107,6 +109,10 @@ func newCore(cfg Config) *core {
 		dropped:    map[uint32]uint64{},
 		stretches:  map[uint32]Stretch{},
 	}
+	if c.maxPacked == nil {
+		c.maxPacked = c.padded
+	}
+	return c
 }
 
 func (c *core) channel(key uint32) *keyEntry {
@@ -479,6 +485,7 @@ func (c *core) drop(key uint32) error {
 }
 
 func (c *core) restart() {
+	waited := len(c.candidates.queue)
 	for _, s := range c.segments {
 		if s.dur.created {
 			s.dur.sealed = true
@@ -486,6 +493,8 @@ func (c *core) restart() {
 			c.bury(s)
 		}
 	}
+	// The order of a map cannot choose the one to try first.
+	slices.Sort(c.candidates.queue[waited:])
 }
 
 func (c *core) intent(r *log.Intent) error {

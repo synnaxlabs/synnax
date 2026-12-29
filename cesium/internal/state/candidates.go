@@ -74,6 +74,9 @@ func newCandidateSet() candidateSet {
 // put gives segment id the candidacy to, or takes it out when to is zero.
 func (s *candidateSet) put(id uint64, to candidacy) {
 	was := s.byID[id]
+	if to == was {
+		return
+	}
 	if was.encodable {
 		s.waiting.add(was, -1)
 		same := s.byPointers[was.pointers].Remove(id)
@@ -90,8 +93,9 @@ func (s *candidateSet) put(id uint64, to candidacy) {
 		}
 		same.Add(id)
 	}
-	// Live bytes only fall and a Kept mark stays, so no segment becomes encodable again
-	// and the queue holds each one once.
+	// Live bytes only fall and a Kept mark stays, so the queue holds each one once. The
+	// exception is one whose pointers fell back under their limit, which can get a
+	// second turn.
 	if to.encodable && !was.encodable {
 		s.queue = append(s.queue, id)
 	}
@@ -111,8 +115,8 @@ func (s *candidateSet) put(id uint64, to candidacy) {
 type Waiting struct {
 	// Segments is the number of them.
 	Segments int
-	// Live is the size of their live samples, and Records that of their records in a
-	// head, which hold them out of its parts.
+	// Live is the size of their live samples, and Records that of their records, which
+	// stay in the head while they wait.
 	Live, Records telem.Size
 }
 
@@ -190,18 +194,25 @@ func (s *State) Waiting() (Waiting, error) {
 }
 
 // Excess returns candidates of encoding whose records take over bytes or more, the ones
-// with the most pointers first, and at most n of them. It leaves out those of a key
-// with a delete intent, which Keep refuses.
+// with the most pointers first, and at most n of them. The same state always gives the
+// same ones. It leaves out those of a key with a delete intent, which Keep refuses.
 func (s *State) Excess(over telem.Size, n int) ([]Candidate, error) {
 	var found []Candidate
 	err := s.ask(func() error {
 		c := &s.core.candidates
 		for _, count := range slices.Backward(slices.Sorted(maps.Keys(c.byPointers))) {
-			for id := range c.byPointers[count] {
+			same := c.byPointers[count]
+			// The log gets a Kept for each, so the order of a map cannot choose them. A
+			// sort of a large set takes long, and the queue soon meets n of them.
+			ids := c.queue
+			if len(same) <= n {
+				ids = slices.Sorted(maps.Keys(same))
+			}
+			for _, id := range ids {
 				if over <= 0 || len(found) == n {
 					return nil
 				}
-				if !s.core.intended(id) {
+				if same.Contains(id) && !s.core.intended(id) {
 					over -= telem.Size(c.byID[id].records())
 					found = append(found, s.core.candidateOf(id))
 				}

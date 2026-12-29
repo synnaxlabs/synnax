@@ -108,7 +108,7 @@ func (c *core) reclaims(seg *Segment, live, end, length int64) bool {
 		return float64(freed) > float64(c.threshold)*float64(of)
 	}
 	if seg.Version == packedVersion {
-		return enough(end-live, end) || enough(length-c.packedLimit(live), length)
+		return enough(end-live, end) || enough(length-c.maxPacked(live), length)
 	}
 	return enough(length-c.padded(live), length)
 }
@@ -128,7 +128,7 @@ func (s *State) RewrittenLength(seg *Segment, live, end int64) int64 {
 	case seg.Version == packedVersion:
 		return min(
 			length,
-			s.core.packedLimit(live),
+			s.core.maxPacked(live),
 			s.core.padded(int64(
 				float64(length)*float64(live)/float64(seg.Pointers.End()),
 			)),
@@ -151,15 +151,6 @@ func (c *core) padded(n int64) int64 {
 		return n
 	}
 	return (n + c.block - 1) / c.block * c.block
-}
-
-// packedLimit returns the most stream bytes that n bytes of samples take in packed
-// blocks.
-func (c *core) packedLimit(n int64) int64 {
-	if c.packedSize == nil {
-		return c.padded(n)
-	}
-	return c.packedSize(n)
 }
 
 // keep marks the segment of r, so that no try encodes it again. It applies r whether or

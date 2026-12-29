@@ -1227,7 +1227,7 @@ func StateConfig(cfg *RootConfig) state.Config {
 		Threshold:  cfg.Threshold,
 		Block:      segment.BlockSize,
 		Packable:   segment.Packable,
-		PackedSize: segment.MaxPackedSize,
+		MaxPacked:  segment.MaxPackedSize,
 		EntryLimit: log.EntryLimitAt(cfg.LogDeleteReserve),
 		Executor:   cfg.Steps,
 		Bounds:     state.Bounds{Length: int64(cfg.FileSize)},

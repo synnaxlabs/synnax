@@ -65,11 +65,11 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	Packable func(dataType uint8) bool
-	// PackedSize returns the most stream bytes that n bytes of samples take in packed
+	// MaxPacked returns the most stream bytes that n bytes of samples take in packed
 	// blocks. Nil takes n, padded to whole blocks.
 	//
 	// [OPTIONAL]
-	PackedSize func(n int64) int64
+	MaxPacked func(n int64) int64
 	// EntryLimit is the most bytes of a log entry. A segment is a candidate only when
 	// the entry of its Replace, with the Create of the new segment, fits in it.
 	//

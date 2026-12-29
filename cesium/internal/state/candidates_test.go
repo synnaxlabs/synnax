@@ -12,6 +12,7 @@ package state_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/telem"
@@ -150,6 +151,20 @@ var _ = Describe("Candidates of packed blocks", func() {
 			Expect(segmentIDs(waiting(s))).To(Equal([]uint64{1, 2, 3, 4, 5}))
 		})
 
+		It("Should return the oldest first of those that a Restart seals", func() {
+			h, want := head(40, 10), make([]uint64, 20)
+			for i := range want {
+				want[i] = uint64(i + 1)
+				seg := dataSegment(want[i], 1)
+				seg.Sealed = false
+				h.Channels = append(h.Channels, state.NewChannel(uint32(6+i), seg))
+			}
+			open(packing(a), h)
+			Expect(waiting(s)).To(BeEmpty())
+			Expect(a.durable([]log.Record{&log.Restart{}})).To(Succeed())
+			Expect(segmentIDs(waiting(s))).To(Equal(want))
+		})
+
 		It("Should leave out a segment whose key has a delete intent", func() {
 			open(packing(a), four())
 			Expect(a.durable([]log.Record{&log.Intent{Key: 7}})).To(Succeed())
@@ -175,6 +190,22 @@ var _ = Describe("Candidates of packed blocks", func() {
 			Entry("and the next past it", telem.Size(141), 9, []uint64{2, 3}),
 			Entry("up to the most of them", telem.Size(1000), 2, []uint64{2, 3}),
 			Entry("and none for no size", telem.Size(0), 9, []uint64{}),
+		)
+
+		DescribeTable("Should choose the oldest of those with the same number",
+			func(n int, want []uint64) {
+				h := head(40, 10)
+				for i := range uint64(20) {
+					h.Channels = append(h.Channels, state.NewChannel(
+						uint32(6+i), dataSegment(i+1, 1),
+					))
+				}
+				open(packing(a), h)
+				Expect(segmentIDs(MustSucceed(s.Excess(telem.Megabyte, n)))).
+					To(Equal(want))
+			},
+			Entry("when it returns a part of them", 3, []uint64{1, 2, 3}),
+			Entry("when it returns each of them", 20, lo.RangeFrom(uint64(1), 20)),
 		)
 
 		It("Should leave out a segment whose key has a delete intent", func() {
@@ -256,7 +287,7 @@ var _ = Describe("Candidates of packed blocks", func() {
 	}
 	// large makes n bytes of samples take n + 100 at most.
 	large := func(cfg *state.Config) {
-		cfg.PackedSize = func(n int64) int64 { return n + 100 }
+		cfg.MaxPacked = func(n int64) int64 { return n + 100 }
 	}
 
 	DescribeTable("Should name a packed segment for a rewrite",
