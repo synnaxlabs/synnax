@@ -21,8 +21,8 @@ import { table as aetherTable } from "@/table/aether";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { button } from "@/vis/button/aether";
-import { value } from "@/vis/value/aether";
 import { canvasTest } from "@/vis/render/testutil";
+import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
 
