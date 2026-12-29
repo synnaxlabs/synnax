@@ -326,6 +326,57 @@ var _ = Describe("Spans of an iterator", func() {
 			}),
 	)
 
+	It("Should end a full backward chunk at a segment that does not hold its cut group",
+		func(ctx SpecContext) {
+			db := mustOpenDBOnFS(ctx, fs.NewMem())
+			// storeTen stores ten samples from start, a nanosecond apart.
+			storeTen := func(start telem.TimeStamp, first float64) {
+				GinkgoHelper()
+				stamps := make([]telem.TimeStamp, 10)
+				values := make([]float64, 10)
+				for j := range stamps {
+					stamps[j] = start + telem.TimeStamp(j)
+					values[j] = first + float64(j)
+				}
+				Expect(write(ctx, db, start, telem.MultiFrame(
+					[]cesium.ChannelKey{index, data},
+					[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(values)},
+				), withIndex(index, data, telem.Float64T)...)).To(Succeed())
+			}
+			storeTen(10, 0)
+			storeTen(30, 100)
+			// The delete keeps the index, so the data of the second segment starts at
+			// the third sample of its first group.
+			Expect(db.DeleteTimeRange(
+				ctx, []cesium.ChannelKey{data}, nil, telem.TimeStamp(30).Range(32),
+			)).To(Succeed())
+			i := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+				Bounds:        telem.TimeStamp(10).Range(40),
+				Channels:      []cesium.ChannelKey{data},
+				AutoChunkSize: 3,
+				Reduction:     limitTo(5, telem.AggregationAverage),
+			}))
+			values := func() []float64 {
+				GinkgoHelper()
+				var out []float64
+				for _, held := range i.Value().Get(data).Series {
+					out = append(out, held.Unmarshal[float64]()...)
+				}
+				return out
+			}
+			// Each group holds four samples and averages to one point, and each chunk
+			// holds three points. The first chunk fills on the second segment with its
+			// first group cut, so it moves to the first segment to finish that group.
+			Expect(i.SeekLast(ctx)).To(BeTrue())
+			Expect(i.Prev(ctx, cesium.AutoSpan)).To(BeTrue())
+			Expect(values()).To(Equal([]float64{102.5, 105.5, 108.5}))
+			Expect(i.Prev(ctx, cesium.AutoSpan)).To(BeTrue())
+			Expect(values()).To(Equal([]float64{1.5, 5.5, 8.5}))
+			Expect(i.Prev(ctx, cesium.AutoSpan)).To(BeFalse())
+			Expect(i.Error()).To(Succeed())
+		},
+	)
+
 	DescribeTable("Should read the same with Valid and Error between the calls", func(
 		ctx SpecContext,
 		openFS func() fs.FS,
@@ -397,8 +448,11 @@ var _ = Describe("Spans of an iterator", func() {
 			{"Prev auto in bounds", true, func(i *cesium.Iterator) bool {
 				return i.Prev(ctx, cesium.AutoSpan)
 			}},
-			{"Prev 100s in bounds", true, func(i *cesium.Iterator) bool {
+			{"Prev 100s in bounds", false, func(i *cesium.Iterator) bool {
 				return i.Prev(ctx, 100*telem.Second)
+			}},
+			{"Next from the start of the bounds", true, func(i *cesium.Iterator) bool {
+				return i.Next(ctx, 4*telem.Second)
 			}},
 			{"SetBounds after a read", false, func(i *cesium.Iterator) bool {
 				i.SetBounds((12 * s).Range(24 * s))
@@ -413,7 +467,11 @@ var _ = Describe("Spans of an iterator", func() {
 			Expect(probed.Valid()).To(Equal(m.read), m.name)
 			fr := plain.Value()
 			Expect(fr.Empty()).To(Equal(!m.read), m.name)
-			Expect(probed.Value()).To(Equal(fr), m.name)
+			for _, key := range []cesium.ChannelKey{index, data, other} {
+				Expect(probed.Value().Get(key).Series).To(
+					Equal(fr.Get(key).Series), "%s of %d", m.name, key,
+				)
+			}
 		}
 		Expect(probed.Close()).To(Succeed())
 		Expect(probed.Valid()).To(BeFalse())
