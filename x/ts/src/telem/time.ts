@@ -75,8 +75,8 @@ const remainder = <T extends TimeStamp | TimeSpan>(
   return (value instanceof TimeStamp ? new TimeStamp(v) : new TimeSpan(v)) as T;
 };
 
-// The class passes itself, because the build emits `let TimeStamp = class TimeStamp`, and
-// the outer name has no value yet while the static fields are built.
+// The class passes itself: the build emits `let TimeStamp = class TimeStamp`, and the
+// outer name has no value yet while the static fields are built.
 const createTimeStampZ = (Class: typeof TimeStamp) =>
   z.union([
     z.instanceof(Class),
