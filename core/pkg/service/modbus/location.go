@@ -174,38 +174,36 @@ var shortDataType = strings.NewReplacer("uint", "u", "int", "i", "float", "f")
 func (l location) name() string {
 	name := strings.ReplaceAll(string(l.place), "-", "_") +
 		"_" + strconv.Itoa(int(l.address))
-	switch l.form {
-	case stringForm:
+	if l.form == stringForm {
 		return name + "_str"
-	case bitForm:
+	}
+	if l.form == bitForm {
 		return name + "_" + strconv.Itoa(int(l.bit))
-	case wholeForm:
+	}
+	if l.form == wholeForm {
 		return name + "_" + shortDataType.Replace(string(l.dataType))
-	case singleForm:
 	}
 	return name
 }
 
 // newDataType returns the data type of a new channel for l.
 func (l location) newDataType() telem.DataType {
-	switch l.form {
-	case stringForm:
+	if l.form == stringForm {
 		return telem.StringT
-	case wholeForm:
+	}
+	if l.form == wholeForm {
 		return telem.DataType(l.dataType)
-	case singleForm, bitForm:
 	}
 	return telem.Uint8T
 }
 
 // channelTypes returns the data types that the channel of l may have.
 func (l location) channelTypes() []telem.DataType {
-	switch l.form {
-	case stringForm:
+	if l.form == stringForm {
 		return []telem.DataType{telem.StringT}
-	case wholeForm:
+	}
+	if l.form == wholeForm {
 		return config.NumberTypes(telem.DataType(l.dataType))
-	case singleForm, bitForm:
 	}
 	return config.DigitalTypes()
 }
