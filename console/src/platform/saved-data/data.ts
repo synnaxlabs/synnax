@@ -9,7 +9,7 @@
 
 import type { channel, framer, Synnax } from "@synnaxlabs/client";
 import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
-import { errors, Size, sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { errors, Size, sleep, TimeRange, TimeSpan } from "@synnaxlabs/x";
 import { useEffect, useState } from "react";
 
 import {
@@ -25,17 +25,9 @@ import {
  * undefined when they hold no data.
  */
 export const storedIn = ({ channels }: framer.DiskUsage): TimeRange | undefined => {
-  let all: TimeRange | undefined;
-  channels.forEach(({ stored }) => {
-    if (stored == null) return;
-    if (all == null) all = stored;
-    else
-      all = new TimeRange(
-        TimeStamp.min(all.start, stored.start),
-        TimeStamp.max(all.end, stored.end),
-      );
-  });
-  return all;
+  const stored = channels.flatMap(({ stored }) => stored ?? []);
+  if (stored.length === 0) return undefined;
+  return stored.reduce((all, r) => TimeRange.merge(all, r));
 };
 
 /** Names a size that comes from a sum or a rate, so it can hold a part of a byte. */

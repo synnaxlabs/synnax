@@ -1153,7 +1153,7 @@ func receiver(goName string) string {
 	var initials []byte
 	for i, c := range goName {
 		if i == 0 || (c >= 'A' && c <= 'Z') {
-			initials = append(initials, byte((c|0x20)&0xff))
+			initials = append(initials, byte(c|0x20))
 		}
 	}
 	name := keywords.Escape(string(initials))

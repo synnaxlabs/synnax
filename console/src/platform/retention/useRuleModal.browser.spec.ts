@@ -30,7 +30,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { createElement } from "react";
 import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 
-import { createTestLabel } from "@/platform/label/testutil";
+import { createTestLabel, createTestLabelName } from "@/platform/label/testutil";
 import {
   findButton,
   type ModalOpenerHandle,
@@ -358,11 +358,13 @@ describe("useRuleModal", () => {
     beforeEach(async () => await createLabels(uniqueName("coldflow")));
 
     /** Opens the ranges of an exception for any range. */
-    const openRanges = async (): Promise<void> => {
+    const openRanges = async (user = client): Promise<void> => {
       const { ch } = await createTestSavedData(client);
       const target = targetOf(ch);
       await createRule(target, { keep: TimeSpan.days(30), keepLonger: [{}] });
-      await open(target);
+      await open(target, { client: user });
+      // The dialog can open before the rule loads its exceptions.
+      await waitFor(() => expect(triggers(RANGES)).toHaveLength(1));
       openList(RANGES, 0);
     };
 
@@ -441,13 +443,90 @@ describe("useRuleModal", () => {
       expect(triggers(RANGES)[nth].textContent).toContain("Any range");
     });
 
+    // The search also finds labels that share only one word with the text, such as the
+    // prefix of a label from another browser, so each word of this name is unique.
+    const createUnmatchedName = (): string =>
+      createTestLabelName(client, uniqueName("static").replace("_", ""));
+
+    /** Waits for the modal that creates the label, which holds none yet. */
+    const findCreate = async (name: string): Promise<void> => {
+      await waitFor(() => expect(screen.queryByPlaceholderText(SEARCH)).toBeNull());
+      expect(await screen.findByDisplayValue(name)).toBeTruthy();
+      expect(await client.labels.retrieve({ name: [name] })).toHaveLength(0);
+      expect(triggers(RANGES)[0].textContent).toContain("Any range");
+    };
+
+    it("should open the modal that creates a label when none matches", async () => {
+      const name = createUnmatchedName();
+      await openRanges();
+      await typeLabel(name);
+      await findLit(`Create label "${name}"`);
+      await pushEnter(SEARCH);
+      await findCreate(name);
+    });
+
+    describe("when the search fails", () => {
+      /** Types a name and pushes Enter before its search fails. */
+      const enterFailing = async (name: string) => {
+        await openRanges();
+        let fails = true;
+        failRequests(
+          client,
+          (t) => fails && t === "/label/retrieve",
+          new Error("down"),
+        );
+        await typeLabel(name);
+        await pushEnter(SEARCH);
+        expect(await screen.findByText("Failed to retrieve labels")).toBeTruthy();
+        return { recover: () => (fails = false) };
+      };
+
+      it("should pick only what the arrow keys light", async () => {
+        const name = createUnmatchedName();
+        const { recover } = await enterFailing(name);
+        await pushEnter(SEARCH);
+        expectKept("Any range");
+        fireEvent.keyDown(screen.getByPlaceholderText(SEARCH), { key: "ArrowDown" });
+        fireEvent.keyUp(screen.getByPlaceholderText(SEARCH), { key: "ArrowDown" });
+        await findLit(`Create label "${name}"`);
+        await pushEnter(SEARCH);
+        recover();
+        await findCreate(name);
+      });
+
+      it("should forget an earlier Enter when a later answer arrives", async () => {
+        const name = uniqueName("static");
+        await createLabels(name);
+        const { recover } = await enterFailing(name);
+        recover();
+        // Another reader of the same search shares its answer with the list.
+        await client.labels.watch({ searchTerm: name, limit: 50 }).retrieve();
+        await findLit(name);
+        expectKept("Any range");
+      });
+    });
+
+    it("should hold Enter for the text typed after a failed search", async () => {
+      const name = uniqueName("static");
+      await createLabels(name);
+      await openRanges();
+      let fails = true;
+      failRequests(client, (t) => fails && t === "/label/retrieve", new Error("down"));
+      await typeLabel("cold");
+      expect(await screen.findByText("Failed to retrieve labels")).toBeTruthy();
+      fails = false;
+      await typeLabel(name);
+      await pushEnter(SEARCH);
+      await waitFor(() => expect(triggers(RANGES)[0].textContent).toContain(name));
+    });
+
     describe("before the labels of the text arrive", () => {
       /** Pushes Enter for the text while the list still shows the label shown. */
-      const enterEarly = async (shown: string, text: string) => {
-        await openRanges();
+      const enterEarly = async (shown: string, text: string, user = client) => {
+        await openRanges(user);
         await typeLabel(shown);
         await findLabels(shown);
-        const held = holdRequests(client, "/label/retrieve");
+        const held = holdRequests(user, "/label/retrieve");
         await typeLabel(text);
         await pushEnter(SEARCH);
         await waitFor(() => expect(held.sent()).toBeGreaterThan(0));
@@ -471,6 +550,62 @@ describe("useRuleModal", () => {
         const held = await enterEarly(first, second);
         held.release();
         await findLabels(`${second} one`, `${second} two`);
+        expectKept("Any range");
+      });
+
+      it("should open the modal that creates a label when none matches", async () => {
+        const [first, name] = [uniqueName("hotfire"), createUnmatchedName()];
+        await createLabels(first);
+        const held = await enterEarly(first, name);
+        held.release();
+        await findCreate(name);
+        fireEvent.click(screen.getByRole("button", { name: /^Create/ }));
+        await waitFor(() => expect(triggers(RANGES)[0].textContent).toContain(name));
+      });
+
+      it("should not open that modal when a label is close to the text", async () => {
+        const [first, close] = [uniqueName("hotfire"), uniqueName("static")];
+        await createLabels(first, close);
+        const text = close.replace("static", "statics");
+        const held = await enterEarly(first, text);
+        held.release();
+        await findLabels(close);
+        expectKept("Any range");
+        expect(screen.getAllByDisplayValue(text)).toHaveLength(1);
+      });
+
+      it("should do nothing when none matches and the user cannot create", async () => {
+        const [first, name] = [uniqueName("hotfire"), createUnmatchedName()];
+        await createLabels(first);
+        const user = await createTestClientWithGrants(client, {
+          retrieve: [
+            channel.TYPE_RESOURCE_ID,
+            group.TYPE_RESOURCE_ID,
+            label.TYPE_RESOURCE_ID,
+            ranger.TYPE_RESOURCE_ID,
+            retention.TYPE_RESOURCE_ID,
+            framer.TYPE_RESOURCE_ID,
+          ],
+          update: [retention.TYPE_RESOURCE_ID, channel.TYPE_RESOURCE_ID],
+          delete: [framer.TYPE_RESOURCE_ID],
+        });
+        const held = await enterEarly(first, name, user);
+        held.release();
+        expect(await screen.findByText(`No labels match "${name}"`)).toBeTruthy();
+        expectKept("Any range");
+        expect(screen.getAllByDisplayValue(name)).toHaveLength(1);
+      });
+
+      it("should pick none when the list closes after Enter", async () => {
+        const [first, second] = [uniqueName("hotfire"), uniqueName("static")];
+        await createLabels(first, second);
+        const held = await enterEarly(first, second);
+        openList(RANGES, 0);
+        await waitFor(() => expect(screen.queryByPlaceholderText(SEARCH)).toBeNull());
+        held.release();
+        openList(RANGES, 0);
+        await typeLabel(second);
+        await findLit(second);
         expectKept("Any range");
       });
 
