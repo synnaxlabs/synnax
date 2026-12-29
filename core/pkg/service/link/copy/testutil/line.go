@@ -12,10 +12,12 @@ package testutil
 import (
 	"context"
 	"net"
+	"net/http"
 	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 )
 
@@ -56,4 +58,19 @@ func ServeOnLine(
 	GinkgoHelper()
 	l := &line{}
 	return serve(ctx, testutil.NewNode(ctx), name, l), l.rate.Store
+}
+
+// serveLinked serves handler on the connections of l until the end of the spec or of
+// the suite.
+func serveLinked(l net.Listener, handler http.Handler) {
+	GinkgoHelper()
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: time.Minute}
+	served := make(chan error, 1)
+	go func() { served <- server.Serve(l) }()
+	DeferCleanup(func() {
+		Expect(server.Close()).To(Succeed())
+		Eventually(served).Should(Receive(Or(
+			MatchError(http.ErrServerClosed), MatchError(net.ErrClosed),
+		)))
+	})
 }

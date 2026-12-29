@@ -73,6 +73,8 @@ func serve(ctx context.Context, node testutil.Node, name string, l *line) Core {
 	server.Start()
 	DeferCleanup(server.Close)
 	c.address = MustSucceed(net.Parse(strings.TrimPrefix(server.URL, "http://")))
+	// The calls of a Core that dialed this one come over the connection of its link.
+	serveLinked(c.Link.Listener(), router)
 	return c
 }
 
