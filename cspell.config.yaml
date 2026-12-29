@@ -55,13 +55,62 @@ ignoreRegExpList:
   - '\\(x1b|u001b|033)\[[0-9;]*[A-Za-z]'
   - '\\u[0-9a-f]{4}'
   # Codes of a CA certificate, such as XJ4B-NP4P-AHH6-UQKB.
-  - '\b[A-Z2-7]{4}(-[A-Z2-7]{4}){3}\b'
+  - '/\b[A-Z2-7]{4}(-[A-Z2-7]{4}){3}\b/g'
   # Access rules of Windows, such as (A;;GA;;;SY).
   - '\([AD];;[A-Z]+;;;[A-Z]+\)'
-  # Compiler warning flags, such as -Wmaybe-uninitialized.
-  - "-W[a-z][\\w-]*"
+  # Compiler warning flags, such as -Wmaybe-uninitialized. A plain pattern ignores case,
+  # so it would also match the end of a word with a hyphen, such as read-write.
+  - '/-W[a-z][\w-]*/g'
+  # The letter of a compiler flag that touches a word, such as -fdata-sections.
+  - '/(?<=[\s=])-(?:f(?=[a-z]+-)|D(?=[A-Z]))/g'
+  # The owner and name of a module, an action, or an image.
+  - '\bgithub\.com/[\w./-]+'
+  - '\buses: [\w./-]+@'
+  - '[\w./:-]+@sha256:[0-9a-f]+'
+  # A metric prefix on a unit, such as "centidays".
+  - "/([Pp]ico|[Mm]icro|[Mm]illi|[Cc]enti|[Dd]ec[ai]|[Hh]ecto|[Kk]ilo|[Mm]ega)(day|second|fortnight|hertz|coulomb)s?(?![a-z])/g"
   # Hexadecimal float literals, such as 0x1.fffffep127.
   - "0x[0-9a-fA-F]*\\.[0-9a-fA-F]+p[+-]?\\d+"
+overrides:
+  # The patterns and examples of this file.
+  - filename: "cspell.config.yaml"
+    ignoreRegExpList:
+      - '/"[^"\n]*"/g'
+      - "/'[^'\\n]*'/g"
+  # A name that the compiler checks is safe to skip where it is used. Its declaration is
+  # still read.
+  - filename: "**/*.go"
+    ignoreRegExpList:
+      # Import lines: an optional alias and a path.
+      - '/^\s*(?:import\s+)?(?:[\w.]+\s+)?"[^"\s]+"[ \t]*(?:\/\/.*)?$/gm'
+      # Import paths in the strings of a code generator, with their alias, such as
+      # "canbus" in front of "github.com/org/bus", or after it.
+      - '/(?:\b\w+\s+)?"[\w-]+\.[a-z]+\/[^"\s]+"(?:\]?\s*[:=]\s*"\w+")?/g'
+      # The package in front of an exported name, such as "apichannel.Service".
+      - '/\b[a-z][a-z0-9]*(?=\.[A-Z])/g'
+      # The last letter of a function that takes a format, such as "Wrapf". It keeps
+      # the f of a word, such as handoff or typedef.
+      - '/(?<=[a-eg-km-np-z])(?<![dr]e)f(?=\()/gi'
+      # Suites named after an acronym, such as "TestAPIICD".
+      - '/\bTest[A-Z0-9]+(?=\()/g'
+      # Tokens of the Arc grammar, such as "LiteralPLUSASSIGN".
+      - '/\bLiteral[A-Z]+\b/g'
+  # Go code in a document: the package in front of an exported name.
+  - filename: "**/*.md"
+    ignoreRegExpList:
+      - '/\b[a-z][a-z0-9]*(?=\.[A-Z]\w*[(\[`.])/g'
+  - filename: "**/*.{h,cpp}"
+    ignoreRegExpList:
+      # Constants of open62541, such as "UA_ATTRIBUTEID_VALUERANK".
+      - '/\bUA_[A-Z0-9_]+\b/g'
+  - filename: "**/*.py"
+    ignoreRegExpList:
+      # Names of NumPy, such as "np.issubdtype".
+      - '/\bnp\.[\w.]+/g'
+  - filename: "**/*.nsi"
+    ignoreRegExpList:
+      # Constants of NSIS, such as "MB_ICONSTOP".
+      - '/\b[A-Z_]{4,}\b/g'
 ignorePaths:
   # Generated code: fix the generator or its schema, not its output.
   - "**/*.gen.*"
@@ -72,10 +121,8 @@ ignorePaths:
   - "**/*_pb2.py"
   - "**/*_pb2.pyi"
   - "**/pb/*.proto"
-  - "arc/go/parser/arc_*.go"
-  - "arc/go/parser/arcparser_*.go"
-  - "oracle/parser/oracle_*.go"
-  - "oracle/parser/oracleparser_*.go"
+  - "arc/go/parser/arc*.go"
+  - "oracle/parser/oracle*.go"
   - "x/go/telem/op/op_generated.go"
   # Lock files, vendored code, and third-party data.
   - "**/*.lock"

@@ -4070,8 +4070,8 @@ func (p *inputParser) parseChannel(
 	return key, paramType, true
 }
 
-// bindAliasRegister feeds the live key of a rebindable channel alias into the
-// paramName input from the alias's register.
+// bindAliasRegister feeds the live key of a channel alias into the paramName input
+// from the alias's register.
 func (p *inputParser) bindAliasRegister(
 	sym *symbol.Symbol,
 	register *ir.Node,

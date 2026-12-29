@@ -301,8 +301,8 @@ var _ = Describe("SeriesFactory", func() {
 
 		It("Should roundtrip through UnmarshalJSONSeries", func() {
 			s := MustSucceed(telem.NewJSONSeriesV([]int{1, 2, 3}))
-			unmarshalled := MustSucceed(s.DecodeJSON[[]int]())
-			Expect(unmarshalled).To(Equal([][]int{{1, 2, 3}}))
+			unmarshaled := MustSucceed(s.DecodeJSON[[]int]())
+			Expect(unmarshaled).To(Equal([][]int{{1, 2, 3}}))
 		})
 
 		It("Should return an error for invalid JSON", func() {
